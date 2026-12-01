@@ -284,9 +284,12 @@ func TestReviewPurgeNeverDeletesAnUnannouncedExpiry(t *testing.T) {
 // Every checkout table is under forced RLS, and a second tenant reading them directly (not through the API)
 // sees nothing.
 func TestReviewRLSOnEveryCheckoutTable(t *testing.T) {
-	h := setup(t)
+	oh := setupOnline(t)
+	h := oh.harness
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
 	testkit.Status(t, h.pub(t, "POST", "/links/"+tok+"/submit", goodSubmit()), 201)
+	_, tok2 := h.issue(t, h.cart(cl(h.saree, 1)))
+	testkit.Status(t, h.pub(t, "POST", "/links/"+tok2+"/submit", onlineSubmit("bkash")), 201) // checkout.online_payments
 	ctx := context.Background()
 
 	var tables []string

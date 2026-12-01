@@ -15,12 +15,12 @@ func TestRegistryIsValid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(reg.IDs()) != 13 || reg.IDs()[0] != "identity" {
+	if len(reg.IDs()) != 15 || reg.IDs()[0] != "identity" {
 		t.Fatalf("modules = %v", reg.IDs())
 	}
 	tiers := map[string]string{"identity": "platform", "ops": "platform", "books": "core", "stock": "core", "crm": "core",
 		"sales": "core", "closer": "suite", "checkout": "suite", "shield": "suite", "live": "suite", "pulse": "suite",
-		"try": "extension", "play": "extension"}
+		"try": "extension", "play": "extension", "payments": "core", "billing": "platform"} // payments + billing: ADR-0021
 	for _, m := range reg.Modules() {
 		man := m.Manifest()
 		if tiers[man.ID] != man.Tier {

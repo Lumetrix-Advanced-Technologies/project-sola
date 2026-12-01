@@ -1,4 +1,4 @@
-import type { District, PaymentMethod, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@sola/sdk/modules/checkout'
+import type { District, PaymentChoice, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@sola/sdk/modules/checkout'
 
 /**
  * The checkout form as plain data: what the customer has typed and chosen, how it is checked before it goes to
@@ -28,7 +28,8 @@ export interface FormState {
   area: string
   line1: string
   note: string
-  payment: PaymentMethod
+  /** cod, a legacy wallet, or an online choice (`online:bkash`; the order is then paid on the provider's page). */
+  payment: PaymentChoice
   /** The applied voucher code ('' = none). */
   voucher: string
 }
@@ -218,4 +219,9 @@ export function groupCode(code: string): string {
     .replace(/[^A-Za-z0-9]/g, '')
     .toUpperCase()
     .replace(/(.{4})(?=.)/g, '$1-')
+}
+
+/** True for a choice that is paid now on the provider's page (`online:bkash`, `online:stripe`): a pay-first order. */
+export function isOnlineChoice(choice: PaymentChoice | string | undefined): boolean {
+  return typeof choice === 'string' && choice.startsWith('online:')
 }

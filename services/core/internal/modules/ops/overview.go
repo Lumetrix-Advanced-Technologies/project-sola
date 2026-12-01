@@ -328,6 +328,8 @@ type Overview struct {
 	KillSwitches int               `json:"kill_switches"`
 	Incidents    map[string]int64  `json:"open_incidents"` // severity -> count, plus "total"
 	System       sysinfo.Report    `json:"system"`
+	// Billing is platform billing (ADR-0021 Flow A) through contracts.Billing; absent without the billing module.
+	Billing *BillingOverview `json:"billing,omitempty"`
 }
 
 // EventRate is the outbox write rate.
@@ -495,6 +497,10 @@ func (s *service) buildOverview(ctx context.Context, st Settings) (Overview, err
 	ov.Integrations = s.integrationModes()
 	ov.Maintenance = s.maintenanceView(st)
 	ov.System = s.d.Platform.System.Check(ctx)
+	if ov.Billing, err = s.billingOverview(ctx); err != nil {
+		s.d.Log.Warn("ops: billing overview unavailable", "err", err) // the overview never fails for one block
+		ov.Billing = nil
+	}
 	return ov, nil
 }
 
@@ -657,6 +663,9 @@ type TenantIntegrations struct {
 	Name      string            `json:"name"`
 	Status    string            `json:"status"`
 	Providers map[string]string `json:"providers"` // key -> mode
+	// Payments is each payment provider's state for the tenant: "ready (<mode>)" or why it cannot take a payment
+	// (contracts.PaymentReason*). Absent without the payments module.
+	Payments map[string]string `json:"payments,omitempty"`
 }
 
 // IntegrationsView is GET /ops/v1/integrations.
@@ -666,6 +675,9 @@ type IntegrationsView struct {
 	Modules    []ModuleIntegrations `json:"modules"`
 	Tenants    []TenantIntegrations `json:"tenants,omitempty"`
 	NextCursor *string              `json:"next_cursor,omitempty"`
+	// PaymentProviders (tenant view only): country-pack availability, enablement, readiness, mode and the masked
+	// presence of the merchant's credentials per payment provider (ADR-0021 §10).
+	PaymentProviders []PaymentProviderView `json:"payment_providers,omitempty"`
 }
 
 // providerAliases are extra tokens that tie a secret to a provider.
@@ -766,6 +778,7 @@ func (s *service) integrationsView(ctx context.Context, tenantID *uuid.UUID, aft
 		v.Modules = append(v.Modules, s.moduleIntegrations(man, eff, st.SecretMaskVisibleChars))
 	}
 	if tenantID != nil {
+		v.PaymentProviders = s.paymentProviders(ctx, *tenantID, v.Modules)
 		return v, s.viewedTenantData(ctx, *tenantID, "integrations", "", reason)
 	}
 	rows, err := s.listTenants(ctx, "", "", after, limit+1)
@@ -792,6 +805,7 @@ func (s *service) integrationsView(ctx context.Context, tenantID *uuid.UUID, aft
 				ti.Providers[p.Key] = p.Mode
 			}
 		}
+		ti.Payments = s.paymentStates(ctx, t.ID)
 		v.Tenants = append(v.Tenants, ti)
 	}
 	sort.SliceStable(v.Modules, func(i, j int) bool { return v.Modules[i].ModuleID < v.Modules[j].ModuleID })

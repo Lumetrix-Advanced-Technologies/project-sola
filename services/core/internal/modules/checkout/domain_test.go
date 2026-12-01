@@ -46,7 +46,7 @@ func TestManifestIsValid(t *testing.T) {
 			t.Errorf("default %s = %v, want %v", k, m.Settings.Defaults[k], v)
 		}
 	}
-	if pm, _ := m.Settings.Defaults["payment_methods"].([]any); len(pm) != 3 || pm[0] != "cod" || pm[1] != "bkash" || pm[2] != "nagad" {
+	if pm, _ := m.Settings.Defaults["payment_methods"].([]any); len(pm) != 3 || pm[0] != "cod" || pm[1] != "bkash" || pm[2] != "card" {
 		t.Errorf("payment_methods default = %v", m.Settings.Defaults["payment_methods"])
 	}
 	// every setting key decodes into the Settings struct (a typo in a json tag would silently drop a tunable)
@@ -54,7 +54,8 @@ func TestManifestIsValid(t *testing.T) {
 		found := false
 		for _, f := range []string{"link_ttl_hours", "order_status_ttl_hours", "advance_fee_link_ttl_hours", "max_link_ttl_hours", "allow_qty_edit",
 			"max_qty_per_line", "max_cart_lines", "payment_methods", "require_address_area", "public_base_url", "link_path_prefix", "merchant_name",
-			"logo_color", "submit_attempts_per_hour", "quote_requests_per_hour", "status_poll_seconds", "purge_after_days"} {
+			"logo_color", "submit_attempts_per_hour", "quote_requests_per_hour", "status_poll_seconds", "purge_after_days",
+			"legacy_wallet_methods", "online_hold_grace_minutes"} {
 			if f == k {
 				found = true
 			}
@@ -68,7 +69,8 @@ func TestManifestIsValid(t *testing.T) {
 		"unknown key":      {"nope": 1},
 		"ttl zero":         {"link_ttl_hours": 0},
 		"no payment":       {"payment_methods": []any{}},
-		"unknown payment":  {"payment_methods": []any{"card"}},
+		"unknown payment":  {"payment_methods": []any{"paypal"}},
+		"grace too long":   {"online_hold_grace_minutes": 5000},
 		"duplicate":        {"payment_methods": []any{"cod", "cod"}},
 		"bad base url":     {"public_base_url": "javascript:alert(1)"},
 		"bad path":         {"link_path_prefix": "/a b"},

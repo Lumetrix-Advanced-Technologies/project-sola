@@ -136,16 +136,39 @@ type PublicDelivery struct {
 
 // PaymentOption is one choice in the payment picker.
 type PaymentOption struct {
-	Method  string `json:"method"`
-	Kind    string `json:"kind"` // cod | advance
+	Method  string `json:"method"` // what the submit body sends: cod | online:<provider> | bkash | nagad (legacy)
+	Kind    string `json:"kind"`   // cod | online (pay now through sola payments) | advance (legacy shield advance flow)
 	Label   string `json:"label"`
 	LabelBN string `json:"label_bn"`
+	// Online choices only.
+	Provider string `json:"provider,omitempty"` // payments provider: bkash | stripe
+	Channel  string `json:"channel,omitempty"`  // the country-pack checkout method it serves: bkash | card
+	Mode     string `json:"mode,omitempty"`     // simulator | test | live (the page shows a TEST badge unless live)
 }
 
 // PublicPayment lists what the customer may pick.
 type PublicPayment struct {
 	Default string          `json:"default"`
 	Options []PaymentOption `json:"options"`
+}
+
+// option returns the offered choice for method m.
+func (p *PublicPayment) option(m string) (PaymentOption, bool) {
+	if p == nil {
+		return PaymentOption{}, false
+	}
+	for _, o := range p.Options {
+		if o.Method == m {
+			return o, true
+		}
+	}
+	return PaymentOption{}, false
+}
+
+// offersCOD reports whether cash on delivery is among the choices (the fallback after a failed online payment).
+func (p *PublicPayment) offersCOD() bool {
+	_, ok := p.option(PayCOD)
+	return ok
 }
 
 // PublicAddressHint is the saved address, masked.
@@ -194,11 +217,19 @@ type PublicAdvance struct {
 
 // NextAction tells the customer what to do now.
 type NextAction struct {
-	Type        string     `json:"type"` // none | await_call | pay_advance | advance_expired
+	// Type: none | await_call | pay_advance | advance_expired | pay_online (go to payment_url, the provider's
+	// hosted page) | payment_failed (retry with POST …/pay, or switch to cash on delivery with POST …/cod when
+	// cod_available) | paid (the payment was received; the order is being confirmed — keep polling)
+	Type        string     `json:"type"`
 	PaymentURL  string     `json:"payment_url,omitempty"`
 	AmountMinor *int64     `json:"amount_minor,omitempty"`
 	Currency    string     `json:"currency,omitempty"`
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	// Online payments only.
+	Provider     string `json:"provider,omitempty"`
+	FailureCode  string `json:"failure_code,omitempty"`
+	CanRetry     bool   `json:"can_retry,omitempty"`
+	CODAvailable bool   `json:"cod_available,omitempty"`
 }
 
 // PublicOrderLine is an order line as the customer sees it.
@@ -243,6 +274,7 @@ type PublicStatus struct {
 	Lines            []PublicOrderLine     `json:"lines"`
 	DeliveryDistrict string                `json:"delivery_district,omitempty"`
 	Tracking         *Tracking             `json:"tracking,omitempty"`
+	Payment          *PublicOnlinePayment  `json:"payment,omitempty"` // the online prepayment of a pay-first order
 	PlacedAt         time.Time             `json:"placed_at"`
 	UpdatedAt        time.Time             `json:"updated_at"`
 }
@@ -269,6 +301,7 @@ type SubmitResult struct {
 	Totals            PublicOrderTotals     `json:"totals"`
 	Outcome           string                `json:"outcome"`
 	Replayed          bool                  `json:"replayed"`
+	Payment           *PublicOnlinePayment  `json:"payment,omitempty"` // pay-first orders: the online payment
 }
 
 // QuoteRequest is the body of POST /public/v1/checkout/links/{token}/quote. It has the shape of the submit
@@ -439,22 +472,6 @@ func (s *service) merchant(cfg Settings) PublicMerchant {
 	return PublicMerchant{Name: cfg.MerchantName, Initials: initials(cfg.MerchantName), LogoColor: cfg.LogoColor}
 }
 
-func paymentOptions(cfg Settings) *PublicPayment {
-	labels := map[string][3]string{
-		PayCOD:   {"cod", "Cash on delivery", "ক্যাশ অন ডেলিভারি"},
-		PayBkash: {"advance", "Pay in advance with bKash", "বিকাশে অগ্রিম পেমেন্ট"},
-		PayNagad: {"advance", "Pay in advance with Nagad", "নগদে অগ্রিম পেমেন্ট"},
-	}
-	p := &PublicPayment{Default: cfg.defaultMethod()}
-	for _, m := range AllPaymentMethods {
-		if cfg.allows(m) {
-			l := labels[m]
-			p.Options = append(p.Options, PaymentOption{Method: m, Kind: l[0], Label: l[1], LabelBN: l[2]})
-		}
-	}
-	return p
-}
-
 // rules are the page's client-side constraints for this link (allow_qty_edit is what applies to this link, not
 // only the store setting: draft-order and stock-lock links are fixed).
 func (s *service) rules(ctx context.Context, l Link, cfg Settings) *PublicRules {
@@ -502,7 +519,7 @@ func (s *service) PublicView(ctx context.Context, token string, meta reqMeta) (P
 	default: // a cart or a draft order to confirm
 		out.Districts, out.Divisions = Districts, Divisions
 		if l.Kind == KindCart { // a draft is confirmed with the payment method staff agreed (Orders cannot change it)
-			out.Payment = paymentOptions(cfg)
+			out.Payment = s.paymentChoices(ctx, l.TenantID, cfg)
 		}
 		out.Rules = s.rules(ctx, l, cfg)
 		out.Prefill = s.prefillFor(ctx, l)
@@ -955,13 +972,19 @@ func (s *service) Quote(ctx context.Context, token string, req QuoteRequest, met
 		return PublicQuote{}, err
 	}
 	pm := strings.ToLower(strings.TrimSpace(req.PaymentMethod))
-	if pm == "" {
-		pm = cfg.defaultMethod()
-	}
+	salesMethod := pm
 	if draft != nil {
 		pm = draft.PaymentMethod // fixed: confirming a draft keeps its payment method
-	} else if !cfg.allows(pm) {
-		return PublicQuote{}, apperr.Invalid("invalid payment method", apperr.Field("payment_method", "not_available", "this payment method is not available"))
+	} else {
+		pay := s.paymentChoices(ctx, l.TenantID, cfg)
+		if pm == "" {
+			pm = pay.Default
+		}
+		opt, ok := pay.option(pm)
+		if !ok {
+			return PublicQuote{}, apperr.Invalid("invalid payment method", apperr.Field("payment_method", "not_available", "this payment method is not available"))
+		}
+		salesMethod = salesPaymentMethod(opt)
 	}
 	voucher := cleanText(req.VoucherCode, maxVoucherLen)
 	if voucher != "" {
@@ -997,7 +1020,7 @@ func (s *service) Quote(ctx context.Context, token string, req QuoteRequest, met
 		}
 		return PublicQuote{Lines: orderLines(*draft), Totals: t, DeliveryKnown: shown != "", District: shown, PaymentMethod: pm}, nil
 	}
-	in, opts := quoteInput(l, picks, district, pm, voucher)
+	in, opts := quoteInput(l, picks, district, salesMethod, voucher)
 	snap, err := orders.QuoteOrder(ctx, l.TenantID, in, opts)
 	if err != nil {
 		return PublicQuote{}, err
@@ -1043,13 +1066,22 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 	vouchersOn := s.d.Flags.Enabled(ctx, tenantID, FlagVouchers)
 	sv := s.savedDetails(ctx, l)
 	pmIn := req.PaymentMethod
+	var offered *PublicPayment
 	if l.Kind == KindOrder {
 		pmIn = "" // a draft keeps the payment method staff agreed; a choice sent anyway is not validated (set below)
+	} else {
+		offered = s.paymentChoices(ctx, tenantID, cfg)
 	}
 	cust, err := normalizeCustomer(customerInput{Name: req.Name, Phone: req.Phone, Address: req.Address, Note: req.Note,
-		PaymentMethod: pmIn, VoucherCode: req.VoucherCode}, cfg, vouchersOn, sv)
+		PaymentMethod: pmIn, VoucherCode: req.VoucherCode, Offered: offered}, cfg, vouchersOn, sv)
 	if err != nil {
 		return SubmitResult{}, err // field errors: the customer fixes them and retries; not a recorded rejection
+	}
+	choice, _ := offered.option(cust.PaymentMethod)
+	online := choice.Kind == PayKindOnline && l.Kind == KindCart
+	var hold time.Duration
+	if online {
+		hold = s.holdTTL(ctx, tenantID, cfg)
 	}
 	phoneHMAC := contracts.PhoneHMAC(s.d.Config.PIIPepper, cust.Phone)
 
@@ -1086,6 +1118,7 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 	actx := audit.WithActor(ctx, audit.Actor{Type: audit.ActorSystem, ID: "checkout-link:" + l.ID.String(), Name: "customer via checkout link"})
 	var res SubmitResult
 	var replay bool
+	var orderID uuid.UUID
 	err = s.d.DB.InTenantTx(actx, tenantID, func(tx pgx.Tx) error {
 		tctx := db.WithTx(actx, tx) // sales joins this transaction: the order exists iff the link is marked used
 		cur, err := s.st.getLink(tctx, tx, l.ID, true)
@@ -1102,7 +1135,15 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 			replay = true
 			return nil
 		}
-		snap, outcome, err := s.place(tctx, orders, cur, picks, cust, contactID)
+		var snap contracts.OrderSnapshot
+		var outcome, holdRef string
+		var ownHold bool
+		if online {
+			snap, holdRef, ownHold, err = s.placeOnline(tctx, orders, cur, picks, cust, contactID, choice, hold)
+			outcome = OutcomeCreated
+		} else {
+			snap, outcome, err = s.place(tctx, orders, cur, picks, cust, contactID, choice)
+		}
 		if err != nil {
 			return err
 		}
@@ -1138,6 +1179,10 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 		tok := s.sign.Token(stat.Link.ID, tenantID, stat.Link.ExpiresAt)
 		res = SubmitResult{OrderNumber: snap.Number, PublicStatusToken: tok, StatusURL: s.linkURL(cfg, tok), Status: snap.Status,
 			Stage: customerStage(snap.Status), NextAction: NextAction{Type: nextActionType(snap.Status)}, Totals: totalsOf(snap), Outcome: outcome}
+		if online {
+			orderID = snap.ID
+			return s.st.insertOnline(tctx, tx, newOnline(cur, snap, choice, holdRef, ownHold, res.StatusURL, now))
+		}
 		return nil
 	})
 	if replay {
@@ -1150,6 +1195,14 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 		return SubmitResult{}, err
 	}
 	s.submits.WithLabelValues(res.Outcome).Inc()
+	if online { // the order exists (a draft holding its stock): open the payment and send the customer to it
+		if _, _, err := s.ensureAttempt(actx, tenantID, orderID, cfg, false); err != nil {
+			s.d.Log.Warn("checkout: online payment not opened at submit; the status page offers a retry", "order", orderID, "err", err)
+		}
+		if st, err := s.statusFor(ctx, tenantID, orderID, cfg); err == nil {
+			res.Status, res.Stage, res.NextAction, res.Totals, res.Payment = st.Status, st.Stage, st.NextAction, st.Totals, st.Payment
+		}
+	}
 	return res, nil
 }
 
@@ -1173,7 +1226,7 @@ func isBusinessRejection(err error) bool {
 
 // place creates the order (cart links) or confirms the draft (order links) inside the submit transaction.
 func (s *service) place(ctx context.Context, orders contracts.Orders, l Link, picks []pickedLine, cust customerDetails,
-	contactID *uuid.UUID) (contracts.OrderSnapshot, string, error) {
+	contactID *uuid.UUID, choice PaymentOption) (contracts.OrderSnapshot, string, error) {
 	if l.Kind == KindOrder {
 		o, err := orders.GetOrder(ctx, l.TenantID, *l.OrderID)
 		if err != nil {
@@ -1191,7 +1244,11 @@ func (s *service) place(ctx context.Context, orders contracts.Orders, l Link, pi
 		o, err = orders.Transition(ctx, l.TenantID, o.ID, contracts.StatusPendingVerification, "customer confirmed via checkout link")
 		return o, OutcomeUpdated, err
 	}
-	in, opts := quoteInput(l, picks, cust.Address.District, cust.PaymentMethod, cust.VoucherCode)
+	method := cust.PaymentMethod
+	if choice.Method != "" {
+		method = salesPaymentMethod(choice)
+	}
+	in, opts := quoteInput(l, picks, cust.Address.District, method, cust.VoucherCode)
 	opts.ReservationRef = l.ReservationRef // a live link adopts its stock lock instead of reserving twice
 	in.IdempotencyKey = "checkout:" + l.ID.String()
 	in.ContactID = contactID
@@ -1360,7 +1417,7 @@ func (s *service) replay(ctx context.Context, l Link, cfg Settings, phoneHMAC st
 	}
 	if sub.OrderID != nil {
 		if st, err := s.statusFor(ctx, l.TenantID, *sub.OrderID, cfg); err == nil {
-			res.Status, res.Stage, res.NextAction, res.Totals = st.Status, st.Stage, st.NextAction, st.Totals
+			res.Status, res.Stage, res.NextAction, res.Totals, res.Payment = st.Status, st.Stage, st.NextAction, st.Totals, st.Payment
 		}
 	}
 	return res, nil
@@ -1440,6 +1497,7 @@ func (s *service) statusFor(ctx context.Context, tenantID, orderID uuid.UUID, cf
 	if st.NextAction.Type == NextPayAdvance {
 		s.fillAdvance(ctx, tenantID, orderID, cfg, &st.NextAction)
 	}
+	s.fillOnline(ctx, tenantID, o, cfg, &st)
 	return st, nil
 }
 

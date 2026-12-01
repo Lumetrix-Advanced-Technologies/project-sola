@@ -59,6 +59,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(req(PermTenantManage)).Patch("/tenants/{tid}", h(m.updateTenant))
 	r.With(req(PermTenantManage)).Put("/tenants/{tid}", h(m.updateTenant))
 	r.With(req(PermTenantRead)).Get("/tenants/{tid}/modules", h(m.tenantModules))
+	r.With(req(PermTenantRead)).Get("/tenants/{tid}/billing", h(m.tenantBilling))
 	r.With(req(PermTenantManage)).Put("/tenants/{tid}/modules/{module}", h(m.setTenantModule))
 
 	r.With(req(PermJobRead)).Get("/jobs", h(m.listJobs))

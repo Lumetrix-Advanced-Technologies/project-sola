@@ -4,7 +4,7 @@ import { Button } from '@sola/ui'
 import { Notice } from './bits'
 import type { CheckoutCopy } from './copy'
 
-/** The summary column beside the form on wide screens, with its own "Place order" (the phone bar is hidden there). */
+/** The summary column beside the form on wide screens, with its own "Place order" / "Continue to payment" (the phone bar is hidden there). */
 export default function DesktopSummary({
   t,
   summary,
@@ -12,6 +12,7 @@ export default function DesktopSummary({
   errorText,
   pending,
   disabled,
+  online = false,
   expires,
 }: {
   t: CheckoutCopy
@@ -20,6 +21,8 @@ export default function DesktopSummary({
   errorText: string | null
   pending: boolean
   disabled: boolean
+  /** A pay-now choice is selected: the button leads to the payment page. */
+  online?: boolean
   expires: ReactNode
 }) {
   return (
@@ -38,7 +41,7 @@ export default function DesktopSummary({
           </p>
         ) : null}
         <Button type="submit" variant="accent" size="xl" fullWidth className="mt-5" loading={pending} disabled={disabled}>
-          {pending ? t.placing : t.ctaPlace}
+          {pending ? (online ? t.placingPay : t.placing) : online ? t.ctaPay : t.ctaPlace}
         </Button>
       </div>
       {expires}

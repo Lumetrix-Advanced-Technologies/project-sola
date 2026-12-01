@@ -513,6 +513,9 @@ type customerInput struct {
 	Note          string
 	PaymentMethod string
 	VoucherCode   string
+	// Offered are the payment choices the page offers for this link (country pack, payment_methods, online
+	// providers); nil = the payment_methods setting alone (pure validation in unit tests, draft-order links).
+	Offered *PublicPayment
 }
 
 // customerDetails is the validated, normalised result.
@@ -600,11 +603,21 @@ func normalizeCustomer(in customerInput, cfg Settings, vouchersOn bool, fb saved
 	out.Note = cleanText(in.Note, maxNoteLen)
 
 	pm := strings.ToLower(strings.TrimSpace(in.PaymentMethod))
-	if pm == "" {
-		pm = cfg.defaultMethod()
-	}
-	if !cfg.allows(pm) {
-		fes = append(fes, apperr.Field("payment_method", "not_available", "this payment method is not available"))
+	switch {
+	case in.Offered != nil:
+		if pm == "" {
+			pm = in.Offered.Default
+		}
+		if _, ok := in.Offered.option(pm); !ok {
+			fes = append(fes, apperr.Field("payment_method", "not_available", "this payment method is not available"))
+		}
+	default:
+		if pm == "" {
+			pm = cfg.defaultMethod()
+		}
+		if !cfg.allows(pm) {
+			fes = append(fes, apperr.Field("payment_method", "not_available", "this payment method is not available"))
+		}
 	}
 	out.PaymentMethod = pm
 

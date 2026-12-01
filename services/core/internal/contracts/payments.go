@@ -1,0 +1,330 @@
+// Owned by module payments. Consumers must not edit; request changes from the owner.
+
+package contracts
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/money"
+)
+
+// Payments is Flow B of ADR-0021: a shopper pays the MERCHANT (the merchant is the merchant of record; money
+// goes straight to the merchant's own bKash merchant account or Stripe connected account; Sola never holds it).
+// Consumers: checkout (prepaid orders), sales (refunds), shield (advance fees, after it migrates off the
+// wallet kind). Rails follow the tenant's country pack (contracts.Workspace → Pack): BD = bKash (cash on
+// delivery stays the default and needs no payment), elsewhere = Stripe-hosted Checkout (cards, SAQ A).
+//
+// A payment is never accepted on a client redirect: an attempt reaches PaymentCaptured only from a verified
+// provider webhook or a server-side pull (D-057). Consumers learn the outcome from the events below (or by
+// polling GetAttempt), never from the shopper's return URL.
+
+// Payment purposes.
+const (
+	PaymentPurposeOrderPrepayment = "order_prepayment" // the shopper prepays an order (checkout)
+	PaymentPurposeAdvanceFee      = "advance_fee"      // advance delivery charge on a COD order (shield)
+)
+
+// Payment provider modes.
+const (
+	PaymentModeSimulator = "simulator" // SOLA_INTEGRATIONS_MODE=simulator: no provider is called
+	PaymentModeTest      = "test"      // provider sandbox / test mode (bKash sandbox, Stripe test keys)
+	PaymentModeLive      = "live"      // real money; gated by ADR-0021 (counsel items, sandbox runs)
+)
+
+// Payment attempt statuses: the ADR-0021 state machine.
+//
+//	created → requires_action | authorised | captured
+//	requires_action → authorised | captured | failed | expired
+//	authorised → captured | voided | expired
+//	captured → partially_refunded | refunded | disputed;  partially_refunded → refunded
+//	disputed → captured (won) | refunded (lost)
+const (
+	PaymentCreated           = "created"
+	PaymentRequiresAction    = "requires_action" // the shopper must act on NextAction (hosted page, 3-D Secure)
+	PaymentAuthorised        = "authorised"
+	PaymentCaptured          = "captured"
+	PaymentPartiallyRefunded = "partially_refunded"
+	PaymentRefunded          = "refunded"
+	PaymentDisputed          = "disputed"
+	PaymentFailed            = "failed"
+	PaymentExpired           = "expired"
+	PaymentVoided            = "voided"
+	// PaymentCancelled: the payer gave up on the hosted page, or the caller cancelled an open attempt
+	// (CancelAttempt). Final. Added by payments 2026-12-01.
+	PaymentCancelled = "cancelled"
+)
+
+// PaymentStatusFinal reports whether no further transition is possible.
+func PaymentStatusFinal(s string) bool {
+	switch s {
+	case PaymentFailed, PaymentExpired, PaymentVoided, PaymentRefunded, PaymentCancelled:
+		return true
+	}
+	return false
+}
+
+// PaymentStatusOpen reports whether the attempt still waits for the payer or a capture.
+func PaymentStatusOpen(s string) bool {
+	switch s {
+	case PaymentCreated, PaymentRequiresAction, PaymentAuthorised:
+		return true
+	}
+	return false
+}
+
+// PaymentStatusPaid reports whether the attempt holds captured money (possibly partly refunded or disputed).
+func PaymentStatusPaid(s string) bool {
+	switch s {
+	case PaymentCaptured, PaymentPartiallyRefunded, PaymentDisputed:
+		return true
+	}
+	return false
+}
+
+// Next action types.
+const (
+	PaymentNextRedirect = "redirect" // send the shopper to URL (provider-hosted page; Sola never sees card data)
+	PaymentNextNone     = "none"     // nothing to do (e.g. already captured)
+)
+
+// Why a provider is not usable (PaymentProviderStatus.Reason).
+const (
+	PaymentReasonNotInPack            = "not_in_country_pack"   // the tenant's country pack does not offer it
+	PaymentReasonDisabled             = "disabled_for_tenant"   // not in the tenant's providers.enabled setting
+	PaymentReasonKilled               = "provider_killed"       // kill-switch flag payments.provider.<name>.enabled off
+	PaymentReasonCredentialsMissing   = "credentials_missing"   // merchant credentials not configured
+	PaymentReasonOnboardingIncomplete = "onboarding_incomplete" // Stripe connected account cannot take charges yet
+	PaymentReasonLiveGated            = "live_mode_gated"       // live keys present but live mode is not enabled
+)
+
+// Payment refund statuses.
+const (
+	PaymentRefundPending   = "pending"
+	PaymentRefundSucceeded = "succeeded"
+	PaymentRefundFailed    = "failed"
+)
+
+// Event types published by payments (payloads: PaymentEvent, DisputeEvent, SettlementEvent, ProviderEvent below
+// and kb/architecture/modules/payments.md §6). books posts captures and settlements from these (ADR-0021 §9);
+// checkout/sales/shield move orders on them. Payloads carry ids, purpose, ref, amounts and currency — never PII.
+const (
+	EventPaymentCreated     = "payments.payment.created"
+	EventPaymentCaptured    = "payments.payment.captured"
+	EventPaymentFailed      = "payments.payment.failed"
+	EventPaymentExpired     = "payments.payment.expired"
+	EventPaymentCancelled   = "payments.payment.cancelled"
+	EventPaymentRefunded    = "payments.payment.refunded" // full or partial (payload carries the refund)
+	EventDisputeOpened      = "payments.dispute.opened"
+	EventDisputeClosed      = "payments.dispute.closed"
+	EventSettlementRecorded = "payments.settlement.recorded"
+	EventProviderConnected  = "payments.provider.connected"
+	EventProviderDisconnect = "payments.provider.disconnected"
+
+	// Deprecated: payments publishes EventDisputeOpened; kept as an alias of it.
+	EventPaymentDisputed = EventDisputeOpened
+	// Deprecated: payments publishes EventPaymentCreated; kept as an alias of it.
+	EventPaymentAttemptCreated = EventPaymentCreated
+)
+
+// PaymentEvent is the payload of every payments.payment.* event.
+type PaymentEvent struct {
+	AttemptID      uuid.UUID      `json:"attempt_id"`
+	Number         int            `json:"number"` // attempt number for (purpose, ref)
+	Purpose        string         `json:"purpose"`
+	RefType        string         `json:"ref_type"`
+	RefID          uuid.UUID      `json:"ref_id"`
+	Provider       string         `json:"provider"`
+	Mode           string         `json:"mode"`
+	Status         string         `json:"status"`
+	Amount         money.Amount   `json:"amount"`
+	AmountCaptured money.Amount   `json:"amount_captured"`
+	AmountRefunded money.Amount   `json:"amount_refunded"`
+	Fee            *money.Amount  `json:"fee,omitempty"`        // provider fee when known
+	ApplicationFee money.Amount   `json:"application_fee"`      // Sola's platform fee (Stripe Connect), usually 0
+	Net            *money.Amount  `json:"net,omitempty"`        // captured − fee when the fee is known
+	Settlement     *Settlement    `json:"settlement,omitempty"` // provider settlement-currency view (FX, D-106)
+	Refund         *PaymentRefund `json:"refund,omitempty"`     // payments.payment.refunded only
+	FailureCode    string         `json:"failure_code,omitempty"`
+	LateCapture    bool           `json:"late_capture,omitempty"` // captured after Sola had closed the attempt
+}
+
+// Settlement is the provider's settlement-currency view of a capture (a foreign-currency capture keeps its
+// presentment Amount and records these, ADR-0021 §9).
+type Settlement struct {
+	Gross        money.Amount `json:"gross"`
+	Fee          money.Amount `json:"fee"`
+	Net          money.Amount `json:"net"`
+	ExchangeRate string       `json:"exchange_rate,omitempty"`
+}
+
+// DisputeEvent is the payload of payments.dispute.opened / closed.
+type DisputeEvent struct {
+	DisputeID uuid.UUID    `json:"dispute_id"`
+	AttemptID uuid.UUID    `json:"attempt_id"`
+	Purpose   string       `json:"purpose"`
+	RefType   string       `json:"ref_type"`
+	RefID     uuid.UUID    `json:"ref_id"`
+	Provider  string       `json:"provider"`
+	Status    string       `json:"status"`  // open | won | lost | closed
+	Outcome   string       `json:"outcome"` // "" while open; won | lost | closed
+	Reason    string       `json:"reason,omitempty"`
+	Amount    money.Amount `json:"amount"`
+}
+
+// SettlementEvent is the payload of payments.settlement.recorded (one payout with its fees).
+type SettlementEvent struct {
+	SettlementID         uuid.UUID    `json:"settlement_id"`
+	Provider             string       `json:"provider"`
+	ProviderSettlementID string       `json:"provider_settlement_id"`
+	Status               string       `json:"status"`
+	Gross                money.Amount `json:"gross"`
+	Fees                 money.Amount `json:"fees"`
+	Net                  money.Amount `json:"net"`
+	ArrivalDate          *time.Time   `json:"arrival_date,omitempty"`
+	Lines                int          `json:"lines"`
+}
+
+// ProviderEvent is the payload of payments.provider.connected / disconnected.
+type ProviderEvent struct {
+	Provider          string `json:"provider"`
+	Mode              string `json:"mode"`
+	Status            string `json:"status"`
+	ExternalAccountID string `json:"external_account_id,omitempty"` // e.g. Stripe acct_… (not a secret)
+	Reason            string `json:"reason,omitempty"`
+}
+
+// PaymentProviderStatus is one provider as a tenant sees it. A provider can take payments only when
+// Available && Enabled && Ready.
+type PaymentProviderStatus struct {
+	Name      string   `json:"name"`      // payment-kind adapter: "bkash", "stripe"
+	Available bool     `json:"available"` // offered by the tenant's country pack
+	Enabled   bool     `json:"enabled"`   // enabled for the tenant and not killed
+	Ready     bool     `json:"ready"`     // credentials present / connected account can take charges
+	Default   bool     `json:"default"`   // the pack's default provider (used when PaymentRequest.Provider is "")
+	Mode      string   `json:"mode"`      // PaymentModeSimulator | PaymentModeTest | PaymentModeLive
+	Methods   []string `json:"methods"`   // checkout methods it serves (countrypack.MethodCard, MethodBkash)
+	Reason    string   `json:"reason,omitempty"`
+}
+
+// PaymentCustomer is the payer as known to the merchant (optional fields; passed to the hosted page).
+type PaymentCustomer struct {
+	Name  string `json:"name,omitempty"`
+	Phone string `json:"phone,omitempty"` // E.164
+	Email string `json:"email,omitempty"`
+}
+
+// PaymentRequest asks payments for a new attempt.
+type PaymentRequest struct {
+	Purpose     string          `json:"purpose"`  // PaymentPurposeOrderPrepayment | PaymentPurposeAdvanceFee
+	RefType     string          `json:"ref_type"` // what is paid for, "<module>.<entity>": "sales.order"
+	RefID       uuid.UUID       `json:"ref_id"`
+	Amount      money.Amount    `json:"amount"` // > 0, in a currency the provider supports
+	Description string          `json:"description,omitempty"`
+	Customer    PaymentCustomer `json:"customer"`
+	ReturnURL   string          `json:"return_url"` // where the shopper lands after paying (informational only)
+	CancelURL   string          `json:"cancel_url"` // where the shopper lands after giving up
+	// Provider is optional: "" = the tenant's country-pack default. A provider the pack does not offer →
+	// ErrProviderUnavailable; one that is off or killed → ErrProviderDisabled.
+	Provider string `json:"provider,omitempty"`
+	// IdempotencyKey is required: the same key with the same request returns the same attempt (also across
+	// retries after a timeout); the same key with a different request → 422 idempotency_key_reused.
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// PaymentNextAction tells the caller what the shopper must do next.
+type PaymentNextAction struct {
+	Type string `json:"type"`          // PaymentNextRedirect | PaymentNextNone
+	URL  string `json:"url,omitempty"` // provider-hosted page (or the simulator's TEST page)
+}
+
+// PaymentAttempt is one try at collecting a payment.
+type PaymentAttempt struct {
+	ID             uuid.UUID         `json:"id"`
+	Status         string            `json:"status"`
+	Provider       string            `json:"provider"`
+	Mode           string            `json:"mode"`
+	Purpose        string            `json:"purpose"`
+	RefType        string            `json:"ref_type"`
+	RefID          uuid.UUID         `json:"ref_id"`
+	Amount         money.Amount      `json:"amount"`
+	AmountRefunded money.Amount      `json:"amount_refunded"`
+	NextAction     PaymentNextAction `json:"next_action"`
+	FailureCode    string            `json:"failure_code,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
+	ExpiresAt      *time.Time        `json:"expires_at,omitempty"`
+	CapturedAt     *time.Time        `json:"captured_at,omitempty"`
+	// Added by payments 2026-12-01 (additive).
+	Number         int           `json:"number"` // attempt number for (purpose, ref): 1, 2, …
+	AmountCaptured money.Amount  `json:"amount_captured"`
+	Fee            *money.Amount `json:"fee,omitempty"`
+	Net            *money.Amount `json:"net,omitempty"`
+	FailureMessage string        `json:"failure_message,omitempty"`
+	UpdatedAt      time.Time     `json:"updated_at"`
+}
+
+// PaymentRefund is a refund of (part of) a captured attempt.
+type PaymentRefund struct {
+	ID        uuid.UUID    `json:"id"`
+	AttemptID uuid.UUID    `json:"attempt_id"`
+	Amount    money.Amount `json:"amount"`
+	Status    string       `json:"status"` // PaymentRefundPending | PaymentRefundSucceeded | PaymentRefundFailed
+	Reason    string       `json:"reason"`
+	CreatedAt time.Time    `json:"created_at"`
+}
+
+// Typed errors (match with errors.Is).
+var (
+	// ErrProviderUnavailable: the tenant's country pack does not offer the provider (422).
+	ErrProviderUnavailable = apperr.Unprocessable("provider_unavailable", "this payment provider is not offered in the workspace's country")
+	// ErrProviderDisabled: the provider is not enabled for the tenant or its kill switch is engaged (503, ADR-0021 §10).
+	ErrProviderDisabled = apperr.Unavailable("provider_disabled", "this payment provider is currently disabled")
+	// ErrProviderNotReady: credentials missing or onboarding incomplete (422).
+	ErrProviderNotReady = apperr.Unprocessable("provider_not_ready", "this payment provider is not set up yet")
+	// ErrAmountMismatch: the amount or currency disagrees with the referenced document or the provider record (422).
+	ErrAmountMismatch = apperr.Unprocessable("amount_mismatch", "the amount does not match")
+	// ErrCurrencyUnsupported: the provider cannot take payments in the requested currency (422).
+	ErrCurrencyUnsupported = apperr.Unprocessable("currency_unsupported", "the payment provider does not support this currency")
+	// ErrPaymentNotRefundable: the attempt holds no captured money (422).
+	ErrPaymentNotRefundable = apperr.Unprocessable("payment_not_refundable", "only captured payments can be refunded")
+	// ErrRefundExceedsCaptured: the refund is larger than what remains refundable (422).
+	ErrRefundExceedsCaptured = apperr.Unprocessable("refund_exceeds_captured", "the refund exceeds the refundable amount")
+	// ErrRefundInProgress: another refund of the attempt is still pending (409).
+	ErrRefundInProgress = apperr.Conflict("refund_in_progress", "another refund of this payment is in progress")
+	// ErrPaymentAttemptNotFound: no such attempt for the tenant (404).
+	ErrPaymentAttemptNotFound = apperr.NotFound("payment attempt", nil)
+	// ErrPaymentIdempotencyReused: the idempotency key was used with a different request (422). Added 2026-12-01.
+	ErrPaymentIdempotencyReused = apperr.Unprocessable("idempotency_key_reused", "this idempotency key was used for a different payment request")
+	// ErrPaymentRefundsDisabled: refunds are switched off (flag payments.refunds) (503). Added 2026-12-01.
+	ErrPaymentRefundsDisabled = apperr.Unavailable("refunds_disabled", "refunds are temporarily disabled")
+	// ErrPaymentNotCancellable: the attempt is captured or already final (409). Added 2026-12-01.
+	ErrPaymentNotCancellable = apperr.Conflict("payment_not_cancellable", "only open payment attempts can be cancelled")
+)
+
+// Payments is provided by payments.
+type Payments interface {
+	// ListProviders returns every provider payments knows, with availability (country pack), enablement,
+	// readiness and mode for the tenant; the pack default first.
+	ListProviders(ctx context.Context, tenantID uuid.UUID) ([]PaymentProviderStatus, error)
+	// CreatePayment opens an attempt and returns what the shopper must do next (usually a redirect to the
+	// provider-hosted page). Idempotent by IdempotencyKey.
+	CreatePayment(ctx context.Context, tenantID uuid.UUID, in PaymentRequest) (PaymentAttempt, error)
+	// GetAttempt returns an attempt's current state (ErrPaymentAttemptNotFound when unknown).
+	GetAttempt(ctx context.Context, tenantID, attemptID uuid.UUID) (PaymentAttempt, error)
+	// Refund refunds amount (≤ captured − refunded) of a captured attempt through its provider. It is not
+	// idempotent by itself: payments allows one pending refund per attempt (ErrRefundInProgress), so callers
+	// retry after a timeout only once GetAttempt shows the refund did not happen.
+	Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amount money.Amount, reason string) (PaymentRefund, error)
+
+	// AttemptsFor lists the attempts for one referenced document (e.g. "sales.order", orderID), newest first
+	// (sales refunds, checkout status pages). Added by payments 2026-12-01.
+	AttemptsFor(ctx context.Context, tenantID uuid.UUID, refType string, refID uuid.UUID) ([]PaymentAttempt, error)
+	// CancelAttempt closes an open attempt (the shopper switched to cash on delivery, the order was cancelled):
+	// the attempt becomes cancelled, then the hosted session is expired at the provider where it supports that.
+	// An attempt whose money was captured (before or during the call) is returned in its paid status together
+	// with ErrPaymentNotCancellable (409); a closed attempt is returned unchanged. Added 2026-12-01.
+	CancelAttempt(ctx context.Context, tenantID, attemptID uuid.UUID, reason string) (PaymentAttempt, error)
+}

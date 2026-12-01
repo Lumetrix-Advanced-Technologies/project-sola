@@ -1,6 +1,6 @@
 # Sola — Architecture overview (C4)
 
-> Status: **Living document** · Owner: Architecture · Created 2026-11-17 · Revised 2026-12-01 (Genesis v0.1: **as-built state in §10**, ports and kill-switch flow corrected; earlier revision 2026-11-18: flow 6.3, SLO alignment with PRD v2 §8.1, kill-switch scopes)
+> Status: **Living document** · Owner: Architecture · Created 2026-11-17 · Revised 2026-12-02 (v0.2 Payments: `payment` integration kind, `payments` and `billing` modules, country-pack rails, flows 6.5 and 6.6, **as built §10.7**); 2026-12-01 (Genesis v0.1: **as-built state in §10**, ports and kill-switch flow corrected); 2026-11-18 (flow 6.3, SLO alignment with PRD v2 §8.1, kill-switch scopes)
 > Binding rules are in [`00-architecture-contract.md`](00-architecture-contract.md); this document explains
 > and visualises them. Where they disagree, the contract wins and this file must be fixed.
 > Diagrams are Mermaid (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`) so they diff in Git and render
@@ -8,7 +8,7 @@
 
 Contents: 1 System context (C4 L1) · 2 Containers (C4 L2) · 3 sola-core components (C4 L3) ·
 4 Module dependency graph · 5 Cross-cutting mechanics · 6 Key runtime flows · 7 Deployment ·
-8 Scaling notes · 9 Quality attributes · 10 As built (Genesis v0.1)
+8 Scaling notes · 9 Quality attributes · 10 As built (Genesis v0.1, updated for v0.2 Payments)
 
 ---
 
@@ -29,6 +29,7 @@ flowchart TB
     metaads["Meta Marketing API<br/>(ad spend, campaigns)"]
     couriers["Couriers<br/>Steadfast, Pathao, RedX"]
     wallets["Mobile wallets<br/>bKash, Nagad"]
+    cards["International processors<br/>Stripe: Checkout, Billing, Connect<br/>(Visa, Mastercard)"]
     telephony["Telephony gateway<br/>SIP / PSTN"]
     llm["LLM provider<br/>Anthropic Claude (optional)"]
 
@@ -42,6 +43,10 @@ flowchart TB
     couriers -->|"status / settlement webhooks"| sola
     sola -->|"create / execute payment"| wallets
     wallets -->|"payment callbacks"| sola
+    shopper -->|"pays on the provider's hosted page"| cards
+    merchant -->|"pays the Sola subscription"| cards
+    sola -->|"hosted sessions, subscriptions, refunds, payouts"| cards
+    cards -->|"signed webhooks"| sola
     sola -->|"place confirmation call"| telephony
     telephony -->|"call result webhook"| sola
     telephony -->|"Bengali voice call"| shopper
@@ -56,6 +61,7 @@ flowchart TB
 | Sola operators | Ops SPA, platform-admin JWT (`pa=true`) | privileged, audited |
 | Meta platforms | Inbound webhooks (`X-Hub-Signature-256`), outbound Graph API | verified per ADR-0013 |
 | Couriers / wallets / telephony | Outbound API, inbound webhooks (provider-specific signatures/tokens) | verified per provider; simulators in dev (ADR-0012) |
+| Payment providers (bKash, Stripe) | Outbound API for hosted sessions, refunds and payouts; inbound `Stripe-Signature` webhooks and unsigned bKash callbacks (pulled to verify) | rails follow the tenant's country pack; card data never reaches Sola (SAQ A); simulator by default, live gated (ADR-0021) |
 | Meta Marketing API | Outbound pulls of spend | read-only |
 | LLM provider | Outbound from sola-brain only; customer text is data, never instructions | optional; deterministic fallback (ADR-0011) |
 
@@ -78,7 +84,7 @@ flowchart LR
     pg[("PostgreSQL 17 + pgvector<br/>schema per module, forced RLS<br/>:55432")]
     nats[["NATS JetStream<br/>stream SOLA, subjects sola.><br/>:54222"]]
     redis[("Redis<br/>cache, rate limits<br/>:56379 (optional)")]
-    ext["External providers<br/>Meta, couriers, wallets,<br/>telephony, Meta Ads"]
+    ext["External providers<br/>Meta, couriers, wallets, payment processors,<br/>telephony, Meta Ads"]
     llm["LLM provider (optional)"]
 
     console -->|"HTTPS JSON /v1 (@sola/sdk)"| api
@@ -137,23 +143,24 @@ flowchart TB
         clock["clock (Asia/Dhaka helpers)"]
         telemetry["telemetry (Prometheus, slog)"]
         registry["module registry<br/>(topological init)"]
+        countrypack["countrypack<br/>(per-market defaults, payment rails)"]
         testkit["testkit (NewDB per package)"]
     end
 
     subgraph contracts["internal/contracts (ports + shared DTOs)"]
-        ports["Catalog · Inventory · Ledger · Invoicing · Orders ·<br/>Contacts · Risk · Links · Messenger · Vouchers<br/>+ OrderStatus, Channel, Line, Address, NormalizePhone"]
+        ports["Catalog · Inventory · Ledger · Invoicing · Orders ·<br/>Contacts · Risk · Links · Messenger · Vouchers ·<br/>Workspace · Payments · Billing<br/>+ OrderStatus, Channel, Line, Address, NormalizePhone"]
     end
 
     subgraph modules["internal/modules/{id}"]
-        m1["identity · ops"]
-        m2["books · stock · crm · sales"]
+        m1["identity · ops · billing"]
+        m2["books · stock · crm · sales · payments"]
         m3["closer · checkout · shield · live"]
         m4["pulse · try · play"]
     end
 
     subgraph integrations["internal/integrations/{kind}"]
         hub["integrations.Hub<br/>(simulator | live per tenant)"]
-        kinds["courier · wallet · telephony · channel · ads · brain"]
+        kinds["courier · wallet · telephony · channel · ads · brain · payment"]
     end
 
     mw --> routers --> modules
@@ -188,6 +195,8 @@ flowchart BT
     crm["crm"]
     sales["sales"]
     checkout["checkout"]
+    payments["payments<br/>(core)"]
+    billing["billing<br/>(platform)"]
     shield["shield"]
     closer["closer"]
     live["live"]
@@ -199,6 +208,8 @@ flowchart BT
     stock --> identity
     crm --> identity
     ops --> identity
+    payments --> identity
+    billing --> identity
     sales --> stock
     sales --> books
     sales --> crm
@@ -221,13 +232,15 @@ flowchart BT
 
 | Module | DependsOn | Provides ports | Main consumers of its ports/events |
 |---|---|---|---|
-| identity | — | `httpx.Authenticator` (JWT / API-key principals) | all (every request) |
+| identity | — | `httpx.Authenticator` (JWT / API-key principals); `Workspace` (tenant profile and country pack) | all (every request); payments, billing, checkout (`Workspace`) |
 | ops | identity | `httpx.ModuleChecker` (guard: maintenance → kill switch → tenant status → enablement); decorates the authenticator for maintenance mode | the router, every module's mutating port methods (`RefuseIfKilled`) |
 | books | identity | `Ledger`, `Invoicing` | no module calls them yet (consumers integrate through events); they are the stable interface when `books` is extracted (ADR-0002) |
 | stock | identity | `Catalog`, `Inventory` | sales, closer, live, play, pulse, try, checkout (`Catalog`); sales, closer, live (`Inventory`) |
 | crm | identity | `Contacts` | sales, closer, shield, play, live, books, pulse, try, checkout |
-| sales | stock, books, crm | `Orders` | checkout, shield, closer, live, pulse, crm, play |
+| sales | stock, books, crm | `Orders` | checkout, shield, closer, live, pulse, crm, play, payments |
 | checkout | sales | `Links` | closer, live, shield, try |
+| payments | identity | `Payments` (Flow B); the `payment` integration kind, shared with billing | checkout (pay-first orders), sales (refunds of returns), ops (provider state) |
+| billing | identity | `Billing` (subscription summary, entitlements) | ops (tenant billing, overview MRR) |
 | shield | sales, crm | `Risk` | sales (`Risk.Assess` at confirmation) |
 | closer | crm, stock, sales, checkout | `Messenger` | shield, live |
 | live | stock, sales, checkout, closer | — | — |
@@ -235,10 +248,11 @@ flowchart BT
 | try | stock | — | — (closer reaches its links through `Links`) |
 | play | crm | `Vouchers` | sales (price and redeem), closer (deliver the code in chat) |
 
-One valid topological order (the registration order in `internal/modules/all/all.go`): `identity → books → stock → crm → sales → checkout → shield →
-closer → live → pulse → try → play → ops`. Ports provided by modules that are **not** declared dependencies
-(e.g. shield using `contracts.Messenger` from closer, or `contracts.Links` from checkout) are resolved
-lazily at call time.
+One valid topological order (the registration order in `internal/modules/all/all.go`): `identity → books → stock → crm → sales → checkout → payments →
+shield → closer → live → pulse → try → play → ops → billing`. Ports provided by modules that are **not** declared dependencies
+(e.g. shield using `contracts.Messenger` from closer, `contracts.Links` from checkout, or checkout, sales and ops using `contracts.Payments`
+and `contracts.Billing`) are resolved lazily at call time. `payments` and `billing` declare only `identity`: they reach tenant data through
+`contracts.Workspace` and the orders they charge for through `contracts.Orders`, and they never import another module.
 
 ## 5. Cross-cutting mechanics (one-paragraph summaries)
 
@@ -519,6 +533,104 @@ scopes. As built (D-064, 2026-12-01) the `ops.kill_switch.*` events are *not* wh
 reads the switches from the database through a snapshot cache with a 5-second TTL, and a provider module's mutating port methods
 refuse with `module_killed`, which the relay and job queue treat as "paused" (retry after release, no dead letter). Procedure, verification and blast-radius notes: [`../runbooks/kill-switch.md`](../runbooks/kill-switch.md).
 
+### 6.5 Flow B: a shopper pays the merchant online (pay-first checkout, ADR-0021)
+
+Cash on delivery stays the default in Bangladesh and needs none of this. When a store offers an online method, the checkout page lists the
+choices its **country pack** allows (bKash in Bangladesh, card in every other country) and a payments provider that is enabled and ready.
+Sola is never a party to the money: it goes to the merchant's own bKash merchant account or Stripe connected account.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor S as Shopper
+    participant CK as checkout
+    participant SA as sales
+    participant PM as payments
+    participant PR as Provider (bKash or Stripe)
+    participant EV as outbox and NATS
+    participant BK as books
+    participant SH as shield
+
+    S->>CK: submit the checkout link with an online method
+    CK->>SA: create a draft order (priced by sales) and hold its stock
+    CK->>PM: CreatePayment for sales.order (amount comes from the order, idempotency key)
+    PM->>PR: hosted session on the merchant's own account (SAQ A)
+    PM-->>CK: next action: redirect URL (the TEST page in simulator mode)
+    CK-->>S: redirect to the provider page
+    S->>PR: pays (card data goes to Stripe only)
+    PR->>PM: Stripe-Signature webhook, or an unsigned bKash callback
+    PM->>PM: verify the signature before parsing, or treat the callback as a hint
+    PM->>PR: pull to verify (retrieve, bKash execute), amount and currency must match
+    PM->>EV: payments.payment.captured in the same transaction as the attempt
+    EV->>SA: record the payment on the order
+    EV->>CK: confirm the draft order and pin the stock hold
+    EV->>BK: Dr provider clearing, Cr customer advances
+    SA->>SH: order is confirmed and paid in full
+    SH->>SH: approve as PREPAID, no call and no advance fee
+    PR-->>S: redirect back to the order status page (a hint, never proof)
+```
+
+Invariants (tests: [`modules/payments.md`](modules/payments.md) §3 and §11, [`modules/checkout.md`](modules/checkout.md) §3.5): an attempt is paid only after a
+verified webhook or a server-side pull, never on the shopper's redirect; the amount comes from the order, never from the client; every provider call
+carries `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]` as its idempotency key; a failed or expired attempt releases the stock hold and offers a retry or
+cash on delivery; refunds, chargebacks and payouts reach books as events (§10.7), never as ledger writes by `payments`.
+
+### 6.6 Flow A: a merchant pays Sola (subscriptions, dunning, suspension)
+
+`billing` owns one subscription per workspace. The **rail follows the workspace's country pack**: a Bangladesh workspace is invoiced in BDT and pays each
+invoice by bKash into the team's bKash merchant account (`sola_managed`: Sola runs the reminders); any other workspace subscribes through Stripe Billing on the
+team's Stripe account (`provider_managed`: Stripe charges and retries, billing mirrors verified webhooks). Entity names appear only as the legal issuer on the
+invoice. Non-payment ends in the existing `tenant_suspended` path.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor O as Merchant owner
+    participant BL as billing
+    participant PR as Provider (bKash or Stripe)
+    participant PL as platform.tenants
+    participant EV as outbox and NATS
+
+    EV->>BL: identity.tenant.created starts the trial
+    O->>BL: choose a plan
+    alt Bangladesh pack (bKash, sola_managed)
+        BL->>BL: issue a gapless BDT invoice with a stable pay link
+        O->>PR: pay on the bKash page (pay link)
+        PR->>BL: unsigned return, the attempt is pulled and executed
+    else other packs (Stripe, provider_managed)
+        BL->>PR: create customer and subscription checkout
+        O->>PR: pay on Stripe-hosted Checkout
+        PR->>BL: signed webhook, the subscription is pulled and mirrored
+    end
+    BL->>PL: plan label updated on the tenant (its modules too when entitlements are enforced)
+    BL->>EV: billing.invoice.paid and billing.subscription.started
+    Note over BL,PR: next cycle: renewal invoice (bKash) or Stripe charge (card)
+    BL->>BL: sweep every hour, reminders on days 0, 3 and 7, then grace_days
+    BL->>PL: still unpaid after grace, status suspended (tenant_suspended)
+    O->>BL: pays the public pay link (works while suspended)
+    BL->>PL: lift a billing suspension, billing.subscription.reactivated
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> trialing: identity.tenant.created
+    trialing --> active: plan bought, or trial ends on the free plan
+    active --> active: renewal paid
+    active --> past_due: invoice unpaid one day after its due date
+    past_due --> grace: last reminder sent
+    grace --> suspended: grace_days elapsed
+    past_due --> active: payment
+    grace --> active: payment
+    suspended --> active: payment lifts the billing suspension
+    suspended --> grace: ops reactivation with extra days
+    active --> cancelled: cancel at period end
+    cancelled --> active: a plan is bought again
+```
+
+Rules that matter operationally: a payment ends dunning at any stage; a suspension made by an operator for another reason is never lifted by billing;
+flag `billing.suspend_on_nonpayment` off stops dunning at `grace`; `billing.enforce_entitlements` (off by default) makes the plan's modules the workspace's
+enabled modules. Details and tests: [`modules/billing.md`](modules/billing.md) §3 and §11; operator procedures: [`../runbooks/payments.md`](../runbooks/payments.md).
+
 ## 7. Deployment view
 
 ### 7.1 Development (laptop, docker compose)
@@ -626,11 +738,12 @@ architectural mechanism that serves each. Where the two ever disagree, PRD v2 wi
 | Data isolation | zero cross-tenant reads (RLS tests in CI) | ADR-0003 |
 | RPO / RTO | RPO ≤ 5 min (PITR), RTO ≤ 1 h; restore drill monthly | managed Postgres PITR |
 
-## 10. As built — Genesis v0.1 (2026-12-01)
+## 10. As built — Genesis v0.1 (2026-12-01), updated for v0.2 Payments (2026-12-02)
 
 Everything above is the architecture; this section records what actually exists in the repository today, derived from the
 module manifests (`go run ./cmd/sola modules --json` in `services/core`), the migrations, the integration registries and a
-running stack. Where an earlier section describes something that is not built, this section says so.
+running stack. Where an earlier section describes something that is not built, this section says so. §10.1 to §10.6 were written for Genesis v0.1 and
+updated on 2026-12-02 for the two modules and the integration kind that ADR-0021 added; §10.7 is the payments-specific as-built view.
 
 ### 10.1 What runs where
 
@@ -641,7 +754,7 @@ flowchart LR
         opsui["apps/ops :5174<br/>operations control plane"]
         checkout["apps/checkout :5175<br/>public mobile checkout, 3D / AR / play pages"]
     end
-    core["sola-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>13 modules, 127 tables"]
+    core["sola-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>15 modules, 142 tables"]
     brain["sola-brain :8090<br/>FastAPI, offline-capable NLU, replies,<br/>embeddings, voice scripts"]
     pg[("PostgreSQL 17 + pgvector :55432")]
     nats[["NATS JetStream :54222<br/>monitor :58222"]]
@@ -662,35 +775,38 @@ flowchart LR
 | sola-brain | `make brain-venv brain-run` | `GET :8090/healthz`, `GET /v1/info` | works with no network and no key: deterministic NLU, template replies and hash embeddings; Claude phrasing only with `ANTHROPIC_API_KEY` and a fact guardrail (ADR-0011) |
 | console, ops, checkout | `make web-install` then `make web-dev-console` / `web-dev-ops` / `web-dev-checkout` | the page | Vite proxies `/v1`, `/public`, `/hooks` (and `/ops`) to `:8080`; production builds with `make web-build` |
 
-### 10.2 The thirteen modules
+### 10.2 The fifteen modules
 
-`internal/modules/all/all.go` registers **13 modules**: the 12 documented in [`modules/`](modules/README.md) plus `identity`
-(platform tier, no module document yet). Counts are from the manifests.
+`internal/modules/all/all.go` registers **15 modules**: the 12 Genesis modules documented in [`modules/`](modules/README.md), `identity`
+(platform tier, no module document yet) and, since ADR-0021, `payments` (core tier, [document](modules/payments.md)) and `billing` (platform tier,
+[document](modules/billing.md)). Counts are from the manifests.
 
 | Module | Product | Tier | Ver | DependsOn | Perms | Settings | Flags | Actions | Publishes | Consumes |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---:|
 | `identity` | platform | platform | 0.1.0 | — | 9 | 3 | 1 | 3 | 6 | 0 |
-| `books` | books | core | 0.2.0 | identity | 7 | 36 | 2 | 5 | 10 | 13 |
+| `books` | books | core | 0.2.0 | identity | 7 | 37 | 2 | 5 | 10 | 18 |
 | `stock` | stock | core | 0.1.0 | identity | 5 | 13 | 3 | 7 | 13 | 6 |
 | `crm` | closer | core | 0.2.0 | identity | 5 | 9 | 2 | 4 | 9 | 8 |
-| `sales` | closer | core | 0.2.0 | stock, books, crm | 4 | 19 | 2 | 3 | 16 | 11 |
-| `checkout` | closer | suite | 0.2.0 | sales | 2 | 17 | 1 | 2 | 6 | 5 |
+| `sales` | closer | core | 0.2.0 | stock, books, crm | 4 | 19 | 2 | 3 | 16 | 14 |
+| `checkout` | closer | suite | 0.2.0 | sales | 2 | 19 | 1 | 2 | 6 | 9 |
+| `payments` | platform | core | 0.1.0 | identity | 3 | 8 | 4 | 5 | 11 | 0 |
 | `shield` | shield | suite | 0.2.1 | sales, crm | 6 | 66 | 4 | 9 | 19 | 9 |
 | `closer` | closer | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 35 | 4 | 5 | 10 | 10 |
 | `live` | live | suite | 0.2.0 | stock, sales, checkout, closer | 2 | 20 | 2 | 3 | 6 | 5 |
-| `pulse` | pulse | suite | 0.2.0 | sales, books | 2 | 22 | 2 | 3 | 4 | 24 |
+| `pulse` | pulse | suite | 0.2.0 | sales, books | 2 | 22 | 2 | 3 | 4 | 27 |
 | `try` | try | extension | 0.2.0 | stock | 3 | 20 | 2 | 2 | 4 | 4 |
 | `play` | play | extension | 0.2.0 | crm | 2 | 11 | 2 | 3 | 7 | 5 |
 | `ops` | platform | platform | 1.0.0 | identity | 21 | 24 | 3 | 5 | 13 | 0 |
-| **Total** | | | | | **72** | **295** | **30** | **54** | **123** | **100** |
+| `billing` | platform | platform | 0.1.0 | identity | 2 | 18 | 3 | 7 | 10 | 1 |
+| **Total** | | | | | **77** | **324** | **37** | **66** | **144** | **116** |
 
-*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 295 tunables,
-30 flags and 54 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
-counts once).*
+*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 324 tunables,
+37 flags and 66 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
+counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed.*
 
 ### 10.3 Ports: provided and consumed
 
-Ten business ports live in `internal/contracts` and two platform ports in `httpx`. A module resolves a port it does not
+Thirteen business ports live in `internal/contracts` (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021) and two platform ports in `httpx`. A module resolves a port it does not
 declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of failing start-up.
 
 | Port | Provided by | Consumed by |
@@ -698,12 +814,15 @@ declare as a dependency lazily (`ports.Get`), so a missing optional provider deg
 | `Catalog` | stock | sales, closer, live, checkout, play, pulse, try |
 | `Inventory` | stock | sales, closer, live |
 | `Contacts` | crm | sales, closer, shield, live, checkout, play, pulse, try, books |
-| `Orders` | sales | checkout, closer, shield, live, play, pulse, crm |
+| `Orders` | sales | checkout, closer, shield, live, play, pulse, crm, payments (amount validation, payment links) |
 | `Links` | checkout | closer, live, shield, try |
 | `Messenger` | closer | live, shield |
 | `Risk` | shield | sales |
 | `Vouchers` | play | sales, closer |
 | `Ledger`, `Invoicing` | books | books itself (no cross-module caller yet; other modules use events) |
+| `Workspace` | identity | payments, billing, checkout: the tenant's profile (country, currency, plan, status) and **country pack**, plus its owners, so no module reads `platform.tenants` |
+| `Payments` | payments | checkout (pay-first orders), sales (refunds of paid returns), ops (provider state per tenant); shield later (advance fees) |
+| `Billing` | billing | ops (a tenant's subscription and entitlements, MRR in the overview) |
 | `httpx.Authenticator` | identity (ops decorates it for maintenance mode) | the HTTP router |
 | `httpx.ModuleChecker` | ops (`Guard`) | the router: maintenance → kill switch → tenant status → module enablement; also `/public` and `/hooks` |
 
@@ -724,11 +843,16 @@ the tenant's credentials and fails with 422 `integration_not_configured` if one 
 | `channel` | yes (inbound webhook generator) | `messenger`, `instagram`, `whatsapp` via the Meta Graph API (signature verification per ADR-0013) | `httptest` fakes only |
 | `ads` | yes (+ a demo mode) | `meta` (Marketing API, read-only spend) | `httptest` fake only |
 | `brain` | local heuristic client | HTTP client to sola-brain `/v1/*` | integration tests against the FastAPI app |
+| `payment` *(ADR-0021)* | yes, one per provider name, mimicking that provider's capabilities; its hosted page is the checkout app's labelled **TEST page** `/pay/sim/<token>` and its webhooks are signed and delivered to `POST /hooks/<owner>/simulator` | `bkash` (wraps the wallet kind's tokenized-checkout client; unsigned callbacks, pull-to-verify), `stripe` (raw HTTPS, no SDK: Checkout Sessions, Billing, Connect Express, payouts and disputes, pinned `Stripe-Version`, `Stripe-Signature` verified before parsing) | `httptest` fakes of bKash and of Stripe's HTTP API with recorded request shapes and forged, expired, tampered and replayed webhook fixtures; **no run against Stripe test mode or the bKash sandbox is recorded** |
 
 No run against a real provider sandbox is recorded in the logbook; treat every live adapter as **unproven until a sandbox
 credential run** (roadmap, Next horizon). Credentials are tenant settings stored in `platform.module_settings`; ops masks them
-(BUG-0201) and `GET /ops/v1/integrations` shows presence only. A general payment-provider port for cards is proposed in
-[ADR-0021](../adr/0021-payment-providers.md); today `wallet` is bKash/Nagad-shaped.
+(BUG-0201) and `GET /ops/v1/integrations` shows presence only. The `payment` kind ([ADR-0021](../adr/0021-payment-providers.md), accepted
+2026-12-01) is the general payment-provider port for both money flows; the `wallet` kind stays for shield's bKash / Nagad advance fee until
+shield migrates to `payments` (staged plan, step 4). Payment credentials come in two layers: **merchant-owned** bKash credentials (tenant settings,
+Flow B) and the **team's platform accounts** (global, secret, ops-managed settings: the bKash merchant account held by patiHash and the Stripe account
+held by Lumetrix, which is also the Stripe Connect platform for Flow B). Live payment credentials are refused unless the adapter's `live_enabled`
+is set, which happens only when the module's `live_mode` flag is on **and** the setting `mode` is `live` (§10.7).
 
 ### 10.5 The ops control plane (`ops` + `apps/ops`)
 
@@ -746,6 +870,7 @@ operators hold only the `*.read` keys. Capabilities, all audited with before/aft
 | Audit and tenant data | audit log search; every operator read of tenant data is itself audited (`ops.tenant_data.viewed`) |
 | Knowledge base | `GET /ops/v1/kb` serves this `kb/` tree read-only with Mermaid rendering; files are opened through `os.Root`, so traversal (including percent-encoded, BUG-0130) and symlink escapes are rejected |
 | System | versions, uptime, postgres / nats / redis / brain status, counters |
+| Payments and billing *(ADR-0021)* | per tenant: subscription, entitlements and good standing (`GET /ops/v1/tenants/{tid}/billing`); each payment provider's country-pack availability, enablement, readiness, mode and **masked** credential presence (`GET /ops/v1/integrations?tenant_id=`); billing counts and MRR per currency in the overview; manifest actions `payments.*` and `billing.*` (dangerous ones need `confirm: true`); per-provider kill flags `payments.provider.<name>.enabled`; the team's platform credentials in the global settings layer |
 
 `apps/ops` renders all of it (overview, modules with settings / flags / actions / health / kill-switch panels, tenants with
 module enablement, events, jobs, audit, incidents, KB viewer, system). Details: [`modules/ops.md`](modules/ops.md),
@@ -756,9 +881,87 @@ module enablement, events, jobs, audit, incidents, KB viewer, system). Details: 
 | Gap | Where it matters | Tracking |
 |---|---|---|
 | Runtime pool still connects as an owner role and relies on `SET ROLE sola_app` | production deploy is **blocked** (D-066) | BUG-0015 |
-| No live-provider adapter has run against a real sandbox | every external flow | roadmap Next |
+| No live-provider adapter has run against a real sandbox, **including the Stripe and bKash `payment` adapters** | every external flow; payments live traffic is gated on it (ADR-0021) | roadmap Next, Payments track |
+| Counsel items of ADR-0021 (indirect tax per rail, revenue attribution across the two settlement accounts, bKash subscription terms, licensing, PCI, chargeback liability) are open | no live money on any rail | ADR-0021 More Information |
+| shield's advance fee still runs on the `wallet` kind, so bKash exists as two code paths | duplication until shield migrates to `payments` | ADR-0021 staged plan, step 4 |
+| Bangladesh shoppers cannot pay by card (deliberate); no BD card gateway adapter | a later founders' decision (T4) | ADR-0021 |
+| `payments.webhook_events` has no retention job; no auto-drafted incident when a provider's error rate crosses a threshold (ADR-0021 §10) | table growth; operators watch health and metrics | [`modules/payments.md`](modules/payments.md) §12 |
+| Suspended workspaces cannot open the console (they pay through the public pay link in their notices) | dunning UX | [`modules/billing.md`](modules/billing.md) §12 |
 | `identity` has no module document and its events carry a PII exception | KB completeness, event-catalog §2.5 | event-catalog §3.2 |
 | `identity.company.created` and `sales.quote.*` have subscribers but no publisher | dead subscriptions | event-catalog §4 |
 | `scripts/kb-lint` is not built; links, anchors and Mermaid are checked by hand (D-067) | KB drift | README §7 |
 | STT / TTS providers do not ship (`501 provider_not_configured`); voice calls use the telephony simulator and script generator only | shield voice flow | [`services/brain/README.md`](../../services/brain/README.md) |
 | HNSW index for embeddings deferred (sequential scan is fine at catalog size; D-066 forbids `CREATE INDEX CONCURRENTLY` in the runner) | stock search at scale | [`modules/stock.md`](modules/stock.md) §12 |
+
+### 10.7 Payments as built (v0.2 Payments, 2026-12-02)
+
+[ADR-0021](../adr/0021-payment-providers.md) is built end to end **in simulator mode and against HTTP fakes of the providers**; no live money can move
+(gates below). Two money flows, one provider port, rails chosen by the tenant's country pack:
+
+```mermaid
+flowchart LR
+    subgraph bd["Country pack BD (Bangladesh)"]
+        bdA["Flow A: merchant pays Sola<br/>BDT invoice, bKash pay link<br/>into the team's bKash merchant account"]
+        bdB["Flow B: shopper pays merchant<br/>the merchant's own bKash account<br/>cash on delivery stays the default"]
+    end
+    subgraph intl["Country pack INTL (every other country)"]
+        inA["Flow A: merchant pays Sola<br/>Stripe Billing on the<br/>team's Stripe account"]
+        inB["Flow B: shopper pays merchant<br/>Stripe Connect Express account<br/>Stripe-hosted Checkout, SAQ A"]
+    end
+    pack["internal/platform/countrypack<br/>via contracts.Workspace"]
+    billing["billing module<br/>plans, invoices, dunning"]
+    payments["payments module<br/>attempts, refunds, disputes, settlements"]
+    port["integration kind payment<br/>one Provider port, simulator by default"]
+    books["books<br/>clearing, fees, refunds, chargebacks"]
+    ops["ops control plane<br/>enablement, masked credentials, kill flags"]
+    pack --> billing
+    pack --> payments
+    billing --> port
+    payments --> port
+    port --> bdA
+    port --> bdB
+    port --> inA
+    port --> inB
+    payments -->|"payments.* events"| books
+    billing -->|"suspension through tenant_suspended"| ops
+    ops -.-> port
+```
+
+**Rails per country pack** (`internal/platform/countrypack`, version `2026.12.0`; a country without its own pack resolves to `INTL`):
+
+| Pack | Checkout methods (default first) | Flow B provider | Flow A rail, collection, currency | Legal issuer on invoices (a setting, counsel item 1) |
+|---|---|---|---|---|
+| `BD` | cash on delivery, bKash | `bkash`: the merchant's own bKash merchant account | `bkash`, `sola_managed` (invoice and pay link per cycle, Sola-run dunning), BDT | patiHash · SOLA team |
+| `INTL` (any other country) | card (Visa, Mastercard and other Stripe methods) | `stripe`: the merchant's own Stripe Connect connected account | `stripe`, `provider_managed` (Stripe charges and retries; billing mirrors verified webhooks), USD (AUD for an Australian workspace) | Lumetrix · SOLA team |
+
+A tenant can enable only the providers its pack offers (422 `provider_unavailable` otherwise); Bangladeshi shoppers are never offered a card.
+Adding a market is a pack literal plus, if needed, one adapter ([`countrypack.go`](../../services/core/internal/platform/countrypack/countrypack.go) lists the steps).
+
+**Adapters, live versus simulator.** Simulator mode (`SOLA_INTEGRATIONS_MODE=simulator`, the default everywhere) resolves every provider name to the
+`payment` simulator; a hub test asserts it never constructs a live Stripe or bKash client.
+
+| Adapter | Capabilities | Webhook authenticity | Idempotency | Verified how today |
+|---|---|---|---|---|
+| `simulator` (named `bkash`, `stripe` or anything else) | mimics the named provider; `Dispute`, `Payout`, `Renew`, `CompleteOnboarding`, `FailWith` for tests and demos | `X-Sola-Signature` HMAC, key derived from `SOLA_LINK_SECRET` | the same keys | contract tests per behaviour |
+| `bkash` | no auth / capture, no void, no recurring, partial refunds, no settlements API, **unsigned callbacks** (a hint; Sola executes and queries), BDT | none: pull-to-verify (D-057) | `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]` | `httptest` fake of the tokenized-checkout API |
+| `stripe` | Checkout Sessions, auth / capture, void, partial refunds, recurring (Billing), 3-D Secure on the hosted page, Connect Express onboarding, payouts and balance lines, disputes | `Stripe-Signature` (HMAC-SHA256 over `t.body`, 5-minute tolerance, comma-separated secrets for rotation) verified **before** parsing | `Idempotency-Key` on every POST | `httptest` fake of Stripe's HTTP API; **never run against Stripe test mode yet** |
+
+**Live is gated four times:** (1) `SOLA_INTEGRATIONS_MODE=live` builds live adapters at all (production only, ADR-0012); (2) the credential
+`mode` setting must say `live` (the default is `test`); (3) the flag `payments.live_mode` or `billing.live_mode` must be on (default **off**); (4) the adapter
+refuses live keys unless `live_enabled=true`, which the module sets only when (2) and (3) hold. Turning (3) on is a decision for after the ADR-0021
+counsel items and a recorded sandbox run for that rail.
+
+**Webhook endpoints** (all verify before parse, persist under the provider's event id, then pull the object): `POST /hooks/payments/stripe` (Stripe Connect events of
+the team's platform account; `stripe.connect_webhook_secret`), `/hooks/payments/bkash` (unsigned), `/hooks/payments/simulator`; `POST /hooks/billing/stripe`
+(Stripe Billing events; `stripe.webhook_secret`), `/hooks/billing/bkash`, `/hooks/billing/simulator`. The shopper's browser returns through
+`/public/v1/payments/return/{token}` and the merchant through `/public/v1/billing/return/{token}`; both pull before redirecting and the redirect is only a hint.
+
+**Posting to books** (ADR-0021 §9; accounts per the BD chart): a capture is Dr bKash merchant wallet `1150` or card processor clearing `1156` / Cr customer
+advances `2310` (or the order's open invoice); a refund pays an open credit note, else reverses the advance; a chargeback moves the money to payments held in
+disputes `1157` and, if lost, pays the capture back from it; a payout is Dr bank `1110` + Dr payment gateway fees `6310` / Cr clearing. Posting keys are
+`(payments, attempt:<id>:captured | refund:<id> | dispute:<id>:<step> | settlement:<id>)`, so every duplicate is a no-op ([`modules/books.md`](modules/books.md)).
+Sola's own subscription revenue is **not** booked in any tenant's books.
+
+**Where the demo data is.** `make seed` enables the pack default provider for "Dhaka Threads Ltd." (bKash, simulator mode, TEST badge), records historical
+attempts against the seeded prepaid orders and puts the workspace on the Growth plan, bKash rail, paid up with three paid invoices
+([root `README.md`](../../README.md) shows the demo flows; operator procedures are in [`../runbooks/payments.md`](../runbooks/payments.md)).

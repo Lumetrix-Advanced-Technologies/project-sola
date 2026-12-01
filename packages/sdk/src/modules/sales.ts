@@ -138,10 +138,15 @@ export interface Order {
   total_minor: number
   /** Advance fees / prepayments still held (never more than paid_minor). */
   advance_paid_minor: number
-  /** Money received minus money refunded (books outbound payments); never negative. */
+  /** Money received minus money refunded (books outbound payments, online refunds, lost chargebacks); never negative. */
   paid_minor: number
-  /** Cash to collect on delivery. */
+  /**
+   * What is still to be collected from the customer (cash on delivery while the order is open). 0 for refused,
+   * returned and cancelled orders (nothing will be collected) and, normally, for delivered ones (2026-12-01).
+   */
   due_minor: number
+  /** Money held that the outcome does not justify (paid on a refused / returned / cancelled order, or overpaid): owed back to the customer. */
+  refund_due_minor: number
   cod_collected_minor: number
   taxes: TaxSummary[]
   risk_score: number | null

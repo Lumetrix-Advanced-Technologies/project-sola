@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/platform/clock"
 	"github.com/patihash/sola/core/internal/platform/events"
 	"github.com/patihash/sola/core/internal/platform/qty"
@@ -67,7 +68,8 @@ func consumedEvents() []string {
 	out := append([]string(nil), orderEvents...)
 	return append(out, EvConversationStarted, EvConversationAttributed, EvConversationClosed,
 		EvLinkIssued, EvLinkOpened, EvLinkCompleted,
-		EvParcelBooked, EvParcelDelivered, EvParcelReturned, EvParcelSettled, EvAdvancePaid, EvAdvanceRefunded, EvStockMove)
+		EvParcelBooked, EvParcelDelivered, EvParcelReturned, EvParcelSettled, EvAdvancePaid, EvAdvanceRefunded, EvStockMove,
+		contracts.EventPaymentCaptured, contracts.EventPaymentRefunded, contracts.EventDisputeClosed)
 }
 
 // subscriptions are the durable consumers pulse__<name>. Every handler is idempotent and commutative
@@ -80,7 +82,59 @@ func (s *service) subscriptions() []events.Subscription {
 		{Name: "courier_costs", Types: []string{EvParcelBooked, EvParcelDelivered, EvParcelReturned, EvParcelSettled}, Handler: s.onParcel},
 		{Name: "advance_fees", Types: []string{EvAdvancePaid, EvAdvanceRefunded}, Handler: s.onAdvance},
 		{Name: "cogs_from_stock", Types: []string{EvStockMove}, Handler: s.onStockMove},
+		{Name: "online_payment_fees", Types: []string{contracts.EventPaymentCaptured, contracts.EventPaymentRefunded, contracts.EventDisputeClosed},
+			Handler: s.onOnlinePayment},
 	}
+}
+
+// onOnlinePayment keeps the online payments of an order (captured, refunded, lost chargebacks and the provider's fee)
+// so the order's gateway fee is the real one (ADR-0021).
+func (s *service) onOnlinePayment(ctx context.Context, e events.Event) error {
+	if e.Type == contracts.EventDisputeClosed {
+		var d contracts.DisputeEvent
+		if err := e.Decode(&d); err != nil {
+			return events.Permanent(fmt.Errorf("pulse: decode %s: %w", e.Type, err))
+		}
+		if d.RefType != "sales.order" || d.RefID == uuid.Nil || d.Outcome != "lost" || d.AttemptID == uuid.Nil {
+			return nil
+		}
+		return s.applyOnlineDispute(ctx, e, d.RefID, d)
+	}
+	var p contracts.PaymentEvent
+	if err := e.Decode(&p); err != nil {
+		return events.Permanent(fmt.Errorf("pulse: decode %s: %w", e.Type, err))
+	}
+	if p.RefType != "sales.order" || p.RefID == uuid.Nil || p.AttemptID == uuid.Nil {
+		return nil
+	}
+	f := onlineFact{Provider: p.Provider, Captured: p.AmountCaptured.Minor, Refunded: p.AmountRefunded.Minor}
+	if e.Type == contracts.EventPaymentCaptured && f.Captured == 0 {
+		f.Captured = p.Amount.Minor
+	}
+	if p.Fee != nil && strings.EqualFold(p.Fee.Currency, p.Amount.Currency) {
+		v := p.Fee.Minor
+		f.Fee = &v
+	}
+	return s.applyCostUpdate(ctx, e.TenantID, p.RefID, costUpdate{Online: map[string]onlineFact{p.AttemptID.String(): f}}, e.OccurredAt)
+}
+
+// applyOnlineDispute records a lost chargeback once: "lost" adds up per attempt, so the dispute id is remembered
+// (key "dispute:<id>") and a redelivery is ignored.
+func (s *service) applyOnlineDispute(ctx context.Context, e events.Event, orderID uuid.UUID, d contracts.DisputeEvent) error {
+	var seen bool
+	if err := s.d.DB.InTenantReadTx(ctx, e.TenantID, func(tx pgx.Tx) error {
+		c, ok, err := s.st.costs(ctx, tx, orderID)
+		if ok {
+			_, seen = c.Online["dispute:"+d.DisputeID.String()]
+		}
+		return err
+	}); err != nil || seen {
+		return err
+	}
+	return s.applyCostUpdate(ctx, e.TenantID, orderID, costUpdate{Online: map[string]onlineFact{
+		d.AttemptID.String():              {Provider: d.Provider, Lost: d.Amount.Minor},
+		"dispute:" + d.DisputeID.String(): {Provider: d.Provider},
+	}}, e.OccurredAt)
 }
 
 // --- sales.order.* ------------------------------------------------------------------------------

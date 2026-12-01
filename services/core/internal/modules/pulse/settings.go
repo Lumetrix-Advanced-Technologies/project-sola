@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/integrations/ads"
 	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/ports"
 )
 
 // Settings is the effective pulse configuration of a tenant (manifest defaults ⊕ global ⊕ tenant).
@@ -168,6 +171,9 @@ func loadSettings(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (Sett
 		return Settings{}, err
 	}
 	cfg.ReportingCurrency = strings.ToUpper(strings.TrimSpace(cfg.ReportingCurrency))
+	if cur := workspaceReportingCurrency(ctx, d, tenantID); cur != "" {
+		cfg.ReportingCurrency = cur
+	}
 	for i, id := range cfg.AdAccountIDs {
 		cfg.AdAccountIDs[i] = strings.TrimSpace(id)
 	}
@@ -182,6 +188,54 @@ func loadSettings(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (Sett
 	}
 	return cfg, nil
 }
+
+// The reporting currency follows the workspace (its country pack, through contracts.Workspace) unless an operator
+// set reporting_currency for the workspace or platform-wide: an Australian workspace's AUD orders are reported in
+// AUD instead of failing every order projection with fx_rate_missing (no AUD→BDT rate). The workspace currency is
+// cached per process for workspaceCurrencyTTL (a workspace's currency changes only through ops, rarely).
+const workspaceCurrencyTTL = 10 * time.Minute
+
+type cachedCurrency struct {
+	cur string
+	at  time.Time
+}
+
+var workspaceCurrencies sync.Map // tenant id → cachedCurrency
+
+func workspaceReportingCurrency(ctx context.Context, d *module.Deps, tenantID uuid.UUID) string {
+	if tenantID == uuid.Nil || d.Ports == nil {
+		return ""
+	}
+	for _, layer := range []*uuid.UUID{&tenantID, nil} {
+		l, err := d.Settings.Get(ctx, layer, ModuleID)
+		if err != nil {
+			return ""
+		}
+		if v, ok := l["reporting_currency"].(string); ok && strings.TrimSpace(v) != "" {
+			return "" // the operator's choice
+		}
+	}
+	now := d.Clock.Now()
+	if c, ok := workspaceCurrencies.Load(tenantID); ok && now.Sub(c.(cachedCurrency).at) < workspaceCurrencyTTL {
+		return c.(cachedCurrency).cur
+	}
+	ws, err := ports.Get[contracts.Workspace](d.Ports)
+	if err != nil {
+		return ""
+	}
+	p, err := ws.Profile(ctx, tenantID)
+	if err != nil {
+		return "" // identity unreachable: the configured default
+	}
+	cur := strings.ToUpper(strings.TrimSpace(p.Currency))
+	if !currencyCodeRe.MatchString(cur) {
+		cur = ""
+	}
+	workspaceCurrencies.Store(tenantID, cachedCurrency{cur: cur, at: now})
+	return cur
+}
+
+var currencyCodeRe = regexp.MustCompile(`^[A-Z]{3}$`)
 
 // adCredentials are the adapter credentials built from the settings.
 func (c Settings) adCredentials() map[string]string {

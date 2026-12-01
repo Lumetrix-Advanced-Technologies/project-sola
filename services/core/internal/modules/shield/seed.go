@@ -238,7 +238,7 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, cfg Setting
 	phone := s.phoneKey(e164)
 	placed := placedAt(o)
 	// --- SRS-2 as of the confirmation
-	in := ScoreInputs{Dl: dl, Rl: rl, AmountMinor: o.Totals.Due.Minor, Currency: orDefault(o.Currency, "BDT"), Prepaid: o.IsPrepaid()}
+	in := ScoreInputs{Dl: dl, Rl: rl, AmountMinor: dueAtConfirmation(o), Currency: orDefault(o.Currency, "BDT"), Prepaid: o.IsPrepaid()}
 	aq := AssessAddress(o.ShippingAddress, o.Notes, "")
 	in.Q = aq.Q
 	providers := map[string]any{}
@@ -341,7 +341,7 @@ func seedCallScript(cfg Settings, o contracts.OrderSnapshot) json.RawMessage {
 	}
 	turns := []string{
 		fmt.Sprintf("আসসালামু আলাইকুম। %s থেকে একটি স্বয়ংক্রিয় কল। আপনার অর্ডার %s নিশ্চিত করার জন্য কল করছি।", merchant, o.Number),
-		fmt.Sprintf("ডেলিভারির সময় আপনাকে %s পরিশোধ করতে হবে।", taka(o.Totals.Due.Minor, o.Currency)),
+		fmt.Sprintf("ডেলিভারির সময় আপনাকে %s পরিশোধ করতে হবে।", taka(dueAtConfirmation(o), o.Currency)),
 		"অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, ঠিকানা বদলাতে ৩ চাপুন।",
 	}
 	b, _ := json.Marshal(map[string]any{"language": "bn", "turns": turns})
@@ -564,7 +564,7 @@ func (s *service) seedParcel(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 		fee = 6000
 	}
 	sh := Shipment{ID: seedID(tenantID, "shipment", o.ID), OrderID: o.ID, Attempt: 1, Courier: name, MerchantRef: ref, TrackingCode: &tracking,
-		Status: ShipInTransit, CODAmountMinor: max(o.Totals.Due.Minor, 0), DeliveryFeeMinor: fee, ReturnFeeMinor: fee, Currency: orDefault(o.Currency, "BDT"),
+		Status: ShipInTransit, CODAmountMinor: dueAtConfirmation(o), DeliveryFeeMinor: fee, ReturnFeeMinor: fee, Currency: orDefault(o.Currency, "BDT"),
 		Source: "seed", BookedAt: booked, CreatedAt: booked, UpdatedAt: end,
 		Events: []ShipmentEvent{{Status: ShipBooked, CourierStatus: courier.StatusPending, At: booked, Source: "seed"},
 			{Status: ShipInTransit, CourierStatus: courier.StatusPickedUp, At: booked.Add(2 * time.Hour), Source: "seed"}}}
@@ -649,4 +649,11 @@ func (s *service) seedOwnReport(ctx context.Context, tenantID uuid.UUID, contact
 		return err
 	}
 	return nil
+}
+
+// dueAtConfirmation is what the courier was to collect when a (historical) order was confirmed: total − paid. The
+// snapshot's Totals.Due is 0 once an order is delivered, refused, returned or cancelled (sales, 2026-12-01), so the
+// seed, which rebuilds assessments and parcels of past orders, must not read it.
+func dueAtConfirmation(o contracts.OrderSnapshot) int64 {
+	return max(o.Totals.Total.Minor-o.Totals.Paid.Minor, 0)
 }

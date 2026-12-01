@@ -54,6 +54,28 @@ export interface Tenant {
   /** Not returned by GET /me today (ops owns plans); kept optional for older callers. */
   plan?: string
   status?: string
+  /** The workspace's country pack (ADR-0019 / ADR-0021): which payment screens to show. Never branch on `country`. */
+  pack: CountryPackSummary
+}
+
+/** A country pack as the console needs it (GET /me `tenant.pack`, added 2026-12-01). */
+export interface CountryPackSummary {
+  /** `BD` | `INTL` */
+  code: string
+  name: string
+  version: string
+  /** Checkout methods the market offers, default first: BD `cod`, `bkash`; elsewhere `card`. */
+  checkout_methods: string[]
+  default_checkout_method: string
+  /** Payment providers merchants may enable (sola payments), default first: BD `bkash`; elsewhere `stripe`. */
+  checkout_payment_providers: string[]
+  default_checkout_provider: string
+  cash_on_delivery: boolean
+  /** Shoppers can pay by card (never in Bangladesh at launch, ADR-0021 §7). */
+  cards_at_checkout: boolean
+  /** How the workspace pays Sola (Flow A): `bkash` (invoice + pay link) | `stripe` (Stripe Billing). */
+  billing_rail: string
+  billing_currency: string
 }
 
 /** A module as the console sees it: enabled for this workspace (and not killed). */

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/audit"
 	"github.com/patihash/sola/core/internal/platform/clock"
@@ -21,6 +23,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/ids"
 	"github.com/patihash/sola/core/internal/platform/jobs"
 	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/ports"
 )
 
 // service holds the books use-cases. Every method that touches tenant data runs in d.DB.InTenantTx, which
@@ -37,6 +40,8 @@ type service struct {
 	mu          sync.Mutex
 	integrity   map[uuid.UUID]integritySummary // last nightly result per tenant (Health)
 	provisioned sync.Map                       // tenant → struct{} (company exists; skips a lookup)
+	// paymentsChart: companies whose chart has the online payments accounts (ensurePaymentsAccounts ran)
+	paymentsChart sync.Map
 }
 
 type integritySummary struct {
@@ -179,6 +184,48 @@ func (s *service) company(ctx context.Context, tx pgx.Tx, tid, companyID uuid.UU
 	return s.provision(ctx, tx, tid, uuid.Nil, "Main company", st)
 }
 
+// workspaceDefaults is the base currency and country a new books company takes: the workspace's own (its country
+// pack, through contracts.Workspace) — an Australian workspace keeps its books in AUD instead of seeing every
+// posting refused as a foreign-currency one (multi_currency_disabled) — unless an operator chose base_currency for
+// the workspace or platform-wide, or the identity company event named the currency. Bangladesh (BDT) when identity
+// cannot be reached.
+func (s *service) workspaceDefaults(ctx context.Context, tid uuid.UUID, st Settings) (Settings, string) {
+	country := "BD"
+	ws, err := ports.Get[contracts.Workspace](s.d.Ports)
+	if err != nil {
+		return st, country
+	}
+	p, err := ws.Profile(ctx, tid)
+	if err != nil {
+		s.d.Log.Warn("books: workspace profile unavailable; provisioning with the default base currency", "tenant_id", tid, "err", err)
+		return st, country
+	}
+	if c := strings.ToUpper(strings.TrimSpace(p.Country)); len(c) == 2 {
+		country = c
+	}
+	if st.baseCurrencySet || s.baseCurrencyChosen(ctx, tid) {
+		return st, country
+	}
+	if cur := strings.ToUpper(strings.TrimSpace(p.Currency)); currencyRe.MatchString(cur) {
+		st.BaseCurrency = cur
+	}
+	return st, country
+}
+
+// baseCurrencyChosen reports whether an operator set books.base_currency for the tenant or platform-wide.
+func (s *service) baseCurrencyChosen(ctx context.Context, tid uuid.UUID) bool {
+	for _, layer := range []*uuid.UUID{&tid, nil} {
+		l, err := s.d.Settings.Get(ctx, layer, ModuleID)
+		if err != nil {
+			return true // cannot tell: keep the configured value
+		}
+		if v, ok := l["base_currency"].(string); ok && v != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // provision creates (idempotently) a company and its BD chart of accounts, taxes, journals and current fiscal
 // year periods. A concurrent provisioning of the default company is absorbed by ON CONFLICT.
 func (s *service) provision(ctx context.Context, tx pgx.Tx, tid, companyID uuid.UUID, name string, st Settings) (Company, error) {
@@ -190,7 +237,8 @@ func (s *service) provision(ctx context.Context, tx pgx.Tx, tid, companyID uuid.
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM books.companies WHERE is_default)`).Scan(&hasDefault); err != nil {
 		return Company{}, err
 	}
-	c := Company{ID: companyID, Name: name, Country: "BD", BaseCurrency: st.BaseCurrency, FiscalYearStartMonth: st.FiscalYearStartMonth,
+	st, country := s.workspaceDefaults(ctx, tid, st)
+	c := Company{ID: companyID, Name: name, Country: country, BaseCurrency: st.BaseCurrency, FiscalYearStartMonth: st.FiscalYearStartMonth,
 		IsDefault: !hasDefault}
 	if _, err := insertCompany(ctx, tx, tid, c, now); err != nil {
 		return Company{}, err

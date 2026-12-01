@@ -9,9 +9,10 @@ page is the practical guide.
 cmd/sola-core/            HTTP API + workers   (--role=all|api|worker, --migrate)
 cmd/sola/                 CLI: migrate up|status · seed · modules [--json] · outbox status · jobs list
 internal/platform/        app, config, db, httpx, auth, rbac, tenancy, events, jobs, settings, flags,
-                          audit, cache, money, qty, ids, clock, telemetry, ports, module, migrate, seed, testkit
+                          audit, cache, money, qty, ids, clock, telemetry, ports, module, migrate, seed,
+                          countrypack (per-market defaults and payment rails, ADR-0019/0021), testkit
 internal/contracts/       cross-module ports + shared DTOs (each file names its owner)
-internal/integrations/    courier · wallet · telephony · channel · ads · brain (interface + simulator + hub)
+internal/integrations/    courier · wallet · telephony · channel · ads · brain · payment (interface + simulator + hub)
 internal/modules/<id>/    one directory per module;  internal/modules/all/all.go registers them
 ```
 
@@ -250,6 +251,21 @@ id, err := ledger.Post(ctx, tenantID, contracts.JournalEntryInput{ /* ... */ })
 
 Feature flags: `s.d.Flags.Enabled(ctx, tenantID, "notes.markdown")`. Integrations:
 `p, err := s.d.Integr.Courier("steadfast", creds)` (simulator unless `SOLA_INTEGRATIONS_MODE=live`).
+
+Markets and payments ([ADR-0021](../../kb/adr/0021-payment-providers.md)): never branch on a country code. Ask
+identity for the tenant's profile and use its country pack:
+
+```go
+ws, _ := ports.Get[contracts.Workspace](s.d.Ports)
+prof, err := ws.Profile(ctx, tenantID)                 // Country, Currency, Timezone, Plan, Status, Pack
+name := prof.Pack.DefaultCheckoutProvider()             // "bkash" in BD, "stripe" elsewhere
+p, err := s.d.Integr.Payment(name, creds)               // kind payment; simulator unless live
+if !p.Capabilities().Recurring { /* degrade: pay link per cycle */ }
+key, _ := payment.IdempotencyKey(tenantID, payment.PurposeOrderPrepayment, ref, attempt, "")
+```
+
+Payment adapters verify webhooks before parsing (`ParseWebhook`); unsigned providers (bKash) return a hint and
+you pull (`Retrieve` / `Capture`, D-057). A payment is never accepted on a client redirect.
 Money: `money.Amount{Minor, Currency}` — `Add`/`Sub` fail on currency mismatch, `Percent(1500)` = 15 % with
 banker's rounding, `Format()` = `৳1,23,456.78`. Phones: `contracts.NormalizePhone` → E.164;
 cross-tenant keys use `contracts.PhoneHMAC(d.Config.PIIPepper, e164)`.
@@ -346,6 +362,11 @@ func TestCreateNote(t *testing.T) {
   `testkit.InitModules(t, deps)`, `testkit.DrainOutbox(t, deps)`, `testkit.RunJobs(t, deps)`.
 - Integration simulators: `sim, _ := courier.AsSimulator(p)` then inspect `sim.Parcels()`;
   telephony outcomes depend on the callee's last digit (see `integrations/telephony/simulator.go`).
+- Payment simulators: `sim, _ := payment.AsSimulator(p)`, then drive the hosted TEST page with
+  `sim.Complete(ctx, token, payment.OutcomeApprove)`, and `sim.Renew`, `sim.Dispute`, `sim.Payout`,
+  `sim.CompleteOnboarding`, `sim.FailWith`. Webhooks are recorded (`sim.Deliveries()`) unless you route them:
+  `env.Deps.Integr.SetPaymentDeliverer(fn)` (e.g. into `env.Handler` with an httptest recorder) — the running
+  server posts them to `/hooks/<owner>/simulator` on itself.
 - Tokens: `env.Token(t, roles...)` (synthetic user; default owner), `env.PlatformAdminToken(t)`.
   With `identity` registered, log in for real via `/public/v1/identity/auth/login` after `seed.Run`.
 - A complete working reference module lives in `internal/platform/testkit/testmod` (with its tests in
@@ -360,6 +381,9 @@ func TestCreateNote(t *testing.T) {
 - [ ] Handlers use `httpx.Require`; errors are `apperr` values with stable snake_case codes.
 - [ ] Event payloads documented in `kb/architecture/event-catalog.md`; module doc in `kb/architecture/modules/<id>.md`.
 - [ ] `go vet ./...`, `gofmt`, `make test` green; bugs found go to `kb/logbook/bugs.md`.
+- [ ] A new **payment** adapter (ADR-0021) lists its capabilities, signature scheme, idempotency header,
+      settlement report format and the country packs that offer it, and ships a fake-server test suite plus
+      forged / expired / replayed webhook tests; live credentials stay gated by `live_enabled`.
 
 ## Platform notes
 

@@ -196,7 +196,7 @@ func settingsDefaults() map[string]any {
 		"wallet_providers_offered":      []any{"bkash", "nagad"},
 		"advance_message":               "",
 		"send_advance_link":             true,
-		"collect_prepayment":            true,
+		"collect_prepayment":            false, // ADR-0021: payments owns online prepayment (pay-first checkout); legacy wallet path opt-in
 
 		"voice_max_attempts":           3,
 		"voice_retry_interval_minutes": 30,
@@ -301,7 +301,7 @@ var settingsSchema = map[string]any{
 		"wallet_providers_offered": map[string]any{"type": "array", "uniqueItems": true, "minItems": 1,
 			"items": map[string]any{"type": "string", "enum": anySlice(walletProviders)}, "description": "Wallets the customer may choose on the payment page."},
 		"collect_prepayment": map[string]any{"type": "boolean",
-			"description": "When the customer chose to pay by wallet (the order's payment_method is prepaid) and money is still due, request the full amount through the advance-fee flow before the order can ship, whatever the risk score. Off: such orders are scored like COD and the courier collects what is due."},
+			"description": "LEGACY wallet prepayment (off by default since online payments, ADR-0021, collect prepayments before the order is confirmed): when the customer chose to pay by wallet (the order's payment_method is prepaid) and money is still due, request the full amount through the advance-fee flow before the order can ship, whatever the risk score. Turn on together with checkout's legacy_wallet_methods. Off: such orders are scored like COD and the courier collects what is due. An order confirmed already fully paid is approved as PREPAID either way."},
 		"send_advance_link": map[string]any{"type": "boolean",
 			"description": "Send the advance-fee payment link to the customer through sola closer (contracts.Messenger). Turn off if another flow sends it."},
 		"advance_message": map[string]any{"type": "string", "maxLength": 500,

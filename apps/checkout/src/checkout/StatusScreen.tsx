@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Ban, Check, CircleCheck, Hourglass, PackageCheck, PhoneCall, RotateCcw, Truck, Wallet } from 'lucide-react'
 import { CopyButton, Skeleton, cn } from '@sola/ui'
 import { useSolaQuery } from '@sola/sdk/react'
@@ -8,7 +8,10 @@ import { Shell, type Merchant } from '../components/Shell'
 import { DeadLink, LoadError, isDeadLink } from '../components/States'
 import { useDocTitle } from '../lib/hooks'
 import { fmtFor, type Lang } from '../lib/lang'
+import { openIssuedLink } from '../lib/navigate'
 import { AdvancePay } from './AdvancePay'
+import { OnlinePay } from './OnlinePay'
+import { failureKeyOf, methodOfProvider, onlineViewOf, paymentReturnOf, withoutPaymentReturn, type PaymentReturn } from './online'
 import { useStatusCopy, type FullCopy } from './statusCopy'
 import { paymentReturn, pollDelay, progressOf } from './status'
 
@@ -36,19 +39,54 @@ function useReturnMarker() {
   return marker
 }
 
+/** How long a payments return marker holds the pay button back while the order catches up (webhook / pull lag). */
+const BACK_FRESH_MS = 45_000
+
+/**
+ * Read and clear sola payments' `?status=&payment_attempt=` return marker once per page load. It stays "fresh"
+ * for BACK_FRESH_MS: long enough for the verified event to move the order, short enough that a lost event never
+ * hides the pay button for good.
+ */
+function usePaymentsReturn(): { back: PaymentReturn | null; fresh: boolean } {
+  const [back] = useState(() => paymentReturnOf(window.location.search))
+  const [fresh, setFresh] = useState(back !== null)
+  useEffect(() => {
+    if (!back) return
+    history.replaceState(history.state, '', withoutPaymentReturn(window.location.href))
+    const id = window.setTimeout(() => setFresh(false), BACK_FRESH_MS)
+    return () => window.clearTimeout(id)
+  }, [back])
+  return { back, fresh }
+}
+
 export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmit }: Props) {
   const t = useStatusCopy(lang)
   const f = fmtFor(lang)
   const marker = useReturnMarker()
+  const { back, fresh } = usePaymentsReturn()
+  const [mountedAt] = useState(() => Date.now())
   const q = useSolaQuery(checkoutKeys.status(token), (c, { signal }) => checkout.orderStatus(c, token, { signal }), {
     initialData: initial,
-    initialDataUpdatedAt: initial ? Date.now() : undefined,
+    initialDataUpdatedAt: initial ? mountedAt : undefined,
     staleTime: initial ? 3_000 : 0,
-    refetchInterval: (query) => pollDelay(query.state.data),
+    // Back from the payment page and the order has not moved yet: look again every 2 s.
+    refetchInterval: (query) => (fresh && query.state.data?.next_action.type === 'pay_online' ? 2_000 : pollDelay(query.state.data)),
     retry: (n, e) => !(e.status >= 400 && e.status < 500) && n < 2,
   })
 
+  // A pay-first order was just placed: go straight to the payment page (this screen stays as the fallback).
+  const sentToPay = useRef(false)
+  useEffect(() => {
+    const na = fromSubmit?.next_action
+    if (sentToPay.current || na?.type !== 'pay_online' || !na.payment_url) return
+    sentToPay.current = true
+    openIssuedLink(na.payment_url)
+  }, [fromSubmit])
+
   const s = q.data
+  // Before any early return: a hook called only on some renders breaks React's hook order (error → data).
+  const docNumber = s?.order_number ?? fromSubmit?.order_number ?? ''
+  useDocTitle(docNumber ? `${merchant?.name ? `${merchant.name}: ` : ''}${t.orderNo} ${docNumber}` : null)
   if (!s && isDeadLink(q.error)) {
     return (
       <Shell merchant={merchant} lang={lang} onLang={onLang}>
@@ -72,9 +110,24 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
   const copy = t.stage[stage] ?? t.stage.received!
   const callWaiting = action?.type === 'await_call'
   const payWaiting = action?.type === 'pay_advance' && action.payment_url
-  const headline = payWaiting ? t.payTitle : callWaiting ? t.callTitle : copy.title
-  useDocTitle(orderNumber ? `${merchant?.name ? `${merchant.name}: ` : ''}${t.orderNo} ${orderNumber}` : null)
-  const subline = payWaiting ? t.payText : callWaiting ? t.callText : copy.text
+  const payment = s?.payment ?? fromSubmit?.payment
+  const online = onlineViewOf({ next_action: action ?? { type: 'none' }, payment }, action, back, fresh)
+  const o = t.online
+  const onlineHead =
+    online === 'pay'
+      ? { title: o.payTitle, text: o.payText }
+      : online === 'checking'
+        ? { title: o.checkingTitle, text: o.checkingText }
+        : online === 'paid'
+          ? { title: o.paidTitle, text: o.paidText }
+          : online === 'review'
+            ? { title: o.reviewTitle, text: o.reviewText }
+            : online === 'failed'
+              ? { title: o.failedTitle, text: o.failed[failureKeyOf(action?.failure_code ?? payment?.failure_code)] ?? o.failed.generic ?? '' }
+              : null
+  const headline = onlineHead ? onlineHead.title : payWaiting ? t.payTitle : callWaiting ? t.callTitle : copy.title
+  const subline = onlineHead ? onlineHead.text : payWaiting ? t.payText : callWaiting ? t.callText : copy.text
+  const paidOnlineKey = methodOfProvider(payment?.provider, payment?.method)
 
   return (
     <Shell merchant={merchant} lang={lang} onLang={onLang}>
@@ -85,7 +138,7 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
         </p>
 
         <div className="mt-5 flex items-start gap-4" aria-live="polite">
-          <StageMark stage={stage} waiting={callWaiting ? 'call' : payWaiting ? 'pay' : null} />
+          <StageMark stage={stage} waiting={online === 'paid' || online === 'review' ? 'paid' : online === 'checking' ? 'check' : online ? 'pay' : callWaiting ? 'call' : payWaiting ? 'pay' : null} />
           <div className="min-w-0 pt-0.5">
             <h1 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.015em] text-fg">{headline}</h1>
             <p className="mt-1.5 text-fg-muted">{subline}</p>
@@ -98,7 +151,11 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
           </p>
         ) : null}
 
-        <Stepper t={t} stage={stage} />
+        {online && online !== 'checking' ? null : <Stepper t={t} stage={stage} />}
+
+        {online ? <OnlinePay token={token} view={online} action={action} payment={payment} currency={totals?.currency} lang={lang} /> : null}
+
+        {online && online !== 'checking' ? <Stepper t={t} stage={stage} /> : null}
 
         {payWaiting && action?.payment_url ? (
           <section className="mt-8 rounded-xl border border-line bg-surface p-5" aria-label={t.payTitle}>
@@ -184,9 +241,17 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
               ) : null}
             </dl>
           ) : null}
-          {s?.payment_method ? (
+          {payment && (payment.state === 'paid' || payment.state === 'needs_review') ? (
             <p className="mt-3 text-xs text-fg-subtle">
-              {t.paymentMethod}: {t.wallet[s.payment_method] ?? s.payment_method}
+              {t.paymentMethod}: {o.paidOnline[paidOnlineKey === 'bkash' || paidOnlineKey === 'card' ? paidOnlineKey : 'other']}
+            </p>
+          ) : payment && (payment.state === 'awaiting_payment' || payment.state === 'failed') ? (
+            <p className="mt-3 text-xs text-fg-subtle">
+              {t.paymentMethod}: {o.payingOnline[paidOnlineKey === 'bkash' || paidOnlineKey === 'card' ? paidOnlineKey : 'other']}
+            </p>
+          ) : s?.payment_method ? (
+            <p className="mt-3 text-xs text-fg-subtle">
+              {t.paymentMethod}: {t.wallet[s.payment_method] ?? t.wallet[paidOnlineKey] ?? s.payment_method}
             </p>
           ) : null}
         </Block>
@@ -206,12 +271,16 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
   )
 }
 
-function StageMark({ stage, waiting }: { stage: CustomerStage; waiting: 'call' | 'pay' | null }) {
+function StageMark({ stage, waiting }: { stage: CustomerStage; waiting: 'call' | 'pay' | 'check' | 'paid' | null }) {
   const icon =
     waiting === 'call' ? (
       <PhoneCall />
     ) : waiting === 'pay' ? (
       <Wallet />
+    ) : waiting === 'check' ? (
+      <Hourglass />
+    ) : waiting === 'paid' ? (
+      <CircleCheck />
     ) : stage === 'delivered' ? (
       <CircleCheck />
     ) : stage === 'shipped' ? (
@@ -227,14 +296,14 @@ function StageMark({ stage, waiting }: { stage: CustomerStage; waiting: 'call' |
     ) : (
       <Hourglass />
     )
-  const final = stage === 'delivered'
+  const final = stage === 'delivered' || waiting === 'paid'
   const off = stage === 'cancelled' || stage === 'returned'
   return (
     <span
       aria-hidden="true"
       className={cn(
         'flex size-14 shrink-0 items-center justify-center rounded-full [&_svg]:size-6',
-        off ? 'bg-surface-2 text-fg-muted' : final ? 'bg-ok/12 text-ok' : waiting ? 'bg-accent text-ink' : 'bg-inverse text-on-inverse',
+        off ? 'bg-surface-2 text-fg-muted' : final ? 'bg-ok/12 text-ok' : waiting === 'check' ? 'bg-surface-2 text-fg' : waiting ? 'bg-accent text-ink' : 'bg-inverse text-on-inverse',
       )}
     >
       {icon}

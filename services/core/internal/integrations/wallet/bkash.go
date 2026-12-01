@@ -209,7 +209,7 @@ func (b *bkash) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
 		TransactionStatus string `json:"transactionStatus"`
 		StatusMessage     string `json:"statusMessage"`
 	}
-	in := map[string]string{"paymentID": req.PaymentID, "trxID": p.TrxID, "amount": amountString(req.AmountMinor), "sku": "advance", "reason": req.Reason}
+	in := map[string]string{"paymentID": req.PaymentID, "trxID": p.TrxID, "amount": amountString(req.AmountMinor), "sku": orDefault(req.SKU, "advance"), "reason": req.Reason}
 	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/payment/refund", hdr, in, &out); err != nil {
 		return Refund{}, err
 	}

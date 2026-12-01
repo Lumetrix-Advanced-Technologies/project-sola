@@ -1,6 +1,6 @@
 # Sola — Security architecture and threat model
 
-> Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18
+> Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18 · Payment rails added 2026-12-02 (§4.2, §6.1, §7, §12, §13; ADR-0021)
 > Binding rules are in the contract (§5 PII, §10 auth, §13 security bar) and ADR-0003, 0010, 0013, 0018;
 > this document explains them, adds the threat model and sets the defaults module teams implement.
 > Target standard: OWASP ASVS Level 2 (PRD v2 §8.3).
@@ -256,8 +256,11 @@ message/comment id, persist, enqueue, `200` (target p99 ≤ 500 ms).
 |---|---|---|
 | Wallets (bKash tokenized checkout, Nagad) | Callback/redirect parameters are **not** trusted | **Pull-to-verify**: on callback, call the provider's execute/query API server-side; accept only if status is completed **and** amount, currency and our merchant reference match; record the wallet `trxID` with a unique constraint so one transaction can never pay two orders. Never act on the client redirect alone (fraud-scoring.md §10, wallet package doc). |
 | Couriers (Steadfast, Pathao, RedX) | Provider's documented mechanism (shared secret/token or signature) where offered, verified in constant time | Status changes that move money or stock (`delivered`, `returned`, settlement) are confirmed with `Track`/settlement APIs before posting if the webhook is not cryptographically signed (D-057). |
-| Telephony gateway (generic HTTP) | `X-Sola-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` required from gateways we integrate; reject if `|now − t| > 300 s` | Call outcomes only advance the verification state machine; replays are de-duplicated by call id. |
+| Telephony gateway (generic HTTP) | `X-Sola-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` required from gateways we integrate; reject if `abs(now − t) > 300 s` | Call outcomes only advance the verification state machine; replays are de-duplicated by call id. |
 | Simulators (dev/test) | `X-Sola-Signature` = HMAC-SHA256 hex of the raw body (optional `sha256=` prefix) with the dev webhook secret (`ikit.SignHex` / `ikit.VerifyHex`) | Exercises the same verification path in every E2E test (ADR-0012 rule 4). |
+| Payment processors, `payment` kind (Stripe) — `/hooks/payments/stripe`, `/hooks/billing/stripe` | `Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` verified on the **raw body before any parsing** (constant time, any `v1` may match, comma-separated secrets for rotation, `abs(now − t) ≤ 300 s`) | Forged, tampered, unsigned and expired bodies → 401 and no state change; the provider's event id is stored under a **global unique** `(provider, event_id)` so a replay inside the window is acknowledged and dropped; the tenant is resolved from the event's connected `account` through a `SECURITY DEFINER` function, never from metadata a merchant can edit; the object is then **pulled** from the provider and amount, currency and reference must match. |
+| Payment processors (bKash, `payment` kind) — `/hooks/payments/bkash`, `/hooks/billing/bkash` | none offered by bKash | Same as wallets: the body is a **hint** that routes by `paymentID`; Sola executes and queries and accepts only a matching, completed payment (D-057). A client redirect never changes payment state. |
+| Payment simulators (dev, test, staging) | `X-Sola-Signature` with a key derived from `SOLA_LINK_SECRET` | Endpoints answer 404 outside simulator mode. |
 
 General rules: per-tenant secrets where the provider supports them; base URLs from configuration only
 (prevents SSRF); provider event ids recorded with a unique constraint (idempotency); handlers tolerate
@@ -315,7 +318,8 @@ Binding in ADR-0010 and contract §5:
 | Chat messages, voice notes, call recordings | `closer.messages`, object storage (tenant-prefixed) | RLS / bucket policies; retention below |
 | Phone pseudonym + outcomes | `shield.network_*` | HMAC key outside DB; k-threshold; no names/addresses |
 | Merchant users (email, name) | identity tables | RLS where tenant-scoped; argon2id passwords |
-| Payment references (wallet `trxID`) | books/shield tables | RLS; no card data ever (PCI out of scope) |
+| Payment references (wallet `trxID`, provider payment ids) | books, shield, `payments.attempts`, `billing.invoices` | RLS; **no card data ever** (PCI **SAQ A** target, ADR-0021): card entry happens on Stripe-hosted pages, Sola stores provider ids and, for display, brand, last four and expiry only; card-like numbers are redacted from free text and logs of the payments module and refused in paths and queries (400 `card_data_rejected`) |
+| Payer details at payment time | sent to the provider only (prefill); **not stored** by `payments` | no name, phone or e-mail in `payments.*` tables or events; webhook bodies are kept as a SHA-256 digest, not as payloads |
 
 ### 6.2 Minimisation and purpose
 
@@ -362,9 +366,10 @@ never cross a country pack's border without that pack's rules.
 |---|---|---|
 | `SOLA_JWT_SECRET` | secret manager → env | `kid`-based dual validation, 90 days |
 | `SOLA_PII_PEPPER` | secret manager → env | on compromise or yearly, via `pepper_version` (ADR-0010) |
-| `SOLA_LINK_SECRET` | secret manager → env | `kid`-based, 90 days |
+| `SOLA_LINK_SECRET` | secret manager → env | `kid`-based, 90 days (designed; **payments and billing links** — payment return links, invoice pay and return links, simulator tokens — derive their keys from this one secret with no `kid` overlap yet, so changing it invalidates them: rotate as a planned change, [`payments.md`](../runbooks/payments.md) §6) |
 | `SOLA_BRAIN_API_KEY`, `ANTHROPIC_API_KEY` | secret manager → env (brain) | 90 days / provider policy |
-| Provider credentials (Meta app secret, courier/wallet keys) | per-tenant module settings marked secret, encrypted at rest by the settings store | on merchant request or compromise |
+| Provider credentials (Meta app secret, courier/wallet keys, merchants' own bKash credentials) | per-tenant module settings marked secret, encrypted at rest by the settings store | on merchant request or compromise |
+| **The team's platform payment credentials** (Stripe secret key and webhook secrets on the Lumetrix account; the bKash merchant account on the patiHash account) | **global** module settings of `payments` and `billing`, secret, ops-managed, masked, never visible to a merchant (`payments` ignores a tenant override of `stripe.*`) | Stripe: roll the endpoint secret with an overlap window and write `whsec_new,whsec_old`; roll the API key; every change is audited; a compromise is an incident, SEV2 at least (revoke at Stripe first; [`payments.md`](../runbooks/payments.md) §6) |
 | DB, NATS, Redis credentials | secret manager | 90 days |
 
 Rules: never in Git (secret scanning covers the repo and `kb/`), never in logs, never in events or job
@@ -465,6 +470,8 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | Cross-tenant read/write impossible | `testkit` leak tests per module | each module |
 | Runtime role non-superuser, non-owner (current_user and session_user) | startup check in prod + test | Platform |
 | Webhook signatures (valid, tampered, missing, wrong prefix) | closer/live/shield handler tests | module teams |
+| Payment webhooks (Stripe valid, forged, tampered, unsigned, expired, replayed, rotated secret; bKash forged hint pulled, not trusted; simulator) | `integrations/payment` tests, `payments` and `billing` integration tests against an `httptest` fake Stripe | Payments, Billing |
+| No card data in any app; card-like values dropped from payments logs, settings and paths | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app), payments `security_test.go`, `unit_test.go` | Payments, Checkout |
 | Wallet acceptance only after server-side verify; trxID unique | shield tests with simulator outcomes | Shield |
 | Link tokens (tampered, expired, wrong purpose, revoked, rotated kid) | checkout unit tests | Checkout |
 | problem+json without internals; tenant from credential only | httpx tests | Platform |
@@ -486,3 +493,5 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | Bangladesh PDPO obligations and dates | confirm with counsel before the transition ends (~May 2027) |
 | LLM provider data handling | confirm zero-retention / no-training terms before enabling LLM for tenants |
 | Telephony disclosure, calling-hours and opt-out rules | confirm with the licensed telephony partner |
+| Payments (ADR-0021): no sandbox or test-mode run of the bKash and Stripe adapters; webhook fixtures are hand-built, not recorded; SAQ A applicability not confirmed by a QSA; chargeback liability, tax and licensing are counsel items | live rails stay gated (`payments.live_mode`, `billing.live_mode`, `live_enabled`); [`payments.md`](../runbooks/payments.md) §9 is the sandbox run |
+| `payments` card redaction is a module logger and request guard, not a platform-wide request / response log filter | a future module that handles card-like strings would need the same guard; revisit with the platform logger |

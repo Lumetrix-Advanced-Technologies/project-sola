@@ -53,9 +53,16 @@ type AccountCodes struct {
 	RetainedEarnings  string `json:"retained_earnings"`
 	OpeningEquity     string `json:"opening_equity"`
 	Rounding          string `json:"rounding"`
-	FXGain            string `json:"fx_gain"` // realised exchange gain on foreign-currency settlements
-	FXLoss            string `json:"fx_loss"` // realised exchange loss
+	FXGain            string `json:"fx_gain"`       // realised exchange gain on foreign-currency settlements
+	FXLoss            string `json:"fx_loss"`       // realised exchange loss
+	GatewayFees       string `json:"gateway_fees"`  // payment processor fees reported by payouts (ADR-0021)
+	DisputesHeld      string `json:"disputes_held"` // money a processor holds while a chargeback is open (ADR-0021)
 }
+
+// gatewayFees / disputesHeld return the payments accounts (BD pack defaults when a stored accounts override predates
+// them).
+func (a AccountCodes) gatewayFees() string  { return orDefault(a.GatewayFees, "6310") }
+func (a AccountCodes) disputesHeld() string { return orDefault(a.DisputesHeld, "1157") }
 
 // fxAccounts returns the realised FX gain/loss accounts (BD pack defaults when a stored accounts override predates them).
 func (a AccountCodes) fxAccounts() (gain, loss string) {
@@ -86,6 +93,7 @@ type Settings struct {
 	CODReceivableAccountCode     string            `json:"cod_receivable_account_code"`
 	CourierReceivableAccounts    map[string]string `json:"courier_receivable_accounts"`
 	PaymentMethodAccounts        map[string]string `json:"payment_method_accounts"`
+	PaymentProviderAccounts      map[string]string `json:"payment_provider_accounts"`
 	CourierSettlementAccountCode string            `json:"courier_settlement_account_code"`
 	Accounts                     AccountCodes      `json:"accounts"`
 	COGSSource                   string            `json:"cogs_source"`
@@ -100,6 +108,9 @@ type Settings struct {
 	ReportCacheTTLSeconds        int               `json:"report_cache_ttl_seconds"`
 	AutoProvisionChart           bool              `json:"auto_provision_chart"`
 	IntegrityCheckHour           int               `json:"integrity_check_hour"`
+
+	// baseCurrencySet: BaseCurrency comes from the identity company event (provisioning keeps it).
+	baseCurrencySet bool
 }
 
 // courierAccount returns the courier receivable account for a courier (falls back to the COD receivable).
@@ -180,7 +191,7 @@ func accountsSchema() map[string]any {
 	props := map[string]any{}
 	for _, k := range []string{"receivable", "payable", "revenue", "delivery_income", "customer_advances", "inventory", "cogs",
 		"grni", "rto_loss", "delivery_expense", "cod_charge", "forfeited_advances", "inventory_writeoff", "courier_payable",
-		"vat_output", "vat_input", "retained_earnings", "opening_equity", "rounding", "fx_gain", "fx_loss"} {
+		"vat_output", "vat_input", "retained_earnings", "opening_equity", "rounding", "fx_gain", "fx_loss", "gateway_fees", "disputes_held"} {
 		props[k] = strProp("account code", codePattern)
 	}
 	return map[string]any{"type": "object", "additionalProperties": false, "properties": props,
@@ -219,6 +230,7 @@ var settingsSchema = map[string]any{
 		"cod_receivable_account_code":     strProp("Courier COD receivable used when the courier has no own account.", codePattern),
 		"courier_receivable_accounts":     codeMapSchema("Courier → COD receivable account (steadfast, pathao, redx …)."),
 		"payment_method_accounts":         codeMapSchema("Payment method → money/clearing account (cash, bank, bkash, nagad, cod_courier, card)."),
+		"payment_provider_accounts":       codeMapSchema("Online payment provider → clearing account its captures, refunds and payouts post to (bkash → bKash merchant wallet, stripe → card processor clearing; ADR-0021)."),
 		"courier_settlement_account_code": strProp("Account debited with the net courier payout per parcel (clearing until the bank deposit is reconciled).", codePattern),
 		"accounts":                        accountsSchema(),
 		"cogs_source":                     enumProp("Where COGS comes from: auto (first of stock move / order line cost), stock_move, order.", COGSAuto, COGSStockMove, COGSOrder),
@@ -248,6 +260,7 @@ func settingsDefaults() map[string]any {
 		"cod_receivable_account_code":     "1131",
 		"courier_receivable_accounts":     map[string]any{"steadfast": "1131", "pathao": "1132", "redx": "1133"},
 		"payment_method_accounts":         map[string]any{"cash": "1101", "bank": "1110", "bkash": "1150", "nagad": "1151", "cod_courier": "1131", "card": "1155"},
+		"payment_provider_accounts":       map[string]any{"bkash": "1150", "stripe": "1156"},
 		"courier_settlement_account_code": "1135",
 		"accounts": map[string]any{
 			"receivable": "1120", "payable": "2110", "revenue": "4100", "delivery_income": "4150",
@@ -255,6 +268,7 @@ func settingsDefaults() map[string]any {
 			"delivery_expense": "6110", "cod_charge": "6115", "forfeited_advances": "4900", "inventory_writeoff": "6130",
 			"courier_payable": "2130", "vat_output": "2210", "vat_input": "1170", "retained_earnings": "3300",
 			"opening_equity": "3900", "rounding": "6990", "fx_gain": "4930", "fx_loss": "6950",
+			"gateway_fees": "6310", "disputes_held": "1157",
 		},
 		"cogs_source": COGSAuto, "purchase_receipt_mode": ReceiptGRNIDraftBill,
 		"advance_on_refusal": AdvanceRefund, "advance_on_cancel": AdvanceRefund,

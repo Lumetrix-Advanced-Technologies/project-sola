@@ -210,6 +210,8 @@ func (h *harness) linkID(t *testing.T, token string) uuid.UUID {
 
 func TestIssueAndPublicView(t *testing.T) {
 	h := setup(t)
+	// the legacy "pay in advance" wallet choices (shield's advance flow) are offered only when asked for
+	h.set(t, map[string]any{"legacy_wallet_methods": true, "payment_methods": []any{"cod", "bkash", "nagad"}})
 	farhana := h.crm.add(contracts.Contact{Name: "Farhana Akter", Phone: "+8801712345678",
 		DefaultAddress: &contracts.Address{Line1: "Flat 4B, Green Road", Area: "Farmgate", District: "Dhaka"}})
 	h.cat.setQuote(h.hoodie.ID, contracts.Quote{Price: money.BDT(151200), ListPrice: money.BDT(189000), Rule: "event:winter_sale", Detail: "Winter Sale: 20% off",
@@ -589,6 +591,7 @@ func TestSubmitLineRules(t *testing.T) {
 
 func TestVouchersAndQuote(t *testing.T) {
 	h := setup(t)
+	h.set(t, map[string]any{"legacy_wallet_methods": true})
 	_, token := h.issue(t, h.cart(cl(h.saree, 1)))
 	quote := func(body map[string]any) *httptest.ResponseRecorder {
 		return h.pub(t, "POST", "/links/"+token+"/quote", body)

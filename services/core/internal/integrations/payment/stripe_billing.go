@@ -1,0 +1,214 @@
+package payment
+
+import (
+	"context"
+	"encoding/json"
+	"maps"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/money"
+)
+
+// Flow A on Stripe Billing (the team's own Stripe account: no Stripe-Account header). Customers, subscription
+// Checkout Sessions (mode=subscription, inline recurring price_data or a dashboard price id), subscription
+// retrieve / cancel, and the hosted customer portal. Billing mirrors state from verified webhooks and
+// RetrieveSubscription, never from a client redirect.
+
+type stCustomer struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Email   string `json:"email"`
+	Created int64  `json:"created"`
+}
+
+type stPrice struct {
+	ID         string `json:"id"`
+	UnitAmount int64  `json:"unit_amount"`
+	Currency   string `json:"currency"`
+	Nickname   string `json:"nickname"`
+	LookupKey  string `json:"lookup_key"`
+	Recurring  *struct {
+		Interval      string `json:"interval"`
+		IntervalCount int    `json:"interval_count"`
+	} `json:"recurring"`
+	Metadata map[string]string `json:"metadata"`
+}
+
+type stSubscription struct {
+	ID                 string            `json:"id"`
+	Customer           json.RawMessage   `json:"customer"`
+	Status             string            `json:"status"`
+	CurrentPeriodStart int64             `json:"current_period_start"`
+	CurrentPeriodEnd   int64             `json:"current_period_end"`
+	TrialEnd           int64             `json:"trial_end"`
+	CancelAtPeriodEnd  bool              `json:"cancel_at_period_end"`
+	CanceledAt         int64             `json:"canceled_at"`
+	LatestInvoice      json.RawMessage   `json:"latest_invoice"`
+	Metadata           map[string]string `json:"metadata"`
+	Items              struct {
+		Data []struct {
+			Price stPrice `json:"price"`
+		} `json:"data"`
+	} `json:"items"`
+}
+
+func subStatus(s string) string {
+	switch s {
+	case "trialing":
+		return SubscriptionTrialing
+	case "active":
+		return SubscriptionActive
+	case "past_due":
+		return SubscriptionPastDue
+	case "unpaid":
+		return SubscriptionUnpaid
+	case "canceled", "incomplete_expired":
+		return SubscriptionCanceled
+	}
+	return SubscriptionIncomplete // incomplete | paused | unknown
+}
+
+func fromStripeSub(ss *stSubscription) Subscription {
+	out := Subscription{ID: ss.ID, CustomerID: expandable(ss.Customer, nil), Status: subStatus(ss.Status),
+		CurrentPeriodStart: unix(ss.CurrentPeriodStart), CurrentPeriodEnd: unix(ss.CurrentPeriodEnd), TrialEnd: unix(ss.TrialEnd),
+		CancelAtPeriodEnd: ss.CancelAtPeriodEnd, CanceledAt: unix(ss.CanceledAt), LatestInvoiceID: expandable(ss.LatestInvoice, nil),
+		Metadata: maps.Clone(ss.Metadata)}
+	if len(ss.Items.Data) > 0 {
+		p := ss.Items.Data[0].Price
+		price := Price{Code: orStr(p.Metadata["sola_plan"], p.LookupKey), Name: p.Nickname,
+			Amount: money.New(p.UnitAmount, cur(p.Currency)), ProviderPriceID: p.ID}
+		if p.Recurring != nil {
+			price.Interval, price.IntervalCount = p.Recurring.Interval, p.Recurring.IntervalCount
+		}
+		out.Price = &price
+	}
+	return out
+}
+
+// CreateCustomer implements Provider.
+func (s *stripeProvider) CreateCustomer(ctx context.Context, req CustomerRequest) (Customer, error) {
+	if err := requireKey(req.IdempotencyKey); err != nil {
+		return Customer{}, err
+	}
+	f := url.Values{}
+	if req.Name != "" {
+		f.Set("name", req.Name)
+	}
+	if req.Email != "" {
+		f.Set("email", req.Email)
+	}
+	if req.Phone != "" {
+		f.Set("phone", req.Phone)
+	}
+	setMeta(f, "metadata", simMeta(req.TenantID, OwnerBilling, PurposeCustomer, req.Reference, req.Metadata))
+	var c stCustomer
+	if err := s.call(ctx, http.MethodPost, "/v1/customers", f, req.IdempotencyKey, s.account(), &c); err != nil {
+		return Customer{}, err
+	}
+	return Customer{ID: c.ID, Name: c.Name, Email: c.Email, CreatedAt: time.Unix(c.Created, 0).UTC()}, nil
+}
+
+// CreateSubscriptionCheckout implements Provider: a Checkout Session in subscription mode.
+func (s *stripeProvider) CreateSubscriptionCheckout(ctx context.Context, req SubscriptionCheckoutRequest) (Attempt, error) {
+	if err := validateSubscriptionCheckout(req, stripeCapabilities()); err != nil {
+		return Attempt{}, err
+	}
+	f := url.Values{}
+	f.Set("mode", "subscription")
+	f.Set("customer", req.CustomerID)
+	f.Set("success_url", req.SuccessURL)
+	f.Set("cancel_url", req.CancelURL)
+	f.Set("client_reference_id", req.Reference)
+	f.Set("line_items[0][quantity]", "1")
+	if req.Price.ProviderPriceID != "" {
+		f.Set("line_items[0][price]", req.Price.ProviderPriceID)
+	} else {
+		n := req.Price.IntervalCount
+		if n <= 0 {
+			n = 1
+		}
+		f.Set("line_items[0][price_data][currency]", strings.ToLower(req.Price.Amount.Currency))
+		f.Set("line_items[0][price_data][unit_amount]", strconv.FormatInt(req.Price.Amount.Minor, 10))
+		f.Set("line_items[0][price_data][recurring][interval]", req.Price.Interval)
+		f.Set("line_items[0][price_data][recurring][interval_count]", strconv.Itoa(n))
+		f.Set("line_items[0][price_data][product_data][name]", req.Price.Name)
+		if req.Price.Code != "" {
+			f.Set("line_items[0][price_data][product_data][metadata][sola_plan]", req.Price.Code)
+		}
+	}
+	if req.TrialDays > 0 {
+		f.Set("subscription_data[trial_period_days]", strconv.Itoa(req.TrialDays))
+	}
+	meta := simMeta(req.TenantID, orStr(req.Owner, OwnerBilling), PurposeSubscription, req.Reference, req.Metadata)
+	if req.Price.Code != "" {
+		meta["sola_plan"] = req.Price.Code
+	}
+	setMeta(f, "metadata", meta)
+	setMeta(f, "subscription_data[metadata]", meta)
+	var cs stSession
+	if err := s.call(ctx, http.MethodPost, "/v1/checkout/sessions", f, req.IdempotencyKey, s.account(), &cs); err != nil {
+		return Attempt{}, err
+	}
+	a := s.fromSession(&cs)
+	if a.NextAction.Type != NextActionRedirect {
+		return Attempt{}, ErrRejected.WithMessage("stripe returned no checkout URL")
+	}
+	return a, nil
+}
+
+// RetrieveSubscription implements Provider.
+func (s *stripeProvider) RetrieveSubscription(ctx context.Context, id string) (Subscription, error) {
+	if !strings.HasPrefix(id, "sub_") {
+		return Subscription{}, apperr.NotFound("subscription", id)
+	}
+	var ss stSubscription
+	if err := s.call(ctx, http.MethodGet, "/v1/subscriptions/"+url.PathEscape(id), nil, "", s.account(), &ss); err != nil {
+		return Subscription{}, err
+	}
+	return fromStripeSub(&ss), nil
+}
+
+// CancelSubscription implements Provider: at the period end (POST cancel_at_period_end=true) or now (DELETE).
+func (s *stripeProvider) CancelSubscription(ctx context.Context, req CancelSubscriptionRequest) (Subscription, error) {
+	if err := requireKey(req.IdempotencyKey); err != nil {
+		return Subscription{}, err
+	}
+	if !strings.HasPrefix(req.ID, "sub_") {
+		return Subscription{}, apperr.NotFound("subscription", req.ID)
+	}
+	var ss stSubscription
+	path := "/v1/subscriptions/" + url.PathEscape(req.ID)
+	var err error
+	if req.AtPeriodEnd {
+		err = s.call(ctx, http.MethodPost, path, url.Values{"cancel_at_period_end": {"true"}}, req.IdempotencyKey, s.account(), &ss)
+	} else {
+		err = s.call(ctx, http.MethodDelete, path, nil, "", s.account(), &ss)
+	}
+	if err != nil {
+		return Subscription{}, err
+	}
+	return fromStripeSub(&ss), nil
+}
+
+// CustomerPortal implements Provider (a billing portal session).
+func (s *stripeProvider) CustomerPortal(ctx context.Context, req PortalRequest) (PortalSession, error) {
+	if req.CustomerID == "" {
+		return PortalSession{}, apperr.Invalid("invalid portal request", apperr.Field("customer_id", "required", "customer_id is required"))
+	}
+	if err := validURL("return_url", req.ReturnURL, true); err != nil {
+		return PortalSession{}, err
+	}
+	var out struct {
+		URL string `json:"url"`
+	}
+	f := url.Values{"customer": {req.CustomerID}, "return_url": {req.ReturnURL}}
+	if err := s.call(ctx, http.MethodPost, "/v1/billing_portal/sessions", f, "", s.account(), &out); err != nil {
+		return PortalSession{}, err
+	}
+	return PortalSession{URL: out.URL}, nil
+}

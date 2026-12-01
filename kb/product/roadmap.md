@@ -1,6 +1,6 @@
 # Sola roadmap: Genesis v0.1 and the Horizons
 
-> **Status:** Accepted · **Owner:** Product strategy · **Date:** 2026-11-18 · **Updated:** 2026-12-01 (Genesis v0.1 built; honest delivery status added in §2.7, §3.5, §4.4, §5.3; Payments added to Horizon 1) · **Review:** monthly, and at every horizon gate
+> **Status:** Accepted · **Owner:** Product strategy · **Date:** 2026-11-18 · **Updated:** 2026-12-02 (Payments track built in simulator mode, status in §3.6; earlier 2026-12-01: Genesis v0.1 built, honest delivery status in §2.7, §3.5, §4.4, §5.3, Payments added to Horizon 1) · **Review:** monthly, and at every horizon gate
 > **Related:** [PRD v2](prd-v2.md) · [evaluation of v1](evaluation-v1.md) · [competitive analysis](competitive-analysis-odoo.md) ·
 > [glossary](glossary.md) · [architecture contract](../architecture/00-architecture-contract.md) · [architecture overview](../architecture/overview.md)
 > **Conventions:** *(hyp.)* marks a target or date to validate, and *(est.)* marks an estimate. Horizons are gated by **exit criteria, not
@@ -245,7 +245,7 @@ no speech-to-text, no external penetration test; SRS-2 runs on uncalibrated defa
 | **live / play / pulse** | Live host overlay; festival campaign templates (Eid, Boishakh, 11.11); delivered ROAS by campaign |
 | **Platform** | MFA for owners and operators; outbound webhooks; installable PWA with push; full data export; importers (Excel, Shopify, WooCommerce, Odoo; [competitive analysis §6](competitive-analysis-odoo.md)); Bangladesh-hosted deployment option |
 | **Trust** | PDPO programme (records of processing, DPIA for the network ledger, data-subject request flows, retention schedule, breach runbook, processor agreement), finished before the transition ends (about May 2027, *confirm with counsel*); external penetration test; responsible-disclosure policy |
-| **Payments** *(added 2026-12-01, founders' request; [ADR-0021](../adr/0021-payment-providers.md), **Proposed**)* | A general `payment` integration kind and `payments.Provider` port (authorise, capture, refund, void, signed webhooks, idempotency, 3-D Secure through hosted pages, settlement and gateway fees posted to books, multi-currency), with **rails selected by country pack**: **Bangladesh via bKash** (cash on delivery stays the default at checkout) and **the rest of the world via international processors** (Stripe first). **Flow A** platform billing in a new `billing` module (Bangladesh: bKash invoices into the team's bKash merchant account, held by patiHash; international: Stripe Billing on the team's Stripe account, held by Lumetrix); **Flow B** shopper checkout payments in a new `payments` module with merchant-owned credentials (merchants' own bKash in Bangladesh; Stripe Connect for merchants in Stripe-supported countries; more processors per country pack). No card payments for Bangladeshi shoppers at launch (a BD card gateway can be added later as one adapter). SAQ A only: Sola never touches a card number; ops per-tenant provider enablement, masked credentials, kill switch. Blocked on counsel items (cross-border indirect tax per rail, revenue attribution across the team's two settlement accounts, bKash terms for subscription collection) |
+| **Payments** *(added 2026-12-01, founders' request; [ADR-0021](../adr/0021-payment-providers.md), **Accepted 2026-12-01; built in simulator and fake-provider mode on 2026-12-02, live traffic gated**, status in §3.6)* | A general `payment` integration kind and `payments.Provider` port (authorise, capture, refund, void, signed webhooks, idempotency, 3-D Secure through hosted pages, settlement and gateway fees posted to books, multi-currency), with **rails selected by country pack**: **Bangladesh via bKash** (cash on delivery stays the default at checkout) and **the rest of the world via international processors** (Stripe first). **Flow A** platform billing in a new `billing` module (Bangladesh: bKash invoices into the team's bKash merchant account, held by patiHash; international: Stripe Billing on the team's Stripe account, held by Lumetrix); **Flow B** shopper checkout payments in a new `payments` module with merchant-owned credentials (merchants' own bKash in Bangladesh; Stripe Connect for merchants in Stripe-supported countries; more processors per country pack). No card payments for Bangladeshi shoppers at launch (a BD card gateway can be added later as one adapter). SAQ A only: Sola never touches a card number; ops per-tenant provider enablement, masked credentials, kill switch. Blocked on counsel items (cross-border indirect tax per rail, revenue attribution across the team's two settlement accounts, bKash terms for subscription collection) |
 | **Go-to-market** | 20 design-partner merchants *(hyp.)* → private pilot → BD general availability; courier and wallet partnerships; Meta Business Partner application; RTO report as the sales asset |
 
 ### 3.3 H1 exit criteria *(targets are hypotheses, set before the pilot starts)*
@@ -297,7 +297,36 @@ Genesis left these foundations in place and these gaps open.
 | live / play / pulse | the engines and simulators | host overlay, festival templates, delivered ROAS on live data |
 | Platform | settings, flags, audit, maintenance, KB viewer | MFA, outbound webhooks, PWA push, full data export, importers, Bangladesh-hosted option, BUG-0015 (production role) |
 | Trust | RLS everywhere, HMAC phones, signed links, webhook verification, masked secrets, 373 logged bugs with adversarial review rounds | PDPO programme, penetration test, disclosure policy |
-| Payments | `wallet` kind and the bKash adapter; ADR-0021 proposed | everything in the Payments row of §3.2 |
+| Payments | **Built since 2026-12-02** (§3.6): the `payment` kind with bKash and Stripe adapters and simulators, the `payments` and `billing` modules, country-pack rails, pay-first checkout, books and pulse integration, ops views; the `wallet` kind still serves shield's advance fee | live traffic: counsel items, a recorded sandbox run per adapter, the go-live switches; shield's migration to `payments` |
+
+### 3.6 Payments track: status at 2026-12-02 (built versus gated)
+
+[ADR-0021](../adr/0021-payment-providers.md) was accepted by the founders on 2026-12-01 and built the next day **for simulator mode and against HTTP fakes of the providers**. "Built" below means
+implemented, tested and demonstrable from the seeded tenant; it does **not** mean live. No payment, subscription or payout has touched a real provider, and no sandbox or test-mode run is recorded.
+Evidence and the per-item Confirmation status: [ADR-0021 implementation status](../adr/0021-payment-providers.md); procedures: [payments runbook](../runbooks/payments.md); numbers: [changelog v0.2](../changelog.md).
+
+| Item (Payments row of §3.2) | Status | Notes |
+|---|---|---|
+| `payment` integration kind, `Provider` port with capability flags, idempotency keys, simulator | **Built** | contract tests per behaviour; the hub never builds a live client in simulator mode |
+| bKash adapter (re-homed from `wallet`), unsigned callbacks pulled to verify | **Built, fake-tested** | no void, no payout API, no recurring (a pay link per cycle); sandbox run open |
+| Stripe adapter: hosted Checkout (SAQ A), Billing, Connect Express, refunds, payouts, disputes, signed webhooks | **Built, fake-tested** | an `httptest` fake of Stripe's HTTP API; Stripe test mode never run; no SDK |
+| Rails by country pack (`BD` → bKash, cash on delivery default; every other country → Stripe) | **Built** | two packs; adding a market is a pack entry plus, if needed, an adapter |
+| **Flow B** `payments` module: merchants' own bKash in Bangladesh, Stripe Connect elsewhere, refunds, chargebacks, settlements | **Built** | merchant is merchant of record; Sola never holds money |
+| Pay-first checkout (draft order, stock hold, hosted page, confirm on capture, retry, cash-on-delivery fallback) | **Built** | shield approves fully paid orders as PREPAID |
+| Posting to books (clearing, refunds, chargebacks, payouts with fees) and real fees in pulse | **Built** | scenario-tested; a randomised ledger property test is still owed |
+| **Flow A** `billing` module: plans, trial, gapless invoices, bKash pay links and Stripe Billing, dunning, suspension through `tenant_suspended`, entitlements | **Built** | prices for non-Bangladesh markets are placeholders; tax lines not computed |
+| Ops: per-tenant provider enablement and readiness, masked credentials, per-provider kill flags, billing actions, MRR | **Built** | **auto-drafted incident on provider error rate: not built** |
+| SAQ A evidence in code (no card field in any app, no card number in logs or settings) | **Built** | confirmation by a QSA is a counsel item |
+| Recorded sandbox run per adapter (bKash sandbox, Stripe test mode) | **Open** | the procedure is [runbook §9](../runbooks/payments.md); blocks every live switch |
+| Counsel items: indirect tax and invoice issuer per rail, revenue attribution across the two settlement accounts, bKash terms, licensing, PCI, chargeback liability | **Open (gating)** | listed in the ADR; lead times in §3.4 |
+| Live enablement per rail (credential mode, `payments.live_mode` / `billing.live_mode`, `live_enabled`) | **Gated, all off** | order: Stripe platform keys, one internal merchant, then widen ([runbook §5](../runbooks/payments.md)) |
+| Migrate shield's advance fee to `payments`; retire the `wallet` kind | **Not started** | ADR-0021 staged plan step 4; two bKash code paths until then |
+| Further international processors per country pack; a Bangladesh card gateway (T4) | **Not started / not chosen** | T4 needs a later founders' decision |
+| Backlog found while building | **Open** | `UpdateSubscription` for Stripe plan changes; bKash agreement-based renewals (needs bKash terms); `payments.webhook_events` retention job; dispute evidence in the console; a console for suspended workspaces; `kid`-based rotation of `SOLA_LINK_SECRET` for payment links; moving payment amounts in events to `_minor` pairs or declaring the exception in the contract |
+
+**Gate to enable a rail for real money** (all required, per rail): (1) the counsel items for that rail are closed; (2) the sandbox run for its adapter is recorded in the logbook with no open S1 or S2;
+(3) the team's accounts are set up (bKash merchant account held by patiHash; Stripe account held by Lumetrix, with Billing and Connect, acceptable-use review and tax set-up, §3.4);
+(4) live webhook endpoints and secrets are in place; (5) the flag is turned on for one internal tenant first, then widened; (6) the runtime database role is fixed (BUG-0015), because production deployment is blocked.
 
 ---
 
@@ -379,7 +408,7 @@ catalog (123 types) that **flow** will need, an SDK and manifest-driven ops (the
 | Spin-the-wheel and scratch cards (Phase 4) | play | **Genesis** foundations → H1 templates |
 | Core ERP: ledger, inventory, invoicing (Module A, never phased) | books, stock, sales | **Genesis** |
 | *Not in v1:* ops control plane, tenancy, audit, observability, importers, compliance | sola ops and platform | Genesis (ops, tenancy, audit) → H1 (importers, PDPO) |
-| *New 2026-12-01:* card and gateway payments, platform subscription billing (Stripe, bKash, Visa, Mastercard) | `payments` and `billing` modules, [ADR-0021](../adr/0021-payment-providers.md) (proposed) | H1 (Payments track, §3.2) |
+| *New 2026-12-01:* card and gateway payments, platform subscription billing (Stripe, bKash, Visa, Mastercard) | `payments` and `billing` modules, [ADR-0021](../adr/0021-payment-providers.md) (accepted) | **built in simulator mode 2026-12-02**; live in H1 behind the gate (Payments track, §3.2, §3.6) |
 
 *As of 2026-12-01 every "Genesis" cell above is delivered (simulated where marked); no "H1" cell has started.*
 

@@ -627,6 +627,9 @@ func (s *service) applyAdvancePolicy(ctx context.Context, tx pgx.Tx, tid uuid.UU
 		return err
 	}
 	for _, p := range pays {
+		if p.SourceModule == sourcePayments && (p.SourceRef == nil || !strings.HasSuffix(*p.SourceRef, ":advance")) {
+			continue // an online order prepayment is the customer's money for the goods, not an advance fee (refunded, never forfeited)
+		}
 		if p.CounterpartAccountID == adv.ID && p.unapplied() > 0 {
 			if err := s.forfeitTx(ctx, tx, tid, p, p.unapplied(), reason, date); err != nil {
 				return err

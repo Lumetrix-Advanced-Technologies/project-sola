@@ -316,9 +316,25 @@ refunded the order's `due` — and a parcel booked meanwhile — is lowered by t
 
 ### 12.1 Changes from the UI review (2026-12-01)
 
-- **Prepayment.** Setting `collect_prepayment` (default on): an order whose `payment_method` is `prepaid` (the
-  customer chose bKash / Nagad) with money due is asked for the full due amount through the advance flow (attempt
-  mode `prepayment`, migration 0005) whatever the risk score; off, such orders are scored like COD.
+- **Prepayment.** Setting `collect_prepayment`: an order whose `payment_method` is `prepaid` (the customer chose
+  bKash / Nagad) with money due is asked for the full due amount through the advance flow (attempt mode
+  `prepayment`, migration 0005) whatever the risk score; off, such orders are scored like COD. **Default off since
+  2026-12-01 (ADR-0021, §12.2)**: online prepayment belongs to payments; this is the legacy wallet path, opt-in.
+
+### 12.2 Online payments (ADR-0021, 2026-12-01)
+
+- **payments owns online prepayment.** checkout's pay-first flow confirms an order only once payments captured its
+  money and sales recorded it, so the order reaches `pending_verification` already fully paid. The SRS-2 prepaid
+  short-circuit (`IsPrepaid`: paid ≥ total) then approves it with decision `auto_approve`, basis `prepaid`, history
+  "shield: auto-approved (risk 0, fully prepaid)" — no voice call, no advance. Tested end to end through the real
+  identity, books, stock, crm, sales, checkout, payments (bKash simulator), shield and pulse modules
+  (`prepaid_flow_integration_test.go`), including the refund of a return through payments afterwards.
+- **`collect_prepayment` default off.** The legacy wallet path keeps working when an operator turns it on (together
+  with checkout's `legacy_wallet_methods`); `TestPrepaidOrderCollectsTheFullAmount` now enables it explicitly.
+- **Due on closed orders.** sales reports `Totals.Due = 0` for refused / returned / cancelled orders (sales.md §3.4);
+  `IsPrepaid` reads `paid ≥ total`, so a refused COD order is never mistaken for a prepaid one (outcome sharing). The
+  demo seed rebuilds past assessments and parcels from `total − paid` (`dueAtConfirmation`), not from the closed
+  order's `Due`.
 - **Merchant wording.** Order-history reasons read "risk 70" (plus "new-customer policy", "reported by other shops",
   "fully prepaid" when a rule decided) instead of the internal basis code. Assessments carry `summary`: the delivery
   history behind the score ("24 refused or returned out of 30 parcels …; estimated refusal risk 70%") and the
@@ -342,6 +358,7 @@ refunded the order's `due` — and a parcel booked meanwhile — is lowered by t
 |---|---|---|
 | 2026-11-20 | First implementation: SRS-2, verification state machine, advance fee (bKash/Nagad), voice (gateway), dispatch (Steadfast/Pathao/RedX), network SQL, blacklist, stats, settings API, payouts, demo seed | ADR-0009, D-046, D-049, D-057 |
 | 2026-11-21 | Demo seed: voice-exhaustion escalation story for `advance_required` orders, realistic override reasons | — |
+| 2026-12-01 | Online payments: `collect_prepayment` default off (legacy, opt-in), prepaid short-circuit through the real pay-first flow, seed reads `total − paid` | ADR-0021, §12.2 |
 | 2026-11-22 | Independent review R1–R9 (retry/in-flight call races, refund claim, wallet switching, open redirect, webhook tenant routing, refunded advance COD, SQL privacy floor, RLS catalogue test); migration 0003 | §11.1 |
 | 2026-11-27 | Independent review R10–R18 (simulate give-to-get, operator-only provider URLs, report expiry, tenant-local date filters, reinstated late advance, late reminder, short-secret masking, provider token cache keys, voice override); migration 0004; version 0.2.1 | §11.1 |
 | 2026-12-01 | UI review: prepayment collection, merchant wording + assessment summary, simulate validation, verification totals, seed call timing/scripts; migration 0005 | §12.1 |

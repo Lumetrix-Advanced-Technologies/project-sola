@@ -33,7 +33,7 @@ tax reporting.
 | Flags | `pulse.ads_sync` (on), `pulse.profit_dashboard` (on) |
 | Actions | `pulse.sync_ads_now {ad_account_id?, days?}`, `pulse.rebuild_economics {from?, to?}`, `pulse.recompute_kpis {from?, to?}` — all tenant scope, none dangerous (idempotent, derived data only) |
 | Publishes | `pulse.ad_spend.synced`, `pulse.attribution.recorded`, `pulse.profit.recomputed`, `pulse.alert.raised` |
-| Consumes | `sales.order.{created,pending_verification,voice_confirming,advance_required,ready_for_dispatch,dispatched,delivered,refused,returned,cancelled,amended}`, `closer.conversation.{started,attributed,closed}`, `checkout.link.{issued,opened,completed}`, `shield.parcel.{booked,delivered,returned,settled}`, `shield.advance_fee.{paid,refunded}`, `stock.move.completed` |
+| Consumes | `sales.order.{created,pending_verification,voice_confirming,advance_required,ready_for_dispatch,dispatched,delivered,refused,returned,cancelled,amended}`, `closer.conversation.{started,attributed,closed}`, `checkout.link.{issued,opened,completed}`, `shield.parcel.{booked,delivered,returned,settled}`, `shield.advance_fee.{paid,refunded}`, `stock.move.completed`, `payments.payment.{captured,refunded}`, `payments.dispute.closed` (`pulse__online_payment_fees`) |
 | Integrations | `ads.meta` (live adapter + deterministic simulator, `internal/integrations/ads`) |
 | Metrics | `pulse_orders_projected_total{status}`, `pulse_attributions_total{model}`, `pulse_ads_sync_runs_total{status}`, `pulse_ads_spend_rows_total`, `pulse_kpi_days_recomputed_total`, `pulse_alerts_total{kind}`, `pulse_events_ignored_total{reason}` |
 
@@ -48,7 +48,7 @@ NRP = Σ revenue ex VAT   (orders delivered)
     − Σ forward courier fee (every dispatched parcel: delivered, refused, returned, in flight)
     − Σ return courier fee  (refused / returned parcels)
     − Σ COD fee          (orders delivered: cod_fee_bps of the cash the courier collected, or the courier's own figure)
-    − Σ wallet fee       (gateway_fee_bps of prepaid / advance money)
+    − Σ gateway fee      (the providers' real fees of online payments, else gateway_fee_bps of prepaid / advance money)
     − Σ packaging        (every dispatched parcel)
 ```
 
@@ -73,7 +73,7 @@ campaign.net_profit      =  Σ live-order.net_profit  −  (campaign spend − �
 | Courier fee | `shield.parcel.settled` (courier invoice; zero is real) → `parcel.delivered` / `parcel.returned` → `parcel.booked` → zone estimate (`shipping_cost_inside/outside_dhaka_minor`) | `settled` / `delivered` / `booked` / `estimate` |
 | Return fee | `parcel.returned.return_fee_minor` → `return_shipping_ratio_bp` of the forward fee | — |
 | COD fee | courier settlement `cod_fee_minor` → `cod_fee_bps` of (courier-reported collected cash → sales `cod_collected_minor` → total − prepaid) | — |
-| Wallet fee | `gateway_fee_bps` of `max(sales paid_minor, shield net advance)` | — |
+| Gateway fee (`gateway_fee_minor`) | the providers' actual fees from `payments.payment.captured` / `.refunded` (`fee`, kept even when the money is refunded) + `gateway_fee_bps` of the paid money no reported fee covers: `max(sales paid_minor, shield net advance, online money still held) − captured money with a known fee` (ADR-0021, 2026-12-01; `order_costs.online`) | — |
 | Packaging | `packaging_cost_minor` per dispatched parcel | — |
 
 Courier fees of `0` mean "not reported" (the courier contract says so) except in a settlement. A better source always
@@ -264,7 +264,7 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 | `packaging_cost_minor` | setting | 2000 | packaging per dispatched parcel (paisa) | 0–100 000 |
 | `shipping_cost_inside_dhaka_minor` / `…outside_dhaka_minor` | setting | 6000 / 11000 | courier fee assumed until the courier reports one | |
 | `return_shipping_ratio_bp` | setting | 5000 | return fee as % of the forward fee when unreported | 0–30000 |
-| `reporting_currency` | setting | BDT | currency of every KPI | ISO 4217 |
+| `reporting_currency` | setting | BDT | currency of every KPI; when no operator sets it (tenant or global layer) it follows the **workspace's currency** (`contracts.Workspace`, cached 10 min) — an AU workspace reports in AUD instead of failing every order projection with `fx_rate_missing` | ISO 4217 |
 | `fx_rates` | setting | `{}` | ৳ per 1 foreign unit (`{"USD": "122.50"}`); required for foreign ad accounts / orders | decimal strings |
 | `attribution_window_days` | setting | 7 | how far before an order a touch still earns it | 1–90 |
 | `attribution_model` | setting | `last_touch` | `last_touch` or `first_touch` for touch-based attribution (`ref_code` always wins) | |
@@ -353,3 +353,4 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 |---|---|---|
 | 2026-11-21 | v0.2.0: full module — order economics projection, attribution (ref code / last / first touch), ad-cost allocation, Meta live adapter + simulator, daily KPIs, funnel, channels, alerts, actions, seeder, SDK client | — |
 | 2026-12-01 | UI review: zero stock cost falls back to line cost, channel ad-spend reconciliation, sandbox links ignored | §12.1 |
+| 2026-12-01 | Online payments (ADR-0021): `payments.*` consumer `online_payment_fees`, the providers' real fees replace the `gateway_fee_bps` estimate in `gateway_fee_minor` and net profit (`order_costs.online`, migration 0004; lost chargebacks counted once) | §3.2 |

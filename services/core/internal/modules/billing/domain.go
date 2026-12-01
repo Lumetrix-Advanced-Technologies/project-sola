@@ -1,0 +1,492 @@
+package billing
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/sola/core/internal/platform/money"
+)
+
+// Permissions. billing.read is meant for owner, admin and accountant and billing.manage for the owner only;
+// the platform RBAC map grants every *.read key to every role and every key to admin, so the HTTP layer also
+// gates on roles (readRoles / manageRoles) until rbac can express it (reported as a platform request).
+const (
+	PermRead   = "billing.read"
+	PermManage = "billing.manage"
+)
+
+// Flags.
+const (
+	FlagSuspendOnNonpayment = "billing.suspend_on_nonpayment"
+	FlagEnforceEntitlements = "billing.enforce_entitlements"
+	FlagLiveMode            = "billing.live_mode"
+)
+
+// Actions.
+const (
+	ActionSetPlan         = "billing.set_plan"
+	ActionExtendTrial     = "billing.extend_trial"
+	ActionMarkInvoicePaid = "billing.mark_invoice_paid"
+	ActionVoidInvoice     = "billing.void_invoice"
+	ActionRunDunning      = "billing.run_dunning"
+	ActionSyncFromStripe  = "billing.sync_from_stripe"
+	ActionReactivate      = "billing.reactivate_tenant"
+)
+
+// Jobs.
+const (
+	JobSweep  = "billing.sweep"  // periodic: finds subscriptions that need attention, enqueues JobTenant
+	JobTenant = "billing.tenant" // one tenant: trial end, renewal, dunning, grace, suspension
+)
+
+// Events (payloads in events.go; no PII).
+const (
+	EventSubscriptionStarted     = "billing.subscription.started"
+	EventSubscriptionUpdated     = "billing.subscription.updated"
+	EventSubscriptionPastDue     = "billing.subscription.past_due"
+	EventSubscriptionSuspended   = "billing.subscription.suspended"
+	EventSubscriptionReactivated = "billing.subscription.reactivated"
+	EventSubscriptionCancelled   = "billing.subscription.cancelled"
+	EventInvoiceIssued           = "billing.invoice.issued"
+	EventInvoicePaid             = "billing.invoice.paid"
+	EventInvoiceVoided           = "billing.invoice.voided"
+	EventPaymentFailed           = "billing.payment.failed"
+)
+
+// Consumed events.
+const eventTenantCreated = "identity.tenant.created"
+
+// Subscription statuses (contracts.Subscription* plus grace).
+const (
+	StatusTrialing  = contracts.SubscriptionTrialing
+	StatusActive    = contracts.SubscriptionActive
+	StatusPastDue   = contracts.SubscriptionPastDue
+	StatusGrace     = contracts.SubscriptionGrace
+	StatusSuspended = contracts.SubscriptionSuspended
+	StatusCancelled = contracts.SubscriptionCancelled
+)
+
+// Intervals.
+const (
+	IntervalMonth = contracts.BillingMonthly
+	IntervalYear  = contracts.BillingYearly
+)
+
+// Invoice statuses.
+const (
+	InvoiceDraft         = "draft"
+	InvoiceOpen          = "open"
+	InvoicePaid          = "paid"
+	InvoiceVoid          = "void"
+	InvoiceUncollectible = "uncollectible"
+)
+
+// Invoice kinds.
+const (
+	KindSubscribe = "subscribe" // a plan purchase (checkout): paid → the plan starts; unpaid → voided, no dunning
+	KindRenewal   = "renewal"   // the next period of a sola_managed subscription: dunning applies
+	KindProvider  = "provider"  // mirror of a provider-managed invoice (Stripe)
+)
+
+// Dunning event kinds.
+const (
+	DunReminder          = "reminder"
+	DunPastDue           = "past_due"
+	DunGrace             = "grace"
+	DunSuspended         = "suspended"
+	DunSuspensionSkipped = "suspension_skipped"
+	DunReactivated       = "reactivated"
+	DunPaymentFailed     = "payment_failed"
+	DunTrialEnding       = "trial_ending"
+	DunTrialEnded        = "trial_ended"
+)
+
+// Notification severities.
+const (
+	SeverityInfo     = "info"
+	SeverityWarning  = "warning"
+	SeverityCritical = "critical"
+)
+
+// Banner states (GET /v1/billing/subscription).
+const (
+	BannerNone            = "none"
+	BannerTrial           = "trial"
+	BannerTrialEnding     = "trial_ending"
+	BannerInvoiceDue      = "invoice_due"
+	BannerPastDue         = "past_due"
+	BannerGrace           = "grace"
+	BannerSuspended       = "suspended"
+	BannerCancelScheduled = "cancel_scheduled"
+	BannerCancelled       = "cancelled"
+)
+
+// protectedModules are never disabled by entitlement enforcement (platform tier is skipped anyway; listed for
+// defence in depth).
+var protectedModules = []string{"identity", "ops", ModuleID}
+
+// Subscription is a tenant's current subscription row.
+type Subscription struct {
+	ID                     uuid.UUID  `json:"id"`
+	TenantID               uuid.UUID  `json:"tenant_id"`
+	PlanCode               string     `json:"plan_code"`
+	PendingPlanCode        string     `json:"pending_plan_code,omitempty"`
+	Rail                   string     `json:"rail"`
+	Collection             string     `json:"collection"`
+	Status                 string     `json:"status"`
+	Currency               string     `json:"currency"`
+	AmountMinor            int64      `json:"amount_minor"`
+	Interval               string     `json:"interval"`
+	CurrentPeriodStart     time.Time  `json:"current_period_start"`
+	CurrentPeriodEnd       time.Time  `json:"current_period_end"`
+	TrialEnd               *time.Time `json:"trial_end,omitempty"`
+	CancelAtPeriodEnd      bool       `json:"cancel_at_period_end"`
+	CancelledAt            *time.Time `json:"cancelled_at,omitempty"`
+	ProviderCustomerID     string     `json:"provider_customer_id,omitempty"`
+	ProviderSubscriptionID string     `json:"provider_subscription_id,omitempty"`
+	CheckoutRef            string     `json:"-"`
+	CheckoutPlanCode       string     `json:"-"`
+	PastDueSince           *time.Time `json:"past_due_since,omitempty"`
+	GraceUntil             *time.Time `json:"grace_until,omitempty"`
+	SuspendedAt            *time.Time `json:"suspended_at,omitempty"`
+	SuspendedByBilling     bool       `json:"suspended_by_billing"`
+	Version                int        `json:"version"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
+}
+
+// Amount is the price per interval.
+func (s Subscription) Amount() money.Amount { return money.New(s.AmountMinor, s.Currency) }
+
+// providerManaged reports whether the provider renews and retries (Stripe Billing).
+func (s Subscription) providerManaged() bool {
+	return s.Collection == contracts.CollectionProviderManaged
+}
+
+// solaCollected reports whether billing collects this subscription itself (invoices, pay links, dunning): the
+// sola_managed rail, or a provider-rail workspace without a provider subscription (free plan after a trial, an
+// ops comp) — nobody else would renew it.
+func (s Subscription) solaCollected() bool {
+	return !s.providerManaged() || s.ProviderSubscriptionID == ""
+}
+
+// unpaid reports a dunning state.
+func (s Subscription) unpaid() bool {
+	return s.Status == StatusPastDue || s.Status == StatusGrace || s.Status == StatusSuspended
+}
+
+// InvoiceLine is one invoice line.
+type InvoiceLine struct {
+	Description     string `json:"description"`
+	Quantity        int64  `json:"quantity"`
+	UnitAmountMinor int64  `json:"unit_amount_minor"`
+	AmountMinor     int64  `json:"amount_minor"`
+}
+
+// Invoice is a platform invoice (Sola → merchant).
+type Invoice struct {
+	ID                 uuid.UUID     `json:"id"`
+	TenantID           uuid.UUID     `json:"tenant_id"`
+	SubscriptionID     uuid.UUID     `json:"subscription_id"`
+	Number             string        `json:"number"`
+	Rail               string        `json:"rail"`
+	Kind               string        `json:"kind"`
+	PlanCode           string        `json:"plan_code"`
+	PeriodStart        time.Time     `json:"period_start"`
+	PeriodEnd          time.Time     `json:"period_end"`
+	Lines              []InvoiceLine `json:"lines"`
+	AmountMinor        int64         `json:"amount_minor"`
+	Currency           string        `json:"currency"`
+	Status             string        `json:"status"`
+	IssuedAt           time.Time     `json:"issued_at"`
+	DueAt              time.Time     `json:"due_at"`
+	PaidAt             *time.Time    `json:"paid_at,omitempty"`
+	VoidedAt           *time.Time    `json:"voided_at,omitempty"`
+	VoidReason         string        `json:"void_reason,omitempty"`
+	LegalIssuer        Issuer        `json:"legal_issuer"`
+	Provider           string        `json:"provider"`
+	ProviderInvoiceID  string        `json:"provider_invoice_id,omitempty"`
+	PaymentAttemptID   string        `json:"payment_attempt_id,omitempty"`
+	PaymentAttempts    int           `json:"payment_attempts"`
+	ProviderPayURL     string        `json:"-"`
+	ProviderPayExpires *time.Time    `json:"-"`
+	PaymentRef         string        `json:"payment_ref,omitempty"`
+	// PayURL is Sola's stable public pay link (open invoices only; set by the service, never stored).
+	PayURL    string    `json:"pay_url,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Amount is the invoice total.
+func (i Invoice) Amount() money.Amount { return money.New(i.AmountMinor, i.Currency) }
+
+// DunningEvent is one dunning step taken.
+type DunningEvent struct {
+	ID             uuid.UUID      `json:"id"`
+	SubscriptionID uuid.UUID      `json:"subscription_id"`
+	InvoiceID      *uuid.UUID     `json:"invoice_id,omitempty"`
+	Kind           string         `json:"kind"`
+	Step           int            `json:"step"`
+	Details        map[string]any `json:"details,omitempty"`
+	OccurredAt     time.Time      `json:"occurred_at"`
+}
+
+// Notification is an owner-facing notice the console shows.
+type Notification struct {
+	ID          uuid.UUID   `json:"id"`
+	Kind        string      `json:"kind"`
+	Severity    string      `json:"severity"`
+	Title       string      `json:"title"`
+	Body        string      `json:"body"`
+	InvoiceID   *uuid.UUID  `json:"invoice_id,omitempty"`
+	Recipients  []uuid.UUID `json:"recipients"`
+	CreatedAt   time.Time   `json:"created_at"`
+	DismissedAt *time.Time  `json:"dismissed_at,omitempty"`
+	dedupe      string
+}
+
+// --- rail selection ------------------------------------------------------------------------------------------
+
+// railFor returns the billing rail and currency of a workspace from its country pack (never from the country
+// code): BD → bkash in BDT, everything else → stripe in USD (AUD for Australia).
+func railFor(p countrypack.Pack) (rail, currency string) {
+	rail = p.BillingRail
+	if rail == "" {
+		rail = countrypack.RailStripe
+	}
+	currency = strings.ToUpper(p.BillingCurrency)
+	if currency == "" {
+		currency = "USD"
+	}
+	return rail, currency
+}
+
+// collectionFor degrades on the provider's capabilities, never on its name: a provider that renews on its own
+// (Recurring: customers, subscription checkout, portal) is provider_managed; any other provider is paid by an
+// invoice and a pay link each cycle, with Sola-run dunning (sola_managed).
+func collectionFor(caps payment.Capabilities) string {
+	if caps.Recurring {
+		return contracts.CollectionProviderManaged
+	}
+	return contracts.CollectionSolaManaged
+}
+
+// --- periods ------------------------------------------------------------------------------------------------
+
+// addInterval adds one billing interval (calendar month or year).
+func addInterval(t time.Time, interval string) time.Time {
+	if interval == IntervalYear {
+		return t.AddDate(1, 0, 0)
+	}
+	return t.AddDate(0, 1, 0)
+}
+
+// monthlyMinor normalises a price to a month (MRR): yearly / 12, rounded half-even.
+func monthlyMinor(amount int64, interval string) int64 {
+	if interval != IntervalYear {
+		return amount
+	}
+	q, r := amount/12, amount%12
+	switch {
+	case r*2 > 12, r*2 == 12 && q%2 == 1:
+		q++
+	}
+	return q
+}
+
+// --- invoice numbers -----------------------------------------------------------------------------------------
+
+// invoiceNumber formats "<prefix>-<year>-<seq, 6+ digits>".
+func invoiceNumber(prefix string, year int, seq int64) string {
+	return fmt.Sprintf("%s-%04d-%06d", prefix, year, seq)
+}
+
+// --- dunning state machine -----------------------------------------------------------------------------------
+
+// dunningStep is what the sweep must do for one unpaid renewal invoice at time now.
+type dunningStep struct {
+	PastDue   bool  // active → past_due (the invoice fell due unpaid)
+	Reminders []int // reminder days due and not yet recorded (ascending)
+	Grace     bool  // past_due → grace (the last reminder went out)
+	Suspend   bool  // grace → suspended (grace ended)
+}
+
+func (d dunningStep) empty() bool {
+	return !d.PastDue && len(d.Reminders) == 0 && !d.Grace && !d.Suspend
+}
+
+// evaluateDunning is the dunning state machine for a subscription with an unpaid invoice due at dueAt (for a
+// provider_managed subscription, dueAt is when the provider reported the failure). sent holds the reminder days
+// already recorded. It never moves backwards: a sweep that runs late takes every overdue step at once
+// (reminders are deduplicated per day). Suspension also waits for grace_until (an ops extension).
+//
+//	day 0 (due date): reminder 0, still active ─ day 1: past_due ─ reminders on dunning_schedule_days ─
+//	last reminder day: grace ─ last reminder day + grace_days: suspended
+//
+// The clock counts from the due date (past_due_since = due date), whatever day past_due was recorded.
+func evaluateDunning(sub Subscription, dueAt time.Time, cfg Settings, now time.Time, sent map[int]bool, providerManaged bool) dunningStep {
+	var out dunningStep
+	if now.Before(dueAt) {
+		return out
+	}
+	status := sub.Status
+	if status == StatusSuspended || status == StatusCancelled {
+		return out
+	}
+	overdue := !now.Before(dueAt.Add(24 * time.Hour))
+	if (status == StatusActive || status == StatusTrialing) && (overdue || providerManaged) {
+		out.PastDue = true
+		status = StatusPastDue
+	}
+	if !providerManaged { // provider-managed: the provider sends its own reminders
+		for _, d := range cfg.DunningScheduleDays {
+			if !sent[d] && !now.Before(dueAt.Add(time.Duration(d)*24*time.Hour)) {
+				out.Reminders = append(out.Reminders, d)
+			}
+		}
+	}
+	since := dueAt
+	if sub.PastDueSince != nil {
+		since = *sub.PastDueSince
+	}
+	if status == StatusPastDue && !now.Before(since.Add(cfg.graceAfter())) {
+		out.Grace = true
+		status = StatusGrace
+	}
+	if status == StatusGrace {
+		at := since.Add(cfg.suspendAfter())
+		if sub.GraceUntil != nil && sub.GraceUntil.After(at) {
+			at = *sub.GraceUntil
+		}
+		if !now.Before(at) {
+			out.Suspend = true
+		}
+	}
+	return out
+}
+
+// suspendAt is when an unpaid subscription will be suspended (nil when it is not in dunning).
+func suspendAt(sub Subscription, cfg Settings) *time.Time {
+	if sub.PastDueSince == nil || !(sub.Status == StatusPastDue || sub.Status == StatusGrace) {
+		return nil
+	}
+	at := sub.PastDueSince.Add(cfg.suspendAfter())
+	if sub.GraceUntil != nil && sub.GraceUntil.After(at) {
+		at = *sub.GraceUntil
+	}
+	return &at
+}
+
+// --- banner --------------------------------------------------------------------------------------------------
+
+// Banner is what the console shows above every page.
+type Banner struct {
+	State     string     `json:"state"`              // Banner*
+	Severity  string     `json:"severity,omitempty"` // info | warning | critical
+	Message   string     `json:"message,omitempty"`
+	InvoiceID *uuid.UUID `json:"invoice_id,omitempty"`
+	PayURL    string     `json:"pay_url,omitempty"`
+	DueAt     *time.Time `json:"due_at,omitempty"`
+	SuspendAt *time.Time `json:"suspend_at,omitempty"`
+	TrialEnd  *time.Time `json:"trial_end,omitempty"`
+}
+
+// bannerFor derives the banner from the subscription and its oldest open invoice (nil when none).
+func bannerFor(sub Subscription, open *Invoice, cfg Settings, now time.Time) Banner {
+	b := Banner{State: BannerNone}
+	if open != nil {
+		id := open.ID
+		b.InvoiceID, b.PayURL, b.DueAt = &id, open.PayURL, &open.DueAt
+	}
+	amount := func() string {
+		if open == nil {
+			return ""
+		}
+		return open.Amount().Format()
+	}
+	switch sub.Status {
+	case StatusSuspended:
+		b.State, b.Severity = BannerSuspended, SeverityCritical
+		b.Message = "Your workspace is suspended for non-payment. Pay the open invoice to reactivate it."
+		if open != nil {
+			b.Message = fmt.Sprintf("Your workspace is suspended for non-payment. Pay invoice %s (%s) to reactivate it.", open.Number, amount())
+		}
+	case StatusGrace:
+		b.State, b.Severity, b.SuspendAt = BannerGrace, SeverityCritical, suspendAt(sub, cfg)
+		b.Message = "Final notice: your Sola invoice is unpaid."
+		if b.SuspendAt != nil {
+			b.Message = fmt.Sprintf("Final notice: your Sola invoice is unpaid. The workspace will be suspended on %s.", b.SuspendAt.Format("2 Jan 2006"))
+		}
+	case StatusPastDue:
+		b.State, b.Severity, b.SuspendAt = BannerPastDue, SeverityWarning, suspendAt(sub, cfg)
+		b.Message = "Your Sola payment is overdue."
+		if open != nil {
+			b.Message = fmt.Sprintf("Invoice %s (%s) is overdue. Please pay it to keep your workspace running.", open.Number, amount())
+		}
+	case StatusTrialing:
+		b.State, b.Severity, b.TrialEnd = BannerTrial, SeverityInfo, sub.TrialEnd
+		if sub.TrialEnd != nil {
+			b.Message = fmt.Sprintf("You are trying %s until %s.", sub.PlanCode, sub.TrialEnd.Format("2 Jan 2006"))
+			if cfg.TrialReminderDays > 0 && !now.Before(sub.TrialEnd.Add(-time.Duration(cfg.TrialReminderDays)*24*time.Hour)) {
+				b.State, b.Severity = BannerTrialEnding, SeverityWarning
+				b.Message = fmt.Sprintf("Your trial ends on %s. Choose a plan to keep every feature.", sub.TrialEnd.Format("2 Jan 2006"))
+			}
+		}
+	case StatusCancelled:
+		b.State, b.Severity = BannerCancelled, SeverityInfo
+		b.Message = "Your paid plan has ended; you are on the free plan."
+	default:
+		switch {
+		case open != nil && open.Kind == KindRenewal:
+			b.State, b.Severity = BannerInvoiceDue, SeverityInfo
+			b.Message = fmt.Sprintf("Invoice %s (%s) is due on %s.", open.Number, amount(), open.DueAt.Format("2 Jan 2006"))
+		case sub.CancelAtPeriodEnd:
+			b.State, b.Severity = BannerCancelScheduled, SeverityInfo
+			b.Message = fmt.Sprintf("Your plan ends on %s.", sub.CurrentPeriodEnd.Format("2 Jan 2006"))
+		}
+	}
+	if b.State == BannerNone {
+		b.InvoiceID, b.PayURL, b.DueAt = nil, "", nil
+	}
+	return b
+}
+
+// --- entitlements --------------------------------------------------------------------------------------------
+
+// entitlementsFor returns a plan's entitlements (status from the subscription).
+func entitlementsFor(p Plan, status string) contracts.Entitlements {
+	lim := map[string]int64{}
+	for k, v := range p.Entitlements.Limits {
+		lim[k] = v
+	}
+	mods := slices.Clone(p.Entitlements.Modules)
+	slices.Sort(mods)
+	return contracts.Entitlements{Plan: p.Code, Status: status, Modules: mods, Limits: lim}
+}
+
+// planChangeKind classifies a plan change for a sola_managed subscription.
+type planChangeKind int
+
+const (
+	changeNone      planChangeKind = iota // same plan
+	changeImmediate                       // trial / free / cancelled: buy the new plan now (checkout)
+	changeScheduled                       // paying customer: the new plan starts with the next cycle
+)
+
+// classifyChange decides how a sola_managed plan change applies (proration policy: next cycle).
+func classifyChange(sub Subscription, target string, freePlan string) planChangeKind {
+	switch {
+	case target == sub.PlanCode && sub.Status != StatusTrialing && sub.Status != StatusCancelled:
+		return changeNone
+	case sub.Status == StatusTrialing, sub.Status == StatusCancelled, sub.PlanCode == freePlan, sub.AmountMinor == 0:
+		return changeImmediate
+	}
+	return changeScheduled
+}

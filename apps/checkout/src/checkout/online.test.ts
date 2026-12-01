@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest'
+import type { NextAction, PublicOnlinePayment } from '@sola/sdk/modules/checkout'
+import { parseRoute, appPathOf } from '../lib/route'
+import { SIM_COPY, outcomeOfStatus, providerName, safeReturnUrl } from '../sim/copy'
+import { failureKeyOf, isOnlineChoice, isTestMode, methodOfProvider, onlineViewOf, paymentReturnOf, withoutPaymentReturn } from './online'
+
+const pay = (over: Partial<PublicOnlinePayment> = {}): PublicOnlinePayment => ({
+  state: 'awaiting_payment',
+  provider: 'bkash',
+  method: 'bkash',
+  mode: 'simulator',
+  amount_minor: 145000,
+  currency: 'BDT',
+  attempts: 1,
+  can_retry: false,
+  cod_available: false,
+  ...over,
+})
+const act = (type: NextAction['type'], over: Partial<NextAction> = {}): NextAction => ({ type, ...over })
+
+describe('online payment choices', () => {
+  it('recognises the pay-now choices only', () => {
+    expect(isOnlineChoice('online:bkash')).toBe(true)
+    expect(isOnlineChoice('online:stripe')).toBe(true)
+    expect(isOnlineChoice('cod')).toBe(false)
+    expect(isOnlineChoice('bkash')).toBe(false) // legacy advance-fee wallet, paid after the order
+    expect(isOnlineChoice(undefined)).toBe(false)
+  })
+  it('names the method a provider stands for', () => {
+    expect(methodOfProvider('stripe')).toBe('card')
+    expect(methodOfProvider('bkash')).toBe('bkash')
+    expect(methodOfProvider('stripe', 'card')).toBe('card')
+    expect(methodOfProvider(undefined)).toBe('')
+  })
+  it('treats simulator and test mode as no real money', () => {
+    expect(isTestMode('simulator')).toBe(true)
+    expect(isTestMode('test')).toBe(true)
+    expect(isTestMode('live')).toBe(false)
+    expect(isTestMode(undefined)).toBe(false)
+  })
+})
+
+describe('the payments return marker', () => {
+  it('folds attempt statuses into what to tell the shopper meanwhile', () => {
+    expect(paymentReturnOf('?status=captured&payment_attempt=a1')).toEqual({ hint: 'paid', attempt: 'a1' })
+    expect(paymentReturnOf('?status=authorised&payment_attempt=a1')?.hint).toBe('paid')
+    expect(paymentReturnOf('?status=failed&payment_attempt=a1')?.hint).toBe('failed')
+    expect(paymentReturnOf('?status=cancelled&payment_attempt=a1')?.hint).toBe('failed')
+    expect(paymentReturnOf('?status=requires_action&payment_attempt=a1')?.hint).toBe('pending')
+  })
+  it('ignores anything that is not a payments return', () => {
+    expect(paymentReturnOf('')).toBeNull()
+    expect(paymentReturnOf('?status=captured')).toBeNull()
+    expect(paymentReturnOf('?payment=paid')).toBeNull() // shield's advance-fee marker
+  })
+  it('is removed from the address bar, keeping everything else', () => {
+    expect(withoutPaymentReturn('http://x/o/T0k?status=captured&payment_attempt=a1')).toBe('/o/T0k')
+    expect(withoutPaymentReturn('http://x/o/T0k?lang=bn&status=failed&payment_attempt=a1#top')).toBe('/o/T0k?lang=bn#top')
+  })
+})
+
+describe('what the status page shows for a pay-first order', () => {
+  const back = { hint: 'paid' as const, attempt: 'a1' }
+  it('sends the shopper to pay while an attempt is open', () => {
+    expect(onlineViewOf({ next_action: act('pay_online'), payment: pay() }, act('pay_online', { payment_url: 'http://x/pay/sim/sim_1.2' }), null, false)).toBe('pay')
+  })
+  it('holds the pay button back right after a return, until the order moves or the marker goes stale', () => {
+    const a = act('pay_online', { payment_url: 'http://x/pay/sim/sim_1.2' })
+    expect(onlineViewOf({ next_action: a, payment: pay() }, a, back, true)).toBe('checking')
+    expect(onlineViewOf({ next_action: a, payment: pay() }, a, { hint: 'failed', attempt: 'a1' }, true)).toBe('checking')
+    expect(onlineViewOf({ next_action: a, payment: pay() }, a, back, false)).toBe('pay')
+    // the provider page was left without an answer: nothing to wait for
+    expect(onlineViewOf({ next_action: a, payment: pay() }, a, { hint: 'pending', attempt: 'a1' }, true)).toBe('pay')
+  })
+  it('waits when the attempt has no page yet', () => {
+    expect(onlineViewOf({ next_action: act('pay_online'), payment: pay() }, act('pay_online'), null, false)).toBe('checking')
+  })
+  it('follows the server once it has decided', () => {
+    expect(onlineViewOf({ next_action: act('paid'), payment: pay({ state: 'paid' }) }, act('paid'), back, true)).toBe('paid')
+    expect(onlineViewOf({ next_action: act('payment_failed'), payment: pay({ state: 'failed' }) }, act('payment_failed'), back, true)).toBe('failed')
+    expect(onlineViewOf({ next_action: act('none'), payment: pay({ state: 'needs_review' }) }, act('none'), null, false)).toBe('review')
+  })
+  it('stays out of the way for cash on delivery and ordinary orders', () => {
+    expect(onlineViewOf({ next_action: act('none'), payment: pay({ state: 'cod_fallback' }) }, act('none'), null, false)).toBeNull()
+    expect(onlineViewOf({ next_action: act('await_call'), payment: undefined }, act('await_call'), null, false)).toBeNull()
+    expect(onlineViewOf(undefined, undefined, null, false)).toBeNull()
+  })
+})
+
+describe('failure codes', () => {
+  it('maps provider and checkout codes to one sentence each', () => {
+    expect(failureKeyOf('card_declined')).toBe('declined')
+    expect(failureKeyOf('insufficient_balance')).toBe('balance')
+    expect(failureKeyOf('payment_expired')).toBe('expired')
+    expect(failureKeyOf('customer_cancelled')).toBe('cancelled')
+    expect(failureKeyOf('payments_unavailable')).toBe('unavailable')
+    expect(failureKeyOf('something_new')).toBe('generic')
+    expect(failureKeyOf(undefined)).toBe('generic')
+  })
+})
+
+describe('the simulator TEST page', () => {
+  it('has its own route, and issued simulator links stay in the app', () => {
+    const tok = 'sim_eyJwIjoiYmthc2gifQ.AbC-d_9'
+    expect(parseRoute(`/pay/sim/${tok}`)).toEqual({ name: 'sim', token: tok })
+    expect(appPathOf(`http://localhost:5175/pay/sim/${tok}`)).toBe(`/pay/sim/${tok}`)
+    expect(parseRoute('/pay/sim/')).toEqual({ name: 'none' })
+    expect(parseRoute('/pay/sim/.hidden')).toEqual({ name: 'none' })
+    expect(parseRoute('/pay/sim/a/b')).toEqual({ name: 'none' })
+    expect(parseRoute('/o/has.dot')).toEqual({ name: 'none' }) // dots only on the simulator route
+  })
+  it('only sends the payer back to http(s) URLs', () => {
+    expect(safeReturnUrl('http://localhost:8080/public/v1/payments/return/rt_1?paymentID=x')).toBe('http://localhost:8080/public/v1/payments/return/rt_1?paymentID=x')
+    expect(safeReturnUrl('javascript:alert(1)')).toBeNull()
+    expect(safeReturnUrl('/relative')).toBeNull()
+    expect(safeReturnUrl('')).toBeNull()
+  })
+  it('reads the outcome of a session that finished earlier', () => {
+    expect(outcomeOfStatus('captured')).toBe('approve')
+    expect(outcomeOfStatus('enabled')).toBe('approve')
+    expect(outcomeOfStatus('failed')).toBe('other')
+  })
+  it('names providers in plain text only and says TEST in both languages', () => {
+    expect(providerName('bkash')).toBe('bKash')
+    expect(providerName('stripe')).toBe('Stripe')
+    for (const t of Object.values(SIM_COPY)) {
+      expect(t.lede.length).toBeGreaterThan(20)
+      expect(t.title.payment).toMatch(/Test|টেস্ট/)
+    }
+    expect(SIM_COPY.en.tape).toMatch(/TEST/)
+    expect(SIM_COPY.en.tape).toMatch(/SIMULATOR/)
+  })
+})

@@ -1,6 +1,6 @@
 # checkout — sola closer · Checkout module
 
-> Status: Living · Owner: checkout team · Created 2026-11-19 · Last reviewed 2026-11-27 (third adversarial review)
+> Status: Living · Owner: checkout team · Created 2026-11-19 · Last reviewed 2026-12-01 (pay-first checkout, ADR-0021)
 > Manifest: `services/core/internal/modules/checkout/module.go` · Version: 0.2.0 · Tier: suite
 
 ## 1. Purpose
@@ -12,9 +12,13 @@ for the customer — and serves the **public checkout API** behind the mobile pa
 choice, create the order through sales, and answer "what happens next" while shield decides. The merchant side lists,
 creates and revokes links and reads the open → submit conversion funnel.
 
-Out of scope: payment collection (wallets and the advance-fee state machine belong to shield — checkout only
-carries the customer to the payment page and shows its status), fraud scoring (shield), order lifecycle and prices
-(sales, stock), messages (closer). checkout never prices anything itself: every number on the page comes from
+Since ADR-0021 (2026-12-01) the page also takes **online prepayment** ("pay first", §3.5): the payment choices follow
+the workspace's country pack (Bangladesh: cash on delivery + bKash; elsewhere: card through Stripe) and a customer
+who pays online is sent to the provider's hosted page; the order is confirmed only when payments reports the capture.
+
+Out of scope: moving money (attempts, refunds, webhooks belong to **payments**; checkout only opens attempts through
+`contracts.Payments`, follows their events and shows their state; the legacy advance-fee state machine belongs to
+shield), fraud scoring (shield), order lifecycle and prices (sales, stock), messages (closer). checkout never prices anything itself: every number on the page comes from
 `contracts.Orders.QuoteOrder` / `Catalog.QuotePrice`.
 
 ## 2. Manifest summary
@@ -25,12 +29,12 @@ carries the customer to the payment page and shows its status), fraud scoring (s
 | Colour | `#F26B0F` |
 | DependsOn | `sales` (D-027: orders are the whole point; stock and crm are reached lazily through `contracts.Catalog` / `contracts.Contacts` and are optional at runtime — see §6) |
 | Permissions | `checkout.read` (every role incl. viewer) · `checkout.link.manage` (sales, admin, owner — rbac grants `checkout.*` to sales). The shareable `url` of a link is a bearer secret and is returned only to holders of `checkout.link.manage` |
-| Settings | `link_ttl_hours` 72 · `order_status_ttl_hours` 720 · `advance_fee_link_ttl_hours` 24 · `max_link_ttl_hours` 2160 · `allow_qty_edit` true · `max_qty_per_line` 10 · `max_cart_lines` 30 · `payment_methods` ["cod","bkash","nagad"] · `require_address_area` false · `public_base_url` "" · `link_path_prefix` "/o" · `merchant_name` "" · `logo_color` "#F26B0F" · `submit_attempts_per_hour` 20 · `quote_requests_per_hour` 120 · `status_poll_seconds` 5 · `purge_after_days` 90 (§8) |
+| Settings | `link_ttl_hours` 72 · `order_status_ttl_hours` 720 · `advance_fee_link_ttl_hours` 24 · `max_link_ttl_hours` 2160 · `allow_qty_edit` true · `max_qty_per_line` 10 · `max_cart_lines` 30 · `payment_methods` ["cod","bkash","card"] · `legacy_wallet_methods` false · `online_hold_grace_minutes` 15 · `require_address_area` false · `public_base_url` "" · `link_path_prefix` "/o" · `merchant_name` "" · `logo_color` "#F26B0F" · `submit_attempts_per_hour` 20 · `quote_requests_per_hour` 120 · `status_poll_seconds` 5 · `purge_after_days` 90 (§8) |
 | Flags | `checkout.vouchers` (default on) — show the voucher field; also needs `sales.vouchers` and sola play |
 | Actions | `checkout.revoke_link` `{link_id, reason?}` (tenant) · `checkout.purge_expired_links` `{older_than_days?, dry_run?}` (tenant, **dangerous**) |
 | Publishes | `checkout.link.issued`, `checkout.link.opened`, `checkout.link.completed`, `checkout.link.expired`, `checkout.link.revoked`, `checkout.submission.received` ([catalog §3.7](../event-catalog.md)) |
-| Consumes | `live.lock.expired`, `live.lock.released` → `checkout__revoke_link` · `sales.order.cancelled` → `checkout__revoke_for_cancelled_order` · `shield.advance_fee.paid` → `checkout__complete_advance_link` · `shield.advance_fee.expired` → `checkout__revoke_expired_advance_link` |
-| Integrations | None (wallets are shield's; the page only links to shield's payment URL) |
+| Consumes | `live.lock.expired`, `live.lock.released` → `checkout__revoke_link` · `sales.order.cancelled` → `checkout__revoke_for_cancelled_order` (also closes a pay-first order's open payment) · `shield.advance_fee.paid` → `checkout__complete_advance_link` · `shield.advance_fee.expired` → `checkout__revoke_expired_advance_link` · `payments.payment.captured` / `.failed` / `.expired` / `.cancelled` → `checkout__online_payment` (§3.5) |
+| Integrations | None (payment providers are payments'; the page sends the customer to the provider's hosted page payments returns) |
 | Metrics | `checkout_links_issued_total{purpose}`, `checkout_link_opens_total{purpose}`, `checkout_submissions_total{outcome}`, `checkout_links_revoked_total{reason}`, `checkout_links_expired_total{purpose}` |
 
 ## 3. Domain model
@@ -127,10 +131,97 @@ A token is **one URL-safe string of 71 characters** over 53 bytes (`token.go`):
 | `refused`, `returned` | `returned` | `none` (final) |
 | `cancelled` | `cancelled` | `none` (final) |
 
+A **pay-first** order (§3.5) is a `draft` until its payment is captured; while it is, the next action is the
+payment:
+
+| Online payment state | `stage` | `next_action` |
+|---|---|---|
+| attempt open | `awaiting_payment` | `pay_online` + `payment_url` (the provider's hosted page; simulator: the TEST page `/pay/sim/<token>`) + `amount_minor`, `currency`, `expires_at`, `provider` |
+| attempt failed / expired / cancelled, or not opened (provider down) | `awaiting_payment` | `payment_failed` + `failure_code`, `can_retry: true`, `cod_available` (the store offers cash on delivery) |
+| captured, the order being confirmed | `received` | `paid` (keep polling) |
+| confirmed | as the order status above | as above (`none` once shield approved it as prepaid) |
+
+The status carries `payment {state, provider, method, mode, amount_minor, currency, attempts, failure_code,
+can_retry, cod_available}` for every pay-first order.
+
 `poll_after_seconds` is `status_poll_seconds` while pre-dispatch, 60 s when ready, 120 s when dispatched, 0 when final.
 Choosing bKash or Nagad does **not** make checkout collect money: the order is created with that payment method and
 shield decides whether an advance fee is required; when it is, the status endpoint hands the customer to shield's
 payment page.
+
+### 3.5 Pay first: online prepayment (ADR-0021 Flow B)
+
+**Choices.** `paymentChoices` = the workspace's country pack checkout methods (`contracts.Workspace` → `Pack`; the
+Bangladesh pack when identity is unreachable), in pack order, that `payment_methods` allows:
+
+* `cod` → cash on delivery (BD pack only);
+* an online method (`bkash`, `card`) → `online:<provider>` when a payments provider serving it is available,
+  enabled and ready for the tenant (`contracts.Payments.ListProviders`; the pack default provider wins), with its
+  `mode` so the page can show a TEST badge;
+* otherwise, a wallet (`bkash`; `nagad` in wallet markets) → the **legacy** "pay in advance" choice collected by
+  shield's advance-fee flow, only with `legacy_wallet_methods` (enable together with shield's `collect_prepayment`);
+* nothing left → cash on delivery when `payment_methods` allows it (a store must always be able to take an order,
+  e.g. an international store before its Stripe onboarding finishes).
+
+The default is cash on delivery when the pack's default is COD (Bangladesh), else the first choice. Quote and submit
+accept exactly these choices (400 `validation_failed` / `payment_method: not_available` otherwise): Bangladeshi
+shoppers can never pick a card (ADR-0021 §7).
+
+**Submit `online:<provider>`** (cart links; a draft-order link keeps its own method):
+
+1. In the submit transaction (the link row locked, sales and stock join it): prices through sales (`QuoteOrder` /
+   `CreateOrderWith`, never client totals), **holds the stock** under `checkout:<link id>` with TTL = payments'
+   `attempt_ttl_minutes` + `online_hold_grace_minutes` (a live link keeps its own stock lock; pre-order lines hold
+   nothing), creates the order as a **draft** adopting that hold (`CreateOrderOptions.ReservationRef`, payment
+   method = the provider → sales stores `prepaid`), marks the link used, records the submission
+   (`payment_method: "online:<provider>"`), issues the tracking link and inserts `checkout.online_payments`
+   (`awaiting_payment`). Out of stock → 422 `insufficient_stock`, recorded as a rejection, the link stays open.
+2. After the commit (never inside a transaction: the simulator delivers webhooks synchronously): `ensureAttempt`
+   opens attempt 1 — `CreatePayment{purpose: order_prepayment, ref: sales.order/<order>, amount: the order's due,
+   return_url = cancel_url = the tracking page, provider, customer, idempotency key checkout:<order>:<n>}` — and the
+   answer is `201 {…, status: draft, stage: awaiting_payment, next_action: {type: pay_online, payment_url}, payment}`.
+   A provider refusal (`provider_disabled`, …) leaves a working order: `payment_failed` with retry / COD.
+3. **`payments.payment.captured`** (purpose `order_prepayment`, an order checkout created): in one transaction the
+   capture is recorded on the order (`Orders.RecordPayment`, dedupe `payments:<attempt>` — the key sales' own consumer
+   uses), the hold is **pinned** (Release + Reserve TTL 0, like live's lock conversion) and the draft is confirmed
+   (`Transition → pending_verification`, "paid online (bkash)"). shield then sees an order whose paid equals its
+   total and approves it as **PREPAID / auto_approve** (shield.md). A business refusal (stock gone after the hold
+   expired, order cancelled meanwhile) flags the row `needs_review` — the money is recorded either way.
+4. **`.failed` / `.expired` / `.cancelled`** of the **current** attempt: the hold is released and the row is `failed`
+   (events of an older attempt change nothing). `POST /orders/{token}/pay` opens attempt n+1 (the hold is taken
+   again; 422 `insufficient_stock` if it is gone); `POST /orders/{token}/cod` switches the order to cash on delivery
+   when the store offers it (`Orders.SetPaymentMethod("cod")`, hold re-taken and pinned, `→ pending_verification`).
+   The open attempt is cancelled first (`CancelAttempt`); a capture that won that race keeps the order paid
+   (409 `already_paid`).
+5. A capture that arrives after the switch to COD or after a second attempt is still recorded on the order (sales'
+   `refund_due_minor` shows the surplus); `sales.order.cancelled` of an unpaid pay-first order cancels its attempt.
+
+```mermaid
+stateDiagram-v2
+    [*] --> awaiting_payment: submit online:<provider> (draft + stock hold + attempt 1)
+    awaiting_payment --> paid: payments.payment.captured (order confirmed, hold pinned)
+    awaiting_payment --> failed: attempt failed / expired / cancelled (hold released)
+    failed --> awaiting_payment: POST …/pay (attempt n+1, hold re-taken)
+    failed --> cod_fallback: POST …/cod (order confirmed as COD)
+    awaiting_payment --> cod_fallback: POST …/cod (attempt cancelled first)
+    awaiting_payment --> needs_review: captured but the order cannot be confirmed
+    awaiting_payment --> cancelled: order cancelled before payment
+    failed --> cancelled
+    paid --> [*]
+    cod_fallback --> [*]
+```
+
+Invariants (tests in `online_test.go`, and through the real modules in
+`shield/prepaid_flow_integration_test.go`):
+
+| Invariant | Test |
+|---|---|
+| Choices follow the pack, the setting and provider readiness; cards are never offered in Bangladesh; COD is the last resort | `TestPaymentChoicesFollowTheCountryPack` |
+| The draft holds its stock for the attempt's lifetime + grace; the amount, reference, return URL and idempotency key are the order's; a replay hands back the same attempt | `TestPayFirstCaptureConfirmsThePaidOrder` |
+| Only the capture event confirms; it records the money once, pins the hold and confirms; duplicates do nothing | same |
+| A failure releases the hold; a retry opens n+1 and re-holds; a stale event of an older attempt changes nothing; COD fallback confirms as COD; a later capture is recorded but does not change the choice | `TestPayFirstFailureRetryAndCashOnDelivery` |
+| No COD fallback where the store has no COD; a capture racing the COD switch wins; provider down at submit leaves a payable order; out of stock is a recorded rejection; a cancelled order's attempt is cancelled and a late capture is flagged; a live link keeps its lock | `TestPayFirstEdgeCases` |
+| End to end: pay on the simulator page → sales paid, order confirmed, shield PREPAID auto-approve, books Dr bKash wallet / Cr customer advances balanced, pulse real fee, return refunded through payments | `TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules` |
 
 ## 4. Data
 
@@ -139,7 +230,10 @@ payment page.
 | `checkout.links` | every signed link: purpose, kind, order / reservation reference, prefilled `cart jsonb`, `source jsonb` (conversation, live session, ad, campaign), expiry, open / submit / revoke timestamps, `uses` / `max_uses` | RLS forced. `token_hash` unique per tenant. Partial indexes by order, reservation, contact and a sweep index over still-live links. `parent_link_id` ties an `order_status` link to the cart link it came from |
 | `checkout.submissions` | every submit attempt, accepted or rejected: outcome, `reject_code`, order id / number, `phone_hmac`, payment method, IP, user agent, `payload jsonb` (lines, prices and totals shown, district — **no** name, phone or street) | RLS forced. Unique partial index: one accepted submission per link |
 
-Migrations: `0001_schema.sql` (schema), `0002_links.sql` (both tables, checks, indexes). Conventions: [data-model §3](../data-model.md)
+| `checkout.online_payments` | one row per pay-first order: link, order, provider, checkout method, stock hold (`reservation_ref`, `own_reservation`), amount, `state` (§3.5), current `attempt_no` / `attempt_id` (payments ids, no card data, no PII), `paid_attempt_id`, `failure_code`, `return_url` (the tracking page) | RLS forced; unique (tenant, order) |
+
+Migrations: `0001_schema.sql` (schema), `0002_links.sql` (both link tables, checks, indexes), `0003_online_payments.sql`
+(pay-first rows; submissions' `payment_method` bounded to 40 characters). Conventions: [data-model §3](../data-model.md)
 (tenant first, forced RLS, no FKs to other modules' schemas — D-048; `order_id`, `contact_id` are plain uuids).
 Volume: one row per link (a few per order) and per attempt; unused expired links are purged after `purge_after_days`,
 links with a submission are kept as the dispute record (retention decisions for them belong to the privacy policy).
@@ -155,13 +249,15 @@ Public routes are mounted at `/public/v1/checkout` (no authentication, per-IP ra
 | `GET /public/v1/checkout/links/{token}` | token | n/a | Page payload: merchant `{name, initials, logo_color}`, `lines` with live quotes, `delivery` charge per zone, 64 `districts` + 8 `divisions`, `payment` options (cart links only: a draft-order link keeps the draft's method), masked `prefill`, `rules`; a used link returns `submitted` (+ `status`), an advance link `advance` (`methods` = the wallets, whatever `payment_methods` says), a tracking link `status`. Records the first open |
 | `POST /public/v1/checkout/links/{token}/quote` | token | n/a (no side effects) | Price edited quantities / a district / a voucher / a payment method; takes the submit-shaped body, reads only `lines`, `address.district`, `payment_method`, `voucher_code` (a draft-order link ignores `payment_method` and answers with the draft's) |
 | `POST /public/v1/checkout/links/{token}/submit` | token | **yes** — replay-safe by construction; also honours `Idempotency-Key` | `{name, phone, address{line1, area, district}, lines[{product_id, qty}], payment_method, voucher_code?, note}` → `201 {order_number, public_status_token, status_url, status, stage, next_action, totals, outcome, replayed}`; the same customer again → `200` with `replayed: true` |
-| `GET /public/v1/checkout/orders/{token}/status` | token | n/a | `{status, stage, next_action{type, payment_url, amount_minor}, poll_after_seconds, totals, lines, tracking, …}`; the token is a `public_status_token`, an advance-fee token or a used checkout token |
+| `GET /public/v1/checkout/orders/{token}/status` | token | n/a | `{status, stage, next_action{type, payment_url, amount_minor, currency, expires_at, provider?, failure_code?, can_retry?, cod_available?}, poll_after_seconds, totals, lines, tracking, payment?, …}`; the token is a `public_status_token`, an advance-fee token or a used checkout token |
+| `POST /public/v1/checkout/orders/{token}/pay` | token | yes (an open attempt is handed back) | pay-first order: a new payment attempt after a failed one → the status with `next_action: pay_online`; 422 `not_an_online_payment`, `insufficient_stock`; 409 `cod_chosen`; budget `submit_attempts_per_hour` |
+| `POST /public/v1/checkout/orders/{token}/cod` | token | yes | pay-first order not paid: switch to cash on delivery (only when the store offers it: 422 `cod_not_available`) → the status; 409 `already_paid` (a capture won); 422 `order_cancelled` |
 | `GET /v1/checkout/links` | `checkout.read` | n/a | Newest first; filters `purpose`, `channel`, `state`, `order_id`, `contact_id`; `limit` / `cursor` |
 | `GET /v1/checkout/links/{id}` | `checkout.read` | n/a | One link with its submissions |
 | `POST /v1/checkout/links` | `checkout.link.manage` | yes | Staff-created `checkout` (cart or draft order) or `order_status` link; returns the URL |
 | `POST /v1/checkout/links/{id}/revoke` | `checkout.link.manage` | yes (revoking twice is a no-op) | `{reason?}`; a link that already produced an order cannot be revoked |
-| `GET /v1/checkout/stats?days=` | `checkout.read` | n/a | Funnel (issued → opened → submitted, expired, revoked) in total, by purpose, by channel, per Dhaka day; rates; median minutes to submit; rejected-submission reasons |
-| `GET /v1/checkout/meta` | `checkout.read` | n/a | Effective settings, payment methods, districts, base URL — what the console's "new link" form needs |
+| `GET /v1/checkout/stats?days=` | `checkout.read` | n/a | Funnel (issued → opened → submitted, expired, revoked) in total, by purpose, by channel, per Dhaka day; rates; median minutes to submit; rejected-submission reasons; `online_payments` (pay-first orders by state) |
+| `GET /v1/checkout/meta` | `checkout.read` | n/a | Effective settings, payment methods, the payment choices a cart page offers right now (`payment`), districts, base URL — what the console's "new link" form needs |
 
 Error codes (`problem+json` `code`): `link_not_found`, `link_expired`, `link_revoked` (all **404**, the page shows
 "ask the seller for a new link"), `link_used` (409), `link_purpose_mismatch` (422), `validation_failed` (400, per-field
@@ -180,6 +276,10 @@ non-qualifying codes), including free-delivery and gift vouchers that change no 
 | `contracts.Links` | **provides** | `IssueOrderLink` (URL + token), `ResolveLink(token)` (verifies signature, expiry, revocation; for other modules' public handlers — returns `LinkInfo`, never the token), `RevokeLink`, `RevokeLinksFor(ref)`. Used by closer (`checkout` links), live (`live_checkout`, revoke on lock end), shield (`advance_fee`, resolve on its payment page). Callers may pass a context carrying their own tenant transaction (`db.WithTx`): the link then exists iff they commit. Issue is trusted and skips staff-only reference checks so live links issue in milliseconds |
 | `contracts.Orders` | consumes (declared dependency) | `QuoteOrder` (prices and delivery for the page), `CreateOrderWith` (idempotency key `checkout:<link id>`, `Submit=true`, voucher, adopted reservation, campaign), `GetOrder`, `UpdateShippingAddress` + `Transition` (confirming a draft order), `ListOrdersByContact` (seeder only) |
 | `contracts.Catalog` | consumes (lazy) | `GetProduct`, `QuotePrice` (live quote per line), `ListVariants` (size/colour picker), `SearchProducts` (seeder) |
+| `contracts.Payments` | consumes (lazy, optional) | `ListProviders` (page choices), `CreatePayment` (purpose `order_prepayment`, ref `sales.order`), `GetAttempt` (status page), `CancelAttempt` (COD fallback, cancelled orders). Without payments the page offers no online choice |
+| `contracts.Inventory` | consumes (lazy, optional) | `Reserve` / `Release` / `GetReservation` for the pay-first stock hold `checkout:<link id>` (pinned with TTL 0 at confirmation) |
+| `contracts.Workspace` | consumes (lazy, optional) | the tenant's country pack (payment choices); the Bangladesh pack when identity is unreachable |
+| `contracts.Orders` additions | consumes | `RecordPayment` (the capture, before confirming), `SetPaymentMethod` (COD fallback), `CreateOrderWith{Submit:false, ReservationRef}` (pay-first draft) |
 | `contracts.Contacts` | consumes (lazy, **optional**) | `GetContact` (masked prefill), `UpsertByPhone`, `UpsertByChannelIdentity` (a chat contact without a phone gets the checkout phone attached to the same person), `FindByPhone` (seeder). Without crm the order keeps the customer snapshot only |
 
 Health is `degraded` (not `down`) when the orders or catalog provider is missing — the page cannot price without them.
@@ -231,7 +331,9 @@ public request re-checks the tenant's enablement, suspension and kill switch.
 | `allow_qty_edit` | setting | true | Customers may change quantities / drop lines on **plain cart links**; off = the cart is fixed. Draft-order and live (stock-lock) links are always fixed; the page's `rules.allow_qty_edit` is the value for the link | |
 | `max_qty_per_line` | setting | 10 | Highest quantity per line (a cart that already holds more keeps its own as the limit) | 1–1000 |
 | `max_cart_lines` | setting | 30 | Most distinct products per link | 1–100 |
-| `payment_methods` | setting | cod, bkash, nagad | How the customer may pay the **order** (cart links); `cod` first = pre-selected. Does not limit the wallets of an advance-fee page (shield collects that fee whatever the order's method) | at least one; bkash/nagad only make sense once shield's advance fee is live |
+| `payment_methods` | setting | cod, bkash, card | How the customer may pay the **order** (cart links), filtered by the country pack (§3.5): `cod`; `bkash` / `card` online through payments once that provider is ready; `nagad` (and `bkash` without online payments) only as legacy advance choices. Does not limit the wallets of an advance-fee page | at least one |
+| `legacy_wallet_methods` | setting | false | Offer bKash / Nagad as "pay in advance" (shield's advance-fee flow collects it after the order is placed) where online payments do not serve the method | turn on together with shield's `collect_prepayment`, else nobody asks for the money |
+| `online_hold_grace_minutes` | setting | 15 | Added to payments' `attempt_ttl_minutes` for the pay-first stock hold | 0–1440; 0 risks a capture finding the stock released |
 | `require_address_area` | setting | false | Area / thana becomes mandatory | |
 | `public_base_url` | setting | "" | Origin of the checkout app in links (empty = `SOLA_PUBLIC_BASE_URL`) | existing links keep working: the token does not contain the URL |
 | `link_path_prefix` | setting | /o | Path the app serves links under (`<base><prefix>/<token>`) | must match `apps/checkout` routing |
@@ -314,6 +416,16 @@ Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
 
 ## 12. Known limitations and open questions
 
+**Pay-first (2026-12-01):** the hold's TTL reads payments' `attempt_ttl_minutes` from the settings store (read-only;
+requested from payments: expose the attempt lifetime on `PaymentProviderStatus` or a port method) · a voucher on a
+pay-first order is validated when priced but redeemed only at confirmation (two concurrent unpaid drafts can carry the
+same single-use code; the second confirmation is refused by play and the order flagged `needs_review`) · a live link
+paid online keeps live's lock TTL; a capture after the lock lapsed is confirmed only if stock is still there · the
+status page opens a missing first attempt on GET (repair after a crash between commit and `CreatePayment`) ·
+`apps/checkout` must render `pay_online` / `payment_failed` / `paid` and call `…/pay` and `…/cod` (owned by the
+checkout app).
+
+
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
 | No key rotation: one `SOLA_LINK_SECRET`; rotating it invalidates every outstanding link. The token has a version byte reserved for a key id; D-056 / security §4.3 describe `kid` | A rotation is a planned outage for open links | platform (config), checkout | platform request in the 2026-11-20 report |
@@ -360,6 +472,7 @@ Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
 | 2026-11-21 | Adversarial review: 10 defects fixed with regression tests (table below), KB and SDK updated | — |
 | 2026-11-22 | Second adversarial review: R11–R16 and the sweep's health (tables below; this entry was written by the third review, the second was interrupted before documenting) | — |
 | 2026-11-27 | Third adversarial review: R17–R21 fixed with regression tests, the second review's findings documented, SDK and this document updated | — |
+| 2026-12-01 | Pay-first checkout (online prepayment): choices by country pack + payments providers, draft + stock hold + attempt, capture confirms, retry / COD fallback, `checkout.online_payments`, settings `legacy_wallet_methods`, `online_hold_grace_minutes`, `payment_methods` default `cod, bkash, card` | ADR-0021 |
 
 ### Review log (2026-11-21)
 

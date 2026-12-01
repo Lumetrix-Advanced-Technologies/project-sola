@@ -9,19 +9,36 @@ import (
 	"github.com/google/uuid"
 )
 
-// Payment methods a customer can choose on the page. "cod" is cash on delivery; "bkash" and "nagad" are
-// advance payments whose collection runs through shield's advance-fee flow (see the module doc, §6).
+// Payment methods of the payment_methods setting (the countrypack checkout methods plus the legacy nagad wallet).
+// "cod" is cash on delivery. "bkash" and "card" are paid online, now, through sola payments (the merchant's own
+// bKash merchant account / Stripe connected account; ADR-0021) when the tenant's country pack offers them and a
+// payments provider serving them is ready: the page shows them as "online:<provider>". "bkash" and "nagad" can also
+// be the LEGACY "pay in advance" choice collected by shield's advance-fee flow (legacy_wallet_methods; enable it
+// together with shield's collect_prepayment).
 const (
 	PayCOD   = "cod"
 	PayBkash = "bkash"
 	PayNagad = "nagad"
+	PayCard  = "card"
 )
 
-// AllPaymentMethods is the closed set the page can offer.
-var AllPaymentMethods = []string{PayCOD, PayBkash, PayNagad}
+// PayOnlinePrefix starts an online payment choice on the page and in the submit body: "online:bkash".
+const PayOnlinePrefix = "online:"
 
-// IsAdvanceMethod reports whether m is an advance (wallet) method.
+// AllPaymentMethods is the closed set of the payment_methods setting.
+var AllPaymentMethods = []string{PayCOD, PayBkash, PayNagad, PayCard}
+
+// walletMethods are the legacy advance-fee wallets (shield's advance flow).
+var walletMethods = []string{PayBkash, PayNagad}
+
+// IsAdvanceMethod reports whether m is a legacy advance (wallet) method.
 func IsAdvanceMethod(m string) bool { return m == PayBkash || m == PayNagad }
+
+// OnlineProvider returns the payments provider of an online choice ("online:bkash" → "bkash", true).
+func OnlineProvider(m string) (string, bool) {
+	p, ok := strings.CutPrefix(m, PayOnlinePrefix)
+	return p, ok && p != ""
+}
 
 // Settings are the checkout module settings (manifest schema below; ops edits them globally or per
 // tenant). Every runtime-tunable behaviour lives here, nothing is hard-coded in the service.
@@ -43,6 +60,13 @@ type Settings struct {
 	QuoteRequestsPerHour   int      `json:"quote_requests_per_hour"`
 	StatusPollSeconds      int      `json:"status_poll_seconds"`
 	PurgeAfterDays         int      `json:"purge_after_days"`
+	// LegacyWalletMethods offers bkash / nagad as "pay in advance" choices collected by shield's advance-fee flow
+	// (order created as prepaid, shield's collect_prepayment requests the money) where no online provider serves
+	// the method. Off by default since online payments (ADR-0021) took over prepayment.
+	LegacyWalletMethods bool `json:"legacy_wallet_methods"`
+	// OnlineHoldGraceMinutes is added to the payment attempt's lifetime (payments' attempt_ttl_minutes) for the
+	// stock reservation of a pay-first order, so a capture at the last second still finds the stock held.
+	OnlineHoldGraceMinutes int `json:"online_hold_grace_minutes"`
 }
 
 // TTL returns the default lifetime for a link purpose, before the caller's override and the cap.
@@ -98,7 +122,7 @@ func settingsDefaults() map[string]any {
 		"allow_qty_edit":             true,
 		"max_qty_per_line":           10,
 		"max_cart_lines":             30,
-		"payment_methods":            []any{PayCOD, PayBkash, PayNagad},
+		"payment_methods":            []any{PayCOD, PayBkash, PayCard},
 		"require_address_area":       false,
 		"public_base_url":            "",
 		"link_path_prefix":           "/o",
@@ -108,6 +132,8 @@ func settingsDefaults() map[string]any {
 		"quote_requests_per_hour":    120,
 		"status_poll_seconds":        5,
 		"purge_after_days":           90,
+		"legacy_wallet_methods":      false,
+		"online_hold_grace_minutes":  15,
 	}
 }
 
@@ -133,8 +159,8 @@ var settingsSchema = map[string]any{
 			"Highest quantity a customer can enter for one line (a cart that already holds more keeps its own quantity as the limit)."),
 		"max_cart_lines": intProp(1, 100, "Most distinct products on one link."),
 		"payment_methods": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true,
-			"items":       map[string]any{"type": "string", "enum": []any{PayCOD, PayBkash, PayNagad}},
-			"description": "Payment choices on the page. cod = cash on delivery; bkash / nagad = pay in advance (collected by the sola shield advance-fee flow)."},
+			"items":       map[string]any{"type": "string", "enum": []any{PayCOD, PayBkash, PayNagad, PayCard}},
+			"description": "Payment choices the store allows, filtered by the workspace's country pack (Bangladesh: cash on delivery and bKash; elsewhere: card). cod = cash on delivery; bkash / card = pay online now through sola payments (the store's own bKash merchant account / Stripe account) once that provider is set up; nagad (and bkash without online payments) = pay in advance through the sola shield advance-fee flow, only with legacy_wallet_methods."},
 		"require_address_area": map[string]any{"type": "boolean",
 			"description": "Make the area / thana field mandatory (couriers deliver better with it)."},
 		"public_base_url": map[string]any{"type": "string", "maxLength": 300, "pattern": "^(https?://[^\\s/]+/?)?$",
@@ -153,6 +179,10 @@ var settingsSchema = map[string]any{
 			"How often the order-status page should re-poll while shield is still deciding (returned as poll_after_seconds)."),
 		"purge_after_days": intProp(0, 3650,
 			"Delete unused expired/revoked links this many days after they died (links that produced a submission are kept as a dispute record). 0 = never."),
+		"legacy_wallet_methods": map[string]any{"type": "boolean",
+			"description": "Also offer bKash / Nagad as 'pay in advance' choices collected by the sola shield advance-fee flow where online payments do not serve them (turn on together with shield's collect_prepayment). Off: online payments only."},
+		"online_hold_grace_minutes": intProp(0, 1440,
+			"Minutes added to the online payment's lifetime for the stock held while the customer pays (pay-first checkout)."),
 	},
 }
 

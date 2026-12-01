@@ -29,7 +29,7 @@ func TestHubSimulatorModeCachesInstances(t *testing.T) {
 			t.Fatalf("resolve: %v", err)
 		}
 	}
-	if len(h.Kinds()) != 6 {
+	if len(h.Kinds()) != 7 {
 		t.Fatal("kinds")
 	}
 }

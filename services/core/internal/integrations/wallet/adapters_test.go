@@ -66,7 +66,7 @@ func TestBkashAdapter(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"paymentID":"TR0011abc","trxID":"BFK90XYZ","transactionStatus":"` + st + `","amount":"120.00","currency":"BDT"}`))
 		case "/tokenized/checkout/payment/refund":
-			if in["trxID"] != "BFK90XYZ" || in["amount"] != "120.00" {
+			if in["trxID"] != "BFK90XYZ" || in["amount"] != "120.00" || in["sku"] != "advance" { // shield's default label
 				t.Errorf("refund body %+v", in)
 			}
 			_, _ = w.Write([]byte(`{"refundTrxID":"RFD1","transactionStatus":"Completed"}`))

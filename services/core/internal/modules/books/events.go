@@ -33,6 +33,7 @@ func (m *Module) subscriptions() []events.Subscription {
 		{Name: "return_fee", Types: []string{EvParcelReturned}, Handler: s.onParcelReturned},
 		{Name: "settle_parcel", Types: []string{EvParcelSettled}, Handler: s.onParcelSettled},
 		{Name: "seed_chart_of_accounts", Types: []string{EvCompanyCreated}, Handler: s.onCompanyCreated},
+		{Name: "online_payments", Types: paymentsEvents, Handler: s.onPaymentsEvent},
 	}
 }
 
@@ -474,7 +475,7 @@ func (s *service) onCompanyCreated(ctx context.Context, e events.Event) error {
 			return err
 		}
 		if cur := strings.ToUpper(strings.TrimSpace(p.Currency)); currencyRe.MatchString(cur) {
-			st.BaseCurrency = cur
+			st.BaseCurrency, st.baseCurrencySet = cur, true
 		}
 		_, err = s.provision(ctx, tx, e.TenantID, p.CompanyID, orDefault(p.Name, "Main company"), st)
 		return err

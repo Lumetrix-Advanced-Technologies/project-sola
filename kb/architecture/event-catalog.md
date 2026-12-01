@@ -1,10 +1,10 @@
 # Sola — Event catalog
 
-> Status: **Living** · Owner: Architecture (conventions) + each module team (its own section) · Created 2026-11-18 · Reconciled with the module manifests 2026-12-01 (Genesis v0.1)
+> Status: **Living** · Owner: Architecture (conventions) + each module team (its own section) · Created 2026-11-18 · Reconciled with the module manifests 2026-12-01 (Genesis v0.1) and again 2026-12-02 (v0.2 Payments: `payments.*`, `billing.*` and their consumers)
 > Binding rules: contract §6, [ADR-0005](../adr/0005-transactional-outbox-nats-jetstream.md), D-028, D-047, D-054, D-063.
 >
-> **As built (2026-12-01): 123 event types are published by 13 modules** (`Manifest.Publishes`; `go run ./cmd/sola modules --json`
-> from `services/core` prints every manifest). Per D-054 an entry is `implemented` when the producer lists the type in
+> **As built (2026-12-02): 144 event types are published by 15 modules** (`Manifest.Publishes`; `go run ./cmd/sola modules --json`
+> from `services/core` prints every manifest; 123 types and 13 modules at Genesis v0.1, plus 11 `payments.*` and 10 `billing.*` from ADR-0021). Per D-054 an entry is `implemented` when the producer lists the type in
 > `Manifest.Publishes` **and** a test publishes it — from that moment its payload sketch is **binding** for consumers.
 > Entries that are published and listed but not yet asserted by any test are marked `implemented†` (payload provisional).
 > Entries no manifest lists stay `planned`. The **Consumers** column is the *actual* subscription set (`Manifest.Consumes`
@@ -92,8 +92,11 @@ test asserts it yet; payload provisional) · `planned` (in no manifest). **Paylo
 a trailing `+` marks fields that exist as built in addition to the original design sketch (additive, same `version`).
 Handler names are the durable consumer names `<module>__<handler>`.
 
-Producer totals as built: identity 6 · books 10 · stock 13 · crm 9 · sales 16 · checkout 6 · shield 19 · closer 10 ·
-live 6 · pulse 4 · try 4 · play 7 · ops 13 = **123** published types, **100** consumed type patterns across 11 modules (`identity` and `ops` consume nothing).
+Producer totals as built: identity 6 · books 10 · stock 13 · crm 9 · sales 16 · checkout 6 · **payments 11** · shield 19 · closer 10 ·
+live 6 · pulse 4 · try 4 · play 7 · ops 13 · **billing 10** = **144** published types (121 `implemented`, 23 `implemented†`; 7 more designed types are `planned`
+and appear in no manifest), **116** consumed type patterns across 12 modules (`identity`, `payments` and `ops` consume nothing). The ADR-0021 additions
+(2026-12-01) are §3.14 `payments.*` and §3.15 `billing.*`; the consumers they added are books +5, sales +3, checkout +4, pulse +3 and billing +1
+(§4).
 
 ```mermaid
 flowchart LR
@@ -135,6 +138,11 @@ flowchart LR
     checkout --> pulse
     checkout --> try
     play --> closer
+    payments --> sales
+    payments --> checkout
+    payments --> books
+    payments --> pulse
+    identity --> billing
 ```
 
 *Edges are "producer → consumer module" as built (derived from the manifests). Every edge goes through the outbox; no
@@ -174,7 +182,7 @@ The designed `identity.membership.changed`, `identity.user.deactivated` (= `iden
 
 | Event | Emitted when | Payload | Consumers | Status |
 |---|---|---|---|---|
-| `identity.tenant.created` | a workspace is created by self-service sign-up | `tenant_id, slug, name, country, currency, timezone` | stock, crm (`provision_tenant`) | implemented† |
+| `identity.tenant.created` | a workspace is created by self-service sign-up | `tenant_id, slug, name, country, currency, timezone` | stock, crm (`provision_tenant`), billing (`on_tenant_created`: starts the trial) | implemented† |
 | `identity.user.created` | user account created (sign-up or invite) | `user_id, email+, name+` (**PII, see note**) | — | implemented† |
 | `identity.membership.created` | owner membership on sign-up, or invite accepted | `user_id, roles[]` | — | implemented† |
 | `identity.membership.updated` | roles changed or member disabled / re-enabled | `user_id, roles[], disabled` | — (audit) | implemented† |
@@ -281,7 +289,7 @@ the idempotency key `(source_module, source_ref)` (the inbox protects the handle
 | `books.invoice.issued` | customer invoice posted (gapless number) | `invoice_id, number, order_id?, order_number+, contact_id, currency, subtotal_minor, tax_minor, total_minor, issued_at, issue_date+, due_date+, journal_entry_id` | sales (`attach_invoice`); *planned: closer (send invoice)* | implemented |
 | `books.invoice.paid` | invoice fully settled | `invoice_id, number+, order_id+, paid_at, total_minor, currency+` | — *planned: sales* | implemented |
 | `books.credit_note.issued` | credit note (refusal, return) | `credit_note_id, number+, invoice_id, order_id?, contact_id+, reason, subtotal_minor+, tax_minor+, total_minor, currency, journal_entry_id` | — | implemented |
-| `books.payment.recorded` | `Invoicing.RecordPayment` / manual payment | `payment_id, number+, direction+ ("in"\|"out"), method ("cod_courier"\|"bkash"\|"nagad"\|"bank"\|"cash"…), amount_minor, currency, invoice_id?, order_id?, contact_id+, external_ref?, paid_at+, payment_date+, journal_entry_id+, refund_of+` | sales (`apply_payment`; outbound refunds do not count as money received, BUG-0121) | implemented |
+| `books.payment.recorded` | `Invoicing.RecordPayment` / manual payment | `payment_id, number+, direction+ ("in"\|"out"), method ("cod_courier"\|"bkash"\|"nagad"\|"bank"\|"cash"\|"card"…), amount_minor, currency, invoice_id?, order_id?, contact_id+, external_ref?, paid_at+, payment_date+, journal_entry_id+, refund_of+, source_module+ ("payments" for online payments, 2026-12-01)` | sales (`apply_payment`; outbound refunds do not count as money received, BUG-0121) | implemented |
 | `books.journal_entry.posted` | an entry committed | `entry_id, entry_number+, journal+, entry_date, source_module, source_type+, source_ref, source_id+, currency (= **base** currency), transaction_currency+, fx_rate+, total_minor+, reversal_of+, lines[{account_code, account_type, debit_minor, credit_minor}] (capped, `lines_truncated`), totals_by_type+` | — (*pulse does not consume it; net profit comes from the source events*) | implemented |
 | `books.journal_entry.reversed` | reversal posted | `entry_id, entry_number+, reversal_entry_id, reversal_entry_number+, reason` | — | implemented |
 | `books.posting.rejected` | a posting request failed validation (deterministic failures are dead-lettered at once) | `source_module, source_ref, reason ("unbalanced"\|"period_closed"\|"account_missing"\|"currency_mismatch"…), detail` | — *planned: ops alert (SEV rules: incidents/README.md §3)* | implemented |
@@ -380,6 +388,49 @@ Voucher **codes are bearer secrets**: events carry `voucher_id` only.
 | `play.voucher.released` | a redeemed voucher was freed because its order was cancelled | `voucher_id, order_id, campaign_id+` | — | implemented |
 | `play.voucher.expired` | expiry job | `voucher_id, campaign_id+` | — | implemented |
 
+### 3.14 payments (`payments.*`) — Flow B of [ADR-0021](../adr/0021-payment-providers.md)
+
+Payloads are `contracts.PaymentEvent` / `DisputeEvent` / `SettlementEvent` / `ProviderEvent` (`internal/contracts/payments.go`):
+ids, purpose, reference, provider, mode, status and amounts — **never PII, never card data**. **Convention exception (§2 rule 4):** every
+amount in a `payments.*` payload is a `money.Amount` object `{"minor": 125000, "currency": "BDT"}` (as the `contracts.Payments` port returns it), not a
+`<name>_minor` plus `currency` pair; `billing.*` payloads keep the pair. Consumers decode with `money.Amount`; tracked as a convention follow-up (report 2026-12-02). An attempt reaches `captured`
+only from a verified provider webhook or a server-side pull (D-057), never from the shopper's redirect. Subject = attempt
+id (dispute: attempt id; settlement: settlement id; provider: provider name). Consumers key idempotency on the attempt /
+refund / dispute / settlement id (sales `payments:<attempt>` dedupe keys, books `(payments, attempt:<id>:captured |
+refund:<id> | dispute:<id>:<step> | settlement:<id>)`).
+
+| Event | Emitted when | Payload | Consumers | Status |
+|---|---|---|---|---|
+| `payments.payment.created` | a hosted payment session was opened | `attempt_id, number, purpose ("order_prepayment"\|"advance_fee"), ref_type ("sales.order"…), ref_id, provider ("bkash"\|"stripe"), mode ("simulator"\|"test"\|"live"), status, amount, amount_captured, amount_refunded, application_fee, fee?, net?, settlement?, failure_code?` | — | implemented |
+| `payments.payment.captured` | money captured (pulled from the provider) | same; `fee?, net?` once the provider reports them; `settlement? {gross, fee, net, exchange_rate}` for a foreign-currency capture; `late_capture?` when captured after Sola closed the attempt | sales (`apply_online_payment`: prepaid / advance row on the order), checkout (`online_payment`: confirm the pay-first order already paid), books (`online_payments`: Dr provider clearing / Cr customer advances), pulse (`online_payment_fees`) | implemented |
+| `payments.payment.failed` / `.expired` / `.cancelled` | the attempt closed without money (`cancelled` also covers a void) | same + `failure_code?` | checkout (`online_payment`: release the stock hold, offer a retry / cash on delivery) | implemented |
+| `payments.payment.refunded` | a refund succeeded (Sola's or one made in the provider's dashboard) | same + `refund {id, attempt_id, amount, status, reason, created_at}`; amounts cumulative | sales (`apply_online_payment`: refund row, `paid_minor` down), books (`online_payments`: pay the open credit note, else Dr customer advances / Cr clearing), pulse (`online_payment_fees`) | implemented |
+| `payments.dispute.opened` / `payments.dispute.closed` | a chargeback was opened / decided (verified events only) | `dispute_id, attempt_id, purpose, ref_type, ref_id, provider, status, outcome ("" \| "won" \| "lost" \| "closed"), reason?, amount` | books (`online_payments`: Dr disputes held / Cr clearing; won → back to clearing; lost → paid back from the hold), sales (`apply_online_payment`, closed + lost: refund row), pulse (`online_payment_fees`, closed + lost) | implemented |
+| `payments.settlement.recorded` | a provider payout was recorded | `settlement_id, provider, provider_settlement_id, status, gross, fees, net, arrival_date?, lines` | books (`online_payments`: Dr bank + Dr payment gateway fees / Cr clearing) | implemented |
+| `payments.provider.connected` / `.disconnected` | a rail starts / stops being able to take charges for the tenant | `provider, mode, status, external_account_id? (Stripe acct_…, not a secret), reason?` | — | implemented |
+
+### 3.15 billing (`billing.*`) — Flow A of [ADR-0021](../adr/0021-payment-providers.md)
+
+Platform billing (the merchant pays Sola). No PII: notifications store owner user ids. Payload types `SubscriptionEvent`,
+`InvoiceEvent` and `PaymentFailedEvent` in `internal/modules/billing/events.go` ([modules/billing.md](modules/billing.md) §7). Money fields here are
+`amount_minor` + `currency` (ADR-0007); `payments.*` events instead carry `money.Amount` objects (`{minor, currency}`, §3.14). Status as of 2026-12-02:
+`billing.subscription.updated` and `billing.invoice.voided` are published (plan changes, cancel / resume, trial extension, grace, voiding a superseded or
+forgiven invoice) but **no test asserts them yet**, so they are `implemented†` and their payload is provisional (D-054).
+
+| Event | Emitted when | Payload | Consumers | Status |
+|---|---|---|---|---|
+| `billing.subscription.started` | trial created; a paid plan starts | `subscription_id, plan, previous_plan, pending_plan, status, previous_status, rail ("bkash"\|"stripe"), collection ("sola_managed"\|"provider_managed"), currency, amount_minor, interval, current_period_end, trial_end, cancel_at_period_end, past_due_since, reason` | — | implemented |
+| `billing.subscription.updated` | plan scheduled / changed, renewal, trial extended, cancel scheduled / resumed, grace, dunning cleared, Stripe mirror | same | — | implemented† |
+| `billing.subscription.past_due` | an invoice is overdue / a card renewal failed | same | — *planned: ops notification* | implemented |
+| `billing.subscription.suspended` | grace ended (flag `billing.suspend_on_nonpayment`); the tenant enters `tenant_suspended` | same (`reason: nonpayment`) | — | implemented |
+| `billing.subscription.reactivated` | a payment / ops lifted a billing suspension | same | — | implemented |
+| `billing.subscription.cancelled` | the paid plan ended | same | — | implemented |
+| `billing.invoice.issued` / `.paid` | platform invoice lifecycle | `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at?, reason?` | — | implemented |
+| `billing.invoice.voided` | an open invoice was voided (superseded by a plan change, forgiven by ops, or its checkout expired) | same | — | implemented† |
+| `billing.payment.failed` | a provider attempt failed / mismatched, or a Stripe invoice failed | `invoice_id, subscription_id, rail, provider, failure_code, currency, amount_minor` | — | implemented |
+
+billing consumes `identity.tenant.created` (starts the trial). Sola's own revenue is never booked in a tenant's books.
+
 ## 4. Consumption matrix
 
 Who reacts to what (the inverse of §3), **as built**: every row is a `Subscription{Name, Types, Handler}` declared by the
@@ -404,12 +455,14 @@ The first column is the consumer module. Handlers are idempotent (inbox + the ef
 | books | `shield.advance_fee.paid`, `shield.advance_fee.refunded` | `advance_received`, `advance_refunded` | customer advance liability |
 | books | `shield.parcel.returned`, `shield.parcel.settled` | `return_fee`, `settle_parcel` | return-fee expense; payout net of fees |
 | books | `identity.company.created` | `seed_chart_of_accounts` | COA from the country pack (ADR-0019) — **never fires: no producer yet** |
+| books | `payments.payment.captured`, `.refunded`, `payments.dispute.opened`, `.closed`, `payments.settlement.recorded` | `online_payments` | provider clearing (1150 bKash / 1156 card processor) vs customer advances; refunds, chargeback hold (1157), payouts with gateway fees (6310) — added 2026-12-01 (ADR-0021 §9) |
 | stock | `sales.order.refused`, `sales.order.returned` | `return_on_refusal` | return move (or write-off when damaged) |
 | stock | `sales.order.cancelled` | `release_or_rereserve` | belt-and-braces for reservations (primary path is the `Inventory` port) |
 | stock | `sales.return.received` | `restock_return` | restock the returned lines |
 | stock, crm | `identity.tenant.created`, `ops.tenant.created` | `provision_tenant` | default warehouse (stock) / default pipeline (crm) |
 | sales | `books.invoice.issued` | `attach_invoice` | invoice id and number on the order |
-| sales | `books.payment.recorded`, `shield.advance_fee.paid` | `apply_payment` | `paid_minor` |
+| sales | `books.payment.recorded`, `shield.advance_fee.paid` | `apply_payment` | `paid_minor` (a `books.payment.recorded` with `source_module: "payments"` is books' echo of an online payment and is skipped — sales records it from `payments.*`) |
+| sales | `payments.payment.captured`, `payments.payment.refunded`, `payments.dispute.closed` (lost) | `apply_online_payment` | online money on the order (`order_payments` rows `payments:<attempt>` / `payments:refund:<id>` / `payments:dispute:<id>`), `paid_minor`, `payment_method` — added 2026-12-01 (ADR-0021) |
 | sales | `shield.advance_fee.expired` | `advance_fee_expired` | cancel only when `action = cancel` (D-046, D-083) |
 | sales | `shield.parcel.status_changed` (`to_status = cancelled`) | `parcel_cancelled` | clears `courier` / `tracking_id` when they are the cancelled parcel's (the order stays `dispatched` awaiting re-booking under `dispatch_on = booking`) — added 2026-12-01 |
 | sales | `shield.assessment.completed` | `record_assessment` | latest risk score and decision on the order (stale or duplicate assessments ignored) |
@@ -430,6 +483,7 @@ The first column is the consumer module. Handlers are idempotent (inbox + the ef
 | checkout | `sales.order.cancelled` | `revoke_for_cancelled_order` | revoke actionable links (the order-status link stays) |
 | checkout | `shield.advance_fee.paid` | `complete_advance_link` | mark the advance-fee link completed |
 | checkout | `shield.advance_fee.expired` | `revoke_expired_advance_link` | revoke the stale link |
+| checkout | `payments.payment.captured`, `.failed`, `.expired`, `.cancelled` (purpose `order_prepayment`, orders checkout created pay-first) | `online_payment` | captured → record the payment on the order, pin the stock hold and confirm the draft (`pending_verification`, already paid); closed → release the hold, offer a retry or cash on delivery — added 2026-12-01 (ADR-0021) |
 | closer | `sales.order.pending_verification`, `.dispatched`, `.delivered`, `.cancelled`, `.refused`, `.returned` | `on_order` | outbound customer messages through the channel port (rate-limited, 24-hour window rules; skips `seeded` orders) |
 | closer | `stock.season.starting` | `season_reengage` | re-engagement broadcast to past buyers |
 | closer | `play.voucher.issued` | `deliver_voucher` | deliver the code in chat |
@@ -443,6 +497,8 @@ The first column is the consumer module. Handlers are idempotent (inbox + the ef
 | pulse | `shield.parcel.booked`, `.delivered`, `.returned`, `.settled` | `courier_costs` | delivery, COD fee and return costs |
 | pulse | `shield.advance_fee.paid`, `shield.advance_fee.refunded` | `advance_fees` | prepaid advances in order economics |
 | pulse | `stock.move.completed` | `cogs_from_stock` | COGS |
+| pulse | `payments.payment.captured`, `.refunded`, `payments.dispute.closed` (lost) | `online_payment_fees` | the provider's real fee replaces the `gateway_fee_bps` estimate (`gateway_fee_minor`, net profit) — added 2026-12-01 |
+| billing | `identity.tenant.created` | `on_tenant_created` | start the workspace's trial (a 14-day trial on the trial plan; idempotent: one subscription per tenant; ADR-0021 Flow A) |
 | ops / platform | *(none)* | — | the guard reads kill switches, module enablement and tenant status from the database through a 5-second snapshot cache; `ops.*` events are for audit and notifications |
 
 **Kill switches and in-process ports (D-064, implemented 2026-12-01).** A provider module whose kill switch is
@@ -509,6 +565,14 @@ round trip and a row that is retained for 7 days (data-model §6). Therefore:
      `stock.reservation.released`, `sales.order.tracking_attached`, `sales.return.rejected`, `shield.voice_call.scheduled`,
      the three `shield.blacklist.*` moderation outcomes, `closer.brain.*` and `closer.channel_account.*`. Each needs one test
      that publishes it and asserts the payload before the payload becomes binding (D-054).
+
+8. **Reconciliation of 2026-12-02 (v0.2 Payments, ADR-0021).** Re-derived from the 15 manifests: +21 published types (§3.14, §3.15), +16
+   consumed patterns (§4: books 5, sales 3, checkout 4, pulse 3, billing 1). `payments.*` and `billing.*` are the first events that (a) are produced
+   from provider webhooks only after signature verification or a server-side pull (§5 last bullet, D-057) and (b) are consumed by modules that are not
+   declared dependencies of the producer (sales, checkout, books and pulse reach `payments` through events and the lazily resolved
+   `contracts.Payments` port). Asserted by a test: all 11 `payments.*` types and 8 of the 10 `billing.*` types; the two that are not are marked
+   `implemented†` (`billing.subscription.updated`, `billing.invoice.voided`). Deviation recorded in §3.14: `money.Amount` objects instead of
+   `_minor` pairs. Untested publishers are now 23 (the 21 above plus these two).
 
 ## 7. Adding or changing an event
 

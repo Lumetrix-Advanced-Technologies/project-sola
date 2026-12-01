@@ -1,0 +1,493 @@
+/**
+ * payments — online payments (ADR-0021 Flow B): a shopper pays the MERCHANT for a prepaid order or an advance fee,
+ * straight into the merchant's own account (bKash merchant account in Bangladesh, Stripe Connect elsewhere). Sola
+ * never holds the money and never sees card data: card entry happens only on the provider-hosted page.
+ * Server: services/core/internal/modules/payments · port: services/core/internal/contracts/payments.go ·
+ * docs: kb/architecture/modules/payments.md.
+ *
+ * Rails follow the workspace's country pack: Bangladesh = bKash (cash on delivery stays the default and needs no
+ * provider; no cards for Bangladeshi shoppers at launch), every other country = Stripe-hosted Checkout (cards).
+ * A provider takes payments only when it is `available` (pack), `enabled` (settings, not killed) and `ready`
+ * (bKash credentials / Stripe connected account able to take charges / simulator mode).
+ *
+ * Access: reads need `payments.read` (every role incl. viewer); providers, settings, payment requests and cancels
+ * need `payments.manage`; refunds need `payments.refund` (admin, owner).
+ *
+ * Payments never complete in the console or the shop: an attempt is paid only after Sola verified it with the
+ * provider (signed webhook or a server-side pull). The payer is sent to `next_action.url` (the provider page, or
+ * the simulator's TEST page in development) and comes back through `/public/v1/payments/return/{token}`, which
+ * pulls the provider and redirects to the attempt's `return_url` with `?status=&payment_attempt=` — a hint, not
+ * proof: poll `publicStatus` or refetch the attempt. `mode` `simulator` / `test` must show a clear TEST badge.
+ * Money is `{minor, currency}`, never floats. Secrets are write-only: responses show them masked ("••••••••1234").
+ */
+import type { PageParams, RequestOptions, SolaClient } from '../client'
+import type { Currency, ID, MoneyValue, Page, Timestamp } from '../types'
+
+type Opts = Omit<RequestOptions, 'body' | 'query'>
+
+const enc = encodeURIComponent
+const API = '/v1/payments'
+const PUBLIC = '/public/v1/payments'
+
+// ── enums ────────────────────────────────────────────────────────────────────────────────────
+
+/** Payment-kind adapters a country pack can offer. */
+export type PaymentProviderName = 'bkash' | 'stripe'
+/** `simulator` and `test` move no real money (show a TEST badge); `live` is gated by ops (payments.live_mode). */
+export type PaymentMode = 'simulator' | 'test' | 'live'
+export type PaymentPurpose = 'order_prepayment' | 'advance_fee'
+/** The ADR-0021 state machine (+ `cancelled`: the payer gave up or the attempt was cancelled). */
+export type PaymentStatus =
+  | 'created'
+  | 'requires_action'
+  | 'authorised'
+  | 'captured'
+  | 'partially_refunded'
+  | 'refunded'
+  | 'disputed'
+  | 'failed'
+  | 'expired'
+  | 'voided'
+  | 'cancelled'
+/** Why a provider cannot take a new payment. */
+export type ProviderReason =
+  | 'not_in_country_pack'
+  | 'disabled_for_tenant'
+  | 'provider_killed'
+  | 'credentials_missing'
+  | 'onboarding_incomplete'
+  | 'live_mode_gated'
+  | 'platform_not_configured'
+  | 'disconnected'
+export type ProviderAccountStatus = 'pending' | 'active' | 'restricted' | 'disabled'
+export type RefundStatus = 'pending' | 'succeeded' | 'failed'
+export type DisputeStatus = 'open' | 'won' | 'lost' | 'closed'
+export type WebhookStatus = 'received' | 'processed' | 'ignored' | 'failed'
+/** Checkout methods (country pack): cash on delivery needs no provider. */
+export type CheckoutMethod = 'cod' | 'bkash' | 'card'
+
+export const PAID_STATUSES: readonly PaymentStatus[] = ['captured', 'partially_refunded', 'disputed']
+export const OPEN_STATUSES: readonly PaymentStatus[] = ['created', 'requires_action', 'authorised']
+export const FINAL_STATUSES: readonly PaymentStatus[] = ['failed', 'expired', 'voided', 'refunded', 'cancelled']
+
+// ── resources ────────────────────────────────────────────────────────────────────────────────
+
+export interface NextAction {
+  type: 'redirect' | 'none'
+  /** Provider-hosted page (Stripe Checkout, bKash) or the simulator's TEST page. */
+  url?: string
+}
+
+export interface ProviderCapabilities {
+  auth_capture: boolean
+  confirm_required: boolean
+  void: boolean
+  recurring: boolean
+  three_ds: boolean
+  refund_partial: boolean
+  settlements: boolean
+  signed_webhooks: boolean
+  connected_accounts: boolean
+  hosted_checkout: boolean
+  methods: CheckoutMethod[]
+  currencies: Currency[] | null
+}
+
+/** The merchant's own account on one rail (bKash credentials, Stripe Connect Express account). */
+export interface ProviderAccount {
+  id: ID
+  provider: PaymentProviderName
+  mode: PaymentMode
+  status: ProviderAccountStatus
+  /** Stripe connected account `acct_…` (not a secret). */
+  external_account_id?: string
+  charges_enabled: boolean
+  payouts_enabled: boolean
+  details_submitted: boolean
+  capabilities: Partial<ProviderCapabilities>
+  /** Onboarding fields Stripe still needs (names only). */
+  requirements: string[]
+  country?: string
+  default_currency?: Currency
+  connected_at?: Timestamp
+  disconnected_at?: Timestamp
+  last_synced_at?: Timestamp
+  last_error?: string
+  created_at: Timestamp
+  updated_at: Timestamp
+  version: number
+}
+
+export interface PaymentProvider {
+  name: PaymentProviderName
+  /** Offered by the workspace's country pack. */
+  available: boolean
+  /** Enabled in settings and not killed. */
+  enabled: boolean
+  /** Credentials present / connected account can take charges / simulator mode. */
+  ready: boolean
+  /** The pack's default provider (used when a payment names none). */
+  default: boolean
+  mode: PaymentMode
+  methods: CheckoutMethod[]
+  reason?: ProviderReason
+  /** The per-provider kill switch (payments.provider.<name>.enabled) is engaged by ops. */
+  killed: boolean
+  capabilities?: ProviderCapabilities
+  account?: ProviderAccount
+  /** No real money moves (simulator or test mode): show a TEST badge. */
+  test: boolean
+}
+
+export interface PaymentMethodInfo {
+  type: string
+  brand?: string
+  last4?: string
+  exp_month?: number
+  exp_year?: number
+}
+
+export interface SettlementView {
+  gross: MoneyValue
+  fee: MoneyValue
+  net: MoneyValue
+  exchange_rate?: string
+}
+
+export interface PaymentAttempt {
+  id: ID
+  /** 1, 2, … per (purpose, ref). */
+  number: number
+  purpose: PaymentPurpose
+  ref_type: string
+  ref_id: ID
+  provider: PaymentProviderName
+  mode: PaymentMode
+  provider_ref?: string
+  provider_payment_id?: string
+  provider_charge_id?: string
+  status: PaymentStatus
+  amount: MoneyValue
+  amount_captured: MoneyValue
+  amount_refunded: MoneyValue
+  amount_dispute_lost: MoneyValue
+  amount_refundable: MoneyValue
+  fee?: MoneyValue
+  application_fee: MoneyValue
+  net?: MoneyValue
+  settlement?: SettlementView
+  next_action: NextAction
+  payment_method?: PaymentMethodInfo
+  description: string
+  return_url: string
+  cancel_url?: string
+  failure_code?: string
+  failure_message?: string
+  expires_at?: Timestamp
+  authorised_at?: Timestamp
+  captured_at?: Timestamp
+  finished_at?: Timestamp
+  last_synced_at?: Timestamp
+  /** Money the provider captured after Sola had closed the attempt (recorded, flagged for review). */
+  late_capture: boolean
+  created_by?: string
+  created_at: Timestamp
+  updated_at: Timestamp
+  version: number
+}
+
+export interface PaymentRefund {
+  id: ID
+  attempt_id: ID
+  seq: number
+  provider_refund_id?: string
+  amount: MoneyValue
+  status: RefundStatus
+  /** `provider`: made in the provider's dashboard, found by a pull. */
+  origin: 'sola' | 'provider'
+  reason: string
+  failure_code?: string
+  requested_by?: string
+  created_at: Timestamp
+  updated_at: Timestamp
+  completed_at?: Timestamp
+}
+
+export interface PaymentDispute {
+  id: ID
+  attempt_id: ID
+  provider: PaymentProviderName
+  provider_dispute_id: string
+  status: DisputeStatus
+  provider_status: string
+  reason: string
+  amount: MoneyValue
+  opened_at: Timestamp
+  closed_at?: Timestamp
+  updated_at: Timestamp
+}
+
+export interface WebhookEvent {
+  id: ID
+  provider: string
+  event_id: string
+  type: string
+  provider_type: string
+  /** false: an unsigned hint (bKash) that Sola verified by pulling. */
+  verified: boolean
+  account?: string
+  object_ref?: string
+  attempt_id?: ID
+  /** SHA-256 of the body: raw payloads are never stored. */
+  payload_digest: string
+  status: WebhookStatus
+  error?: string
+  process_count: number
+  received_at: Timestamp
+  processed_at?: Timestamp
+}
+
+export interface AttemptDetail extends PaymentAttempt {
+  refunds: PaymentRefund[]
+  disputes: PaymentDispute[]
+  webhooks: WebhookEvent[]
+}
+
+export interface SettlementLine {
+  line_no: number
+  type: 'charge' | 'refund' | 'dispute' | 'fee' | 'adjustment'
+  attempt_id?: ID
+  payment_ref?: string
+  source_ref?: string
+  gross: MoneyValue
+  fee: MoneyValue
+  net: MoneyValue
+}
+
+export interface Settlement {
+  id: ID
+  provider: PaymentProviderName
+  provider_settlement_id: string
+  status: string
+  gross: MoneyValue
+  fees: MoneyValue
+  net: MoneyValue
+  arrival_date?: Timestamp
+  provider_created_at?: Timestamp
+  line_count: number
+  recorded_at: Timestamp
+  lines?: SettlementLine[]
+}
+
+export interface ProviderStats {
+  provider: PaymentProviderName
+  currency: Currency
+  attempts: number
+  paid: number
+  failed: number
+  volume: MoneyValue
+  refunded: MoneyValue
+  dispute_lost: MoneyValue
+  fees: MoneyValue
+  application_fees: MoneyValue
+  net: MoneyValue
+  /** 0..1 */
+  conversion_rate: number
+  /** refunded ÷ volume, 0..1 */
+  refund_rate: number
+}
+
+export interface PaymentStats {
+  from: Timestamp
+  to: Timestamp
+  attempts: number
+  by_status: Partial<Record<PaymentStatus, number>>
+  by_provider: ProviderStats[]
+  open_disputes: number
+  settlements: { provider: PaymentProviderName; count: number; net: MoneyValue; fees: MoneyValue }[]
+}
+
+/** Secrets come back masked; send a masked value back unchanged to keep it. */
+export interface PaymentSettings {
+  providers_enabled: PaymentProviderName[]
+  attempt_ttl_minutes: number
+  /** Operator-only. */
+  platform_fee_bps: number
+  statement_descriptor: string
+  /** Operator-only. */
+  return_base_url: string
+  /** Operator-only. */
+  connect_return_url: string
+  credentials: {
+    bkash: {
+      app_key: string
+      app_secret: string
+      username: string
+      password: string
+      /** Operator-only. */
+      base_url: string
+      mode: 'test' | 'live'
+      complete: boolean
+    }
+  }
+  platform: { stripe_configured: boolean; stripe_mode: 'test' | 'live'; stripe_publishable_key?: string }
+  operator_only: string[]
+  pack: { code: string; country: string; providers: PaymentProviderName[]; default_provider: PaymentProviderName; methods: CheckoutMethod[] }
+}
+
+/** What a merchant may write (partial; null removes a workspace override). */
+export interface PaymentSettingsPatch {
+  providers_enabled?: PaymentProviderName[] | null
+  attempt_ttl_minutes?: number | null
+  statement_descriptor?: string | null
+  credentials?: {
+    bkash?: Partial<Record<'app_key' | 'app_secret' | 'username' | 'password', string | null>> & { mode?: 'test' | 'live' | null }
+  }
+}
+
+export interface ConnectResult {
+  account: ProviderAccount
+  /** Stripe-hosted onboarding (or the simulator's TEST onboarding page); short-lived. */
+  onboarding_url: string
+  expires_at: Timestamp
+  test: boolean
+}
+
+export interface AttemptFilter extends PageParams {
+  /** Comma-separated statuses. */
+  status?: string
+  provider?: PaymentProviderName
+  purpose?: PaymentPurpose
+  ref_type?: string
+  ref_id?: ID
+  /** RFC 3339 or YYYY-MM-DD. */
+  from?: string
+  to?: string
+}
+
+export interface CreatePaymentLink {
+  /** A sales order: the amount is computed from it (total minus what is already paid online). */
+  ref_id: ID
+  ref_type?: 'sales.order'
+  purpose?: 'order_prepayment'
+  /** "" = the pack default. */
+  provider?: PaymentProviderName
+  return_url: string
+  cancel_url?: string
+  description?: string
+  /** Optional cross-check: a different amount is refused (422 amount_mismatch), never used. */
+  amount?: MoneyValue
+}
+
+/** A waiting page's view of an attempt (public, no PII). */
+export interface PublicPaymentStatus {
+  attempt_id: ID
+  status: PaymentStatus
+  paid: boolean
+  final: boolean
+  amount: MoneyValue
+  provider: PaymentProviderName
+  test: boolean
+}
+
+/** The simulator TEST page (apps/checkout `/pay/sim/:token`), shared by payments and billing sessions. */
+export interface SimPage {
+  token: string
+  kind: 'payment' | 'subscription' | 'onboarding'
+  provider: string
+  owner: 'payments' | 'billing'
+  status: string
+  amount: MoneyValue
+  description?: string
+  price?: { code: string; name: string; amount: MoneyValue; interval: 'month' | 'year'; interval_count: number }
+  trial_days?: number
+  methods: CheckoutMethod[]
+  merchant?: string
+  /** Where to send the payer once finished ("" while open). */
+  redirect_url?: string
+  expires_at: Timestamp
+  outcomes: SimOutcome[]
+  test: true
+  notice: string
+  finished: boolean
+  mode: 'simulator'
+}
+export type SimOutcome = 'approve' | 'decline' | 'cancel'
+
+// ── calls ────────────────────────────────────────────────────────────────────────────────────
+
+export const payments = {
+  /** Providers with pack availability, enablement, readiness and mode (pack default first). */
+  listProviders: (c: SolaClient, opts?: Opts) =>
+    c.get<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers`, opts),
+  /** Enable / disable a provider (validated against the country pack; 422 provider_unavailable otherwise). */
+  enableProvider: (c: SolaClient, name: PaymentProviderName, opts?: Opts) =>
+    c.post<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers/${enc(name)}/enable`, undefined, opts),
+  disableProvider: (c: SolaClient, name: PaymentProviderName, opts?: Opts) =>
+    c.post<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers/${enc(name)}/disable`, undefined, opts),
+  /** Stripe Connect: create/reuse the Express account and get an onboarding link (send the browser there). */
+  connectStripe: (c: SolaClient, opts?: Opts) => c.post<ConnectResult>(`${API}/providers/stripe/connect`, undefined, opts),
+  /** Refresh the connected account from Stripe (after onboarding returns). */
+  stripeStatus: (c: SolaClient, opts?: Opts) => c.get<ProviderAccount>(`${API}/providers/stripe/status`, opts),
+  disconnectStripe: (c: SolaClient, opts?: Opts) => c.delete<ProviderAccount>(`${API}/providers/stripe/connect`, opts),
+
+  getSettings: (c: SolaClient, opts?: Opts) => c.get<PaymentSettings>(`${API}/settings`, opts),
+  /** 403 setting_operator_only / setting_global_only for keys only ops may change. */
+  updateSettings: (c: SolaClient, patch: PaymentSettingsPatch, opts?: Opts) => c.put<PaymentSettings>(`${API}/settings`, patch, opts),
+
+  listAttempts: (c: SolaClient, filter?: AttemptFilter, opts?: Opts) => c.page<PaymentAttempt>(`${API}/attempts`, filter, opts),
+  getAttempt: (c: SolaClient, id: ID, opts?: Opts) => c.get<AttemptDetail>(`${API}/attempts/${enc(id)}`, opts),
+  /** A payment request for a sales order (send `next_action.url` to the shopper). */
+  createPaymentLink: (c: SolaClient, input: CreatePaymentLink, opts?: Opts) =>
+    c.post<PaymentAttempt>(`${API}/attempts`, input, { idempotencyKey: true, ...opts }),
+  cancelAttempt: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+    c.post<PaymentAttempt>(`${API}/attempts/${enc(id)}/cancel`, reason ? { reason } : undefined, opts),
+  /** Pull the provider's record now. */
+  syncAttempt: (c: SolaClient, id: ID, opts?: Opts) => c.post<AttemptDetail>(`${API}/attempts/${enc(id)}/sync`, undefined, opts),
+  /**
+   * Refund (amount omitted = everything still refundable). 201 succeeded, 202 pending at the provider;
+   * 422 refund_exceeds_captured / payment_not_refundable, 409 refund_in_progress, 503 refunds_disabled.
+   */
+  refund: (c: SolaClient, id: ID, input: { amount?: MoneyValue; reason?: string } = {}, opts?: Opts) =>
+    c.post<PaymentRefund>(`${API}/attempts/${enc(id)}/refund`, input, { idempotencyKey: true, ...opts }),
+
+  listSettlements: (c: SolaClient, params?: PageParams & { provider?: PaymentProviderName }, opts?: Opts) =>
+    c.page<Settlement>(`${API}/settlements`, params, opts),
+  getSettlement: (c: SolaClient, id: ID, opts?: Opts) => c.get<Settlement>(`${API}/settlements/${enc(id)}`, opts),
+  listDisputes: (c: SolaClient, params?: PageParams & { status?: DisputeStatus }, opts?: Opts) =>
+    c.get<Page<PaymentDispute>>(`${API}/disputes`, { ...opts, query: params }),
+  listWebhookEvents: (c: SolaClient, params?: PageParams & { attempt_id?: ID }, opts?: Opts) =>
+    c.get<Page<WebhookEvent>>(`${API}/webhook-events`, { ...opts, query: params }),
+  stats: (c: SolaClient, range?: { from?: string; to?: string }, opts?: Opts) =>
+    c.get<PaymentStats>(`${API}/stats`, { ...opts, query: range }),
+
+  // public (no credential)
+  /** Waiting page: poll until `final` or `paid` (pulls the provider at most every 10 s). */
+  publicStatus: (c: SolaClient, returnToken: string, opts?: Opts) =>
+    c.get<PublicPaymentStatus>(`${PUBLIC}/return/${enc(returnToken)}/status`, { auth: false, ...opts }),
+  /** Simulator TEST page (404 outside simulator mode). */
+  simSession: (c: SolaClient, token: string, opts?: Opts) => c.get<SimPage>(`${PUBLIC}/sim/${enc(token)}`, { auth: false, ...opts }),
+  simComplete: (c: SolaClient, token: string, outcome: SimOutcome, opts?: Opts) =>
+    c.post<SimPage>(`${PUBLIC}/sim/${enc(token)}/complete`, { outcome }, { auth: false, idempotencyKey: true, ...opts }),
+} as const
+
+/** Query keys for the payments module. */
+export const paymentsKeys = {
+  all: ['payments'] as const,
+  providers: () => ['payments', 'providers'] as const,
+  settings: () => ['payments', 'settings'] as const,
+  attempts: (filter?: AttemptFilter) => ['payments', 'attempts', filter ?? {}] as const,
+  attempt: (id: ID) => ['payments', 'attempt', id] as const,
+  settlements: (params?: PageParams) => ['payments', 'settlements', params ?? {}] as const,
+  settlement: (id: ID) => ['payments', 'settlement', id] as const,
+  disputes: (status?: DisputeStatus) => ['payments', 'disputes', status ?? ''] as const,
+  webhookEvents: (attemptId?: ID) => ['payments', 'webhook-events', attemptId ?? ''] as const,
+  stats: (range?: { from?: string; to?: string }) => ['payments', 'stats', range ?? {}] as const,
+  publicStatus: (token: string) => ['payments', 'public-status', token] as const,
+  simSession: (token: string) => ['payments', 'sim', token] as const,
+}
+
+/** True when the attempt holds captured money (possibly partly refunded or disputed). */
+export const isPaid = (s: PaymentStatus) => PAID_STATUSES.includes(s)
+/** True while the payer can still act. */
+export const isOpen = (s: PaymentStatus) => OPEN_STATUSES.includes(s)

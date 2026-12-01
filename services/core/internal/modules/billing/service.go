@@ -1,0 +1,382 @@
+package billing
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/audit"
+	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/sola/core/internal/platform/tenancy"
+)
+
+// resolver builds a payment provider from a name and the PLATFORM credentials (default: the integration hub,
+// which returns the provider's simulator unless SOLA_INTEGRATIONS_MODE=live). Tests replace it to exercise the
+// real Stripe adapter against an httptest fake.
+type resolver func(name string, creds map[string]string) (payment.Provider, error)
+
+type service struct {
+	d       *module.Deps
+	st      store
+	resolve resolver
+	met     metrics
+
+	sweepMu   sync.Mutex
+	lastSweep sweepReport
+}
+
+type metrics struct {
+	issued      *prometheus.CounterVec // rail, kind
+	paid        *prometheus.CounterVec // rail
+	failed      *prometheus.CounterVec // rail
+	webhooks    *prometheus.CounterVec // provider, outcome
+	transitions *prometheus.CounterVec // to
+	subs        *prometheus.GaugeVec   // status
+	mrr         *prometheus.GaugeVec   // currency
+}
+
+func newService(d *module.Deps) *service {
+	s := &service{d: d}
+	s.resolve = func(name string, creds map[string]string) (payment.Provider, error) {
+		return d.Integr.Payment(name, creds)
+	}
+	if d.Metrics != nil {
+		s.met = metrics{
+			issued:      d.Metrics.Counter(ModuleID, "invoices_issued_total", "Platform invoices issued", "rail", "kind"),
+			paid:        d.Metrics.Counter(ModuleID, "invoices_paid_total", "Platform invoices paid", "rail"),
+			failed:      d.Metrics.Counter(ModuleID, "payments_failed_total", "Failed subscription payments", "rail"),
+			webhooks:    d.Metrics.Counter(ModuleID, "webhooks_total", "Provider webhooks by outcome", "provider", "outcome"),
+			transitions: d.Metrics.Counter(ModuleID, "subscription_transitions_total", "Subscription status transitions", "to"),
+			subs:        d.Metrics.Gauge(ModuleID, "subscriptions", "Subscriptions by status (refreshed by health)", "status"),
+			mrr:         d.Metrics.Gauge(ModuleID, "mrr_minor", "Monthly recurring revenue in minor units by currency (refreshed by health)", "currency"),
+		}
+	}
+	return s
+}
+
+func inc(c *prometheus.CounterVec, labels ...string) {
+	if c != nil {
+		c.WithLabelValues(labels...).Inc()
+	}
+}
+
+func (s *service) now() time.Time { return s.d.Clock.Now() }
+
+// --- collaborators -----------------------------------------------------------------------------------------------
+
+func (s *service) workspace() (contracts.Workspace, error) {
+	ws, err := ports.Get[contracts.Workspace](s.d.Ports)
+	if err != nil {
+		return nil, apperr.Unavailable("workspace_unavailable", "the workspace directory (identity) is not available")
+	}
+	return ws, nil
+}
+
+func (s *service) profile(ctx context.Context, tenantID uuid.UUID) (contracts.WorkspaceProfile, error) {
+	ws, err := s.workspace()
+	if err != nil {
+		return contracts.WorkspaceProfile{}, err
+	}
+	return ws.Profile(ctx, tenantID)
+}
+
+// ownerIDs lists the workspace owners to notify (best effort: a lookup failure notifies nobody by id, the
+// notification is still stored for the console).
+func (s *service) ownerIDs(ctx context.Context, tenantID uuid.UUID) []uuid.UUID {
+	ws, err := s.workspace()
+	if err != nil {
+		return []uuid.UUID{}
+	}
+	owners, err := ws.Owners(ctx, tenantID)
+	if err != nil {
+		s.d.Log.Warn("billing: owners lookup failed", "tenant_id", tenantID, "err", err)
+		return []uuid.UUID{}
+	}
+	out := make([]uuid.UUID, 0, len(owners))
+	for _, o := range owners {
+		out = append(out, o.ID)
+	}
+	return out
+}
+
+// live reports whether flag billing.live_mode is on (global).
+func (s *service) live(ctx context.Context) bool {
+	return s.d.Flags.Enabled(ctx, uuid.Nil, FlagLiveMode)
+}
+
+// provider resolves the rail's provider with the team's platform credentials.
+func (s *service) provider(ctx context.Context, cfg Settings, rail string) (payment.Provider, error) {
+	return s.resolve(rail, cfg.credentials(rail, s.live(ctx)))
+}
+
+// --- reads -------------------------------------------------------------------------------------------------------
+
+// read loads the tenant's subscription in a tenant read transaction (404 when it has none).
+func (s *service) read(ctx context.Context, tenantID uuid.UUID) (Subscription, error) {
+	var sub Subscription
+	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		sub, err = s.st.subscription(ctx, tx, tenantID, false)
+		return err
+	})
+	return sub, err
+}
+
+func (s *service) readInvoice(ctx context.Context, tenantID, id uuid.UUID) (Invoice, error) {
+	var inv Invoice
+	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		inv, err = s.st.invoice(ctx, tx, tenantID, id, false)
+		return err
+	})
+	return inv, err
+}
+
+// --- transitions (one platform transaction) ------------------------------------------------------------------------
+
+// txn is one subscription transition. Subscription changes commit in ONE platform transaction together with
+// what they imply for platform.tenants (plan label, suspended/active status — the existing tenant_suspended
+// path) and platform.tenant_modules (entitlements, when enforced), plus the outbox events, audit records,
+// dunning events and notifications. Every billing statement still filters on tenant_id.
+type txn struct {
+	s       *service
+	ctx     context.Context
+	tx      pgx.Tx
+	tid     uuid.UUID
+	now     time.Time
+	cfg     Settings
+	enforce bool
+	owners  []uuid.UUID
+	after   []func(context.Context)
+}
+
+// transition runs fn in one platform transaction. Flags and owners are read BEFORE the transaction opens
+// (they use other connections).
+func (s *service) transition(ctx context.Context, tenantID uuid.UUID, cfg Settings, fn func(t *txn) error) error {
+	t := &txn{s: s, tid: tenantID, now: s.clock(ctx), cfg: cfg,
+		enforce: s.d.Flags.Enabled(ctx, tenantID, FlagEnforceEntitlements), owners: s.ownerIDs(ctx, tenantID)}
+	err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		t.ctx, t.tx, t.after = ctx, tx, nil
+		return fn(t)
+	})
+	if err != nil {
+		return err
+	}
+	if s.d.Platform != nil && s.d.Platform.Tenancy != nil {
+		s.d.Platform.Tenancy.Invalidate()
+	}
+	for _, f := range t.after {
+		f(context.WithoutCancel(ctx))
+	}
+	return nil
+}
+
+// sub loads the tenant's subscription FOR UPDATE.
+func (t *txn) sub() (Subscription, error) { return t.s.st.subscription(t.ctx, t.tx, t.tid, true) }
+
+// save writes next (read FOR UPDATE as prev) and applies its consequences to the tenant.
+func (t *txn) save(prev, next Subscription) (Subscription, error) {
+	out, err := t.s.st.updateSubscription(t.ctx, t.tx, next, t.now)
+	if err != nil {
+		return Subscription{}, err
+	}
+	if err := t.syncTenant(&prev, out); err != nil {
+		return Subscription{}, err
+	}
+	if prev.Status != out.Status {
+		inc(t.s.met.transitions, out.Status)
+	}
+	return out, nil
+}
+
+// syncTenant maps the subscription onto platform.tenants: the plan label always follows the plan; a billing
+// suspension sets status suspended; ending a billing suspension sets it active again (only a tenant that is
+// suspended — an archived tenant or one an operator suspended for another reason is never reactivated here).
+func (t *txn) syncTenant(prev *Subscription, next Subscription) error {
+	if t.s.d.Platform == nil || t.s.d.Platform.Tenancy == nil {
+		return nil
+	}
+	ten := t.s.d.Platform.Tenancy
+	plan := next.PlanCode
+	before, _, err := ten.UpdateTenantTx(t.ctx, t.tx, t.tid, tenancy.TenantPatch{Plan: &plan})
+	if err != nil {
+		if apperr.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	switch {
+	case next.Status == StatusSuspended && next.SuspendedByBilling && before.Status == tenancy.StatusActive:
+		st := tenancy.StatusSuspended
+		if _, _, err := ten.UpdateTenantTx(t.ctx, t.tx, t.tid, tenancy.TenantPatch{Status: &st}); err != nil {
+			return err
+		}
+	case prev != nil && prev.Status == StatusSuspended && prev.SuspendedByBilling && next.Status != StatusSuspended &&
+		before.Status == tenancy.StatusSuspended:
+		st := tenancy.StatusActive
+		if _, _, err := ten.UpdateTenantTx(t.ctx, t.tx, t.tid, tenancy.TenantPatch{Status: &st}); err != nil {
+			return err
+		}
+	}
+	if t.enforce && (prev == nil || prev.PlanCode != next.PlanCode) {
+		return t.applyEntitlements(next.PlanCode)
+	}
+	return nil
+}
+
+// applyEntitlements makes the plan's modules (and what they depend on) the tenant's enabled modules. It never
+// touches platform-tier modules (identity, ops, billing): they are always on.
+func (t *txn) applyEntitlements(planCode string) error {
+	p, ok := t.cfg.plan(planCode)
+	if !ok || t.s.d.Platform == nil || t.s.d.Platform.Registry == nil || t.s.d.Platform.Tenancy == nil {
+		return nil
+	}
+	reg := t.s.d.Platform.Registry
+	want := map[string]bool{}
+	var add func(id string)
+	add = func(id string) {
+		if want[id] {
+			return
+		}
+		want[id] = true
+		if m, ok := reg.Get(id); ok {
+			for _, dep := range m.Manifest().DependsOn {
+				add(dep)
+			}
+		}
+	}
+	for _, id := range p.Entitlements.Modules {
+		add(id)
+	}
+	for _, m := range reg.Modules() {
+		man := m.Manifest()
+		if man.Tier == module.TierPlatform || slices.Contains(protectedModules, man.ID) {
+			continue
+		}
+		if err := t.s.d.Platform.Tenancy.SetModuleEnabledTx(t.ctx, t.tx, t.tid, man.ID, want[man.ID], "billing:plan:"+planCode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// event publishes an outbox event inside the transition.
+func (t *txn) event(typ, subject string, data any) error {
+	return t.s.publish(t.ctx, t.tx, t.tid, typ, subject, data)
+}
+
+// audit records an audit entry inside the transition (actor from ctx; system when none).
+func (t *txn) audit(action, resource, id string, before, after any) error {
+	tid := t.tid
+	return t.s.d.Audit.Record(t.ctx, t.tx, audit.Entry{TenantID: &tid, Action: action, Resource: resource, ResourceID: id,
+		Before: before, After: after})
+}
+
+// notify stores an owner notification (once per dedupe key).
+func (t *txn) notify(kind, severity, title, body string, invoiceID *uuid.UUID, dedupe string) error {
+	_, err := t.s.st.insertNotification(t.ctx, t.tx, t.tid, Notification{ID: ids.New(), Kind: kind, Severity: severity,
+		Title: title, Body: body, InvoiceID: invoiceID, Recipients: t.owners, CreatedAt: t.now, dedupe: dedupe})
+	return err
+}
+
+// dunning records a dunning event once per dedupe key and reports whether it was new.
+func (t *txn) dunning(sub Subscription, invoiceID *uuid.UUID, kind string, step int, details map[string]any, dedupe string) (bool, error) {
+	return t.s.st.recordDunning(t.ctx, t.tx, t.tid, DunningEvent{SubscriptionID: sub.ID, InvoiceID: invoiceID, Kind: kind,
+		Step: step, Details: details, OccurredAt: t.now}, dedupe)
+}
+
+// later runs f after the transaction commits (provider calls must never run inside a transaction: the payment
+// simulator delivers webhooks synchronously into this process).
+func (t *txn) later(f func(context.Context)) { t.after = append(t.after, f) }
+
+// --- start (trial) -----------------------------------------------------------------------------------------------
+
+func isUniqueViolation(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && pg.Code == "23505"
+}
+
+// ensure returns the tenant's subscription, starting the trial when it has none yet (a workspace created
+// before billing existed, or whose identity.tenant.created event has not been consumed yet).
+func (s *service) ensure(ctx context.Context, tenantID uuid.UUID) (Subscription, error) {
+	sub, err := s.read(ctx, tenantID)
+	if err == nil || !apperr.IsNotFound(err) {
+		return sub, err
+	}
+	return s.start(ctx, tenantID, "trial")
+}
+
+// start creates the tenant's subscription: the trial plan for the trial length when the plan is priced in
+// the tenant's billing currency, else the free plan. Idempotent (an existing subscription is returned).
+func (s *service) start(ctx context.Context, tenantID uuid.UUID, reason string) (Subscription, error) {
+	cfg, err := s.settings(ctx)
+	if err != nil {
+		return Subscription{}, err
+	}
+	prof, err := s.profile(ctx, tenantID)
+	if err != nil {
+		return Subscription{}, err
+	}
+	rail, currency := railFor(prof.Pack)
+	p, err := s.provider(ctx, cfg, rail)
+	if err != nil {
+		return Subscription{}, err
+	}
+	now := s.now()
+	sub := Subscription{ID: ids.New(), TenantID: tenantID, Rail: rail, Collection: collectionFor(p.Capabilities()),
+		Currency: currency, CreatedAt: now, UpdatedAt: now, Version: 1}
+	plan, _ := cfg.plan(cfg.TrialPlan)
+	price, priced := plan.price(currency)
+	if days := cfg.trialDays(plan); priced && days > 0 {
+		end := now.AddDate(0, 0, days)
+		sub.PlanCode, sub.Status, sub.AmountMinor, sub.Interval = plan.Code, StatusTrialing, price.AmountMinor, price.Interval
+		sub.CurrentPeriodStart, sub.CurrentPeriodEnd, sub.TrialEnd = now, end, &end
+	} else {
+		free, _ := cfg.plan(cfg.FreePlan)
+		fp, _ := free.price(currency)
+		sub.PlanCode, sub.Status, sub.AmountMinor, sub.Interval = free.Code, StatusActive, 0, orStr(fp.Interval, IntervalMonth)
+		sub.CurrentPeriodStart, sub.CurrentPeriodEnd = now, addInterval(now, sub.Interval)
+	}
+	err = s.transition(ctx, tenantID, cfg, func(t *txn) error {
+		if err := s.st.insertSubscription(t.ctx, t.tx, sub); err != nil {
+			return err
+		}
+		if err := t.syncTenant(nil, sub); err != nil {
+			return err
+		}
+		if err := t.event(EventSubscriptionStarted, sub.ID.String(), subEvent(sub, nil, reason)); err != nil {
+			return err
+		}
+		inc(s.met.transitions, sub.Status)
+		return t.audit("billing.subscription.started", "billing.subscription", sub.ID.String(), nil, sub)
+	})
+	if isUniqueViolation(err) {
+		return s.read(ctx, tenantID)
+	}
+	if err != nil {
+		return Subscription{}, err
+	}
+	return sub, nil
+}
+
+func orStr(a, b string) string {
+	if strings.TrimSpace(a) != "" {
+		return a
+	}
+	return b
+}
+
+func isNotFound(err error) bool { return apperr.IsNotFound(err) }

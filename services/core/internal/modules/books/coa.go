@@ -27,6 +27,8 @@ var bdChart = []accountTpl{
 	{Code: "1150", Name: "bKash merchant wallet", NameBn: "বিকাশ মার্চেন্ট ওয়ালেট", Type: TypeAsset, Subtype: "wallet", Reconcilable: true, System: true},
 	{Code: "1151", Name: "Nagad merchant wallet", NameBn: "নগদ মার্চেন্ট ওয়ালেট", Type: TypeAsset, Subtype: "wallet", Reconcilable: true, System: true},
 	{Code: "1155", Name: "Card & gateway clearing (SSLCommerz)", NameBn: "কার্ড ও গেটওয়ে ক্লিয়ারিং", Type: TypeAsset, Subtype: "gateway_clearing", Reconcilable: true, System: true},
+	{Code: "1156", Name: "Card processor clearing (Stripe)", NameBn: "কার্ড প্রসেসর ক্লিয়ারিং (স্ট্রাইপ)", Type: TypeAsset, Subtype: "gateway_clearing", Reconcilable: true, System: true},
+	{Code: "1157", Name: "Payments held in disputes", NameBn: "বিরোধে আটকে থাকা পেমেন্ট", Type: TypeAsset, Subtype: "dispute_hold", Reconcilable: true, System: true},
 	{Code: "1160", Name: "Advances to suppliers", NameBn: "সরবরাহকারীকে অগ্রিম", Type: TypeAsset, Subtype: "prepayment"},
 	{Code: "1170", Name: "VAT input (Mushak credit)", NameBn: "রেয়াতযোগ্য উপকরণ কর (ভ্যাট ইনপুট)", Type: TypeAsset, Subtype: "tax_input", System: true},
 	{Code: "1180", Name: "Advance income tax (AIT)", NameBn: "অগ্রিম আয়কর", Type: TypeAsset, Subtype: "tax_prepaid"},

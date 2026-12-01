@@ -29,7 +29,7 @@ manual or seeded entry), e-filing of Mushak returns, and consolidation across co
 | Flags | `books.multi_currency` (default off): documents and entries in foreign currencies. `books.bank_reconciliation` (default on): statement import and reconciliation. |
 | Actions | `books.lock_period` (dangerous) · `books.reopen_period` (dangerous) · `books.verify_ledger_integrity` · `books.rebuild_report_cache` · `books.provision_chart_of_accounts`. All are tenant-scoped (§8). |
 | Publishes | `books.invoice.issued`, `books.invoice.paid`, `books.credit_note.issued`, `books.payment.recorded`, `books.journal_entry.posted`, `books.journal_entry.reversed`, `books.posting.rejected`, `books.period.closed`, `books.period.reopened`, `books.fx_rate.updated` (→ [event catalog](../event-catalog.md) §3.6) |
-| Consumes | See §7. Consumers are `books__invoice_on_dispatch`, `books__cod_collected`, `books__credit_on_refusal`, `books__advance_on_cancel`, `books__credit_on_return`, `books__cogs_on_stock_move`, `books__goods_received`, `books__advance_received`, `books__advance_refunded`, `books__return_fee`, `books__settle_parcel` and `books__seed_chart_of_accounts`. |
+| Consumes | See §7. Consumers are `books__invoice_on_dispatch`, `books__cod_collected`, `books__credit_on_refusal`, `books__advance_on_cancel`, `books__credit_on_return`, `books__cogs_on_stock_move`, `books__goods_received`, `books__advance_received`, `books__advance_refunded`, `books__return_fee`, `books__settle_parcel`, `books__seed_chart_of_accounts` and `books__online_payments` (`payments.payment.captured` / `.refunded`, `payments.dispute.opened` / `.closed`, `payments.settlement.recorded`; ADR-0021 §9, see §7). |
 | Integrations | None. Courier and wallet money arrives through shield and sales events. |
 | Metrics | `books_entries_posted_total{source}`, `books_postings_rejected_total{reason}`, `books_invoices_issued_total{kind}`, `books_ledger_anomalies{tenant}` |
 
@@ -236,9 +236,30 @@ documents the payload, the catalog does not list `sales.return.*` yet). Idempote
 - `move:<id>:return` (customer RMA stock returns), `allocation:<id>:fx` (exchange differences)
 - `advance:<id>` (source_module `shield`) and `:refund`
 - `parcel:<id>:settled`
+- online payments (source_module `payments`, 2026-12-01): `attempt:<id>:captured` (an advance-fee capture ends in
+  `:advance`), `refund:<id>` (and `refund:<id>:cn` when the refund paid the order's open credit note),
+  `dispute:<id>:opened` / `:won` / `:lost`, `settlement:<id>`
 - `po:<id>:receipt:<receipt>`
 - `move:<id>`
 - `company:<id>`
+
+**Online payments (ADR-0021 §9, `payments_events.go`).** books posts what payments reports, never the reverse:
+
+| Event | Posting |
+|---|---|
+| `payments.payment.captured` | a books payment (method `bkash` for bKash, `card` for Stripe; source `payments`): Dr the provider's clearing account (`payment_provider_accounts`: bkash → 1150 bKash merchant wallet, stripe → **1156 Card processor clearing (Stripe)**) / Cr customer advances 2310 (D-051) — or the order's open invoice when it already has one; applied to the invoice at dispatch like any advance. A foreign-currency capture keeps its presentment currency at the provider's settlement rate (`settlement.exchange_rate`, D-106) |
+| `payments.payment.refunded` | first against the order's open credit note (a return credited the invoice): Dr AR / Cr clearing; the rest out of the capture (`refundTx`: Dr customer advances / Cr clearing, un-applying it from the invoice when needed and re-applying what remains) |
+| `payments.dispute.opened` | Dr **1157 Payments held in disputes** / Cr clearing |
+| `payments.dispute.closed` | won / closed: Dr clearing / Cr 1157; lost: the capture is paid back from 1157 (like a refund) |
+| `payments.settlement.recorded` | Dr bank 1110 (net) + Dr payment gateway fees 6310 (`accounts.gateway_fees`) / Cr clearing (gross); a provider rounding difference goes to rounding |
+
+Fees are booked at payout only (bKash has no payout API: its fees stay with the bank reconciliation). An online order
+prepayment is never forfeited by `advance_on_refusal` / `advance_on_cancel = retain` (that policy is for advance fees;
+an advance-fee capture is). The books payments carry `source_module: "payments"` in `books.payment.recorded`, so sales
+ignores the echo. Accounts 1156 / 1157 are added to a chart provisioned before they existed on first use. A capture
+whose provider currency is foreign needs `books.multi_currency` and a rate (the provider's or `fx_rates`); FX
+differences between capture and payout are not computed yet (§12). Tests: `payments_integration_test.go` (trial
+balance and balance sheet sound after captures, refunds, credit notes, disputes won and lost, payouts).
 
 Ordering: handlers are commutative. A refusal before the dispatch blocks the late invoice (`order_marks`). An advance
 refund before its payment is retried, and so is a return refund before the order's invoice. COGS from stock moves
@@ -255,7 +276,7 @@ cause. Other errors are retried with backoff.
 
 | Key | Kind | Default | Effect |
 |---|---|---|---|
-| `base_currency` | setting | `BDT` | Base currency of new companies |
+| `base_currency` | setting | `BDT` | Base currency of new companies when an operator sets it (tenant or global layer); otherwise a new company takes the **workspace's currency and country** (country pack, `contracts.Workspace`) — an AU workspace keeps AUD books (E2E 2026-12-02: its card captures were dead-lettered `multi_currency_disabled` in a BDT company) |
 | `fiscal_year_start_month` | setting | `7` | BD fiscal year Jul–Jun |
 | `default_sales_tax_bps` / `default_purchase_tax_bps` | setting | `1500` | Rate for lines without a tax code |
 | `delivery_tax_bps` | setting | `0` | VAT extracted from order delivery charges |
@@ -267,7 +288,8 @@ cause. Other errors are retried with backoff.
 | `late_posting_policy` | setting | `next_open_date` | Automated postings into a locked period move to the first open day (memo notes the move), or `reject` |
 | `invoice_prefix`, `credit_note_prefix`, `bill_prefix`, `bill_refund_prefix`, `sequence_padding` | setting | `INV`, `RINV`, `BILL`, `RBILL`, `6` | Number series |
 | `invoice_due_days` / `bill_due_days` | setting | `7` / `30` | Default due dates |
-| `cod_receivable_account_code`, `courier_receivable_accounts`, `payment_method_accounts`, `courier_settlement_account_code`, `accounts.*` | setting | BD pack codes | Account mapping for automation (`accounts.fx_gain` 4930 / `accounts.fx_loss` 6950 take realised exchange differences) |
+| `cod_receivable_account_code`, `courier_receivable_accounts`, `payment_method_accounts`, `courier_settlement_account_code`, `accounts.*` | setting | BD pack codes | Account mapping for automation (`accounts.fx_gain` 4930 / `accounts.fx_loss` 6950 take realised exchange differences; `accounts.gateway_fees` 6310 and `accounts.disputes_held` 1157 take online payment fees and chargeback holds) |
+| `payment_provider_accounts` | setting | `{bkash: 1150, stripe: 1156}` | Clearing account per online payment provider (captures, refunds, payouts; ADR-0021) |
 | `cogs_source` | setting | `auto` | `auto`, `stock_move` or `order` |
 | `purchase_receipt_mode` | setting | `grni_draft_bill` | Or `post_bill` |
 | `advance_on_refusal` / `advance_on_cancel` | setting | `refund` | Or `retain` (forfeit to 4900) |
@@ -327,7 +349,10 @@ and TRUNCATE.
     provisioning, rejection of bad events;
   - reports (TB, P&L, BS identity across fiscal years, GL, ageing, VAT, summary), report cache invalidation;
   - bank import, match and reconcile; multi-currency;
-  - the seeder, run twice to show it is idempotent.
+  - the seeder, run twice to show it is idempotent;
+  - online payments (`payments_integration_test.go`): bKash capture → advance → invoice → refund; Stripe clearing on a
+    pre-existing chart, refund paying a return's credit note, chargeback held then lost, payout with fees, chargeback
+    won; online prepayment exempt from the retain policy (books sound after each).
 - Adversarial review (`review_integration_test.go`, 2026-11-21): every test failed against the code as delivered and
   passes with its fix — RLS on every books table, lock vs concurrent posting, dispatch vs refusal race, customer RMA
   stock returns and return refunds, refusal unwinds dated on the refusal day, crediting the rest after a partial
@@ -341,6 +366,9 @@ and TRUNCATE.
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
 | Year-end closing entry (P&L → retained earnings) is not automated. The balance sheet shows "unclosed prior earnings" instead. | Cosmetic until the first FY close (2027-06-30) | Books | — |
+| Online payments: no realised FX difference between a foreign-currency capture (booked at the provider's rate) and its payout (`payments.settlement.recorded` has no per-line attempts, so the payout cannot be matched to the captures' base amounts); a residue stays on the clearing account | Only for captures in a currency other than the payout's | books + payments (settlement lines in the event) | ADR-0021 report |
+| A payments refund processed before the return's credit note exists (events out of order) un-applies the payment instead of paying the credit note: invoice and credit note both stay open (net AR correct) | Two open documents to match by hand | books | ADR-0021 report |
+| Dispute fees (Stripe charges a fee per chargeback) are not in `payments.dispute.*` | Expensed at payout only if the provider nets them there | payments | ADR-0021 report |
 | Realised FX on refunds and forfeits of foreign-currency advances is not computed (a refund at another rate leaves a residue on 2310) | Multi-currency is flag-gated and off by default; allocations do book it | Books | — |
 | `sales.return.refunded` (consumer `books__credit_on_return`) and the additive `transaction_currency` / `fx_rate` of `books.journal_entry.posted` are not in the catalog yet | Catalog lags the code | Architecture (catalog) | Review 2026-11-21 |
 | A refund credit note is not paid out automatically (sales publishes no payment method/reference for refunds) | The credit note stays due until the refund payment is registered | Books / sales | Review 2026-11-21 |
@@ -367,3 +395,4 @@ and TRUNCATE.
 | 2026-11-21 | Independent adversarial review: migration 0004 (lock vs posting serialisation, posted documents never return to draft); `sales.return.refunded` → credit note; per-RMA stock returns; per-order advisory lock; refusal unwinds on the refusal day; credit-the-rest by line; `over_credit`; credit notes in their invoice's currency/rate; `duplicate_reference`; realised FX (4930/6950, settings `accounts.fx_gain/fx_loss`); allocation transfers dated on the later document; historical ageing; parent-cycle check; foreign-currency statement matching; statement entries owned by their line; base currency in `journal_entry.posted`; report cache bumped after commit; payments expose `fx_rate`; COD references qualified by courier; long manual Idempotency-Keys hashed; Ledger port validates `source_ref` length | — |
 | 2026-11-19 | Demo seeder (opening balances, monthly costs, wholesale invoices, VAT-inclusive fair sale, vendor bills, FX, bank statement, July lock). Fixes: unapplied inbound payments now post to customer advances (D-051); credit notes count refunds paid against them; foreign drafts fix their FX rate at creation; statement lines cannot be future-dated; port account lookups return 404. Tests, SDK client. | — |
 | 2026-12-01 | UI review: human payment memos, solvent demo seed, D-064 | §12.1 |
+| 2026-12-01 | Online payments (ADR-0021 §9): `payments.*` postings (clearing per provider, refunds against credit notes, chargeback hold, payouts with gateway fees), accounts 1156 / 1157, settings `payment_provider_accounts`, `accounts.gateway_fees` / `disputes_held`, `source_module` in `books.payment.recorded`, online prepayments exempt from the advance-retain policy | §7 |

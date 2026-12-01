@@ -38,6 +38,7 @@ export const PAYMENT_LABEL: Record<PaymentMethod, string> = {
   cod: 'Cash on delivery',
   bkash: 'bKash',
   nagad: 'Nagad',
+  card: 'Card',
 }
 
 export function paymentLabel(m: string | null | undefined): string {

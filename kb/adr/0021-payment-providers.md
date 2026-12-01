@@ -1,6 +1,7 @@
 ---
-status: "proposed"
+status: "accepted"
 date: 2026-12-01
+accepted: 2026-12-01
 decision-makers: ["Founders (the SOLA team)", "Platform architect"]
 consulted: ["Shield lead (wallet adapters)", "Books lead", "Checkout lead", "Ops lead", "Counsel (open items in section More Information)"]
 informed: ["All engineers", "Product", "Finance"]
@@ -98,7 +99,7 @@ facilitator or a single-provider product?
 
 ## Decision Outcome
 
-Chosen (proposed): **S2 + C1 + T1**.
+Chosen: **S2 + C1 + T1**. *Accepted 2026-12-01 by the founders for implementation in simulator and provider test modes. Enabling live traffic on a rail stays gated on the counsel items for that rail (More Information) and on the sandbox runs in Confirmation.*
 
 1. **A new integration kind `payment`** (`internal/integrations/payment`, port `payments.Provider`) next to `courier`, `wallet`,
    `telephony`, `channel`, `ads`, `brain`. It follows ADR-0012: a deterministic simulator is the default in dev and test; live
@@ -273,6 +274,44 @@ sequenceDiagram
   settlement report format and the country packs that offer it.
 * **Gate before live traffic:** a sandbox run per adapter (bKash sandbox, Stripe test mode) is recorded in the logbook; none
   exists today for any live adapter.
+
+#### Implementation status (2026-12-02)
+
+*A dated status note. It records which Confirmation items the code and tests now prove; it does not change the decision. Counsel gating and the live-traffic
+gate are unchanged.* Evidence lives in `services/core` (paths relative to `internal/`) and `apps/checkout`; the payments, billing, integrations and country-pack
+packages were run green on 2026-12-02 (`go test -count=1 -p 2`, database tests included). There is **no CI pipeline in the repository yet**, so "runs in CI"
+below means "runs in `make test`".
+
+| Confirmation item | Status | Evidence and caveats |
+|---|---|---|
+| Simulator contract tests per adapter; a hub test that simulator mode never constructs a live Stripe or bKash client | **Proven** | `integrations/payment/simulator_test.go`, `bkash_test.go`, `stripe_test.go`, `provider_test.go`, `signature_test.go` (33 tests); `integrations/payment_hub_test.go` `TestHubPaymentSimulatorModeNeverBuildsLiveClients` (a spy "live" adapter is never built in simulator mode) |
+| Rail selection: a BD tenant enables only pack-BD providers; an international tenant cannot enable bKash | **Proven** | `modules/payments/flow_test.go` `TestRailsFollowTheCountryPack` (422 `provider_unavailable`, `not_in_country_pack`); `platform/countrypack/countrypack_test.go`; `modules/checkout/online_test.go` `TestPaymentChoicesFollowTheCountryPack` (no card choice in Bangladesh); `modules/identity/me_pack_test.go` |
+| "Ops overrides are audited" | **Partly; differs from the text** | Merchant settings writes and enable / disable are audited (`payments.settings.updated`, `payments.provider.enabled` / `.disabled`); operator writes through `/ops/v1` are audited by the ops settings audit. The pack is data, not a setting: an operator cannot make a provider usable that the pack does not offer (it is never `available`), and nothing like a per-tenant pack override exists. Changing a tenant's rail means changing its country (set at sign-up or by ops at tenant creation). §3's "ops can override per tenant" is therefore not built; per-tenant enablement and the kill flags are |
+| Webhook verification: Stripe `Stripe-Signature` (HMAC-SHA256 over timestamp and body, tolerance, replay rejection); bKash pull-to-verify on a forged callback; a forged or replayed webhook changes no state | **Proven** against fixtures built from the published algorithm | `integrations/payment/stripe_test.go` `TestStripeWebhookSignature` (forged body, forged signature, unsigned, garbage-forged, expired, future, replay late, secret rotation, no secret), `bkash_test.go` `TestBkashForgedCallbackIsPulledNotTrusted`, `modules/payments/stripe_test.go` `TestStripeConnectCheckoutAndWebhooks` (end to end through the router, direct charges, refunds, disputes), `security_test.go` `TestSimulatorWebhookSecurity`, `modules/billing/stripe_integration_test.go`. **Caveat:** the fixtures are hand-built from Stripe's documented payload shapes, not recorded from a real account, so the "recorded, scrubbed fixtures" wording is not yet true |
+| No card data: a test scans `apps/*/src` for card inputs; request and response logging drops Luhn-valid values; settings reject card-like values | **Proven for what Sola owns** | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app's sources for `autocomplete="cc-*"`, `name="card*"`, CVC / PAN names); `modules/payments/unit_test.go` `TestCardDetection`, `TestRedactingLogger` and `security_test.go` `TestCardNumbersAreNeverLogged` (the payments module logger redacts every record); card-like numbers in a path or query are refused with 400 `card_data_rejected` before the access log sees them; card-like text is rejected in payments settings and redacted from refund reasons and descriptions. **Caveat:** redaction is the payments module's, not a platform-wide request / response logging filter |
+| Ledger property test: clearing nets to zero after payout, every entry balances, duplicates post once | **Proven as scenarios, not as a property test** | `modules/books/payments_integration_test.go` `TestOnlinePrepaymentCaptureAndRefund`, `TestCardClearingSettlementAndDisputes` (captures, refund paying a credit note, lost and won chargebacks, payout with fees, every event delivered twice, clearing `1156` and hold `1157` back to zero, `assertBooksSound`), `TestOnlinePrepaymentIsNotForfeited`, `review_payments_test.go`. A randomised sequence generator is still to be written (same position as Genesis G4) |
+| Ops end to end: a disabled provider returns 503 `provider_disabled` for new payments; existing attempts finish through verified webhooks; no `/ops/v1` route returns a credential | **Mostly proven** | 503 `provider_disabled` with reason `provider_killed` (the flag) and `disabled_for_tenant`: `TestRailsFollowTheCountryPack`; masked credentials, operator-only and global-only keys: `payments/security_test.go` `TestSettingsSecretsAndOperatorOnlyKeys`; ops views show presence only: `modules/ops/payments_billing_integration_test.go` `TestOpsIntegrationsShowPaymentProviders`, `TestOpsTenantBillingAndOverview`. **Gap:** "existing attempts still finish while the flag is off" holds by design (the client builder does not check enablement) but no test asserts it; the test is owed |
+| Review checklist item for new payment adapters | **Done** | the checklist in `services/core/README.md` ("How to build a module"; this ADR called it README §5) now has the payment-adapter line |
+| Gate before live traffic: a sandbox run per adapter recorded in the logbook | **Open** | nothing has been run against bKash's sandbox or Stripe's test mode; the Stripe adapter was exercised only against an `httptest` fake of Stripe's HTTP API. **No live traffic is enabled on any rail** |
+
+**What is built** (all behind simulator mode, flags and `live_enabled`): the `payment` kind and port with simulator, `bkash` and `stripe` adapters; the `payments`
+module (rails by pack, attempts, refunds, disputes, settlements, Stripe Connect onboarding, signed webhook ingress, reconcile jobs); the `billing` module
+(plans, subscriptions, gapless invoices, dunning, suspension through `tenant_suspended`, entitlements, both rails); the country-pack package
+([ADR-0019 implementation note](0019-country-packs.md)); pay-first checkout; books postings for captures, refunds, chargebacks and payouts; pulse fees; ops
+views and actions; console and checkout screens with the TEST page. Staged plan steps 0, 1 and 2 are built in simulator and fake-provider mode; step 3 (further
+processors) and step 4 (migrate shield's advance fee, retire `wallet`) are not started.
+
+**Differences between this text and the code** (decisions unchanged, shapes differ): the port has no separate `Authorise` verb (`CreatePayment` with manual
+capture, then `Capture`); Flow A uses `CreateSubscriptionCheckout` (hosted, SAQ A), `RetrieveSubscription`, `CancelSubscription` and `CustomerPortal`, and has no
+`UpdateSubscription` yet (a plan change on Stripe opens a replacement checkout); the ops action `billing.sync_subscription` is `billing.sync_from_stripe`; the
+provider-enablement setting is `providers_enabled` (merchant-editable, validated against the pack); an **auto-drafted incident on a provider error rate is not
+built** (operators watch module health and `payments_provider_errors_total`); bKash fees reach books only through bank reconciliation (bKash has no payout
+API), Stripe fees at settlement; payments events carry `money.Amount` objects ([event catalog §3.14](../architecture/event-catalog.md)).
+
+**Still gated (unchanged):** the six counsel items in More Information (indirect tax and invoice issuer per rail, revenue attribution across the two settlement
+accounts, bKash terms for subscriptions and for platforms, payment-service licensing, PCI / SAQ A confirmation with a QSA, chargeback liability) and the sandbox
+runs above. Live traffic additionally needs `SOLA_INTEGRATIONS_MODE=live`, the credential `mode` set to `live`, the flag `payments.live_mode` /
+`billing.live_mode` turned on and the adapter's `live_enabled` (all default off); the procedure is in [`runbooks/payments.md`](../runbooks/payments.md).
 
 ## Pros and Cons of the Options
 

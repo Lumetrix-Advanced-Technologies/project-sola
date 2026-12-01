@@ -27,6 +27,7 @@ import {
   effectiveDistrict,
   groupCode,
   initialState,
+  isOnlineChoice,
   isVoucherProblem,
   localDelivery,
   localItems,
@@ -108,6 +109,8 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
         }
       })()
   const voucherApplied = Boolean(state.voucher && qd?.voucher_applied && !quoteSettling)
+  // Pay-first: the order is saved unpaid and the shopper goes straight to the provider's page.
+  const online = isOnlineChoice(state.payment)
 
   // ── submit ──
   const submit = useSolaMutation((c, v: { req: SubmitRequest; key: string }) => checkout.submit(c, token, v.req, { idempotencyKey: v.key }), {
@@ -412,6 +415,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
               errorText={attempted && errorCount ? t.fixErrors(f.num(errorCount)) : null}
               pending={submit.isPending}
               disabled={Boolean(link.quote_error)}
+              online={online}
               expires={<LinkExpiry t={t} f={f} expiresAt={link.link.expires_at} />}
             />
           </Suspense>
@@ -436,7 +440,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
               )}
             </div>
             <Button type="submit" variant="accent" size="xl" className="shrink-0" loading={submit.isPending} disabled={Boolean(link.quote_error)}>
-              {submit.isPending ? t.placing : t.ctaPlace}
+              {submit.isPending ? (online ? t.placingPay : t.placing) : online ? t.ctaPay : t.ctaPlace}
             </Button>
           </div>
         </div>
@@ -626,13 +630,24 @@ function ChoiceCard({ name, checked, onChange, title, text }: { name: string; ch
 
 function PayChoice({ option, lang, t, checked, onChange }: { option: PaymentOption; lang: Lang; t: CheckoutCopy; checked: boolean; onChange: () => void }) {
   const f = fmtFor(lang)
+  const test = option.kind === 'online' && option.mode && option.mode !== 'live'
   return (
     <ChoiceCard
       name="payment"
       checked={checked}
       onChange={onChange}
-      title={f.pick(option.label, option.label_bn)}
-      text={option.kind === 'cod' ? t.codText : t.advanceText}
+      title={
+        <>
+          {f.pick(option.label, option.label_bn)}
+          {test ? (
+            <span title={t.testModeHint} className="ml-2 rounded-sm border border-dashed border-degraded/60 px-1.5 py-px align-[1px] text-2xs font-medium text-fg-muted">
+              {t.testMode}
+              <span className="sr-only">: {t.testModeHint}</span>
+            </span>
+          ) : null}
+        </>
+      }
+      text={option.kind === 'cod' ? t.codText : option.kind === 'online' ? (t.onlineText[option.channel ?? ''] ?? t.onlineText.other) : t.advanceText}
     />
   )
 }
@@ -691,7 +706,11 @@ function Summary({
           <Amount minor={totals.total_minor} currency={currency} lang={lang} />
         </dd>
       </div>
-      {payment === 'cod' ? <p className="text-right text-xs text-fg-subtle">{t.payOnDelivery}</p> : null}
+      {payment === 'cod' ? (
+        <p className="text-right text-xs text-fg-subtle">{t.payOnDelivery}</p>
+      ) : isOnlineChoice(payment) ? (
+        <p className="text-right text-xs text-fg-subtle">{t.payNowNote}</p>
+      ) : null}
     </dl>
   )
 }

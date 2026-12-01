@@ -1,0 +1,158 @@
+package identity_test
+
+import (
+	"context"
+	"testing"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/modules/identity"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/sola/core/internal/platform/seed"
+	"github.com/patihash/sola/core/internal/platform/testkit"
+)
+
+func workspacePort(t *testing.T, env *testkit.Env) contracts.Workspace {
+	t.Helper()
+	ws, err := ports.Get[contracts.Workspace](env.Deps.Ports)
+	if err != nil {
+		t.Fatalf("identity must provide contracts.Workspace: %v", err)
+	}
+	return ws
+}
+
+func TestWorkspaceProfileAndOwners(t *testing.T) {
+	ctx := context.Background()
+	env := seeded(t)
+	ws := workspacePort(t, env)
+	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, seed.DemoTenantSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := ws.Profile(ctx, demo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.TenantID != demo.ID || p.Slug != seed.DemoTenantSlug || p.Name != seed.DemoTenantName || p.Country != "BD" ||
+		p.Currency != "BDT" || p.Timezone != "Asia/Dhaka" || p.Status != contracts.WorkspaceActive || p.Plan == "" {
+		t.Fatalf("profile %+v", p)
+	}
+	if p.Pack.Code != countrypack.CodeBD || p.Pack.DefaultCheckoutProvider() != countrypack.ProviderBkash ||
+		p.Pack.DefaultCheckoutMethod() != countrypack.MethodCOD || p.Pack.BillingRail != countrypack.RailBkash {
+		t.Fatalf("BD pack %+v", p.Pack)
+	}
+	if _, err := ws.Profile(ctx, ids.New()); !apperr.IsNotFound(err) {
+		t.Fatalf("unknown tenant: %v", err)
+	}
+
+	owners, err := ws.Owners(ctx, demo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(owners) != 1 || owners[0].Email != identity.SeedEmail("owner", seed.DemoTenantSlug) || owners[0].Name == "" || owners[0].ID == [16]byte{} {
+		t.Fatalf("owners %+v", owners)
+	}
+
+	// a second owner appears; a disabled owner membership does not
+	owner := login(t, env, owners[0].Email, pw)
+	admin := identity.SeedEmail("accounts", seed.DemoTenantSlug)
+	var adminID string
+	for _, m := range testkit.JSON[struct {
+		Data []identity.Member `json:"data"`
+	}](t, env.Do(t, "GET", "/v1/identity/users", owner.AccessToken, nil)).Data {
+		if m.Email == admin {
+			adminID = m.UserID.String()
+		}
+	}
+	if adminID == "" {
+		t.Fatal("seeded accountant not found")
+	}
+	testkit.Status(t, env.Do(t, "PATCH", "/v1/identity/users/"+adminID, owner.AccessToken, map[string]any{"roles": []string{"owner"}}), 200)
+	if owners, _ = ws.Owners(ctx, demo.ID); len(owners) != 2 {
+		t.Fatalf("after promotion: %+v", owners)
+	}
+	testkit.Status(t, env.Do(t, "PATCH", "/v1/identity/users/"+adminID, owner.AccessToken, map[string]any{"disabled": true}), 200)
+	if owners, _ = ws.Owners(ctx, demo.ID); len(owners) != 1 || owners[0].Email == admin {
+		t.Fatalf("disabled owner listed: %+v", owners)
+	}
+
+	// another tenant: RLS scopes the list
+	other := testkit.NewTenant(t, env.DB)
+	if owners, err := ws.Owners(ctx, other); err != nil || len(owners) != 0 {
+		t.Fatalf("other tenant owners %+v %v", owners, err)
+	}
+}
+
+func TestSignupCountry(t *testing.T) {
+	ctx := context.Background()
+	env := testkit.New(t, identity.New())
+	ws := workspacePort(t, env)
+	base := func(slug, email string) map[string]string {
+		return map[string]string{"tenant_name": "Shop " + slug, "slug": slug, "email": email, "password": "long-enough-pass", "name": "Founder"}
+	}
+	profileOf := func(slug string) contracts.WorkspaceProfile {
+		t.Helper()
+		tn, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := ws.Profile(ctx, tn.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+
+	// default: Bangladesh
+	testkit.Status(t, env.Do(t, "POST", "/public/v1/identity/auth/signup", "", base("bd-shop", "a@bd.test")), 201)
+	if p := profileOf("bd-shop"); p.Country != "BD" || p.Currency != "BDT" || p.Timezone != "Asia/Dhaka" || p.Locale != "bn-BD" || p.Pack.Code != countrypack.CodeBD {
+		t.Fatalf("default country: %+v", p)
+	}
+
+	// an Australian shop gets the INTL pack with AUD, Sydney time and AUD billing (lower-case input accepted)
+	body := base("au-shop", "a@au.test")
+	body["country"] = "au"
+	rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
+	testkit.Status(t, rec, 201)
+	p := profileOf("au-shop")
+	if p.Country != "AU" || p.Currency != "AUD" || p.Timezone != "Australia/Sydney" || p.Locale != "en-AU" ||
+		p.Pack.Code != countrypack.CodeINTL || p.Pack.BillingCurrency != "AUD" || p.Pack.DefaultCheckoutProvider() != countrypack.ProviderStripe {
+		t.Fatalf("AU signup: %+v", p)
+	}
+	// the company record follows the tenant
+	tok := testkit.JSON[session](t, rec).AccessToken
+	company := testkit.JSON[identity.Company](t, env.Do(t, "GET", "/v1/identity/company", tok, nil))
+	if company.Country != "AU" || company.Currency != "AUD" || company.Timezone != "Australia/Sydney" {
+		t.Fatalf("company %+v", company)
+	}
+
+	// a country without INTL defaults: USD / UTC
+	body = base("ke-shop", "a@ke.test")
+	body["country"] = "KE"
+	testkit.Status(t, env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body), 201)
+	if p := profileOf("ke-shop"); p.Currency != "USD" || p.Timezone != "UTC" || p.Pack.Code != countrypack.CodeINTL {
+		t.Fatalf("KE signup: %+v", p)
+	}
+
+	// invalid codes are rejected with a field error and create nothing
+	for _, bad := range []string{"XX", "UK", "BGD", "1"} {
+		body = base("bad-"+map[string]string{"XX": "xx", "UK": "uk", "BGD": "bgd", "1": "one"}[bad], "bad-"+bad+"@x.test")
+		body["country"] = bad
+		rec := env.Do(t, "POST", "/public/v1/identity/auth/signup", "", body)
+		testkit.Status(t, rec, 400)
+		prob := testkit.JSON[struct {
+			Errors []struct {
+				Field string `json:"field"`
+				Code  string `json:"code"`
+			} `json:"errors"`
+		}](t, rec)
+		if len(prob.Errors) != 1 || prob.Errors[0].Field != "country" || prob.Errors[0].Code != "invalid_country" {
+			t.Fatalf("country %q: %s", bad, rec.Body)
+		}
+		if _, err := env.Deps.Platform.Tenancy.TenantBySlug(ctx, body["slug"]); !apperr.IsNotFound(err) {
+			t.Fatalf("country %q: tenant created (%v)", bad, err)
+		}
+	}
+}

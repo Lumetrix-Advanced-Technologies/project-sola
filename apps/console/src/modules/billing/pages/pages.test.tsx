@@ -1,0 +1,217 @@
+import { describe, expect, it } from 'vitest'
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import type { Invoice, Plan, Subscription } from '@sola/sdk/modules/billing'
+import { fakeApi, me, renderAt, type Handler } from '../../payments/test/harness'
+import { BillingBanner } from '../components/BillingBanner'
+import { Component as Billing } from './Billing'
+import { Component as Plans } from './Plans'
+import { Component as InvoiceDetail } from './InvoiceDetail'
+
+const invoice: Invoice = {
+  id: 'inv1',
+  subscription_id: 's1',
+  number: 'SOLA-BD-2026-000004',
+  rail: 'bkash',
+  kind: 'renewal',
+  plan_code: 'growth',
+  period_start: '2026-11-20T18:00:00Z',
+  period_end: '2026-12-20T18:00:00Z',
+  lines: [{ description: 'sola suite: Growth (21 Nov 2026 – 21 Dec 2026)', quantity: 1, unit_amount_minor: 499000, amount_minor: 499000 }],
+  amount_minor: 499000,
+  currency: 'BDT',
+  status: 'open',
+  issued_at: '2026-11-20T18:00:00Z',
+  due_at: '2026-11-20T18:00:00Z',
+  legal_issuer: { name: 'patiHash · SOLA team', address: 'Dhaka, Bangladesh' },
+  provider: 'bkash',
+  payment_attempts: 0,
+  pay_url: 'http://core.test/public/v1/billing/pay/tok',
+  created_at: '2026-11-20T18:00:00Z',
+  updated_at: '2026-11-20T18:00:00Z',
+}
+
+const sub = (over: Partial<Subscription> = {}): Subscription => ({
+  id: 's1',
+  plan: 'growth',
+  plan_name: 'sola suite: Growth',
+  plan_name_bn: 'সোলা স্যুট: গ্রোথ',
+  status: 'active',
+  rail: 'bkash',
+  collection: 'sola_managed',
+  currency: 'BDT',
+  amount: { minor: 499000, currency: 'BDT' },
+  interval: 'month',
+  current_period_start: '2026-11-20T18:00:00Z',
+  current_period_end: '2026-12-20T18:00:00Z',
+  cancel_at_period_end: false,
+  legal_issuer: 'patiHash · SOLA team',
+  issuer: { name: 'patiHash · SOLA team', address: 'Dhaka, Bangladesh', timezone: 'Asia/Dhaka' },
+  next_invoice: { date: '2026-12-20T18:00:00Z', plan: 'growth', amount: { minor: 499000, currency: 'BDT' } },
+  banner: { state: 'none' },
+  entitlements: { plan: 'growth', status: 'active', modules: ['books', 'stock', 'crm', 'sales', 'closer', 'checkout', 'shield', 'payments'], limits: { seats: 5, ai_conversations: 1000 } },
+  notifications: [],
+  portal_available: false,
+  provider_mode: 'simulator',
+  ...over,
+})
+
+const pastDue = sub({
+  status: 'past_due',
+  past_due_since: '2026-11-21T18:00:00Z',
+  suspend_at: '2026-12-04T18:00:00Z',
+  open_invoice: invoice,
+  banner: { state: 'past_due', severity: 'warning', message: 'Your Sola invoice SOLA-BD-2026-000004 is overdue.', invoice_id: 'inv1', pay_url: invoice.pay_url, due_at: invoice.due_at },
+})
+
+const plans: Plan[] = [
+  { code: 'free', name: 'sola free', amount: { minor: 0, currency: 'BDT' }, interval: 'month', trial_days: 0, placeholder: false, current: false, pending: false, entitlements: { plan: 'free', status: 'active', modules: ['books'], limits: { seats: 1 } } },
+  { code: 'growth', name: 'sola suite: Growth', amount: { minor: 499000, currency: 'BDT' }, interval: 'month', trial_days: 14, placeholder: false, current: true, pending: false, entitlements: { plan: 'growth', status: 'active', modules: ['books', 'shield'], limits: { seats: 5 } } },
+  { code: 'scale', name: 'sola suite: Scale', amount: { minor: 1499000, currency: 'BDT' }, interval: 'month', trial_days: 0, placeholder: false, current: false, pending: false, entitlements: { plan: 'scale', status: 'active', modules: ['books', 'shield'], limits: { seats: 20 } } },
+]
+
+const OWNER = { roles: ['owner'], permissions: ['*'] }
+const ACCOUNTANT = { roles: ['accountant'], permissions: ['*.read', 'books.*'] }
+const AGENT = { roles: ['agent'], permissions: ['*.read'] }
+
+function api(who: { roles: string[]; permissions: string[] }, s: Subscription, extra: Handler[] = []) {
+  return fakeApi([
+    ({ path }) => (path === '/v1/identity/me' ? { body: me({ ...who, pack: s.rail === 'bkash' ? 'BD' : 'INTL' }) } : undefined),
+    ({ path }) => (path === '/v1/billing/subscription' ? { body: s } : undefined),
+    ({ path }) => (path === '/v1/billing/plans' ? { body: { data: plans } } : undefined),
+    ({ path }) => (path === '/v1/billing/invoices' ? { body: { data: [invoice], next_cursor: null } } : undefined),
+    ({ path }) => (path === '/v1/billing/invoices/inv1' ? { body: invoice } : undefined),
+    ({ path }) => (path === '/v1/billing/dunning' ? { body: { data: [] } } : undefined),
+    ...extra,
+  ])
+}
+
+describe('<BillingBanner>', () => {
+  it('warns an owner about an overdue invoice on every page, with the public pay link', async () => {
+    const { client } = api(OWNER, pastDue)
+    renderAt(<BillingBanner />, { path: '/sales', client, roles: OWNER.roles })
+    expect(await screen.findByText('Your Sola invoice SOLA-BD-2026-000004 is overdue.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Pay now' })).toHaveAttribute('href', invoice.pay_url)
+    expect(screen.getByRole('link', { name: 'Plan & billing' })).toHaveAttribute('href', '/billing')
+  })
+
+  it('can be hidden for the session; a final notice cannot', async () => {
+    const user = userEvent.setup()
+    const { client } = api(OWNER, pastDue)
+    const { unmount } = renderAt(<BillingBanner />, { path: '/', client, roles: OWNER.roles })
+    await user.click(await screen.findByRole('button', { name: 'Hide this notice for now' }))
+    expect(screen.queryByText(/is overdue/)).toBeNull()
+    unmount()
+    const grace = { ...pastDue, status: 'grace' as const, banner: { ...pastDue.banner, state: 'grace' as const, severity: 'critical' as const, message: 'Final notice.' } }
+    renderAt(<BillingBanner />, { path: '/', client: api(OWNER, grace).client, roles: OWNER.roles })
+    expect(await screen.findByText('Final notice.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Hide this notice for now' })).toBeNull()
+  })
+
+  it('stays out of the billing pages and away from roles that cannot see billing', async () => {
+    const a = api(OWNER, pastDue)
+    renderAt(<BillingBanner />, { path: '/billing', client: a.client, roles: OWNER.roles })
+    const b = api(AGENT, pastDue)
+    renderAt(<BillingBanner />, { path: '/sales', client: b.client, roles: AGENT.roles })
+    await waitFor(() => expect(b.calls.some((c) => c.path === '/v1/identity/me')).toBe(true))
+    expect(screen.queryByText(/is overdue/)).toBeNull()
+    expect(b.calls.some((c) => c.path === '/v1/billing/subscription')).toBe(false)
+  })
+})
+
+describe('Plan & billing page', () => {
+  it('shows the plan with its Bengali name, the legal issuer line, the period and entitlements', async () => {
+    const { client } = api(OWNER, sub())
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    expect(await screen.findByRole('heading', { name: /sola suite: Growth/ })).toBeInTheDocument()
+    expect(screen.getByText('সোলা স্যুট: গ্রোথ')).toHaveAttribute('lang', 'bn')
+    expect(screen.getByText('Billed by patiHash · SOLA team')).toBeInTheDocument()
+    expect(screen.getByRole('meter', { name: 'Billing period used' })).toBeInTheDocument()
+    expect(screen.getByText('Team seats')).toBeInTheDocument()
+    expect(screen.getAllByText('Unlimited').length).toBeGreaterThan(0)
+    expect(screen.getByText('Paid by bKash')).toBeInTheDocument()
+    expect(await screen.findByText('SOLA-BD-2026-000004')).toBeInTheDocument()
+  })
+
+  it('an overdue workspace sees the reminder track and pays through bKash (owner)', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = api(OWNER, pastDue, [
+      ({ path, method }) => (path === '/v1/billing/invoices/inv1/pay' && method === 'POST' ? { body: { invoice, next_action: { type: 'none' } } } : undefined),
+    ])
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    const track = await screen.findByRole('list', { name: 'Payment reminders' })
+    expect(within(track).getByText('Overdue').closest('li')).toHaveAttribute('aria-current', 'step')
+    await user.click(screen.getAllByRole('button', { name: 'Pay with bKash' })[0]!)
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/billing/invoices/inv1/pay')).toBe(true))
+  })
+
+  it('reads the return result once and cleans the URL', async () => {
+    const { client, calls } = api(OWNER, sub())
+    renderAt(<Billing />, { path: '/billing?result=paid&invoice=inv1', client, roles: OWNER.roles })
+    expect(await screen.findByText('Payment received')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'View the invoice' })).toHaveAttribute('href', '/billing/invoices/inv1')
+    await waitFor(() => expect(calls.filter((c) => c.path === '/v1/billing/subscription').length).toBeGreaterThan(0))
+  })
+
+  it('an accountant can read billing but not change the plan', async () => {
+    const { client } = api(ACCOUNTANT, sub())
+    renderAt(<Billing />, { path: '/billing', client, roles: ACCOUNTANT.roles })
+    expect(await screen.findByRole('heading', { name: /sola suite: Growth/ })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel at period end' })).toBeDisabled())
+  })
+
+  it('cancel at period end asks first and says when the plan ends', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = api(OWNER, sub(), [
+      ({ path, method }) =>
+        path === '/v1/billing/subscription/cancel' && method === 'POST' ? { body: { subscription: sub({ cancel_at_period_end: true }), next_action: { type: 'none' }, scheduled: false } } : undefined,
+    ])
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    await user.click(await screen.findByRole('button', { name: 'Cancel at period end' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/Your plan stays active until 21 Dec 2026/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel at period end' }))
+    await waitFor(() => expect(calls.some((c) => c.path === '/v1/billing/subscription/cancel')).toBe(true))
+    expect(await screen.findByRole('button', { name: 'Keep my plan' })).toBeInTheDocument()
+  })
+})
+
+describe('Plan picker', () => {
+  it('a paying bKash workspace schedules the change for the next cycle', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = api(OWNER, sub(), [
+      ({ path, method }) =>
+        path === '/v1/billing/subscription/change-plan' && method === 'POST'
+          ? { body: { subscription: sub({ pending_plan: 'scale' }), next_action: { type: 'none' }, scheduled: true } }
+          : undefined,
+    ])
+    renderAt(<Plans />, { path: '/billing/plans', client, roles: OWNER.roles })
+    expect(await screen.findByText('Your current plan.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Choose sola suite: Scale' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/changes to sola suite: Scale on 21 Dec 2026. Nothing is charged now/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Switch on 21 Dec 2026' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/billing/subscription/change-plan')?.body).toEqual({ plan_code: 'scale' }))
+    expect(calls.find((c) => c.path === '/v1/billing/subscription/change-plan')?.headers['idempotency-key']).toBeTruthy()
+  })
+
+  it('non-owners see prices but cannot choose', async () => {
+    const { client } = api(ACCOUNTANT, sub())
+    renderAt(<Plans />, { path: '/billing/plans', client, roles: ACCOUNTANT.roles })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Choose sola suite: Scale' })).toBeDisabled())
+    expect(screen.getByText('৳14,990')).toBeInTheDocument()
+  })
+})
+
+describe('Invoice', () => {
+  it('reads as a document with the issuer, lines, total and a pay action', async () => {
+    const { client } = api(OWNER, sub())
+    renderAt(<InvoiceDetail />, { path: '/billing/invoices/inv1', route: '/billing/invoices/:invoiceId', client, roles: OWNER.roles })
+    const doc = await screen.findByRole('article', { name: 'Invoice SOLA-BD-2026-000004' })
+    expect(within(doc).getByText('Billed by patiHash · SOLA team')).toBeInTheDocument()
+    expect(within(doc).getByText('Dhaka Threads Ltd.')).toBeInTheDocument()
+    expect(within(doc).getByText('৳4,990.00')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Pay with bKash' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Copy pay link' })).toBeInTheDocument()
+  })
+})

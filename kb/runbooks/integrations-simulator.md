@@ -23,6 +23,7 @@ kind and name; modules never construct HTTP clients themselves.
 | `channel` | `VerifySignature`, `ParseWebhook`, `Send`, `PrivateReply(commentID)` | messenger, instagram, whatsapp (Meta Cloud APIs) | closer | closer, live |
 | `ads` | `Spend(adAccount, from, to)` per campaign/ad | Meta Marketing API | pulse | pulse |
 | `brain` | `Understand`, `Reply`, `Embed`, `VoiceScript` | sola-brain over HTTP, plus a local heuristic fallback | closer | closer, shield |
+| `payment` *(ADR-0021)* | `CreatePayment` (hosted session, next action), `Capture`, `Void`, `Refund`, `Retrieve` (pull-to-verify), `ParseWebhook`, `ListSettlements`; Flow A `CreateCustomer`, `CreateSubscriptionCheckout`, `RetrieveSubscription`, `CancelSubscription`, `CustomerPortal`; capabilities flags | bkash (wraps the wallet client), stripe (raw HTTPS, no SDK) | payments | payments (Flow B), billing (Flow A) |
 
 ## 2. Mode rules
 
@@ -51,6 +52,7 @@ Simulators are deterministic so tests and demos are repeatable. Most key off the
 | **channel** | recipient id | parses real Meta-format webhooks; records every `Send`/`PrivateReply`; a recipient id ending **`0000`** fails with `recipient_unreachable` (24-hour window / blocked user) |
 | **ads** `Spend` | `(account, ad, date)` hash | three campaigns per account, one ad each; daily spend ৳500–৳4,999, identical on every query |
 | **brain** | local `Heuristic` | language by script + Banglish lexicon, BD phone extraction, keyword intents, templates grounded only in `facts`, hashed 384-dim embeddings, template Bengali voice script — no I/O |
+| **payment** (ADR-0021) | **a person chooses**: the hosted page is the checkout app's TEST page `/pay/sim/<token>` with Approve / Decline / Cancel; one simulator instance per provider name mimics that provider's capabilities (`bkash`: execute-after-approval, unsigned hints; `stripe`: recurring, Connect, payouts) | approve → captured (with a deterministic provider fee); decline → failed; cancel → cancelled; time passing → expired. Signed webhooks go to `POST /hooks/<owner>/simulator`. Test-only drivers: `Dispute`, `Payout`, `Renew`, `CompleteOnboarding`, `FailWith`. Procedures: [`payments.md`](payments.md) §2 |
 
 Overrides available to tests (never in production code): `SetHistory`, `SetStatus`, `SetOutcome`, `SetSpend`,
 `FailWith(operation, err)`. Authoritative list: the doc comment on each `Simulator` type.
@@ -92,6 +94,9 @@ module's `live` adapter implemented and reviewed, the merchant's written consent
    business day including an evening peak.
 5. **Widen** by cohort; keep the rollback below ready.
 6. **Document**: provider quirks and limits in `architecture/modules/<id>.md` §6; runbook updates here.
+
+**Payments (kind `payment`) have their own go-live gates** (live flag, credential mode, `live_enabled`, a recorded sandbox run and the ADR-0021 counsel items): follow
+[`payments.md`](payments.md) §5 and §9 instead of the generic steps above.
 
 **Rollback:** set the tenant's provider setting back to its simulator or disable the module for that tenant
 (`PUT /ops/v1/tenants/{id}/modules/{module}`); for a platform-wide problem use the module kill switch

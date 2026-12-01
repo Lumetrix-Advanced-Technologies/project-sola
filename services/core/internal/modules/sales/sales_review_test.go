@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/sola/core/internal/modules/sales"
 	"github.com/patihash/sola/core/internal/platform/httpx"
 	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/ports"
 	"github.com/patihash/sola/core/internal/platform/testkit"
 )
 
@@ -297,12 +298,25 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 	h.setSettings(t, map[string]any{"verification_mode": "auto_approve"})
 	ctx := context.Background()
 	// put rows in every table: number series, order + lines + history, payment, return + lines, peer module
+	pay := newFakePayments()
+	ports.Replace[contracts.Payments](h.env.Deps.Ports, pay)
 	b := submitted(orderBody(ln(h.panjabi.ID, "1")))
 	b["prepaid_minor"], b["payment_method"] = 7000, "bkash"
 	o := h.create(t, b)
+	a := pay.add(o.ID, 5000, time.Now())
+	orders, _ := ports.Get[contracts.Orders](h.env.Deps.Ports)
+	if _, err := orders.RecordPayment(ctx, h.env.Tenant, o.ID, contracts.OrderPayment{DedupeKey: "payments:" + a.ID.String(),
+		Kind: contracts.OrderPaymentPrepaid, Method: "bkash", Amount: a.Amount}); err != nil {
+		t.Fatal(err)
+	}
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDispatched, nil), 200)
 	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDelivered, nil), 200)
-	testkit.Status(t, h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID}), 201)
+	rec := h.do(t, "POST", "/returns", "sales", map[string]any{"order_id": o.ID, "refund_minor": 1000})
+	testkit.Status(t, rec, 201)
+	ret := testkit.JSON[sales.Return](t, rec)
+	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/receive", "sales", map[string]any{}), 200)
+	testkit.Status(t, h.do(t, "POST", "/returns/"+ret.ID.String()+"/refund", "sales", map[string]any{}), 200)
+	h.env.RunJobs(t, sales.JobRefundOnline) // sales.online_refunds
 	h.publishAt(t, "ops.module.disabled", time.Now().UTC(), map[string]any{"module_id": "pulse"})
 	h.env.Drain(t)
 

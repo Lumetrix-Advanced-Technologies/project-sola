@@ -27,7 +27,7 @@ invoices and credit notes (books), courier booking (shield), stock valuation (st
 | Flags | `sales.returns` (default on), `sales.vouchers` (default on; also needs sola play) |
 | Actions | `sales.cancel_stale_orders` (tenant), `sales.recalculate_order` (tenant), `sales.force_transition` (tenant, **dangerous**) |
 | Publishes | `sales.order.created`, `sales.order.<status>` for the 9 non-draft statuses, `sales.order.amended`, `sales.order.tracking_attached`, `sales.return.requested/received/refunded/rejected` |
-| Consumes | `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` + `shield.advance_fee.paid` (`sales__apply_payment`), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
+| Consumes | `payments.payment.captured` / `.refunded` + `payments.dispute.closed` (`sales__apply_online_payment`, ADR-0021, §3.4), `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` (except books' echo of online payments, `source_module: "payments"`) + `shield.advance_fee.paid` (`sales__apply_payment`), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
 | Integrations | none (couriers are shield's) |
 | Metrics | `sales_orders_created_total{channel}`, `sales_order_transitions_total{to,forced}`, `sales_stale_orders_cancelled_total{kind}` |
 
@@ -120,6 +120,35 @@ quote is 422 `price_changed`.
 * Unit cost is snapshotted from `Catalog.UnitCost` at confirmation, also when `reprice_on_confirm = false` (prices are
   then kept, costs refreshed).
 
+### 3.4 Money on the order: online payments, due and refund due (2026-12-01, ADR-0021)
+
+* **Online payments are recorded from payments' events** (`payments.go`): `payments.payment.captured` (purpose
+  `order_prepayment` → kind `prepaid`, `advance_fee` → `advance`; ref `sales.order`) adds a row with dedupe key
+  `payments:<attempt id>`; `payments.payment.refunded` a `refund` row `payments:refund:<refund id>`;
+  `payments.dispute.closed` with outcome `lost` a `refund` row `payments:dispute:<dispute id>`. `books.payment.recorded`
+  with `source_module: "payments"` is books' echo of the same money and is ignored. Idempotent by dedupe key.
+* **`Orders.RecordPayment`** (additive) records a payment row with the caller's dedupe key inside the caller's
+  transaction; checkout records a capture with the same `payments:<attempt>` key before confirming a pay-first order,
+  so the money is on the order before shield assesses it, and sales' consumer later counts it once.
+  **`Orders.SetPaymentMethod`** (additive) changes a draft's method (the pay-first COD fallback).
+* **`due_minor`** (API, snapshot `Totals.Due`, every event's `due_minor`) is what is still to be collected from the
+  customer: `total − paid` while the order is open; **0 for refused, returned and cancelled orders** (nothing will be
+  collected — the E2E found refused orders still owing their total); for delivered orders what neither the prepayment
+  nor the COD collection covered (normally 0). **`refund_due_minor`** (API) is the money held that the outcome does not
+  justify: everything still paid on a refused / returned / cancelled order, any overpayment otherwise (two online
+  attempts both paid, a capture after the COD switch). Refunds recorded on the order (online refunds, lost
+  chargebacks) reduce `paid_minor`, so `refund_due_minor` reaches 0 once the money went back. (books' advance policy
+  may *retain* an advance fee as income — an accounting choice; the customer-facing figure stays here.)
+  `OrderSnapshot.IsPrepaid()` now reads `paid ≥ total` (it read `due = 0`, which is also true for those closed orders).
+* **Returns of orders paid online are refunded through payments**: refunding a return (`POST /returns/{id}/refund`)
+  of an order holding online money enqueues `sales.refund_online_payment` in the same transaction. The job refunds
+  the return's amount (at most what is held online; the rest is a cash refund outside payments) through
+  `contracts.Payments.Refund`, newest captured attempt first, one refund per return and attempt
+  (`sales.online_refunds`). Every refund is recorded `requested` before payments is called; a retry first settles
+  rows whose outcome is unknown by reading the attempt (its refunded amount grew by the row's amount → done) and
+  counts an unknown ask as asked, so money is never refunded twice. The outcome comes back as
+  `payments.payment.refunded` (paid goes down; books pays the return's credit note).
+
 ## 4. Data
 
 | Table | Purpose | Notes |
@@ -131,10 +160,13 @@ quote is 422 `price_changed`.
 | `sales.order_payments` | money applied to an order: `prepaid` at creation, `advance` fees, books `payment`s, and books `refund`s (outbound payments, subtracted) | RLS; `UNIQUE (tenant_id, dedupe_key)` — consumer idempotency; `paid_minor = Σ received − Σ refunded` (≥ 0), `advance_paid_minor ≤ paid_minor` |
 | `sales.returns`, `sales.return_lines` | customer RMAs and courier returns | RLS; one courier return per order |
 | `sales.peer_modules` | other modules' per-tenant enablement mirrored from `ops.module.enabled/disabled` (only `shield` is read today) | RLS; `UNIQUE (tenant_id, module_id)`; older events ignored (`changed_at`) |
+| `sales.online_refunds` | refunds sales asked payments for when a return of an order paid online was refunded (return, attempt, amount, refunded-before, payments refund id, status requested / pending / succeeded / failed) | RLS; `UNIQUE (tenant_id, return_id, attempt_id)` |
+
+Online payments use `sales.order_payments` with `payments:*` dedupe keys (§3.4).
 
 Migrations: `0001_schema.sql` (schema, platform stub) · `0002_orders.sql` (everything above) · `0003_refunds_erasure.sql`
-(payment kind `refund`; `orders.pii_erasure_requested_at`, `orders.pii_erased_at`). All three are applied in shared
-environments: never edit them, add `0004_*`. No FKs to other schemas (D-048). Volume: one row per order + ~1.5 lines + ~5 history rows; indexes lead with `tenant_id`.
+(payment kind `refund`; `orders.pii_erasure_requested_at`, `orders.pii_erased_at`) · `0004_online_payments.sql`
+(`sales.online_refunds`). Applied migrations are never edited: add `0005_*`. No FKs to other schemas (D-048). Volume: one row per order + ~1.5 lines + ~5 history rows; indexes lead with `tenant_id`.
 
 ## 5. API
 
@@ -169,7 +201,8 @@ No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@so
 
 | Port | Direction | Notes |
 |---|---|---|
-| `contracts.Orders` | provides | `CreateOrder`, `CreateOrderWith` (voucher, adopted reservation ref, campaign), `QuoteOrder`, `GetOrder`, `GetOrderByNumber`, `ListOrdersByContact`, `Transition`, `AttachTracking`, `UpdateShippingAddress`. Joins the caller's tenant transaction when ctx carries one (`db.WithTx`). |
+| `contracts.Orders` | provides | `CreateOrder`, `CreateOrderWith` (voucher, adopted reservation ref, campaign), `QuoteOrder`, `GetOrder`, `GetOrderByNumber`, `ListOrdersByContact`, `Transition`, `AttachTracking`, `UpdateShippingAddress`, `RecordPayment` and `SetPaymentMethod` (additive 2026-12-01, §3.4). Joins the caller's tenant transaction when ctx carries one (`db.WithTx`). |
+| `contracts.Payments` | consumes (payments, lazy) | `AttemptsFor`, `GetAttempt`, `Refund` — the online refund of returns (job `sales.refund_online_payment`) |
 | `contracts.Catalog` | consumes (stock, lazy) | `GetProduct`, `QuotePrice`, `SearchProducts` (seed); `VariantCount`/`ParentID` for variants. `UnitCost` (moving-average cost, now part of the contract) — snapshotted on every line at confirmation. |
 | `contracts.Inventory` | consumes (stock, lazy) | `Reserve`/`Release`/`Commit`, refs `order:<id>` (`:r<v>` after a line change, `:d<v>` for a dispatch-time re-reserve). Calls run in a SAVEPOINT so a provider error cannot poison the order transaction. |
 | `contracts.Contacts` | consumes (crm, optional) | `GetContact` (fill snapshot) / `UpsertByPhone` (link or create). Without crm orders keep the snapshot only. |
@@ -340,3 +373,4 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-11-21 | Independent review: refunds (outbound books payments) reduce `paid_minor` instead of adding to it; advance kind kept when books reports a wallet payment before shield; data-subject erasure (`crm.contact.archived`, migration 0003); stale sweep and advance-expiry re-check under the row lock; cumulative return refunds capped at the order total; event size budget (56 KiB, `snapshot_lines_truncated`); forced jumps past dispatch settle the reservation; unit cost refreshed at confirm without re-quote | — |
 | 2026-11-19 | Variants (`variant_required`, `parent_product_id`); shield enablement mirrored from `ops.module.*` (no more `Deps.Platform`); gift-voucher line kept on re-pricing; voucher re-validated on confirm re-quote; UTF-8-safe text caps; bodiless confirm/cancel with chunked encoding; demo customers = crm demo contacts | — |
 | 2026-12-01 | UI review: seeded orders evented when they move live, cancelled-parcel tracking cleared, D-064 | §12.1 |
+| 2026-12-01 | Online payments (ADR-0021): `payments.*` consumers, `Orders.RecordPayment` / `SetPaymentMethod`, books echo skipped, return refunds through payments (job + `sales.online_refunds`, migration 0004), `due_minor` 0 for refused / returned / cancelled orders + `refund_due_minor`, `IsPrepaid` reads paid | §3.4 |

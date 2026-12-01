@@ -116,8 +116,9 @@ func (m *Module) Manifest() module.Manifest {
 				})},
 		},
 		Publishes: publishedEvents(),
-		Consumes: []string{EvBooksInvoiceIssued, EvBooksPaymentRecorded, EvShieldAdvancePaid, EvShieldAdvanceExpired, EvShieldParcelStatus,
+		Consumes: append([]string{EvBooksInvoiceIssued, EvBooksPaymentRecorded, EvShieldAdvancePaid, EvShieldAdvanceExpired, EvShieldParcelStatus,
 			EvShieldAssessment, EvStockReservationExpir, EvCRMContactMerged, EvCRMContactArchived, EvOpsModuleEnabled, EvOpsModuleDisabled},
+			paymentEvents...),
 		Metrics: []string{"sales_orders_created_total", "sales_order_transitions_total", "sales_stale_orders_cancelled_total"},
 	}
 }
@@ -132,6 +133,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	m.svc = newService(d)
 	ports.ProvideAs[contracts.Orders](d.Ports, ModuleID, ordersPort{s: m.svc})
 	d.Jobs.Register(JobStaleSweep, m.svc.runSweepJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(5*time.Minute))
+	d.Jobs.Register(JobRefundOnline, m.svc.runRefundOnlineJob, jobs.WithMaxAttempts(refundOnlineAttempts), jobs.WithTimeout(2*time.Minute))
 	return nil
 }
 

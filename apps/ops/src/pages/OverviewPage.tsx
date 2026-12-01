@@ -1,11 +1,12 @@
 import { Link, useNavigate } from 'react-router'
 import { OctagonX, RefreshCw, Siren } from 'lucide-react'
-import { ops, opsKeys, type ModuleHealthRow, type Overview } from '@sola/sdk/modules/ops'
+import { ops, opsKeys, type BillingOverview, type ModuleHealthRow, type Overview } from '@sola/sdk/modules/ops'
 import { useSolaQuery } from '@sola/sdk/react'
 import { Badge, DataTable, DateTime, IconButton, Money, PageContainer, PageHeader, StatTile, Tooltip, buttonClass, cn, type Column } from '@sola/ui'
 import { ProportionBar } from '../components/BarList'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
+import { billingTiles } from '../lib/billing'
 import { count, plural, rate, seconds } from '../lib/format'
 import { COMPONENT_LABEL, ComponentPill, IncidentStatusBadge, ModuleHealthPill, SeverityBadge } from '../lib/status'
 import { TenantRef, useTenantLookup } from '../lib/tenants'
@@ -84,6 +85,8 @@ function OverviewBody({ data }: { data: Overview }) {
         <StatTile label="Job failures" value={count(jobsBad)} hint={`${count(data.jobs.pending)} queued`} />
       </div>
 
+      {data.billing ? <BillingTiles billing={data.billing} /> : null}
+
       <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_340px]">
         <section aria-labelledby="matrix-h" className="min-w-0">
           <SectionTitle
@@ -108,6 +111,54 @@ function OverviewBody({ data }: { data: Overview }) {
         </aside>
       </div>
     </div>
+  )
+}
+
+/** Platform billing (ADR-0021 Flow A): who pays Sola, who is being chased, and monthly recurring revenue per currency. */
+function BillingTiles({ billing }: { billing: BillingOverview }) {
+  const b = billingTiles(billing)
+  return (
+    <section aria-labelledby="billing-h">
+      <SectionTitle
+        id="billing-h"
+        description={
+          b.complete
+            ? 'Subscriptions by status. MRR counts paid-up and dunning subscriptions, yearly prices divided by 12.'
+            : `Partial: billing could not be read for every tenant${b.scanned ? ` (${count(b.scanned)} scanned)` : ''}.`
+        }
+        aside={
+          <Link to="/modules/billing" className={buttonClass({ variant: 'link', size: 'sm' })}>
+            Billing module
+          </Link>
+        }
+      >
+        Billing
+      </SectionTitle>
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <StatTile label="Paying" value={count(b.active)} hint={b.trialing ? `${count(b.trialing)} in trial` : 'active'} />
+        <StatTile
+          label="Past due"
+          value={<span className={b.pastDue ? 'text-degraded' : undefined}>{count(b.pastDue)}</span>}
+          hint={b.grace ? `${count(b.grace)} in grace` : 'being reminded'}
+        />
+        <StatTile label="Suspended" value={<span className={b.suspended ? 'text-down' : undefined}>{count(b.suspended)}</span>} hint="for non-payment" />
+        <StatTile
+          label="MRR"
+          value={
+            b.mrr.length ? (
+              <span className="flex flex-col">
+                {b.mrr.map(([cur, minor], i) => (
+                  <Money key={cur} minor={minor} currency={cur} fraction="auto" className={i ? 'text-base font-medium text-fg-muted' : undefined} />
+                ))}
+              </span>
+            ) : (
+              <Money minor={0} currency="BDT" fraction="auto" />
+            )
+          }
+          hint={b.mrr.length > 1 ? 'per currency, not converted' : 'per month'}
+        />
+      </div>
+    </section>
   )
 }
 

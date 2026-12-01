@@ -10,6 +10,7 @@ import { AuditTrail } from '../components/AuditTrail'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
 import { NO_PERMISSION, useCan } from '../lib/access'
+import { paymentCell } from '../lib/billing'
 import { count, seconds } from '../lib/format'
 import { COMPONENT_LABEL, ComponentPill } from '../lib/status'
 
@@ -295,6 +296,7 @@ function IntegrationModes() {
   const q = useSolaQuery(opsKeys.integrations(), (c, { signal }) => ops.integrations(c, { limit: 50 }, { signal }), { staleTime: 30_000 })
   const v = q.data
   const keys = useMemo(() => [...new Set((v?.tenants ?? []).flatMap((t) => Object.keys(t.providers)))].sort(), [v])
+  const payKeys = useMemo(() => [...new Set((v?.tenants ?? []).flatMap((t) => Object.keys(t.payments ?? {})))].sort(), [v])
   const columns: Column<IntegrationRow>[] = [
     {
       id: 'tenant',
@@ -305,6 +307,19 @@ function IntegrationModes() {
         </Link>
       ),
     },
+    // Payments (ADR-0021 Flow B): can this tenant's shoppers pay with the provider right now, and if not, why.
+    ...payKeys.map<Column<IntegrationRow>>((k) => ({
+      id: `pay:${k}`,
+      header: (
+        <span className="whitespace-nowrap">
+          Pay by <span className="font-mono text-2xs">{k}</span>
+        </span>
+      ),
+      cell: (t) => {
+        const c = paymentCell(t.payments?.[k])
+        return c ? <Badge tone={c.tone}>{c.label}</Badge> : <span className="text-fg-faint">—</span>
+      },
+    })),
     ...keys.map<Column<IntegrationRow>>((k) => ({
       id: k,
       header: <span className="font-mono text-2xs">{k}</span>,
@@ -317,7 +332,10 @@ function IntegrationModes() {
   ]
   return (
     <section id="integrations" aria-labelledby="integ-h" className="scroll-mt-20">
-      <SectionTitle id="integ-h" description="Which provider each tenant talks to. Simulator means nothing leaves sola; credentials are never shown, only whether they are set.">
+      <SectionTitle
+        id="integ-h"
+        description="Which provider each tenant talks to, and whether its shoppers can pay online with each payment provider (the country pack decides which are offered). Simulator means nothing leaves sola; credentials are never shown, only whether they are set (open a tenant to see them)."
+      >
         Integration modes
       </SectionTitle>
       {q.isError ? <ProblemNotice error={q.error} onRetry={() => void q.refetch()} className="mb-3" /> : null}

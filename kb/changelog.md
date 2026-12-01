@@ -13,12 +13,8 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 
 ### Added
 
-* (adr) **[ADR-0021](adr/0021-payment-providers.md) (Proposed)** — a general `payment` integration kind and `payments.Provider` port for Stripe, bKash
-  and Visa / Mastercard, a `payments` module (shopper → merchant, merchant-owned credentials, SAQ A only) and a `billing` module (merchant → Sola
-  subscriptions). Rails follow the market: Bangladesh via bKash (the team's bKash merchant account, held by patiHash; merchants' own bKash at
-  checkout, cash on delivery stays default), the rest of the world via international processors (Stripe Billing on the team's Stripe account, held by
-  Lumetrix; Stripe Connect for merchants in supported countries). Counsel items are listed in the ADR; nothing is built.
-  Roadmap Horizon 1 gained a **Payments** track ([`product/roadmap.md`](product/roadmap.md) §3.2) with its dependencies in §3.4.
+* (adr) [ADR-0021](adr/0021-payment-providers.md) (market-based payment rails, `payments` and `billing`) was proposed and **accepted on 2026-12-01** and is built:
+  see **v0.2 Payments** below.
 * (product) `Project SOLA PRD v2.docx` at the repository root: a Word edition of [PRD v2](product/prd-v2.md) with an executive evaluation of v1 and the brand family table.
 * (kb) Runbook and index coverage: every file in `kb/` is listed in [`README.md`](README.md) §2.
 
@@ -35,6 +31,76 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
   TTL 5 s; ports refuse with `module_killed`, D-064).
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
+
+## v0.2 Payments — 2026-12-02
+
+[ADR-0021](adr/0021-payment-providers.md) built end to end **in simulator mode and against HTTP fakes of the providers**: both money flows, rails chosen by the tenant's
+country pack, one provider port. **Nothing moves real money, no live credential exists, and no run against bKash's sandbox or Stripe's test mode is recorded**; live traffic stays gated
+on the ADR's counsel items, a recorded sandbox run and four switches that are all off ([runbook](runbooks/payments.md) §5). Built 2026-12-01 → 2026-12-02 by the
+payments, billing, checkout, sales, books, pulse, identity and ops teams and the console, ops and checkout apps; accepted by the founders on 2026-12-01 (D-397, D-398).
+
+**By the numbers (change since Genesis v0.1):** 15 modules (+2: `payments`, `billing`) · 142 tables in 16 schemas (+15; 43 migrations, +7) · 144 event types published (+21),
+116 consumed patterns (+16) · 77 permissions (+5), 324 settings (+29), 37 flags (+7), 66 ops actions (+12) · 934 top-level Go test functions under `internal/` (805 at Genesis) ·
+382 vitest tests (sdk 46, ui 66, checkout 62, console 179, ops 29; 290 at Genesis).
+
+### Added
+
+* (integrations) **`payment` integration kind** (`internal/integrations/payment`, owner `payments`; [contract §8](architecture/00-architecture-contract.md)): one `Provider` port with capability flags,
+  a deterministic simulator per provider name, and two adapters. `bkash` re-homes the wallet kind's tokenized-checkout client (execute-after-approval, unsigned callbacks, pull-to-verify, D-057).
+  `stripe` speaks Stripe's HTTP API directly (no SDK): Checkout Sessions, Billing subscriptions and customer portal, Connect Express accounts, refunds, payouts and disputes,
+  `Idempotency-Key`, `Stripe-Account` for direct charges, pinned `Stripe-Version`, `Stripe-Signature` verification (HMAC-SHA256, tolerance, secret rotation) before anything is parsed.
+  Live credentials are refused unless `live_enabled` is set. Idempotency keys `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`. The simulator's hosted page is the checkout app's TEST page.
+* (platform) **Country packs in code** (`internal/platform/countrypack`, [ADR-0019 implementation note](adr/0019-country-packs.md)): `BD` (bKash, cash on delivery default, bKash billing in BDT) and `INTL`
+  (Stripe, card, Stripe billing in USD, AUD for Australian workspaces); ISO 3166-1 validation; consumed through `contracts.Workspace`.
+* (payments) **`payments` module** (core tier; [module doc](architecture/modules/payments.md)): Flow B. Rails by pack, enablement and readiness per provider with reasons, attempts with an enforced state machine
+  and amounts never taken from the client, refunds (partial and full, one pending per attempt), chargebacks, Stripe payouts with fee lines, Stripe Connect Express onboarding, signed webhook ingress
+  (`/hooks/payments/{stripe,bkash,simulator}`), payer return endpoint, jobs (expire, reconcile, settlements, Connect refresh, webhook retry), actions, health, seed. 11 events, 3 permissions, 4 flags.
+* (billing) **`billing` module** (platform tier; [module doc](architecture/modules/billing.md)): Flow A. Plan catalog (global setting), one subscription per workspace, trial on `identity.tenant.created`, gapless
+  invoices per rail (`SOLA-BD-…`, `SOLA-INT-…`), bKash pay links with Sola-run dunning (reminders on days 0, 3, 7, grace, suspension through the existing `tenant_suspended` path, lifted by payment) and Stripe Billing
+  mirrored from verified webhooks, owner notices, entitlements (advisory by default), ops actions including manual invoice reconciliation, health with MRR, seed. 10 events, 2 permissions, 3 flags.
+* (identity) `contracts.Workspace` port (tenant profile with its country pack, owners); sign-up takes an optional `country` (default `BD`) that selects the pack and sets the workspace's currency, time zone and
+  locale; `GET /v1/identity/me` carries the pack.
+* (checkout) **Pay-first checkout**: the page offers the pack's choices (cash on delivery stays the default in Bangladesh; Bangladeshi shoppers are never offered a card), a draft order holds its stock, the shopper
+  pays on the provider page, `payments.payment.captured` confirms the order; failure, expiry, retry and cash-on-delivery fallback; `checkout.online_payments` ([module doc](architecture/modules/checkout.md) §3.5).
+* (sales) Online payments recorded on the order from `payments.*` events; refunds of returns paid online go back through `payments` (`sales.online_refunds`, job `sales.refund_online_payment`).
+* (books) New accounts 1156 (card processor clearing, Stripe) and 1157 (payments held in disputes) and the settings `payment_provider_accounts`, `accounts.gateway_fees` (6310) and `accounts.disputes_held`;
+  postings for captures (Dr 1150 bKash wallet or 1156 / Cr customer advances 2310), refunds, chargebacks and payouts with fees, idempotent per `(payments, attempt | refund | dispute | settlement)`
+  ([module doc](architecture/modules/books.md) §7).
+* (pulse) The provider's real fee replaces the `gateway_fee_bps` estimate in order economics (`pulse.order_costs.online`).
+* (ops) Per tenant: subscription, entitlements and good standing; payment providers with country-pack availability, readiness, mode and masked credential presence; billing counts and MRR in the overview;
+  manifest actions for both modules; per-provider kill flags.
+* (apps) **console**: Payments area (overview, transactions with refunds, providers with bKash credentials and Stripe Connect, settlements, disputes), Plan & billing (plans, invoices, pay), a billing banner and TEST badges.
+  **checkout**: payment choices, "pay now" handoff, retry or cash on delivery, and the TEST page `/pay/sim/<token>`. **ops**: billing panel and payment-providers card on the tenant page, MRR in the overview.
+  `@sola/sdk`: `payments` and `billing` clients.
+* (tests) Per behaviour with the testkit and `httptest` fakes: simulator and adapter contract tests, forged / tampered / expired / replayed webhooks, rail selection per pack, idempotent creation, amount mismatch,
+  refund limits, disputes and payouts, dunning with a fixed clock, gapless numbering, tenant isolation, masked credentials, card numbers never logged, and a vitest scan that no app renders a card field.
+* (kb) New [`runbooks/payments.md`](runbooks/payments.md) (enable bKash, connect Stripe, test versus live, webhook endpoints and secret rotation, reconciliation, refunds, disputes, kill flags, the sandbox-run gate,
+  billing dunning, suspension and manual reconciliation); module documents `payments.md` and `billing.md`; event catalog §3.14 / §3.15 and §4; data model §4.14 / §4.15; overview §6.5, §6.6, §10.7; security §4.2, §6.1, §7;
+  ADR-0019 implementation note; ADR-0021 implementation status; roadmap Payments track.
+
+### Changed
+
+* (adr) ADR-0021 **accepted** (status, date and an implementation status note under Confirmation); the architecture contract gained the two modules, three ports and the `payment` kind.
+* (shield) `collect_prepayment` now defaults to **false**: online prepayment belongs to the pay-first checkout; shield's wallet advance-fee path keeps working and stays opt-in for the legacy "pay in advance" choice.
+* (checkout) Default `payment_methods` is `["cod", "bkash", "card"]`, filtered by the country pack; `legacy_wallet_methods` (default off) keeps the old bKash / Nagad advance choice.
+* (books) `books.payment.recorded` carries `source_module` (`payments` for online payments; sales skips that echo because it records the money from `payments.*`).
+* (kb) Counts: README, data model, event catalog, overview and roadmap now say 15 modules, 142 tables and 144 event types.
+
+### Security
+
+* Card data never reaches Sola (SAQ A target): hosted pages only, brand / last four / expiry for display, card-like numbers redacted from payments free text and logs and refused in paths and queries.
+* Payment webhooks verify before parse (`Stripe-Signature`) or are treated as hints and pulled (bKash); the tenant is resolved from provider-issued ids through `SECURITY DEFINER` functions, never from metadata a merchant can edit;
+  a payment is accepted only after a verified webhook or a server-side pull with matching amount and currency, never on a client redirect.
+* The team's platform credentials live in global, masked, ops-managed settings; merchant credentials are write-only and masked; no `/ops/v1` route returns a secret.
+
+### Not done, gated or known (details: [ADR-0021 status](adr/0021-payment-providers.md), [runbook §12](runbooks/payments.md))
+
+* **Live gate closed**: six counsel items open (indirect tax and invoice issuer per rail, revenue attribution across the team's two settlement accounts, bKash terms, licensing, PCI confirmation, chargeback liability);
+  no sandbox or test-mode run recorded; `payments.live_mode`, `billing.live_mode` and `live_enabled` all off.
+* No card payments for Bangladeshi shoppers (deliberate; a gateway adapter is a later decision). bKash has no recurring charging, no void and no payout API in the adapter.
+* shield's advance fee still uses the `wallet` kind (staged plan step 4); no auto-drafted incident on provider error rate; no retention job for `payments.webhook_events`; no `UpdateSubscription` for Stripe plan changes;
+  suspended workspaces cannot open the console (they pay through the pay link in their notices); `payments.*` events carry `money.Amount` objects instead of `_minor` pairs.
+* Tenant tables of `payments` and `billing` have forced RLS but no foreign key to `platform.tenants` ([data model §3.1](architecture/data-model.md)).
 
 ## Genesis v0.1 — 2026-11-28
 

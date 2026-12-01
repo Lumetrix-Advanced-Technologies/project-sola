@@ -105,6 +105,29 @@ Mechanics:
 
 * Bad, because merchants cannot be expected to configure tax rules, gazetteers or festival calendars.
 
+## Implementation note (2026-12-02): country packs now exist in code
+
+*This note records what the code does today. It does not change the decision above.* [ADR-0021](0021-payment-providers.md) needed the first pack
+consumers, so a first slice of this ADR is built:
+
+* **Where:** `services/core/internal/platform/countrypack` (one Go package with embedded data and table tests; not the proposed `<cc>/` directory per
+  country, and not JSON / YAML files). Two packs exist: **`BD`** (Bangladesh) and **`INTL`**, the international default that every other ISO 3166-1
+  country resolves to (with a few per-country currency, time-zone and locale defaults such as `AU` → AUD, `Australia/Sydney`, `en-AU`). `countrypack.Normalize`
+  validates a country code against the 249 assigned codes; `platform.tenants.country` (default `BD`) is chosen at sign-up and read through the identity port
+  `contracts.Workspace.Profile`, which returns the tenant's **`Pack`**. Modules ask the pack (`pack.OffersProvider`, `pack.DefaultCheckoutProvider`,
+  `pack.OffersMethod`, `pack.BillingRail`), they do not branch on country codes.
+* **What a pack carries today** (version `2026.12.0`): currency, time zone, locale, the **checkout payment providers** and **checkout methods** (default first)
+  and the **Flow A billing rail and currency** (ADR-0021). `BD`: providers `[bkash]`, methods `[cod, bkash]`, billing by bKash in BDT, cash on delivery the default.
+  `INTL`: providers `[stripe]`, methods `[card]`, billing by Stripe in USD (AUD for an Australian workspace). This is the **Wallets** row and a slice of the
+  **Currency**, **Time** and **Language** rows of the table in the decision; the console reads it from `GET /v1/identity/me`, checkout for its payment choices and
+  billing for the plan currency.
+* **What is still not pack data:** the event calendar, phone and address models, tax rules, couriers, the BD chart-of-accounts template, shield priors and the
+  voice locale remain in module code and settings (for example `books` `bdChart`, shield courier lists); `books__seed_chart_of_accounts` still never fires
+  ([event catalog §4](../architecture/event-catalog.md)). The grep lint of the Confirmation section is not in place, so Bangladesh literals outside pack code
+  are caught by review only. Moving those areas into the pack is future work under this ADR.
+* **How to add a country:** the checklist is in the `countrypack` package comment (write or amend an ADR, add a pack literal, extend the table test, update the
+  runbook); payment providers named in a pack must already exist as adapters of the `payment` integration kind.
+
 ## More Information
 
 * Related: ADR-0007 (money), ADR-0009 (Shield priors), ADR-0011 (languages), BUG-0009 (seasonal wrap).

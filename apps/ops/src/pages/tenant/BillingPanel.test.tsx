@@ -1,0 +1,175 @@
+import { describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createClient } from '@sola/sdk'
+import { SolaProvider } from '@sola/sdk/react'
+import type { ActionView, TenantBilling, TenantDetail } from '@sola/sdk/modules/ops'
+import { ToastProvider } from '@sola/ui'
+import { BillingPanel } from './BillingPanel'
+
+const TID = '01a21b99-f650-7e9f-bb2e-963f84cd79f2'
+const INV = '01a23aaa-0000-7000-8000-000000000001'
+
+const tenant = {
+  id: TID,
+  slug: 'dhaka-threads',
+  name: 'Dhaka Threads Ltd.',
+  status: 'suspended',
+  country: 'BD',
+  currency: 'BDT',
+  timezone: 'Asia/Dhaka',
+  locale: 'bn-BD',
+  plan: 'growth',
+  created_at: '2026-11-01T00:00:00Z',
+  updated_at: '2026-12-01T00:00:00Z',
+  modules: { billing: true, payments: true },
+  module_states: [],
+  kill_switches: [],
+} as unknown as TenantDetail
+
+const billing: TenantBilling = {
+  tenant_id: TID,
+  subscription: {
+    plan: 'growth',
+    status: 'suspended',
+    rail: 'bkash',
+    collection: 'sola_managed',
+    currency: 'BDT',
+    amount: { minor: 499000, currency: 'BDT' },
+    interval: 'month',
+    current_period_end: '2026-12-20T18:00:00Z',
+    cancel_at_period_end: false,
+    past_due_since: '2026-11-21T18:00:00Z',
+    legal_issuer: 'patiHash · SOLA team',
+  },
+  entitlements: { plan: 'growth', status: 'suspended', modules: ['books', 'checkout', 'shield'], limits: { seats: 5 } },
+  in_good_standing: false,
+}
+
+const action = (key: string, title: string, dangerous = false): ActionView => ({
+  key,
+  title,
+  description: `${title} (manifest description)`,
+  dangerous,
+  scope: 'tenant',
+  runnable: true,
+  last_run: null,
+  input_schema: { type: 'object', properties: {} },
+})
+
+function fakeApi() {
+  const calls: { method: string; path: string; body: unknown }[] = []
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://ops.test')
+    const method = init?.method ?? 'GET'
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined
+    calls.push({ method, path: url.pathname + url.search, body })
+    if (url.pathname === '/ops/v1/me') return json(200, { user_id: 'u1', name: 'Ops', email: 'ops@sola.local', read_only: false, permissions: ['ops.action.run', 'ops.tenant.read'] })
+    if (url.pathname === `/ops/v1/tenants/${TID}/billing`) return json(200, billing)
+    if (url.pathname === '/ops/v1/modules/billing/actions' && method === 'GET')
+      return json(200, {
+        data: [
+          action('billing.set_plan', 'Set plan'),
+          action('billing.extend_trial', 'Extend trial'),
+          action('billing.mark_invoice_paid', 'Mark invoice paid', true),
+          action('billing.reactivate_tenant', 'Reactivate workspace'),
+          action('billing.sync_from_stripe', 'Sync from Stripe'),
+        ],
+      })
+    if (url.pathname === '/ops/v1/modules/billing/events')
+      return json(200, {
+        data: [
+          {
+            id: 'e1',
+            type: 'billing.invoice.issued',
+            tenant_id: TID,
+            source: 'billing',
+            subject: INV,
+            version: 1,
+            correlation_id: '',
+            causation_id: '',
+            data: { invoice_id: INV, number: 'SOLA-BD-2026-000042', kind: 'renewal', plan: 'growth', rail: 'bkash', status: 'open', currency: 'BDT', amount_minor: 499000, period_start: '2026-11-20T18:00:00Z', period_end: '2026-12-20T18:00:00Z', due_at: '2026-11-20T18:00:00Z' },
+            occurred_at: '2026-11-20T18:00:00Z',
+            created_at: '2026-11-20T18:00:00Z',
+            attempts: 0,
+          },
+        ],
+        next_cursor: null,
+      })
+    if (url.pathname.startsWith('/ops/v1/modules/billing/actions/') && method === 'POST')
+      return json(200, { action: url.pathname.split('/').pop(), module_id: 'billing', ok: true, tenant_id: TID, dangerous: true, duration_ms: 12, result: {} })
+    return json(404, { type: 'about:blank', title: 'Not Found', status: 404, code: 'route_not_found' })
+  })
+  return { calls, client: createClient({ baseUrl: 'http://ops.test', fetch: fetchFn as unknown as typeof fetch, retries: 0 }) }
+}
+
+function renderPanel() {
+  const api = fakeApi()
+  render(
+    <MemoryRouter>
+      <SolaProvider client={api.client}>
+        <ToastProvider>
+          <BillingPanel t={tenant} />
+        </ToastProvider>
+      </SolaProvider>
+    </MemoryRouter>,
+  )
+  return api
+}
+
+describe('<BillingPanel>', () => {
+  it('shows plan, status, rail, legal issuer, MRR and the invoices', async () => {
+    renderPanel()
+    expect(await screen.findByText('Suspended')).toBeInTheDocument()
+    expect(screen.getByText('bKash')).toBeInTheDocument()
+    expect(screen.getByText('patiHash · SOLA team')).toBeInTheDocument()
+    // suspended subscriptions add nothing to MRR
+    expect(screen.getByText('adds nothing to MRR')).toBeInTheDocument()
+    expect(await screen.findByText('SOLA-BD-2026-000042')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Lift billing suspension' })).toBeEnabled()
+    // not a trial, not the Stripe rail
+    expect(screen.queryByRole('button', { name: 'Extend trial' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sync from Stripe' })).toBeNull()
+  })
+
+  it('marks an invoice paid through the action runner, with typed confirmation and a reason', async () => {
+    const user = userEvent.setup()
+    const api = renderPanel()
+    const row = (await screen.findByText('SOLA-BD-2026-000042')).closest('tr')!
+    await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
+    const dialog = await screen.findByRole('dialog')
+    const confirm = within(dialog).getByRole('button', { name: 'Mark invoice paid' })
+    expect(confirm).toBeDisabled() // until the invoice number is typed
+    await user.type(within(dialog).getByLabelText(/Payment reference/), 'TRX9K2M4QP')
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'Paid by bKash to the team account, checked in the portal')
+    const typed = within(dialog).getAllByRole('textbox').at(-1)!
+    await user.type(typed, 'SOLA-BD-2026-000042')
+    expect(confirm).toBeEnabled()
+    await user.click(confirm)
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'POST')).toBe(true))
+    const post = api.calls.find((c) => c.method === 'POST')!
+    expect(post.path).toBe('/ops/v1/modules/billing/actions/billing.mark_invoice_paid')
+    expect(post.body).toEqual({
+      input: { invoice_id: INV, reference: 'TRX9K2M4QP' },
+      tenant_id: TID,
+      confirm: true,
+      reason: 'Paid by bKash to the team account, checked in the portal',
+    })
+  })
+
+  it('lifts a billing suspension with billing’s own action (not a tenant status change)', async () => {
+    const user = userEvent.setup()
+    const api = renderPanel()
+    await user.click(await screen.findByRole('button', { name: 'Lift billing suspension' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/Days before billing may suspend again/), '10')
+    await user.click(within(dialog).getByRole('button', { name: 'Lift suspension' }))
+    await waitFor(() => expect(api.calls.some((c) => c.method === 'POST')).toBe(true))
+    const post = api.calls.find((c) => c.method === 'POST')!
+    expect(post.path).toBe('/ops/v1/modules/billing/actions/billing.reactivate_tenant')
+    expect(post.body).toMatchObject({ input: { days: 10 }, tenant_id: TID })
+    expect((post.body as { confirm?: boolean }).confirm).toBeUndefined()
+  })
+})

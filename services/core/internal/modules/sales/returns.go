@@ -235,6 +235,11 @@ func (s *service) changeReturn(ctx context.Context, tenantID, id uuid.UUID, expe
 				return err
 			}
 		}
+		if evt == EventReturnRefunded {
+			if err := s.scheduleOnlineRefund(tctx, tx, tenantID, &r); err != nil {
+				return err
+			}
+		}
 		action := evt
 		if action == "" {
 			action = "sales.return.updated"
@@ -308,6 +313,8 @@ func (s *service) receiveReturn(ctx context.Context, tenantID, id uuid.UUID, res
 	})
 }
 
+// refundReturn approves the refund of a return. When the order holds money paid online, the refund is paid back
+// through payments by the sales.refund_online_payment job (enqueued in the same transaction, see payments.go).
 func (s *service) refundReturn(ctx context.Context, tenantID, id uuid.UUID, refund *int64, expected *int) (Return, error) {
 	return s.moveReturn(ctx, tenantID, id, ReturnRefunded, expected, func(r *Return, o *Order, left int64) error {
 		if refund != nil {

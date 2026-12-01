@@ -18,6 +18,7 @@ import (
 // nothing collected; collect_prepayment off restores the COD-style scoring.
 func TestPrepaidOrderCollectsTheFullAmount(t *testing.T) {
 	h := newHarness(t)
+	h.setSettings(t, h.env.Tenant, map[string]any{"collect_prepayment": true}) // legacy wallet path, opt-in since ADR-0021
 	o := h.newOrder(t, "+8801711000041", 663000, 13000)
 	o.PaymentMethod = shield.PaymentMethodPrepaid
 	h.orders.put(o)

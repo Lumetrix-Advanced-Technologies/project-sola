@@ -761,6 +761,57 @@ export interface Overview {
   /** severity → count, plus "total" */
   open_incidents: Record<string, number>
   system: SystemStatus
+  /** Platform billing (ADR-0021 Flow A); absent without the billing module. */
+  billing?: BillingOverview
+}
+
+/** Subscriptions by status and monthly recurring revenue per currency (paid-up and dunning subscriptions; yearly / 12). */
+export interface BillingOverview {
+  /** status → count: active, trialing, past_due, grace, suspended, cancelled, none */
+  subscriptions: Record<string, number>
+  /** currency → minor units per month */
+  mrr_minor: Record<string, number>
+  /** `port_stats` (billing's own statistics) | `per_tenant` (scanned through the port, at most 2,000 workspaces) */
+  source: string
+  tenants_scanned?: number
+  complete: boolean
+}
+
+/** GET /ops/v1/tenants/{id}/billing. */
+export interface TenantBilling {
+  tenant_id: ID
+  subscription: {
+    plan: string
+    status: string
+    rail: string
+    collection: string
+    currency: string
+    amount: { minor: number; currency: string }
+    interval: string
+    current_period_end?: Timestamp
+    trial_end?: Timestamp
+    cancel_at_period_end: boolean
+    past_due_since?: Timestamp
+    legal_issuer: string
+  }
+  entitlements: { plan: string; status: string; modules: string[]; limits: Record<string, number> }
+  in_good_standing: boolean
+}
+
+/** A payment provider of a tenant in GET /ops/v1/integrations?tenant_id= (ADR-0021 §10). */
+export interface OpsPaymentProvider {
+  name: string
+  /** offered by the tenant's country pack */
+  available: boolean
+  enabled: boolean
+  ready: boolean
+  default: boolean
+  mode: 'simulator' | 'test' | 'live' | (string & {})
+  methods: string[]
+  reason?: string
+  /** The merchant's own credentials are stored (values never returned; masked below). */
+  credentials_configured: boolean
+  credentials: MaskedSecret[]
 }
 
 export interface MaskedSecret {
@@ -782,9 +833,11 @@ export interface ProviderStatus {
 export interface IntegrationsView extends IntegrationModes {
   tenant_id: ID | null
   modules: { module_id: string; providers: ProviderStatus[]; other_credentials: MaskedSecret[] }[]
-  /** Without tenant_id: a page of tenants with key → mode. */
-  tenants?: { tenant_id: ID; slug: string; name: string; status: string; providers: Record<string, string> }[]
+  /** Without tenant_id: a page of tenants with key → mode, and payment provider → "ready (<mode>)" | the reason it cannot take payments. */
+  tenants?: { tenant_id: ID; slug: string; name: string; status: string; providers: Record<string, string>; payments?: Record<string, string> }[]
   next_cursor?: string | null
+  /** With tenant_id: the tenant's payment providers. */
+  payment_providers?: OpsPaymentProvider[]
 }
 
 export interface OpsMe {
@@ -890,6 +943,11 @@ export const ops = {
   },
   updateTenant: (c: SolaClient, id: ID, input: UpdateTenantInput, opts?: Opts) => c.patch<OpsTenant>(`/ops/v1/tenants/${enc(id)}`, input, opts),
   tenantModules: (c: SolaClient, id: ID, opts?: Opts) => c.get<List<TenantModule>>(`/ops/v1/tenants/${enc(id)}/modules`, opts),
+  /** The workspace's subscription and entitlements (contracts.Billing). Audited read; 503 `billing_unavailable` without billing. */
+  tenantBilling: (c: SolaClient, id: ID, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<TenantBilling>(`/ops/v1/tenants/${enc(id)}/billing`, { ...rest, query: { reason } })
+  },
   setTenantModule: (c: SolaClient, tenantId: ID, moduleId: string, enabled: boolean, opts?: Opts & { force?: boolean; reason?: string }) => {
     const { force, reason, ...rest } = opts ?? {}
     return c.put<SetModuleResult>(`/ops/v1/tenants/${enc(tenantId)}/modules/${enc(moduleId)}`, { enabled, force, reason }, rest)

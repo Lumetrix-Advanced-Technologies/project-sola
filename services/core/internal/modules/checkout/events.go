@@ -39,7 +39,7 @@ func publishedEvents() []string {
 }
 
 func consumedEvents() []string {
-	return []string{EvLiveLockExpired, EvLiveLockReleased, EvOrderCancelled, EvAdvanceFeePaid, EvAdvanceFeeExpired}
+	return append([]string{EvLiveLockExpired, EvLiveLockReleased, EvOrderCancelled, EvAdvanceFeePaid, EvAdvanceFeeExpired}, paymentEvents...)
 }
 
 // Payloads. They carry ids, purposes and timestamps only: never the token (it is a bearer secret), never
@@ -182,6 +182,7 @@ func (m *Module) Subscriptions() []events.Subscription {
 		{Name: subOrderCancelled, Types: []string{EvOrderCancelled}, Handler: m.svc.onOrderCancelled},
 		{Name: subAdvanceFeePaid, Types: []string{EvAdvanceFeePaid}, Handler: m.svc.onAdvanceFeePaid},
 		{Name: subAdvanceFeeExpired, Types: []string{EvAdvanceFeeExpired}, Handler: m.svc.onAdvanceFeeExpired},
+		{Name: subOnlinePayment, Types: paymentEvents, Handler: m.svc.onPaymentEvent},
 	}
 }
 
@@ -216,9 +217,11 @@ func (s *service) onOrderCancelled(ctx context.Context, e events.Event) error {
 	if err := e.Decode(&d); err != nil || d.OrderID == uuid.Nil {
 		return events.Permanent(errBadPayload(e.Type))
 	}
-	_, err := s.revokeByRef(ctx, e.TenantID, refFilter{OrderID: &d.OrderID,
-		Purposes: []string{PurposeCheckout, PurposeLiveCheckout, PurposeAdvanceFee}}, "order_cancelled")
-	return err
+	if _, err := s.revokeByRef(ctx, e.TenantID, refFilter{OrderID: &d.OrderID,
+		Purposes: []string{PurposeCheckout, PurposeLiveCheckout, PurposeAdvanceFee}}, "order_cancelled"); err != nil {
+		return err
+	}
+	return s.onlineOrderCancelled(ctx, e.TenantID, d.OrderID) // a pay-first order cancelled before it was paid
 }
 
 // onAdvanceFeePaid completes the advance-fee links of the order: the fee is paid, the link is done. A payment shield

@@ -164,6 +164,9 @@ type fakeOrders struct {
 	createDelay time.Duration
 	// failQuote, when set, is returned by QuoteOrder (the order system is down or refuses to price).
 	failQuote error
+	// payments recorded through RecordPayment (dedupe keys and calls)
+	payKeys  map[string]bool
+	recorded []recordCall
 }
 
 func newFakeOrders(cat *fakeCatalog) *fakeOrders {

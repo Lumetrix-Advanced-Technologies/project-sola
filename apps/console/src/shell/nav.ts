@@ -48,3 +48,14 @@ export function isActivePath(pathname: string, to: string): boolean {
   if (to === '/') return pathname === '/'
   return pathname === to || pathname.startsWith(to.endsWith('/') ? to : `${to}/`)
 }
+
+/**
+ * Sidebar entries of parent-family (platform) modules such as payments: they sit with the workspace items at the
+ * bottom of the sidebar rather than in a product group. Palette-only entries are left to the command palette.
+ */
+export function platformNavEntries(modules: readonly ConsoleModule[]): NavEntry[] {
+  return modules
+    .filter((m) => (MODULE_PRODUCT[m.id] ?? 'platform') === 'platform')
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .flatMap((m) => m.nav.filter((n) => !n.paletteOnly).map((n) => ({ ...n, moduleId: m.id })))
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MODULES } from '../modules'
-import { allNavEntries, buildNavGroups, isActivePath } from './nav'
+import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 
 describe('console module registry', () => {
   it('has unique module ids and route paths that start with the module id', () => {
@@ -18,6 +18,12 @@ describe('console module registry', () => {
     const closer = groups.find((g) => g.product === 'closer')
     expect(closer?.items.map((i) => i.moduleId)).toEqual(['closer', 'crm', 'sales', 'checkout'])
     expect(closer?.items.map((i) => i.label)).toEqual(['Inbox', 'CRM', 'Sales', 'Checkout links'])
+  })
+
+  it('puts parent-family modules (payments) with the workspace items, billing only in the palette', () => {
+    expect(platformNavEntries(MODULES).map((e) => [e.moduleId, e.to])).toEqual([['payments', '/payments']])
+    const palette = allNavEntries(MODULES).map((e) => e.to)
+    expect(palette).toEqual(expect.arrayContaining(['/billing', '/billing/plans', '/payments/providers', '/payments/transactions']))
   })
 
   it('lists every nav entry for the palette', () => {

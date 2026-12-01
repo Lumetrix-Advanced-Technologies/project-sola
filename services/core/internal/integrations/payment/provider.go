@@ -1,0 +1,706 @@
+// Package payment is the payment-provider integration kind (contract §8, ADR-0021): one port, Provider, for
+// wallets and cards, used by both money flows:
+//
+//   - Flow B (module payments): a shopper pays the MERCHANT through the merchant's own account (bKash merchant
+//     account in Bangladesh; Stripe Connect connected account elsewhere). The merchant is the merchant of
+//     record; Sola never holds the money.
+//   - Flow A (module billing): a merchant pays SOLA its subscription through the team's platform accounts
+//     (bKash pay link per cycle in Bangladesh; Stripe Billing elsewhere).
+//
+// Owned by module payments (billing is the second consumer). Consumers must not edit; request changes from the
+// owner. Rails follow the tenant's country pack (internal/platform/countrypack); callers ask the pack for a
+// provider name and degrade on Capabilities, never branch on provider names.
+//
+// Adapters (registered in init(), resolved by integrations.Hub.Payment):
+//
+//   - simulator: the default in dev and test (SOLA_INTEGRATIONS_MODE=simulator; every name resolves to it). The
+//     hosted page is the checkout app's clearly-labelled TEST page; outcomes are chosen there (Complete) and
+//     delivered as signed webhooks to POST /hooks/<owner>/simulator.
+//   - bkash: tokenized checkout, wrapping the wallet kind's client (no HTTP code is duplicated). Callbacks are
+//     unsigned: ParseWebhook returns a hint and the owner pulls (Capture = bKash execute, Retrieve = query; D-057).
+//   - stripe: raw HTTPS against Stripe's API (form encoding, Bearer secret key, Idempotency-Key, Stripe-Account
+//     for Connect direct charges, pinned Stripe-Version), hosted Checkout only (SAQ A: Sola never sees card data),
+//     Stripe-Signature webhook verification before anything is parsed.
+//
+// Rules every caller follows (security.md §4, ADR-0021):
+//
+//  1. Never accept a payment on a client redirect: an attempt is paid only after a verified webhook or a
+//     server-side pull (Retrieve / Capture) shows it, with amount and currency matching.
+//  2. Every mutating call carries an idempotency key "sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]"
+//     (IdempotencyKey builds one); adapters reject calls without a well-formed key.
+//  3. Webhook bodies are verified BEFORE parsing; forged, expired or replayed bodies return 401 errors and change
+//     nothing. Event.ID is the provider's event id: persist it under a unique constraint (dedupe).
+//  4. Live money is gated: live credentials are refused unless the credential live_enabled is "true" (set only
+//     after the ADR-0021 counsel items and the sandbox run for that rail are closed).
+//  5. Credentials are never logged: Credentials masks itself in fmt and slog; use Masked for display.
+package payment
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/money"
+)
+
+// Live adapter names.
+const (
+	NameBkash  = "bkash"
+	NameStripe = "stripe"
+)
+
+// Modes (Provider.Mode).
+const (
+	ModeSimulator = "simulator"
+	ModeTest      = "test" // provider sandbox / test mode
+	ModeLive      = "live" // real money (gated)
+)
+
+// Purposes: the <purpose> segment of idempotency keys and the sola_purpose metadata.
+const (
+	PurposeOrderPrepayment = "order_prepayment" // Flow B: a shopper prepays an order
+	PurposeAdvanceFee      = "advance_fee"      // Flow B: advance delivery charge
+	PurposeSubscription    = "subscription"     // Flow A: subscription checkout (recurring providers)
+	PurposeInvoice         = "invoice"          // Flow A: one billing-cycle invoice paid by link (bKash rail)
+	PurposeCustomer        = "customer"         // Flow A: provider-held customer records
+	PurposeAccount         = "account"          // Flow B: connected-account onboarding (Stripe Connect)
+)
+
+// Owners: the module that receives a session's simulator webhooks (POST /hooks/<owner>/simulator) and whose
+// id is stored in sola_owner metadata.
+const (
+	OwnerPayments = "payments"
+	OwnerBilling  = "billing"
+)
+
+// Attempt statuses: the ADR-0021 state machine (same strings as contracts.Payment*).
+const (
+	StatusCreated           = "created"
+	StatusRequiresAction    = "requires_action"
+	StatusAuthorised        = "authorised"
+	StatusCaptured          = "captured"
+	StatusPartiallyRefunded = "partially_refunded"
+	StatusRefunded          = "refunded"
+	StatusDisputed          = "disputed"
+	StatusFailed            = "failed"
+	StatusExpired           = "expired"
+	StatusVoided            = "voided"
+)
+
+// Next action types.
+const (
+	NextActionRedirect = "redirect" // send the payer to URL (provider-hosted page)
+	NextActionNone     = "none"
+)
+
+// Capture methods.
+const (
+	CaptureAutomatic = "automatic" // capture on approval (default)
+	CaptureManual    = "manual"    // authorise only; Capture later (Capabilities.AuthCapture)
+)
+
+// Refund statuses.
+const (
+	RefundPending   = "pending"
+	RefundSucceeded = "succeeded"
+	RefundFailed    = "failed"
+)
+
+// Subscription statuses (normalised).
+const (
+	SubscriptionIncomplete = "incomplete" // first payment not completed yet
+	SubscriptionTrialing   = "trialing"
+	SubscriptionActive     = "active"
+	SubscriptionPastDue    = "past_due"
+	SubscriptionUnpaid     = "unpaid" // retries exhausted, still open
+	SubscriptionCanceled   = "canceled"
+)
+
+// Intervals.
+const (
+	IntervalMonth = "month"
+	IntervalYear  = "year"
+)
+
+// Metadata keys every adapter writes on provider objects it creates, so webhooks can be routed. They are
+// routing HINTS: owners resolve tenants from their own provider-id records and, for Stripe Connect, check
+// Event.Account against the tenant's connected account (a merchant can edit metadata on its own objects).
+const (
+	MetaTenant    = "sola_tenant"
+	MetaOwner     = "sola_owner"
+	MetaPurpose   = "sola_purpose"
+	MetaReference = "sola_ref"
+)
+
+// Capabilities let callers degrade instead of branching on provider names.
+type Capabilities struct {
+	AuthCapture     bool `json:"auth_capture"`     // separate authorise and capture (CaptureManual, partial capture)
+	ConfirmRequired bool `json:"confirm_required"` // the server must call Capture after the payer approves (bKash execute)
+	Void            bool `json:"void"`             // cancel an authorisation or open session
+	Recurring       bool `json:"recurring"`        // customers + subscription checkout + portal (Flow A)
+	ThreeDS         bool `json:"three_ds"`         // 3-D Secure handled on the hosted page
+	RefundPartial   bool `json:"refund_partial"`
+	Settlements     bool `json:"settlements"`        // ListSettlements returns payout reports with fees
+	SignedWebhooks  bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
+	Connect         bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
+	HostedCheckout  bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
+	// Methods are the payer methods the provider serves (countrypack.MethodCard, MethodBkash).
+	Methods []string `json:"methods"`
+	// Currencies the provider accepts (ISO 4217); empty = any.
+	Currencies []string `json:"currencies"`
+	// Exponents overrides ISO 4217 minor-unit exponents where the provider differs (empty = money.Exponent).
+	Exponents map[string]int `json:"exponents,omitempty"`
+}
+
+// SupportsCurrency reports whether the provider accepts currency.
+func (c Capabilities) SupportsCurrency(currency string) bool {
+	cur := strings.ToUpper(strings.TrimSpace(currency))
+	return len(cur) == 3 && (len(c.Currencies) == 0 || slices.Contains(c.Currencies, cur))
+}
+
+// Exponent is the provider's minor-unit exponent for currency.
+func (c Capabilities) Exponent(currency string) int {
+	if e, ok := c.Exponents[strings.ToUpper(currency)]; ok {
+		return e
+	}
+	return money.Exponent(currency)
+}
+
+// Payer is who pays, as known to the merchant (prefills the hosted page; all optional).
+type Payer struct {
+	Name  string `json:"name,omitempty"`
+	Email string `json:"email,omitempty"`
+	Phone string `json:"phone,omitempty"` // E.164
+}
+
+// LineItem is one line shown on the hosted page.
+type LineItem struct {
+	Name       string       `json:"name"`
+	Quantity   int64        `json:"quantity"`
+	UnitAmount money.Amount `json:"unit_amount"`
+}
+
+// PaymentRequest creates a one-off payment (a hosted checkout session).
+type PaymentRequest struct {
+	IdempotencyKey string       `json:"idempotency_key"` // required (IdempotencyKey)
+	TenantID       uuid.UUID    `json:"tenant_id"`       // sola_tenant metadata; simulator routing
+	Owner          string       `json:"owner"`           // OwnerPayments | OwnerBilling
+	Purpose        string       `json:"purpose"`         // Purpose*
+	Reference      string       `json:"reference"`       // Sola's id for the attempt, echoed back (client_reference_id)
+	Amount         money.Amount `json:"amount"`          // > 0
+	Description    string       `json:"description,omitempty"`
+	LineItems      []LineItem   `json:"line_items,omitempty"` // optional; must sum to Amount (default: one line)
+	Payer          Payer        `json:"payer"`
+	CustomerID     string       `json:"customer_id,omitempty"` // provider customer (Flow A), optional
+	// ReturnURL is where the payer lands after paying. bKash calls it with ?paymentID=&status= (its only
+	// callback); hosted card pages redirect there. CancelURL is where the payer lands after giving up.
+	ReturnURL     string `json:"return_url"`
+	CancelURL     string `json:"cancel_url,omitempty"`
+	CaptureMethod string `json:"capture_method,omitempty"` // CaptureAutomatic (default) | CaptureManual
+	// ApplicationFee is the platform fee on a Stripe Connect direct charge (nil = none; requires an account).
+	ApplicationFee *money.Amount     `json:"application_fee,omitempty"`
+	ExpiresAt      time.Time         `json:"expires_at"` // optional hosted-session expiry (zero = provider default)
+	Metadata       map[string]string `json:"metadata,omitempty"`
+}
+
+// NextAction tells the caller what the payer must do.
+type NextAction struct {
+	Type string `json:"type"` // NextActionRedirect | NextActionNone
+	URL  string `json:"url,omitempty"`
+}
+
+// PaymentMethod is display data of the method used (never a card number: brand, last four, expiry only).
+type PaymentMethod struct {
+	Type     string `json:"type"`            // card | bkash
+	Brand    string `json:"brand,omitempty"` // visa | mastercard | ...
+	Last4    string `json:"last4,omitempty"`
+	ExpMonth int    `json:"exp_month,omitempty"`
+	ExpYear  int    `json:"exp_year,omitempty"`
+}
+
+// Attempt is the provider's view of one payment attempt (a hosted session and the payment behind it).
+type Attempt struct {
+	Provider string `json:"provider"`
+	Mode     string `json:"mode"`
+	// ID is the attempt's provider id: Stripe Checkout Session (cs_...), bKash paymentID, simulator simpay_...
+	// Pass it back to Retrieve / Capture / Void / Refund.
+	ID             string            `json:"id"`
+	PaymentID      string            `json:"payment_id,omitempty"` // Stripe PaymentIntent (pi_...); = ID for bKash
+	ChargeID       string            `json:"charge_id,omitempty"`  // Stripe charge (ch_...), bKash trxID
+	Reference      string            `json:"reference,omitempty"`
+	Status         string            `json:"status"`
+	Amount         money.Amount      `json:"amount"`          // requested
+	AmountCaptured money.Amount      `json:"amount_captured"` // 0 until captured
+	AmountRefunded money.Amount      `json:"amount_refunded"`
+	Fee            *money.Amount     `json:"fee,omitempty"`        // provider fee when known
+	Settlement     *SettlementInfo   `json:"settlement,omitempty"` // settlement-currency view of the capture (FX)
+	NextAction     NextAction        `json:"next_action"`
+	PaymentMethod  *PaymentMethod    `json:"payment_method,omitempty"`
+	CustomerID     string            `json:"customer_id,omitempty"`
+	SubscriptionID string            `json:"subscription_id,omitempty"` // subscription checkout, once completed
+	FailureCode    string            `json:"failure_code,omitempty"`
+	FailureMessage string            `json:"failure_message,omitempty"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+	CreatedAt      time.Time         `json:"created_at"`
+	ExpiresAt      *time.Time        `json:"expires_at,omitempty"`
+	CapturedAt     *time.Time        `json:"captured_at,omitempty"`
+}
+
+// SettlementInfo is the provider's settlement-currency view of a capture (ADR-0021 §9: a foreign-currency
+// capture keeps its presentment Amount and records the provider-reported settlement amounts and rate).
+type SettlementInfo struct {
+	Gross        money.Amount `json:"gross"`
+	Fee          money.Amount `json:"fee"`
+	Net          money.Amount `json:"net"`
+	ExchangeRate string       `json:"exchange_rate,omitempty"` // decimal string exactly as reported; "" = same currency
+}
+
+// CaptureRequest captures an authorised attempt (or, with ConfirmRequired, completes an approved one).
+type CaptureRequest struct {
+	ID             string        `json:"id"`
+	Amount         *money.Amount `json:"amount,omitempty"` // nil = full; partial needs AuthCapture
+	IdempotencyKey string        `json:"idempotency_key"`
+}
+
+// VoidRequest cancels an authorisation or an open hosted session.
+type VoidRequest struct {
+	ID             string `json:"id"`
+	Reason         string `json:"reason,omitempty"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// RefundRequest refunds (part of) a captured attempt.
+type RefundRequest struct {
+	PaymentID      string            `json:"payment_id"` // the Attempt ID (or Stripe pi_)
+	Amount         money.Amount      `json:"amount"`
+	Reason         string            `json:"reason,omitempty"` // free text; Stripe reasons pass through
+	IdempotencyKey string            `json:"idempotency_key"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+}
+
+// Refund is a provider refund.
+type Refund struct {
+	ID          string       `json:"id"`
+	PaymentID   string       `json:"payment_id"`
+	Amount      money.Amount `json:"amount"`
+	Status      string       `json:"status"` // RefundPending | RefundSucceeded | RefundFailed
+	Reason      string       `json:"reason,omitempty"`
+	FailureCode string       `json:"failure_code,omitempty"`
+	CreatedAt   time.Time    `json:"created_at"`
+}
+
+// SettlementQuery selects payouts by creation time.
+type SettlementQuery struct {
+	From, To time.Time
+	TenantID uuid.UUID // simulator only (live credentials are already per tenant)
+	Limit    int       // 0 = 100
+}
+
+// Settlement line types.
+const (
+	LineCharge     = "charge"
+	LineRefund     = "refund"
+	LineDispute    = "dispute"
+	LineFee        = "fee"
+	LineAdjustment = "adjustment"
+)
+
+// SettlementLine is one balance movement inside a payout.
+type SettlementLine struct {
+	Type      string       `json:"type"`
+	PaymentID string       `json:"payment_id,omitempty"` // pi_ / attempt id
+	SourceID  string       `json:"source_id,omitempty"`  // ch_ / re_ / dp_
+	Gross     money.Amount `json:"gross"`
+	Fee       money.Amount `json:"fee"`
+	Net       money.Amount `json:"net"`
+}
+
+// Settlement is a payout to the account holder's bank with its fees (posted by books via events, ADR-0021 §9).
+type Settlement struct {
+	ID          string           `json:"id"`
+	Status      string           `json:"status"` // paid | pending | in_transit | failed | canceled
+	Gross       money.Amount     `json:"gross"`
+	Fees        money.Amount     `json:"fees"`
+	Net         money.Amount     `json:"net"` // = the payout amount
+	ArrivalDate time.Time        `json:"arrival_date"`
+	CreatedAt   time.Time        `json:"created_at"`
+	Lines       []SettlementLine `json:"lines"`
+}
+
+// CustomerRequest creates a provider-held customer (Flow A).
+type CustomerRequest struct {
+	IdempotencyKey string            `json:"idempotency_key"`
+	TenantID       uuid.UUID         `json:"tenant_id"`
+	Reference      string            `json:"reference"`
+	Name           string            `json:"name,omitempty"`
+	Email          string            `json:"email,omitempty"`
+	Phone          string            `json:"phone,omitempty"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+}
+
+// Customer is a provider-held customer.
+type Customer struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name,omitempty"`
+	Email     string    `json:"email,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Price is a plan price.
+type Price struct {
+	Code            string       `json:"code"` // Sola plan code
+	Name            string       `json:"name"`
+	Amount          money.Amount `json:"amount"`
+	Interval        string       `json:"interval"`       // IntervalMonth | IntervalYear
+	IntervalCount   int          `json:"interval_count"` // 0 = 1
+	ProviderPriceID string       `json:"provider_price_id,omitempty"`
+}
+
+// SubscriptionCheckoutRequest starts a hosted subscription checkout (Flow A, Capabilities.Recurring).
+type SubscriptionCheckoutRequest struct {
+	IdempotencyKey string            `json:"idempotency_key"`
+	TenantID       uuid.UUID         `json:"tenant_id"`
+	Owner          string            `json:"owner"`
+	Reference      string            `json:"reference"`
+	CustomerID     string            `json:"customer_id"` // required (CreateCustomer)
+	Price          Price             `json:"price"`
+	TrialDays      int               `json:"trial_days,omitempty"`
+	SuccessURL     string            `json:"success_url"`
+	CancelURL      string            `json:"cancel_url"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+}
+
+// Subscription is a provider-managed subscription.
+type Subscription struct {
+	ID                 string            `json:"id"`
+	CustomerID         string            `json:"customer_id"`
+	Status             string            `json:"status"` // Subscription*
+	Price              *Price            `json:"price,omitempty"`
+	CurrentPeriodStart *time.Time        `json:"current_period_start,omitempty"`
+	CurrentPeriodEnd   *time.Time        `json:"current_period_end,omitempty"`
+	TrialEnd           *time.Time        `json:"trial_end,omitempty"`
+	CancelAtPeriodEnd  bool              `json:"cancel_at_period_end"`
+	CanceledAt         *time.Time        `json:"canceled_at,omitempty"`
+	LatestInvoiceID    string            `json:"latest_invoice_id,omitempty"`
+	Metadata           map[string]string `json:"metadata,omitempty"`
+}
+
+// CancelSubscriptionRequest cancels now or at the period end.
+type CancelSubscriptionRequest struct {
+	ID             string `json:"id"`
+	AtPeriodEnd    bool   `json:"at_period_end"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// PortalRequest opens the provider's customer portal (payment method, invoices).
+type PortalRequest struct {
+	CustomerID string `json:"customer_id"`
+	ReturnURL  string `json:"return_url"`
+}
+
+// PortalSession is a short-lived portal URL.
+type PortalSession struct {
+	URL string `json:"url"`
+}
+
+// WebhookInput is an inbound provider request exactly as received.
+type WebhookInput struct {
+	Body   []byte      // raw body (signatures cover these exact bytes); read with a size limit
+	Header http.Header // e.g. Stripe-Signature, X-Sola-Signature
+	Query  url.Values  // redirect callbacks (bKash: paymentID, status)
+}
+
+// Next steps an owner takes to verify an event.
+const (
+	NextStepNone     = ""         // verified: act on it (still idempotently)
+	NextStepRetrieve = "retrieve" // hint: Retrieve the attempt and act on the pulled state (D-057)
+	NextStepCapture  = "capture"  // hint: the payer approved; call Capture (bKash execute) and act on its result
+)
+
+// Normalised event types.
+const (
+	EventCheckoutCompleted    = "checkout.completed" // hosted checkout finished (payment or subscription)
+	EventPaymentAuthorised    = "payment.authorised"
+	EventPaymentSucceeded     = "payment.succeeded" // captured
+	EventPaymentFailed        = "payment.failed"
+	EventPaymentExpired       = "payment.expired"
+	EventPaymentVoided        = "payment.voided"
+	EventPaymentRefunded      = "payment.refunded" // Amount = cumulative refunded amount
+	EventDisputeOpened        = "dispute.opened"
+	EventDisputeClosed        = "dispute.closed" // Status won | lost | warning_closed
+	EventAccountUpdated       = "account.updated"
+	EventInvoicePaid          = "invoice.paid"
+	EventInvoicePaymentFailed = "invoice.payment_failed"
+	EventSubscriptionCreated  = "subscription.created"
+	EventSubscriptionUpdated  = "subscription.updated"
+	EventSubscriptionDeleted  = "subscription.deleted"
+	EventPayoutPaid           = "payout.paid"
+	EventIgnored              = "ignored" // verified but not mapped: acknowledge and drop
+)
+
+// Event is a parsed, verified (or explicitly unverified) provider webhook.
+type Event struct {
+	ID           string    `json:"id"`            // provider event id (dedupe key); "" for unsigned hints
+	Type         string    `json:"type"`          // Event*
+	ProviderType string    `json:"provider_type"` // raw type, e.g. "checkout.session.completed"
+	Provider     string    `json:"provider"`
+	Mode         string    `json:"mode"`
+	Verified     bool      `json:"verified"`            // signature verified; false = hint (see NextStep)
+	NextStep     string    `json:"next_step,omitempty"` // NextStep*
+	CreatedAt    time.Time `json:"created_at"`
+
+	Account   string    `json:"account,omitempty"`   // Stripe connected account the event belongs to (Connect)
+	TenantID  uuid.UUID `json:"tenant_id"`           // from sola_tenant metadata: a routing HINT only
+	Owner     string    `json:"owner,omitempty"`     // from sola_owner metadata
+	Reference string    `json:"reference,omitempty"` // client_reference_id / sola_ref / merchantInvoiceNumber
+
+	AttemptID      string `json:"attempt_id,omitempty"`
+	PaymentID      string `json:"payment_id,omitempty"`
+	ChargeID       string `json:"charge_id,omitempty"`
+	RefundID       string `json:"refund_id,omitempty"`
+	DisputeID      string `json:"dispute_id,omitempty"`
+	CustomerID     string `json:"customer_id,omitempty"`
+	SubscriptionID string `json:"subscription_id,omitempty"`
+	InvoiceID      string `json:"invoice_id,omitempty"`
+	PayoutID       string `json:"payout_id,omitempty"`
+
+	Status       string            `json:"status,omitempty"` // the object's normalised status
+	Amount       *money.Amount     `json:"amount,omitempty"`
+	FailureCode  string            `json:"failure_code,omitempty"`
+	PeriodEnd    *time.Time        `json:"period_end,omitempty"` // invoices: the period paid for
+	Subscription *Subscription     `json:"subscription,omitempty"`
+	AccountState *Account          `json:"account_state,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
+}
+
+// Provider is implemented by every payment adapter. Unsupported operations return ErrNotSupported (check
+// Capabilities first). Provider outages wrap ikit.ErrUnavailable (retryable).
+type Provider interface {
+	Name() string
+	Mode() string // ModeSimulator | ModeTest | ModeLive
+	Capabilities() Capabilities
+
+	// CreatePayment opens a hosted payment and returns the attempt with its NextAction.
+	CreatePayment(ctx context.Context, req PaymentRequest) (Attempt, error)
+	// Retrieve pulls the authoritative state of an attempt (pull-to-verify).
+	Retrieve(ctx context.Context, id string) (Attempt, error)
+	// Capture captures an authorised attempt (partial with AuthCapture) or, for ConfirmRequired providers,
+	// completes an approved one (bKash execute). Idempotent: a captured attempt is returned as is.
+	Capture(ctx context.Context, req CaptureRequest) (Attempt, error)
+	// Void cancels an authorisation or expires an open hosted session.
+	Void(ctx context.Context, req VoidRequest) (Attempt, error)
+	// Refund refunds a captured attempt (partial with RefundPartial).
+	Refund(ctx context.Context, req RefundRequest) (Refund, error)
+	// ParseWebhook verifies (signature, timestamp tolerance) BEFORE parsing; unsigned providers return a hint.
+	ParseWebhook(in WebhookInput) (Event, error)
+	// ListSettlements returns payouts created in [From, To] with their lines and fees.
+	ListSettlements(ctx context.Context, q SettlementQuery) ([]Settlement, error)
+
+	// Flow A (Capabilities.Recurring).
+	CreateCustomer(ctx context.Context, req CustomerRequest) (Customer, error)
+	CreateSubscriptionCheckout(ctx context.Context, req SubscriptionCheckoutRequest) (Attempt, error)
+	RetrieveSubscription(ctx context.Context, id string) (Subscription, error)
+	CancelSubscription(ctx context.Context, req CancelSubscriptionRequest) (Subscription, error)
+	CustomerPortal(ctx context.Context, req PortalRequest) (PortalSession, error)
+}
+
+// AccountRequest creates a connected account for a merchant (Stripe Connect Express).
+type AccountRequest struct {
+	IdempotencyKey string            `json:"idempotency_key"`
+	TenantID       uuid.UUID         `json:"tenant_id"`
+	Reference      string            `json:"reference"`
+	Country        string            `json:"country"` // ISO 3166-1 alpha-2
+	Email          string            `json:"email,omitempty"`
+	BusinessName   string            `json:"business_name,omitempty"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+}
+
+// Account is a connected account's onboarding state.
+type Account struct {
+	ID               string   `json:"id"`
+	Country          string   `json:"country,omitempty"`
+	Email            string   `json:"email,omitempty"`
+	DefaultCurrency  string   `json:"default_currency,omitempty"`
+	ChargesEnabled   bool     `json:"charges_enabled"`
+	PayoutsEnabled   bool     `json:"payouts_enabled"`
+	DetailsSubmitted bool     `json:"details_submitted"`
+	CurrentlyDue     []string `json:"currently_due,omitempty"`
+}
+
+// Ready reports whether the account can take charges.
+func (a Account) Ready() bool { return a.ChargesEnabled }
+
+// AccountLinkRequest asks for a hosted onboarding link.
+type AccountLinkRequest struct {
+	AccountID  string `json:"account_id"`
+	RefreshURL string `json:"refresh_url"`
+	ReturnURL  string `json:"return_url"`
+}
+
+// AccountLink is a short-lived onboarding URL.
+type AccountLink struct {
+	URL       string    `json:"url"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// Accounts is implemented by providers with connected accounts (Capabilities.Connect): merchant onboarding for
+// Flow B. Calls are made with the PLATFORM credentials (no connected account set).
+type Accounts interface {
+	CreateAccount(ctx context.Context, req AccountRequest) (Account, error)
+	AccountLink(ctx context.Context, req AccountLinkRequest) (AccountLink, error)
+	RetrieveAccount(ctx context.Context, id string) (Account, error)
+}
+
+// AsAccounts returns p's connected-account operations when it has them.
+func AsAccounts(p Provider) (Accounts, bool) {
+	a, ok := p.(Accounts)
+	return a, ok && p.Capabilities().Connect
+}
+
+// --- errors ------------------------------------------------------------------------------------------------
+
+// Typed errors (match with errors.Is; adapters return copies with a specific message).
+var (
+	ErrNotSupported        = apperr.Unprocessable("payment_operation_not_supported", "the payment provider does not support this operation")
+	ErrDeclined            = apperr.Unprocessable("payment_declined", "the payment was declined")
+	ErrRejected            = apperr.Unprocessable("payment_rejected", "the payment provider rejected the request")
+	ErrInvalidState        = apperr.Conflict("payment_invalid_state", "the payment is not in a state that allows this operation")
+	ErrIdempotencyConflict = apperr.Conflict("idempotency_key_reused", "the idempotency key was used with different parameters")
+	ErrCurrencyUnsupported = apperr.Unprocessable("currency_unsupported", "the payment provider does not support this currency")
+	ErrLiveGated           = apperr.Unprocessable("payment_live_gated", "live payments are gated (ADR-0021): set live_enabled only after the counsel items and the sandbox run are closed")
+	ErrInvalidSignature    = &apperr.Error{Kind: apperr.KindUnauthorized, Code: "webhook_signature_invalid", Message: "invalid webhook signature"}
+	ErrSignatureExpired    = &apperr.Error{Kind: apperr.KindUnauthorized, Code: "webhook_signature_expired", Message: "webhook timestamp outside the tolerance window"}
+)
+
+// IsRetryable reports a provider outage worth retrying (timeouts, 5xx, 429).
+func IsRetryable(err error) bool { return errors.Is(err, ikit.ErrUnavailable) }
+
+func notSupported(provider, op string) error {
+	return ErrNotSupported.WithMessage("%s does not support %s", provider, op)
+}
+
+// --- idempotency keys ----------------------------------------------------------------------------------------
+
+var (
+	idemPurposeRe = regexp.MustCompile(`^[a-z0-9_]{1,40}$`)
+	idemRefRe     = regexp.MustCompile(`^[A-Za-z0-9_.\-]{1,100}$`)
+	idemOpRe      = regexp.MustCompile(`^[a-z0-9_\-]{1,40}$`)
+)
+
+// MaxIdempotencyKeyLen is Stripe's limit (255).
+const MaxIdempotencyKeyLen = 255
+
+// IdempotencyKey builds "sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]". attempt is 1-based (a retry after a
+// failed attempt is a new attempt); op names a follow-up operation on the same attempt ("capture", "void",
+// "refund-2").
+func IdempotencyKey(tenant uuid.UUID, purpose, ref string, attempt int, op string) (string, error) {
+	k := IdemKey{Tenant: tenant, Purpose: purpose, Ref: ref, Attempt: attempt, Op: op}
+	if err := k.validate(); err != nil {
+		return "", err
+	}
+	return k.String(), nil
+}
+
+// IdemKey is a parsed idempotency key.
+type IdemKey struct {
+	Tenant  uuid.UUID
+	Purpose string
+	Ref     string
+	Attempt int
+	Op      string
+}
+
+func (k IdemKey) String() string {
+	s := fmt.Sprintf("sola:%s:%s:%s:%d", k.Tenant, k.Purpose, k.Ref, k.Attempt)
+	if k.Op != "" {
+		s += ":" + k.Op
+	}
+	return s
+}
+
+func (k IdemKey) validate() error {
+	bad := func(msg string) error {
+		return apperr.Invalid("invalid idempotency key", apperr.Field("idempotency_key", "invalid", msg))
+	}
+	switch {
+	case k.Tenant == uuid.Nil:
+		return bad("tenant is required")
+	case !idemPurposeRe.MatchString(k.Purpose):
+		return bad("purpose must be lowercase letters, digits or _")
+	case !idemRefRe.MatchString(k.Ref):
+		return bad("ref must be 1-100 letters, digits, _ . or -")
+	case k.Attempt < 1 || k.Attempt > 9999:
+		return bad("attempt must be 1..9999")
+	case k.Op != "" && !idemOpRe.MatchString(k.Op):
+		return bad("op must be lowercase letters, digits, _ or -")
+	}
+	return nil
+}
+
+// ParseIdempotencyKey parses and validates a key built by IdempotencyKey.
+func ParseIdempotencyKey(s string) (IdemKey, error) {
+	invalid := apperr.Invalid("invalid idempotency key", apperr.Field("idempotency_key", "invalid",
+		"expected sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]"))
+	if len(s) > MaxIdempotencyKeyLen {
+		return IdemKey{}, invalid
+	}
+	parts := strings.Split(s, ":")
+	if (len(parts) != 5 && len(parts) != 6) || parts[0] != "sola" {
+		return IdemKey{}, invalid
+	}
+	tenant, err := uuid.Parse(parts[1])
+	if err != nil {
+		return IdemKey{}, invalid
+	}
+	n, err := strconv.Atoi(parts[4])
+	if err != nil || strconv.Itoa(n) != parts[4] {
+		return IdemKey{}, invalid
+	}
+	k := IdemKey{Tenant: tenant, Purpose: parts[2], Ref: parts[3], Attempt: n}
+	if len(parts) == 6 {
+		k.Op = parts[5]
+		if k.Op == "" {
+			return IdemKey{}, invalid
+		}
+	}
+	if err := k.validate(); err != nil {
+		return IdemKey{}, err
+	}
+	return k, nil
+}
+
+func requireKey(key string) error {
+	_, err := ParseIdempotencyKey(key)
+	return err
+}
+
+// --- registry ------------------------------------------------------------------------------------------------
+
+// Factory builds an adapter.
+type Factory func(cfg ikit.Config) (Provider, error)
+
+var registry ikit.Registry[Factory]
+
+// Register adds an adapter factory (live adapters call it in init()).
+func Register(name string, f Factory) { registry.Register(name, f) }
+
+// Lookup finds an adapter factory.
+func Lookup(name string) (Factory, bool) { return registry.Lookup(name) }
+
+// Names lists registered adapters.
+func Names() []string { return registry.Names() }
+
+func init() {
+	Register(ikit.SimulatorName, func(cfg ikit.Config) (Provider, error) { return NewSimulator(cfg, SimOptions{}), nil })
+}

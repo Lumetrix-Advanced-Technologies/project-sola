@@ -96,8 +96,12 @@ once written. Tell merchants in plain language.
 | `sales` | Orders cannot be created or moved; **severe** — prefer fixing forward | Order statuses against courier states; no stuck `draft`s |
 | `checkout` | Public checkout pages show a maintenance state; links in flight stay valid until `expires_at` | Links issued before the switch still verify; submissions made during the window are not lost (customers retry) |
 | `live` | Comment ingestion persisted but no stock locks or private replies; running sessions go silent | Locks created exactly once; expired locks released; late comments are not replayed into stale sessions without review |
+| `payments` | Shoppers cannot start an online payment (the order stays payable later by retry, or by cash on delivery where the store allows it; started payments finish after release); refunds and Payments screens answer 503; **provider hooks answer 503** so Stripe retries (bKash callbacks are re-pulled by the reconcile job after release). Money already moved at the provider is not lost | Open attempts are pulled and settle once; no attempt both `captured` and `expired`; refunds not duplicated (original idempotency keys); `payments_amount_mismatch_total` flat; clearing accounts net out. Prefer the **provider kill flag** for a provider problem ([`payments.md`](payments.md) §8) |
+| `billing` | The merchant's Plan & billing screens and the hourly dunning sweep stop (paused, not dead-lettered); **no new suspensions**; the public pay link and provider hooks answer 503 until release | The sweep catches up without double reminders (dunning steps are unique per tenant); suspended workspaces that paid meanwhile are lifted. Prefer the flag `billing.suspend_on_nonpayment` when the aim is only to stop suspensions ([`payments.md`](payments.md) §10) |
 | `crm`, `pulse`, `try`, `play` | Feature unavailable; low business impact | Counts catch up |
 | `identity`, `ops` | **Do not kill** | – |
+
+`billing` is platform tier like `identity` and `ops` but, unlike them, **can** be killed: ops guards only `identity` and `ops`. Killing it does not suspend or reactivate anyone.
 
 ## 7. Break-glass (ops console unavailable)
 

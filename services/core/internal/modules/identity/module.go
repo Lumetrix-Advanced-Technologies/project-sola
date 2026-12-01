@@ -8,6 +8,8 @@
 //   - the request authenticator (JWT + API keys) provided as the
 //     httpx.Authenticator port, with the role → permission map computed from
 //     every module's manifest (rbac.Build).
+//   - contracts.Workspace (tenant profile with its country pack, owners) for
+//     payments and billing (ADR-0021).
 //   - the demo seed (platform admin + "Dhaka Threads Ltd." users).
 //
 // identity is platform tier: it may use db.InPlatformTx (login and API-key
@@ -23,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/auth"
 	"github.com/patihash/sola/core/internal/platform/httpx"
@@ -120,7 +123,7 @@ func (m *Module) Manifest() module.Manifest {
 func (m *Module) Migrations() fs.FS { return migrationsFS }
 
 // Init implements module.Module: builds the RBAC map from every registered
-// manifest and provides the request authenticator port.
+// manifest and provides the request authenticator and contracts.Workspace ports.
 func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	if d.Platform == nil || d.Platform.Registry == nil || d.Platform.Tokens == nil || d.Platform.Tenancy == nil {
 		return fmt.Errorf("identity: platform services missing from Deps")
@@ -132,6 +135,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 		logins: d.Metrics.Counter(ModuleID, "logins_total", "Login attempts by result", "result"),
 	}
 	ports.ProvideAs[httpx.Authenticator](d.Ports, ModuleID, authenticator{s: m.svc})
+	ports.ProvideAs[contracts.Workspace](d.Ports, ModuleID, workspace{s: m.svc})
 	return nil
 }
 

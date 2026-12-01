@@ -345,6 +345,7 @@ export interface OrderEconomics {
   forward_shipping_minor: number
   return_shipping_minor: number
   cod_fee_minor: number
+  /** The payment providers' real fees of the order's online payments (payments.*), plus gateway_fee_bps of other prepaid / advance money. */
   gateway_fee_minor: number
   packaging_minor: number
   ad_cost_allocated_minor: number

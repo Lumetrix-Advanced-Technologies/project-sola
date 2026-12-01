@@ -7,6 +7,7 @@ package all
 import (
 	"github.com/patihash/sola/core/internal/platform/module"
 
+	"github.com/patihash/sola/core/internal/modules/billing"
 	"github.com/patihash/sola/core/internal/modules/books"
 	"github.com/patihash/sola/core/internal/modules/checkout"
 	"github.com/patihash/sola/core/internal/modules/closer"
@@ -14,6 +15,7 @@ import (
 	"github.com/patihash/sola/core/internal/modules/identity"
 	"github.com/patihash/sola/core/internal/modules/live"
 	"github.com/patihash/sola/core/internal/modules/ops"
+	"github.com/patihash/sola/core/internal/modules/payments"
 	"github.com/patihash/sola/core/internal/modules/play"
 	"github.com/patihash/sola/core/internal/modules/pulse"
 	"github.com/patihash/sola/core/internal/modules/sales"
@@ -31,6 +33,7 @@ func Modules() []module.Module {
 		crm.New(),
 		sales.New(),
 		checkout.New(),
+		payments.New(),
 		shield.New(),
 		closer.New(),
 		live.New(),
@@ -38,5 +41,6 @@ func Modules() []module.Module {
 		try.New(),
 		play.New(),
 		ops.New(),
+		billing.New(),
 	}
 }

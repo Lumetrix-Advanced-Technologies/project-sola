@@ -352,7 +352,8 @@ func (s *service) recordPaymentTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	}
 	payload := map[string]any{"payment_id": p.ID, "number": p.Number, "direction": p.Direction, "method": p.Method,
 		"amount_minor": p.AmountMinor, "currency": p.Currency, "invoice_id": nil, "order_id": p.OrderID, "contact_id": p.ContactID,
-		"external_ref": p.Ref, "paid_at": now, "payment_date": p.Date.String(), "journal_entry_id": p.EntryID, "refund_of": p.RefundOf}
+		"external_ref": p.Ref, "paid_at": now, "payment_date": p.Date.String(), "journal_entry_id": p.EntryID, "refund_of": p.RefundOf,
+		"source_module": p.SourceModule} // "payments": an online payment sales records from payments.* itself
 	if target != nil {
 		payload["invoice_id"] = target.ID
 	}
@@ -717,6 +718,24 @@ func (s *service) forfeitTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, p Pay
 // refund_of (Dr counterpart / Cr money). Applied amounts are un-applied first when needed.
 func (s *service) refundTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, paymentID uuid.UUID, amount int64, ref string, date Date,
 	sourceRef, reason string, automated bool) (Payment, error) {
+	return s.refund(ctx, tx, tid, paymentID, amount, ref, date, sourceBooks, sourceRef, reason, automated, "")
+}
+
+// refundTxFrom is refundTx for automated refunds owned by another source module (payments) whose money leaves from
+// moneyCode instead of the original payment's money account when set (a lost chargeback is paid from the dispute
+// hold).
+func (s *service) refundTxFrom(ctx context.Context, tx pgx.Tx, tid uuid.UUID, paymentID uuid.UUID, amount int64, ref string, date Date,
+	sourceModule, sourceRef, reason, moneyCode string) (Payment, error) {
+	return s.refund(ctx, tx, tid, paymentID, amount, ref, date, sourceModule, sourceRef, reason, true, moneyCode)
+}
+
+func (s *service) refund(ctx context.Context, tx pgx.Tx, tid uuid.UUID, paymentID uuid.UUID, amount int64, ref string, date Date,
+	sourceModule, sourceRef, reason string, automated bool, moneyCode string) (Payment, error) {
+	if sourceRef != "" {
+		if out, ok, err := paymentWhere(ctx, tx, false, `p.source_module = $1 AND p.source_ref = $2`, sourceModule, sourceRef); err != nil || ok {
+			return out, err
+		}
+	}
 	p, err := paymentByID(ctx, tx, paymentID, true)
 	if err != nil {
 		return p, err
@@ -744,14 +763,17 @@ func (s *service) refundTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, paymen
 	if err != nil {
 		return p, err
 	}
+	if moneyCode == "" {
+		moneyCode = acc.Code
+	}
 	cp, err := accountByID(ctx, tx, p.CounterpartAccountID)
 	if err != nil {
 		return p, err
 	}
 	out, _, err := s.recordPaymentTx(ctx, tx, tid, PaymentInput{Direction: DirOutbound, Method: p.Method, AmountMinor: amount,
 		Currency: p.Currency, Date: date, ContactID: p.ContactID, PartnerName: p.PartnerName, OrderID: p.OrderID, Ref: ref,
-		Memo: strings.TrimSpace("Refund of " + p.Number + " " + reason), AccountCode: acc.Code, CounterpartCode: cp.Code,
-		sourceModule: sourceBooks, sourceRef: sourceRef, refundOf: &p.ID, automated: automated, noAllocate: true})
+		Memo: strings.TrimSpace("Refund of " + p.Number + " " + reason), AccountCode: moneyCode, CounterpartCode: cp.Code,
+		sourceModule: sourceModule, sourceRef: sourceRef, refundOf: &p.ID, automated: automated, noAllocate: true})
 	if err != nil {
 		return out, err
 	}

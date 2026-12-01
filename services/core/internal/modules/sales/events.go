@@ -157,7 +157,7 @@ func toSnapshot(o *Order, redact bool, maxLines int) contracts.OrderSnapshot {
 		Notes: o.Notes, ConfirmedAt: o.ConfirmedAt, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, Version: o.Version,
 		Totals: contracts.OrderTotals{Subtotal: amt(o.SubtotalMinor), Discount: amt(o.DiscountMinor), Tax: amt(o.TaxMinor),
 			Delivery: amt(o.DeliveryChargeMinor), Total: amt(o.TotalMinor), Paid: amt(o.PaidMinor),
-			Due: amt(max(o.TotalMinor-o.PaidMinor, 0))}}
+			Due: amt(amountDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor))}}
 	if redact {
 		snap.Customer = contracts.Customer{}
 		snap.ShippingAddress = redactedAddress(o.ShippingAddress)
@@ -186,7 +186,7 @@ func (s *service) buildOrderEvent(o *Order, from *contracts.OrderStatus, reason 
 		Currency: o.Currency, VATInclusive: o.VATInclusive, PaymentMethod: o.PaymentMethod, ItemsTotalMinor: o.ItemsTotalMinor,
 		SubtotalMinor: o.SubtotalMinor, DiscountMinor: o.DiscountMinor, VoucherDiscountMinor: o.VoucherDiscountMinor,
 		TaxMinor: o.TaxMinor, DeliveryChargeMinor: o.DeliveryChargeMinor, TotalMinor: o.TotalMinor, PaidMinor: o.PaidMinor,
-		AdvancePaidMinor: o.AdvancePaidMinor, DueMinor: max(o.TotalMinor-o.PaidMinor, 0), Taxes: taxSummary(o.Lines, o.VATInclusive),
+		AdvancePaidMinor: o.AdvancePaidMinor, DueMinor: amountDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor), Taxes: taxSummary(o.Lines, o.VATInclusive),
 		ReservationRef: strPtr(o.ReservationRef), VoucherApplied: o.VoucherCode != "", Courier: strPtr(o.Courier),
 		TrackingID: strPtr(o.TrackingID), Attribution: attributionOf(o), DeliveryZone: o.DeliveryZone,
 		ShippingDistrict: o.ShippingAddress.District, HasPreOrder: o.HasPreOrder, ConfirmedAt: o.ConfirmedAt,
@@ -318,6 +318,7 @@ func (m *Module) subscriptions() []events.Subscription {
 	return []events.Subscription{
 		{Name: "attach_invoice", Types: []string{EvBooksInvoiceIssued}, Handler: m.svc.onInvoiceIssued},
 		{Name: "apply_payment", Types: []string{EvBooksPaymentRecorded, EvShieldAdvancePaid}, Handler: m.svc.onPayment},
+		{Name: "apply_online_payment", Types: paymentEvents, Handler: m.svc.onOnlinePayment},
 		{Name: "advance_fee_expired", Types: []string{EvShieldAdvanceExpired}, Handler: m.svc.onAdvanceExpired},
 		{Name: "parcel_cancelled", Types: []string{EvShieldParcelStatus}, Handler: m.svc.onParcelCancelled},
 		{Name: "record_assessment", Types: []string{EvShieldAssessment}, Handler: m.svc.onAssessment},
@@ -391,9 +392,14 @@ func (s *service) onPayment(ctx context.Context, e events.Event) error {
 		PaidAt         *time.Time `json:"paid_at"`
 		Direction      string     `json:"direction"` // books: inbound (default) | outbound (refunds)
 		RefundOf       *uuid.UUID `json:"refund_of"` // books: the payment an outbound payment refunds
+		SourceModule   string     `json:"source_module"`
 	}
 	if err := decodeOrPermanent(e, &p); err != nil || p.OrderID == nil || p.AmountMinor <= 0 {
 		return err
+	}
+	if e.Type == EvBooksPaymentRecorded && strings.EqualFold(p.SourceModule, srcPayments) {
+		// books' echo of an online payment (or its refund) that sales records from payments.* itself
+		return nil
 	}
 	row := paymentRow{OrderID: *p.OrderID, AmountMinor: p.AmountMinor, Currency: strings.ToUpper(p.Currency), ReceivedAt: e.OccurredAt}
 	evID := e.ID
@@ -429,22 +435,32 @@ func (s *service) onPayment(ctx context.Context, e events.Event) error {
 			s.d.Log.Warn("sales: payment currency differs from order; ignored", "order", o.ID, "event", e.ID)
 			return false, nil
 		}
-		isNew, err := s.st.insertPayment(tctx, tx, e.TenantID, row, s.now())
-		if err != nil || !isNew {
-			return false, err
-		}
-		paid, adv, err := s.st.paymentTotals(tctx, tx, o.ID)
-		if err != nil {
-			return false, err
-		}
-		o.PaidMinor, o.AdvancePaidMinor = paid, adv
-		if o.Status.PreDispatch() {
-			o.PaymentMethod = derivePaymentMethod(o.PaymentMethod, o.PaidMinor, o.TotalMinor)
-		}
-		return true, s.d.Audit.Record(tctx, tx, audit.Entry{Action: "sales.order.payment_applied", Resource: "sales.order",
-			ResourceID: o.ID.String(), After: map[string]any{"kind": row.Kind, "amount_minor": row.AmountMinor,
-				"paid_minor": paid, "event_id": e.ID}, Actor: audit.System("sales")})
+		return s.applyPayment(tctx, tx, e.TenantID, o, row, audit.System("sales"))
 	})
+}
+
+// applyPayment records one payment row on a locked order (idempotent by dedupe key) and re-derives paid, advance
+// and the payment method; it reports whether the order changed (the caller persists it).
+func (s *service) applyPayment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, o *Order, row paymentRow, actor audit.Actor) (bool, error) {
+	isNew, err := s.st.insertPayment(ctx, tx, tenantID, row, s.now())
+	if err != nil || !isNew {
+		return false, err
+	}
+	paid, adv, err := s.st.paymentTotals(ctx, tx, o.ID)
+	if err != nil {
+		return false, err
+	}
+	o.PaidMinor, o.AdvancePaidMinor = paid, adv
+	if o.Status.PreDispatch() {
+		o.PaymentMethod = derivePaymentMethod(o.PaymentMethod, o.PaidMinor, o.TotalMinor)
+	}
+	o.finalize()
+	after := map[string]any{"kind": row.Kind, "amount_minor": row.AmountMinor, "paid_minor": paid, "dedupe_key": row.DedupeKey}
+	if row.SourceEventID != nil {
+		after["event_id"] = *row.SourceEventID
+	}
+	return true, s.d.Audit.Record(ctx, tx, audit.Entry{Action: "sales.order.payment_applied", Resource: "sales.order",
+		ResourceID: o.ID.String(), After: after, Actor: actor})
 }
 
 // onParcelCancelled clears the tracking of a courier booking that was cancelled before pickup

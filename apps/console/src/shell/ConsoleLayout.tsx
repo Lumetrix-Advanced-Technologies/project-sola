@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { House, LogOut, Moon, Search, Settings, Sun } from 'lucide-react'
+import { House, LogOut, Moon, Receipt, Search, Settings, Sun } from 'lucide-react'
 import { identity, identityKeys } from '@sola/sdk'
 import { useAuthStore, useSession, useSolaClient, useSolaQuery } from '@sola/sdk/react'
 import {
@@ -28,12 +28,15 @@ import {
 } from '@sola/ui'
 import { MODULES } from '../modules'
 import { THEME_KEY } from '../app/sola'
-import { allNavEntries, buildNavGroups, isActivePath } from './nav'
+import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 import { PaletteContext } from './palette'
 import { TenantSwitcher } from './TenantSwitcher'
+import { BillingBanner } from '../modules/billing/components/BillingBanner'
+import { canReadBilling } from '../modules/payments/lib/access'
 
 const NAV_GROUPS = buildNavGroups(MODULES)
 const NAV_ENTRIES = allNavEntries(MODULES)
+const PLATFORM_ENTRIES = platformNavEntries(MODULES)
 
 function Brand() {
   const rail = useRail()
@@ -65,6 +68,10 @@ function Sidebar() {
         ))}
       </SidebarNav>
       <SidebarFooter>
+        {PLATFORM_ENTRIES.map((item) => {
+          const Icon = item.icon
+          return <SidebarItem key={item.to} as={Link} to={item.to} icon={<Icon />} label={item.label} active={isActivePath(pathname, item.to)} />
+        })}
         <SidebarItem as={Link} to="/settings" icon={<Settings />} label="Workspace settings" active={isActivePath(pathname, '/settings')} />
       </SidebarFooter>
     </>
@@ -73,6 +80,7 @@ function Sidebar() {
 
 function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   const session = useSession()
+  const navigate = useNavigate()
   const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session) })
   const [theme, setTheme] = useTheme(THEME_KEY)
   const name = me.data?.user.name ?? session?.claims.name ?? 'You'
@@ -84,6 +92,9 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
       items={[
         { type: 'label', id: 'who', label: email ? `${name} (${email})` : name },
         { type: 'separator', id: 's1' },
+        ...(canReadBilling(me.data?.roles ?? session?.claims.roles, me.data?.permissions)
+          ? [{ id: 'billing', label: 'Plan & billing', icon: <Receipt />, onSelect: () => navigate('/billing') }, { type: 'separator' as const, id: 's1b' }]
+          : []),
         { id: 'light', label: 'Light theme', icon: <Sun />, checked: theme === 'light', onSelect: () => setTheme('light') },
         { id: 'dark', label: 'Dark theme', icon: <Moon />, checked: theme === 'dark', onSelect: () => setTheme('dark') },
         { type: 'separator', id: 's2' },
@@ -143,7 +154,10 @@ export function ConsoleLayout() {
         sidebar={<Sidebar />}
         topbar={
           <>
-            <TenantSwitcher />
+            {/* min-w-0 lets a long workspace name truncate instead of pushing the account button off a 375 px screen */}
+            <div className="flex min-w-0 shrink [&>div]:max-w-full">
+              <TenantSwitcher />
+            </div>
             <div className="flex flex-1 justify-center px-2">
               <button
                 type="button"
@@ -167,6 +181,7 @@ export function ConsoleLayout() {
           </>
         }
       >
+        <BillingBanner />
         <Outlet />
       </AppShell>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} placeholder="Where to?" />

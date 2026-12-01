@@ -171,6 +171,34 @@ type costRow struct {
 	Advances        map[string]int64 `db:"advances"`
 	AdvanceRefunds  map[string]int64 `db:"advance_refunds"`
 	UpdatedAt       time.Time        `db:"updated_at"`
+	// Online are the order's online payments (ADR-0021) keyed by payments attempt id.
+	Online map[string]onlineFact `db:"online"`
+}
+
+// onlineFact is what payments reported about one online payment of an order (amounts are cumulative: the largest
+// report wins, so redeliveries and out-of-order events converge).
+type onlineFact struct {
+	Provider string `json:"provider"`
+	Captured int64  `json:"captured_minor"`
+	Refunded int64  `json:"refunded_minor"`
+	Lost     int64  `json:"lost_minor"` // chargebacks lost
+	Fee      *int64 `json:"fee_minor,omitempty"`
+}
+
+// onlineTotals sums the online payments: money still held, the provider fees known, and the captured money those
+// known fees cover (the rest of the paid money is estimated at gateway_fee_bps).
+func (c costRow) onlineTotals() (net, fees, covered int64) {
+	for k, f := range c.Online {
+		if strings.HasPrefix(k, "dispute:") {
+			continue // a dispute marker (applyOnlineDispute), not a payment
+		}
+		net += max(f.Captured-f.Refunded-f.Lost, 0)
+		if f.Fee != nil {
+			fees += *f.Fee
+			covered += f.Captured
+		}
+	}
+	return net, fees, covered
 }
 
 // advanceNet is the advance money the customer paid and did not get back.
@@ -206,15 +234,18 @@ func (store) saveCosts(ctx context.Context, tx pgx.Tx, c *costRow) error {
 	if c.AdvanceRefunds == nil {
 		c.AdvanceRefunds = map[string]int64{}
 	}
+	if c.Online == nil {
+		c.Online = map[string]onlineFact{}
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO pulse.order_costs
-		(id, tenant_id, order_id, courier, forward_fee_minor, forward_fee_rank, return_fee_minor, cod_fee_minor, advances, advance_refunds, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+		(id, tenant_id, order_id, courier, forward_fee_minor, forward_fee_rank, return_fee_minor, cod_fee_minor, advances, advance_refunds, updated_at, online)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 		ON CONFLICT (tenant_id, order_id) DO UPDATE SET courier = EXCLUDED.courier, forward_fee_minor = EXCLUDED.forward_fee_minor,
 		  forward_fee_rank = EXCLUDED.forward_fee_rank, return_fee_minor = EXCLUDED.return_fee_minor,
 		  cod_fee_minor = EXCLUDED.cod_fee_minor, advances = EXCLUDED.advances, advance_refunds = EXCLUDED.advance_refunds,
-		  updated_at = EXCLUDED.updated_at`,
+		  updated_at = EXCLUDED.updated_at, online = EXCLUDED.online`,
 		c.ID, c.TenantID, c.OrderID, c.Courier, c.ForwardFeeMinor, c.ForwardFeeRank, c.ReturnFeeMinor, c.CODFeeMinor,
-		c.Advances, c.AdvanceRefunds, c.UpdatedAt)
+		c.Advances, c.AdvanceRefunds, c.UpdatedAt, c.Online)
 	return err
 }
 

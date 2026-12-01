@@ -749,6 +749,9 @@ type Stats struct {
 	// MedianMinutesToSubmit is the median time from link creation to submission (checkout links; null when none).
 	MedianMinutesToSubmit *float64 `json:"median_minutes_to_submit"`
 	ActiveLinks           int64    `json:"active_links"`
+	// OnlinePayments counts the pay-first orders created in the window by state (awaiting_payment, paid, failed,
+	// cod_fallback, needs_review, cancelled).
+	OnlinePayments map[string]int64 `json:"online_payments"`
 }
 
 // Funnel counts the checkout (cart) links created in the window.
@@ -807,6 +810,9 @@ func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int, inclu
 			return err
 		}
 		if out.MedianMinutesToSubmit, err = s.st.medianMinutesToSubmit(ctx, tx, from, to, includeSandbox); err != nil {
+			return err
+		}
+		if out.OnlinePayments, err = s.st.onlineStateCounts(ctx, tx, from, to); err != nil {
 			return err
 		}
 		out.ActiveLinks, _, err = s.st.liveCounts(ctx, tx, now)

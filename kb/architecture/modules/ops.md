@@ -114,7 +114,7 @@ API keys are refused (403 `platform_admin_required`). Every `POST` honours `Idem
 | Method and path | Permission | Purpose |
 |---|---|---|
 | `GET /me` | `ops.overview.read` | Operator identity, read-only flag, effective permissions |
-| `GET /overview` (`?fresh=true`) | `ops.overview.read` | Tenants by status, orders today across tenants (Asia/Dhaka day), events/min, outbox pending/failed/dead, jobs pending/failed/dead, module health matrix, integration modes, maintenance, kill switches, open incidents, system |
+| `GET /overview` (`?fresh=true`) | `ops.overview.read` | Tenants by status, orders today across tenants (Asia/Dhaka day), events/min, outbox pending/failed/dead, jobs pending/failed/dead, module health matrix, integration modes, maintenance, kill switches, open incidents, system, **`billing`** (ADR-0021: `subscriptions` by status — active, trialing, past_due, grace, suspended, cancelled, none — and `mrr_minor` per currency for paid-up and dunning subscriptions, yearly / 12; `source` `port_stats` when the billing port offers platform statistics, else `per_tenant` through `contracts.Billing.Subscription`, at most 2,000 tenants, `complete`; absent without billing) |
 | `GET /maintenance` · `PUT /maintenance` | `ops.overview.read` · `ops.maintenance.manage` | Read / switch maintenance (`enabled` **required** — 400 without it, so a message-only update can never switch maintenance off; `message`, `until`, `retry_after_seconds`) |
 | `GET /modules` · `GET /modules/{id}` | `ops.module.read` | Manifests + health + enablement counts + kill switches |
 | `GET /modules/{id}/settings?tenant_id=` | `ops.settings.read` | Global, tenant and effective layers, secrets masked |
@@ -130,6 +130,7 @@ API keys are refused (403 `platform_admin_required`). Every `POST` honours `Idem
 | `GET /tenants` (`?q=`, `?status=`) · `POST /tenants` | `ops.tenant.read` · `ops.tenant.manage` | List (keyset) / create tenant + optional owner (`ops.tenant_creation` flag) |
 | `GET /tenants/{tid}` · `PATCH` (or `PUT`) `/tenants/{tid}` | `ops.tenant.read` · `ops.tenant.manage` | Detail with modules and usage / change `name`, `status` (`active` \| `suspended` \| `archived`), `plan`, `timezone`, `locale`, `metadata` |
 | `GET /tenants/{tid}/modules` · `PUT /tenants/{tid}/modules/{module}` | `ops.tenant.read` · `ops.tenant.manage` | Enablement with dependency checks (`enabled`, `force?`) |
+| `GET /tenants/{tid}/billing` | `ops.tenant.read` | The workspace's subscription (`contracts.Billing.Subscription`: plan, status, rail, collection, amount, period, legal issuer …), entitlements and `in_good_standing`; audited tenant-data read; 503 `billing_unavailable` without billing; 404 unknown tenant (ADR-0021 Flow A) |
 | `GET /jobs` · `GET /jobs/stats` · `GET /jobs/{jid}` | `ops.job.read` | Jobs by status / kind / tenant (`?limit=` ≤ 200 with a correct `next_cursor` at the cap); a tenant-filtered list or a tenant job's detail (its payload is tenant data) is an audited tenant-data read |
 | `POST /jobs/{jid}/retry` · `POST /jobs/{jid}/cancel` | `ops.job.manage` | Retry a failed or dead job / cancel a job (`reason` required) |
 | `GET /outbox` · `GET /outbox/dead-letters` | `ops.event.read` | Lag, failures, dead letters by consumer |
@@ -140,7 +141,7 @@ API keys are refused (403 `platform_admin_required`). Every `POST` honours `Idem
 | `POST /incidents/{iid}/timeline` · `POST /incidents/{iid}/resolve` | `ops.incident.manage` | Append an entry (`note`, `status?`) / resolve (`root_cause?`, `note?`) |
 | `GET /kb` (`?q=` search) · `GET /kb/*path` | `ops.kb.read` | KB tree and search / one Markdown file (JSON) or image (raw) |
 | `GET /system` · `GET /metrics/summary` | `ops.system.read` | Versions, uptime, db/nats/redis/brain status / counters |
-| `GET /integrations` | `ops.integration.read` | Per tenant and module: provider mode (simulator / live) and which credentials are present, masked |
+| `GET /integrations` | `ops.integration.read` | Per tenant and module: provider mode (simulator / live) and which credentials are present, masked. With `?tenant_id=`: **`payment_providers`** — every payment provider of the tenant (`contracts.Payments.ListProviders`: `available` in the country pack, `enabled`, `ready`, `default`, `mode`, `methods`, `reason`) with `credentials_configured` and the masked `credentials` the **payments** module stores for it (never a value; each path once — billing's platform credentials for Flow A are listed under billing's own integrations, never as the merchant's). The global view's tenant rows carry `payments` (provider → `ready (<mode>)` or the reason) |
 
 Public routes and hooks: none.
 
@@ -160,6 +161,8 @@ meta), `settings_invalid`, `settings_version_conflict`, `global_only`, `confirma
 | `httpx.Authenticator` | decorates | `maintenanceAuthenticator` wraps identity's authenticator so that authenticated `/v1` requests honour maintenance today |
 | identity users API (`POST /v1/identity/users`) | consumes (in-process) | Creates a new tenant's owner through identity's own router, as a synthetic owner principal carrying the operator's identity, so identity audits it. No identity package is imported. |
 | `d.Platform` (Registry, Tenancy, Incidents, Relay, System, Tokens) | consumes | Platform tier only |
+| `contracts.Billing` | consumes (billing, lazy, optional) | `Subscription`, `Entitlements` (tenant billing, overview counts and MRR); an optional `Stats(ctx) (counts, mrr, error)` on the port is used when present (requested from billing) |
+| `contracts.Payments` | consumes (payments, lazy, optional) | `ListProviders` for the integrations view |
 
 ## 7. Events
 
@@ -296,4 +299,5 @@ are regression tests from the 2026-11-27 adversarial review; each failed before 
 |---|---|---|
 | 2026-11-27 | Adversarial review: job pages at limit 200, audit/event survive client disconnects, tenant rollback survives cancellation, advisory locks for settings layers / kill switches / enablement / flags, `incident_meta` RLS (migration 0003), identity always maintenance-exempt, self-approval by email refused, stale ops setting no longer resets policy, password secrets never reveal a tail, tenant code validation, tenant job reads audited, consumed-events tenant filter, read-audit dedupe after failure, UTF-8-safe read reasons, `PUT /maintenance` requires `enabled` | review report |
 | 2026-11-21 | Module implemented: every §11 endpoint plus overview, per-module events/jobs/metrics, integrations, tenant create/suspend/detail, flags CRUD, masked secrets, KB, incidents with timeline/resolve/drafts, maintenance mode, five actions, audit retention job, seed incidents | ADR-0014, ADR-0020 |
+| 2026-12-01 | Payments and billing (ADR-0021): `GET /tenants/{tid}/billing`, overview `billing` block (counts, MRR per currency), payment providers in `GET /integrations` | §5 |
 | 2026-12-01 | UI review: guard wired into the router (maintenance on `/public` and `/hooks`), `ports.Decorate` provenance, D-064 port kill switches | event-catalog §4 |

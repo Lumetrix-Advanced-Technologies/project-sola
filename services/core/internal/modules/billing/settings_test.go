@@ -1,0 +1,179 @@
+package billing
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/sola/core/internal/platform/jsonschemax"
+	"github.com/patihash/sola/core/internal/platform/module"
+)
+
+func decodeDefaults(t *testing.T) Settings {
+	t.Helper()
+	raw, err := json.Marshal(settingsDefaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg Settings
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	return cfg
+}
+
+func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
+	sch, err := jsonschemax.Compile("billing", settingsSchema)
+	if err != nil {
+		t.Fatalf("schema does not compile: %v", err)
+	}
+	if err := sch.Validate(settingsDefaults()); err != nil {
+		t.Fatalf("defaults violate the schema: %v", err)
+	}
+	cfg := decodeDefaults(t)
+	if err := cfg.validate(); err != nil {
+		t.Fatalf("defaults violate the rules: %v", apperr.From(err))
+	}
+	if err := module.ValidateManifest(New().Manifest()); err != nil {
+		t.Fatal(err)
+	}
+
+	// PRD v2 §10 prices (BDT) and the placeholder international prices
+	want := map[string]int64{"free": 0, "closer": 149_000, "shield": 149_000, "books_stock": 149_000, "growth": 499_000, "scale": 1_499_000}
+	for code, minor := range want {
+		p, ok := cfg.plan(code)
+		if !ok {
+			t.Fatalf("plan %s missing", code)
+		}
+		pr, ok := p.price("BDT")
+		if !ok || pr.AmountMinor != minor || pr.Interval != IntervalMonth || pr.Placeholder {
+			t.Fatalf("%s BDT price %+v", code, pr)
+		}
+		for _, cur := range []string{"USD", "AUD"} {
+			ip, ok := p.price(cur)
+			if !ok || (ip.AmountMinor > 0) != ip.Placeholder {
+				t.Fatalf("%s %s price must exist and be marked placeholder when paid: %+v", code, cur, ip)
+			}
+		}
+		for _, protected := range protectedModules {
+			if p.Entitlements.HasModule(protected) {
+				t.Fatalf("plan %s lists platform module %s", code, protected)
+			}
+		}
+	}
+	if g, _ := cfg.plan("growth"); g.TrialDays != 14 || !g.Entitlements.HasModule("shield") || g.Entitlements.Limits[LimitSeats] != 5 {
+		t.Fatalf("growth %+v", g)
+	}
+	if cfg.GraceDays != 7 || len(cfg.DunningScheduleDays) != 3 || cfg.DunningScheduleDays[2] != 7 || cfg.TrialPlan != "growth" || cfg.FreePlan != "free" {
+		t.Fatalf("defaults %+v", cfg)
+	}
+	if cfg.IssuerBD.Name != "patiHash · SOLA team" || cfg.IssuerIntl.Name != "Lumetrix · SOLA team" {
+		t.Fatalf("issuers %+v %+v", cfg.IssuerBD, cfg.IssuerIntl)
+	}
+	if cfg.prefix(countrypack.RailBkash) != "SOLA-BD" || cfg.prefix(countrypack.RailStripe) != "SOLA-INT" {
+		t.Fatal("prefixes")
+	}
+}
+
+func (e PlanEntitlements) HasModule(id string) bool {
+	for _, m := range e.Modules {
+		if m == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestSettingsRulesRejectBadCatalogs(t *testing.T) {
+	cases := map[string]func(*Settings){
+		"duplicate plan code": func(s *Settings) { s.Plans = append(s.Plans, s.Plans[0]) },
+		"paid free plan": func(s *Settings) {
+			for i := range s.Plans {
+				if s.Plans[i].Code == "free" {
+					s.Plans[i].Prices["BDT"] = PlanPrice{AmountMinor: 100, Interval: IntervalMonth}
+				}
+			}
+		},
+		"unknown free plan":       func(s *Settings) { s.FreePlan = "nope" },
+		"unknown trial plan":      func(s *Settings) { s.TrialPlan = "nope" },
+		"unsorted dunning days":   func(s *Settings) { s.DunningScheduleDays = []int{3, 0, 7} },
+		"duplicate dunning days":  func(s *Settings) { s.DunningScheduleDays = []int{0, 3, 3} },
+		"no dunning days":         func(s *Settings) { s.DunningScheduleDays = nil },
+		"shared invoice prefixes": func(s *Settings) { s.InvoicePrefixes = map[string]string{"bkash": "SOLA", "stripe": "SOLA"} },
+		"bad trial end action":    func(s *Settings) { s.TrialEndAction = "explode" },
+		"no issuer name":          func(s *Settings) { s.IssuerBD.Name = " " },
+		"bad issuer time zone":    func(s *Settings) { s.IssuerIntl.Timezone = "Mars/Olympus" },
+		"bad currency":            func(s *Settings) { s.Plans[1].Prices["taka"] = PlanPrice{AmountMinor: 1} },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg := decodeDefaults(t)
+			mutate(&cfg)
+			err := cfg.validate()
+			if err == nil || apperr.From(err).Code != "billing_settings_invalid" {
+				t.Fatalf("want billing_settings_invalid, got %v", err)
+			}
+		})
+	}
+}
+
+func TestSettingsSchemaMarksSecretsAndRejectsTypos(t *testing.T) {
+	sch, err := jsonschemax.Compile("billing", settingsSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	props := settingsSchema["properties"].(map[string]any)
+	bk := props["credentials"].(map[string]any)["properties"].(map[string]any)["bkash"].(map[string]any)["properties"].(map[string]any)
+	for _, k := range []string{"app_key", "app_secret", "username", "password"} {
+		if bk[k].(map[string]any)["writeOnly"] != true {
+			t.Fatalf("credentials.bkash.%s must be writeOnly (masked by ops)", k)
+		}
+	}
+	st := props["stripe"].(map[string]any)["properties"].(map[string]any)
+	for _, k := range []string{"secret_key", "webhook_secret"} {
+		if st[k].(map[string]any)["writeOnly"] != true {
+			t.Fatalf("stripe.%s must be writeOnly", k)
+		}
+	}
+	bad := []map[string]any{
+		{"grace_days": -1},
+		{"mode": "production"},
+		{"plans": []any{map[string]any{"code": "X", "name": "x", "prices": map[string]any{"BDT": map[string]any{"amount_minor": 1}}, "entitlements": map[string]any{"modules": []any{}}}}},
+		{"plans": []any{map[string]any{"code": "x1", "name": "x", "prices": map[string]any{"BDT": map[string]any{"amount_minor": -5}}, "entitlements": map[string]any{"modules": []any{}}}}},
+		{"public_api_base_url": "javascript:alert(1)"},
+		{"credentials": map[string]any{"bkash": map[string]any{"base_url": "http://plain.example"}}},
+		{"unknown_key": true},
+	}
+	for _, v := range bad {
+		if err := sch.Validate(v); err == nil {
+			t.Fatalf("schema accepted %v", v)
+		}
+	}
+}
+
+func TestCredentialsUnlockLiveOnlyWithFlagAndMode(t *testing.T) {
+	cfg := decodeDefaults(t)
+	cfg.Credentials.Bkash = BkashCredentials{AppKey: "k", AppSecret: "s", Username: "u", Password: "p", BaseURL: "https://sandbox.example"}
+	cfg.Stripe = StripeSettings{SecretKey: "sk_test_1", WebhookSecret: "whsec_1"}
+	c := cfg.credentials(payment.NameBkash, true) // flag on, mode test
+	if c[payment.CredMode] != ModeTest || c[payment.CredLiveEnabled] != "" || c[payment.CredAppKey] != "k" || c[payment.CredBaseURL] != "https://sandbox.example" {
+		t.Fatalf("test mode creds %v", c)
+	}
+	cfg.Mode = ModeLive
+	if c := cfg.credentials(payment.NameBkash, false); c[payment.CredMode] != ModeTest || c[payment.CredLiveEnabled] != "" {
+		t.Fatalf("live mode without the flag must stay locked: %v", c)
+	}
+	if c := cfg.credentials(payment.NameBkash, true); c[payment.CredMode] != ModeLive || c[payment.CredLiveEnabled] != "true" {
+		t.Fatalf("live mode with the flag: %v", c)
+	}
+	if c := cfg.credentials(payment.NameStripe, false); c[payment.CredSecretKey] != "sk_test_1" || c[payment.CredWebhookSecret] != "whsec_1" || c[payment.CredLiveEnabled] != "" {
+		t.Fatalf("stripe creds %v", c)
+	}
+	// credentials never print in clear (payment.Credentials masks itself)
+	if s := payment.ParseCredentials(cfg.credentials(payment.NameStripe, false)).String(); strings.Contains(s, "sk_test_1") || strings.Contains(s, "whsec_1") {
+		t.Fatalf("credentials leaked: %s", s)
+	}
+}

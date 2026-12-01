@@ -486,8 +486,72 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0429](#bug-0429) | 2026-12-01 | kb (architecture) | S3 | KB docs had drifted from the code: event catalog statuses, consumers and names; data model all 'planned'; overview kill-switch flow described event-driven guard | Fixed |
 | [BUG-0430](#bug-0430) | 2026-12-01 | kb (event-catalog) | S4 | Misplaced kill-switch paragraph in the event catalog consumption table | Fixed |
 | [BUG-0431](#bug-0431) | 2026-12-01 | kb (product) | S4 | Roadmap and changelog baseline text was out of date (in build, no commit, no CLI, all events planned) | Fixed |
+| [BUG-0432](#bug-0432) | 2026-12-02 | integrations/payment (simulator) | S3 | Simulator ResolveDispute marks the full capture refunded before checking the outcome | Fixed |
+| [BUG-0433](#bug-0433) | 2026-12-02 | integrations/payment (tests) | S4 | Wrong fee expectation in the bKash simulator test | Fixed |
+| [BUG-0434](#bug-0434) | 2026-12-02 | integrations/wallet (shared with payment) | S4 | bKash wallet refund hardcodes sku "advance" | Fixed |
+| [BUG-0435](#bug-0435) | 2026-12-02 | integrations/payment (tests) | S4 | provider_test.go not gofmt-clean | Fixed |
+| [BUG-0436](#bug-0436) | 2026-12-02 | packages/sdk (identity.ts) | S4 | SDK SignupInput lacks the new optional `country` field | Open |
+| [BUG-0437](#bug-0437) | 2026-12-02 | packages/ui (brand/products.ts) and apps/console shell | S3 | Console sidebar never renders platform-product nav groups | Open |
+| [BUG-0438](#bug-0438) | 2026-12-02 | platform (httpx ModuleGuard / tenancy.Check) + identity (usable()) | S2 | A workspace suspended for non-payment cannot reach billing to pay | Open |
+| [BUG-0439](#bug-0439) | 2026-12-02 | platform/rbac | S3 | RBAC cannot express billing.read for owner/admin/accountant or billing.manage for owner only | Open |
+| [BUG-0440](#bug-0440) | 2026-12-02 | integrations/payment (owner: payments) | S3 | Payment port lacks subscription update and un-cancel | Open |
+| [BUG-0441](#bug-0441) | 2026-12-02 | billing / integrations/payment | S4 | Stripe events without sola_tenant metadata cannot be routed by billing | Open |
+| [BUG-0442](#bug-0442) | 2026-12-02 | integrations/payment (kind; read-only for me) | S3 | Payment simulator and Stripe adapter disagree on what AmountRefunded means | Open |
+| [BUG-0443](#bug-0443) | 2026-12-02 | platform/httpx (RedactPath) | S3 | Platform access log records path segments up to 31 characters verbatim, card-like numbers included | Open |
+| [BUG-0444](#bug-0444) | 2026-12-02 | payments / ops (deployment order) | S4 | Payments periodic jobs went dead when the server started before migration 0002 was applied | Open |
+| [BUG-0445](#bug-0445) | 2026-12-02 | payments (my own seed.go, found during the live smoke test) | S4 | First seeder version found no prepaid orders | Fixed |
+| [BUG-0446](#bug-0446) | 2026-12-02 | sales | S3 | Refused/returned/cancelled orders still showed the whole total as due | Fixed |
+| [BUG-0447](#bug-0447) | 2026-12-02 | sales (contracts/orders.go) | S2 | OrderSnapshot.IsPrepaid derived from Due would mark closed COD orders as prepaid | Fixed |
+| [BUG-0448](#bug-0448) | 2026-12-02 | sales / books | S2 | books' echo of online payments would double-count money on sales orders | Fixed |
+| [BUG-0449](#bug-0449) | 2026-12-02 | books | S3 | Partial refund un-applies the whole payment allocation | In progress |
+| [BUG-0450](#bug-0450) | 2026-12-02 | books | S2 | Advance 'retain' policy would forfeit full online order prepayments as income | Fixed |
+| [BUG-0451](#bug-0451) | 2026-12-02 | checkout / shield | S2 | Legacy 'pay in advance with bKash/Nagad' choice would never be collected with collect_prepayment off | Fixed |
+| [BUG-0452](#bug-0452) | 2026-12-02 | ops (services/core/internal/modules/ops/payments_billing.go, paymentProviders) | S3 | Tenant payment-provider credentials mix in billing's platform (team) credentials | Open |
+| [BUG-0453](#bug-0453) | 2026-12-02 | ops / billing (GET /ops/v1/tenants/{id}/billing) | S3 | No ops-readable list of a tenant's invoices | Open |
+| [BUG-0454](#bug-0454) | 2026-12-02 | apps/checkout (checkout/StatusScreen.tsx) | S3 | Status screen called useDocTitle after early returns (hook order changes between renders) | Fixed |
+| [BUG-0455](#bug-0455) | 2026-12-02 | packages/ui SchemaForm (as used by apps/ops SettingsPanel for billing.plans) | S3 | The plans catalog is edited as one raw JSON textarea (SchemaForm limitation) | Open |
+| [BUG-0456](#bug-0456) | 2026-12-02 | checkout (services/core/internal/modules/checkout/online.go fillOnline) | S4 | Cash-on-delivery fallback not offered while a payment attempt is open | Open |
+| [BUG-0457](#bug-0457) | 2026-12-02 | apps/checkout (play/Confetti.tsx, play/Wheel.tsx, play/ScratchCard.tsx, try/model-viewer.d.ts, checkout/CheckoutForm.tsx:85) | S4 | Old lint errors in apps/checkout | Open |
+| [BUG-0458](#bug-0458) | 2026-12-02 | apps/checkout (lib/lang.ts fmtFor via @sola/ui formatDateTime) | S4 | Bengali dates show AM/PM instead of সকাল/দুপুর/বিকেল/রাত | Open |
+| [BUG-0459](#bug-0459) | 2026-12-02 | console shell (nav.ts buildNavGroups) | S3 | Console sidebar drops nav items of platform-family modules | Fixed |
+| [BUG-0460](#bug-0460) | 2026-12-02 | console shell (ConsoleLayout / TenantSwitcher) | S4 | Console topbar overflows at 375 px | Fixed |
+| [BUG-0461](#bug-0461) | 2026-12-02 | billing (server, banner message) | S4 | Billing banner message dates in UTC and shows the plan code | Fixed |
+| [BUG-0462](#bug-0462) | 2026-12-02 | billing (server, subscription view) | S3 | Server keeps 'trial' banner and status after a Stripe subscription exists | Open |
+| [BUG-0463](#bug-0463) | 2026-12-02 | payments / payment simulator (sim session view) | S4 | Simulator Stripe onboarding session reports amount currency BDT for an AU workspace | Open |
+| [BUG-0464](#bug-0464) | 2026-12-02 | billing and payments settings (dev defaults) | S4 | Return and onboarding URLs point to :5173 and :5175 with no live app in this environment | Open |
+| [BUG-0465](#bug-0465) | 2026-12-02 | console HomePage (not my ownership) | S3 | Home page hardcodes Dhaka and BDT for international workspaces | Open |
+| [BUG-0466](#bug-0466) | 2026-12-02 | packages/ui format (not my ownership) | S4 | Design system Money has no symbol for AUD | Open |
+| [BUG-0467](#bug-0467) | 2026-12-02 | apps/checkout (not my ownership) | S4 | Repo-wide lint fails in apps/checkout | Open |
+| [BUG-0468](#bug-0468) | 2026-12-02 | billing | S2 | Approved bKash invoice payments are never executed with the real adapter (Flow A Bangladesh broken outside the simulator) | Fixed |
+| [BUG-0469](#bug-0469) | 2026-12-02 | payments + books | S2 | Stripe payouts that are pending, in transit, failed or cancelled are published as settlements, and books moves the money into the bank | Fixed |
+| [BUG-0470](#bug-0470) | 2026-12-02 | payments | S3 | A redelivered webhook whose first processing failed or was cut off is dropped as a duplicate | Fixed |
+| [BUG-0471](#bug-0471) | 2026-12-02 | billing | S3 | Money captured for an invoice that was closed meanwhile is silently dropped | Fixed |
+| [BUG-0472](#bug-0472) | 2026-12-02 | payments (hooks) | S3 | Verified provider webhooks are refused (403) for suspended workspaces or a disabled payments module | Open |
+| [BUG-0473](#bug-0473) | 2026-12-02 | payments / integrations/payment | S4 | A paid provider record with zero amounts is recorded as a full capture | Open |
+| [BUG-0474](#bug-0474) | 2026-12-02 | billing | S4 | The Stripe plan mirror prefers subscription metadata over the price actually charged | Open |
+| [BUG-0475](#bug-0475) | 2026-12-02 | payments, billing (also play and try, pre-existing) | S4 | payments and billing tenant tables have no foreign key to platform.tenants | Open |
+| [BUG-0476](#bug-0476) | 2026-12-02 | payments (contracts/payments.go) | S4 | payments.* event payloads use money.Amount objects instead of _minor pairs | Open |
+| [BUG-0477](#bug-0477) | 2026-12-02 | payments | S3 | In-flight payments finishing while a provider kill flag is off is not tested | Open |
+| [BUG-0478](#bug-0478) | 2026-12-02 | billing | S4 | billing.subscription.updated and billing.invoice.voided published but never asserted by a test | Open |
+| [BUG-0479](#bug-0479) | 2026-12-02 | payments, billing (security.md) | S3 | SOLA_LINK_SECRET rotation invalidates payment and billing links with no overlap | Open |
+| [BUG-0480](#bug-0480) | 2026-12-02 | books | S4 | Ledger invariants for online payments are tested as scenarios, not as a randomised property test | Open |
+| [BUG-0481](#bug-0481) | 2026-12-02 | payments, ops | S4 | ADR-0021 'ops can override per tenant' is not implemented as a pack override | Open |
+| [BUG-0482](#bug-0482) | 2026-12-02 | kb/architecture/modules (payments.md, billing.md, README.md) | S4 | Stale or missing cross-references in module documents | Open |
+| [BUG-0483](#bug-0483) | 2026-12-02 | repository (process) | S3 | No CI pipeline exists although ADR confirmations rely on 'runs in CI' | Open |
+| [BUG-0484](#bug-0484) | 2026-12-02 | kb (README.md, security.md) | S4 | KB index drifted from the files and one table row had broken pipes | Fixed |
+| [BUG-0485](#bug-0485) | 2026-12-02 | books | S2 | An international workspace's books company was set up in BDT/BD, so every AUD posting was dead-lettered | Fixed |
+| [BUG-0486](#bug-0486) | 2026-12-02 | pulse | S3 | Every order projection of an international workspace failed in pulse with fx_rate_missing and was retried until dead-lettered | Fixed |
+| [BUG-0487](#bug-0487) | 2026-12-02 | ops | S3 | A merchant's payment providers in ops listed billing's platform credentials, duplicated and able to turn on credentials_configured | Fixed |
+| [BUG-0488](#bug-0488) | 2026-12-02 | payments | S3 | An open payment attempt that the provider no longer knows could never be expired or cancelled | Fixed |
+| [BUG-0489](#bug-0489) | 2026-12-02 | billing | S3 | billing.run_dunning with a dev as_of could only run for every workspace at once | Fixed |
+| [BUG-0490](#bug-0490) | 2026-12-02 | checkout / sales / stock | S2 | International checkout still uses the Bangladesh address and delivery model, and products default to BDT | Open |
+| [BUG-0491](#bug-0491) | 2026-12-02 | payments | S4 | Spurious payments.provider.disconnected while a merchant connects Stripe in simulator mode | Open |
+| [BUG-0492](#bug-0492) | 2026-12-02 | payment kind (simulator) / apps/checkout | S4 | Simulator customer portal link is not served by the checkout app | Open |
+| [BUG-0493](#bug-0493) | 2026-12-02 | payments | S4 | The hourly payments.refresh_connect job warns not_found for workspaces whose simulated Connect account was lost at a restart | Open |
+| [BUG-0494](#bug-0494) | 2026-12-02 | checkout / crm | S4 | Concurrent identical checkout submits log 'contact upsert failed: not_found' | Open |
+| [BUG-0495](#bug-0495) | 2026-12-02 | billing | S4 | Cancelling during a trial does not change the billing banner | Open |
 
-Next free number: **BUG-0432**.
+Next free number: **BUG-0496**.
 
 ---
 
@@ -4915,6 +4979,646 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** Not updated after Genesis was built.
 * **Fix:** Fixed: status sections and a superseding changelog entry.
 * **Links:** module `kb (product)`
+
+### BUG-0432
+
+**Simulator ResolveDispute marks the full capture refunded before checking the outcome** · 2026-12-02 · integrations/payment (simulator) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After a partial refund, a WON dispute came back as status captured with AmountRefunded equal to AmountCaptured. A LOST dispute's chargeback settled as a `refund` settlement line. TestSimulatorAuthCaptureVoidRefundDisputePayout failed with "dispute won: captured".
+* **Root cause:** AmountRefunded = AmountCaptured was assigned unconditionally before the `won` branch. Payout had no notion of dispute losses.
+* **Fix:** Only a lost dispute takes the unrefunded remainder, tracked in simSession.disputeLost. A won dispute restores captured, or partially_refunded if refunds exist. Payout emits a LineDispute line for lost amounts, separate from refunds. Regression test: TestSimulatorDisputeOutcomesAndSettlementLines.
+* **Links:** module `integrations/payment (simulator)`
+
+### BUG-0433
+
+**Wrong fee expectation in the bKash simulator test** · 2026-12-02 · integrations/payment (tests) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestSimulatorBkashMimicsBkash expected a fee of 749 for 1.5 % of 49 900.
+* **Root cause:** money.Percent uses half-even rounding (748.5 rounds to 748), which the simulator documents. The test assumed half-up.
+* **Fix:** Expectation set to 748, with a comment.
+* **Links:** module `integrations/payment (tests)`
+
+### BUG-0434
+
+**bKash wallet refund hardcodes sku "advance"** · 2026-12-02 · integrations/wallet (shared with payment) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Once payments refunds order prepayments through the wrapped client, bKash merchant reports would label them as advance-fee refunds, which misleads reconciliation.
+* **Root cause:** The literal "sku": "advance" in wallet/bkash.go Refund.
+* **Fix:** Added an optional RefundRequest.SKU (default "advance"). The payment adapter passes the idempotency purpose. A wallet test pins the default.
+* **Links:** module `integrations/wallet (shared with payment)`
+
+### BUG-0435
+
+**provider_test.go not gofmt-clean** · 2026-12-02 · integrations/payment (tests) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** gofmt -l listed internal/integrations/payment/provider_test.go.
+* **Root cause:** Left by the interrupted earlier attempt.
+* **Fix:** gofmt -w.
+* **Links:** module `integrations/payment (tests)`
+
+### BUG-0436
+
+**SDK SignupInput lacks the new optional `country` field** · 2026-12-02 · packages/sdk (identity.ts) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The TypeScript signup input cannot pass a country even though the API now accepts one.
+* **Root cause:** The server contract changed in this phase; identity.ts is outside my file ownership.
+* **Fix:** Add `country?: string` (ISO 3166-1 alpha-2, default BD; 400 invalid_country) to SignupInput in packages/sdk/src/modules/identity.ts.
+* **Links:** module `packages/sdk (identity.ts)`
+
+### BUG-0437
+
+**Console sidebar never renders platform-product nav groups** · 2026-12-02 · packages/ui (brand/products.ts) and apps/console shell · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** When payments or billing add nav entries, buildNavGroups drops them: they resolve to product 'platform', which is not in PRODUCT_ORDER. They would show only in the command palette.
+* **Root cause:** PRODUCT_ORDER lists only product families; no module rendered under 'platform' before.
+* **Fix:** The ui/shell owner should add explicit MODULE_PRODUCT entries (payments and billing map to 'platform') and render a parent-family group or Settings area. Latent until the module teams add pages.
+* **Links:** module `packages/ui (brand/products.ts) and apps/console shell`
+
+### BUG-0438
+
+**A workspace suspended for non-payment cannot reach billing to pay** · 2026-12-02 · platform (httpx ModuleGuard / tenancy.Check) + identity (usable()) · **S2** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Once billing suspends a tenant, every /v1 route returns 403 tenant_suspended, platform-tier /v1/billing included, and identity refuses a session for the suspended workspace. The owner cannot open the billing page to pay.
+* **Root cause:** tenancy.Check applies the tenant-status check to platform-tier modules too, and identity's tenantMembership.usable() requires status active.
+* **Fix:** Workaround inside billing: a signed public pay link (/public/v1/billing/pay/{token}) that skips the tenant-status check, included in every dunning and suspension notice and in the banner. The payments sim endpoints already skip the check for billing-owned tokens. Requested from platform/identity: an owner-only, billing-only session or route exemption for suspended tenants.
+* **Links:** module `platform (httpx ModuleGuard / tenancy.Check) + identity (usable())`
+
+### BUG-0439
+
+**RBAC cannot express billing.read for owner/admin/accountant or billing.manage for owner only** · 2026-12-02 · platform/rbac · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** billing.read is auto-granted to viewer, sales, warehouse and marketer through the *.read rule. billing.manage is granted to admin through '*'. GET /v1/identity/roles therefore lists permissions those roles cannot actually use.
+* **Root cause:** rbac.Build has no per-key exceptions to the viewer rule and no admin deny besides identity.owner.*.
+* **Fix:** Billing adds its own role gate in its router, and tests cover it. Requested from platform: add Grants accountant 'billing.read', exempt billing.read from the viewer rule, and add Denies admin 'billing.manage'.
+* **Links:** module `platform/rbac`
+
+### BUG-0440
+
+**Payment port lacks subscription update and un-cancel** · 2026-12-02 · integrations/payment (owner: payments) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Stripe plan changes cannot be prorated by Stripe as ADR-0021 intends, and resume cannot clear cancel_at_period_end through the port.
+* **Root cause:** The Provider interface has no UpdateSubscription (price change with proration_behavior) and CancelSubscription cannot clear cancel_at_period_end.
+* **Fix:** Requested from the payments owner: UpdateSubscription(ctx, UpdateSubscriptionRequest{ID, Price, ProrationBehavior, CancelAtPeriodEnd *bool, IdempotencyKey}) (Subscription, error). Until it exists, billing uses a replacement checkout for plan changes and the portal for resume.
+* **Links:** module `integrations/payment (owner: payments)`
+
+### BUG-0441
+
+**Stripe events without sola_tenant metadata cannot be routed by billing** · 2026-12-02 · billing / integrations/payment · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Billing ignores a Stripe event that lacks the subscription or subscription_details metadata (possible on older API versions) as foreign. State still converges through subscription events and the sync_from_stripe action.
+* **Root cause:** Billing deliberately routes webhooks from the metadata hint plus a customer-id check. It does not do a cross-tenant lookup in the webhook path.
+* **Fix:** Documented. Keep the Stripe endpoint on the pinned API version (2024-06-20), which includes subscription_details.
+* **Links:** module `billing / integrations/payment`
+
+### BUG-0442
+
+**Payment simulator and Stripe adapter disagree on what AmountRefunded means** · 2026-12-02 · integrations/payment (kind; read-only for me) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After a lost dispute the simulator reports AmountRefunded = AmountCaptured (lost dispute included), while Stripe's amount_refunded excludes disputes. A consumer comparing refund amounts would count a chargeback as a refund made outside Sola.
+* **Root cause:** Simulator.ResolveDispute(won=false) adds the lost amount to at.AmountRefunded; the stripe adapter maps charge.amount_refunded only. The port does not define the field.
+* **Fix:** payments works around it: it skips refund matching while an attempt is disputed and subtracts dispute_lost; covered by TestDisputesSettlementsAndStats. Change request to the kind: document AmountRefunded as refunds only and add a separate disputed/lost amount in the simulator.
+* **Links:** module `integrations/payment (kind; read-only for me)`
+
+### BUG-0443
+
+**Platform access log records path segments up to 31 characters verbatim, card-like numbers included** · 2026-12-02 · platform/httpx (RedactPath) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A request such as GET /v1/<module>/x/4111111111111111 to any module logs the card number in the 'http request' access log line (RedactPath only blanks token-like segments of 32+ characters).
+* **Root cause:** Observe logs r.URL.Path through RedactPath, which has no check for card numbers.
+* **Fix:** payments routes now refuse card-like paths and queries and rewrite the URL before the access log reads it (TestCardNumbersAreNeverLogged). The platform should add a card-number check to RedactPath for every module, as ADR-0021 Confirmation asks.
+* **Links:** module `platform/httpx (RedactPath)`
+
+### BUG-0444
+
+**Payments periodic jobs went dead when the server started before migration 0002 was applied** · 2026-12-02 · payments / ops (deployment order) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** payments.expire_attempts, payments.reconcile_pending, payments.sync_settlements and payments.refresh_connect died after 3 attempts with 'function payments.due_tenants does not exist' at 23:50; the next occurrences were rescheduled and run fine.
+* **Root cause:** Another engineer restarted :8080 with the new binary before `sola migrate up` applied payments 0002. This is an ordering issue, not a code defect.
+* **Fix:** Migration now applied; jobs are running. Process note: migrate before restarting. Optionally clear the four dead rows in platform.jobs.
+* **Links:** module `payments / ops (deployment order)`
+
+### BUG-0445
+
+**First seeder version found no prepaid orders** · 2026-12-02 · payments (my own seed.go, found during the live smoke test) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `sola seed` wrote standalone payments.demo history instead of linking it to Dhaka Threads' prepaid orders.
+* **Root cause:** The seeder filtered on PaymentMethod=='bkash', but sales normalises it to prepaid or partial (the provider goes in a separate column).
+* **Fix:** Filter on prepaid (amount = total) and partial (advance = delivery charge, purpose advance_fee), with paid covering the amount; order-linked history gets separate seed ids. Covered by TestSeedTiesHistoryToPrepaidOrders. The stale demo rows were removed from the dev database and it was re-seeded.
+* **Links:** module `payments (my own seed.go, found during the live smoke test)`
+
+### BUG-0446
+
+**Refused/returned/cancelled orders still showed the whole total as due** · 2026-12-02 · sales · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /v1/sales/orders/{id}, the order snapshot (Totals.Due), every sales.order.* event (due_minor) and the checkout status page showed due_minor = total for refused/returned/cancelled orders (reported by the E2E suite); delivered COD orders also showed total−paid until books recorded the COD payment.
+* **Root cause:** Due was always max(total − paid, 0) regardless of outcome.
+* **Fix:** amountDue(status,…): 0 for refused/returned/cancelled, total−paid−cod_collected for delivered, total−paid otherwise; used by finalize, toSnapshot and buildOrderEvent; new refund_due_minor for money owed back. Test TestDueAndRefundDueFollowTheOutcome.
+* **Links:** module `sales`
+
+### BUG-0447
+
+**OrderSnapshot.IsPrepaid derived from Due would mark closed COD orders as prepaid** · 2026-12-02 · sales (contracts/orders.go) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Latent: once Due is 0 for refused/returned orders, IsPrepaid() would return true, and shield (record_outcome) would stop sharing refusals with the network and its seed would treat them as prepaid.
+* **Root cause:** IsPrepaid() = Due.IsZero() && Total.IsPositive().
+* **Fix:** IsPrepaid() = Total > 0 && Paid >= Total; shield seed rebuilds past assessments/parcels from total − paid (dueAtConfirmation).
+* **Links:** module `sales (contracts/orders.go)`
+
+### BUG-0448
+
+**books' echo of online payments would double-count money on sales orders** · 2026-12-02 · sales / books · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Latent with payments: books records each capture/refund as a books payment with order_id and publishes books.payment.recorded; sales' apply_payment would add it a second time next to its own payments.* row (paid = 2× total).
+* **Root cause:** sales dedupes books payments by payment id or method:ref, online payments have no shared reference.
+* **Fix:** books.payment.recorded carries source_module; sales skips source_module=payments and records online money from payments.* only.
+* **Links:** module `sales / books`
+
+### BUG-0449
+
+**Partial refund un-applies the whole payment allocation** · 2026-12-02 · books · **S3** · In progress
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Refunding part of an inbound payment already applied to an invoice (refundTx) un-allocates whole allocations; the remainder stays in customer advances (2310) and the invoice shows its full total due again.
+* **Root cause:** refundTx un-applies newest allocations in full and never re-applies what is left.
+* **Fix:** For payments refunds, books re-applies the remaining unapplied amount to the order's open invoice (reapply) and pays an open credit note first. The generic POST /v1/books/payments/{id}/refund path still has the old behaviour.
+* **Links:** module `books`
+
+### BUG-0450
+
+**Advance 'retain' policy would forfeit full online order prepayments as income** · 2026-12-02 · books · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Latent: with advance_on_refusal/advance_on_cancel = retain, a cancelled/refused order paid online would have the whole price forfeited to 4900 'Forfeited customer advances'.
+* **Root cause:** applyAdvancePolicy forfeits every unapplied customer advance of the order (D-051 was written for advance fees).
+* **Fix:** Payments-sourced prepayments are skipped (kept as a liability until refunded); advance-fee captures (source ref suffix :advance) still follow the policy. Test TestOnlinePrepaymentIsNotForfeited.
+* **Links:** module `books`
+
+### BUG-0451
+
+**Legacy 'pay in advance with bKash/Nagad' choice would never be collected with collect_prepayment off** · 2026-12-02 · checkout / shield · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With shield's collect_prepayment default switched off, a customer choosing the old 'bkash'/'nagad' option gets a 'prepaid' order that nobody asks to pay; the courier then collects COD.
+* **Root cause:** checkout offered every payment_methods wallet as an advance choice regardless of who collects it.
+* **Fix:** Legacy wallet choices only with new checkout setting legacy_wallet_methods (pair with shield collect_prepayment); online bKash/card go through payments.
+* **Links:** module `checkout / shield`
+
+### BUG-0452
+
+**Tenant payment-provider credentials mix in billing's platform (team) credentials** · 2026-12-02 · ops (services/core/internal/modules/ops/payments_billing.go, paymentProviders) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /ops/v1/integrations?tenant_id= returns payment_providers[].credentials with duplicate paths (bkash app_key, app_secret, password twice) plus credentials.bkash.username and stripe.webhook_secret, which are billing's Flow A team credentials. credentials_configured would turn true for a tenant once the team's bKash account is configured, even though the merchant stored nothing.
+* **Root cause:** paymentProviders loops over every module's integrations (`for _, mi := range mods`) and matches kind == payment and the provider name, without limiting to module_id == payments.
+* **Fix:** Backend: only take credentials from the payments module's entry. Worked around in the ops UI by reading the payments module's providers directly (merchantCredentials, unit-tested).
+* **Links:** module `ops (services/core/internal/modules/ops/payments_billing.go, paymentProviders)`
+
+### BUG-0453
+
+**No ops-readable list of a tenant's invoices** · 2026-12-02 · ops / billing (GET /ops/v1/tenants/{id}/billing) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The ops Billing panel cannot list invoices older than the outbox retention (7 days). mark_invoice_paid and void_invoice need an invoice_id that operators otherwise cannot find in ops. The Dhaka Threads seed subscription showed no invoices.
+* **Root cause:** TenantBilling carries only subscription and entitlements, and tenant billing reads need a tenant principal (owner, admin or accountant).
+* **Fix:** The UI folds billing.invoice.* events into an invoice list (labelled as covering about 7 days) and accepts a pasted invoice id. Backend should add the recent invoices to TenantBilling; the UI already prefers an `invoices` array when one is present.
+* **Links:** module `ops / billing (GET /ops/v1/tenants/{id}/billing)`
+
+### BUG-0454
+
+**Status screen called useDocTitle after early returns (hook order changes between renders)** · 2026-12-02 · apps/checkout (checkout/StatusScreen.tsx) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** If the first status fetch failed (network error, so the LoadError early return) and a retry succeeded, the next render called an extra hook, and React can throw 'Rendered more hooks than during the previous render', blanking the tracking page.
+* **Root cause:** useDocTitle was called after the dead-link and load-error early returns (flagged by react-hooks/rules-of-hooks).
+* **Fix:** Moved useDocTitle (computed from status or the submit result) above the early returns. Also replaced Date.now() in render with a mount-time useState.
+* **Links:** module `apps/checkout (checkout/StatusScreen.tsx)`
+
+### BUG-0455
+
+**The plans catalog is edited as one raw JSON textarea (SchemaForm limitation)** · 2026-12-02 · packages/ui SchemaForm (as used by apps/ops SettingsPanel for billing.plans) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** billing settings `plans` (array of objects with `prices` maps per currency and an `entitlements.limits` map) renders as a 5-row JSON textarea. A JSON edit saves and round-trips: verified by save plus reset. But there are no per-field controls, no client-side validation inside the JSON (a negative amount_minor passes), the diff preview shows the whole array before and after, and the server error for /plans/1/prices/BDT/amount_minor is folded onto the Plans field as 'minimum: got -5, want 0' without the plan or currency.
+* **Root cause:** In packages/ui/src/schema-form/SchemaForm.tsx, ArrayField falls back to JsonField for any items schema that is neither primitive nor enum. SchemaNode renders an object structurally only when it has `properties`, so maps (additionalProperties) also fall back to JSON. Deep server error pointers are mapped to the nearest rendered field and lose their sub-path.
+* **Fix:** Not edited (packages/ui is outside my ownership, per the brief). Suggested: an array-of-objects editor with one fieldset per item, a key/value map editor for additionalProperties objects, and keeping the sub-path of deep server errors in the message.
+* **Links:** module `packages/ui SchemaForm (as used by apps/ops SettingsPanel for billing.plans)`
+
+### BUG-0456
+
+**Cash-on-delivery fallback not offered while a payment attempt is open** · 2026-12-02 · checkout (services/core/internal/modules/checkout/online.go fillOnline) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** On pay_online, payment.cod_available is false, even though POST /public/v1/checkout/orders/{token}/cod accepts an awaiting order (it cancels the open attempt). A shopper who decides not to pay online has to cancel on the provider page or wait for the attempt to expire (30 min) before the fallback appears.
+* **Root cause:** CODAvailable = retryable && offersCOD(), and retryable is false while the attempt is open.
+* **Fix:** Backend could expose cod_available = offersCOD() while awaiting. The UI shows the button whenever the flag is true, so it would light up with no UI change.
+* **Links:** module `checkout (services/core/internal/modules/checkout/online.go fillOnline)`
+
+### BUG-0457
+
+**Old lint errors in apps/checkout** · 2026-12-02 · apps/checkout (play/Confetti.tsx, play/Wheel.tsx, play/ScratchCard.tsx, try/model-viewer.d.ts, checkout/CheckoutForm.tsx:85) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `npm run lint` (max-warnings 0) fails on 7 react-hooks/purity, refs and set-state-in-effect errors plus 2 unused-disable warnings in code this change does not touch.
+* **Root cause:** Older code written before the stricter react-hooks rules.
+* **Fix:** Not changed, to keep this change scoped to payments. The two errors in StatusScreen, which I touched, are fixed.
+* **Links:** module `apps/checkout (play/Confetti.tsx, play/Wheel.tsx, play/ScratchCard.tsx, try/model-viewer.d.ts, checkout/CheckoutForm.tsx:85)`
+
+### BUG-0458
+
+**Bengali dates show AM/PM instead of সকাল/দুপুর/বিকেল/রাত** · 2026-12-02 · apps/checkout (lib/lang.ts fmtFor via @sola/ui formatDateTime) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Bengali pages read '৮:০৮ PM', against brand guidelines §10.5.
+* **Root cause:** formatDateTime with locale bn-BD and a 12-hour clock prints the Latin day period.
+* **Fix:** Not changed here.
+* **Links:** module `apps/checkout (lib/lang.ts fmtFor via @sola/ui formatDateTime)`
+
+### BUG-0459
+
+**Console sidebar drops nav items of platform-family modules** · 2026-12-02 · console shell (nav.ts buildNavGroups) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Modules whose product is 'platform' (payments, billing) never appear in the sidebar; only the command palette lists them.
+* **Root cause:** buildNavGroups iterates PRODUCT_ORDER, which has no 'platform' entry, so those modules are skipped.
+* **Fix:** Added platformNavEntries() and render it in the sidebar footer, with a test in nav.test.ts.
+* **Links:** module `console shell (nav.ts buildNavGroups)`
+
+### BUG-0460
+
+**Console topbar overflows at 375 px** · 2026-12-02 · console shell (ConsoleLayout / TenantSwitcher) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** On a 375 px screen the page scrolls sideways by about 11 px and the account avatar is cut off on every page.
+* **Root cause:** The Menu root wrapping the workspace switcher is an inline-flex item that cannot shrink, so the truncation on the switcher button never applies.
+* **Fix:** Wrapped TenantSwitcher in a shrinkable container (min-w-0, children max-w-full) in ConsoleLayout.
+* **Links:** module `console shell (ConsoleLayout / TenantSwitcher)`
+
+### BUG-0461
+
+**Billing banner message dates in UTC and shows the plan code** · 2026-12-02 · billing (server, banner message) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An AU workspace sees 'You are trying growth until 15 Dec 2026' while the trial ends on 16 Dec in Sydney.
+* **Root cause:** The banner message formats trial_end in UTC rather than the issuer or workspace time zone, and interpolates the plan code instead of the plan name.
+* **Fix:** Console builds dated sentences itself (workaround). Server fix (format in the workspace zone, use plan_name) is for the billing owner.
+* **Links:** module `billing (server, banner message)`
+
+### BUG-0462
+
+**Server keeps 'trial' banner and status after a Stripe subscription exists** · 2026-12-02 · billing (server, subscription view) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After Stripe Checkout during a trial, the subscription stays 'trialing' with banner state 'trial' and nothing says a card subscription exists, so clients keep prompting to choose a plan.
+* **Root cause:** The view does not expose provider_subscription_id or a 'subscribed' flag for provider_managed trials.
+* **Fix:** Console infers it from next_invoice (isCardSubscribed). Suggested server fix: expose a has_provider_subscription boolean or a banner state for 'trial, card on file'.
+* **Links:** module `billing (server, subscription view)`
+
+### BUG-0463
+
+**Simulator Stripe onboarding session reports amount currency BDT for an AU workspace** · 2026-12-02 · payments / payment simulator (sim session view) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /public/v1/payments/sim/{token} for an AU workspace's Connect onboarding returns amount {minor: 0, currency: 'BDT'}.
+* **Root cause:** The onboarding sim session defaults the currency to BDT instead of the workspace currency.
+* **Fix:** Use the workspace currency (or omit the amount) for onboarding sessions; for the payments / integration owner.
+* **Links:** module `payments / payment simulator (sim session view)`
+
+### BUG-0464
+
+**Return and onboarding URLs point to :5173 and :5175 with no live app in this environment** · 2026-12-02 · billing and payments settings (dev defaults) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** connect_return_url and console_billing_url default to http://localhost:5173, and simulator pages are at http://localhost:5175/pay/sim/..., but nothing listens on those ports here. Browser walks on other ports must complete simulator sessions through the API.
+* **Root cause:** Dev defaults assume the Vite dev servers are running.
+* **Fix:** None needed in code. I completed the simulator sessions with POST /public/v1/payments/sim/{token}/complete and opened the console return URL by hand.
+* **Links:** module `billing and payments settings (dev defaults)`
+
+### BUG-0465
+
+**Home page hardcodes Dhaka and BDT for international workspaces** · 2026-12-02 · console HomePage (not my ownership) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The AU workspace home shows 'Dhaka', a Bengali date line and ৳ amounts.
+* **Root cause:** HomePage formats with fixed Asia/Dhaka, BDT and Bengali instead of tenant.timezone / currency / pack.
+* **Fix:** For the home page owner: use tenant.timezone, tenant.currency and the pack.
+* **Links:** module `console HomePage (not my ownership)`
+
+### BUG-0466
+
+**Design system Money has no symbol for AUD** · 2026-12-02 · packages/ui format (not my ownership) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** AUD prices render as 'AUD 59' while USD renders '$12'.
+* **Root cause:** The SYMBOL map in lib/format.ts lacks AUD (A$) and other international pack currencies.
+* **Fix:** For the UI owner: add currency symbols for the currencies the international pack sells in.
+* **Links:** module `packages/ui format (not my ownership)`
+
+### BUG-0467
+
+**Repo-wide lint fails in apps/checkout** · 2026-12-02 · apps/checkout (not my ownership) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** npx eslint --max-warnings=0 packages apps reports 10 problems (8 errors), in CheckoutForm.tsx, play/Confetti.tsx, ScratchCard.tsx, Wheel.tsx and try/model-viewer.d.ts.
+* **Root cause:** Pre-existing or in-progress work by the checkout engineer.
+* **Fix:** Checkout owner to fix before commit.
+* **Links:** module `apps/checkout (not my ownership)`
+
+### BUG-0468
+
+**Approved bKash invoice payments are never executed with the real adapter (Flow A Bangladesh broken outside the simulator)** · 2026-12-02 · billing · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A Bangladeshi merchant approves the bKash payment for a subscription or renewal invoice, but the invoice stays open and the subscription does not activate. bKash then auto-reverses the payment that was never executed, and dunning goes on until the workspace is suspended. The return page shows result=pending.
+* **Root cause:** `verifyInvoicePayment` only called Capture (bKash execute) when the pulled attempt was `authorised`. The real adapter (wallet `bkashStatus`) maps bKash's Initiated / Authorized to `requires_action`, so it never reports `authorised`; only the simulator did. The callback's approval hint (NextStepCapture or `status=success`) was ignored.
+* **Fix:** `verifyInvoicePayment(..., approved bool)` now executes an open attempt when `approved` is true, or when the attempt is authorised. If the provider refuses, billing pulls again and goes by the pulled state. The approved flag is wired from `invoiceEvent` (`ev.NextStep`), `bkashHint`, and `returnFrom` (bKash's `paymentID` plus `status=success`). Tests in billing `review_bkash_test.go` cover the callback, the return link and a forged success hint, each against a bKash-like provider.
+* **Links:** module `billing`
+
+### BUG-0469
+
+**Stripe payouts that are pending, in transit, failed or cancelled are published as settlements, and books moves the money into the bank** · 2026-12-02 · payments + books · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** On the first settlement sync, every payout Stripe lists (including in-transit, failed and cancelled ones) emits `payments.settlement.recorded`. Books then posts Dr bank / Cr gateway clearing for money that has not arrived, or never will. The bank balance is overstated and clearing is understated, with no reversal ever posted.
+* **Root cause:** `recordSettlement` published on first insert whatever the payout status was, and later syncs only updated the status. `ListSettlements` does not filter by status, and books `settlementRecorded` ignored status. `lastSettlementAt` also let an older payout that was still pending fall out of the sync window.
+* **Fix:** `upsertSettlement` now returns the previous status. `recordSettlement` inserts lines on first sight but publishes only when the payout becomes paid (once). `lastSettlementAt` starts the window at the oldest pending or in-transit payout. Books ignores settlement events that are not paid. Tests: payments `TestReviewOnlyPaidPayoutsAreSettlements` (in-transit, failed, cancelled, a newer payout paid first, idempotent re-sync) and books `TestReviewOnlyPaidSettlementsReachTheBank`.
+* **Links:** module `payments + books`
+
+### BUG-0470
+
+**A redelivered webhook whose first processing failed or was cut off is dropped as a duplicate** · 2026-12-02 · payments · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** When processing a verified event fails with an internal error, the handler answers 500 so the provider retries. The retry gets 200 `duplicate` and is never processed. The same happens to an event whose processing was cut off by a restart (its row stays `received`). For a Stripe `charge.dispute.*` event the dispute is lost for good: the raw body is not stored, so the replay action cannot rebuild it, and books and sales never see the chargeback.
+* **Root cause:** `ingest` treated any existing `(provider, event_id)` row as a duplicate regardless of its status.
+* **Fix:** On a conflict, `reclaimWebhookEvent` takes over the existing row if its status is `failed`, or `received` and untouched for 2 minutes or more, then processes the event again. `processed_at` marks the claim so a concurrent copy is still a duplicate. Tests: `TestReviewRedeliveryOfAFailedWebhookIsProcessed` and `TestReviewRedeliveryOfAnInterruptedWebhookIsProcessedButNotAnInFlightOne`.
+* **Links:** module `payments`
+
+### BUG-0471
+
+**Money captured for an invoice that was closed meanwhile is silently dropped** · 2026-12-02 · billing · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Between the pull and execute in `verifyInvoicePayment` and `applyInvoicePaid`, the invoice can be voided (the owner picks another plan in a second tab, which voids it as superseded; or it expires) or paid by another attempt. The bKash payment is then captured into the team's account with no record in billing: no payment_ref, no audit entry, no notice.
+* **Root cause:** `applyInvoicePaid` returned nil for any invoice that was no longer open.
+* **Fix:** If the invoice is closed and the provider payment reference is new, `unappliedPayment` stores it on a voided invoice's `payment_ref`, logs an error, adds an owner notice `payment_unapplied` (deduplicated per reference) and an audit entry `billing.payment.unapplied`. The subscription is not changed. Test: `TestReviewACaptureForAVoidedInvoiceIsRecordedNotDropped`, which reproduces the race with a provider whose Capture runs a second checkout first.
+* **Links:** module `billing`
+
+### BUG-0472
+
+**Verified provider webhooks are refused (403) for suspended workspaces or a disabled payments module** · 2026-12-02 · payments (hooks) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For a workspace that billing has suspended, or that has payments disabled after an entitlement downgrade, `/hooks/payments/stripe` and `/bkash` answer 403 (`tenant_suspended` / `module_disabled`). Stripe retries for about 3 days and then stops. Captures are recovered by the reconcile job, but disputes and refunds made outside Sola on paid attempts are lost. ADR-0021 says verified webhooks keep persisting.
+* **Root cause:** The hook handlers call `httpx.CheckModuleFor`, which applies the full module guard (tenant status and enablement), not only the kill switch.
+* **Fix:** Not changed, because this is platform semantics shared with other modules' hooks. Recommendation: in the payments hooks, refuse only on module_killed (503) and persist and process verified events whatever the tenant's status or module enablement, since money already moved.
+* **Links:** module `payments (hooks)`
+
+### BUG-0473
+
+**A paid provider record with zero amounts is recorded as a full capture** · 2026-12-02 · payments / integrations/payment · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A Stripe Checkout Session with `payment_status=no_payment_required` and `amount_total=0`, or a bKash query that omits the amount, gets past the mismatch check (which skips `Amount=0`) and is recorded with `captured = attempt amount`.
+* **Root cause:** The amount check in `transition` is skipped when the remote amount is 0, and the captured amount then falls back to `a.Amount`.
+* **Fix:** Not changed: nothing reaches it today, because Sola never enables discounts or promotion codes and the bKash query always returns an amount. Hardening to do: treat a paid status with no positive amount as `amount_mismatch`.
+* **Links:** module `payments / integrations/payment`
+
+### BUG-0474
+
+**The Stripe plan mirror prefers subscription metadata over the price actually charged** · 2026-12-02 · billing · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** If the Stripe customer portal is ever set up to allow plan switching, the subscription's price changes but `metadata.sola_plan` stays the same, so the workspace keeps the old plan's entitlements at the new price.
+* **Root cause:** `planOf` reads `ps.Metadata["sola_plan"]` before `ps.Price.Code`.
+* **Fix:** Not changed. Keep plan switching off in the portal (ops runbook), or make `planOf` prefer the price code.
+* **Links:** module `billing`
+
+### BUG-0475
+
+**payments and billing tenant tables have no foreign key to platform.tenants** · 2026-12-02 · payments, billing (also play and try, pre-existing) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Convention C3 requires tenant_id to reference platform.tenants(id). On a migrated database the 7 payments tables and 5 tenant-scoped billing tables declare no such FK, and neither do play or try.
+* **Root cause:** The module migrations declare tenant_id uuid NOT NULL with forced RLS but omit the REFERENCES clause.
+* **Fix:** Documented in data-model.md §3.1 as a deviation. A forward migration per module adding the FK is recommended; tenants are archived, never deleted, so no orphan can arise today.
+* **Links:** module `payments, billing (also play and try, pre-existing)`
+
+### BUG-0476
+
+**payments.* event payloads use money.Amount objects instead of _minor pairs** · 2026-12-02 · payments (contracts/payments.go) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Event convention §2.4 says money is `<name>_minor` plus `currency`; payments events carry {minor, currency} objects. billing events follow the convention, so the two new modules disagree.
+* **Root cause:** The payments port reuses money.Amount directly as the event payload type.
+* **Fix:** Recorded as an exception in event-catalog.md §3.14 and the ADR note. Either migrate the payloads (event version 2) or declare the exception in the contract.
+* **Links:** module `payments (contracts/payments.go)`
+
+### BUG-0477
+
+**In-flight payments finishing while a provider kill flag is off is not tested** · 2026-12-02 · payments · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** ADR-0021 Confirmation says started attempts still finish through verified webhooks when payments.provider.<name>.enabled is false. The code does this by design (the client builder ignores enablement and the hooks are not stopped by the flag), but no test asserts it; only the 503 for new payments is tested.
+* **Root cause:** TestRailsFollowTheCountryPack covers CreatePayment under the flag only.
+* **Fix:** Add a test that opens an attempt, turns the flag off, then delivers the signed webhook and expects a capture. ADR status marks this item 'mostly proven'.
+* **Links:** module `payments`
+
+### BUG-0478
+
+**billing.subscription.updated and billing.invoice.voided published but never asserted by a test** · 2026-12-02 · billing · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Both events are in Manifest.Publishes and published from lifecycle, sweep and actions code, but no test checks them, so their payloads are not binding under D-054.
+* **Root cause:** The billing tests count started, past_due, suspended, reactivated, cancelled, invoice issued and paid, and payment failed events only.
+* **Fix:** Marked implemented† in the event catalog. Add assertions in the plan-change and void tests.
+* **Links:** module `billing`
+
+### BUG-0479
+
+**SOLA_LINK_SECRET rotation invalidates payment and billing links with no overlap** · 2026-12-02 · payments, billing (security.md) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** security.md promises kid-based rotation, but payment return tokens, invoice pay links and simulator keys derive from one secret, so changing it kills every outstanding link.
+* **Root cause:** tokenSigner derives its keys from a single secret with no previous-key support.
+* **Fix:** Documented in the runbook and security.md; recommended a kid/previous-key overlap before live rails open.
+* **Links:** module `payments, billing (security.md)`
+
+### BUG-0480
+
+**Ledger invariants for online payments are tested as scenarios, not as a randomised property test** · 2026-12-02 · books · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** ADR-0021 Confirmation asks for a property test over any sequence of capture, partial refund, chargeback and settlement events. The existing tests cover captures, a refund against a credit note, lost and won chargebacks and a payout with duplicate deliveries, and assert clearing nets to zero, but no generator exists.
+* **Root cause:** Scenario tests were written; the generator was not.
+* **Fix:** Reported in the ADR status as 'proven as scenarios'; a randomised sequence test is still owed (same position as Genesis G4).
+* **Links:** module `books`
+
+### BUG-0481
+
+**ADR-0021 'ops can override per tenant' is not implemented as a pack override** · 2026-12-02 · payments, ops · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The ADR says a tenant can only enable providers its pack offers and that ops can override per tenant. In the code the pack alone decides availability; an operator who writes providers_enabled for an unoffered provider gets no usable provider, and nothing overrides the pack. Per-tenant enablement and kill flags do exist.
+* **Root cause:** The code treats the pack as data, not a setting.
+* **Fix:** Recorded in the ADR implementation status. Changing a tenant's rail means changing its country; decide whether a real override is wanted.
+* **Links:** module `payments, ops`
+
+### BUG-0482
+
+**Stale or missing cross-references in module documents** · 2026-12-02 · kb/architecture/modules (payments.md, billing.md, README.md) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** payments.md §7 and billing.md §7 say the event catalog has no section for their events; the catalog now has §3.14 and §3.15. modules/README.md's module index lacks payments and billing, and play.md's second diagram does not parse.
+* **Root cause:** The module docs were written before the catalog and index were reconciled; the play.md diagram predates the checks.
+* **Fix:** Not edited because module documents belong to their owners. Update the two sentences, add two index rows, and replace the `;` in play.md §3.3 with a comma.
+* **Links:** module `kb/architecture/modules (payments.md, billing.md, README.md)`
+
+### BUG-0483
+
+**No CI pipeline exists although ADR confirmations rely on 'runs in CI'** · 2026-12-02 · repository (process) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** There is no .github or other CI configuration in the repository; several Confirmation items and the kb-lint plan assume one.
+* **Root cause:** Only Make targets exist.
+* **Fix:** ADR status states 'runs in make test'. A pipeline is still needed before any live rail opens.
+* **Links:** module `repository (process)`
+
+### BUG-0484
+
+**KB index drifted from the files and one table row had broken pipes** · 2026-12-02 · kb (README.md, security.md) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** kb/README.md claimed to list every file but omitted runbooks/e2e.md; security.md §4.2 had a row with unescaped pipes in backticks that split the table into five columns.
+* **Root cause:** Edits after the Genesis check were not re-validated.
+* **Fix:** Added e2e.md to the index (69 files now) and replaced the pipe characters in the security.md rows; re-ran link, mermaid and table checks.
+* **Links:** module `kb (README.md, security.md)`
+
+### BUG-0485
+
+**An international workspace's books company was set up in BDT/BD, so every AUD posting was dead-lettered** · 2026-12-02 · books · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestPaymentsInternational: the AU workspace's card capture never reached books. The log showed books__online_payments dead-lettered payments.payment.captured with 'multi_currency_disabled'. GET /v1/books/company for an AU workspace showed base_currency BDT and country BD, and the trial balance was in BDT.
+* **Root cause:** Books provisions the default company lazily on first use, with the settings default base_currency 'BDT' and a hard-coded Country 'BD'. The currency-aware path, onCompanyCreated with identity.company.created, never runs because identity does not publish that event at signup.
+* **Fix:** provision() now calls workspaceDefaults(). It takes the workspace's currency and country from contracts.Workspace, unless an operator set base_currency (tenant or global layer) or the company event named a currency; without identity it falls back to BD/BDT. Regression test: TestCompanyFollowsTheWorkspaceCurrency, covering AU→AUD with a capture posting to 1156, operator override wins, event currency wins, and BD stays BDT. Covered end to end by TestPaymentsInternational (Dr 1156 / Cr 2310 in AUD, trial balance balanced). Existing AU workspaces created earlier keep their BDT company.
+* **Links:** module `books`
+
+### BUG-0486
+
+**Every order projection of an international workspace failed in pulse with fx_rate_missing and was retried until dead-lettered** · 2026-12-02 · pulse · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** pulse__project_order retried each AUD order event ('no AUD→BDT rate in the pulse fx_rates setting') until it was dead-lettered, so there were no economics for AU orders.
+* **Root cause:** reporting_currency defaults to BDT for every workspace, so AUD orders need an AUD→BDT rate that nobody configures.
+* **Fix:** loadSettings now uses the workspace's currency (contracts.Workspace, cached 10 minutes per process) when no operator set reporting_currency. Regression test: TestReportingCurrencyFollowsTheWorkspace (AUD order economics in AUD; an operator's USD still wins).
+* **Links:** module `pulse`
+
+### BUG-0487
+
+**A merchant's payment providers in ops listed billing's platform credentials, duplicated and able to turn on credentials_configured** · 2026-12-02 · ops · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /ops/v1/integrations?tenant_id=<demo> listed credentials.bkash.app_key, app_secret and password twice, plus username, under the merchant's bKash, and billing's stripe.webhook_secret under the merchant's Stripe. As soon as the SOLA team's own bKash account was configured in billing (global layer), the merchant's bKash would show credentials_configured=true even though the merchant had stored nothing.
+* **Root cause:** paymentProviders() merged the payment.* providers of every module's integrations. billing also declares payment.bkash and payment.stripe, with the platform account's secrets.
+* **Fix:** Only the payments module's integrations count, and paths are de-duplicated. Regression test: TestOpsPaymentProvidersShowOnlyTheMerchantsCredentials. Also asserted in the e2e scenario TestPaymentsOps/providers_and_health.
+* **Links:** module `ops`
+
+### BUG-0488
+
+**An open payment attempt that the provider no longer knows could never be expired or cancelled** · 2026-12-02 · payments · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After a sola-core restart, the ops action payments.expire_attempts answered 404 'payment simpay_… not found' for the whole tenant. Pre-restart attempts would stay requires_action forever, the 1-minute expire job would fail on them every run, and health would show overdue_attempts and go degraded. In live mode the same happens for a bKash payment that was never created or has been purged.
+* **Root cause:** closeOpen() pulls first for providers without void (bKash), to make sure no money moved, and returned any Retrieve error, including the deterministic not_found.
+* **Fix:** A not_found from Retrieve now closes the attempt, since nothing can be captured on a payment the provider does not know, and logs a warning. Outages and other errors still keep the attempt open. Regression test: TestExpireClosesAttemptsTheProviderDoesNotKnow (outage keeps it open; not_found expires it, with one payments.payment.expired event).
+* **Links:** module `payments`
+
+### BUG-0489
+
+**billing.run_dunning with a dev as_of could only run for every workspace at once** · 2026-12-02 · billing · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Rehearsing one workspace's dunning with as_of = period end + 14 days would also renew, dun and suspend the demo tenant (its paid growth period ends around the same date) and every other workspace on a shared dev or staging stack.
+* **Root cause:** The action is global-scope and had no way to filter by workspace.
+* **Fix:** Added optional input tenant_id, which limits the candidates to that workspace (passed through context, so runDunning's signature is unchanged). Regression test: TestRunDunningForOneWorkspace (a scoped run suspends only the target, an unknown workspace gives an empty report, a malformed id is rejected, unscoped behaviour is unchanged). Used by TestBillingBkash.
+* **Links:** module `billing`
+
+### BUG-0490
+
+**International checkout still uses the Bangladesh address and delivery model, and products default to BDT** · 2026-12-02 · checkout / sales / stock · **S2** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For an AU workspace, the public checkout lists Bangladeshi districts, and a district is required. BD zone delivery charges apply in the order currency: an AU order of 2 x AUD 45 totals AUD 160 including AUD 70.00 'inside Dhaka' delivery. A product created without a currency is BDT, so that AU merchant's order and card payment are in BDT.
+* **Root cause:** The address/district list, delivery zones and the stock default currency are BD-pack defaults. The INTL country pack (new this phase) defines payment rails but no address or delivery model.
+* **Fix:** Not fixed; it needs a product decision on the INTL address and delivery model. Recommendation: per-pack delivery and address defaults, and stock and sales defaulting currency to the workspace currency. The e2e works around it by creating AUD products explicitly.
+* **Links:** module `checkout / sales / stock`
+
+### BUG-0491
+
+**Spurious payments.provider.disconnected while a merchant connects Stripe in simulator mode** · 2026-12-02 · payments · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For one AU workspace the events are connected (enable creates an active simulated account), then disconnected (connect replaces it with a pending Express account), then connected again after onboarding.
+* **Root cause:** In simulator mode, enabling Stripe creates an active placeholder provider_accounts row. Connecting then moves it from active to pending, which accountTransition publishes as a disconnect.
+* **Fix:** Not fixed. Suggestion: do not mark the simulated Stripe rail active (or do not publish) until a connected account exists.
+* **Links:** module `payments`
+
+### BUG-0492
+
+**Simulator customer portal link is not served by the checkout app** · 2026-12-02 · payment kind (simulator) / apps/checkout · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** POST /v1/billing/portal in simulator mode returns http://localhost:5175/pay/sim/portal/<customer>?return_url=…. apps/checkout only routes the single-segment /pay/sim/:token, so 'Manage billing' leads to a not-found page.
+* **Root cause:** Simulator.CustomerPortal builds a two-segment URL that the TEST page route does not cover.
+* **Fix:** Not fixed (apps/** is out of my scope). Either add a portal TEST page route or give the simulator a single-segment portal URL.
+* **Links:** module `payment kind (simulator) / apps/checkout`
+
+### BUG-0493
+
+**The hourly payments.refresh_connect job warns not_found for workspaces whose simulated Connect account was lost at a restart** · 2026-12-02 · payments · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'payments: periodic job failed for a tenant job=connect code=not_found' every hour after a sola-core restart in simulator mode.
+* **Root cause:** The simulator keeps connected accounts in memory, so after a restart RefreshStripe's pull returns not_found and the job only logs it.
+* **Fix:** Not fixed. Consider treating not_found as account removed (disconnected) or skipping it in simulator mode.
+* **Links:** module `payments`
+
+### BUG-0494
+
+**Concurrent identical checkout submits log 'contact upsert failed: not_found'** · 2026-12-02 · checkout / crm · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Each TestInventoryConcurrency run logs 5 warnings 'checkout: contact upsert failed; the order keeps the customer snapshot only (not_found)'. This already happened in the Genesis e2e runs of Dec 1, 20:54.
+* **Root cause:** Probably crm upsertByPhone losing a race with a concurrent submit transaction that later rolls back, so the re-read after ON CONFLICT finds nothing. The affected submits are duplicates (replays of the same link), so no order loses its contact.
+* **Fix:** Not fixed; this predates the payments phase. Suggest retrying the insert when the re-read finds nothing.
+* **Links:** module `checkout / crm`
+
+### BUG-0495
+
+**Cancelling during a trial does not change the billing banner** · 2026-12-02 · billing · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After POST /v1/billing/subscription/cancel during a trial (cancel_at_period_end=true), the banner still reads 'You are trying <plan> until <date>' and does not say the trial will then end.
+* **Root cause:** bannerFor ignores cancel_at_period_end for trialing subscriptions.
+* **Fix:** Not fixed (cosmetic).
+* **Links:** module `billing`
 
 ---
 

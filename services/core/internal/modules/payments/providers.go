@@ -1,0 +1,289 @@
+package payments
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/sola/core/internal/platform/ports"
+)
+
+// Rails (ADR-0021 §3): the tenant's country pack decides which providers exist for it; a provider can take a
+// new payment only when it is (a) offered by the pack, (b) enabled in the tenant's settings and not killed by
+// its flag, and (c) ready: bKash merchant credentials complete / the Stripe connected account can take charges,
+// or the platform runs in simulator mode. Existing attempts always finish (webhooks, pulls, refunds) whatever
+// the enablement, because the money already moved or may still move.
+
+// methodsOf are the checkout methods each provider serves (countrypack.Method*).
+var methodsOf = map[string][]string{
+	countrypack.ProviderBkash:  {countrypack.MethodBkash},
+	countrypack.ProviderStripe: {countrypack.MethodCard},
+}
+
+// profile returns the tenant's workspace profile (country pack) through identity's port.
+func (s *service) profile(ctx context.Context, tenantID uuid.UUID) (contracts.WorkspaceProfile, error) {
+	ws, err := ports.Get[contracts.Workspace](s.d.Ports)
+	if err != nil {
+		return contracts.WorkspaceProfile{}, apperr.Unavailable("workspace_unavailable", "the workspace profile is not available")
+	}
+	return ws.Profile(ctx, tenantID)
+}
+
+// railState is one provider for one tenant.
+type railState struct {
+	contracts.PaymentProviderStatus
+	Killed  bool
+	Account *ProviderAccount
+	cfg     Settings
+}
+
+func (r railState) usable() bool { return r.Available && r.Enabled && r.Ready }
+
+// gate returns the typed error that keeps a new payment from using this provider (nil = usable).
+func (r railState) gate(pack countrypack.Pack) error {
+	switch {
+	case !r.Available:
+		return providerUnavailable(r.Name, pack)
+	case r.Killed:
+		return apperr.From(errProviderDisabled).WithMessage("payment provider %s is switched off by operations", r.Name).
+			WithMeta("provider", r.Name).WithMeta("reason", reasonKilled)
+	case !r.Enabled:
+		return apperr.From(errProviderDisabled).WithMessage("payment provider %s is not enabled for this workspace", r.Name).
+			WithMeta("provider", r.Name).WithMeta("reason", reasonDisabled)
+	case !r.Ready:
+		return apperr.From(errProviderNotReady).WithMessage("payment provider %s is not set up yet (%s)", r.Name, r.Reason).
+			WithMeta("provider", r.Name).WithMeta("reason", r.Reason)
+	}
+	return nil
+}
+
+// liveAllowed reports whether live money is allowed for the tenant (flag payments.live_mode; ADR-0021 gate).
+func (s *service) liveAllowed(ctx context.Context, tenantID uuid.UUID) bool {
+	return s.d.Flags.Enabled(ctx, tenantID, FlagLiveMode)
+}
+
+// modeOf is the mode a provider runs in for the tenant.
+func (s *service) modeOf(name string, cfg Settings) string {
+	if s.d.Integr.Simulated() {
+		return contracts.PaymentModeSimulator
+	}
+	switch name {
+	case countrypack.ProviderBkash:
+		if strings.EqualFold(cfg.Credentials.Bkash.Mode, contracts.PaymentModeLive) {
+			return contracts.PaymentModeLive
+		}
+	case countrypack.ProviderStripe:
+		if strings.EqualFold(cfg.Stripe.Mode, contracts.PaymentModeLive) {
+			return contracts.PaymentModeLive
+		}
+	}
+	return contracts.PaymentModeTest
+}
+
+// railStates computes every known provider for the tenant (pack default first, then other pack providers,
+// then providers the pack does not offer).
+func (s *service) railStates(ctx context.Context, tenantID uuid.UUID) ([]railState, contracts.WorkspaceProfile, error) {
+	prof, err := s.profile(ctx, tenantID)
+	if err != nil {
+		return nil, prof, err
+	}
+	cfg, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return nil, prof, err
+	}
+	var accounts map[string]ProviderAccount
+	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		accounts, err = listAccounts(ctx, tx)
+		return err
+	}); err != nil {
+		return nil, prof, err
+	}
+	names := slices.Clone(prof.Pack.CheckoutPaymentProviders)
+	for _, n := range knownProviders() {
+		if !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	out := make([]railState, 0, len(names))
+	for _, n := range names {
+		var acct *ProviderAccount
+		if a, ok := accounts[n]; ok {
+			acct = &a
+		}
+		out = append(out, s.railState(ctx, tenantID, n, cfg, prof, acct))
+	}
+	return out, prof, nil
+}
+
+func (s *service) railState(ctx context.Context, tenantID uuid.UUID, name string, cfg Settings, prof contracts.WorkspaceProfile, acct *ProviderAccount) railState {
+	r := railState{PaymentProviderStatus: contracts.PaymentProviderStatus{Name: name, Available: prof.Pack.OffersProvider(name),
+		Default: name == prof.Pack.DefaultCheckoutProvider(), Mode: s.modeOf(name, cfg), Methods: slices.Clone(methodsOf[name])},
+		Account: acct, cfg: cfg}
+	if r.Methods == nil {
+		r.Methods = []string{}
+	}
+	r.Killed = !s.d.Flags.Enabled(ctx, tenantID, providerFlag(name))
+	enabled := slices.Contains(cfg.ProvidersEnabled, name)
+	r.Enabled = enabled && !r.Killed
+	r.Ready, r.Reason = s.readiness(ctx, tenantID, name, cfg, acct)
+	switch { // the first reason that blocks a new payment
+	case !r.Available:
+		r.Reason = reasonNotInPack
+	case r.Killed:
+		r.Reason = reasonKilled
+	case !enabled:
+		r.Reason = reasonDisabled
+	}
+	return r
+}
+
+// readiness says whether the provider could take a charge for the tenant right now (ignoring enablement).
+func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string, cfg Settings, acct *ProviderAccount) (bool, string) {
+	if acct != nil && acct.ExternalAccountID != "" && acct.Status == acctDisabled {
+		return false, reasonDisconnected // the merchant disconnected its connected account (also in simulator mode)
+	}
+	if s.d.Integr.Simulated() {
+		return true, ""
+	}
+	live := s.modeOf(name, cfg) == contracts.PaymentModeLive
+	switch name {
+	case countrypack.ProviderBkash:
+		if !cfg.Credentials.Bkash.Complete() {
+			return false, reasonCredsMissing
+		}
+	case countrypack.ProviderStripe:
+		if !cfg.Stripe.Configured() {
+			return false, reasonPlatformMiss
+		}
+		if acct == nil || acct.ExternalAccountID == "" {
+			return false, reasonOnboarding
+		}
+		if !acct.ChargesEnabled {
+			return false, reasonOnboarding
+		}
+	default:
+		return false, reasonCredsMissing
+	}
+	if live && !s.liveAllowed(ctx, tenantID) {
+		return false, reasonLiveGated
+	}
+	return true, ""
+}
+
+// client builds the payment adapter for the tenant's provider (simulator in simulator mode). It does not check
+// enablement: existing attempts must be able to finish. Stripe calls carry the tenant's connected account
+// (Stripe-Account: direct charges, the merchant is the merchant of record).
+func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, cfg Settings, acct *ProviderAccount) (payment.Provider, error) {
+	if s.d.Integr.Simulated() {
+		return s.d.Integr.Payment(name, nil)
+	}
+	live := s.modeOf(name, cfg) == contracts.PaymentModeLive && s.liveAllowed(ctx, tenantID)
+	creds := map[string]string{}
+	switch name {
+	case countrypack.ProviderBkash:
+		b := cfg.Credentials.Bkash
+		creds = map[string]string{payment.CredAppKey: b.AppKey, payment.CredAppSecret: b.AppSecret, payment.CredUsername: b.Username,
+			payment.CredPassword: b.Password, payment.CredMode: orDefault(strings.ToLower(b.Mode), contracts.PaymentModeTest)}
+		if b.BaseURL != "" {
+			creds[payment.CredBaseURL] = b.BaseURL
+		}
+	case countrypack.ProviderStripe:
+		creds = s.stripeCreds(cfg.Stripe)
+		if acct != nil && acct.ExternalAccountID != "" {
+			creds[payment.CredAccountID] = acct.ExternalAccountID
+		}
+	default:
+		return nil, apperr.NotFound("payment provider", name)
+	}
+	if live {
+		creds[payment.CredLiveEnabled] = "true"
+	}
+	return s.d.Integr.Payment(name, creds)
+}
+
+func (s *service) stripeCreds(p StripePlatform) map[string]string {
+	creds := map[string]string{payment.CredSecretKey: p.SecretKey, payment.CredWebhookSecret: p.ConnectWebhookSecret}
+	if p.APIVersion != "" {
+		creds[payment.CredAPIVersion] = p.APIVersion
+	}
+	if p.BaseURL != "" {
+		creds[payment.CredBaseURL] = p.BaseURL
+	}
+	return creds
+}
+
+// platformStripeClient is the team's platform Stripe account without a connected account: Connect onboarding
+// and Connect webhook verification. liveTenant decides the live gate (uuid.Nil = global flag only).
+func (s *service) platformStripeClient(ctx context.Context, p StripePlatform, liveTenant uuid.UUID) (payment.Provider, error) {
+	if s.d.Integr.Simulated() {
+		return s.d.Integr.Payment(countrypack.ProviderStripe, nil)
+	}
+	if !p.Configured() {
+		return nil, apperr.Unavailable("platform_not_configured", "the platform Stripe account is not configured (ops: payments settings, global layer)")
+	}
+	creds := s.stripeCreds(p)
+	if strings.EqualFold(p.Mode, contracts.PaymentModeLive) && s.d.Flags.Enabled(ctx, liveTenant, FlagLiveMode) {
+		creds[payment.CredLiveEnabled] = "true"
+	}
+	return s.d.Integr.Payment(countrypack.ProviderStripe, creds)
+}
+
+// clientFor builds the adapter for an existing attempt's provider.
+func (s *service) clientFor(ctx context.Context, tenantID uuid.UUID, provider string) (payment.Provider, error) {
+	cfg, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	var acct *ProviderAccount
+	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		a, ok, err := getAccount(ctx, tx, provider, false)
+		if ok {
+			acct = &a
+		}
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	return s.client(ctx, tenantID, provider, cfg, acct)
+}
+
+// ListProviders implements contracts.Payments.
+func (s *service) ListProviders(ctx context.Context, tenantID uuid.UUID) ([]contracts.PaymentProviderStatus, error) {
+	states, _, err := s.railStates(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contracts.PaymentProviderStatus, len(states))
+	for i, r := range states {
+		out[i] = r.PaymentProviderStatus
+	}
+	return out, nil
+}
+
+// providerViews is the merchant's providers page.
+func (s *service) providerViews(ctx context.Context, tenantID uuid.UUID) ([]ProviderView, error) {
+	states, _, err := s.railStates(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ProviderView, 0, len(states))
+	for _, r := range states {
+		v := ProviderView{PaymentProviderStatus: r.PaymentProviderStatus, Killed: r.Killed, Account: r.Account,
+			Test: r.Mode != contracts.PaymentModeLive}
+		if r.Available {
+			if c, err := s.client(ctx, tenantID, r.Name, r.cfg, r.Account); err == nil {
+				caps := c.Capabilities()
+				v.Capabilities = &caps
+			}
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}

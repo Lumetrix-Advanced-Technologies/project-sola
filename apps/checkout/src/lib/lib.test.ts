@@ -4,6 +4,7 @@ import checkoutEn from '../checkout/copy.en'
 import { STATUS_COPY } from '../checkout/statusCopy'
 import { FALLBACK_COPY } from '../components/Fallbacks'
 import { PLAY_COPY } from '../play/copy'
+import { SIM_COPY } from '../sim/copy'
 import { centreAngle, segmentAt, slicePath, targetRotation, wrapLabel } from '../play/wheel'
 import { TRY_COPY } from '../try/copy'
 import { accessibleFill, contrastRatio, labelOn, luminance, parseHex } from './contrast'
@@ -93,6 +94,7 @@ describe('copy parity', () => {
     ['fallbacks', FALLBACK_COPY],
     ['try', TRY_COPY],
     ['play', PLAY_COPY],
+    ['simulator', SIM_COPY],
   ] as const)('%s', (_n, copy) => {
     expect(keys(copy.bn)).toEqual(keys(copy.en))
   })

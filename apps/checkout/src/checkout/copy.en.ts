@@ -38,6 +38,14 @@ const en = {
   payment: 'How would you like to pay?',
   codText: 'Pay the rider in cash when your parcel arrives.',
   advanceText: 'After you place the order, this page shows how to pay.',
+  /** Online choices: paid now on the provider's own page; the order is confirmed once the payment is in. */
+  onlineText: {
+    bkash: 'Pay now in the bKash app or page. Your order is confirmed as soon as it is paid.',
+    card: 'Pay now by Visa or Mastercard on a secure card page. The shop never sees your card number.',
+    other: 'Pay now on the payment page. Your order is confirmed as soon as it is paid.',
+  } as Record<string, string>,
+  testMode: 'Test',
+  testModeHint: 'Test payment: no real money moves.',
 
   voucher: 'Voucher code',
   haveVoucher: 'Have a voucher code?',
@@ -56,11 +64,14 @@ const en = {
   discount: 'Discount',
   total: 'Total',
   payOnDelivery: 'You pay on delivery',
+  payNowNote: 'You pay this now, on the next page',
   updating: 'Updating the total',
   taxIncluded: 'Prices include VAT.',
 
   ctaPlace: 'Place order',
   placing: 'Placing your order',
+  ctaPay: 'Continue to payment',
+  placingPay: 'Saving your order',
   protectedBy: 'Orders protected by',
   fixErrors: (n: string) => (n === '1' ? 'One detail needs your attention.' : `${n} details need your attention.`),
 
@@ -89,6 +100,8 @@ const en = {
     order_phone_missing: 'The shop needs to add your phone number to this order first. Ask them in the chat.',
     currency_mismatch: 'These items cannot be ordered together. Ask the shop for a new link.',
     orders_unavailable: 'The shop cannot take orders right now. Try again in a few minutes.',
+    payments_unavailable: 'Paying online is not possible right now. Choose cash on delivery, or try again in a few minutes.',
+    provider_disabled: 'Paying online is not possible right now. Choose cash on delivery, or try again in a few minutes.',
   } as Record<string, string>,
   voucherErr: {
     voucher_not_for_this_customer: 'That code belongs to another customer.',

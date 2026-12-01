@@ -7,9 +7,11 @@ import { useDocTitle } from './lib/hooks'
 import { useLang } from './lib/lang'
 import { parseRoute, usePathname } from './lib/route'
 
-// try (model-viewer + three.js) and play are separate chunks: a checkout visit never downloads them.
+// try (model-viewer + three.js), play and the payment simulator's TEST page are separate chunks: a checkout visit
+// never downloads them.
 const TryRoute = lazy(() => import('./try/TryRoute'))
 const PlayRoute = lazy(() => import('./play/PlayRoute'))
+const SimRoute = lazy(() => import('./sim/SimRoute'))
 
 export function App() {
   const [lang, setLang] = useLang()
@@ -25,6 +27,13 @@ export function App() {
         }
       >
         <CheckoutRoute token={route.token} lang={lang} onLang={setLang} />
+      </Suspense>
+    )
+  }
+  if (route.name === 'sim') {
+    return (
+      <Suspense fallback={<div className="min-h-dvh" aria-busy="true" />}>
+        <SimRoute token={route.token} lang={lang} onLang={setLang} />
       </Suspense>
     )
   }

@@ -4,6 +4,7 @@
 //
 //	p, err := d.Integr.Courier("steadfast", creds)   // creds from the owning module's settings
 //	sim, _ := courier.AsSimulator(p)                // tests: inspect the simulator
+//	pay, err := d.Integr.Payment(pack.DefaultCheckoutProvider(), creds) // kind payment (ADR-0021)
 //
 // Mode (SOLA_INTEGRATIONS_MODE):
 //   - "simulator" (default): every name resolves to that kind's simulator
@@ -14,14 +15,25 @@
 //     integration_not_configured. Owner teams add live adapters as new files
 //     in their kind package that call <kind>.Register(name, factory) in init().
 //
+// Payment simulators (kind payment, ADR-0021) additionally render their hosted page at
+// <PublicBaseURL>/pay/sim/<token> (the checkout app's TEST page) and deliver signed webhooks to
+// POST <SelfURL>/hooks/<owner>/simulator (sola-core itself), or to the deliverer set with SetPaymentDeliverer
+// (tests: in-process). Without either, deliveries are only recorded (payment.Simulator.Deliveries).
+//
 // Credentials are never logged; use ikit.Config.Masked for display.
 package integrations
 
 import (
+	"bytes"
+	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"regexp"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -30,6 +42,7 @@ import (
 	"github.com/patihash/sola/core/internal/integrations/channel"
 	"github.com/patihash/sola/core/internal/integrations/courier"
 	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/sola/core/internal/integrations/payment"
 	"github.com/patihash/sola/core/internal/integrations/telephony"
 	"github.com/patihash/sola/core/internal/integrations/wallet"
 	"github.com/patihash/sola/core/internal/platform/clock"
@@ -44,6 +57,7 @@ const (
 	KindChannel   = "channel"
 	KindAds       = "ads"
 	KindBrain     = "brain"
+	KindPayment   = "payment" // ADR-0021: bKash, Stripe (wallets and cards; both money flows)
 )
 
 // Credentials are provider secrets (from the owning module's tenant settings).
@@ -55,9 +69,14 @@ type Options struct {
 	BrainURL      string // "" = local heuristics only
 	BrainTimeout  time.Duration
 	WebhookSecret string // signs simulator webhooks (dev); defaults to the link secret
-	Clock         clock.Clock
-	Log           *slog.Logger
-	HTTP          *http.Client
+	// PublicBaseURL is SOLA_PUBLIC_BASE_URL: payment simulators' hosted TEST pages live under it.
+	PublicBaseURL string
+	// SelfURL is sola-core's own base URL (e.g. http://127.0.0.1:8080): payment simulators POST their signed
+	// webhooks to <SelfURL>/hooks/<owner>/simulator. "" = record only (unless SetPaymentDeliverer is used).
+	SelfURL string
+	Clock   clock.Clock
+	Log     *slog.Logger
+	HTTP    *http.Client
 }
 
 // Hub resolves adapters.
@@ -65,8 +84,9 @@ type Hub struct {
 	opts  Options
 	brain brain.Client
 
-	mu   sync.Mutex
-	sims map[string]any // "kind/name" -> simulator instance
+	mu         sync.Mutex
+	sims       map[string]any    // "kind/name" -> simulator instance
+	payDeliver payment.Deliverer // SetPaymentDeliverer override (nil = default)
 }
 
 // NewHub builds a hub from options.
@@ -88,7 +108,22 @@ func NewHub(opts Options) *Hub {
 
 // FromConfig builds a hub from sola-core configuration.
 func FromConfig(cfg config.Config, clk clock.Clock, log *slog.Logger) *Hub {
-	return NewHub(Options{Mode: cfg.IntegrationsMode, BrainURL: cfg.BrainURL, WebhookSecret: cfg.LinkSecret, Clock: clk, Log: log})
+	return NewHub(Options{Mode: cfg.IntegrationsMode, BrainURL: cfg.BrainURL, WebhookSecret: cfg.LinkSecret,
+		PublicBaseURL: cfg.PublicBaseURL, SelfURL: SelfURL(cfg.HTTPAddr), Clock: clk, Log: log})
+}
+
+// SelfURL turns a listen address (SOLA_HTTP_ADDR: ":8080", "0.0.0.0:8080", "[::]:8080", "core:8080") into the
+// loopback base URL sola-core reaches itself on ("" when addr is empty or malformed).
+func SelfURL(addr string) string {
+	host, port, err := net.SplitHostPort(strings.TrimSpace(addr))
+	if err != nil || port == "" {
+		return ""
+	}
+	switch host {
+	case "", "0.0.0.0", "::":
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // Mode returns simulator | live.
@@ -179,6 +214,87 @@ func (h *Hub) Ads(name string, creds Credentials) (ads.Provider, error) {
 	})
 }
 
+// Payment resolves a payment-provider adapter (bkash, stripe, ...; kind payment, ADR-0021). Callers pick the
+// name from the tenant's country pack and degrade on Capabilities, never on the name. Credentials come from the
+// owning module's settings: merchant credentials (payments, Flow B) or the team's platform credentials
+// (billing, Flow A).
+//
+// In simulator mode every name resolves to one cached payment.Simulator per name that mimics that provider's
+// capabilities (bkash: confirm-required, unsigned hints; stripe: recurring, connected accounts) and never
+// constructs a live client; use payment.AsSimulator to drive it (Complete, Renew, Dispute, Payout).
+func (h *Hub) Payment(name string, creds Credentials) (payment.Provider, error) {
+	if name == "" {
+		name = ikit.SimulatorName
+	}
+	if !h.Simulated() {
+		return resolve(h, KindPayment, name, creds, func(n string) (func(ikit.Config) (payment.Provider, error), bool) {
+			f, ok := payment.Lookup(n)
+			return f, ok
+		})
+	}
+	key := KindPayment + "/" + name
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s, ok := h.sims[key]; ok {
+		return s.(payment.Provider), nil
+	}
+	sim := payment.NewSimulator(h.cfg(name, nil), payment.SimOptions{PublicBaseURL: h.opts.PublicBaseURL, Deliver: h.paymentDeliverer()})
+	h.sims[key] = sim
+	return sim, nil
+}
+
+// SetPaymentDeliverer makes every payment simulator (existing and future) deliver its webhooks through d
+// (tests: dispatch into the router in-process). nil restores the default (POST to SelfURL, or record only).
+func (h *Hub) SetPaymentDeliverer(d payment.Deliverer) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.payDeliver = d
+	eff := h.paymentDeliverer()
+	for k, s := range h.sims {
+		if strings.HasPrefix(k, KindPayment+"/") {
+			s.(*payment.Simulator).SetDeliverer(eff)
+		}
+	}
+}
+
+// paymentDeliverer is the effective deliverer (caller holds h.mu).
+func (h *Hub) paymentDeliverer() payment.Deliverer {
+	if h.payDeliver != nil {
+		return h.payDeliver
+	}
+	if h.opts.SelfURL != "" {
+		return httpDeliverer(h.opts.HTTP, strings.TrimRight(h.opts.SelfURL, "/"))
+	}
+	return nil
+}
+
+var hookOwnerRe = regexp.MustCompile(`^[a-z][a-z0-9]{1,30}$`) // a module id
+
+// httpDeliverer posts a simulator webhook to <base>/hooks/<owner>/simulator (delivery is synchronous: callers
+// of Simulator.Complete / Renew must not hold a database transaction the hook handler needs).
+func httpDeliverer(client *http.Client, base string) payment.Deliverer {
+	return func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
+		if !hookOwnerRe.MatchString(owner) {
+			return fmt.Errorf("payment simulator: invalid webhook owner %q", owner)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/hooks/"+owner+"/simulator", bytes.NewReader(body))
+		if err != nil {
+			return err
+		}
+		req.Header = hdr.Clone()
+		resp, err := client.Do(req)
+		if err != nil {
+			return ikit.Unavailable("payment simulator delivery", err)
+		}
+		defer resp.Body.Close()
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		if resp.StatusCode >= 300 {
+			return fmt.Errorf("payment simulator delivery: POST /hooks/%s/simulator: HTTP %d", owner, resp.StatusCode)
+		}
+		return nil
+	}
+}
+
 // Brain returns the sola-brain client (HTTP with local heuristic fallback).
 func (h *Hub) Brain() brain.Client { return h.brain }
 
@@ -200,6 +316,7 @@ func (h *Hub) Kinds() []KindInfo {
 		{Kind: KindTelephony, Owner: "shield", Adapters: telephony.Names()},
 		{Kind: KindChannel, Owner: "closer", Adapters: channel.Names()},
 		{Kind: KindAds, Owner: "pulse", Adapters: ads.Names()},
+		{Kind: KindPayment, Owner: "payments", Adapters: payment.Names()},
 		{Kind: KindBrain, Owner: "closer", Adapters: []string{"http", "heuristic"}},
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Kind < out[j].Kind })

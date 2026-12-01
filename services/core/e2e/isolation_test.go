@@ -27,6 +27,8 @@ func TestTenantIsolation(t *testing.T) {
 		"/v1/closer/conversations?sandbox=true", "/v1/live/sessions", "/v1/live/claims", "/v1/play/campaigns", "/v1/play/vouchers",
 		"/v1/play/plays", "/v1/shield/assessments", "/v1/shield/shipments", "/v1/shield/voice-calls", "/v1/shield/advance-payments",
 		"/v1/pulse/orders", "/v1/try/assets", "/v1/identity/users", "/v1/identity/api-keys",
+		"/v1/payments/attempts", "/v1/payments/webhook-events", "/v1/payments/settlements", "/v1/payments/disputes",
+		"/v1/billing/invoices", "/v1/billing/notifications",
 	}
 	for _, path := range lists {
 		sep := "?"
@@ -103,6 +105,18 @@ func TestTenantIsolation(t *testing.T) {
 		r := b.Owner.Get(t, path)
 		Check(t, r, r.Status == 404, "TENANT LEAK: %s of the demo tenant answers %d to the new workspace", path, r.Status)
 	}
+	// online payments (ADR-0021): a demo attempt is invisible and cannot be refunded or synced; no payment link on a
+	// demo order
+	if att := e.Owner.Get(t, "/v1/payments/attempts?limit=1").Expect(t, 200).J.Get("data.0"); att.Exists() {
+		aid := att.Get("id").Str()
+		Check(t, nil, b.Owner.Get(t, "/v1/payments/attempts/"+aid).Status == 404, "TENANT LEAK: the demo tenant's payment attempt is readable")
+		rf := b.Owner.Post(t, "/v1/payments/attempts/"+aid+"/refund", map[string]any{"reason": "cross-tenant"})
+		Check(t, rf, rf.Status == 404, "TENANT LEAK: a refund on the demo tenant's payment answered %d", rf.Status)
+		sy := b.Owner.Post(t, "/v1/payments/attempts/"+aid+"/sync", nil)
+		Check(t, sy, sy.Status == 404, "TENANT LEAK: a sync of the demo tenant's payment answered %d", sy.Status)
+	}
+	pl := b.Owner.Post(t, "/v1/payments/attempts", map[string]any{"ref_id": order.Get("id").Str(), "return_url": "https://shop.e2e.sola.test/x"})
+	Check(t, pl, pl.Status >= 400 && pl.Status < 500, "TENANT LEAK: a payment link was opened on the demo tenant's order (%d)", pl.Status)
 	sv := b.Owner.Get(t, "/v1/shield/orders/"+order.Get("id").Str())
 	Check(t, sv, sv.Status == 404 || !sv.J.Get("assessment.id").Exists(), "TENANT LEAK: shield shows the demo tenant's assessment")
 

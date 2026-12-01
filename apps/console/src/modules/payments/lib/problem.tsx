@@ -1,0 +1,110 @@
+import type { ReactNode } from 'react'
+import { CircleX, RotateCw, WifiOff } from 'lucide-react'
+import { ProblemError } from '@sola/sdk'
+import { Button, cn } from '@sola/ui'
+
+/** Problem codes of the payments and billing APIs, in words the merchant can act on. */
+export const PROBLEM_TEXT: Record<string, string> = {
+  // payments
+  provider_unavailable: 'This payment provider is not offered in your country.',
+  provider_disabled: 'This payment provider is switched off right now. Payments already started still finish.',
+  provider_not_ready: 'This payment provider is not set up yet.',
+  refund_exceeds_captured: 'That is more than is left to refund on this payment.',
+  payment_not_refundable: 'This payment cannot be refunded (nothing was paid, or it is already refunded).',
+  refund_in_progress: 'A refund for this payment is still being processed. Wait for it to finish, then try again.',
+  refunds_disabled: 'Refunds are paused by the Sola operations team. Try again later.',
+  amount_mismatch: 'The amount does not match the order. Reload the order and try again.',
+  nothing_due: 'Nothing is left to pay on this order.',
+  idempotency_key_reused: 'This request was already sent with different details. Close the dialog and start again.',
+  card_data_rejected: 'Card numbers cannot be typed into Sola. Remove the number and try again.',
+  setting_operator_only: 'Only the Sola operations team can change this setting.',
+  setting_global_only: 'Only the Sola operations team can change this setting.',
+  // billing
+  subscription_unpaid: 'Pay the open invoice first, then change the plan.',
+  nothing_to_cancel: 'There is no paid plan to cancel.',
+  subscription_ended: 'This subscription has ended. Choose a plan to start again.',
+  invoice_not_open: 'This invoice is no longer open.',
+  plan_not_available: 'This plan is not sold in your billing currency.',
+  portal_not_available: 'The card portal is not available for this workspace yet.',
+  recurring_not_supported: 'Automatic renewal is not available on this payment method.',
+  invoice_collected_by_provider: 'Stripe collects this invoice automatically. Update your card in the Stripe portal.',
+  billing_settings_invalid: 'Billing is being reconfigured by the Sola team. Nothing was charged. Try again later.',
+  tenant_suspended: 'This workspace is suspended for non-payment. Pay the open invoice to reactivate it.',
+}
+
+/** Plain sentence for a problem+json error. */
+export function problemMessage(error: unknown): string {
+  if (error instanceof ProblemError) {
+    if (error.isNetwork) return 'Could not reach Sola. Check the connection, then try again.'
+    if (PROBLEM_TEXT[error.code]) return PROBLEM_TEXT[error.code]!
+    if (error.status === 503 && error.code === 'module_killed') return 'This area is paused by the Sola operations team. Nothing is lost; try again later.'
+    if (error.status === 403) return 'Your role cannot do this. Ask the workspace owner for access.'
+    if (error.status === 404) return 'This record does not exist in this workspace.'
+    if (error.status >= 500) return 'Sola is not answering right now. Try again in a minute.'
+    return error.detail || error.title
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
+/** Field-error lookup for forms: exact dotted path first, then by prefix. */
+export function fieldError(error: unknown, ...fields: string[]): string | undefined {
+  if (!(error instanceof ProblemError)) return undefined
+  const map = error.fieldErrors()
+  for (const f of fields) if (map[f]) return sentence(map[f])
+  for (const f of fields) {
+    const k = Object.keys(map).find((key) => key.startsWith(`${f}.`) || key.startsWith(`${f}[`))
+    if (k) return sentence(map[k])
+  }
+  return undefined
+}
+
+function sentence(s: string | undefined): string | undefined {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s
+}
+
+/** Inline error block: the plain sentence, the HTTP status and code (quoted to support) and a retry. */
+export function ProblemNotice({
+  error,
+  title,
+  onRetry,
+  className,
+  compact,
+}: {
+  error: unknown
+  title?: ReactNode
+  onRetry?: () => void
+  className?: string
+  compact?: boolean
+}) {
+  const p = error instanceof ProblemError ? error : null
+  const Icon = p?.isNetwork ? WifiOff : CircleX
+  const message = problemMessage(error)
+  const fields = p?.errors.filter((e) => e.field && e.field !== '$') ?? []
+  return (
+    <div role="alert" className={cn('flex gap-3 rounded-lg border border-down/25 bg-down/6 text-sm', compact ? 'px-3 py-2' : 'px-4 py-3', className)}>
+      <Icon className="mt-0.5 size-4 shrink-0 text-down" aria-hidden="true" />
+      <div className="min-w-0 flex-1">
+        <p className="font-medium text-fg">{title ?? message}</p>
+        {title ? <p className="mt-0.5 text-fg-muted">{message}</p> : null}
+        {fields.length ? (
+          <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-fg-muted">
+            {fields.map((f) => (
+              <li key={f.field + f.code}>{f.message}</li>
+            ))}
+          </ul>
+        ) : null}
+        {p && !compact ? (
+          <p className="mt-1 text-xs text-fg-subtle">
+            {p.status ? `HTTP ${p.status}` : 'No response'}
+            {p.code ? `, ${p.code}` : ''}
+          </p>
+        ) : null}
+      </div>
+      {onRetry ? (
+        <Button size="sm" variant="ghost" icon={<RotateCw />} onClick={onRetry} className="-my-0.5 shrink-0">
+          Retry
+        </Button>
+      ) : null}
+    </div>
+  )
+}

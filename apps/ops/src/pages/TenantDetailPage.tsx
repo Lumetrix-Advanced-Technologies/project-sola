@@ -39,6 +39,8 @@ import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QuerySt
 import { NO_PERMISSION, useAccessReason, useCan } from '../lib/access'
 import { count } from '../lib/format'
 import { TenantStatusBadge, jobStatusLabel } from '../lib/status'
+import { BillingPanel } from './tenant/BillingPanel'
+import { PaymentProvidersCard } from './tenant/PaymentProvidersCard'
 
 const PLANS = ['trial', 'demo', 'starter', 'growth', 'scale', 'enterprise', 'internal']
 
@@ -231,6 +233,8 @@ function TenantBody({ t }: { t: TenantDetail }) {
             </div>
           </section>
 
+          <BillingPanel t={t} />
+
           <section aria-labelledby="act-h" className="grid gap-4 md:grid-cols-2">
             <Card>
               <CardHeader title="Events by source" description="Last 24 hours." />
@@ -267,6 +271,7 @@ function TenantBody({ t }: { t: TenantDetail }) {
               </ul>
             </Card>
           ) : null}
+          <PaymentProvidersCard t={t} />
           <Card>
             <CardHeader title="Overrides" description="Where this tenant differs from the platform defaults." />
             <CardBody className="flex flex-col gap-4">
@@ -429,7 +434,7 @@ function EditTenantDialog({ open, tenant, onClose, onSave }: { open: boolean; te
         <Field label="Business name" error={fe.name} className="sm:col-span-2">
           <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
         </Field>
-        <Field label="Plan" error={fe.plan}>
+        <Field label="Plan label" error={fe.plan} help="Only the label. To change what the workspace pays and gets, use Set plan under Billing.">
           <Select value={form.plan} onChange={(e) => setForm((f) => ({ ...f, plan: e.target.value }))} options={[...new Set([...PLANS, tenant.plan])].map((p) => ({ value: p, label: p[0]?.toUpperCase() + p.slice(1) }))} />
         </Field>
         <Field label="Locale" error={fe.locale}>

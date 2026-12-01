@@ -14,7 +14,7 @@ breadth (finance, inventory, sales, CRM) and beats it on AI, social commerce, ri
 
 | Brand product | Colour | Technical module id(s) | Scope |
 |---|---|---|---|
-| **sola** (parent / platform) | ink `#1C1917`, dot `#F26B0F` | `identity`, `ops` | tenants, companies, users, RBAC, API keys, control plane |
+| **sola** (parent / platform) | ink `#1C1917`, dot `#F26B0F` | `identity`, `ops`, `payments`, `billing` | tenants, companies, users, RBAC, API keys, control plane; shopper → merchant online payments (`payments`, Flow B) and merchant → Sola subscriptions (`billing`, Flow A), [ADR-0021](../adr/0021-payment-providers.md) |
 | **sola books** | teal `#0E8C7E` | `books` | double-entry ledger, chart of accounts, journals, taxes/VAT, invoices, credit notes, payments, FX, reports |
 | **sola stock** | olive `#4D7C0F` | `stock` | catalog (incl. seasonal/event pricing), warehouses, locations, stock moves, reservations, lots/serials, reorder rules, purchase orders |
 | **sola closer** | orange `#F26B0F` | `crm`, `sales`, `closer`, `checkout` | contacts/pipeline (CRM), quote→order→invoice (sales), AI sales agent + omnichannel inbox (closer), mobile checkout pages (checkout) |
@@ -23,6 +23,12 @@ breadth (finance, inventory, sales, CRM) and beats it on AI, social commerce, ri
 | **sola pulse** | magenta `#BE185D` | `pulse` | ad attribution (Meta), net realized profit, KPIs |
 | **sola try** | violet `#6E56CF` | `try` | WebAR try-on assets, 3D/360 viewers |
 | **sola play** | gold `#CA8A04` | `play` | in-chat gamification: spin-the-wheel, scratch cards, vouchers |
+
+Payment features are named by function inside the parent family, never as a product (no "Sola Pay" or other
+payments-led naming, `kb/brand/brand-guidelines.md` §2.4): `payments` and `billing` carry `Product: "platform"`
+(ADR-0021). Payment rails follow the tenant's **country pack** (`internal/platform/countrypack`, ADR-0019):
+Bangladesh = bKash (cash on delivery stays the checkout default; no cards for Bangladeshi shoppers at launch),
+every other country = international processors, Stripe first (Stripe-hosted Checkout only, SAQ A).
 
 Brand base tokens: cream background `#FBF8F2`, ink `#1C1917`, muted text `#57534E`, hairline `#E5E2DC`.
 Typeface: **Poppins** (wordmark + UI headings), body may use Poppins or Inter. Wordmark: lowercase `sola`
@@ -39,7 +45,7 @@ lighter weight (see `brand/source/sola-brand-family.png`).
 │  ├─ cmd/sola-core/      HTTP API + workers (single binary, role via flags)
 │  ├─ cmd/sola/           CLI: migrate | seed | modules | outbox | jobs
 │  ├─ internal/platform/  config, db, httpx, auth, tenancy, events, outbox, jobs, settings, flags,
-│  │                      audit, money, ids, clock, telemetry, module (registry), testkit
+│  │                      audit, money, ids, clock, telemetry, module (registry), countrypack, testkit
 │  ├─ internal/contracts/ cross-module port interfaces + shared DTOs (§7)
 │  ├─ internal/integrations/<kind>/  provider interfaces + adapters + simulators (§8)
 │  └─ internal/modules/<id>/          one directory per module (§4)
@@ -152,6 +158,20 @@ type Deps struct {
 }
 ```
 
+Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021):
+
+| Tier | Modules |
+|---|---|
+| `platform` (always on, exempt from tenant enablement) | `identity`, `ops`, `billing` |
+| `core` | `books`, `stock`, `crm`, `sales`, `payments` |
+| `suite` | `closer`, `checkout`, `shield`, `live`, `pulse` |
+| `extension` | `try`, `play` |
+
+`payments` (core, Flow B: attempts, refunds, settlements, disputes, `/hooks/payments/{provider}`) and `billing`
+(platform, Flow A: plans, subscriptions, platform invoices, dunning, entitlements, `/hooks/billing/{provider}`) were
+added by [ADR-0021](../adr/0021-payment-providers.md); both depend on `identity` and reach tenant data only through
+`contracts.Workspace`.
+
 Rules:
 1. A module **never imports another module's package**. Cross-module calls go through `internal/contracts`
    interfaces resolved from `Deps.Ports`, or through events. Modules provide their ports in `Init`.
@@ -219,6 +239,9 @@ Interfaces + DTOs (names are binding; methods may be extended, not renamed):
 | `contracts.Risk` | shield | `Assess(AssessInput) (Assessment, error)` |
 | `contracts.Links` | checkout | `IssueOrderLink(LinkInput) (url string, token string, err)` |
 | `contracts.Messenger` | closer | `SendToContact(contactID, channel, Message)` (for other modules to message customers) |
+| `contracts.Workspace` | identity | `Profile(tenantID) (WorkspaceProfile{TenantID, Name, Slug, Country, Currency, Timezone, Locale, Plan, Status, Pack countrypack.Pack}, error)`, `Owners(tenantID) ([]WorkspaceUser{ID, Name, Email}, error)` — tenant profile and its country pack, so modules never read `platform.tenants` (ADR-0019, ADR-0021) |
+| `contracts.Payments` | payments | `ListProviders(tenantID) ([]PaymentProviderStatus{Name, Available, Enabled, Ready, Default, Mode, Methods, Reason}, error)`, `CreatePayment(tenantID, PaymentRequest{Purpose, RefType, RefID, Amount, Description, Customer, ReturnURL, CancelURL, Provider, IdempotencyKey}) (PaymentAttempt{ID, Status, Provider, NextAction, ExpiresAt, …}, error)`, `GetAttempt(tenantID, attemptID)`, `Refund(tenantID, attemptID, amount, reason) (PaymentRefund, error)`; typed errors `ErrProviderUnavailable`, `ErrProviderDisabled` (503), `ErrAmountMismatch`, … — Flow B (ADR-0021) |
+| `contracts.Billing` | billing | `Subscription(tenantID) (SubscriptionSummary{Plan, Status, Rail, Collection, Currency, Amount, Interval, CurrentPeriodEnd, TrialEnd, PastDueSince, LegalIssuer, …}, error)`, `Entitlements(tenantID) (Entitlements{Plan, Status, Modules, Limits}, error)` — Flow A (ADR-0021) |
 
 All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments.
 `contracts` also hosts shared value types (`OrderStatus`, `Channel`, `Line`, `NormalizePhone`, `Address`).
@@ -241,9 +264,13 @@ memory or `platform`-agnostic tables owned by the consuming module), and live ad
 | `channel` | messenger, instagram, whatsapp (Cloud API) | `VerifySignature`, `ParseWebhook`, `Send`, `PrivateReply(commentID)` |
 | `ads` | meta marketing API | `Spend(adAccount, from, to)` per campaign/ad |
 | `brain` | sola-brain HTTP | `Understand`, `Reply`, `Embed`, `VoiceScript` (+ local heuristic fallback) |
+| `payment` (owner `payments`; `billing` also uses it) | bkash (wraps the `wallet` kind's tokenized-checkout client), stripe (raw HTTPS: Checkout Sessions, Billing, Connect Express) | `CreatePayment` → `Attempt{NextAction{redirect\|none, URL}}`, `Retrieve` (pull-to-verify), `Capture`, `Void`, `Refund`, `ParseWebhook` (signature verified **before** parsing; bKash callbacks are unsigned hints, D-057), `ListSettlements`; Flow A `CreateCustomer`, `CreateSubscriptionCheckout`, `RetrieveSubscription`, `CancelSubscription`, `CustomerPortal`; `Capabilities{AuthCapture, Recurring, ThreeDS, RefundPartial, Currencies, …}`; idempotency keys `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`; Connect onboarding via `payment.AsAccounts` ([ADR-0021](../adr/0021-payment-providers.md)) |
 
 `integrations.Hub` selects simulator vs live per `SOLA_INTEGRATIONS_MODE` and per-tenant module settings.
-Credentials are never logged; ops shows them masked.
+Credentials are never logged; ops shows them masked. Payment simulators (one per provider name, mimicking its
+capabilities) host a TEST page at `<SOLA_PUBLIC_BASE_URL>/pay/sim/<token>` and deliver webhooks signed with a key
+derived from `SOLA_LINK_SECRET` to `POST /hooks/<owner>/simulator`. Live payment credentials are refused unless
+`live_enabled` is set, which happens only after the ADR-0021 counsel items and sandbox run for that rail are closed.
 
 ## 9. sola-brain API (Python, port 8090)
 

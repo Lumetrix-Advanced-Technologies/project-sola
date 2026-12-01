@@ -112,8 +112,35 @@ type OrderSnapshot struct {
 	Version         int         `json:"version"` // optimistic locking
 }
 
-// IsPrepaid reports whether nothing is due on delivery.
-func (o OrderSnapshot) IsPrepaid() bool { return o.Totals.Due.IsZero() && o.Totals.Total.IsPositive() }
+// IsPrepaid reports whether the customer paid the whole order before delivery (money held covers the total).
+// It reads Paid, not Due: since 2026-12-01 Due is also zero for orders that will never be collected (refused,
+// returned, cancelled) and for delivered COD orders, none of which were prepaid.
+func (o OrderSnapshot) IsPrepaid() bool {
+	return o.Totals.Total.IsPositive() && o.Totals.Paid.Minor >= o.Totals.Total.Minor
+}
+
+// Order payment kinds (Orders.RecordPayment; sales.order_payments.kind).
+const (
+	OrderPaymentPrepaid = "prepaid" // the order prepaid before dispatch (online prepayment, staff-recorded prepayment)
+	OrderPaymentAdvance = "advance" // an advance (delivery) fee on a COD order
+	OrderPaymentPayment = "payment" // other money received (books payment recorded against the order)
+	OrderPaymentRefund  = "refund"  // money paid back to the customer (subtracted from Paid)
+)
+
+// OrderPayment is money received for (or paid back on) an order (Orders.RecordPayment; added 2026-12-01 by sales
+// for online payments, ADR-0021).
+type OrderPayment struct {
+	// DedupeKey makes recording idempotent: a key is recorded once per tenant. Online payments use
+	// "payments:<attempt id>" (capture), "payments:refund:<refund id>" and "payments:dispute:<dispute id>" — the
+	// keys sales' own payments.* consumers use, so a caller recording a capture first and the consumer later
+	// (or the other way round) count it once.
+	DedupeKey  string       `json:"dedupe_key"`
+	Kind       string       `json:"kind"`      // OrderPayment* constant
+	Method     string       `json:"method"`    // provider / wallet: "bkash", "stripe", "nagad", "cash" ...
+	Reference  string       `json:"reference"` // provider transaction / attempt reference (no PII)
+	Amount     money.Amount `json:"amount"`    // > 0, in the order currency
+	ReceivedAt time.Time    `json:"received_at"`
+}
 
 // ErrOrderNotFound is the sentinel for unknown orders (404).
 var ErrOrderNotFound = apperr.NotFound("order", nil)
@@ -166,4 +193,15 @@ type Orders interface {
 	// (e.g. corrected during the shield voice call), re-prices the delivery
 	// charge and emits sales.order.amended.
 	UpdateShippingAddress(ctx context.Context, tenantID, orderID uuid.UUID, addr Address, reason string) (OrderSnapshot, error)
+
+	// Added by sales 2026-12-01 (additive; ADR-0021 online payments).
+
+	// RecordPayment records money received for (or refunded on) an order, idempotently by DedupeKey, and
+	// re-derives paid / due / the payment method. A payment in another currency than the order is refused
+	// (ErrAmountMismatch-style 422 currency_mismatch). Callers may join their own transaction (db.WithTx).
+	RecordPayment(ctx context.Context, tenantID, orderID uuid.UUID, p OrderPayment) (OrderSnapshot, error)
+	// SetPaymentMethod changes how a DRAFT order is paid ("cod", or a provider / wallet name, which makes it
+	// prepaid); 422 order_not_draft otherwise. Used when a shopper falls back from an online payment to cash on
+	// delivery.
+	SetPaymentMethod(ctx context.Context, tenantID, orderID uuid.UUID, method, reason string) (OrderSnapshot, error)
 }

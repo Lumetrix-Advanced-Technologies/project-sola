@@ -2,7 +2,20 @@ import type { LucideIcon } from 'lucide-react'
 import type { RouteObject } from 'react-router'
 
 /** Technical module ids shown in the merchant console (contract §1). identity/ops live elsewhere. */
-export type ConsoleModuleId = 'books' | 'stock' | 'closer' | 'crm' | 'sales' | 'checkout' | 'shield' | 'live' | 'pulse' | 'try' | 'play'
+export type ConsoleModuleId =
+  | 'books'
+  | 'stock'
+  | 'closer'
+  | 'crm'
+  | 'sales'
+  | 'checkout'
+  | 'shield'
+  | 'live'
+  | 'pulse'
+  | 'try'
+  | 'play'
+  | 'payments'
+  | 'billing'
 
 export interface ConsoleNavItem {
   /** Absolute path, e.g. "/books" or "/books/journals". */

@@ -1,16 +1,19 @@
 import { useSyncExternalStore } from 'react'
 
 /**
- * The public app serves three link shapes, matching the paths the backend puts in issued links
- * (`link_path_prefix` settings): checkout `/o/<token>`, try `/try/<token>`, play `/play/<token>`.
+ * The public app serves four link shapes, matching the paths the backend puts in issued links
+ * (`link_path_prefix` settings): checkout `/o/<token>`, try `/try/<token>`, play `/play/<token>`, and the payment
+ * simulator's TEST page `/pay/sim/<token>` (simulator mode only; `sim_<payload>.<mac>`, so dots are allowed).
  * Tokens are opaque URL-safe strings (signed + expiring server-side); the server is the judge of validity.
  */
-export type Route = { name: 'order' | 'try' | 'play'; token: string } | { name: 'none' }
+export type RouteName = 'order' | 'try' | 'play' | 'sim'
+export type Route = { name: RouteName; token: string } | { name: 'none' }
 
-const SHAPES: Array<[RegExp, 'order' | 'try' | 'play']> = [
+const SHAPES: Array<[RegExp, RouteName]> = [
   [/^\/o\/([A-Za-z0-9_-]{4,256})\/?$/, 'order'],
   [/^\/try\/([A-Za-z0-9_-]{4,256})\/?$/, 'try'],
   [/^\/play\/([A-Za-z0-9_-]{4,256})\/?$/, 'play'],
+  [/^\/pay\/sim\/([A-Za-z0-9_-][A-Za-z0-9_.-]{3,2047})\/?$/, 'sim'],
 ]
 
 export function parseRoute(pathname: string): Route {

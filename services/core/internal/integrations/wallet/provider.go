@@ -62,6 +62,9 @@ type RefundRequest struct {
 	AmountMinor    int64  `json:"amount_minor"`
 	Reason         string `json:"reason"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
+	// SKU labels the refund in the wallet's merchant reports (bKash "sku"); "" = "advance" (shield's advance
+	// fee). The payment kind (ADR-0021) passes its purpose, e.g. "order_prepayment".
+	SKU string `json:"sku,omitempty"`
 }
 
 // Refund is a refund result.

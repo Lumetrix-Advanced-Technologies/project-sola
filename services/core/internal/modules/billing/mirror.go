@@ -1,0 +1,348 @@
+package billing
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/sola/core/internal/platform/ids"
+)
+
+// Mirroring (provider_managed): the provider (Stripe Billing) renews, retries and prorates; billing copies the
+// provider's authoritative subscription — pulled with RetrieveSubscription after a VERIFIED webhook, never taken
+// from a client redirect — onto its own row. Grace and suspension still follow billing's settings: a provider
+// past_due starts the same clock as a sola_managed unpaid invoice.
+
+// planOf returns the Sola plan code of a provider subscription (subscription metadata sola_plan, else the
+// price's code).
+func planOf(ps payment.Subscription) string {
+	if c := ps.Metadata["sola_plan"]; c != "" {
+		return c
+	}
+	if ps.Price != nil {
+		return ps.Price.Code
+	}
+	return ""
+}
+
+// mirror applies a provider subscription to the tenant's row. It ignores subscriptions of another customer
+// (not created for this workspace on the team's account). A verified live subscription for this customer that
+// is not the current one replaces it (plan change through a new checkout); the replaced provider subscription
+// is cancelled after commit. It returns the outcome for webhook bookkeeping.
+func (s *service) mirror(ctx context.Context, cfg Settings, tenantID uuid.UUID, ps payment.Subscription, reason string) (string, error) {
+	outcome := "mirrored"
+	err := s.transition(ctx, tenantID, cfg, func(t *txn) error {
+		prev, err := t.sub()
+		if err != nil {
+			return err
+		}
+		if !prev.providerManaged() || prev.ProviderCustomerID == "" || ps.CustomerID != prev.ProviderCustomerID {
+			outcome = resultIgnored
+			s.d.Log.Warn("billing: provider subscription of another customer ignored", "tenant_id", tenantID, "subscription", ps.ID)
+			return nil
+		}
+		live := ps.Status == payment.SubscriptionActive || ps.Status == payment.SubscriptionTrialing || ps.Status == payment.SubscriptionPastDue
+		next := prev
+		if ps.ID != prev.ProviderSubscriptionID {
+			if !live || !adoptable(prev, ps) {
+				// an old, abandoned or replaced subscription of this customer: never flip back to it
+				outcome = resultIgnored
+				return nil
+			}
+			if old := prev.ProviderSubscriptionID; old != "" && prev.Status != StatusCancelled {
+				t.later(func(ctx context.Context) { s.cancelReplaced(ctx, cfg, tenantID, prev.Rail, old) })
+			}
+			next.ProviderSubscriptionID = ps.ID
+		}
+		if code := planOf(ps); code != "" {
+			if _, ok := cfg.plan(code); ok {
+				next.PlanCode = code
+			}
+		}
+		if ps.Price != nil && ps.Price.Amount.Currency != "" {
+			next.AmountMinor, next.Currency = ps.Price.Amount.Minor, strings.ToUpper(ps.Price.Amount.Currency)
+			if ps.Price.Interval == IntervalYear || ps.Price.Interval == IntervalMonth {
+				next.Interval = ps.Price.Interval
+			}
+		}
+		if ps.CurrentPeriodStart != nil && ps.CurrentPeriodEnd != nil && ps.CurrentPeriodEnd.After(*ps.CurrentPeriodStart) {
+			next.CurrentPeriodStart, next.CurrentPeriodEnd = *ps.CurrentPeriodStart, *ps.CurrentPeriodEnd
+		}
+		next.CancelAtPeriodEnd, next.PendingPlanCode = ps.CancelAtPeriodEnd, ""
+		switch ps.Status {
+		case payment.SubscriptionTrialing:
+			next.Status, next.TrialEnd = StatusTrialing, ps.TrialEnd
+			next.PastDueSince, next.GraceUntil = nil, nil
+		case payment.SubscriptionActive:
+			next.Status, next.TrialEnd, next.PastDueSince, next.GraceUntil = StatusActive, nil, nil, nil
+		case payment.SubscriptionPastDue, payment.SubscriptionUnpaid:
+			if !prev.unpaid() {
+				now := t.now
+				next.Status, next.PastDueSince = StatusPastDue, &now
+			}
+		case payment.SubscriptionCanceled:
+			free, _ := cfg.plan(cfg.FreePlan)
+			if ps.ID != prev.ProviderSubscriptionID || prev.Status == StatusCancelled {
+				return nil
+			}
+			_, err := t.downgrade(prev, free, StatusCancelled, "cancelled")
+			return err
+		default: // incomplete: nothing to mirror yet
+			outcome = resultPending
+			return nil
+		}
+		if prev.Status == StatusSuspended && next.Status != StatusSuspended {
+			if prev.SuspendedByBilling {
+				next.SuspendedAt, next.SuspendedByBilling = nil, false
+			} else {
+				next.Status = StatusSuspended // an operator suspension stays
+			}
+		}
+		if next == prev {
+			outcome = "unchanged"
+			return nil
+		}
+		saved, err := t.save(prev, next)
+		if err != nil {
+			return err
+		}
+		if err := s.announce(t, prev, saved, reason); err != nil {
+			return err
+		}
+		return t.audit("billing.subscription.mirrored", "billing.subscription", saved.ID.String(),
+			map[string]any{"status": prev.Status, "plan": prev.PlanCode, "provider_subscription_id": prev.ProviderSubscriptionID},
+			map[string]any{"status": saved.Status, "plan": saved.PlanCode, "provider_subscription_id": saved.ProviderSubscriptionID, "reason": reason})
+	})
+	return outcome, err
+}
+
+// adoptable reports whether a live provider subscription that is not the current one may become current: the
+// workspace has none (or it ended), it comes from the LATEST checkout billing started (sola_ref = checkout_ref),
+// or it declares that it replaces the current one (plan change). A subscription that was itself replaced keeps
+// failing all three, so a late event for it (or a failed cancellation) never flips the workspace back.
+func adoptable(cur Subscription, ps payment.Subscription) bool {
+	switch {
+	case cur.ProviderSubscriptionID == "" || cur.Status == StatusCancelled:
+		return true
+	case cur.CheckoutRef != "" && ps.Metadata[payment.MetaReference] == cur.CheckoutRef:
+		return true
+	}
+	return ps.Metadata["sola_replaces"] != "" && ps.Metadata["sola_replaces"] == cur.ProviderSubscriptionID
+}
+
+// cancelReplaced cancels a provider subscription replaced by a plan change (best effort: logged; the sync
+// action or the next webhook retries the picture).
+func (s *service) cancelReplaced(ctx context.Context, cfg Settings, tenantID uuid.UUID, rail, id string) {
+	p, err := s.provider(ctx, cfg, rail)
+	if err != nil {
+		s.d.Log.Error("billing: cancel replaced subscription: provider", "tenant_id", tenantID, "err", err)
+		return
+	}
+	key, err := payment.IdempotencyKey(tenantID, payment.PurposeSubscription, id, 1, "replace")
+	if err != nil {
+		s.d.Log.Error("billing: cancel replaced subscription: key", "tenant_id", tenantID, "err", err)
+		return
+	}
+	if _, err := p.CancelSubscription(ctx, payment.CancelSubscriptionRequest{ID: id, IdempotencyKey: key}); err != nil {
+		s.d.Log.Error("billing: cancel replaced subscription", "tenant_id", tenantID, "subscription", id, "err", err)
+	}
+}
+
+// mirrorInvoice records a provider-managed invoice (paid or failed) as a Sola invoice with the next number of
+// the rail's sequence, so every rail's invoices are numbered and listed the same way. A paid invoice also ends
+// dunning (the subscription webhook usually does too); a failed one starts it.
+func (s *service) mirrorInvoice(ctx context.Context, cfg Settings, tenantID uuid.UUID, provider string, ev payment.Event) (string, error) {
+	if ev.InvoiceID == "" || ev.Amount == nil {
+		return resultIgnored, nil
+	}
+	outcome := "mirrored"
+	paid := ev.Type == payment.EventInvoicePaid
+	err := s.transition(ctx, tenantID, cfg, func(t *txn) error {
+		prev, err := t.sub()
+		if err != nil {
+			return err
+		}
+		if !prev.providerManaged() || prev.ProviderCustomerID == "" || (ev.CustomerID != "" && ev.CustomerID != prev.ProviderCustomerID) {
+			outcome = resultIgnored
+			return nil
+		}
+		inv, err := s.st.invoiceByProviderID(t.ctx, t.tx, tenantID, provider, ev.InvoiceID)
+		switch {
+		case err == nil:
+		case isNotFound(err):
+			start, end := prev.CurrentPeriodStart, prev.CurrentPeriodEnd
+			if ev.PeriodEnd != nil {
+				end = *ev.PeriodEnd
+				start = end.AddDate(0, -1, 0)
+				if prev.Interval == IntervalYear {
+					start = end.AddDate(-1, 0, 0)
+				}
+			}
+			p, ok := cfg.plan(orStr(planOf(payment.Subscription{Metadata: ev.Metadata}), prev.PlanCode))
+			if !ok {
+				p, _ = cfg.plan(prev.PlanCode)
+			}
+			billed := prev
+			billed.Currency = strings.ToUpper(ev.Amount.Currency)
+			inv, err = t.issueInvoice(billed, KindProvider, p, PlanPrice{AmountMinor: ev.Amount.Minor, Interval: prev.Interval},
+				start, end, t.now)
+			if err != nil {
+				return err
+			}
+			inv.ProviderInvoiceID = ev.InvoiceID
+			if err := s.st.updateInvoice(t.ctx, t.tx, inv, t.now); err != nil {
+				return err
+			}
+		default:
+			return err
+		}
+		id := inv.ID
+		foreignSub := ev.SubscriptionID != "" && prev.ProviderSubscriptionID != "" && ev.SubscriptionID != prev.ProviderSubscriptionID
+		if paid {
+			if inv.Status == InvoicePaid {
+				outcome = "unchanged"
+				return nil
+			}
+			now := t.now
+			inv.Status, inv.PaidAt, inv.PaymentRef = InvoicePaid, &now, ev.PaymentID
+			if err := s.st.updateInvoice(t.ctx, t.tx, inv, now); err != nil {
+				return err
+			}
+			inc(s.met.paid, inv.Rail)
+			if err := t.event(EventInvoicePaid, inv.ID.String(), invEvent(inv, "provider")); err != nil {
+				return err
+			}
+			if prev.unpaid() && !foreignSub {
+				next := prev
+				next.Status, next.PastDueSince, next.GraceUntil = StatusActive, nil, nil
+				if prev.Status == StatusSuspended {
+					if prev.SuspendedByBilling {
+						next.SuspendedAt, next.SuspendedByBilling = nil, false
+					} else {
+						next.Status = StatusSuspended
+					}
+				}
+				saved, err := t.save(prev, next)
+				if err != nil {
+					return err
+				}
+				if err := s.announce(t, prev, saved, "payment"); err != nil {
+					return err
+				}
+			}
+			return t.notify("invoice_paid", SeverityInfo, "Payment received",
+				fmt.Sprintf("Thank you: invoice %s (%s) is paid.", inv.Number, inv.Amount().Format()), &id, "invoice_paid:"+inv.ID.String())
+		}
+		// payment failed: the provider retries on its own schedule; billing records it and starts the clock
+		if foreignSub {
+			outcome = resultIgnored // the last invoice of a replaced subscription: not this subscription's debt
+			return nil
+		}
+		isNew, err := t.dunning(prev, &id, DunPaymentFailed, 0, map[string]any{"provider_invoice": ev.InvoiceID, "failure_code": ev.FailureCode},
+			"payment_failed:"+ev.InvoiceID+":"+ev.ID)
+		if err != nil || !isNew {
+			return err
+		}
+		inc(s.met.failed, inv.Rail)
+		if err := t.event(EventPaymentFailed, inv.ID.String(), PaymentFailedEvent{InvoiceID: &id, SubscriptionID: prev.ID,
+			Rail: prev.Rail, Provider: provider, FailureCode: ev.FailureCode, Currency: inv.Currency, AmountMinor: inv.AmountMinor}); err != nil {
+			return err
+		}
+		if !prev.unpaid() {
+			next := prev
+			now := t.now
+			next.Status, next.PastDueSince = StatusPastDue, &now
+			saved, err := t.save(prev, next)
+			if err != nil {
+				return err
+			}
+			if err := s.announce(t, prev, saved, "payment_failed"); err != nil {
+				return err
+			}
+		}
+		return t.notify("payment_failed", SeverityWarning, "Card payment failed",
+			fmt.Sprintf("We could not charge your card for invoice %s (%s). Update your card in the billing portal.",
+				inv.Number, inv.Amount().Format()), &id, "payment_failed:"+ev.InvoiceID+":"+ev.ID)
+	})
+	return outcome, err
+}
+
+// sync pulls the tenant's provider subscription and mirrors it (ops action billing.sync_from_stripe; also
+// after a subscription checkout returns).
+func (s *service) sync(ctx context.Context, tenantID uuid.UUID, reason string) (string, Subscription, error) {
+	cfg, err := s.settings(ctx)
+	if err != nil {
+		return "", Subscription{}, err
+	}
+	sub, err := s.read(ctx, tenantID)
+	if err != nil {
+		return "", Subscription{}, err
+	}
+	if !sub.providerManaged() || sub.ProviderSubscriptionID == "" {
+		return "nothing_to_sync", sub, nil
+	}
+	p, err := s.provider(ctx, cfg, sub.Rail)
+	if err != nil {
+		return "", Subscription{}, err
+	}
+	ps, err := p.RetrieveSubscription(ctx, sub.ProviderSubscriptionID)
+	if err != nil {
+		return "", Subscription{}, err
+	}
+	out, err := s.mirror(ctx, cfg, tenantID, ps, reason)
+	if err != nil {
+		return "", Subscription{}, err
+	}
+	sub, err = s.read(ctx, tenantID)
+	return out, sub, err
+}
+
+// verifyCheckout pulls a returned subscription checkout (session id from the return URL or the webhook): the
+// session must belong to this workspace's customer; its subscription is then pulled and mirrored.
+func (s *service) verifyCheckout(ctx context.Context, cfg Settings, tenantID uuid.UUID, sessionID string) (string, error) {
+	sub, err := s.read(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	p, err := s.provider(ctx, cfg, sub.Rail)
+	if err != nil {
+		return "", err
+	}
+	a, err := p.Retrieve(ctx, sessionID)
+	if err != nil {
+		if isNotFound(err) {
+			return resultIgnored, nil
+		}
+		return "", err
+	}
+	if sub.ProviderCustomerID == "" || (a.CustomerID != "" && a.CustomerID != sub.ProviderCustomerID) {
+		return resultIgnored, nil
+	}
+	if a.SubscriptionID == "" {
+		if a.Status == payment.StatusFailed || a.Status == payment.StatusExpired {
+			return resultFailed, nil
+		}
+		return resultPending, nil
+	}
+	ps, err := p.RetrieveSubscription(ctx, a.SubscriptionID)
+	if err != nil {
+		return "", err
+	}
+	out, err := s.mirror(ctx, cfg, tenantID, ps, "checkout")
+	if err != nil {
+		return "", err
+	}
+	if out == resultIgnored {
+		return out, nil
+	}
+	return "active", nil
+}
+
+// stamp is a unique-enough dedupe suffix for one-off records.
+func stamp(t time.Time) string {
+	return t.UTC().Format(time.RFC3339Nano) + ":" + ids.New().String()[28:]
+}

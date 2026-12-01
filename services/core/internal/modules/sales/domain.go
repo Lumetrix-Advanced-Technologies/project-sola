@@ -222,7 +222,8 @@ type Order struct {
 	TotalMinor                  int64                   `json:"total_minor"`
 	AdvancePaidMinor            int64                   `json:"advance_paid_minor"`
 	PaidMinor                   int64                   `json:"paid_minor"`
-	DueMinor                    int64                   `json:"due_minor"`
+	DueMinor                    int64                   `json:"due_minor"`        // still to collect from the customer (amountDue)
+	RefundDueMinor              int64                   `json:"refund_due_minor"` // money held that the outcome does not justify (refundDue)
 	CODCollectedMinor           int64                   `json:"cod_collected_minor"`
 	Taxes                       []TaxSummary            `json:"taxes"`
 	RiskScore                   *int                    `json:"risk_score"`
@@ -267,9 +268,43 @@ type Order struct {
 	seedHold            bool // demo seed: open order, reserve stock on confirm (transitionOpts.SeedHold)
 }
 
+// amountDue is what is still to be collected from the customer (the COD amount while the order is open):
+//
+//   - refused, returned, cancelled: 0 — the order will never be collected (E2E 2026-12-01: refused orders still
+//     showed the whole total as due); money already held is refundDue, not a negative due;
+//   - delivered: what neither the prepayment nor the courier's COD collection covered (normally 0);
+//   - otherwise: total − paid.
+//
+// paid is net of refunds (paymentTotals). The snapshot's Totals.Due and every event's due_minor use this.
+func amountDue(status contracts.OrderStatus, total, paid, codCollected int64) int64 {
+	switch status {
+	case contracts.StatusRefused, contracts.StatusReturned, contracts.StatusCancelled:
+		return 0
+	case contracts.StatusDelivered:
+		return max(total-paid-codCollected, 0)
+	}
+	return max(total-paid, 0)
+}
+
+// refundDue is money held for an order beyond what its outcome justifies, i.e. what the merchant owes the customer
+// back: everything still held for an order closed without delivery (books' advance_on_refusal / advance_on_cancel
+// may retain an advance fee as income — that is an accounting policy, the customer-facing figure stays here), and
+// any overpayment otherwise (e.g. two online attempts both paid). Refunds recorded on the order (online refunds,
+// lost chargebacks) reduce it, so it reaches 0 once the money went back. The courier's COD collection is not added
+// for delivered orders: books records it as a payment of the order (books.payment.recorded → paid), so paid already
+// contains it once books processed the delivery, and before that the order is simply not overpaid.
+func refundDue(status contracts.OrderStatus, total, paid, _ int64) int64 {
+	switch status {
+	case contracts.StatusRefused, contracts.StatusReturned, contracts.StatusCancelled:
+		return max(paid, 0)
+	}
+	return max(paid-total, 0)
+}
+
 // finalize computes derived fields after loading.
 func (o *Order) finalize() {
-	o.DueMinor = max(o.TotalMinor-o.PaidMinor, 0)
+	o.DueMinor = amountDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor)
+	o.RefundDueMinor = refundDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor)
 	o.VoucherApplied = o.VoucherCode != ""
 	o.AllowedTransitions = append([]contracts.OrderStatus{}, contracts.AllowedTransitions[o.Status]...)
 	if o.Lines == nil {

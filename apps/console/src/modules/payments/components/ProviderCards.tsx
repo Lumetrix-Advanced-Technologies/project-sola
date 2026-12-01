@@ -1,0 +1,335 @@
+import { useState, type ReactNode } from 'react'
+import { CircleCheck, CircleDashed, CircleX, ExternalLink, KeyRound, Link2Off, RefreshCw } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useSolaMutation } from '@sola/sdk/react'
+import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, type ProviderAccount } from '@sola/sdk/modules/payments'
+import { Badge, Button, Card, ConfirmDialog, Skeleton, Switch, Tooltip, cn, useToast } from '@sola/ui'
+import { ModeBadge, Mono } from './bits'
+import { CredentialsDialog } from './CredentialsDialog'
+import { NO_PERMISSION } from '../lib/access'
+import { credentialRows } from '../lib/credentials'
+import { ACCOUNT_STATUS, humanize, providerLabel, reasonText } from '../lib/labels'
+import { problemMessage } from '../lib/problem'
+import { When } from '../lib/time'
+
+/** "Ready to take payments" or the reason it is not, as a line with an icon (never colour alone). */
+export function Readiness({ p }: { p: PaymentProvider }) {
+  const ok = p.enabled && p.ready && !p.killed
+  const why = !p.enabled ? 'Switched off: shoppers do not see it at checkout.' : reasonText(p.reason) ?? 'Not ready yet.'
+  return (
+    <p className={cn('flex items-start gap-2 text-sm', ok ? 'text-ok' : 'text-fg')}>
+      {ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />}
+      <span>{ok ? 'Ready to take payments.' : why}</span>
+    </p>
+  )
+}
+
+function useToggle(p: PaymentProvider) {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  return useSolaMutation((c, on: boolean) => (on ? payments.enableProvider(c, p.name) : payments.disableProvider(c, p.name)), {
+    onSuccess: (res, on) => {
+      qc.setQueryData(paymentsKeys.providers(), res)
+      void qc.invalidateQueries({ queryKey: paymentsKeys.settings() })
+      toast({ tone: 'ok', title: on ? `${providerLabel(p.name)} switched on` : `${providerLabel(p.name)} switched off`, description: on ? 'Shoppers can choose it at checkout once it is ready.' : 'Shoppers no longer see it at checkout. Payments already started still finish.' })
+    },
+    onError: (e) => toast({ tone: 'down', title: `Could not change ${providerLabel(p.name)}`, description: problemMessage(e) }),
+  })
+}
+
+function ProviderShell({ p, blurb, children, showDefault }: { p: PaymentProvider; blurb: ReactNode; children: ReactNode; showDefault?: boolean }) {
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-4 pt-5">
+        <div className="min-w-0 max-w-xl">
+          <h2 className="font-display text-xl font-semibold text-fg">{providerLabel(p.name)}</h2>
+          <p className="mt-1 text-sm text-fg-muted">{blurb}</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {p.default && showDefault ? <Badge tone="accent">Default online provider</Badge> : null}
+          <ModeBadge mode={p.mode} withHint />
+        </div>
+      </div>
+      {children}
+    </Card>
+  )
+}
+
+function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boolean; label: string }) {
+  const toggle = useToggle(p)
+  const id = `enable-${p.name}`
+  return (
+    <div className="flex items-center justify-between gap-4 border-t border-line px-5 py-3.5">
+      <div className="min-w-0">
+        <label htmlFor={id} className="text-sm font-medium text-fg">
+          {label}
+        </label>
+        <Readiness p={p} />
+      </div>
+      <Tooltip content={canManage ? undefined : NO_PERMISSION}>
+        <span tabIndex={canManage ? undefined : 0} className="inline-flex">
+          <Switch id={id} checked={p.enabled} disabled={!canManage || toggle.isPending} onCheckedChange={(on) => toggle.mutate(on)} />
+        </span>
+      </Tooltip>
+    </div>
+  )
+}
+
+// ── bKash ───────────────────────────────────────────────────────────────────────────────────────
+
+export function BkashCard({ p, settings, canManage, showDefault }: { p: PaymentProvider; settings: PaymentSettings | undefined; canManage: boolean; showDefault?: boolean }) {
+  const [editing, setEditing] = useState(false)
+  const stored = settings?.credentials.bkash
+  const rows = credentialRows(stored)
+  const simulated = p.mode === 'simulator'
+  return (
+    <ProviderShell
+      p={p}
+      showDefault={showDefault}
+      blurb="Shoppers pay in the bKash app on your own bKash merchant account. The money settles to you from bKash; Sola never holds it."
+    >
+      <EnableRow p={p} canManage={canManage} label="Take bKash payments at checkout" />
+      <section aria-labelledby="bkash-creds" className="border-t border-line px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 id="bkash-creds" className="text-sm font-medium text-fg">
+              Merchant credentials
+            </h3>
+            <p className="text-sm text-fg-muted">
+              {credentialSummary(rows, stored?.complete)}
+            </p>
+          </div>
+          <Tooltip content={canManage ? undefined : NO_PERMISSION}>
+            <span tabIndex={canManage ? undefined : 0} className="inline-flex">
+              <Button variant="secondary" size="sm" icon={<KeyRound />} disabled={!canManage || !settings} onClick={() => setEditing(true)}>
+                {stored?.complete ? 'Change credentials' : 'Add credentials'}
+              </Button>
+            </span>
+          </Tooltip>
+        </div>
+        {settings ? (
+          <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+            {rows.map((r) => (
+              <div key={r.key} className="flex items-baseline justify-between gap-3 border-b border-line/70 pb-2 sm:border-0 sm:pb-0">
+                <dt className="text-fg-subtle">{r.label}</dt>
+                <dd>{r.masked ? <Mono className="text-fg">{r.masked}</Mono> : <span className="text-fg-faint">Not set</span>}</dd>
+              </div>
+            ))}
+            <div className="flex items-baseline justify-between gap-3">
+              <dt className="text-fg-subtle">Environment</dt>
+              <dd className="text-fg">{stored?.mode === 'live' ? 'Live' : 'Test (bKash sandbox)'}</dd>
+            </div>
+          </dl>
+        ) : (
+          <Skeleton className="mt-3 h-16 w-full" />
+        )}
+        {simulated ? (
+          <p className="mt-3 rounded-md bg-sunken px-3 py-2 text-sm text-fg-muted">
+            Payments run on the Sola simulator right now, so bKash works without credentials and no money moves. Add your merchant credentials before
+            going live.
+          </p>
+        ) : null}
+      </section>
+      <Capabilities p={p} />
+      {settings ? <CredentialsDialog settings={settings} open={editing} onClose={() => setEditing(false)} /> : null}
+    </ProviderShell>
+  )
+}
+
+// ── Stripe ──────────────────────────────────────────────────────────────────────────────────────
+
+function Flag({ on, label }: { on: boolean; label: string }) {
+  const Icon = on ? CircleCheck : CircleX
+  return (
+    <Badge tone={on ? 'ok' : 'neutral'} icon={<Icon aria-hidden="true" />}>
+      {label}: {on ? 'yes' : 'no'}
+    </Badge>
+  )
+}
+
+export function StripeCard({ p, canManage, timeZone, showDefault }: { p: PaymentProvider; canManage: boolean; timeZone: string; showDefault?: boolean }) {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false)
+  const account: ProviderAccount | undefined = p.account && p.account.status !== 'disabled' ? p.account : undefined
+
+  const connect = useSolaMutation((c) => payments.connectStripe(c), {
+    onSuccess: (r) => window.location.assign(r.onboarding_url),
+    onError: (e) => toast({ tone: 'down', title: 'Could not open Stripe', description: problemMessage(e) }),
+  })
+  const refresh = useSolaMutation((c) => payments.stripeStatus(c), {
+    onSuccess: (acc) => {
+      void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
+      toast({ tone: acc.charges_enabled ? 'ok' : 'info', title: 'Stripe status updated', description: stripeStatusLine(acc) })
+    },
+    onError: (e) => toast({ tone: 'down', title: 'Could not reach Stripe', description: problemMessage(e) }),
+  })
+  const disconnect = useSolaMutation((c) => payments.disconnectStripe(c), {
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: paymentsKeys.all })
+      toast({ tone: 'ok', title: 'Stripe disconnected', description: 'Your Stripe account stays yours; Sola no longer uses it for checkout.' })
+    },
+  })
+
+  const platformMissing = p.reason === 'platform_not_configured'
+  const setupDone = Boolean(account?.details_submitted)
+  const ctaLabel = !account ? 'Connect Stripe' : setupDone ? 'Update details in Stripe' : 'Continue Stripe setup'
+  const showCta = !account || !account.charges_enabled || account.requirements.length > 0
+
+  return (
+    <ProviderShell
+      p={p}
+      showDefault={showDefault}
+      blurb="Shoppers pay by card (Visa, Mastercard and the methods Stripe offers in your country) on Stripe's own secure page. Card numbers never reach Sola, and the money goes to your own Stripe account."
+    >
+      <EnableRow p={p} canManage={canManage} label="Take card payments at checkout" />
+      <section aria-labelledby="stripe-account" className="border-t border-line px-5 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h3 id="stripe-account" className="text-sm font-medium text-fg">
+              Your Stripe account
+            </h3>
+            <p className="text-sm text-fg-muted">{account ? ACCOUNT_STATUS[account.status]?.label ?? humanize(account.status) : 'Not connected yet.'}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {account ? (
+              <>
+                <Tooltip content={canManage ? undefined : NO_PERMISSION}>
+                  <span tabIndex={canManage ? undefined : 0} className="inline-flex">
+                    <Button size="sm" variant="ghost" icon={<Link2Off />} disabled={!canManage} onClick={() => setConfirmDisconnect(true)}>
+                      Disconnect
+                    </Button>
+                  </span>
+                </Tooltip>
+                <Button size="sm" variant="secondary" icon={<RefreshCw />} loading={refresh.isPending} onClick={() => refresh.mutate()}>
+                  Refresh status
+                </Button>
+              </>
+            ) : null}
+            {showCta ? (
+              <Tooltip content={!canManage ? NO_PERMISSION : platformMissing ? reasonText(p.reason) : undefined}>
+                <span tabIndex={!canManage || platformMissing ? 0 : undefined} className="inline-flex">
+                  <Button
+                    size="sm"
+                    variant={account ? 'primary' : 'accent'}
+                    iconEnd={<ExternalLink />}
+                    loading={connect.isPending}
+                    disabled={!canManage || platformMissing}
+                    onClick={() => connect.mutate()}
+                  >
+                    {ctaLabel}
+                  </Button>
+                </span>
+              </Tooltip>
+            ) : null}
+          </div>
+        </div>
+
+        {account ? (
+          <>
+            <div className="mt-3 flex flex-wrap gap-1.5" aria-label="Stripe account checks">
+              <Flag on={account.charges_enabled} label="Charges" />
+              <Flag on={account.details_submitted} label="Details submitted" />
+              <Flag on={account.payouts_enabled} label="Payouts" />
+            </div>
+            <dl className="mt-3 grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
+              {account.external_account_id ? <Row label="Account">{<Mono className="text-fg">{account.external_account_id}</Mono>}</Row> : null}
+              {account.country ? <Row label="Country">{account.country}</Row> : null}
+              {account.default_currency ? <Row label="Payout currency">{account.default_currency.toUpperCase()}</Row> : null}
+              {account.connected_at ? (
+                <Row label="Connected">
+                  <When value={account.connected_at} timeZone={timeZone} format="date" />
+                </Row>
+              ) : null}
+              {account.last_synced_at ? (
+                <Row label="Checked with Stripe">
+                  <When value={account.last_synced_at} timeZone={timeZone} format="relative" />
+                </Row>
+              ) : null}
+            </dl>
+            {account.requirements.length ? (
+              <div className="mt-3 rounded-md border border-degraded/30 bg-degraded/6 px-3 py-2 text-sm">
+                <p className="font-medium text-fg">Stripe still needs:</p>
+                <ul className="mt-1 list-disc pl-5 text-fg-muted">
+                  {account.requirements.slice(0, 8).map((r) => (
+                    <li key={r}>{requirementText(r)}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {account.last_error ? <p className="mt-2 text-sm text-down">{account.last_error}</p> : null}
+          </>
+        ) : (
+          <p className="mt-3 text-sm text-fg-muted">
+            {platformMissing
+              ? 'Card payments are not available on Sola in your country yet. Nothing to do on your side.'
+              : 'You will go to Stripe to create or link your account (business details and a bank account for payouts), then come back here.'}
+          </p>
+        )}
+      </section>
+      <Capabilities p={p} />
+      <ConfirmDialog
+        open={confirmDisconnect}
+        onClose={() => setConfirmDisconnect(false)}
+        title="Disconnect Stripe?"
+        description="Shoppers can no longer pay by card at checkout. Payments already made stay in your Stripe account, and you can connect again later."
+        confirmLabel="Disconnect Stripe"
+        tone="danger"
+        onConfirm={async () => {
+          try {
+            await disconnect.mutateAsync()
+          } catch (e) {
+            throw new Error(problemMessage(e), { cause: e })
+          }
+        }}
+      />
+    </ProviderShell>
+  )
+}
+
+/** "All four are saved." / "None saved yet." / "2 of 4 still missing." */
+export function credentialSummary(rows: { masked: string | null }[], complete: boolean | undefined): string {
+  const missing = rows.filter((r) => !r.masked).length
+  if (complete || missing === 0) return 'All four are saved.'
+  if (missing === rows.length) return 'None saved yet.'
+  return `${missing} of ${rows.length} still missing.`
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-fg-subtle">{label}</dt>
+      <dd className="min-w-0 text-right text-fg">{children}</dd>
+    </div>
+  )
+}
+
+/** "individual.verification.document" → "Individual verification document". */
+export function requirementText(r: string): string {
+  return humanize(r.replace(/\./g, ' '))
+}
+
+export function stripeStatusLine(acc: ProviderAccount): string {
+  if (acc.charges_enabled) return 'Card payments are switched on for your Stripe account.'
+  if (!acc.details_submitted) return 'Stripe is waiting for your business details. Continue the Stripe setup.'
+  if (acc.requirements.length) return 'Stripe needs a few more details before card payments can start.'
+  return 'Stripe is reviewing your account. This usually takes a few minutes.'
+}
+
+function Capabilities({ p }: { p: PaymentProvider }) {
+  const c = p.capabilities
+  if (!c) return null
+  const items = [
+    c.refund_partial ? 'Full and partial refunds' : 'Full refunds only',
+    c.settlements ? 'Settlement reports in Sola' : `Settlement reports in your ${providerLabel(p.name)} portal`,
+    c.signed_webhooks ? 'Signed notifications' : 'Every notice double-checked with the provider',
+  ]
+  if (c.currencies?.length) items.push(`Currencies: ${c.currencies.join(', ')}`)
+  return (
+    <ul className="flex flex-wrap gap-x-5 gap-y-1 border-t border-line bg-surface-2/50 px-5 py-3 text-xs text-fg-muted">
+      {items.map((t) => (
+        <li key={t}>{t}</li>
+      ))}
+    </ul>
+  )
+}

@@ -212,10 +212,12 @@ func timelineDays(r econRow) []string {
 
 // econInputOf builds the pure-domain input from a stored order, its cost facts and stock cost.
 func econInputOf(r econRow, c costRow, stock *int64) EconInput {
+	onlineNet, onlineFees, onlineCovered := c.onlineTotals()
 	return EconInput{
 		Status: r.Status, Dispatched: r.Stage >= StageDispatched, Delivered: r.Status == "delivered",
 		Failed:     r.Status == "refused" || r.Status == "returned",
 		TotalMinor: r.TotalMinor, TaxMinor: r.TaxMinor, PrepaidMinor: r.PrepaidMinor, AdvancePaidMinor: c.advanceNet(),
+		OnlineNetMinor: onlineNet, OnlineFeeMinor: onlineFees, OnlineFeeCoveredMinor: onlineCovered,
 		CODCollectedMinor: r.CODCollectedMinor, Zone: r.DeliveryZone,
 		LinesCostMinor: r.LinesCostMinor, LinesCostComplete: r.LinesCostComplete, HasLines: len(r.Lines) > 0,
 		StockCostMinor: stock, CatalogCostMinor: r.CatalogCostMinor,
@@ -614,6 +616,7 @@ type costUpdate struct {
 	CODCollected    *int64
 	AdvancePaid     map[string]int64
 	AdvanceRefunded map[string]int64
+	Online          map[string]onlineFact // payments attempt id → cumulative report
 }
 
 // mergeCosts applies u to c: a better forward-fee source replaces a weaker one (never the reverse); fees are
@@ -645,6 +648,21 @@ func mergeCosts(c *costRow, u costUpdate) {
 	}
 	for k, v := range u.AdvanceRefunded {
 		c.AdvanceRefunds[k] = v
+	}
+	if c.Online == nil {
+		c.Online = map[string]onlineFact{}
+	}
+	for k, v := range u.Online {
+		cur := c.Online[k]
+		if v.Provider != "" {
+			cur.Provider = v.Provider
+		}
+		cur.Captured, cur.Refunded, cur.Lost = max(cur.Captured, v.Captured), max(cur.Refunded, v.Refunded), cur.Lost+v.Lost
+		if v.Fee != nil {
+			f := *v.Fee
+			cur.Fee = &f
+		}
+		c.Online[k] = cur
 	}
 }
 

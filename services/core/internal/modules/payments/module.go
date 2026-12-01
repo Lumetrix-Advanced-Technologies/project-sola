@@ -1,0 +1,317 @@
+// Package payments is Flow B of ADR-0021: a shopper pays the MERCHANT at checkout (prepaid orders, advance
+// fees). The merchant is the merchant of record and the money goes straight to the merchant's own account (its
+// bKash merchant account in Bangladesh, its Stripe Connect connected account elsewhere); Sola never holds it.
+// Rails follow the tenant's country pack (internal/platform/countrypack via contracts.Workspace).
+//
+// payments owns:
+//   - contracts.Payments (internal/contracts/payments.go): the port checkout, sales and shield call;
+//   - the `payment` integration kind (internal/integrations/payment), shared with billing;
+//   - payment attempts, refunds, settlements, disputes, provider accounts and the provider webhook ingress
+//     /hooks/payments/{stripe,bkash,simulator} (verify before parse, pull-to-verify for unsigned callbacks,
+//     D-057), the payer return endpoint and the simulator TEST page API (/public/v1/payments/...).
+//
+// Module doc: kb/architecture/modules/payments.md.
+package payments
+
+import (
+	"context"
+	"embed"
+	"io/fs"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/audit"
+	"github.com/patihash/sola/core/internal/platform/jobs"
+	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/ports"
+)
+
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// ModuleID is the module id (schema, URL prefix, event and permission namespace).
+const ModuleID = "payments"
+
+// Module is the payments module.
+type Module struct {
+	d   *module.Deps
+	svc *service
+}
+
+// New returns the module (registered once in internal/modules/all).
+func New() module.Module { return &Module{} }
+
+func objectSchema(required []any, props map[string]any) map[string]any {
+	s := map[string]any{"type": "object", "additionalProperties": false, "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+// Published event types.
+func publishedEvents() []string {
+	return []string{contracts.EventPaymentCreated, contracts.EventPaymentCaptured, contracts.EventPaymentFailed,
+		contracts.EventPaymentExpired, contracts.EventPaymentCancelled, contracts.EventPaymentRefunded,
+		contracts.EventDisputeOpened, contracts.EventDisputeClosed, contracts.EventSettlementRecorded,
+		contracts.EventProviderConnected, contracts.EventProviderDisconnect}
+}
+
+// Manifest implements module.Module. Product "platform": payments belongs to the parent sola family (ink word,
+// orange dot); the display name is functional, never a payments-led brand (kb/brand §2.4, §3.2).
+func (m *Module) Manifest() module.Manifest {
+	flags := []module.FlagSpec{
+		{Key: FlagRefunds, Description: "Allow refunds of online payments (off: 503 refunds_disabled; captures and webhooks continue)", Default: true},
+		{Key: FlagLiveMode, Description: "Allow LIVE payment credentials (real money). Off until the ADR-0021 counsel items and the sandbox run for the rail are closed", Default: false},
+	}
+	for _, p := range knownProviders() {
+		flags = append(flags, module.FlagSpec{Key: providerFlag(p), Default: true,
+			Description: "Kill switch for " + p + ": off makes new payments fail with 503 provider_disabled; started payments still finish through verified webhooks and pulls"})
+	}
+	return module.Manifest{
+		ID:        ModuleID,
+		Product:   "platform",
+		Name:      "online payments",
+		Tagline:   "Shoppers pay by bKash or card, straight into the merchant's own account",
+		Color:     "#1C1917",
+		Version:   "0.1.0",
+		Tier:      module.TierCore,
+		DependsOn: []string{"identity"},
+		Permissions: []module.Permission{
+			{Key: PermRead, Description: "View payment providers, attempts, refunds, settlements, disputes and payment stats"},
+			{Key: PermManage, Description: "Enable payment providers, connect accounts, change payment settings, create and cancel payment requests"},
+			{Key: PermRefund, Description: "Refund online payments (money leaves the merchant's account)"},
+		},
+		Settings: module.SettingsSpec{Schema: settingsSchema(), Defaults: settingsDefaults()},
+		Flags:    flags,
+		Actions: []module.ActionSpec{
+			{Key: ActionReconcile, Title: "Reconcile a provider", Scope: module.ScopeTenant,
+				Description: "Pulls the provider's record of every not-final attempt (and paid ones, for refunds made outside Sola) created since `since`, and retries pending refunds with their original idempotency keys.",
+				InputSchema: objectSchema([]any{"provider"}, map[string]any{
+					"provider": map[string]any{"type": "string", "enum": anyList(knownProviders())},
+					"since":    map[string]any{"type": "string", "format": "date-time", "description": "Default: 7 days ago."},
+				})},
+			{Key: ActionReplayWebhook, Title: "Replay a webhook", Scope: module.ScopeTenant,
+				Description: "Re-processes a recorded provider event by pulling its object again (raw bodies are never stored).",
+				InputSchema: objectSchema([]any{"event_id"}, map[string]any{"event_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 255}})},
+			{Key: ActionExpireAttempts, Title: "Expire stale attempts now", Scope: module.ScopeTenant,
+				Description: "Closes every open attempt past its expiry (voids the hosted session where possible; a capture found meanwhile wins). as_of closes the attempts that would be past their expiry at that time; it is for development and tests and refused in production.",
+				InputSchema: objectSchema(nil, map[string]any{
+					"as_of": map[string]any{"type": "string", "format": "date-time", "description": "Dev/test only."},
+				})},
+			{Key: ActionSyncConnect, Title: "Sync the Stripe connected account", Scope: module.ScopeTenant,
+				Description: "Refreshes charges_enabled / details_submitted / requirements of the workspace's Stripe Connect account.",
+				InputSchema: objectSchema(nil, map[string]any{})},
+			{Key: ActionSyncSettlements, Title: "Sync settlements", Scope: module.ScopeTenant,
+				Description: "Pulls payouts (with fees) from providers that report them and publishes payments.settlement.recorded for new ones.",
+				InputSchema: objectSchema(nil, map[string]any{
+					"since": map[string]any{"type": "string", "format": "date-time", "description": "Default: since the last recorded payout (30 days at most)."},
+				})},
+		},
+		Publishes:    publishedEvents(),
+		Integrations: []string{"payment.bkash", "payment.stripe"},
+		Metrics: []string{"payments_attempts_created_total", "payments_attempts_finished_total", "payments_webhooks_total",
+			"payments_refunds_total", "payments_provider_errors_total", "payments_amount_mismatch_total", "payments_late_captures_total"},
+	}
+}
+
+// Migrations implements module.Module.
+func (m *Module) Migrations() fs.FS { return migrationsFS }
+
+// Init implements module.Module.
+func (m *Module) Init(_ context.Context, d *module.Deps) error {
+	dd := *d
+	dd.Log = newRedactingLogger(d.Log) // nothing payments logs can carry a card number
+	m.d = &dd
+	m.svc = newService(m.d)
+	ports.ProvideAs[contracts.Payments](d.Ports, ModuleID, paymentsPort{s: m.svc})
+	s := m.svc
+	d.Jobs.Register(JobExpire, s.runExpire, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
+	d.Jobs.Register(JobReconcile, s.runReconcile, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
+	d.Jobs.Register(JobSettlements, s.runSettlements, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
+	d.Jobs.Register(JobConnectRefresh, s.runConnectRefresh, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
+	d.Jobs.Register(JobProcessWebhook, s.runProcessWebhook, jobs.WithMaxAttempts(10), jobs.WithTimeout(time.Minute))
+	d.Jobs.Every(JobExpire, time.Minute)
+	d.Jobs.Every(JobReconcile, 5*time.Minute)
+	d.Jobs.Every(JobSettlements, 6*time.Hour)
+	d.Jobs.Every(JobConnectRefresh, time.Hour)
+	return nil
+}
+
+// --- periodic jobs (cluster-wide; tenants with work come from SECURITY DEFINER payments.due_tenants) -----------------
+
+func (s *service) forDueTenants(ctx context.Context, kind string, cutoff time.Time, fn func(context.Context, uuid.UUID) error) error {
+	tenants, err := s.dueTenants(ctx, kind, s.now(), cutoff)
+	if err != nil {
+		return err
+	}
+	for _, tid := range tenants {
+		if err := s.d.RefuseIfKilled(ctx, tid); err != nil {
+			continue // paused while killed (D-064)
+		}
+		if err := fn(ctx, tid); err != nil {
+			s.d.Log.Warn("payments: periodic job failed for a tenant", "job", kind, "tenant_id", tid, "code", apperr.From(err).Code)
+		}
+	}
+	return nil
+}
+
+func (s *service) runExpire(ctx context.Context, _ jobs.Job) error {
+	return s.forDueTenants(ctx, "expire", s.now(), func(ctx context.Context, tid uuid.UUID) error {
+		_, err := s.expireDue(ctx, tid)
+		return err
+	})
+}
+
+func (s *service) runReconcile(ctx context.Context, _ jobs.Job) error {
+	cutoff := s.now().Add(-2 * time.Minute)
+	return s.forDueTenants(ctx, "reconcile", cutoff, func(ctx context.Context, tid uuid.UUID) error {
+		_, err := s.reconcile(ctx, tid, "", cutoff, s.now().AddDate(0, 0, -7))
+		return err
+	})
+}
+
+func (s *service) runSettlements(ctx context.Context, _ jobs.Job) error {
+	return s.forDueTenants(ctx, "settlements", s.now(), func(ctx context.Context, tid uuid.UUID) error {
+		_, err := s.syncSettlements(ctx, tid, "", nil)
+		return err
+	})
+}
+
+func (s *service) runConnectRefresh(ctx context.Context, _ jobs.Job) error {
+	return s.forDueTenants(ctx, "connect", s.now(), func(ctx context.Context, tid uuid.UUID) error {
+		_, err := s.RefreshStripe(ctx, tid)
+		return err
+	})
+}
+
+// --- ops actions ------------------------------------------------------------------------------------------------------
+
+// RunAction implements module.ActionRunner.
+func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
+	if call.TenantID == nil {
+		return nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
+	}
+	tid := *call.TenantID
+	if call.Actor.Type != "" {
+		ctx = audit.WithActor(ctx, call.Actor)
+	}
+	s := m.svc
+	switch call.Key {
+	case ActionReconcile:
+		var in struct {
+			Provider string     `json:"provider"`
+			Since    *time.Time `json:"since"`
+		}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		since := s.now().AddDate(0, 0, -7)
+		if in.Since != nil {
+			since = in.Since.UTC()
+		}
+		res, err := s.reconcileProvider(ctx, tid, strings.ToLower(in.Provider), since)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"provider": in.Provider, "since": since, "result": res}, nil
+	case ActionReplayWebhook:
+		var in struct {
+			EventID string `json:"event_id"`
+		}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		var w WebhookEvent
+		if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+			var err error
+			w, err = getWebhookByEventID(ctx, tx, strings.TrimSpace(in.EventID))
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		status, err := s.replayWebhook(ctx, tid, w)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"event_id": w.EventID, "type": w.Type, "status": status}, nil
+	case ActionExpireAttempts:
+		var in struct {
+			AsOf *time.Time `json:"as_of"`
+		}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		at := s.now()
+		if in.AsOf != nil {
+			if s.d.Config.IsProd() {
+				return nil, apperr.BadRequest("as_of_not_allowed", "as_of is for development and tests only")
+			}
+			at = in.AsOf.UTC()
+		}
+		n, err := s.expireDueAt(ctx, tid, at)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"expired": n}, nil
+	case ActionSyncConnect:
+		return s.RefreshStripe(ctx, tid)
+	case ActionSyncSettlements:
+		var in struct {
+			Since *time.Time `json:"since"`
+		}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		n, err := s.syncSettlements(ctx, tid, "", in.Since)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"recorded": n}, nil
+	}
+	return nil, apperr.NotFound("action", call.Key)
+}
+
+// --- health -------------------------------------------------------------------------------------------------------------
+
+// Health implements module.HealthChecker.
+func (m *Module) Health(ctx context.Context) module.Health {
+	s := m.svc
+	details := map[string]any{"integrations_mode": map[bool]string{true: "simulator", false: "live"}[s.d.Integr.Simulated()]}
+	if err := s.d.DB.Ping(ctx); err != nil {
+		details["error"] = err.Error()
+		return module.Health{Status: module.HealthDown, Details: details}
+	}
+	status := module.HealthOK
+	details["workspace_port"] = ports.Has[contracts.Workspace](s.d.Ports)
+	if !ports.Has[contracts.Workspace](s.d.Ports) {
+		status = module.HealthDegraded
+	}
+	details["orders_port"] = ports.Has[contracts.Orders](s.d.Ports)
+	if p, err := s.platformStripe(ctx); err == nil {
+		details["platform_stripe_configured"] = p.Configured()
+		details["platform_stripe_mode"] = p.Mode
+	}
+	details["live_mode_allowed"] = s.d.Flags.Enabled(ctx, uuid.Nil, FlagLiveMode)
+	killed := []string{}
+	for _, p := range knownProviders() {
+		if !s.d.Flags.Enabled(ctx, uuid.Nil, providerFlag(p)) {
+			killed = append(killed, p)
+		}
+	}
+	details["providers_killed"] = killed
+	if h, err := s.healthCounts(ctx); err == nil {
+		details["counts"] = h
+		if h.OverdueAttempts > 0 || h.FailedWebhooks > 0 {
+			status = module.HealthDegraded
+		}
+	} else {
+		details["counts_error"] = apperr.From(err).Code
+	}
+	return module.Health{Status: status, Details: details}
+}

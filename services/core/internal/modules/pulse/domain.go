@@ -25,7 +25,8 @@ import (
 //	    − Σ forward courier fee (dispatched)  paid whether or not the parcel is accepted
 //	    − Σ return courier fee (refused/returned)
 //	    − Σ COD fee (delivered)               cod_fee_bps of the cash the courier collected
-//	    − Σ gateway fee                       gateway_fee_bps of wallet / advance money received
+//	    − Σ gateway fee                       the providers' fees of online payments (payments.*), else
+//	                                          gateway_fee_bps of wallet / advance money received
 //	    − Σ packaging (dispatched)
 //
 // Refused and returned parcels therefore earn nothing but still cost shipping, return shipping, packaging
@@ -105,8 +106,13 @@ type EconInput struct {
 	TotalMinor, TaxMinor int64
 	PrepaidMinor         int64 // paid before delivery according to sales
 	AdvancePaidMinor     int64 // net advance fees paid according to shield (paid − refunded)
-	CODCollectedMinor    *int64
-	Zone                 string
+	// Online payments (payments.* events, ADR-0021): money still held, the providers' actual fees and the captured
+	// money those fees cover. Known fees replace the gateway_fee_bps estimate for the money they cover.
+	OnlineNetMinor        int64
+	OnlineFeeMinor        int64
+	OnlineFeeCoveredMinor int64
+	CODCollectedMinor     *int64
+	Zone                  string
 
 	LinesCostMinor    int64
 	LinesCostComplete bool
@@ -182,8 +188,13 @@ func ComputeEconomics(in EconInput, cfg Settings) Econ {
 			e.ReturnFee = bpOf(e.ForwardFee, cfg.ReturnShippingRatioBP)
 		}
 	}
-	if paid := max(in.PrepaidMinor, in.AdvancePaidMinor); paid > 0 {
-		e.GatewayFee = bpOf(paid, cfg.GatewayFeeBPS)
+	// gateway fee: the providers' actual fees of online payments (kept by the provider even when the money is
+	// refunded), plus gateway_fee_bps of the paid money no reported fee covers (wallet advances, prepayments
+	// recorded by staff, online payments whose fee is not known yet)
+	paid := max(in.PrepaidMinor, in.AdvancePaidMinor, in.OnlineNetMinor)
+	e.GatewayFee = in.OnlineFeeMinor
+	if rest := paid - in.OnlineFeeCoveredMinor; rest > 0 {
+		e.GatewayFee += bpOf(rest, cfg.GatewayFeeBPS)
 	}
 	e.NetProfit = e.RevenueExVAT - e.COGS - e.ForwardFee - e.ReturnFee - e.CODFee - e.GatewayFee - e.Packaging - e.AdAllocated
 	return e

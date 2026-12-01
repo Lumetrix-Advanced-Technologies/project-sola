@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/audit"
 	"github.com/patihash/sola/core/internal/platform/auth"
 	"github.com/patihash/sola/core/internal/platform/cache"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
 	"github.com/patihash/sola/core/internal/platform/events"
 	"github.com/patihash/sola/core/internal/platform/httpx"
 	"github.com/patihash/sola/core/internal/platform/ids"
@@ -246,6 +247,9 @@ type SignupInput struct {
 	Email      string `json:"email"`
 	Password   string `json:"password"`
 	Name       string `json:"name"`
+	// Country is the workspace's ISO 3166-1 alpha-2 country (optional, default BD). It selects the country pack
+	// (ADR-0019), which sets the workspace currency, time zone and locale and its payment rails (ADR-0021).
+	Country string `json:"country,omitempty"`
 }
 
 func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
@@ -273,9 +277,14 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 	if err := s.checkPassword("password", in.Password, st.PasswordMinLength); err != nil {
 		fes = append(fes, apperr.From(err).Fields...)
 	}
+	country, err := countrypack.Normalize(in.Country)
+	if err != nil {
+		fes = append(fes, apperr.From(err).Fields...)
+	}
 	if len(fes) > 0 {
 		return Session{}, apperr.Invalid("invalid sign-up", fes...)
 	}
+	pack := countrypack.For(country)
 	hash, err := auth.HashPassword(in.Password)
 	if err != nil {
 		return Session{}, err
@@ -290,7 +299,8 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 			return err
 		}
 		var err error
-		t, err = s.d.Platform.Tenancy.CreateTenantTx(ctx, tx, tenancy.NewTenant{Slug: in.Slug, Name: in.TenantName})
+		t, err = s.d.Platform.Tenancy.CreateTenantTx(ctx, tx, tenancy.NewTenant{Slug: in.Slug, Name: in.TenantName,
+			Country: pack.Country, Currency: pack.Currency, Timezone: pack.Timezone, Locale: pack.Locale})
 		if err != nil {
 			return err
 		}
@@ -362,6 +372,32 @@ type TenantInfo struct {
 	Currency string    `json:"currency"`
 	Timezone string    `json:"timezone"`
 	Locale   string    `json:"locale"`
+	// Pack is the workspace's country pack (ADR-0019) as the console needs it to show the right payment screens
+	// (ADR-0021): what checkout offers and how Sola bills the workspace. Added 2026-12-01.
+	Pack PackSummary `json:"pack"`
+}
+
+// PackSummary is a country pack for the console: checkout methods and payment providers (default first) and the
+// billing rail. The console never branches on the country code; it reads these.
+type PackSummary struct {
+	Code                     string   `json:"code"` // BD | INTL
+	Name                     string   `json:"name"`
+	Version                  string   `json:"version"`
+	CheckoutMethods          []string `json:"checkout_methods"` // cod | bkash | card, default first
+	DefaultCheckoutMethod    string   `json:"default_checkout_method"`
+	CheckoutPaymentProviders []string `json:"checkout_payment_providers"` // bkash | stripe, default first
+	DefaultCheckoutProvider  string   `json:"default_checkout_provider"`
+	CashOnDelivery           bool     `json:"cash_on_delivery"`  // checkout offers cash on delivery
+	CardsAtCheckout          bool     `json:"cards_at_checkout"` // shoppers can pay by card (never in Bangladesh at launch)
+	BillingRail              string   `json:"billing_rail"`      // bkash | stripe: how the workspace pays Sola (Flow A)
+	BillingCurrency          string   `json:"billing_currency"`
+}
+
+func packSummary(p countrypack.Pack) PackSummary {
+	return PackSummary{Code: p.Code, Name: p.Name, Version: p.Version, CheckoutMethods: p.CheckoutMethods,
+		DefaultCheckoutMethod: p.DefaultCheckoutMethod(), CheckoutPaymentProviders: p.CheckoutPaymentProviders,
+		DefaultCheckoutProvider: p.DefaultCheckoutProvider(), CashOnDelivery: p.OffersMethod(countrypack.MethodCOD),
+		CardsAtCheckout: p.OffersMethod(countrypack.MethodCard), BillingRail: p.BillingRail, BillingCurrency: p.BillingCurrency}
 }
 
 // Me is GET /v1/identity/me.
@@ -421,7 +457,8 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 		if err != nil {
 			return out, err
 		}
-		out.Tenant = &TenantInfo{ID: t.ID, Slug: t.Slug, Name: t.Name, Country: t.Country, Currency: t.Currency, Timezone: t.Timezone, Locale: t.Locale}
+		out.Tenant = &TenantInfo{ID: t.ID, Slug: t.Slug, Name: t.Name, Country: t.Country, Currency: t.Currency, Timezone: t.Timezone, Locale: t.Locale,
+			Pack: packSummary(countrypack.ForTenant(t.Country, t.Currency))}
 		enabled, err := s.d.Platform.Tenancy.Modules(ctx, p.TenantID)
 		if err != nil {
 			return out, err

@@ -39,15 +39,32 @@ export type LinkKind = 'cart' | 'order'
 /** Derived from the row and the clock: `submitted` = used (order placed / fee paid). */
 export type LinkState = 'open' | 'submitted' | 'expired' | 'revoked'
 export type LinkChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
-/** `cod` = cash on delivery; `bkash` / `nagad` = pay in advance (collected by the sola shield advance-fee flow). */
-export type PaymentMethod = 'cod' | 'bkash' | 'nagad'
+/**
+ * The `payment_methods` setting (filtered by the workspace's country pack, ADR-0021): `cod` = cash on delivery;
+ * `bkash` / `card` = pay online now through sola payments once that provider is ready (the page offers them as
+ * `online:<provider>`); `nagad` (and `bkash` without online payments) = the legacy "pay in advance" collected by
+ * shield's advance-fee flow, only with `legacy_wallet_methods`.
+ */
+export type PaymentMethod = 'cod' | 'bkash' | 'nagad' | 'card'
+/** A payment choice on the page / in the submit body: a `PaymentMethod` or an online provider (`online:bkash`, `online:stripe`). */
+export type PaymentChoice = PaymentMethod | `online:${string}`
 export type SubmissionOutcome = 'order_created' | 'order_updated' | 'rejected'
 /**
  * What the customer is waiting for: nothing, shield's confirmation call, or the advance-fee payment.
  * `advance_expired`: the advance-fee request lapsed unpaid; nothing can be paid now, the shop reviews the order
  * (asks again or cancels). `pay_advance` without `payment_url` means the request is still being issued: poll.
  */
-export type NextActionType = 'none' | 'await_call' | 'pay_advance' | 'advance_expired'
+export type NextActionType =
+  | 'none'
+  | 'await_call'
+  | 'pay_advance'
+  | 'advance_expired'
+  /** pay-first order: go to `payment_url` (the provider's hosted page; simulator: the TEST page) */
+  | 'pay_online'
+  /** pay-first order: the attempt failed / expired / was abandoned; retry (`payOnline`) or, when `cod_available`, `chooseCOD` */
+  | 'payment_failed'
+  /** pay-first order: the payment was received; the order is being confirmed (keep polling) */
+  | 'paid'
 /** The order lifecycle simplified for the customer-facing status page. */
 export type CustomerStage =
   | 'received'
@@ -213,15 +230,38 @@ export interface PublicProblem {
 }
 
 export interface PaymentOption {
-  method: PaymentMethod
-  kind: 'cod' | 'advance'
+  /** What to send as `payment_method`. */
+  method: PaymentChoice
+  /** `online`: pay now on the provider's page (the order is confirmed once paid); `advance`: legacy shield advance flow. */
+  kind: 'cod' | 'online' | 'advance'
   label: string
   label_bn: string
+  /** Online only: the payments provider (`bkash`, `stripe`). */
+  provider?: string
+  /** Online only: the country-pack method it serves (`bkash`, `card`). */
+  channel?: string
+  /** Online only: `simulator` | `test` | `live` — show a TEST badge unless `live`. */
+  mode?: string
 }
 
 export interface PublicPayment {
-  default: PaymentMethod
+  default: PaymentChoice
   options: PaymentOption[]
+}
+
+/** The online prepayment of a pay-first order (no card data, no PII). */
+export interface PublicOnlinePayment {
+  state: 'awaiting_payment' | 'paid' | 'failed' | 'cod_fallback' | 'needs_review' | 'cancelled'
+  provider: string
+  method: string
+  mode?: string
+  amount_minor: number
+  currency: string
+  /** Attempts opened so far. */
+  attempts: number
+  failure_code?: string
+  can_retry: boolean
+  cod_available: boolean
 }
 
 /** Masked, so a forwarded link does not reveal who the customer is. */
@@ -270,13 +310,18 @@ export interface PublicAdvance {
   paid: boolean
 }
 
-/** What the customer should do now. `payment_url` is set for `pay_advance`. */
+/** What the customer should do now. `payment_url` is set for `pay_advance` and `pay_online`. */
 export interface NextAction {
   type: NextActionType
   payment_url?: string
   amount_minor?: number
   currency?: string
   expires_at?: Timestamp
+  /** Online payments only. */
+  provider?: string
+  failure_code?: string
+  can_retry?: boolean
+  cod_available?: boolean
 }
 
 export interface PublicOrderLine {
@@ -320,6 +365,8 @@ export interface PublicStatus {
   lines: PublicOrderLine[]
   delivery_district?: string
   tracking?: Tracking
+  /** Pay-first orders: the online payment. */
+  payment?: PublicOnlinePayment
   placed_at: Timestamp
   updated_at: Timestamp
 }
@@ -380,8 +427,8 @@ export interface SubmitRequest {
   phone?: string
   address?: Partial<SubmitAddress>
   lines?: RequestLine[]
-  /** Default: `payment.default`. */
-  payment_method?: PaymentMethod
+  /** Default: `payment.default`. `online:<provider>` creates the order unpaid (a draft holding its stock) and answers `next_action: pay_online`. */
+  payment_method?: PaymentChoice
   /** Only when `rules.vouchers_enabled`. */
   voucher_code?: string
   note?: string
@@ -399,6 +446,8 @@ export interface SubmitResult {
   outcome: Exclude<SubmissionOutcome, 'rejected'>
   /** true: this link had already produced this customer's order (double tap, retry); nothing was created. */
   replayed: boolean
+  /** Pay-first orders (`payment_method: 'online:<provider>'`): the online payment; `next_action` is `pay_online`. */
+  payment?: PublicOnlinePayment
 }
 
 /** POST …/quote takes the submit-shaped body; only lines, address.district, payment_method and voucher_code are read. */
@@ -414,7 +463,7 @@ export interface PublicQuote {
   delivery_known: boolean
   district?: string
   voucher_applied: boolean
-  payment_method: PaymentMethod
+  payment_method: PaymentChoice
 }
 
 // ── tenant: the merchant console ─────────────────────────────────────────────────────────────
@@ -565,6 +614,8 @@ export interface CheckoutStats {
   median_minutes_to_submit: number | null
   /** Links that can still be used right now. */
   active_links: number
+  /** Pay-first orders created in the window by state. */
+  online_payments: Record<string, number>
 }
 
 /** The effective checkout settings (ops edits them per workspace; the manifest schema is the source of truth). */
@@ -588,6 +639,10 @@ export interface CheckoutSettings {
   quote_requests_per_hour: number
   status_poll_seconds: number
   purge_after_days: number
+  /** Offer bKash / Nagad as legacy "pay in advance" choices (shield's advance flow) where online payments do not serve them. */
+  legacy_wallet_methods: boolean
+  /** Minutes added to the payment attempt's lifetime for the pay-first stock hold. */
+  online_hold_grace_minutes: number
 }
 
 /** What the console needs to build its "new link" form. */
@@ -601,6 +656,8 @@ export interface CheckoutMeta {
   base_url: string
   districts: District[]
   divisions: Division[]
+  /** What a cart link's page offers right now (country pack, `payment_methods`, ready online providers). */
+  payment: PublicPayment
 }
 
 // ── client ───────────────────────────────────────────────────────────────────────────────────
@@ -630,6 +687,20 @@ export const checkout = {
    */
   orderStatus: (c: SolaClient, token: string, opts?: PublicOpts) =>
     c.get<PublicStatus>(`${PUB}/orders/${enc(token)}/status`, { ...opts, auth: false }),
+
+  /**
+   * Pay-first order whose payment failed: open a new attempt (the open one is handed back). The status carries
+   * `next_action: pay_online`. 422 `not_an_online_payment` | `insufficient_stock`, 409 `cod_chosen`.
+   */
+  payOnline: (c: SolaClient, token: string, opts?: PublicOpts) =>
+    c.post<PublicStatus>(`${PUB}/orders/${enc(token)}/pay`, undefined, { ...opts, auth: false }),
+
+  /**
+   * Pay-first order not paid: switch to cash on delivery (when `cod_available`). 422 `cod_not_available`,
+   * 409 `already_paid` (a capture won the race).
+   */
+  chooseCOD: (c: SolaClient, token: string, opts?: PublicOpts) =>
+    c.post<PublicStatus>(`${PUB}/orders/${enc(token)}/cod`, undefined, { ...opts, auth: false }),
 
   // ── tenant (the merchant console) ──
 

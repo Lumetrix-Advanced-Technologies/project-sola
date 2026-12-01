@@ -20,6 +20,8 @@ func (m *Module) PublicRoutes(r chi.Router) {
 	r.Post("/links/{token}/quote", httpx.H(m.publicQuote))
 	r.Post("/links/{token}/submit", httpx.H(m.publicSubmit))
 	r.Get("/orders/{token}/status", httpx.H(m.publicStatus))
+	r.Post("/orders/{token}/pay", httpx.H(m.publicRetryPayment))
+	r.Post("/orders/{token}/cod", httpx.H(m.publicChooseCOD))
 }
 
 // Routes is mounted at /v1/checkout (authenticated, tenant from the credential, module guard).
@@ -86,6 +88,24 @@ func (m *Module) publicSubmit(w http.ResponseWriter, r *http.Request) error {
 		return httpx.OK(w, out)
 	}
 	return httpx.Created(w, out)
+}
+
+// publicRetryPayment opens a new online payment for a pay-first order whose last attempt failed.
+func (m *Module) publicRetryPayment(w http.ResponseWriter, r *http.Request) error {
+	out, err := m.svc.RetryOnline(r.Context(), chi.URLParam(r, "token"), metaOf(r))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
+}
+
+// publicChooseCOD switches a pay-first order that was not paid to cash on delivery.
+func (m *Module) publicChooseCOD(w http.ResponseWriter, r *http.Request) error {
+	out, err := m.svc.ChooseCOD(r.Context(), chi.URLParam(r, "token"), metaOf(r))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, out)
 }
 
 func (m *Module) publicStatus(w http.ResponseWriter, r *http.Request) error {
@@ -291,6 +311,8 @@ type Meta struct {
 	BaseURL         string     `json:"base_url"`
 	Districts       []District `json:"districts"`
 	Divisions       []Division `json:"divisions"`
+	// Payment is what a cart link's page offers right now (country pack, payment_methods, ready online providers).
+	Payment *PublicPayment `json:"payment"`
 }
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
@@ -304,5 +326,5 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 	}
 	return httpx.OK(w, Meta{Purposes: Purposes, Creatable: []string{PurposeCheckout, PurposeOrderStatus}, PaymentMethods: AllPaymentMethods,
 		Settings: cfg, VouchersEnabled: m.deps.Flags.Enabled(r.Context(), tid, FlagVouchers), BaseURL: m.svc.baseURL(cfg),
-		Districts: Districts, Divisions: Divisions})
+		Districts: Districts, Divisions: Divisions, Payment: m.svc.paymentChoices(r.Context(), tid, cfg)})
 }
