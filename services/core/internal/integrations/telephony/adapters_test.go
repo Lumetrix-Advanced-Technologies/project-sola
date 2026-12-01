@@ -1,0 +1,90 @@
+package telephony
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/clock"
+)
+
+func TestGatewayAdapter(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer gk" {
+			w.WriteHeader(401)
+			return
+		}
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/calls":
+			var in CallRequest
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if r.Header.Get("Idempotency-Key") != in.Ref || in.From != "09610000000" || in.Language != "bn" {
+				t.Errorf("place %+v", in)
+			}
+			_, _ = w.Write([]byte(`{"id":"CALL-1","ref":"` + in.Ref + `","status":"queued"}`))
+		case r.URL.Path == "/calls/CALL-1":
+			_, _ = w.Write([]byte(`{"id":"CALL-1","status":"completed","outcome":"confirmed","dtmf":"1","duration_sec":31}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	f, ok := Lookup("gateway")
+	if !ok {
+		t.Fatal("gateway not registered")
+	}
+	p, err := f(ikit.Config{Name: "gateway", Credentials: map[string]string{"base_url": srv.URL, "api_key": "gk", "webhook_secret": "ws",
+		"caller_id": "09610000000"}, Clock: clock.NewFixed(time.Date(2026, 11, 20, 4, 0, 0, 0, time.UTC))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	c, err := p.PlaceCall(ctx, CallRequest{Ref: "o:voice:1", To: "+8801711000001", Language: "bn", Turns: []string{"hello"}})
+	if err != nil || c.ID != "CALL-1" || c.Status != StatusQueued {
+		t.Fatalf("place %+v %v", c, err)
+	}
+	if got, err := p.GetCall(ctx, "CALL-1"); err != nil || got.Outcome != OutcomeConfirmed || got.DurationSec != 31 {
+		t.Fatalf("get %+v %v", got, err)
+	}
+	body := []byte(`{"id":"CALL-1","status":"completed","outcome":"declined"}`)
+	if _, err := p.ParseResultWebhook(body, http.Header{ikit.SignatureHeader: {"sha256=00"}}); err == nil {
+		t.Fatal("forged result accepted")
+	}
+	got, err := p.ParseResultWebhook(body, http.Header{ikit.SignatureHeader: {"sha256=" + ikit.SignHex("ws", body)}})
+	if err != nil || got.Outcome != OutcomeDeclined {
+		t.Fatalf("webhook %+v %v", got, err)
+	}
+	if _, err := f(ikit.Config{Name: "gateway", Credentials: map[string]string{"base_url": "ftp://x"}}); !apperr.HasCode(err, "integration_not_configured") {
+		t.Fatalf("bad base url: %v", err)
+	}
+}
+
+func TestTelephonySimulator(t *testing.T) {
+	clk := clock.NewFixed(time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC))
+	s := NewSimulator(ikit.Config{Name: "gateway", Clock: clk, WebhookSecret: "sec"})
+	ctx := context.Background()
+	for to, want := range map[string][2]string{"+8801711000001": {StatusCompleted, OutcomeConfirmed}, "+8801711000005": {StatusCompleted, OutcomeDeclined},
+		"+8801711000006": {StatusCompleted, OutcomeAddressChanged}, "+8801711000007": {StatusNoAnswer, ""}, "+8801711000008": {StatusBusy, ""},
+		"+8801711000009": {StatusFailed, ""}} {
+		c, err := s.PlaceCall(ctx, CallRequest{Ref: to, To: to})
+		if err != nil || c.Status != StatusQueued {
+			t.Fatalf("place %v", err)
+		}
+		if again, _ := s.PlaceCall(ctx, CallRequest{Ref: to, To: to}); again.ID != c.ID {
+			t.Fatal("not idempotent per ref")
+		}
+		got, _ := NewSimulator(ikit.Config{Name: "gateway", Clock: clk}).GetCall(ctx, c.ID) // decoded by another instance
+		if got.Status != want[0] || got.Outcome != want[1] {
+			t.Errorf("%s → %s/%s want %v", to, got.Status, got.Outcome, want)
+		}
+		body, h, _ := s.ResultWebhook(c.ID)
+		if _, err := s.ParseResultWebhook(body, h); err != nil {
+			t.Fatalf("signed result rejected: %v", err)
+		}
+	}
+}

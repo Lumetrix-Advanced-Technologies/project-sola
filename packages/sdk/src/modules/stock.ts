@@ -1,0 +1,828 @@
+/**
+ * stock — catalog (products, variants, live codes, categories), seasonal & festival pricing, warehouses and
+ * Odoo-style double-entry stock moves, reservations, lots, reorder rules and purchase orders
+ * (/v1/stock/…, sola stock). Server: services/core/internal/modules/stock; docs: kb/architecture/modules/stock.md.
+ *
+ * Permissions: every read needs `stock.read` (all roles incl. viewer). Writes: `stock.product.manage`
+ * (products, categories, import), `stock.pricing.manage` (price events), `stock.move.manage` (warehouses,
+ * locations, lots, moves, reservations), `stock.purchase.manage` (reorder rules, purchase orders). The
+ * warehouse role holds `stock.*`; admin and owner hold everything.
+ *
+ * Wire conventions: money is `<name>_minor` (integer paisa) + `currency`; quantities are decimal STRINGS
+ * ("2", "1.5", max 4 decimals) in responses and accept numbers or strings in requests. Season months are
+ * evaluated in the tenant's `pricing_timezone` (Asia/Dhaka by default).
+ */
+import type { RequestOptions, SolaClient } from '../client'
+import type { Currency, ID, List, MoneyValue, Timestamp } from '../types'
+
+type Opts = Omit<RequestOptions, 'body' | 'query'>
+
+const enc = encodeURIComponent
+
+// ── shared ───────────────────────────────────────────────────────────────────────────────────
+
+/** Decimal quantity as returned by the API ("12", "0.5", "-3"). */
+export type Qty = string
+/** Quantity input: a number or a decimal string (at most 4 fractional digits). */
+export type QtyInput = number | string
+
+export type ProductType = 'stockable' | 'consumable' | 'service'
+export type Tracking = 'none' | 'lot' | 'serial'
+/** Stored value is `off_season_price`; `show_off_price` is accepted as an input alias. */
+export type OffSeasonBehavior = 'hide' | 'off_season_price' | 'pre_order'
+export type OffSeasonBehaviorInput = OffSeasonBehavior | 'show_off_price'
+export type PriceEventKind = 'festival' | 'flash' | 'season'
+export type PriceEventScope = 'product' | 'category' | 'all'
+export type LocationKind = 'internal' | 'customer' | 'supplier' | 'transit' | 'loss' | 'virtual'
+export type OperationKind = 'receipt' | 'outgoing' | 'return' | 'adjustment' | 'transfer' | 'write_off'
+export type MoveState = 'draft' | 'reserved' | 'done' | 'cancelled'
+export type ReservationState = 'active' | 'committed' | 'released' | 'expired'
+export type PurchaseOrderState = 'draft' | 'sent' | 'received' | 'cancelled'
+
+/** contracts.Address (Bangladesh-first). */
+export interface Address {
+  line1: string
+  area?: string
+  upazila?: string
+  district?: string
+  division?: string
+  post_code?: string
+  country?: string
+}
+
+// ── catalog ──────────────────────────────────────────────────────────────────────────────────
+
+export interface Category {
+  id: ID
+  parent_id: ID | null
+  /** lower-case slug, e.g. "winter" */
+  code: string
+  name: string
+  name_bn: string
+  created_at: Timestamp
+  updated_at: Timestamp
+  archived_at: Timestamp | null
+}
+
+export interface CategoryInput {
+  code: string
+  name: string
+  name_bn?: string
+  parent_id?: ID
+}
+
+export interface CategoryPatch {
+  name?: string
+  name_bn?: string
+  parent_id?: ID
+  clear_parent?: boolean
+  archived?: boolean
+}
+
+/** A catalog item. `parent_id` set = a size/colour variant of that template. */
+export interface Product {
+  id: ID
+  sku: string
+  name: string
+  name_bn: string
+  description: string
+  category_id: ID | null
+  category_name?: string
+  parent_id: ID | null
+  /** e.g. {"size": "M", "color": "Black"} */
+  attributes: Record<string, string>
+  type: ProductType
+  uom: string
+  list_price_minor: number
+  /** Moving-average unit cost, maintained by receipts. */
+  cost_minor: number
+  currency: Currency
+  tax_rate_bp: number
+  barcode: string | null
+  tracking: Tracking
+  images: string[]
+  /** Short live/chat codes ("A12"), upper-case, unique per workspace. */
+  codes: string[]
+  is_seasonal: boolean
+  /** Months 1–12 when in season (wrap-around sets like [11, 12, 1, 2] are fine). */
+  active_months: number[]
+  off_season_price_minor: number | null
+  off_season_behavior: OffSeasonBehavior
+  variant_count: number
+  version: number
+  created_at: Timestamp
+  updated_at: Timestamp
+  archived_at: Timestamp | null
+}
+
+/** On-hand / reserved / available of one product in one warehouse. */
+export interface StockLevel {
+  warehouse_id: ID
+  warehouse_code: string
+  on_hand: Qty
+  reserved: Qty
+  available: Qty
+  /** Open purchase-order quantity (draft + sent). */
+  incoming: Qty
+}
+
+/** Rule: "base" | "season" | "off_season" | "pre_order" | "event:<code>". */
+export type QuoteRule = 'base' | 'season' | 'off_season' | 'pre_order' | `event:${string}`
+
+/** contracts.Quote — the price of a product at an instant. */
+export interface Quote {
+  product_id: ID
+  price: MoneyValue
+  rule: QuoteRule
+  /** Sellable now (false = hidden off season, or archived). */
+  available: boolean
+  /** Sellable only as a pre-order (next season). */
+  pre_order: boolean
+  /** When this quote stops being valid (event end, season flip). */
+  valid_until?: Timestamp
+  at: Timestamp
+  /** Regular price, for "was ৳X" displays. */
+  list_price: MoneyValue
+  /** Human explanation, e.g. "Eid ul-Fitr 2027: 15% off". */
+  detail?: string
+  event_name?: string
+}
+
+export interface ProductDetail extends Product {
+  variants: Product[]
+  /** Stock of the product (templates: summed over variants). */
+  stock: StockLevel[] | null
+  /** Current quote. */
+  quote: Quote
+  /** Templates only: stock per variant id. */
+  variant_stock?: Record<ID, StockLevel[]>
+}
+
+export interface ProductInput {
+  sku: string
+  name: string
+  name_bn?: string
+  description?: string
+  category_id?: ID
+  /** Import convenience: resolves a category by its code. */
+  category_code?: string
+  attributes?: Record<string, string>
+  type?: ProductType
+  uom?: string
+  list_price_minor?: number
+  /** Initial cost only; receipts maintain it afterwards. */
+  cost_minor?: number
+  currency?: Currency
+  tax_rate_bp?: number
+  barcode?: string
+  tracking?: Tracking
+  images?: string[]
+  codes?: string[]
+  is_seasonal?: boolean
+  active_months?: number[]
+  off_season_price_minor?: number
+  off_season_behavior?: OffSeasonBehaviorInput
+  /** Create only: size/colour variants. Omitted fields inherit from the template; SKU/name are derived. */
+  variants?: VariantInput[]
+}
+
+export type VariantInput = Partial<Omit<ProductInput, 'variants' | 'category_code'>> & {
+  attributes: Record<string, string>
+}
+
+export interface ProductPatch {
+  /** Optimistic locking: 409 when the product changed meanwhile. */
+  version?: number
+  sku?: string
+  name?: string
+  name_bn?: string
+  description?: string
+  category_id?: ID
+  clear_category?: boolean
+  attributes?: Record<string, string>
+  type?: ProductType
+  uom?: string
+  list_price_minor?: number
+  tax_rate_bp?: number
+  /** "" clears. */
+  barcode?: string
+  tracking?: Tracking
+  images?: string[]
+  codes?: string[]
+  is_seasonal?: boolean
+  active_months?: number[]
+  off_season_price_minor?: number
+  clear_off_season_price?: boolean
+  off_season_behavior?: OffSeasonBehaviorInput
+  /** Default true: season/category/type changes (and a list-price change for variants still on the old price) propagate to variants. */
+  apply_to_variants?: boolean
+}
+
+export type ProductListParams = {
+  limit?: number
+  cursor?: string | null
+  q?: string
+  category_id?: ID
+  parent_id?: ID
+  type?: ProductType
+  seasonal?: boolean
+  include_variants?: boolean
+  include_archived?: boolean
+}
+
+export interface ImportInput {
+  products: ProductInput[]
+  /** Update products whose SKU exists (otherwise they are skipped). */
+  update_existing?: boolean
+  /** Validate everything and roll back. */
+  dry_run?: boolean
+}
+
+export interface ImportRow {
+  index: number
+  sku: string
+  id?: ID
+  status: 'created' | 'updated' | 'skipped' | 'error'
+  error?: string
+  code?: string
+}
+
+export interface ImportResult {
+  created: number
+  updated: number
+  skipped: number
+  failed: number
+  rows: ImportRow[]
+}
+
+export interface SearchResult extends Product {
+  /** Combined score (exact code/SKU/barcode match = 2). */
+  score: number
+  trigram_score: number
+  /** Cosine similarity when the hybrid (embedding) leg matched. */
+  vector_score: number | null
+  exact_match: boolean
+  quote: Quote
+}
+
+export interface SearchResponse {
+  query: string
+  mode: 'hybrid' | 'trigram'
+  model?: string
+  data: SearchResult[]
+}
+
+// ── pricing ──────────────────────────────────────────────────────────────────────────────────
+
+/** A festival / flash / season price overlay over [starts_at, ends_at). */
+export interface PriceEvent {
+  id: ID
+  /** lower-case slug; Quote.rule = "event:<code>" */
+  code: string
+  name: string
+  name_bn: string
+  kind: PriceEventKind
+  starts_at: Timestamp
+  ends_at: Timestamp
+  /** Exactly one of price_minor / percent_off_bps is set (1500 = 15% off). */
+  price_minor: number | null
+  percent_off_bps: number | null
+  currency: Currency
+  scope: PriceEventScope
+  product_id: ID | null
+  category_id: ID | null
+  /** Higher wins; same-scope events may not overlap at the same priority (409). */
+  priority: number
+  version: number
+  created_at: Timestamp
+  updated_at: Timestamp
+  archived_at: Timestamp | null
+}
+
+export interface PriceEventInput {
+  code: string
+  name: string
+  name_bn?: string
+  kind: PriceEventKind
+  starts_at: Timestamp
+  ends_at: Timestamp
+  price_minor?: number
+  percent_off_bps?: number
+  currency?: Currency
+  scope: PriceEventScope
+  product_id?: ID
+  category_id?: ID
+  priority?: number
+}
+
+export interface PriceEventPatch {
+  version?: number
+  name?: string
+  name_bn?: string
+  kind?: PriceEventKind
+  starts_at?: Timestamp
+  ends_at?: Timestamp
+  price_minor?: number
+  percent_off_bps?: number
+  priority?: number
+}
+
+export type PriceEventListParams = {
+  /** RFC 3339 or YYYY-MM-DD (tenant time zone). */
+  active_at?: string
+  from?: string
+  to?: string
+  product_id?: ID
+  category_id?: ID
+  scope?: PriceEventScope
+  include_archived?: boolean
+}
+
+// ── warehouses, locations, quants, moves ─────────────────────────────────────────────────────
+
+export interface Warehouse {
+  id: ID
+  code: string
+  name: string
+  address: Address
+  is_default: boolean
+  created_at: Timestamp
+  updated_at: Timestamp
+  archived_at: Timestamp | null
+}
+
+export interface Location {
+  id: ID
+  warehouse_id: ID | null
+  code: string
+  name: string
+  kind: LocationKind
+  /** The warehouse's default stock location. */
+  is_primary: boolean
+  created_at: Timestamp
+  archived_at: Timestamp | null
+}
+
+export interface WarehouseDetail extends Warehouse {
+  locations: Location[]
+}
+
+export interface WarehouseInput {
+  code: string
+  name: string
+  address?: Address
+  is_default?: boolean
+}
+
+export interface WarehousePatch {
+  name?: string
+  address?: Address
+  is_default?: boolean
+  archived?: boolean
+}
+
+export interface LocationInput {
+  warehouse_id?: ID
+  code: string
+  name: string
+  kind: LocationKind
+}
+
+export interface Lot {
+  id: ID
+  product_id: ID
+  code: string
+  kind: 'lot' | 'serial'
+  /** YYYY-MM-DD */
+  expires_on: string | null
+  created_at: Timestamp
+}
+
+export interface LotInput {
+  product_id: ID
+  code: string
+  expires_on?: string
+}
+
+export interface Quant {
+  id: ID
+  product_id: ID
+  sku: string
+  product_name: string
+  location_id: ID
+  location_code: string
+  warehouse_id: ID | null
+  warehouse_code?: string
+  lot_id: ID | null
+  lot_code?: string
+  qty: Qty
+  reserved_qty: Qty
+  available_qty: Qty
+  updated_at: Timestamp
+}
+
+export type QuantListParams = {
+  product_id?: ID
+  warehouse_id?: ID
+  location_id?: ID
+  /** Default true: hide empty quants. */
+  nonzero?: boolean
+  limit?: number
+}
+
+export interface Move {
+  id: ID
+  operation_id: ID
+  product_id: ID
+  sku?: string
+  qty: Qty
+  from_location_id: ID
+  to_location_id: ID
+  state: MoveState
+  kind: OperationKind
+  ref: string
+  lot_id: ID | null
+  unit_cost_minor: number
+  currency: Currency
+  done_at: Timestamp | null
+  created_at: Timestamp
+}
+
+/** A group of moves done together (Odoo "picking"). */
+export interface Operation {
+  id: ID
+  kind: OperationKind
+  state: 'draft' | 'done' | 'cancelled'
+  ref: string
+  warehouse_id: ID | null
+  reservation_id: ID | null
+  purchase_order_id: ID | null
+  note: string
+  created_by: string
+  created_at: Timestamp
+  done_at: Timestamp | null
+  cancelled_at: Timestamp | null
+  moves: Move[]
+}
+
+export interface OperationLineInput {
+  product_id: ID
+  /** Quantity moved; for adjustments the signed delta (or use counted_qty). */
+  qty?: QtyInput
+  /** Adjustments: set on-hand to this count. */
+  counted_qty?: QtyInput
+  /** Adjustment / write-off / receipt target: a location, or a warehouse (its primary stock location). */
+  location_id?: ID
+  warehouse_id?: ID
+  /** Transfers. */
+  from_location_id?: ID
+  to_location_id?: ID
+  from_warehouse_id?: ID
+  to_warehouse_id?: ID
+  lot_id?: ID
+  /** Receipts of lot/serial-tracked products (flag stock.lots_serials). */
+  lot_code?: string
+  lot_expires_on?: string
+  /** Receipts: purchase cost (updates the moving average). */
+  unit_cost_minor?: number
+}
+
+/** POST /moves — an internal transfer, inventory adjustment, write-off or manual receipt, done immediately. */
+export interface OperationInput {
+  kind: 'transfer' | 'adjustment' | 'write_off' | 'receipt'
+  ref?: string
+  note?: string
+  lines: OperationLineInput[]
+}
+
+export type MoveListParams = {
+  limit?: number
+  cursor?: string | null
+  product_id?: ID
+  location_id?: ID
+  operation_id?: ID
+  kind?: OperationKind
+  state?: MoveState
+  ref?: string
+}
+
+export type OperationListParams = {
+  limit?: number
+  cursor?: string | null
+  kind?: OperationKind
+  state?: string
+  ref?: string
+  warehouse_id?: ID
+}
+
+// ── reservations ─────────────────────────────────────────────────────────────────────────────
+
+export interface ReservationLine {
+  product_id: ID
+  warehouse_id: ID
+  location_id: ID | null
+  lot_id: ID | null
+  qty: Qty
+  line_no: number
+}
+
+export interface Reservation {
+  id: ID
+  /** Idempotency key: "order:<id>", "live:<session>:<comment>", … */
+  ref: string
+  state: ReservationState
+  expires_at: Timestamp | null
+  release_reason: string
+  committed_operation_id: ID | null
+  returned_operation_id: ID | null
+  created_at: Timestamp
+  updated_at: Timestamp
+  committed_at: Timestamp | null
+  released_at: Timestamp | null
+  lines: ReservationLine[]
+}
+
+export interface ReservationInput {
+  ref: string
+  /**
+   * `warehouse_id` absent = stock chooses: the default warehouse when it can serve the whole line, else the first
+   * other warehouse that can, else the line is split across warehouses (default first). Matches `available`
+   * without a warehouse, which sums every warehouse.
+   */
+  lines: { product_id: ID; warehouse_id?: ID; qty: QtyInput }[]
+  /** Absent = the reservation_ttl_minutes setting; 0 = no expiry. */
+  ttl_minutes?: number
+}
+
+export type ReservationListParams = {
+  limit?: number
+  cursor?: string | null
+  state?: ReservationState
+  /** Prefix match ("live:" lists live-stream locks). */
+  ref?: string
+}
+
+// ── purchasing ───────────────────────────────────────────────────────────────────────────────
+
+export interface ReorderRule {
+  id: ID
+  product_id: ID
+  warehouse_id: ID
+  min_qty: Qty
+  max_qty: Qty
+  multiple_qty: Qty
+  vendor_contact_id: ID | null
+  vendor_name: string
+  active: boolean
+  /** Fired and waiting for the forecast to recover above min. */
+  triggered: boolean
+  last_triggered_at: Timestamp | null
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+export interface ReorderRuleInput {
+  product_id: ID
+  /** Default warehouse when omitted. */
+  warehouse_id?: ID
+  min_qty: QtyInput
+  max_qty: QtyInput
+  multiple_qty?: QtyInput
+  vendor_contact_id?: ID
+  vendor_name?: string
+  active?: boolean
+}
+
+export type ReorderRulePatch = Partial<Omit<ReorderRuleInput, 'product_id' | 'warehouse_id'>>
+
+export interface ReorderResult {
+  checked: number
+  triggered: number
+  low_stock: number
+  purchase_order_ids: ID[]
+  triggered_skus: string[]
+  purchase_orders_disabled?: boolean
+}
+
+export interface PurchaseOrderLine {
+  id: ID
+  line_no: number
+  product_id: ID
+  sku?: string
+  qty: Qty
+  qty_received: Qty
+  unit_cost_minor: number
+}
+
+export interface PurchaseOrder {
+  id: ID
+  /** PO-2026-0001 */
+  number: string
+  state: PurchaseOrderState
+  /** crm contact of the supplier (required with vendor_name to send). */
+  vendor_contact_id: ID | null
+  vendor_name: string
+  warehouse_id: ID
+  currency: Currency
+  total_minor: number
+  /** YYYY-MM-DD */
+  expected_on: string | null
+  origin: 'manual' | 'reorder' | 'import' | 'seed'
+  note: string
+  version: number
+  created_at: Timestamp
+  updated_at: Timestamp
+  sent_at: Timestamp | null
+  received_at: Timestamp | null
+  cancelled_at: Timestamp | null
+  /** Present on GET /purchase-orders/{id} and mutations; null in list responses. */
+  lines: PurchaseOrderLine[] | null
+}
+
+export interface POLineInput {
+  product_id: ID
+  qty: QtyInput
+  /** Default: the product's moving-average cost. */
+  unit_cost_minor?: number
+}
+
+export interface POInput {
+  vendor_contact_id?: ID
+  vendor_name?: string
+  warehouse_id?: ID
+  currency?: Currency
+  expected_on?: string
+  note?: string
+  lines: POLineInput[]
+}
+
+export interface POPatch {
+  version?: number
+  vendor_contact_id?: ID
+  vendor_name?: string
+  expected_on?: string
+  note?: string
+  /** Replaces every line. */
+  lines?: POLineInput[]
+}
+
+export interface POReceiveInput {
+  /** Omit to receive everything outstanding. */
+  lines?: { line_id: ID; qty: QtyInput; lot_code?: string; lot_expires_on?: string }[]
+}
+
+export type POListParams = {
+  limit?: number
+  cursor?: string | null
+  state?: PurchaseOrderState
+  warehouse_id?: ID
+  vendor_contact_id?: ID
+}
+
+// ── client ───────────────────────────────────────────────────────────────────────────────────
+
+const P = '/v1/stock'
+
+export const stock = {
+  // ── categories ──
+  listCategories: (c: SolaClient, params?: { include_archived?: boolean }, opts?: Opts) =>
+    c.get<List<Category>>(`${P}/categories`, { ...opts, query: params }),
+  createCategory: (c: SolaClient, input: CategoryInput, opts?: Opts) => c.post<Category>(`${P}/categories`, input, { idempotencyKey: true, ...opts }),
+  updateCategory: (c: SolaClient, id: ID, input: CategoryPatch, opts?: Opts) => c.patch<Category>(`${P}/categories/${enc(id)}`, input, opts),
+
+  // ── products ──
+  listProducts: (c: SolaClient, params?: ProductListParams, opts?: Opts) => c.page<Product>(`${P}/products`, params, opts),
+  getProduct: (c: SolaClient, id: ID, opts?: Opts) => c.get<ProductDetail>(`${P}/products/${enc(id)}`, opts),
+  createProduct: (c: SolaClient, input: ProductInput, opts?: Opts) =>
+    c.post<ProductDetail>(`${P}/products`, input, { idempotencyKey: true, ...opts }),
+  updateProduct: (c: SolaClient, id: ID, input: ProductPatch, opts?: Opts) => c.patch<ProductDetail>(`${P}/products/${enc(id)}`, input, opts),
+  /** Archives (soft delete; frees its live codes). */
+  archiveProduct: (c: SolaClient, id: ID, opts?: Opts) => c.delete<Product>(`${P}/products/${enc(id)}`, opts),
+  restoreProduct: (c: SolaClient, id: ID, opts?: Opts) => c.post<Product>(`${P}/products/${enc(id)}/restore`, undefined, opts),
+  listVariants: (c: SolaClient, id: ID, params?: { include_archived?: boolean }, opts?: Opts) =>
+    c.get<List<Product>>(`${P}/products/${enc(id)}/variants`, { ...opts, query: params }),
+  addVariant: (c: SolaClient, id: ID, input: VariantInput, opts?: Opts) =>
+    c.post<Product>(`${P}/products/${enc(id)}/variants`, input, { idempotencyKey: true, ...opts }),
+  /** Replaces the product's live/chat codes. */
+  setCodes: (c: SolaClient, id: ID, codes: string[], opts?: Opts) => c.put<ProductDetail>(`${P}/products/${enc(id)}/codes`, { codes }, opts),
+  productStock: (c: SolaClient, id: ID, opts?: Opts) =>
+    c.get<{ product_id: ID; stock: StockLevel[] | null; variant_stock?: Record<ID, StockLevel[]> }>(`${P}/products/${enc(id)}/stock`, opts),
+  /** Bulk create (or update with update_existing) up to 500 products; bad rows are reported, not fatal. */
+  importProducts: (c: SolaClient, input: ImportInput, opts?: Opts) =>
+    c.post<ImportResult>(`${P}/products/import`, input, { idempotencyKey: true, ...opts }),
+  /** Live/chat code ("A12", "#a12") or barcode → product. */
+  lookup: (c: SolaClient, code: string, opts?: Opts) => c.get<Product>(`${P}/lookup`, { ...opts, query: { code } }),
+  byBarcode: (c: SolaClient, barcode: string, opts?: Opts) => c.get<Product>(`${P}/barcodes/${enc(barcode)}`, opts),
+  /** Hybrid search (trigram over name/name_bn/sku/codes + embeddings when stock.vector_search is on). */
+  search: (c: SolaClient, q: string, params?: { limit?: number }, opts?: Opts) =>
+    c.get<SearchResponse>(`${P}/search`, { ...opts, query: { q, ...params } }),
+
+  // ── pricing ──
+  /** Quote preview; `at` is RFC 3339 or YYYY-MM-DD in the tenant time zone (default: now). */
+  quote: (c: SolaClient, productId: ID, at?: string, opts?: Opts) =>
+    c.get<Quote>(`${P}/quote`, { ...opts, query: { product_id: productId, at } }),
+  listPriceEvents: (c: SolaClient, params?: PriceEventListParams, opts?: Opts) =>
+    c.get<List<PriceEvent>>(`${P}/price-events`, { ...opts, query: params }),
+  getPriceEvent: (c: SolaClient, id: ID, opts?: Opts) => c.get<PriceEvent>(`${P}/price-events/${enc(id)}`, opts),
+  createPriceEvent: (c: SolaClient, input: PriceEventInput, opts?: Opts) =>
+    c.post<PriceEvent>(`${P}/price-events`, input, { idempotencyKey: true, ...opts }),
+  updatePriceEvent: (c: SolaClient, id: ID, input: PriceEventPatch, opts?: Opts) =>
+    c.patch<PriceEvent>(`${P}/price-events/${enc(id)}`, input, opts),
+  deletePriceEvent: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${P}/price-events/${enc(id)}`, opts),
+
+  // ── warehouses & locations ──
+  listWarehouses: (c: SolaClient, params?: { include_archived?: boolean }, opts?: Opts) =>
+    c.get<List<Warehouse>>(`${P}/warehouses`, { ...opts, query: params }),
+  getWarehouse: (c: SolaClient, id: ID, opts?: Opts) => c.get<WarehouseDetail>(`${P}/warehouses/${enc(id)}`, opts),
+  createWarehouse: (c: SolaClient, input: WarehouseInput, opts?: Opts) =>
+    c.post<WarehouseDetail>(`${P}/warehouses`, input, { idempotencyKey: true, ...opts }),
+  updateWarehouse: (c: SolaClient, id: ID, input: WarehousePatch, opts?: Opts) =>
+    c.patch<WarehouseDetail>(`${P}/warehouses/${enc(id)}`, input, opts),
+  listLocations: (c: SolaClient, params?: { warehouse_id?: ID; kind?: LocationKind }, opts?: Opts) =>
+    c.get<List<Location>>(`${P}/locations`, { ...opts, query: params }),
+  createLocation: (c: SolaClient, input: LocationInput, opts?: Opts) => c.post<Location>(`${P}/locations`, input, { idempotencyKey: true, ...opts }),
+
+  // ── stock levels ──
+  listQuants: (c: SolaClient, params?: QuantListParams, opts?: Opts) => c.get<List<Quant>>(`${P}/quants`, { ...opts, query: params }),
+  /** Per-warehouse levels for up to 200 products: {data: {<product_id>: StockLevel[]}}. */
+  stockLevels: (c: SolaClient, productIds: ID[], opts?: Opts) =>
+    c.get<{ data: Record<ID, StockLevel[]> }>(`${P}/stock-levels`, { ...opts, query: { product_id: productIds.join(',') } }),
+  available: (c: SolaClient, productId: ID, warehouseId?: ID, opts?: Opts) =>
+    c.get<{ product_id: ID; warehouse_id: ID | null; available: Qty }>(`${P}/available`, {
+      ...opts,
+      query: { product_id: productId, warehouse_id: warehouseId },
+    }),
+
+  // ── moves & operations ──
+  listMoves: (c: SolaClient, params?: MoveListParams, opts?: Opts) => c.page<Move>(`${P}/moves`, params, opts),
+  /** Transfer / adjustment / write-off / manual receipt (applied immediately). */
+  createOperation: (c: SolaClient, input: OperationInput, opts?: Opts) =>
+    c.post<Operation>(`${P}/moves`, input, { idempotencyKey: true, ...opts }),
+  listOperations: (c: SolaClient, params?: OperationListParams, opts?: Opts) => c.page<Operation>(`${P}/operations`, params, opts),
+  getOperation: (c: SolaClient, id: ID, opts?: Opts) => c.get<Operation>(`${P}/operations/${enc(id)}`, opts),
+
+  // ── reservations ──
+  listReservations: (c: SolaClient, params?: ReservationListParams, opts?: Opts) => c.page<Reservation>(`${P}/reservations`, params, opts),
+  getReservation: (c: SolaClient, id: ID, opts?: Opts) => c.get<Reservation>(`${P}/reservations/${enc(id)}`, opts),
+  /** Manual hold (phone order). Idempotent by ref; 422 insufficient_stock when any line cannot be met. */
+  createReservation: (c: SolaClient, input: ReservationInput, opts?: Opts) =>
+    c.post<Reservation>(`${P}/reservations`, input, { idempotencyKey: true, ...opts }),
+  releaseReservation: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+    c.post<Reservation>(`${P}/reservations/${enc(id)}/release`, reason ? { reason } : undefined, opts),
+  commitReservation: (c: SolaClient, id: ID, opts?: Opts) => c.post<Reservation>(`${P}/reservations/${enc(id)}/commit`, undefined, opts),
+
+  // ── lots ──
+  listLots: (c: SolaClient, productId?: ID, opts?: Opts) => c.get<List<Lot>>(`${P}/lots`, { ...opts, query: { product_id: productId } }),
+  createLot: (c: SolaClient, input: LotInput, opts?: Opts) => c.post<Lot>(`${P}/lots`, input, { idempotencyKey: true, ...opts }),
+
+  // ── reorder rules ──
+  listReorderRules: (c: SolaClient, params?: { product_id?: ID; warehouse_id?: ID }, opts?: Opts) =>
+    c.get<List<ReorderRule>>(`${P}/reorder-rules`, { ...opts, query: params }),
+  createReorderRule: (c: SolaClient, input: ReorderRuleInput, opts?: Opts) =>
+    c.post<ReorderRule>(`${P}/reorder-rules`, input, { idempotencyKey: true, ...opts }),
+  updateReorderRule: (c: SolaClient, id: ID, input: ReorderRulePatch, opts?: Opts) =>
+    c.patch<ReorderRule>(`${P}/reorder-rules/${enc(id)}`, input, opts),
+  deleteReorderRule: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${P}/reorder-rules/${enc(id)}`, opts),
+  /** Evaluate reorder rules + low-stock threshold now (draft POs, stock.reorder.triggered). */
+  runReorder: (c: SolaClient, opts?: Opts) => c.post<ReorderResult>(`${P}/reorder-rules/run`, undefined, opts),
+
+  // ── purchase orders ──
+  listPurchaseOrders: (c: SolaClient, params?: POListParams, opts?: Opts) => c.page<PurchaseOrder>(`${P}/purchase-orders`, params, opts),
+  getPurchaseOrder: (c: SolaClient, id: ID, opts?: Opts) => c.get<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}`, opts),
+  createPurchaseOrder: (c: SolaClient, input: POInput, opts?: Opts) =>
+    c.post<PurchaseOrder>(`${P}/purchase-orders`, input, { idempotencyKey: true, ...opts }),
+  updatePurchaseOrder: (c: SolaClient, id: ID, input: POPatch, opts?: Opts) =>
+    c.patch<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}`, input, opts),
+  sendPurchaseOrder: (c: SolaClient, id: ID, opts?: Opts) => c.post<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}/send`, undefined, opts),
+  /** Partial receipts keep the PO "sent"; the last one marks it "received". */
+  receivePurchaseOrder: (c: SolaClient, id: ID, input?: POReceiveInput, opts?: Opts) =>
+    c.post<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}/receive`, input ?? {}, opts),
+  cancelPurchaseOrder: (c: SolaClient, id: ID, opts?: Opts) =>
+    c.post<PurchaseOrder>(`${P}/purchase-orders/${enc(id)}/cancel`, undefined, opts),
+}
+
+export type StockApi = typeof stock
+
+/** Query keys, so invalidation stays consistent across apps. */
+export const stockKeys = {
+  all: ['stock'] as const,
+  categories: () => ['stock', 'categories'] as const,
+  products: (params?: ProductListParams) => ['stock', 'products', params ?? {}] as const,
+  product: (id: ID) => ['stock', 'product', id] as const,
+  variants: (id: ID) => ['stock', 'product', id, 'variants'] as const,
+  search: (q: string) => ['stock', 'search', q] as const,
+  quote: (productId: ID, at?: string) => ['stock', 'quote', productId, at ?? 'now'] as const,
+  priceEvents: (params?: PriceEventListParams) => ['stock', 'price-events', params ?? {}] as const,
+  warehouses: () => ['stock', 'warehouses'] as const,
+  locations: (warehouseId?: ID) => ['stock', 'locations', warehouseId ?? 'all'] as const,
+  quants: (params?: QuantListParams) => ['stock', 'quants', params ?? {}] as const,
+  stockLevels: (productIds: ID[]) => ['stock', 'stock-levels', [...productIds].sort()] as const,
+  moves: (params?: MoveListParams) => ['stock', 'moves', params ?? {}] as const,
+  operations: (params?: OperationListParams) => ['stock', 'operations', params ?? {}] as const,
+  reservations: (params?: ReservationListParams) => ['stock', 'reservations', params ?? {}] as const,
+  lots: (productId?: ID) => ['stock', 'lots', productId ?? 'all'] as const,
+  reorderRules: () => ['stock', 'reorder-rules'] as const,
+  purchaseOrders: (params?: POListParams) => ['stock', 'purchase-orders', params ?? {}] as const,
+  purchaseOrder: (id: ID) => ['stock', 'purchase-order', id] as const,
+}
+

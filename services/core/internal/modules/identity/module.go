@@ -1,0 +1,241 @@
+// Package identity is the platform module for workspaces (tenants), users,
+// memberships, roles, companies and API keys. It is a FULL implementation
+// owned by Platform:
+//
+//   - POST /public/v1/identity/auth/login | /auth/signup
+//   - GET  /v1/identity/me | /roles, POST /v1/identity/auth/switch-tenant
+//   - /v1/identity/users, /api-keys, /company (tenant-scoped, RBAC)
+//   - the request authenticator (JWT + API keys) provided as the
+//     httpx.Authenticator port, with the role → permission map computed from
+//     every module's manifest (rbac.Build).
+//   - the demo seed (platform admin + "Dhaka Threads Ltd." users).
+//
+// identity is platform tier: it may use db.InPlatformTx (login and API-key
+// resolution happen before the tenant is known) and d.Platform.
+package identity
+
+import (
+	"context"
+	"embed"
+	"fmt"
+	"io/fs"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/auth"
+	"github.com/patihash/sola/core/internal/platform/httpx"
+	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/sola/core/internal/platform/rbac"
+)
+
+// ModuleID is identity's module id.
+const ModuleID = "identity"
+
+//go:embed migrations/*.sql
+var migrationsFS embed.FS
+
+// Module is the identity module.
+type Module struct {
+	deps *module.Deps
+	svc  *service
+}
+
+// New returns the module.
+func New() module.Module { return &Module{} }
+
+var settingsSchema = map[string]any{
+	"type":                 "object",
+	"additionalProperties": false,
+	"properties": map[string]any{
+		"allow_self_signup": map[string]any{"type": "boolean",
+			"description": "Allow POST /public/v1/identity/auth/signup. Default true for dev; set a global override to false in production."},
+		"session_ttl_hours": map[string]any{"type": "integer", "minimum": 1, "maximum": 720,
+			"description": "Access-token lifetime in hours."},
+		"password_min_length": map[string]any{"type": "integer", "minimum": 8, "maximum": 128,
+			"description": "Minimum password length for sign-up, invites and resets."},
+	},
+}
+
+// Manifest implements module.Module.
+func (m *Module) Manifest() module.Manifest {
+	return module.Manifest{
+		ID:        ModuleID,
+		Product:   "platform",
+		Name:      "sola identity",
+		Tagline:   "Workspaces, people, roles and API keys",
+		Color:     "#1C1917",
+		Version:   "0.1.0",
+		Tier:      module.TierPlatform,
+		DependsOn: nil,
+		Permissions: []module.Permission{
+			{Key: PermUserRead, Description: "View workspace members"},
+			{Key: PermUserInvite, Description: "Invite people to the workspace"},
+			{Key: PermUserManage, Description: "Change member roles and disable members"},
+			{Key: PermAPIKeyRead, Description: "View API keys"},
+			{Key: PermAPIKeyManage, Description: "Create and revoke API keys"},
+			{Key: PermCompanyRead, Description: "View company details"},
+			{Key: PermCompanyManage, Description: "Edit company details (legal name, BIN/VAT, address, fiscal year)"},
+			{Key: PermRoleRead, Description: "View roles and their permissions"},
+			{Key: PermOwnerManage, Description: "Grant or revoke the owner role (owners only)"},
+		},
+		Settings: module.SettingsSpec{
+			Schema:   settingsSchema,
+			Defaults: map[string]any{"allow_self_signup": true, "session_ttl_hours": 12, "password_min_length": 10},
+		},
+		Flags: []module.FlagSpec{
+			{Key: FlagAPIKeys, Description: "Accept API key authentication for this workspace", Default: true},
+		},
+		Actions: []module.ActionSpec{
+			{Key: "identity.revoke_all_api_keys", Title: "Revoke all API keys",
+				Description: "Immediately revokes every API key of the workspace (e.g. after a leak).",
+				Dangerous:   true, Scope: module.ScopeTenant,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
+			{Key: "identity.disable_user", Title: "Disable / enable a user",
+				Description: "Blocks (or unblocks) a person's login across ALL workspaces.",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"email"},
+					"properties": map[string]any{
+						"email":    map[string]any{"type": "string", "minLength": 3},
+						"disabled": map[string]any{"type": "boolean", "default": true},
+					}}},
+			{Key: "identity.reset_password", Title: "Reset a user's password",
+				Description: "Sets a new password (or generates a temporary one, returned once).",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"email"},
+					"properties": map[string]any{
+						"email":    map[string]any{"type": "string", "minLength": 3},
+						"password": map[string]any{"type": "string", "minLength": 8},
+					}}},
+		},
+		Publishes: []string{EventTenantCreated, EventUserCreated, EventMembershipCreated, EventMembershipUpdated,
+			EventAPIKeyCreated, EventAPIKeyRevoked},
+		Metrics: []string{"identity_logins_total"},
+	}
+}
+
+// Migrations implements module.Module.
+func (m *Module) Migrations() fs.FS { return migrationsFS }
+
+// Init implements module.Module: builds the RBAC map from every registered
+// manifest and provides the request authenticator port.
+func (m *Module) Init(_ context.Context, d *module.Deps) error {
+	if d.Platform == nil || d.Platform.Registry == nil || d.Platform.Tokens == nil || d.Platform.Tenancy == nil {
+		return fmt.Errorf("identity: platform services missing from Deps")
+	}
+	m.deps = d
+	m.svc = &service{
+		d:      d,
+		rbac:   rbac.Build(d.Platform.Registry.PermissionKeys()),
+		logins: d.Metrics.Counter(ModuleID, "logins_total", "Login attempts by result", "result"),
+	}
+	ports.ProvideAs[httpx.Authenticator](d.Ports, ModuleID, authenticator{s: m.svc})
+	return nil
+}
+
+// RunAction implements module.ActionRunner.
+func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
+	switch call.Key {
+	case "identity.revoke_all_api_keys":
+		n, err := m.svc.revokeAll(ctx, *call.TenantID)
+		return map[string]any{"revoked": n}, err
+	case "identity.disable_user":
+		in := struct {
+			Email    string `json:"email"`
+			Disabled *bool  `json:"disabled"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		off := in.Disabled == nil || *in.Disabled
+		u, err := m.userForAction(ctx, in.Email)
+		if err != nil {
+			return nil, err
+		}
+		now := m.deps.Clock.Now()
+		var at = &now
+		if !off {
+			at = nil
+		}
+		if err := m.deps.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return m.svc.st.setUserDisabled(ctx, tx, u.ID, at, now) }); err != nil {
+			return nil, err
+		}
+		m.forgetUser(ctx, u.ID)
+		return map[string]any{"user_id": u.ID, "email": u.Email, "disabled": off}, nil
+	case "identity.reset_password":
+		in := struct {
+			Email    string `json:"email"`
+			Password string `json:"password"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		u, err := m.userForAction(ctx, in.Email)
+		if err != nil {
+			return nil, err
+		}
+		temp := ""
+		if in.Password == "" {
+			temp = randomPassword(16)
+			in.Password = temp
+		} else if err := m.svc.checkPassword("password", in.Password, m.svc.settings(ctx, uuid.Nil).PasswordMinLength); err != nil {
+			return nil, err
+		}
+		hash, err := auth.HashPassword(in.Password)
+		if err != nil {
+			return nil, err
+		}
+		now := m.deps.Clock.Now()
+		if err := m.deps.DB.InPlatformTx(ctx, func(tx pgx.Tx) error { return m.svc.st.setPassword(ctx, tx, u.ID, hash, now) }); err != nil {
+			return nil, err
+		}
+		out := map[string]any{"user_id": u.ID, "email": u.Email}
+		if temp != "" {
+			out["temporary_password"] = temp
+		}
+		return out, nil
+	}
+	return nil, apperr.NotFound("action", call.Key)
+}
+
+func (m *Module) userForAction(ctx context.Context, email string) (userRow, error) {
+	var u userRow
+	err := m.deps.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		u, err = m.svc.st.userByEmail(ctx, tx, normEmail(email))
+		return err
+	})
+	return u, err
+}
+
+// forgetUser drops every cached principal state of a user (all tenants).
+func (m *Module) forgetUser(ctx context.Context, userID uuid.UUID) {
+	var tenants []uuid.UUID
+	_ = m.deps.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		mems, err := m.svc.st.membershipsOfUser(ctx, tx, userID)
+		for _, x := range mems {
+			tenants = append(tenants, x.TenantID)
+		}
+		return err
+	})
+	for _, t := range append(tenants, uuid.Nil) {
+		m.svc.forgetPrincipal(ctx, userID, t)
+	}
+}
+
+// Health implements module.HealthChecker.
+func (m *Module) Health(ctx context.Context) module.Health {
+	var users, keys int
+	err := m.deps.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM identity.users`).Scan(&users); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `SELECT count(*) FROM identity.api_keys WHERE revoked_at IS NULL`).Scan(&keys)
+	})
+	if err != nil {
+		return module.Health{Status: module.HealthDown, Details: map[string]any{"error": err.Error()}}
+	}
+	return module.Health{Status: module.HealthOK, Details: map[string]any{"users": users, "active_api_keys": keys}}
+}

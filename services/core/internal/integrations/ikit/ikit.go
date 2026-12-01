@@ -1,0 +1,151 @@
+// Package ikit holds the small shared toolkit every integration kind uses:
+// the adapter Config, a typed factory registry, webhook HMAC helpers and the
+// common errors. Kind packages (courier, wallet, ...) import ikit; the Hub
+// (package integrations) imports the kinds. Owned by Platform.
+package ikit
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/clock"
+)
+
+// SimulatorName is the registry name of every kind's simulator.
+const SimulatorName = "simulator"
+
+// Config is passed to adapter factories.
+type Config struct {
+	Name        string            // provider name, e.g. "steadfast"
+	Credentials map[string]string // live adapters only; NEVER log these
+	BaseURL     string            // override the provider endpoint (sandbox)
+	HTTP        *http.Client      // shared client with timeouts
+	Clock       clock.Clock
+	Log         *slog.Logger
+	// WebhookSecret signs/verifies simulator webhooks (dev only).
+	WebhookSecret string
+}
+
+// Cred returns a credential or an integration_not_configured error.
+func (c Config) Cred(key string) (string, error) {
+	v := strings.TrimSpace(c.Credentials[key])
+	if v == "" {
+		return "", NotConfigured(c.Name, "missing credential "+key)
+	}
+	return v, nil
+}
+
+// Masked returns credentials with values masked (for ops display / logs).
+func (c Config) Masked() map[string]string {
+	out := make(map[string]string, len(c.Credentials))
+	for k, v := range c.Credentials {
+		out[k] = Mask(v)
+	}
+	return out
+}
+
+// Mask hides all but the last 4 characters.
+func Mask(v string) string {
+	if len(v) <= 4 {
+		return strings.Repeat("•", len(v))
+	}
+	return strings.Repeat("•", 8) + v[len(v)-4:]
+}
+
+// NotConfigured is the error for a provider without credentials/adapter.
+func NotConfigured(provider, detail string) error {
+	return apperr.Unprocessable("integration_not_configured", fmt.Sprintf("integration %s is not configured: %s", provider, detail))
+}
+
+// ErrUnavailable wraps provider outages (timeouts, 5xx). Callers may retry.
+var ErrUnavailable = errors.New("integration unavailable")
+
+// Unavailable wraps cause as a retryable provider outage.
+func Unavailable(provider string, cause error) error {
+	return fmt.Errorf("%s: %w: %v", provider, ErrUnavailable, cause)
+}
+
+// Registry is a name → factory map for one kind. Safe for concurrent use.
+type Registry[F any] struct {
+	mu sync.RWMutex
+	m  map[string]F
+}
+
+// Register adds a factory (panics on duplicates: a programming error).
+func (r *Registry[F]) Register(name string, f F) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.m == nil {
+		r.m = map[string]F{}
+	}
+	if _, dup := r.m[name]; dup {
+		panic("integrations: adapter registered twice: " + name)
+	}
+	r.m[name] = f
+}
+
+// Lookup finds a factory.
+func (r *Registry[F]) Lookup(name string) (F, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	f, ok := r.m[name]
+	return f, ok
+}
+
+// Names lists registered adapter names.
+func (r *Registry[F]) Names() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]string, 0, len(r.m))
+	for k := range r.m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// SignHex returns hex(HMAC-SHA256(secret, body)).
+func SignHex(secret string, body []byte) string {
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// VerifyHex checks sig (hex, optional "sha256=" prefix) in constant time.
+func VerifyHex(secret string, body []byte, sig string) bool {
+	sig = strings.TrimPrefix(strings.TrimSpace(sig), "sha256=")
+	got, err := hex.DecodeString(sig)
+	if err != nil || len(got) == 0 {
+		return false
+	}
+	m := hmac.New(sha256.New, []byte(secret))
+	m.Write(body)
+	return hmac.Equal(got, m.Sum(nil))
+}
+
+// SignatureHeader is used by every simulator webhook.
+const SignatureHeader = "X-Sola-Signature"
+
+// LastDigit returns the last ASCII digit in s (0 when none). Simulators use
+// it to derive deterministic outcomes from phone numbers.
+func LastDigit(s string) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] >= '0' && s[i] <= '9' {
+			return int(s[i] - '0')
+		}
+	}
+	return 0
+}
+
+// DefaultHTTPClient is the shared outbound client (10s timeout).
+func DefaultHTTPClient() *http.Client { return &http.Client{Timeout: 10 * time.Second} }

@@ -1,0 +1,24 @@
+{"id": "ch-001", "lang": "banglish", "text": "r kono color nai?", "intent": "availability"}
+{"id": "ch-002", "lang": "banglish", "text": "prise ta janaben", "intent": "price_inquiry"}
+{"id": "ch-003", "lang": "banglish", "text": "ami 3 pis nibo, size L", "intent": "order_intent", "entities": {"quantity": 3, "size": "L"}}
+{"id": "ch-004", "lang": "banglish", "text": "amr nmbr 01712 345678", "intent": "provide_phone", "entities": {"phone": "+8801712345678"}}
+{"id": "ch-005", "lang": "banglish", "text": "product hate paisi, valo hoise, thanks", "intent": "smalltalk"}
+{"id": "ch-006", "lang": "banglish", "text": "baje product dichen keno???", "intent": "complaint"}
+{"id": "ch-007", "lang": "banglish", "text": "kalke order korsilam, akhono kono khobor nai", "intent": "order_status"}
+{"id": "ch-008", "lang": "banglish", "text": "agent lagbe", "intent": "human_handoff"}
+{"id": "ch-009", "lang": "banglish", "text": "bot er sathe kotha bolbo na", "intent": "human_handoff"}
+{"id": "ch-010", "lang": "banglish", "text": "bhai ami ekta jinish chaisilam, oita ki ase?", "intent": "availability"}
+{"id": "ch-011", "lang": "banglish", "text": "ordar dilam, confarm koren", "intent": "confirm_order"}
+{"id": "ch-012", "lang": "banglish", "text": "salam, price ta?", "intent": "price_inquiry"}
+{"id": "ch-013", "lang": "banglish", "text": "pls cancel", "intent": "cancel_order"}
+{"id": "ch-014", "lang": "banglish", "text": "Mirpur 2", "intent": "provide_address", "context": {"awaiting": "address"}, "entities": {"district": "Dhaka"}}
+{"id": "ch-015", "lang": "en", "text": "Price?", "intent": "price_inquiry"}
+{"id": "ch-016", "lang": "en", "text": "available?", "intent": "availability"}
+{"id": "ch-017", "lang": "en", "text": "I want this in blue, how much?", "intent": "price_inquiry", "entities": {"color": "blue"}}
+{"id": "ch-018", "lang": "en", "text": "Damn, the parcel still hasn't arrived", "intent": "order_status"}
+{"id": "ch-019", "lang": "bn", "text": "তোমরা চোর", "intent": "complaint"}
+{"id": "ch-020", "lang": "bn", "text": "আমার জন্য দুটি রেখে দিন", "intent": "order_intent", "entities": {"quantity": 2}}
+{"id": "ch-021", "lang": "bn", "text": "কিভাবে অর্ডার করবো?", "intent": "order_intent"}
+{"id": "ch-022", "lang": "bn", "text": "সাইজ ৪২ হবে?", "intent": "availability", "entities": {"size": "42"}}
+{"id": "ch-023", "lang": "bn", "text": "প্রোডাক্টটা হাতে পেয়েছি, খুব সুন্দর, ধন্যবাদ", "intent": "smalltalk"}
+{"id": "ch-024", "lang": "mixed", "text": "এটার price কত vai?", "intent": "price_inquiry"}

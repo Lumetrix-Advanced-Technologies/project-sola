@@ -1,0 +1,28 @@
+import { Activity, BookMarked, Building2, Gauge, LayoutGrid, ListChecks, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
+
+export interface OpsNavItem {
+  to: string
+  label: string
+  icon: LucideIcon
+  /** What an operator does here (page description + palette keywords). */
+  description: string
+  keywords?: string[]
+}
+
+/** Control-plane sections (contract §11), in sidebar order. */
+export const OPS_NAV: OpsNavItem[] = [
+  { to: '/', label: 'Overview', icon: Gauge, description: 'Platform health at a glance: modules, queues, incidents.' },
+  { to: '/modules', label: 'Modules', icon: LayoutGrid, description: 'Every module from its manifest: settings, flags, actions, kill switches and health.', keywords: ['manifest', 'settings', 'flags', 'kill switch'] },
+  { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on sola: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  { to: '/jobs', label: 'Jobs', icon: ListChecks, description: 'Background jobs by status, with retry for the failed ones.', keywords: ['queue', 'retry', 'workers'] },
+  { to: '/events', label: 'Events & Outbox', icon: Activity, description: 'Recent domain events, outbox lag and failed deliveries you can replay.', keywords: ['outbox', 'nats', 'replay'] },
+  { to: '/audit', label: 'Audit', icon: ScrollText, description: 'Who changed what, when, and from where. Read-only.', keywords: ['log', 'history'] },
+  { to: '/incidents', label: 'Incidents', icon: Siren, description: 'Open incidents, their timeline and the postmortem link.', keywords: ['outage', 'sev'] },
+  { to: '/kb', label: 'Knowledge Base', icon: BookMarked, description: 'Architecture, ADRs, runbooks and the bug log, straight from kb/.', keywords: ['docs', 'adr', 'runbook'] },
+  { to: '/system', label: 'System', icon: Server, description: 'Versions, uptime and the status of Postgres, NATS, Redis and sola-brain.', keywords: ['version', 'database', 'redis'] },
+]
+
+export function isActivePath(pathname: string, to: string): boolean {
+  if (to === '/') return pathname === '/'
+  return pathname === to || pathname.startsWith(`${to}/`)
+}

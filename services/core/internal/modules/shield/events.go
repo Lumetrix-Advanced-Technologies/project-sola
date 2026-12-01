@@ -1,0 +1,296 @@
+package shield
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/events"
+	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/jobs"
+)
+
+// Event consumers (event-catalog §4: shield__assess_order, shield__book_parcel, shield__record_outcome,
+// shield__close_verification, shield__repoint_contact, shield__erase_contact). All are idempotent
+// and commutative: they check current state instead of assuming the previous event was seen.
+
+// salesOrderEvent is the part of sales' order event payload shield reads.
+type salesOrderEvent struct {
+	OrderID       uuid.UUID               `json:"order_id"`
+	ContactID     *uuid.UUID              `json:"contact_id"`
+	Status        contracts.OrderStatus   `json:"status"`
+	PhoneHMAC     *string                 `json:"phone_hmac"`
+	PepperVersion *int                    `json:"pepper_version"`
+	Seeded        bool                    `json:"seeded"`
+	Changed       []string                `json:"changed"`
+	DeliveredAt   *time.Time              `json:"delivered_at"`
+	RefusedAt     *time.Time              `json:"refused_at"`
+	ReturnedAt    *time.Time              `json:"returned_at"`
+	CancelReason  *string                 `json:"cancel_reason"`
+	Reason        *string                 `json:"reason"`
+	Snapshot      contracts.OrderSnapshot `json:"snapshot"`
+}
+
+func decodeOrder(e events.Event) (salesOrderEvent, error) {
+	var p salesOrderEvent
+	if err := e.Decode(&p); err != nil {
+		return p, events.Permanent(fmt.Errorf("shield: %s: bad payload: %w", e.Type, err))
+	}
+	if p.OrderID == uuid.Nil {
+		p.OrderID = p.Snapshot.ID
+	}
+	if p.OrderID == uuid.Nil {
+		if id, err := uuid.Parse(e.Subject); err == nil {
+			p.OrderID = id
+		}
+	}
+	if p.OrderID == uuid.Nil {
+		return p, events.Permanent(fmt.Errorf("shield: %s without order_id", e.Type))
+	}
+	return p, nil
+}
+
+// phoneKeyOf returns the network key of the order's phone (from the event when it was derived
+// with the current pepper version, else recomputed from the snapshot).
+func (s *service) phoneKeyOf(p salesOrderEvent) string {
+	if p.PhoneHMAC != nil && *p.PhoneHMAC != "" && (p.PepperVersion == nil || *p.PepperVersion == pepperVersion) {
+		return *p.PhoneHMAC
+	}
+	if e164, err := contracts.NormalizePhone(p.Snapshot.Customer.Phone); err == nil {
+		return s.phoneKey(e164)
+	}
+	return ""
+}
+
+func (s *service) onPendingVerification(ctx context.Context, e events.Event) error {
+	p, err := decodeOrder(e)
+	if err != nil {
+		return err
+	}
+	ctx = sysCtx(ctx)
+	err = s.assessOrder(ctx, e.TenantID, p.OrderID)
+	if apperr.HasCode(err, "orders_unavailable") {
+		return err // retried; sales will be back
+	}
+	return err
+}
+
+// onAmended re-assesses an order still being verified when its amount or address changed.
+func (s *service) onAmended(ctx context.Context, e events.Event) error {
+	p, err := decodeOrder(e)
+	if err != nil {
+		return err
+	}
+	relevant := len(p.Changed) == 0
+	for _, c := range p.Changed {
+		if c == "address" || c == "lines" || c == "discount" || c == "delivery" {
+			relevant = true
+		}
+	}
+	if !relevant {
+		return nil
+	}
+	open := false
+	if err := s.d.DB.InTenantReadTx(ctx, e.TenantID, func(tx pgx.Tx) error {
+		v, err := s.st.verification(ctx, tx, p.OrderID, false)
+		if err != nil {
+			if apperr.IsNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		open = openStates[v.State] && v.State != StManualReview
+		return nil
+	}); err != nil {
+		return err
+	}
+	if !open {
+		return nil
+	}
+	_, err = s.reassess(sysCtx(ctx), e.TenantID, p.OrderID, "amended")
+	if apperr.HasCode(err, "order_not_assessable") || apperr.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+// onReadyForDispatch closes a verification approved outside shield and starts auto-dispatch.
+func (s *service) onReadyForDispatch(ctx context.Context, e events.Event) error {
+	p, err := decodeOrder(e)
+	if err != nil {
+		return err
+	}
+	ctx = sysCtx(ctx)
+	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded
+	return s.d.DB.InTenantTx(ctx, e.TenantID, func(tx pgx.Tx) error {
+		v, err := s.st.verification(ctx, tx, p.OrderID, true)
+		switch {
+		case err == nil && openStates[v.State]:
+			why := "order approved outside shield"
+			if p.Reason != nil && *p.Reason != "" {
+				why += ": " + *p.Reason
+			}
+			v.State, v.OutcomeReason, v.NextAttemptAt = StApproved, &why, nil
+			if err := s.cancelOpenAdvances(ctx, tx, p.OrderID, "order approved"); err != nil {
+				return err
+			}
+			if err := s.st.updateVerification(ctx, tx, &v, s.now()); err != nil {
+				return err
+			}
+		case err != nil && !apperr.IsNotFound(err):
+			return err
+		}
+		if !auto {
+			return nil
+		}
+		tid := e.TenantID
+		_, err = s.d.Jobs.EnqueueTx(ctx, tx, jobs.Job{Kind: JobBookParcel, TenantID: &tid, Payload: jobs.MustJSON(bookJob{OrderID: p.OrderID}),
+			UniqueKey: "shield:book:" + p.OrderID.String()})
+		return err
+	})
+}
+
+// outcomeOf maps a final order status to a ledger outcome.
+func outcomeOf(st contracts.OrderStatus, typ string) string {
+	switch {
+	case st == contracts.StatusDelivered || typ == EvOrderDelivered:
+		return OutcomeDelivered
+	case st == contracts.StatusRefused || typ == EvOrderRefused:
+		return OutcomeRefused
+	case st == contracts.StatusReturned || typ == EvOrderReturned:
+		return OutcomeReturned
+	}
+	return ""
+}
+
+// onOutcome records a finished COD parcel in the merchant-local projection and (participating
+// tenants with shield.network_sharing on) in the network ledger; it verifies blacklist reports
+// that cite the order.
+func (s *service) onOutcome(ctx context.Context, e events.Event) error {
+	p, err := decodeOrder(e)
+	if err != nil {
+		return err
+	}
+	outcome := outcomeOf("", e.Type)
+	phone := s.phoneKeyOf(p)
+	if outcome == "" || phone == "" {
+		return nil // no phone: nothing to learn from
+	}
+	at := e.OccurredAt
+	for _, t := range []*time.Time{p.DeliveredAt, p.RefusedAt, p.ReturnedAt} {
+		if t != nil {
+			at = *t
+		}
+	}
+	cfg, err := s.settings(ctx, e.TenantID)
+	if err != nil {
+		return err
+	}
+	share := s.participation(ctx, e.TenantID, cfg)
+	prepaid := p.Snapshot.ID != uuid.Nil && p.Snapshot.IsPrepaid()
+	return s.recordOutcome(ctx, e.TenantID, cfg, p.OrderID, p.ContactID, phone, outcome, at, "event", share && !prepaid)
+}
+
+// recordOutcome writes the local and (optionally) network outcome of one order (idempotent).
+func (s *service) recordOutcome(ctx context.Context, tenantID uuid.UUID, cfg Settings, orderID uuid.UUID, contactID *uuid.UUID,
+	phoneHMAC, outcome string, at time.Time, source string, share bool) error {
+	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		if _, err := s.st.insertLocalOutcome(ctx, tx, tenantID, ids.New(), orderID, contactID, phoneHMAC, outcome, at, source, s.now()); err != nil {
+			return err
+		}
+		if share {
+			if _, err := s.st.netRecordOutcome(ctx, tx, ids.New(), orderKey(s.d.Config.PIIPepper, orderID), phoneHMAC,
+				contributorKey(s.d.Config.PIIPepper, tenantID), outcome, at); err != nil {
+				return err
+			}
+		}
+		if outcome == OutcomeDelivered {
+			return nil
+		}
+		// a refusal is the evidence that verifies reports citing this order (fraud-scoring §3.4)
+		reports, err := s.st.reportsForOrder(ctx, tx, orderID)
+		if err != nil {
+			return err
+		}
+		for _, r := range reports {
+			if r.CreatedAt.Sub(at).Abs() > time.Duration(cfg.BlacklistEvidenceWindowDays)*24*time.Hour {
+				continue
+			}
+			if err := s.verifyReportTx(ctx, tx, tenantID, &r, "evidence"); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s *service) onCancelled(ctx context.Context, e events.Event) error {
+	p, err := decodeOrder(e)
+	if err != nil {
+		return err
+	}
+	reason := ""
+	if p.CancelReason != nil {
+		reason = *p.CancelReason
+	} else if p.Reason != nil {
+		reason = *p.Reason
+	}
+	return s.abortOnCancel(sysCtx(ctx), e.TenantID, p.OrderID, reason)
+}
+
+func (s *service) onContactMerged(ctx context.Context, e events.Event) error {
+	var p struct {
+		WinnerID  uuid.UUID   `json:"winner_id"`
+		MergedIDs []uuid.UUID `json:"merged_ids"`
+	}
+	if err := e.Decode(&p); err != nil || p.WinnerID == uuid.Nil {
+		return events.Permanent(fmt.Errorf("shield: bad crm.contact.merged payload: %v", err))
+	}
+	merged := slices.DeleteFunc(slices.Clone(p.MergedIDs), func(id uuid.UUID) bool { return id == p.WinnerID || id == uuid.Nil })
+	if len(merged) == 0 {
+		return nil
+	}
+	return s.d.DB.InTenantTx(ctx, e.TenantID, func(tx pgx.Tx) error {
+		_, err := s.st.repointContact(ctx, tx, p.WinnerID, merged)
+		return err
+	})
+}
+
+// onContactArchived erases the contact's traces on erasure requests (security.md §6.5): local rows
+// and this merchant's own network contributions for the contact's phones.
+func (s *service) onContactArchived(ctx context.Context, e events.Event) error {
+	var p struct {
+		ContactID uuid.UUID `json:"contact_id"`
+		Reason    string    `json:"reason"`
+	}
+	if err := e.Decode(&p); err != nil || p.ContactID == uuid.Nil {
+		return events.Permanent(fmt.Errorf("shield: bad crm.contact.archived payload: %v", err))
+	}
+	if p.Reason != "erasure" {
+		return nil
+	}
+	contributor := contributorKey(s.d.Config.PIIPepper, e.TenantID)
+	return s.d.DB.InTenantTx(ctx, e.TenantID, func(tx pgx.Tx) error {
+		phones, err := s.st.phonesOfContact(ctx, tx, p.ContactID)
+		if err != nil {
+			return err
+		}
+		for _, h := range phones {
+			if _, err := s.st.netEraseContribution(ctx, tx, h, contributor); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE shield.blacklist_reports SET status='withdrawn', withdrawn_at=$2, updated_at=$2
+				WHERE phone_hmac=$1 AND status='active'`, h, s.now()); err != nil {
+				return err
+			}
+		}
+		_, err = s.st.eraseContact(ctx, tx, p.ContactID)
+		return err
+	})
+}

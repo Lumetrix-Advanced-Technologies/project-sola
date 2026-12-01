@@ -1,0 +1,251 @@
+// Owned by module shield. Consumers must not edit; request changes from the owner.
+
+package wallet
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/clock"
+)
+
+// bKash tokenized checkout (v1.2.0-beta). Credentials: app_key, app_secret, username, password,
+// base_url (optional; sandbox https://tokenized.sandbox.bka.sh/v1.2.0-beta). The id_token is cached per
+// app key. The customer is redirected to bkashURL; bKash sends them back to CallbackURL with
+// ?paymentID=&status=success|failure|cancel, after which shield calls ExecutePayment server-side.
+type bkash struct {
+	cfg  ikit.Config
+	base string
+	clk  clock.Clock
+}
+
+var bkashTokens = struct {
+	sync.Mutex
+	m map[string]bkashToken
+}{m: map[string]bkashToken{}}
+
+type bkashToken struct {
+	id  string
+	exp time.Time
+}
+
+func init() {
+	Register("bkash", func(cfg ikit.Config) (Provider, error) {
+		for _, k := range []string{"app_key", "app_secret", "username", "password"} {
+			if _, err := cfg.Cred(k); err != nil {
+				return nil, err
+			}
+		}
+		clk := cfg.Clock
+		if clk == nil {
+			clk = clock.Real{}
+		}
+		return &bkash{cfg: cfg, base: baseURL(cfg.BaseURL, cfg.Credentials["base_url"], "https://tokenized.pay.bka.sh/v1.2.0-beta"), clk: clk}, nil
+	})
+}
+
+func (b *bkash) Name() string { return "bkash" }
+
+func (b *bkash) token(ctx context.Context) (string, error) {
+	// keyed by every credential (hashed): a token is only reused by the credentials that obtained it
+	c := b.cfg.Credentials
+	sum := sha256.Sum256([]byte(strings.Join([]string{b.base, c["app_key"], c["app_secret"], c["username"], c["password"]}, "\x00")))
+	key := hex.EncodeToString(sum[:])
+	bkashTokens.Lock()
+	t, ok := bkashTokens.m[key]
+	bkashTokens.Unlock()
+	if ok && b.clk.Now().Before(t.exp) {
+		return t.id, nil
+	}
+	var out struct {
+		IDToken       string `json:"id_token"`
+		ExpiresIn     int64  `json:"expires_in"`
+		StatusCode    string `json:"statusCode"`
+		StatusMessage string `json:"statusMessage"`
+	}
+	hdr := map[string]string{"username": b.cfg.Credentials["username"], "password": b.cfg.Credentials["password"]}
+	in := map[string]string{"app_key": b.cfg.Credentials["app_key"], "app_secret": b.cfg.Credentials["app_secret"]}
+	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/token/grant", hdr, in, &out); err != nil {
+		return "", err
+	}
+	if out.IDToken == "" {
+		return "", ikit.NotConfigured("bkash", "token grant failed: "+out.StatusMessage)
+	}
+	life := time.Duration(max(out.ExpiresIn, 600)) * time.Second
+	bkashTokens.Lock()
+	bkashTokens.m[key] = bkashToken{id: out.IDToken, exp: b.clk.Now().Add(life - 5*time.Minute)}
+	bkashTokens.Unlock()
+	return out.IDToken, nil
+}
+
+func (b *bkash) auth(ctx context.Context) (map[string]string, error) {
+	tok, err := b.token(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"Authorization": tok, "X-App-Key": b.cfg.Credentials["app_key"]}, nil
+}
+
+// bkashPayment is the common shape of create/execute/query responses.
+type bkashPayment struct {
+	PaymentID             string `json:"paymentID"`
+	BkashURL              string `json:"bkashURL"`
+	TrxID                 string `json:"trxID"`
+	TransactionStatus     string `json:"transactionStatus"`
+	Amount                any    `json:"amount"`
+	Currency              string `json:"currency"`
+	MerchantInvoiceNumber string `json:"merchantInvoiceNumber"`
+	PayerReference        string `json:"payerReference"`
+	PaymentExecuteTime    string `json:"paymentExecuteTime"`
+	StatusCode            string `json:"statusCode"`
+	StatusMessage         string `json:"statusMessage"`
+}
+
+func bkashStatus(s string) string {
+	switch strings.ToLower(s) {
+	case "completed":
+		return StatusCompleted
+	case "initiated", "inprogress", "authorized", "pending authorized":
+		return StatusInitiated
+	case "cancelled":
+		return StatusCancelled
+	case "expired":
+		return StatusExpired
+	case "refunded":
+		return StatusRefunded
+	}
+	return StatusFailed
+}
+
+func (b *bkash) toPayment(p bkashPayment) Payment {
+	out := Payment{Provider: "bkash", ID: p.PaymentID, MerchantRef: p.MerchantInvoiceNumber, Status: bkashStatus(p.TransactionStatus),
+		AmountMinor: parseMinor(p.Amount), Currency: orDefault(p.Currency, "BDT"), PayerPhone: p.PayerReference, TrxID: p.TrxID,
+		RedirectURL: p.BkashURL, CreatedAt: b.clk.Now()}
+	if out.Status == StatusFailed {
+		out.FailureCode = orDefault(p.StatusCode, "failed")
+	}
+	if out.Status == StatusCompleted {
+		t := b.clk.Now()
+		out.CompletedAt = &t
+	}
+	return out
+}
+
+func (b *bkash) CreatePayment(ctx context.Context, req PaymentRequest) (Payment, error) {
+	hdr, err := b.auth(ctx)
+	if err != nil {
+		return Payment{}, err
+	}
+	payer := strings.TrimPrefix(req.PayerPhone, "+88")
+	if payer == "" {
+		payer = req.MerchantRef
+	}
+	in := map[string]string{"mode": "0011", "payerReference": payer, "callbackURL": req.CallbackURL, "amount": amountString(req.AmountMinor),
+		"currency": orDefault(req.Currency, "BDT"), "intent": orDefault(req.Intent, "sale"), "merchantInvoiceNumber": req.MerchantRef}
+	var out bkashPayment
+	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/create", hdr, in, &out); err != nil {
+		return Payment{}, err
+	}
+	if out.PaymentID == "" || (out.StatusCode != "" && out.StatusCode != "0000") {
+		return Payment{}, apperr.Unprocessable("wallet_rejected", "bkash: "+orDefault(out.StatusMessage, "payment not created"))
+	}
+	p := b.toPayment(out)
+	p.Status, p.AmountMinor, p.Currency = StatusInitiated, req.AmountMinor, orDefault(req.Currency, "BDT")
+	return p, nil
+}
+
+func (b *bkash) ExecutePayment(ctx context.Context, paymentID string) (Payment, error) {
+	hdr, err := b.auth(ctx)
+	if err != nil {
+		return Payment{}, err
+	}
+	var out bkashPayment
+	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/execute", hdr, map[string]string{"paymentID": paymentID}, &out); err != nil {
+		return Payment{}, err
+	}
+	if out.PaymentID == "" { // e.g. already executed: the query is authoritative
+		return b.Verify(ctx, paymentID)
+	}
+	return b.toPayment(out), nil
+}
+
+func (b *bkash) Verify(ctx context.Context, paymentID string) (Payment, error) {
+	hdr, err := b.auth(ctx)
+	if err != nil {
+		return Payment{}, err
+	}
+	var out bkashPayment
+	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/payment/status", hdr, map[string]string{"paymentID": paymentID}, &out); err != nil {
+		return Payment{}, err
+	}
+	if out.PaymentID == "" {
+		out.PaymentID = paymentID
+	}
+	return b.toPayment(out), nil
+}
+
+func (b *bkash) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
+	p, err := b.Verify(ctx, req.PaymentID)
+	if err != nil {
+		return Refund{}, err
+	}
+	if p.TrxID == "" {
+		return Refund{}, apperr.Unprocessable("payment_not_refundable", "bkash: payment has no transaction")
+	}
+	hdr, err := b.auth(ctx)
+	if err != nil {
+		return Refund{}, err
+	}
+	var out struct {
+		RefundTrxID       string `json:"refundTrxID"`
+		TransactionStatus string `json:"transactionStatus"`
+		StatusMessage     string `json:"statusMessage"`
+	}
+	in := map[string]string{"paymentID": req.PaymentID, "trxID": p.TrxID, "amount": amountString(req.AmountMinor), "sku": "advance", "reason": req.Reason}
+	if err := call(ctx, b.cfg.HTTP, "bkash", http.MethodPost, b.base+"/tokenized/checkout/payment/refund", hdr, in, &out); err != nil {
+		return Refund{}, err
+	}
+	st := StatusFailed
+	if strings.EqualFold(out.TransactionStatus, "Completed") {
+		st = StatusCompleted
+	}
+	return Refund{ID: out.RefundTrxID, PaymentID: req.PaymentID, AmountMinor: req.AmountMinor, Status: st, At: b.clk.Now()}, nil
+}
+
+// ParseWebhook parses a bKash notification. bKash tokenized checkout callbacks are not signed:
+// the event is a hint only and shield always queries the payment (Verify) before acting.
+func (b *bkash) ParseWebhook(body []byte, _ http.Header) (WebhookEvent, error) {
+	var in struct {
+		PaymentID         string `json:"paymentID"`
+		PaymentIDAlt      string `json:"paymentId"`
+		TrxID             string `json:"trxID"`
+		TransactionStatus string `json:"transactionStatus"`
+		Amount            any    `json:"amount"`
+		Currency          string `json:"currency"`
+		Invoice           string `json:"merchantInvoiceNumber"`
+	}
+	if err := json.Unmarshal(body, &in); err != nil {
+		return WebhookEvent{}, apperr.BadRequest("invalid_payload", err.Error())
+	}
+	id := orDefault(in.PaymentID, in.PaymentIDAlt)
+	if id == "" {
+		return WebhookEvent{}, apperr.BadRequest("invalid_payload", "paymentID is required")
+	}
+	return WebhookEvent{PaymentID: id, MerchantRef: in.Invoice, Status: bkashStatus(in.TransactionStatus), TrxID: in.TrxID,
+		AmountMinor: parseMinor(in.Amount), Currency: orDefault(in.Currency, "BDT")}, nil
+}
+
+func orDefault(s, d string) string {
+	if strings.TrimSpace(s) == "" {
+		return d
+	}
+	return s
+}

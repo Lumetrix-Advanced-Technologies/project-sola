@@ -1,0 +1,326 @@
+# sales — sola closer module (quote → order → invoice, returns)
+
+> Status: Living · Owner: Sales team · Created 2026-11-18 · Last reviewed 2026-11-21 (independent review)
+> Manifest: `services/core/internal/modules/sales/module.go` · Version: 0.2.0 · Tier: core
+
+## 1. Purpose
+
+`sales` owns the **order**: it prices orders from the catalog (the client never dictates a price), numbers them per
+tenant (`SO-2026-000123`), runs the binding order state machine (contract §7, D-044, D-047), reserves / commits /
+releases stock through `contracts.Inventory`, records returns, and emits one `sales.order.<status>` event per status
+entered so books (invoices), shield (verification, outcomes), pulse (attribution, profit), crm and closer react without
+calling back. It provides `contracts.Orders` to closer, checkout, live and shield.
+
+Out of scope: payment capture (shield advance fees, books payments — sales only mirrors amounts it is told about),
+invoices and credit notes (books), courier booking (shield), stock valuation (stock), quotes as a separate document
+(`sales.quotes` in data-model §4.5 is not built yet — a draft order + `POST /quote` covers the COD use case).
+
+## 2. Manifest summary
+
+| Field | Value |
+|---|---|
+| ID / Product / Name | `sales` / `closer` / `sola sales` |
+| Colour | `#F26B0F` |
+| DependsOn | `stock` (catalog + inventory ports), `books` (consumes its invoice/payment events), `crm` (contacts port) — D-027 |
+| Permissions | `sales.read` (viewer and every role), `sales.order.manage`, `sales.order.transition`, `sales.return.manage` (sales, admin, owner) |
+| Settings | see §8 (pricing, numbering, reservation TTL, auto-cancel, verification mode) |
+| Flags | `sales.returns` (default on), `sales.vouchers` (default on; also needs sola play) |
+| Actions | `sales.cancel_stale_orders` (tenant), `sales.recalculate_order` (tenant), `sales.force_transition` (tenant, **dangerous**) |
+| Publishes | `sales.order.created`, `sales.order.<status>` for the 9 non-draft statuses, `sales.order.amended`, `sales.order.tracking_attached`, `sales.return.requested/received/refunded/rejected` |
+| Consumes | `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` + `shield.advance_fee.paid` (`sales__apply_payment`), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
+| Integrations | none (couriers are shield's) |
+| Metrics | `sales_orders_created_total{channel}`, `sales_order_transitions_total{to,forced}`, `sales_stale_orders_cancelled_total{kind}` |
+
+## 3. Domain model
+
+### 3.1 Order state machine (contract §7 + D-044)
+
+```mermaid
+stateDiagram-v2
+    [*] --> draft
+    draft --> pending_verification: confirm (reserve stock, redeem voucher)
+    draft --> cancelled
+    pending_verification --> voice_confirming
+    pending_verification --> advance_required
+    pending_verification --> ready_for_dispatch: auto approve
+    voice_confirming --> ready_for_dispatch
+    voice_confirming --> advance_required: D-044
+    advance_required --> ready_for_dispatch
+    pending_verification --> cancelled
+    voice_confirming --> cancelled
+    advance_required --> cancelled
+    ready_for_dispatch --> cancelled
+    ready_for_dispatch --> dispatched: commit stock
+    dispatched --> delivered
+    dispatched --> refused
+    dispatched --> returned: courier return record
+```
+
+`contracts.AllowedTransitions` (platform-owned) is the single source; sales calls `contracts.CheckTransition`. Moving
+to the current status is a no-op (idempotent retries). `sales.force_transition` bypasses the guard but still writes
+history (`forced = true`), audit (`sales.order.force_transition`) and the normal event (`forced: true` in the payload).
+
+Side effects of entering a status (all in the same transaction as the status change, history, audit and outbox):
+
+| Entering | Side effect |
+|---|---|
+| `pending_verification` (confirm) | validate phone + address (Line1, District); re-quote prices (`reprice_on_confirm`); snapshot unit cost when the catalog exposes it; redeem voucher; `Inventory.Reserve(ref "order:<id>", tracked non-pre-order lines, TTL order_reservation_ttl_minutes)` (skipped when the order adopted a reservation, e.g. a live lock); set `confirmed_at`; then auto-approve to `ready_for_dispatch` when `verification_mode = auto_approve`, or `shield` mode while no module provides `contracts.Risk` or shield is disabled for the tenant (mirrored from `ops.module.enabled/disabled` into `sales.peer_modules` — business modules may not read platform enablement; no record = enabled) |
+| `dispatched` | `Inventory.Commit(ref)`; if the hold expired or vanished, re-reserve (no TTL) and commit under `order:<id>:d<version>`; optional `courier`/`tracking_id` in the same call |
+| `delivered` | `cod_collected_minor = total − paid` |
+| `delivered` / `refused` / `returned` **forced** without a dispatch | the reservation is settled as dispatch would (`Inventory.Commit`, re-reserve + commit if the hold expired; best effort), so forced repairs never leave stock held; stock's `return_on_refusal` books refused/returned goods back |
+| `returned` | courier return record (`origin = courier`, state `received`, `restock = restock_courier_returns`) |
+| `cancelled` | `Inventory.Release(ref)` unless committed; `Vouchers.Release` if redeemed; `cancel_reason`, `cancelled_at` |
+| any final status (`delivered`, `refused`, `returned`, `cancelled`) | if the customer's crm contact was erased while the order was in flight, the order is anonymised now, before the event is built (§10) |
+
+### 3.2 Pricing (pure, `pricing.go`)
+
+```
+gross_i      = unit_price_i × qty_i                    (catalog QuotePrice at order time; banker's rounding)
+amount_i     = gross_i − line_discount_i
+D            = manual order discount + voucher discount  (≤ Σ amount_i)
+alloc_i      = D allocated ∝ amount_i                    (largest remainder, money.Allocate)
+tax_i        = inclusive ? (amount_i − alloc_i)·r/(10000+r) : (amount_i − alloc_i)·r/10000   (banker's, per line)
+line_total_i = inclusive ? amount_i − tax_i : amount_i  (contract OrderLine.LineTotal, excl. VAT)
+subtotal     = Σ line_total_i ;  tax = Σ tax_i
+delivery     = override ?? (voucher free delivery | free_delivery_over_minor reached ? 0 : zone charge)
+total        = subtotal − D + tax + delivery             (DB CHECK constraint)
+```
+
+Zone: the shipping district (case-insensitive, " district"/" city"/" zila"… suffixes ignored) in
+`inside_dhaka_districts` → `delivery_charge_inside_dhaka_minor`, else outside. VAT rate per line = product
+`tax_rate_bp`, or `default_tax_bps` when the product has none. With inclusive VAT the customer pays
+`Σ amount − D + delivery` whatever the rate. Invariants checked in `pricing_test.go`: total identity, Σ alloc = D,
+inclusive VAT never changes the customer total, half-even rounding per line.
+
+Catalog rules: `QuotePrice` decides the unit price and rule (`base`, `season`, `off_season`, `pre_order`,
+`event:<code>`). `Available = false` and `PreOrder = false` (off-season hide) → 422 `product_unavailable`.
+`PreOrder` lines are flagged (`pre_order`, `has_pre_order`) and never reserved. Variants are catalog products with
+`ParentID`: a template with `VariantCount > 0` is 422 `variant_required`; a variant line keeps `parent_product_id`. Products with `unit = pcs` reject
+fractional quantities. An `expected_unit_price_minor` (HTTP) / `OrderLineInput.UnitPrice` (port) that differs from the
+quote is 422 `price_changed`.
+
+### 3.3 Other invariants
+
+* Numbers are gapless per tenant and series (`<prefix>-<Dhaka year>`), allocated under a row lock in the business tx.
+* Every write bumps `version`; edits/transitions accept `version` and return 409 `version_conflict` when stale.
+* Draft-only edits: voucher code, payment method, channel. Pre-dispatch edits: customer, address (re-prices delivery),
+  notes, discount, delivery override, lines (re-quoted, re-reserved). Confirmed edits emit `sales.order.amended`.
+* Line edits re-quote prices; a voucher already redeemed (confirmed order) keeps its stored terms, capped at the new items
+  total (play would reject re-validating it). A gift-product voucher's zero-priced line is managed by sales: it is
+  re-added on every re-pricing and must not be sent in `PUT /lines`. At confirmation (`reprice_on_confirm`) a voucher is
+  validated afresh when the re-quoted prices changed.
+* Dispatched and later orders are immutable except by transition (books has invoiced them).
+* Returns (`requested → received → refunded`, `requested → rejected`) only on `delivered` orders; Σ returned qty per
+  line ≤ ordered qty (rejected returns don't count); default refund = what the customer paid for those units, capped at
+  what is still refundable. **Σ refund of an order's non-rejected returns ≤ the order total** (create, `PATCH` and
+  `/refund` all check it under the order's row lock; 400 `validation_failed`, field code `exceeds_refundable`).
+* Automatic cancellations (stale sweep, `shield.advance_fee.expired` with `action = cancel`) re-check their condition on
+  the locked order (`transitionOpts.Guard`): an order paid, verified or edited after it was selected is left alone
+  (`order_moved_on`, counted neither as cancelled nor as failed).
+* Unit cost is snapshotted from `Catalog.UnitCost` at confirmation, also when `reprice_on_confirm = false` (prices are
+  then kept, costs refreshed).
+
+## 4. Data
+
+| Table | Purpose | Notes |
+|---|---|---|
+| `sales.number_series` | per-tenant counters `SO-2026`, `RET-2026` | RLS; `UNIQUE (tenant_id, series)` |
+| `sales.orders` | the order (status, customer snapshot incl. raw phone, address jsonb, money, risk, courier, reservation, source jsonb, voucher, invoice link, lifecycle timestamps, `version`) | RLS; `UNIQUE (tenant_id, number)`, partial unique `(tenant_id, idempotency_key)`; total CHECK |
+| `sales.order_lines` | priced lines with snapshots (sku, name, attributes, variant template `parent_product_id`, unit price/cost, discounts, VAT, price rule, pre-order) | RLS; FK to orders |
+| `sales.order_status_history` | every transition (from, to, reason, actor, forced, at) | RLS |
+| `sales.order_payments` | money applied to an order: `prepaid` at creation, `advance` fees, books `payment`s, and books `refund`s (outbound payments, subtracted) | RLS; `UNIQUE (tenant_id, dedupe_key)` — consumer idempotency; `paid_minor = Σ received − Σ refunded` (≥ 0), `advance_paid_minor ≤ paid_minor` |
+| `sales.returns`, `sales.return_lines` | customer RMAs and courier returns | RLS; one courier return per order |
+| `sales.peer_modules` | other modules' per-tenant enablement mirrored from `ops.module.enabled/disabled` (only `shield` is read today) | RLS; `UNIQUE (tenant_id, module_id)`; older events ignored (`changed_at`) |
+
+Migrations: `0001_schema.sql` (schema, platform stub) · `0002_orders.sql` (everything above) · `0003_refunds_erasure.sql`
+(payment kind `refund`; `orders.pii_erasure_requested_at`, `orders.pii_erased_at`). All three are applied in shared
+environments: never edit them, add `0004_*`. No FKs to other schemas (D-048). Volume: one row per order + ~1.5 lines + ~5 history rows; indexes lead with `tenant_id`.
+
+## 5. API
+
+All under `/v1/sales`, tenant from the credential, `Idempotency-Key` honoured on POST by the platform.
+
+| Method and path | Permission | Purpose |
+|---|---|---|
+| `GET /orders?status=a,b&channel=&contact_id=&from=&to=&q=&limit=&cursor=` | `sales.read` | list (newest first; `from`/`to` are Dhaka dates or RFC 3339; `q` = number/name/phone) |
+| `GET /orders/{id}` · `GET /orders/by-number/{number}` | `sales.read` | order with lines, taxes, history, `allowed_transitions` |
+| `POST /quote` | `sales.order.manage` | price without saving (same body as create) |
+| `POST /orders` | `sales.order.manage` | create a draft (`submit: true` confirms at once) |
+| `PATCH /orders/{id}` | `sales.order.manage` | edit header fields (see §3.3) |
+| `PUT /orders/{id}/lines` | `sales.order.manage` | replace lines (re-quoted) |
+| `POST /orders/{id}/confirm` · `/cancel` | `sales.order.manage` | draft → pending_verification · → cancelled |
+| `POST /orders/{id}/recalculate` | `sales.order.manage` | same as the action |
+| `POST /orders/{id}/transition` `{to, reason, version, courier?, tracking_id?}` | `sales.order.transition` | any allowed transition |
+| `POST /orders/{id}/tracking` | `sales.order.transition` | attach courier + tracking id |
+| `GET /returns?state=&order_id=` · `GET /returns/{id}` | `sales.read` | returns |
+| `POST /returns` · `PATCH /returns/{id}` | `sales.return.manage` | create / edit a requested return |
+| `POST /returns/{id}/receive` · `/refund` · `/reject` | `sales.return.manage` | return state machine (no hard delete: reject keeps the audit trail) |
+| `GET /stats` | `sales.read` | dashboard: today / 7 d / 30 d windows (Dhaka days), counts by status, GMV, AOV, delivery rate, by channel |
+| `GET /meta` | `sales.read` | statuses, transitions, channels, pricing settings, feature switches for the console |
+
+Error codes: `invalid_transition` (409), `version_conflict` (409), `idempotency_conflict` (409), `product_unavailable`,
+`price_changed`, `insufficient_stock` (from stock), `currency_mismatch`, `order_empty`, `order_not_draft`,
+`order_not_editable`, `manual_discounts_disabled`, `vouchers_unavailable`, `voucher_*` (play's typed errors),
+`tracking_not_allowed`, `returns_disabled`, `order_not_delivered`, `nothing_to_return`, `invalid_return_transition`,
+`return_not_editable` (422 unless noted), `catalog_unavailable` / `inventory_unavailable` (503).
+No public routes, no hooks. TS client: `packages/sdk/src/modules/sales.ts` (`@sola/sdk/modules/sales`).
+
+## 6. Ports and integrations
+
+| Port | Direction | Notes |
+|---|---|---|
+| `contracts.Orders` | provides | `CreateOrder`, `CreateOrderWith` (voucher, adopted reservation ref, campaign), `QuoteOrder`, `GetOrder`, `GetOrderByNumber`, `ListOrdersByContact`, `Transition`, `AttachTracking`, `UpdateShippingAddress`. Joins the caller's tenant transaction when ctx carries one (`db.WithTx`). |
+| `contracts.Catalog` | consumes (stock, lazy) | `GetProduct`, `QuotePrice`, `SearchProducts` (seed); `VariantCount`/`ParentID` for variants. `UnitCost` (moving-average cost, now part of the contract) — snapshotted on every line at confirmation. |
+| `contracts.Inventory` | consumes (stock, lazy) | `Reserve`/`Release`/`Commit`, refs `order:<id>` (`:r<v>` after a line change, `:d<v>` for a dispatch-time re-reserve). Calls run in a SAVEPOINT so a provider error cannot poison the order transaction. |
+| `contracts.Contacts` | consumes (crm, optional) | `GetContact` (fill snapshot) / `UpsertByPhone` (link or create). Without crm orders keep the snapshot only. |
+| `contracts.Vouchers` | consumes (play, optional, lazy) | `Validate` when priced, `Redeem` on confirm, `Release` on cancel before dispatch. Missing provider or flag off → 422 `vouchers_unavailable`. |
+| `contracts.Risk` | presence check only | decides auto-approval in `verification_mode = shield`; shield itself reacts to `sales.order.pending_verification`. |
+
+## 7. Events
+
+Payloads are in the [event catalog](../event-catalog.md) §3.5. Every `sales.order.*` event carries the catalog's common
+fields **plus `snapshot`** (a `contracts.OrderSnapshot` with PII removed: no name/phone/email/notes, address reduced to
+district/division/country) so consumers never need to call back for amounts or lines; `phone_hmac` + `pepper_version`
+are included when `SOLA_PII_PEPPER` is set. Extra fields: `status`, `items_total_minor`, `voucher_discount_minor`,
+`advance_paid_minor`, `due_minor`, `vat_inclusive`, `payment_method`, `delivery_zone`, `shipping_district`,
+`has_pre_order`, `order_version` (= `version`), `seeded`, `forced`, per-line `name`, `unit_cost_minor`,
+`order_discount_minor`, `tax_rate_bp`, `pre_order`, `tracked`, `warehouse_id`, `parent_product_id`; `variant_id` = `product_id` when the
+product is a variant (catalog variants are products with a parent), else null. Voucher codes are never published.
+
+`sales.return.*` (new, to be added to the catalog): `return_id, number, order_id, order_number, state, origin, reason,
+restock, currency, refund_minor, contact_id, lines[{order_line_id, product_id, sku, qty, warehouse_id, refund_minor}],
+occurred_at`. stock should restock from `sales.return.received` when `restock = true` (customer RMAs); courier returns
+are covered by `sales.order.returned`, so no `sales.return.*` event is published for them.
+
+**Size budget** (catalog §2 rule 8, hard limit 64 KiB): an event is kept under 56 KiB. `snapshot.lines` (a duplicate of
+`lines` that no consumer reads) is trimmed first (`snapshot_lines_truncated: true`), then `lines` is halved until the
+payload fits (`lines_truncated: true` → fetch with `Orders.GetOrder`); totals and taxes are never trimmed. Ordinary
+orders (≈ 1–10 lines, 3–8 KiB) are untouched; before this a 100-line order produced a ~100–200 KiB event.
+
+Consumers are idempotent: inbox + own guards (`order_payments.dedupe_key` = `<method>:<trx>` when a wallet trx id is
+known — shield and books report the same bKash payment once, and whichever arrives second upgrades a plain `payment` to
+`advance` — else `advance:<id>` / `books:<payment_id>`; refunds (`books.payment.recorded` with `direction = outbound` or
+`refund_of`) are keyed `refund:books:<payment_id>` and never merged with the payment they refund; assessments ignore
+stale `occurred_at`; unknown orders are ignored; `ops.module.*` keeps the newest `occurred_at` per module; erasure skips
+orders already erased or already scheduled).
+
+## 8. Settings, flags and actions
+
+| Key | Kind | Default | Effect |
+|---|---|---|---|
+| `order_prefix` / `return_prefix` / `number_digits` | setting | `SO` / `RET` / 6 | `SO-2026-000123` |
+| `delivery_charge_inside_dhaka_minor` / `_outside_dhaka_minor` | setting | 7000 / 13000 | zone charges (paisa) |
+| `inside_dhaka_districts` | setting | `["Dhaka","ঢাকা"]` | districts charged the inside rate |
+| `free_delivery_over_minor` | setting | 0 (off) | free delivery when items − discounts ≥ value |
+| `vat_inclusive` / `default_tax_bps` | setting | true / 0 | catalog prices include VAT; rate for products without one (0 = VAT-exempt SME) |
+| `order_reservation_ttl_minutes` | setting | 2880 | stock hold lifetime from confirm (0 = until dispatch/cancel) |
+| `auto_cancel_unverified_hours` / `auto_cancel_statuses` | setting | 72 / `pending_verification`, `voice_confirming` | stale sweep for unverified orders (0 = off); **orders with money paid are never auto-cancelled**; `advance_required` is opt-in (unpaid advance fees go to merchant review, D-046) |
+| `auto_cancel_draft_hours` | setting | 168 | abandoned drafts (0 = off) |
+| `verification_mode` | setting | `shield` | `shield` / `auto_approve` / `manual` (§3.1) |
+| `reprice_on_confirm` | setting | true | re-quote draft prices at confirm |
+| `max_lines_per_order` / `max_line_qty` | setting | 100 / 1000 | input limits |
+| `allow_manual_discounts` | setting | true | line/order discounts by staff/API |
+| `restock_courier_returns` | setting | true | courier returns recorded as restockable |
+| `sales.returns` / `sales.vouchers` | flag | on / on | customer RMAs / voucher codes |
+| `sales.cancel_stale_orders` `{dry_run?, older_than_hours?}` | action | — | run the sweep now (it also runs hourly per tenant) |
+| `sales.recalculate_order` `{order_id}` | action | — | drafts: re-quote; confirmed pre-dispatch: re-apply delivery/VAT settings (unit prices kept); emits `amended` only when something changed |
+| `sales.force_transition` `{order_id, to, reason}` | action, dangerous | — | repair stuck orders; stock side effects best effort |
+
+## 9. Operations (runbook)
+
+| Question | Answer |
+|---|---|
+| Healthy? | `Health()`: `db` ping; `catalog`/`inventory` ports present (missing → `degraded`: orders cannot be priced or reserved); `contacts`, `vouchers`, `risk` presence. Metrics above; a flat `sales_order_transitions_total{to="ready_for_dispatch"}` with rising `pending_verification` means shield is not verifying. |
+| Failure modes | 422 `insufficient_stock` on confirm → stock levels/reservations (stock). Orders piling up in `pending_verification` → shield consumer dead-lettered or killed (ops events/inbox) — auto-cancel will start after `auto_cancel_unverified_hours`; raise it or set `verification_mode = manual` during an incident. `vouchers_unavailable` → play not installed or `sales.vouchers` off. `catalog_unavailable` → stock killed/missing. |
+| Kill switch | API 503 `module_killed`; consumers and the sweep job pause (D-059). The `contracts.Orders` port keeps working for other modules (D-064 open question). |
+| Replay / repair | Consumers are idempotent: replay dead letters from ops. Stuck order → `sales.force_transition` (audited). Wrong totals after a settings change → `sales.recalculate_order`. |
+| Jobs | `sales.stale_sweep`: per tenant, self-rescheduling every full hour while the tenant has drafts/unverified orders; enqueued by every create/confirm (unique key per tenant + hour). Max 5 attempts, 5 min timeout. |
+| Pages | none directly; mass auto-cancellation would show as `sales_stale_orders_cancelled_total` spikes (SEV2 if wrong, incidents/README.md §3). |
+
+### Demo data (`sola seed`, tenant "Dhaka Threads Ltd.")
+
+~63 orders over 90 days, created through the real service and state machine with backdated timestamps (`seeded =
+true`): 25 delivered, 6 refused, 1 returned (≈78 % delivery rate), 4 cancelled, 6 dispatched, 5 ready for dispatch,
+3 voice confirming, 2 advance required, 5 pending verification, 6 drafts; channel mix mostly messenger, then
+instagram/whatsapp, then web/live/manual; some ad-attributed (`campaign_id = dt-winter-collection`), up to 5 delivered orders bKash-prepaid
+(full or advance). Order ids are UUIDv5 of the tenant + index (re-runs skip / resume). Products come from
+`Catalog.SearchProducts("")` (stock's seed); without a catalog the sales seed logs and skips (re-run later).
+History has **no stock effects** and publishes only outcome events (dispatched, delivered, refused, returned,
+cancelled, `seeded: true`, `reservation_ref: null`); open orders reserve stock when possible and publish their
+current status event. The two most recently delivered demo orders get a customer return each (one `requested`, one received and `refunded`; created once, `sales.returns` on). Customers are **crm's demo contacts** (crm.md §4.1, phone of contact NN = `+880` + operator
+cycling 17/18/19/15/16/13 + `115000` + NN), so `Contacts.UpsertByPhone` returns crm's seeded contact (with its imported
+history and `risk:high` tags) instead of creating duplicates; without crm the orders keep the same snapshot data.
+Refusals are concentrated on crm's four `risk:high` contacts; contact 40 (blocked prank orders) and the chat-only
+contacts 22/25/30 are never used.
+
+| crm # | Phone | Name | District | | crm # | Phone | Name | District |
+|---|---|---|---|---|---|---|---|---|
+| 1 | +8801711500001 | Farhana Akter | Dhaka | | 15 | +8801911500015 | Sumaiya Rahman | Dhaka |
+| 2 | +8801811500002 | Rakibul Hasan | Dhaka | | 17 | +8801611500017 | Lamia Haque | Dhaka |
+| 3 | +8801911500003 | শারমিন সুলতানা | Chattogram | | 18 | +8801311500018 | Rafiul Karim | Rangpur |
+| 4 | +8801511500004 | Tanvir Ahmed | Dhaka | | 19 | +8801711500019 | Afsana Mimi | Barishal |
+| 5 | +8801611500005 | Mahmuda Khatun | Rajshahi | | 20 | +8801811500020 | Zahid Hasan | Dhaka |
+| 7 | +8801711500007 | Jannatul Ferdous | Dhaka | | 31 | +8801711500031 | Shirin Akter | Dhaka |
+| 8 | +8801811500008 | Arif Hossain | Khulna | | 32 | +8801811500032 | Noman Siddique | Chattogram |
+| 9 | +8801911500009 | Nadia Islam | Dhaka | | 33 | +8801911500033 | Fahima Yasmin | Dinajpur |
+| 11 | +8801611500011 | Ruma Begum | Narayanganj | | 35 | +8801611500035 | Rehana Parvin | Dhaka |
+| 12 | +8801311500012 | Imran Kabir | Cumilla | | 6 | +8801311500006 | Sabbir Rahman (risky) | Sylhet |
+| 13 | +8801711500013 | Tasnim Chowdhury | Dhaka | | 10 | +8801511500010 | Shakil Mia (risky) | Gazipur |
+| 14 | +8801811500014 | মোঃ জসিম উদ্দিন | Bogura | | 16 | +8801511500016 | Kamrul Islam (risky) | Mymensingh |
+| | | | | | 34 | +8801511500034 | Saiful Islam (risky) | Narsingdi |
+
+## 10. Security and privacy
+
+Raw phone, name, email, address and notes live only in `sales.orders` (tenant table, forced RLS) and are returned by
+the authenticated API and the port. **Erasure** (security.md §6.5): `crm.contact.archived` with reason `erasure` anonymises
+the contact's orders — customer name/phone/email, street-level address (district/division/country are kept for zones and
+statistics), order and line notes, return notes; amounts, lines, numbers, history and the contact id stay; `pii_erased_at`
+is set. Drafts and finished orders are erased at once; orders in flight (confirmed, not yet final) keep what the courier
+needs and are erased on their final transition, before that event is built, so it carries no `phone_hmac` (the network
+must not learn new outcomes for an erased person). Plain archiving (`reason = archived`) keeps the data. Events and audit records carry no PII (redacted snapshot, `phone_hmac`); voucher
+codes (bearer secrets) are API-only. All SQL is parameterised; every route is permissioned; the tenant comes from the
+credential. Port callers are trusted modules but still go through validation, pricing and the state machine.
+
+## 11. Testing
+
+`go test -p 2 ./internal/modules/sales/...` (integration tests need `SOLA_TEST_DATABASE_URL`).
+Unit: `pricing_test.go` (table tests: zones, inclusive/exclusive VAT, banker's rounding, discount allocation, free
+delivery, overrides, invariants), `domain_test.go` (manifest + settings schema/defaults, zones, payment method,
+numbering, return state machine, refunds, PII-free event payload), seed plan (every step allowed by
+`AllowedTransitions`, delivery mix). Integration (`sales_integration_test.go`, fakes embed the port interfaces):
+lifecycle over HTTP with RBAC, optimistic locking, events and snapshots; auto-approve; off-season/pre-order/stock
+errors with rollback; zones/VAT/settings; vouchers + cancel releases; refused/returned/customer returns; port
+idempotency, price_changed, amended; stale sweep + actions through the ops invoker; consumers (invoice, payments
+de-duplication, assessments, advance expiry, reservation expiry) and stats; tenant isolation; seed (idempotent, reuses crm's
+demo contacts). `sales_more_test.go`: shield disabled per tenant via `ops.module.*` (out-of-order safe), variants
+(`variant_required`, `parent_product_id` in lines and events), gift voucher line survives re-pricing, voucher re-validated
+when prices change at confirm, long Bangla text truncation stays valid UTF-8; unit tests for `cleanText` and bodiless
+confirm/cancel (chunked empty body). `sales_review_test.go` (review 2026-11-21, each failed before its fix): refunds reduce
+`paid_minor` (duplicate and over-refund safe) and a books-first advance still counts as an advance; contact erasure
+(immediate, deferred to the final status, idempotent, plain archive ignored, no `phone_hmac` afterwards); auto-cancel
+re-checks under the lock (payment / verification racing the sweep and advance expiry, via the `export_test.go` seam);
+cumulative return refunds ≤ order total; forced `delivered` settles the reservation; unit cost refreshed at confirm;
+**every** `sales.*` table has RLS enabled + forced + a policy and a second tenant sees 0 rows in each. Unit:
+`review_internal_test.go` (100/250/500-line events ≤ 56 KiB), manifest `Consumes` ⇔ subscriptions.
+
+## 12. Known limitations and open questions
+
+| Limitation / question | Impact | Owner | Tracking |
+|---|---|---|---|
+| `contracts.Inventory` has no restock/return method | customer-return restock relies on stock consuming `sales.return.received` | stock / platform | report 2026-11-18 |
+| Port calls that join a caller's transaction (`db.WithTx`) do not run in a savepoint | a caller that swallows a sales error and commits would keep sales' partial writes; today every caller (checkout, shield) rolls back or only continues after errors raised before any write | sales | review 2026-11-21 |
+| No restock for customer returns | `sales.return.received` (`restock = true`) is published but stock does not consume it yet; courier returns are restocked by stock from `sales.order.returned` | stock | report 2026-11-18, review 2026-11-21 |
+| `books.credit_note.issued` / `books.invoice.paid` not consumed | the order shows the invoice but not its credit note or settled state | sales | review 2026-11-21 |
+| No per-tenant periodic jobs in the platform | the hourly sweep is a self-rescheduling tenant job chain | platform | report 2026-11-18 |
+| No pepper versioning in config | `pepper_version` is always 1 | platform | report 2026-11-18 |
+| Business modules cannot read other modules' per-tenant enablement | sales mirrors `ops.module.*` events; until ops publishes them, a tenant with shield disabled (but registered) must use `verification_mode = auto_approve` | platform / ops | report 2026-11-19 |
+| `sales.quotes` (B2B quote documents) | not built; drafts + `/quote` cover COD commerce | sales | roadmap |
+| Variants | lines reference the product id; the catalog's variant products are ordered directly | sales / stock | — |
+
+## 13. Change history
+
+| Date | Change | PR / ADR |
+|---|---|---|
+| 2026-11-18 | First implementation: orders, pricing, state machine, returns, port, events, stale sweep, dashboard, demo seed | — |
+| 2026-11-21 | Independent review: refunds (outbound books payments) reduce `paid_minor` instead of adding to it; advance kind kept when books reports a wallet payment before shield; data-subject erasure (`crm.contact.archived`, migration 0003); stale sweep and advance-expiry re-check under the row lock; cumulative return refunds capped at the order total; event size budget (56 KiB, `snapshot_lines_truncated`); forced jumps past dispatch settle the reservation; unit cost refreshed at confirm without re-quote | — |
+| 2026-11-19 | Variants (`variant_required`, `parent_product_id`); shield enablement mirrored from `ops.module.*` (no more `Deps.Platform`); gift-voucher line kept on re-pricing; voucher re-validated on confirm re-quote; UTF-8-safe text caps; bodiless confirm/cancel with chunked encoding; demo customers = crm demo contacts | — |

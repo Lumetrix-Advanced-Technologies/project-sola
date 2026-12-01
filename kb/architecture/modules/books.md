@@ -1,0 +1,358 @@
+# books — sola books module
+
+> Status: Living · Owner: Books team · Created 2026-11-18 · Last reviewed 2026-11-21 (independent adversarial review)
+> Manifest: `services/core/internal/modules/books/module.go` · Version: 0.2.0 · Tier: core
+
+## 1. Purpose
+
+sola books is the accounting core. It keeps an **immutable, double-entry ledger**: chart of accounts, journals, journal
+entries, taxes (Bangladesh VAT, Mushak-9.1 style), fiscal periods with locking, and FX rates. On top of the ledger it
+runs **documents**: customer invoices and credit notes, vendor bills and refunds, payments with allocations, and bank
+or wallet statements with reconciliation. It turns COD social-commerce events (dispatch, delivery, refusal, return,
+advance fees, courier payouts, goods received) into correct postings without anyone typing a journal entry. It
+provides the reports a Bangladeshi SME needs: trial balance, P&L, balance sheet, general ledger, aged receivables and
+payables, VAT summary and a dashboard summary.
+
+Out of scope: order pricing (sales owns order totals; books never re-prices an order), stock valuation (stock owns
+moving-average cost; books posts what stock sends), payroll, fixed-asset depreciation schedules (depreciation is a
+manual or seeded entry), e-filing of Mushak returns, and consolidation across companies.
+
+## 2. Manifest summary
+
+| Field | Value |
+|---|---|
+| ID / Product / Name | `books` / `books` / `sola books` |
+| Colour | `#0E8C7E` |
+| DependsOn | `identity`: companies and users. books provisions its own company record from `identity.company.created`. Every other module is reached through events or lazily through ports. |
+| Permissions | `books.read` (all roles, read-only) · `books.reports.read` (all roles) · `books.journal.post` · `books.invoice.manage` · `books.payment.manage` · `books.settings.manage` · `books.period.lock`. The accountant role holds `books.*`. Owner and admin hold everything. |
+| Settings | See §8. The full schema is in `settings.go`. A test checks that the defaults validate against the schema. |
+| Flags | `books.multi_currency` (default off): documents and entries in foreign currencies. `books.bank_reconciliation` (default on): statement import and reconciliation. |
+| Actions | `books.lock_period` (dangerous) · `books.reopen_period` (dangerous) · `books.verify_ledger_integrity` · `books.rebuild_report_cache` · `books.provision_chart_of_accounts`. All are tenant-scoped (§8). |
+| Publishes | `books.invoice.issued`, `books.invoice.paid`, `books.credit_note.issued`, `books.payment.recorded`, `books.journal_entry.posted`, `books.journal_entry.reversed`, `books.posting.rejected`, `books.period.closed`, `books.period.reopened`, `books.fx_rate.updated` (→ [event catalog](../event-catalog.md) §3.6) |
+| Consumes | See §7. Consumers are `books__invoice_on_dispatch`, `books__cod_collected`, `books__credit_on_refusal`, `books__advance_on_cancel`, `books__credit_on_return`, `books__cogs_on_stock_move`, `books__goods_received`, `books__advance_received`, `books__advance_refunded`, `books__return_fee`, `books__settle_parcel` and `books__seed_chart_of_accounts`. |
+| Integrations | None. Courier and wallet money arrives through shield and sales events. |
+| Metrics | `books_entries_posted_total{source}`, `books_postings_rejected_total{reason}`, `books_invoices_issued_total{kind}`, `books_ledger_anomalies{tenant}` |
+
+## 3. Domain model
+
+**Company.** Each tenant has one default company (`books.companies`). It has a base currency (BDT), a fiscal year
+start month (7 = July, so Bangladesh FY 2026-27 runs from 2026-07-01 to 2027-06-30 and is labelled `2026`), and a hard
+`lock_date`. The company is created idempotently on the first use of any books feature (setting
+`auto_provision_chart`), by `identity.company.created`, or by the action `books.provision_chart_of_accounts`. Creating
+it also loads the **BD country pack** (`coa.go`, ADR-0019):
+
+- 59 accounts: cash, bank, bKash and Nagad wallets, Courier COD receivable per courier (Steadfast 1131, Pathao 1132,
+  RedX 1133), courier payouts in transit 1135, inventory, VAT input and output, customer advances 2310, GRNI 2120,
+  courier payable, Meta advertising 6210, delivery expense 6110, COD charge 6115, RTO losses 6120, gateway fees 6310,
+  retained earnings 3300 and opening-balance equity 3900.
+- Taxes: VAT 15 %, 5 % (reduced), 0 % (zero-rated), and exempt, for both sales and purchase.
+- Journals: SAL, PUR, BNK, CSH, WAL, COD and MISC.
+- The monthly fiscal periods of the current fiscal year.
+
+The account codes that automation posts to are settings (`accounts.*`, `cod_receivable_account_code`,
+`courier_receivable_accounts`, `payment_method_accounts`), so a merchant can remap them without a code change.
+
+**Journal entry** (`journal_entries` + `journal_lines`). Amounts are integer minor units (ADR-0007). Every line
+carries the base-currency `debit_minor`/`credit_minor` and the signed `amount_currency_minor` in the entry
+currency. Numbers are gapless per journal and fiscal year (`SAL/2026/000123`) through `books.sequences`. Every
+posting carries `source_module` + `source_ref`, which is the idempotency key: posting the same source twice returns
+the first entry.
+
+**Invariants.** They are enforced in the database, and Go checks the same rules first so callers get clean problem
+codes:
+
+| Invariant | Where | Test |
+|---|---|---|
+| Σ debit = Σ credit (base) per entry, ≥ 2 lines, Σ lines = `total_minor`; single-currency entries also balance in the transaction currency | deferred constraint triggers `journal_lines_balanced` / `journal_entries_balanced` (BK001) checked at COMMIT | `TestBalanceTriggerRejectsUnbalancedEntryAtCommit` |
+| Posted entries and lines are immutable; the only change is posted → reversed, done by `books.mark_entry_reversed()` after the mirror entry exists | `journal_entries_guard`, `journal_lines_immutable` (BK002) | `TestPostedEntriesAreImmutable` |
+| Nothing posts on or before the company `lock_date` or inside a locked fiscal period | `journal_entries_before_insert` (BK003), `resolveDate` | `TestPeriodLock` |
+| Lines reference live accounts of the entry's company | `journal_lines_before_insert` (BK004) | `TestLedgerPort` |
+| Posted invoices are frozen (number, amounts, partner, entry) and never return to draft | `invoices_guard` (BK005) | `TestInvoiceExclusiveVATPostingAndPayments`, `TestReviewInvoiceCannotReturnToDraft` |
+| A lock and a concurrent posting serialise (the insert trigger reads the lock date `FOR SHARE`) | `journal_entries_before_insert` (0004) | `TestReviewLockPeriodSerialisesWithConcurrentPosting` |
+| Credit notes never credit more than their invoice | `postInvoiceTx` (`over_credit`) | `TestReviewCreditNoteCannotExceedItsInvoice` |
+| An entry is reversed at most once; a reversal cannot be reversed | `journal_entries_one_reversal_uq`, `reverseTx` | `TestManualEntryAndReversalOverHTTP` |
+| Assets = liabilities + equity (including current-year and unclosed prior-year earnings) on every date | `buildBS` | `TestReportsIdentityAndContent`, every integration test (`assertBooksSound`) |
+
+**Rounding** (D-035) is half away from zero. With tax-exclusive pricing, line tax = round(net × rate). With
+tax-inclusive pricing, net = round(gross × 10000 / (10000 + rate)) and tax = gross − net, so net + tax always equals the
+gross amount exactly. The setting `tax_rounding = global` computes tax once per tax code on the summed base, then spreads
+it back onto the lines by largest remainder. Foreign amounts convert with an 8-decimal rate. Any rounding residue lands
+on the largest line of the short side, so base amounts always balance.
+
+**Invoice state machine** (`invoices.state`):
+
+```mermaid
+stateDiagram-v2
+  [*] --> draft
+  draft --> posted: post (number + entry)
+  draft --> cancelled: cancel
+  posted --> partial: payment / credit allocated
+  partial --> paid: fully settled
+  posted --> paid: fully settled
+  posted --> cancelled: cancel (no settlements; entry reversed)
+  paid --> credited: settled entirely by credit notes
+  partial --> posted: allocation reversed
+```
+
+A credit note (`out_refund`/`in_refund`) credits whatever has not been credited yet. Its open part settles the origin
+invoice. The rest (money the customer already paid) stays due on the credit note until a refund payment is registered
+against it.
+
+**Payments.** An inbound payment that targets an invoice credits the invoice's receivable. One without an invoice,
+including order prepayments, advance fees, on-account receipts and money for an order whose invoice is not open
+(not issued yet, already paid or credited), credits **customer advances 2310** (D-051). It is moved to AR
+(Dr 2310 / Cr 1120) when it is allocated; the transfer is dated on the later of the payment and the invoice.
+Inbound wallet and bank payments are unique on `(method, ref)` (for example the bKash trx id): the same reference
+with the same amount replays the first payment, another amount is `409 duplicate_reference`. COD collections use
+the reference `<courier>:<tracking_id>` (tracking ids are unique per courier only).
+
+**Foreign currency.** A document keeps the rate it was posted at; a payment the rate of its own date. Allocating
+them books the **realised exchange difference** (Dr/Cr the document's AR/AP line against `accounts.fx_gain` 4930 or
+`accounts.fx_loss` 6950, entry `allocation:<id>:fx`), with cumulative base shares so a fully settled document and a
+fully applied advance leave no base-currency residue. Unallocating reverses it. Credit notes are always in their
+invoice's currency and rate. Statements of a foreign-currency bank account match and post on the ledger lines'
+transaction-currency amounts.
+
+**Posting rules for COD commerce** (overview §6.3; the defaults are shown, and every account is a setting):
+
+| Event / action | Entry |
+|---|---|
+| `sales.order.dispatched` (D-050 default `revenue_recognition = on_dispatch`) | Invoice: Dr AR 1120 total / Cr Sales 4100 net / Cr Delivery income 4150 / Cr VAT output 2210. Advances already paid for the order are applied (Dr 2310 / Cr 1120). COGS: Dr 5100 / Cr Inventory 1140 at the order lines' `unit_cost_minor`. |
+| `sales.order.delivered` | (invoice first if `on_delivery` or not yet invoiced) COD collection: Dr Courier COD receivable 1131/1132/1133 (per courier) / Cr AR, for `cod_collected_minor` (or the amount due) |
+| `sales.order.refused` / `.returned` | COD collection cancelled, then the credit note (`books.credit_note.issued`) reverses revenue, VAT and AR. COGS is reversed (goods come back). Return fee: Dr RTO losses 6120 / Cr courier receivable (netted from the next payout) or courier payable 2130 (`return_fee_credit`). The advance policy (`advance_on_refusal`) then keeps the advance as a liability until it is refunded, or forfeits it to 4900. |
+| `sales.order.cancelled` | Same unwind; advance policy `advance_on_cancel`. A cancelled, refused or returned order is never invoiced later, because `order_marks` makes the handling commutative. Every unwind (credit note, COGS reversal, COD cancellation, un-applied advances, forfeits) is dated on the refusal/return/cancel day, never on the dispatch day or the processing day. |
+| `sales.return.refunded` (customer RMA of a delivered order) | Credit note for `refund_minor` against the order invoice (`books.credit_note.issued`): onto the returned lines (by product, else SKU) in proportion to their refunds, any rest over what is left on the other lines; each part keeps its line's VAT ratio and a fully credited line takes exactly its remaining VAT. The invoice is usually paid (COD), so the credit note stays due as a customer credit until the refund payment is registered against it. The returned goods are valued by stock (`stock.move.completed` kind `return`, ref `order:<id>:rma:<return>`). |
+| `shield.advance_fee.paid` / `.refunded` | Dr bKash 1150 / Nagad 1151 / Cr Customer advances 2310; the refund mirrors it. |
+| `shield.parcel.returned` | Return fee, sharing its idempotency key with the refusal payload. |
+| `shield.parcel.settled` | Dr Payouts in transit 1135 (net) + Dr Delivery expense 6110 + Dr COD charge 6115 / Cr courier receivable (COD collected). A return fee that was already expensed only clears the netted amount. |
+| `stock.purchase_order.received` | Default `grni_draft_bill`: Dr Inventory / Cr GRNI 2120 plus a **draft** vendor bill for the accountant. `post_bill`: posted bill, Dr Inventory / Cr AP 2110. |
+| `stock.move.completed` | `outgoing` → COGS (it shares its key with the order COGS, so whichever arrives first wins under `cogs_source = auto`). `return` → Dr 1140 / Cr 5100: a courier return (ref `order:<id>`) shares its key with books' own refusal reversal; a customer RMA (ref `order:<id>:rma:<return>`) is one partial return among several and keys per move. `write_off` and loss `adjustment` → Dr 6130 / Cr 1140. Gain → reverse. `receipt` and `transfer` post nothing. |
+| `identity.company.created` | Provisions the company and country pack (or renames the existing company). |
+
+## 4. Data
+
+Every table lives in schema `books`, starts with `tenant_id`, and is enrolled with `platform.enable_tenant_rls`.
+Cross-module ids (`contact_id`, `supplier_id`, `order_id`, `product_id`) are plain uuids with no foreign key across
+schemas (D-048).
+
+| Table | Purpose | Notes |
+|---|---|---|
+| `companies` | Books company: base currency, fiscal-year start, hard `lock_date` | One default per tenant (`companies_default_uq`) |
+| `accounts` | Chart of accounts (code, name, name_bn, type, subtype, parent, reconcilable, currency, is_system, archived_at) | `(tenant, company, code)` unique; archive, never delete; system accounts cannot be archived |
+| `journals` | SAL, PUR, BNK, CSH, WAL, COD, MISC (+ default account) | `(tenant, company, code)` unique |
+| `sequences` | Gapless counters per series and fiscal year | Row-locked by `nextNumber` |
+| `taxes` | VAT codes: rate_bps, scope, inclusive, account, mushak_code | `(tenant, company, code)` unique |
+| `fiscal_periods` | Monthly periods, `locked_at/by` | Created per fiscal year on demand |
+| `fx_rates` | (from, to, date) → rate numeric(18,8) | Upserted |
+| `journal_entries` | Entry header: number, date, ref, memo, source, state, reversal links, currency, fx_rate, total | `(tenant, source_module, source_ref)` unique = idempotency |
+| `journal_lines` | Lines (denormalised company/date for reports) | Immutable |
+| `account_balances` | Daily debit/credit per account (report cache, maintained in the posting transaction) | Derived; `books.rebuild_report_cache` recomputes it |
+| `posting_rejections` | Failed posting requests (ops visibility) | Mirrors `books.posting.rejected` |
+| `invoices`, `invoice_lines` | Invoices, credit notes, bills, bill refunds | Number unique per company; `(source_module, source_ref)` unique |
+| `payments`, `payment_allocations` | Payments (number = entry number) and allocations to invoices (payment or credit note → document) | `(tenant, method, ref)` unique for posted inbound payments |
+| `bank_statements`, `bank_statement_lines` | Imported statements and lines (unmatched / reconciled / ignored) | `external_id` unique per account; a ledger line reconciles at most one statement line |
+| `order_marks` | Last order status books has seen (dispatched / delivered / refused / returned / cancelled) | Makes order handlers commutative |
+
+Migrations:
+- `0001_schema.sql` creates the schema.
+- `0002_ledger.sql` creates the companies, chart, journals, sequences, taxes, periods, FX, entries, lines, balance
+  cache and rejections, plus the ledger triggers.
+- `0003_documents.sql` creates the invoices, payments, allocations, statements and order marks, plus the
+  invoice-freeze trigger.
+- `0004_review_hardening.sql` makes the period-lock check serialise with `books.lock_period` (`FOR SHARE` on the
+  company row) and forbids a posted document from returning to draft.
+
+Volume: about 3–6 entries per COD order (invoice, COGS, COD collection, settlement, and sometimes a credit note and
+return fee). 10k orders a month is roughly 50k entries and 150k lines a month, well within one table per tenant. Report
+queries read `account_balances` (one row per account and day) instead of the lines. Partition `journal_lines` by year
+once a tenant passes about 10⁸ lines.
+
+## 5. API
+
+Everything lives under `/v1/books`. POSTs accept `Idempotency-Key`. A manual entry with a key is idempotent at the
+ledger level too (`source_ref = manual:<key>`, or `manual:sha256:<hex>` for keys longer than 180 characters). Lists return `{data, next_cursor}`. Entries, invoices and payments
+are cursor-paginated, newest first.
+
+| Method and path | Permission | Purpose |
+|---|---|---|
+| `GET /company` | books.read | Company, fiscal year, lock dates, counts |
+| `GET /accounts` (`type`, `q`, `archived`) · `GET /accounts/{id}` | books.read | Chart with current balances |
+| `POST /accounts` · `PATCH /accounts/{id}` · `POST /accounts/{id}/archive` · `/restore` | books.settings.manage | Manage the chart (archive, never delete) |
+| `GET /journals` | books.read | Journals |
+| `GET /entries` (`journal`, `source_module`, `source_type`, `source_id`, `account_id`, `state`, `from`, `to`, `q`) · `GET /entries/{id}` | books.read | Entries with lines |
+| `POST /entries` | books.journal.post | Manual balanced entry |
+| `POST /entries/{id}/reverse` (`date`, `reason`) | books.journal.post | Mirror entry; the original becomes `reversed` |
+| `GET /posting-rejections` | books.read | Rejected automated postings |
+| `GET /invoices` (`kind`, `state`, `open`, `contact_id`, `order_id`, `from`, `to`, `q`) · `GET /invoices/{id}` | books.read | Documents with lines and allocations |
+| `POST /invoices` · `PATCH /invoices/{id}` (draft) · `POST /invoices/{id}/post` · `/cancel` · `/credit-note` | books.invoice.manage | Document lifecycle |
+| `POST /invoices/{id}/payments` | books.payment.manage | Register a payment (outbound by default for bills and credit notes) |
+| `GET /payments` · `GET /payments/{id}` | books.read | Payments |
+| `POST /payments` · `/payments/{id}/allocate` · `/refund` · `/cancel` | books.payment.manage | Payments, advances, refunds |
+| `GET /taxes` · `POST /taxes` · `PATCH /taxes/{id}` | read / settings.manage | Taxes |
+| `GET /fiscal-periods` (`fiscal_year`) · `POST /fiscal-periods/lock` · `/reopen` | read / period.lock | Periods |
+| `GET /fx-rates` · `POST /fx-rates` | read / settings.manage | Exchange rates |
+| `GET /bank-statements` · `GET /bank-statements/{id}` · `GET /bank-statement-lines/{id}/suggestions` | books.read | Statements and match suggestions |
+| `POST /bank-statements` (lines or `jsonl`, `auto_match`) · `/bank-statements/{id}/auto-match` · `/bank-statement-lines/{id}/reconcile` · `/unreconcile` · `/ignore` | books.payment.manage | Import and reconcile |
+| `GET /reports/summary` · `trial-balance` · `profit-and-loss` · `balance-sheet` · `general-ledger` · `aged-receivables` · `aged-payables` · `vat-summary` · `integrity` | books.reports.read | Reports in the base currency (`company_id`, `from`, `to`, `as_of`) |
+
+There are no public routes or hooks.
+
+Error codes (`problem+json` `code`):
+- 422: `unbalanced_entry`, `period_locked`, `account_missing`, `currency_mismatch`, `multi_currency_disabled`,
+  `fx_rate_missing`, `over_allocation`, `over_credit`, `empty_invoice`, `order_totals_mismatch`, `statement_unbalanced`,
+  `statement_empty`, `lock_in_future`, `amount_mismatch`, `books_not_provisioned`.
+- 409: `entry_immutable`, `already_reversed`, `cannot_reverse_reversal`, `entry_owned_by_document` (also entries
+  created by a bank-statement line: unreconcile instead), `duplicate_reference`,
+  `entry_owned_by_books`, `entry_reconciled`, `invalid_invoice_state`, `invoice_frozen`, `invoice_has_settlements`,
+  `already_credited`, `already_locked`, `already_reconciled`, `ledger_line_taken`, `statement_exists`,
+  `payment_not_allocatable`.
+- 403: `bank_reconciliation_disabled`.
+
+The typed client is `packages/sdk/src/modules/books.ts` (`books`, `booksKeys`).
+
+## 6. Ports and integrations
+
+| Port / integration | Direction | Notes |
+|---|---|---|
+| `contracts.Ledger` | provides | `Post` (idempotent on source; `source_ref` ≤ 200 characters; automated, so a locked date moves to the first open day unless `late_posting_policy = reject`; `books` namespace reserved), `AccountByCode` (404 when unknown), `ReverseEntry` (only entries the caller's module posted; idempotent), `EntryBySource`, `BalanceOf`. Joins the caller's transaction when ctx carries one. |
+| `contracts.Invoicing` | provides | `InvoiceFromOrder` (idempotent per order; applies prepayments; `ErrOrderClosed` for refused, returned or cancelled orders), `RecordPayment` (idempotent per method + reference; no invoice means a customer advance), `InvoiceForOrder` |
+| `contracts.Contacts` | consumes (lazy, optional) | Partner display name on order invoices only. Without crm, the order number is used. |
+
+## 7. Events
+
+Published (payloads in the [event catalog](../event-catalog.md) §3.6; additive extras listed in §12). In
+`books.journal_entry.posted` the line amounts are base currency, so `currency` is the base currency; the entry's
+own currency and rate are `transaction_currency` and `fx_rate`:
+`books.journal_entry.posted` on every entry, `books.journal_entry.reversed`, `books.invoice.issued` (customer
+invoices), `books.invoice.paid` (customer invoice fully paid), `books.credit_note.issued`, `books.payment.recorded`,
+`books.posting.rejected`, `books.period.closed` / `books.period.reopened`, `books.fx_rate.updated`.
+Each is published with `Bus.PublishTx` in the business transaction.
+
+Consumed: see §3 posting rules (`sales.return.refunded` is consumed by `books__credit_on_return`; sales.md §7
+documents the payload, the catalog does not list `sales.return.*` yet). Idempotency keys:
+- `order:<id>:invoice` (source_module `sales`)
+- `order:<id>:cogs` / `:cogs_return` / `:cod` / `:credit_note` / `:return_fee`
+- `return:<id>:credit_note` (customer return refunds)
+- `move:<id>:return` (customer RMA stock returns), `allocation:<id>:fx` (exchange differences)
+- `advance:<id>` (source_module `shield`) and `:refund`
+- `parcel:<id>:settled`
+- `po:<id>:receipt:<receipt>`
+- `move:<id>`
+- `company:<id>`
+
+Ordering: handlers are commutative. A refusal before the dispatch blocks the late invoice (`order_marks`). An advance
+refund before its payment is retried, and so is a return refund before the order's invoice. COGS from stock moves
+and from order lines share one key. Concurrency: every handler (and port call) that touches an order takes a
+transaction-scoped advisory lock on the order first, so a dispatch and a refusal processed at the same moment by
+different consumers serialise instead of each missing the other's uncommitted work.
+
+Failures: deterministic validation failures are recorded in `posting_rejections`, published as
+`books.posting.rejected`, and dead-lettered at once with `events.Permanent`. They include unbalanced entries, locked
+periods, missing accounts, currency problems and totals that do not reconcile. Replay them from ops after fixing the
+cause. Other errors are retried with backoff.
+
+## 8. Settings, flags and actions
+
+| Key | Kind | Default | Effect |
+|---|---|---|---|
+| `base_currency` | setting | `BDT` | Base currency of new companies |
+| `fiscal_year_start_month` | setting | `7` | BD fiscal year Jul–Jun |
+| `default_sales_tax_bps` / `default_purchase_tax_bps` | setting | `1500` | Rate for lines without a tax code |
+| `delivery_tax_bps` | setting | `0` | VAT extracted from order delivery charges |
+| `vat_inclusive_prices` | setting | `false` | Default for manual sales documents (orders carry their own flag) |
+| `tax_rounding` | setting | `per_line` | `per_line` or `global` |
+| `revenue_recognition` | setting | `on_dispatch` (D-050) | Or `on_delivery` |
+| `auto_invoice_on_delivery` | setting | `true` | Invoice at delivery when the dispatch was missed |
+| `lock_date` | setting | `""` | Soft lock: manual postings on or before it fail |
+| `late_posting_policy` | setting | `next_open_date` | Automated postings into a locked period move to the first open day (memo notes the move), or `reject` |
+| `invoice_prefix`, `credit_note_prefix`, `bill_prefix`, `bill_refund_prefix`, `sequence_padding` | setting | `INV`, `RINV`, `BILL`, `RBILL`, `6` | Number series |
+| `invoice_due_days` / `bill_due_days` | setting | `7` / `30` | Default due dates |
+| `cod_receivable_account_code`, `courier_receivable_accounts`, `payment_method_accounts`, `courier_settlement_account_code`, `accounts.*` | setting | BD pack codes | Account mapping for automation (`accounts.fx_gain` 4930 / `accounts.fx_loss` 6950 take realised exchange differences) |
+| `cogs_source` | setting | `auto` | `auto`, `stock_move` or `order` |
+| `purchase_receipt_mode` | setting | `grni_draft_bill` | Or `post_bill` |
+| `advance_on_refusal` / `advance_on_cancel` | setting | `refund` | Or `retain` (forfeit to 4900) |
+| `return_fee_credit` | setting | `courier_receivable` | Or `courier_payable` |
+| `cod_receivable_timing` | setting | `on_delivery` | Or `on_invoice` (move COD to the courier receivable at dispatch) |
+| `bank_match_window_days`, `bank_match_tolerance_minor`, `bank_auto_match_min_score` | setting | `5`, `0`, `80` | Bank matching |
+| `report_cache_ttl_seconds` | setting | `60` | Report memoisation (invalidated by every posting, again after its commit) |
+| `auto_provision_chart` | setting | `true` | Provision the company and pack on first use |
+| `integrity_check_hour` | setting | `2` | Asia/Dhaka hour of the nightly integrity job |
+| `books.multi_currency` | flag | off | Foreign-currency documents and entries (rate from `fx_rates` on the issue date, or explicit) |
+| `books.bank_reconciliation` | flag | on | Statement import and reconciliation (403 when off) |
+| `books.lock_period {through_date}` | action, **dangerous** | — | Hard-locks every period ending on or before the date and sets the company `lock_date`. Cannot be in the future. |
+| `books.reopen_period {from_date, reason}` | action, **dangerous** | — | Unlocks periods from a date and moves the lock date back (audited) |
+| `books.verify_ledger_integrity {from?, to?}` | action | — | Recomputes Σ debit = Σ credit per entry and overall, checks reversal links, the balance cache and invoice settlement totals. Reports anomalies and never writes. |
+| `books.rebuild_report_cache` | action | — | Recomputes `account_balances` from the lines and bumps the report epoch |
+| `books.provision_chart_of_accounts {company_name?}` | action | — | Adds missing pack accounts, taxes and journals (never changes existing rows) |
+
+## 9. Operations (runbook)
+
+| Question | Answer |
+|---|---|
+| How do I know it is healthy? | `Health()` reports `ledger_port`, `invoicing_port`, DB ping and the last nightly integrity result (`integrity_checked_tenants`, `integrity_anomalies`). Any anomaly sets it to **degraded**. Watch `books_postings_rejected_total` and `books_ledger_anomalies`. |
+| What are the usual failure modes? | (1) `books.posting.rejected` with `period_closed`: an automated posting into a locked period while `late_posting_policy = reject`. Reopen, or switch the policy, then replay. (2) `account_missing`: an account in `accounts.*` was archived or renamed. Fix the mapping or restore the account, then replay. (3) `invalid` / `order_totals_mismatch`: the order payload totals do not reconcile (sales bug). Fix it upstream and replay. (4) `fx_rate_missing`: add a rate under `/fx-rates`. |
+| What does the kill switch do here? | It stops the `/v1/books` routes and books consumers and jobs. Outbox events keep accumulating and are processed after resume, because every handler is idempotent (D-059). |
+| How do I replay or repair? | Replay dead-lettered events from ops. Keys make replays safe. `books.verify_ledger_integrity` finds drift. `books.rebuild_report_cache` repairs the balance cache. Corrections are always new entries or reversals, never edits. |
+| Which jobs run? | `books.integrity_daily` runs per tenant at `integrity_check_hour` (Asia/Dhaka), with 3 attempts and a 10-minute timeout, and reschedules itself. |
+| What can wake someone up? | Integrity anomalies (SEV2, ledger correctness). Spikes of `books.posting.rejected` (SEV3). |
+
+## 10. Security and privacy
+
+Every table is under forced RLS, and all access goes through `InTenantTx` / `InTenantReadTx`. SQL is parameterised
+everywhere. Partner names on invoices and lines are business PII. Phones and addresses are never stored, since contacts
+are referenced by id. Every route requires a declared permission. Dangerous actions are marked as such in the
+manifest. Manual entries, reversals, period locks and reopens, invoice and payment changes, and reconciliations are
+audited. Posted data cannot be altered even with SQL access as `sola_app`, because the triggers block UPDATE, DELETE
+and TRUNCATE.
+
+## 11. Testing
+
+`go test -p 2 ./internal/modules/books/...` (integration tests need `SOLA_TEST_DATABASE_URL`).
+
+- Unit tests (`domain_test.go`):
+  - the manifest, its settings schema and defaults, and the action schemas;
+  - tax exclusive and inclusive splitting, half-away rounding, per-line and global rounding;
+  - largest-remainder allocation, the fiscal calendar and numbering, FX rates;
+  - entry validation, base-currency balancing, ageing buckets, bank match scoring, settlement splits;
+  - JSONL parsing, order payload to invoice lines, the contract `Validate`.
+- Integration tests (`testkit`):
+  - balance trigger at commit, immutability, period lock (hard and soft, automated moves, reject policy, reopen);
+  - manual entries and reversal over HTTP with RBAC and pagination;
+  - the Ledger port (idempotency, joining the caller's transaction), actions, health and the integrity job;
+  - tenant isolation;
+  - invoice VAT exclusive and inclusive and global rounding, payments, cancel, credit note and refund, vendor bills
+    with input VAT, customer advances, the Invoicing port;
+  - event handlers through `DrainOutbox`: dispatch, delivery, settlement, refusal and return with RTO and advance
+    policies, out-of-order events, on-delivery recognition, goods received in both modes, stock moves, company
+    provisioning, rejection of bad events;
+  - reports (TB, P&L, BS identity across fiscal years, GL, ageing, VAT, summary), report cache invalidation;
+  - bank import, match and reconcile; multi-currency;
+  - the seeder, run twice to show it is idempotent.
+- Adversarial review (`review_integration_test.go`, 2026-11-21): every test failed against the code as delivered and
+  passes with its fix — RLS on every books table, lock vs concurrent posting, dispatch vs refusal race, customer RMA
+  stock returns and return refunds, refusal unwinds dated on the refusal day, crediting the rest after a partial
+  credit, over-crediting, `journal_entry.posted` currency, historical ageing, posted → draft, account parent cycles,
+  reused payment references, realised FX, foreign-currency bank statements, statement-owned entries, advance
+  transfer dates, report cache staleness after commit, COD collections of two couriers sharing a tracking id, long
+  Idempotency-Keys on manual entries, overlong Ledger-port source refs.
+
+## 12. Known limitations and open questions
+
+| Limitation / question | Impact | Owner | Tracking |
+|---|---|---|---|
+| Year-end closing entry (P&L → retained earnings) is not automated. The balance sheet shows "unclosed prior earnings" instead. | Cosmetic until the first FY close (2027-06-30) | Books | — |
+| Realised FX on refunds and forfeits of foreign-currency advances is not computed (a refund at another rate leaves a residue on 2310) | Multi-currency is flag-gated and off by default; allocations do book it | Books | — |
+| `sales.return.refunded` (consumer `books__credit_on_return`) and the additive `transaction_currency` / `fx_rate` of `books.journal_entry.posted` are not in the catalog yet | Catalog lags the code | Architecture (catalog) | Review 2026-11-21 |
+| A refund credit note is not paid out automatically (sales publishes no payment method/reference for refunds) | The credit note stays due until the refund payment is registered | Books / sales | Review 2026-11-21 |
+| Locking a date locks every earlier period, including empty prior-year periods that it creates | Intended (hard-lock semantics) | Books | — |
+| `books.posting.rejected` adds reason `invalid` (catalog lists four reasons). `books.journal_entry.posted` adds `entry_number, journal, source_type, source_id, total_minor, reversal_of, totals_by_type, lines_truncated`. `books.invoice.paid` adds `number, order_id, currency`. | Additive | Architecture (catalog) | Report 2026-11-19 |
+| Supplier advances (outbound payments without a bill) sit on AP (debit balance), not on 1160 | Shown correctly in aged payables only once a bill is allocated | Books | — |
+| `ScoreMatch` threshold tuning for wallet statements (bKash exports have no partner names) | Fewer auto-matches on wallets | Books | — |
+
+## 13. Change history
+
+| Date | Change | PR / ADR |
+|---|---|---|
+| 2026-11-18 | Ledger core, country pack, documents, payments, bank reconciliation, event consumers, reports, ports | ADR-0008, ADR-0019 |
+| 2026-11-21 | Independent adversarial review: migration 0004 (lock vs posting serialisation, posted documents never return to draft); `sales.return.refunded` → credit note; per-RMA stock returns; per-order advisory lock; refusal unwinds on the refusal day; credit-the-rest by line; `over_credit`; credit notes in their invoice's currency/rate; `duplicate_reference`; realised FX (4930/6950, settings `accounts.fx_gain/fx_loss`); allocation transfers dated on the later document; historical ageing; parent-cycle check; foreign-currency statement matching; statement entries owned by their line; base currency in `journal_entry.posted`; report cache bumped after commit; payments expose `fx_rate`; COD references qualified by courier; long manual Idempotency-Keys hashed; Ledger port validates `source_ref` length | — |
+| 2026-11-19 | Demo seeder (opening balances, monthly costs, wholesale invoices, VAT-inclusive fair sale, vendor bills, FX, bank statement, July lock). Fixes: unapplied inbound payments now post to customer advances (D-051); credit notes count refunds paid against them; foreign drafts fix their FX rate at creation; statement lines cannot be future-dated; port account lookups return 404. Tests, SDK client. | — |

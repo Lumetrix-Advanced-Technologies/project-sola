@@ -1,0 +1,123 @@
+# Sola monorepo developer tasks. `make help` lists targets.
+#
+# Go service lives in services/core; the Python AI service in services/brain;
+# frontends are npm workspaces (apps/*, packages/*).
+# Loads .env if present (copy .env.example), so `make run` uses NATS + Redis.
+
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+-include .env
+export
+
+CORE      := services/core
+BRAIN     := services/brain
+GO        ?= go
+GOTEST_P  ?= 2
+DEV_DB    ?= postgres://sola:sola@localhost:55432/sola?sslmode=disable
+TEST_DB   ?= postgres://sola:sola@localhost:55432/postgres?sslmode=disable
+TEST_NATS ?= nats://localhost:54222
+NPM       ?= npm
+
+.PHONY: help up down ps logs psql migrate migrate-status seed run run-api run-worker modules \
+        test test-unit test-integration vet fmt tidy build \
+        brain-venv brain-run brain-test brain-lint \
+        web-install web-dev-console web-dev-ops web-dev-checkout web-build web-typecheck web-test web-lint
+
+help: ## Show this help
+	@awk 'BEGIN {FS = ":.*##"; printf "Sola make targets:\n"} /^[a-zA-Z0-9_-]+:.*##/ { printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+
+# --- infrastructure -----------------------------------------------------------------
+up: ## Start postgres (55432), redis (56379), nats (54222/58222)
+	docker compose up -d --wait
+
+down: ## Stop infra (keeps volumes)
+	docker compose down
+
+ps: ## Show infra containers
+	docker compose ps
+
+logs: ## Tail infra logs
+	docker compose logs -f --tail=100
+
+psql: ## Open psql on the dev database
+	docker compose exec postgres psql -U sola -d sola
+
+# --- sola-core (Go) -------------------------------------------------------------------
+migrate: ## Apply pending migrations (platform, then modules in dependency order)
+	cd $(CORE) && SOLA_DATABASE_URL=$${SOLA_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/sola migrate up
+
+migrate-status: ## Show migration state
+	cd $(CORE) && SOLA_DATABASE_URL=$${SOLA_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/sola migrate status
+
+seed: ## Load idempotent demo data (tenant dhaka-threads; DEV ONLY passwords)
+	cd $(CORE) && SOLA_DATABASE_URL=$${SOLA_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/sola seed
+
+modules: ## Print module manifests
+	cd $(CORE) && $(GO) run ./cmd/sola modules
+
+run: ## Run sola-core (api + worker) on :8080
+	cd $(CORE) && $(GO) run ./cmd/sola-core --role=all
+
+run-api: ## Run sola-core HTTP only
+	cd $(CORE) && $(GO) run ./cmd/sola-core --role=api
+
+run-worker: ## Run sola-core workers only (relay, jobs, consumers)
+	cd $(CORE) && $(GO) run ./cmd/sola-core --role=worker
+
+build: ## Build sola-core and sola binaries into services/core/bin
+	cd $(CORE) && $(GO) build -o bin/ ./cmd/...
+
+test: ## Go unit + integration tests (needs `make up`)
+	cd $(CORE) && SOLA_TEST_DATABASE_URL=$${SOLA_TEST_DATABASE_URL:-$(TEST_DB)} SOLA_TEST_NATS_URL=$${SOLA_TEST_NATS_URL:-$(TEST_NATS)} \
+		$(GO) test -p $(GOTEST_P) ./...
+
+test-unit: ## Go unit tests only (integration tests skip without a DB)
+	cd $(CORE) && env -u SOLA_TEST_DATABASE_URL -u SOLA_TEST_NATS_URL $(GO) test -p $(GOTEST_P) ./...
+
+vet: ## go vet
+	cd $(CORE) && $(GO) vet ./...
+
+fmt: ## gofmt -w
+	cd $(CORE) && gofmt -w .
+
+tidy: ## go mod tidy
+	cd $(CORE) && $(GO) mod tidy
+
+# --- sola-brain (Python) ---------------------------------------------------------------
+brain-venv: ## Create services/brain/.venv
+	$(MAKE) -C $(BRAIN) venv
+
+brain-run: ## Run sola-brain on :8090
+	$(MAKE) -C $(BRAIN) run
+
+brain-test: ## ruff + pytest
+	$(MAKE) -C $(BRAIN) test
+
+brain-lint: ## ruff
+	$(MAKE) -C $(BRAIN) lint
+
+# --- web (npm workspaces) ---------------------------------------------------------------
+web-install: ## npm install (all workspaces)
+	$(NPM) install
+
+web-dev-console: ## Vite dev server for apps/console (:5173)
+	$(NPM) run dev:console
+
+web-dev-ops: ## Vite dev server for apps/ops (:5174)
+	$(NPM) run dev:ops
+
+web-dev-checkout: ## Vite dev server for apps/checkout (:5175)
+	$(NPM) run dev:checkout
+
+web-build: ## Build all apps
+	$(NPM) run build
+
+web-typecheck: ## tsc --noEmit in every workspace
+	$(NPM) run typecheck
+
+web-test: ## vitest in every workspace
+	$(NPM) run test
+
+web-lint: ## eslint
+	$(NPM) run lint

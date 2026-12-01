@@ -1,0 +1,2 @@
+/* Design system (Tailwind v4 + sola tokens). This app's own sources are picked up from the Vite root. */
+@import "@sola/ui/styles.css";

@@ -1,0 +1,223 @@
+package httpx
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+)
+
+// MaxBodyBytes caps request bodies read by Decode (1 MiB).
+const MaxBodyBytes = 1 << 20
+
+// ContentTypeProblem is the RFC 9457 media type.
+const ContentTypeProblem = "application/problem+json"
+
+// JSON writes v as JSON with status. It returns nil so handlers can
+// `return httpx.JSON(w, 200, v)`.
+func JSON(w http.ResponseWriter, status int, v any) error {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if v == nil || status == http.StatusNoContent {
+		return nil
+	}
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
+}
+
+// OK writes 200 JSON.
+func OK(w http.ResponseWriter, v any) error { return JSON(w, http.StatusOK, v) }
+
+// Created writes 201 JSON.
+func Created(w http.ResponseWriter, v any) error { return JSON(w, http.StatusCreated, v) }
+
+// NoContent writes 204.
+func NoContent(w http.ResponseWriter) error {
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
+// Decode reads a JSON body into dst: unknown fields are rejected, the body
+// is capped at 1 MiB and must contain exactly one JSON value. Errors are
+// apperr 400s (invalid_json / unknown_field / body_too_large).
+func Decode(r *http.Request, dst any) error {
+	if r.Body == nil {
+		return apperr.BadRequest("invalid_json", "request body is required")
+	}
+	body := http.MaxBytesReader(nil, r.Body, MaxBodyBytes)
+	dec := json.NewDecoder(body)
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return decodeErr(err)
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return apperr.BadRequest("invalid_json", "request body must contain a single JSON value")
+	}
+	return nil
+}
+
+// DecodeBytes is Decode for an already-read body.
+func DecodeBytes(b []byte, dst any) error {
+	if len(b) > MaxBodyBytes {
+		return apperr.BadRequest("body_too_large", fmt.Sprintf("request body exceeds %d bytes", MaxBodyBytes))
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return decodeErr(err)
+	}
+	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return apperr.BadRequest("invalid_json", "request body must contain a single JSON value")
+	}
+	return nil
+}
+
+func decodeErr(err error) error {
+	var mbe *http.MaxBytesError
+	var se *json.SyntaxError
+	var te *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &mbe):
+		return apperr.BadRequest("body_too_large", fmt.Sprintf("request body exceeds %d bytes", MaxBodyBytes))
+	case errors.Is(err, io.EOF):
+		return apperr.BadRequest("invalid_json", "request body is required")
+	case errors.As(err, &se):
+		return apperr.BadRequest("invalid_json", fmt.Sprintf("malformed JSON at offset %d", se.Offset))
+	case errors.As(err, &te):
+		field := te.Field
+		if field == "" {
+			field = "$"
+		}
+		return apperr.Invalid("invalid field type", apperr.Field(field, "invalid_type", fmt.Sprintf("expected %s", te.Type)))
+	case strings.HasPrefix(err.Error(), "json: unknown field "):
+		name := strings.Trim(strings.TrimPrefix(err.Error(), "json: unknown field "), `"`)
+		return apperr.Invalid("unknown field", apperr.Field(name, "unknown_field", "field is not allowed"))
+	}
+	var ae *apperr.Error
+	if errors.As(err, &ae) {
+		return ae
+	}
+	return apperr.BadRequest("invalid_json", err.Error())
+}
+
+// Problem writes err as application/problem+json. 5xx causes are logged
+// (with the request id) and never sent to the client.
+func Problem(w http.ResponseWriter, r *http.Request, err error) {
+	ae := apperr.From(err)
+	p := apperr.ToProblem(ae, r.URL.Path)
+	if ae.Status() >= 500 {
+		Log(r.Context()).Error("request failed", "status", ae.Status(), "code", ae.Code, "err", err)
+	}
+	if ra, ok := ae.Meta["retry_after"]; ok {
+		w.Header().Set("Retry-After", fmt.Sprint(ra))
+	}
+	w.Header().Set("Content-Type", ContentTypeProblem)
+	w.WriteHeader(p.Status)
+	_ = json.NewEncoder(w).Encode(p)
+}
+
+// HandlerFunc is a handler that returns an error (rendered by H).
+type HandlerFunc func(w http.ResponseWriter, r *http.Request) error
+
+// H adapts an error-returning handler: a non-nil error becomes problem+json.
+func H(fn HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if err := fn(w, r); err != nil {
+			Problem(w, r, err)
+		}
+	}
+}
+
+// URLParamUUID parses a chi URL parameter as a UUID (400 invalid_id).
+func URLParamUUID(r *http.Request, name string) (uuid.UUID, error) {
+	v := chi.URLParam(r, name)
+	id, err := uuid.Parse(v)
+	if err != nil {
+		return uuid.Nil, apperr.Invalid("invalid id", apperr.Field(name, "invalid_id", fmt.Sprintf("%q is not a valid id", v)))
+	}
+	return id, nil
+}
+
+// QueryUUID parses an optional UUID query parameter (nil when absent).
+func QueryUUID(r *http.Request, name string) (*uuid.UUID, error) {
+	v := strings.TrimSpace(r.URL.Query().Get(name))
+	if v == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(v)
+	if err != nil {
+		return nil, apperr.Invalid("invalid id", apperr.Field(name, "invalid_id", fmt.Sprintf("%q is not a valid id", v)))
+	}
+	return &id, nil
+}
+
+// QueryInt parses an optional integer query parameter.
+func QueryInt(r *http.Request, name string, def int) (int, error) {
+	v := strings.TrimSpace(r.URL.Query().Get(name))
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, apperr.Invalid("invalid number", apperr.Field(name, "invalid_number", "must be an integer"))
+	}
+	return n, nil
+}
+
+// QueryBool parses an optional boolean query parameter.
+func QueryBool(r *http.Request, name string, def bool) (bool, error) {
+	v := strings.TrimSpace(r.URL.Query().Get(name))
+	if v == "" {
+		return def, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, apperr.Invalid("invalid boolean", apperr.Field(name, "invalid_bool", "must be true or false"))
+	}
+	return b, nil
+}
+
+// --- request-scoped values ---------------------------------------------------
+
+type ctxKey int
+
+const (
+	reqIDKey ctxKey = iota
+	ipKey
+	logKey
+	moduleKey
+)
+
+// RequestID returns the request id (X-Request-ID).
+func RequestID(ctx context.Context) string { s, _ := ctx.Value(reqIDKey).(string); return s }
+
+// ClientIP returns the client IP resolved by the RealIP middleware.
+func ClientIP(ctx context.Context) string { s, _ := ctx.Value(ipKey).(string); return s }
+
+// Module returns the module id the request was routed to ("" for root routes).
+func Module(ctx context.Context) string { s, _ := ctx.Value(moduleKey).(string); return s }
+
+// Log returns the request-scoped logger (request id, module, tenant attached).
+func Log(ctx context.Context) *slog.Logger {
+	if l, ok := ctx.Value(logKey).(*slog.Logger); ok {
+		return l
+	}
+	return slog.Default()
+}
+
+// WithLog stores a logger in ctx.
+func WithLog(ctx context.Context, l *slog.Logger) context.Context {
+	return context.WithValue(ctx, logKey, l)
+}

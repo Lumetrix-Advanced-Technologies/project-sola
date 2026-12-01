@@ -1,0 +1,165 @@
+package brain
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestHeuristicUnderstandTable(t *testing.T) {
+	h := NewHeuristic()
+	ctx := context.Background()
+	cases := []struct {
+		name     string
+		text     string
+		context  map[string]any
+		intent   string
+		codes    []string
+		size     string
+		qty      int
+		phone    string
+		district string
+	}{
+		{name: "banglish price with code", text: "A2 er dam koto?", intent: IntentPriceInquiry, codes: []string{"A2"}},
+		{name: "bengali price", text: "এটার দাম কত?", intent: IntentPriceInquiry},
+		{name: "greeting", text: "Assalamu alaikum", intent: IntentGreeting},
+		{name: "order with size and qty", text: "A6 M size 2ta nibo", intent: IntentOrderIntent, codes: []string{"A6"}, size: "M", qty: 2},
+		{name: "weak yes plus order is an order", text: "ji, order korbo", intent: IntentOrderIntent},
+		{name: "yes while awaiting confirmation", text: "ha", context: map[string]any{"awaiting": "confirmation"}, intent: IntentConfirmOrder},
+		{name: "no while awaiting confirmation", text: "na thak", context: map[string]any{"awaiting": "confirmation"}, intent: IntentCancelOrder},
+		{name: "bare size when asked", text: "XL", context: map[string]any{"awaiting": "size"}, intent: IntentOrderIntent, size: "XL"},
+		{name: "bare letter size when asked", text: "m", context: map[string]any{"awaiting": "size"}, intent: IntentOrderIntent, size: "M"},
+		{name: "bare quantity when asked", text: "3", context: map[string]any{"awaiting": "quantity"}, intent: IntentOrderIntent, qty: 3},
+		{name: "phone when asked", text: "01711500001", context: map[string]any{"awaiting": "phone"}, intent: IntentProvidePhone, phone: "+8801711500001"},
+		{name: "bengali digits phone", text: "আমার নম্বর ০১৮১১৫০০০০২", intent: IntentProvidePhone, phone: "+8801811500002"},
+		{name: "address", text: "House 12, Road 5, Dhanmondi, Dhaka", intent: IntentProvideAddress, district: "Dhaka"},
+		{name: "address when asked without cue", text: "Mirpur 10 Dhaka", context: map[string]any{"awaiting": "address"}, intent: IntentProvideAddress, district: "Dhaka"},
+		{name: "handoff", text: "manush er sathe kotha bolte chai", intent: IntentHumanHandoff},
+		{name: "complaint", text: "product ta kharap, chera", intent: IntentComplaint},
+		{name: "status", text: "amar parcel kothay? kobe pabo", intent: IntentOrderStatus},
+		{name: "cancel", text: "order ta cancel koren", intent: IntentCancelOrder},
+		{name: "bare code", text: "A12", intent: IntentProductInquiry, codes: []string{"A12"}},
+		{name: "no code from taka amount", text: "tk 500 er moddhe ki ache", codes: []string{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			u, err := h.Understand(ctx, UnderstandRequest{Text: c.text, Context: c.context})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.intent != "" && u.Intent != c.intent {
+				t.Errorf("intent = %s, want %s", u.Intent, c.intent)
+			}
+			if c.codes != nil && strings.Join(u.Entities.ProductCodes, ",") != strings.Join(c.codes, ",") {
+				t.Errorf("codes = %v, want %v", u.Entities.ProductCodes, c.codes)
+			}
+			if c.size != "" && u.Entities.Size != c.size {
+				t.Errorf("size = %q, want %q", u.Entities.Size, c.size)
+			}
+			if c.qty != 0 && (u.Entities.Quantity == nil || *u.Entities.Quantity != c.qty) {
+				t.Errorf("qty = %v, want %d", u.Entities.Quantity, c.qty)
+			}
+			if c.phone != "" && u.Entities.Phone != c.phone {
+				t.Errorf("phone = %q, want %q", u.Entities.Phone, c.phone)
+			}
+			if c.district != "" && u.Entities.District != c.district {
+				t.Errorf("district = %q, want %q", u.Entities.District, c.district)
+			}
+		})
+	}
+}
+
+func TestHeuristicReplyIsGroundedInFacts(t *testing.T) {
+	h := NewHeuristic()
+	ctx := context.Background()
+	r, _ := h.Reply(ctx, ReplyRequest{Intent: IntentPriceInquiry, Language: LangBanglish, Facts: map[string]any{
+		"product_name": "Fleece Hoodie", "product_code": "A2", "price_minor": 145000, "in_stock": true, "sizes": []any{"M", "L"}}})
+	for _, want := range []string{"Fleece Hoodie (A2)", "৳1,450", "M, L", "Stock e ache"} {
+		if !strings.Contains(r.Text, want) {
+			t.Errorf("price reply %q lacks %q", r.Text, want)
+		}
+	}
+	r, _ = h.Reply(ctx, ReplyRequest{Intent: IntentPriceInquiry, Language: LangEnglish})
+	if strings.Contains(r.Text, "৳") {
+		t.Fatalf("reply stated a price without facts: %q", r.Text)
+	}
+	r, _ = h.Reply(ctx, ReplyRequest{Intent: IntentOrderIntent, Language: LangBengali, Facts: map[string]any{"missing": []any{"size", "phone"}}})
+	if !strings.Contains(r.Text, "সাইজ") || !strings.Contains(r.Text, "মোবাইল নম্বর") {
+		t.Fatalf("missing fields not asked: %q", r.Text)
+	}
+	r, _ = h.Reply(ctx, ReplyRequest{Intent: IntentOrderIntent, Language: LangEnglish, Facts: map[string]any{
+		"missing": []any{}, "order": map[string]any{"items": []any{map[string]any{"name": "Hoodie", "quantity": 2, "size": "M"}}, "total_minor": 300000}}})
+	if !strings.Contains(r.Text, "2 × Hoodie (M)") || !strings.Contains(r.Text, "৳3,000") || !strings.Contains(r.Text, "confirm") {
+		t.Fatalf("summary: %q", r.Text)
+	}
+	r, _ = h.Reply(ctx, ReplyRequest{Intent: IntentConfirmOrder, Language: LangBanglish, Facts: map[string]any{
+		"order_number": "SO-2026-000001", "status": "pending_verification", "total_minor": 300000}})
+	if !strings.Contains(r.Text, "SO-2026-000001") || !strings.Contains(r.Text, "৳3,000") {
+		t.Fatalf("confirm: %q", r.Text)
+	}
+	r, _ = h.Reply(ctx, ReplyRequest{Intent: IntentOrderStatus, Language: LangEnglish, Facts: map[string]any{
+		"order": map[string]any{"number": "SO-1", "status": "dispatched", "tracking_id": "TRK1", "courier": "steadfast"}}})
+	if !strings.Contains(r.Text, "courier") || !strings.Contains(r.Text, "TRK1") {
+		t.Fatalf("status: %q", r.Text)
+	}
+	if formatTaka(145050) != "৳1,450.50" || formatTaka(12345600) != "৳1,23,456" {
+		t.Fatalf("formatTaka: %s %s", formatTaka(145050), formatTaka(12345600))
+	}
+}
+
+func TestHTTPClientSTTAndVoiceTurns(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/stt":
+			var in map[string]any
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &in)
+			if in["audio_base64"] == "" || in["language"] != "bn" {
+				w.WriteHeader(400)
+				return
+			}
+			_, _ = io.WriteString(w, `{"text":"ami A2 nibo","language":"banglish","confidence":0.9,"provider":"test"}`)
+		case "/v1/voice/script":
+			_, _ = io.WriteString(w, `{"turns":[{"id":"intro","text":"Hello","ssml":"<s>Hello</s>"},{"id":"confirm","text":"Press 1"}],"ssml":"<speak/>","language":"bn","xml_lang":"bn-BD"}`)
+		case "/v1/understand":
+			_, _ = io.WriteString(w, `{"language":"bn","normalized_text":"x","intent":"complaint","confidence":0.8,"entities":{"product_codes":[]},"sentiment":"negative","sentiment_score":-0.7,"language_confidence":0.9,"alternatives":[]}`)
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	c := New(srv.URL, 2*time.Second, nil)
+	tr, err := c.Transcribe(context.Background(), TranscribeRequest{Audio: []byte("ogg")})
+	if err != nil || tr.Text != "ami A2 nibo" {
+		t.Fatalf("stt: %v %+v", err, tr)
+	}
+	vs, err := c.VoiceScript(context.Background(), VoiceScriptRequest{Language: "bn"})
+	if err != nil || len(vs.Turns) != 2 || vs.Turns[0] != "Hello" || vs.TurnDetails[1].ID != "confirm" {
+		t.Fatalf("voice turns must decode sola-brain objects: %+v %v", vs, err)
+	}
+	u, err := c.Understand(context.Background(), UnderstandRequest{Text: "x"})
+	if err != nil || u.Provider != ProviderBrain || u.Sentiment.Label != "negative" || u.Sentiment.Score != -0.7 {
+		t.Fatalf("understand: %+v", u)
+	}
+
+	notImpl := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotImplemented)
+		_, _ = io.WriteString(w, `{"code":"provider_not_configured"}`)
+	}))
+	defer notImpl.Close()
+	if _, err := New(notImpl.URL, time.Second, nil).Transcribe(context.Background(), TranscribeRequest{Audio: []byte("x")}); err != ErrSTTUnavailable {
+		t.Fatalf("501 → ErrSTTUnavailable, got %v", err)
+	}
+	if _, err := New("", time.Second, nil).Transcribe(context.Background(), TranscribeRequest{Audio: []byte("x")}); err != ErrSTTUnavailable {
+		t.Fatalf("no URL → ErrSTTUnavailable, got %v", err)
+	}
+	var plain VoiceScript
+	if err := json.Unmarshal([]byte(`{"turns":["a","b"],"ssml":"s"}`), &plain); err != nil || len(plain.Turns) != 2 {
+		t.Fatalf("string turns: %+v %v", plain, err)
+	}
+}

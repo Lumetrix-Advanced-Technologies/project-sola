@@ -1,0 +1,98 @@
+{"id": "ev-001", "lang": "bn", "text": "আসসালামু আলাইকুম", "intent": "greeting"}
+{"id": "ev-002", "lang": "bn", "text": "হ্যালো, কেউ আছেন?", "intent": "greeting"}
+{"id": "ev-003", "lang": "bn", "text": "শুভ সকাল", "intent": "greeting"}
+{"id": "ev-004", "lang": "bn", "text": "এই ড্রেসটার দাম কত?", "intent": "price_inquiry"}
+{"id": "ev-005", "lang": "bn", "text": "লাল শাড়িটা কত টাকা?", "intent": "price_inquiry", "entities": {"color": "red"}}
+{"id": "ev-006", "lang": "bn", "text": "ঢাকার বাইরে ডেলিভারি চার্জ কত?", "intent": "price_inquiry", "entities": {"district": "Dhaka"}}
+{"id": "ev-007", "lang": "bn", "text": "অফার প্রাইস কত চলছে?", "intent": "price_inquiry"}
+{"id": "ev-008", "lang": "bn", "text": "XL সাইজ আছে?", "intent": "availability", "entities": {"size": "XL"}}
+{"id": "ev-009", "lang": "bn", "text": "কালো রঙের টা কি স্টকে আছে?", "intent": "availability", "entities": {"color": "black"}}
+{"id": "ev-010", "lang": "bn", "text": "নীল রঙের পাঞ্জাবিটা পাওয়া যাবে?", "intent": "availability", "entities": {"color": "blue"}}
+{"id": "ev-011", "lang": "bn", "text": "এটা কি অরিজিনাল লেদার?", "intent": "product_inquiry"}
+{"id": "ev-012", "lang": "bn", "text": "কাপড়ের মান কেমন? আরও ছবি দেখাবেন?", "intent": "product_inquiry"}
+{"id": "ev-013", "lang": "bn", "text": "এটার সাইজ চার্ট দেওয়া যাবে?", "intent": "product_inquiry"}
+{"id": "ev-014", "lang": "bn", "text": "আমি দুইটা নিতে চাই", "intent": "order_intent", "entities": {"quantity": 2}}
+{"id": "ev-015", "lang": "bn", "text": "কোড ৪৫ এর থেকে ৩টা অর্ডার করতে চাই", "intent": "order_intent", "entities": {"product_codes": ["45"], "quantity": 3}}
+{"id": "ev-016", "lang": "bn", "text": "আমার নাম্বার ০১৭১২৩৪৫৬৭৮", "intent": "provide_phone", "entities": {"phone": "+8801712345678"}}
+{"id": "ev-017", "lang": "bn", "text": "০১৯১১২২৩৩৪৪", "intent": "provide_phone", "context": {"awaiting": "phone", "previous_intent": "order_intent"}, "entities": {"phone": "+8801911223344"}}
+{"id": "ev-018", "lang": "bn", "text": "ঠিকানা: বাসা ১২, রোড ৫, ধানমন্ডি, ঢাকা", "intent": "provide_address", "entities": {"district": "Dhaka"}}
+{"id": "ev-019", "lang": "bn", "text": "মিরপুর ১০, ঢাকা", "intent": "provide_address", "context": {"awaiting": "address"}, "entities": {"district": "Dhaka"}}
+{"id": "ev-020", "lang": "bn", "text": "জি, অর্ডার কনফার্ম করুন", "intent": "confirm_order"}
+{"id": "ev-021", "lang": "bn", "text": "হ্যাঁ ঠিক আছে", "intent": "confirm_order", "context": {"awaiting": "confirmation"}}
+{"id": "ev-022", "lang": "bn", "text": "অর্ডারটা বাতিল করুন প্লিজ", "intent": "cancel_order"}
+{"id": "ev-023", "lang": "bn", "text": "না, এখন লাগবে না", "intent": "cancel_order"}
+{"id": "ev-024", "lang": "bn", "text": "আমার অর্ডার কোথায়? এখনো পাইনি", "intent": "order_status"}
+{"id": "ev-025", "lang": "bn", "text": "পার্সেল কবে পাবো?", "intent": "order_status"}
+{"id": "ev-026", "lang": "bn", "text": "ট্র্যাকিং নাম্বারটা দিন", "intent": "order_status"}
+{"id": "ev-027", "lang": "bn", "text": "ভুল প্রোডাক্ট পাঠিয়েছেন, এটা ফেরত দিতে চাই", "intent": "complaint"}
+{"id": "ev-028", "lang": "bn", "text": "জামাটা ছেঁড়া এসেছে, খুবই বাজে সার্ভিস", "intent": "complaint"}
+{"id": "ev-029", "lang": "bn", "text": "আপনাদের প্রতারক পেজ, টাকা নিয়ে প্রোডাক্ট দেননি", "intent": "complaint"}
+{"id": "ev-030", "lang": "bn", "text": "আমি একজন মানুষের সাথে কথা বলতে চাই", "intent": "human_handoff"}
+{"id": "ev-031", "lang": "bn", "text": "আমাকে একটু কল দিন", "intent": "human_handoff"}
+{"id": "ev-032", "lang": "bn", "text": "ধন্যবাদ আপু", "intent": "smalltalk"}
+{"id": "ev-033", "lang": "bn", "text": "কেমন আছেন?", "intent": "smalltalk"}
+{"id": "ev-034", "lang": "en", "text": "Hi there", "intent": "greeting"}
+{"id": "ev-035", "lang": "en", "text": "Good evening, is anyone there?", "intent": "greeting"}
+{"id": "ev-036", "lang": "en", "text": "What is the price of this dress?", "intent": "price_inquiry"}
+{"id": "ev-037", "lang": "en", "text": "How much for the black one in XL?", "intent": "price_inquiry", "entities": {"color": "black", "size": "XL"}}
+{"id": "ev-038", "lang": "en", "text": "What's the delivery charge outside Dhaka?", "intent": "price_inquiry", "entities": {"district": "Dhaka"}}
+{"id": "ev-039", "lang": "en", "text": "Any discount if I buy 3?", "intent": "price_inquiry"}
+{"id": "ev-040", "lang": "en", "text": "Is this available in size M?", "intent": "availability", "entities": {"size": "M"}}
+{"id": "ev-041", "lang": "en", "text": "Do you have the red saree in stock?", "intent": "availability", "entities": {"color": "red"}}
+{"id": "ev-042", "lang": "en", "text": "What material is this made of?", "intent": "product_inquiry"}
+{"id": "ev-043", "lang": "en", "text": "Can you send more pictures of #A12?", "intent": "product_inquiry", "entities": {"product_codes": ["A12"]}}
+{"id": "ev-044", "lang": "en", "text": "Is the colour fast? Will it fade after wash?", "intent": "product_inquiry"}
+{"id": "ev-045", "lang": "en", "text": "I want to order 2 pieces", "intent": "order_intent", "entities": {"quantity": 2}}
+{"id": "ev-046", "lang": "en", "text": "I'll take the blue one, please", "intent": "order_intent", "entities": {"color": "blue"}}
+{"id": "ev-047", "lang": "en", "text": "Please book one for me", "intent": "order_intent"}
+{"id": "ev-048", "lang": "en", "text": "My number is 01812345678", "intent": "provide_phone", "entities": {"phone": "+8801812345678"}}
+{"id": "ev-049", "lang": "en", "text": "+8801556677889", "intent": "provide_phone", "context": {"awaiting": "phone", "previous_intent": "order_intent"}, "entities": {"phone": "+8801556677889"}}
+{"id": "ev-050", "lang": "en", "text": "Address: House 7, Road 2, Block C, Banani, Dhaka", "intent": "provide_address", "entities": {"district": "Dhaka"}}
+{"id": "ev-051", "lang": "en", "text": "Deliver to Agrabad, Chattogram", "intent": "provide_address", "entities": {"district": "Chattogram"}}
+{"id": "ev-052", "lang": "en", "text": "Yes, please confirm the order", "intent": "confirm_order"}
+{"id": "ev-053", "lang": "en", "text": "Yes", "intent": "confirm_order", "context": {"awaiting": "confirmation"}}
+{"id": "ev-054", "lang": "en", "text": "Please cancel my order", "intent": "cancel_order"}
+{"id": "ev-055", "lang": "en", "text": "I don't want it anymore", "intent": "cancel_order"}
+{"id": "ev-056", "lang": "en", "text": "Where is my order? It's been 5 days", "intent": "order_status"}
+{"id": "ev-057", "lang": "en", "text": "When will I receive my parcel?", "intent": "order_status"}
+{"id": "ev-058", "lang": "en", "text": "Can you share the tracking number?", "intent": "order_status"}
+{"id": "ev-059", "lang": "en", "text": "I received a damaged product", "intent": "complaint"}
+{"id": "ev-060", "lang": "en", "text": "This is a fake product, I want a refund", "intent": "complaint"}
+{"id": "ev-061", "lang": "en", "text": "I want to talk to a real person", "intent": "human_handoff"}
+{"id": "ev-062", "lang": "en", "text": "Can your manager call me?", "intent": "human_handoff"}
+{"id": "ev-063", "lang": "en", "text": "Thank you so much!", "intent": "smalltalk"}
+{"id": "ev-064", "lang": "en", "text": "How are you?", "intent": "smalltalk"}
+{"id": "ev-065", "lang": "en", "text": "asdkjh qwe", "intent": "unknown"}
+{"id": "ev-066", "lang": "banglish", "text": "Assalamu alaikum vai", "intent": "greeting"}
+{"id": "ev-067", "lang": "banglish", "text": "hlw apu", "intent": "greeting"}
+{"id": "ev-068", "lang": "banglish", "text": "ei dress ta koto taka?", "intent": "price_inquiry"}
+{"id": "ev-069", "lang": "banglish", "text": "vai delivery charge koto?", "intent": "price_inquiry"}
+{"id": "ev-070", "lang": "banglish", "text": "price koto bolen plz", "intent": "price_inquiry"}
+{"id": "ev-071", "lang": "banglish", "text": "discount pabo? 3 ta nile", "intent": "price_inquiry", "entities": {"quantity": 3}}
+{"id": "ev-072", "lang": "banglish", "text": "XL size ache?", "intent": "availability", "entities": {"size": "XL"}}
+{"id": "ev-073", "lang": "banglish", "text": "lal color ta ki stock e ache?", "intent": "availability", "entities": {"color": "red"}}
+{"id": "ev-074", "lang": "banglish", "text": "eta ki original leather?", "intent": "product_inquiry"}
+{"id": "ev-075", "lang": "banglish", "text": "kapor ta kemon? aro chobi diben?", "intent": "product_inquiry"}
+{"id": "ev-076", "lang": "banglish", "text": "2 ta lagbe", "intent": "order_intent", "entities": {"quantity": 2}}
+{"id": "ev-077", "lang": "banglish", "text": "#A12 duita nibo", "intent": "order_intent", "entities": {"product_codes": ["A12"], "quantity": 2}}
+{"id": "ev-078", "lang": "banglish", "text": "ami order korte chai, kalo ta 1 pcs", "intent": "order_intent", "entities": {"color": "black", "quantity": 1}}
+{"id": "ev-079", "lang": "banglish", "text": "amar number 01712345678", "intent": "provide_phone", "entities": {"phone": "+8801712345678"}}
+{"id": "ev-080", "lang": "banglish", "text": "01987654321", "intent": "provide_phone", "context": {"awaiting": "phone", "previous_intent": "order_intent"}, "entities": {"phone": "+8801987654321"}}
+{"id": "ev-081", "lang": "banglish", "text": "address: house 5, road 3, mirpur 10, dhaka", "intent": "provide_address", "entities": {"district": "Dhaka"}}
+{"id": "ev-082", "lang": "banglish", "text": "Uttara sector 7, road 12", "intent": "provide_address", "context": {"awaiting": "address"}, "entities": {"district": "Dhaka"}}
+{"id": "ev-083", "lang": "banglish", "text": "ji confirm koren", "intent": "confirm_order"}
+{"id": "ev-084", "lang": "banglish", "text": "ok vai thik ache", "intent": "confirm_order", "context": {"awaiting": "confirmation"}}
+{"id": "ev-085", "lang": "banglish", "text": "order ta cancel koren plz", "intent": "cancel_order"}
+{"id": "ev-086", "lang": "banglish", "text": "lagbe na vai, thanks", "intent": "cancel_order"}
+{"id": "ev-087", "lang": "banglish", "text": "amar order kothay? ekhono paini", "intent": "order_status"}
+{"id": "ev-088", "lang": "banglish", "text": "parcel kobe pabo vai?", "intent": "order_status"}
+{"id": "ev-089", "lang": "banglish", "text": "vul product dise, size mile na", "intent": "complaint"}
+{"id": "ev-090", "lang": "banglish", "text": "faltu product, taka ferot chai", "intent": "complaint"}
+{"id": "ev-091", "lang": "banglish", "text": "apnader admin er sathe kotha bolte chai", "intent": "human_handoff"}
+{"id": "ev-092", "lang": "banglish", "text": "amake ekta call den", "intent": "human_handoff"}
+{"id": "ev-093", "lang": "banglish", "text": "thanks vai", "intent": "smalltalk"}
+{"id": "ev-094", "lang": "banglish", "text": "kemon achen apu?", "intent": "smalltalk"}
+{"id": "ev-095", "lang": "mixed", "text": "ডেলিভারি charge কত vai?", "intent": "price_inquiry"}
+{"id": "ev-096", "lang": "mixed", "text": "এই dress টা available?", "intent": "availability"}
+{"id": "ev-097", "lang": "mixed", "text": "amar address হলো মিরপুর ১২, ঢাকা", "intent": "provide_address", "entities": {"district": "Dhaka"}}
+{"id": "ev-098", "lang": "mixed", "text": "order টা cancel করেন", "intent": "cancel_order"}

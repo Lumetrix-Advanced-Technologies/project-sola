@@ -1,0 +1,54 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sola-brain"
+version = "0.1.0"
+description = "sola-brain: conversational NLP, reply generation, embeddings and Bengali voice scripts for Sola (sola closer / sola shield)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "LicenseRef-Proprietary"
+authors = [{ name = "patiHash / Sola platform team" }]
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "pydantic>=2.7",
+  "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+# Claude-backed reply generation. Only used when ANTHROPIC_API_KEY is set.
+llm = ["anthropic>=1.0"]
+# Real multilingual embeddings (intfloat/multilingual-e5-small, 384-dim). Heavy (torch); opt-in.
+e5 = ["sentence-transformers>=3.0"]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+  "httpx>=0.27",
+]
+
+[project.scripts]
+sola-brain = "sola_brain.__main__:main"
+sola-brain-eval = "sola_brain.evaluation:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "C4", "PIE"]
+# Bengali / Banglish lexicons are full of non-ASCII literals and long strings by design.
+# SIM905: whitespace-separated word tables (lexicons, number words) are data and read better as one string.
+ignore = ["E501", "RUF001", "RUF002", "RUF003", "RUF012", "SIM905"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sola_brain"]

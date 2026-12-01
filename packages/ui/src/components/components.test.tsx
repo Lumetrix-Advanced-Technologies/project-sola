@@ -1,0 +1,133 @@
+import { describe, expect, it, vi } from 'vitest'
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { DataTable, type Column } from './DataTable'
+import { ConfirmDialog } from './Dialog'
+import { Money } from './Money'
+import { scoreCommand } from './CommandPalette'
+import { StatusPill, OrderStatusPill } from './Badge'
+
+interface Row {
+  id: string
+  name: string
+  total: number | null
+}
+const rows: Row[] = [
+  { id: 'a', name: 'Rahim', total: 300 },
+  { id: 'b', name: 'Karim', total: null },
+  { id: 'c', name: 'Nadia', total: 1200 },
+]
+const columns: Column<Row>[] = [
+  { id: 'name', header: 'Customer', accessor: (r) => r.name, sortable: true },
+  { id: 'total', header: 'Total', accessor: (r) => r.total, sortable: true, align: 'right' },
+]
+
+describe('<DataTable>', () => {
+  it('sorts asc → desc → off and keeps missing values last in both directions', async () => {
+    const user = userEvent.setup()
+    render(<DataTable columns={columns} rows={rows} getRowId={(r) => r.id} />)
+    const names = () => screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0]!.textContent)
+    const totalBtn = screen.getByRole('button', { name: 'Total' })
+    await user.click(totalBtn)
+    expect(names()).toEqual(['Rahim', 'Nadia', 'Karim'])
+    expect(screen.getByRole('columnheader', { name: 'Total' })).toHaveAttribute('aria-sort', 'ascending')
+    await user.click(totalBtn)
+    expect(names()).toEqual(['Nadia', 'Rahim', 'Karim'])
+    await user.click(totalBtn)
+    expect(names()).toEqual(['Rahim', 'Karim', 'Nadia'])
+  })
+
+  it('row click + keyboard, empty state, skeleton and load more', async () => {
+    const user = userEvent.setup()
+    const onRowClick = vi.fn()
+    const onLoadMore = vi.fn()
+    const { rerender } = render(
+      <DataTable columns={columns} rows={rows} getRowId={(r) => r.id} onRowClick={onRowClick} hasMore onLoadMore={onLoadMore} />,
+    )
+    await user.click(screen.getByText('Nadia'))
+    expect(onRowClick).toHaveBeenLastCalledWith(rows[2])
+    screen.getByText('Rahim').closest('tr')!.focus()
+    await user.keyboard('{Enter}')
+    expect(onRowClick).toHaveBeenLastCalledWith(rows[0])
+    await user.click(screen.getByRole('button', { name: 'Load more' }))
+    expect(onLoadMore).toHaveBeenCalled()
+
+    rerender(<DataTable columns={columns} rows={[]} getRowId={(r) => r.id} empty={<p>No orders yet</p>} />)
+    expect(screen.getByText('No orders yet')).toBeInTheDocument()
+    rerender(<DataTable columns={columns} rows={undefined} loading getRowId={(r) => r.id} />)
+    expect(screen.getAllByRole('row')).toHaveLength(7) // header + 6 skeleton rows
+  })
+})
+
+describe('<ConfirmDialog>', () => {
+  it('requires typing the confirmation text for dangerous actions', async () => {
+    const user = userEvent.setup()
+    const onConfirm = vi.fn()
+    const onClose = vi.fn()
+    render(
+      <ConfirmDialog open onClose={onClose} onConfirm={onConfirm} tone="danger" title="Engage kill switch" requireText="shield" confirmLabel="Engage" />,
+    )
+    const confirm = screen.getByRole('button', { name: 'Engage' })
+    expect(confirm).toBeDisabled()
+    await user.type(screen.getByLabelText(/to confirm/), 'shiel')
+    expect(confirm).toBeDisabled()
+    await user.type(screen.getByLabelText(/to confirm/), 'd')
+    expect(confirm).toBeEnabled()
+    await user.click(confirm)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the error and stays open when onConfirm rejects', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<ConfirmDialog open onClose={onClose} onConfirm={() => Promise.reject(new Error('module_killed'))} title="Retry job" />)
+    await user.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('module_killed')
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe('<Money>', () => {
+  it('renders minor units and degrades on bad data instead of throwing', () => {
+    render(
+      <>
+        <Money minor={12345678} data-testid="m1" />
+        <Money minor="9007199254740993" data-testid="m2" />
+        <Money minor="12.5" data-testid="m3" />
+        <Money minor={42000000} compact data-testid="m4" />
+      </>,
+    )
+    expect(screen.getByTestId('m1')).toHaveTextContent('৳1,23,456.78')
+    expect(screen.getByTestId('m2')).toHaveTextContent('৳9,00,71,99,25,47,409.93')
+    expect(screen.getByTestId('m3')).toHaveTextContent('—')
+    expect(screen.getByTestId('m4')).toHaveTextContent('৳4.2 lakh')
+    expect(screen.getByTestId('m4')).toHaveAttribute('title', '৳4,20,000.00')
+  })
+})
+
+describe('status pills', () => {
+  it('always pair colour with an icon and words', () => {
+    render(
+      <>
+        <StatusPill status="degraded" />
+        <OrderStatusPill status="advance_required" />
+        <OrderStatusPill status="some_future_status" />
+      </>,
+    )
+    expect(screen.getByText('Degraded')).toBeInTheDocument()
+    expect(screen.getByText('Advance required')).toBeInTheDocument()
+    expect(screen.getByText('some future status')).toBeInTheDocument()
+  })
+})
+
+describe('scoreCommand', () => {
+  it('prefers prefix, then word, then substring, then subsequence', () => {
+    const s = (label: string, q: string) => scoreCommand({ label }, q)
+    expect(s('Stock › Products', 'stock')).toBeGreaterThan(s('Restock rules', 'stock'))
+    expect(s('Books › Journals', 'jour')).toBe(60)
+    expect(s('Restock rules', 'stock')).toBe(40)
+    expect(s('Stock', 'stk')).toBe(10)
+    expect(s('Books', 'zz')).toBe(0)
+  })
+})

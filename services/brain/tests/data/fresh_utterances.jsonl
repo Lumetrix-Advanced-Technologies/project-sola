@@ -1,0 +1,45 @@
+{"id": "fr-001", "lang": "banglish", "text": "assalamualaikum apu, page e ki keu achen?", "intent": "greeting"}
+{"id": "fr-002", "lang": "en", "text": "Good evening, anyone there?", "intent": "greeting"}
+{"id": "fr-003", "lang": "bn", "text": "সালাম ভাইয়া", "intent": "greeting"}
+{"id": "fr-004", "lang": "banglish", "text": "ei three piece tar fabric ki? details diben", "intent": "product_inquiry"}
+{"id": "fr-005", "lang": "en", "text": "Can you tell me more about the material of the blue saree?", "intent": "product_inquiry", "entities": {"color": "blue"}}
+{"id": "fr-006", "lang": "bn", "text": "এই পাঞ্জাবিটার কাপড় কেমন?", "intent": "product_inquiry"}
+{"id": "fr-007", "lang": "banglish", "text": "vaiya B-17 er price ta janaben", "intent": "price_inquiry", "entities": {"product_codes": ["B17"]}}
+{"id": "fr-008", "lang": "en", "text": "what's the price for 2 pieces?", "intent": "price_inquiry"}
+{"id": "fr-009", "lang": "bn", "text": "দাম কত পড়বে ডেলিভারি সহ?", "intent": "price_inquiry"}
+{"id": "fr-010", "lang": "banglish", "text": "XL size ta ki available ache apu?", "intent": "availability", "entities": {"size": "XL"}}
+{"id": "fr-011", "lang": "en", "text": "Do you have this in black, size M?", "intent": "availability", "entities": {"color": "black", "size": "M"}}
+{"id": "fr-012", "lang": "bn", "text": "সবুজ রঙেরটা কি পাওয়া যাবে?", "intent": "availability", "entities": {"color": "green"}}
+{"id": "fr-013", "lang": "banglish", "text": "ami 3 ta nite chai, kivabe order korbo?", "intent": "order_intent", "entities": {"quantity": 3}}
+{"id": "fr-014", "lang": "en", "text": "I'd like to buy the red one please", "intent": "order_intent", "entities": {"color": "red"}}
+{"id": "fr-015", "lang": "bn", "text": "একটা অর্ডার করতে চাই", "intent": "order_intent", "entities": {"quantity": 1}}
+{"id": "fr-016", "lang": "banglish", "text": "number ta holo 01911223344", "intent": "provide_phone", "entities": {"phone": "+8801911223344"}}
+{"id": "fr-017", "lang": "en", "text": "my mobile is +880 1556-778899", "intent": "provide_phone", "entities": {"phone": "+8801556778899"}}
+{"id": "fr-018", "lang": "bn", "text": "০১৭৯৯৮৮৭৭৬৬ এই নাম্বারে কল দিবেন", "intent": "provide_phone", "entities": {"phone": "+8801799887766"}}
+{"id": "fr-019", "lang": "banglish", "text": "address: Holding 45, College Road, Bogra sadar", "intent": "provide_address", "entities": {"district": "Bogura"}}
+{"id": "fr-020", "lang": "en", "text": "Deliver to flat 5A, house 22, road 11, Banani, Dhaka", "intent": "provide_address", "entities": {"district": "Dhaka"}}
+{"id": "fr-021", "lang": "bn", "text": "ঠিকানা: গ্রাম কাশিপুর, ডাকঘর চৌমুহনী, নোয়াখালী", "intent": "provide_address", "entities": {"district": "Noakhali"}}
+{"id": "fr-022", "lang": "banglish", "text": "ji confirm korlam, pathiye den", "intent": "confirm_order"}
+{"id": "fr-023", "lang": "en", "text": "Yes, please confirm the order", "intent": "confirm_order"}
+{"id": "fr-024", "lang": "bn", "text": "হ্যাঁ, অর্ডারটা কনফার্ম করুন", "intent": "confirm_order"}
+{"id": "fr-025", "lang": "banglish", "text": "order ta batil koren plz, lagbe na", "intent": "cancel_order"}
+{"id": "fr-026", "lang": "en", "text": "Please cancel my order, I changed my mind", "intent": "cancel_order"}
+{"id": "fr-027", "lang": "bn", "text": "অর্ডারটা ক্যানসেল করে দিন", "intent": "cancel_order"}
+{"id": "fr-028", "lang": "banglish", "text": "amar parcel kothay ache ekhon? kobe pabo?", "intent": "order_status"}
+{"id": "fr-029", "lang": "en", "text": "Has my order been shipped yet?", "intent": "order_status"}
+{"id": "fr-030", "lang": "bn", "text": "আমার অর্ডার এখনো আসেনি কেন?", "intent": "order_status"}
+{"id": "fr-031", "lang": "banglish", "text": "jeta pathaisen oita chera, ekdom baje quality", "intent": "complaint"}
+{"id": "fr-032", "lang": "en", "text": "The dress I received is damaged and the wrong size", "intent": "complaint"}
+{"id": "fr-033", "lang": "bn", "text": "ভুল প্রোডাক্ট পাঠিয়েছেন, খুবই বাজে সার্ভিস", "intent": "complaint"}
+{"id": "fr-034", "lang": "banglish", "text": "kono manush er sathe kotha bolte chai", "intent": "human_handoff"}
+{"id": "fr-035", "lang": "en", "text": "Can I talk to a real person?", "intent": "human_handoff"}
+{"id": "fr-036", "lang": "bn", "text": "আপনাদের কাস্টমার কেয়ারে কথা বলতে চাই", "intent": "human_handoff"}
+{"id": "fr-037", "lang": "banglish", "text": "thank you apu, onek help korlen", "intent": "smalltalk"}
+{"id": "fr-038", "lang": "en", "text": "haha nice, thanks!", "intent": "smalltalk"}
+{"id": "fr-039", "lang": "bn", "text": "ধন্যবাদ আপু", "intent": "smalltalk"}
+{"id": "fr-040", "lang": "banglish", "text": "asdkj qwe", "intent": "unknown"}
+{"id": "fr-041", "lang": "en", "text": "purple monkey dishwasher", "intent": "unknown"}
+{"id": "fr-042", "lang": "bn", "text": "ক খ গ", "intent": "unknown"}
+{"id": "fr-043", "lang": "mixed", "text": "ভাই A-5 এর price কত?", "intent": "price_inquiry", "entities": {"product_codes": ["A5"]}}
+{"id": "fr-044", "lang": "mixed", "text": "আপু delivery কবে পাবো?", "intent": "order_status"}
+{"id": "fr-045", "lang": "mixed", "text": "2 টা lagbe, লাল color", "intent": "order_intent", "entities": {"quantity": 2, "color": "red"}}

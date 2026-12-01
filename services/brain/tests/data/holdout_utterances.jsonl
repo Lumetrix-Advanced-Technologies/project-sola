@@ -1,0 +1,33 @@
+{"id": "ho-001", "lang": "bn", "text": "দাম কত পড়বে সব মিলিয়ে?", "intent": "price_inquiry"}
+{"id": "ho-002", "lang": "bn", "text": "সাদা রঙের টা আছে কি?", "intent": "availability", "entities": {"color": "white"}}
+{"id": "ho-003", "lang": "bn", "text": "আমি একটা অর্ডার দিতে চাই", "intent": "order_intent", "entities": {"quantity": 1}}
+{"id": "ho-004", "lang": "bn", "text": "আমার ফোন নম্বর হল ০১৬৭৮৯০১২৩৪", "intent": "provide_phone", "entities": {"phone": "+8801678901234"}}
+{"id": "ho-005", "lang": "bn", "text": "আমার ঠিকানা গ্রাম: চরকুকরি, থানা: ভোলা সদর, জেলা: ভোলা", "intent": "provide_address", "entities": {"district": "Bhola"}}
+{"id": "ho-006", "lang": "bn", "text": "অর্ডারটা নিশ্চিত করুন", "intent": "confirm_order"}
+{"id": "ho-007", "lang": "bn", "text": "আমার পার্সেল এখনো আসেনি কেন?", "intent": "order_status"}
+{"id": "ho-008", "lang": "bn", "text": "প্রোডাক্ট নষ্ট ছিল, টাকা ফেরত চাই", "intent": "complaint"}
+{"id": "ho-009", "lang": "bn", "text": "এডমিনকে দেন", "intent": "human_handoff"}
+{"id": "ho-010", "lang": "bn", "text": "আল্লাহ হাফেজ", "intent": "smalltalk"}
+{"id": "ho-011", "lang": "en", "text": "Hello!", "intent": "greeting"}
+{"id": "ho-012", "lang": "en", "text": "How much is the panjabi?", "intent": "price_inquiry"}
+{"id": "ho-013", "lang": "en", "text": "Is size 32 available?", "intent": "availability", "entities": {"size": "32"}}
+{"id": "ho-014", "lang": "en", "text": "I would like to buy two of these", "intent": "order_intent", "entities": {"quantity": 2}}
+{"id": "ho-015", "lang": "en", "text": "Phone: 01711-223344", "intent": "provide_phone", "entities": {"phone": "+8801711223344"}}
+{"id": "ho-016", "lang": "en", "text": "Ship it to House 3, Lane 4, Gulshan 1, Dhaka", "intent": "provide_address", "entities": {"district": "Dhaka"}}
+{"id": "ho-017", "lang": "en", "text": "Confirmed, go ahead", "intent": "confirm_order"}
+{"id": "ho-018", "lang": "en", "text": "Cancel it please", "intent": "cancel_order"}
+{"id": "ho-019", "lang": "en", "text": "Has my order been shipped yet?", "intent": "order_status"}
+{"id": "ho-020", "lang": "en", "text": "Wrong color delivered, very disappointed", "intent": "complaint"}
+{"id": "ho-021", "lang": "en", "text": "Can I speak with someone from your team?", "intent": "human_handoff"}
+{"id": "ho-022", "lang": "banglish", "text": "salam apu", "intent": "greeting"}
+{"id": "ho-023", "lang": "banglish", "text": "dam koto ei watch ta?", "intent": "price_inquiry"}
+{"id": "ho-024", "lang": "banglish", "text": "black ta ase?", "intent": "availability", "entities": {"color": "black"}}
+{"id": "ho-025", "lang": "banglish", "text": "ekta nibo vai, cash on delivery", "intent": "order_intent", "entities": {"quantity": 1}}
+{"id": "ho-026", "lang": "banglish", "text": "number: 01822334455", "intent": "provide_phone", "entities": {"phone": "+8801822334455"}}
+{"id": "ho-027", "lang": "banglish", "text": "sylhet zindabazar, basha 23", "intent": "provide_address", "entities": {"district": "Sylhet"}}
+{"id": "ho-028", "lang": "banglish", "text": "ha confirm", "intent": "confirm_order"}
+{"id": "ho-029", "lang": "banglish", "text": "nibo na ar", "intent": "cancel_order"}
+{"id": "ho-030", "lang": "banglish", "text": "courier e diyechen?", "intent": "order_status"}
+{"id": "ho-031", "lang": "banglish", "text": "fraud page, product e dag", "intent": "complaint"}
+{"id": "ho-032", "lang": "banglish", "text": "manush er sathe kotha bolbo", "intent": "human_handoff"}
+{"id": "ho-033", "lang": "banglish", "text": "dhonnobad apu", "intent": "smalltalk"}

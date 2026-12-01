@@ -1,0 +1,25 @@
+{"id": "hd-001", "lang": "banglish", "text": "kto tk?", "intent": "price_inquiry"}
+{"id": "hd-002", "lang": "banglish", "text": "pp plz", "intent": "price_inquiry"}
+{"id": "hd-003", "lang": "banglish", "text": "inbox e dam ta bolen", "intent": "price_inquiry"}
+{"id": "hd-004", "lang": "banglish", "text": "eita r ase?", "intent": "availability"}
+{"id": "hd-005", "lang": "banglish", "text": "stock shesh naki?", "intent": "availability"}
+{"id": "hd-006", "lang": "banglish", "text": "nibo apu, confirm koren", "intent": "confirm_order"}
+{"id": "hd-007", "lang": "banglish", "text": "parcel ta ajke o ashlo na", "intent": "order_status"}
+{"id": "hd-008", "lang": "banglish", "text": "1 week hoye gelo product pai nai", "intent": "order_status"}
+{"id": "hd-009", "lang": "banglish", "text": "taka ferot din, ar kinbo na apnader theke", "intent": "complaint"}
+{"id": "hd-010", "lang": "banglish", "text": "admin ke den", "intent": "human_handoff"}
+{"id": "hd-011", "lang": "banglish", "text": "call diyen 01811-000111", "intent": "provide_phone", "entities": {"phone": "+8801811000111"}}
+{"id": "hd-012", "lang": "banglish", "text": "Feni, Dagonbhuiyan bazar er pashe", "intent": "provide_address", "entities": {"district": "Feni"}}
+{"id": "hd-013", "lang": "mixed", "text": "আপু price koto? 😊", "intent": "price_inquiry"}
+{"id": "hd-014", "lang": "mixed", "text": "order cancel করবো", "intent": "cancel_order"}
+{"id": "hd-015", "lang": "mixed", "text": "size চার্ট দেন", "intent": "product_inquiry"}
+{"id": "hd-016", "lang": "bn", "text": "দাম?", "intent": "price_inquiry"}
+{"id": "hd-017", "lang": "bn", "text": "এখনো হাতে পাইনি", "intent": "order_status"}
+{"id": "hd-018", "lang": "bn", "text": "রিপ্লাই দেন না কেন? কতক্ষণ ধরে মেসেজ দিচ্ছি", "intent": "complaint"}
+{"id": "hd-019", "lang": "bn", "text": "নিবো, পাঠিয়ে দিন", "intent": "order_intent"}
+{"id": "hd-020", "lang": "bn", "text": "ক্যাশ অন ডেলিভারি হবে?", "intent": "product_inquiry"}
+{"id": "hd-021", "lang": "en", "text": "pls send pp", "intent": "price_inquiry"}
+{"id": "hd-022", "lang": "en", "text": "wow great service, item arrived broken 🙄", "intent": "complaint"}
+{"id": "hd-023", "lang": "en", "text": "do u deliver outside dhaka?", "intent": "product_inquiry"}
+{"id": "hd-024", "lang": "en", "text": "whats the delivery charge to sylhet", "intent": "price_inquiry", "entities": {"district": "Sylhet"}}
+{"id": "hd-025", "lang": "en", "text": "ok", "intent": "smalltalk"}

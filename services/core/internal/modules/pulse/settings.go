@@ -1,0 +1,224 @@
+package pulse
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/integrations/ads"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/module"
+)
+
+// Settings is the effective pulse configuration of a tenant (manifest defaults ⊕ global ⊕ tenant).
+// Money is in minor units (paisa); *_bps / *_bp are basis points (100 = 1 %).
+type Settings struct {
+	// Cost model (net realised profit).
+	CODFeeBPS                     int64             `json:"cod_fee_bps"`                       // courier COD charge, % of cash collected
+	GatewayFeeBPS                 int64             `json:"gateway_fee_bps"`                   // wallet fee on prepaid / advance money
+	PackagingCostMinor            int64             `json:"packaging_cost_minor"`              // per dispatched parcel
+	ShippingCostInsideDhakaMinor  int64             `json:"shipping_cost_inside_dhaka_minor"`  // forward fee assumed when the courier reported none
+	ShippingCostOutsideDhakaMinor int64             `json:"shipping_cost_outside_dhaka_minor"` // …
+	ReturnShippingRatioBP         int64             `json:"return_shipping_ratio_bp"`          // return fee as % of the forward fee when unreported
+	ReportingCurrency             string            `json:"reporting_currency"`                // currency of ad spend in KPIs
+	FXRates                       map[string]string `json:"fx_rates"`                          // {"USD": "122.50"}: ৳ per 1 unit, for ad accounts billed in USD
+	// Attribution.
+	AttributionWindowDays int    `json:"attribution_window_days"`
+	AttributionModel      string `json:"attribution_model"` // last_touch | first_touch
+	// Ads sync.
+	AdsSyncIntervalMinutes int      `json:"ads_sync_interval_minutes"`
+	AdsBackfillDays        int      `json:"ads_backfill_days"` // history pulled the first time an account syncs
+	AdsLookbackDays        int      `json:"ads_lookback_days"` // days re-read on every sync (Meta restates recent spend)
+	AdAccountIDs           []string `json:"ad_account_ids"`
+	MetaAdsAccessToken     string   `json:"meta_ads_access_token"`
+	MetaAppSecret          string   `json:"meta_app_secret"`
+	MetaGraphAPIVersion    string   `json:"meta_graph_api_version"`
+	MetaGraphAPIBase       string   `json:"meta_graph_api_base"`
+	// Alerts.
+	AlertMinROAS         float64 `json:"alert_min_roas"`          // 0 disables
+	AlertSpendSpikeRatio float64 `json:"alert_spend_spike_ratio"` // 0 disables
+	AlertNegativeProfit  bool    `json:"alert_negative_profit"`
+	AlertMinSpendMinor   int64   `json:"alert_min_spend_minor"`
+}
+
+// Setting keys that hold secrets: write-only in the API, masked in every response.
+var secretKeys = []string{"meta_ads_access_token", "meta_app_secret"}
+
+// DefaultSettings are the manifest defaults (also the zero-config behaviour of a fresh tenant).
+func DefaultSettings() map[string]any {
+	return map[string]any{
+		"cod_fee_bps":                       100,
+		"gateway_fee_bps":                   150,
+		"packaging_cost_minor":              2000,
+		"shipping_cost_inside_dhaka_minor":  6000,
+		"shipping_cost_outside_dhaka_minor": 11000,
+		"return_shipping_ratio_bp":          5000,
+		"reporting_currency":                "BDT",
+		"fx_rates":                          map[string]any{},
+		"attribution_window_days":           7,
+		"attribution_model":                 "last_touch",
+		"ads_sync_interval_minutes":         60,
+		"ads_backfill_days":                 60,
+		"ads_lookback_days":                 3,
+		"ad_account_ids":                    []any{},
+		"meta_ads_access_token":             "",
+		"meta_app_secret":                   "",
+		"meta_graph_api_version":            ads.DefaultGraphVersion,
+		"meta_graph_api_base":               ads.DefaultGraphBase,
+		"alert_min_roas":                    1.0,
+		"alert_spend_spike_ratio":           2.5,
+		"alert_negative_profit":             true,
+		"alert_min_spend_minor":             50000,
+	}
+}
+
+func intProp(min, max int64, desc string) map[string]any {
+	return map[string]any{"type": "integer", "minimum": min, "maximum": max, "description": desc}
+}
+
+func secretProp(desc string) map[string]any {
+	return map[string]any{"type": "string", "maxLength": 4096, "writeOnly": true, "format": "password", "description": desc}
+}
+
+// settingsSchema is the JSON Schema of the settings (draft 2020-12). Defaults satisfy it (module_test.go).
+func settingsSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"additionalProperties": false,
+		"properties": map[string]any{
+			"cod_fee_bps":                       intProp(0, 1000, "Courier cash-on-delivery charge as basis points of the cash collected (100 = 1 %). Used until a courier settlement reports the real fee."),
+			"gateway_fee_bps":                   intProp(0, 1000, "Wallet fee (bKash / Nagad) on prepaid and advance-fee money, basis points (150 = 1.5 %)."),
+			"packaging_cost_minor":              intProp(0, 10_000_000, "Packaging cost per dispatched parcel, paisa (2000 = ৳20)."),
+			"shipping_cost_inside_dhaka_minor":  intProp(0, 10_000_000, "Forward courier fee assumed for parcels inside Dhaka when the courier reported none, paisa."),
+			"shipping_cost_outside_dhaka_minor": intProp(0, 10_000_000, "Forward courier fee assumed for parcels outside Dhaka when the courier reported none, paisa."),
+			"return_shipping_ratio_bp":          intProp(0, 30000, "Return courier fee as basis points of the forward fee when the courier reported none (5000 = 50 %)."),
+			"reporting_currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$",
+				"description": "Currency of the KPIs. Ad accounts billed in another currency are converted with fx_rates."},
+			"fx_rates": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
+				"additionalProperties": map[string]any{"type": "string", "pattern": `^[0-9]{1,9}(\.[0-9]{1,8})?$`},
+				"description":          `Price of one unit of a foreign currency in the reporting currency, e.g. {"USD": "122.50"}. Required for ad accounts billed in that currency.`},
+			"attribution_window_days": intProp(1, 90, "How far before an order an ad touch still earns the order (touch-based attribution; orders that carry an ad reference are always attributed)."),
+			"attribution_model": map[string]any{"type": "string", "enum": []any{"last_touch", "first_touch"},
+				"description": "Which touch inside the window earns an order that carries no explicit ad reference."},
+			"ads_sync_interval_minutes": intProp(5, 1440, "Minutes between two scheduled Meta spend syncs of a workspace (each sync reads every connected ad account)."),
+			"ads_backfill_days":         intProp(1, 365, "History pulled the first time an ad account syncs."),
+			"ads_lookback_days":         intProp(1, 30, "Days re-read on every sync because Meta restates recent spend."),
+			"ad_account_ids": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 20, "items": map[string]any{"type": "string", "pattern": `^[A-Za-z0-9_\-]{3,64}$`},
+				"description": "Meta ad accounts to sync (act_123456789). Accounts connected through the API are added here automatically."},
+			"meta_ads_access_token":  secretProp("Meta Marketing API access token (system-user token with ads_read). Write-only; masked in responses."),
+			"meta_app_secret":        secretProp("Meta app secret; when set every call carries appsecret_proof. Write-only."),
+			"meta_graph_api_version": map[string]any{"type": "string", "pattern": `^v[0-9]{1,2}\.[0-9]{1,2}$`, "description": "Graph API version, e.g. v21.0."},
+			"meta_graph_api_base": map[string]any{"type": "string", "maxLength": 200,
+				"pattern":     `^(https://[^/\s]+|http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?)(/[^\s]*)?$`,
+				"description": "Graph API base URL (https; loopback http for local mocks). Operator-only: a workspace cannot change it."},
+			"alert_min_roas": map[string]any{"type": "number", "minimum": 0, "maximum": 100, "description": "Raise pulse.alert.raised when a campaign's 7-day ROAS (attributed revenue ÷ spend) falls below this. 0 disables."},
+			"alert_spend_spike_ratio": map[string]any{"type": "number", "minimum": 0, "maximum": 100,
+				"description": "Raise an alert when a campaign spends this many times its previous 7-day daily average in one day. 0 disables."},
+			"alert_negative_profit": map[string]any{"type": "boolean", "description": "Raise an alert when yesterday's net realised profit is negative."},
+			"alert_min_spend_minor": intProp(0, 1_000_000_000, "Ignore campaigns that spent less than this (paisa) over the last 7 days (ROAS alert) or, for the spike alert, less than a seventh of it yesterday."),
+		},
+	}
+}
+
+var (
+	adAccountSimRe = regexp.MustCompile(`^[A-Za-z0-9_\-]{3,64}$`)
+	currencyRe     = regexp.MustCompile(`^[A-Z]{3}$`)
+)
+
+// Validate checks cross-field rules the JSON Schema cannot express.
+func (c Settings) Validate() error {
+	var fes []apperr.FieldError
+	bad := func(field, msg string) { fes = append(fes, apperr.Field(field, "invalid", msg)) }
+	if c.AttributionModel != ModelLastTouch && c.AttributionModel != ModelFirstTouch {
+		bad("attribution_model", "must be last_touch or first_touch")
+	}
+	if !currencyRe.MatchString(c.ReportingCurrency) {
+		bad("reporting_currency", "must be an ISO 4217 code")
+	}
+	if c.AdsLookbackDays > c.AdsBackfillDays {
+		bad("ads_lookback_days", "must not exceed ads_backfill_days")
+	}
+	if c.MetaGraphAPIBase != "" && !ads.ValidGraphBase(c.MetaGraphAPIBase) {
+		bad("meta_graph_api_base", "must be an https URL")
+	}
+	for i, id := range c.AdAccountIDs {
+		if !adAccountSimRe.MatchString(strings.TrimSpace(id)) {
+			bad(fmt.Sprintf("ad_account_ids[%d]", i), "use letters, digits, '_' or '-' (live Meta ids look like act_123456789)")
+		}
+	}
+	if len(fes) > 0 {
+		return apperr.Invalid("invalid pulse settings", fes...)
+	}
+	return nil
+}
+
+// AttributionWindow is the touch window as a duration.
+func (c Settings) AttributionWindow() time.Duration {
+	return time.Duration(c.AttributionWindowDays) * 24 * time.Hour
+}
+
+// loadSettings decodes and validates the tenant's effective settings.
+func loadSettings(ctx context.Context, d *module.Deps, tenantID uuid.UUID) (Settings, error) {
+	var cfg Settings
+	if err := d.Settings.Decode(ctx, tenantID, ModuleID, &cfg); err != nil {
+		return Settings{}, err
+	}
+	cfg.ReportingCurrency = strings.ToUpper(strings.TrimSpace(cfg.ReportingCurrency))
+	for i, id := range cfg.AdAccountIDs {
+		cfg.AdAccountIDs[i] = strings.TrimSpace(id)
+	}
+	// The one rule the JSON Schema cannot express: an operator editing the two keys independently in the ops console
+	// must not stop every pulse handler of the workspace, so the lookback is clamped instead of rejected. (The tenant
+	// API still refuses the combination: PUT /settings validates before it stores.)
+	if cfg.AdsLookbackDays > cfg.AdsBackfillDays {
+		cfg.AdsLookbackDays = cfg.AdsBackfillDays
+	}
+	if err := cfg.Validate(); err != nil {
+		return Settings{}, apperr.Unprocessable("invalid_settings", fmt.Sprintf("pulse settings are invalid for this workspace: %v", apperr.From(err).Fields))
+	}
+	return cfg, nil
+}
+
+// adCredentials are the adapter credentials built from the settings.
+func (c Settings) adCredentials() map[string]string {
+	creds := map[string]string{ads.CredAccessToken: c.MetaAdsAccessToken}
+	if c.MetaAppSecret != "" {
+		creds[ads.CredAppSecret] = c.MetaAppSecret
+	}
+	if c.MetaGraphAPIVersion != "" {
+		creds[ads.CredGraphVersion] = c.MetaGraphAPIVersion
+	}
+	if c.MetaGraphAPIBase != "" {
+		creds[ads.CredGraphBase] = c.MetaGraphAPIBase
+	}
+	return creds
+}
+
+// maskSecret hides all but the last 4 characters of a secret.
+func maskSecret(v string) string {
+	if v == "" {
+		return ""
+	}
+	if len(v) <= 4 {
+		return strings.Repeat("•", len(v))
+	}
+	return strings.Repeat("•", 8) + v[len(v)-4:]
+}
+
+// maskSettings returns a copy of an effective settings map with secrets masked.
+func maskSettings(eff map[string]any) map[string]any {
+	out := make(map[string]any, len(eff))
+	for k, v := range eff {
+		out[k] = v
+	}
+	for _, k := range secretKeys {
+		if s, ok := out[k].(string); ok {
+			out[k] = maskSecret(s)
+		}
+	}
+	return out
+}

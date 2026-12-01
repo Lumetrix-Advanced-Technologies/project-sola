@@ -1,0 +1,220 @@
+# Sola knowledge base
+
+> Owner: Architecture · Created 2026-11-17 · Last reviewed 2026-11-18
+> This directory is Sola's institutional memory: what we are building, how it is built, why it is built
+> that way, what went wrong and how to operate it. It lives in the monorepo so it changes in the same pull
+> request as the code (ADR-0020) and is served read-only in the ops console (`GET /ops/v1/kb`).
+
+Contents: 1 Start here · 2 Map of the KB · 3 ADR index · 4 Conventions · 5 How to contribute ·
+6 Ownership · 7 Tooling
+
+---
+
+## 1. Start here
+
+A new engineer (human or agent) should read these in order. Allow about half a day.
+
+| Step | Read | Why | Time |
+|---|---|---|---|
+| 1 | [`architecture/00-architecture-contract.md`](architecture/00-architecture-contract.md) | **Binding.** Module system, data rules, events, ports, API and security bar. Everything else explains or extends it. | 45 min |
+| 2 | [`product/prd-v2.md`](product/prd-v2.md) §1–5 | What Sola is for and the product family (books, stock, closer, shield, live, pulse, try, play, ops). | 45 min |
+| 3 | [`architecture/overview.md`](architecture/overview.md) | C4 context/containers/components, module dependency graph, the four key runtime flows. | 45 min |
+| 4 | ADRs [0002](adr/0002-go-modular-monolith.md), [0003](adr/0003-postgres-schema-per-module-forced-rls.md), [0005](adr/0005-transactional-outbox-nats-jetstream.md), [0012](adr/0012-integration-ports-and-simulators.md), [0014](adr/0014-manifest-driven-ops-control-plane.md) | The five decisions every module depends on: monolith + ports, RLS tenancy, outbox events, simulators, manifest-driven ops. | 60 min |
+| 5 | [`architecture/data-model.md`](architecture/data-model.md), [`architecture/event-catalog.md`](architecture/event-catalog.md) | Table and event conventions you will apply in your first migration and first event. | 30 min |
+| 6 | [`architecture/security.md`](architecture/security.md) §1–4 | Trust boundaries, tenancy, webhook and link verification — the mistakes that become incidents. | 30 min |
+| 7 | [`runbooks/local-dev.md`](runbooks/local-dev.md) | Get the stack running with the demo tenant; log in as `owner@dhakathreads.test`. | 30 min |
+| 8 | [`architecture/modules/README.md`](architecture/modules/README.md) and your module's doc | The template every module documents itself with. | 15 min |
+| 9 | [`logbook/bugs.md`](logbook/bugs.md) (skim) | What has already gone wrong; how to log a bug. | 10 min |
+
+Working on a specific area? Add: shield → [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) (binding spec, test
+vectors); closer/brain → [`architecture/ai.md`](architecture/ai.md); books → ADR-0007, ADR-0008 and
+[`overview.md` §6.3](architecture/overview.md); ops/on-call → [`runbooks/`](#2-map-of-the-kb) and
+[`logbook/incidents/README.md`](logbook/incidents/README.md).
+
+## 2. Map of the KB
+
+| Path | Contents | Owner | Status |
+|---|---|---|---|
+| [`README.md`](README.md) | This index and the KB conventions | Architecture | living |
+| [`product/`](product/) | [PRD v1 original](product/prd-v1-original.md) (+ [diagrams](product/prd-v1-assets/)), [evaluation of v1](product/evaluation-v1.md), [PRD v2](product/prd-v2.md), [competitive analysis vs Odoo](product/competitive-analysis-odoo.md) | Product | PRD v2 current; v1 historical |
+| [`brand/`](brand/brand-guidelines.md) | Brand evaluation and guidelines (written by the brand owner; source art and generated logos/tokens live in the repo-root [`brand/`](../brand/) directory) | Brand | living |
+| [`architecture/00-architecture-contract.md`](architecture/00-architecture-contract.md) | The binding contract | Platform | **binding** — changes need an ADR |
+| [`architecture/overview.md`](architecture/overview.md) | C4 L1–L3, dependency graph, runtime flows (chat→ledger, live, ledger postings, kill switch), deployment, scaling, quality targets | Architecture | living |
+| [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) | Shield Risk Score v2 (SRS-2) — formulas, parameters, test vectors T01–T33, verification state machine, calibration | Architecture (spec) / Shield (impl.) | **binding** (ADR-0009) |
+| [`architecture/security.md`](architecture/security.md) | STRIDE per container, tenancy/RLS, webhook & link verification, PII, secrets, LLM prompt injection, rate limits, audit, supply chain | Architecture / Security | living |
+| [`architecture/ai.md`](architecture/ai.md) | sola-brain design, intents, guardrails, retrieval, evaluation, provider strategy and cost, Bengali voice pipeline | AI | living |
+| [`architecture/data-model.md`](architecture/data-model.md) | Platform schema as implemented, per-module planned tables, data conventions | Architecture + module teams | living |
+| [`architecture/event-catalog.md`](architecture/event-catalog.md) | Every event type: producer, consumers, payload sketch, status (planned/implemented) | Architecture + module teams | living |
+| [`architecture/modules/`](architecture/modules/README.md) | One `<id>.md` per module (template in `modules/README.md`) | each module team | being written |
+| [`adr/`](adr/) | Architecture decision records (MADR 4), index in §3 | Architecture | see §3 |
+| [`decisions/decision-log.md`](decisions/decision-log.md) | One row per decision, large (→ ADR) or small (D-NNN) | Architecture | living |
+| [`logbook/bugs.md`](logbook/bugs.md) | Every bug found, by anyone, including by tests and review (BUG-NNNN) | everyone | living |
+| [`logbook/incidents/`](logbook/incidents/README.md) | Incident index, severity matrix, blameless postmortems (INC-NNNN) | Ops | living |
+| [`runbooks/`](runbooks/) | [local-dev](runbooks/local-dev.md) · [migrations](runbooks/migrations.md) · [outbox-and-events](runbooks/outbox-and-events.md) · [jobs](runbooks/jobs.md) · [kill-switch](runbooks/kill-switch.md) · [integrations-simulator](runbooks/integrations-simulator.md) · [incident-response](runbooks/incident-response.md) | Platform / Ops | living |
+| [`changelog.md`](changelog.md) | Keep-a-Changelog record of notable changes | everyone | living |
+
+## 3. ADR index
+
+All ADRs follow [MADR 4](adr/0000-template.md). Every file in `kb/adr/` must appear here (ADR-0001).
+
+| ADR | Title | Status | Date | Supersedes (PRD v1) |
+|---|---|---|---|---|
+| [0000](adr/0000-template.md) | Template (MADR 4) | — | — | — |
+| [0001](adr/0001-record-architecture-decisions.md) | Record architecture decisions as MADR 4 documents in `kb/adr/` | Accepted | 2026-11-17 | — |
+| [0002](adr/0002-go-modular-monolith.md) | Go modular monolith ("sola-core") with extractable modules | Accepted | 2026-11-17 | microservice topology |
+| [0003](adr/0003-postgres-schema-per-module-forced-rls.md) | PostgreSQL system of record — schema per module, FORCED RLS, non-superuser app role | Accepted | 2026-11-17 | — |
+| [0004](adr/0004-pgvector-for-embeddings.md) | pgvector instead of a separate vector database | Accepted | 2026-11-17 | separate vector DB |
+| [0005](adr/0005-transactional-outbox-nats-jetstream.md) | Transactional outbox + NATS JetStream, idempotent consumers, in-process fallback | Accepted | 2026-11-17 | "NATS / Redis" bus |
+| [0006](adr/0006-postgres-skip-locked-job-queue.md) | Postgres `SKIP LOCKED` job queue instead of Asynq/Redis | Accepted | 2026-11-17 | Asynq/Redis |
+| [0007](adr/0007-money-integer-minor-units.md) | Money as integer minor units + ISO-4217 currency | Accepted | 2026-11-17 | `NUMERIC(10,2)` |
+| [0008](adr/0008-immutable-double-entry-ledger.md) | Immutable double-entry ledger; reversal corrections; DB-enforced balance | Accepted | 2026-11-17 | — |
+| [0009](adr/0009-shield-risk-score-v2.md) | Shield Risk Score v2 replaces the PRD-v1 fraud formula | Accepted | 2026-11-17 | fraud formula |
+| [0010](adr/0010-phone-pseudonymisation-hmac.md) | Phone pseudonymisation via HMAC-SHA256 + server-side pepper; min-merchant thresholds | Accepted | 2026-11-17 | salted SHA-256 |
+| [0011](adr/0011-sola-brain-ai-service.md) | sola-brain Python AI service: provider abstraction, Claude primary, deterministic fallback, guardrails | Accepted | 2026-11-17 | fine-tuned SLMs |
+| [0012](adr/0012-integration-ports-and-simulators.md) | Integration ports with simulators as first-class (simulator default in dev/test) | Accepted | 2026-11-17 | — |
+| [0013](adr/0013-official-meta-cloud-apis-only.md) | Official Meta Cloud APIs only; `X-Hub-Signature-256` verification | Accepted | 2026-11-17 | — |
+| [0014](adr/0014-manifest-driven-ops-control-plane.md) | Manifest-driven operations control plane | Accepted | 2026-11-17 | — |
+| [0015](adr/0015-rest-json-api-conventions.md) | REST/JSON API conventions (RFC 9457, cursor pagination, Idempotency-Key, `/v1`) | Accepted | 2026-11-17 | — |
+| [0016](adr/0016-frontend-react-vite-three-apps.md) | Frontend: React + Vite + TS + Tailwind; console / ops / checkout + `@sola/ui` + `@sola/sdk` | Accepted | 2026-11-17 | — |
+| [0017](adr/0017-brand-system-flat-family.md) | Brand system: flat `s●la` family is the master identity | Accepted | 2026-11-17 | "Project X Mark 2" naming |
+| [0018](adr/0018-edge-and-ingress.md) | Edge: Envoy/managed LB in production only; auth, rate limits, webhook verification in core | Accepted | 2026-11-17 | Envoy API gateway |
+| [0019](adr/0019-country-packs.md) | Country packs — Bangladesh first, not Bangladesh only | Accepted | 2026-11-17 | BD-only constraint |
+| [0020](adr/0020-knowledge-base-as-code.md) | Knowledge base as code, rendered read-only in the ops console | Accepted | 2026-11-17 | — |
+
+Next free number: **0021**.
+
+## 4. Conventions
+
+### 4.1 ADR lifecycle
+
+```mermaid
+stateDiagram-v2
+    [*] --> Proposed: PR opened with status proposed
+    Proposed --> Accepted: PR merged with status accepted
+    Proposed --> Rejected: decided against (file kept)
+    Accepted --> Deprecated: no longer relevant, nothing replaces it
+    Accepted --> Superseded: a newer ADR replaces it
+    Superseded --> [*]
+    Deprecated --> [*]
+    Rejected --> [*]
+```
+
+1. **Numbering.** `kb/adr/NNNN-kebab-title.md`, sequential, never reused; take the next free number in §3
+   in your PR (if two PRs collide, the later one renumbers before merge).
+2. **Proposed.** Copy [`0000-template.md`](adr/0000-template.md), fill every section, `status: "proposed"`.
+   Discussion happens on the PR. The **Confirmation** section must name a concrete mechanism (test, lint,
+   CI check, alert, review checklist item).
+3. **Accepted.** Merged with `status: "accepted"` and `date` set to the merge date (Asia/Dhaka calendar
+   day). From the first merge the body is **immutable**.
+4. **Superseded / Deprecated.** A new ADR states `supersedes: ["ADR-NNNN"]`; in the old ADR edit **only**
+   the front matter (`status: "superseded by ADR-MMMM"`, `superseded-by`). Deprecation without replacement
+   edits only `status`.
+5. **Rejected.** Kept in the directory with its reasoning: "why not" is knowledge too.
+6. **Pre-merge corrections.** Until the first merge an ADR may be corrected in place. The genesis set
+   0001–0020 was corrected this way on 2026-11-18 before the first commit (decision D-045; changelog).
+   After merge, the only permitted in-place edits are broken-link fixes and typos that do not change meaning,
+   each with a changelog line; anything else is a new ADR.
+7. **Every ADR** also gets a decision-log row (D-NNN pointing to it) and a changelog line.
+8. **Contract changes** (`00-architecture-contract.md`) always require an ADR (contract header).
+
+### 4.2 Decision log
+
+[`decisions/decision-log.md`](decisions/decision-log.md) holds one row per decision: `D-NNN · date · decision ·
+rationale · ADR/link · owner`. Use it for decisions too small for an ADR (a default value, a naming rule,
+a port extension) and for the summary row of every ADR. Rows are append-only; a reversed decision gets a
+new row that says "supersedes D-NNN".
+
+### 4.3 Bugs (`logbook/bugs.md`)
+
+* **Every bug found is logged**, including those caught by your own tests, by review, or in a spec.
+  A bug fixed in the same PR it was found in is still logged (status `Fixed`), because the log is how we learn.
+* **Numbering:** `BUG-NNNN`, four digits, global across modules, strictly increasing, never reused.
+  Take the next number at the bottom of the log in your PR; on a merge conflict, the later PR renumbers.
+* **Severity:** `S1` critical · `S2` major · `S3` moderate · `S4` minor (definitions in the log header).
+* **Status:** `Open` → `In progress` → `Fixed` | `Fixed in design (ADR-NNNN)` | `Won't fix` | `Duplicate of BUG-NNNN`.
+* Link the bug from the commit/PR, the test that reproduces it and, if relevant, the incident.
+
+### 4.4 Incidents (`logbook/incidents/`)
+
+* **Numbering:** `INC-NNNN`, allocated by the ops console (`platform.incidents.code`, a database
+  sequence), so the number exists from the first minute of the incident. The postmortem file is
+  `logbook/incidents/INC-NNNN-short-slug.md`, copied from [`TEMPLATE.md`](logbook/incidents/TEMPLATE.md).
+* **Severity:** `SEV1`–`SEV4`, matrix and response times in [`incidents/README.md`](logbook/incidents/README.md).
+* **Blameless**: describe systems and decisions, never blame people. Postmortems are mandatory for SEV1 and
+  SEV2 (within 5 business days), optional for SEV3/SEV4.
+* Bugs found during an incident get BUG numbers and are linked both ways.
+
+### 4.5 Changelog
+
+[`changelog.md`](changelog.md) follows [Keep a Changelog 1.1](https://keepachangelog.com/en/1.1.0/): new entries go
+under `[Unreleased]` in `Added / Changed / Deprecated / Removed / Fixed / Security`; a release moves them under
+a dated version heading.
+
+### 4.6 Identifiers, dates and references
+
+| Thing | Format | Example |
+|---|---|---|
+| ADR | `ADR-NNNN` | ADR-0009 |
+| Decision | `D-NNN` | D-044 |
+| Bug | `BUG-NNNN` | BUG-0011 |
+| Incident | `INC-NNNN` | INC-0001 |
+| Test vector (shield) | `TNN` | T27 |
+| Section reference | `file.md §N` | fraud-scoring.md §10 |
+| Event type | `<module>.<entity>.<past_tense_verb>` | `shield.assessment.completed` |
+
+* **Dates** are ISO 8601 (`2026-11-18`). Timestamps in docs are either UTC with `Z` or Asia/Dhaka with an
+  explicit offset (`2026-11-18T14:05+06:00`); incident timelines use Asia/Dhaka (D-053).
+* **Links** are relative Markdown links so they work on GitHub, in IDEs and in the ops console.
+* **Money** in prose is written `৳1,234.50` and, where precision matters, also in minor units (`123450`).
+
+### 4.7 Diagrams and style
+
+* Diagrams are Mermaid, limited to `flowchart`, `sequenceDiagram` and `stateDiagram-v2` (ADR-0020, D-060)
+  so they render identically on GitHub and in `apps/ops`. Keep labels on one line; avoid `;` and `#` inside labels.
+* Each document starts with a status line: **Binding** (changes need an ADR), **Living** (kept current by
+  its owner) or **Historical** (kept for reference).
+* Write for the reader who arrives during an incident: concrete commands, exact names, no "TBD" without an owner.
+* No secrets, real customer data or production identifiers in the KB (it ships inside container images).
+  Dev credentials shown here are deliberately fake and documented in `.env.example`.
+
+## 5. How to contribute
+
+Rule from contract §12: **whoever changes behaviour updates the KB in the same change.**
+
+| You are… | Update |
+|---|---|
+| Changing behaviour of a module | its `architecture/modules/<id>.md`; `changelog.md` |
+| Adding/renaming an event | `architecture/event-catalog.md` (status → implemented when it ships), the module manifest |
+| Adding a table or migration | `architecture/data-model.md` (module section), module doc |
+| Adding a setting, flag or action | module doc §Settings/flags/actions (ops renders it automatically from the manifest) |
+| Making a decision | `decisions/decision-log.md` row; an ADR if it is significant or changes the contract |
+| Finding a bug (anywhere) | `logbook/bugs.md` entry, even if you fixed it immediately |
+| Running an incident | ops console incident + `logbook/incidents/INC-NNNN-*.md` postmortem |
+| Changing how something is operated | the relevant `runbooks/*.md` |
+
+Review checklist (copy into PR descriptions):
+
+- [ ] Contract clause changed or significant decision made → ADR + decision-log row present
+- [ ] KB updated (module doc / data model / event catalog / runbook) in this PR
+- [ ] Bugs found while working are logged in `logbook/bugs.md`
+- [ ] `changelog.md` updated under `[Unreleased]`
+- [ ] No secrets or real customer data in docs
+
+## 6. Ownership
+
+| Area | Owner |
+|---|---|
+| KB structure, ADRs, decision log, architecture docs (except module docs), logbook format, runbooks | Architecture |
+| `architecture/00-architecture-contract.md` | Platform (changes via ADR) |
+| `architecture/modules/<id>.md`, module sections of data-model and event catalog | the module team |
+| `product/` | Product |
+| `brand/` | Brand owner |
+| Incident postmortems | the incident commander of that incident |
+
+## 7. Tooling
+
+* **Ops console:** `GET /ops/v1/kb` lists this tree; `GET /ops/v1/kb/*path` serves raw Markdown, rendered with
+  Mermaid by `apps/ops` (ADR-0020).
+* **Planned `scripts/kb-lint` (CI):** relative links resolve; ADR front matter valid and every ADR listed in
+  §3; BUG/INC/D numbers unique and increasing; every event type in a manifest `Publishes` list appears in the
+  event catalog; Mermaid blocks parse. Until it exists, reviewers check these by hand.

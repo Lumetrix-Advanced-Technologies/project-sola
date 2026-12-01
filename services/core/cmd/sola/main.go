@@ -1,0 +1,321 @@
+// Command sola is the Sola operator CLI.
+//
+//	sola migrate up                 apply pending migrations (platform, then modules in dependency order)
+//	sola migrate status [--json]    list every migration file and its state
+//	sola seed                       idempotent demo data (tenant "dhaka-threads", demo users, module seeders)
+//	sola modules [--json]           print module manifests
+//	sola outbox status [--json]     outbox lag, failures, consumers
+//	sola jobs list [--status=s] [--kind=k] [--limit=n] [--json]
+//	sola version
+//
+// Configuration comes from SOLA_* environment variables (see .env.example);
+// the database defaults to postgres://sola:sola@localhost:55432/sola.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+
+	"github.com/patihash/sola/core/internal/modules/all"
+	"github.com/patihash/sola/core/internal/platform/app"
+	"github.com/patihash/sola/core/internal/platform/config"
+	"github.com/patihash/sola/core/internal/platform/jobs"
+	"github.com/patihash/sola/core/internal/platform/migrate"
+	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/seed"
+)
+
+var version = "dev"
+
+const usage = `usage: sola <command> [args]
+
+commands:
+  migrate up                      apply pending migrations
+  migrate status [--json]         show migration state
+  seed                            load idempotent demo data
+  modules [--json]                list module manifests
+  outbox status [--json]          outbox lag / failures / consumers
+  jobs list [--status=] [--kind=] [--limit=] [--json]
+  version                         print version
+`
+
+func main() {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "sola:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
+		fmt.Fprint(out, usage)
+		return nil
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	cmd, rest := args[0], args[1:]
+	switch cmd {
+	case "version":
+		fmt.Fprintln(out, "sola", version)
+		return nil
+	case "modules":
+		return cmdModules(rest, out)
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	cfg.Version = version
+	if cfg.LogFormat == "json" && os.Getenv("SOLA_LOG_FORMAT") == "" {
+		cfg.LogFormat = "text" // friendlier default for a CLI
+	}
+	log := app.NewLogger(cfg)
+	switch cmd {
+	case "migrate":
+		return cmdMigrate(ctx, cfg, log, rest, out)
+	case "seed":
+		return cmdSeed(ctx, cfg, log, out)
+	case "outbox":
+		return cmdOutbox(ctx, cfg, log, rest, out)
+	case "jobs":
+		return cmdJobs(ctx, cfg, log, rest, out)
+	}
+	return fmt.Errorf("unknown command %q\n%s", cmd, usage)
+}
+
+func printJSON(out io.Writer, v any) error {
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
+}
+
+func cmdMigrate(ctx context.Context, cfg config.Config, log *slog.Logger, args []string, out io.Writer) error {
+	if len(args) == 0 {
+		return fmt.Errorf("migrate: want up | status")
+	}
+	fs := flag.NewFlagSet("migrate "+args[0], flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "JSON output")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	mods := all.Modules()
+	switch args[0] {
+	case "up":
+		res, err := app.Migrate(ctx, cfg, mods, log)
+		if err != nil {
+			return err
+		}
+		for _, f := range res.Applied {
+			fmt.Fprintf(out, "applied  %-10s %04d_%s\n", f.Module, f.Version, f.Name)
+		}
+		fmt.Fprintf(out, "migrate up: %d applied, %d already applied\n", len(res.Applied), res.Skipped)
+		return nil
+	case "status":
+		st, err := app.MigrationStatus(ctx, cfg, mods, log)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(out, st)
+		}
+		tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+		fmt.Fprintln(tw, "MODULE\tVERSION\tNAME\tSTATE\tAPPLIED AT")
+		for _, s := range st {
+			at := ""
+			if s.AppliedAt != nil {
+				at = s.AppliedAt.Format("2006-01-02 15:04:05Z07:00")
+			}
+			fmt.Fprintf(tw, "%s\t%04d\t%s\t%s\t%s\n", s.Module, s.Version, s.Name, s.State, at)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "%d pending\n", migrate.Pending(st))
+		return nil
+	}
+	return fmt.Errorf("migrate: unknown subcommand %q (want up | status)", args[0])
+}
+
+func newApp(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.App, error) {
+	a, err := app.New(ctx, cfg, app.Options{Modules: all.Modules(), Role: app.RoleCLI, Log: log})
+	if err != nil {
+		return nil, err
+	}
+	if err := a.Init(ctx); err != nil {
+		a.Close()
+		return nil, err
+	}
+	return a, nil
+}
+
+func cmdSeed(ctx context.Context, cfg config.Config, log *slog.Logger, out io.Writer) error {
+	if cfg.IsProd() {
+		return fmt.Errorf("seed: refusing to load demo data with SOLA_ENV=prod")
+	}
+	a, err := newApp(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	res, err := seed.Run(ctx, a.Deps)
+	if err != nil {
+		return err
+	}
+	// In-process mode: deliver events emitted while seeding (worker may not run).
+	if a.Deps.Platform.Relay.Mode() != "nats" {
+		if _, err := a.Deps.Platform.Relay.Drain(ctx); err != nil {
+			log.Warn("seed: draining outbox", "err", err)
+		}
+	}
+	state := "existing"
+	if res.TenantCreated {
+		state = "created"
+	}
+	fmt.Fprintf(out, "seed: demo tenant %q (%s, %s); seeders: %s\n", seed.DemoTenantSlug, res.TenantID, state, strings.Join(res.Seeded, ", "))
+	fmt.Fprintf(out, "      log in as owner@dhakathreads.test or ops@sola.local with SOLA_SEED_PASSWORD (DEV ONLY)\n")
+	return nil
+}
+
+type moduleRow struct {
+	module.Manifest
+	Capabilities module.Capabilities `json:"capabilities"`
+}
+
+func cmdModules(args []string, out io.Writer) error {
+	fs := flag.NewFlagSet("modules", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "JSON output")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	reg, err := module.NewRegistry(all.Modules()...)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		rows := []moduleRow{}
+		for _, m := range reg.Modules() {
+			rows = append(rows, moduleRow{Manifest: m.Manifest(), Capabilities: module.CapabilitiesOf(m)})
+		}
+		return printJSON(out, rows)
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tPRODUCT\tNAME\tTIER\tVERSION\tDEPENDS ON\tPERMS\tSETTINGS\tFLAGS\tACTIONS\tCAPABILITIES")
+	for _, m := range reg.Modules() {
+		man := m.Manifest()
+		nSettings := 0
+		if props, ok := man.Settings.Schema["properties"].(map[string]any); ok {
+			nSettings = len(props)
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%s\n", man.ID, man.Product, man.Name, man.Tier, man.Version,
+			dash(strings.Join(man.DependsOn, ",")), len(man.Permissions), nSettings, len(man.Flags), len(man.Actions), caps(module.CapabilitiesOf(m)))
+	}
+	return tw.Flush()
+}
+
+func caps(c module.Capabilities) string {
+	var out []string
+	add := func(ok bool, s string) {
+		if ok {
+			out = append(out, s)
+		}
+	}
+	add(c.Router, "router")
+	add(c.PublicRouter, "public")
+	add(c.HookRouter, "hooks")
+	add(c.Subscriber, "subscriber")
+	add(c.ActionRunner, "actions")
+	add(c.HealthChecker, "health")
+	add(c.Starter, "starter")
+	add(c.Seeder, "seeder")
+	return dash(strings.Join(out, ","))
+}
+
+func dash(s string) string {
+	if s == "" {
+		return "-"
+	}
+	return s
+}
+
+func cmdOutbox(ctx context.Context, cfg config.Config, log *slog.Logger, args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] != "status" {
+		return fmt.Errorf("outbox: want status")
+	}
+	fs := flag.NewFlagSet("outbox status", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "JSON output")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	a, err := newApp(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	st, err := a.Deps.Platform.Relay.Status(ctx)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return printJSON(out, st)
+	}
+	fmt.Fprintf(out, "pending: %d (retrying %d, oldest %.0fs)\npublished last hour: %d\ndead letters: %d\nconsumers: %d\n",
+		st.Pending, st.Retrying, st.OldestPendingSec, st.PublishedLastHour, st.DeadLetters, len(st.Consumers))
+	for _, e := range st.LastErrors {
+		fmt.Fprintf(out, "  error %s %s attempts=%d next=%s: %s\n", e.ID, e.Type, e.Attempts, e.NextAt.Format("15:04:05"), e.LastError)
+	}
+	return nil
+}
+
+func cmdJobs(ctx context.Context, cfg config.Config, log *slog.Logger, args []string, out io.Writer) error {
+	if len(args) == 0 || args[0] != "list" {
+		return fmt.Errorf("jobs: want list")
+	}
+	fs := flag.NewFlagSet("jobs list", flag.ContinueOnError)
+	status := fs.String("status", "", "pending|running|done|failed|dead")
+	kind := fs.String("kind", "", "kind, or prefix ending in '.' or '*'")
+	limit := fs.Int("limit", 50, "max rows (<=200)")
+	asJSON := fs.Bool("json", false, "JSON output")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	a, err := newApp(ctx, cfg, log)
+	if err != nil {
+		return err
+	}
+	defer a.Close()
+	list, err := a.Deps.Jobs.List(ctx, jobs.Filter{Status: *status, Kind: *kind, Limit: *limit})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		if list == nil {
+			list = []jobs.Job{}
+		}
+		return printJSON(out, list)
+	}
+	tw := tabwriter.NewWriter(out, 0, 2, 2, ' ', 0)
+	fmt.Fprintln(tw, "ID\tKIND\tSTATUS\tATTEMPTS\tRUN AT\tTENANT\tLAST ERROR")
+	for _, j := range list {
+		tenant := "-"
+		if j.TenantID != nil {
+			tenant = j.TenantID.String()
+		}
+		le := j.LastError
+		if len(le) > 60 {
+			le = le[:60] + "…"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%d/%d\t%s\t%s\t%s\n", j.ID, j.Kind, j.Status, j.Attempts, j.MaxAttempts,
+			j.RunAt.Format("2006-01-02 15:04:05"), tenant, dash(le))
+	}
+	return tw.Flush()
+}

@@ -1,0 +1,63 @@
+# Sola local infrastructure (dev + integration tests).
+#   make up      -> docker compose up -d
+#   make down    -> docker compose down          (keeps volumes)
+# Ports follow kb/architecture/00-architecture-contract.md §3.
+name: sola
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sola
+      POSTGRES_PASSWORD: sola # DEV ONLY
+      POSTGRES_DB: sola
+    command:
+      - postgres
+      - -c
+      - max_connections=300 # many parallel test databases (testkit.NewDB)
+      - -c
+      - synchronous_commit=off # dev speed; never use in prod
+      - -c
+      - shared_buffers=128MB
+    ports:
+      - "55432:5432"
+    volumes:
+      - sola_pg:/var/lib/postgresql/data
+      - ./services/core/deploy/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sola -d sola"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "56379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  nats:
+    image: nats:2-alpine
+    restart: unless-stopped
+    command: ["-js", "-m", "8222", "-sd", "/data"]
+    ports:
+      - "54222:4222"
+      - "58222:8222"
+    volumes:
+      - sola_nats:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  sola_pg:
+  sola_nats:

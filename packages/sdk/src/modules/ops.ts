@@ -1,0 +1,995 @@
+/**
+ * ops — the manifest-driven control plane at /ops/v1 (contract §11, ADR-0014; platform admins only).
+ *
+ * Reconciled with services/core/internal/modules/ops (owner: ops team). Shapes mirror the Go JSON tags;
+ * function names are stable — apps call these, not raw paths. Every secret setting comes back masked
+ * ("••••••••" or "••••••••1234"); sending a masked value back unchanged keeps the stored secret.
+ * Errors are problem+json (`ProblemError`): settings that violate the schema → 422 `settings_invalid` with
+ * per-field `errors`; dangerous actions without `confirm: true` → 422 `confirmation_required`; protected
+ * modules (identity, ops) → 422 `kill_switch_forbidden` / `module_protected`; KB path tricks → 400
+ * `kb_path_invalid` (or 404 for links escaping SOLA_KB_DIR); kill-switch / enablement policy unreadable → 503
+ * `settings_unavailable`. Password-like secrets (password, passphrase, PIN, private key) never show a tail.
+ * Reads of one tenant's data (tenant detail, tenant settings layer, tenant-filtered events / jobs / audit, a
+ * tenant job's detail, tenant integrations) are audited; pass `reason` (e.g. "INC-0007") to explain them.
+ */
+import type { RequestOptions, SolaClient } from '../client'
+import type { ID, List, Page, Timestamp } from '../types'
+
+type Opts = Omit<RequestOptions, 'body' | 'query'>
+
+// ───────────────────────────── manifests (platform/module) ─────────────────────────────
+
+export type Tier = 'platform' | 'core' | 'suite' | 'extension'
+export type HealthStatus = 'ok' | 'degraded' | 'down'
+
+/** Minimal JSON Schema object as sent by the API (rendered by @sola/ui SchemaForm). */
+export type JsonSchema = Record<string, unknown>
+
+export interface Permission {
+  key: string
+  description: string
+}
+export interface SettingsSpec {
+  schema: JsonSchema
+  /** Secret defaults are masked. */
+  defaults: Record<string, unknown>
+}
+export interface FlagSpec {
+  key: string
+  description: string
+  default: boolean
+}
+export interface ActionSpec {
+  key: string
+  title: string
+  description: string
+  input_schema?: JsonSchema
+  dangerous: boolean
+  scope: 'tenant' | 'global'
+}
+
+export interface Manifest {
+  id: string
+  product: string
+  name: string
+  tagline: string
+  color: string
+  version: string
+  tier: Tier
+  depends_on: string[]
+  permissions: Permission[]
+  settings: SettingsSpec
+  flags: FlagSpec[]
+  actions: ActionSpec[]
+  publishes: string[]
+  consumes: string[]
+  integrations: string[]
+  metrics: string[]
+}
+
+export interface Health {
+  status: HealthStatus
+  details?: Record<string, unknown>
+}
+
+export interface Capabilities {
+  router: boolean
+  public_router: boolean
+  hook_router: boolean
+  subscriber: boolean
+  action_runner: boolean
+  health_checker: boolean
+  starter: boolean
+  seeder: boolean
+  migrations: boolean
+}
+
+export type KillSwitchScope = 'global' | 'tenant'
+
+export interface KillSwitch {
+  id: ID
+  module_id: string
+  /** null = global (all tenants) */
+  tenant_id: ID | null
+  reason: string
+  engaged_by: string
+  engaged_at: Timestamp
+  scope?: KillSwitchScope
+  /** Incident the switch belongs to (auto-opened draft or the one named in the request). */
+  incident_code?: string
+  incident_id?: ID
+  /** true when engaging auto-opened a DRAFT incident (setting auto_incident_on_kill_switch). */
+  incident_created?: boolean
+}
+
+export interface Enablement {
+  enabled: number
+  disabled: number
+}
+
+export interface ConsumerInfo {
+  name: string
+  module: string
+  types: string[]
+  max_attempts: number
+}
+
+export interface ModuleSummary {
+  manifest: Manifest
+  health: Health
+  enablement: Enablement
+  kill_switches: KillSwitch[]
+  capabilities?: Capabilities
+  /** Tenants with a settings override for this module. */
+  settings_overrides?: number
+  consumers?: ConsumerInfo[]
+  /** Ports (contracts) this module provides. */
+  ports?: string[]
+  /** Platform-tier / protected: cannot be killed or disabled. */
+  protected?: boolean
+}
+
+export interface Migration {
+  version: number
+  name?: string
+  applied_at: Timestamp | null
+  duration_ms?: number
+}
+
+export interface JobKind {
+  kind: string
+  /** nanoseconds (Go time.Duration) for periodic kinds */
+  every?: number
+  timeout: number
+  max_attempts: number
+}
+
+export interface ModuleEventStats {
+  published_24h_by_type: Record<string, number>
+  outbox_pending: number
+  /** consumer → processed|dead → count (last 24 h; dead letters always) */
+  consumers_24h: Record<string, Record<string, number>>
+  dead_letters: number
+}
+
+export interface ActionRun {
+  at: Timestamp
+  actor: string
+  ok: boolean
+}
+
+export interface ActionView extends ActionSpec {
+  runnable: boolean
+  last_run: ActionRun | null
+}
+
+export interface ModuleDetail extends ModuleSummary {
+  migrations?: Migration[]
+  job_kinds?: JobKind[]
+  flags?: FlagState[]
+  actions?: ActionView[]
+  event_stats?: ModuleEventStats
+  /** job status → count for kinds "<module>.*" */
+  jobs?: Record<string, number>
+}
+
+export interface MetricSample {
+  name: string
+  labels?: Record<string, string>
+  value: number
+}
+
+export interface ModuleMetrics {
+  module_id: string
+  declared: string[]
+  /** This API replica's Prometheus samples "<module>_*" since process start. */
+  process: MetricSample[]
+  /** http_requests_total{module=<id>} on this replica. */
+  http: MetricSample[]
+  /** Database-derived, cluster-wide. */
+  events: ModuleEventStats
+  jobs: Record<string, number>
+  generated_at: Timestamp
+  note: string
+}
+
+// ───────────────────────────── settings & flags ─────────────────────────────
+
+export interface LayerMeta {
+  exists: boolean
+  version: number
+  updated_by?: string
+  updated_at?: Timestamp
+}
+
+export interface SecretField {
+  /** dotted path, e.g. "credentials.steadfast.api_key" */
+  path: string
+  configured: boolean
+}
+
+export interface SettingsView {
+  module_id: string
+  tenant_id: ID | null
+  schema: JsonSchema
+  defaults: Record<string, unknown>
+  /** Global override layer (null when unset). */
+  global: Record<string, unknown> | null
+  /** Tenant override layer (only when tenant_id was asked). */
+  tenant: Record<string, unknown> | null
+  /** defaults ⊕ global ⊕ tenant */
+  effective: Record<string, unknown>
+  global_meta: LayerMeta
+  tenant_meta?: LayerMeta
+  /** Concrete secret locations in `effective` and whether each is set. */
+  secrets: SecretField[]
+  /** Schema paths of secrets ("*" = any key, "[]" = any element). */
+  secret_paths: string[]
+  tenant_overrides: number
+  /** true for ops itself (no tenant layer). */
+  global_only: boolean
+}
+
+export interface PutSettingsInput {
+  /** PUT: full override document for the layer; PATCH: merged into it (null removes a key). Audited. */
+  values: Record<string, unknown>
+  tenant_id?: ID | null
+  reason?: string
+  /** Optimistic concurrency: the layer's version you edited (409 settings_version_conflict if stale). */
+  expected_version?: number
+}
+
+export interface FlagState {
+  key: string
+  module: string
+  description: string
+  default: boolean
+  global: boolean | null
+  tenant: boolean | null
+  effective: boolean
+}
+
+export interface FlagOverride {
+  tenant_id: ID | null
+  slug?: string
+  enabled: boolean
+  updated_by: string
+  updated_at: Timestamp
+}
+
+export interface FlagDetail extends FlagState {
+  overrides: FlagOverride[]
+}
+
+export interface PutFlagInput {
+  key: string
+  /** null removes the override at that layer. */
+  value: boolean | null
+  tenant_id?: ID | null
+  reason?: string
+}
+
+// ───────────────────────────── actions & kill switch ─────────────────────────────
+
+export interface RunActionInput {
+  input?: unknown
+  tenant_id?: ID | null
+  /** Required (true) for dangerous actions; the server rejects without it. */
+  confirm?: boolean
+  reason?: string
+}
+
+export interface ActionResult {
+  action: string
+  module_id: string
+  ok: boolean
+  result?: unknown
+  tenant_id: ID | null
+  dangerous: boolean
+  duration_ms: number
+}
+
+export interface KillSwitchInput {
+  reason: string
+  tenant_id?: ID | null
+  /** Link to an existing incident (INC-NNNN in the reason works too). */
+  incident_code?: string
+  /** Second operator approving a global switch (setting require_incident_for_global_kill). */
+  approved_by?: string
+}
+
+export interface ReleaseResult {
+  released: boolean
+  kill_switch: KillSwitch | null
+  incident_codes: string[]
+}
+
+// ───────────────────────────── tenants ─────────────────────────────
+
+export type TenantStatus = 'active' | 'suspended' | 'archived'
+
+export interface OpsTenant {
+  id: ID
+  slug: string
+  name: string
+  status: TenantStatus | (string & {})
+  country: string
+  currency: string
+  timezone: string
+  locale: string
+  plan: string
+  metadata?: Record<string, unknown>
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/** A row of GET /ops/v1/tenants. */
+export interface TenantRow extends OpsTenant {
+  disabled_modules: number
+  /** engaged tenant-scoped kill switches */
+  kill_switches: number
+}
+
+export interface TenantModule {
+  module_id: string
+  name: string
+  tier: Tier
+  enabled: boolean
+  killed: boolean
+  killed_scope?: KillSwitchScope
+  depends_on: string[]
+}
+
+export interface TenantUsage {
+  orders_today: number
+  orders_7d: number
+  /** currency → minor units (paisa) */
+  order_value_today_minor: Record<string, number>
+  events_24h: number
+  events_by_source_24h: Record<string, number>
+  jobs: Record<string, number>
+  dead_letters: number
+  audit_entries_30d: number
+  last_activity_at: Timestamp | null
+  settings_overrides: string[]
+  flag_overrides: Record<string, boolean>
+  open_incidents: number
+}
+
+export interface TenantDetail extends OpsTenant {
+  modules: Record<string, boolean>
+  module_states: TenantModule[]
+  /** tenant-scoped switches (global ones show in module_states[].killed) */
+  kill_switches: KillSwitch[]
+  usage: TenantUsage
+}
+
+export interface OwnerInput {
+  email: string
+  name?: string
+  /** Optional; identity generates a temporary password otherwise (returned once). */
+  password?: string
+}
+
+export interface CreateTenantInput {
+  slug: string
+  name: string
+  country?: string
+  currency?: string
+  timezone?: string
+  locale?: string
+  plan?: 'trial' | 'demo' | 'starter' | 'growth' | 'scale' | 'enterprise' | 'internal'
+  metadata?: Record<string, unknown>
+  /** Initial enablement (default: every module on). */
+  modules?: Record<string, boolean>
+  owner?: OwnerInput
+  reason?: string
+}
+
+export interface OwnerResult {
+  user_id: ID
+  email: string
+  name: string
+  /** false = an existing account was added as owner */
+  created: boolean
+  /** Shown once. */
+  temporary_password?: string
+}
+
+export interface CreatedTenant {
+  tenant: OpsTenant
+  modules: Record<string, boolean>
+  owner: OwnerResult | null
+}
+
+export interface UpdateTenantInput {
+  name?: string
+  /** suspended → every /v1 request of the tenant answers 403 tenant_suspended */
+  status?: TenantStatus
+  plan?: string
+  timezone?: string
+  locale?: string
+  /** Merged into the stored metadata (null removes a key). */
+  metadata?: Record<string, unknown>
+  reason?: string
+}
+
+export interface SetModuleInput {
+  enabled: boolean
+  /** Disable even though enabled modules depend on it. */
+  force?: boolean
+  reason?: string
+}
+
+export interface SetModuleResult {
+  tenant_id: ID
+  module_id: string
+  enabled: boolean
+  changed: boolean
+}
+
+// ───────────────────────────── jobs, outbox, events ─────────────────────────────
+
+export type JobStatus = 'pending' | 'running' | 'done' | 'failed' | 'dead'
+
+export interface Job {
+  id: ID
+  kind: string
+  tenant_id: ID | null
+  status: JobStatus | (string & {})
+  attempts: number
+  max_attempts: number
+  run_at: Timestamp
+  unique_key?: string
+  last_error?: string | null
+  payload?: unknown
+  every?: number
+  locked_by?: string
+  created_at: Timestamp
+  updated_at: Timestamp
+  finished_at?: Timestamp | null
+}
+
+export interface JobKindStats {
+  kind: string
+  pending: number
+  running: number
+  failed: number
+  dead: number
+  done: number
+}
+
+export interface JobStats {
+  by_status: Record<string, number>
+  by_kind: JobKindStats[]
+  oldest_due_seconds: number
+  registered_kinds: JobKind[]
+}
+
+export interface ModuleJobs extends Page<Job> {
+  stats: JobKindStats[]
+  kinds: JobKind[]
+}
+
+export interface OutboxError {
+  id: ID
+  type: string
+  attempts: number
+  last_error: string
+  next_attempt_at: Timestamp
+}
+
+export interface DeadLetter {
+  consumer: string
+  event_id: ID
+  tenant_id: ID | null
+  event_type: string
+  attempts: number
+  last_error: string
+  at: Timestamp
+}
+
+export interface OutboxStatus {
+  mode: 'nats' | 'inprocess' | (string & {})
+  pending: number
+  /** = failed: pending rows that failed at least once */
+  retrying: number
+  failed: number
+  oldest_pending_seconds: number
+  lag_seconds: number
+  oldest_pending_at: Timestamp | null
+  published_last_hour: number
+  dead_letters: number
+  last_errors: OutboxError[]
+  failures: OutboxError[]
+  dead_letter_list: DeadLetter[]
+  consumers: ConsumerInfo[]
+}
+
+export interface ReplayInput {
+  consumer?: string
+  event_id?: ID
+  ids?: ID[]
+  /** Replay every dead letter (of `consumer`, if set). */
+  all?: boolean
+  /** Make failing outbox rows due now (optionally only `type` prefix). */
+  retry_failing?: boolean
+  type?: string
+  reason?: string
+}
+
+export interface ReplayResult {
+  replayed: number
+  missing: ID[]
+  retried_now: number
+  consumer_scope: string
+}
+
+export interface EventRecord {
+  id: ID
+  type: string
+  tenant_id: ID | null
+  source: string
+  subject: string
+  version: number
+  correlation_id: string
+  causation_id: string
+  data: unknown
+  occurred_at: Timestamp
+  created_at: Timestamp
+  published_at?: Timestamp | null
+  attempts: number
+  last_error?: string
+  /** Consumed-event views (GET modules/{id}/events?kind=consumed). */
+  consumer?: string
+  consume_status?: 'processed' | 'dead'
+  consumed_at?: Timestamp
+}
+
+// ───────────────────────────── audit, incidents, kb, system ─────────────────────────────
+
+export interface AuditEntry {
+  id: ID
+  at: Timestamp
+  actor: { type: 'user' | 'api_key' | 'system' | 'platform_admin' | (string & {}); id: string; name: string }
+  tenant_id: ID | null
+  action: string
+  resource: string
+  resource_id: string
+  before?: unknown
+  after?: unknown
+  ip?: string
+  request_id?: string
+}
+
+export type IncidentSeverity = 'sev1' | 'sev2' | 'sev3' | 'sev4'
+export type IncidentStatus = 'investigating' | 'identified' | 'monitoring' | 'resolved'
+
+export interface IncidentTimelineEntry {
+  at: Timestamp
+  author: string
+  status?: IncidentStatus
+  note: string
+}
+
+export interface Incident {
+  id: ID
+  tenant_id: ID | null
+  code: string
+  title: string
+  severity: IncidentSeverity
+  status: IncidentStatus
+  module_id: string
+  summary: string
+  timeline: IncidentTimelineEntry[]
+  root_cause?: string
+  opened_by: string
+  opened_at: Timestamp
+  resolved_at: Timestamp | null
+  updated_at: Timestamp
+  /** Auto-opened by a kill switch and not confirmed yet. */
+  draft: boolean
+  source: 'manual' | 'kill_switch' | 'seed' | (string & {})
+}
+
+export interface CreateIncidentInput {
+  title: string
+  severity: IncidentSeverity
+  module_id?: string
+  tenant_id?: ID | null
+  summary?: string
+}
+
+export interface PatchIncidentInput {
+  title?: string
+  status?: IncidentStatus
+  severity?: IncidentSeverity
+  module_id?: string
+  note?: string
+  root_cause?: string
+  summary?: string
+  /** false confirms an auto-opened draft. */
+  draft?: false
+}
+
+export interface TimelineInput {
+  note: string
+  status?: IncidentStatus
+}
+
+export interface ResolveIncidentInput {
+  root_cause?: string
+  note?: string
+}
+
+export interface KbEntry {
+  path: string
+  title: string
+  kind: 'file' | 'dir'
+  size?: number
+  media_type?: string
+  updated_at?: Timestamp
+}
+
+export interface KbDocument {
+  path: string
+  title: string
+  markdown: string
+  size?: number
+  updated_at?: Timestamp
+}
+
+export interface KbHit {
+  path: string
+  title: string
+  snippet: string
+  score: number
+}
+
+export interface SystemComponent {
+  status: HealthStatus | 'disabled'
+  critical: boolean
+  latency_ms: number
+  error?: string
+}
+
+export interface MaintenanceView {
+  /** the setting */
+  enabled: boolean
+  /** enabled and not past `until` */
+  active: boolean
+  message: string
+  until: string
+  retry_after_seconds: number
+  /** Always contains identity (ops and identity are never blocked). */
+  exempt_modules: string[]
+  allow_platform_admins: boolean
+  block_hooks: boolean
+  allowed_tenant_ids: ID[]
+  /** true once the platform router calls the ops guard (covers /public and /hooks too). */
+  guard_wired: boolean
+}
+
+export interface MaintenanceInput {
+  enabled: boolean
+  message?: string
+  /** RFC 3339 end of the window ("" = until switched off). */
+  until?: string
+  retry_after_seconds?: number
+  reason?: string
+}
+
+export interface PortInfo {
+  port: string
+  provider: string
+}
+
+export interface SystemStatus {
+  status: HealthStatus
+  info: { service: string; version: string; go_version: string; env: string; role: string; started_at: Timestamp }
+  uptime_seconds: number
+  components: Record<string, SystemComponent>
+  relay_mode?: string
+  integrations_mode?: string
+  modules?: string[]
+  ports?: PortInfo[]
+  job_kinds?: JobKind[]
+  consumers?: ConsumerInfo[]
+  maintenance?: MaintenanceView
+  kb_available?: boolean
+}
+
+export interface MetricsSummary {
+  generated_at: Timestamp
+  samples: MetricSample[]
+  /** metric name → sum over label sets */
+  totals: Record<string, number>
+}
+
+// ───────────────────────────── overview & integrations ─────────────────────────────
+
+export interface IntegrationKind {
+  kind: string
+  owner: string
+  adapters: string[]
+}
+
+export interface IntegrationModes {
+  mode: 'simulator' | 'live' | (string & {})
+  simulated: boolean
+  brain_configured: boolean
+  kinds: IntegrationKind[]
+}
+
+export interface ModuleHealthRow {
+  id: string
+  name: string
+  product: string
+  tier: Tier
+  color: string
+  status: HealthStatus
+  details?: Record<string, unknown>
+  enabled_tenants: number
+  disabled_tenants: number
+  killed_global: boolean
+  killed_tenants: number
+  dead_letters: number
+  jobs_failed: number
+  jobs_dead: number
+  jobs_pending: number
+  maintenance_exempt: boolean
+}
+
+export interface Overview {
+  generated_at: Timestamp
+  /** status → count, plus "total" */
+  tenants: Record<string, number>
+  orders_today: {
+    count: number
+    /** currency → minor units */
+    value_minor: Record<string, number>
+    by_tenant: { tenant_id: ID; slug: string; name: string; count: number }[]
+    source: string
+  }
+  events: { per_minute: number; window_minutes: number; in_window: number; last_24h: number }
+  outbox: { mode: string; pending: number; failed: number; dead_letters: number; oldest_pending_seconds: number; published_last_hour: number }
+  jobs: { pending: number; running: number; failed: number; dead: number; oldest_due_seconds: number }
+  modules: ModuleHealthRow[]
+  integrations: IntegrationModes
+  maintenance: MaintenanceView
+  kill_switches: number
+  /** severity → count, plus "total" */
+  open_incidents: Record<string, number>
+  system: SystemStatus
+}
+
+export interface MaskedSecret {
+  path: string
+  configured: boolean
+  masked?: string
+}
+
+export interface ProviderStatus {
+  /** "courier.steadfast" */
+  key: string
+  kind: string
+  name: string
+  mode: 'simulator' | 'live' | 'not_configured' | 'local' | (string & {})
+  configured: boolean
+  credentials: MaskedSecret[]
+}
+
+export interface IntegrationsView extends IntegrationModes {
+  tenant_id: ID | null
+  modules: { module_id: string; providers: ProviderStatus[]; other_credentials: MaskedSecret[] }[]
+  /** Without tenant_id: a page of tenants with key → mode. */
+  tenants?: { tenant_id: ID; slug: string; name: string; status: string; providers: Record<string, string> }[]
+  next_cursor?: string | null
+}
+
+export interface OpsMe {
+  user_id: ID
+  name: string
+  email: string
+  actor: { type: string; id: string; name: string }
+  /** Listed in read_only_operators: only ops.*.read permissions. */
+  read_only: boolean
+  permissions: string[]
+}
+
+// Type literal (not interface) so intersections stay assignable to the client's Query index signature.
+export type Paged = {
+  limit?: number
+  cursor?: string | null
+}
+
+/** Reason recorded with audited reads of one tenant's data (ops.tenant_data.viewed). */
+export type ReadReason = { reason?: string }
+
+const enc = encodeURIComponent
+const m = (id: string) => `/ops/v1/modules/${enc(id)}`
+const kbPath = (path: string) => path.split('/').filter(Boolean).map(enc).join('/')
+
+export const ops = {
+  me: (c: SolaClient, opts?: Opts) => c.get<OpsMe>('/ops/v1/me', opts),
+  overview: (c: SolaClient, params?: { fresh?: boolean }, opts?: Opts) => c.get<Overview>('/ops/v1/overview', { ...opts, query: params }),
+
+  // maintenance
+  getMaintenance: (c: SolaClient, opts?: Opts) => c.get<MaintenanceView>('/ops/v1/maintenance', opts),
+  setMaintenance: (c: SolaClient, input: MaintenanceInput, opts?: Opts) => c.put<MaintenanceView>('/ops/v1/maintenance', input, opts),
+
+  // modules
+  listModules: (c: SolaClient, opts?: Opts) => c.get<List<ModuleSummary>>('/ops/v1/modules', opts),
+  getModule: (c: SolaClient, id: string, opts?: Opts) => c.get<ModuleDetail>(m(id), opts),
+  moduleMetrics: (c: SolaClient, id: string, opts?: Opts) => c.get<ModuleMetrics>(`${m(id)}/metrics`, opts),
+  moduleEvents: (
+    c: SolaClient,
+    id: string,
+    params?: Paged & { kind?: 'published' | 'consumed'; type?: string; tenant_id?: ID; since?: Timestamp } & ReadReason,
+    opts?: Opts,
+  ) => c.page<EventRecord>(`${m(id)}/events`, params, opts),
+  moduleJobs: (
+    c: SolaClient,
+    id: string,
+    params?: Paged & { status?: JobStatus; kind?: string; tenant_id?: ID } & ReadReason,
+    opts?: Opts,
+  ) => c.get<ModuleJobs>(`${m(id)}/jobs`, { ...opts, query: params }),
+
+  // settings
+  getSettings: (c: SolaClient, id: string, tenantId?: ID | null, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<SettingsView>(`${m(id)}/settings`, { ...rest, query: { tenant_id: tenantId ?? undefined, reason } })
+  },
+  putSettings: (c: SolaClient, id: string, input: PutSettingsInput, opts?: Opts) =>
+    c.put<SettingsView>(
+      `${m(id)}/settings`,
+      { values: input.values, reason: input.reason, expected_version: input.expected_version },
+      { ...opts, query: { tenant_id: input.tenant_id ?? undefined } },
+    ),
+  patchSettings: (c: SolaClient, id: string, input: PutSettingsInput, opts?: Opts) =>
+    c.patch<SettingsView>(
+      `${m(id)}/settings`,
+      { values: input.values, reason: input.reason, expected_version: input.expected_version },
+      { ...opts, query: { tenant_id: input.tenant_id ?? undefined } },
+    ),
+  resetSettings: (c: SolaClient, id: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
+    c.delete<SettingsView>(`${m(id)}/settings`, { ...opts, query: { tenant_id: tenantId ?? undefined, reason } }),
+
+  // actions
+  listActions: (c: SolaClient, id: string, opts?: Opts) => c.get<List<ActionView>>(`${m(id)}/actions`, opts),
+  runAction: (c: SolaClient, id: string, key: string, input: RunActionInput, opts?: Opts) =>
+    c.post<ActionResult>(`${m(id)}/actions/${enc(key)}`, input, { idempotencyKey: true, ...opts }),
+
+  // kill switches
+  moduleKillSwitches: (c: SolaClient, id: string, opts?: Opts) => c.get<List<KillSwitch>>(`${m(id)}/kill-switch`, opts),
+  listKillSwitches: (c: SolaClient, opts?: Opts) => c.get<List<KillSwitch>>('/ops/v1/kill-switches', opts),
+  /** 201 when newly engaged, 200 when an engaged switch got a new reason. */
+  engageKillSwitch: (c: SolaClient, id: string, input: KillSwitchInput, opts?: Opts) =>
+    c.post<KillSwitch>(`${m(id)}/kill-switch`, input, { idempotencyKey: true, ...opts }),
+  /** Idempotent: `released: false` when nothing was engaged at that scope. */
+  releaseKillSwitch: (c: SolaClient, id: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
+    c.delete<ReleaseResult>(`${m(id)}/kill-switch`, { ...opts, query: { tenant_id: tenantId ?? undefined, reason } }),
+
+  // flags
+  listFlags: (c: SolaClient, params?: { module?: string; tenant_id?: ID }, opts?: Opts) => c.get<List<FlagState>>('/ops/v1/flags', { ...opts, query: params }),
+  moduleFlags: (c: SolaClient, id: string, tenantId?: ID | null, opts?: Opts) =>
+    c.get<List<FlagState>>(`${m(id)}/flags`, { ...opts, query: { tenant_id: tenantId ?? undefined } }),
+  getFlag: (c: SolaClient, key: string, opts?: Opts) => c.get<FlagDetail>(`/ops/v1/flags/${enc(key)}`, opts),
+  putFlag: (c: SolaClient, input: PutFlagInput, opts?: Opts) => c.put<FlagState>('/ops/v1/flags', input, opts),
+  clearFlag: (c: SolaClient, key: string, tenantId?: ID | null, reason?: string, opts?: Opts) =>
+    c.delete<FlagState>(`/ops/v1/flags/${enc(key)}`, { ...opts, query: { tenant_id: tenantId ?? undefined, reason } }),
+
+  // tenants
+  listTenants: (c: SolaClient, params?: Paged & { q?: string; status?: TenantStatus }, opts?: Opts) => c.page<TenantRow>('/ops/v1/tenants', params, opts),
+  createTenant: (c: SolaClient, input: CreateTenantInput, opts?: Opts) =>
+    c.post<CreatedTenant>('/ops/v1/tenants', input, { idempotencyKey: true, ...opts }),
+  /** Audited read (ops.tenant_data.viewed); pass a reason for the audit log. */
+  getTenant: (c: SolaClient, id: ID, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<TenantDetail>(`/ops/v1/tenants/${enc(id)}`, { ...rest, query: { reason } })
+  },
+  updateTenant: (c: SolaClient, id: ID, input: UpdateTenantInput, opts?: Opts) => c.patch<OpsTenant>(`/ops/v1/tenants/${enc(id)}`, input, opts),
+  tenantModules: (c: SolaClient, id: ID, opts?: Opts) => c.get<List<TenantModule>>(`/ops/v1/tenants/${enc(id)}/modules`, opts),
+  setTenantModule: (c: SolaClient, tenantId: ID, moduleId: string, enabled: boolean, opts?: Opts & { force?: boolean; reason?: string }) => {
+    const { force, reason, ...rest } = opts ?? {}
+    return c.put<SetModuleResult>(`/ops/v1/tenants/${enc(tenantId)}/modules/${enc(moduleId)}`, { enabled, force, reason }, rest)
+  },
+
+  // jobs
+  listJobs: (c: SolaClient, params?: Paged & { status?: JobStatus; kind?: string; tenant_id?: ID } & ReadReason, opts?: Opts) =>
+    c.page<Job>('/ops/v1/jobs', params, opts),
+  jobStats: (c: SolaClient, opts?: Opts) => c.get<JobStats>('/ops/v1/jobs/stats', opts),
+  /** A tenant job's payload is tenant data: the read is audited (`reason` explains it). */
+  getJob: (c: SolaClient, id: ID, opts?: Opts & ReadReason) => {
+    const { reason, ...rest } = opts ?? {}
+    return c.get<Job>(`/ops/v1/jobs/${enc(id)}`, { ...rest, query: { reason } })
+  },
+  retryJob: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+    c.post<Job>(`/ops/v1/jobs/${enc(id)}/retry`, reason ? { reason } : undefined, { idempotencyKey: true, ...opts }),
+  cancelJob: (c: SolaClient, id: ID, reason: string, opts?: Opts) =>
+    c.post<Job>(`/ops/v1/jobs/${enc(id)}/cancel`, { reason }, { idempotencyKey: true, ...opts }),
+
+  // outbox & events
+  getOutbox: (c: SolaClient, opts?: Opts) => c.get<OutboxStatus>('/ops/v1/outbox', opts),
+  deadLetters: (c: SolaClient, params?: { consumer?: string; limit?: number }, opts?: Opts) =>
+    c.get<List<DeadLetter>>('/ops/v1/outbox/dead-letters', { ...opts, query: params }),
+  replayOutbox: (c: SolaClient, input: ReplayInput, opts?: Opts) =>
+    c.post<ReplayResult>('/ops/v1/outbox/replay', input, { idempotencyKey: true, ...opts }),
+  recentEvents: (
+    c: SolaClient,
+    params?: Paged & { type?: string; source?: string; tenant_id?: ID; since?: Timestamp; pending?: boolean } & ReadReason,
+    opts?: Opts,
+  ) => c.page<EventRecord>('/ops/v1/events/recent', params, opts),
+
+  // audit
+  listAudit: (
+    c: SolaClient,
+    params?: Paged & { module?: string; action?: string; tenant_id?: ID; actor?: string; resource?: string; resource_id?: string; from?: Timestamp; to?: Timestamp } & ReadReason,
+    opts?: Opts,
+  ) => c.page<AuditEntry>('/ops/v1/audit', params, opts),
+
+  // incidents
+  listIncidents: (
+    c: SolaClient,
+    params?: Paged & { status?: IncidentStatus | 'open'; module?: string; severity?: IncidentSeverity; tenant_id?: ID; draft?: boolean },
+    opts?: Opts,
+  ) => c.page<Incident>('/ops/v1/incidents', params, opts),
+  getIncident: (c: SolaClient, idOrCode: string, opts?: Opts) => c.get<Incident>(`/ops/v1/incidents/${enc(idOrCode)}`, opts),
+  createIncident: (c: SolaClient, input: CreateIncidentInput, opts?: Opts) => c.post<Incident>('/ops/v1/incidents', input, { idempotencyKey: true, ...opts }),
+  patchIncident: (c: SolaClient, idOrCode: string, input: PatchIncidentInput, opts?: Opts) => c.patch<Incident>(`/ops/v1/incidents/${enc(idOrCode)}`, input, opts),
+  appendIncidentTimeline: (c: SolaClient, idOrCode: string, input: TimelineInput, opts?: Opts) =>
+    c.post<Incident>(`/ops/v1/incidents/${enc(idOrCode)}/timeline`, input, { idempotencyKey: true, ...opts }),
+  resolveIncident: (c: SolaClient, idOrCode: string, input?: ResolveIncidentInput, opts?: Opts) =>
+    c.post<Incident>(`/ops/v1/incidents/${enc(idOrCode)}/resolve`, input ?? {}, { idempotencyKey: true, ...opts }),
+  /** Drafts only (auto-opened by a kill switch); confirmed incidents are resolved, never deleted. */
+  deleteIncident: (c: SolaClient, idOrCode: string, opts?: Opts) => c.delete<void>(`/ops/v1/incidents/${enc(idOrCode)}`, opts),
+
+  // knowledge base (read-only markdown + images from SOLA_KB_DIR)
+  listKb: (c: SolaClient, opts?: Opts) => c.get<List<KbEntry>>('/ops/v1/kb', opts),
+  searchKb: (c: SolaClient, q: string, limit?: number, opts?: Opts) =>
+    c.get<{ query: string; data: KbHit[] }>('/ops/v1/kb', { ...opts, query: { q, limit } }),
+  getKbDoc: (c: SolaClient, path: string, opts?: Opts) => c.get<KbDocument>(`/ops/v1/kb/${kbPath(path)}`, opts),
+  /** Path of a KB image (fetch it with the bearer token, e.g. into an object URL). */
+  kbFilePath: (path: string) => `/ops/v1/kb/${kbPath(path)}`,
+
+  // system & integrations
+  system: (c: SolaClient, opts?: Opts) => c.get<SystemStatus>('/ops/v1/system', opts),
+  metricsSummary: (c: SolaClient, prefixes?: string[], opts?: Opts) =>
+    c.get<MetricsSummary>('/ops/v1/metrics/summary', { ...opts, query: { prefix: prefixes } }),
+  integrations: (c: SolaClient, params?: Paged & { tenant_id?: ID } & ReadReason, opts?: Opts) =>
+    c.get<IntegrationsView>('/ops/v1/integrations', { ...opts, query: params }),
+}
+
+export type OpsApi = typeof ops
+
+export const opsKeys = {
+  all: ['ops'] as const,
+  me: () => ['ops', 'me'] as const,
+  overview: () => ['ops', 'overview'] as const,
+  maintenance: () => ['ops', 'maintenance'] as const,
+  modules: () => ['ops', 'modules'] as const,
+  module: (id: string) => ['ops', 'modules', id] as const,
+  moduleEvents: (id: string, params?: object) => ['ops', 'modules', id, 'events', params ?? {}] as const,
+  moduleJobs: (id: string, params?: object) => ['ops', 'modules', id, 'jobs', params ?? {}] as const,
+  moduleMetrics: (id: string) => ['ops', 'modules', id, 'metrics'] as const,
+  actions: (id: string) => ['ops', 'modules', id, 'actions'] as const,
+  settings: (id: string, tenantId?: ID | null) => ['ops', 'modules', id, 'settings', tenantId ?? 'global'] as const,
+  killSwitches: (id?: string) => ['ops', 'kill-switches', id ?? '*'] as const,
+  flags: (module?: string, tenantId?: ID | null) => ['ops', 'flags', module ?? '*', tenantId ?? 'global'] as const,
+  flag: (key: string) => ['ops', 'flags', 'detail', key] as const,
+  tenants: (params?: object) => ['ops', 'tenants', params ?? {}] as const,
+  tenant: (id: ID) => ['ops', 'tenants', 'detail', id] as const,
+  jobs: (params?: object) => ['ops', 'jobs', params ?? {}] as const,
+  jobStats: () => ['ops', 'jobs', 'stats'] as const,
+  outbox: () => ['ops', 'outbox'] as const,
+  deadLetters: (consumer?: string) => ['ops', 'outbox', 'dead-letters', consumer ?? '*'] as const,
+  events: (params?: object) => ['ops', 'events', params ?? {}] as const,
+  audit: (params?: object) => ['ops', 'audit', params ?? {}] as const,
+  incidents: (params?: object) => ['ops', 'incidents', params ?? {}] as const,
+  incident: (idOrCode: string) => ['ops', 'incidents', 'detail', idOrCode] as const,
+  kb: (path?: string) => ['ops', 'kb', path ?? ''] as const,
+  kbSearch: (q: string) => ['ops', 'kb', 'search', q] as const,
+  system: () => ['ops', 'system'] as const,
+  metrics: (prefixes?: string[]) => ['ops', 'metrics', prefixes ?? []] as const,
+  integrations: (tenantId?: ID | null) => ['ops', 'integrations', tenantId ?? 'all'] as const,
+}

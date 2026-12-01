@@ -1,0 +1,117 @@
+package auth
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/platform/clock"
+)
+
+const secret = "test-secret-test-secret-test-secret-00"
+
+func TestJWTRoundTripAndExpiry(t *testing.T) {
+	clk := clock.NewFixed(time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC))
+	tk := NewTokens(secret, 0, clk)
+	uid, tid := uuid.New(), uuid.New()
+	tok, exp, err := tk.Issue(TokenInput{UserID: uid, TenantID: tid, Roles: []string{"sales"}, PlatformAdmin: true, Name: "Tania"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !exp.Equal(clk.Now().Add(12 * time.Hour)) {
+		t.Fatalf("exp = %v, want 12h", exp)
+	}
+	c, err := tk.Verify(tok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := c.UserID(); got != uid || c.Tenant() != tid || c.Roles[0] != "sales" || !c.PlatformAdmin || c.Name != "Tania" {
+		t.Fatalf("claims %+v", c)
+	}
+	clk.Advance(12*time.Hour + time.Minute)
+	if _, err := tk.Verify(tok); !errors.Is(err, ErrInvalidToken) {
+		t.Fatalf("expired token err = %v", err)
+	}
+	if _, _, err := tk.Issue(TokenInput{}); err == nil {
+		t.Fatal("token without user issued")
+	}
+}
+
+func TestJWTRejectsTampering(t *testing.T) {
+	tk := NewTokens(secret, time.Hour, nil)
+	tok, _, _ := tk.Issue(TokenInput{UserID: uuid.New()})
+	if _, err := NewTokens("another-secret-another-secret-another", time.Hour, nil).Verify(tok); err == nil {
+		t.Fatal("wrong secret accepted")
+	}
+	parts := strings.Split(tok, ".")
+	if _, err := tk.Verify(parts[0] + "." + parts[1] + "."); err == nil {
+		t.Fatal("unsigned token accepted")
+	}
+	// alg=none must be rejected
+	none, _ := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.MapClaims{"iss": Issuer, "sub": uuid.NewString(),
+		"exp": time.Now().Add(time.Hour).Unix()}).SignedString(jwt.UnsafeAllowNoneSignatureType)
+	if _, err := tk.Verify(none); err == nil {
+		t.Fatal("alg=none accepted")
+	}
+	// tenant claim absent → uuid.Nil
+	c, _ := tk.Verify(tok)
+	if c.Tenant() != uuid.Nil {
+		t.Fatal("tenant should be nil")
+	}
+}
+
+func TestArgon2(t *testing.T) {
+	h, err := HashPassword("sola-dev-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(h, "$argon2id$") {
+		t.Fatalf("hash format %q", h)
+	}
+	if err := VerifyPassword("sola-dev-password", h); err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyPassword("wrong", h); !errors.Is(err, ErrMismatch) {
+		t.Fatalf("mismatch err = %v", err)
+	}
+	h2, _ := HashPassword("sola-dev-password")
+	if h == h2 {
+		t.Fatal("salt not random")
+	}
+	if NeedsRehash(h) {
+		t.Fatal("fresh hash needs rehash")
+	}
+	weak, _ := HashPasswordWith("x", Argon2Params{Memory: 8 * 1024, Time: 1, Threads: 1, SaltLen: 16, KeyLen: 32})
+	if !NeedsRehash(weak) || VerifyPassword("x", weak) != nil {
+		t.Fatal("weaker params should verify and need rehash")
+	}
+	if err := VerifyPassword("x", "garbage"); err == nil {
+		t.Fatal("garbage hash verified")
+	}
+}
+
+func TestAPIKeys(t *testing.T) {
+	k, err := GenerateAPIKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !IsAPIKey(k.Secret) || ValidateAPIKeyFormat(k.Secret) != nil || !strings.HasPrefix(k.Secret, k.Prefix) {
+		t.Fatalf("key %+v", k)
+	}
+	if HashAPIKey(k.Secret) != k.Hash || len(k.Hash) != 64 {
+		t.Fatal("hash")
+	}
+	k2, _ := GenerateAPIKey()
+	if k.Secret == k2.Secret {
+		t.Fatal("keys not random")
+	}
+	for _, bad := range []string{"sola_sk_short", "sk_" + k.Secret, k.Secret + "x", "sola_sk_" + strings.Repeat("!", 43)} {
+		if ValidateAPIKeyFormat(bad) == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

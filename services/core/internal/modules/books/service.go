@@ -1,0 +1,314 @@
+package books
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/audit"
+	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/sola/core/internal/platform/events"
+	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/jobs"
+	"github.com/patihash/sola/core/internal/platform/module"
+)
+
+// service holds the books use-cases. Every method that touches tenant data runs in d.DB.InTenantTx, which
+// joins a transaction already carried by ctx (db.WithTx) — so a caller's transaction, an event handler's
+// transaction and nested service calls all commit atomically.
+type service struct {
+	d *module.Deps
+
+	posted    *prometheus.CounterVec
+	rejected  *prometheus.CounterVec
+	invoices  *prometheus.CounterVec
+	anomalies *prometheus.GaugeVec
+
+	mu          sync.Mutex
+	integrity   map[uuid.UUID]integritySummary // last nightly result per tenant (Health)
+	provisioned sync.Map                       // tenant → struct{} (company exists; skips a lookup)
+}
+
+type integritySummary struct {
+	At        time.Time `json:"at"`
+	Anomalies int       `json:"anomalies"`
+}
+
+func newService(d *module.Deps) *service {
+	s := &service{d: d, integrity: map[uuid.UUID]integritySummary{}}
+	if d.Metrics != nil {
+		s.posted = d.Metrics.Counter(ModuleID, "entries_posted_total", "Journal entries posted", "source")
+		s.rejected = d.Metrics.Counter(ModuleID, "postings_rejected_total", "Posting requests rejected", "reason")
+		s.invoices = d.Metrics.Counter(ModuleID, "invoices_issued_total", "Invoices and credit notes posted", "kind")
+		s.anomalies = d.Metrics.Gauge(ModuleID, "ledger_anomalies", "Anomalies found by the last integrity check", "tenant")
+	}
+	return s
+}
+
+func (s *service) now() time.Time { return s.d.Clock.Now() }
+
+func (s *service) today() Date { return DateOf(s.now()) }
+
+func actorName(ctx context.Context) string {
+	a := audit.ActorFrom(ctx)
+	return a.String()
+}
+
+// tx runs fn in the tenant transaction (joining one carried by ctx) and passes a ctx that carries the tx,
+// so nested service calls join it too. The outermost books call bumps the report epoch again after COMMIT when
+// the transaction posted: the bump inside postTx happens before commit, and a report computed in between (old
+// data, new epoch) would otherwise stay cached for report_cache_ttl_seconds.
+func (s *service) tx(ctx context.Context, tid uuid.UUID, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	if _, nested := ctx.Value(postMarkKey{}).(*postMark); nested {
+		return s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error { return fn(withTx(ctx, tx), tx) })
+	}
+	mark := &postMark{}
+	ctx = context.WithValue(ctx, postMarkKey{}, mark)
+	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error { return fn(withTx(ctx, tx), tx) })
+	if err == nil && mark.posted.Load() {
+		s.bumpReportEpoch(context.WithoutCancel(ctx), tid)
+	}
+	return err
+}
+
+// postMark records that a books transaction posted an entry (report cache invalidation after commit).
+type postMark struct{ posted atomic.Bool }
+
+type postMarkKey struct{}
+
+// markPosted notes a posting on the books transaction carried by ctx.
+func markPosted(ctx context.Context) {
+	if m, ok := ctx.Value(postMarkKey{}).(*postMark); ok {
+		m.posted.Store(true)
+	}
+}
+
+func (s *service) readTx(ctx context.Context, tid uuid.UUID, fn func(ctx context.Context, tx pgx.Tx) error) error {
+	return s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error { return fn(withTx(ctx, tx), tx) })
+}
+
+func (s *service) publish(ctx context.Context, tx pgx.Tx, tid uuid.UUID, typ, subject string, data any) error {
+	e, err := events.New(tid, typ, subject, data)
+	if err != nil {
+		return err
+	}
+	return s.d.Bus.PublishTx(ctx, tx, e)
+}
+
+func (s *service) audit(ctx context.Context, tx pgx.Tx, action, resource, id string, before, after any) error {
+	if s.d.Audit == nil {
+		return nil
+	}
+	return s.d.Audit.Record(ctx, tx, audit.Entry{Action: action, Resource: resource, ResourceID: id, Before: before, After: after})
+}
+
+// bumpReportEpoch invalidates cached reports of a tenant (best effort; the TTL bounds staleness).
+func (s *service) bumpReportEpoch(ctx context.Context, tid uuid.UUID) {
+	if s.d.Cache == nil {
+		return
+	}
+	_, _ = s.d.Cache.Incr(ctx, reportCacheEpochKey+tid.String(), 30*24*time.Hour)
+}
+
+func (s *service) reportEpoch(ctx context.Context, tid uuid.UUID) string {
+	if s.d.Cache == nil {
+		return "0"
+	}
+	b, ok, err := s.d.Cache.Get(ctx, reportCacheEpochKey+tid.String())
+	if err != nil || !ok {
+		return "0"
+	}
+	return string(b)
+}
+
+// cached memoises a report computation per tenant/epoch for report_cache_ttl_seconds.
+func cached[T any](ctx context.Context, s *service, tid uuid.UUID, ttl time.Duration, key string, fn func() (T, error)) (T, error) {
+	if s.d.Cache == nil || ttl <= 0 {
+		return fn()
+	}
+	k := "books:report:" + tid.String() + ":" + s.reportEpoch(ctx, tid) + ":" + key
+	if b, ok, err := s.d.Cache.Get(ctx, k); err == nil && ok {
+		var v T
+		if json.Unmarshal(b, &v) == nil {
+			return v, nil
+		}
+	}
+	v, err := fn()
+	if err != nil {
+		return v, err
+	}
+	if b, err := json.Marshal(v); err == nil {
+		_ = s.d.Cache.Set(ctx, k, b, ttl)
+	}
+	return v, nil
+}
+
+// --- provisioning --------------------------------------------------------------------------------------------
+
+// company returns the company to work in (companyID zero = default), provisioning the default company,
+// chart of accounts, taxes, journals and the current fiscal year when missing (setting auto_provision_chart).
+func (s *service) company(ctx context.Context, tx pgx.Tx, tid, companyID uuid.UUID) (Company, error) {
+	if companyID != uuid.Nil {
+		return companyByID(ctx, tx, companyID)
+	}
+	c, err := defaultCompany(ctx, tx)
+	if err == nil {
+		return c, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return c, err
+	}
+	st, err := s.settings(ctx, tid)
+	if err != nil {
+		return c, err
+	}
+	if !st.AutoProvisionChart {
+		return c, apperr.Unprocessable("books_not_provisioned",
+			"books are not set up for this workspace (run action books.provision_chart_of_accounts)")
+	}
+	return s.provision(ctx, tx, tid, uuid.Nil, "Main company", st)
+}
+
+// provision creates (idempotently) a company and its BD chart of accounts, taxes, journals and current fiscal
+// year periods. A concurrent provisioning of the default company is absorbed by ON CONFLICT.
+func (s *service) provision(ctx context.Context, tx pgx.Tx, tid, companyID uuid.UUID, name string, st Settings) (Company, error) {
+	now := s.now()
+	if companyID == uuid.Nil {
+		companyID = ids.New()
+	}
+	var hasDefault bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM books.companies WHERE is_default)`).Scan(&hasDefault); err != nil {
+		return Company{}, err
+	}
+	c := Company{ID: companyID, Name: name, Country: "BD", BaseCurrency: st.BaseCurrency, FiscalYearStartMonth: st.FiscalYearStartMonth,
+		IsDefault: !hasDefault}
+	if _, err := insertCompany(ctx, tx, tid, c, now); err != nil {
+		return Company{}, err
+	}
+	var err error
+	if c.IsDefault {
+		c, err = defaultCompany(ctx, tx) // the winner of a concurrent race
+	} else {
+		c, err = companyByID(ctx, tx, companyID)
+	}
+	if err != nil {
+		return Company{}, err
+	}
+	if _, err := s.provisionChart(ctx, tx, tid, c); err != nil {
+		return Company{}, err
+	}
+	if err := ensurePeriods(ctx, tx, tid, c, FiscalYear(DateOf(now), c.FiscalYearStartMonth), now); err != nil {
+		return Company{}, err
+	}
+	if err := s.scheduleIntegrity(ctx, tx, tid); err != nil {
+		return Company{}, err
+	}
+	return c, nil
+}
+
+// ProvisionResult counts what provisioning added.
+type ProvisionResult struct {
+	CompanyID uuid.UUID `json:"company_id"`
+	Accounts  int       `json:"accounts_added"`
+	Taxes     int       `json:"taxes_added"`
+	Journals  int       `json:"journals_added"`
+}
+
+// provisionChart adds every missing template account, tax and journal (never changes existing rows).
+func (s *service) provisionChart(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Company) (ProvisionResult, error) {
+	now := s.now()
+	res := ProvisionResult{CompanyID: c.ID}
+	for _, a := range bdChart {
+		tag, err := tx.Exec(ctx, `INSERT INTO books.accounts (id, tenant_id, company_id, code, name, name_bn, type, subtype, parent_id,
+			reconcilable, is_system, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,
+			        (SELECT id FROM books.accounts WHERE company_id=$3 AND code=$9), $10,$11,$12,$12)
+			ON CONFLICT (tenant_id, company_id, code) DO NOTHING`,
+			ids.New(), tid, c.ID, a.Code, a.Name, a.NameBn, a.Type, a.Subtype, a.Parent, a.Reconcilable, a.System, now)
+		if err != nil {
+			return res, fmt.Errorf("provision account %s: %w", a.Code, err)
+		}
+		res.Accounts += int(tag.RowsAffected())
+	}
+	for _, t := range bdTaxes {
+		tag, err := tx.Exec(ctx, `INSERT INTO books.taxes (id, tenant_id, company_id, code, name, name_bn, rate_bps, scope, account_id,
+			mushak_code, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT id FROM books.accounts WHERE company_id=$3 AND code=$9),$10,$11,$11)
+			ON CONFLICT (tenant_id, company_id, code) DO NOTHING`,
+			ids.New(), tid, c.ID, t.Code, t.Name, t.NameBn, t.RateBps, t.Scope, t.Account, t.Mushak, now)
+		if err != nil {
+			return res, fmt.Errorf("provision tax %s: %w", t.Code, err)
+		}
+		res.Taxes += int(tag.RowsAffected())
+	}
+	for _, j := range bdJournals {
+		tag, err := tx.Exec(ctx, `INSERT INTO books.journals (id, tenant_id, company_id, code, name, type, default_account_id, created_at, updated_at)
+			VALUES ($1,$2,$3,$4,$5,$6,(SELECT id FROM books.accounts WHERE company_id=$3 AND code=$7),$8,$8)
+			ON CONFLICT (tenant_id, company_id, code) DO NOTHING`,
+			ids.New(), tid, c.ID, j.Code, j.Name, j.Type, j.Account, now)
+		if err != nil {
+			return res, fmt.Errorf("provision journal %s: %w", j.Code, err)
+		}
+		res.Journals += int(tag.RowsAffected())
+	}
+	s.provisioned.Store(tid, struct{}{})
+	return res, nil
+}
+
+// scheduleIntegrity enqueues tonight's integrity check for the tenant (one job per tenant and day).
+func (s *service) scheduleIntegrity(ctx context.Context, tx pgx.Tx, tid uuid.UUID) error {
+	if s.d.Jobs == nil {
+		return nil
+	}
+	st, err := s.settings(ctx, tid)
+	if err != nil {
+		return err
+	}
+	at := nextRunAt(s.now(), st.IntegrityCheckHour)
+	_, err = s.d.Jobs.EnqueueTx(ctx, tx, jobs.Job{Kind: JobIntegrityDaily, TenantID: &tid,
+		UniqueKey: "books.integrity:" + tid.String() + ":" + clock.DhakaDate(at), RunAt: at,
+		Payload: jobs.MustJSON(map[string]any{"scheduled_for": at})})
+	return err
+}
+
+// nextRunAt returns the next Asia/Dhaka hour:00 strictly after now.
+func nextRunAt(now time.Time, hour int) time.Time {
+	d := now.In(clock.Dhaka)
+	at := time.Date(d.Year(), d.Month(), d.Day(), hour, 0, 0, 0, clock.Dhaka)
+	if !at.After(now) {
+		at = at.AddDate(0, 0, 1)
+	}
+	return at.UTC()
+}
+
+// accountsFor resolves account codes of the company, failing with account_missing for unknown/archived ones.
+func accountsFor(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, codes ...string) (map[string]Account, error) {
+	m, err := accountsByCodes(ctx, tx, companyID, codes)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range codes {
+		a, ok := m[c]
+		if !ok {
+			return nil, ErrAccountMissing.WithMessage("account %s does not exist", c)
+		}
+		if a.ArchivedAt != nil {
+			return nil, ErrAccountMissing.WithMessage("account %s (%s) is archived", a.Code, a.Name)
+		}
+	}
+	return m, nil
+}
+
+func ptr[T any](v T) *T { return &v }
+
+func itoa(n int64) string { return strconv.FormatInt(n, 10) }

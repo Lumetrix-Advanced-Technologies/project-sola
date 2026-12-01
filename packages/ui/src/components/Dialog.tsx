@@ -1,0 +1,243 @@
+import { useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from 'react'
+import { TriangleAlert, X } from 'lucide-react'
+import { cn } from '../lib/cn'
+import { Button, IconButton } from './Button'
+import { Field, Input } from './form'
+
+/**
+ * Modal built on the native <dialog> element: top layer, focus trapping, Esc and inert background
+ * come from the platform. Mounted only while open.
+ */
+export function useModal(open: boolean, onClose: () => void) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const requestClose = useEffectEvent(() => onClose())
+  useEffect(() => {
+    const d = ref.current
+    if (!open || !d) return
+    if (typeof d.showModal === 'function') {
+      if (!d.open) d.showModal()
+    } else {
+      d.setAttribute('open', '') // jsdom / very old browsers
+    }
+    const onCancel = (e: Event) => {
+      e.preventDefault()
+      requestClose()
+    }
+    d.addEventListener('cancel', onCancel)
+    return () => {
+      d.removeEventListener('cancel', onCancel)
+      if (typeof d.close === 'function' && d.open) d.close()
+    }
+  }, [open])
+  return ref
+}
+
+const DIALOG_SIZE = { sm: 'w-[min(420px,calc(100vw-32px))]', md: 'w-[min(560px,calc(100vw-32px))]', lg: 'w-[min(720px,calc(100vw-32px))]', xl: 'w-[min(960px,calc(100vw-32px))]' }
+
+export interface DialogProps {
+  open: boolean
+  onClose: () => void
+  title: ReactNode
+  description?: ReactNode
+  children?: ReactNode
+  footer?: ReactNode
+  size?: keyof typeof DIALOG_SIZE
+  /** Close when the backdrop is clicked. Default true. */
+  dismissible?: boolean
+  className?: string
+}
+
+export function Dialog({ open, onClose, title, description, children, footer, size = 'md', dismissible = true, className }: DialogProps) {
+  const ref = useModal(open, onClose)
+  const titleId = useId()
+  const descId = useId()
+  if (!open) return null
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      aria-describedby={description ? descId : undefined}
+      onMouseDown={(e) => {
+        if (dismissible && e.target === e.currentTarget) onClose()
+      }}
+      className={cn(
+        'sola-dialog m-auto max-h-[calc(100dvh-48px)] max-w-none overflow-hidden rounded-xl border border-line bg-surface p-0 text-fg shadow-dialog',
+        DIALOG_SIZE[size],
+        className,
+      )}
+    >
+      <div className="flex max-h-[calc(100dvh-48px)] flex-col">
+        <div className="flex items-start justify-between gap-4 px-6 pb-2 pt-5">
+          <div className="min-w-0">
+            <h2 id={titleId} className="font-display text-lg font-semibold text-fg">
+              {title}
+            </h2>
+            {description ? (
+              <p id={descId} className="mt-1 text-sm text-fg-muted">
+                {description}
+              </p>
+            ) : null}
+          </div>
+          <IconButton aria-label="Close" size="sm" onClick={onClose} className="-mr-2 -mt-1">
+            <X />
+          </IconButton>
+        </div>
+        {children ? <div className="sola-scroll min-h-0 flex-1 overflow-y-auto px-6 py-3">{children}</div> : null}
+        {footer ? <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-surface-2/50 px-6 py-3.5">{footer}</div> : null}
+      </div>
+    </dialog>
+  )
+}
+
+export interface DrawerProps extends Omit<DialogProps, 'size'> {
+  side?: 'right' | 'left'
+  width?: number
+}
+
+/** Side sheet for detail views and mobile navigation. */
+export function Drawer({ open, onClose, title, description, children, footer, side = 'right', width = 480, dismissible = true, className }: DrawerProps) {
+  const ref = useModal(open, onClose)
+  const titleId = useId()
+  if (!open) return null
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby={titleId}
+      onMouseDown={(e) => {
+        if (dismissible && e.target === e.currentTarget) onClose()
+      }}
+      style={{ width: `min(${width}px, 100vw)` }}
+      className={cn(
+        'm-0 h-dvh max-h-none max-w-none border-line bg-surface p-0 text-fg shadow-dialog',
+        side === 'right' ? 'sola-drawer-right ml-auto border-l' : 'sola-drawer-left mr-auto border-r',
+        className,
+      )}
+    >
+      <div className="flex h-full flex-col">
+        <div className="flex items-start justify-between gap-4 border-b border-line px-5 py-4">
+          <div className="min-w-0">
+            <h2 id={titleId} className="font-display text-md font-semibold text-fg">
+              {title}
+            </h2>
+            {description ? <p className="mt-0.5 text-sm text-fg-muted">{description}</p> : null}
+          </div>
+          <IconButton aria-label="Close" size="sm" onClick={onClose} className="-mr-1.5">
+            <X />
+          </IconButton>
+        </div>
+        <div className="sola-scroll min-h-0 flex-1 overflow-y-auto">{children}</div>
+        {footer ? <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-3">{footer}</div> : null}
+      </div>
+    </dialog>
+  )
+}
+
+export interface ConfirmDialogProps {
+  open: boolean
+  onClose: () => void
+  title: ReactNode
+  description?: ReactNode
+  /** Extra body content (e.g. a diff preview). */
+  children?: ReactNode
+  confirmLabel?: string
+  cancelLabel?: string
+  tone?: 'default' | 'danger'
+  /**
+   * Typed confirmation for dangerous actions: the confirm button stays disabled until the
+   * user types this exact text (e.g. the module id or tenant slug).
+   */
+  requireText?: string
+  /** Default "sm"; use "md"/"lg" when the body carries a diff or a table. */
+  size?: DialogProps['size']
+  onConfirm: () => void | Promise<void>
+}
+
+/**
+ * Confirmation step for consequential actions. With `requireText` it becomes a typed confirmation
+ * (GitHub-style) for dangerous operations. Rejections from onConfirm are shown inline and keep it open.
+ */
+export function ConfirmDialog(props: ConfirmDialogProps) {
+  // Mounted only while open so the typed text, pending and error state reset each time.
+  return props.open ? <ConfirmDialogBody {...props} /> : null
+}
+
+function ConfirmDialogBody({
+  onClose,
+  title,
+  description,
+  children,
+  confirmLabel = 'Confirm',
+  cancelLabel = 'Cancel',
+  tone = 'default',
+  requireText,
+  size = 'sm',
+  onConfirm,
+}: ConfirmDialogProps) {
+  const [typed, setTyped] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const matches = !requireText || typed === requireText
+  async function confirm() {
+    if (!matches || pending) return
+    setPending(true)
+    setError(null)
+    try {
+      await onConfirm()
+      onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setPending(false)
+    }
+  }
+  return (
+    <Dialog
+      open
+      onClose={() => !pending && onClose()}
+      title={
+        <span className="flex items-center gap-2">
+          {tone === 'danger' ? <TriangleAlert className="size-5 text-down" aria-hidden="true" /> : null}
+          {title}
+        </span>
+      }
+      description={description}
+      size={size}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={pending}>
+            {cancelLabel}
+          </Button>
+          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={confirm} loading={pending} disabled={!matches}>
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void confirm()
+        }}
+        className="flex flex-col gap-4 pb-2"
+      >
+        {children}
+        {requireText ? (
+          <Field
+            label={
+              <>
+                Type <code className="rounded-xs bg-fg/6 px-1 py-0.5 font-mono text-xs">{requireText}</code> to confirm
+              </>
+            }
+          >
+            <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus autoComplete="off" spellCheck={false} />
+          </Field>
+        ) : null}
+        {error ? (
+          <p role="alert" className="rounded-md bg-down/10 px-3 py-2 text-sm text-down">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </Dialog>
+  )
+}

@@ -1,0 +1,247 @@
+package identity
+
+import (
+	"net/mail"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/rbac"
+)
+
+// Permissions declared by identity (role grants follow rbac naming rules:
+// *.read → every role; identity.owner.* → owner only).
+const (
+	PermUserRead      = "identity.user.read"
+	PermUserInvite    = "identity.user.invite"
+	PermUserManage    = "identity.user.manage"
+	PermAPIKeyRead    = "identity.api_key.read"
+	PermAPIKeyManage  = "identity.api_key.manage"
+	PermCompanyRead   = "identity.company.read"
+	PermCompanyManage = "identity.company.manage"
+	PermRoleRead      = "identity.role.read"
+	PermOwnerManage   = "identity.owner.manage"
+)
+
+// Event types published by identity.
+const (
+	EventTenantCreated     = "identity.tenant.created"
+	EventUserCreated       = "identity.user.created"
+	EventMembershipCreated = "identity.membership.created"
+	EventMembershipUpdated = "identity.membership.updated"
+	EventAPIKeyCreated     = "identity.api_key.created"
+	EventAPIKeyRevoked     = "identity.api_key.revoked"
+)
+
+// Flag keys.
+const (
+	FlagAPIKeys = "identity.api_keys"
+)
+
+// Settings is the decoded identity settings object.
+type Settings struct {
+	AllowSelfSignup   bool `json:"allow_self_signup"`
+	SessionTTLHours   int  `json:"session_ttl_hours"`
+	PasswordMinLength int  `json:"password_min_length"`
+}
+
+// userRow is identity.users (never serialised: it holds the hash).
+type userRow struct {
+	ID              uuid.UUID
+	Email           string
+	Name            string
+	PasswordHash    string
+	IsPlatformAdmin bool
+	CreatedAt       time.Time
+	LastLoginAt     *time.Time
+	DisabledAt      *time.Time
+}
+
+// UserView is a user as returned by the API.
+type UserView struct {
+	ID              uuid.UUID  `json:"id"`
+	Email           string     `json:"email"`
+	Name            string     `json:"name"`
+	IsPlatformAdmin bool       `json:"is_platform_admin"`
+	CreatedAt       time.Time  `json:"created_at"`
+	LastLoginAt     *time.Time `json:"last_login_at"`
+}
+
+func (u userRow) view() UserView {
+	return UserView{ID: u.ID, Email: u.Email, Name: u.Name, IsPlatformAdmin: u.IsPlatformAdmin, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt}
+}
+
+// tenantMembership is a membership joined with its tenant.
+type tenantMembership struct {
+	TenantID     uuid.UUID
+	Slug         string
+	Name         string
+	TenantStatus string
+	Roles        []string
+	CreatedAt    time.Time
+	DisabledAt   *time.Time
+}
+
+func (m tenantMembership) usable() bool { return m.TenantStatus == "active" && m.DisabledAt == nil }
+
+// TenantView is a workspace the caller can switch to.
+type TenantView struct {
+	ID    uuid.UUID `json:"id"`
+	Slug  string    `json:"slug"`
+	Name  string    `json:"name"`
+	Roles []string  `json:"roles"`
+}
+
+// Session is the login / signup / switch-tenant response.
+type Session struct {
+	AccessToken string       `json:"access_token"`
+	TokenType   string       `json:"token_type"`
+	ExpiresAt   time.Time    `json:"expires_at"`
+	User        UserView     `json:"user"`
+	Tenant      *TenantView  `json:"tenant"`
+	Roles       []string     `json:"roles"`
+	Tenants     []TenantView `json:"tenants"`
+}
+
+// Member is a workspace member (GET /v1/identity/users).
+type Member struct {
+	UserID      uuid.UUID  `json:"user_id"`
+	Email       string     `json:"email"`
+	Name        string     `json:"name"`
+	Roles       []string   `json:"roles"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastLoginAt *time.Time `json:"last_login_at"`
+	DisabledAt  *time.Time `json:"disabled_at"`
+}
+
+// Company is the legal entity of a workspace.
+type Company struct {
+	ID                   *uuid.UUID        `json:"id"` // null until the company is saved
+	TenantID             uuid.UUID         `json:"tenant_id"`
+	Name                 string            `json:"name"`
+	LegalName            string            `json:"legal_name"`
+	Country              string            `json:"country"`
+	Currency             string            `json:"currency"`
+	BINVATRegNo          string            `json:"bin_vat_reg_no"`
+	Address              contracts.Address `json:"address"`
+	FiscalYearStartMonth int               `json:"fiscal_year_start_month"`
+	Timezone             string            `json:"timezone"`
+	CreatedAt            *time.Time        `json:"created_at"`
+	UpdatedAt            *time.Time        `json:"updated_at"`
+}
+
+// CompanyPatch is PATCH /v1/identity/company (absent fields are unchanged).
+type CompanyPatch struct {
+	Name                 *string            `json:"name"`
+	LegalName            *string            `json:"legal_name"`
+	Country              *string            `json:"country"`
+	Currency             *string            `json:"currency"`
+	BINVATRegNo          *string            `json:"bin_vat_reg_no"`
+	Address              *contracts.Address `json:"address"`
+	FiscalYearStartMonth *int               `json:"fiscal_year_start_month"`
+	Timezone             *string            `json:"timezone"`
+}
+
+func (p CompanyPatch) apply(c *Company) error {
+	var fes []apperr.FieldError
+	if p.Name != nil {
+		c.Name = strings.TrimSpace(*p.Name)
+		if c.Name == "" || len(c.Name) > 200 {
+			fes = append(fes, apperr.Field("name", "invalid", "name is required (max 200 chars)"))
+		}
+	}
+	if p.LegalName != nil {
+		c.LegalName = strings.TrimSpace(*p.LegalName)
+	}
+	if p.Country != nil {
+		c.Country = strings.ToUpper(strings.TrimSpace(*p.Country))
+		if len(c.Country) != 2 {
+			fes = append(fes, apperr.Field("country", "invalid", "ISO 3166-1 alpha-2 code, e.g. BD"))
+		}
+	}
+	if p.Currency != nil {
+		c.Currency = strings.ToUpper(strings.TrimSpace(*p.Currency))
+		if len(c.Currency) != 3 {
+			fes = append(fes, apperr.Field("currency", "invalid", "ISO 4217 code, e.g. BDT"))
+		}
+	}
+	if p.BINVATRegNo != nil {
+		c.BINVATRegNo = strings.TrimSpace(*p.BINVATRegNo)
+	}
+	if p.Address != nil {
+		c.Address = *p.Address
+	}
+	if p.FiscalYearStartMonth != nil {
+		c.FiscalYearStartMonth = *p.FiscalYearStartMonth
+		if c.FiscalYearStartMonth < 1 || c.FiscalYearStartMonth > 12 {
+			fes = append(fes, apperr.Field("fiscal_year_start_month", "out_of_range", "1..12"))
+		}
+	}
+	if p.Timezone != nil {
+		c.Timezone = strings.TrimSpace(*p.Timezone)
+		if _, err := time.LoadLocation(c.Timezone); err != nil || c.Timezone == "" {
+			fes = append(fes, apperr.Field("timezone", "invalid", "IANA time zone, e.g. Asia/Dhaka"))
+		}
+	}
+	if len(fes) > 0 {
+		return apperr.Invalid("invalid company", fes...)
+	}
+	return nil
+}
+
+// APIKeyView is an API key without its secret.
+type APIKeyView struct {
+	ID         uuid.UUID  `json:"id"`
+	Name       string     `json:"name"`
+	Prefix     string     `json:"prefix"`
+	Roles      []string   `json:"roles"`
+	CreatedBy  *uuid.UUID `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastUsedAt *time.Time `json:"last_used_at"`
+	RevokedAt  *time.Time `json:"revoked_at"`
+}
+
+// RoleView is GET /v1/identity/roles.
+type RoleView struct {
+	Role        string   `json:"role"`
+	Description string   `json:"description"`
+	Permissions []string `json:"permissions"`
+}
+
+// normEmail lowercases and trims an email address.
+func normEmail(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+func validEmail(s string) bool {
+	if len(s) < 3 || len(s) > 254 || strings.ContainsAny(s, " <>") {
+		return false
+	}
+	a, err := mail.ParseAddress(s)
+	return err == nil && a.Address == s && strings.Contains(s[strings.LastIndexByte(s, '@')+1:], ".")
+}
+
+// validateRoles checks roles are known, non-empty and de-duplicated.
+func validateRoles(field string, roles []string) ([]string, error) {
+	if len(roles) == 0 {
+		return nil, apperr.Invalid("roles required", apperr.Field(field, "required", "at least one role"))
+	}
+	out := make([]string, 0, len(roles))
+	for _, r := range roles {
+		r = strings.ToLower(strings.TrimSpace(r))
+		if !rbac.ValidRole(r) {
+			return nil, apperr.Invalid("unknown role", apperr.Field(field, "invalid_role", "unknown role "+r))
+		}
+		if !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// invalidCredentials is the single answer for unknown email / wrong password
+// (no account enumeration).
+func invalidCredentials() error { return apperr.Unauthorized("invalid email or password") }

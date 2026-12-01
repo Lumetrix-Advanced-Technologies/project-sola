@@ -1,0 +1,49 @@
+import { KeyRound, Landmark, Users } from 'lucide-react'
+import { identity, identityKeys } from '@sola/sdk'
+import { useSolaQuery } from '@sola/sdk/react'
+import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill } from '@sola/ui'
+
+const AREAS = [
+  { icon: Users, title: 'Team', text: 'Invite people and choose what each role can do.' },
+  { icon: KeyRound, title: 'API keys', text: 'Keys for couriers, your website and other tools. Each key is shown once.' },
+  { icon: Landmark, title: 'Companies', text: 'Legal entities with their own VAT and trade licence numbers.' },
+]
+
+/** Workspace settings (identity module). Lazy-loaded; the full screens land with the identity UI. */
+export function Component() {
+  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }))
+  return (
+    <PageContainer width="narrow">
+      <PageHeader title="Workspace settings" description="Your business details, the people who can sign in, and keys for connected tools." />
+      <Card className="mb-6">
+        <CardHeader title="Business" />
+        <CardBody>
+          {me.isPending ? (
+            <Skeleton className="h-16 w-full" />
+          ) : (
+            <KeyValue
+              items={[
+                { label: 'Name', value: me.data?.tenant?.name },
+                { label: 'Workspace id', value: me.data?.tenant?.slug, mono: true, copy: me.data?.tenant?.slug },
+                { label: 'Country', value: me.data?.tenant?.country },
+                { label: 'Plan', value: me.data?.tenant?.plan },
+              ]}
+            />
+          )}
+        </CardBody>
+      </Card>
+      <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
+        {AREAS.map(({ icon: Icon, title, text }) => (
+          <li key={title} className="flex items-start gap-4 px-5 py-4">
+            <Icon className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium text-fg">{title}</p>
+              <p className="text-sm text-fg-muted">{text}</p>
+            </div>
+            <StatusPill status="neutral" label="Coming online" />
+          </li>
+        ))}
+      </ul>
+    </PageContainer>
+  )
+}

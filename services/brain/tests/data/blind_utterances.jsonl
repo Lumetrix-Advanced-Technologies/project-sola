@@ -1,0 +1,41 @@
+{"id": "bl-001", "lang": "bn", "text": "ভাই এটার দাম কত রাখবেন?", "intent": "price_inquiry"}
+{"id": "bl-002", "lang": "bn", "text": "নীল কালারটা স্টকে আছে?", "intent": "availability", "entities": {"color": "blue"}}
+{"id": "bl-003", "lang": "bn", "text": "আমি দুইটা নিতে চাই", "intent": "order_intent", "entities": {"quantity": 2}}
+{"id": "bl-004", "lang": "bn", "text": "আমার নাম্বার ০১৮১৯-২৩৪৫৬৭", "intent": "provide_phone", "entities": {"phone": "+8801819234567"}}
+{"id": "bl-005", "lang": "bn", "text": "বাসা: ১২/৩ শান্তিনগর, ঢাকা", "intent": "provide_address", "entities": {"district": "Dhaka"}}
+{"id": "bl-006", "lang": "bn", "text": "অর্ডারটা বাতিল করে দিন প্লিজ", "intent": "cancel_order"}
+{"id": "bl-007", "lang": "bn", "text": "আমার পার্সেল এখনো আসেনি, কবে পাবো?", "intent": "order_status"}
+{"id": "bl-008", "lang": "bn", "text": "কাপড়ের মান খুবই খারাপ, টাকা ফেরত চাই", "intent": "complaint"}
+{"id": "bl-009", "lang": "bn", "text": "কারো সাথে সরাসরি কথা বলতে চাই", "intent": "human_handoff"}
+{"id": "bl-010", "lang": "bn", "text": "জি, সব ঠিক আছে, পাঠিয়ে দিন", "intent": "confirm_order", "context": {"awaiting": "confirmation"}}
+{"id": "bl-011", "lang": "bn", "text": "এই শার্টের কাপড় কি কটন?", "intent": "product_inquiry"}
+{"id": "bl-012", "lang": "bn", "text": "শুভ সন্ধ্যা আপু", "intent": "greeting"}
+{"id": "bl-013", "lang": "bn", "text": "ধন্যবাদ, ভালো থাকবেন", "intent": "smalltalk"}
+{"id": "bl-014", "lang": "en", "text": "What's the price of the black hoodie?", "intent": "price_inquiry", "entities": {"color": "black"}}
+{"id": "bl-015", "lang": "en", "text": "Do you have this in XL?", "intent": "availability", "entities": {"size": "XL"}}
+{"id": "bl-016", "lang": "en", "text": "I'd like to order 2 of the red ones", "intent": "order_intent", "entities": {"quantity": 2, "color": "red"}}
+{"id": "bl-017", "lang": "en", "text": "My number is +880 1712-345678", "intent": "provide_phone", "entities": {"phone": "+8801712345678"}}
+{"id": "bl-018", "lang": "en", "text": "Deliver to House 5, Road 3, Dhanmondi, Dhaka", "intent": "provide_address", "entities": {"district": "Dhaka"}}
+{"id": "bl-019", "lang": "en", "text": "Please cancel my order", "intent": "cancel_order"}
+{"id": "bl-020", "lang": "en", "text": "Any update on my order? It's been 5 days", "intent": "order_status"}
+{"id": "bl-021", "lang": "en", "text": "The product I received is torn", "intent": "complaint"}
+{"id": "bl-022", "lang": "en", "text": "Can I speak to a real person?", "intent": "human_handoff"}
+{"id": "bl-023", "lang": "en", "text": "Yes, that's correct", "intent": "confirm_order", "context": {"awaiting": "confirmation"}}
+{"id": "bl-024", "lang": "en", "text": "What material is this bag made of?", "intent": "product_inquiry"}
+{"id": "bl-025", "lang": "en", "text": "Good morning!", "intent": "greeting"}
+{"id": "bl-026", "lang": "en", "text": "Thank you so much, you're very helpful", "intent": "smalltalk"}
+{"id": "bl-027", "lang": "banglish", "text": "apu eta koto porbe delivery soho?", "intent": "price_inquiry"}
+{"id": "bl-028", "lang": "banglish", "text": "ei design ta ki ekhono stock e ache?", "intent": "availability"}
+{"id": "bl-029", "lang": "banglish", "text": "duita M size er dress nibo", "intent": "order_intent", "entities": {"quantity": 2, "size": "M"}}
+{"id": "bl-030", "lang": "banglish", "text": "number: 01912345678", "intent": "provide_phone", "entities": {"phone": "+8801912345678"}}
+{"id": "bl-031", "lang": "banglish", "text": "thikana: vill- Char Kukri, thana- Daulatkhan, Bhola", "intent": "provide_address", "entities": {"district": "Bhola"}}
+{"id": "bl-032", "lang": "banglish", "text": "order ta cancel kore den vai", "intent": "cancel_order"}
+{"id": "bl-033", "lang": "banglish", "text": "vai amar parcel ta kobe pabo?", "intent": "order_status"}
+{"id": "bl-034", "lang": "banglish", "text": "eta to fake product, taka ferot den", "intent": "complaint"}
+{"id": "bl-035", "lang": "banglish", "text": "admin er sathe kotha bolte chai", "intent": "human_handoff"}
+{"id": "bl-036", "lang": "banglish", "text": "hae vai confirm", "intent": "confirm_order"}
+{"id": "bl-037", "lang": "banglish", "text": "kapor ta ki cotton naki polyester?", "intent": "product_inquiry"}
+{"id": "bl-038", "lang": "banglish", "text": "assalamualaikum apu", "intent": "greeting"}
+{"id": "bl-039", "lang": "mixed", "text": "এই কুর্তিটা কত taka?", "intent": "price_inquiry"}
+{"id": "bl-040", "lang": "mixed", "text": "delivery charge কত Chittagong e?", "intent": "price_inquiry", "entities": {"district": "Chattogram"}}
+{"id": "bl-041", "lang": "en", "text": "???", "intent": "unknown"}

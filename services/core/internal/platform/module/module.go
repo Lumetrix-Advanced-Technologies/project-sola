@@ -1,0 +1,180 @@
+// Package module defines the module system (contract §4): the Manifest every
+// module declares, the Module interface, the optional capability interfaces
+// discovered by type assertion, the Registry (topological DependsOn order)
+// and Deps, the platform services handed to Init.
+//
+// A module lives in internal/modules/<id>/ and exposes `func New() module.Module`.
+// It is registered exactly once in internal/modules/all/all.go.
+//
+// Why Deps lives here: Deps references db, events, jobs, settings, flags,
+// audit, ports, integrations, cache, clock, config and telemetry. None of
+// those packages import `module`, so placing Deps here (next to Module.Init,
+// which takes it) cannot create an import cycle. httpx, app and testkit
+// import `module`; `module` never imports them.
+package module
+
+import (
+	"context"
+	"encoding/json"
+	"io/fs"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/platform/audit"
+	"github.com/patihash/sola/core/internal/platform/events"
+)
+
+// Tiers.
+const (
+	TierPlatform  = "platform"  // identity, ops — always on, exempt from tenant enablement
+	TierCore      = "core"      // books, stock, crm, sales
+	TierSuite     = "suite"     // closer, checkout, shield, live, pulse
+	TierExtension = "extension" // try, play
+)
+
+// Action scopes.
+const (
+	ScopeTenant = "tenant" // ActionCall.TenantID is required
+	ScopeGlobal = "global" // ActionCall.TenantID is nil
+)
+
+// Health statuses.
+const (
+	HealthOK       = "ok"
+	HealthDegraded = "degraded"
+	HealthDown     = "down"
+)
+
+// Permission is an RBAC permission a module checks with httpx.Require.
+// Keys are "<module>.<entity>.<verb>" (e.g. "books.journal.post"). Verbs
+// ending in "read"/"list"/"view" are granted to the viewer role.
+type Permission struct {
+	Key         string `json:"key"`
+	Description string `json:"description"`
+}
+
+// SettingsSpec is a module's runtime-tunable settings contract. Schema is a
+// JSON Schema (draft 2020-12) for the whole settings object; Defaults must
+// satisfy it. Ops edits settings globally or per tenant; every write is
+// validated against Schema.
+type SettingsSpec struct {
+	Schema   map[string]any `json:"schema"`
+	Defaults map[string]any `json:"defaults"`
+}
+
+// FlagSpec declares a feature flag "<module>.<name>".
+type FlagSpec struct {
+	Key         string `json:"key"`
+	Description string `json:"description"`
+	Default     bool   `json:"default"`
+}
+
+// ActionSpec declares an ops-invokable action "<module>.<verb_noun>".
+// InputSchema (JSON Schema, may be nil) is validated before RunAction is
+// called. Dangerous actions require ActionCall.Confirm == true.
+type ActionSpec struct {
+	Key         string         `json:"key"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	InputSchema map[string]any `json:"input_schema,omitempty"`
+	Dangerous   bool           `json:"dangerous"`
+	Scope       string         `json:"scope"` // "tenant" | "global"
+}
+
+// Manifest describes a module (contract §4). Everything an operator may need
+// to tune at runtime must be a setting, flag or action declared here.
+type Manifest struct {
+	ID           string       `json:"id"`      // "books" — lowercase, stable; used in URLs, schemas, events
+	Product      string       `json:"product"` // brand product: "books" | "closer" | ... | "platform"
+	Name         string       `json:"name"`    // display: "sola books"
+	Tagline      string       `json:"tagline"`
+	Color        string       `json:"color"`   // brand hex
+	Version      string       `json:"version"` // semver of the module
+	Tier         string       `json:"tier"`    // platform | core | suite | extension
+	DependsOn    []string     `json:"depends_on"`
+	Permissions  []Permission `json:"permissions"`
+	Settings     SettingsSpec `json:"settings"`
+	Flags        []FlagSpec   `json:"flags"`
+	Actions      []ActionSpec `json:"actions"`
+	Publishes    []string     `json:"publishes"`    // event types this module emits
+	Consumes     []string     `json:"consumes"`     // event types it subscribes to
+	Integrations []string     `json:"integrations"` // e.g. "courier.steadfast"
+	Metrics      []string     `json:"metrics"`      // metric names it exports
+}
+
+// Module is implemented by every module.
+type Module interface {
+	Manifest() Manifest
+	// Migrations returns the module's migration files (NNNN_name.sql) or nil.
+	// Either an fs rooted at the migrations dir, or an embed.FS containing a
+	// "migrations/" directory (the runner descends into it automatically).
+	Migrations() fs.FS
+	// Init wires the module: register jobs, provide ports, build services.
+	// Called once, in topological DependsOn order. Must not block.
+	Init(ctx context.Context, d *Deps) error
+}
+
+// Router is mounted at /v1/{id} (authenticated, tenant-scoped, module guard).
+// The ops module's Router is mounted at /ops/v1 instead (platform admins only).
+type Router interface{ Routes(r chi.Router) }
+
+// PublicRouter is mounted at /public/v1/{id} (no auth; per-IP rate limited).
+type PublicRouter interface{ PublicRoutes(r chi.Router) }
+
+// HookRouter is mounted at /hooks/{id} (provider webhooks; the module
+// verifies signatures itself; per-IP rate limited).
+type HookRouter interface{ Hooks(r chi.Router) }
+
+// Subscriber declares event subscriptions. Each subscription becomes a
+// durable consumer named "<module>__<name>".
+type Subscriber interface {
+	Subscriptions() []events.Subscription
+}
+
+// ActionRunner executes ops-invokable actions declared in Manifest.Actions.
+// The platform validates Input against the action's InputSchema, enforces
+// Confirm for dangerous actions and audits the call before invoking it.
+type ActionRunner interface {
+	RunAction(ctx context.Context, call ActionCall) (any, error)
+}
+
+// HealthChecker reports module health for ops and /readyz details.
+type HealthChecker interface {
+	Health(ctx context.Context) Health
+}
+
+// Starter runs background loops in the worker role. Start must return when
+// ctx is cancelled (it may block until then).
+type Starter interface {
+	Start(ctx context.Context) error
+}
+
+// Seeder inserts idempotent demo data for a tenant (`sola seed`). Seeders run
+// after the identity seed, in topological order.
+type Seeder interface {
+	Seed(ctx context.Context, d *Deps, tenantID uuid.UUID) error
+}
+
+// ActionCall is one invocation of a manifest action.
+type ActionCall struct {
+	Key      string          `json:"key"`
+	TenantID *uuid.UUID      `json:"tenant_id,omitempty"` // required when the action's Scope is "tenant"
+	Input    json.RawMessage `json:"input,omitempty"`
+	Actor    audit.Actor     `json:"actor"`
+	Confirm  bool            `json:"confirm"`
+}
+
+// DecodeInput unmarshals Input into dst (no-op when Input is empty).
+func (c ActionCall) DecodeInput(dst any) error {
+	if len(c.Input) == 0 {
+		return nil
+	}
+	return json.Unmarshal(c.Input, dst)
+}
+
+// Health is a module health report.
+type Health struct {
+	Status  string         `json:"status"` // ok | degraded | down
+	Details map[string]any `json:"details,omitempty"`
+}

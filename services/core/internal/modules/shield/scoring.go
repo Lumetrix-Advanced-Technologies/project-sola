@@ -1,0 +1,233 @@
+package shield
+
+import (
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/platform/money"
+)
+
+// ModelVersion is the binding SRS-2 model version string (fraud-scoring.md).
+const ModelVersion = "srs-2"
+
+// Decision bases (fraud-scoring §5).
+const (
+	BasisScore             = "score"
+	BasisPrepaid           = "prepaid"
+	BasisNewCustomerPolicy = "new_customer_policy"
+	BasisBlacklistRule     = "blacklist_rule"
+)
+
+// DegradedProvider is a courier whose history lookup failed (TELEMETRY_DEGRADED).
+type DegradedProvider struct {
+	Provider string `json:"provider"`
+	Detail   string `json:"detail"`
+}
+
+// ScoreInputs are the SRS-2 inputs of fraud-scoring §5 (already gathered:
+// network aggregates after exclusion/k-threshold/recency, courier counts,
+// merchant-local counts, blacklist, velocity, order features).
+type ScoreInputs struct {
+	DnetW, RnetW float64 // recency-weighted network outcomes (other merchants, k-threshold applied)
+	Dc, Rc       int     // courier telemetry (unweighted)
+	Dl, Rl       int     // merchant-local history (unweighted)
+	B            int     // distinct merchants with verified, unexpired blacklist reports
+	V            int     // network velocity (orders in the window, excluding this one)
+	AmountMinor  int64   // amount due on delivery
+	Currency     string
+	Prepaid      bool
+	Q            float64 // address quality [0, 1]
+	Degraded     []DegradedProvider
+}
+
+// ScoreResult is the pure scoring output (no ids, no I/O).
+type ScoreResult struct {
+	Score         int                `json:"score"`
+	Decision      contracts.Decision `json:"decision"`
+	DecisionBasis string             `json:"decision_basis"`
+	Probability   float64            `json:"probability"`
+	Confidence    float64            `json:"confidence"`
+	Reasons       []contracts.Reason `json:"reasons"`
+	D             float64            `json:"D"`
+	R             float64            `json:"R"`
+	Alpha         float64            `json:"alpha"`
+	Beta          float64            `json:"beta"`
+	Base          float64            `json:"base"`
+	Raw           float64            `json:"raw"`
+	NewCustomer   bool               `json:"new_customer"`
+}
+
+// RecencyWeight is the network recency weight of fraud-scoring §3.1: w = 0.5^(age/half_life).
+// The production computation runs in SQL (shield.net_signals); this mirror documents and tests it.
+func RecencyWeight(ageDays, halfLifeDays float64) float64 {
+	return math.Pow(0.5, math.Max(0, ageDays)/halfLifeDays)
+}
+
+// strictness orders decisions: auto_approve < voice_confirm < advance_fee.
+func strictness(d contracts.Decision) int {
+	switch d {
+	case contracts.DecisionVoiceConfirm:
+		return 1
+	case contracts.DecisionAdvanceFee:
+		return 2
+	}
+	return 0
+}
+
+// roundHalfAway rounds half away from zero (Go math.Round semantics).
+func roundHalfAway(x float64) float64 { return math.Round(x) }
+
+// round6 removes float noise: half away from zero at 6 decimals.
+func round6(x float64) float64 { return math.Round(x*1e6) / 1e6 }
+
+// Score implements SRS-2 exactly as fraud-scoring.md §5 (pure function).
+func Score(in ScoreInputs, cfg Settings) ScoreResult {
+	// 1. evidence
+	D := in.DnetW + float64(in.Dc) + cfg.LocalWeight*float64(in.Dl)
+	R := in.RnetW + float64(in.Rc) + cfg.LocalWeight*float64(in.Rl)
+	// 2. Beta-Binomial posterior mean
+	alpha := cfg.PriorRefusalRate * cfg.PriorStrength
+	beta := (1 - cfg.PriorRefusalRate) * cfg.PriorStrength
+	p := (R + alpha) / (D + R + alpha + beta)
+	base := 100 * p
+	confidence := (D + R) / (D + R + cfg.PriorStrength)
+	isNew := (D + R) < cfg.NewCustomerEvidence
+	res := ScoreResult{Probability: p, Confidence: confidence, D: D, R: R, Alpha: alpha, Beta: beta, Base: base, NewCustomer: isNew}
+
+	// 3. prepaid short-circuit
+	if in.Prepaid {
+		res.Score, res.Decision, res.DecisionBasis = 0, contracts.DecisionAutoApprove, BasisPrepaid
+		res.Reasons = []contracts.Reason{{Code: contracts.ReasonPrepaid, Points: 0, Detail: "fully prepaid"}}
+		return res
+	}
+
+	// 4. reason-coded adjustments, fixed order
+	reasons := []contracts.Reason{}
+	if in.B > 0 {
+		pts := min(cfg.BlacklistPointsCap, cfg.BlacklistPointsPerReport*in.B)
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonBlacklisted, Points: pts,
+			Detail: fmt.Sprintf("verified reports from %d merchant%s", in.B, plural(in.B))})
+	}
+	if in.V > cfg.VelocityFreeOrders {
+		pts := min(cfg.VelocityPointsCap, cfg.VelocityPointsPerOrder*(in.V-cfg.VelocityFreeOrders))
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonVelocity, Points: pts,
+			Detail: fmt.Sprintf("%d orders across the network in %d h (%d free)", in.V, cfg.VelocityWindowHours, cfg.VelocityFreeOrders)})
+	}
+	if isNew && in.AmountMinor > cfg.HighValueThresholdMinor {
+		cur := in.Currency
+		if cur == "" {
+			cur = "BDT"
+		}
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonHighValueNew, Points: cfg.HighValueNewPoints,
+			Detail: fmt.Sprintf("new customer; %s due > %s", money.New(in.AmountMinor, cur).Format(), money.New(cfg.HighValueThresholdMinor, cur).Format())})
+	}
+	if in.Q < cfg.PoorAddressThreshold {
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonPoorAddress, Points: cfg.PoorAddressPoints,
+			Detail: fmt.Sprintf("address quality %.2f < %.2f", in.Q, cfg.PoorAddressThreshold)})
+	}
+	if in.Dl >= cfg.LoyalMinDelivered && in.Rl == 0 {
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonLoyalCustomer, Points: cfg.LoyalPoints,
+			Detail: fmt.Sprintf("%d delivered, 0 refused with you", in.Dl)})
+	}
+	if isNew {
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonNewCustomer, Points: 0,
+			Detail: fmt.Sprintf("D+R = %s < %s", trimFloat(D+R), trimFloat(cfg.NewCustomerEvidence))})
+	}
+	for _, dp := range in.Degraded {
+		reasons = append(reasons, contracts.Reason{Code: contracts.ReasonTelemetryDegraded, Points: 0,
+			Detail: fmt.Sprintf("%s: %s", dp.Provider, dp.Detail)})
+	}
+
+	// 5. score
+	sum := 0
+	for _, r := range reasons {
+		sum += r.Points
+	}
+	raw := base + float64(sum)
+	score := int(roundHalfAway(round6(raw)))
+	score = max(0, min(100, score))
+	res.Raw, res.Score, res.Reasons = raw, score, reasons
+
+	// 6. bands
+	switch {
+	case score < cfg.LowThreshold:
+		res.Decision = contracts.DecisionAutoApprove
+	case score < cfg.HighThreshold:
+		res.Decision = contracts.DecisionVoiceConfirm
+	default:
+		res.Decision = contracts.DecisionAdvanceFee
+	}
+	res.DecisionBasis = BasisScore
+
+	// 7. new-customer policy is a floor
+	if isNew {
+		floor := contracts.DecisionAutoApprove
+		switch cfg.NewCustomerPolicy {
+		case PolicyVoice:
+			floor = contracts.DecisionVoiceConfirm
+		case PolicyAdvance:
+			floor = contracts.DecisionAdvanceFee
+		}
+		if strictness(floor) > strictness(res.Decision) {
+			res.Decision, res.DecisionBasis = floor, BasisNewCustomerPolicy
+		}
+	}
+
+	// 8. blacklist hard rule
+	if in.B >= cfg.BlacklistHardRuleReports && res.Decision != contracts.DecisionAdvanceFee {
+		res.Decision, res.DecisionBasis = contracts.DecisionAdvanceFee, BasisBlacklistRule
+	}
+	return res
+}
+
+// AdvanceFeeMinor computes the advance fee of fraud-scoring §11 in integer
+// arithmetic. deliveryChargeMinor and totalMinor are the order's.
+func AdvanceFeeMinor(cfg Settings, deliveryChargeMinor, totalMinor int64) int64 {
+	step := cfg.AdvanceFeeRoundToMinor
+	if step < 1 {
+		step = 1
+	}
+	var fee int64
+	if cfg.AdvanceFeeMode == FeeModePercent {
+		fee = ceilDiv(max(totalMinor, 0)*cfg.AdvanceFeePercent, 100*step) * step
+	} else {
+		base := deliveryChargeMinor
+		if base <= 0 {
+			base = cfg.DefaultDeliveryChargeMinor
+		}
+		fee = ceilDiv(base, step) * step
+	}
+	if totalMinor > 0 {
+		fee = min(fee, totalMinor)
+	}
+	if cfg.AdvanceFeeCapMinor > 0 {
+		fee = min(fee, cfg.AdvanceFeeCapMinor)
+	}
+	return fee
+}
+
+// ceilDiv is ⌈a/b⌉ for a ≥ 0, b > 0.
+func ceilDiv(a, b int64) int64 {
+	if a <= 0 {
+		return 0
+	}
+	return (a + b - 1) / b
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+func trimFloat(f float64) string {
+	s := fmt.Sprintf("%.4f", f)
+	s = strings.TrimRight(strings.TrimRight(s, "0"), ".")
+	if s == "" || s == "-" {
+		return "0"
+	}
+	return s
+}

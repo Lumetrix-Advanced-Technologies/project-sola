@@ -1,0 +1,8 @@
+@import "@sola/ui/styles.css";
+
+/* Bengali copy reads better a touch larger and looser than Latin at the same size. */
+:root[lang="bn"] body {
+  font-family: var(--font-bengali);
+  font-size: 15px;
+  line-height: 1.6;
+}

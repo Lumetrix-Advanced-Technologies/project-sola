@@ -1,0 +1,447 @@
+package sales
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/qty"
+)
+
+// ModuleID is the sales module id.
+const ModuleID = "sales"
+
+// Permissions (manifest; "sales.read" is granted to the viewer role).
+const (
+	PermRead            = "sales.read"
+	PermOrderManage     = "sales.order.manage"
+	PermOrderTransition = "sales.order.transition"
+	PermReturnManage    = "sales.return.manage"
+)
+
+// Flags.
+const (
+	FlagReturns  = "sales.returns"
+	FlagVouchers = "sales.vouchers"
+)
+
+// Actions.
+const (
+	ActionCancelStale     = "sales.cancel_stale_orders"
+	ActionRecalculate     = "sales.recalculate_order"
+	ActionForceTransition = "sales.force_transition"
+)
+
+// Job kinds.
+const (
+	JobStaleSweep = "sales.stale_sweep" // per tenant, self-rescheduling hourly chain (see jobs.go)
+)
+
+// Event types published by sales (event-catalog §3.5, D-047). Status events
+// are contracts.OrderStatus.EventType() ("sales.order.<status>").
+const (
+	EventOrderCreated         = "sales.order.created"
+	EventOrderAmended         = "sales.order.amended"
+	EventOrderTrackingAttach  = "sales.order.tracking_attached"
+	EventReturnRequested      = "sales.return.requested"
+	EventReturnReceived       = "sales.return.received"
+	EventReturnRefunded       = "sales.return.refunded"
+	EventReturnRejected       = "sales.return.rejected"
+	eventPayloadVersion       = 1
+	maxEventLines             = 100       // event-catalog §3.5: larger orders carry lines_truncated
+	maxEventBytes             = 56 * 1024 // event-catalog §2 rule 8: hard limit 64 KiB (headroom for the envelope)
+	pepperVersion             = 1         // platform has no pepper versioning yet (reported)
+	reservationRefOrderPrefix = "order:"
+)
+
+// Consumed event types.
+const (
+	EvBooksInvoiceIssued    = "books.invoice.issued"
+	EvBooksPaymentRecorded  = "books.payment.recorded"
+	EvShieldAdvancePaid     = "shield.advance_fee.paid"
+	EvShieldAdvanceExpired  = "shield.advance_fee.expired"
+	EvShieldAssessment      = "shield.assessment.completed"
+	EvStockReservationExpir = "stock.reservation.expired"
+	EvCRMContactMerged      = "crm.contact.merged"
+	EvCRMContactArchived    = "crm.contact.archived" // reason "erasure": data-subject request (security.md §6.5)
+	EvOpsModuleEnabled      = "ops.module.enabled"
+	EvOpsModuleDisabled     = "ops.module.disabled"
+)
+
+// Payment methods stored on orders (spec: cod | prepaid | partial).
+const (
+	PayCOD     = "cod"
+	PayPrepaid = "prepaid"
+	PayPartial = "partial"
+)
+
+// Delivery zones.
+const (
+	ZoneInsideDhaka  = "inside_dhaka"
+	ZoneOutsideDhaka = "outside_dhaka"
+)
+
+// Reservation states mirrored on the order.
+const (
+	ResNone      = "none"
+	ResActive    = "active"
+	ResCommitted = "committed"
+	ResReleased  = "released"
+	ResExpired   = "expired"
+	ResAdopted   = "adopted" // an existing reservation (live lock) taken over by the order
+)
+
+// Verification modes (setting verification_mode).
+const (
+	VerifyShield      = "shield"       // wait for shield (auto-approve if no Risk provider is registered)
+	VerifyAutoApprove = "auto_approve" // pending_verification → ready_for_dispatch immediately
+	VerifyManual      = "manual"       // staff verify by hand
+)
+
+// Return states and origins.
+const (
+	ReturnRequested = "requested"
+	ReturnReceived  = "received"
+	ReturnRefunded  = "refunded"
+	ReturnRejected  = "rejected"
+
+	ReturnOriginCustomer = "customer"
+	ReturnOriginCourier  = "courier"
+)
+
+// returnTransitions is the return state machine.
+var returnTransitions = map[string][]string{
+	ReturnRequested: {ReturnReceived, ReturnRejected},
+	ReturnReceived:  {ReturnRefunded},
+	ReturnRefunded:  {},
+	ReturnRejected:  {},
+}
+
+func canReturnTransition(from, to string) bool { return slices.Contains(returnTransitions[from], to) }
+
+// Source links an order to where it was taken (stored as jsonb). It is the
+// contract OrderSource plus campaign_id (pulse attribution).
+type Source struct {
+	ConversationID string     `json:"conversation_id,omitempty"`
+	LiveSessionID  *uuid.UUID `json:"live_session_id,omitempty"`
+	CheckoutLinkID *uuid.UUID `json:"checkout_link_id,omitempty"`
+	AdID           string     `json:"ad_id,omitempty"`
+	CampaignID     string     `json:"campaign_id,omitempty"`
+	PostID         string     `json:"post_id,omitempty"`
+}
+
+func sourceFromContract(s contracts.OrderSource) Source {
+	return Source{ConversationID: s.ConversationID, LiveSessionID: s.LiveSessionID, CheckoutLinkID: s.CheckoutLinkID,
+		AdID: s.AdID, PostID: s.PostID}
+}
+
+func (s Source) contract() contracts.OrderSource {
+	return contracts.OrderSource{ConversationID: s.ConversationID, LiveSessionID: s.LiveSessionID,
+		CheckoutLinkID: s.CheckoutLinkID, AdID: s.AdID, PostID: s.PostID}
+}
+
+// Line is a priced order line (API read model).
+type Line struct {
+	ID                 uuid.UUID         `json:"id"`
+	Position           int               `json:"position"`
+	ProductID          uuid.UUID         `json:"product_id"`
+	ParentProductID    *uuid.UUID        `json:"parent_product_id"` // set when product_id is a variant of a template product
+	SKU                string            `json:"sku"`
+	Name               string            `json:"name"`
+	Attributes         map[string]string `json:"attributes"`
+	Qty                qty.Qty           `json:"qty"`
+	Currency           string            `json:"currency"`
+	UnitPriceMinor     int64             `json:"unit_price_minor"`
+	UnitCostMinor      *int64            `json:"unit_cost_minor"`
+	DiscountMinor      int64             `json:"discount_minor"`
+	OrderDiscountMinor int64             `json:"order_discount_minor"`
+	TaxRateBP          int64             `json:"tax_rate_bp"`
+	TaxRuleCode        string            `json:"tax_rule_code"`
+	TaxMinor           int64             `json:"tax_minor"`
+	AmountMinor        int64             `json:"amount_minor"`
+	LineTotalMinor     int64             `json:"line_total_minor"`
+	PriceRule          string            `json:"price_rule"`
+	PreOrder           bool              `json:"pre_order"`
+	Tracked            bool              `json:"tracked"`
+	WarehouseID        *uuid.UUID        `json:"warehouse_id"`
+	Note               string            `json:"note"`
+}
+
+// StatusChange is one row of the order status history.
+type StatusChange struct {
+	ID         uuid.UUID              `json:"id"`
+	FromStatus *contracts.OrderStatus `json:"from_status"`
+	ToStatus   contracts.OrderStatus  `json:"to_status"`
+	Reason     string                 `json:"reason"`
+	ActorType  string                 `json:"actor_type"`
+	ActorID    string                 `json:"actor_id"`
+	ActorName  string                 `json:"actor_name"`
+	Forced     bool                   `json:"forced"`
+	At         time.Time              `json:"at"`
+}
+
+// TaxSummary aggregates VAT by rate (API shape of contracts.TaxLine).
+type TaxSummary struct {
+	Code      string `json:"code"`
+	RateBP    int64  `json:"rate_bp"`
+	BaseMinor int64  `json:"base_minor"`
+	TaxMinor  int64  `json:"tax_minor"`
+}
+
+// Order is the API read model of an order.
+type Order struct {
+	ID                          uuid.UUID               `json:"id"`
+	Number                      string                  `json:"number"`
+	Status                      contracts.OrderStatus   `json:"status"`
+	StatusReason                string                  `json:"status_reason"`
+	Channel                     contracts.Channel       `json:"channel"`
+	ContactID                   *uuid.UUID              `json:"contact_id"`
+	Customer                    contracts.Customer      `json:"customer"`
+	ShippingAddress             contracts.Address       `json:"shipping_address"`
+	DeliveryZone                string                  `json:"delivery_zone"`
+	PaymentMethod               string                  `json:"payment_method"`
+	PaymentProvider             string                  `json:"payment_provider"`
+	Currency                    string                  `json:"currency"`
+	VATInclusive                bool                    `json:"vat_inclusive"`
+	ItemsTotalMinor             int64                   `json:"items_total_minor"`
+	SubtotalMinor               int64                   `json:"subtotal_minor"`
+	DiscountMinor               int64                   `json:"discount_minor"`
+	ManualDiscountMinor         int64                   `json:"manual_discount_minor"`
+	VoucherDiscountMinor        int64                   `json:"voucher_discount_minor"`
+	DeliveryChargeMinor         int64                   `json:"delivery_charge_minor"`
+	DeliveryChargeOverrideMinor *int64                  `json:"delivery_charge_override_minor"`
+	TaxMinor                    int64                   `json:"tax_minor"`
+	TotalMinor                  int64                   `json:"total_minor"`
+	AdvancePaidMinor            int64                   `json:"advance_paid_minor"`
+	PaidMinor                   int64                   `json:"paid_minor"`
+	DueMinor                    int64                   `json:"due_minor"`
+	CODCollectedMinor           int64                   `json:"cod_collected_minor"`
+	Taxes                       []TaxSummary            `json:"taxes"`
+	RiskScore                   *int                    `json:"risk_score"`
+	RiskDecision                string                  `json:"risk_decision"`
+	RiskAssessmentID            *uuid.UUID              `json:"risk_assessment_id"`
+	Courier                     string                  `json:"courier"`
+	TrackingID                  string                  `json:"tracking_id"`
+	ReservationRef              string                  `json:"reservation_ref"`
+	ReservationStatus           string                  `json:"reservation_status"`
+	Source                      Source                  `json:"source"`
+	VoucherApplied              bool                    `json:"voucher_applied"`
+	VoucherCode                 string                  `json:"voucher_code,omitempty"` // shown to staff only (API), never in events
+	VoucherRedeemed             bool                    `json:"voucher_redeemed"`
+	GiftProductID               *uuid.UUID              `json:"gift_product_id"`
+	InvoiceID                   *uuid.UUID              `json:"invoice_id"`
+	InvoiceNumber               string                  `json:"invoice_number"`
+	Notes                       string                  `json:"notes"`
+	HasPreOrder                 bool                    `json:"has_pre_order"`
+	CancelReason                string                  `json:"cancel_reason"`
+	Seeded                      bool                    `json:"seeded"`
+	PIIErasedAt                 *time.Time              `json:"pii_erased_at"` // customer data erased (data-subject request)
+	ConfirmedAt                 *time.Time              `json:"confirmed_at"`
+	ReadyAt                     *time.Time              `json:"ready_at"`
+	DispatchedAt                *time.Time              `json:"dispatched_at"`
+	DeliveredAt                 *time.Time              `json:"delivered_at"`
+	RefusedAt                   *time.Time              `json:"refused_at"`
+	ReturnedAt                  *time.Time              `json:"returned_at"`
+	CancelledAt                 *time.Time              `json:"cancelled_at"`
+	CreatedAt                   time.Time               `json:"created_at"`
+	UpdatedAt                   time.Time               `json:"updated_at"`
+	Version                     int                     `json:"version"`
+	AllowedTransitions          []contracts.OrderStatus `json:"allowed_transitions"`
+	Lines                       []Line                  `json:"lines"`
+	History                     []StatusChange          `json:"history,omitempty"`
+
+	idempotencyKey      string
+	riskAssessedAt      *time.Time
+	erasureRequestedAt  *time.Time // crm erasure arrived while in flight: erase on the terminal transition
+	voucherFreeDelivery bool
+	seedLive            bool // demo seed: this step publishes its event (transitionOpts.SeedLive)
+	seedHold            bool // demo seed: open order, reserve stock on confirm (transitionOpts.SeedHold)
+}
+
+// finalize computes derived fields after loading.
+func (o *Order) finalize() {
+	o.DueMinor = max(o.TotalMinor-o.PaidMinor, 0)
+	o.VoucherApplied = o.VoucherCode != ""
+	o.AllowedTransitions = append([]contracts.OrderStatus{}, contracts.AllowedTransitions[o.Status]...)
+	if o.Lines == nil {
+		o.Lines = []Line{}
+	}
+	o.Taxes = taxSummary(o.Lines, o.VATInclusive)
+}
+
+// ReturnLine is one returned order line.
+type ReturnLine struct {
+	ID          uuid.UUID `json:"id"`
+	OrderLineID uuid.UUID `json:"order_line_id"`
+	ProductID   uuid.UUID `json:"product_id"`
+	SKU         string    `json:"sku"`
+	Name        string    `json:"name"`
+	Qty         qty.Qty   `json:"qty"`
+	RefundMinor int64     `json:"refund_minor"`
+}
+
+// Return is a customer RMA or a courier return.
+type Return struct {
+	ID              uuid.UUID    `json:"id"`
+	Number          string       `json:"number"`
+	OrderID         uuid.UUID    `json:"order_id"`
+	OrderNumber     string       `json:"order_number"`
+	State           string       `json:"state"`
+	Origin          string       `json:"origin"`
+	Reason          string       `json:"reason"`
+	Restock         bool         `json:"restock"`
+	Currency        string       `json:"currency"`
+	RefundMinor     int64        `json:"refund_minor"`
+	Notes           string       `json:"notes"`
+	RejectionReason string       `json:"rejection_reason"`
+	RequestedAt     time.Time    `json:"requested_at"`
+	ReceivedAt      *time.Time   `json:"received_at"`
+	RefundedAt      *time.Time   `json:"refunded_at"`
+	RejectedAt      *time.Time   `json:"rejected_at"`
+	CreatedAt       time.Time    `json:"created_at"`
+	UpdatedAt       time.Time    `json:"updated_at"`
+	Version         int          `json:"version"`
+	AllowedStates   []string     `json:"allowed_states"`
+	Lines           []ReturnLine `json:"lines"`
+}
+
+func (r *Return) finalize() {
+	r.AllowedStates = append([]string{}, returnTransitions[r.State]...)
+	if r.Lines == nil {
+		r.Lines = []ReturnLine{}
+	}
+}
+
+// --- errors ------------------------------------------------------------------------
+
+var (
+	errVersionConflict = apperr.Conflict("version_conflict", "the order was changed by someone else; reload and retry")
+	errNotDraft        = apperr.Unprocessable("order_not_draft", "only draft orders can be edited this way")
+	errNotEditable     = apperr.Unprocessable("order_not_editable", "the order can no longer be edited (already dispatched or closed)")
+	errVouchersOff     = apperr.Unprocessable("vouchers_unavailable", "vouchers are not available for this workspace")
+	errReturnsOff      = apperr.Unprocessable("returns_disabled", "returns are disabled for this workspace (flag sales.returns)")
+)
+
+func isNotFound(err error) bool { return apperr.IsNotFound(err) }
+
+// apperr409 reports a conflict (e.g. the order moved on meanwhile).
+func apperr409(err error) bool { return err != nil && apperr.IsConflict(err) }
+
+func fieldErr(field, code, msg string) *apperr.Error {
+	return apperr.Invalid(msg, apperr.Field(field, code, msg))
+}
+
+// voucherError maps typed play errors to 422 problem codes.
+func voucherError(err error) error {
+	for _, s := range []error{contracts.ErrVoucherNotFound, contracts.ErrVoucherExpired, contracts.ErrVoucherUsed,
+		contracts.ErrVoucherMinOrder, contracts.ErrVoucherWrongContact} {
+		if errors.Is(err, s) || strings.Contains(err.Error(), s.Error()) {
+			return apperr.Unprocessable(s.Error(), voucherMessage(s)).Wrap(err)
+		}
+	}
+	if _, ok := apperr.As(err); ok {
+		return err
+	}
+	return apperr.Unavailable("vouchers_unavailable", "voucher service failed").Wrap(err)
+}
+
+func voucherMessage(e error) string {
+	switch e {
+	case contracts.ErrVoucherNotFound:
+		return "voucher code not found"
+	case contracts.ErrVoucherExpired:
+		return "voucher has expired"
+	case contracts.ErrVoucherUsed:
+		return "voucher was already used"
+	case contracts.ErrVoucherMinOrder:
+		return "order total is below the voucher's minimum"
+	case contracts.ErrVoucherWrongContact:
+		return "voucher belongs to another customer"
+	}
+	return "voucher rejected"
+}
+
+// --- numbering ------------------------------------------------------------------
+
+// seriesName returns the counter series for a prefix and Dhaka year: "SO-2026".
+func seriesName(prefix string, year int) string { return fmt.Sprintf("%s-%d", prefix, year) }
+
+// formatNumber renders "SO-2026-000123".
+func formatNumber(series string, n int64, digits int) string {
+	if digits < 1 {
+		digits = 6
+	}
+	return fmt.Sprintf("%s-%0*d", series, digits, n)
+}
+
+// reservationRefFor is the Inventory reference of an order's reservation.
+func reservationRefFor(orderID uuid.UUID) string { return reservationRefOrderPrefix + orderID.String() }
+
+// --- input validation --------------------------------------------------------------
+
+func normPaymentProvider(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	switch s {
+	case "", PayCOD, PayPrepaid, PayPartial:
+		return ""
+	}
+	return s
+}
+
+// derivePaymentMethod maps (requested method, prepaid amount, total) to cod|prepaid|partial.
+func derivePaymentMethod(requested string, paid, total int64) string {
+	req := strings.ToLower(strings.TrimSpace(requested))
+	switch {
+	case total > 0 && paid >= total:
+		return PayPrepaid
+	case paid > 0:
+		return PayPartial
+	case req == "" || req == PayCOD || req == "cash_on_delivery":
+		return PayCOD
+	case req == PayPartial:
+		return PayPartial
+	default: // prepaid / bkash / nagad / card / bank: customer pays before dispatch
+		return PayPrepaid
+	}
+}
+
+// cleanText trims s and caps it at max bytes without splitting a UTF-8
+// sequence (Bangla text is 3 bytes per rune; a cut rune would be rejected by
+// Postgres as invalid UTF-8). Invalid input bytes are replaced.
+func cleanText(s string, max int) string {
+	s = strings.TrimSpace(strings.ToValidUTF8(s, "\uFFFD"))
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return strings.TrimSpace(s[:cut])
+}
+
+func normAddress(a contracts.Address) contracts.Address {
+	a.Line1 = cleanText(a.Line1, 300)
+	a.Area = cleanText(a.Area, 120)
+	a.Upazila = cleanText(a.Upazila, 120)
+	a.District = cleanText(a.District, 80)
+	a.Division = cleanText(a.Division, 80)
+	a.PostCode = cleanText(a.PostCode, 20)
+	a.Country = strings.ToUpper(cleanText(a.Country, 2))
+	if a.Country == "" && !a.IsZero() {
+		a.Country = "BD"
+	}
+	return a
+}
+
+// redactedAddress keeps only coarse geography (no street/area) for events.
+func redactedAddress(a contracts.Address) contracts.Address {
+	return contracts.Address{District: a.District, Division: a.Division, Country: a.Country}
+}

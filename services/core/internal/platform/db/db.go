@@ -1,0 +1,279 @@
+// Package db wraps a pgxpool with Sola's tenant-isolation rules (contract §5).
+//
+// # Why SET ROLE
+//
+// The docker "sola" user is a SUPERUSER, and superusers always bypass
+// row-level security (even FORCE ROW LEVEL SECURITY). The migration runner
+// therefore connects as the owner and creates a NOLOGIN role "sola_app"
+// (NOSUPERUSER NOBYPASSRLS). Every runtime connection opened by Open runs
+// `SET ROLE sola_app` in AfterConnect, so RLS policies really apply.
+//
+// # How modules touch data
+//
+//   - InTenantTx / InTenantReadTx: the ONLY way modules read/write tenant data.
+//     Sets app.tenant_id (transaction-local); RLS limits every query to that tenant.
+//   - InPlatformTx: sets app.bypass_rls=on. Platform/ops code only.
+//   - Pool(): raw pool escape hatch for migrations/tests ONLY. Queries outside a
+//     tenant tx see ZERO tenant rows (RLS default-deny).
+package db
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// AppRole is the runtime role (RLS-enforced) every pool connection assumes.
+const AppRole = "sola_app"
+
+// DB is the runtime database handle.
+type DB struct {
+	pool *pgxpool.Pool
+	role string
+	log  *slog.Logger
+}
+
+// Options tune Open.
+type Options struct {
+	// Role to SET after connecting. Default AppRole; set Admin=true for none.
+	Role string
+	// Admin opens a connection that keeps the login role (migrations only).
+	Admin bool
+	// MaxConns caps the pool (default: pgx default, i.e. max(4, NumCPU)).
+	MaxConns int32
+	// MinConns keeps warm connections.
+	MinConns int32
+	// AppName is reported in pg_stat_activity.
+	AppName string
+	Log     *slog.Logger
+}
+
+// Open connects a runtime pool whose connections run `SET ROLE sola_app`.
+func Open(ctx context.Context, url string, opts Options) (*DB, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("db: parse url: %w", err)
+	}
+	role := opts.Role
+	if role == "" && !opts.Admin {
+		role = AppRole
+	}
+	if opts.Admin {
+		role = ""
+	}
+	if opts.MaxConns > 0 {
+		cfg.MaxConns = opts.MaxConns
+	}
+	if opts.MinConns > 0 {
+		cfg.MinConns = opts.MinConns
+	}
+	app := opts.AppName
+	if app == "" {
+		app = "sola-core"
+	}
+	cfg.ConnConfig.RuntimeParams["application_name"] = app
+	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"
+	cfg.MaxConnIdleTime = 5 * time.Minute
+	cfg.AfterConnect = func(ctx context.Context, c *pgx.Conn) error {
+		// Scan timestamptz as UTC (pgx defaults to time.Local), so API
+		// timestamps are consistent whether they came from Go or the DB.
+		c.TypeMap().RegisterType(&pgtype.Type{Name: "timestamptz", OID: pgtype.TimestamptzOID,
+			Codec: &pgtype.TimestamptzCodec{ScanLocation: time.UTC}})
+		if role == "" {
+			return nil
+		}
+		_, err := c.Exec(ctx, "SET ROLE "+pgx.Identifier{role}.Sanitize())
+		return err
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("db: connect: %w", err)
+	}
+	log := opts.Log
+	if log == nil {
+		log = slog.Default()
+	}
+	d := &DB{pool: pool, role: role, log: log}
+	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := d.Ping(pctx); err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("db: ping: %w", err)
+	}
+	return d, nil
+}
+
+// Wrap adopts an existing pool (tests). The caller is responsible for role setup.
+func Wrap(pool *pgxpool.Pool, role string, log *slog.Logger) *DB {
+	if log == nil {
+		log = slog.Default()
+	}
+	return &DB{pool: pool, role: role, log: log}
+}
+
+// Pool returns the raw pool. ESCAPE HATCH — migrations/tests only. Module code
+// must use InTenantTx / InTenantReadTx.
+func (d *DB) Pool() *pgxpool.Pool { return d.pool }
+
+// Role returns the role connections assume ("" for admin pools).
+func (d *DB) Role() string { return d.role }
+
+// Ping checks connectivity.
+func (d *DB) Ping(ctx context.Context) error { return d.pool.Ping(ctx) }
+
+// Close closes the pool.
+func (d *DB) Close() { d.pool.Close() }
+
+// TxFunc is the callback run inside a transaction.
+type TxFunc func(tx pgx.Tx) error
+
+type txKey struct{}
+
+type txState struct {
+	tx       pgx.Tx
+	tenantID uuid.UUID
+	platform bool
+}
+
+// WithTx returns a context carrying tx so that nested InTenantTx calls for
+// the SAME tenant (e.g. a port call into another module) join the enclosing
+// transaction instead of opening a new one. Opt-in:
+//
+//	d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+//	    ctx := db.WithTx(ctx, tx) // cross-module port calls now share this tx
+//	    ...
+//	})
+//
+// Only works for transactions opened by this package (the tenant is tracked).
+func WithTx(ctx context.Context, tx pgx.Tx) context.Context {
+	if st, ok := tx.(*trackedTx); ok {
+		return context.WithValue(ctx, txKey{}, st.state)
+	}
+	return ctx
+}
+
+// trackedTx lets WithTx recover which tenant a tx belongs to.
+type trackedTx struct {
+	pgx.Tx
+	state *txState
+}
+
+func track(tx pgx.Tx, tenantID uuid.UUID, platform bool) *trackedTx {
+	t := &trackedTx{Tx: tx}
+	t.state = &txState{tx: t, tenantID: tenantID, platform: platform}
+	return t
+}
+
+func joinable(ctx context.Context, tenantID uuid.UUID, platform bool) (pgx.Tx, bool) {
+	st, ok := ctx.Value(txKey{}).(*txState)
+	if !ok || st == nil {
+		return nil, false
+	}
+	if platform && st.platform {
+		return st.tx, true
+	}
+	if !platform && !st.platform && st.tenantID == tenantID {
+		return st.tx, true
+	}
+	return nil, false
+}
+
+// ErrNoTenant is returned when InTenantTx is called with uuid.Nil.
+var ErrNoTenant = errors.New("db: tenant id required")
+
+// InTenantTx runs fn in a read-write transaction scoped to tenantID via RLS.
+// The transaction commits if fn returns nil and rolls back otherwise.
+func (d *DB) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn TxFunc) error {
+	return d.tenantTx(ctx, tenantID, pgx.TxOptions{}, fn)
+}
+
+// InTenantReadTx is InTenantTx with a READ ONLY transaction.
+func (d *DB) InTenantReadTx(ctx context.Context, tenantID uuid.UUID, fn TxFunc) error {
+	return d.tenantTx(ctx, tenantID, pgx.TxOptions{AccessMode: pgx.ReadOnly}, fn)
+}
+
+func (d *DB) tenantTx(ctx context.Context, tenantID uuid.UUID, opts pgx.TxOptions, fn TxFunc) error {
+	if tenantID == uuid.Nil {
+		return ErrNoTenant
+	}
+	if tx, ok := joinable(ctx, tenantID, false); ok {
+		return fn(tx)
+	}
+	return d.run(ctx, opts, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", tenantID.String()); err != nil {
+			return fmt.Errorf("db: set tenant: %w", err)
+		}
+		return fn(track(tx, tenantID, false))
+	})
+}
+
+// InPlatformTx runs fn with RLS bypassed (app.bypass_rls=on). PLATFORM/OPS
+// CODE ONLY: cross-tenant reads, tenant provisioning, relays, job workers.
+func (d *DB) InPlatformTx(ctx context.Context, fn TxFunc) error {
+	if tx, ok := joinable(ctx, uuid.Nil, true); ok {
+		return fn(tx)
+	}
+	return d.run(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.bypass_rls', 'on', true)"); err != nil {
+			return fmt.Errorf("db: set bypass: %w", err)
+		}
+		return fn(track(tx, uuid.Nil, true))
+	})
+}
+
+// InPlatformReadTx is InPlatformTx with a READ ONLY transaction.
+func (d *DB) InPlatformReadTx(ctx context.Context, fn TxFunc) error {
+	return d.run(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.bypass_rls', 'on', true)"); err != nil {
+			return fmt.Errorf("db: set bypass: %w", err)
+		}
+		return fn(track(tx, uuid.Nil, true))
+	})
+}
+
+func (d *DB) run(ctx context.Context, opts pgx.TxOptions, fn TxFunc) (err error) {
+	tx, err := d.pool.BeginTx(ctx, opts)
+	if err != nil {
+		return fmt.Errorf("db: begin: %w", err)
+	}
+	defer func() {
+		if p := recover(); p != nil {
+			_ = tx.Rollback(context.WithoutCancel(ctx))
+			panic(p)
+		}
+		if err != nil {
+			_ = tx.Rollback(context.WithoutCancel(ctx))
+		}
+	}()
+	if err = fn(tx); err != nil {
+		return err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return fmt.Errorf("db: commit: %w", err)
+	}
+	return nil
+}
+
+// CurrentTenant returns the tenant a transaction is scoped to (uuid.Nil for
+// platform transactions or foreign transactions).
+func CurrentTenant(tx pgx.Tx) uuid.UUID {
+	if t, ok := tx.(*trackedTx); ok && !t.state.platform {
+		return t.state.tenantID
+	}
+	return uuid.Nil
+}
+
+// Unwrap returns the underlying pgx.Tx of a tracked transaction.
+func Unwrap(tx pgx.Tx) pgx.Tx {
+	if t, ok := tx.(*trackedTx); ok {
+		return t.Tx
+	}
+	return tx
+}

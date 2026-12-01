@@ -1,0 +1,532 @@
+package httpx
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/audit"
+	"github.com/patihash/sola/core/internal/platform/cache"
+	"github.com/patihash/sola/core/internal/platform/events"
+	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/telemetry"
+)
+
+// Middleware is the chi/net/http middleware shape.
+type Middleware = func(http.Handler) http.Handler
+
+// mwKey keys context values owned by the middleware in this file.
+type mwKey int
+
+const (
+	infoKey mwKey = iota
+	guardKey
+)
+
+// reqInfo is a mutable per-request record created by Observe and filled in by
+// inner middleware (module mount, authentication) so the access log and the
+// metrics, which run outermost, can label the request.
+type reqInfo struct {
+	module  string
+	tenant  uuid.UUID
+	subject string
+}
+
+func infoFrom(ctx context.Context) *reqInfo {
+	ri, _ := ctx.Value(infoKey).(*reqInfo)
+	return ri
+}
+
+// ---------------------------------------------------------------------------
+// Request id, client IP
+// ---------------------------------------------------------------------------
+
+// HeaderRequestID is the request id header (echoed on every response).
+const HeaderRequestID = "X-Request-ID"
+
+func validRequestID(s string) bool {
+	if s == "" || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' || r == '.' || r == ':') {
+			return false
+		}
+	}
+	return true
+}
+
+// RequestIDMiddleware assigns a request id (honouring a well-formed incoming
+// X-Request-ID), echoes it on the response and uses it as the correlation id
+// of every event published while handling the request.
+func RequestIDMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id := r.Header.Get(HeaderRequestID)
+		if !validRequestID(id) {
+			id = ids.New().String()
+		}
+		w.Header().Set(HeaderRequestID, id)
+		ctx := context.WithValue(r.Context(), reqIDKey, id)
+		ctx = events.WithCorrelation(ctx, id, "")
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// RealIP resolves the client IP. X-Real-IP / the first X-Forwarded-For entry
+// are trusted only when the TCP peer is a loopback or private address (i.e. a
+// reverse proxy in front of sola-core); otherwise the peer address is used, so
+// internet clients cannot spoof their IP to dodge per-IP rate limits.
+func RealIP(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip := clientIP(r)
+		ctx := context.WithValue(r.Context(), ipKey, ip)
+		ctx = audit.WithRequestMeta(ctx, ip, RequestID(ctx))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func clientIP(r *http.Request) string {
+	peer := r.RemoteAddr
+	if h, _, err := net.SplitHostPort(peer); err == nil {
+		peer = h
+	}
+	addr, err := netip.ParseAddr(peer)
+	if err != nil || !(addr.IsLoopback() || addr.IsPrivate()) {
+		return peer
+	}
+	if v := strings.TrimSpace(r.Header.Get("X-Real-IP")); v != "" {
+		if a, err := netip.ParseAddr(v); err == nil {
+			return a.String()
+		}
+	}
+	if v := r.Header.Get("X-Forwarded-For"); v != "" {
+		first, _, _ := strings.Cut(v, ",")
+		if a, err := netip.ParseAddr(strings.TrimSpace(first)); err == nil {
+			return a.String()
+		}
+	}
+	return peer
+}
+
+// ---------------------------------------------------------------------------
+// Observe: logger, access log, metrics, panic recovery
+// ---------------------------------------------------------------------------
+
+// statusWriter records the status code and body size.
+type statusWriter struct {
+	http.ResponseWriter
+	status      int
+	bytes       int64
+	wroteHeader bool
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.status = code
+		w.wroteHeader = true
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	n, err := w.ResponseWriter.Write(b)
+	w.bytes += int64(n)
+	return n, err
+}
+
+// Flush supports streaming responses (SSE).
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		if !w.wroteHeader {
+			w.WriteHeader(http.StatusOK)
+		}
+		f.Flush()
+	}
+}
+
+// Hijack supports websocket upgrades.
+func (w *statusWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	if h, ok := w.ResponseWriter.(http.Hijacker); ok {
+		return h.Hijack()
+	}
+	return nil, nil, errors.New("httpx: hijack not supported")
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Observe is the outermost per-request middleware: it attaches a
+// request-scoped logger (request_id), recovers panics into 500 problem+json,
+// writes one access-log line per request and records
+// http_requests_total{module,route,status} / http_request_duration_seconds.
+// metrics may be nil.
+func Observe(base *slog.Logger, metrics *telemetry.Metrics) Middleware {
+	if base == nil {
+		base = slog.Default()
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			start := time.Now()
+			ri := &reqInfo{}
+			ctx := context.WithValue(r.Context(), infoKey, ri)
+			ctx = WithLog(ctx, base.With("request_id", RequestID(ctx)))
+			r = r.WithContext(ctx)
+			sw := &statusWriter{ResponseWriter: w}
+			defer func() {
+				if p := recover(); p != nil {
+					if p == http.ErrAbortHandler {
+						panic(p)
+					}
+					Log(ctx).Error("panic", "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+					if !sw.wroteHeader {
+						Problem(sw, r, apperr.Internal(fmt.Errorf("panic: %v", p)))
+					}
+				}
+				status := sw.status
+				if status == 0 {
+					status = http.StatusOK
+				}
+				route := "unmatched"
+				if rc := chi.RouteContext(ctx); rc != nil {
+					if p := rc.RoutePattern(); p != "" {
+						route = p
+					}
+				}
+				mod := ri.module
+				if mod == "" {
+					mod = "root"
+				}
+				dur := time.Since(start)
+				if metrics != nil {
+					metrics.HTTPRequests.WithLabelValues(mod, route, strconv.Itoa(status)).Inc()
+					metrics.HTTPDuration.WithLabelValues(mod, route).Observe(dur.Seconds())
+				}
+				if route == "/healthz" || route == "/readyz" || route == "/metrics" {
+					return // keep probe noise out of the access log
+				}
+				attrs := []any{"method", r.Method, "path", r.URL.Path, "route", route, "status", status,
+					"bytes", sw.bytes, "ms", dur.Milliseconds(), "ip", ClientIP(ctx), "module", mod}
+				if ri.tenant != uuid.Nil {
+					attrs = append(attrs, "tenant_id", ri.tenant.String())
+				}
+				if ri.subject != "" {
+					attrs = append(attrs, "principal", ri.subject)
+				}
+				lvl := slog.LevelInfo
+				if status >= 500 {
+					lvl = slog.LevelError
+				}
+				Log(ctx).Log(ctx, lvl, "http request", attrs...)
+			}()
+			next.ServeHTTP(sw, r)
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// CORS
+// ---------------------------------------------------------------------------
+
+// CORS answers preflight requests and sets CORS headers for allowed origins
+// (SOLA_CORS_ORIGINS; "*" allows any origin). Credentials are bearer tokens,
+// not cookies, so Access-Control-Allow-Credentials is never sent.
+func CORS(origins []string) Middleware {
+	allowAll := false
+	allowed := map[string]bool{}
+	for _, o := range origins {
+		o = strings.TrimRight(strings.TrimSpace(o), "/")
+		if o == "*" {
+			allowAll = true
+		}
+		allowed[o] = true
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			origin := r.Header.Get("Origin")
+			if origin == "" || !(allowAll || allowed[origin]) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			h := w.Header()
+			h.Add("Vary", "Origin")
+			if allowAll {
+				h.Set("Access-Control-Allow-Origin", "*")
+			} else {
+				h.Set("Access-Control-Allow-Origin", origin)
+			}
+			h.Set("Access-Control-Expose-Headers", "X-Request-ID, Retry-After, Idempotent-Replayed, X-RateLimit-Limit, X-RateLimit-Remaining, Location")
+			if r.Method == http.MethodOptions && r.Header.Get("Access-Control-Request-Method") != "" {
+				h.Add("Vary", "Access-Control-Request-Method")
+				h.Add("Vary", "Access-Control-Request-Headers")
+				h.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+				h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, X-Request-ID")
+				h.Set("Access-Control-Max-Age", "600")
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Authentication & authorization
+// ---------------------------------------------------------------------------
+
+// Authenticate resolves "Authorization: Bearer <jwt | sola_sk_...>" through
+// a (the identity module's resolver, or the JWT-only fallback). Requests
+// without an Authorization header pass through unauthenticated (RequireAuth
+// rejects them); a present but invalid credential is 401 immediately.
+func Authenticate(a Authenticator) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			cred, present := bearer(r.Header.Get("Authorization"))
+			if !present {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if cred == "" {
+				Problem(w, r, apperr.Unauthorized("malformed Authorization header (want: Bearer <token>)"))
+				return
+			}
+			if a == nil {
+				Problem(w, r, apperr.Unauthorized("authentication is not configured"))
+				return
+			}
+			p, err := a.Authenticate(r.Context(), cred)
+			if err != nil {
+				Problem(w, r, err)
+				return
+			}
+			ctx := WithPrincipal(r.Context(), p)
+			if ri := infoFrom(ctx); ri != nil {
+				ri.tenant, ri.subject = p.TenantID, p.Subject()
+			}
+			l := Log(ctx).With("principal", p.Subject())
+			if p.TenantID != uuid.Nil {
+				l = l.With("tenant_id", p.TenantID.String())
+			}
+			next.ServeHTTP(w, r.WithContext(WithLog(ctx, l)))
+		})
+	}
+}
+
+// RequireAuth rejects unauthenticated requests with 401.
+func RequireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := PrincipalFrom(r.Context()); !ok {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="sola"`)
+			Problem(w, r, apperr.Unauthorized(""))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// Require rejects callers lacking perm (403 permission_denied). The owner
+// role implies every permission.
+//
+//	r.With(httpx.Require("books.journal.post")).Post("/journals", httpx.H(h.post))
+func Require(perm string) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if err := Check(r.Context(), perm); err != nil {
+				Problem(w, r, err)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// RequireTenant rejects principals without a workspace (403 tenant_required).
+func RequireTenant(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := TenantID(r.Context()); err != nil {
+			Problem(w, r, err)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequirePlatformAdmin rejects everyone but platform admins (users with
+// pa=true; API keys never qualify). 403 platform_admin_required.
+func RequirePlatformAdmin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p, ok := PrincipalFrom(r.Context())
+		if !ok {
+			Problem(w, r, apperr.Unauthorized(""))
+			return
+		}
+		if !p.PlatformAdmin || p.IsAPIKey() {
+			Problem(w, r, apperr.Forbidden("platform_admin_required", "platform administrators only"))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// ---------------------------------------------------------------------------
+// Module guard
+// ---------------------------------------------------------------------------
+
+// ModuleChecker decides whether a tenant may use a module (tenancy.Store
+// implements it). It returns 503 module_killed / 403 module_disabled /
+// 403 tenant_suspended as apperr values.
+type ModuleChecker interface {
+	Check(ctx context.Context, tenantID uuid.UUID, moduleID string, skipEnablement bool) error
+}
+
+type guardState struct {
+	chk          ModuleChecker
+	module       string
+	platformTier bool
+}
+
+// EnterModule tags the request with the module id (logs, metrics,
+// httpx.Module) and remembers the guard so handlers can call CheckModuleFor.
+// The router installs it on every module mount.
+func EnterModule(moduleID string, chk ModuleChecker, platformTier bool) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := context.WithValue(r.Context(), moduleKey, moduleID)
+			ctx = context.WithValue(ctx, guardKey, guardState{chk: chk, module: moduleID, platformTier: platformTier})
+			if ri := infoFrom(ctx); ri != nil {
+				ri.module = moduleID
+			}
+			ctx = WithLog(ctx, Log(ctx).With("module", moduleID))
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
+}
+
+// ModuleGuard enforces module availability for the authenticated tenant:
+// 503 module_killed when a kill switch is engaged (global or tenant),
+// 403 module_disabled when the tenant has the module off, 403 tenant_required
+// when the credential carries no tenant. Platform-tier modules (identity)
+// skip the enablement check and accept tenant-less platform admins.
+func ModuleGuard(chk ModuleChecker, moduleID string, platformTier bool) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			p, ok := PrincipalFrom(r.Context())
+			if !ok {
+				Problem(w, r, apperr.Unauthorized(""))
+				return
+			}
+			if p.TenantID == uuid.Nil && !platformTier {
+				Problem(w, r, apperr.Forbidden("tenant_required", "this endpoint needs a workspace; switch tenant first"))
+				return
+			}
+			if chk != nil {
+				if err := chk.Check(r.Context(), p.TenantID, moduleID, platformTier); err != nil {
+					Problem(w, r, err)
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// KillGuard rejects requests while the module is killed globally (public and
+// hook routes, where the tenant is not known up front). 503 module_killed.
+func KillGuard(chk ModuleChecker, moduleID string) Middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if chk != nil {
+				if err := chk.Check(r.Context(), uuid.Nil, moduleID, true); err != nil {
+					Problem(w, r, err)
+					return
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// CheckModuleFor is for public/hook handlers that resolve the tenant
+// themselves (from a signed link, a webhook payload, ...): it returns the
+// same errors as the module guard (module_killed / module_disabled /
+// tenant_suspended) for the current module and tenantID. Outside a module
+// mount it returns nil.
+//
+//	tid, err := h.links.Resolve(token)
+//	if err := httpx.CheckModuleFor(r.Context(), tid); err != nil { return err }
+func CheckModuleFor(ctx context.Context, tenantID uuid.UUID) error {
+	g, ok := ctx.Value(guardKey).(guardState)
+	if !ok || g.chk == nil {
+		return nil
+	}
+	return g.chk.Check(ctx, tenantID, g.module, g.platformTier)
+}
+
+// ---------------------------------------------------------------------------
+// Rate limiting
+// ---------------------------------------------------------------------------
+
+// RateLimitByIP applies a per-client-IP token bucket (Redis or memory cache).
+// Over the limit → 429 rate_limited with Retry-After. The limiter fails open
+// (logs) when the cache is unavailable.
+func RateLimitByIP(c cache.Cache, scope string, rate cache.Rate) Middleware {
+	return func(next http.Handler) http.Handler {
+		if c == nil || rate.Limit <= 0 {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			key := "rl:" + scope + ":" + ClientIP(r.Context())
+			d, err := cache.RateLimit(r.Context(), c, key, rate)
+			if err != nil {
+				Log(r.Context()).Warn("rate limiter unavailable; allowing request", "err", err)
+				next.ServeHTTP(w, r)
+				return
+			}
+			w.Header().Set("X-RateLimit-Limit", strconv.Itoa(rate.Limit))
+			if d.Remaining >= 0 {
+				w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(d.Remaining))
+			}
+			if !d.Allowed {
+				secs := int(d.RetryAfter.Round(time.Second) / time.Second)
+				if secs < 1 {
+					secs = 1
+				}
+				Problem(w, r, apperr.RateLimited("").WithMeta("retry_after", secs))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Fallback handlers
+// ---------------------------------------------------------------------------
+
+// NotFoundHandler renders 404 route_not_found as problem+json.
+func NotFoundHandler(w http.ResponseWriter, r *http.Request) {
+	Problem(w, r, &apperr.Error{Kind: apperr.KindNotFound, Code: "route_not_found", Message: "no route for " + r.Method + " " + r.URL.Path})
+}
+
+// MethodNotAllowedHandler renders 405 as problem+json.
+func MethodNotAllowedHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", ContentTypeProblem)
+	w.WriteHeader(http.StatusMethodNotAllowed)
+	_, _ = fmt.Fprintf(w, `{"type":%q,"title":"Method Not Allowed","status":405,"code":"method_not_allowed","detail":%q}`+"\n",
+		apperr.TypeURI("method_not_allowed"), r.Method+" is not allowed on "+r.URL.Path)
+}

@@ -1,0 +1,284 @@
+import {
+  createContext,
+  useContext,
+  useId,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type Ref,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from 'react'
+import { Check, ChevronDown, Minus } from 'lucide-react'
+import { cn } from '../lib/cn'
+
+// ───────────────────────────── Field ─────────────────────────────
+
+interface FieldContextValue {
+  id: string
+  describedBy: string | undefined
+  invalid: boolean
+  required: boolean
+  disabled: boolean
+}
+
+const FieldContext = createContext<FieldContextValue | null>(null)
+
+export interface FieldProps {
+  label?: ReactNode
+  /** Help text under the control. */
+  help?: ReactNode
+  /** Error message; marks the control aria-invalid. */
+  error?: ReactNode
+  required?: boolean
+  disabled?: boolean
+  /** Optional explicit id for the control. */
+  id?: string
+  /** Render label and control side by side (settings rows). */
+  inline?: boolean
+  /** Extra content right of the label (e.g. "Reset" link). */
+  labelAside?: ReactNode
+  className?: string
+  children: ReactNode
+}
+
+/** Label + control + help/error, wiring ids and aria-* to the child control through context. */
+export function Field({ label, help, error, required = false, disabled = false, id, inline, labelAside, className, children }: FieldProps) {
+  const autoId = useId()
+  const controlId = id ?? `f${autoId}`
+  const helpId = help ? `${controlId}-help` : undefined
+  const errorId = error ? `${controlId}-error` : undefined
+  const describedBy = [errorId, helpId].filter(Boolean).join(' ') || undefined
+  return (
+    <FieldContext.Provider value={{ id: controlId, describedBy, invalid: Boolean(error), required, disabled }}>
+      <div className={cn(inline ? 'flex items-start justify-between gap-6' : 'flex flex-col gap-1.5', className)}>
+        {label || labelAside ? (
+          <div className={cn('flex items-baseline justify-between gap-3', inline && 'min-w-0 flex-1 flex-col items-start gap-0.5')}>
+            {label ? (
+              <label htmlFor={controlId} className={cn('text-sm font-medium text-fg', disabled && 'opacity-60')}>
+                {label}
+                {required ? (
+                  <span className="ml-0.5 text-fg-subtle" aria-hidden="true">
+                    *
+                  </span>
+                ) : null}
+              </label>
+            ) : null}
+            {inline && help ? (
+              <p id={helpId} className="text-xs text-fg-subtle">
+                {help}
+              </p>
+            ) : null}
+            {labelAside ? <div className="text-xs text-fg-subtle">{labelAside}</div> : null}
+          </div>
+        ) : null}
+        <div className={cn(inline && 'shrink-0')}>{children}</div>
+        {error ? (
+          <p id={errorId} className="flex items-center gap-1 text-xs font-medium text-down" role="alert">
+            {error}
+          </p>
+        ) : null}
+        {!inline && help ? (
+          <p id={helpId} className="text-xs text-fg-subtle">
+            {help}
+          </p>
+        ) : null}
+      </div>
+    </FieldContext.Provider>
+  )
+}
+
+export function useFieldControl<T extends { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: unknown; required?: boolean; disabled?: boolean }>(
+  props: T,
+): T {
+  const ctx = useContext(FieldContext)
+  if (!ctx) return props
+  return {
+    ...props,
+    id: props.id ?? ctx.id,
+    'aria-describedby': [props['aria-describedby'], ctx.describedBy].filter(Boolean).join(' ') || undefined,
+    'aria-invalid': props['aria-invalid'] ?? (ctx.invalid || undefined),
+    required: props.required ?? (ctx.required || undefined),
+    disabled: props.disabled ?? (ctx.disabled || undefined),
+  }
+}
+
+// ───────────────────────────── Input ─────────────────────────────
+
+const CONTROL =
+  'w-full min-w-0 rounded-md border border-line-strong bg-surface text-fg shadow-xs outline-none ' +
+  'placeholder:text-fg-faint transition-[border-color,box-shadow] duration-150 ease-standard ' +
+  'hover:border-fg-faint/70 focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent/20 ' +
+  'aria-invalid:border-down aria-invalid:focus-visible:ring-down/15 ' +
+  'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-70 read-only:bg-surface-2/60'
+
+export type ControlSize = 'sm' | 'md' | 'lg'
+const INPUT_SIZE: Record<ControlSize, string> = {
+  sm: 'h-7 px-2 text-xs',
+  md: 'h-8.5 px-3 text-sm',
+  lg: 'h-12 px-4 text-md rounded-lg',
+}
+
+export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
+  size?: ControlSize
+  /** Adornment inside the left edge (icon or prefix text like "+880"). */
+  leading?: ReactNode
+  /** Adornment inside the right edge (unit, button). */
+  trailing?: ReactNode
+  ref?: Ref<HTMLInputElement>
+}
+
+export function Input({ size = 'md', leading, trailing, className, ...props }: InputProps) {
+  const p = useFieldControl(props)
+  if (!leading && !trailing) return <input className={cn(CONTROL, INPUT_SIZE[size], className)} {...p} />
+  return (
+    <div className={cn('relative flex items-center', className)}>
+      {leading ? (
+        <span className="pointer-events-none absolute left-3 flex items-center text-sm text-fg-subtle [&_svg]:size-4">{leading}</span>
+      ) : null}
+      <input
+        className={cn(CONTROL, INPUT_SIZE[size], leading ? (size === 'lg' ? 'pl-14' : 'pl-9') : '', trailing ? 'pr-12' : '')}
+        {...p}
+      />
+      {trailing ? <span className="absolute right-2 flex items-center text-xs text-fg-subtle">{trailing}</span> : null}
+    </div>
+  )
+}
+
+export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  ref?: Ref<HTMLTextAreaElement>
+}
+
+export function Textarea({ className, rows = 4, ...props }: TextareaProps) {
+  const p = useFieldControl(props)
+  return <textarea rows={rows} className={cn(CONTROL, 'min-h-20 px-3 py-2 text-sm leading-relaxed', className)} {...p} />
+}
+
+export interface SelectOption {
+  value: string
+  label: string
+  disabled?: boolean
+}
+
+export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, 'size'> {
+  size?: ControlSize
+  options?: SelectOption[]
+  /** Adds an empty first option. */
+  placeholder?: string
+  ref?: Ref<HTMLSelectElement>
+}
+
+/** Native select (accessible, mobile-friendly) styled to match inputs. */
+export function Select({ size = 'md', options, placeholder, className, children, ...props }: SelectProps) {
+  const p = useFieldControl(props)
+  return (
+    <div className={cn('relative', className)}>
+      <select className={cn(CONTROL, INPUT_SIZE[size], 'cursor-pointer appearance-none pr-9')} {...p}>
+        {placeholder !== undefined ? <option value="">{placeholder}</option> : null}
+        {options?.map((o) => (
+          <option key={o.value} value={o.value} disabled={o.disabled}>
+            {o.label}
+          </option>
+        ))}
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
+    </div>
+  )
+}
+
+// ───────────────────────────── Checkbox ─────────────────────────────
+
+export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
+  label?: ReactNode
+  description?: ReactNode
+  indeterminate?: boolean
+  ref?: Ref<HTMLInputElement>
+}
+
+export function Checkbox({ label, description, indeterminate, className, ref, ...props }: CheckboxProps) {
+  const p = useFieldControl(props)
+  const box = (
+    <span className="relative mt-0.5 inline-flex size-4 shrink-0">
+      <input
+        type="checkbox"
+        ref={(el) => {
+          if (el) el.indeterminate = Boolean(indeterminate)
+          if (typeof ref === 'function') ref(el)
+          else if (ref) ref.current = el
+        }}
+        className={cn(
+          'peer size-4 cursor-pointer appearance-none rounded-xs border border-line-strong bg-surface shadow-xs outline-none',
+          'transition-colors duration-150 checked:border-inverse checked:bg-inverse indeterminate:border-inverse indeterminate:bg-inverse',
+          'focus-visible:ring-3 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50',
+        )}
+        {...p}
+      />
+      <Check
+        className="pointer-events-none absolute inset-0 m-auto size-3 text-on-inverse opacity-0 peer-checked:opacity-100"
+        strokeWidth={3}
+        aria-hidden="true"
+      />
+      {indeterminate ? (
+        <Minus className="pointer-events-none absolute inset-0 m-auto size-3 text-on-inverse" strokeWidth={3} aria-hidden="true" />
+      ) : null}
+    </span>
+  )
+  if (!label) return <span className={className}>{box}</span>
+  return (
+    <label className={cn('flex cursor-pointer items-start gap-2.5 text-sm', p.disabled && 'cursor-not-allowed opacity-60', className)}>
+      {box}
+      <span className="flex flex-col gap-0.5">
+        <span className="text-fg">{label}</span>
+        {description ? <span className="text-xs text-fg-subtle">{description}</span> : null}
+      </span>
+    </label>
+  )
+}
+
+// ───────────────────────────── Switch ─────────────────────────────
+
+export interface SwitchProps {
+  checked: boolean
+  onCheckedChange: (checked: boolean) => void
+  disabled?: boolean
+  id?: string
+  size?: 'sm' | 'md'
+  'aria-label'?: string
+  'aria-describedby'?: string
+  /** Colour when on. Default accent; pass "product" to use the section's product colour. */
+  tone?: 'accent' | 'product' | 'ok'
+  className?: string
+}
+
+export function Switch({ checked, onCheckedChange, size = 'md', tone = 'accent', className, ...props }: SwitchProps) {
+  const p = useFieldControl({ ...props, 'aria-invalid': undefined })
+  const on = { accent: 'bg-accent', product: 'bg-product', ok: 'bg-ok' }[tone]
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      id={p.id}
+      aria-label={p['aria-label']}
+      aria-describedby={p['aria-describedby']}
+      disabled={p.disabled}
+      onClick={() => onCheckedChange(!checked)}
+      className={cn(
+        'relative inline-flex shrink-0 cursor-pointer items-center rounded-full outline-none transition-colors duration-200 ease-standard',
+        'focus-visible:ring-3 focus-visible:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-50',
+        size === 'md' ? 'h-5 w-9' : 'h-4 w-7',
+        checked ? on : 'bg-line-strong',
+        className,
+      )}
+    >
+      <span
+        aria-hidden="true"
+        className={cn(
+          'pointer-events-none block rounded-full bg-white shadow-sm transition-transform duration-200 ease-enter',
+          size === 'md' ? 'size-4' : 'size-3',
+          checked ? (size === 'md' ? 'translate-x-[18px]' : 'translate-x-[14px]') : 'translate-x-0.5',
+        )}
+      />
+    </button>
+  )
+}

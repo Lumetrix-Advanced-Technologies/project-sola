@@ -1,0 +1,814 @@
+package identity
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"math/big"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/audit"
+	"github.com/patihash/sola/core/internal/platform/auth"
+	"github.com/patihash/sola/core/internal/platform/cache"
+	"github.com/patihash/sola/core/internal/platform/events"
+	"github.com/patihash/sola/core/internal/platform/httpx"
+	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/rbac"
+	"github.com/patihash/sola/core/internal/platform/tenancy"
+)
+
+// service implements identity's use-cases.
+type service struct {
+	d      *module.Deps
+	st     store
+	rbac   *rbac.Map
+	logins *prometheus.CounterVec
+}
+
+// loginRate limits login attempts per email address (on top of the per-IP
+// limit every /public route has).
+var loginRate = cache.Rate{Limit: 10, Per: time.Minute, Burst: 10}
+
+func (s *service) settings(ctx context.Context, tenantID uuid.UUID) Settings {
+	var st Settings
+	if err := s.d.Settings.Decode(ctx, tenantID, ModuleID, &st); err != nil {
+		s.d.Log.Error("identity: settings", "err", err)
+	}
+	if st.SessionTTLHours <= 0 {
+		st.SessionTTLHours = 12
+	}
+	if st.PasswordMinLength <= 0 {
+		st.PasswordMinLength = 10
+	}
+	return st
+}
+
+func (s *service) checkPassword(field, pw string, minLen int) error {
+	if len(pw) < minLen {
+		return apperr.Invalid("password too short", apperr.Field(field, "too_short", fmt.Sprintf("at least %d characters", minLen)))
+	}
+	if len(pw) > 256 {
+		return apperr.Invalid("password too long", apperr.Field(field, "too_long", "at most 256 characters"))
+	}
+	return nil
+}
+
+// --- login / signup / switch -------------------------------------------------------
+
+// LoginInput is POST /public/v1/identity/auth/login.
+type LoginInput struct {
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	TenantSlug string `json:"tenant_slug,omitempty"`
+}
+
+func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
+	email := normEmail(in.Email)
+	if email == "" || in.Password == "" {
+		return Session{}, apperr.Invalid("email and password are required",
+			apperr.Field("email", "required", "required"), apperr.Field("password", "required", "required"))
+	}
+	if d, err := cache.RateLimit(ctx, s.d.Cache, "identity:login:"+email, loginRate); err == nil && !d.Allowed {
+		s.logins.WithLabelValues("rate_limited").Inc()
+		return Session{}, apperr.RateLimited("too many login attempts; try again shortly").
+			WithMeta("retry_after", int(d.RetryAfter.Seconds())+1)
+	}
+	var u userRow
+	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		u, err = s.st.userByEmail(ctx, tx, email)
+		return err
+	})
+	if apperr.IsNotFound(err) {
+		auth.VerifyDummy(in.Password) // equalise timing
+		s.logins.WithLabelValues("invalid").Inc()
+		return Session{}, invalidCredentials()
+	}
+	if err != nil {
+		return Session{}, err
+	}
+	if err := auth.VerifyPassword(in.Password, u.PasswordHash); err != nil {
+		s.logins.WithLabelValues("invalid").Inc()
+		return Session{}, invalidCredentials()
+	}
+	if u.DisabledAt != nil {
+		s.logins.WithLabelValues("disabled").Inc()
+		return Session{}, apperr.Forbidden("account_disabled", "this account is disabled")
+	}
+	newHash := ""
+	if auth.NeedsRehash(u.PasswordHash) {
+		newHash, _ = auth.HashPassword(in.Password)
+	}
+	var mems []tenantMembership
+	now := s.d.Clock.Now()
+	err = s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		if err := s.st.touchLogin(ctx, tx, u.ID, now, newHash); err != nil {
+			return err
+		}
+		var err error
+		mems, err = s.st.membershipsOfUser(ctx, tx, u.ID)
+		return err
+	})
+	if err != nil {
+		return Session{}, err
+	}
+	u.LastLoginAt = &now
+	sess, err := s.session(ctx, u, mems, uuid.Nil, strings.ToLower(strings.TrimSpace(in.TenantSlug)))
+	if err != nil {
+		s.logins.WithLabelValues("no_workspace").Inc()
+		return Session{}, err
+	}
+	s.logins.WithLabelValues("ok").Inc()
+	return sess, nil
+}
+
+// session picks the workspace (by id or slug, else the oldest usable
+// membership; platform admins may have none) and issues a token.
+func (s *service) session(ctx context.Context, u userRow, mems []tenantMembership, wantID uuid.UUID, wantSlug string) (Session, error) {
+	var usable []TenantView
+	for _, m := range mems {
+		if m.usable() {
+			usable = append(usable, TenantView{ID: m.TenantID, Slug: m.Slug, Name: m.Name, Roles: m.Roles})
+		}
+	}
+	var chosen *TenantView
+	switch {
+	case wantID != uuid.Nil || wantSlug != "":
+		for i := range usable {
+			if usable[i].ID == wantID || (wantSlug != "" && usable[i].Slug == wantSlug) {
+				chosen = &usable[i]
+				break
+			}
+		}
+		if chosen == nil {
+			if !u.IsPlatformAdmin {
+				return Session{}, apperr.Forbidden("not_a_member", "you are not a member of that workspace")
+			}
+			// Platform admins may enter any active workspace (support access) as admin.
+			t, err := s.findTenant(ctx, wantID, wantSlug)
+			if err != nil {
+				return Session{}, err
+			}
+			chosen = &TenantView{ID: t.ID, Slug: t.Slug, Name: t.Name, Roles: []string{rbac.Admin}}
+		}
+	case len(usable) > 0:
+		chosen = &usable[0]
+	case !u.IsPlatformAdmin:
+		return Session{}, apperr.Forbidden("no_workspace", "this account is not a member of any active workspace")
+	}
+	tenantID := uuid.Nil
+	var roles []string
+	if chosen != nil {
+		tenantID, roles = chosen.ID, chosen.Roles
+	}
+	st := s.settings(ctx, tenantID)
+	tok, exp, err := s.d.Platform.Tokens.Issue(auth.TokenInput{UserID: u.ID, TenantID: tenantID, Roles: roles,
+		PlatformAdmin: u.IsPlatformAdmin, Name: u.Name, TTL: time.Duration(st.SessionTTLHours) * time.Hour})
+	if err != nil {
+		return Session{}, err
+	}
+	if usable == nil {
+		usable = []TenantView{}
+	}
+	if roles == nil {
+		roles = []string{}
+	}
+	return Session{AccessToken: tok, TokenType: "Bearer", ExpiresAt: exp, User: u.view(), Tenant: chosen, Roles: roles, Tenants: usable}, nil
+}
+
+func (s *service) findTenant(ctx context.Context, id uuid.UUID, slug string) (tenancy.Tenant, error) {
+	var t tenancy.Tenant
+	var err error
+	if id != uuid.Nil {
+		t, err = s.d.Platform.Tenancy.GetTenant(ctx, id)
+	} else {
+		t, err = s.d.Platform.Tenancy.TenantBySlug(ctx, slug)
+	}
+	if err != nil {
+		return t, err
+	}
+	if t.Status != tenancy.StatusActive {
+		return t, apperr.Forbidden("tenant_"+t.Status, "workspace is "+t.Status)
+	}
+	return t, nil
+}
+
+// SwitchInput is POST /v1/identity/auth/switch-tenant.
+type SwitchInput struct {
+	TenantID   *uuid.UUID `json:"tenant_id,omitempty"`
+	TenantSlug string     `json:"tenant_slug,omitempty"`
+}
+
+func (s *service) SwitchTenant(ctx context.Context, p httpx.Principal, in SwitchInput) (Session, error) {
+	if p.IsAPIKey() {
+		return Session{}, apperr.Forbidden("api_key_not_allowed", "API keys are bound to one workspace")
+	}
+	want := uuid.Nil
+	if in.TenantID != nil {
+		want = *in.TenantID
+	}
+	slug := strings.ToLower(strings.TrimSpace(in.TenantSlug))
+	if want == uuid.Nil && slug == "" {
+		return Session{}, apperr.Invalid("tenant required", apperr.Field("tenant_id", "required", "tenant_id or tenant_slug"))
+	}
+	var u userRow
+	var mems []tenantMembership
+	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		if u, err = s.st.userByID(ctx, tx, p.UserID); err != nil {
+			return err
+		}
+		mems, err = s.st.membershipsOfUser(ctx, tx, u.ID)
+		return err
+	})
+	if err != nil {
+		return Session{}, err
+	}
+	if u.DisabledAt != nil {
+		return Session{}, apperr.Forbidden("account_disabled", "this account is disabled")
+	}
+	return s.session(ctx, u, mems, want, slug)
+}
+
+// SignupInput is POST /public/v1/identity/auth/signup.
+type SignupInput struct {
+	TenantName string `json:"tenant_name"`
+	Slug       string `json:"slug"`
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	Name       string `json:"name"`
+}
+
+func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
+	st := s.settings(ctx, uuid.Nil)
+	if !st.AllowSelfSignup {
+		return Session{}, apperr.Forbidden("signup_disabled", "self sign-up is disabled; ask Sola to create your workspace")
+	}
+	in.Email = normEmail(in.Email)
+	in.Name = strings.TrimSpace(in.Name)
+	in.TenantName = strings.TrimSpace(in.TenantName)
+	in.Slug = strings.ToLower(strings.TrimSpace(in.Slug))
+	var fes []apperr.FieldError
+	if !validEmail(in.Email) {
+		fes = append(fes, apperr.Field("email", "invalid_email", "a valid email address is required"))
+	}
+	if in.Name == "" || len(in.Name) > 200 {
+		fes = append(fes, apperr.Field("name", "required", "your name is required"))
+	}
+	if in.TenantName == "" || len(in.TenantName) > 200 {
+		fes = append(fes, apperr.Field("tenant_name", "required", "business name is required"))
+	}
+	if !tenancy.ValidSlug(in.Slug) {
+		fes = append(fes, apperr.Field("slug", "invalid_slug", "2-63 lowercase letters, digits or dashes"))
+	}
+	if err := s.checkPassword("password", in.Password, st.PasswordMinLength); err != nil {
+		fes = append(fes, apperr.From(err).Fields...)
+	}
+	if len(fes) > 0 {
+		return Session{}, apperr.Invalid("invalid sign-up", fes...)
+	}
+	hash, err := auth.HashPassword(in.Password)
+	if err != nil {
+		return Session{}, err
+	}
+	now := s.d.Clock.Now()
+	u := userRow{ID: ids.New(), Email: in.Email, Name: in.Name, PasswordHash: hash, CreatedAt: now}
+	var t tenancy.Tenant
+	err = s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		if _, err := s.st.userByEmail(ctx, tx, in.Email); err == nil {
+			return apperr.Conflict("email_taken", "an account with this email exists; log in instead")
+		} else if !apperr.IsNotFound(err) {
+			return err
+		}
+		var err error
+		t, err = s.d.Platform.Tenancy.CreateTenantTx(ctx, tx, tenancy.NewTenant{Slug: in.Slug, Name: in.TenantName})
+		if err != nil {
+			return err
+		}
+		if err := s.st.insertUser(ctx, tx, u); err != nil {
+			return err
+		}
+		if _, err := s.st.insertMembership(ctx, tx, ids.New(), t.ID, u.ID, []string{rbac.Owner}, now); err != nil {
+			return err
+		}
+		c := Company{TenantID: t.ID, Name: t.Name, LegalName: t.Name, Country: t.Country, Currency: t.Currency,
+			FiscalYearStartMonth: 7, Timezone: t.Timezone}
+		if err := s.st.insertCompanyIfMissing(ctx, tx, ids.New(), c, now); err != nil {
+			return err
+		}
+		actor := audit.Actor{Type: audit.ActorUser, ID: u.ID.String(), Name: u.Name}
+		if err := s.d.Audit.Record(ctx, tx, audit.Entry{TenantID: &t.ID, Actor: actor, Action: "identity.tenant.signed_up",
+			Resource: "platform.tenant", ResourceID: t.ID.String(), After: map[string]any{"slug": t.Slug, "name": t.Name, "owner": u.Email}}); err != nil {
+			return err
+		}
+		return s.publishAll(ctx, tx,
+			mustEvent(t.ID, EventTenantCreated, t.ID.String(), tenantCreatedData(t)),
+			mustEvent(t.ID, EventUserCreated, u.ID.String(), map[string]any{"user_id": u.ID, "email": u.Email, "name": u.Name}),
+			mustEvent(t.ID, EventMembershipCreated, u.ID.String(), map[string]any{"user_id": u.ID, "roles": []string{rbac.Owner}}),
+		)
+	})
+	if err != nil {
+		return Session{}, err
+	}
+	mems := []tenantMembership{{TenantID: t.ID, Slug: t.Slug, Name: t.Name, TenantStatus: t.Status, Roles: []string{rbac.Owner}, CreatedAt: now}}
+	return s.session(ctx, u, mems, t.ID, "")
+}
+
+func tenantCreatedData(t tenancy.Tenant) map[string]any {
+	return map[string]any{"tenant_id": t.ID, "slug": t.Slug, "name": t.Name, "country": t.Country,
+		"currency": t.Currency, "timezone": t.Timezone}
+}
+
+func mustEvent(tenantID uuid.UUID, typ, subject string, data any) events.Event {
+	return events.MustNew(tenantID, typ, subject, data)
+}
+
+func (s *service) publishAll(ctx context.Context, tx pgx.Tx, evs ...events.Event) error {
+	for _, e := range evs {
+		if err := s.d.Bus.PublishTx(ctx, tx, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// --- me ----------------------------------------------------------------------------
+
+// ModuleView is a module as seen by the console (enablement per workspace).
+type ModuleView struct {
+	ID      string `json:"id"`
+	Product string `json:"product"`
+	Name    string `json:"name"`
+	Color   string `json:"color"`
+	Tier    string `json:"tier"`
+	Enabled bool   `json:"enabled"`
+}
+
+// TenantInfo is the current workspace in GET /me.
+type TenantInfo struct {
+	ID       uuid.UUID `json:"id"`
+	Slug     string    `json:"slug"`
+	Name     string    `json:"name"`
+	Country  string    `json:"country"`
+	Currency string    `json:"currency"`
+	Timezone string    `json:"timezone"`
+	Locale   string    `json:"locale"`
+}
+
+// Me is GET /v1/identity/me.
+type Me struct {
+	User          *UserView    `json:"user"`    // null for API keys
+	APIKey        *APIKeyView  `json:"api_key"` // set for API keys
+	Tenant        *TenantInfo  `json:"tenant"`
+	Roles         []string     `json:"roles"`
+	Permissions   []string     `json:"permissions"`
+	PlatformAdmin bool         `json:"platform_admin"`
+	Tenants       []TenantView `json:"tenants"`
+	Modules       []ModuleView `json:"modules"`
+}
+
+func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
+	out := Me{Roles: p.Roles, PlatformAdmin: p.PlatformAdmin, Permissions: p.Permissions.Keys(), Tenants: []TenantView{}, Modules: []ModuleView{}}
+	if out.Roles == nil {
+		out.Roles = []string{}
+	}
+	if p.IsAPIKey() {
+		err := s.d.DB.InTenantReadTx(ctx, p.TenantID, func(tx pgx.Tx) error {
+			k, err := scanKey(tx.QueryRow(ctx, `SELECT `+keyCols+` FROM identity.api_keys WHERE id=$1`, *p.APIKeyID))
+			if err != nil {
+				return err
+			}
+			out.APIKey = &k
+			return nil
+		})
+		if err != nil {
+			return out, err
+		}
+	} else {
+		err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+			u, err := s.st.userByID(ctx, tx, p.UserID)
+			if err != nil {
+				return err
+			}
+			v := u.view()
+			out.User = &v
+			mems, err := s.st.membershipsOfUser(ctx, tx, p.UserID)
+			if err != nil {
+				return err
+			}
+			for _, m := range mems {
+				if m.usable() {
+					out.Tenants = append(out.Tenants, TenantView{ID: m.TenantID, Slug: m.Slug, Name: m.Name, Roles: m.Roles})
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			return out, err
+		}
+	}
+	if p.TenantID != uuid.Nil {
+		t, err := s.d.Platform.Tenancy.GetTenant(ctx, p.TenantID)
+		if err != nil {
+			return out, err
+		}
+		out.Tenant = &TenantInfo{ID: t.ID, Slug: t.Slug, Name: t.Name, Country: t.Country, Currency: t.Currency, Timezone: t.Timezone, Locale: t.Locale}
+		enabled, err := s.d.Platform.Tenancy.Modules(ctx, p.TenantID)
+		if err != nil {
+			return out, err
+		}
+		for _, man := range s.d.Platform.Registry.Manifests() {
+			en, ok := enabled[man.ID]
+			if !ok {
+				en = true
+			}
+			if killed, _ := s.d.Platform.Tenancy.IsKilled(ctx, p.TenantID, man.ID); killed {
+				en = false
+			}
+			out.Modules = append(out.Modules, ModuleView{ID: man.ID, Product: man.Product, Name: man.Name, Color: man.Color, Tier: man.Tier, Enabled: en})
+		}
+	}
+	return out, nil
+}
+
+// --- members -----------------------------------------------------------------------
+
+// InviteInput is POST /v1/identity/users.
+type InviteInput struct {
+	Email    string   `json:"email"`
+	Name     string   `json:"name"`
+	Roles    []string `json:"roles"`
+	Password string   `json:"password,omitempty"` // optional; a temporary one is generated otherwise
+}
+
+// InviteResult is the invite response. TemporaryPassword is returned ONCE
+// when the user was created without a password (no e-mail delivery yet).
+type InviteResult struct {
+	Member            Member `json:"member"`
+	Created           bool   `json:"created"`
+	TemporaryPassword string `json:"temporary_password,omitempty"`
+}
+
+func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput) (InviteResult, error) {
+	tid, err := httpx.TenantID(ctx)
+	if err != nil {
+		return InviteResult{}, err
+	}
+	in.Email = normEmail(in.Email)
+	in.Name = strings.TrimSpace(in.Name)
+	var fes []apperr.FieldError
+	if !validEmail(in.Email) {
+		fes = append(fes, apperr.Field("email", "invalid_email", "a valid email address is required"))
+	}
+	roles, rerr := validateRoles("roles", in.Roles)
+	if rerr != nil {
+		fes = append(fes, apperr.From(rerr).Fields...)
+	}
+	st := s.settings(ctx, tid)
+	if in.Password != "" {
+		if err := s.checkPassword("password", in.Password, st.PasswordMinLength); err != nil {
+			fes = append(fes, apperr.From(err).Fields...)
+		}
+	}
+	if len(fes) > 0 {
+		return InviteResult{}, apperr.Invalid("invalid invitation", fes...)
+	}
+	if slices.Contains(roles, rbac.Owner) && !p.Can(PermOwnerManage) {
+		return InviteResult{}, apperr.Forbidden("permission_denied", "only owners can grant the owner role")
+	}
+	pw, temp := in.Password, ""
+	if pw == "" {
+		temp = randomPassword(16)
+		pw = temp
+	}
+	hash, err := auth.HashPassword(pw)
+	if err != nil {
+		return InviteResult{}, err
+	}
+	now := s.d.Clock.Now()
+	res := InviteResult{}
+	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		u, err := s.st.userByEmail(ctx, tx, in.Email)
+		switch {
+		case apperr.IsNotFound(err):
+			name := in.Name
+			if name == "" {
+				name = in.Email[:strings.IndexByte(in.Email, '@')]
+			}
+			u = userRow{ID: ids.New(), Email: in.Email, Name: name, PasswordHash: hash, CreatedAt: now}
+			if err := s.st.insertUser(ctx, tx, u); err != nil {
+				return err
+			}
+			res.Created = true
+			if err := s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventUserCreated, u.ID.String(),
+				map[string]any{"user_id": u.ID, "email": u.Email, "name": u.Name})); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		}
+		ok, err := s.st.insertMembership(ctx, tx, ids.New(), tid, u.ID, roles, now)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apperr.Conflict("already_member", in.Email+" is already a member of this workspace")
+		}
+		if res.Member, err = s.st.member(ctx, tx, u.ID); err != nil {
+			return err
+		}
+		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.member.invited", Resource: "identity.membership",
+			ResourceID: u.ID.String(), After: map[string]any{"email": u.Email, "roles": roles, "new_user": res.Created}}); err != nil {
+			return err
+		}
+		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventMembershipCreated, u.ID.String(),
+			map[string]any{"user_id": u.ID, "roles": roles}))
+	})
+	if err != nil {
+		return InviteResult{}, err
+	}
+	if res.Created {
+		res.TemporaryPassword = temp
+	}
+	return res, nil
+}
+
+// MemberPatch is PATCH /v1/identity/users/{user_id}.
+type MemberPatch struct {
+	Roles    []string `json:"roles,omitempty"`
+	Disabled *bool    `json:"disabled,omitempty"`
+}
+
+func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uuid.UUID, in MemberPatch) (Member, error) {
+	tid, err := httpx.TenantID(ctx)
+	if err != nil {
+		return Member{}, err
+	}
+	var newRoles []string
+	if in.Roles != nil {
+		if newRoles, err = validateRoles("roles", in.Roles); err != nil {
+			return Member{}, err
+		}
+	}
+	if in.Roles == nil && in.Disabled == nil {
+		return Member{}, apperr.Invalid("nothing to update", apperr.Field("roles", "required", "roles or disabled"))
+	}
+	now := s.d.Clock.Now()
+	var out Member
+	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		cur, err := s.st.member(ctx, tx, userID)
+		if err != nil {
+			return err
+		}
+		roles := cur.Roles
+		if newRoles != nil {
+			roles = newRoles
+		}
+		touchesOwner := slices.Contains(cur.Roles, rbac.Owner) || slices.Contains(roles, rbac.Owner)
+		if touchesOwner && !p.Can(PermOwnerManage) {
+			return apperr.Forbidden("permission_denied", "only owners can change owners")
+		}
+		var disabledAt *time.Time
+		var mDisabled *time.Time
+		if err := tx.QueryRow(ctx, `SELECT disabled_at FROM identity.memberships WHERE user_id=$1`, userID).Scan(&mDisabled); err != nil {
+			return err
+		}
+		disabledAt = mDisabled
+		if in.Disabled != nil {
+			if *in.Disabled && disabledAt == nil {
+				disabledAt = &now
+			} else if !*in.Disabled {
+				disabledAt = nil
+			}
+		}
+		if err := s.st.updateMembership(ctx, tx, userID, roles, disabledAt, now); err != nil {
+			return err
+		}
+		owners, err := s.st.activeOwners(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if owners == 0 {
+			return apperr.Unprocessable("last_owner", "a workspace must keep at least one active owner")
+		}
+		if out, err = s.st.member(ctx, tx, userID); err != nil {
+			return err
+		}
+		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.member.updated", Resource: "identity.membership",
+			ResourceID: userID.String(), Before: map[string]any{"roles": cur.Roles, "disabled": mDisabled != nil},
+			After: map[string]any{"roles": roles, "disabled": disabledAt != nil}}); err != nil {
+			return err
+		}
+		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventMembershipUpdated, userID.String(),
+			map[string]any{"user_id": userID, "roles": roles, "disabled": disabledAt != nil}))
+	})
+	if err != nil {
+		return Member{}, err
+	}
+	s.forgetPrincipal(ctx, userID, tid)
+	return out, nil
+}
+
+// --- API keys ----------------------------------------------------------------------
+
+// CreateKeyInput is POST /v1/identity/api-keys.
+type CreateKeyInput struct {
+	Name  string   `json:"name"`
+	Roles []string `json:"roles"`
+}
+
+// CreatedKey returns the secret ONCE.
+type CreatedKey struct {
+	APIKey APIKeyView `json:"api_key"`
+	Secret string     `json:"secret"`
+}
+
+func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKeyInput) (CreatedKey, error) {
+	tid, err := httpx.TenantID(ctx)
+	if err != nil {
+		return CreatedKey{}, err
+	}
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len(in.Name) > 100 {
+		return CreatedKey{}, apperr.Invalid("name required", apperr.Field("name", "required", "1-100 characters"))
+	}
+	roles, err := validateRoles("roles", in.Roles)
+	if err != nil {
+		return CreatedKey{}, err
+	}
+	if slices.Contains(roles, rbac.Owner) && !p.Can(PermOwnerManage) {
+		return CreatedKey{}, apperr.Forbidden("permission_denied", "only owners can create owner keys")
+	}
+	gen, err := auth.GenerateAPIKey()
+	if err != nil {
+		return CreatedKey{}, err
+	}
+	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, CreatedAt: s.d.Clock.Now()}
+	if p.UserID != uuid.Nil {
+		uid := p.UserID
+		k.CreatedBy = &uid
+	}
+	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		if err := s.st.insertKey(ctx, tx, tid, k, gen.Hash); err != nil {
+			return err
+		}
+		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.api_key.created", Resource: "identity.api_key",
+			ResourceID: k.ID.String(), After: map[string]any{"name": k.Name, "prefix": k.Prefix, "roles": roles}}); err != nil {
+			return err
+		}
+		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventAPIKeyCreated, k.ID.String(),
+			map[string]any{"api_key_id": k.ID, "name": k.Name, "roles": roles}))
+	})
+	if err != nil {
+		return CreatedKey{}, err
+	}
+	return CreatedKey{APIKey: k, Secret: gen.Secret}, nil
+}
+
+func (s *service) RevokeKey(ctx context.Context, id uuid.UUID) error {
+	tid, err := httpx.TenantID(ctx)
+	if err != nil {
+		return err
+	}
+	var hash string
+	err = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		var err error
+		if hash, err = s.st.revokeKey(ctx, tx, id, s.d.Clock.Now()); err != nil || hash == "" {
+			return err
+		}
+		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.api_key.revoked", Resource: "identity.api_key",
+			ResourceID: id.String()}); err != nil {
+			return err
+		}
+		return s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventAPIKeyRevoked, id.String(), map[string]any{"api_key_id": id}))
+	})
+	if err != nil {
+		return err
+	}
+	if hash != "" {
+		s.forgetKey(ctx, hash)
+	}
+	return nil
+}
+
+// revokeAll revokes every key of tenantID (ops action).
+func (s *service) revokeAll(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	var hashes []string
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		hashes, err = s.st.revokeAllKeys(ctx, tx, s.d.Clock.Now())
+		return err
+	})
+	for _, h := range hashes {
+		s.forgetKey(ctx, h)
+	}
+	return len(hashes), err
+}
+
+// --- company -----------------------------------------------------------------------
+
+func (s *service) Company(ctx context.Context) (Company, error) {
+	tid, err := httpx.TenantID(ctx)
+	if err != nil {
+		return Company{}, err
+	}
+	var c *Company
+	if err := s.d.DB.InTenantReadTx(ctx, tid, func(tx pgx.Tx) error {
+		var err error
+		c, err = s.st.company(ctx, tx)
+		return err
+	}); err != nil {
+		return Company{}, err
+	}
+	if c != nil {
+		return *c, nil
+	}
+	t, err := s.d.Platform.Tenancy.GetTenant(ctx, tid)
+	if err != nil {
+		return Company{}, err
+	}
+	return Company{TenantID: tid, Name: t.Name, LegalName: t.Name, Country: t.Country, Currency: t.Currency,
+		FiscalYearStartMonth: 7, Timezone: t.Timezone}, nil
+}
+
+func (s *service) UpdateCompany(ctx context.Context, patch CompanyPatch) (Company, error) {
+	cur, err := s.Company(ctx)
+	if err != nil {
+		return Company{}, err
+	}
+	next := cur
+	if err := patch.apply(&next); err != nil {
+		return Company{}, err
+	}
+	id := ids.New()
+	if cur.ID != nil {
+		id = *cur.ID
+	}
+	var out *Company
+	err = s.d.DB.InTenantTx(ctx, cur.TenantID, func(tx pgx.Tx) error {
+		if err := s.st.upsertCompany(ctx, tx, id, next, s.d.Clock.Now()); err != nil {
+			return err
+		}
+		var err error
+		if out, err = s.st.company(ctx, tx); err != nil {
+			return err
+		}
+		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.company.updated", Resource: "identity.company",
+			ResourceID: id.String(), Before: cur, After: out})
+	})
+	if err != nil {
+		return Company{}, err
+	}
+	return *out, nil
+}
+
+// --- roles -------------------------------------------------------------------------
+
+func (s *service) Roles() []RoleView {
+	out := make([]RoleView, 0, len(rbac.Roles))
+	for _, r := range rbac.Roles {
+		out = append(out, RoleView{Role: r, Description: rbac.Descriptions[r], Permissions: s.rbac.Role(r).Keys()})
+	}
+	return out
+}
+
+// --- caches ------------------------------------------------------------------------
+
+const principalTTL = 30 * time.Second
+
+func principalKey(userID, tenantID uuid.UUID) string {
+	return "identity:principal:" + userID.String() + ":" + tenantID.String()
+}
+
+func keyCacheKey(hash string) string { return "identity:apikey:" + hash }
+
+func (s *service) forgetPrincipal(ctx context.Context, userID, tenantID uuid.UUID) {
+	_ = s.d.Cache.Del(ctx, principalKey(userID, tenantID), principalKey(userID, uuid.Nil))
+}
+
+func (s *service) forgetKey(ctx context.Context, hash string) {
+	_ = s.d.Cache.Del(ctx, keyCacheKey(hash))
+}
+
+// randomPassword returns n base62 characters from crypto/rand.
+func randomPassword(n int) string {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+	var b strings.Builder
+	for i := 0; i < n; i++ {
+		x, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+		if err != nil {
+			panic(errors.New("identity: crypto/rand failed"))
+		}
+		b.WriteByte(alphabet[x.Int64()])
+	}
+	return b.String()
+}

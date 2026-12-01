@@ -1,0 +1,379 @@
+# checkout — sola closer · Checkout module
+
+> Status: Living · Owner: checkout team · Created 2026-11-19 · Last reviewed 2026-11-27 (third adversarial review)
+> Manifest: `services/core/internal/modules/checkout/module.go` · Version: 0.2.0 · Tier: suite
+
+## 1. Purpose
+
+checkout turns a chat message into an order. It issues **signed, expiring, revocable public links** — a prefilled
+cart from closer, a private stock-locked cart from live, an advance-fee payment page from shield, a tracking page
+for the customer — and serves the **public checkout API** behind the mobile page (`apps/checkout`, route
+`/o/<token>`): show the cart with live prices, price delivery by district, take name / phone / address / payment
+choice, create the order through sales, and answer "what happens next" while shield decides. The merchant side lists,
+creates and revokes links and reads the open → submit conversion funnel.
+
+Out of scope: payment collection (wallets and the advance-fee state machine belong to shield — checkout only
+carries the customer to the payment page and shows its status), fraud scoring (shield), order lifecycle and prices
+(sales, stock), messages (closer). checkout never prices anything itself: every number on the page comes from
+`contracts.Orders.QuoteOrder` / `Catalog.QuotePrice`.
+
+## 2. Manifest summary
+
+| Field | Value |
+|---|---|
+| ID / Product / Name | `checkout` / `closer` / `sola checkout` |
+| Colour | `#F26B0F` |
+| DependsOn | `sales` (D-027: orders are the whole point; stock and crm are reached lazily through `contracts.Catalog` / `contracts.Contacts` and are optional at runtime — see §6) |
+| Permissions | `checkout.read` (every role incl. viewer) · `checkout.link.manage` (sales, admin, owner — rbac grants `checkout.*` to sales). The shareable `url` of a link is a bearer secret and is returned only to holders of `checkout.link.manage` |
+| Settings | `link_ttl_hours` 72 · `order_status_ttl_hours` 720 · `advance_fee_link_ttl_hours` 24 · `max_link_ttl_hours` 2160 · `allow_qty_edit` true · `max_qty_per_line` 10 · `max_cart_lines` 30 · `payment_methods` ["cod","bkash","nagad"] · `require_address_area` false · `public_base_url` "" · `link_path_prefix` "/o" · `merchant_name` "" · `logo_color` "#F26B0F" · `submit_attempts_per_hour` 20 · `quote_requests_per_hour` 120 · `status_poll_seconds` 5 · `purge_after_days` 90 (§8) |
+| Flags | `checkout.vouchers` (default on) — show the voucher field; also needs `sales.vouchers` and sola play |
+| Actions | `checkout.revoke_link` `{link_id, reason?}` (tenant) · `checkout.purge_expired_links` `{older_than_days?, dry_run?}` (tenant, **dangerous**) |
+| Publishes | `checkout.link.issued`, `checkout.link.opened`, `checkout.link.completed`, `checkout.link.expired`, `checkout.link.revoked`, `checkout.submission.received` ([catalog §3.7](../event-catalog.md)) |
+| Consumes | `live.lock.expired`, `live.lock.released` → `checkout__revoke_link` · `sales.order.cancelled` → `checkout__revoke_for_cancelled_order` · `shield.advance_fee.paid` → `checkout__complete_advance_link` · `shield.advance_fee.expired` → `checkout__revoke_expired_advance_link` |
+| Integrations | None (wallets are shield's; the page only links to shield's payment URL) |
+| Metrics | `checkout_links_issued_total{purpose}`, `checkout_link_opens_total{purpose}`, `checkout_submissions_total{outcome}`, `checkout_links_revoked_total{reason}`, `checkout_links_expired_total{purpose}` |
+
+## 3. Domain model
+
+### 3.1 Links
+
+A **link** is one row of `checkout.links`. Its **purpose** says what the customer can do with it (constants live in
+`contracts/links.go`); its **kind** says what it points at:
+
+| Purpose | Kind | Issued by | What the page does |
+|---|---|---|---|
+| `checkout` | `cart` (prefilled lines; order created on submit) or `order` (a draft order to confirm) | closer, staff (`POST /v1/checkout/links`) | the order form |
+| `live_checkout` | `cart` + `reservation_ref` (the live stock lock) | live | the order form; the order **adopts** the lock instead of reserving twice; the link dies with the lock |
+| `advance_fee` | `order` + amount | shield | the advance-fee page (amount, wallet choices); completed when shield reports the fee paid |
+| `order_status` | `order` | checkout itself after a submit; staff | tracking page: status, courier, tracking id |
+
+A link's **state** is derived, never stored: `revoked` (wins over everything) → `submitted` (used: `uses >= max_uses`,
+a used link stays `submitted` after its expiry because it still leads to the order status) → `expired` (clock) →
+`open`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> open: IssueOrderLink
+    open --> submitted: submit accepted / advance fee paid
+    open --> expired: expires_at passes (sweep stamps expired_at, announces once)
+    open --> revoked: staff, ops action, live lock gone, order cancelled, superseded
+    submitted --> [*]: status link keeps working until its own expiry
+    expired --> [*]: purged after purge_after_days
+    revoked --> [*]
+```
+
+### 3.2 Tokens
+
+A token is **one URL-safe string of 71 characters** over 53 bytes (`token.go`):
+`version(1) | link id(16) | tenant id XOR keystream(16) | expiry(4, unix s) | MAC(16)`, base64url without padding.
+
+* The MAC is `HMAC-SHA256(derived key, bytes 0..36)[:16]`, derived from `SOLA_LINK_SECRET` with domain separation;
+  verification is constant time (`hmac.Equal`) and every structural failure (length, version, MAC) returns the same
+  opaque error.
+* A public request has no credential and every table is under forced RLS, so the **tenant must travel with the
+  token**. It is masked with a per-link keystream (`HMAC(maskKey, version|link id)`), so neither tenant id nor order
+  id is readable from a link; the order id is not in the token at all.
+* The token is a pure function of `(link id, tenant id, expires_at)` and the secret. It is **never stored**: the row
+  keeps `token_hash` (sha256) as a defence-in-depth check, and the URL is re-derived whenever it must be shown again
+  (idempotent issue, status polling, the console). Token ≡ row is enforced on every request.
+* Expiry is signed (a forged longer lifetime fails the MAC) and truncated to whole seconds; the row's `expires_at`
+  must agree.
+
+### 3.3 Invariants
+
+| Invariant | Enforced by | Test |
+|---|---|---|
+| The token reveals neither tenant nor order id; any tampering, truncation or foreign secret is the same 404 | `signer.Verify` | `TestTokenRoundTrip`, `TestTokenHidesTenantAndOrder`, `TestTokenRejectsTampering`, `TestDeadLinks` |
+| A signed expiry cannot be extended; the boundary is exact | MAC covers the expiry | `TestTokenExpiryBoundary`, `TestTokenExpiryIsSignedAndTruncatedToSeconds` |
+| A link produces at most one accepted submission, however many times a flaky phone retries or two taps race | partial unique index `submissions_accepted_uq` + `SELECT … FOR UPDATE` on the link row | `TestSubmitConcurrentlyCreatesOneOrder`, `TestSubmitCreatesOrderAndIsIdempotent` |
+| The order exists **iff** the link is marked used: sales joins the submit transaction (`db.WithTx`); a rejection rolls the whole attempt back and is recorded separately | `service.Submit` | `TestRejectedSubmissionKeepsOrderTxClean`, `TestServerErrorsOnSubmitAreNotRecordedAsCustomerRejections` |
+| The same customer (same phone, any format) retrying gets the original answer; anyone else gets 409 `link_used` and learns nothing about the order | `phone_hmac` on the submission | `TestOnlyTheCustomerWhoOrderedGetsTheReplay` |
+| A customer can only change what the merchant put on the link: quantities within `max_qty_per_line`, removal only when `allow_qty_edit`, a variant only of a template line, at least one line left | `pickLines` | `TestPickLines`, `TestSubmitLineRules`, `TestQuantityBeyondTheMaxIsRejectedAndTheSettingIsLive` |
+| Only a plain cart link is editable: a draft-order link confirms the order as typed, and a link backed by a stock reservation (live lock) sells exactly what the reservation holds, because sales adopts the reservation without reserving again and commits it as is at dispatch | `lineRuleFor` | `TestReviewLiveLinkQuantitiesAreFixedByTheLock` |
+| A reference that is matched later (`reservation_ref`, `conversation_id`) is stored exactly as it is matched: trimmed once (`normRef`), refused when too long or containing control characters, never silently rewritten | `normRef` in `planLink`, `RevokeLinksFor`, the `live.lock.*` consumer | `TestReviewReservationRefsAreMatchedAsStored`, `TestReviewNormRef` |
+| A draft-order link exists only for a draft that has a phone (the link can change the address, not the customer) | `checkReferences`, `baseLines`, `place` | `TestReviewDraftOrderLinkNeedsAPhoneOnTheOrder` |
+| Page totals never add amounts in different currencies | `fillOrderable` (`currency_mismatch`) | `TestReviewPageNeverAddsDifferentCurrencies` |
+| One live link per thing sold: an advance fee or tracking link per order, a live link per stock reservation; re-issuing returns the live one or supersedes it | advisory lock + `activeByRef` | `TestAdvanceAndLiveLinksAreIdempotent` |
+| A dead link (expired, revoked) never creates an order | `resolve` + the row lock in submit | `TestDeadLinks`, `TestEventConsumers` |
+| Public payloads never contain a full phone, a street address, an order id or a tenant id; events never contain the token | masking helpers, DTOs | `TestIssueAndPublicView`, `TestStatusEndpoint`, `TestSubmitCreatesOrderAndIsIdempotent`, `TestMasking` |
+| A price the customer was shown but that changed answers 422 `price_changed` instead of surprising them | `checkExpectedPrices` + sales' own check | `TestSubmitLineRules` |
+| Another tenant can neither see, resolve nor revoke a link | forced RLS + token tenant check | `TestTenantIsolation`, `TestReviewRLSOnEveryCheckoutTable` (every table in schema `checkout` has `tenant_id` and ENABLE + FORCE RLS; a second tenant reads and updates zero rows) |
+| A paid advance fee completes its link even when the payment is confirmed after the link's lifetime; the sweep then never announces it as expired | `completeByOrder` (newest unused link when none is alive) | `TestReviewLateAdvancePaymentStillCompletesTheLink` |
+| ... but a second "paid" for the same order never turns an older attempt that simply ran out into a paid one | `completedFor` in `completeByOrder` | `TestReview2SecondPaidEventDoesNotPayAnOlderAttempt` |
+| Only a payment shield **applied to the order** completes an advance-fee link: `shield.advance_fee.paid` with `unallocated: true` (an older attempt paid after a newer one, a wrong amount, a second payment) leaves the current link payable | `onAdvanceFeePaid` | `TestReview3UnallocatedAdvancePaymentLeavesTheLinkPayable` |
+| A used link outlives its token's expiry (page, replay, status, quote = 409) for as long as the tracking link issued at submit lives (`order_status_ttl_hours` from the submission); an unused link dies with its token; `Links.ResolveLink` keeps "expired = error" | `resolve` (`UsedAfterExpiry`, `usedLinkUntil`) | `TestReview2UsedLinkOutlivesItsTokenExpiry` |
+| The status token handed back (submit, replay, used-link page) is the order's **live** tracking link: the newest unrevoked, unexpired `order_status` link of the order, else the one issued from the link | `store.liveStatusLink` | `TestReview2StatusTokenIsTheOrdersLiveTrackingLink` |
+| A draft-order link shows, quotes and price-checks the draft's own unit prices, order discount and (fixed) delivery charge, because confirming keeps them | `fillOrderable`, `draftDelivery`, `draftTotals`, `checkExpectedPrices` | `TestReview2DraftLinkShowsTheDraftsOwnPrices` |
+| A draft-order link offers no payment choice (Orders cannot change a draft's method); quote, submission record and events carry the order's own method | `PublicView`, `Quote`, `Submit` | `TestReview3DraftLinkPaymentIsTheDrafts` |
+| The advance-fee page lists the wallets whatever the store's `payment_methods` (which is how the *order* is paid) | `advanceMethods` | `TestReview3AdvanceFeePageOffersWalletsOnACODOnlyStore` |
+| An advance-fee currency is a 3-letter ISO code, upper-cased (" bdt " → BDT); anything else is a validation error, never a 500 | `planLink` | `TestReview2AdvanceFeeCurrencyIsAnISOCode` |
+| Submit and quote budgets are per link **and client IP** (security §9): another holder of the link cannot lock the customer out | `hit` | `TestRateLimit`, `TestReview3RateLimitIsPerLinkAndClient` |
+| No link is deleted before its `checkout.link.expired` was published: the sweep purges only stamped expiries (however many were due), the manual purge stamps every due expiry first and its dry run counts exactly that | `purgeDead`, `Purge` | `TestReviewPurgeNeverDeletesAnUnannouncedExpiry`, `TestReview3SweepNeverPurgesAnUnannouncedExpiry`, `TestActions` |
+| A link the sweep had to skip (row locked by a submit) is swept on the next run: a due expiry is rescheduled into the next bucket, never its own (running) one | `scheduleExpiry` | `TestReview2SweepComesBackForALinkItHadToSkip` |
+
+### 3.4 What the customer sees after submit
+
+`next_action.type` is derived from the **order status** (sales owns it; shield decides asynchronously):
+
+| Order status | `stage` | `next_action` |
+|---|---|---|
+| `draft` | `received` | `none` |
+| `pending_verification` | `verifying` | `none` (poll) |
+| `voice_confirming` | `verifying` | `await_call` — "our team will call you to confirm" |
+| `advance_required` | `awaiting_payment` | `pay_advance` + `payment_url` + `amount_minor` — the live `advance_fee` link shield issued for the order |
+| `ready_for_dispatch` | `confirmed` | `none` |
+| `dispatched` | `shipped` | `none` (+ `tracking`) |
+| `delivered` | `delivered` | `none` (final) |
+| `refused`, `returned` | `returned` | `none` (final) |
+| `cancelled` | `cancelled` | `none` (final) |
+
+`poll_after_seconds` is `status_poll_seconds` while pre-dispatch, 60 s when ready, 120 s when dispatched, 0 when final.
+Choosing bKash or Nagad does **not** make checkout collect money: the order is created with that payment method and
+shield decides whether an advance fee is required; when it is, the status endpoint hands the customer to shield's
+payment page.
+
+## 4. Data
+
+| Table | Purpose | Notes |
+|---|---|---|
+| `checkout.links` | every signed link: purpose, kind, order / reservation reference, prefilled `cart jsonb`, `source jsonb` (conversation, live session, ad, campaign), expiry, open / submit / revoke timestamps, `uses` / `max_uses` | RLS forced. `token_hash` unique per tenant. Partial indexes by order, reservation, contact and a sweep index over still-live links. `parent_link_id` ties an `order_status` link to the cart link it came from |
+| `checkout.submissions` | every submit attempt, accepted or rejected: outcome, `reject_code`, order id / number, `phone_hmac`, payment method, IP, user agent, `payload jsonb` (lines, prices and totals shown, district — **no** name, phone or street) | RLS forced. Unique partial index: one accepted submission per link |
+
+Migrations: `0001_schema.sql` (schema), `0002_links.sql` (both tables, checks, indexes). Conventions: [data-model §3](../data-model.md)
+(tenant first, forced RLS, no FKs to other modules' schemas — D-048; `order_id`, `contact_id` are plain uuids).
+Volume: one row per link (a few per order) and per attempt; unused expired links are purged after `purge_after_days`,
+links with a submission are kept as the dispute record (retention decisions for them belong to the privacy policy).
+
+## 5. API
+
+Public routes are mounted at `/public/v1/checkout` (no authentication, per-IP rate limit, kill switch applies to the
+**link's tenant**); every response carries `Cache-Control: no-store`, `Referrer-Policy: no-referrer`,
+`X-Content-Type-Options: nosniff`.
+
+| Method and path | Permission | Idempotent? | Purpose |
+|---|---|---|---|
+| `GET /public/v1/checkout/links/{token}` | token | n/a | Page payload: merchant `{name, initials, logo_color}`, `lines` with live quotes, `delivery` charge per zone, 64 `districts` + 8 `divisions`, `payment` options (cart links only: a draft-order link keeps the draft's method), masked `prefill`, `rules`; a used link returns `submitted` (+ `status`), an advance link `advance` (`methods` = the wallets, whatever `payment_methods` says), a tracking link `status`. Records the first open |
+| `POST /public/v1/checkout/links/{token}/quote` | token | n/a (no side effects) | Price edited quantities / a district / a voucher / a payment method; takes the submit-shaped body, reads only `lines`, `address.district`, `payment_method`, `voucher_code` (a draft-order link ignores `payment_method` and answers with the draft's) |
+| `POST /public/v1/checkout/links/{token}/submit` | token | **yes** — replay-safe by construction; also honours `Idempotency-Key` | `{name, phone, address{line1, area, district}, lines[{product_id, qty}], payment_method, voucher_code?, note}` → `201 {order_number, public_status_token, status_url, status, stage, next_action, totals, outcome, replayed}`; the same customer again → `200` with `replayed: true` |
+| `GET /public/v1/checkout/orders/{token}/status` | token | n/a | `{status, stage, next_action{type, payment_url, amount_minor}, poll_after_seconds, totals, lines, tracking, …}`; the token is a `public_status_token`, an advance-fee token or a used checkout token |
+| `GET /v1/checkout/links` | `checkout.read` | n/a | Newest first; filters `purpose`, `channel`, `state`, `order_id`, `contact_id`; `limit` / `cursor` |
+| `GET /v1/checkout/links/{id}` | `checkout.read` | n/a | One link with its submissions |
+| `POST /v1/checkout/links` | `checkout.link.manage` | yes | Staff-created `checkout` (cart or draft order) or `order_status` link; returns the URL |
+| `POST /v1/checkout/links/{id}/revoke` | `checkout.link.manage` | yes (revoking twice is a no-op) | `{reason?}`; a link that already produced an order cannot be revoked |
+| `GET /v1/checkout/stats?days=` | `checkout.read` | n/a | Funnel (issued → opened → submitted, expired, revoked) in total, by purpose, by channel, per Dhaka day; rates; median minutes to submit; rejected-submission reasons |
+| `GET /v1/checkout/meta` | `checkout.read` | n/a | Effective settings, payment methods, districts, base URL — what the console's "new link" form needs |
+
+Error codes (`problem+json` `code`): `link_not_found`, `link_expired`, `link_revoked` (all **404**, the page shows
+"ask the seller for a new link"), `link_used` (409), `link_purpose_mismatch` (422), `validation_failed` (400, per-field
+`errors[]`), `price_changed` (422, carries `unit_price_minor`), `qty_edit_disabled`, `vouchers_disabled`,
+`voucher_not_applicable`, `order_not_draft`, `order_phone_missing`, `purpose_not_allowed` (422), `rate_limited` (429,
+`retry_after`), `validation_failed` on `reservation_ref` / `conversation_id` for port callers (§3.3); order-system
+rejections such as `insufficient_stock` pass through as sales returned them. The page's non-fatal `quote_error.code`
+can also be `currency_mismatch`, `order_phone_missing`, `order_not_draft`, `order_not_found` or `orders_unavailable`.
+`voucher_applied` on a quote is true whenever the quote was priced with a code (sales refuses invalid and
+non-qualifying codes), including free-delivery and gift vouchers that change no discount.
+
+## 6. Ports and integrations
+
+| Port / integration | Direction | Notes |
+|---|---|---|
+| `contracts.Links` | **provides** | `IssueOrderLink` (URL + token), `ResolveLink(token)` (verifies signature, expiry, revocation; for other modules' public handlers — returns `LinkInfo`, never the token), `RevokeLink`, `RevokeLinksFor(ref)`. Used by closer (`checkout` links), live (`live_checkout`, revoke on lock end), shield (`advance_fee`, resolve on its payment page). Callers may pass a context carrying their own tenant transaction (`db.WithTx`): the link then exists iff they commit. Issue is trusted and skips staff-only reference checks so live links issue in milliseconds |
+| `contracts.Orders` | consumes (declared dependency) | `QuoteOrder` (prices and delivery for the page), `CreateOrderWith` (idempotency key `checkout:<link id>`, `Submit=true`, voucher, adopted reservation, campaign), `GetOrder`, `UpdateShippingAddress` + `Transition` (confirming a draft order), `ListOrdersByContact` (seeder only) |
+| `contracts.Catalog` | consumes (lazy) | `GetProduct`, `QuotePrice` (live quote per line), `ListVariants` (size/colour picker), `SearchProducts` (seeder) |
+| `contracts.Contacts` | consumes (lazy, **optional**) | `GetContact` (masked prefill), `UpsertByPhone`, `UpsertByChannelIdentity` (a chat contact without a phone gets the checkout phone attached to the same person), `FindByPhone` (seeder). Without crm the order keeps the customer snapshot only |
+
+Health is `degraded` (not `down`) when the orders or catalog provider is missing — the page cannot price without them.
+
+## 7. Events
+
+Meanings only; payload sketches are in [catalog §3.7](../event-catalog.md). Implemented payloads carry ids, purposes
+and timestamps — **never the token, a name, a phone or an address**.
+
+**`purpose` follows the catalog enum** (`order` for `checkout` links, `live_lock` for `live_checkout`, `advance_fee`,
+plus the additive `order_status`); every event also carries **`link_purpose`**, the module's own purpose
+(`checkout | live_checkout | advance_fee | order_status`). Consumers such as pulse filter on `purpose = "order"`
+(`TestReviewEventPurposeFollowsTheCatalog`).
+
+Because `Links.IssueOrderLink` returns only a URL and a token, issuers never learn a link's `jti`. Every event
+therefore also carries the **correlation context** `contact_id?, conversation_id?, live_session_id?, reservation_ref?`
+(shown as "+ctx" below; `issued` has the same fields inline): closer matches `conversation_id` / `contact_id`
+(`checkout_sent → ordered`, the unopened-link nudge), live matches `reservation_ref` / `live_session_id`
+(lock → converted) without storing anything extra (`TestEventsCarryTheCorrelationContext`).
+
+| Event | Meaning | Implemented payload |
+|---|---|---|
+| `checkout.link.issued` | a link was created (not on idempotent re-issue) | `jti, purpose, link_purpose, kind, ref, order_id?, contact_id?, parent_jti?, channel, conversation_id?, live_session_id?, amount_minor?, currency?, lines, expires_at` |
+| `checkout.link.opened` | first open only | +ctx `jti, purpose, link_purpose, channel, opened_at, user_agent_class` (mobile \| desktop) |
+| `checkout.link.completed` | submit accepted, or an advance fee paid (also after the link's lifetime) | +ctx `jti, purpose, link_purpose, order_id, channel, outcome (order_created \| order_updated \| advance_paid), opened_at?, completed_at` |
+| `checkout.link.expired` | TTL elapsed unused (not for `order_status` links), once per link, always before a purge deletes it | +ctx `jti, purpose, link_purpose, ref, channel, opened, expires_at` |
+| `checkout.link.revoked` | revoked (staff, ops, live lock gone, order cancelled, superseded) | +ctx `jti, purpose, link_purpose, ref, reason` |
+| `checkout.submission.received` | every attempt, accepted or rejected | +ctx `submission_id, link_jti, purpose, link_purpose, channel, order_id?, outcome, reject_code?, payment_method?, submitted_at` |
+
+Consumers are idempotent by construction (revocation and completion only act on still-active links; a duplicate
+delivery changes nothing and republishes nothing) and by the platform inbox. `shield.advance_fee.paid` with shield's
+additive `unallocated: true` is ignored: the money was not applied to the order, which still waits for its fee, so the
+customer's current link must stay payable (`TestReview3UnallocatedAdvancePaymentLeavesTheLinkPayable`). A payload that cannot be understood is
+`events.Permanent` and dead-lettered at once (`TestMalformedEventsAreDeadLetteredNotRetried`). Ordering: a late
+`shield.advance_fee.expired` cannot undo a `paid` (a used link is not revocable).
+
+checkout does **not** consume `sales.order.created`: it marks the link used inside the very transaction that creates
+the order (§3.3), so there is nothing to catch up on. `ops.tenant.status_changed` needs no consumer either: every
+public request re-checks the tenant's enablement, suspension and kill switch.
+
+## 8. Settings, flags and actions
+
+| Key | Kind | Default | Effect | Safe range / danger |
+|---|---|---|---|---|
+| `link_ttl_hours` | setting | 72 | Lifetime of a link when the issuer does not ask for one (live links use the lock's lifetime) | 1–8760; short values cost conversions |
+| `order_status_ttl_hours` | setting | 720 | Lifetime of the tracking link given after checkout | 1–8760 |
+| `advance_fee_link_ttl_hours` | setting | 24 | Advance-fee link lifetime when shield passes none | 1–8760 |
+| `max_link_ttl_hours` | setting | 2160 | Hard cap on any lifetime, whatever the issuer asks | 1–8760; lowering it does not shorten existing links |
+| `allow_qty_edit` | setting | true | Customers may change quantities / drop lines on **plain cart links**; off = the cart is fixed. Draft-order and live (stock-lock) links are always fixed; the page's `rules.allow_qty_edit` is the value for the link | |
+| `max_qty_per_line` | setting | 10 | Highest quantity per line (a cart that already holds more keeps its own as the limit) | 1–1000 |
+| `max_cart_lines` | setting | 30 | Most distinct products per link | 1–100 |
+| `payment_methods` | setting | cod, bkash, nagad | How the customer may pay the **order** (cart links); `cod` first = pre-selected. Does not limit the wallets of an advance-fee page (shield collects that fee whatever the order's method) | at least one; bkash/nagad only make sense once shield's advance fee is live |
+| `require_address_area` | setting | false | Area / thana becomes mandatory | |
+| `public_base_url` | setting | "" | Origin of the checkout app in links (empty = `SOLA_PUBLIC_BASE_URL`) | existing links keep working: the token does not contain the URL |
+| `link_path_prefix` | setting | /o | Path the app serves links under (`<base><prefix>/<token>`) | must match `apps/checkout` routing |
+| `merchant_name`, `logo_color` | setting | "", #F26B0F | Store header on the page | |
+| `submit_attempts_per_hour` | setting | 20 | Submit attempts per link **and client IP** per hour (form-stuffing bots; another holder of the link cannot use up the customer's budget) | too low blocks honest retries |
+| `quote_requests_per_hour` | setting | 120 | Price-preview requests per link and client IP per hour | |
+| `status_poll_seconds` | setting | 5 | Poll interval returned while shield is still deciding | 2–300 |
+| `purge_after_days` | setting | 90 | The sweep deletes unused dead links this long after they died; 0 = never | links with a submission are never purged |
+| `checkout.vouchers` | flag | on | Voucher field on the page and `voucher_code` accepted | off → 422 `vouchers_disabled` |
+| `checkout.revoke_link` | action | — | Revoke one link now (audited, publishes `checkout.link.revoked`) | 409 if it already produced an order |
+| `checkout.purge_expired_links` | action, **dangerous** | — | Delete dead links older than N days (default: `purge_after_days`, 30 when that is 0); `dry_run: true` only counts. A real run first stamps and announces (`checkout.link.expired`) every due expiry the sweep has not reached | irreversible; run the dry run first; needs `confirm: true` |
+
+Settings are read per request, so a change in ops takes effect on the next call (`TestQuantityBeyondTheMaxIsRejectedAndTheSettingIsLive`).
+
+## 9. Operations (runbook)
+
+| Question | Answer |
+|---|---|
+| How do I know it is healthy? | `Health()`: database ping, `orders_port` and `catalog_port` present (else `degraded`), `contacts_port` informational, `expiry_sweep` (last run / success / error of the sweep in this process; `degraded` when the last run failed; an API-only process reports `ran_in_this_process: false`). Metrics above; `http_request_duration_seconds{module="checkout"}`. Funnel in `GET /v1/checkout/stats` — a sudden fall in `open_rate` means links are not reaching customers (closer), in `submit_rate` means the page or pricing is broken |
+| "Customers say the link is invalid" | 404 `link_expired` → TTL too short (`link_ttl_hours`) or the lock ended (live); `link_revoked` → find the reason in `GET /v1/checkout/links/{id}` (`revoke_reason`: `live_lock_expired`, `order_cancelled`, `superseded`, …); `link_not_found` for **every** link at once → `SOLA_LINK_SECRET` changed (tokens signed with the old secret no longer verify; there is no rotation window yet, §12) |
+| "Submit fails with `insufficient_stock` / `price_changed`" | The order system refused: recorded as a `rejected` submission (visible in the link detail and `submissions.reject_codes` in stats); the link stays open and works again once stock/price is fixed |
+| "A link was posted publicly by mistake" | `POST /v1/checkout/links/{id}/revoke` or ops action `checkout.revoke_link`. A link that already produced an order cannot be revoked (the order exists; cancel it in sales) |
+| What does the kill switch do? | The public and tenant API answer `503 module_killed` (the check uses the **link's tenant**, so a per-tenant kill stops that merchant's links only); consumers and jobs pause and resume on release. In-process ports (`Links`) are not guarded (open question D-064). Nothing is lost: links and submissions persist |
+| How do I replay or repair? | Re-run the sweep: enqueue `checkout.expire_links` for the tenant (unique per 5-minute bucket). Event consumers are replayable from the outbox/inbox ([outbox runbook](../../runbooks/outbox-and-events.md)); double deliveries are harmless |
+| Which jobs run? | `checkout.expire_links` (per tenant): created in the same transaction as every link, scheduled for the first 5-minute bucket after `expires_at`; stamps `expired_at`, publishes `checkout.link.expired` once per link, purges per `purge_after_days`, then reschedules itself for the next expiry. 5 attempts, 2-minute timeout ([jobs runbook](../../runbooks/jobs.md)) |
+| What can wake someone up? | Checkout down for all tenants is SEV1 ([incident matrix](../../logbook/incidents/README.md)); a spike of `checkout_submissions_total{outcome="rejected"}`; dead-lettered `checkout__*` consumers (`platform.inbox status='dead'`) |
+| Demo data | `sola seed` prints the clickable demo URLs (3 carts, a tracking link, an advance-fee link) and fills ~30 days of history for the funnel. Re-running never fails: an expired or revoked demo link is renewed in place (new URL), a demo link someone ordered through is kept and `<key>-r2` takes its place. For one-link-per-subject purposes (advance fee, tracking) a live link the seeder did not make (shield's advance-fee link) is shown instead and never superseded (`TestReviewSeedLeavesShieldsAdvanceLinkAlone`) |
+
+## 10. Security and privacy
+
+* **Bearer links.** A link is not a login (security §4.3): it authorises only the actions of its purpose on its
+  reference. Anyone holding a link can place the order, so links are single-use, expiring and revocable, and the URL
+  is only shown to holders of `checkout.link.manage`. A forwarded link shows the page with **masked** prefill
+  (`01•••••5678`, first four characters of the street); the first submit by anyone else on a used link is 409.
+* **Forgery and probing.** HMAC-SHA256 with a key derived from `SOLA_LINK_SECRET` (≥ 32 characters in prod; the dev
+  default is refused in prod by the platform config), constant-time compare, one opaque 404 for malformed / forged /
+  unknown tokens, distinct 404 codes only for *validly signed* dead links. The link id is a UUIDv7 and the 16-byte MAC
+  makes guessing infeasible.
+* **Tenant isolation.** The tenant is read from the token only after the MAC verified, then every query runs under
+  forced RLS in that tenant's transaction; the row's tenant must equal the token's. Staff routes take the tenant from
+  the credential.
+* **PII.** Names, phones and street addresses live on the order and the CRM contact, not in checkout: `submissions`
+  keeps `phone_hmac` (HMAC-SHA256 with `SOLA_PII_PEPPER`, for replay detection), IP and user agent (dispute record,
+  R in [security §2.3](../security.md)), and a payload of what was shown (lines, prices, district). Events and logs never
+  carry the token or PII.
+* **Abuse.** Platform per-IP limit on `/public/v1/*`; per link **and client IP** hourly budgets for submit and quote
+  (security §9; `submit_attempts_per_hour`, `quote_requests_per_hour`, 429 + `retry_after`; fails open if the cache is
+  down; someone else holding the link cannot lock the customer out); request
+  bodies are strictly decoded (unknown fields rejected, 1 MiB cap); text is trimmed, control characters dropped and
+  length-bounded; no raw SQL concatenation (the only dynamic SQL is a whitelist of group-by expressions chosen in code).
+* **Headers.** `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff` on every public
+  response; no cookies, so no CSRF surface.
+* **Tokens in request logs (platform).** The token is a path segment, so the platform access log (`path`) and the
+  problem+json `instance` carry it, and `platform.idempotency_keys.path` stores it. Requested from platform: log the
+  route pattern (or a redacted path) for `/public/v1/checkout/*` (§12).
+* **Idempotency table.** The platform stores responses of POSTs that carry an `Idempotency-Key` for 24 h, scoped per
+  client IP on public routes; a submit response contains the (re-derivable) status token. Accepted.
+
+Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
+
+## 11. Testing
+
+`cd services/core && SOLA_TEST_DATABASE_URL='postgres://sola:sola@localhost:55432/postgres?sslmode=disable' go test -p 2 ./internal/modules/checkout/...`
+
+* **Unit / table tests** (no database): token format, tampering and expiry boundary (`token_test.go`); manifest and
+  settings schema validate their own defaults, link state, line picking, cart merging, customer validation, districts
+  (the 64 districts equal `apps/checkout/src/districts.ts`), masking, stages and next actions, link planning, TTL / URL
+  rules, deterministic seed ids (`domain_test.go`).
+* **Integration** (`testkit`, isolated database per run, ports faked by *embedding* the interface so providers can add
+  methods freely — `fakes_test.go`): issue and page, submit + replay + concurrency, validation, line rules, vouchers and
+  quote, dead links, status and advance flow, draft-order links, event consumers (including poison payloads), tenant API
+  and permissions per role, tenant isolation, expiry sweep, actions, rate limits, module guards on public links, the
+  `Links` port, settings as live knobs, stats, health, running without crm, contact linking, rejected submissions and
+  rollback (`checkout_integration_test.go`, `extra_test.go`); the seeder — alive, idempotent, survives use, renews
+  expired demo links, no-op without a catalog (`seed_test.go`); the review regressions of 2026-11-21
+  (`review_test.go`, `review_internal_test.go`), 2026-11-22 (`review2_test.go`) and 2026-11-27 (`review3_test.go`), §13.
+* **End to end** (manual, last run 2026-11-20): migrate + seed an empty database with the real identity, books, stock,
+  crm, sales and checkout modules, start `sola-core --role=api`, then: page → quote → submit → replay → stranger (409) →
+  status → advance link (`pay_advance`) → tracking link → tenant list / stats / create / revoke → role checks.
+
+## 12. Known limitations and open questions
+
+| Limitation / question | Impact | Owner | Tracking |
+|---|---|---|---|
+| No key rotation: one `SOLA_LINK_SECRET`; rotating it invalidates every outstanding link. The token has a version byte reserved for a key id; D-056 / security §4.3 describe `kid` | A rotation is a planned outage for open links | platform (config), checkout | platform request in the 2026-11-20 report |
+| Token format is a fixed 53-byte binary layout, not the JSON payload sketched in D-056 / security §4.3 (that payload would expose `tid` and `ref` in clear, against the "no order or tenant ids in clear" requirement) | Documentation drift; behaviour is stricter than the sketch | architecture (update D-056) | decision recorded in the 2026-11-20 report |
+| Link purposes are the contract constants (`checkout`, `live_checkout`, `advance_fee`, `order_status`) in the API and the port; events use the catalog enum in `purpose` and the constant in `link_purpose` (fixed 2026-11-21; pulse had been dropping every event) | Catalog §3.7 should list `link_purpose` and the additive `order_status` value | architecture (catalog update) | 2026-11-21 report |
+| A draft-order link cannot change the customer's name, phone, payment method or note: `contracts.Orders` only offers `UpdateShippingAddress`. A phoneless draft is refused (`order_phone_missing`); a different phone typed on the page is used for the crm contact and the replay key but the order keeps the draft's phone. The page offers no payment choice for a draft (since 2026-11-27) and the record carries the draft's method | Shield calls the phone staff typed | sales (`Orders.UpdateCustomer`) | platform request, 2026-11-21 report |
+| Link tokens appear in the platform access log `path`, in problem+json `instance` and in `platform.idempotency_keys.path` | Bearer secrets in logs (security §8: "secrets never logged") | platform (httpx) | platform request, 2026-11-21 report |
+| shield's `linkJTI` parses a D-056 JSON token and always gets nil from checkout's D-112 token | `shield.advance_payments.link_jti` stays empty; use `Links.ResolveLink(token).ID` | shield | 2026-11-21 report |
+| `checkout.link.*` and `checkout.submission.received` for a contact that crm later merges keep the old `contact_id` (checkout is not a `crm.contact.merged` consumer) | Prefill for an old link falls back to nothing if crm stops resolving the merged id | checkout | open |
+| In-process port calls ignore kill switches (D-064 open) | A killed checkout can still issue links to closer / live | platform | D-064 |
+| `payment_methods` bkash / nagad rely on shield to require and collect the advance fee; with shield absent the order is simply created with that method | Customer is not asked to pay | shield | — |
+| A used checkout token also serves the order status (items, totals, tracking, district) and, while it lives, the status token, so anyone holding the forwarded link can see them; D-115's "anyone else … learns nothing" holds for submit only | Same sensitivity as the status link itself; no PII; a tracking id can be looked up at the courier | checkout | accepted (design), noted in the 2026-11-21 review |
+| Choosing bKash / Nagad for the order makes sales store `prepaid` (its `derivePaymentMethod`), but nothing collects a full prepayment: shield only collects an advance fee when it decides one | A "pay by bKash" customer is not asked to pay unless shield asks for an advance | sales / shield (who collects a prepaid order) | 2026-11-27 report |
+| The advance-fee page's `methods` is the fixed wallet set (bkash, nagad); the tenant's actual wallets are shield's `wallet_providers_offered` | The page may list a wallet shield does not offer; shield's page refuses it | shield (expose the offered wallets through a port, or the page asks shield) | 2026-11-27 report |
+| `live.lock.created → checkout__link_for_lock` (catalog §3.10 / §4) is not consumed: live issues the link synchronously through `Links.IssueOrderLink` (one link per reservation, so a consumer would only re-find it) | Catalog drift | architecture (catalog update) | 2026-11-27 report |
+| District list is duplicated in Go and `apps/checkout` | Drift risk | checkout app | `TestDistricts` asserts the Go list; the page should prefer the API's `districts` |
+
+## 13. Change history
+
+| Date | Change | PR / ADR |
+|---|---|---|
+| 2026-11-19 | Module built: links, tokens, public API, tenant API, events, sweep, seeder | — |
+| 2026-11-20 | Verified end to end against the real providers; seeder survives used demo links and no longer pre-stamps `expired_at` on live history; `public_base_url` accepts a trailing slash; quote accepts the submit-shaped body; SDK client and this document | — |
+| 2026-11-21 | Adversarial review: 10 defects fixed with regression tests (table below), KB and SDK updated | — |
+| 2026-11-22 | Second adversarial review: R11–R16 and the sweep's health (tables below; this entry was written by the third review, the second was interrupted before documenting) | — |
+| 2026-11-27 | Third adversarial review: R17–R21 fixed with regression tests, the second review's findings documented, SDK and this document updated | — |
+
+### Review log (2026-11-21)
+
+| # | Severity | Defect | Fix | Test |
+|---|---|---|---|---|
+| R1 | high | Event `purpose` used the module constants (`checkout`, `live_checkout`) instead of the catalog enum (`order`, `live_lock`); pulse filters on `order` and dropped every checkout link event (empty cart funnel) | `purpose` = catalog value, `link_purpose` = constant | `TestReviewEventPurposeFollowsTheCatalog` |
+| R2 | high | Live (stock-lock) links let the viewer raise or lower the quantity (`allow_qty_edit` applied to every cart link); sales adopts the reservation without reserving again, so an order for 3 rode on a 1-unit lock (oversell during a live sale) and dispatch committed the wrong quantity | reservation-backed links are fixed (`lineRuleFor`); no variant swap either | `TestReviewLiveLinkQuantitiesAreFixedByTheLock` |
+| R3 | medium | `shield.advance_fee.paid` confirmed after the link's lifetime left the link expired; the sweep then published `checkout.link.expired` for a paid customer and the funnel counted it as lost | complete the newest unused link when none is alive | `TestReviewLateAdvancePaymentStillCompletesTheLink` |
+| R4 | medium | The seeder's demo advance-fee link superseded shield's when the amounts differed, and a later `sola seed` renewed its own superseded link in place: two payable links with different amounts for one order (D-117) | seeder shows an existing non-seeded live link for one-per-subject purposes | `TestReviewSeedLeavesShieldsAdvanceLinkAlone` |
+| R5 | medium | Staff could send a draft-order link for a draft without a phone; the link cannot add one and sales refuses to confirm, so the customer hit `customer.phone required` | 422 `order_phone_missing` at create, page `quote_error`, submit (recorded) | `TestReviewDraftOrderLinkNeedsAPhoneOnTheOrder` |
+| R6 | low | `reservation_ref` / `conversation_id` were cleaned when stored but matched raw (reuse, `RevokeLinksFor`, `live.lock.*`): duplicate live links, a link surviving its lock | `normRef` everywhere; invalid refs refused | `TestReviewReservationRefsAreMatchedAsStored`, `TestReviewNormRef` |
+| R7 | low | A valid free-delivery or gift voucher was reported as `voucher_applied: false` (derived from a positive discount) | applied = priced with a code | `TestReviewFreeDeliveryVoucherIsReportedAsApplied` |
+| R8 | low | The page summed line totals across currencies and still offered the cart | `currency_mismatch` quote error, other-currency lines not summed | `TestReviewPageNeverAddsDifferentCurrencies` |
+| R9 | low | The manual purge deleted links whose expiry the sweep had not announced yet (no `checkout.link.expired`) | purge stamps and announces due expiries first | `TestReviewPurgeNeverDeletesAnUnannouncedExpiry` |
+| R10 | low | `cleanText` counted only non-space runes, so names and addresses could be nearly twice their limit; a returning customer's typed area was dropped when the saved address was used | separators count; typed area / upazila / post code complete the saved address | `TestReviewCleanTextBoundsTheWholeString`, `TestReviewTypedAreaIsKeptWithTheSavedAddress` |
+
+### Review log (2026-11-22)
+
+| # | Severity | Defect | Fix | Test |
+|---|---|---|---|---|
+| R11 | high | A used link died with its token's signed expiry (checked before the row was read): a live viewer who ordered at minute 9 of a 10-minute lock link and reloaded (or whose phone retried the submit) at minute 11 was told "expired" instead of seeing the order; a paid advance page turned into "expired" | a correctly signed expired token may still read its row; only a used link passes, for a tracking link's lifetime from the submission | `TestReview2UsedLinkOutlivesItsTokenExpiry` |
+| R12 | medium | The status token on replay / the used-link page was looked up only through `parent_link_id` and without checking it was alive: a draft-order submit that re-used staff's tracking link replayed with no token; a superseded tracking link was handed back (polling answered `link_revoked`) | `liveStatusLink`: the order's newest live `order_status` link, else the parent's | `TestReview2StatusTokenIsTheOrdersLiveTrackingLink` |
+| R13 | medium | A draft-order link showed and quoted catalog prices, but confirming keeps the draft's own prices, discounts and delivery override (shown ৳2,800, confirmed at ৳3,200); the expected-price check compared with the catalog | draft lines, discount and fixed delivery on page and quote; expected price = the draft's | `TestReview2DraftLinkShowsTheDraftsOwnPrices` |
+| R14 | medium | When no advance link was alive, a second `shield.advance_fee.paid` for the same order (webhook + reconciliation) marked an older attempt that ran out as paid and announced a second `checkout.link.completed` | `completedFor` guard | `TestReview2SecondPaidEventDoesNotPayAnOlderAttempt` |
+| R15 | low | A link the sweep skipped (`FOR UPDATE SKIP LOCKED`, a submit held it) had a due expiry whose bucket was the running job: the unique key swallowed the reschedule and the link was never announced until an unrelated link was issued | a due expiry is scheduled into the next bucket after now | `TestReview2SweepComesBackForALinkItHadToSkip` |
+| R16 | low | An advance-fee currency was stored as given ("usd" never equals "USD"; a non-ISO value 500'd in the database or was padded) | upper-cased, 3-letter ISO shape enforced (422) | `TestReview2AdvanceFeeCurrencyIsAnISOCode` |
+| — | low (operability) | `Health` said nothing about the expiry sweep, the one background process behind `checkout.link.expired` and purging | `expiry_sweep` details; degraded when its last run failed | `TestReview2HealthReportsTheExpirySweep` |
+
+### Review log (2026-11-27)
+
+| # | Severity | Defect | Fix | Test |
+|---|---|---|---|---|
+| R17 | high | `shield.advance_fee.paid` with `unallocated: true` (shield kept the money without applying it: an older attempt paid after a newer one was created, a wrong amount, a second payment) completed the order's **current** advance-fee link: the customer's payment page said "paid", the status page's `pay_advance` lost its `payment_url` (no live link left) and the order sat in `advance_required` until shield expired or cancelled it | unallocated payments are ignored; only an allocated payment completes the link | `TestReview3UnallocatedAdvancePaymentLeavesTheLinkPayable` |
+| R18 | medium | The advance-fee page's wallets were filtered by `payment_methods` (how the *order* is paid): a COD-only store (`["cod"]`, the common Bangladesh setup) that shield asks for an advance delivery fee showed an advance page with no wallet at all | `advance.methods` = the wallet set, independent of `payment_methods` (shield's page is authoritative) | `TestReview3AdvanceFeePageOffersWalletsOnACODOnlyStore` |
+| R19 | medium | Submit / quote budgets were per link only (security §9 says "link jti + IP"): whoever else held a forwarded link could burn its hourly budget with garbage submits and lock the customer out of their own checkout (429 on a valid submit); this document claimed "honest customers are unaffected" | budget key = tenant, link, kind and client IP | `TestReview3RateLimitIsPerLinkAndClient` |
+| R20 | low | A draft-order link offered the cod / bKash / Nagad picker although confirming a draft cannot change its payment method: the choice was silently dropped, a COD-only store refused a submit over a choice that did not apply, and the submission (dispute record) and `checkout.submission.received` recorded a method the order does not have | no `payment` block for draft links; `payment_method` ignored on quote / submit; record and events carry the order's method | `TestReview3DraftLinkPaymentIsTheDrafts` |
+| R21 | low | The sweep purged in the same run that stamped expiries without requiring the stamp: with more than one batch (500) of expiries due (worker down, bulk import), links beyond the batch were deleted without their `checkout.link.expired` (R9 had fixed only the manual purge) | purge deletes only stamped expiries; the manual purge's dry run still counts what its real run deletes | `TestReview3SweepNeverPurgesAnUnannouncedExpiry`, `TestActions` |

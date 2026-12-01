@@ -1,0 +1,206 @@
+# sola-brain
+
+The conversational brain of **sola closer** (AI sales agent) and the voice-script generator for
+**sola shield** (Bengali COD confirmation calls). Python 3.12+, FastAPI, port **8090**.
+Contract: `kb/architecture/00-architecture-contract.md` §9.
+
+Built for Bangladeshi f-commerce chat: Bengali script, English, romanised Bengali ("Banglish"),
+and any mix of them — Bangla digits (০-৯), BD phone formats, 64 districts, colour/size/quantity
+words in all three registers.
+
+* **Everything works offline.** NLU, template replies, embeddings and voice scripts are
+  deterministic (no model downloads, no network). This is what dev and tests use.
+* **Claude is optional.** With `ANTHROPIC_API_KEY` set (and the `llm` extra installed) `/v1/reply`
+  lets Claude phrase the reply — then a fact guardrail rejects any reply that mentions a number,
+  price, stock claim or link that is not in `facts`, falling back to the template.
+
+## Run
+
+```bash
+cd services/brain
+make venv            # python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
+make test            # ruff + pytest (prints the intent-eval confusion summary)
+make run             # uvicorn on 127.0.0.1:8090 (Ctrl-C to stop)
+make eval            # evaluation report over every labelled set in tests/data/
+```
+
+Without make: `.venv/bin/python -m sola_brain` (or `.venv/bin/sola-brain`), or
+`.venv/bin/uvicorn sola_brain.main:create_app --factory --port 8090`.
+
+Docker: `make docker-build && docker run --rm -p 8090:8090 sola-brain:dev`
+(image: `python:3.12-slim`, runs as uid 10001, includes the `llm` extra).
+
+## Environment
+
+All service variables are prefixed `SOLA_BRAIN_` (contract §3); see `.env.example`.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SOLA_ENV` | `dev` | `prod` disables `/docs` and `/openapi.json` |
+| `SOLA_BRAIN_HOST` / `SOLA_BRAIN_PORT` | `127.0.0.1` / `8090` | bind address (`0.0.0.0` in the image) |
+| `SOLA_BRAIN_LOG_LEVEL` | `INFO` | JSON logs to stdout; message bodies are never logged |
+| `SOLA_BRAIN_API_KEY` | – | if set, `/v1/*` requires `Authorization: Bearer <key>` (or `X-API-Key`) |
+| `ANTHROPIC_API_KEY` | – | enables Claude replies (standard Anthropic SDK variable) |
+| `SOLA_BRAIN_LLM_PROVIDER` | `auto` | `auto` (Claude iff key + SDK present) · `anthropic` (fail fast without key) · `none` |
+| `SOLA_BRAIN_LLM_MODEL` | `claude-sonnet-5-5` | Claude model id for chat replies |
+| `SOLA_BRAIN_LLM_EFFORT` | `low` | `output_config.effort` (`low` keeps chat latency down) |
+| `SOLA_BRAIN_LLM_MAX_TOKENS` | `16000` | cap incl. adaptive-thinking tokens (not a target) |
+| `SOLA_BRAIN_LLM_TIMEOUT_S` | `15` | per request; 1 SDK retry; templates are the fallback |
+| `SOLA_BRAIN_LLM_FALLBACKS` | `default` | server-side refusal fallback (`fallbacks: "default"`), `off` to disable |
+| `SOLA_BRAIN_EMBED_PROVIDER` | `hash` | `hash` (deterministic) · `e5` (multilingual-e5-small) · `auto` |
+| `SOLA_BRAIN_EMBED_MODEL` | `intfloat/multilingual-e5-small` | sentence-transformers model for `e5` (must be 384-dim) |
+| `SOLA_BRAIN_STT_PROVIDER` / `SOLA_BRAIN_TTS_PROVIDER` | `none` | speech providers (only `none` ships; endpoints return 501) |
+| `SOLA_BRAIN_DEFAULT_LANGUAGE` | `banglish` | language when a message has no letters (e.g. only `"2"`) |
+| `SOLA_BRAIN_INTENT_MIN_SCORE` | `1.0` | evidence below this → `unknown` |
+| `SOLA_BRAIN_MIXED_MINORITY_SHARE` | `0.2` | minority-script share for `mixed` |
+| `SOLA_BRAIN_MAX_TEXT_CHARS` / `_MAX_EMBED_TEXTS` | `4000` / `256` | input limits |
+| `SOLA_BRAIN_MAX_BODY_BYTES` / `_MAX_AUDIO_BODY_BYTES` | 1 MiB / 15 MiB | request body limits (413) |
+
+## API (contract §9)
+
+Errors are RFC 9457 `application/problem+json` in sola-core's shape:
+`{type: "urn:sola:problem:<code>", title, status, detail, code, instance, errors?: [{field, code, message}]}`.
+Validation → `400 validation_failed`; missing STT/TTS/LLM provider → `501 provider_not_configured`;
+oversize body → `413 payload_too_large`; bad API key → `401 unauthorized`.
+
+```bash
+B=http://127.0.0.1:8090
+curl -s $B/healthz
+curl -s $B/v1/info                     # providers, models, intents, lexicon sizes, limits
+```
+
+### `POST /v1/understand`
+
+```bash
+curl -s $B/v1/understand -H 'content-type: application/json' \
+  -d '{"text": "vai lal dress ta koto taka? 2 ta lagbe, Mirpur 10 e delivery hobe"}'
+# {"language":"banglish","normalized_text":"bhai lal dress ta koto taka? 2 ta lagbe, ...",
+#  "intent":"price_inquiry","confidence":0.71,
+#  "entities":{"phone":null,"address":null,"district":"Dhaka","division":"Dhaka","product_codes":[],
+#              "quantity":2,"size":null,"color":"red"},
+#  "sentiment":"neutral","sentiment_score":0.0,"language_confidence":0.97,"alternatives":[...]}
+
+curl -s $B/v1/understand -H 'content-type: application/json' \
+  -d '{"text": "আমার নাম্বার ০১৭১২৩৪৫৬৭৮", "context": {"previous_intent": "order_intent", "awaiting": "phone"}}'
+```
+
+* `language`: `bn` | `en` | `banglish` | `mixed`. `sentiment`: `positive` | `neutral` | `negative`
+  (plus `sentiment_score` in [-1, 1]).
+* `context` (optional) improves turn-taking: `previous_intent`, `awaiting`
+  (`phone` | `address` | `confirmation` | `quantity` | `size` | `color`), `language`.
+  E.g. a bare `"ji"` while `awaiting: "confirmation"` → `confirm_order`.
+* Entities: phone → E.164 `+8801XXXXXXXXX`; quantity from digits, `2 ta`, `x2`, `ekta/duita/tinta`,
+  `দুইটা`, `৩টা`; size `S…XXXL`, `FREE`, numeric `28–46`; colour canonical English; district canonical
+  2018 spelling (Chattogram, Cumilla, Barishal, Jashore, Bogura) + `division`.
+
+### `POST /v1/reply`
+
+```bash
+curl -s $B/v1/reply -H 'content-type: application/json' -d '{
+  "intent": "price_inquiry", "language": "banglish",
+  "facts": {"product": {"name": "Jamdani Saree", "code": "#A12", "price_minor": 250000, "in_stock": true},
+            "delivery_charge_inside_dhaka_minor": 6000, "delivery_charge_outside_dhaka_minor": 12000},
+  "persona": {"shop_name": "Rong Fashion", "honorific": "apu"},
+  "message": "apu jamdani ta koto?"}'
+# {"text":"Jamdani Saree (#A12) er dam 2,500 taka. Delivery charge Dhakar vitore 60 taka, Dhakar baire 120 taka. Order korben?",
+#  "provider":"template","language":"banglish","model":null,"fallback_reason":null,"guardrail_violations":[]}
+```
+
+* Money in `facts` follows contract §5: `<name>_minor` integer paisa + `currency` (default BDT);
+  plain `<name>` in major units is also accepted. Display uses lakh grouping (`1,25,000`).
+* Reply languages: `bn`, `en`, `banglish`; `mixed` replies in Bengali script.
+* `mode`: `auto` (Claude if configured, else template) · `template` · `llm` (501 if no LLM).
+* `provider` is `template` or `anthropic`; when Claude's text is rejected, `fallback_reason` is
+  `guardrail` (with `guardrail_violations`, e.g. `ungrounded_number:999`) or `llm_<reason>`
+  (`llm_refusal`, `llm_rate_limited`, `llm_connection`, …).
+* Full facts schema: see the docstring at the top of `src/sola_brain/reply.py`.
+
+### `POST /v1/embed`
+
+```bash
+curl -s $B/v1/embed -H 'content-type: application/json' -d '{"texts": ["লাল শাড়ি", "lal shari"]}'
+# {"model":"sola-hash-384-v1","dim":384,"vectors":[[...384 floats...],[...]]}
+```
+
+Always 384-dim, L2-normalised (cosine = dot product). Store `model` next to each vector: vectors from
+`sola-hash-384-v1` and `intfloat/multilingual-e5-small` are not comparable. `input_type`
+(`query` | `passage`) only matters for e5.
+
+### `POST /v1/voice/script`
+
+```bash
+curl -s $B/v1/voice/script -H 'content-type: application/json' -d '{
+  "language": "bn",
+  "order": {"order_number": "SO-1042", "customer_name": "Riya", "customer_phone": "01712345678",
+            "shop_name": "Rong Fashion",
+            "items": [{"name": "Jamdani Saree", "quantity": 2, "color": "red"}],
+            "delivery_charge_minor": 6000, "total_minor": 506000, "payment_method": "cod",
+            "address": {"line": "House 12, Road 5", "area": "Mirpur 10", "district": "Dhaka"},
+            "support_phone": "01811111111"}}'
+```
+
+Returns `{turns[], ssml, language, xml_lang}`. Turns: `greeting → identity_check → read_order →
+confirm_address → confirm_order → closing_{confirmed|cancelled|address_change|wrong_person|agent|no_response}`.
+Each `ask` turn has `expect: {type: "yes_no", dtmf: {"1": "yes", "2": "no", "3": "agent"}, speech: {...},
+timeout_s, max_retries}` and `next: {yes, no, agent, no_input}`; each `end` turn has an `outcome`.
+Per-turn `ssml` is SSML 1.1 (`<speak>`, `<break>`, `<say-as interpret-as="telephone">`); the top-level
+`ssml` strings the happy path together with `<mark name="<turn id>"/>` for previews. Quantities and
+money are spoken as Bengali words (`দুইটি`, `পাঁচ হাজার ষাট টাকা`), displayed with Bangla numerals.
+
+### `POST /v1/stt`, `POST /v1/tts`
+
+Provider-gated; both answer `501 provider_not_configured` until a provider is plugged in.
+STT accepts raw `audio/*` bytes (`?language=bn`) or JSON `{audio_base64, content_type, language}`;
+TTS accepts JSON `{text | ssml, language, voice?}` and returns audio bytes.
+
+## Quality
+
+* `tests/data/eval_utterances.jsonl` — 98 labelled utterances (33 bn, 32 en, 33 Banglish/mixed)
+  covering all 14 intents with key entities; `test_eval.py` asserts accuracy ≥ 0.85 and prints a
+  confusion summary at the end of every pytest run.
+* `holdout_`, `challenge_` and `blind_utterances.jsonl` — extra sets (held-out phrasing, hard
+  slang/typos, and a set written after the rules were frozen). Note: misses on all three were later
+  used to fix rules, so treat their current 100% as *training* accuracy; their first-run scores are
+  recorded in the engineering log (blind 0.976, holdout 0.970, challenge 0.792).
+* `fresh_utterances.jsonl` (45, all intents, bn/en/Banglish/mixed) — measured **before** any tuning:
+  45/45. `hard_utterances.jsonl` (25: "pp", "kto tk", "parcel ashlo na", "হাতে পাইনি", "do u deliver
+  outside dhaka?") — **14/25 = 0.56 untuned** (misses fell to `unknown`); the lexicon gaps were then
+  fixed, so its current 24/25 is training accuracy. Known remaining confusion: "taka ferot din, ar
+  kinbo na" (refund + won't buy again) → `cancel_order` instead of `complaint`. Expect real traffic to
+  sit between those two numbers until the rules are calibrated on exported conversations.
+* Unit tests: `test_entities.py` (phones incl. Bangla digits/+880, quantities, sizes, colours,
+  codes, all 64 districts in English + Bengali, addresses), `test_lang_normalize.py`,
+  `test_intents_sentiment.py` (context boosts, calibration), `test_reply.py` (every intent × language
+  template is grounded; a fake LLM inventing a price/stock claim is rejected; Anthropic request shape
+  with an injected fake client), `test_embed.py`, `test_voice.py` (turn graph, DTMF, Bengali number
+  words, well-formed/escaped SSML), `test_api.py` (TestClient: shapes, problem+json, auth, limits),
+  `test_config.py` (`.env.example` parses into valid settings).
+* Latency: deterministic `/v1/understand` p50 ≈ 0.2 ms in-process and ≈ 1 ms over HTTP with uvicorn
+  (test asserts < 10 ms through the full ASGI stack).
+
+## Extending
+
+**Fine-tuned Bengali SLM for NLU.** Keep the response contract and add a second classifier behind
+`nlu.understand`: e.g. a BanglaBERT / XLM-R-base fine-tune on the closed intent set, served via
+ONNX Runtime. Run both, use the model's intent when its calibrated confidence beats the rule
+confidence, and keep the rules for entities (they are exact). Train on real conversations exported
+from sola closer (with PII scrubbed), and grow `tests/data/*.jsonl` as the regression gate.
+
+**Different LLM for replies.** Implement the `LLMProvider` protocol in `providers/llm.py`
+(`name`, `model`, `available`, `async generate(system=, user=) -> LLMResult`) and select it in
+`build_llm_provider`. The guardrail in `reply.py` applies to every provider — do not bypass it.
+
+**Real STT (customer voice notes).** Implement `SpeechToText` in `providers/stt.py` and register it
+in `STT_PROVIDERS` (e.g. `"google"` → Google Cloud Speech-to-Text with `languageCode: "bn-BD"`;
+`"azure"` → Azure AI Speech `bn-IN`; or a self-hosted Whisper/wav2vec2 fine-tune). Messenger/WhatsApp
+voice notes are usually OGG/Opus or AAC/MP4 — transcode with ffmpeg if the engine needs LINEAR16.
+Pipe the transcript into `/v1/understand`.
+
+**Real TTS (confirmation calls).** Implement `TextToSpeech` in `providers/tts.py` and register it in
+`TTS_PROVIDERS` (e.g. Azure `bn-BD-NabanitaNeural` / `bn-BD-PradeepNeural`, Google `bn-IN` voices).
+The voice-script SSML is engine-neutral SSML 1.1; Azure additionally needs a `<voice name="...">`
+wrapper, which the provider should add. Pre-render static turns (closings) once and cache them.
+
+**Real embeddings.** `pip install -e '.[e5]'` and `SOLA_BRAIN_EMBED_PROVIDER=e5` switches to
+`intfloat/multilingual-e5-small` (384-dim, same pgvector column). Re-embed stored vectors — the
+`model` field tells you which ones are stale.

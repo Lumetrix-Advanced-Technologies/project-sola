@@ -1,0 +1,349 @@
+package identity
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+)
+
+// store holds identity's SQL. Every method takes the caller's transaction:
+// tenant-scoped tables (memberships, companies, api_keys) are read in
+// InTenantTx, except at login / API-key resolution where the tenant is not
+// known yet (InPlatformTx — identity is platform tier, contract §5).
+type store struct{}
+
+const userCols = `id, email::text, name, password_hash, is_platform_admin, created_at, last_login_at, disabled_at`
+
+func scanUser(row pgx.Row) (userRow, error) {
+	var u userRow
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.IsPlatformAdmin, &u.CreatedAt, &u.LastLoginAt, &u.DisabledAt)
+	return u, err
+}
+
+func (store) userByEmail(ctx context.Context, tx pgx.Tx, email string) (userRow, error) {
+	u, err := scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM identity.users WHERE email=$1`, email))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, apperr.NotFound("user", "")
+	}
+	return u, err
+}
+
+func (store) userByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (userRow, error) {
+	u, err := scanUser(tx.QueryRow(ctx, `SELECT `+userCols+` FROM identity.users WHERE id=$1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, apperr.NotFound("user", id)
+	}
+	return u, err
+}
+
+func (store) insertUser(ctx context.Context, tx pgx.Tx, u userRow) error {
+	_, err := tx.Exec(ctx, `INSERT INTO identity.users (id, email, name, password_hash, is_platform_admin, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$6)`, u.ID, u.Email, u.Name, u.PasswordHash, u.IsPlatformAdmin, u.CreatedAt)
+	if apperr.IsConflict(err) {
+		return apperr.Conflict("email_taken", "a user with this email already exists")
+	}
+	return err
+}
+
+func (store) touchLogin(ctx context.Context, tx pgx.Tx, id uuid.UUID, at time.Time, newHash string) error {
+	if newHash != "" {
+		_, err := tx.Exec(ctx, `UPDATE identity.users SET last_login_at=$2, password_hash=$3, updated_at=$2 WHERE id=$1`, id, at, newHash)
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE identity.users SET last_login_at=$2 WHERE id=$1`, id, at)
+	return err
+}
+
+func (store) setUserDisabled(ctx context.Context, tx pgx.Tx, id uuid.UUID, at *time.Time, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE identity.users SET disabled_at=$2, updated_at=$3 WHERE id=$1`, id, at, now)
+	return err
+}
+
+func (store) setPassword(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash string, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE identity.users SET password_hash=$2, updated_at=$3 WHERE id=$1`, id, hash, now)
+	return err
+}
+
+// membershipsOfUser lists every membership (all tenants) — platform tx only.
+func (store) membershipsOfUser(ctx context.Context, tx pgx.Tx, userID uuid.UUID) ([]tenantMembership, error) {
+	rows, err := tx.Query(ctx, `SELECT m.tenant_id, t.slug::text, t.name, t.status, m.roles, m.created_at, m.disabled_at
+		FROM identity.memberships m JOIN platform.tenants t ON t.id = m.tenant_id
+		WHERE m.user_id=$1 ORDER BY m.created_at, m.tenant_id`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []tenantMembership
+	for rows.Next() {
+		var m tenantMembership
+		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.TenantStatus, &m.Roles, &m.CreatedAt, &m.DisabledAt); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+const memberCols = `u.id, u.email::text, u.name, m.roles, m.created_at, u.last_login_at, coalesce(m.disabled_at, u.disabled_at)`
+
+func scanMember(row pgx.Row) (Member, error) {
+	var m Member
+	err := row.Scan(&m.UserID, &m.Email, &m.Name, &m.Roles, &m.CreatedAt, &m.LastLoginAt, &m.DisabledAt)
+	return m, err
+}
+
+type memberCursor struct {
+	CreatedAt time.Time `json:"c"`
+	UserID    uuid.UUID `json:"u"`
+}
+
+// listMembers pages the tenant's members (tenant tx; RLS scopes memberships).
+func (store) listMembers(ctx context.Context, tx pgx.Tx, after *memberCursor, limit int) ([]Member, error) {
+	q := `SELECT ` + memberCols + ` FROM identity.memberships m JOIN identity.users u ON u.id = m.user_id`
+	args := []any{limit}
+	if after != nil {
+		q += ` WHERE (m.created_at, m.user_id) > ($2, $3)`
+		args = append(args, after.CreatedAt, after.UserID)
+	}
+	q += ` ORDER BY m.created_at, m.user_id LIMIT $1`
+	rows, err := tx.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Member{}
+	for rows.Next() {
+		m, err := scanMember(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+func (store) member(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (Member, error) {
+	m, err := scanMember(tx.QueryRow(ctx, `SELECT `+memberCols+` FROM identity.memberships m
+		JOIN identity.users u ON u.id = m.user_id WHERE m.user_id=$1`, userID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return m, apperr.NotFound("member", userID)
+	}
+	return m, err
+}
+
+func (store) insertMembership(ctx context.Context, tx pgx.Tx, id, tenantID, userID uuid.UUID, roles []string, now time.Time) (bool, error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO identity.memberships (id, tenant_id, user_id, roles, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$5) ON CONFLICT (tenant_id, user_id) DO NOTHING`, id, tenantID, userID, roles, now)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+func (store) updateMembership(ctx context.Context, tx pgx.Tx, userID uuid.UUID, roles []string, disabledAt *time.Time, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE identity.memberships SET roles=$2, disabled_at=$3, updated_at=$4 WHERE user_id=$1`,
+		userID, roles, disabledAt, now)
+	return err
+}
+
+// activeOwners counts enabled owners of the current tenant (tenant tx).
+func (store) activeOwners(ctx context.Context, tx pgx.Tx) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM identity.memberships m JOIN identity.users u ON u.id = m.user_id
+		WHERE 'owner' = ANY(m.roles) AND m.disabled_at IS NULL AND u.disabled_at IS NULL`).Scan(&n)
+	return n, err
+}
+
+// membershipState is what the authenticator re-checks per request (cached).
+type membershipState struct {
+	Found      bool     `json:"found"`
+	Roles      []string `json:"roles"`
+	Disabled   bool     `json:"disabled"`
+	UserFound  bool     `json:"user_found"`
+	UserOff    bool     `json:"user_off"`
+	Admin      bool     `json:"admin"`
+	Name       string   `json:"name"`
+	Email      string   `json:"email"`
+	TenantGone bool     `json:"tenant_gone"`
+}
+
+func (store) principalState(ctx context.Context, tx pgx.Tx, userID, tenantID uuid.UUID) (membershipState, error) {
+	var st membershipState
+	err := tx.QueryRow(ctx, `SELECT name, email::text, is_platform_admin, disabled_at IS NOT NULL FROM identity.users WHERE id=$1`, userID).
+		Scan(&st.Name, &st.Email, &st.Admin, &st.UserOff)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	st.UserFound = true
+	if tenantID == uuid.Nil {
+		return st, nil
+	}
+	err = tx.QueryRow(ctx, `SELECT roles, disabled_at IS NOT NULL FROM identity.memberships WHERE tenant_id=$1 AND user_id=$2`,
+		tenantID, userID).Scan(&st.Roles, &st.Disabled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	st.Found = true
+	return st, nil
+}
+
+// --- companies -----------------------------------------------------------------
+
+func (store) company(ctx context.Context, tx pgx.Tx) (*Company, error) {
+	var c Company
+	var id uuid.UUID
+	var addr []byte
+	var created, updated time.Time
+	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, legal_name, country, currency, bin_vat_reg_no, address,
+		fiscal_year_start_month, timezone, created_at, updated_at FROM identity.companies`).
+		Scan(&id, &c.TenantID, &c.Name, &c.LegalName, &c.Country, &c.Currency, &c.BINVATRegNo, &addr,
+			&c.FiscalYearStartMonth, &c.Timezone, &created, &updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	_ = json.Unmarshal(addr, &c.Address)
+	c.ID, c.CreatedAt, c.UpdatedAt = &id, &created, &updated
+	return &c, nil
+}
+
+// upsertCompany inserts or updates the tenant's company.
+func (store) upsertCompany(ctx context.Context, tx pgx.Tx, id uuid.UUID, c Company, now time.Time) error {
+	addr, err := json.Marshal(c.Address)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO identity.companies (id, tenant_id, name, legal_name, country, currency, bin_vat_reg_no,
+		address, fiscal_year_start_month, timezone, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)
+		ON CONFLICT (tenant_id) DO UPDATE SET name=EXCLUDED.name, legal_name=EXCLUDED.legal_name, country=EXCLUDED.country,
+		  currency=EXCLUDED.currency, bin_vat_reg_no=EXCLUDED.bin_vat_reg_no, address=EXCLUDED.address,
+		  fiscal_year_start_month=EXCLUDED.fiscal_year_start_month, timezone=EXCLUDED.timezone, updated_at=EXCLUDED.updated_at`,
+		id, c.TenantID, c.Name, c.LegalName, c.Country, c.Currency, c.BINVATRegNo, addr, c.FiscalYearStartMonth, c.Timezone, now)
+	return err
+}
+
+// insertCompanyIfMissing is the idempotent seed/signup variant.
+func (store) insertCompanyIfMissing(ctx context.Context, tx pgx.Tx, id uuid.UUID, c Company, now time.Time) error {
+	addr, err := json.Marshal(c.Address)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO identity.companies (id, tenant_id, name, legal_name, country, currency, bin_vat_reg_no,
+		address, fiscal_year_start_month, timezone, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) ON CONFLICT (tenant_id) DO NOTHING`,
+		id, c.TenantID, c.Name, c.LegalName, c.Country, c.Currency, c.BINVATRegNo, addr, c.FiscalYearStartMonth, c.Timezone, now)
+	return err
+}
+
+// --- API keys ----------------------------------------------------------------------
+
+const keyCols = `id, name, prefix, roles, created_by, created_at, last_used_at, revoked_at`
+
+func scanKey(row pgx.Row) (APIKeyView, error) {
+	var k APIKeyView
+	err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.Roles, &k.CreatedBy, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt)
+	return k, err
+}
+
+func (store) listKeys(ctx context.Context, tx pgx.Tx) ([]APIKeyView, error) {
+	rows, err := tx.Query(ctx, `SELECT `+keyCols+` FROM identity.api_keys ORDER BY created_at DESC, id DESC LIMIT 500`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []APIKeyView{}
+	for rows.Next() {
+		k, err := scanKey(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+func (store) insertKey(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, k APIKeyView, hash string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO identity.api_keys (id, tenant_id, name, prefix, key_hash, roles, created_by, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.CreatedBy, k.CreatedAt)
+	return err
+}
+
+// revokeKey revokes one key, returning its hash ("" when not found or already revoked).
+func (store) revokeKey(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (string, error) {
+	var hash string
+	err := tx.QueryRow(ctx, `UPDATE identity.api_keys SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL RETURNING key_hash`, id, now).Scan(&hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.api_keys WHERE id=$1)`, id).Scan(&exists); err != nil {
+			return "", err
+		}
+		if !exists {
+			return "", apperr.NotFound("api key", id)
+		}
+		return "", nil
+	}
+	return hash, err
+}
+
+// revokeAllKeys revokes every active key of the current tenant, returning their hashes.
+func (store) revokeAllKeys(ctx context.Context, tx pgx.Tx, now time.Time) ([]string, error) {
+	rows, err := tx.Query(ctx, `UPDATE identity.api_keys SET revoked_at=$1 WHERE revoked_at IS NULL RETURNING key_hash`, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// keyState is the cached resolution of an API key hash.
+type keyState struct {
+	Found    bool      `json:"found"`
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"tenant_id"`
+	Name     string    `json:"name"`
+	Roles    []string  `json:"roles"`
+	Revoked  bool      `json:"revoked"`
+}
+
+// keyByHash resolves a key across tenants (platform tx).
+func (store) keyByHash(ctx context.Context, tx pgx.Tx, hash string) (keyState, error) {
+	var k keyState
+	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, revoked_at IS NOT NULL FROM identity.api_keys WHERE key_hash=$1`, hash).
+		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Revoked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return k, nil
+	}
+	if err != nil {
+		return k, err
+	}
+	k.Found = true
+	return k, nil
+}
+
+func (store) touchKey(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) error {
+	_, err := tx.Exec(ctx, `UPDATE identity.api_keys SET last_used_at=$2 WHERE id=$1`, id, now)
+	return err
+}

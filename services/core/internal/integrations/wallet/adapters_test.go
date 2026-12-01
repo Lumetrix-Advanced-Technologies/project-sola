@@ -1,0 +1,203 @@
+package wallet
+
+import (
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/clock"
+)
+
+func build(t *testing.T, name string, creds map[string]string) Provider {
+	t.Helper()
+	f, ok := Lookup(name)
+	if !ok {
+		t.Fatalf("%s not registered", name)
+	}
+	p, err := f(ikit.Config{Name: name, Credentials: creds, Clock: clock.NewFixed(time.Date(2026, 11, 20, 4, 0, 0, 0, time.UTC))})
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return p
+}
+
+func TestBkashAdapter(t *testing.T) {
+	executed := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/tokenized/checkout/token/grant" {
+			if r.Header.Get("username") != "u" || r.Header.Get("password") != "p" {
+				w.WriteHeader(401)
+				return
+			}
+			_, _ = w.Write([]byte(`{"id_token":"IDT","expires_in":3600,"statusCode":"0000"}`))
+			return
+		}
+		if r.Header.Get("Authorization") != "IDT" || r.Header.Get("X-App-Key") != "ak" {
+			w.WriteHeader(401)
+			return
+		}
+		var in map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		switch r.URL.Path {
+		case "/tokenized/checkout/create":
+			if in["amount"] != "120.00" || in["mode"] != "0011" || !strings.HasSuffix(in["callbackURL"], "/hooks/shield/bkash/callback") {
+				t.Errorf("create body %+v", in)
+			}
+			_, _ = w.Write([]byte(`{"paymentID":"TR0011abc","bkashURL":"https://sandbox.payment.bkash.com/?paymentId=TR0011abc","statusCode":"0000","transactionStatus":"Initiated","amount":"120.00","currency":"BDT"}`))
+		case "/tokenized/checkout/execute":
+			executed = true
+			_, _ = w.Write([]byte(`{"paymentID":"TR0011abc","trxID":"BFK90XYZ","transactionStatus":"Completed","amount":"120.00","currency":"BDT","statusCode":"0000"}`))
+		case "/tokenized/checkout/payment/status":
+			st := "Initiated"
+			if executed {
+				st = "Completed"
+			}
+			_, _ = w.Write([]byte(`{"paymentID":"TR0011abc","trxID":"BFK90XYZ","transactionStatus":"` + st + `","amount":"120.00","currency":"BDT"}`))
+		case "/tokenized/checkout/payment/refund":
+			if in["trxID"] != "BFK90XYZ" || in["amount"] != "120.00" {
+				t.Errorf("refund body %+v", in)
+			}
+			_, _ = w.Write([]byte(`{"refundTrxID":"RFD1","transactionStatus":"Completed"}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	p := build(t, "bkash", map[string]string{"app_key": "ak", "app_secret": "as", "username": "u", "password": "p", "base_url": srv.URL})
+	ctx := context.Background()
+	pay, err := p.CreatePayment(ctx, PaymentRequest{IdempotencyKey: "o:advance:1:bkash", MerchantRef: "DT-1-ADV1", AmountMinor: 12000, Currency: "BDT",
+		PayerPhone: "+8801711000003", CallbackURL: "https://core.example/hooks/shield/bkash/callback"})
+	if err != nil || pay.ID != "TR0011abc" || pay.Status != StatusInitiated || !strings.Contains(pay.RedirectURL, "bkash") {
+		t.Fatalf("create %+v %v", pay, err)
+	}
+	if v, err := p.Verify(ctx, pay.ID); err != nil || v.Status != StatusInitiated {
+		t.Fatalf("verify before execute %+v %v", v, err)
+	}
+	ex, err := p.ExecutePayment(ctx, pay.ID)
+	if err != nil || ex.Status != StatusCompleted || ex.TrxID != "BFK90XYZ" || ex.AmountMinor != 12000 {
+		t.Fatalf("execute %+v %v", ex, err)
+	}
+	rf, err := p.Refund(ctx, RefundRequest{PaymentID: pay.ID, AmountMinor: 12000, Reason: "order cancelled"})
+	if err != nil || rf.Status != StatusCompleted || rf.ID != "RFD1" {
+		t.Fatalf("refund %+v %v", rf, err)
+	}
+	ev, err := p.ParseWebhook([]byte(`{"paymentID":"TR0011abc","transactionStatus":"Completed","amount":"120.00"}`), nil)
+	if err != nil || ev.PaymentID != "TR0011abc" || ev.Status != StatusCompleted {
+		t.Fatalf("webhook %+v %v", ev, err)
+	}
+}
+
+// fakeNagad plays Nagad: decrypts with the PG private key, answers encrypted with the merchant public key.
+func TestNagadAdapter(t *testing.T) {
+	pgKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	merchantKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	pgPub, _ := x509.MarshalPKIXPublicKey(&pgKey.PublicKey)
+	merchantPriv, _ := x509.MarshalPKCS8PrivateKey(merchantKey)
+	open := func(sens, sig string) map[string]string {
+		enc, _ := base64.StdEncoding.DecodeString(sens)
+		plain, err := rsa.DecryptPKCS1v15(rand.Reader, pgKey, enc)
+		if err != nil {
+			t.Fatalf("nagad cannot decrypt: %v", err)
+		}
+		s, _ := base64.StdEncoding.DecodeString(sig)
+		sum := sha256.Sum256(plain)
+		if err := rsa.VerifyPKCS1v15(&merchantKey.PublicKey, crypto.SHA256, sum[:], s); err != nil {
+			t.Fatalf("bad merchant signature: %v", err)
+		}
+		var m map[string]string
+		_ = json.Unmarshal(plain, &m)
+		return m
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-KM-Api-Version") != "v-0.2.0" {
+			w.WriteHeader(400)
+			return
+		}
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/dfs/check-out/initialize/683002007104225/"):
+			var in map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			m := open(in["sensitiveData"], in["signature"])
+			if m["merchantId"] != "683002007104225" || len(m["orderId"]) > 20 {
+				t.Errorf("init sensitive %+v", m)
+			}
+			plain, _ := json.Marshal(map[string]string{"paymentReferenceId": "MTEyMDE0MDYxMjQ", "challenge": "c0ffee"})
+			enc, _ := rsa.EncryptPKCS1v15(rand.Reader, &merchantKey.PublicKey, plain)
+			_ = json.NewEncoder(w).Encode(map[string]string{"sensitiveData": base64.StdEncoding.EncodeToString(enc), "signature": "x"})
+		case r.URL.Path == "/api/dfs/check-out/complete/MTEyMDE0MDYxMjQ":
+			var in map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			m := open(in["sensitiveData"], in["signature"])
+			if m["amount"] != "120.00" || m["challenge"] != "c0ffee" || m["currencyCode"] != "050" {
+				t.Errorf("complete sensitive %+v", m)
+			}
+			_, _ = w.Write([]byte(`{"status":"Success","callBackUrl":"https://sandbox.mynagad.com/check-out/MTEyMDE0MDYxMjQ"}`))
+		case r.URL.Path == "/api/dfs/verify/payment/MTEyMDE0MDYxMjQ":
+			_, _ = w.Write([]byte(`{"merchantId":"683002007104225","orderId":"SOLA1","paymentRefId":"MTEyMDE0MDYxMjQ","amount":"120","clientMobileNo":"017****0003","issuerPaymentRefNo":"000NGD1","status":"Success","statusCode":"000"}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	creds := map[string]string{"merchant_id": "683002007104225", "merchant_number": "01711111111",
+		"merchant_private_key": base64.StdEncoding.EncodeToString(merchantPriv), "pg_public_key": base64.StdEncoding.EncodeToString(pgPub), "base_url": srv.URL}
+	p := build(t, "nagad", creds)
+	ctx := context.Background()
+	req := PaymentRequest{IdempotencyKey: "o:advance:1:nagad", MerchantRef: "DT-1-ADV1", AmountMinor: 12000, Currency: "BDT", CallbackURL: "https://core.example/hooks/shield/nagad/callback"}
+	pay, err := p.CreatePayment(ctx, req)
+	if err != nil || pay.ID != "MTEyMDE0MDYxMjQ" || !strings.Contains(pay.RedirectURL, "check-out") {
+		t.Fatalf("create %+v %v", pay, err)
+	}
+	if again, _ := p.CreatePayment(ctx, req); again.ID != pay.ID {
+		t.Fatal("create not idempotent per key")
+	}
+	v, err := p.ExecutePayment(ctx, pay.ID)
+	if err != nil || v.Status != StatusCompleted || v.AmountMinor != 12000 || v.TrxID != "000NGD1" {
+		t.Fatalf("verify %+v %v", v, err)
+	}
+	if _, err := p.Refund(ctx, RefundRequest{PaymentID: pay.ID, AmountMinor: 100}); !apperr.HasCode(err, "refund_unsupported") {
+		t.Fatalf("refund: %v", err)
+	}
+	ev, err := p.ParseWebhook([]byte("merchant=683002007104225&order_id=SOLA1&payment_ref_id=MTEyMDE0MDYxMjQ&status=Success"), nil)
+	if err != nil || ev.PaymentID != "MTEyMDE0MDYxMjQ" || ev.Status != StatusCompleted {
+		t.Fatalf("webhook %+v %v", ev, err)
+	}
+	f, _ := Lookup("nagad")
+	if _, err := f(ikit.Config{Name: "nagad", Credentials: map[string]string{"merchant_id": "1", "merchant_private_key": "bad", "pg_public_key": "bad"}}); !apperr.HasCode(err, "integration_not_configured") {
+		t.Fatalf("bad keys: %v", err)
+	}
+}
+
+func TestWalletSimulator(t *testing.T) {
+	clk := clock.NewFixed(time.Date(2026, 11, 18, 4, 0, 0, 0, time.UTC))
+	s := NewSimulator(ikit.Config{Name: "bkash", Clock: clk, WebhookSecret: "sec"})
+	ctx := context.Background()
+	for phone, want := range map[string]string{"+8801711000003": StatusCompleted, "+8801711000007": StatusFailed, "+8801711000008": StatusCancelled,
+		"+8801711000009": StatusExpired} {
+		p, err := s.CreatePayment(ctx, PaymentRequest{IdempotencyKey: phone, AmountMinor: 12000, PayerPhone: phone, CallbackURL: "https://x/cb"})
+		if err != nil || !strings.Contains(p.RedirectURL, "paymentID="+p.ID) {
+			t.Fatalf("create %+v %v", p, err)
+		}
+		ex, _ := s.ExecutePayment(ctx, p.ID)
+		if ex.Status != want {
+			t.Errorf("%s → %s want %s", phone, ex.Status, want)
+		}
+		// a fresh instance (restart) recomputes amount and outcome from the id
+		other := NewSimulator(ikit.Config{Name: "bkash", Clock: clk})
+		if v, _ := other.ExecutePayment(ctx, p.ID); v.Status != want || v.AmountMinor != 12000 {
+			t.Errorf("adopted %s → %+v", phone, v)
+		}
+	}
+}

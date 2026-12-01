@@ -1,0 +1,61 @@
+package checkout
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+)
+
+// linksPort implements contracts.Links for closer, live, shield and any other module that needs a signed
+// public link. Every method resolves through the same service as the HTTP API. Callers may pass a ctx
+// carrying their own tenant transaction (db.WithTx): the link then exists iff the caller commits.
+type linksPort struct{ s *service }
+
+var _ contracts.Links = linksPort{}
+
+// IssueOrderLink creates (or, for one-link-per-subject purposes, re-uses) a link and returns its public
+// URL and token. The token is a bearer secret: hand it to the customer, never log it.
+func (p linksPort) IssueOrderLink(ctx context.Context, tenantID uuid.UUID, in contracts.LinkInput) (string, string, error) {
+	out, err := p.s.Issue(ctx, tenantID, in, issueOpts{})
+	if err != nil {
+		return "", "", err
+	}
+	return out.URL, out.Token, nil
+}
+
+// ResolveLink verifies a token for another module's public handler.
+func (p linksPort) ResolveLink(ctx context.Context, token string) (contracts.LinkInfo, error) {
+	r, err := p.s.resolve(ctx, token, resolveOpts{AllowSubmitted: true, SkipGuard: true})
+	if err != nil {
+		return contracts.LinkInfo{}, err
+	}
+	return r.Link.Info(), nil
+}
+
+// RevokeLink invalidates one link (idempotent: unknown or already revoked links are a no-op).
+func (p linksPort) RevokeLink(ctx context.Context, tenantID, linkID uuid.UUID, reason string) error {
+	_, err := p.s.RevokeOne(ctx, tenantID, linkID, reason)
+	if err != nil && (apperr.IsNotFound(err) || apperr.HasCode(err, "link_used")) {
+		return nil
+	}
+	return err
+}
+
+// RevokeLinksFor invalidates every still-active link pointing at an order and/or a stock reservation.
+func (p linksPort) RevokeLinksFor(ctx context.Context, tenantID uuid.UUID, ref contracts.LinkRef, reason string) (int, error) {
+	rr, err := normRef("reservation_ref", ref.ReservationRef)
+	if err != nil {
+		return 0, err
+	}
+	f := refFilter{OrderID: ref.OrderID, ReservationRef: rr}
+	if ref.Purpose != "" {
+		if !ValidPurpose(ref.Purpose) {
+			return 0, apperr.Invalid("invalid reference", apperr.Field("purpose", "invalid", "unknown link purpose"))
+		}
+		f.Purposes = []string{ref.Purpose}
+	}
+	return p.s.revokeByRef(ctx, tenantID, f, reason)
+}

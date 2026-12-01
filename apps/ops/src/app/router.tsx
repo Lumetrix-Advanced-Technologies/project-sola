@@ -1,0 +1,50 @@
+import { createBrowserRouter, type RouteObject } from 'react-router'
+import { OpsLayout } from '../shell/OpsLayout'
+import { RouteError } from '../shell/RouteError'
+import { LoginPage } from '../pages/LoginPage'
+import { OverviewPage } from '../pages/OverviewPage'
+import { ModulesPage } from '../pages/ModulesPage'
+import { NotFoundPage } from '../pages/NotFoundPage'
+import { RequireAdmin } from './RequireAdmin'
+
+function BootFallback() {
+  return (
+    <div className="grid min-h-dvh place-items-center bg-bg" aria-busy="true" aria-label="Loading sola ops">
+      <span className="size-3 animate-pulse rounded-full bg-accent motion-reduce:animate-none" />
+    </div>
+  )
+}
+
+/** Each control-plane section loads as its own chunk (SchemaForm, Markdown and mermaid stay out of the entry). */
+const routes: RouteObject[] = [
+  { path: '/login', element: <LoginPage /> },
+  {
+    path: '/',
+    element: (
+      <RequireAdmin>
+        <OpsLayout />
+      </RequireAdmin>
+    ),
+    errorElement: <RouteError />,
+    // Shown while a lazily loaded page (first visit to a deep link) is fetched.
+    hydrateFallbackElement: <BootFallback />,
+    children: [
+      { index: true, element: <OverviewPage /> },
+      { path: 'modules', element: <ModulesPage /> },
+      { path: 'modules/:id', lazy: () => import('../pages/module/ModuleDetailPage').then((m) => ({ Component: m.ModuleDetailPage })) },
+      { path: 'tenants', lazy: () => import('../pages/TenantsPage').then((m) => ({ Component: m.TenantsPage })) },
+      { path: 'tenants/:tid', lazy: () => import('../pages/TenantDetailPage').then((m) => ({ Component: m.TenantDetailPage })) },
+      { path: 'jobs', lazy: () => import('../pages/JobsPage').then((m) => ({ Component: m.JobsPage })) },
+      { path: 'events', lazy: () => import('../pages/EventsPage').then((m) => ({ Component: m.EventsPage })) },
+      { path: 'audit', lazy: () => import('../pages/AuditPage').then((m) => ({ Component: m.AuditPage })) },
+      { path: 'incidents', lazy: () => import('../pages/IncidentsPage').then((m) => ({ Component: m.IncidentsPage })) },
+      { path: 'incidents/:code', lazy: () => import('../pages/IncidentDetailPage').then((m) => ({ Component: m.IncidentDetailPage })) },
+      { path: 'kb', lazy: () => import('../pages/KbPage').then((m) => ({ Component: m.KbPage })) },
+      { path: 'kb/*', lazy: () => import('../pages/KbPage').then((m) => ({ Component: m.KbPage })) },
+      { path: 'system', lazy: () => import('../pages/SystemPage').then((m) => ({ Component: m.SystemPage })) },
+      { path: '*', element: <NotFoundPage /> },
+    ],
+  },
+]
+
+export const router = createBrowserRouter(routes)

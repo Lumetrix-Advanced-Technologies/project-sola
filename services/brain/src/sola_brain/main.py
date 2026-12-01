@@ -1,0 +1,526 @@
+"""sola-brain HTTP service (contract §9). Run: ``uvicorn sola_brain.main:create_app --factory --port 8090``.
+
+Routes: ``GET /healthz`` · ``GET /readyz`` · ``GET /v1/info`` · ``POST /v1/understand`` ·
+``POST /v1/reply`` · ``POST /v1/embed`` · ``POST /v1/voice/script`` · ``POST /v1/stt`` · ``POST /v1/tts``.
+
+Errors are RFC 9457 ``application/problem+json`` in the exact shape sola-core emits
+(``type: urn:sola:problem:<code>``, ``title`` = HTTP status text, ``status``, ``detail``, ``code``,
+``instance``, ``errors[] {field, code, message}``). Request validation → ``400 validation_failed``.
+Message bodies are never logged (they carry customer PII: phones, addresses).
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hmac
+import json
+import logging
+import time
+import uuid
+from http import HTTPStatus
+from typing import Any
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from . import SERVICE_NAME, __version__
+from .config import Settings
+from .districts import AREAS, all_districts, all_divisions
+from .embed import Embedder, build_embedder
+from .entities import _COLORS, _NUMBER_WORDS
+from .intents import INTENTS, pattern_counts
+from .lexicon import lexicon_sizes
+from .nlu import understand
+from .providers import (
+    LLMProvider,
+    SpeechToText,
+    TextToSpeech,
+    build_llm_provider,
+    build_stt_provider,
+    build_tts_provider,
+)
+from .reply import generate_reply
+from .schemas import (
+    EmbedRequest,
+    EmbedResponse,
+    EntitiesOut,
+    IntentScore,
+    ReplyRequest,
+    ReplyResponse,
+    STTJsonRequest,
+    STTResponse,
+    TTSRequest,
+    UnderstandRequest,
+    UnderstandResponse,
+    VoiceScriptRequest,
+    VoiceScriptResponse,
+)
+from .sentiment import sentiment_lexicon_size
+from .voice import build_call_script
+
+log = logging.getLogger("sola_brain")
+access_log = logging.getLogger("sola_brain.access")
+
+PROBLEM_JSON = "application/problem+json"
+AUDIO_PATHS = frozenset({"/v1/stt"})
+
+
+# =============================================================================== problems =====
+class ProblemError(Exception):
+    def __init__(
+        self,
+        status: int,
+        code: str,
+        detail: str = "",
+        errors: list[dict[str, str]] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(detail or code)
+        self.status = status
+        self.code = code
+        self.detail = detail
+        self.errors = errors or []
+        self.headers = headers or {}
+
+
+def problem_body(
+    status: int, code: str, detail: str = "", instance: str = "", errors: list[dict[str, str]] | None = None
+) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "type": f"urn:sola:problem:{code}",
+        "title": HTTPStatus(status).phrase,
+        "status": status,
+        "code": code,
+    }
+    if detail:
+        body["detail"] = detail
+    if instance:
+        body["instance"] = instance
+    if errors:
+        body["errors"] = errors
+    return body
+
+
+def problem_response(
+    status: int,
+    code: str,
+    detail: str = "",
+    instance: str = "",
+    errors: list[dict[str, str]] | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    return JSONResponse(
+        problem_body(status, code, detail, instance, errors),
+        status_code=status,
+        media_type=PROBLEM_JSON,
+        headers=headers,
+    )
+
+
+_HTTP_CODES = {
+    400: "bad_request",
+    401: "unauthorized",
+    403: "forbidden",
+    404: "not_found",
+    405: "method_not_allowed",
+    413: "payload_too_large",
+    415: "unsupported_media_type",
+    429: "rate_limited",
+}
+
+
+# ============================================================================= middleware =====
+class BodyLimitMiddleware:
+    """Reject request bodies over the limit (``Content-Length`` up front, chunked bodies while streaming)."""
+
+    def __init__(self, app: ASGIApp, default_limit: int, audio_limit: int) -> None:
+        self.app = app
+        self.default_limit = default_limit
+        self.audio_limit = audio_limit
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        limit = self.audio_limit if scope["path"] in AUDIO_PATHS else self.default_limit
+        for name, value in scope.get("headers", []):
+            if name == b"content-length":
+                try:
+                    too_big = int(value) > limit
+                except ValueError:
+                    too_big = False
+                if too_big:
+                    response = problem_response(
+                        413, "payload_too_large", f"request body exceeds {limit} bytes", scope["path"]
+                    )
+                    await response(scope, receive, send)
+                    return
+        received = 0
+
+        async def limited_receive() -> Message:
+            nonlocal received
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > limit:
+                    # FastAPI re-raises HTTPException from body reading; our handler renders it.
+                    raise StarletteHTTPException(413, f"request body exceeds {limit} bytes")
+            return message
+
+        await self.app(scope, limited_receive, send)
+
+
+class RequestContextMiddleware:
+    """``X-Request-ID`` propagation + one JSON access-log line per request (no bodies, no query strings)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        rid = ""
+        for name, value in scope.get("headers", []):
+            if name == b"x-request-id":
+                rid = value.decode("latin-1")[:128]
+                break
+        rid = rid or uuid.uuid4().hex
+        status = 500
+        start = time.perf_counter()
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal status
+            if message["type"] == "http.response.start":
+                status = message["status"]
+                message.setdefault("headers", [])
+                message["headers"] = [*message["headers"], (b"x-request-id", rid.encode("latin-1"))]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            if access_log.isEnabledFor(logging.INFO):
+                access_log.info(
+                    json.dumps(
+                        {
+                            "msg": "request",
+                            "method": scope.get("method"),
+                            "path": scope.get("path"),
+                            "status": status,
+                            "ms": round((time.perf_counter() - start) * 1000, 2),
+                            "request_id": rid,
+                        }
+                    )
+                )
+
+
+# ==================================================================================== app =====
+def _lexicon_stats() -> dict[str, int]:
+    stats = dict(lexicon_sizes())
+    stats.update(
+        {
+            "districts": len(all_districts()),
+            "divisions": len(all_divisions()),
+            "city_areas": sum(len(forms) for _, forms in AREAS.values()),
+            "color_forms": sum(len(v) for v in _COLORS.values()),
+            "quantity_number_words": sum(len(v) for v in _NUMBER_WORDS.values()),
+            "sentiment_terms": sentiment_lexicon_size(),
+            "intent_patterns": sum(pattern_counts().values()),
+        }
+    )
+    return stats
+
+
+def create_app(
+    settings: Settings | None = None,
+    *,
+    llm: LLMProvider | None = None,
+    embedder: Embedder | None = None,
+    stt: SpeechToText | None = None,
+    tts: TextToSpeech | None = None,
+) -> FastAPI:
+    settings = settings or Settings.from_env()
+    settings.validate()
+    llm = llm if llm is not None else build_llm_provider(settings)
+    embedder = embedder if embedder is not None else build_embedder(settings)
+    stt = stt if stt is not None else build_stt_provider(settings)
+    tts = tts if tts is not None else build_tts_provider(settings)
+    started = time.time()
+    lexicon_stats = _lexicon_stats()
+
+    app = FastAPI(
+        title="sola-brain",
+        version=__version__,
+        description="NLU, reply generation, embeddings and Bengali voice scripts for Sola (contract §9).",
+        docs_url=None if settings.env == "prod" else "/docs",
+        redoc_url=None,
+        openapi_url=None if settings.env == "prod" else "/openapi.json",
+    )
+    app.state.settings = settings
+    app.state.llm = llm
+    app.state.embedder = embedder
+    app.add_middleware(
+        BodyLimitMiddleware, default_limit=settings.max_body_bytes, audio_limit=settings.max_audio_body_bytes
+    )
+    app.add_middleware(RequestContextMiddleware)
+
+    # ---------------------------------------------------------------- error handlers ---------
+    @app.exception_handler(ProblemError)
+    async def _problem(request: Request, exc: ProblemError) -> JSONResponse:
+        return problem_response(exc.status, exc.code, exc.detail, request.url.path, exc.errors, exc.headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        errors = []
+        for err in exc.errors():
+            loc = [str(p) for p in err.get("loc", ()) if p not in ("body", "query", "path")]
+            errors.append(
+                {
+                    "field": ".".join(loc) or "body",
+                    "code": str(err.get("type", "invalid")),
+                    "message": str(err.get("msg", "")),
+                }
+            )
+        return problem_response(
+            400, "validation_failed", "request validation failed", request.url.path, errors
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = _HTTP_CODES.get(exc.status_code, "error")
+        detail = exc.detail if isinstance(exc.detail, str) else ""
+        return problem_response(
+            exc.status_code, code, detail, request.url.path, headers=getattr(exc, "headers", None)
+        )
+
+    @app.exception_handler(Exception)
+    async def _internal(request: Request, exc: Exception) -> JSONResponse:
+        log.exception("unhandled error on %s", request.url.path)
+        return problem_response(500, "internal", "internal error", request.url.path)
+
+    # ---------------------------------------------------------------------- auth -------------
+    async def require_api_key(request: Request) -> None:
+        expected = settings.api_key
+        if not expected:
+            return
+        supplied = request.headers.get("x-api-key", "")
+        auth = request.headers.get("authorization", "")
+        if auth.lower().startswith("bearer "):
+            supplied = auth[7:].strip()
+        if not supplied or not hmac.compare_digest(supplied.encode(), expected.encode()):
+            raise ProblemError(
+                401, "unauthorized", "missing or invalid API key", headers={"WWW-Authenticate": "Bearer"}
+            )
+
+    guarded = [Depends(require_api_key)]
+
+    def _too_long(field: str, limit: int) -> ProblemError:
+        return ProblemError(
+            400,
+            "validation_failed",
+            "request validation failed",
+            [{"field": field, "code": "too_long", "message": f"at most {limit} characters"}],
+        )
+
+    # --------------------------------------------------------------------- routes ------------
+    @app.get("/healthz", tags=["ops"])
+    async def healthz() -> dict[str, Any]:
+        return {"status": "ok", "service": SERVICE_NAME, "version": __version__}
+
+    @app.get("/readyz", tags=["ops"])
+    async def readyz() -> dict[str, Any]:
+        return {"status": "ready", "embedder": embedder.model, "llm": llm.name}
+
+    @app.get("/v1/info", dependencies=guarded, tags=["meta"])
+    async def info() -> dict[str, Any]:
+        return {
+            "service": SERVICE_NAME,
+            "version": __version__,
+            "env": settings.env,
+            "uptime_s": round(time.time() - started, 1),
+            "deterministic_nlu": True,
+            "providers": {
+                "nlu": {"name": "rules", "description": "lexicon + regex scoring, offline"},
+                "llm": {
+                    "name": llm.name,
+                    "available": llm.available,
+                    "model": llm.model if llm.available else None,
+                    "configured_model": settings.llm_model,
+                    "effort": settings.llm_effort,
+                    "fallbacks": settings.llm_fallbacks,
+                },
+                "reply": {
+                    "default": llm.name if llm.available else "template",
+                    "guardrail": "facts-grounding",
+                },
+                "embed": {"name": embedder.name, "model": embedder.model, "dim": embedder.dim},
+                "stt": {"name": stt.name, "configured": stt.configured},
+                "tts": {"name": tts.name, "configured": tts.configured},
+            },
+            "models": {"llm": settings.llm_model, "embed": embedder.model},
+            "intents": list(INTENTS),
+            "languages": ["bn", "en", "banglish", "mixed"],
+            "lexicons": lexicon_stats,
+            "limits": {
+                "max_text_chars": settings.max_text_chars,
+                "max_embed_texts": settings.max_embed_texts,
+                "max_body_bytes": settings.max_body_bytes,
+                "max_audio_body_bytes": settings.max_audio_body_bytes,
+            },
+        }
+
+    @app.post("/v1/understand", response_model=UnderstandResponse, dependencies=guarded, tags=["nlu"])
+    async def understand_ep(req: UnderstandRequest) -> UnderstandResponse:
+        if len(req.text) > settings.max_text_chars:
+            raise _too_long("text", settings.max_text_chars)
+        u = understand(
+            req.text,
+            locale_hint=req.locale_hint,
+            context=req.context,
+            default_language=settings.default_language,
+            mixed_minority_share=settings.mixed_minority_share,
+            intent_min_score=settings.intent_min_score,
+        )
+        e = u.entities
+        return UnderstandResponse(
+            language=u.language.language,  # type: ignore[arg-type]
+            normalized_text=u.text.normalized,
+            intent=u.intent.intent,  # type: ignore[arg-type]
+            confidence=u.intent.confidence,
+            entities=EntitiesOut(
+                phone=e.phone,
+                address=e.address,
+                district=e.district,
+                division=e.division,
+                product_codes=e.product_codes,
+                quantity=e.quantity,
+                size=e.size,
+                color=e.color,
+            ),
+            sentiment=u.sentiment.label,  # type: ignore[arg-type]
+            sentiment_score=u.sentiment.score,
+            language_confidence=u.language.confidence,
+            alternatives=[IntentScore(intent=k, score=v) for k, v in u.intent.alternatives],  # type: ignore[arg-type]
+        )
+
+    @app.post("/v1/reply", response_model=ReplyResponse, dependencies=guarded, tags=["reply"])
+    async def reply_ep(req: ReplyRequest) -> ReplyResponse:
+        if req.message and len(req.message) > settings.max_text_chars:
+            raise _too_long("message", settings.max_text_chars)
+        if req.mode == "llm" and not llm.available:
+            raise ProblemError(
+                501, "provider_not_configured", "no LLM provider is configured (set ANTHROPIC_API_KEY)"
+            )
+        persona = req.persona.model_dump(exclude_none=True) if req.persona else {}
+        result = await generate_reply(
+            intent=req.intent,
+            language=req.language,
+            facts=req.facts,
+            persona=persona,
+            message=req.message,
+            llm=llm,
+            mode="template" if req.mode == "template" else "auto",
+        )
+        if result.fallback_reason:
+            log.warning(
+                json.dumps(
+                    {
+                        "msg": "llm reply rejected",
+                        "reason": result.fallback_reason,
+                        "violations": result.guardrail_violations[:10],
+                    }
+                )
+            )
+        return ReplyResponse(
+            text=result.text,
+            provider=result.provider,
+            language=result.language,
+            model=result.model,
+            fallback_reason=result.fallback_reason,
+            guardrail_violations=result.guardrail_violations,
+        )
+
+    @app.post("/v1/embed", response_model=EmbedResponse, dependencies=guarded, tags=["embed"])
+    async def embed_ep(req: EmbedRequest) -> EmbedResponse:
+        if len(req.texts) > settings.max_embed_texts:
+            raise ProblemError(
+                400,
+                "validation_failed",
+                "request validation failed",
+                [
+                    {
+                        "field": "texts",
+                        "code": "too_many",
+                        "message": f"at most {settings.max_embed_texts} texts",
+                    }
+                ],
+            )
+        for i, t in enumerate(req.texts):
+            if len(t) > settings.max_text_chars:
+                raise _too_long(f"texts.{i}", settings.max_text_chars)
+        vectors = await run_in_threadpool(embedder.embed, req.texts, input_type=req.input_type)
+        return EmbedResponse(model=embedder.model, dim=embedder.dim, vectors=vectors)
+
+    @app.post("/v1/voice/script", response_model=VoiceScriptResponse, dependencies=guarded, tags=["voice"])
+    async def voice_script_ep(req: VoiceScriptRequest) -> VoiceScriptResponse:
+        order = req.order.model_dump(exclude_none=True)
+        script = build_call_script(order, req.language)
+        return VoiceScriptResponse(
+            turns=[t.as_dict() for t in script.turns],  # type: ignore[misc]
+            ssml=script.ssml,
+            language=script.language,
+            xml_lang=script.xml_lang,
+        )
+
+    @app.post("/v1/stt", response_model=STTResponse, dependencies=guarded, tags=["voice"])
+    async def stt_ep(request: Request, language: str = "bn") -> STTResponse:
+        if not stt.configured:
+            raise ProblemError(
+                501,
+                "provider_not_configured",
+                "no speech-to-text provider is configured (SOLA_BRAIN_STT_PROVIDER)",
+            )
+        content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if content_type == "application/json":
+            try:
+                payload = STTJsonRequest.model_validate_json(await request.body())
+                audio = base64.b64decode(payload.audio_base64, validate=True)
+            except (ValueError, binascii.Error) as exc:
+                raise ProblemError(400, "validation_failed", f"invalid STT JSON body: {exc}") from exc
+            content_type, language = payload.content_type, payload.language
+        elif content_type.startswith("audio/") or content_type == "application/octet-stream":
+            audio = await request.body()
+        else:
+            raise ProblemError(
+                415, "unsupported_media_type", "send audio/* bytes or application/json with audio_base64"
+            )
+        if not audio:
+            raise ProblemError(400, "validation_failed", "empty audio")
+        transcript = await stt.transcribe(audio, content_type=content_type, language=language)
+        return STTResponse(
+            text=transcript.text,
+            language=transcript.language,
+            confidence=transcript.confidence,
+            provider=stt.name,
+        )
+
+    @app.post("/v1/tts", dependencies=guarded, tags=["voice"], response_class=Response)
+    async def tts_ep(req: TTSRequest) -> Response:
+        if not tts.configured:
+            raise ProblemError(
+                501,
+                "provider_not_configured",
+                "no text-to-speech provider is configured (SOLA_BRAIN_TTS_PROVIDER)",
+            )
+        if bool(req.text) == bool(req.ssml):
+            raise ProblemError(400, "validation_failed", "provide exactly one of text or ssml")
+        audio = await tts.synthesize(text=req.text, ssml=req.ssml, language=req.language, voice=req.voice)
+        return Response(content=audio.audio, media_type=audio.content_type)
+
+    return app

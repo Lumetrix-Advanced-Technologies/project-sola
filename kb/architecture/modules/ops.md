@@ -1,0 +1,285 @@
+# ops — sola ops module (control plane backend)
+
+> Status: Living · Owner: ops team · Created 2026-11-21 · Last reviewed 2026-11-27 (adversarial review)
+> Manifest: `services/core/internal/modules/ops/module.go` · Version: 1.0.0 · Tier: platform
+> Binding: [contract §11](../00-architecture-contract.md), [ADR-0014](../../adr/0014-manifest-driven-ops-control-plane.md)
+> (manifest-driven console), [ADR-0020](../../adr/0020-knowledge-base-as-code.md) (KB served read-only),
+> D-059 / D-063 / D-064 ([decision log](../../decisions/decision-log.md)). SDK: `packages/sdk/src/modules/ops.ts`.
+
+## 1. Purpose
+
+`ops` is the backend of the Sola operations console (`apps/ops`). It lets a platform administrator see and steer
+every module and every tenant from one place, without module-specific code: the console renders each module from
+its manifest (settings form from the JSON Schema, flags, actions, health, events, jobs, metrics), and `ops` applies
+the change through the platform services, audits it with before/after and publishes an `ops.*` event in the same
+transaction. It also owns global maintenance mode, incidents and the read-only knowledge base view.
+
+Out of scope: tenant-facing UI or data (ops never reads another module's schema; it sees business activity only
+through `platform.*` tables and the outbox), billing, and user management inside a tenant (that is `identity`; ops
+only asks identity to create a new tenant's first owner).
+
+## 2. Manifest summary
+
+| Field | Value |
+|---|---|
+| ID / Product / Name | `ops` / `platform` / `sola ops` |
+| Colour | `#1C1917` |
+| DependsOn | `identity` — the request authenticator ops decorates and the users API that creates a tenant's owner |
+| Permissions | 21 keys, all `ops.*` (table in §5). Every platform admin holds all of them; admins listed in `read_only_operators` hold only the `*.read` keys. Tenant roles never grant ops permissions. |
+| Settings | Platform-wide only (ops refuses a tenant layer). Spec keys: `maintenance_mode` (false), `maintenance_message`, `auto_incident_on_kill_switch` (true), `audit_retention_days` (365), plus 19 tuning keys (§8) |
+| Flags | `ops.tenant_data_view_events` (true), `ops.incident_timeline_sync` (true), `ops.tenant_creation` (true) |
+| Actions | `ops.vacuum_idempotency_keys`, `ops.prune_events_buffer` (dangerous), `ops.reindex_kb`, `ops.enforce_audit_retention` (dangerous), `ops.invalidate_caches`. All global scope. |
+| Publishes | `ops.kill_switch.engaged`, `ops.kill_switch.released`, `ops.setting.updated`, `ops.flag.changed`, `ops.module.enabled`, `ops.module.disabled`, `ops.action.executed`, `ops.tenant.created`, `ops.tenant.status_changed`, `ops.incident.opened`, `ops.incident.updated`, `ops.incident.resolved`, `ops.tenant_data.viewed` ([event catalog §3.1](../event-catalog.md)) |
+| Consumes | None. Ops reacts to nothing: every change originates in an operator request. |
+| Integrations | None used directly. `GET integrations` reports every module's integration mode and masked credential presence. |
+| Metrics | `ops_actions_total`, `ops_kill_switch_changes_total`, `ops_settings_writes_total`, `ops_flag_writes_total`, `ops_tenant_changes_total`, `ops_maintenance_rejections_total`, `ops_maintenance_mode`, `ops_kb_requests_total`, `ops_tenant_data_views_total`, `ops_incidents_total`, `ops_audit_rows_past_retention` |
+
+## 3. Domain model
+
+Ops has no business aggregate of its own. It applies rules on top of the platform's records:
+
+**Kill switch** (`platform.kill_switches`, D-059 / D-064). Scope is global (`tenant_id` null) or one tenant. Rules:
+
+| Invariant | Enforced by | Test |
+|---|---|---|
+| `identity`, `ops` and every module in `kill_switch_protected_modules` can never be killed or disabled | `validateKill`, `enablementProblem` → 422 `kill_switch_forbidden` / `module_protected` | `TestValidateKill`, `TestEnablementProblem` |
+| A reason is required (≤ 500 chars) | `validateKill` → 422 field `reason` | `TestValidateKill` |
+| With `require_incident_for_global_kill` on, a global kill needs an **open** incident (`incident_code`, or `INC-NNNN` in the reason) or `approved_by` naming a *different* operator — not the operator's own user id, display name or email (case-insensitive) | `validateKill`, `engageKill`, `selfApproval` → 422 `global_kill_needs_approval` | `TestKillSwitchLinksExistingIncidentAndTwoPersonRule`, `TestReviewSelfApprovalByEmailRefused` |
+| Engaging a new switch with no incident and `auto_incident_on_kill_switch` on opens exactly one DRAFT incident linked to the switch (`ops.incident_meta`), also under concurrent engages (engage and release of one switch take a transaction advisory lock `kill:<module>:<scope>`) | `engageKill` | `TestKillSwitchEndToEnd`, `TestReviewConcurrentKillSwitchOpensOneDraft` |
+| Kill-switch policy (protected modules, two-person rule) is read with `policySettings`: 503 `settings_unavailable` when the settings store fails, never the permissive defaults | `engageKill`, `setTenantModule`, `createTenant` | `TestReviewStaleOpsSettingFailsSafe` |
+| Re-engaging updates the reason and appends to the linked incident; it never opens a second draft | `engageKill` | `TestKillSwitchLinksExistingIncidentAndTwoPersonRule` |
+| Release deletes the row (D-064) and, with `ops.incident_timeline_sync` on, appends a note to every open incident linked to that switch | `releaseKill` | `TestKillSwitchEndToEnd` |
+
+**Incident** (`platform.incidents`, codes `INC-NNNN`). Status flow:
+
+```mermaid
+stateDiagram-v2
+  [*] --> investigating
+  investigating --> identified
+  identified --> monitoring
+  investigating --> monitoring
+  monitoring --> resolved
+  identified --> resolved
+  investigating --> resolved
+  resolved --> investigating: reopen (PATCH status)
+```
+
+A draft (auto-opened by a kill switch) is confirmed with `PATCH {draft: false}` or dismissed with `DELETE`; only
+drafts can be deleted (422 `incident_not_draft`). Resolving sets `resolved_at` and appends a timeline entry. Patch
+rules are table-tested in `TestApplyIncidentPatch`; codes in `TestIncidentCodes`.
+
+**Tenant status.** `active ⇄ suspended` (and `archived`). A suspended tenant gets `403 tenant_suspended` on every
+`/v1` route (enforced by the platform tenancy guard). Module enablement checks dependencies: enabling a module whose
+dependency is off gives 422 `dependency_disabled`; disabling a module that enabled modules depend on gives 422
+`dependents_enabled` unless `force: true` (`TestEnablementProblem`). Enablement changes of one tenant are serialised
+(advisory lock `modules:<tenant>`), so disabling a dependency while a dependent is being enabled can never leave the
+dependent on alone (`TestReviewConcurrentEnablementKeepsDependencies`). Tenant codes are validated on create and
+patch: country `^[A-Z]{2}$`, currency `^[A-Z]{3}$`, locale BCP 47, timezone an IANA name (`""` and `Local` are
+refused: `time.LoadLocation` reads them as UTC / the server zone).
+
+**Secret settings** (§10). A settings property is secret when its schema has `writeOnly: true`,
+`format: "password"`, `x-secret: true` or `x-sensitive: true`. Reads return a placeholder (`••••••••` or
+`••••••••1234`); writing the placeholder back keeps the stored value (`TestRestorePlaceholdersRoundTrip`,
+`TestSecretMaskingRoundTrip`). A tail is shown only for tokens and keys: secrets whose name looks like a password,
+passphrase, passcode, PIN, OTP or private key never reveal any character (`TestReviewPasswordsNeverRevealTail`).
+
+**Maintenance decision** (`maintenanceBlocks`, `TestMaintenanceBlocks`): blocked when maintenance is active
+(`maintenance_mode` and not past `maintenance_until`) unless the module is `ops` or `identity` (always exempt:
+operators sign in through identity to end maintenance; the schema also requires `identity` in
+`maintenance_exempt_modules`, `TestReviewIdentityStaysReachableDuringMaintenance`) or in
+`maintenance_exempt_modules`, the surface is `/hooks` and `maintenance_block_hooks` is off, the caller is a
+platform admin on `/v1` and `maintenance_allow_platform_admins` is on, or the tenant is in
+`maintenance_allowed_tenant_ids`.
+
+## 4. Data
+
+| Table | Purpose | Notes |
+|---|---|---|
+| `ops.incident_meta` | Annotates `platform.incidents`: draft flag, source (`manual` / `kill_switch` / `seed`), the kill switch (module + tenant) that opened or is linked to the incident | Not tenant-owned (incidents are platform records). Row-level security admits only platform transactions (policy `platform_only`: `app.bypass_rls = 'on'`), so module code in `db.InTenantTx` sees and changes nothing (`TestReviewIncidentMetaIsPlatformOnly`). PK `incident_id` → `platform.incidents` ON DELETE CASCADE. Low volume. |
+
+Platform tables ops reads and writes (always in `db.InPlatformTx` / `InPlatformReadTx`, through the platform stores
+where one exists): `tenants`, `tenant_modules`, `kill_switches`, `module_settings`, `feature_flags`, `incidents`,
+`audit_log` (read; writes via `audit.Logger`), `jobs`, `outbox`, `inbox`, `idempotency_keys`.
+
+Migrations: `0001_schema.sql` creates schema `ops`; `0002_incident_meta.sql` creates `ops.incident_meta` and its
+two partial indexes; `0003_incident_meta_rls.sql` enables and forces RLS with the `platform_only` policy. Retention: `platform.audit_log` rows older than `audit_retention_days` are removed by the daily
+`ops.audit_retention` job, once Platform installs `platform.prune_audit_log` (§12).
+
+## 5. API
+
+All routes are mounted at `/ops/v1` behind `Authenticate → RequireAuth → RequirePlatformAdmin → Idempotency`.
+API keys are refused (403 `platform_admin_required`). Every `POST` honours `Idempotency-Key`. Every mutation accepts a
+`reason` (body, or `X-Ops-Reason` header) that lands in the audit row.
+
+| Method and path | Permission | Purpose |
+|---|---|---|
+| `GET /me` | `ops.overview.read` | Operator identity, read-only flag, effective permissions |
+| `GET /overview` (`?fresh=true`) | `ops.overview.read` | Tenants by status, orders today across tenants (Asia/Dhaka day), events/min, outbox pending/failed/dead, jobs pending/failed/dead, module health matrix, integration modes, maintenance, kill switches, open incidents, system |
+| `GET /maintenance` · `PUT /maintenance` | `ops.overview.read` · `ops.maintenance.manage` | Read / switch maintenance (`enabled` **required** — 400 without it, so a message-only update can never switch maintenance off; `message`, `until`, `retry_after_seconds`) |
+| `GET /modules` · `GET /modules/{id}` | `ops.module.read` | Manifests + health + enablement counts + kill switches |
+| `GET /modules/{id}/settings?tenant_id=` | `ops.settings.read` | Global, tenant and effective layers, secrets masked |
+| `PUT` / `PATCH` / `DELETE /modules/{id}/settings?tenant_id=` | `ops.settings.write` | Replace / merge / reset a layer; JSON-Schema validated (422 `settings_invalid` with field errors); `expected_version` → 409 `settings_version_conflict` (writers of one layer are serialised, so this also holds for the first write of a layer) |
+| `GET /modules/{id}/flags` | `ops.flag.read` | The module's flags with global and tenant overrides |
+| `GET /modules/{id}/actions` · `POST /modules/{id}/actions/{key}` | `ops.module.read` · `ops.action.run` | List / run an action (`input`, `tenant_id`, `confirm`); dangerous ones need `confirm: true` (422 `confirmation_required`) |
+| `GET` / `POST` / `DELETE /modules/{id}/kill-switch` | `ops.module.read` / `ops.kill_switch.manage` | List / engage (`reason`, `tenant_id?`, `incident_code?`, `approved_by?`) / release (`?tenant_id=`) |
+| `GET /modules/{id}/events` (`?kind=published\|consumed`, `?type=` prefix, `?since=`, `?tenant_id=`) | `ops.event.read` | Events the module published (outbox `source`) or consumed (inbox), last 24 h by default; `tenant_id` filters both kinds |
+| `GET /modules/{id}/jobs` (`?status=`, `?kind=`, `?tenant_id=`, `?limit=` ≤ 200, `?cursor=`) | `ops.job.read` | Jobs whose kind belongs to the module; an unknown `status` is 400 |
+| `GET /modules/{id}/metrics` | `ops.module.read` | The module's declared metrics with current values |
+| `GET /kill-switches` | `ops.module.read` | Every engaged switch |
+| `GET /flags` · `PUT /flags` · `GET` / `PUT` / `DELETE /flags/{key}` | `ops.flag.read` / `ops.flag.write` | Flags CRUD, global or per tenant (`value: null` or `DELETE` clears the override) |
+| `GET /tenants` (`?q=`, `?status=`) · `POST /tenants` | `ops.tenant.read` · `ops.tenant.manage` | List (keyset) / create tenant + optional owner (`ops.tenant_creation` flag) |
+| `GET /tenants/{tid}` · `PATCH` (or `PUT`) `/tenants/{tid}` | `ops.tenant.read` · `ops.tenant.manage` | Detail with modules and usage / change `name`, `status` (`active` \| `suspended` \| `archived`), `plan`, `timezone`, `locale`, `metadata` |
+| `GET /tenants/{tid}/modules` · `PUT /tenants/{tid}/modules/{module}` | `ops.tenant.read` · `ops.tenant.manage` | Enablement with dependency checks (`enabled`, `force?`) |
+| `GET /jobs` · `GET /jobs/stats` · `GET /jobs/{jid}` | `ops.job.read` | Jobs by status / kind / tenant (`?limit=` ≤ 200 with a correct `next_cursor` at the cap); a tenant-filtered list or a tenant job's detail (its payload is tenant data) is an audited tenant-data read |
+| `POST /jobs/{jid}/retry` · `POST /jobs/{jid}/cancel` | `ops.job.manage` | Retry a failed or dead job / cancel a job (`reason` required) |
+| `GET /outbox` · `GET /outbox/dead-letters` | `ops.event.read` | Lag, failures, dead letters by consumer |
+| `POST /outbox/replay` | `ops.event.replay` | Re-queue dead letters (`ids`, `event_id`, `consumer`, `all`) or make failing outbox rows due now (`retry_failing`, `type`) |
+| `GET /events/recent` (`?source=`, `?type=` prefix, `?tenant_id=`, `?since=`, `?pending=`) | `ops.event.read` | Recent events from the outbox, last 24 h by default |
+| `GET /audit` (`?tenant_id=`, `?actor=`, `?action=` prefix, `?module=`, `?resource=`, `?resource_id=`, `?from=`, `?to=`) | `ops.audit.read` | Audit log, newest first |
+| `GET` / `POST /incidents` · `GET` / `PATCH` / `DELETE /incidents/{iid}` | `ops.incident.read` / `ops.incident.manage` | Incidents CRUD (`{iid}` is the id or `INC-NNNN`); `DELETE` dismisses a draft only |
+| `POST /incidents/{iid}/timeline` · `POST /incidents/{iid}/resolve` | `ops.incident.manage` | Append an entry (`note`, `status?`) / resolve (`root_cause?`, `note?`) |
+| `GET /kb` (`?q=` search) · `GET /kb/*path` | `ops.kb.read` | KB tree and search / one Markdown file (JSON) or image (raw) |
+| `GET /system` · `GET /metrics/summary` | `ops.system.read` | Versions, uptime, db/nats/redis/brain status / counters |
+| `GET /integrations` | `ops.integration.read` | Per tenant and module: provider mode (simulator / live) and which credentials are present, masked |
+
+Public routes and hooks: none.
+
+Error codes introduced: `platform_admin_required`, `maintenance` (503, with `retry_after` / `maintenance_until`
+meta), `settings_invalid`, `settings_version_conflict`, `global_only`, `confirmation_required`,
+`action_not_runnable`, `kill_switch_forbidden`, `module_protected`, `global_kill_needs_approval`,
+`dependency_disabled`, `dependents_enabled`, `incident_not_draft`, `kb_path_invalid`, `kb_file_too_large`,
+`kb_unavailable`, `identity_unavailable`, `owner_provisioning_failed`, `feature_disabled`, `invalid_cursor`,
+`settings_unavailable` (503), `probe_failed`. Platform codes ops relies on: `module_killed` (503), `module_disabled` (403),
+`tenant_suspended` (403).
+
+## 6. Ports and integrations
+
+| Port / integration | Direction | Notes |
+|---|---|---|
+| `httpx.ModuleChecker` | provides | `Guard`: maintenance check, then the tenancy checks (killed / disabled / suspended). Effective on every surface once Platform passes it as `RouterConfig.Guard` (§12). |
+| `httpx.Authenticator` | decorates | `maintenanceAuthenticator` wraps identity's authenticator so that authenticated `/v1` requests honour maintenance today |
+| identity users API (`POST /v1/identity/users`) | consumes (in-process) | Creates a new tenant's owner through identity's own router, as a synthetic owner principal carrying the operator's identity, so identity audits it. No identity package is imported. |
+| `d.Platform` (Registry, Tenancy, Incidents, Relay, System, Tokens) | consumes | Platform tier only |
+
+## 7. Events
+
+| Event | Meaning |
+|---|---|
+| `ops.kill_switch.engaged` / `.released` | A switch was engaged or re-engaged / released |
+| `ops.setting.updated` | A settings layer changed: `changed_keys` only, never values (D-063); `reset: true` when a layer was deleted |
+| `ops.flag.changed` | A flag override was set (`enabled` = value now in force) or cleared (`cleared: true`) |
+| `ops.module.enabled` / `.disabled` | Tenant enablement changed (also published for modules created disabled with a new tenant) |
+| `ops.action.executed` | An action ran (`outcome` ok / failed); also audited |
+| `ops.tenant.created` | A tenant was provisioned (published after the owner exists) |
+| `ops.tenant.status_changed` | Suspended, reactivated or archived |
+| `ops.incident.opened` / `.updated` / `.resolved` | Incident lifecycle (`draft: true` on auto-opened ones, `dismissed: true` when a draft is deleted) |
+| `ops.tenant_data.viewed` | An operator read one tenant's data (tenant detail, tenant settings layer, tenant-filtered events, jobs or audit, a tenant job's detail, tenant integrations); de-duplicated per operator, tenant and resource within `tenant_read_audit_window_seconds` (the dedupe mark is dropped again when the audit write fails, so a retry is never served unaudited); flag `ops.tenant_data_view_events` |
+
+Payloads: [event catalog §3.1](../event-catalog.md). Envelope `tenant_id` is the affected tenant, or nil for
+platform-wide changes. Ops consumes nothing, so it has no inbox idempotency keys.
+
+## 8. Settings, flags and actions
+
+| Key | Kind | Default | Effect | Safe range / danger |
+|---|---|---|---|---|
+| `maintenance_mode` | setting | false | Every `/v1` and `/public` route answers 503 `maintenance`, except `/ops/v1`, `/healthz`, `/readyz`, `/metrics` and exempt modules | Prefer `PUT /maintenance`, which audits and sets message and window together |
+| `maintenance_message` | setting | "Sola is undergoing scheduled maintenance…" | `detail` of the 503 | 1–500 chars |
+| `maintenance_until` | setting | "" | RFC 3339 end; maintenance ends on its own after it | A malformed value keeps maintenance on |
+| `maintenance_retry_after_seconds` | setting | 300 | `retry_after` meta on the 503 | 0–86400 |
+| `maintenance_exempt_modules` | setting | `["identity"]` | Modules that keep serving | Must contain `identity` (schema `contains`; 422 otherwise); `ops` and `identity` are exempt even if a stale layer omits them |
+| `maintenance_allow_platform_admins` | setting | true | Platform admins' own `/v1` calls pass (smoke tests) | — |
+| `maintenance_block_hooks` | setting | false | Also 503 on `/hooks` | Off keeps webhooks verified and stored (D-059) |
+| `maintenance_allowed_tenant_ids` | setting | [] | Tenants exempt (internal verification tenant) | ≤ 50 |
+| `auto_incident_on_kill_switch` | setting | true | Draft incident on engage | — |
+| `auto_incident_severity` | setting | sev3 | Severity of drafts | sev1–sev4 |
+| `require_incident_for_global_kill` | setting | false | Two-person rule for global kills (security.md §3.5) | Turn on in production |
+| `kill_switch_protected_modules` | setting | [] | Extra never-kill modules | identity and ops are always protected |
+| `audit_retention_days` | setting | 365 | Audit rows kept | 30–3650 |
+| `audit_tenant_data_reads` | setting | true | Audit operator reads of tenant data | — |
+| `tenant_read_audit_window_seconds` | setting | 300 | De-dup window for read audits | 0 = audit every read |
+| `secret_mask_visible_chars` | setting | 4 | Tail shown on token/key secrets of 12+ chars (never on passwords, PINs, private keys) | 0–4 |
+| `read_only_operators` | setting | [] | Emails or user ids limited to `ops.*.read` | — |
+| `overview_cache_seconds` | setting | 10 | Overview cache | 0–300 |
+| `health_timeout_ms` | setting | 2000 | Per-module `Health()` timeout | 100–30000 |
+| `events_rate_window_minutes` | setting | 5 | Window for events/min | 1–60 |
+| `kb_index_ttl_seconds` / `kb_max_file_bytes` / `kb_max_files` | setting | 60 / 2 MiB / 5000 | KB cache and limits | — |
+| `owner_provisioning_timeout_ms` | setting | 10000 | Timeout of the identity owner call | 1000–60000 |
+| `ops.tenant_data_view_events` | flag | true | Publish `ops.tenant_data.viewed` (the audit row is written whenever `audit_tenant_data_reads` is on) | — |
+| `ops.incident_timeline_sync` | flag | true | Kill-switch engage/release notes go to the linked incident timeline | — |
+| `ops.tenant_creation` | flag | true | Allow `POST /tenants` (403 `feature_disabled` when off) | — |
+| `ops.vacuum_idempotency_keys` | action | — | Deletes expired keys and in-progress keys older than `stale_in_progress_minutes` (15); `dry_run` counts only | Safe |
+| `ops.prune_events_buffer` | action | — | Deletes published outbox rows and processed inbox rows older than `older_than_hours` (168); dead letters kept | **Dangerous**: removes replay history; the overview's "orders today" is counted from the outbox, so never prune below 24 h |
+| `ops.reindex_kb` | action | — | Rebuilds the KB index now (this replica) | Safe |
+| `ops.enforce_audit_retention` | action | — | Runs audit retention now; `dry_run` counts only | **Dangerous**: deletes audit history |
+| `ops.invalidate_caches` | action | — | Drops this replica's settings, flags, tenancy, overview and KB caches | Safe |
+
+## 9. Operations (runbook)
+
+| Question | Answer |
+|---|---|
+| How do I know it is healthy? | `GET /ops/v1/modules/ops` → health `details`: `maintenance_mode`, `maintenance_active`, `guard_wired` (true once the platform routes through Guard), `kill_switches`, `open_incidents`, `draft_incidents`, `kb_available`. `degraded` = KB directory missing (`SOLA_KB_DIR`); `down` = platform tables unreadable. Metrics: `ops_maintenance_mode`, `ops_maintenance_rejections_total{module}`. |
+| What are the usual failure modes? | 503 `maintenance` everywhere → maintenance left on or `maintenance_until` malformed → `PUT /ops/v1/maintenance {"enabled": false}`. · Identity can no longer be put into maintenance (always exempt; the schema refuses an exempt list without it), so operators can always sign in to end it. · A stored ops setting that does not decode (older build, hand edit) keeps its default and logs `ops: a stored ops setting does not decode` with the field; every other setting keeps working — repair the layer with `PATCH /ops/v1/modules/ops/settings`. · `POST /tenants` 422 `owner_provisioning_failed` → identity rejected the owner (field errors are prefixed `owner.`); the tenant was rolled back, so retry with the same slug. · KB 503 `kb_unavailable` → `SOLA_KB_DIR` unset or missing. |
+| What does the kill switch do here? | Ops cannot be killed (D-064). For other modules ops engages the switch: their `/v1` routes answer 503 `module_killed`, their hooks keep verifying and storing (D-059). See [kill-switch runbook](../../runbooks/kill-switch.md). |
+| How do I replay or repair? | `POST /ops/v1/outbox/replay` (`all`, `consumer`, `ids`, or `retry_failing`); consumers dedupe through `platform.inbox`. `POST /jobs/{id}/retry` for dead jobs. |
+| Which jobs run? | `ops.audit_retention` every 24 h, 3 attempts, 10-minute timeout ([jobs runbook](../../runbooks/jobs.md)). |
+| What can wake someone up? | `ops_maintenance_mode == 1` for longer than the planned window; a jump in `ops_kill_switch_changes_total`; open sev1/sev2 incidents in the overview ([incident matrix](../../logbook/incidents/README.md)). |
+
+## 10. Security and privacy
+
+- **Access**: `/ops/v1` is platform-admin only and refuses API keys. Ops builds its own permission set: every
+  `ops.*` permission, or only the `*.read` keys for `read_only_operators`. Tenant roles (for example "owner" in a
+  support session) are dropped so they cannot widen ops rights. When the ops settings cannot be read at all, every
+  operator is limited to the read keys (fail closed); one stale field never resets `read_only_operators`. Authz tests:
+  `TestAuthzNonAdminForbidden`, `TestReadOnlyOperators`, `TestReviewStaleOpsSettingFailsSafe`.
+- **Secrets**: never returned, audited or published. Masking covers nested objects, `additionalProperties`
+  maps and arrays. Placeholders have a fixed length, so the length of a secret never leaks, and a tail is shown only
+  for token/key secrets of 12+ characters, never for passwords, PINs or private keys. Audit before/after documents are masked, and `ops.setting.updated` carries key names
+  only (D-063). Integration credentials appear only as present/absent plus a masked placeholder.
+- **Tenant data reads** are audited (`ops.tenant_data.viewed`, security.md §2.2 and §10); the data is withheld when
+  the audit row cannot be written.
+- **Audit after side effects**: actions, job retry/cancel, replays and tenant creation finish their audit row and
+  event with a context detached from the request, so a client that disconnects after the change took effect cannot
+  suppress its audit trail (`TestReviewActionAuditSurvivesClientDisconnect`).
+- **Knowledge base**: only `.md` and images (`png`, `jpg`, `jpeg`, `gif`, `svg`, `webp`) under `SOLA_KB_DIR`. Every
+  path is checked lexically first: no absolute paths, backslashes, NUL or control characters, `.`/`..` segments,
+  hidden segments (`.git`, `.env`) or other extensions, and percent-escapes are decoded before the check. The file is
+  then opened through `os.Root`, which refuses symlink escapes at the OS level (404). Images are served with
+  `X-Content-Type-Options: nosniff` and a `default-src 'none'; … sandbox` Content-Security-Policy, so an SVG cannot run script. Tests: `TestKBCleanPath`, `TestKBEndpointsAndTraversal`.
+- **Two-person rule** for global kill switches (`require_incident_for_global_kill`, security.md §3.5).
+- PII: none stored by ops. Incident text is operator-written and should not contain customer data.
+
+## 11. Testing
+
+`SOLA_TEST_DATABASE_URL=… go test -p 2 ./internal/modules/ops/...` runs 59 top-level tests (the `TestReview*` ones
+are regression tests from the 2026-11-27 adversarial review; each failed before its fix).
+
+- Unit (table) tests: settings schema and defaults (`TestManifestIsValidAndDefaultsSatisfySchema`,
+  `TestSettingsSchemaRejects`), secrets (`TestSecretPaths`, `TestMaskValue`, `TestMaskDocHidesEverySecret`,
+  `TestRestorePlaceholders*`, `TestRedactSensitive`), KB paths, kill-switch validation, enablement, incident patching,
+  maintenance decision, tenant input validation.
+- Integration tests (`testkit.NewDB`, full HTTP stack through `httpx.NewRouter` with Guard wired): authz (non-admin
+  403, read-only operators), settings 422 problem+json with field errors, secret masking round-trip, kill switch end
+  to end (engage → `/v1/<module>` 503 `module_killed` → release → 200, draft incident and timeline), maintenance mode
+  (`/v1` and `/public` 503, `/ops` and health pass), tenant lifecycle (create + owner, suspend → 403
+  `tenant_suspended`, reactivate), flags CRUD, actions, incidents CRUD, jobs, outbox and replay, overview, audit, KB
+  traversal attempts, seed idempotency. Ops consumes no `contracts` ports, so there are no port fakes; identity is
+  replaced by `fakeIdentity`, a fake module that serves `POST /users` (and can be told to fail, to test the tenant
+  rollback), and a `probe` module stands in for any business module behind the guard.
+
+## 12. Known limitations and open questions
+
+| Limitation / question | Impact | Owner | Tracking |
+|---|---|---|---|
+| Platform passes `d.Platform.Tenancy` as `RouterConfig.Guard` and has no hook for a decorated guard. Ops decorates the authenticator instead. | Authenticated `/v1` traffic honours maintenance today; unauthenticated `/public` routes do so only once Platform resolves the guard from the `httpx.ModuleChecker` port (one line in `app.NewHandler`). `guard_wired` in Health shows the state. | Platform | Reported in the ops report |
+| `platform.audit_log` is append-only for `sola_app`. | Audit retention only counts rows past retention (`ops_audit_rows_past_retention`) until Platform installs `platform.prune_audit_log(cutoff timestamptz) returns bigint` (SECURITY DEFINER). | Platform | Reported in the ops report |
+| Identity has no port for owner provisioning; ops calls identity's users API in-process. | Works and is audited by identity, but it is coupled to the HTTP contract. Swap to a `contracts.Directory.ProvisionOwner` port when it exists (only `provision.go` changes). | identity | Reported in the ops report |
+| Tenant creation is three steps: tenant tx → identity owner tx → audit + `ops.tenant.created` tx. | A failed owner deletes the tenant again (also when the request itself was cancelled: the compensation and the final step use a detached context, `TestReviewTenantCompensationSurvivesCancellation`). A process crash between the second and third step leaves a tenant with an owner but no `ops.tenant.created`, so downstream defaults (warehouse, number series) are not provisioned; a retry hits a slug conflict. Recovery: re-publish through the outbox, or delete the tenant. | ops | — |
+| "Orders today" is counted from `sales.order.created` rows in `platform.outbox`, because ops may not read `sales.*`. | `ops.prune_events_buffer` with `older_than_hours` < 24 under-counts today. A `contracts.Orders` cross-tenant count would remove this. | ops / sales | — |
+| `ops.reindex_kb` and `ops.invalidate_caches` act on the replica that runs them. | Other replicas converge within `kb_index_ttl_seconds` / cache TTLs. | ops | — |
+
+## 13. Change history
+
+| Date | Change | PR / ADR |
+|---|---|---|
+| 2026-11-27 | Adversarial review: job pages at limit 200, audit/event survive client disconnects, tenant rollback survives cancellation, advisory locks for settings layers / kill switches / enablement / flags, `incident_meta` RLS (migration 0003), identity always maintenance-exempt, self-approval by email refused, stale ops setting no longer resets policy, password secrets never reveal a tail, tenant code validation, tenant job reads audited, consumed-events tenant filter, read-audit dedupe after failure, UTF-8-safe read reasons, `PUT /maintenance` requires `enabled` | review report |
+| 2026-11-21 | Module implemented: every §11 endpoint plus overview, per-module events/jobs/metrics, integrations, tenant create/suspend/detail, flags CRUD, masked secrets, KB, incidents with timeline/resolve/drafts, maintenance mode, five actions, audit retention job, seed incidents | ADR-0014, ADR-0020 |

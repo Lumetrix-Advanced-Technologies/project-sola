@@ -1,0 +1,38 @@
+import type { LucideIcon } from 'lucide-react'
+import type { RouteObject } from 'react-router'
+
+/** Technical module ids shown in the merchant console (contract §1). identity/ops live elsewhere. */
+export type ConsoleModuleId = 'books' | 'stock' | 'closer' | 'crm' | 'sales' | 'checkout' | 'shield' | 'live' | 'pulse' | 'try' | 'play'
+
+export interface ConsoleNavItem {
+  /** Absolute path, e.g. "/books" or "/books/journals". */
+  to: string
+  label: string
+  icon: LucideIcon
+  /** Extra words for the command palette ("ledger", "vat"). */
+  keywords?: string[]
+  /** Reachable from the command palette but not listed in the sidebar. */
+  paletteOnly?: boolean
+}
+
+/**
+ * What a module contributes to the console. Each module team owns `src/modules/<id>/` and exports one
+ * of these as the default export of `routes.tsx`; the shell (sidebar, palette, router) reads it, so
+ * adding pages never needs a shell change.
+ */
+export interface ConsoleModule {
+  id: ConsoleModuleId
+  /** Sidebar entries, in order. The product group (and colour) comes from the module id. */
+  nav: ConsoleNavItem[]
+  /**
+   * Routes mounted inside the signed-in shell. Use absolute-looking paths without the leading slash
+   * ("books", "books/journals/:id") and `lazy` so each module ships in its own chunk.
+   */
+  routes: RouteObject[]
+  /** Order inside the product group (closer: inbox, crm, sales, checkout). Default 0. */
+  order?: number
+}
+
+export function defineModule(m: ConsoleModule): ConsoleModule {
+  return m
+}

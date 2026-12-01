@@ -1,0 +1,188 @@
+"""Request / response models for the HTTP API (contract §9). JSON is snake_case.
+
+Fields beyond the contract are *additive* (clients that only know the contract ignore them):
+``/v1/understand`` adds ``sentiment_score``, ``language_confidence``, ``alternatives`` and
+``entities.division``; ``/v1/reply`` adds ``language``, ``model``, ``fallback_reason``,
+``guardrail_violations`` and accepts optional ``message`` / ``mode``; ``/v1/embed`` accepts
+``input_type``; ``/v1/voice/script`` adds ``language`` and ``xml_lang``.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Language = Literal["bn", "en", "banglish", "mixed"]
+Intent = Literal[
+    "greeting",
+    "product_inquiry",
+    "price_inquiry",
+    "availability",
+    "order_intent",
+    "provide_phone",
+    "provide_address",
+    "confirm_order",
+    "cancel_order",
+    "order_status",
+    "complaint",
+    "human_handoff",
+    "smalltalk",
+    "unknown",
+]
+SentimentLabel = Literal["positive", "neutral", "negative"]
+
+
+class _In(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+
+# ---------------------------------------------------------------------------- understand -------
+class UnderstandRequest(_In):
+    text: str = Field(..., min_length=1, description="Customer message (Bengali, English, Banglish or mixed)")
+    locale_hint: str | None = Field(None, max_length=32, description="e.g. bn-BD, en, bn-Latn")
+    context: dict[str, Any] | None = Field(
+        None,
+        description="Conversation state: previous_intent, awaiting (phone|address|confirmation|quantity|size|color), language",
+    )
+
+
+class EntitiesOut(BaseModel):
+    phone: str | None = None
+    address: str | None = None
+    district: str | None = None
+    division: str | None = None
+    product_codes: list[str] = Field(default_factory=list)
+    quantity: int | None = None
+    size: str | None = None
+    color: str | None = None
+
+
+class IntentScore(BaseModel):
+    intent: Intent
+    score: float
+
+
+class UnderstandResponse(BaseModel):
+    language: Language
+    normalized_text: str
+    intent: Intent
+    confidence: float
+    entities: EntitiesOut
+    sentiment: SentimentLabel
+    sentiment_score: float
+    language_confidence: float
+    alternatives: list[IntentScore]
+
+
+# --------------------------------------------------------------------------------- reply -------
+class Persona(_In):
+    model_config = ConfigDict(extra="allow")
+    name: str | None = Field(None, max_length=80)
+    shop_name: str | None = Field(None, max_length=120)
+    honorific: str | None = Field(None, max_length=40, description="e.g. apu, bhaiya, Sir; 'none' disables")
+    tone: str | None = Field(None, max_length=40)
+
+
+class ReplyRequest(_In):
+    intent: Intent
+    language: Language
+    facts: dict[str, Any] = Field(default_factory=dict)
+    persona: Persona | None = None
+    message: str | None = Field(
+        None, description="The customer's message being answered (optional, untrusted)"
+    )
+    mode: Literal["auto", "template", "llm"] = "auto"
+
+
+class ReplyResponse(BaseModel):
+    text: str
+    provider: str
+    language: str
+    model: str | None = None
+    fallback_reason: str | None = None
+    guardrail_violations: list[str] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------------- embed -------
+class EmbedRequest(_In):
+    texts: list[str] = Field(..., min_length=1)
+    input_type: Literal["query", "passage"] = "query"
+
+
+class EmbedResponse(BaseModel):
+    model: str
+    dim: int
+    vectors: list[list[float]]
+
+
+# --------------------------------------------------------------------------------- voice -------
+class VoiceOrderItem(_In):
+    model_config = ConfigDict(extra="allow")
+    name: str | None = None
+    product_name: str | None = None
+    quantity: int | None = Field(None, ge=0, le=100_000)
+    size: str | None = None
+    color: str | None = None
+    unit_price_minor: int | None = None
+
+
+class VoiceOrder(_In):
+    model_config = ConfigDict(extra="allow")
+    order_number: str | None = None
+    customer_name: str | None = None
+    customer_phone: str | None = None
+    shop_name: str | None = None
+    items: list[VoiceOrderItem] = Field(default_factory=list)
+    total_minor: int | None = None
+    cod_amount_minor: int | None = None
+    delivery_charge_minor: int | None = None
+    currency: str | None = Field(None, min_length=3, max_length=3)
+    payment_method: str | None = None
+    address: str | dict[str, Any] | None = None
+    support_phone: str | None = None
+    greeting: str | None = None
+
+
+class VoiceScriptRequest(_In):
+    order: VoiceOrder
+    language: Language = "bn"
+
+
+class VoiceTurnOut(BaseModel):
+    id: str
+    kind: Literal["say", "ask", "end"]
+    text: str
+    ssml: str
+    expect: dict[str, Any] | None = None
+    next: dict[str, str] = Field(default_factory=dict)
+    reprompt: str | None = None
+    outcome: str | None = None
+
+
+class VoiceScriptResponse(BaseModel):
+    turns: list[VoiceTurnOut]
+    ssml: str
+    language: str
+    xml_lang: str
+
+
+# ----------------------------------------------------------------------------- stt / tts -------
+class STTJsonRequest(_In):
+    audio_base64: str
+    content_type: str = "audio/ogg"
+    language: str = "bn"
+
+
+class STTResponse(BaseModel):
+    text: str
+    language: str
+    confidence: float | None = None
+    provider: str
+
+
+class TTSRequest(_In):
+    text: str | None = None
+    ssml: str | None = None
+    language: str = "bn"
+    voice: str | None = None

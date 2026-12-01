@@ -1,0 +1,121 @@
+import { useMemo } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useSolaQuery } from '@sola/sdk/react'
+import { stock, stockKeys, type Category, type Location, type Product, type Warehouse } from '@sola/sdk/modules/stock'
+
+/** Catalog snapshot cap for lookups and pickers (the demo tenant has 78 rows; v0.1 catalogs are 10²–10⁴). */
+export const CATALOG_INDEX_CAP = 1000
+
+export function useWarehouses(opts: { includeArchived?: boolean } = {}) {
+  const q = useSolaQuery(
+    [...stockKeys.warehouses(), opts.includeArchived ? 'all' : 'live'],
+    (c, { signal }) => stock.listWarehouses(c, opts.includeArchived ? { include_archived: true } : undefined, { signal }),
+    { staleTime: 60_000 },
+  )
+  const list = useMemo(() => q.data?.data ?? [], [q.data])
+  const byId = useMemo(() => new Map(list.map((w) => [w.id, w])), [list])
+  const defaultWarehouse = list.find((w) => w.is_default && !w.archived_at) ?? list.find((w) => !w.archived_at)
+  return { ...q, list, byId, defaultWarehouse }
+}
+
+export function useLocations() {
+  const q = useSolaQuery(stockKeys.locations(), (c, { signal }) => stock.listLocations(c, undefined, { signal }), { staleTime: 60_000 })
+  const list = useMemo(() => q.data?.data ?? [], [q.data])
+  const byId = useMemo(() => new Map(list.map((l) => [l.id, l])), [list])
+  return { ...q, list, byId }
+}
+
+export function useCategories() {
+  const q = useSolaQuery(stockKeys.categories(), (c, { signal }) => stock.listCategories(c, undefined, { signal }), { staleTime: 60_000 })
+  const list = useMemo(() => q.data?.data ?? [], [q.data])
+  const byId = useMemo(() => new Map(list.map((x) => [x.id, x])), [list])
+  return { ...q, list, byId }
+}
+
+export interface CatalogIndex {
+  all: Product[]
+  byId: Map<string, Product>
+  /** Products that can hold stock: not services, not templates with variants. */
+  leaves: Product[]
+  /** Template id → its variants. */
+  variantsOf: Map<string, Product[]>
+  truncated: boolean
+}
+
+/**
+ * Every product incl. variants (capped), for id → name/SKU lookups (holds and reorder rules only carry ids) and for
+ * the product pickers. Archived products are included so history rows still resolve.
+ */
+export function useCatalogIndex() {
+  const q = useSolaQuery(
+    ['stock', 'catalog-index'],
+    async (c, { signal }) => {
+      const out: Product[] = []
+      for await (const p of c.paginate<Product>('/v1/stock/products', { include_variants: true, include_archived: true, limit: 200 }, { signal })) {
+        out.push(p)
+        if (out.length >= CATALOG_INDEX_CAP) break
+      }
+      return out
+    },
+    { staleTime: 60_000 },
+  )
+  const index = useMemo<CatalogIndex>(() => {
+    const all = q.data ?? []
+    const byId = new Map(all.map((p) => [p.id, p]))
+    const variantsOf = new Map<string, Product[]>()
+    for (const p of all) {
+      if (!p.parent_id) continue
+      const list = variantsOf.get(p.parent_id) ?? []
+      list.push(p)
+      variantsOf.set(p.parent_id, list)
+    }
+    const leaves = all.filter((p) => p.type !== 'service' && p.variant_count === 0 && !p.archived_at)
+    return { all, byId, leaves, variantsOf, truncated: all.length >= CATALOG_INDEX_CAP }
+  }, [q.data])
+  return { ...q, index }
+}
+
+/** Drop every cached stock read after a write (stock numbers ripple across screens). */
+export function useInvalidateStock() {
+  const qc = useQueryClient()
+  return (...keys: ReadonlyArray<readonly unknown[]>) => {
+    if (keys.length === 0) return qc.invalidateQueries({ queryKey: stockKeys.all })
+    return Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: k })))
+  }
+}
+
+export function warehouseLabel(w: Warehouse | undefined, fallback = '—'): string {
+  return w ? `${w.name}` : fallback
+}
+
+export function locationLabel(l: Location | undefined, fallback = '—'): string {
+  return l ? l.code : fallback
+}
+
+export function categoryPath(cat: Category | undefined, byId: Map<string, Category>): string {
+  if (!cat) return ''
+  const parts: string[] = [cat.name]
+  let p = cat.parent_id ? byId.get(cat.parent_id) : undefined
+  let guard = 0
+  while (p && guard++ < 6) {
+    parts.unshift(p.name)
+    p = p.parent_id ? byId.get(p.parent_id) : undefined
+  }
+  return parts.join(' / ')
+}
+
+/** "Hoodie (M, Black)" style display name for a variant if the API name lacks attributes. */
+export function productLabel(p: Product | undefined): string {
+  if (!p) return 'Unknown product'
+  return p.name
+}
+
+export function attributeText(attrs: Record<string, string> | null | undefined): string {
+  if (!attrs) return ''
+  // size first, then colour, then anything else: "M / Black"
+  const rank = (k: string) => (k === 'size' ? 0 : k === 'color' || k === 'colour' ? 1 : 2)
+  return Object.entries(attrs)
+    .sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]))
+    .map(([, v]) => v)
+    .join(' / ')
+}

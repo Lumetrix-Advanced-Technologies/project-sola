@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "broken-image",
+        "value": "*",
+        "files": [
+          "src/lib/kbPaths.ts"
+        ],
+        "createdAt": "2026-11-27T10:25:52.764Z",
+        "reason": "Claude (ops agent): L58 is a regex that parses <img src> out of Markdown text, not a rendered image tag"
+      }
+    ]
+  }
+}

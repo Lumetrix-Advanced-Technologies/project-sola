@@ -1,0 +1,305 @@
+# Sola — Architecture Contract (binding)
+
+> Status: **Accepted** · Owner: Platform · Created 2026-11-17
+> This document is the single source of truth every engineer (human or agent) builds against.
+> Changing anything here requires a new ADR in `kb/adr/` and an entry in `kb/decisions/decision-log.md`.
+
+Sola is an **AI-native business operating system**: an ERP + CRM hybrid built for conversation-driven,
+cash-on-delivery-heavy commerce (Bangladesh first, emerging markets next). It competes with Odoo on
+breadth (finance, inventory, sales, CRM) and beats it on AI, social commerce, risk and operations.
+
+---
+
+## 1. Product family → technical modules
+
+| Brand product | Colour | Technical module id(s) | Scope |
+|---|---|---|---|
+| **sola** (parent / platform) | ink `#1C1917`, dot `#F26B0F` | `identity`, `ops` | tenants, companies, users, RBAC, API keys, control plane |
+| **sola books** | teal `#0E8C7E` | `books` | double-entry ledger, chart of accounts, journals, taxes/VAT, invoices, credit notes, payments, FX, reports |
+| **sola stock** | olive `#4D7C0F` | `stock` | catalog (incl. seasonal/event pricing), warehouses, locations, stock moves, reservations, lots/serials, reorder rules, purchase orders |
+| **sola closer** | orange `#F26B0F` | `crm`, `sales`, `closer`, `checkout` | contacts/pipeline (CRM), quote→order→invoice (sales), AI sales agent + omnichannel inbox (closer), mobile checkout pages (checkout) |
+| **sola shield** | blue `#2563EB` | `shield` | COD fraud scoring, courier telemetry, Bengali voice confirmation, advance-fee gateway, courier booking/dispatch |
+| **sola live** | red `#D9363E` | `live` | live-stream sessions, comment code parser, timed stock locks, private checkout links |
+| **sola pulse** | magenta `#BE185D` | `pulse` | ad attribution (Meta), net realized profit, KPIs |
+| **sola try** | violet `#6E56CF` | `try` | WebAR try-on assets, 3D/360 viewers |
+| **sola play** | gold `#CA8A04` | `play` | in-chat gamification: spin-the-wheel, scratch cards, vouchers |
+
+Brand base tokens: cream background `#FBF8F2`, ink `#1C1917`, muted text `#57534E`, hairline `#E5E2DC`.
+Typeface: **Poppins** (wordmark + UI headings), body may use Poppins or Inter. Wordmark: lowercase `sola`
+where the `o` is a solid filled circle in the product colour; product name follows in the product colour,
+lighter weight (see `brand/source/sola-brand-family.png`).
+
+## 2. Repository layout
+
+```
+/                         monorepo root (git)
+├─ kb/                    knowledge base (ADRs, architecture, product, logbook, runbooks) — see §12
+├─ brand/                 source art + generated SVG logos + tokens.json
+├─ services/core/         Go modular monolith "sola-core"   (go module: github.com/patihash/sola/core)
+│  ├─ cmd/sola-core/      HTTP API + workers (single binary, role via flags)
+│  ├─ cmd/sola/           CLI: migrate | seed | modules | outbox | jobs
+│  ├─ internal/platform/  config, db, httpx, auth, tenancy, events, outbox, jobs, settings, flags,
+│  │                      audit, money, ids, clock, telemetry, module (registry), testkit
+│  ├─ internal/contracts/ cross-module port interfaces + shared DTOs (§7)
+│  ├─ internal/integrations/<kind>/  provider interfaces + adapters + simulators (§8)
+│  └─ internal/modules/<id>/          one directory per module (§4)
+├─ services/brain/        Python FastAPI "sola-brain" (NLP, RAG embeddings, LLM, voice) (§9)
+├─ apps/console/          merchant workspace SPA (all sola products)
+├─ apps/ops/              operations control plane SPA (module-by-module control)
+├─ apps/checkout/         mobile order/checkout landing page (public)
+├─ packages/ui/           React design system built on brand tokens
+├─ packages/sdk/          typed TS client for sola-core
+├─ docker-compose.yml     postgres(pgvector) + redis + nats (+ optional app containers)
+└─ Makefile               dev, test, lint, migrate, seed, up, down
+```
+
+## 3. Stack & local ports
+
+| Concern | Choice |
+|---|---|
+| Core language | Go 1.27 (module `github.com/patihash/sola/core`) |
+| HTTP | `github.com/go-chi/chi/v5` |
+| DB | PostgreSQL 17 + pgvector (`pgvector/pgvector:pg17`), driver `github.com/jackc/pgx/v5` (pgxpool) |
+| Events | NATS JetStream (`github.com/nats-io/nats.go`) + transactional outbox; in-process bus when `SOLA_NATS_URL` empty |
+| Cache / rate-limit | Redis (`github.com/redis/go-redis/v9`); in-memory fallback when `SOLA_REDIS_URL` empty |
+| Jobs | Postgres `SKIP LOCKED` queue (`platform.jobs`) — no Asynq (see ADR) |
+| Auth | JWT HS256 (`github.com/golang-jwt/jwt/v5`), passwords argon2id (`golang.org/x/crypto`), API keys |
+| JSON Schema | `github.com/santhosh-tekuri/jsonschema/v6` |
+| IDs | UUIDv7 (`github.com/google/uuid`, `uuid.NewV7`) |
+| Metrics | Prometheus (`github.com/prometheus/client_golang`) at `/metrics` |
+| Logs | `log/slog` JSON |
+| AI service | Python 3.12+ FastAPI + uvicorn + pydantic v2; Anthropic Claude (optional, via `ANTHROPIC_API_KEY`) |
+| Frontend | React 19 + Vite + TypeScript (strict) + Tailwind CSS v4 + TanStack Query v5 + React Router v7 + lucide-react + recharts; npm workspaces |
+
+Only the Go deps above (plus `github.com/pgvector/pgvector-go`, `github.com/stretchr/testify`) are pre-approved.
+Prefer stdlib. Do not add others without an ADR.
+
+| Port | Service |
+|---|---|
+| 8080 | sola-core API |
+| 8090 | sola-brain |
+| 5173 / 5174 / 5175 | console / ops / checkout (Vite dev) |
+| 55432 | Postgres (user `sola`, pass `sola`, db `sola`) |
+| 56379 | Redis |
+| 54222 / 58222 | NATS client / monitoring |
+
+Environment variables (all prefixed `SOLA_`, documented in `.env.example`): `SOLA_ENV` (dev|test|prod),
+`SOLA_HTTP_ADDR`, `SOLA_DATABASE_URL`, `SOLA_TEST_DATABASE_URL`, `SOLA_NATS_URL`, `SOLA_REDIS_URL`,
+`SOLA_JWT_SECRET`, `SOLA_PII_PEPPER` (HMAC key for phone hashing), `SOLA_LINK_SECRET` (signed public links),
+`SOLA_BRAIN_URL`, `SOLA_KB_DIR` (path to `kb/`, served read-only to ops), `SOLA_PUBLIC_BASE_URL`,
+`SOLA_INTEGRATIONS_MODE` (`simulator` | `live`, default `simulator`), `SOLA_CORS_ORIGINS`.
+
+## 4. Module system (the heart of the contract)
+
+Every module lives in `internal/modules/<id>/` and exposes `func New() module.Module`.
+All modules are listed once in `internal/modules/all/all.go` (the only shared registration file).
+
+```go
+package module // internal/platform/module
+
+type Manifest struct {
+    ID           string            // "books" — lowercase, stable, used in URLs/tables/events
+    Product      string            // brand product: "books" | "closer" | ... | "platform"
+    Name         string            // display: "sola books"
+    Tagline      string
+    Color        string            // brand hex
+    Version      string            // semver of the module
+    Tier         string            // "platform" | "core" | "suite" | "extension"
+    DependsOn    []string          // module ids that must init first
+    Permissions  []Permission      // {Key: "books.journal.post", Description}
+    Settings     SettingsSpec      // {Schema: JSON Schema (map[string]any), Defaults: map[string]any}
+    Flags        []FlagSpec        // {Key: "books.multi_currency", Description, Default}
+    Actions      []ActionSpec      // ops-invokable: {Key, Title, Description, InputSchema, Dangerous, Scope:"tenant"|"global"}
+    Publishes    []string          // event types this module emits
+    Consumes     []string          // event types it subscribes to
+    Integrations []string          // e.g. "courier.steadfast", "wallet.bkash"
+    Metrics      []string          // metric names it exports (for ops display)
+}
+
+type Module interface {
+    Manifest() Manifest
+    Migrations() fs.FS                    // embed.FS rooted at the migrations dir, or nil
+    Init(ctx context.Context, d *Deps) error
+}
+
+// Optional capabilities, discovered by type assertion:
+type Router       interface { Routes(r chi.Router) }        // mounted at /v1/{id}      (auth + tenant + module-enabled guard)
+type PublicRouter interface { PublicRoutes(r chi.Router) }  // mounted at /public/v1/{id} (no auth; rate-limited)
+type HookRouter   interface { Hooks(r chi.Router) }         // mounted at /hooks/{id}    (provider webhooks; signature-verified by module)
+type Subscriber   interface { Subscriptions() []events.Subscription }
+type ActionRunner interface { RunAction(ctx context.Context, call ActionCall) (any, error) }
+type HealthChecker interface { Health(ctx context.Context) Health }   // {Status: "ok"|"degraded"|"down", Details map[string]any}
+type Starter      interface { Start(ctx context.Context) error }      // background loops (stop on ctx cancel)
+```
+
+`Deps` (constructed by the platform, passed to `Init`):
+
+```go
+type Deps struct {
+    DB       *db.DB            // pgxpool wrapper (see §5)
+    Bus      events.Bus        // PublishTx(ctx, tx, evt) writes to outbox inside caller's tx
+    Jobs     *jobs.Queue       // EnqueueTx(ctx, tx, jobs.Job{...}); Register(kind, handler); Every(kind, interval)
+    Settings *settings.Store   // Effective(ctx, tenantID, moduleID) (map), Decode(ctx, tenantID, moduleID, &dst)
+    Flags    *flags.Store      // Enabled(ctx, tenantID, key) bool
+    Audit    *audit.Logger     // Record(ctx, tx, audit.Entry{...})
+    Ports    *ports.Registry   // ports.Provide[T](reg, impl) / ports.Get[T](reg) — §7
+    Integr   *integrations.Hub // typed provider access — §8
+    Cache    cache.Cache       // Redis or memory
+    Log      *slog.Logger
+    Clock    clock.Clock       // Now() — injectable for tests (Asia/Dhaka helpers in clock)
+    Config   config.Config
+    Metrics  *telemetry.Metrics
+}
+```
+
+Rules:
+1. A module **never imports another module's package**. Cross-module calls go through `internal/contracts`
+   interfaces resolved from `Deps.Ports`, or through events. Modules provide their ports in `Init`.
+   Modules are initialised in topological `DependsOn` order; resolve ports lazily (at call time) when the
+   provider is not a declared dependency.
+2. Each module owns a Postgres **schema** named after its id (`books.accounts`, `stock.products`, …).
+   No module reads or writes another module's schema.
+3. Module directory layout: `module.go` (New, Manifest, Init, capabilities), `domain.go` (types, invariants),
+   `store.go` (SQL), `service.go` (use-cases), `http.go` (handlers), `events.go`, `migrations/0001_init.sql`…,
+   `*_test.go`. Larger modules may add sub-files.
+4. Settings, flags and actions declared in the manifest are **automatically controllable from the ops console**.
+   Anything an operator may need to tune at runtime must be a setting/flag/action — never a hard-coded constant.
+
+## 5. Data & persistence conventions
+
+- Migrations: per-module, embedded, files `NNNN_description.sql` (4-digit, start 0001). Applied in module
+  dependency order; tracked in `platform.schema_migrations(module text, version int, applied_at)`.
+  Forward-only. Each file runs in one transaction.
+- Every tenant-owned table has `tenant_id uuid not null` as the first column after `id`, and is enrolled with
+  `SELECT platform.enable_tenant_rls('<schema>.<table>');` which enables + **forces** RLS with policy
+  `tenant_id = current_setting('app.tenant_id', true)::uuid OR current_setting('app.bypass_rls', true) = 'on'`.
+- Access: `db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error)` sets `app.tenant_id` (tx-local) — the only way
+  modules touch tenant data. `db.InPlatformTx(ctx, fn)` sets `app.bypass_rls=on` — **ops/platform code only**.
+- Primary keys `id uuid` (UUIDv7 generated in Go). Timestamps `timestamptz` (`created_at`, `updated_at`).
+  Soft delete only where business needs it (`archived_at`). Optimistic locking via `version int` where edits race.
+- **Money**: `bigint` minor units (paisa) + `currency char(3)` (ISO 4217, default `BDT`). Go type
+  `money.Amount{Minor int64, Currency string}`. API fields are `<name>_minor` + `currency`. Never floats.
+  FX rates `numeric(18,8)`. Quantities `numeric(18,4)` in DB, `string` decimal in API where fractional.
+- PII: raw phone numbers only inside tenant-scoped tables. Cross-tenant/network data keys on
+  `phone_hmac = HMAC-SHA256(SOLA_PII_PEPPER, E.164 phone)` — never plain SHA-256 (BD phone space is brute-forceable).
+  Phones normalised to E.164 (`+8801XXXXXXXXX`) by `contracts.NormalizePhone`.
+- Platform schema `platform.*` (owned by platform): `tenants`, `schema_migrations`, `outbox`, `inbox`, `jobs`,
+  `module_settings`, `feature_flags`, `tenant_modules`, `kill_switches`, `audit_log`, `incidents`, `idempotency_keys`.
+
+## 6. Events
+
+Envelope (`internal/platform/events`):
+```go
+type Event struct {
+    ID uuid.UUID; Type string; TenantID uuid.UUID; Source string; Subject string
+    OccurredAt time.Time; Version int; CorrelationID string; CausationID string
+    Data json.RawMessage
+}
+```
+- Type naming: `<module>.<entity>.<past_tense_verb>` — e.g. `sales.order.confirmed`, `shield.assessment.completed`.
+  NATS subject: `sola.<type>`; JetStream stream `SOLA` (subjects `sola.>`), durable consumer per subscription
+  named `<module>__<handler>`.
+- Publish **only** via `Bus.PublishTx` inside the business transaction (outbox). The relay ships rows to NATS
+  (or dispatches in-process) and marks `published_at`. Consumers are idempotent via `platform.inbox(consumer, event_id)`.
+- Every event type is listed in the emitting module's `Manifest.Publishes` and documented in
+  `kb/architecture/event-catalog.md` with its payload.
+
+## 7. Cross-module ports (`internal/contracts`)
+
+Interfaces + DTOs (names are binding; methods may be extended, not renamed):
+
+| Port | Provider | Key methods |
+|---|---|---|
+| `contracts.Catalog` | stock | `GetProduct`, `GetProductBySKU`, `SearchProducts(q, limit)`, `QuotePrice(productID, at time.Time) (Quote, error)` — seasonal/event/off-season logic, returns `Quote{Price money.Amount, Rule string, Available bool, PreOrder bool}` |
+| `contracts.Inventory` | stock | `Reserve(ReserveRequest{Ref, Lines, TTL}) (Reservation, error)`, `Release(ref)`, `Commit(ref)` (reservation → outgoing stock move), `Available(productID, warehouseID)` |
+| `contracts.Ledger` | books | `Post(JournalEntryInput) (JournalEntryID, error)` (must balance), `AccountByCode(code)` |
+| `contracts.Invoicing` | books | `InvoiceFromOrder(OrderSnapshot) (InvoiceRef, error)`, `RecordPayment(PaymentInput)` |
+| `contracts.Orders` | sales | `CreateOrder(CreateOrderInput)`, `GetOrder(id)`, `Transition(id, toStatus, reason)`, `AttachTracking(id, courier, trackingID)` |
+| `contracts.Contacts` | crm | `UpsertByPhone`, `UpsertByChannelIdentity(channel, externalID, profile)`, `GetContact(id)` |
+| `contracts.Risk` | shield | `Assess(AssessInput) (Assessment, error)` |
+| `contracts.Links` | checkout | `IssueOrderLink(LinkInput) (url string, token string, err)` |
+| `contracts.Messenger` | closer | `SendToContact(contactID, channel, Message)` (for other modules to message customers) |
+
+All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments.
+`contracts` also hosts shared value types (`OrderStatus`, `Channel`, `Line`, `NormalizePhone`, `Address`).
+
+**Order lifecycle (sales, binding):**
+`draft → pending_verification → (voice_confirming | advance_required) → ready_for_dispatch → dispatched →
+delivered | refused | returned`; plus `cancelled` from any pre-dispatch state. `confirmed` timestamp set on leaving draft.
+Transitions are validated by a state machine in `sales`; every transition emits `sales.order.<status>`.
+
+## 8. Integrations (`internal/integrations/<kind>`)
+
+Each kind defines a provider interface, a **simulator** (default in dev/test; deterministic, records calls in
+memory or `platform`-agnostic tables owned by the consuming module), and live adapters that call real APIs:
+
+| Kind | Live adapters | Interface highlights |
+|---|---|---|
+| `courier` | steadfast, pathao, redx | `CreateParcel`, `Track`, `CustomerHistory(phone)` |
+| `wallet` | bkash (tokenized checkout), nagad | `CreatePayment`, `ExecutePayment`/`Verify`, webhook parse |
+| `telephony` | sip/pstn gateway (generic HTTP) | `PlaceCall(CallRequest)`, result webhook parse |
+| `channel` | messenger, instagram, whatsapp (Cloud API) | `VerifySignature`, `ParseWebhook`, `Send`, `PrivateReply(commentID)` |
+| `ads` | meta marketing API | `Spend(adAccount, from, to)` per campaign/ad |
+| `brain` | sola-brain HTTP | `Understand`, `Reply`, `Embed`, `VoiceScript` (+ local heuristic fallback) |
+
+`integrations.Hub` selects simulator vs live per `SOLA_INTEGRATIONS_MODE` and per-tenant module settings.
+Credentials are never logged; ops shows them masked.
+
+## 9. sola-brain API (Python, port 8090)
+
+`GET /healthz` · `GET /v1/info` (providers, models) ·
+`POST /v1/understand` `{text, locale_hint?, context?}` → `{language: "bn"|"en"|"banglish"|"mixed", normalized_text, intent, confidence, entities{phone?, address?, district?, product_codes[], quantity?, size?, color?}, sentiment}` ·
+`POST /v1/reply` `{intent, language, facts{}, persona?}` → `{text, provider}` ·
+`POST /v1/embed` `{texts[]}` → `{model, dim: 384, vectors[][]}` ·
+`POST /v1/voice/script` `{order{...}, language}` → `{turns[], ssml}` ·
+`POST /v1/stt`, `POST /v1/tts` (provider-gated, 501 when unconfigured).
+Intents (closed set): `greeting, product_inquiry, price_inquiry, availability, order_intent, provide_phone,
+provide_address, confirm_order, cancel_order, order_status, complaint, human_handoff, smalltalk, unknown`.
+Deterministic rule-based fallback always works offline; Claude is used when `ANTHROPIC_API_KEY` is set.
+**Guardrail:** the LLM never states prices/stock it was not given in `facts`.
+
+## 10. HTTP API conventions
+
+- Base paths: `/v1/{module}/…` (authenticated tenant API), `/public/v1/{module}/…`, `/hooks/{module}/…`,
+  `/ops/v1/…` (platform admins only), `/healthz`, `/readyz`, `/metrics`.
+- JSON `snake_case`. Errors: RFC 9457 `application/problem+json` `{type, title, status, detail, code, errors?}`.
+- Auth: `Authorization: Bearer <jwt>` (claims `sub`, `tid` tenant, `roles`, `pa` platform-admin bool) or
+  `Authorization: Bearer sola_sk_<...>` API keys. Tenant always comes from the credential, never from the URL/body.
+- Pagination: `?limit=` (default 50, max 200) & `?cursor=` (opaque) → `{data: [...], next_cursor}`.
+- `POST` that creates resources honours `Idempotency-Key` (stored in `platform.idempotency_keys`, 24h).
+- Module guard middleware returns `403 module_disabled` when the tenant has the module off and
+  `503 module_killed` when a kill switch is engaged.
+- RBAC: `httpx.Require("books.journal.post")`. Roles: `owner` (all), `admin`, `accountant`, `sales`,
+  `warehouse`, `marketer`, `viewer` (read-only). Role→permission map in `identity`.
+
+## 11. Ops control plane (`/ops/v1`, module `ops`, app `apps/ops`)
+
+Manifest-driven: the ops UI renders every module generically from its manifest, plus custom panels.
+Required endpoints: `GET modules` (manifests + health + enablement counts), `GET modules/{id}`,
+`GET/PUT modules/{id}/settings?tenant_id=` (JSON-Schema validated, audited), `GET/PUT flags`,
+`POST modules/{id}/actions/{key}` (audited; dangerous actions require `confirm: true`),
+`POST/DELETE modules/{id}/kill-switch`, `GET/PUT tenants`, `PUT tenants/{id}/modules/{module}`,
+`GET jobs`, `POST jobs/{id}/retry`, `GET outbox` (lag, failures), `POST outbox/replay`, `GET events/recent`,
+`GET audit`, `GET/POST/PATCH incidents`, `GET kb` + `GET kb/*path` (read-only markdown from `SOLA_KB_DIR`),
+`GET system` (versions, uptime, db/nats/redis/brain status), `GET metrics/summary`.
+
+## 12. Knowledge base rules (`kb/`)
+
+- `kb/README.md` — index. `kb/adr/NNNN-title.md` — MADR format, numbered, immutable once Accepted (supersede, don't edit).
+- `kb/decisions/decision-log.md` — one line per smaller decision: date · decision · rationale · link.
+- `kb/architecture/` — this contract, overview (C4), module docs (`modules/<id>.md`), data model, event catalog.
+- `kb/logbook/bugs.md` — **every bug found** (including by tests/review): `BUG-NNNN · date · module · severity · symptom · root cause · fix · status`.
+- `kb/logbook/incidents/INC-NNNN-slug.md` — blameless incident reports (template in `kb/logbook/incidents/TEMPLATE.md`).
+- `kb/changelog.md` — Keep-a-Changelog format.
+- `kb/runbooks/` — how to operate each subsystem.
+Whoever changes behaviour updates the KB in the same change.
+
+## 13. Quality bar
+
+- Go: `go vet ./...` clean, `gofmt`, unit tests for domain logic (state machines, pricing, scoring, ledger
+  balancing, parsers), integration tests behind `SOLA_TEST_DATABASE_URL` using `testkit.NewDB(t, modules...)`
+  which creates an isolated throw-away database per test package.
+- Python: `pytest` green, type hints, ruff-clean.
+- Frontend: `tsc --noEmit` clean, `vite build` succeeds, vitest for logic.
+- Security: parameterised SQL only; webhook signatures verified (HMAC-SHA256, constant-time compare);
+  public links signed & expiring; secrets never logged; RLS on every tenant table.

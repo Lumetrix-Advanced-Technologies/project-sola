@@ -1,0 +1,324 @@
+# shield — sola shield module
+
+> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-11-27 (independent adversarial review, §11.1)
+> Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.2.1 · Tier: suite
+
+## 1. Purpose
+
+sola shield protects cash-on-delivery merchants from refused parcels. It scores every order that sales moves to
+`pending_verification` with **Shield Risk Score v2** ([fraud-scoring.md](../fraud-scoring.md), binding), then
+drives the verification state machine of fraud-scoring §10: auto-approve, a Bengali voice confirmation call, or an
+advance fee collected through bKash / Nagad. Approved orders are booked with Steadfast, Pathao or RedX and tracked
+to delivery or return; outcomes feed the merchant-local history and (opt-in, pseudonymous) the Sola network.
+It provides `contracts.Risk` and owns the `courier`, `wallet` and `telephony` integration kinds.
+
+Out of scope: the order lifecycle itself (sales owns statuses; shield moves them only through `contracts.Orders`),
+customer messaging channels (closer, through `contracts.Messenger`), the advance-fee landing page (checkout renders
+it; shield serves the payment step), accounting (books consumes shield's money events).
+
+## 2. Manifest summary
+
+| Field | Value |
+|---|---|
+| ID / Product / Name | `shield` / `shield` / `sola shield` |
+| Colour | `#2563EB` |
+| DependsOn | `sales` (orders to verify and move), `crm` (contacts for reports / seed). closer (`Messenger`) and checkout (`Links`) are resolved lazily — shield works without them. |
+| Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via `shield.dispatch.*`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
+| Settings | All SRS-2 keys of fraud-scoring §4 with their binding defaults, plus operational keys (§8). |
+| Flags | `shield.voice_enabled` (on), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads) |
+| Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous) (global) |
+| Publishes | `shield.assessment.completed`, `shield.voice_call.scheduled`, `shield.voice_call.completed`, `shield.verification.review_requested`, `shield.verification.overridden`, `shield.advance_fee.requested`, `shield.advance_fee.paid`, `shield.advance_fee.expired`, `shield.advance_fee.refunded`, `shield.dispatch_sla.breached`, `shield.parcel.booked`, `shield.parcel.status_changed`, `shield.parcel.delivered` (additive), `shield.parcel.returned`, `shield.parcel.settled`, `shield.blacklist.reported`, `shield.blacklist.verified`, `shield.blacklist.rejected`, `shield.blacklist.withdrawn` (→ [event catalog](../event-catalog.md) §3.8) |
+| Consumes | `sales.order.pending_verification` → `shield__assess_order`; `sales.order.amended` → `shield__reassess_amended`; `sales.order.ready_for_dispatch` → `shield__book_parcel`; `sales.order.delivered\|refused\|returned` → `shield__record_outcome`; `sales.order.cancelled` → `shield__close_verification`; `crm.contact.merged` → `shield__repoint_contact`; `crm.contact.archived` → `shield__erase_contact` |
+| Integrations | `courier.steadfast`, `courier.pathao`, `courier.redx`, `wallet.bkash`, `wallet.nagad`, `telephony.gateway` (simulators in dev/test) |
+| Metrics | `shield_assessments_total{decision,basis}`, `shield_score`, `shield_assess_duration_seconds`, `shield_courier_history_errors_total{provider}`, `shield_voice_calls_total{outcome}`, `shield_advance_fee_total{state}`, `shield_parcels_total{status}`, `shield_webhooks_total{kind,result}` |
+
+## 3. Domain model
+
+**Scoring** (`scoring.go`) is the pure function `Score(ScoreInputs, Settings)` of fraud-scoring §5: Beta-Binomial
+base rate over network (recency-weighted, k-threshold), courier and merchant-local (×1.5) evidence; reason-coded
+adjustments in fixed order; prepaid short-circuit → score bands → new-customer policy floor → blacklist hard rule.
+`AdvanceFeeMinor` is §11 in integer arithmetic. Input gathering (`service.evaluate`): courier `CustomerHistory`
+in parallel with per-provider timeout and a per-tenant cache; `bd-v1` address parser (`address.go`, sola-brain
+district fallback); local counts, own velocity and `shield.net_signals()` in one read transaction.
+
+**Verification** (one row per order, `shield.verifications`):
+
+```mermaid
+stateDiagram-v2
+    [*] --> assessing: sales.order.pending_verification
+    assessing --> approved: auto_approve
+    assessing --> voice_pending: voice_confirm (order voice_confirming)
+    assessing --> advance_pending: advance_fee (order advance_required)
+    voice_pending --> calling: job shield.voice_call (outside quiet hours)
+    calling --> approved: confirmed (or corrected address)
+    calling --> rejected: declined
+    calling --> retry_wait: no answer / busy / failed / unclear
+    retry_wait --> calling: after voice_retry_interval_minutes
+    calling --> advance_pending: exhausted, voice_exhausted_action advance_fee
+    calling --> manual_review: exhausted, manual_review
+    calling --> rejected: exhausted, cancel
+    advance_pending --> awaiting_payment: job shield.advance_request (wallet payment, link, message)
+    awaiting_payment --> paid: wallet verified server-side
+    awaiting_payment --> manual_review: expired, advance_fee_expired_action manual_review
+    awaiting_payment --> rejected: expired, cancel
+    paid --> approved: order ready_for_dispatch, dispatch SLA timer
+    manual_review --> approved: override
+    manual_review --> rejected: override
+    approved --> [*]
+    rejected --> [*]
+```
+
+**Shipments** (`shield.shipments`, one active per order): `booked → in_transit → delivered | returned`, or
+`booked → cancelled` (before pickup only). Statuses never move backwards (stale webhooks are ignored). The order
+follows: `dispatched` at booking (`dispatch_on = booking`) or at pickup; `delivered`; `refused` (courier reason
+refused, default) or `returned` (undeliverable).
+
+Invariants and their tests:
+
+| Invariant | Test |
+|---|---|
+| Every row of fraud-scoring §7 (T01–T33) reproduces exactly (p/confidence ±1e-4) | `TestSRS2Vectors` |
+| §5 invariants (range, prepaid, hard rule, monotonic in b/v/D, R same-side + bounded cross-boundary drop) | `TestSRS2Invariants` (5 000 random cases) |
+| §11 advance-fee table, total and cap rules | `TestAdvanceFeeTable` |
+| Recency weights of §3.1 (incl. 730 d = 0.0601) | `TestRecencyWeights`; SQL reproduces T21/T22 in `TestNetworkSignalsPrivacyAndBlacklist` |
+| Shield never cancels on its own initiative by default (D-046) | `TestAdvanceFeeFlow` (expiry → manual_review; cancel only when opted in) |
+| A payment is accepted only after server-side verification; a late/duplicate payment is never dropped | `TestAdvanceFeeFlow` (callback → execute; unallocated late payment; duplicate callback/IPN) |
+| One allocated paid advance per order | partial unique index `advance_payments_one_paid` |
+| One active parcel per order; booking is idempotent | index `shipments_one_active`; `TestDispatchAndTracking` |
+| No raw phone in snapshots or events; no reporter identity anywhere | `TestVerificationFlows`, `TestNetworkSignalsPrivacyAndBlacklist` |
+
+## 4. Data
+
+| Table | Purpose | Notes |
+|---|---|---|
+| `shield.assessments` | one row per SRS-2 assessment (order, port, re-assessment, seed) with reasons, inputs snapshot, override fields | RLS forced; `(tenant, order_id, created_at)`, `(tenant, phone_hmac, placed_at)` for own velocity |
+| `shield.verifications` | verification state machine per order | RLS; `UNIQUE (tenant, order_id)` |
+| `shield.voice_calls` | call attempts: provider call id, status, script (sola-brain VoiceScript), DTMF, transcript, corrected address | RLS; `UNIQUE (tenant, order_id, attempt)`, `(tenant, provider, provider_call_id)` |
+| `shield.advance_payments` | advance attempts: wallet, amount, payment URL, link, status, trx id, refunds (`refund_started_at` claim, `refunded_amount_minor`), unallocated flag | RLS; one allocated paid row per order |
+| `shield.wallet_payments` | every wallet payment created for an advance attempt (a customer switching bKash ↔ Nagad keeps the earlier payment findable for callbacks and the expiry pull) | RLS; `UNIQUE (tenant, provider, provider_payment_id)` |
+| `shield.shipments` | courier parcels with events, COD, delivery/return/COD fees, payout (settlement) | RLS; one active per order; `(tenant, courier, tracking_code)` unique |
+| `shield.courier_history_cache` | courier `CustomerHistory` per phone_hmac + provider (TTL setting) | RLS |
+| `shield.local_outcomes` | merchant-local ledger (Dl, Rl), projected from sales outcome events | RLS; `UNIQUE (tenant, order_id)` |
+| `shield.blacklist_reports` | tenant-local view of what this merchant reported; `status` active · withdrawn · rejected · expired (past `blacklist_report_ttl_days`; closed when the merchant reports the customer again, shown as expired by `GET /blacklist`) | RLS; one active report per phone |
+| `shield.network_outcomes`, `network_orders`, `network_blacklist` | **network tables** (D-049): `phone_hmac`, `contributor_hmac = HMAC(pepper, 'tenant:'+id)`, `order_key = HMAC(pepper, 'order:'+id)`; no PII, no tenant ids | RLS **enabled, not forced, no policies** — the runtime role sees nothing; only `SECURITY DEFINER` functions (owner) read/write |
+| `shield.hook_routes` | provider reference → tenant for webhooks (same fence) | purged with network retention |
+
+Functions (`0002_core.sql`, `SECURITY DEFINER`, `search_path` pinned, `EXECUTE` granted to `sola_app` by the
+runner): `net_signals` (aggregates of §3.1/§3.4/§3.5 with exclusion, k-threshold, recency, participation),
+`net_record_outcome`, `net_record_order`, `net_blacklist_add`, `net_blacklist_update`, `net_erase_contribution`,
+`net_erase_phone`, `net_purge`, `net_stats`, `route_put`, `route_get`. Go never SELECTs a network table.
+
+Migrations: `0001_schema.sql` (schema), `0002_core.sql` (everything above), `0003_review_fixes.sql` (`wallet_payments`,
+refund claim columns, `net_signals` enforces `min_merchants ≥ 2` itself), `0004_review2_fixes.sql` (report status
+`expired`; `net_blacklist_add` never returns an expired report). Retention: network rows older than
+`network_max_age_days` (730) and expired reports are deleted daily (`shield.purge_network`).
+
+Demo seed (`seed.go`, idempotent, deterministic UUIDv5 ids): anonymous network history for crm's demo contacts
+(regulars delivered elsewhere; risky contacts 6/10/16/34 refused elsewhere; contact 40 with two verified network
+reports), courier telemetry cache, and for every non-draft order sales seeded an SRS-2 assessment as of its
+confirmation plus the verification, calls, advance payment, parcel and outcome that match the order's status.
+Where sales' status differs from the computed decision, the seed tells the story the live flow would produce:
+a `voice_confirm` order left in `advance_required` gets `voice_max_attempts` unanswered calls (escalation via
+`voice_exhausted_action = advance_fee`); any other difference is a merchant override with a plausible reason.
+`pending_verification` orders are left to the live consumer; in-transit parcels are polled by the worker.
+
+## 5. API
+
+All `/v1/shield` routes are tenant-scoped (credential) and behind the listed permission; POSTs accept `Idempotency-Key`.
+
+| Method and path | Permission | Purpose |
+|---|---|---|
+| `POST /simulate` | `shield.read` | what-if assessment `{phone?, amount_minor, total_minor?, delivery_charge_minor?, district?, address?, note?, prepaid?, channel?, evidence{dnet_w,rnet_w,dc,rc,dl,rl,b,v,q}?, settings{…}?}` → full assessment + derived numbers; nothing stored |
+| `GET /assessments` (`order_id, decision, basis, min_score, max_score, from, to`, cursor), `GET /assessments/{id}` | `shield.read` | assessments |
+| `GET /orders/{order_id}` | `shield.read` | one-stop order view: assessment history, verification, calls, advances, parcels |
+| `POST /orders/{order_id}/override` `{decision: auto_approve\|voice_confirm\|advance_fee\|cancel, reason, amount_minor?}` | `shield.override` | audited override (D-046 merchant decision) |
+| `POST /orders/{order_id}/reassess` | `shield.verification.manage` | re-score; escalates a pending voice confirmation to advance fee when needed |
+| `GET /verifications?state=manual_review,…` | `shield.read` | review queue |
+| `GET /voice-calls`, `GET /voice-calls/{id}` | `shield.read` | calls |
+| `POST /voice-calls/{id}/retry`, `POST /orders/{order_id}/retry-call` | `shield.verification.manage` | place another call now |
+| `GET /advance-payments`, `GET /advance-payments/{id}` | `shield.read` | advance fees |
+| `POST /advance-payments/{id}/refund` `{reason, amount_minor?}` | `shield.override` | wallet refund (never automatic) |
+| `GET /shipments` (`order_id, status, courier, needs_attention`), `GET /shipments/{id}` | `shield.read` | parcels |
+| `POST /shipments` `{order_id, courier?, weight_grams?, note?}` | `shield.dispatch.manage` | book manually (idempotent per order) |
+| `POST /shipments/{id}/cancel`, `POST /shipments/{id}/refresh` | `shield.dispatch.manage` | cancel before pickup / poll now |
+| `POST /settlements` `{courier, settlement_id, settled_at?, bank_ref?, parcels[{tracking_code, cod_fee_minor, delivery_fee_minor?}]}` | `shield.dispatch.manage` | courier payout → one `shield.parcel.settled` per delivered parcel |
+| `GET /blacklist`, `POST /blacklist` `{order_id\|contact_id\|phone, reason_code, note?}`, `POST /blacklist/{id}/withdraw` | read / `shield.blacklist.manage` | reports |
+| `GET /stats?from&to` | `shield.read` | decisions, outcomes, refusal rate per decision, funnel, savings estimate (default: last 30 days) |
+| `GET /settings`, `PUT /settings` (partial) | read / `shield.settings.manage` | tenant settings; credentials write-only (masked — secrets under 16 characters fully, longer ones keep their last 4; a masked value sent back keeps the stored secret). `webhook_base_url` and every `credentials.*.base_url` are **operator-only**: a merchant PUT that changes them answers 403 `setting_operator_only` (SSRF guard; the ops console sets them) |
+
+Window filters (`from`, `to` on `/assessments` and `/stats`): an RFC 3339 instant is used as given (half-open
+`[from, to)`); a calendar day `YYYY-MM-DD` is a day in the tenant's `timezone` (Asia/Dhaka) and inclusive —
+`from=2026-11-19&to=2026-11-19` is that whole local day.
+
+Public (`/public/v1/shield`, no auth, rate-limited): `GET /advance/{token}` (amount, wallets, status — no PII) and
+`POST /advance/{token}/pay {provider, return_url?}` → `{redirect_url}` (`return_url` must be on Sola's public origin
+or the payment link's origin — never an open redirect). The token is a checkout `advance_fee` link
+(`Links.ResolveLink`) or shield's own `sa1.` token (HMAC with `SOLA_LINK_SECRET`) when checkout is absent.
+
+Hooks (`/hooks/shield`, tenant resolved by `route_get`, then verified with that tenant's credentials):
+`POST /courier/{steadfast|pathao|redx}` (Steadfast Bearer token, Pathao `X-PATHAO-Signature`, RedX `?token=`;
+unsigned → pull `Track` before acting, D-057), `POST /telephony` (HMAC `X-Sola-Signature`, required),
+`POST /bkash`, `POST /nagad` (IPN hints → `Verify`), `GET /bkash/callback`, `GET /nagad/callback` (customer
+return → server-side execute/verify → redirect to the payment page with `?payment=paid|failed|pending|unallocated`).
+
+Error codes: `phone_required`, `order_not_assessable`, `not_in_verification`, `not_voice_confirming`,
+`not_retryable`, `call_already_scheduled`, `voice_disabled`, `payment_closed`, `wallet_unavailable`,
+`not_refundable`, `refund_failed`, `not_ready_for_dispatch`, `parcel_not_cancellable`, `report_closed`,
+`network_participation_off`, `invalid_settings`, `link_expired`, `refund_in_progress`, `setting_operator_only`.
+
+## 6. Ports and integrations
+
+| Port / integration | Direction | Notes |
+|---|---|---|
+| `contracts.Risk` | provides | `Assess`, `LatestAssessment`, `Simulate`, `CustomerRisk` (risk badge for crm/closer) |
+| `contracts.Orders` | consumes (sales, lazy `ports.Get`) | `GetOrder`, `Transition` / `AttachTracking` / `UpdateShippingAddress` **inside shield's transaction** (`db.WithTx`), `ListOrdersByContact` (seed) |
+| `contracts.Contacts` | consumes (crm, lazy) | blacklist report by contact; seed |
+| `contracts.Messenger` | consumes (closer, lazy, optional) | payment link + one reminder (`send_advance_link`); idempotency keys `shield:advance:<id>[:reminder]` |
+| `contracts.Links` | consumes (checkout, lazy, optional) | `IssueOrderLink(purpose advance_fee)` in shield's tx; `ResolveLink` on the payment page |
+| `courier.steadfast` | owns | API key + secret; create / status by tracking code / fraud-check history; no cancel API |
+| `courier.pathao` | owns | OAuth password grant (token cached); create / info / customer success rate; no cancel API |
+| `courier.redx` | owns | access token; area lookup by district, create, info, cancel; no history (`ErrUnsupported`) |
+| `wallet.bkash` | owns | tokenized checkout v1.2.0-beta: grant (cached), create, execute, status, refund |
+| `wallet.nagad` | owns | check-out v-0.2.0: RSA-encrypted initialize + complete, verify; refunds in the Nagad panel |
+| `telephony.gateway` | owns | generic HTTP gateway contract (see `integrations/telephony/gateway.go`) |
+| simulators | dev/test | deterministic by the phone's last digit: courier history 0-1 none · 2-6 good · 7 6/4 · 8 3/7 · 9 2/8, parcels delivered 36 h after booking (9 → refused); calls 0-4 confirm · 5 decline · 6 new address · 7 no answer · 8 busy · 9 failed; wallet 0-6 paid · 7 failed · 8 cancelled · 9 expired. Ids are self-describing so any process can track them. |
+
+## 7. Events
+
+Payloads are documented in the [event catalog](../event-catalog.md) §3.8; differences to report there:
+`assessment.completed` adds `contact_id, settings_hash, trigger, advance_fee_minor, currency` (`settings_version` is
+`null` until the platform exposes it); `advance_fee.requested` adds `attempt, wallet_provider`;
+`advance_fee.paid` adds `unallocated`; `advance_fee.refunded` adds `wallet_provider, trx_id`;
+`parcel.booked` adds `consignment_id, delivery_fee_minor, source`; `parcel.status_changed` adds `at`;
+`parcel.returned` adds `tracking_id, delivery_fee_minor, reason`; new `shield.parcel.delivered`
+`{parcel_id, order_id, courier, tracking_id, cod_amount_minor, cod_collected_minor, delivery_fee_minor, currency, delivered_at}`;
+`blacklist.reported` adds `verified`.
+
+Consumers are idempotent and commutative: `assess_order` skips orders that already have a verification or left
+`pending_verification`; outcomes use `UNIQUE (tenant, order_id)` and network `order_key`; parcels never move
+backwards; wallet results check the row status under `FOR UPDATE`.
+
+## 8. Settings, flags and actions
+
+SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter names map as
+`velocity_points` → `velocity_points_per_order`, `velocity_cap` → `velocity_points_cap`, `voice_retry_minutes` →
+`voice_retry_interval_minutes`, `no_answer_action` → `voice_exhausted_action`, `courier_history_ttl_hours` →
+`courier_history_cache_ttl_hours`). Operational keys:
+
+| Key | Default | Effect |
+|---|---|---|
+| `wallet_provider` / `wallet_providers_offered` | `bkash` / `[bkash, nagad]` | wallet of the link / choices on the payment page |
+| `send_advance_link`, `advance_message` | `true`, `""` | message the link through closer; custom text (`{amount} {order} {link}`) |
+| `voice_result_poll_seconds`, `voice_result_max_polls`, `voice_max_duration_seconds` | 90, 5, 120 | polling fallback when no result webhook arrives |
+| `telephony_provider`, `merchant_name`, `timezone` | `gateway`, `""`, `Asia/Dhaka` | call disclosure name, quiet-hours zone |
+| `address_brain_fallback` | `true` | ask sola-brain for the district when the gazetteer fails |
+| `default_courier`, `enabled_couriers`, `dispatch_on` | `steadfast`, all three, `booking` | auto-dispatch courier; `pickup` keeps parcels cancellable until collected |
+| `default_parcel_weight_grams`, `tracking_poll_minutes`, `tracking_max_days`, `tracking_max_failures` | 500, 60, 14, 6 | parcel tracking |
+| `courier_return_status` | `refused` | order status for a courier return without a reason |
+| `savings_return_cost_minor` | 15000 | average cost of one refused parcel for the savings estimate |
+| `webhook_base_url` | `http://localhost:8080` | public base URL for provider callbacks — **operator-only** (ops console) |
+| `credentials.{steadfast,pathao,redx,bkash,nagad,gateway}` | — | write-only provider secrets (masked); `base_url` of each is **operator-only** |
+
+Cross-field rules checked by shield (400 on `PUT /settings`): `low_threshold < high_threshold`, `0 < μ0 < 1`,
+`min_merchants ≥ 2`, `loyal_points ≤ 0`, valid `timezone`, `default_courier ∈ enabled_couriers`.
+Flags: `voice_enabled` off → voice decisions go to manual review; `advance_fee_enabled` off → advance decisions go to
+manual review; `network_sharing` off → `network_participation = false` (neither contributes nor receives);
+`auto_dispatch` on → book the default courier on `ready_for_dispatch`.
+
+## 9. Operations (runbook)
+
+| Question | Answer |
+|---|---|
+| How do I know it is healthy? | `Health()`: network ledger sizes (`net_stats`), ports present (`orders` missing → degraded), integrations mode. Metrics above; a flat `shield_assessments_total` with orders piling in `pending_verification` means the consumer is dead-lettered or killed. |
+| Usual failure modes | `TELEMETRY_DEGRADED` reasons + `shield_courier_history_errors_total` → courier API down (assessment continues with 0). `review_requested` spikes → voice/wallet flags off or telephony/wallet not configured. Parcels `needs_attention` → tracking failing `tracking_max_failures` times or courier-cancelled: refresh or re-book. Unallocated advances → late/duplicate payments: reinstate (override) or refund. |
+| Kill switch | API 503, consumers and jobs pause; orders wait in `pending_verification` and are processed on release. Hooks answer 503 so providers retry (they are not persisted while killed — platform request). |
+| Replay / repair | Dead letters replay safely (idempotent). `shield.reassess_order`, override, `POST /shipments/{id}/refresh`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (after enabling sharing). |
+| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily). |
+| What can wake someone up? | Mass advance-fee / review decisions (SEV2, fraud-scoring §13): raise `high_threshold`, set `voice_exhausted_action = manual_review` or engage the kill switch. |
+
+## 10. Security and privacy
+
+Raw phones exist only in sales/crm; shield stores `phone_hmac` (ADR-0010) in tenant tables and the network.
+Network tables are reachable only through `SECURITY DEFINER` functions returning aggregates with the requester's own
+rows excluded and the k-threshold applied (T22 privacy guard tested against SQL); contributor and order keys are
+HMACs, so reporters and merchants stay anonymous; events carry no phone and no hmac for blacklist reports.
+Give-to-get: non-participating tenants neither contribute nor receive (their reports count only for themselves).
+Erasure: `crm.contact.archived` (erasure) deletes the merchant's local traces and its own network contributions;
+`shield.erase_network_phone` (ops) deletes a phone across the network. Webhooks: HMAC (simulators, telephony) or
+provider tokens compared in constant time; unsigned updates are hints (pull-to-verify, D-057). Wallet payments are
+accepted only after server-side execute/verify with amount and currency checks. Credentials are write-only; provider
+endpoints (`*.base_url`, `webhook_base_url`) are operator-only so a merchant cannot point the server at an arbitrary
+host (SSRF). Cached provider tokens (bKash id_token, Pathao access token) are keyed by a hash of the complete
+credential set, so only the credentials that obtained a token reuse it. What-if simulations may narrow network
+access but never widen it (a non-participating workspace reads nothing, whatever the simulated settings).
+
+## 11. Testing
+
+`go test -p 2 ./internal/modules/shield/... ./internal/integrations/{courier,wallet,telephony}/...`
+(integration tests need `SOLA_TEST_DATABASE_URL`).
+
+- Unit: `scoring_test.go` (T01–T33, PRD-v1 arithmetic, recency table, rounding, 5 000-case property test, reason
+  order/details, §11 table, settings schema/defaults/cross-field), `address_test.go` (bd-v1 parser).
+- Integration (testkit, fakes embedding `contracts.Orders/Messenger/Contacts`): verification flows (auto, voice
+  confirm/decline/new address, exhaustion → advance, cancel elsewhere), quiet hours, advance fee (public page,
+  Nagad callback, IPN dedupe, SLA, refund, expiry, reminder, late payment, flags off), overrides and permissions,
+  actions and the Risk port, dispatch (auto-dispatch, polling, webhook refusal, stale webhook, cancel + re-book,
+  payouts), network SQL (T21/T22, own-row exclusion, give-to-get, RLS fence), blacklist lifecycle, stats,
+  settings API (masking), tenant isolation, seed idempotency.
+- Adapters: `httptest` servers for Steadfast, Pathao, RedX, bKash, Nagad (real RSA round trip), gateway; simulator
+  determinism.
+
+### 11.1 Review findings (bug log)
+
+Independent adversarial reviews (2026-11-22, interrupted, R1–R9; continued 2026-11-27, R10–R18). Every fix has a
+regression test that failed before it: `review_integration_test.go` (R1–R9), `review2_integration_test.go`
+(R10–R16, R18), `integrations/{wallet,courier}/review_test.go` (R17).
+
+| # | Severity | Bug | Fix | Test |
+|---|---|---|---|---|
+| R1 | medium | "Retry call now" in `retry_wait` placed nothing now: the job of attempt n+1 already existed with the same unique key | merchant retries get their own job key; the second job of an attempt is a no-op | `TestReviewRetryCallPlacesTheCallNow` |
+| R2 | high | A merchant retry while a call was in flight discarded that call's conclusive answer (customer confirmed, order stayed in verification, customer called again) | a confirmed/declined result applies whenever the verification still waits for voice | `TestReviewAnswerOfInFlightCallSurvivesRetry` |
+| R3 | high | Concurrent refund requests (double click) both reached the wallet | refund claim (`refund_started_at`) taken under `FOR UPDATE` before the wallet call; stable wallet idempotency key | `TestReviewConcurrentRefundsReachTheWalletOnce` |
+| R4 | high | Switching wallets replaced the advance's payment id: a completed payment on the first wallet was captured and then 404'd (money taken, nothing recorded); a Nagad payment completed without callback was never pulled at expiry | `shield.wallet_payments` keeps every payment of an attempt; callbacks and the expiry pull find them; a second payment is kept unallocated | `TestReviewSwitchingWalletsNeverDropsAPayment` |
+| R5 | medium | Open redirect: the public pay step stored any `https://` (or `http://localhost…`) `return_url` and the wallet callback redirected there | `return_url` restricted to Sola's public origin or the payment link's origin, re-checked at redirect | `TestReviewReturnURLIsRestrictedToSolaOrigins` |
+| R6 | high | Courier webhooks were routed by any body reference in map order, including the merchant ref (order numbers are identical across tenants): tenant B's webhook moved tenant A's parcel; the simulator deduplicated bookings across tenants | only courier-issued ids are registered/looked up, in fixed key order; simulator dedupe per tenant ref | `TestReviewCourierWebhookReachesTheOwningTenant` |
+| R7 | medium | After a refunded advance the courier still collected total − advance | COD uses the advance net of refunds | `TestReviewRefundedAdvanceIsCollectedOnDelivery` |
+| R8 | high (privacy) | `shield.net_signals` trusted the caller's `p_min_merchants`: any EXECUTE holder could read a single competitor's outcomes | the SECURITY DEFINER function enforces `greatest(2, p_min_merchants)` (0003) | `TestReviewNetSignalsEnforcesThePrivacyFloor` |
+| R9 | coverage | No test proved RLS on every tenant table or the network-table fence | catalogue test: every shield table has forced RLS + policy (network tables: RLS, no policy), a second tenant sees no rows, the runtime role cannot read/write network rows | `TestReviewRLSCoverageAndIsolation` |
+| R10 | high (privacy) | A non-participating workspace read the network through `POST /simulate {"settings": {"network_participation": true}}` (give-to-get bypass; `shield.read` is held by every role) | simulated settings may narrow network access, never widen it | `TestReview2SimulateCannotWidenNetworkAccess` |
+| R11 | high (security) | SSRF: a merchant could set `credentials.*.base_url` (gateway over plain http to any host, e.g. the metadata endpoint) and `webhook_base_url` through `PUT /settings`; the server then sent requests with credentials there | these keys are operator-only on the merchant API (403 `setting_operator_only`; echoing the current value or null is allowed); values compared type-safely | `TestReview2ProviderURLsAreOperatorOnly` |
+| R12 | medium | A report past `blacklist_report_ttl_days` stopped counting but stayed `active`: the merchant could never report the customer again (`POST /blacklist` returned the dead report; `net_blacklist_add` returned the expired network id) | status `expired` (0004); an expired report is closed on the next report, shown as expired, cannot be verified/withdrawn; `net_blacklist_add` drops expired rows first | `TestReview2ExpiredReportCanBeFiledAgain` |
+| R13 | medium | Date-only `from`/`to` on `/stats` and `/assessments` were UTC midnights and `to` excluded its own day: a Dhaka merchant's day was shifted by 6 h and `from=to=<day>` was rejected (400) | calendar days are tenant-local (`timezone`) and inclusive; instants unchanged | `TestReview2DateFiltersUseTheTenantDay` |
+| R14 | medium (money) | Reinstating an order after a late (unallocated) advance left it unallocated: the parcel was booked for the full total (advance paid twice), no dispatch SLA, the advance still offered as "to refund" | override `auto_approve` allocates the latest unrefunded late advance (audited `shield.advance_fee.allocated`, SLA from `paid_at`) | `TestReview2ReinstatingALatePaymentAppliesIt` |
+| R15 | low | A late reminder job (backlog, kill switch released) messaged the customer to pay an already expired link | no reminder once the attempt's TTL elapsed | `TestReview2NoReminderAfterExpiry` |
+| R16 | medium (security) | Masked credentials always showed the last 4 characters: short secrets (Pathao password, short tokens) were mostly revealed to every `shield.read` holder | only secrets ≥ 16 characters keep a 4-character hint; rune-safe | `TestReview2ShortSecretsAreFullyMasked` |
+| R17 | high (security) | Provider token caches were keyed by base URL + `app_key` (bKash) / `client_id` + login e-mail (Pathao): another configuration with the same public-ish ids and wrong secrets got the cached token and could create payments/refunds or book parcels on the other merchant's account | cache key = SHA-256 of the complete credential set | `TestBkashTokenCacheRequiresTheFullCredentials`, `TestPathaoTokenCacheRequiresTheFullCredentials` |
+| R18 | low | Override `voice_confirm` during `retry_wait` restarted the attempt count but placed no call (same unique-key fold as R1) | override gets its own job key | `TestReview2VoiceOverrideCallsNow` |
+
+Reported, not changed (spec or other owners): fraud-scoring §11 caps the advance at the order **total**; for a
+partially prepaid order (e.g. delivery charge paid upfront) the fee can exceed the amount still due, and in
+`delivery_charge` mode the delivery charge is asked again — architecture to decide (cap at amount due and/or deduct
+prior payments). `net_blacklist_add` still trusts the caller's `p_verified` (evidence is checked in Go against
+`local_outcomes`; moving the check into SQL needs a design for non-participating reporters whose evidence is not in
+the network ledger). Sales counts unallocated (duplicate/late) advances in `paid_minor`, so until a duplicate is
+refunded the order's `due` — and a parcel booked meanwhile — is lowered by the duplicate (sales owner).
+
+## 12. Known limitations and open questions
+
+| Limitation / question | Impact | Owner | Tracking |
+|---|---|---|---|
+| Platform does not expose the settings row `version` to modules | snapshot has `settings_hash` and `settings_version: null` | platform | report 2026-11-20 |
+| Hooks of a killed module answer 503 instead of being persisted (D-059) | providers retry; ones with short retry windows may give up | platform | report 2026-11-20 |
+| Courier telemetry overlaps local/network evidence (fraud-scoring §8.2) | confidence somewhat over-stated | shield | srs-3 |
+| Steadfast/Pathao history endpoints are merchant-account features; Pathao create omits city/zone ids | `ErrUnsupported` → 0 evidence; Pathao may require ids for some stores | shield | live onboarding |
+| `shield.recompute_local_outcomes` (fraud-scoring §13) needs an orders listing port | backfill covers network only | sales / shield | report |
+| Calibration job and `shield.calibration.snapshot_computed` | not implemented in 0.2.0 | shield | next |
+
+## 13. Change history
+
+| Date | Change | PR / ADR |
+|---|---|---|
+| 2026-11-20 | First implementation: SRS-2, verification state machine, advance fee (bKash/Nagad), voice (gateway), dispatch (Steadfast/Pathao/RedX), network SQL, blacklist, stats, settings API, payouts, demo seed | ADR-0009, D-046, D-049, D-057 |
+| 2026-11-21 | Demo seed: voice-exhaustion escalation story for `advance_required` orders, realistic override reasons | — |
+| 2026-11-22 | Independent review R1–R9 (retry/in-flight call races, refund claim, wallet switching, open redirect, webhook tenant routing, refunded advance COD, SQL privacy floor, RLS catalogue test); migration 0003 | §11.1 |
+| 2026-11-27 | Independent review R10–R18 (simulate give-to-get, operator-only provider URLs, report expiry, tenant-local date filters, reinstated late advance, late reminder, short-secret masking, provider token cache keys, voice override); migration 0004; version 0.2.1 | §11.1 |

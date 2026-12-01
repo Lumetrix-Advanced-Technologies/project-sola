@@ -1,0 +1,660 @@
+/**
+ * checkout — signed public order links and the public checkout API (sola closer).
+ * Server: services/core/internal/modules/checkout · docs: kb/architecture/modules/checkout.md.
+ *
+ * Two surfaces, one module:
+ *
+ *  1. PUBLIC (`/public/v1/checkout/…`, no credentials). The customer's mobile page (apps/checkout) calls
+ *     these with the link token as the only credential. Every function takes `auth: false`, so a 401 never
+ *     triggers the app's sign-out handler. Tokens are opaque (71 URL-safe characters); the tenant and the
+ *     order are never readable from them. A dead link answers 404 with `code` `link_not_found`,
+ *     `link_expired` or `link_revoked` (show "ask the seller for a new link", never a stack trace).
+ *  2. TENANT (`/v1/checkout/…`, bearer token). The merchant console lists, creates and revokes links and
+ *     reads the conversion funnel. Reads need `checkout.read` (every role); create/revoke need
+ *     `checkout.link.manage` (sales, admin, owner). The shareable `url` of a link is a bearer secret and is
+ *     only returned to callers who hold `checkout.link.manage`.
+ *
+ * Money is `<name>_minor` (integer paisa) + `currency` (BDT). Quantities are decimal strings ("2"); inputs
+ * also accept numbers. Phones go in as typed (`01712345678`, `+880 1712-345678`) and are normalised to E.164
+ * by the server; the public API never returns a full phone number or street address, only masked hints.
+ *
+ * The checkout app route is `/o/<token>`; `tokenFromUrl` extracts the token from a link URL.
+ */
+import type { RequestOptions, SolaClient } from '../client'
+import type { ID, OrderStatus, Page, Timestamp } from '../types'
+
+type Opts = Omit<RequestOptions, 'body' | 'query'>
+type PublicOpts = Omit<Opts, 'auth'>
+
+const enc = encodeURIComponent
+const PUB = '/public/v1/checkout'
+const API = '/v1/checkout'
+
+// ── enums ────────────────────────────────────────────────────────────────────────────────────
+
+/** What a link is for. Staff can create `checkout` and `order_status`; the others are issued by other modules. */
+export type LinkPurpose = 'checkout' | 'live_checkout' | 'advance_fee' | 'order_status'
+/** `cart`: a prefilled cart, the order is created on submit. `order`: tied to an existing order. */
+export type LinkKind = 'cart' | 'order'
+/** Derived from the row and the clock: `submitted` = used (order placed / fee paid). */
+export type LinkState = 'open' | 'submitted' | 'expired' | 'revoked'
+export type LinkChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
+/** `cod` = cash on delivery; `bkash` / `nagad` = pay in advance (collected by the sola shield advance-fee flow). */
+export type PaymentMethod = 'cod' | 'bkash' | 'nagad'
+export type SubmissionOutcome = 'order_created' | 'order_updated' | 'rejected'
+/** What the customer is waiting for: nothing, shield's confirmation call, or the advance-fee payment. */
+export type NextActionType = 'none' | 'await_call' | 'pay_advance'
+/** The order lifecycle simplified for the customer-facing status page. */
+export type CustomerStage =
+  | 'received'
+  | 'verifying'
+  | 'awaiting_payment'
+  | 'confirmed'
+  | 'shipped'
+  | 'delivered'
+  | 'returned'
+  | 'cancelled'
+
+/**
+ * Problem `code`s a checkout page should handle (RFC 9457, `ProblemError.code`). 404: the link is dead.
+ * 409 `link_used`: the link already produced an order for someone else. 422: the order system said no
+ * (`price_changed` carries `unit_price_minor` and `product_id`; `insufficient_stock`, `product_unavailable`,
+ * `variant_required`, `qty_edit_disabled`, `vouchers_disabled`, `voucher_not_found`, `order_phone_missing` …). 400 `validation_failed`
+ * carries per-field `errors[]` (name, phone, address.line1, address.district, address.area, payment_method,
+ * lines[i].qty …). 429 `rate_limited`: too many attempts on this link.
+ */
+export type CheckoutProblemCode =
+  | 'link_not_found'
+  | 'link_expired'
+  | 'link_revoked'
+  | 'link_used'
+  | 'link_purpose_mismatch'
+  | 'validation_failed'
+  | 'price_changed'
+  | 'qty_edit_disabled'
+  | 'vouchers_disabled'
+  | 'voucher_not_applicable'
+  | 'order_not_draft'
+  | 'order_phone_missing'
+  | 'rate_limited'
+  | (string & {})
+
+// ── shared bits ──────────────────────────────────────────────────────────────────────────────
+
+/** One product on a link's cart. */
+export interface CartLine {
+  product_id: ID
+  /** Decimal string on the wire ("2"); numbers are accepted on input. */
+  qty: string | number
+  /** Free-text label, e.g. "M / red". */
+  variant?: string
+}
+
+export interface District {
+  /** Stable URL-safe id ("cox-s-bazar"). */
+  id: string
+  /** Canonical English spelling: what orders store. */
+  name: string
+  name_bn: string
+  /** A Division id. */
+  division: string
+}
+
+export interface Division {
+  id: string
+  name: string
+  name_bn: string
+}
+
+// ── public: the checkout page ────────────────────────────────────────────────────────────────
+
+export interface PublicLinkMeta {
+  purpose: LinkPurpose
+  kind: LinkKind
+  state: LinkState
+  channel: LinkChannel
+  expires_at: Timestamp
+  expires_in_seconds: number
+}
+
+/** The store header of the page. `name` is empty until the merchant sets `merchant_name`. */
+export interface PublicMerchant {
+  name: string
+  /** Up to two letters for the avatar. */
+  initials: string
+  /** Brand colour (hex) of the avatar: `logo_color` setting. */
+  logo_color: string
+}
+
+export interface PublicVariant {
+  product_id: ID
+  sku: string
+  name: string
+  attributes?: Record<string, string>
+  available: boolean
+}
+
+/** One cart line with its live quote (seasonal, event and off-season pricing already applied). */
+export interface PublicLine {
+  product_id: ID
+  sku?: string
+  name: string
+  name_bn?: string
+  image_url?: string
+  unit?: string
+  variant?: string
+  attributes?: Record<string, string>
+  qty: string
+  /** Highest quantity the customer may enter for this line. */
+  max_qty: string
+  /**
+   * false: the cart is fixed — the merchant disabled quantity edits, the link confirms an existing order, or it
+   * sells a live-stream stock lock (exactly what the lock holds).
+   */
+  editable: boolean
+  currency: string
+  unit_price_minor: number
+  /** The regular price, for "was ৳X" displays. */
+  list_price_minor: number
+  line_total_minor: number
+  /** "base" | "season" | "off_season" | "pre_order" | "event:<code>". */
+  price_rule?: string
+  price_detail?: string
+  event_name?: string
+  /** When the quoted price stops being valid (send it back as `expected_unit_price_minor`). */
+  valid_until?: Timestamp
+  available: boolean
+  pre_order: boolean
+  /** Template product: the customer must pick one of `variants` (send that variant's `product_id`). */
+  variant_required?: boolean
+  /** "unavailable" | "product_removed" | "variant_required". */
+  unavailable_reason?: string
+  variants?: PublicVariant[]
+}
+
+/**
+ * Items-only totals, shown before a district is chosen. For a draft-order link these are the draft's own prices
+ * (the ones the customer confirms), and `discount_minor` is the order-level discount staff gave; a cart link has 0.
+ */
+export interface PublicTotals {
+  currency: string
+  item_count: number
+  items_minor: number
+  discount_minor: number
+}
+
+/** Delivery charge per zone for this cart (the page re-quotes with `quote` once a district is picked). */
+export interface PublicDelivery {
+  currency: string
+  inside_dhaka_minor: number
+  outside_dhaka_minor: number
+}
+
+/**
+ * A non-fatal problem while pricing the page (`quote_error`): the page renders but cannot be submitted as is.
+ * Codes: `order_not_draft`, `order_not_found`, `order_phone_missing` (draft-order link; the seller must add the
+ * phone first), `currency_mismatch` (items priced in different currencies), `orders_unavailable`, or whatever
+ * the order system answered (`insufficient_stock`, …).
+ */
+export interface PublicProblem {
+  code: string
+  message: string
+}
+
+export interface PaymentOption {
+  method: PaymentMethod
+  kind: 'cod' | 'advance'
+  label: string
+  label_bn: string
+}
+
+export interface PublicPayment {
+  default: PaymentMethod
+  options: PaymentOption[]
+}
+
+/** Masked, so a forwarded link does not reveal who the customer is. */
+export interface PublicPrefill {
+  name?: string
+  /** "01•••••5678". */
+  phone_masked?: string
+  /** true: a phone is on file and the customer may leave the field blank to keep it. */
+  has_phone: boolean
+  address?: { line1_hint?: string; area?: string; district?: string; division?: string }
+  /** true: an address is on file and the customer may leave the address blank to keep it. */
+  has_address: boolean
+}
+
+/** Constraints the page applies client-side; the server enforces them again. */
+export interface PublicRules {
+  /** For this link: false for draft-order and live (stock-lock) links whatever the store setting says. */
+  allow_qty_edit: boolean
+  max_qty_per_line: number
+  require_address_area: boolean
+  /** Show the voucher field (`checkout.vouchers` flag; never on a draft-order link). */
+  vouchers_enabled: boolean
+  min_address_length: number
+  min_name_length: number
+}
+
+/** Present when the link already produced an order. */
+export interface SubmittedInfo {
+  order_number: string
+  public_status_token?: string
+  status_url?: string
+  outcome: SubmissionOutcome
+  submitted_at: Timestamp
+}
+
+export interface PublicAdvance {
+  amount_minor: number
+  currency: string
+  /**
+   * The wallets an advance fee can be paid with (bkash, nagad). Independent of the store's `payment_methods`,
+   * which is how the ORDER is paid: a COD-only store still collects shield's advance fee by wallet. shield's
+   * payment page (`/public/v1/shield/advance/{token}`) has the authoritative list for the store.
+   */
+  methods: PaymentMethod[]
+  /** true once shield applied a payment to the order (an unallocated payment leaves the link payable). */
+  paid: boolean
+}
+
+/** What the customer should do now. `payment_url` is set for `pay_advance`. */
+export interface NextAction {
+  type: NextActionType
+  payment_url?: string
+  amount_minor?: number
+  currency?: string
+  expires_at?: Timestamp
+}
+
+export interface PublicOrderLine {
+  product_id: ID
+  sku?: string
+  name: string
+  qty: string
+  unit_price_minor: number
+  line_total_minor: number
+}
+
+export interface PublicOrderTotals {
+  currency: string
+  item_count: number
+  items_minor: number
+  discount_minor: number
+  tax_minor: number
+  /** true: prices already include VAT (tax_minor is informational). */
+  tax_included: boolean
+  delivery_minor: number
+  total_minor: number
+  paid_minor: number
+  /** Cash to hand over on delivery. */
+  due_minor: number
+}
+
+export interface Tracking {
+  courier: string
+  tracking_id: string
+}
+
+/** The customer-facing order status. Shield decides asynchronously: poll after `poll_after_seconds` (0 = stop). */
+export interface PublicStatus {
+  order_number: string
+  status: OrderStatus
+  stage: CustomerStage
+  next_action: NextAction
+  poll_after_seconds: number
+  payment_method: string
+  totals: PublicOrderTotals
+  lines: PublicOrderLine[]
+  delivery_district?: string
+  tracking?: Tracking
+  placed_at: Timestamp
+  updated_at: Timestamp
+}
+
+/**
+ * GET /public/v1/checkout/links/{token}. Which blocks are present depends on the link:
+ *  - an orderable link (`checkout`, `live_checkout`): merchant, lines, totals, delivery, districts, divisions,
+ *    payment, prefill, rules (and `quote_error` when sales could not price it). A draft-order link (`kind:
+ *    'order'`) has no `payment`: the order keeps the payment method staff agreed, and a `payment_method` sent
+ *    on quote or submit is ignored;
+ *  - a used link: `submitted` (+ `status`);
+ *  - `order_status`: `status`; `advance_fee`: `advance` (+ `status`).
+ * Opening the page records the first open (funnel), at most once per link.
+ */
+export interface PublicLink {
+  link: PublicLinkMeta
+  merchant: PublicMerchant
+  lines?: PublicLine[]
+  totals?: PublicTotals
+  delivery?: PublicDelivery
+  quote_error?: PublicProblem
+  districts?: District[]
+  divisions?: Division[]
+  payment?: PublicPayment
+  prefill?: PublicPrefill
+  rules?: PublicRules
+  submitted?: SubmittedInfo
+  advance?: PublicAdvance
+  status?: PublicStatus
+}
+
+export interface SubmitAddress {
+  /** House, road, village / locality (at least 5 characters). */
+  line1: string
+  /** Area / thana: mandatory when `rules.require_address_area`. */
+  area?: string
+  upazila?: string
+  /** A District `name` (English) or `id`; anything else is a field error. */
+  district: string
+  post_code?: string
+}
+
+export interface RequestLine {
+  /** A line of the link, or (for a template line) one of its variants. */
+  product_id: ID
+  qty: string | number
+  /** The price the customer was shown; a changed price answers 422 `price_changed` instead of surprising them. */
+  expected_unit_price_minor?: number
+}
+
+/**
+ * POST …/submit. Leave `name`, `phone` and `address` blank to keep what the link's contact already has on file
+ * (see `prefill.has_phone` / `has_address`). Omit `lines` to order the cart exactly as the link offers it.
+ * Removing a line = leaving it out (at least one must remain; needs `rules.allow_qty_edit`).
+ */
+export interface SubmitRequest {
+  name?: string
+  phone?: string
+  address?: Partial<SubmitAddress>
+  lines?: RequestLine[]
+  /** Default: `payment.default`. */
+  payment_method?: PaymentMethod
+  /** Only when `rules.vouchers_enabled`. */
+  voucher_code?: string
+  note?: string
+}
+
+export interface SubmitResult {
+  order_number: string
+  /** A different link token (purpose `order_status`): poll `status` with it; it outlives the checkout link. */
+  public_status_token: string
+  status_url: string
+  status: OrderStatus
+  stage: CustomerStage
+  next_action: NextAction
+  totals: PublicOrderTotals
+  outcome: Exclude<SubmissionOutcome, 'rejected'>
+  /** true: this link had already produced this customer's order (double tap, retry); nothing was created. */
+  replayed: boolean
+}
+
+/** POST …/quote takes the submit-shaped body; only lines, address.district, payment_method and voucher_code are read. */
+export type QuoteRequest = SubmitRequest
+
+export interface PublicQuote {
+  lines: PublicOrderLine[]
+  totals: PublicOrderTotals
+  /** false until a district is chosen: `delivery_minor` is then the cheaper default zone. */
+  delivery_known: boolean
+  district?: string
+  voucher_applied: boolean
+  payment_method: PaymentMethod
+}
+
+// ── tenant: the merchant console ─────────────────────────────────────────────────────────────
+
+export interface LinkSource {
+  conversation_id?: string
+  live_session_id?: ID
+  ad_id?: string
+  post_id?: string
+  campaign_id?: string
+  note?: string
+}
+
+/** A link as the console sees it. `url` is only present for callers with `checkout.link.manage`. */
+export interface CheckoutLink {
+  id: ID
+  kind: LinkKind
+  purpose: LinkPurpose
+  state: LinkState
+  channel: LinkChannel
+  order_id?: ID
+  /** The cart link an `order_status` link was issued from. */
+  parent_link_id?: ID
+  contact_id?: ID
+  cart: CartLine[]
+  source: LinkSource
+  /** The live stock lock a live link sells. */
+  reservation_ref?: string
+  /** Advance fee to collect (`advance_fee` links). */
+  amount_minor?: number
+  currency?: string
+  expires_at: Timestamp
+  opened_at?: Timestamp
+  last_opened_at?: Timestamp
+  open_count: number
+  submitted_at?: Timestamp
+  revoked_at?: Timestamp
+  revoke_reason?: string
+  uses: number
+  max_uses: number
+  /** "user:<id> (<name>)" · "system:closer" · "system:seed" · "system:checkout". */
+  created_by: string
+  seeded?: boolean
+  created_at: Timestamp
+  /** Shareable link (bearer secret). Present for open and submitted links when the caller may manage links. */
+  url?: string
+}
+
+/** Every attempt to submit a link: the dispute record (no phone number, no street address, no name). */
+export interface CheckoutSubmission {
+  id: ID
+  link_id: ID
+  outcome: SubmissionOutcome
+  /** The problem code of a rejection ("insufficient_stock", "price_changed" …). */
+  reject_code?: string
+  order_id?: ID
+  order_number?: string
+  payment_method?: string
+  ip?: string
+  user_agent?: string
+  /** What the customer was shown and sent: lines, prices, totals, district, payment method. */
+  payload: Record<string, unknown>
+  submitted_at: Timestamp
+}
+
+export interface CheckoutLinkDetail extends CheckoutLink {
+  submissions: CheckoutSubmission[]
+}
+
+export interface CreateLinkInput {
+  /** `checkout` (default) or `order_status`. Advance-fee and live links are issued by shield and live. */
+  purpose?: 'checkout' | 'order_status'
+  /** A prefilled cart (checkout). Give a cart or a draft `order_id`, not both. */
+  cart?: CartLine[]
+  /** A draft order to confirm (checkout) or any order to track (order_status). */
+  order_id?: ID
+  contact_id?: ID
+  channel?: LinkChannel
+  /** 0 / omitted: the `link_ttl_hours` setting. Capped by `max_link_ttl_hours`. */
+  ttl_minutes?: number
+  conversation_id?: string
+  campaign_id?: string
+  ad_id?: string
+  post_id?: string
+  note?: string
+}
+
+export interface CreatedLink {
+  link: CheckoutLink
+  /** The shareable URL (also `link.url`). */
+  url: string
+}
+
+// A type literal (not an interface) so it is assignable to the client's Query index signature.
+export type ListLinksParams = {
+  limit?: number
+  cursor?: string | null
+  purpose?: LinkPurpose
+  channel?: LinkChannel
+  state?: LinkState
+  order_id?: ID
+  contact_id?: ID
+}
+
+/** Counts of the checkout (cart) links created in a window. */
+export interface Funnel {
+  issued: number
+  opened: number
+  submitted: number
+  expired: number
+  revoked: number
+}
+
+export interface FunnelRow extends Funnel {
+  /** A purpose, a channel, or a Dhaka date (YYYY-MM-DD) depending on the breakdown. */
+  key: string
+}
+
+/** Ratios in [0, 1]; null when the denominator is zero. */
+export interface FunnelRates {
+  /** opened / issued */
+  open_rate: number | null
+  /** submitted / opened */
+  submit_rate: number | null
+  /** submitted / issued */
+  conversion_rate: number | null
+}
+
+export interface CheckoutStats {
+  /** Dhaka dates, inclusive. */
+  from: string
+  to: string
+  days: number
+  funnel: Funnel
+  rates: FunnelRates
+  by_purpose: FunnelRow[]
+  by_channel: FunnelRow[]
+  /** One row per Dhaka day of the window, zero rows included. */
+  daily: FunnelRow[]
+  submissions: { accepted: number; rejected: number; reject_codes: Record<string, number> }
+  /** Median minutes from link creation to submission (null when none). */
+  median_minutes_to_submit: number | null
+  /** Links that can still be used right now. */
+  active_links: number
+}
+
+/** The effective checkout settings (ops edits them per workspace; the manifest schema is the source of truth). */
+export interface CheckoutSettings {
+  link_ttl_hours: number
+  order_status_ttl_hours: number
+  advance_fee_link_ttl_hours: number
+  max_link_ttl_hours: number
+  allow_qty_edit: boolean
+  max_qty_per_line: number
+  max_cart_lines: number
+  payment_methods: PaymentMethod[]
+  require_address_area: boolean
+  public_base_url: string
+  link_path_prefix: string
+  merchant_name: string
+  logo_color: string
+  /** Per link and client IP: another holder of the link cannot use up the customer's budget (429 `rate_limited`). */
+  submit_attempts_per_hour: number
+  /** Per link and client IP. */
+  quote_requests_per_hour: number
+  status_poll_seconds: number
+  purge_after_days: number
+}
+
+/** What the console needs to build its "new link" form. */
+export interface CheckoutMeta {
+  purposes: LinkPurpose[]
+  creatable_purposes: Array<'checkout' | 'order_status'>
+  payment_methods: PaymentMethod[]
+  settings: CheckoutSettings
+  vouchers_enabled: boolean
+  /** Origin links are built on (setting `public_base_url`, else the platform default). */
+  base_url: string
+  districts: District[]
+  divisions: Division[]
+}
+
+// ── client ───────────────────────────────────────────────────────────────────────────────────
+
+export const checkout = {
+  // ── public (the customer's page; no credentials) ──
+
+  /** The page payload for a link; records the first open. 404 `link_not_found | link_expired | link_revoked` when dead. */
+  getLink: (c: SolaClient, token: string, opts?: PublicOpts) =>
+    c.get<PublicLink>(`${PUB}/links/${enc(token)}`, { ...opts, auth: false }),
+
+  /** Price what the customer is about to order (delivery for the chosen district, voucher, edited quantities). No side effects. */
+  quote: (c: SolaClient, token: string, input: QuoteRequest, opts?: PublicOpts) =>
+    c.post<PublicQuote>(`${PUB}/links/${enc(token)}/quote`, input, { ...opts, auth: false }),
+
+  /**
+   * Place the order. Safe to retry: a fresh Idempotency-Key is generated per call (the client then retries
+   * 502/504 with the same key), and the server answers a repeat from the same customer with the original order
+   * (`replayed: true`). Field problems come back as 400 `validation_failed` with `errors[]`.
+   */
+  submit: (c: SolaClient, token: string, input: SubmitRequest, opts?: PublicOpts) =>
+    c.post<SubmitResult>(`${PUB}/links/${enc(token)}/submit`, input, { idempotencyKey: true, ...opts, auth: false }),
+
+  /**
+   * The order status for a `public_status_token` (or an advance-fee / used checkout token). Poll while
+   * `poll_after_seconds > 0`; `next_action.type === 'pay_advance'` carries the payment URL and amount.
+   */
+  orderStatus: (c: SolaClient, token: string, opts?: PublicOpts) =>
+    c.get<PublicStatus>(`${PUB}/orders/${enc(token)}/status`, { ...opts, auth: false }),
+
+  // ── tenant (the merchant console) ──
+
+  /** Newest first. Needs `checkout.read`. */
+  listLinks: (c: SolaClient, params?: ListLinksParams, opts?: Opts) => c.page<CheckoutLink>(`${API}/links`, params, opts),
+  /** One link with its submissions. Needs `checkout.read`. */
+  getLinkDetail: (c: SolaClient, id: ID, opts?: Opts) => c.get<CheckoutLinkDetail>(`${API}/links/${enc(id)}`, opts),
+  /** Create a link to share in a chat (needs `checkout.link.manage`). */
+  createLink: (c: SolaClient, input: CreateLinkInput, opts?: Opts) =>
+    c.post<CreatedLink>(`${API}/links`, input, { idempotencyKey: true, ...opts }),
+  /** Invalidate a link immediately. A link that already produced an order cannot be revoked (409 `link_used`). */
+  revokeLink: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+    c.post<CheckoutLink>(`${API}/links/${enc(id)}/revoke`, reason ? { reason } : undefined, opts),
+  /** The conversion funnel over the last `days` Dhaka days (default 30, max 366). */
+  stats: (c: SolaClient, days?: number, opts?: Opts) =>
+    c.get<CheckoutStats>(`${API}/stats`, { ...opts, query: days === undefined ? undefined : { days } }),
+  /** Effective settings, payment methods, districts: everything the "new link" form needs. */
+  meta: (c: SolaClient, opts?: Opts) => c.get<CheckoutMeta>(`${API}/meta`, opts),
+}
+
+export type CheckoutApi = typeof checkout
+
+/** Extract the token from a link URL (`https://pay.example.com/o/<token>`), or return the input if it already is one. */
+export function tokenFromUrl(urlOrToken: string): string {
+  const s = urlOrToken.trim().split(/[?#]/)[0] ?? ''
+  const last = s.replace(/\/+$/, '').split('/').pop() ?? ''
+  return last
+}
+
+/** True once a status will not change any more: stop polling. */
+export function isFinalStage(stage: CustomerStage): boolean {
+  return stage === 'delivered' || stage === 'returned' || stage === 'cancelled'
+}
+
+/** Page type for list responses, re-exported for convenience. */
+export type CheckoutLinkPage = Page<CheckoutLink>
+
+/** Query keys, so invalidation stays consistent across apps. */
+export const checkoutKeys = {
+  all: ['checkout'] as const,
+  links: (params?: ListLinksParams) => ['checkout', 'links', params ?? {}] as const,
+  link: (id: ID) => ['checkout', 'link', id] as const,
+  stats: (days?: number) => ['checkout', 'stats', days ?? 30] as const,
+  meta: () => ['checkout', 'meta'] as const,
+  /** Public page state is per token and never shared across customers. */
+  page: (token: string) => ['checkout', 'public', 'link', token] as const,
+  status: (token: string) => ['checkout', 'public', 'status', token] as const,
+}

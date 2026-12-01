@@ -1,0 +1,92 @@
+// Owned by module shield. Consumers must not edit; request changes from the owner.
+
+package wallet
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+)
+
+// call performs a JSON request (5xx / transport → ikit.ErrUnavailable; 401/403 → integration_not_configured).
+func call(ctx context.Context, client *http.Client, provider, method, url string, hdr map[string]string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, err := json.Marshal(in)
+		if err != nil {
+			return err
+		}
+		body = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Accept", "application/json")
+	if in != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	if client == nil {
+		client = ikit.DefaultHTTPClient()
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return ikit.Unavailable(provider, err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	switch {
+	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests:
+		return ikit.Unavailable(provider, fmt.Errorf("HTTP %d", resp.StatusCode))
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		return ikit.NotConfigured(provider, fmt.Sprintf("credentials rejected (HTTP %d)", resp.StatusCode))
+	case resp.StatusCode == http.StatusNotFound:
+		return apperr.NotFound(provider+" payment", nil)
+	case resp.StatusCode >= 400:
+		return apperr.Unprocessable("wallet_rejected", fmt.Sprintf("%s rejected the request (HTTP %d)", provider, resp.StatusCode))
+	}
+	if out == nil || len(raw) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return ikit.Unavailable(provider, fmt.Errorf("unexpected response: %w", err))
+	}
+	return nil
+}
+
+// amountString renders minor units as the wallet's decimal string ("120.00").
+func amountString(minor int64) string { return strconv.FormatFloat(float64(minor)/100, 'f', 2, 64) }
+
+// parseMinor parses a decimal taka amount (string or number) into minor units.
+func parseMinor(v any) int64 {
+	switch x := v.(type) {
+	case float64:
+		return int64(x*100 + 0.5)
+	case string:
+		if f, err := strconv.ParseFloat(strings.TrimSpace(x), 64); err == nil {
+			return int64(f*100 + 0.5)
+		}
+	}
+	return 0
+}
+
+func baseURL(cfgBase, cred, def string) string {
+	if b := strings.TrimSpace(cred); b != "" {
+		return strings.TrimRight(b, "/")
+	}
+	if cfgBase != "" {
+		return strings.TrimRight(cfgBase, "/")
+	}
+	return def
+}

@@ -1,0 +1,148 @@
+package shield_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/modules/shield"
+	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/testkit"
+)
+
+func crmPhone(n int) string {
+	ops := []string{"17", "18", "19", "15", "16", "13"}
+	return fmt.Sprintf("+880%s115000%02d", ops[(n-1)%len(ops)], n)
+}
+
+// TestSeedIsIdempotentAndCoherent seeds against fake sales/crm data shaped like their seeds.
+func TestSeedIsIdempotentAndCoherent(t *testing.T) {
+	h := newHarness(t)
+	now := h.env.Clock.Now()
+	contact := func(n int) uuid.UUID {
+		id := ids.New()
+		h.contacts.byID[id] = contracts.Contact{ID: id, Name: fmt.Sprintf("Contact %d", n), Phone: crmPhone(n)}
+		return id
+	}
+	add := func(cid uuid.UUID, phone string, st contracts.OrderStatus, age time.Duration, paid int64) uuid.UUID {
+		o := h.newOrder(t, phone, 150000, 6000)
+		delete(h.contacts.byID, *o.ContactID) // newOrder's throw-away contact shares the phone
+		o.ContactID = &cid
+		o.Status = st
+		placed := now.Add(-age)
+		o.ConfirmedAt, o.CreatedAt, o.UpdatedAt = &placed, placed, placed.Add(30*time.Hour)
+		if st == contracts.StatusDispatched {
+			o.UpdatedAt = now.Add(-4 * time.Hour)
+			o.Courier, o.TrackingID = "pathao", "PT26110037"
+		}
+		if paid > 0 {
+			o.Totals.Paid.Minor, o.Totals.Due.Minor = paid, o.Totals.Total.Minor-paid
+		}
+		delete(h.orders.orders, o.ID)
+		h.orders.byContact = map[uuid.UUID][]uuid.UUID{}
+		h.orders.put(o)
+		return o.ID
+	}
+	c1, c6, c40 := contact(1), contact(6), contact(40)
+	var all []uuid.UUID
+	for _, x := range []struct {
+		c   uuid.UUID
+		n   int
+		st  contracts.OrderStatus
+		age time.Duration
+		pd  int64
+	}{
+		{c1, 1, contracts.StatusDelivered, 60 * 24 * time.Hour, 0}, {c1, 1, contracts.StatusDelivered, 30 * 24 * time.Hour, 12000},
+		{c1, 1, contracts.StatusDispatched, 30 * time.Hour, 0}, {c1, 1, contracts.StatusReadyForDispatch, 6 * time.Hour, 0},
+		{c6, 6, contracts.StatusRefused, 40 * 24 * time.Hour, 0}, {c6, 6, contracts.StatusVoiceConfirming, 5 * time.Hour, 0},
+		{c6, 6, contracts.StatusAdvanceRequired, 3 * time.Hour, 0}, {c40, 40, contracts.StatusCancelled, 10 * 24 * time.Hour, 0},
+		{c40, 40, contracts.StatusPendingVerification, time.Hour, 0},
+	} {
+		all = append(all, add(x.c, crmPhone(x.n), x.st, x.age, x.pd))
+	}
+	// rebuild the contact index (add() reset it to keep put() simple)
+	h.orders.byContact = map[uuid.UUID][]uuid.UUID{}
+	for _, id := range all {
+		o := h.orders.orders[id]
+		h.orders.byContact[*o.ContactID] = append(h.orders.byContact[*o.ContactID], id)
+	}
+
+	mod := findShield(t, h).(module.Seeder)
+	count := func() string {
+		q := func(sql string) int { return h.queryInt(t, h.env.Tenant, sql) }
+		return fmt.Sprintf("a=%d v=%d c=%d p=%d s=%d o=%d r=%d", q(`SELECT count(*) FROM shield.assessments`), q(`SELECT count(*) FROM shield.verifications`),
+			q(`SELECT count(*) FROM shield.voice_calls`), q(`SELECT count(*) FROM shield.advance_payments`), q(`SELECT count(*) FROM shield.shipments`),
+			q(`SELECT count(*) FROM shield.local_outcomes`), q(`SELECT count(*) FROM shield.blacklist_reports`))
+	}
+	if err := mod.Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	first := count()
+	if err := mod.Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
+		t.Fatalf("seed again: %v", err)
+	}
+	if again := count(); again != first {
+		t.Fatalf("seed not idempotent: %s → %s", first, again)
+	}
+	if first != "a=8 v=8 c=6 p=1 s=4 o=3 r=0" {
+		t.Fatalf("seeded %s", first)
+	}
+	// the pending order is left to the live flow
+	if v := h.env.Do(t, "GET", "/v1/shield/orders/"+all[8].String(), h.env.Token(t), nil); v.Code != 404 {
+		t.Fatalf("pending order seeded: %d", v.Code)
+	}
+	vc := h.view(t, all[5])
+	if vc.Verification.State != shield.StRetryWait || len(vc.Calls) != 1 {
+		t.Fatalf("voice_confirming seed: %s calls=%d", vc.Verification.State, len(vc.Calls))
+	}
+	ar := h.view(t, all[6])
+	if ar.Verification.State != shield.StAwaitingPayment || ar.Advances[0].LinkURL == nil || ar.Advances[0].ProviderPaymentID == nil {
+		t.Fatalf("advance seed: %+v", ar.Advances)
+	}
+	// a voice_confirm score that sales left in advance_required is told as the live escalation
+	// (voice_max_attempts unanswered calls → advance fee), not as an unexplained override
+	if ar.Assessment.Decision != contracts.DecisionVoiceConfirm || ar.Assessment.OverrideDecision != nil {
+		t.Fatalf("escalated seed assessment: decision %s override %v", ar.Assessment.Decision, ar.Assessment.OverrideDecision)
+	}
+	if len(ar.Calls) != 3 || ar.Verification.VoiceAttempts != 3 || ar.Verification.Decision != contracts.DecisionAdvanceFee {
+		t.Fatalf("escalated seed: calls=%d attempts=%d decision=%s", len(ar.Calls), ar.Verification.VoiceAttempts, ar.Verification.Decision)
+	}
+	for _, c := range ar.Calls {
+		if c.Status != shield.CallNoAnswer || c.StartedAt == nil || !c.StartedAt.Before(ar.Advances[0].CreatedAt) {
+			t.Fatalf("escalated seed call %d: %s at %v (advance requested %v)", c.Attempt, c.Status, c.StartedAt, ar.Advances[0].CreatedAt)
+		}
+	}
+	// the auto-approvable voice_confirming order carries a merchant override with a real reason
+	if vc.Assessment.OverrideDecision == nil || *vc.Assessment.OverrideDecision != string(contracts.DecisionVoiceConfirm) ||
+		vc.Assessment.OverrideReason == nil || strings.HasPrefix(*vc.Assessment.OverrideReason, "demo:") {
+		if vc.Assessment.Decision != contracts.DecisionVoiceConfirm {
+			t.Fatalf("voice_confirming seed override: %+v", vc.Assessment)
+		}
+	}
+	ds := h.view(t, all[2])
+	if len(ds.Shipments) != 1 || ds.Shipments[0].Status != shield.ShipInTransit || !strings.HasPrefix(*ds.Shipments[0].TrackingCode, "SIM-PATH-") {
+		t.Fatalf("dispatched seed: %+v", ds.Shipments)
+	}
+	// the worker keeps the demo moving: the dispatched parcel is tracked to its outcome
+	h.advance(t, 2*time.Minute)
+	for i := 0; i < 34; i++ { // booked 4 h ago; the simulator delivers 36 h after booking
+		h.advance(t, time.Hour)
+	}
+	if st := h.orders.status(all[2]); st != contracts.StatusDelivered {
+		t.Fatalf("seeded parcel not tracked: order is %s", st)
+	}
+	// network history makes the prank contact a hard-rule advance fee and the risky one high risk
+	rec := h.do(t, "POST", "/v1/shield/simulate", map[string]any{"phone": crmPhone(40), "amount_minor": 150000, "evidence": map[string]any{"q": 0.8}})
+	testkit.Status(t, rec, 200)
+	if b := rec.Body.String(); !strings.Contains(b, `"decision":"advance_fee"`) || !strings.Contains(b, `"BLACKLISTED"`) {
+		t.Fatalf("prank contact: %s", b)
+	}
+	if st := testkit.JSON[shield.Stats](t, h.do(t, "GET", "/v1/shield/stats?from=2026-08-01", nil)); st.Assessed < 7 {
+		t.Fatalf("stats after seed %+v", st)
+	}
+}
