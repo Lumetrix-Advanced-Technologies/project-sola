@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -880,4 +881,126 @@ func TestSeedIsIdempotent(t *testing.T) {
 		t.Fatalf("seed published %d events", n)
 	}
 	_ = http.StatusOK
+}
+
+// Regressions from the UI review (2026-12-01): session list featured, effective TTL in the stream, settings
+// read route, rehearsal viewers tagged "sandbox", end-of-session releases reach open streams before "end",
+// and the re-frozen stats snapshot.
+func TestUIReviewLiveRegressions(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	h := newHarness(t)
+	env := h.env
+	h.stock.add("A4", "DT-SHWL-001", "Kashmiri Shawl", 2800, 9)
+	h.stock.add("A2", "DT-HOOD-001", "Fleece Hoodie", 1850, 9)
+	sess := h.createLive(t, map[string]any{"title": "Winter live", "featured": []map[string]any{{"code": "A4"}, {"code": "A2"}}})
+
+	// list carries featured products like GET /sessions/{id}
+	list := testkit.JSON[struct {
+		Data []live.Session `json:"data"`
+	}](t, h.do(t, "GET", "/sessions", nil))
+	if len(list.Data) != 1 || len(list.Data[0].Featured) != 2 {
+		t.Fatalf("list featured = %+v", list.Data)
+	}
+
+	// settings: readable by viewers, secrets masked
+	if _, err := env.Deps.Settings.Set(context.Background(), &env.Tenant, live.ModuleID, map[string]any{"meta_app_secret": "s3cret"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.do(t, "GET", "/settings", nil, env.Token(t, "viewer"))
+	testkit.Status(t, rec, 200)
+	if body := rec.Body.String(); strings.Contains(body, "s3cret") || !strings.Contains(body, `"meta_app_secret_set":true`) ||
+		!strings.Contains(body, `"reply_templates"`) || !strings.Contains(body, `"code_pattern"`) {
+		t.Fatalf("settings view %s", body)
+	}
+
+	// rehearsal viewers are tagged sandbox in crm
+	a := h.comment(t, sess.ID, "r1", "A4")
+	b := h.comment(t, sess.ID, "r2", "A2")
+	if a.Claim == nil || b.Claim == nil {
+		t.Fatalf("claims %+v %+v", a, b)
+	}
+	if tags := h.crm.tagsOf("r1"); !slices.Contains(tags, live.SandboxContactTag) {
+		t.Fatalf("simulated viewer tags %v", tags)
+	}
+
+	// an open stream sees the end-of-session releases before "end", and the snapshot carries the effective TTL
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	req := httptest.NewRequest("GET", "/v1/live/sessions/"+sess.ID.String()+"/stream", nil).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer "+h.owner)
+	sw := &syncRecorder{ResponseRecorder: httptest.NewRecorder()}
+	done := make(chan struct{})
+	go func() { env.Handler.ServeHTTP(sw, req); close(done) }()
+	time.Sleep(300 * time.Millisecond)
+	if !strings.Contains(sw.String(), `"effective_lock_ttl_minutes":15`) {
+		t.Fatalf("snapshot without effective ttl:\n%s", sw.String())
+	}
+	rec = h.do(t, "POST", "/sessions/"+sess.ID.String()+"/end", map[string]any{"release_locked": true})
+	testkit.Status(t, rec, 200)
+	if er := testkit.JSON[live.EndResult](t, rec); len(er.Released) != 2 {
+		t.Fatalf("released %+v", er.Released)
+	}
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatalf("stream did not end:\n%s", sw.String())
+	}
+	streamed := sw.String()
+	endAt := strings.Index(streamed, "event: end")
+	if endAt < 0 || strings.Count(streamed[:endAt], `"status":"released"`) < 2 {
+		t.Fatalf("releases missing before end:\n%s", streamed)
+	}
+	got := testkit.JSON[live.Session](t, h.do(t, "GET", "/sessions/"+sess.ID.String(), nil))
+	if fmt.Sprint(got.Stats["locked"]) != "0" || fmt.Sprint(got.Stats["released"]) != "2" {
+		t.Fatalf("frozen stats not refreshed: %+v", got.Stats)
+	}
+}
+
+// Regression (UI review 2026-12-01): the server's WriteTimeout cut every stream after a minute; each SSE
+// write now extends the connection's write deadline.
+func TestStreamOutlivesServerWriteTimeout(t *testing.T) {
+	if testing.Short() {
+		t.Skip("integration")
+	}
+	h := newHarness(t)
+	h.stock.add("A4", "DT-SHWL-001", "Kashmiri Shawl", 2800, 9)
+	sess := h.createLive(t, map[string]any{"title": "Long live", "featured": []map[string]any{{"code": "A4"}}})
+	srv := httptest.NewUnstartedServer(h.env.Handler)
+	srv.Config.WriteTimeout = 700 * time.Millisecond
+	srv.Start()
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+"/v1/live/sessions/"+sess.ID.String()+"/stream", nil)
+	req.Header.Set("Authorization", "Bearer "+h.owner)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	got := make(chan string, 1)
+	go func() {
+		var sb strings.Builder
+		buf := make([]byte, 4096)
+		for {
+			n, err := res.Body.Read(buf)
+			sb.Write(buf[:n])
+			if strings.Contains(sb.String(), `"author_external_id":"late"`) || err != nil {
+				got <- sb.String()
+				return
+			}
+		}
+	}()
+	time.Sleep(1500 * time.Millisecond) // past the server's WriteTimeout
+	h.comment(t, sess.ID, "late", "A4")
+	select {
+	case body := <-got:
+		if !strings.Contains(body, `"author_external_id":"late"`) {
+			t.Fatalf("stream cut before the late comment:\n%s", body)
+		}
+	case <-ctx.Done():
+		t.Fatal("no late comment on the stream")
+	}
 }

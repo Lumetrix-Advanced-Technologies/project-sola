@@ -495,6 +495,13 @@ func (s *service) upsertViewer(ctx context.Context, tenantID uuid.UUID, platform
 		s.d.Log.Warn("live: contact upsert failed", "tenant_id", tenantID, "comment_id", c.ID, "code", apperr.From(err).Code)
 		return nil, false
 	}
+	if c.Source == SourceSimulated {
+		// rehearsal viewers are real crm contacts (claims need one for the checkout link) but carry the
+		// "sandbox" tag, the same marker closer's "Try the agent" contacts get, so crm lists can tell them apart
+		if _, terr := crm.TagContact(ctx, tenantID, ct.ID, []string{SandboxContactTag}, nil); terr != nil {
+			s.d.Log.Warn("live: sandbox tag failed", "tenant_id", tenantID, "contact_id", ct.ID, "code", apperr.From(terr).Code)
+		}
+	}
 	id := ct.ID
 	return &id, ct.Blocked
 }

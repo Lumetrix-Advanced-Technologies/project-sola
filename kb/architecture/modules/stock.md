@@ -325,10 +325,25 @@ limits; long transactions on hot rows are avoided by locking only the needed qua
 | books keys COGS reversal per order (`order:<id>:cogs_return`): a second partial customer return of the same order is restocked but its cost reversal is skipped by books | P&L overstates COGS on multi-RMA orders | books | review 2026-11-21 |
 | `stock.season.starting` and the additive `stock.move.completed` fields (`operation_ids`, `warehouse_ids`, `direction`, signed adjustment lines) are not yet in event-catalog §3.4 | KB drift | Architecture (consolidation) | review 2026-11-21 |
 | HNSW index on `stock.product_embeddings` not created (exact scan) | slower vector search beyond ~10k templates/tenant | stock + Platform | D-066 |
-| Killed-module ports still accept mutations | sales can reserve while stock is killed | Platform | D-064 |
+| ~~Killed-module ports still accept mutations~~ **Resolved 2026-12-01** (D-064: Reserve / Release / Commit refuse with `module_killed`) | sales can reserve while stock is killed | Platform | D-064 |
 | Serials: "one unit, never received twice" is checked before the quant locks, so two CONCURRENT receipts of the same new serial can both pass | duplicate serial under a race (flag `stock.lots_serials` is off by default) | stock | review 2026-11-21 (pass 2) |
 | Two concurrent reorder runs triggering different rules of the same vendor can each open a draft reorder PO (rules are claimed per rule, the PO per vendor is not locked) | two drafts to merge by hand | stock | review 2026-11-21 (pass 2) |
 | Re-parenting a category changes which category-scoped price events apply but publishes no `stock.price_rule.changed` | closer quote caches stale until expiry | stock | review 2026-11-21 (pass 2) |
+
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **`GET /v1/stock/low-stock[?warehouse_id=]`** (stock.read): stockable products below their reorder point —
+  forecast < `min_qty` for products with a rule, available < `low_stock_threshold` otherwise — with on hand,
+  reserved, available, incoming, threshold, source, suggested quantity and the tenant's `low_stock_threshold`.
+  Read-only (`POST /reorder-rules/run` is the action that raises events and POs).
+- **`ReorderResult.checked`** counts product × warehouse stock levels evaluated, not rules (documented in Go and
+  the SDK).
+- **Quote `valid_until`** of a product hidden off-season skips store-wide events (they never un-hide it) and points
+  at the next boundary that matters (a targeted event or the season start).
+- **Demo seed** no longer stores `/demo/stock/<sku>.jpg` images (nothing serves them); fresh seeds have no images
+  and the apps show their monograms.
+- **D-064**: `Inventory.Reserve`, `Release` and `Commit` refuse with `module_killed` while stock is killed (row
+  below resolved); `Available`, `GetReservation` and the Catalog keep working.
 
 ## 13. Change history
 
@@ -337,3 +352,4 @@ limits; long transactions on hot rows are avoided by locking only the needed qua
 | 2026-11-19 | v0.1.0: catalog, pricing, double-entry inventory, reservations, purchasing, search, seeder | — |
 | 2026-11-21 | Adversarial review, pass 2: template type/tracking guard covers variants; bulk import updates go through the same update path (guard, propagation, season events); `decodeOptional` for optional bodies (chunked partial PO receipts were booked in full); draft reorder POs keyed by vendor name when there is no crm contact (and by currency); serial numbers single-unit on PO receipts and never received twice; Bangla digits in live codes; character-based limits with field errors (price event `name_bn`, PO vendor/note on create and edit, reorder rule vendor, operation note); seeder opening stock resumes per warehouse; cached time-zone lookups | — |
 | 2026-11-21 | Adversarial review: product lock `FOR NO KEY UPDATE`; same-ref concurrent Reserve replays; nil-warehouse lines fall back beyond the default warehouse; single-pass quant locking (operations, release); one valued move per multi-warehouse commit/return; signed per-direction adjustment events; rune-safe reason truncation and the courier `reason`; reorder claim pattern; `sales.return.received` restock consumer + setting `restock_customer_returns`; single-currency operations; RLS test over every table; tick retries no longer fork the per-tenant chain; variant season changes announced; manual reservations cannot use `order:`/`live:` refs | — |
+| 2026-12-01 | UI review: low-stock endpoint, valid_until for hidden products, seed images removed, D-064 | §12.1 |

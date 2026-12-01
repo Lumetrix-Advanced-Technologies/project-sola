@@ -455,3 +455,43 @@ func TestDefaultTTLAndLotsFlag(t *testing.T) {
 		t.Fatalf("reservation lines carry the lot: %+v", res.Data)
 	}
 }
+
+// D-064 (platform, 2026-12-01): a killed stock refuses mutating Inventory port
+// calls with 503 module_killed (sales, live call them in-process); reads keep
+// working, and the release of the switch restores writes.
+func TestKilledStockRefusesInventoryMutations(t *testing.T) {
+	h := newHarness(t)
+	shirt := h.product(t, "KS-1", 650, nil)
+	h.receive(t, shirt.ID, 5, 30000, nil)
+	inv := h.inventory(t)
+	tid := h.env.Tenant
+	if _, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:k1", Lines: []contracts.ReserveLine{{ProductID: shirt.ID, Qty: q(1)}}}); err != nil {
+		t.Fatal(err)
+	}
+	ten := h.env.Deps.Platform.Tenancy
+	if _, err := ten.Kill(ctx, stock.ModuleID, &tid, "runaway reservations", "test"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:k2", Lines: []contracts.ReserveLine{{ProductID: shirt.ID, Qty: q(1)}}})
+	if !apperr.HasCode(err, "module_killed") {
+		t.Fatalf("reserve while killed: %v", err)
+	}
+	if err := inv.Release(ctx, tid, "order:k1"); !apperr.HasCode(err, "module_killed") {
+		t.Fatalf("release while killed: %v", err)
+	}
+	if err := inv.Commit(ctx, tid, "order:k1"); !apperr.HasCode(err, "module_killed") {
+		t.Fatalf("commit while killed: %v", err)
+	}
+	if a, err := inv.Available(ctx, tid, shirt.ID, nil); err != nil || a != q(4) {
+		t.Fatalf("available while killed = %s %v", a, err)
+	}
+	if _, err := inv.GetReservation(ctx, tid, "order:k1"); err != nil {
+		t.Fatalf("read while killed: %v", err)
+	}
+	if _, err := ten.Revive(ctx, stock.ModuleID, &tid); err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Release(ctx, tid, "order:k1"); err != nil {
+		t.Fatalf("release after the switch: %v", err)
+	}
+}

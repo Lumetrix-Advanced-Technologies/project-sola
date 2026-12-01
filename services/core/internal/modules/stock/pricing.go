@@ -246,13 +246,17 @@ func computeQuote(p pricingProduct, events []PriceEvent, at time.Time, loc *time
 		q.PreOrder = false
 		q.Detail = "archived"
 	}
-	q.ValidUntil = validUntil(p, events, at, loc, applied)
+	q.ValidUntil = validUntil(p, events, at, loc, applied, st.Hidden)
 	return q
 }
 
 // validUntil is the earliest instant after `at` when the quote may change: the applied event ends,
 // another matching event starts, or the season flips.
-func validUntil(p pricingProduct, events []PriceEvent, at time.Time, loc *time.Location, applied *PriceEvent) *time.Time {
+//
+// While the product is hidden off-season, store-wide events cannot change the quote (they never un-hide a
+// product), so their boundaries are skipped (UI review 2026-12-01: valid_until pointed at a store-wide sale
+// that changes nothing for a hidden product); the season flip still bounds the quote.
+func validUntil(p pricingProduct, events []PriceEvent, at time.Time, loc *time.Location, applied *PriceEvent, hidden bool) *time.Time {
 	var out time.Time
 	consider := func(t time.Time) {
 		if t.After(at) && (out.IsZero() || t.Before(out)) {
@@ -263,7 +267,7 @@ func validUntil(p pricingProduct, events []PriceEvent, at time.Time, loc *time.L
 		consider(applied.EndsAt)
 	}
 	for _, e := range events {
-		if e.ArchivedAt != nil || eventSpecificity(e, p) == 0 {
+		if e.ArchivedAt != nil || eventSpecificity(e, p) == 0 || (hidden && e.Scope == ScopeAll) {
 			continue
 		}
 		if e.StartsAt.After(at) {

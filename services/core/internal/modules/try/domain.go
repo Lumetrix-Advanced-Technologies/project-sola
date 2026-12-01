@@ -483,6 +483,9 @@ type ShareLink struct {
 	// URL and Token are the bearer secret: only returned to callers holding try.link.manage.
 	URL   string `json:"url,omitempty"`
 	Token string `json:"token,omitempty"`
+	// Reused is set on POST /share-links when an identical live link was returned instead of a new one (the
+	// status is 200 instead of 201; the SDK hides the status, so the body says it too).
+	Reused *bool `json:"reused,omitempty"`
 
 	TokenHash string `json:"-"`
 }

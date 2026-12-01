@@ -275,3 +275,26 @@ func TestFormatMonths(t *testing.T) {
 		t.Errorf("formatBPS = %q", got)
 	}
 }
+
+// Regression (UI review 2026-12-01): a hidden off-season product's quote stays put through store-wide events
+// (they never un-hide it), so valid_until points at the next boundary that matters: a targeted event or
+// the season flip.
+func TestValidUntilOfAHiddenProductSkipsStoreWideEvents(t *testing.T) {
+	p := winter(contracts.OffSeasonHide) // in season Nov–Feb
+	at := dhaka(2027, 4, 1, 9)
+	boishakh := ev("boishakh", ScopeAll, nil, 0, dhaka(2027, 4, 8, 0), dhaka(2027, 4, 20, 0), 1000)
+	q := computeQuote(p, []PriceEvent{boishakh}, at, clock.Dhaka, 100)
+	if q.Available || q.ValidUntil == nil || !q.ValidUntil.Equal(dhaka(2027, 11, 1, 0).UTC()) {
+		t.Fatalf("hidden product: available=%v valid_until=%v, want the season start", q.Available, q.ValidUntil)
+	}
+	targeted := ev("shawl_drop", ScopeProduct, &pid, 0, dhaka(2027, 5, 1, 0), dhaka(2027, 5, 3, 0), 1000)
+	q = computeQuote(p, []PriceEvent{boishakh, targeted}, at, clock.Dhaka, 100)
+	if q.ValidUntil == nil || !q.ValidUntil.Equal(dhaka(2027, 5, 1, 0).UTC()) {
+		t.Fatalf("targeted event ignored: valid_until=%v", q.ValidUntil)
+	}
+	// a shown (priced) off-season product still changes with the store-wide sale
+	q = computeQuote(winter(contracts.OffSeasonPrice), []PriceEvent{boishakh}, at, clock.Dhaka, 100)
+	if q.ValidUntil == nil || !q.ValidUntil.Equal(dhaka(2027, 4, 8, 0).UTC()) {
+		t.Fatalf("priced off-season product: valid_until=%v", q.ValidUntil)
+	}
+}

@@ -116,6 +116,10 @@ func TestSeedIsIdempotentAndCoherent(t *testing.T) {
 		if c.Status != shield.CallNoAnswer || c.StartedAt == nil || !c.StartedAt.Before(ar.Advances[0].CreatedAt) {
 			t.Fatalf("escalated seed call %d: %s at %v (advance requested %v)", c.Attempt, c.Status, c.StartedAt, ar.Advances[0].CreatedAt)
 		}
+		// UI review 2026-12-01: calls fall between the assessment and the escalation, with a real Bengali script
+		if c.StartedAt.Before(ar.Assessment.CreatedAt) || strings.Contains(string(c.Script), "demo call") || !strings.Contains(string(c.Script), "নিশ্চিত") {
+			t.Fatalf("escalated seed call %d: at %v (assessed %v), script %s", c.Attempt, c.StartedAt, ar.Assessment.CreatedAt, c.Script)
+		}
 	}
 	// the auto-approvable voice_confirming order carries a merchant override with a real reason
 	if vc.Assessment.OverrideDecision == nil || *vc.Assessment.OverrideDecision != string(contracts.DecisionVoiceConfirm) ||

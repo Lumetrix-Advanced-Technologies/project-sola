@@ -1,0 +1,221 @@
+import type { District, PaymentMethod, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@sola/sdk/modules/checkout'
+
+/**
+ * The checkout form as plain data: what the customer has typed and chosen, how it is checked before it goes to
+ * the server, and how the server's answers map back onto fields. No React here, so it is unit tested directly.
+ * The server re-checks everything (rules, prices, stock); the client checks only to answer instantly.
+ */
+
+export interface LineState {
+  /** The product id of the line on the link. */
+  key: string
+  qty: number
+  removed: boolean
+  /** Chosen variant product id for a template line (`variant_required`). */
+  variantId: string
+}
+
+/** `saved`: keep the address the shop has on file (send no line1 / district). */
+export type AddressMode = 'saved' | 'new'
+
+export interface FormState {
+  lines: LineState[]
+  name: string
+  phone: string
+  addressMode: AddressMode
+  /** District id ("cox-s-bazar"). */
+  district: string
+  area: string
+  line1: string
+  note: string
+  payment: PaymentMethod
+  /** The applied voucher code ('' = none). */
+  voucher: string
+}
+
+export type FieldKey = 'name' | 'phone' | 'line1' | 'district' | 'area' | 'payment' | 'voucher' | 'lines' | `variant:${string}`
+
+export interface FieldIssue {
+  /** Stable kind used to pick bilingual copy ('required', 'invalid', a server code…). */
+  kind: string
+  /** The server's message, the fallback when there is no copy for the kind. */
+  message?: string
+}
+
+export type FormErrors = Partial<Record<FieldKey, FieldIssue>>
+
+/** Order in which errors are announced and focused. */
+export const FIELD_ORDER: FieldKey[] = ['lines', 'name', 'phone', 'district', 'area', 'line1', 'payment', 'voucher']
+
+// ── parsing ─────────────────────────────────────────────────────────────────────────────────
+
+/** Quantities travel as decimal strings ("2"); the page edits whole units. */
+export function toQty(v: string | number | undefined): number {
+  const n = typeof v === 'number' ? v : Number.parseFloat(v ?? '')
+  return Number.isFinite(n) && n > 0 ? n : 1
+}
+
+export function clampQty(qty: number, max: number): number {
+  const hi = Number.isFinite(max) && max >= 1 ? Math.floor(max) : 1
+  return Math.max(1, Math.min(hi, Math.round(qty)))
+}
+
+const BN_DIGIT = /[০-৯]/g
+
+/** Normalise a Bangladeshi mobile number to 01XXXXXXXXX, or null if it is not one (accepts +880, spaces, dashes, Bengali digits). */
+export function normalizeBdMobile(raw: string): string | null {
+  const ascii = raw.replace(BN_DIGIT, (c) => String(c.charCodeAt(0) - 0x09e6)).replace(/[\s().-]/g, '')
+  const m = /^(?:\+?880|0)?(1[3-9]\d{8})$/.exec(ascii)
+  return m ? `0${m[1]}` : null
+}
+
+/** A district id from an id or a name in English or Bengali ('' when unknown). */
+export function districtIdFor(nameOrId: string | undefined, districts: District[] | undefined): string {
+  const v = (nameOrId ?? '').trim().toLowerCase()
+  if (!v || !districts) return ''
+  const d = districts.find((x) => x.id === v || x.name.toLowerCase() === v || x.name_bn === nameOrId?.trim())
+  return d?.id ?? ''
+}
+
+// ── state ───────────────────────────────────────────────────────────────────────────────────
+
+export function initialState(link: PublicLink): FormState {
+  const pre = link.prefill
+  const district = districtIdFor(pre?.address?.district, link.districts)
+  return {
+    lines: (link.lines ?? []).map((l) => ({ key: l.product_id, qty: toQty(l.qty), removed: false, variantId: '' })),
+    name: pre?.name ?? '',
+    phone: '',
+    addressMode: pre?.has_address ? 'saved' : 'new',
+    district,
+    area: pre?.has_address ? (pre.address?.area ?? '') : '',
+    line1: '',
+    note: '',
+    payment: link.payment?.default ?? 'cod',
+    voucher: '',
+  }
+}
+
+/** Lines can be edited (quantity, removal) only when the link allows it. */
+export function canEditLines(link: PublicLink): boolean {
+  return Boolean(link.rules?.allow_qty_edit) && (link.lines ?? []).some((l) => l.editable)
+}
+
+/** The district the delivery is priced for: the saved one, or the one picked. */
+export function effectiveDistrict(s: FormState, link: PublicLink): string {
+  if (s.addressMode === 'saved') return districtIdFor(link.prefill?.address?.district, link.districts) || (link.prefill?.address?.district ?? '')
+  return s.district
+}
+
+// ── requests ────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Lines to send, or undefined to order the cart exactly as the link offers it. Lines are sent when the customer
+ * may change them (or must pick a variant); each carries the price they were shown, so a changed price answers
+ * 422 `price_changed` instead of surprising them.
+ */
+export function requestLines(s: FormState, link: PublicLink): RequestLine[] | undefined {
+  const lines = link.lines ?? []
+  const needsVariant = lines.some((l) => l.variant_required)
+  if (!canEditLines(link) && !needsVariant) return undefined
+  const out: RequestLine[] = []
+  for (const ls of s.lines) {
+    if (ls.removed) continue
+    const l = lines.find((x) => x.product_id === ls.key)
+    if (!l) continue
+    const chosen = l.variant_required ? ls.variantId : ''
+    out.push({
+      product_id: chosen || l.product_id,
+      qty: canEditLines(link) && l.editable ? String(ls.qty) : l.qty,
+      ...(chosen ? {} : { expected_unit_price_minor: l.unit_price_minor }),
+    })
+  }
+  return out
+}
+
+export function quoteRequest(s: FormState, link: PublicLink): QuoteRequest {
+  const district = effectiveDistrict(s, link)
+  return {
+    lines: requestLines(s, link),
+    address: district ? { district } : undefined,
+    payment_method: link.payment ? s.payment : undefined,
+    voucher_code: s.voucher || undefined,
+  }
+}
+
+export function submitRequest(s: FormState, link: PublicLink): SubmitRequest {
+  const area = s.area.trim()
+  let address: SubmitRequest['address']
+  if (s.addressMode === 'new') address = { line1: s.line1.trim(), area: area || undefined, district: s.district }
+  else if (area && area !== (link.prefill?.address?.area ?? '')) address = { area }
+  const phone = s.phone.trim()
+  return {
+    name: s.name.trim() || undefined,
+    phone: phone ? (normalizeBdMobile(phone) ?? phone) : undefined,
+    address,
+    lines: requestLines(s, link),
+    payment_method: link.payment ? s.payment : undefined,
+    voucher_code: s.voucher || undefined,
+    note: s.note.trim() || undefined,
+  }
+}
+
+// ── validation ──────────────────────────────────────────────────────────────────────────────
+
+export function validate(s: FormState, link: PublicLink): FormErrors {
+  const e: FormErrors = {}
+  const rules = link.rules
+  const pre = link.prefill
+  if (s.name.trim().length < (rules?.min_name_length || 2)) e.name = { kind: 'required' }
+  const phone = s.phone.trim()
+  if (phone) {
+    if (!normalizeBdMobile(phone)) e.phone = { kind: 'invalid' }
+  } else if (!pre?.has_phone) e.phone = { kind: 'required' }
+  const needArea = Boolean(rules?.require_address_area)
+  if (s.addressMode === 'new') {
+    if (s.line1.trim().length < (rules?.min_address_length || 5)) e.line1 = { kind: 'required' }
+    if (!s.district) e.district = { kind: 'required' }
+    if (needArea && !s.area.trim()) e.area = { kind: 'required' }
+  } else if (needArea && !s.area.trim() && !pre?.address?.area) e.area = { kind: 'required' }
+  for (const ls of s.lines) {
+    const l = link.lines?.find((x) => x.product_id === ls.key)
+    if (!ls.removed && l?.variant_required && !ls.variantId) e[`variant:${ls.key}`] = { kind: 'required' }
+  }
+  if (s.lines.length && s.lines.every((l) => l.removed)) e.lines = { kind: 'required' }
+  return e
+}
+
+// ── server answers ──────────────────────────────────────────────────────────────────────────
+
+/** Voucher problems the quote / submit can answer with (422). */
+export function isVoucherProblem(code: string): boolean {
+  return code.startsWith('voucher_') || code === 'vouchers_disabled' || code === 'vouchers_unavailable'
+}
+
+/** Items total and count the page shows while the server quote is on its way. */
+export function localItems(s: FormState, link: PublicLink): { itemsMinor: number; itemCount: number } {
+  let itemsMinor = 0
+  let itemCount = 0
+  for (const ls of s.lines) {
+    if (ls.removed) continue
+    const l = link.lines?.find((x) => x.product_id === ls.key)
+    if (!l) continue
+    itemsMinor += Math.round(l.unit_price_minor * ls.qty)
+    itemCount += ls.qty
+  }
+  return { itemsMinor, itemCount }
+}
+
+/** Delivery for a district from the zone prices on the page (Dhaka district = inside Dhaka). */
+export function localDelivery(link: PublicLink, districtId: string): number | null {
+  if (!districtId || !link.delivery) return null
+  return districtId === 'dhaka' ? link.delivery.inside_dhaka_minor : link.delivery.outside_dhaka_minor
+}
+
+/** Group a voucher code for display the way play shows it ("K7M2-9QXT"). */
+export function groupCode(code: string): string {
+  return code
+    .replace(/[^A-Za-z0-9]/g, '')
+    .toUpperCase()
+    .replace(/(.{4})(?=.)/g, '$1-')
+}

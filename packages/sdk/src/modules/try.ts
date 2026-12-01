@@ -188,6 +188,8 @@ export interface ShareLink {
   url?: string
   /** The bearer secret inside `url`. Same visibility. */
   token?: string
+  /** Only on create: true when an identical live link was returned instead of a new one (HTTP 200 instead of 201). */
+  reused?: boolean
 }
 
 export interface CreateShareLinkInput {

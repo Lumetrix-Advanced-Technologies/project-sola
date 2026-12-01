@@ -23,7 +23,7 @@ it; shield serves the payment step), accounting (books consumes shield's money e
 | ID / Product / Name | `shield` / `shield` / `sola shield` |
 | Colour | `#2563EB` |
 | DependsOn | `sales` (orders to verify and move), `crm` (contacts for reports / seed). closer (`Messenger`) and checkout (`Links`) are resolved lazily — shield works without them. |
-| Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via `shield.dispatch.*`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
+| Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via the `shield.dispatch.*` grant, which expands to `shield.dispatch.manage`; `/v1/identity/me` lists it with the viewer's `shield.read`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
 | Settings | All SRS-2 keys of fraud-scoring §4 with their binding defaults, plus operational keys (§8). |
 | Flags | `shield.voice_enabled` (on), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads) |
 | Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous) (global) |
@@ -314,6 +314,28 @@ refunded the order's `due` — and a parcel booked meanwhile — is lowered by t
 | `shield.recompute_local_outcomes` (fraud-scoring §13) needs an orders listing port | backfill covers network only | sales / shield | report |
 | Calibration job and `shield.calibration.snapshot_computed` | not implemented in 0.2.0 | shield | next |
 
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **Prepayment.** Setting `collect_prepayment` (default on): an order whose `payment_method` is `prepaid` (the
+  customer chose bKash / Nagad) with money due is asked for the full due amount through the advance flow (attempt
+  mode `prepayment`, migration 0005) whatever the risk score; off, such orders are scored like COD.
+- **Merchant wording.** Order-history reasons read "risk 70" (plus "new-customer policy", "reported by other shops",
+  "fully prepaid" when a rule decided) instead of the internal basis code. Assessments carry `summary`: the delivery
+  history behind the score ("24 refused or returned out of 30 parcels …; estimated refusal risk 70%") and the
+  adjustments, since SRS-2 `reasons` list adjustments only and are empty for a history-driven decision.
+- **`POST /simulate`** validates `evidence` (counts ≥ 0, `q` in [0, 1]) and names settings errors with their
+  request path (`settings.low_threshold`).
+- **`GET /verifications`** answers `total`: the exact count of the state filter (e.g. `?state=manual_review`).
+- **Cancelling a booking** before pickup: sales clears the dead parcel's tracking from the order (it stays
+  `dispatched` under `dispatch_on = booking`, awaiting re-booking).
+- **Demo seed.** Escalated orders place their unanswered calls between the assessment and the escalation (the
+  order's `updated_at`), and seeded calls carry a Bengali script instead of a placeholder (fresh seeds).
+- **Roles (§2).** `shield.dispatch.*` for the warehouse role expands to `shield.dispatch.manage`; with the viewer's
+  `shield.read`, `/v1/identity/me` lists exactly those two.
+- **Wallet simulator.** Outcomes follow the payer phone's last digit (0–6 completed, 7 failed, 8 cancelled,
+  9 expired); demo customers whose numbers end in 7–9 exercise the failure paths on purpose.
+- **D-064**: `Risk.Assess` refuses with `module_killed` while shield is killed.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -322,3 +344,4 @@ refunded the order's `due` — and a parcel booked meanwhile — is lowered by t
 | 2026-11-21 | Demo seed: voice-exhaustion escalation story for `advance_required` orders, realistic override reasons | — |
 | 2026-11-22 | Independent review R1–R9 (retry/in-flight call races, refund claim, wallet switching, open redirect, webhook tenant routing, refunded advance COD, SQL privacy floor, RLS catalogue test); migration 0003 | §11.1 |
 | 2026-11-27 | Independent review R10–R18 (simulate give-to-get, operator-only provider URLs, report expiry, tenant-local date filters, reinstated late advance, late reminder, short-secret masking, provider token cache keys, voice override); migration 0004; version 0.2.1 | §11.1 |
+| 2026-12-01 | UI review: prepayment collection, merchant wording + assessment summary, simulate validation, verification totals, seed call timing/scripts; migration 0005 | §12.1 |

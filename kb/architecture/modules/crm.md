@@ -279,8 +279,23 @@ Coordination keys for other seeders (`seed.go`):
 | `pepper_version` is a constant 1 (config has no pepper version yet) | rotation needs a config field | platform | platform request |
 | `identity.tenant.created` is consumed but missing from catalog §3.2 (identity publishes it) | doc gap only | identity / architecture | crm report |
 | Assessment payload has no `contact_id` in catalog v1; crm accepts it as an optional additive field | faster mapping when shield adds it | shield | crm report |
-| Contacts port does not refuse mutations while crm is killed | D-064 open question | platform | D-064 |
+| ~~Contacts port does not refuse mutations while crm is killed~~ **Resolved 2026-12-01** (D-064, §12.1) | D-064 open question | platform | D-064 |
 | Segment member counts are computed live (no materialisation) | fine to ~10⁵ contacts per tenant | crm | — |
+
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **Returns.** crm consumes `sales.return.*` (`crm__return_activity`): a timeline row per state; a refunded return
+  subtracts its refund from the contact's lifetime value (`crm.order_refunds`, one row per return id, migration 0003;
+  `ltv_minor` = Σ delivered totals − refunds of those orders).
+- **Stale order projection** was a sales bug (live transitions of seeded orders were not evented); fixed in sales.
+- **Timeline wording.** `contact.created` titles say "Contact created from a Messenger chat" / "at checkout" /
+  "Contact added by your team" (the source enum stays in `data`).
+- **Optional Contacts capabilities** (not in `contracts.Contacts`; consumers probe by type assertion):
+  `SegmentMembers(ctx, tenant, segment, limit) ([]uuid.UUID, error)` (closer segment broadcasts) and
+  `InSegment(ctx, tenant, contact, segment) (bool, error)` (play `eligibility.segment_id`). Both honour the
+  `crm.segments` flag and the live rules.
+- **D-064.** `UpsertByPhone`, `UpsertByChannelIdentity` and `TagContact` refuse with `module_killed` while crm is
+  killed (row below resolved); reads keep working.
 
 ## 13. Change history
 
@@ -288,3 +303,4 @@ Coordination keys for other seeders (`seed.go`):
 |---|---|---|
 | 2026-11-18 | Module implemented: contacts, identities, dedupe/merge/erasure, order-fact stats, timeline, pipelines/deals/kanban, activities/tasks, stale-deal automation, segments, seeder | — |
 | 2026-11-19 | Fix: explicit `user_id: null` keeps a task unassigned; erased contacts are never re-linked by `phone_hmac`; module doc and TS client | — |
+| 2026-12-01 | UI review: returns on timeline and LTV, segment capabilities on the port, timeline wording, D-064 | §12.1 |

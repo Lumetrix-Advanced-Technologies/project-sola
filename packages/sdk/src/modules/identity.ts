@@ -1,26 +1,37 @@
 /**
- * identity — tenants, users, roles, API keys, companies (contract §1, §10).
+ * identity — tenants, users, roles, API keys, the workspace company (contract §1, §10).
  *
- * TODO(identity): services/core/internal/modules/identity does not exist yet. Paths and shapes below
- * follow the contract: public endpoints at /public/v1/identity/* (no auth), the rest at /v1/identity/*
- * (tenant from the credential, never from the URL). Reconcile once the module lands; keep function
- * names stable — apps call these, not raw paths.
+ * Paths and shapes match services/core/internal/modules/identity (http.go, domain.go, service.go):
+ * public endpoints at /public/v1/identity/auth/* (no auth), the rest at /v1/identity/* (tenant from the
+ * credential, never from the URL). Keep function names stable — apps call these, not raw paths.
  */
 import type { RequestOptions, SolaClient } from '../client'
-import type { ID, List, Role, Timestamp } from '../types'
+import type { ID, List, Page, Role, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 
+/** A signed-in user (login / signup / switch-tenant `user`, GET /me `user`). */
 export interface User {
   id: ID
   email: string
   name: string
-  phone?: string | null
-  status: 'active' | 'invited' | 'disabled'
-  roles: Role[]
-  platform_admin?: boolean
-  last_login_at?: Timestamp | null
+  is_platform_admin: boolean
   created_at: Timestamp
+  last_login_at: Timestamp | null
+}
+
+/** A workspace member (GET /v1/identity/users, PATCH /v1/identity/users/{id}). */
+export interface Member {
+  /** Same value as `user_id` (added 2026-12-01 so members look like every other resource). */
+  id: ID
+  user_id: ID
+  email: string
+  name: string
+  roles: Role[]
+  created_at: Timestamp
+  last_login_at: Timestamp | null
+  /** Set when the member is disabled in this workspace. */
+  disabled_at: Timestamp | null
 }
 
 /** A workspace the user belongs to (for the tenant switcher). */
@@ -29,70 +40,107 @@ export interface TenantMembership {
   slug: string
   name: string
   roles: Role[]
-  status?: 'active' | 'suspended' | (string & {})
 }
 
+/** The current workspace in GET /me. */
 export interface Tenant {
   id: ID
   slug: string
   name: string
-  status: string
   country: string
   currency: string
   timezone: string
   locale: string
-  plan: string
-  metadata?: Record<string, unknown>
-  created_at: Timestamp
-  updated_at: Timestamp
+  /** Not returned by GET /me today (ops owns plans); kept optional for older callers. */
+  plan?: string
+  status?: string
 }
 
-/** Returned by login, signup and switch-tenant. Store `token` with AuthStore.setToken. */
+/** A module as the console sees it: enabled for this workspace (and not killed). */
+export interface MeModule {
+  id: string
+  product: string
+  name: string
+  color: string
+  tier: string
+  enabled: boolean
+}
+
+/** Returned by login, signup and switch-tenant (identity `Session`). Store `access_token` with AuthStore.setToken. */
 export interface AuthResult {
-  token: string
+  access_token: string
+  token_type: 'Bearer'
   expires_at: Timestamp
   user: User
   /** The tenant the token is scoped to (null for platform-only admins). */
   tenant: TenantMembership | null
+  /** Roles in `tenant`. */
+  roles: Role[]
   tenants: TenantMembership[]
+  /**
+   * @deprecated alias of `access_token`, filled in by the SDK (the server never sends it). Older console
+   * code reads `token`; new code should read `access_token`.
+   */
+  token: string
 }
 
 export interface Me {
+  /** The signed-in user. The server sends null only for API-key credentials (never a console session). */
   user: User
+  /** Set when the credential is an API key. */
+  api_key: ApiKey | null
   tenant: Tenant | null
   tenants: TenantMembership[]
   roles: Role[]
   permissions: string[]
   platform_admin: boolean
+  /** Every registered module with its enablement for this workspace (empty without a workspace). */
+  modules: MeModule[]
 }
 
 export interface LoginInput {
   email: string
   password: string
-  /** Pick a workspace at sign-in (otherwise the server uses the last one). */
+  /** Pick a workspace at sign-in (otherwise the server uses the first usable membership). */
   tenant_slug?: string
 }
 
+/** POST /public/v1/identity/auth/signup (403 signup_disabled unless identity's allow_self_signup is on). */
 export interface SignupInput {
+  /** The business / workspace name. */
+  tenant_name: string
+  /** Workspace slug (lowercase, URL-safe). */
+  slug: string
   email: string
   password: string
+  /** The owner's display name. */
   name: string
-  business_name: string
-  phone?: string
-  /** ISO country; BD by default. */
-  country?: string
+}
+
+export interface SwitchTenantInput {
+  tenant_id?: ID
+  tenant_slug?: string
 }
 
 export interface InviteUserInput {
   email: string
   name: string
   roles: Role[]
+  /** Optional; a temporary password is generated (and returned once) otherwise. */
+  password?: string
+}
+
+export interface InviteResult {
+  member: Member
+  /** false when the e-mail already had an account and was only added to this workspace. */
+  created: boolean
+  /** Returned ONCE when the account was created without a password (no e-mail delivery yet). */
+  temporary_password?: string
 }
 
 export interface UpdateUserInput {
-  name?: string
   roles?: Role[]
-  status?: 'active' | 'disabled'
+  disabled?: boolean
 }
 
 export interface ApiKey {
@@ -101,13 +149,14 @@ export interface ApiKey {
   /** Display prefix, e.g. "sola_sk_3fZk9Q" — the secret is never returned again. */
   prefix: string
   roles: Role[]
+  created_by: ID | null
   created_at: Timestamp
   last_used_at: Timestamp | null
-  expires_at: Timestamp | null
   revoked_at: Timestamp | null
 }
 
-export interface CreatedApiKey extends ApiKey {
+export interface CreatedApiKey {
+  api_key: ApiKey
   /** sola_sk_… — shown once. */
   secret: string
 }
@@ -115,34 +164,41 @@ export interface CreatedApiKey extends ApiKey {
 export interface CreateApiKeyInput {
   name: string
   roles: Role[]
-  expires_at?: Timestamp | null
 }
 
+/** contracts.Address. */
+export interface CompanyAddress {
+  line1: string
+  area?: string
+  upazila?: string
+  district?: string
+  division?: string
+  post_code?: string
+  /** ISO 3166-1 alpha-2, default BD. */
+  country?: string
+}
+
+/** The legal entity of the workspace (GET/PATCH /v1/identity/company). */
 export interface Company {
-  id: ID
+  /** null until the company is saved the first time. */
+  id: ID | null
+  tenant_id: ID
   name: string
-  legal_name?: string | null
+  legal_name: string
   country: string
   currency: string
-  vat_registration_no?: string | null
-  trade_license_no?: string | null
-  address?: string | null
-  is_default?: boolean
-  created_at: Timestamp
+  bin_vat_reg_no: string
+  address: CompanyAddress
+  fiscal_year_start_month: number
+  timezone: string
+  created_at: Timestamp | null
+  updated_at: Timestamp | null
 }
 
-export interface CompanyInput {
-  name: string
-  legal_name?: string
-  country?: string
-  currency?: string
-  vat_registration_no?: string
-  trade_license_no?: string
-  address?: string
-}
+export type CompanyPatch = Partial<Pick<Company, 'name' | 'legal_name' | 'country' | 'currency' | 'bin_vat_reg_no' | 'address' | 'fiscal_year_start_month' | 'timezone'>>
 
 export interface RoleInfo {
-  name: Role
+  role: Role
   description: string
   permissions: string[]
 }
@@ -151,41 +207,49 @@ export interface RoleInfo {
 export type ListParams = {
   limit?: number
   cursor?: string | null
-  q?: string
+}
+
+/** Adds the deprecated `token` alias to a session response. */
+function session(p: Promise<Omit<AuthResult, 'token'> & { token?: string }>): Promise<AuthResult> {
+  return p.then((r) => ({ ...r, token: r.access_token ?? r.token ?? '' }))
 }
 
 export const identity = {
   // ── public ──
-  login: (c: SolaClient, input: LoginInput, opts?: Opts) => c.post<AuthResult>('/public/v1/identity/login', input, { ...opts, auth: false }),
+  login: (c: SolaClient, input: LoginInput, opts?: Opts) =>
+    session(c.post('/public/v1/identity/auth/login', input, { ...opts, auth: false })),
   signup: (c: SolaClient, input: SignupInput, opts?: Opts) =>
-    c.post<AuthResult>('/public/v1/identity/signup', input, { ...opts, auth: false, idempotencyKey: true }),
+    session(c.post('/public/v1/identity/auth/signup', input, { ...opts, auth: false, idempotencyKey: true })),
 
   // ── session ──
   me: (c: SolaClient, opts?: Opts) => c.get<Me>('/v1/identity/me', opts),
-  switchTenant: (c: SolaClient, tenantId: ID, opts?: Opts) => c.post<AuthResult>('/v1/identity/switch-tenant', { tenant_id: tenantId }, opts),
-  /** Best effort: revokes the token server-side. Always clear the local session too. */
-  logout: (c: SolaClient, opts?: Opts) => c.post<void>('/v1/identity/logout', undefined, opts),
+  /** Re-issues the token for another workspace (by id, or pass `{tenant_slug}`). */
+  switchTenant: (c: SolaClient, tenant: ID | SwitchTenantInput, opts?: Opts) =>
+    session(c.post('/v1/identity/auth/switch-tenant', typeof tenant === 'string' ? { tenant_id: tenant } : tenant, opts)),
+  /**
+   * Ends the session. Tokens are stateless JWTs that expire on their own (session_ttl_hours), so the
+   * server only acknowledges (204); always clear the local session too.
+   */
+  logout: (c: SolaClient, opts?: Opts) => c.post<void>('/v1/identity/auth/logout', undefined, opts),
 
-  // ── users ──
-  listUsers: (c: SolaClient, params?: ListParams, opts?: Opts) => c.page<User>('/v1/identity/users', params, opts),
-  getUser: (c: SolaClient, id: ID, opts?: Opts) => c.get<User>(`/v1/identity/users/${encodeURIComponent(id)}`, opts),
-  inviteUser: (c: SolaClient, input: InviteUserInput, opts?: Opts) => c.post<User>('/v1/identity/users', input, { idempotencyKey: true, ...opts }),
-  updateUser: (c: SolaClient, id: ID, input: UpdateUserInput, opts?: Opts) => c.patch<User>(`/v1/identity/users/${encodeURIComponent(id)}`, input, opts),
+  // ── users (workspace members) ──
+  listUsers: (c: SolaClient, params?: ListParams, opts?: Opts) => c.page<Member>('/v1/identity/users', params, opts),
+  inviteUser: (c: SolaClient, input: InviteUserInput, opts?: Opts) => c.post<InviteResult>('/v1/identity/users', input, { idempotencyKey: true, ...opts }),
+  updateUser: (c: SolaClient, userId: ID, input: UpdateUserInput, opts?: Opts) =>
+    c.patch<Member>(`/v1/identity/users/${encodeURIComponent(userId)}`, input, opts),
 
   // ── roles ──
   listRoles: (c: SolaClient, opts?: Opts) => c.get<List<RoleInfo>>('/v1/identity/roles', opts),
 
   // ── API keys ──
-  listApiKeys: (c: SolaClient, params?: ListParams, opts?: Opts) => c.page<ApiKey>('/v1/identity/api-keys', params, opts),
+  listApiKeys: (c: SolaClient, opts?: Opts) => c.get<Page<ApiKey>>('/v1/identity/api-keys', opts),
   createApiKey: (c: SolaClient, input: CreateApiKeyInput, opts?: Opts) =>
     c.post<CreatedApiKey>('/v1/identity/api-keys', input, { idempotencyKey: true, ...opts }),
   revokeApiKey: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/identity/api-keys/${encodeURIComponent(id)}`, opts),
 
-  // ── companies (legal entities inside a tenant) ──
-  listCompanies: (c: SolaClient, params?: ListParams, opts?: Opts) => c.page<Company>('/v1/identity/companies', params, opts),
-  createCompany: (c: SolaClient, input: CompanyInput, opts?: Opts) => c.post<Company>('/v1/identity/companies', input, { idempotencyKey: true, ...opts }),
-  updateCompany: (c: SolaClient, id: ID, input: Partial<CompanyInput>, opts?: Opts) =>
-    c.patch<Company>(`/v1/identity/companies/${encodeURIComponent(id)}`, input, opts),
+  // ── company (the workspace's legal entity) ──
+  getCompany: (c: SolaClient, opts?: Opts) => c.get<Company>('/v1/identity/company', opts),
+  updateCompany: (c: SolaClient, input: CompanyPatch, opts?: Opts) => c.patch<Company>('/v1/identity/company', input, opts),
 }
 
 export type IdentityApi = typeof identity
@@ -197,5 +261,5 @@ export const identityKeys = {
   users: (params?: ListParams) => ['identity', 'users', params ?? {}] as const,
   roles: () => ['identity', 'roles'] as const,
   apiKeys: () => ['identity', 'api-keys'] as const,
-  companies: () => ['identity', 'companies'] as const,
+  company: () => ['identity', 'company'] as const,
 }

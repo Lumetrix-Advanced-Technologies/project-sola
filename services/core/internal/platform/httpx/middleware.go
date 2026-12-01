@@ -220,7 +220,7 @@ func Observe(base *slog.Logger, metrics *telemetry.Metrics) Middleware {
 				if route == "/healthz" || route == "/readyz" || route == "/metrics" {
 					return // keep probe noise out of the access log
 				}
-				attrs := []any{"method", r.Method, "path", r.URL.Path, "route", route, "status", status,
+				attrs := []any{"method", r.Method, "path", RedactPath(r.URL.Path), "route", route, "status", status,
 					"bytes", sw.bytes, "ms", dur.Milliseconds(), "ip", ClientIP(ctx), "module", mod}
 				if ri.tenant != uuid.Nil {
 					attrs = append(attrs, "tenant_id", ri.tenant.String())
@@ -520,7 +520,7 @@ func RateLimitByIP(c cache.Cache, scope string, rate cache.Rate) Middleware {
 
 // NotFoundHandler renders 404 route_not_found as problem+json.
 func NotFoundHandler(w http.ResponseWriter, r *http.Request) {
-	Problem(w, r, &apperr.Error{Kind: apperr.KindNotFound, Code: "route_not_found", Message: "no route for " + r.Method + " " + r.URL.Path})
+	Problem(w, r, &apperr.Error{Kind: apperr.KindNotFound, Code: "route_not_found", Message: "no route for " + r.Method + " " + RedactPath(r.URL.Path)})
 }
 
 // MethodNotAllowedHandler renders 405 as problem+json.
@@ -528,5 +528,5 @@ func MethodNotAllowedHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", ContentTypeProblem)
 	w.WriteHeader(http.StatusMethodNotAllowed)
 	_, _ = fmt.Fprintf(w, `{"type":%q,"title":"Method Not Allowed","status":405,"code":"method_not_allowed","detail":%q}`+"\n",
-		apperr.TypeURI("method_not_allowed"), r.Method+" is not allowed on "+r.URL.Path)
+		apperr.TypeURI("method_not_allowed"), r.Method+" is not allowed on "+RedactPath(r.URL.Path))
 }

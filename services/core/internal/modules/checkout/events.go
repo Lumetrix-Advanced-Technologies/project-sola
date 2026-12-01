@@ -78,11 +78,12 @@ type linkContext struct {
 	ConversationID string     `json:"conversation_id,omitempty"`
 	LiveSessionID  *uuid.UUID `json:"live_session_id,omitempty"`
 	ReservationRef string     `json:"reservation_ref,omitempty"`
+	Sandbox        bool       `json:"sandbox,omitempty"` // a test link (funnels ignore it)
 }
 
 func contextOf(l Link) linkContext {
 	return linkContext{ContactID: l.ContactID, ConversationID: l.Source.ConversationID, LiveSessionID: l.Source.LiveSessionID,
-		ReservationRef: l.ReservationRef}
+		ReservationRef: l.ReservationRef, Sandbox: l.Source.Sandbox}
 }
 
 type linkIssuedData struct {
@@ -100,6 +101,7 @@ type linkIssuedData struct {
 	Currency       string            `json:"currency,omitempty"`
 	Lines          int               `json:"lines"`
 	ExpiresAt      time.Time         `json:"expires_at"`
+	Sandbox        bool              `json:"sandbox,omitempty"` // a test link (funnels ignore it)
 }
 
 type linkOpenedData struct {

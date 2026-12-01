@@ -67,6 +67,7 @@ const (
 	EvBooksPaymentRecorded  = "books.payment.recorded"
 	EvShieldAdvancePaid     = "shield.advance_fee.paid"
 	EvShieldAdvanceExpired  = "shield.advance_fee.expired"
+	EvShieldParcelStatus    = "shield.parcel.status_changed"
 	EvShieldAssessment      = "shield.assessment.completed"
 	EvStockReservationExpir = "stock.reservation.expired"
 	EvCRMContactMerged      = "crm.contact.merged"
@@ -261,6 +262,7 @@ type Order struct {
 	riskAssessedAt      *time.Time
 	erasureRequestedAt  *time.Time // crm erasure arrived while in flight: erase on the terminal transition
 	voucherFreeDelivery bool
+	seeding             bool // the demo seed is walking this order (transitionOpts.Seeding)
 	seedLive            bool // demo seed: this step publishes its event (transitionOpts.SeedLive)
 	seedHold            bool // demo seed: open order, reserve stock on confirm (transitionOpts.SeedHold)
 }

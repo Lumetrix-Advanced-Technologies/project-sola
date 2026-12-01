@@ -9,11 +9,145 @@ move the entries under a dated version heading. Dates are Asia/Dhaka calendar da
 
 ## [Unreleased]
 
-### Genesis v0.1 — 2026-11-17 … 2026-11-18
+Changes after the Genesis v0.1 build milestone (2026-12-01):
 
-Sola's first design baseline. No release has been cut and nothing is deployed; the repository has no commit yet.
+### Added
 
-#### Added
+* (adr) **[ADR-0021](adr/0021-payment-providers.md) (Proposed)** — a general `payment` integration kind and `payments.Provider` port for Stripe, bKash
+  and Visa / Mastercard, a `payments` module (shopper → merchant, merchant-owned credentials, SAQ A only) and a `billing` module (merchant → Sola
+  subscriptions). Rails follow the market: Bangladesh via bKash (the team's bKash merchant account, held by patiHash; merchants' own bKash at
+  checkout, cash on delivery stays default), the rest of the world via international processors (Stripe Billing on the team's Stripe account, held by
+  Lumetrix; Stripe Connect for merchants in supported countries). Counsel items are listed in the ADR; nothing is built.
+  Roadmap Horizon 1 gained a **Payments** track ([`product/roadmap.md`](product/roadmap.md) §3.2) with its dependencies in §3.4.
+* (product) `Project SOLA PRD v2.docx` at the repository root: a Word edition of [PRD v2](product/prd-v2.md) with an executive evaluation of v1 and the brand family table.
+* (kb) Runbook and index coverage: every file in `kb/` is listed in [`README.md`](README.md) §2.
+
+### Changed
+
+* (kb) **Event catalog re-derived from the 13 manifests** ([`architecture/event-catalog.md`](architecture/event-catalog.md)): status per D-054
+  (102 `implemented`, 21 `implemented†` = published but not yet asserted by a test, 7 designed types still `planned`), actual consumers and handler names,
+  13 built events that were missing from the first catalog, four designed identity events renamed or dropped, two dead subscriptions documented (`identity.company.created`,
+  `sales.quote.*`). One convention exception flagged: `identity.user.created` carries `email` and `name`.
+* (kb) **Data model consolidated from the migrations** ([`architecture/data-model.md`](architecture/data-model.md)): all 127 tables in 14 schemas with purpose, keys,
+  RLS status (108 forced, 6 fenced, 13 global or platform), cross-module uuid references and a diagram per module; checked against a migrated database.
+* (kb) **Architecture overview §10 "As built"** ([`architecture/overview.md`](architecture/overview.md)): what runs where, the 13 modules with manifest counts,
+  ports provided and consumed, integration adapters (live versus simulator), the ops control plane, known gaps. Kill-switch flow §6.4 corrected (guard snapshot
+  TTL 5 s; ports refuse with `module_killed`, D-064).
+* (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
+* (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
+
+## Genesis v0.1 — 2026-11-28
+
+The first complete build of Sola: one event spine from the first chat message to the last ledger line, for every product in the family, runnable on a laptop
+against deterministic simulators. **Nothing is deployed, no real provider has been called, and production deployment is blocked by
+[BUG-0015](logbook/bugs.md).** Built 2026-11-17 → 2026-11-28 by parallel module teams against the
+[architecture contract](architecture/00-architecture-contract.md); captured in the first Git commit (`1089834`, 2026-12-01) and extended by
+UI-review passes up to 2026-12-01.
+
+**By the numbers:** 13 modules · 127 tables in 14 schemas (36 migrations) · 123 event types published, 100 consumed patterns · 72 permissions, 295 settings,
+30 flags, 54 ops actions · 3 web apps + 2 packages · sola-brain (9 test files, 432 tests) · 373 bugs logged and triaged.
+
+### Platform (`services/core`, Go 1.27)
+
+* Modular monolith (`sola-core`, roles `api`, `worker`, `all`) with a manifest-driven module system: topological `Init`, capability interfaces (router, public
+  router, hook router, subscriber, actions, health, starter, seeder), contract ports resolved lazily ([ADR-0002](adr/0002-go-modular-monolith.md)).
+* PostgreSQL 17 + pgvector, schema per module, **forced row-level security** on 108 tenant tables, a fenced pattern (`SECURITY DEFINER` only) for cross-tenant fraud
+  data and tenant-less webhook routing, composite tenant-safe foreign keys in stock, no cross-schema foreign keys ([ADR-0003](adr/0003-postgres-schema-per-module-forced-rls.md), D-048, D-049).
+* Transactional **outbox → NATS JetStream** with idempotent consumers (`platform.inbox`), dead letters, replay and an in-process fallback ([ADR-0005](adr/0005-transactional-outbox-nats-jetstream.md));
+  `SKIP LOCKED` **job queue** with unique keys, backoff and recurring jobs ([ADR-0006](adr/0006-postgres-skip-locked-job-queue.md)); kill-switch-aware pause semantics for consumers and jobs (D-064).
+* Money as integer minor units ([ADR-0007](adr/0007-money-integer-minor-units.md)); immutable double-entry ledger with a deferred balance trigger ([ADR-0008](adr/0008-immutable-double-entry-ledger.md));
+  UUIDv7 ids; Asia/Dhaka clock helpers; settings with JSON-Schema validation, versions and masked secrets; feature flags; audit log with immutability triggers; HTTP
+  idempotency keys; RFC 9457 errors; cursor pagination ([ADR-0015](adr/0015-rest-json-api-conventions.md)); Prometheus metrics; `sola` CLI (`migrate up|status`, `seed`, `modules`, `outbox status`, `jobs list`, `version`).
+* **Integration hub** with simulators first ([ADR-0012](adr/0012-integration-ports-and-simulators.md)): courier (Steadfast, Pathao, RedX), wallet (bKash tokenized checkout, Nagad), telephony (generic
+  HTTP gateway), channel (Messenger, Instagram, WhatsApp via the Meta Graph API), ads (Meta Marketing API), brain. Live adapters exist but have only been exercised against local fakes.
+
+### The modules
+
+* **identity** (platform) — tenants, users and memberships, seven roles, JWT and `sola_sk_` API keys, company profile, self-service sign-up behind a flag.
+* **ops** (platform) — the control plane backend: 21 permissions, settings, flags, actions, kill switches, tenants, jobs, outbox replay, audit, incidents, maintenance mode, read-only KB (see below).
+* **books** — BD chart of accounts and journals, immutable balanced ledger, multi-currency with fixed document rates, VAT, invoices, credit notes, vendor bills, payments and allocations,
+  bank and wallet statement import with reconciliation, period locks, automatic postings from dispatch, delivery, refusal, return, advance fee, courier settlement and goods receipts, trial balance, P&L, balance sheet, aged reports.
+* **stock** — catalog with variants and Bangla names, short live/chat codes, seasonal wrap-around pricing and festival overlays (`QuotePrice`), warehouses and double-entry moves, race-safe reservations with TTL,
+  lots and serials, reorder rules and draft POs, purchasing and receipts, season-starting alerts, hybrid search with pgvector.
+* **crm** — contacts de-duplicated by phone with merge tombstones and data-subject erasure, channel identities, order-derived stats and lifecycle, timeline, shield risk tags, segments, B2B pipeline with deals and activities.
+* **sales** — server-side order pricing, the binding order state machine with one event per status, returns and refunds, advance and prepaid payments mirrored from books and shield, stale-order sweeps, per-tenant numbering.
+* **checkout** — signed, expiring, revocable public links (order, live, advance fee, order status), the public checkout API behind the mobile page, funnel statistics.
+* **shield** — SRS-2 risk scoring reproducing every spec vector, verification state machine, Bengali voice-call escalation, bKash / Nagad advance fees, courier booking, tracking and settlement,
+  merchant-local and cross-tenant **network ledger** (HMAC keys, give-to-get, k-threshold), blacklist moderation, 66 settings.
+* **closer** — the AI sales agent and omnichannel inbox: webhooks with signature verification, conversation memory, price and stock guardrail, hand-off, quick replies, opt-in broadcasts, "Try the agent" sandbox, ad-referral attribution.
+* **live** — live-selling sessions: comment-code parser (Bengali and Latin digits), timed stock locks, one private checkout link per comment, auto-release, claims, SSE control room.
+* **pulse** — Meta ad hierarchy and spend sync, ad → chat → order attribution, per-order economics (courier, COD, advance, COGS), **net realised profit**, daily KPIs and alerts.
+* **try** — 3D / 360 / overlay assets per product, signed share links, mobile viewer data with live price and order button, anonymous analytics.
+* **play** — spin and scratch campaigns with server-side fair draws, budgets and stock, single-use vouchers redeemed by sales and delivered by closer (`contracts.Vouchers`).
+
+### sola-brain (`services/brain`, Python 3.12, FastAPI :8090)
+
+Offline-capable NLU for Bengali, English and Banglish (Bangla digits, BD phone formats, 64 districts, sizes and colours), intent classification with sentiment, template replies with a **facts-only guardrail**
+(Claude optional through `ANTHROPIC_API_KEY`, then validated against the facts), deterministic hash embeddings (multilingual-e5 optional), Bengali voice-script generator for shield.
+STT and TTS providers do not ship (501). ruff clean; evaluation sets with a confusion summary run in the tests ([ADR-0011](adr/0011-sola-brain-ai-service.md)).
+
+### Apps and packages (npm workspaces)
+
+* `apps/console` (:5173) — merchant workspace for every product (home, inbox and sandbox, orders, contacts and pipeline, catalog, purchasing, books reports and documents, shield queue and dispatch,
+  live control room, pulse profit, try, play); the UI is English with Bengali customer data and copy where relevant, a complete Bengali UI is an H1 item.
+* `apps/ops` (:5174) — the operations control plane rendered from manifests (overview, modules with settings, flags, actions, health and kill-switch panels, tenants, events, jobs, audit, incidents, KB viewer, system).
+* `apps/checkout` (:5175) — public mobile pages: order checkout, advance-fee payment, order status, live checkout, play (spin and scratch) and try (3D / AR) pages.
+* `packages/ui` (design system on brand tokens) and `packages/sdk` (typed client for every module) ([ADR-0016](adr/0016-frontend-react-vite-three-apps.md), [ADR-0017](adr/0017-brand-system-flat-family.md)).
+
+### The ops control plane
+
+Every module is operable from its manifest with no module-specific UI code ([ADR-0014](adr/0014-manifest-driven-ops-control-plane.md)): validated and audited settings (global and per tenant, optimistic version, secrets masked), flags, actions with
+confirmation for dangerous ones, **kill switches** (global needs a second approver, `identity` and `ops` cannot be killed, ports refuse with 503 `module_killed`), tenants with dependency-checked module enablement,
+job retry and cancel, outbox lag and dead-letter replay, incidents with an automatic draft on a kill switch, global maintenance mode, audited tenant-data reads, and the KB served read-only. Details: [architecture overview §10.5](architecture/overview.md).
+
+### Knowledge base
+
+[ADRs](adr/0000-template.md) 0001–0020, the [decision log](decisions/decision-log.md) (D-001 … D-359), the [bug log](logbook/bugs.md) (BUG-0001 … BUG-0373), the [event catalog](architecture/event-catalog.md),
+the [data model](architecture/data-model.md), 12 module documents, 7 runbooks, the incident process, PRD v2 with the evaluation of v1 and the roadmap, brand guidelines ([ADR-0020](adr/0020-knowledge-base-as-code.md)).
+
+### Security hardening from the adversarial reviews
+
+Every module was reviewed in two or more adversarial passes (shield R1–R21, checkout second review, books, stock and ops reviews) and by UI walk-throughs. Of 373 logged bugs: 8 S1, 62 S2, 135 S3, 168 S4;
+314 fixed, 14 fixed in design, 45 open (most are S4 UI polish or build-ordering noise from parallel work). The open S1 and S2 sign-in entries (BUG-0245, 0267, 0287, 0315, 0317, 0341, 0357) describe SDK identity paths that no longer differ from the routes sola-core serves (`/public/v1/identity/auth/*`; login verified against the running stack on 2026-12-01), so they look fixed in the working tree but are still logged `Open`; the orchestrator owns the status update. The classes found, and the controls that now exist:
+
+| Class | Examples found | Control now in place |
+|---|---|---|
+| **Tenant isolation and RLS** | policy cast raising on pooled connections (BUG-0017); a globally unique phone in the spec (BUG-0005); one table family with no isolation proof (shield R9); a courier webhook updating another tenant's parcel (R6); `ops.incident_meta` without RLS | forced RLS everywhere, fenced `SECURITY DEFINER` access for cross-tenant data, composite tenant FKs in stock, per-module isolation tests, runtime role check on `current_user` **and** `session_user` (D-055) |
+| **Money, ledger and posting correctness** | foreign-currency invoices posted 1:1 into BDT (S1, BUG-0070); advances booked to AR; credit notes exceeding invoices; refunds counted as money received; period-lock races; COD collections swallowed; unsigned adjustment events | explicit FX rates (D-106), idempotent posting keys, deferred balance trigger, serialised period locks, commutative order handlers (`order_marks`), signed stock deltas |
+| **Concurrency and idempotency** | deadlocks between PO receipt and reservations; double refunds reaching the wallet; reorder runs firing twice; replayed live comments making a second private reply; duplicate webhook outcomes | `SKIP LOCKED`, advisory locks, claim columns, unique idempotency keys per effect, the inbox, commutative consumers |
+| **Webhook, link and redirect abuse** | open redirect via `return_url` (R5); SSRF through merchant-writable provider URLs (R11); forged unsigned bKash callbacks; per-link rate limit letting another link holder lock a customer out; stale checkout link re-inserted into another conversation | signature or pull-to-verify for every provider (D-057), signed revocable links (D-056), URL allow-lists, per-IP and per-link limits |
+| **Secrets and PII** | masking revealing the last 4 characters of passwords and keys (BUG-0201); short secrets mostly revealed (R16); provider token caches reusable with wrong credentials (R17); voucher bearer codes in URLs and to read-only roles; erased contacts re-linked via `phone_hmac` | masking rules by length, credential-scoped caches, bearer codes never in events or URLs, erasure that keeps only the pseudonym, events without PII (one exception open) |
+| **Operator-plane safety** | read-only operators getting write access from a stale setting; two-person rule bypassed with the operator's own email; maintenance mode locking out sign-in; KB path traversal by percent-encoding; lost audit rows on client disconnect | explicit permission model, approver checks, protected modules, `os.Root` file access, audit written before the response |
+| **Spec defects** | blacklist weight ineffective, cold-start score, loyal customers misclassified, brute-forceable phone hashes, no order lines, money without currency | fixed in design by ADR-0007, 0009, 0010 before code |
+| **Build and process** | modules that did not compile after interrupted attempts; migrations applied to a shared database while still being edited; seeders that were not idempotent | forward-only migrations, deterministic UUIDv5 seed ids, idempotent seeders |
+| **UI and accessibility** | about 28 layout overflow and cramped-layout entries at 375 px and laptop widths; focus rings and dark-mode contrast below 3:1; unlabeled controls; raw 404 pages with useless Retry | responsive passes per module, focus and contrast tokens, labelled controls (two contrast items still open: BUG-0271, BUG-0373) |
+
+Open items worth naming: **BUG-0015** (production database role) blocks production; **BUG-0189** (simulate bypassed give-to-get); BUG-0131 and BUG-0133 in ops.
+
+### Tests (counts at 2026-12-01)
+
+| Suite | Count | How counted |
+|---|---:|---|
+| Go (`services/core`) | 812 test functions at 20:55 on 2026-12-01 (805 under `internal/`: modules about 705, platform 57, integrations and contracts 43; 7 in the new `e2e/` package). The count grows as teams add tests | `grep -rh "^func Test" --include=*_test.go services/core \| wc -l` |
+| sola-brain (pytest) | 432 tests, all passing; `ruff check` and `ruff format --check` clean | `pytest -q --collect-only`, then a run (exit 0) |
+| Web (vitest) | 290 tests in 26 files, all passing: sdk 46, ui 66, checkout 42, console 119, ops 17 | `npm run test --workspaces --if-present` |
+
+Go integration tests need `make up`; `make test-unit` runs the hermetic subset. The Go suite was not re-run in full for this entry (a black-box `e2e/` suite is being added and
+does not compile yet); the golden path is covered leg by leg, not by one end-to-end test ([roadmap §2.7](product/roadmap.md)).
+
+### Known gaps (tracked, not hidden)
+
+* Every external integration is a simulator or an adapter verified only against local fakes; no sandbox run is recorded. Production deployment is blocked by BUG-0015.
+* `identity` has no module document; `scripts/kb-lint` does not exist ([`README.md`](README.md) §7); 21 event types are `implemented†` (no test asserts them).
+* No speech-to-text, no Mushak 6.3 printout, no Bangladesh-hosted deployment, no external penetration test, no benchmark for the performance SLOs; SRS-2 uses uncalibrated defaults.
+* The accessibility exit criterion (G10) and the single end-to-end golden-path test (G1) are open.
+
+
+### Design baseline (historical) — 2026-11-17 … 2026-11-18
+
+Sola's first design baseline, written before the code and kept as written. The **Genesis v0.1 entry above supersedes** its "known gaps" (the CLI, Makefile, `.env.example` and the module documents now exist) and its "event catalog (all events `planned`)" (123 are published). Nothing is deployed.
+
+##### Added
 
 * (kb) **Knowledge base** created in `kb/` ([ADR-0020](adr/0020-knowledge-base-as-code.md)): [`README.md`](README.md) index and conventions;
   **ADRs 0001–0020** in MADR 4 ([`adr/`](adr/0000-template.md)); [decision log](decisions/decision-log.md) with **D-001…D-067**;
@@ -39,7 +173,7 @@ Sola's first design baseline. No release has been cut and nothing is deployed; t
   `services/brain` (FastAPI, deterministic fallback, optional Claude); frontend workspaces `apps/console`, `apps/ops`, `apps/checkout`,
   `packages/ui`, `packages/sdk`. Each team records its behaviour changes here as they land.
 
-#### Changed
+##### Changed
 
 * (kb) **2026-11-18 — pre-merge corrections to the genesis set** (decision [D-045](decisions/decision-log.md); allowed because no commit exists yet,
   [`README.md`](README.md) §4.1 rule 6): SRS-2 monotonicity invariant restated with boundary vectors T30–T33 ([BUG-0011](logbook/bugs.md));
@@ -54,13 +188,13 @@ Sola's first design baseline. No release has been cut and nothing is deployed; t
   salted SHA-256 → HMAC pseudonymisation ([ADR-0010](adr/0010-phone-pseudonymisation-hmac.md)), the v1 fraud formula → SRS-2 ([ADR-0009](adr/0009-shield-risk-score-v2.md)),
   Asynq/Redis → Postgres `SKIP LOCKED` jobs ([ADR-0006](adr/0006-postgres-skip-locked-job-queue.md)), "Project X Mark 2" naming retired ([ADR-0017](adr/0017-brand-system-flat-family.md)).
 
-#### Fixed
+##### Fixed
 
 * (spec) Ten specification defects found in PRD v1 are logged and fixed **in design**: BUG-0001 blacklist weight, BUG-0002 cold start,
   BUG-0003 loyal customers, BUG-0004 phone hashing, BUG-0005 global unique phone, BUG-0006 no order lines, BUG-0007 money type,
   BUG-0008 product name, BUG-0009 seasonal wrap-around, BUG-0010 order statuses ([bug log](logbook/bugs.md)).
 
-#### Security
+##### Security
 
 * (platform) Security baseline defined in design: forced row-level security with a non-superuser runtime role ([ADR-0003](adr/0003-postgres-schema-per-module-forced-rls.md)),
   HMAC phone pseudonymisation with a server-side pepper and minimum-merchant thresholds ([ADR-0010](adr/0010-phone-pseudonymisation-hmac.md)),
@@ -69,7 +203,7 @@ Sola's first design baseline. No release has been cut and nothing is deployed; t
 * (platform) **Known open item:** [BUG-0015](logbook/bugs.md) — the production database login role and the startup check that verifies
   `current_user` **and** `session_user` are not yet implemented; production deployment is blocked until they are.
 
-#### Known gaps (tracked, not hidden)
+##### Known gaps (tracked, not hidden)
 
 * The Go CLI (`cmd/sola`, `cmd/sola-core`), the root `Makefile` and `.env.example` were not present when the runbooks were written; commands in
   [`runbooks/local-dev.md`](runbooks/local-dev.md) follow the contract and must be confirmed against the implementation.

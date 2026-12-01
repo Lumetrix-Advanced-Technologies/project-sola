@@ -349,6 +349,16 @@ and TRUNCATE.
 | Supplier advances (outbound payments without a bill) sit on AP (debit balance), not on 1160 | Shown correctly in aged payables only once a bill is allocated | Books | — |
 | `ScoreMatch` threshold tuning for wallet statements (bKash exports have no partner names) | Fewer auto-matches on wallets | Books | — |
 
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **Payment memos** default to merchant words: "bKash payment received for INV/2026/000011", "Cash payment made",
+  "bKash refund paid for …" (was "inbound bkash payment").
+- **Demo seed realism** (fresh seeds): monthly costs sized to a small shop (3 staff, ৳18,000 rent, Meta ads
+  ৳14,000 rising by ৳4,000 a month), a ৳15,000 bKash sweep, and the seeded fabric purchases booked to inventory 1140
+  instead of falling back to 6900 Miscellaneous expense; cash, bank and wallets stay non-negative (seed test).
+- **D-064**: `Ledger.Post`, `ReverseEntry`, `Invoicing.InvoiceFromOrder` and `RecordPayment` refuse with
+  `module_killed` while books is killed; the books consumers pause until the release.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -356,3 +366,4 @@ and TRUNCATE.
 | 2026-11-18 | Ledger core, country pack, documents, payments, bank reconciliation, event consumers, reports, ports | ADR-0008, ADR-0019 |
 | 2026-11-21 | Independent adversarial review: migration 0004 (lock vs posting serialisation, posted documents never return to draft); `sales.return.refunded` → credit note; per-RMA stock returns; per-order advisory lock; refusal unwinds on the refusal day; credit-the-rest by line; `over_credit`; credit notes in their invoice's currency/rate; `duplicate_reference`; realised FX (4930/6950, settings `accounts.fx_gain/fx_loss`); allocation transfers dated on the later document; historical ageing; parent-cycle check; foreign-currency statement matching; statement entries owned by their line; base currency in `journal_entry.posted`; report cache bumped after commit; payments expose `fx_rate`; COD references qualified by courier; long manual Idempotency-Keys hashed; Ledger port validates `source_ref` length | — |
 | 2026-11-19 | Demo seeder (opening balances, monthly costs, wholesale invoices, VAT-inclusive fair sale, vendor bills, FX, bank statement, July lock). Fixes: unapplied inbound payments now post to customer advances (D-051); credit notes count refunds paid against them; foreign drafts fix their FX rate at creation; statement lines cannot be future-dated; port account lookups return 404. Tests, SDK client. | — |
+| 2026-12-01 | UI review: human payment memos, solvent demo seed, D-064 | §12.1 |

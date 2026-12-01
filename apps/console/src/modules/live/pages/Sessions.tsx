@@ -157,7 +157,7 @@ export function Component() {
         <StatTile label="Sessions" value={ov ? ov.sessions : '—'} hint="30 days" loading={overview.isPending} />
         <StatTile label="Comments" value={ov ? ov.comments.toLocaleString('en-IN') : '—'} hint="30 days" loading={overview.isPending} />
         <StatTile label="Holds" value={ov ? ov.claims.toLocaleString('en-IN') : '—'} hint="30 days" loading={overview.isPending} />
-        <StatTile label="Conversion" value={ov ? bpPercent(ov.conversion_bp) : '—'} hint="holds → orders" loading={overview.isPending} />
+        <StatTile label="Conversion" value={ov ? bpPercent(ov.conversion_bp) : '—'} hint="of holds ordered" loading={overview.isPending} />
         <StatTile
           label="Live revenue"
           value={ov ? formatMoneyCompact(ov.revenue_minor, { currency: ov.currency }) : '—'}

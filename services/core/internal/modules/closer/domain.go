@@ -599,6 +599,15 @@ func ReplyLanguage(detected, conversation string, allowed []string, fallback str
 	if detected == brain.LangMixed {
 		detected = brain.LangBengali
 	}
+	// brand guidelines §10.2: Banglish in → Bengali script out when the merchant does not reply in Banglish
+	if !ok(brain.LangBanglish) && ok(brain.LangBengali) {
+		if detected == brain.LangBanglish {
+			detected = brain.LangBengali
+		}
+		if conversation == brain.LangBanglish {
+			conversation = brain.LangBengali
+		}
+	}
 	for _, l := range []string{detected, conversation, fallback} {
 		if l != "" && ok(l) {
 			return l

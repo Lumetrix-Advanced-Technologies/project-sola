@@ -27,6 +27,7 @@ type transitionOpts struct {
 	Courier    string       // optional on → dispatched: courier + tracking recorded with the dispatch
 	TrackingID string
 	At         *time.Time // demo seed: backdated transition time
+	Seeding    bool       // the call comes from the demo seed (SeedLive / SeedHold / seedQuiet apply only then)
 	SeedLive   bool       // demo seed: this step of a seeded order publishes its event (see seedQuiet)
 	SeedHold   bool       // demo seed: the seeded order is still open, so confirming it reserves stock
 	// Guard re-checks, on the locked and loaded order, the condition an
@@ -73,7 +74,11 @@ func (s *service) transition(ctx context.Context, tenantID, id uuid.UUID, to con
 				return err
 			}
 		}
-		o.seedLive, o.seedHold = o.Seeded && opts.SeedLive, o.Seeded && opts.SeedHold
+		// the seed's quiet history and stock rules apply to the seed's own steps only: a live transition of a
+		// seeded order (shield, staff, workers) is evented and reserves like any other (UI review 2026-12-01:
+		// shield moving a seeded order to advance_required published nothing, so crm's projection went stale)
+		o.seeding = o.Seeded && opts.Seeding
+		o.seedLive, o.seedHold = o.seeding && opts.SeedLive, o.seeding && opts.SeedHold
 		if o.Status == to {
 			return s.loadDetails(tctx, tx, &o, true) // idempotent no-op
 		}
@@ -223,7 +228,7 @@ func (s *service) applyTransition(ctx context.Context, tx pgx.Tx, tenantID uuid.
 		extra = &eventExtras{}
 	}
 	extra.Forced = forced
-	if !(o.Seeded && !o.seedLive && s.seedQuiet(to)) {
+	if !(o.seeding && !o.seedLive && s.seedQuiet(to)) {
 		if err := s.publishOrderEvent(ctx, tx, tenantID, to.EventType(), o, &from, reason, actor, now, extra); err != nil {
 			return err
 		}

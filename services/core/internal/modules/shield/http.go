@@ -294,14 +294,31 @@ func (m *Module) listVerifications(w http.ResponseWriter, r *http.Request) error
 		states = strings.Split(s, ",")
 	}
 	var rows []Verification
+	var total int64
 	if err := m.read(r, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		rows, err = m.svc.st.listVerifications(ctx, tx, states, at, id, limit+1)
-		return err
+		if rows, err = m.svc.st.listVerifications(ctx, tx, states, at, id, limit+1); err != nil {
+			return err
+		}
+		// the exact count of the filter (e.g. ?state=manual_review for the review queue badge), whatever the page
+		if states == nil {
+			states = []string{}
+		}
+		return tx.QueryRow(ctx, `SELECT count(*) FROM shield.verifications WHERE cardinality($1::text[]) = 0 OR state = ANY($1)`,
+			states).Scan(&total)
 	}); err != nil {
 		return err
 	}
-	return httpx.OK(w, httpx.NewPage(rows, limit, func(v Verification) any { return pageCursor{At: v.UpdatedAt, ID: v.ID} }))
+	pg := httpx.NewPage(rows, limit, func(v Verification) any { return pageCursor{At: v.UpdatedAt, ID: v.ID} })
+	data := pg.Data
+	if data == nil {
+		data = []Verification{}
+	}
+	var next *string
+	if pg.NextCursor != "" {
+		next = &pg.NextCursor
+	}
+	return httpx.OK(w, map[string]any{"data": data, "next_cursor": next, "total": total})
 }
 
 func (m *Module) listCalls(w http.ResponseWriter, r *http.Request) error {

@@ -1,6 +1,6 @@
 # Sola — Architecture overview (C4)
 
-> Status: **Living document** · Owner: Architecture · Created 2026-11-17 · Revised 2026-11-18 (flow 6.3 sequence diagram, SLO alignment with PRD v2 §8.1, kill-switch scopes)
+> Status: **Living document** · Owner: Architecture · Created 2026-11-17 · Revised 2026-12-01 (Genesis v0.1: **as-built state in §10**, ports and kill-switch flow corrected; earlier revision 2026-11-18: flow 6.3, SLO alignment with PRD v2 §8.1, kill-switch scopes)
 > Binding rules are in [`00-architecture-contract.md`](00-architecture-contract.md); this document explains
 > and visualises them. Where they disagree, the contract wins and this file must be fixed.
 > Diagrams are Mermaid (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`) so they diff in Git and render
@@ -8,7 +8,7 @@
 
 Contents: 1 System context (C4 L1) · 2 Containers (C4 L2) · 3 sola-core components (C4 L3) ·
 4 Module dependency graph · 5 Cross-cutting mechanics · 6 Key runtime flows · 7 Deployment ·
-8 Scaling notes · 9 Quality attributes
+8 Scaling notes · 9 Quality attributes · 10 As built (Genesis v0.1)
 
 ---
 
@@ -141,7 +141,7 @@ flowchart TB
     end
 
     subgraph contracts["internal/contracts (ports + shared DTOs)"]
-        ports["Catalog · Inventory · Ledger · Invoicing · Orders ·<br/>Contacts · Risk · Links · Messenger<br/>+ OrderStatus, Channel, Line, Address, NormalizePhone"]
+        ports["Catalog · Inventory · Ledger · Invoicing · Orders ·<br/>Contacts · Risk · Links · Messenger · Vouchers<br/>+ OrderStatus, Channel, Line, Address, NormalizePhone"]
     end
 
     subgraph modules["internal/modules/{id}"]
@@ -221,22 +221,22 @@ flowchart BT
 
 | Module | DependsOn | Provides ports | Main consumers of its ports/events |
 |---|---|---|---|
-| identity | — | (auth, users, roles, API keys — platform-level) | all |
-| ops | identity | — (control plane over platform tables) | operators |
-| books | identity | `Ledger`, `Invoicing` | sales, shield, pulse (events) |
-| stock | identity | `Catalog`, `Inventory` | sales, closer, live, try |
-| crm | identity | `Contacts` | sales, closer, shield, play |
-| sales | stock, books, crm | `Orders` | checkout, shield, closer, live, pulse |
-| checkout | sales | `Links` | closer, live, shield |
-| shield | sales, crm | `Risk` | (drives verification itself via events) |
-| closer | crm, stock, sales, checkout | `Messenger` | shield, live, play (lazy resolution) |
+| identity | — | `httpx.Authenticator` (JWT / API-key principals) | all (every request) |
+| ops | identity | `httpx.ModuleChecker` (guard: maintenance → kill switch → tenant status → enablement); decorates the authenticator for maintenance mode | the router, every module's mutating port methods (`RefuseIfKilled`) |
+| books | identity | `Ledger`, `Invoicing` | no module calls them yet (consumers integrate through events); they are the stable interface when `books` is extracted (ADR-0002) |
+| stock | identity | `Catalog`, `Inventory` | sales, closer, live, play, pulse, try, checkout (`Catalog`); sales, closer, live (`Inventory`) |
+| crm | identity | `Contacts` | sales, closer, shield, play, live, books, pulse, try, checkout |
+| sales | stock, books, crm | `Orders` | checkout, shield, closer, live, pulse, crm, play |
+| checkout | sales | `Links` | closer, live, shield, try |
+| shield | sales, crm | `Risk` | sales (`Risk.Assess` at confirmation) |
+| closer | crm, stock, sales, checkout | `Messenger` | shield, live |
 | live | stock, sales, checkout, closer | — | — |
 | pulse | sales, books | — | — |
-| try | stock | — | closer (links in chat) |
-| play | crm | — | closer |
+| try | stock | — | — (closer reaches its links through `Links`) |
+| play | crm | `Vouchers` | sales (price and redeem), closer (deliver the code in chat) |
 
-One valid topological order: `identity → books → stock → crm → ops → sales → checkout → shield →
-closer → live → pulse → try → play`. Ports provided by modules that are **not** declared dependencies
+One valid topological order (the registration order in `internal/modules/all/all.go`): `identity → books → stock → crm → sales → checkout → shield →
+closer → live → pulse → try → play → ops`. Ports provided by modules that are **not** declared dependencies
 (e.g. shield using `contracts.Messenger` from closer, or `contracts.Links` from checkout) are resolved
 lazily at call time.
 
@@ -503,20 +503,21 @@ sequenceDiagram
     OPS->>DB: InPlatformTx: insert platform.kill_switches, audit_log row, outbox ops.kill_switch.engaged
     DB-->>OPS: commit
     OPS-->>UI: 200 {engaged_at, engaged_by}
-    OPS-->>G: cache invalidation (event / short TTL poll)
-    G->>G: /v1/closer/* and /public/v1/closer/* -> 503 problem+json code=module_killed
-    OPS-->>W: ops.kill_switch.engaged
-    W->>MOD: stop Starter loops, pause closer consumers (messages stay in JetStream), skip closer.* job kinds
+    G->>DB: snapshot of kill switches, enablement and tenant status (TTL 5 s, no event needed)
+    G->>G: within 5 s: /v1/closer/* and /public/v1/closer/* -> 503 problem+json code=module_killed
+    W->>MOD: consumers and jobs call closer ports -> RefuseIfKilled -> module_killed -> paused, retried, never dead-lettered
     Note over MOD: /hooks/closer still verifies and persists webhooks (recommended) so Meta does not disable the subscription, processing resumes on release
     O->>UI: Release kill switch after mitigation
     UI->>OPS: DELETE /ops/v1/modules/closer/kill-switch
     OPS->>DB: delete the platform.kill_switches row, audit_log row, outbox ops.kill_switch.released
-    W->>MOD: resume consumers and jobs (backlog drains, inbox dedupes)
+    W->>MOD: next retry succeeds, the backlog drains, the inbox dedupes
 ```
 
 Kill switches are scoped **globally** (all tenants) or **per tenant** (`platform.kill_switches.tenant_id`
 NULL = global, as implemented in the platform migration); the flow is identical, the guard checks both
-scopes. Procedure, verification and blast-radius notes: [`../runbooks/kill-switch.md`](../runbooks/kill-switch.md).
+scopes. As built (D-064, 2026-12-01) the `ops.kill_switch.*` events are *not* what stops work: every API replica
+reads the switches from the database through a snapshot cache with a 5-second TTL, and a provider module's mutating port methods
+refuse with `module_killed`, which the relay and job queue treat as "paused" (retry after release, no dead letter). Procedure, verification and blast-radius notes: [`../runbooks/kill-switch.md`](../runbooks/kill-switch.md).
 
 ## 7. Deployment view
 
@@ -624,3 +625,140 @@ architectural mechanism that serves each. Where the two ever disagree, PRD v2 wi
 | Live comment → private checkout link | p95 ≤ 5 s | §6.2 burst handling |
 | Data isolation | zero cross-tenant reads (RLS tests in CI) | ADR-0003 |
 | RPO / RTO | RPO ≤ 5 min (PITR), RTO ≤ 1 h; restore drill monthly | managed Postgres PITR |
+
+## 10. As built — Genesis v0.1 (2026-12-01)
+
+Everything above is the architecture; this section records what actually exists in the repository today, derived from the
+module manifests (`go run ./cmd/sola modules --json` in `services/core`), the migrations, the integration registries and a
+running stack. Where an earlier section describes something that is not built, this section says so.
+
+### 10.1 What runs where
+
+```mermaid
+flowchart LR
+    subgraph web["Vite dev servers (npm workspaces)"]
+        console["apps/console :5173<br/>merchant workspace"]
+        opsui["apps/ops :5174<br/>operations control plane"]
+        checkout["apps/checkout :5175<br/>public mobile checkout, 3D / AR / play pages"]
+    end
+    core["sola-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>13 modules, 127 tables"]
+    brain["sola-brain :8090<br/>FastAPI, offline-capable NLU, replies,<br/>embeddings, voice scripts"]
+    pg[("PostgreSQL 17 + pgvector :55432")]
+    nats[["NATS JetStream :54222<br/>monitor :58222"]]
+    redis[("Redis :56379")]
+    console --> core
+    opsui --> core
+    checkout --> core
+    core --> pg
+    core --> nats
+    core --> redis
+    core --> brain
+```
+
+| Component | Start | Health | Notes |
+|---|---|---|---|
+| Postgres, Redis, NATS | `make up` (docker compose) | `make ps` | ports are non-default on purpose (contract §3); volumes survive `make down` |
+| sola-core | `make migrate seed run` | `GET :8080/readyz` (postgres, nats and redis critical; brain non-critical), `/healthz`, `/metrics` | `SOLA_NATS_URL` empty → in-process event relay; `SOLA_REDIS_URL` empty → in-memory cache and limits |
+| sola-brain | `make brain-venv brain-run` | `GET :8090/healthz`, `GET /v1/info` | works with no network and no key: deterministic NLU, template replies and hash embeddings; Claude phrasing only with `ANTHROPIC_API_KEY` and a fact guardrail (ADR-0011) |
+| console, ops, checkout | `make web-install` then `make web-dev-console` / `web-dev-ops` / `web-dev-checkout` | the page | Vite proxies `/v1`, `/public`, `/hooks` (and `/ops`) to `:8080`; production builds with `make web-build` |
+
+### 10.2 The thirteen modules
+
+`internal/modules/all/all.go` registers **13 modules**: the 12 documented in [`modules/`](modules/README.md) plus `identity`
+(platform tier, no module document yet). Counts are from the manifests.
+
+| Module | Product | Tier | Ver | DependsOn | Perms | Settings | Flags | Actions | Publishes | Consumes |
+|---|---|---|---|---|---:|---:|---:|---:|---:|---:|
+| `identity` | platform | platform | 0.1.0 | — | 9 | 3 | 1 | 3 | 6 | 0 |
+| `books` | books | core | 0.2.0 | identity | 7 | 36 | 2 | 5 | 10 | 13 |
+| `stock` | stock | core | 0.1.0 | identity | 5 | 13 | 3 | 7 | 13 | 6 |
+| `crm` | closer | core | 0.2.0 | identity | 5 | 9 | 2 | 4 | 9 | 8 |
+| `sales` | closer | core | 0.2.0 | stock, books, crm | 4 | 19 | 2 | 3 | 16 | 11 |
+| `checkout` | closer | suite | 0.2.0 | sales | 2 | 17 | 1 | 2 | 6 | 5 |
+| `shield` | shield | suite | 0.2.1 | sales, crm | 6 | 66 | 4 | 9 | 19 | 9 |
+| `closer` | closer | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 35 | 4 | 5 | 10 | 10 |
+| `live` | live | suite | 0.2.0 | stock, sales, checkout, closer | 2 | 20 | 2 | 3 | 6 | 5 |
+| `pulse` | pulse | suite | 0.2.0 | sales, books | 2 | 22 | 2 | 3 | 4 | 24 |
+| `try` | try | extension | 0.2.0 | stock | 3 | 20 | 2 | 2 | 4 | 4 |
+| `play` | play | extension | 0.2.0 | crm | 2 | 11 | 2 | 3 | 7 | 5 |
+| `ops` | platform | platform | 1.0.0 | identity | 21 | 24 | 3 | 5 | 13 | 0 |
+| **Total** | | | | | **72** | **295** | **30** | **54** | **123** | **100** |
+
+*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 295 tunables,
+30 flags and 54 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
+counts once).*
+
+### 10.3 Ports: provided and consumed
+
+Ten business ports live in `internal/contracts` and two platform ports in `httpx`. A module resolves a port it does not
+declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of failing start-up.
+
+| Port | Provided by | Consumed by |
+|---|---|---|
+| `Catalog` | stock | sales, closer, live, checkout, play, pulse, try |
+| `Inventory` | stock | sales, closer, live |
+| `Contacts` | crm | sales, closer, shield, live, checkout, play, pulse, try, books |
+| `Orders` | sales | checkout, closer, shield, live, play, pulse, crm |
+| `Links` | checkout | closer, live, shield, try |
+| `Messenger` | closer | live, shield |
+| `Risk` | shield | sales |
+| `Vouchers` | play | sales, closer |
+| `Ledger`, `Invoicing` | books | books itself (no cross-module caller yet; other modules use events) |
+| `httpx.Authenticator` | identity (ops decorates it for maintenance mode) | the HTTP router |
+| `httpx.ModuleChecker` | ops (`Guard`) | the router: maintenance → kill switch → tenant status → module enablement; also `/public` and `/hooks` |
+
+`Vouchers` was not in the original contract (it carries play's voucher quote and redeem calls) and `Risk` is consumed by sales
+at order confirmation. Mutating port methods of a killed provider return 503 `module_killed` (`RefuseIfKilled`, D-064).
+
+### 10.4 Integrations: live adapters versus simulators
+
+`SOLA_INTEGRATIONS_MODE=simulator` (the default and the only mode ever run in Genesis) resolves **every** provider name to that
+kind's deterministic simulator, so no outbound call to a real provider is possible. `live` builds the registered adapter with
+the tenant's credentials and fails with 422 `integration_not_configured` if one is missing (ADR-0012).
+
+| Kind | Simulator | Live adapters implemented (registered in `init()`) | Verified how |
+|---|---|---|---|
+| `courier` | yes (deterministic statuses, signed webhooks) | `steadfast`, `pathao`, `redx` | `httptest` fakes only |
+| `wallet` | yes | `bkash` (tokenized checkout v1.2.0-beta: token grant, create, execute, query, refund), `nagad` | `httptest` fakes only; callbacks are unsigned, so shield pulls to verify (D-057) |
+| `telephony` | yes | `gateway` (generic HTTP gateway for any SIP/PSTN provider fronted by a small adapter, HMAC-signed result webhook) | `httptest` fake only |
+| `channel` | yes (inbound webhook generator) | `messenger`, `instagram`, `whatsapp` via the Meta Graph API (signature verification per ADR-0013) | `httptest` fakes only |
+| `ads` | yes (+ a demo mode) | `meta` (Marketing API, read-only spend) | `httptest` fake only |
+| `brain` | local heuristic client | HTTP client to sola-brain `/v1/*` | integration tests against the FastAPI app |
+
+No run against a real provider sandbox is recorded in the logbook; treat every live adapter as **unproven until a sandbox
+credential run** (roadmap, Next horizon). Credentials are tenant settings stored in `platform.module_settings`; ops masks them
+(BUG-0201) and `GET /ops/v1/integrations` shows presence only. A general payment-provider port for cards is proposed in
+[ADR-0021](../adr/0021-payment-providers.md); today `wallet` is bKash/Nagad-shaped.
+
+### 10.5 The ops control plane (`ops` + `apps/ops`)
+
+`ops` mounts `/ops/v1` behind platform-admin authentication (API keys refused) with 21 granular permissions; read-only
+operators hold only the `*.read` keys. Capabilities, all audited with before/after and an `ops.*` event in the same transaction:
+
+| Area | What an operator can do |
+|---|---|
+| Overview | tenants by status, orders today across tenants, events per minute, outbox and job backlogs, module health matrix, integration modes, kill switches, maintenance state |
+| Modules | per module: manifest, health, **settings** (JSON-Schema-validated form, global and per-tenant layers, optimistic version, secrets masked), **flags**, **actions** (dangerous ones need `confirm: true`), **kill switch** (global needs a second approver outside an incident; `identity` and `ops` can never be killed), events (published / consumed), jobs, metrics |
+| Tenants | create (optionally with an owner), suspend / reactivate / archive, change plan and locale, enable or disable modules with dependency checks, usage |
+| Events and jobs | recent events, outbox lag, dead letters with replay, job lists with retry and cancel |
+| Maintenance | global maintenance mode with message and `Retry-After`, enforced for `/v1`, `/public` and `/hooks` |
+| Incidents | open / update / resolve, timeline, automatic draft incident when a kill switch is engaged, `INC-NNNN` codes |
+| Audit and tenant data | audit log search; every operator read of tenant data is itself audited (`ops.tenant_data.viewed`) |
+| Knowledge base | `GET /ops/v1/kb` serves this `kb/` tree read-only with Mermaid rendering; files are opened through `os.Root`, so traversal (including percent-encoded, BUG-0130) and symlink escapes are rejected |
+| System | versions, uptime, postgres / nats / redis / brain status, counters |
+
+`apps/ops` renders all of it (overview, modules with settings / flags / actions / health / kill-switch panels, tenants with
+module enablement, events, jobs, audit, incidents, KB viewer, system). Details: [`modules/ops.md`](modules/ops.md),
+[ADR-0014](../adr/0014-manifest-driven-ops-control-plane.md), [kill-switch runbook](../runbooks/kill-switch.md).
+
+### 10.6 Known gaps against this document
+
+| Gap | Where it matters | Tracking |
+|---|---|---|
+| Runtime pool still connects as an owner role and relies on `SET ROLE sola_app` | production deploy is **blocked** (D-066) | BUG-0015 |
+| No live-provider adapter has run against a real sandbox | every external flow | roadmap Next |
+| `identity` has no module document and its events carry a PII exception | KB completeness, event-catalog §2.5 | event-catalog §3.2 |
+| `identity.company.created` and `sales.quote.*` have subscribers but no publisher | dead subscriptions | event-catalog §4 |
+| `scripts/kb-lint` is not built; links, anchors and Mermaid are checked by hand (D-067) | KB drift | README §7 |
+| STT / TTS providers do not ship (`501 provider_not_configured`); voice calls use the telephony simulator and script generator only | shield voice flow | [`services/brain/README.md`](../../services/brain/README.md) |
+| HNSW index for embeddings deferred (sequential scan is fine at catalog size; D-066 forbids `CREATE INDEX CONCURRENTLY` in the runner) | stock search at scale | [`modules/stock.md`](modules/stock.md) §12 |

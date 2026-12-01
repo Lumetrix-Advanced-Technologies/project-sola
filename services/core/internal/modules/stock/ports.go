@@ -135,6 +135,9 @@ type inventoryPort struct{ s *service }
 var _ contracts.Inventory = inventoryPort{}
 
 func (i inventoryPort) Reserve(ctx context.Context, tenantID uuid.UUID, req contracts.ReserveRequest) (contracts.Reservation, error) {
+	if err := i.s.d.RefuseIfKilled(ctx, tenantID); err != nil { // D-064: a killed module refuses mutating port calls
+		return contracts.Reservation{}, err
+	}
 	r, err := i.s.Reserve(ctx, tenantID, req)
 	if err != nil {
 		return contracts.Reservation{}, err
@@ -143,11 +146,17 @@ func (i inventoryPort) Reserve(ctx context.Context, tenantID uuid.UUID, req cont
 }
 
 func (i inventoryPort) Release(ctx context.Context, tenantID uuid.UUID, ref string) error {
+	if err := i.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return err
+	}
 	_, err := i.s.Release(ctx, tenantID, ref, "released")
 	return err
 }
 
 func (i inventoryPort) Commit(ctx context.Context, tenantID uuid.UUID, ref string) error {
+	if err := i.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return err
+	}
 	_, err := i.s.Commit(ctx, tenantID, ref)
 	return err
 }

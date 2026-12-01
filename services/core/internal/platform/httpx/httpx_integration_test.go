@@ -4,6 +4,8 @@ import (
 	"context"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -151,6 +153,44 @@ func TestIdempotencyKey(t *testing.T) {
 	items, _ = mod.ListItems(ctx, env.Tenant)
 	if len(items) != 2 {
 		t.Fatalf("items after expiry = %d, want 2", len(items))
+	}
+}
+
+// Regression (E2E suite): a replayed response must keep the caching/privacy headers the handler set — public
+// checkout submits answer with Cache-Control: no-store and carry an order status token.
+func TestIdempotencyReplayKeepsHandlerHeaders(t *testing.T) {
+	d := testkit.NewDB(t)
+	runs := 0
+	h := httpx.Idempotency(d, nil)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		runs++
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set(httpx.HeaderRequestID, "per-request")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"order_number":"SO-1"}`))
+	}))
+	do := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/public/v1/checkout/links/tok/submit", strings.NewReader(`{"a":1}`))
+		req.Header.Set(httpx.HeaderIdempotencyKey, "replay-headers-1")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	first, second := do(), do()
+	if runs != 1 || second.Code != http.StatusCreated || second.Header().Get(httpx.HeaderReplayed) != "true" ||
+		second.Body.String() != first.Body.String() {
+		t.Fatalf("not replayed: runs=%d %d %v %s", runs, second.Code, second.Header(), second.Body)
+	}
+	for _, k := range []string{"Cache-Control", "Pragma", "Referrer-Policy", "X-Content-Type-Options", "Content-Type"} {
+		if got, want := second.Header().Get(k), first.Header().Get(k); got != want {
+			t.Errorf("replayed %s = %q, want %q", k, got, want)
+		}
+	}
+	if second.Header().Get(httpx.HeaderRequestID) != "" {
+		t.Errorf("per-request header X-Request-ID must not be replayed: %v", second.Header())
 	}
 }
 

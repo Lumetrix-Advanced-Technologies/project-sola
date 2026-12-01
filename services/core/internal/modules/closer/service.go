@@ -130,7 +130,13 @@ func (s *service) audit(ctx context.Context, tx pgx.Tx, action, resource, id str
 	return s.d.Audit.Record(ctx, tx, audit.Entry{Action: action, Resource: resource, ResourceID: id, Before: before, After: after})
 }
 
+// actorName is who did something, in the platform's actor format: "user:<id> (<name>)" like checkout links
+// and the audit log (the name lets the console show it without another lookup); the bare principal subject
+// when no audit actor is on the context.
 func actorName(ctx context.Context) string {
+	if a := audit.ActorFrom(ctx); a.Type != "" {
+		return a.String()
+	}
 	if p, ok := httpx.PrincipalFrom(ctx); ok {
 		return p.Subject()
 	}

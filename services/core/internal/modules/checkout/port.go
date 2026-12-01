@@ -19,6 +19,9 @@ var _ contracts.Links = linksPort{}
 // IssueOrderLink creates (or, for one-link-per-subject purposes, re-uses) a link and returns its public
 // URL and token. The token is a bearer secret: hand it to the customer, never log it.
 func (p linksPort) IssueOrderLink(ctx context.Context, tenantID uuid.UUID, in contracts.LinkInput) (string, string, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil { // D-064: a killed module refuses mutating port calls
+		return "", "", err
+	}
 	out, err := p.s.Issue(ctx, tenantID, in, issueOpts{})
 	if err != nil {
 		return "", "", err
@@ -37,6 +40,9 @@ func (p linksPort) ResolveLink(ctx context.Context, token string) (contracts.Lin
 
 // RevokeLink invalidates one link (idempotent: unknown or already revoked links are a no-op).
 func (p linksPort) RevokeLink(ctx context.Context, tenantID, linkID uuid.UUID, reason string) error {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return err
+	}
 	_, err := p.s.RevokeOne(ctx, tenantID, linkID, reason)
 	if err != nil && (apperr.IsNotFound(err) || apperr.HasCode(err, "link_used")) {
 		return nil
@@ -46,6 +52,9 @@ func (p linksPort) RevokeLink(ctx context.Context, tenantID, linkID uuid.UUID, r
 
 // RevokeLinksFor invalidates every still-active link pointing at an order and/or a stock reservation.
 func (p linksPort) RevokeLinksFor(ctx context.Context, tenantID uuid.UUID, ref contracts.LinkRef, reason string) (int, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return 0, err
+	}
 	rr, err := normRef("reservation_ref", ref.ReservationRef)
 	if err != nil {
 		return 0, err

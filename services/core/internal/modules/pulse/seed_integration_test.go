@@ -197,6 +197,17 @@ func TestSeedBuildsALiveDemo(t *testing.T) {
 	if ov.Freshness.AdAccounts != 1 {
 		t.Fatalf("ad accounts: %+v", ov.Freshness)
 	}
+	// UI review 2026-12-01: channels report the range's ad spend and the part no order carries, so the
+	// channel profits reconcile with the overview
+	chv := decode[struct {
+		AdSpendMinor            int64 `json:"ad_spend_minor"`
+		UnallocatedAdSpendMinor int64 `json:"unallocated_ad_spend_minor"`
+	}](t, h.get("/channels?from="+h.day(89)+"&to="+h.day(0)), 200)
+	alloc := h.sqlInt(`SELECT coalesce(sum(ad_cost_allocated_minor), 0) FROM pulse.order_economics WHERE stage >= 1 AND status <> 'cancelled'
+		AND placed_on BETWEEN '` + h.day(89) + `'::date AND '` + h.day(0) + `'::date`)
+	if chv.AdSpendMinor == 0 || chv.UnallocatedAdSpendMinor != max(chv.AdSpendMinor-alloc, 0) {
+		t.Fatalf("channels ad spend %+v (allocated %d)", chv, alloc)
+	}
 	h.assertProfitInvariant()
 }
 

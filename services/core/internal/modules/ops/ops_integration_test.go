@@ -350,17 +350,23 @@ func TestMaintenanceMode(t *testing.T) {
 	if !mv.Active || mv.Message != "Upgrading the database; back at 03:30" {
 		t.Fatalf("maintenance = %+v", mv)
 	}
-	// default router (platform today): authenticated /v1 traffic is refused through the authenticator decorator
+	// default router: authenticated /v1 traffic is refused (guard + authenticator decorator)
 	rec := h.do(t, "GET", "/v1/probe/ping", tenantTok, nil, http.StatusServiceUnavailable)
 	p := asProblem(t, rec)
 	if p.Code != "maintenance" || p.Detail != "Upgrading the database; back at 03:30" || rec.Header().Get("Retry-After") != "120" {
 		t.Fatalf("maintenance problem: %+v %v", p, rec.Header())
 	}
+	// regression (UI review 2026-12-01): app.NewHandler now resolves the guard from ops'
+	// httpx.ModuleChecker port, so unauthenticated /public traffic honours maintenance too
+	if p := asProblem(t, h.do(t, "GET", "/public/v1/probe/ping", "", nil, http.StatusServiceUnavailable)); p.Code != "maintenance" {
+		t.Fatalf("default router public: %+v", p)
+	}
+	h.do(t, "POST", "/hooks/probe/ping", "", nil, http.StatusOK)
 	// the control plane and health stay up
 	h.do(t, "GET", "/ops/v1/overview", h.admin, nil, http.StatusOK)
 	h.do(t, "GET", "/ops/v1/maintenance", h.admin, nil, http.StatusOK)
 
-	// with the guard hook wired (how Platform will mount it): /public too, hooks pass, identity exempt
+	// the explicitly guarded router (h.guarded) behaves the same: /public too, hooks pass, identity exempt
 	g := func(method, path, token string, want int) *problem {
 		t.Helper()
 		rec := testkit.Do(t, h.guarded, method, path, token, nil)

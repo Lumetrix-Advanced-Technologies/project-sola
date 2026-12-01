@@ -1,6 +1,6 @@
 # Sola roadmap: Genesis v0.1 and the Horizons
 
-> **Status:** Accepted · **Owner:** Product strategy · **Date:** 2026-11-18 · **Review:** monthly, and at every horizon gate
+> **Status:** Accepted · **Owner:** Product strategy · **Date:** 2026-11-18 · **Updated:** 2026-12-01 (Genesis v0.1 built; honest delivery status added in §2.7, §3.5, §4.4, §5.3; Payments added to Horizon 1) · **Review:** monthly, and at every horizon gate
 > **Related:** [PRD v2](prd-v2.md) · [evaluation of v1](evaluation-v1.md) · [competitive analysis](competitive-analysis-odoo.md) ·
 > [glossary](glossary.md) · [architecture contract](../architecture/00-architecture-contract.md) · [architecture overview](../architecture/overview.md)
 > **Conventions:** *(hyp.)* marks a target or date to validate, and *(est.)* marks an estimate. Horizons are gated by **exit criteria, not
@@ -14,8 +14,8 @@ Sola is sequenced in four stages. Each one has to earn the next.
 
 | Stage | Name | Question it answers | Window *(hyp.)* | Gate |
 |---|---|---|---|---|
-| **Genesis v0.1** | *The spine* | Can one event spine carry an order from the first chat message to the last ledger line, safely and operably, for every product in the family? | Nov 2026 – Feb 2027 | §2.5 exit criteria |
-| **Horizon 1** | *Launch in Bangladesh* | Will merchants pay for measurably fewer refusals and faster replies on live Meta, courier and wallet rails? | Feb – Oct 2027 | §3.3 exit criteria |
+| **Genesis v0.1** | *The spine* | Can one event spine carry an order from the first chat message to the last ledger line, safely and operably, for every product in the family? | Nov 2026 – Feb 2027 (**built 2026-11-17 → 2026-11-28**; gate review pending) | §2.5 exit criteria, status in §2.7 |
+| **Horizon 1** | *Launch in Bangladesh* | Will merchants pay for measurably fewer refusals and faster replies on live Meta, courier and wallet rails, and can they pay us and be paid by their shoppers by card and wallet? | Feb – Oct 2027 | §3.3 exit criteria |
 | **Horizon 2** | *The suite and a second market* | Does the spine let us add breadth (procure, pos, desk, flow) and a second country faster than Odoo can add conversation and COD? | Q4 2027 – Q4 2028 | §4.3 exit criteria |
 | **Horizon 3** | *The platform* | Can partners and customers build on Sola (studio, marketplace), and can a country pack open a market without a fork? | 2029 onward | §5.2 exit criteria |
 
@@ -56,9 +56,13 @@ gantt
 
 ---
 
-## 2. Genesis v0.1: the spine (in build)
+## 2. Genesis v0.1: the spine (built, gate review pending)
 
-**Status on 2026-11-18:** in build. Engineers are working in parallel against the
+**Status on 2026-12-01:** the build target below was delivered in the Genesis v0.1 commit (13 modules, three apps, sola-brain, the ops
+control plane and this KB; see [changelog](../changelog.md)). It is **not yet gate-reviewed**: §2.7 states honestly which exit
+criteria are evidenced and which are open. The original wording follows.
+
+**Status on 2026-11-18 (original):** in build. Engineers are working in parallel against the
 [architecture contract](../architecture/00-architecture-contract.md). Nothing below has shipped yet. This section is the build
 target and the definition of done.
 
@@ -180,6 +184,45 @@ These are *expected* at Genesis and are not defects. They must be stated in ever
 - SRS-2 runs on **default, uncalibrated** parameters (μ₀ = 0.18 is an industry estimate; see [evaluation §5.4](evaluation-v1.md)).
 - SLOs in [PRD v2 §8.1](prd-v2.md) are measured, not guaranteed.
 
+### 2.7 Delivery status at 2026-12-01 (what Genesis actually delivered)
+
+**By product.** "Delivered" means built, tested against simulators and demonstrable from the seeded tenant "Dhaka Threads Ltd.".
+
+| Product (modules) | Delivered | Still open (carried into H1 unless noted) |
+|---|---|---|
+| **sola** platform (`identity`) | Tenants, companies, users, roles, JWT and `sola_sk_` API keys, per-tenant module enablement, settings and flags, audit log, forced RLS on every tenant table (108 of 127 tables forced, 6 fenced, 13 global or platform) | MFA, SSO, custom roles (as planned); `identity.md` module document; events carry a PII exception ([event catalog §3.2](../architecture/event-catalog.md)) |
+| **sola ops** (`ops`, `apps/ops`) | Everything in §2.2 and more: manifest-driven modules, settings, flags, actions, kill switches with per-port refusal, tenants and enablement, jobs, outbox replay, audit, incidents, maintenance mode, KB viewer, system status ([overview §10.5](../architecture/overview.md)) | Retention job needs Platform's `prune_audit_log`; BUG-0131 and BUG-0133 |
+| **sola books** (`books`) | BD chart, journals, immutable balanced ledger, multi-currency with fixed document rates, VAT, invoices, credit notes, vendor bills, payments and allocations, bank statement import and reconciliation, period locks, automatic postings from sales, stock and shield events, reports | Mushak 6.3 print format and BIN capture beyond the `mushak_code` field; courier remittance auto-matching rules; realised FX gain / loss review |
+| **sola stock** (`stock`) | Catalog with variants, seasonal wrap-around pricing and event overlays (EXCLUDE constraint), reservations with TTL, double-entry stock moves, lots, reorder rules and draft POs, purchasing and receipts, season-starting alerts, hybrid search (pgvector, hash embeddings) | Barcode / QR pick and pack, HNSW index, e5 embeddings by default |
+| **sola closer** (`crm`, `sales`, `closer`, `checkout`) | Contacts, merges, segments, pipeline and deals; the binding order state machine with returns; unified inbox, AI agent, quick replies, broadcasts, hand-off, "Try the agent" sandbox; signed checkout links and mobile checkout | Live Meta traffic; voice-note STT; agent performance reports; Bengali UI coverage not audited |
+| **sola shield** (`shield`) | SRS-2 with all spec vectors, verification state machine, voice-call escalation, advance fee through bKash / Nagad adapters, courier booking, tracking and settlement, local and **network** ledgers (HMAC keys, `SECURITY DEFINER` only), blacklist moderation | Calibration dashboard and weekly job (`shield.calibration.snapshot_computed` is still `planned`), contest flow, consent and data-sharing wording, R-SRS-01 decision, BUG-0189 (simulate bypassed give-to-get) |
+| **sola live** (`live`) | Sessions, code parser (Bengali and Latin digits), timed locks, one checkout link per comment, auto-release, SSE control room | Meta live webhooks against a real page, host overlay |
+| **sola pulse** (`pulse`) | Ad hierarchy and spend sync (simulator and Meta adapter), attribution, order economics, daily KPIs, alerts | Delivered-ROAS by campaign on live data; profit is read from source events plus costs, not from `books.journal_entry.posted` |
+| **sola try** · **sola play** | try: assets, share links, viewer pages, analytics. play: campaigns, odds, spin and scratch pages, vouchers redeemed in checkout and closer | try WebAR (H2); play festival templates (H1) |
+| **sola-brain** | `understand`, `reply`, `embed`, `voice/script`; offline deterministic path; guardrail; Claude optional | STT / TTS providers, image embeddings |
+| **Surfaces** | `apps/console`, `apps/ops`, `apps/checkout`, `packages/ui`, `packages/sdk` | Accessibility findings BUG-0271 and BUG-0373; PWA push (H1) |
+
+**Exit criteria status (§2.5).**
+
+| # | Status | Evidence and gap |
+|---|---|---|
+| G1 golden path as one automated test | **Open** | Every leg runs in module integration tests against simulators, but no single end-to-end test spans chat to ledger; a black-box suite (`services/core/e2e`, `make e2e`) is being built on 2026-12-01 and does not compile yet |
+| G2 quality bar | **Partly evidenced** | Verified 2026-12-01: `gofmt` clean, `ruff` check and format clean, pytest 432 tests pass, vitest 290 tests pass (sdk 46, ui 66, checkout 42, console 119, ops 17), 812 top-level Go test functions (805 under `internal/`, 7 in the in-progress `e2e/` package); `go vet` reports only the in-progress `e2e` package. `tsc` and `vite build` were not re-run for this update (BUG-0272 notes a console typecheck failure from parallel work) |
+| G3 tenant isolation | **Met per module** | `TestRLSTenantIsolation` in the platform, and isolation tests in checkout, sales, shield, stock, crm and closer. A single sweep over all 127 tables does not exist |
+| G4 ledger invariants | **Met** | `TestBalanceTriggerRejectsUnbalancedEntryAtCommit`, `TestPostedEntriesAreImmutable`, balance and split tests; integration tests rather than randomised property tests |
+| G5 pricing | **Met** | stock `pricing_test.go` (wrap-around, overlap, precedence) in Asia/Dhaka |
+| G6 order state machine | **Met** | sales `domain_test.go` and transition integration tests |
+| G7 SRS-2 vectors | **Met** | `TestSRS2Vectors` reproduces every row of fraud-scoring.md §7 |
+| G8 AI guardrail | **Met on the offline path** | brain tests (reply guardrail, 147 tests); the Claude path is not exercised in CI |
+| G9 operability | **Met** | ops integration tests: manifest rendering, audited settings, kill switch (guard snapshot TTL 5 s), job retry, outbox replay |
+| G10 accessibility | **Open** | UI review passes fixed many findings; BUG-0271 (focus rings below 3:1) and BUG-0373 (dark-mode wordmark) remain open |
+| G11 knowledge base | **Met with gaps** | module documents for 12 modules, reconciled event catalog and data model, 20 accepted ADRs plus ADR-0021 (proposed), seven runbooks, bug log; **missing**: `identity.md`; `scripts/kb-lint` not built |
+| G12 performance smoke | **Open** | no benchmark exists in the repository; SLOs remain targets |
+
+**Honest gaps at the gate** (as in §2.6, updated): every external integration is still a simulator or an adapter proven only against
+local fakes; the network ledger holds simulated data only; **production deployment is blocked by BUG-0015**; no Mushak 6.3 print,
+no speech-to-text, no external penetration test; SRS-2 runs on uncalibrated defaults.
+
 ---
 
 ## 3. Horizon 1: launch in Bangladesh
@@ -202,6 +245,7 @@ These are *expected* at Genesis and are not defects. They must be stated in ever
 | **live / play / pulse** | Live host overlay; festival campaign templates (Eid, Boishakh, 11.11); delivered ROAS by campaign |
 | **Platform** | MFA for owners and operators; outbound webhooks; installable PWA with push; full data export; importers (Excel, Shopify, WooCommerce, Odoo; [competitive analysis §6](competitive-analysis-odoo.md)); Bangladesh-hosted deployment option |
 | **Trust** | PDPO programme (records of processing, DPIA for the network ledger, data-subject request flows, retention schedule, breach runbook, processor agreement), finished before the transition ends (about May 2027, *confirm with counsel*); external penetration test; responsible-disclosure policy |
+| **Payments** *(added 2026-12-01, founders' request; [ADR-0021](../adr/0021-payment-providers.md), **Proposed**)* | A general `payment` integration kind and `payments.Provider` port (authorise, capture, refund, void, signed webhooks, idempotency, 3-D Secure through hosted pages, settlement and gateway fees posted to books, multi-currency), with **rails selected by country pack**: **Bangladesh via bKash** (cash on delivery stays the default at checkout) and **the rest of the world via international processors** (Stripe first). **Flow A** platform billing in a new `billing` module (Bangladesh: bKash invoices into the team's bKash merchant account, held by patiHash; international: Stripe Billing on the team's Stripe account, held by Lumetrix); **Flow B** shopper checkout payments in a new `payments` module with merchant-owned credentials (merchants' own bKash in Bangladesh; Stripe Connect for merchants in Stripe-supported countries; more processors per country pack). No card payments for Bangladeshi shoppers at launch (a BD card gateway can be added later as one adapter). SAQ A only: Sola never touches a card number; ops per-tenant provider enablement, masked credentials, kill switch. Blocked on counsel items (cross-border indirect tax per rail, revenue attribution across the team's two settlement accounts, bKash terms for subscription collection) |
 | **Go-to-market** | 20 design-partner merchants *(hyp.)* → private pilot → BD general availability; courier and wallet partnerships; Meta Business Partner application; RTO report as the sales asset |
 
 ### 3.3 H1 exit criteria *(targets are hypotheses, set before the pilot starts)*
@@ -229,11 +273,31 @@ Each starts on **day one of H1** (or earlier) because none is in our control. Le
 | bKash merchant onboarding (tokenised checkout) | shield advance fee | 4–8 weeks | Simulator; manual "advance received" with audit |
 | Nagad merchant API | shield advance fee | 4–12 weeks | bKash only |
 | Courier API keys (Steadfast, Pathao, RedX) | shield booking and tracking | Days to weeks | Simulator; CSV booking export |
+| bKash merchant set-up for platform subscriptions (team account held by patiHash; recurring / agreement terms) | Payments Flow A, Bangladesh | 2–8 weeks | Manual bKash invoice links; ops-managed plan |
+| Stripe set-up on the team's Stripe account (held by Lumetrix): Billing, Connect, acceptable-use review, tax set-up | Payments Flow A and B, international | 2–8 weeks | Stripe test mode; manual invoicing |
+| Counsel: cross-border indirect tax per rail, revenue attribution across the two settlement accounts, bKash subscription terms ([ADR-0021](../adr/0021-payment-providers.md) open items) | Payments, billing | 4–8 weeks | Billing stays operator-managed in ops (`platform.tenants.plan`) |
 | Courier **customer-history data terms** (contractual, with consent wording) | SRS-2 courier telemetry | Months, and may never be granted | Sola's own network ledger and merchant-local history ([PRD v2 R2](prd-v2.md)) |
 | Telephony partner (licensed gateway, Bengali TTS, calling rules) | Voice confirmation | 4–12 weeks | Manual call queue in the console |
 | Counsel: PDPO, Digital Commerce Guidelines, data-sharing agreements | Network ledger, advance fees | 4–8 weeks | Network ledger stays merchant-local only |
 | Trademark search in Bangladesh (DPDT) and target markets | Brand at GA | 4–12 weeks | Descriptor lock-ups ([brand guidelines §2.4](../brand/brand-guidelines.md)) |
 | Bangladesh hosting partner | Residency option | 8–16 weeks | Nearest-region cloud ([PRD v2 §8.5](prd-v2.md)) |
+
+### 3.5 Where H1 starts from (status at 2026-12-01)
+
+Nothing in H1 has started in the sense of the gate: **no paying tenant, no real Meta, courier, wallet or telephony traffic, no pilot**.
+Genesis left these foundations in place and these gaps open.
+
+| Track | Already in place from Genesis | Open |
+|---|---|---|
+| Live rails | Adapters exist for Steadfast, Pathao, RedX, bKash, Nagad, a generic telephony gateway, Meta Graph (Messenger, Instagram, WhatsApp) and the Meta Marketing API, each tested against local fake servers; referral capture is parsed (`closer.conversation.attributed`) | partner onboarding (§3.4), a recorded sandbox run per adapter, Bengali TTS and STT |
+| closer | quick replies, hand-off, broadcasts, "Try the agent" sandbox | voice notes, agent performance, Bengali UI audit |
+| shield | network tables and functions, give-to-get, k-threshold, blacklist moderation | consent and data-sharing wording, calibration dashboard, contest flow, BUG-0189 |
+| books | `mushak_code` on taxes, bank statement import and reconciliation, period locks | Mushak 6.3 print, BIN capture, COD-remittance auto-match rules |
+| stock | bulk product import, season alerts | barcode and QR pick and pack |
+| live / play / pulse | the engines and simulators | host overlay, festival templates, delivered ROAS on live data |
+| Platform | settings, flags, audit, maintenance, KB viewer | MFA, outbound webhooks, PWA push, full data export, importers, Bangladesh-hosted option, BUG-0015 (production role) |
+| Trust | RLS everywhere, HMAC phones, signed links, webhook verification, masked secrets, 373 logged bugs with adversarial review rounds | PDPO programme, penetration test, disclosure policy |
+| Payments | `wallet` kind and the bKash adapter; ADR-0021 proposed | everything in the Payments row of §3.2 |
 
 ---
 
@@ -267,6 +331,12 @@ Each starts on **day one of H1** (or earlier) because none is in our control. Le
 - The second country pack has ≥ 50 paying tenants with the same RTO-reduction method applied.
 - At least two H2 suite products each reach their own adoption KPI.
 
+### 4.4 Status at 2026-12-01
+
+**Not started.** Genesis laid only these foundations: country-pack structure (ADR-0019) with the Bangladesh pack, the stable event
+catalog (123 types) that **flow** will need, an SDK and manifest-driven ops (the base of the marketplace preview), and `try` assets
+(the base of WebAR). No H2 product has met its entry criterion.
+
 ---
 
 ## 5. Horizon 3: the platform
@@ -287,6 +357,10 @@ Each starts on **day one of H1** (or earlier) because none is in our control. Le
 - At least three country packs live.
 - Partners deliver at least 30% of new ARR.
 
+### 5.3 Status at 2026-12-01
+
+**Not started.** No work or design beyond the open-source question in the competitive analysis.
+
 ---
 
 ## 6. Where each v1 promise lands
@@ -305,6 +379,9 @@ Each starts on **day one of H1** (or earlier) because none is in our control. Le
 | Spin-the-wheel and scratch cards (Phase 4) | play | **Genesis** foundations → H1 templates |
 | Core ERP: ledger, inventory, invoicing (Module A, never phased) | books, stock, sales | **Genesis** |
 | *Not in v1:* ops control plane, tenancy, audit, observability, importers, compliance | sola ops and platform | Genesis (ops, tenancy, audit) → H1 (importers, PDPO) |
+| *New 2026-12-01:* card and gateway payments, platform subscription billing (Stripe, bKash, Visa, Mastercard) | `payments` and `billing` modules, [ADR-0021](../adr/0021-payment-providers.md) (proposed) | H1 (Payments track, §3.2) |
+
+*As of 2026-12-01 every "Genesis" cell above is delivered (simulated where marked); no "H1" cell has started.*
 
 ---
 

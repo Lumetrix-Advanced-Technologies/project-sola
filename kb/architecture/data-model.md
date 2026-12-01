@@ -1,37 +1,67 @@
 # Sola — Data model
 
 > Status: **Living** · Owner: Architecture (conventions, platform section) + each module team (its own
-> section) · Created 2026-11-18
-> Binding rules: contract §5 and ADR-0003, ADR-0007, ADR-0008, ADR-0010. §2 documents the platform schema
-> **as implemented** in `services/core/internal/platform/migrations/0001_platform.sql`; §4 lists **planned**
-> module tables that module teams refine (and mark *implemented*) in the same PR as their migrations.
+> section) · Created 2026-11-18 · Consolidated from the migrations and the live schema 2026-12-01 (Genesis v0.1)
+> Binding rules: contract §5 and ADR-0003, ADR-0007, ADR-0008, ADR-0010, D-048. §2 documents the platform schema
+> and §4 every module schema **as implemented**: 127 tables in 14 schemas, built by 36 migration files
+> (`services/core/internal/platform/migrations/` and `services/core/internal/modules/<id>/migrations/`). The tables
+> below were checked against a database migrated from those files; where a module document says something else, the
+> migration wins and the document is wrong.
 
-Contents: 1 Schema map · 2 Platform schema (implemented) · 3 Conventions · 4 Module schemas (planned) ·
-5 Cross-module references · 6 Volume, retention and partitioning · 7 Changing the model
+Contents: 1 Schema map · 2 Platform schema · 3 Conventions · 4 Module schemas (as built) · 5 Cross-module
+references · 6 Volume, retention and partitioning · 7 Changing the model
 
 ---
 
 ## 1. Schema map
 
-One PostgreSQL 17 database (`pgvector/pgvector:pg17`), one schema per module plus `platform`. Extensions:
-`pgcrypto`, `citext`, `pg_trgm`, `vector` (created by the platform migration and, in dev, in `template1`
-so throw-away test databases inherit them).
+One PostgreSQL 17 database (`pgvector/pgvector:pg17`), one schema per module plus `platform`. Extensions: `pgcrypto`,
+`citext`, `pg_trgm`, `vector`, `btree_gist` (stock's price-event EXCLUDE constraint); the platform migration creates the
+first four and, in dev, installs them in `template1` so throw-away test databases inherit them.
+
+| Schema | Tables | Migrations | RLS | Notes |
+|---|---:|---:|---|---|
+| `platform` | 12 | 1 | none (platform records; reached only through platform APIs) | tenants, settings, flags, kill switches, outbox, inbox, jobs, audit, incidents, idempotency, migrations |
+| `identity` | 4 | 1 | forced, except global `users` | users, memberships, API keys, company |
+| `books` | 18 | 4 | forced | ledger, documents, bank, reports cache |
+| `stock` | 20 | 2 | forced | catalog, pricing, double-entry stock ledger, purchasing |
+| `crm` | 11 | 3 | forced | contacts, pipeline, timeline, order projection |
+| `sales` | 8 | 3 | forced | orders, lines, history, payments, returns |
+| `checkout` | 2 | 2 | forced | signed links, submissions |
+| `shield` | 13 | 5 | forced; 6 fenced tables (network + routing) | assessments, verification, advance fees, parcels, **cross-tenant network** |
+| `closer` | 9 | 3 | forced; 1 fenced table (`channel_routes`) | conversations, messages, broadcasts |
+| `live` | 5 | 2 | forced; 1 fenced table (`video_routes`) | sessions, comments, claims |
+| `pulse` | 16 | 3 | forced | ads, attribution, order economics, KPIs |
+| `try` | 3 | 2 | forced | 3D / AR assets, share links, sessions |
+| `play` | 5 | 2 | forced | campaigns, prizes, plays, vouchers |
+| `ops` | 1 | 3 | forced, platform-only policy | incident annotations |
+| **Total** | **127** | **36** (12 of them are one-line `CREATE SCHEMA` stubs) | 108 forced · 6 fenced · 13 none | |
+
+*"Fenced"* tables have RLS **enabled but not forced and no policy**: the runtime role `sola_app` sees and writes zero rows,
+and only `SECURITY DEFINER` functions owned by the schema owner touch them (shield `net_*` and `route_*`, closer and live
+`route_*`). This is how cross-tenant data (the fraud network, D-049) and tenant-less webhook routing coexist with
+"every business table is RLS-protected" (ADR-0003).
+
+Functions beyond the platform helpers (`current_tenant_id`, `enable_tenant_rls`, `touch_updated_at`,
+`audit_log_immutable`): books ledger triggers (`assert_entry_balanced`, `journal_entry_guard`, `journal_line_immutable`,
+`invoice_guard`, …), stock `sync_product_codes`, live `touch_rev`, plus the `SECURITY DEFINER` set above.
 
 ```mermaid
 flowchart TB
     platform["platform<br/>tenants, tenant_modules, module_settings, feature_flags,<br/>kill_switches, outbox, inbox, jobs, audit_log,<br/>incidents, idempotency_keys, schema_migrations"]
     identity["identity<br/>users, memberships, api_keys, companies"]
-    books["books<br/>accounts, journal_entries, journal_lines,<br/>invoices, payments, tax_rules, periods"]
-    stock["stock<br/>products, variants, price_rules, warehouses,<br/>stock_moves, reservations, purchase_orders"]
-    crm["crm<br/>contacts, channel_identities, deals"]
-    sales["sales<br/>quotes, orders, order_lines, status history"]
-    shield["shield<br/>assessments, verifications, parcels,<br/>network_* (cross-tenant, HMAC keyed)"]
+    books["books<br/>18 tables: ledger, invoices, payments, bank, reports cache"]
+    stock["stock<br/>20 tables: products, price_events, moves, quants,<br/>reservations, purchase_orders"]
+    crm["crm<br/>11 tables: contacts, deals, timeline, order_facts"]
+    sales["sales<br/>8 tables: orders, order_lines, history, payments, returns"]
+    shield["shield<br/>13 tables: assessments, verifications, shipments,<br/>network_* (cross-tenant, HMAC keyed)"]
     checkout["checkout<br/>links, submissions"]
-    closer["closer<br/>conversations, messages, knowledge_chunks"]
-    live["live<br/>sessions, code_mappings, comments, locks"]
-    pulse["pulse<br/>ad_spend_daily, attributions, profit_daily"]
-    tryx["try<br/>assets"]
-    play["play<br/>campaigns, plays, vouchers"]
+    closer["closer<br/>9 tables: conversations, messages, broadcasts"]
+    live["live<br/>sessions, comments, claims, code_mappings"]
+    pulse["pulse<br/>16 tables: ad spend, attribution, order_economics, daily_kpis"]
+    tryx["try<br/>assets, share_links, sessions"]
+    play["play<br/>campaigns, prizes, plays, vouchers"]
+    ops["ops<br/>incident_meta"]
 
     identity --> platform
     books --> platform
@@ -45,12 +75,15 @@ flowchart TB
     pulse --> platform
     tryx --> platform
     play --> platform
+    ops --> platform
 ```
 
-Arrows mean "has `tenant_id` referencing `platform.tenants`"; there are **no** foreign keys between module
-schemas (D-048) — modules reference each other's entities by id through ports and events.
+Arrows mean "has `tenant_id` referencing `platform.tenants`" (or, for `ops.incident_meta`, `incident_id` referencing
+`platform.incidents`). Across the 14 schemas there is **no** foreign key from one module's schema to another's
+(D-048; verified against `pg_constraint`): modules reference each other's entities by id through ports and events, and
+§5 lists every such reference.
 
-## 2. Platform schema (implemented)
+## 2. Platform schema (implemented, `0001_platform.sql`)
 
 Owned by Platform; accessed by platform packages and the ops module (mostly via `db.InPlatformTx`). Platform
 tables are **not** RLS-enrolled (several are cross-tenant by nature); module code reaches them only through
@@ -68,7 +101,7 @@ platform APIs (`Bus`, `Jobs`, `Settings`, `Flags`, `Audit`).
 | `platform.inbox` | consumer idempotency + dead letters | PK `(consumer, event_id)`; `status` processed/dead; `attempts`, `last_error`, `processed_at`; index on dead rows |
 | `platform.jobs` | `SKIP LOCKED` job queue | `kind`, `tenant_id`, `payload jsonb`, `status` pending/running/done/failed/dead, `run_at`, `attempts`, `max_attempts` (default 10), `unique_key` (unique while pending/running/failed), `every_ms` (periodic), `locked_by`, `locked_at`, `finished_at` |
 | `platform.audit_log` | append-only audit | `actor_type` user/api_key/system/platform_admin, `actor_id`, `actor_name`, `action`, `resource`, `resource_id`, `before`/`after jsonb`, `ip`, `request_id`, `at`; triggers block UPDATE/DELETE/TRUNCATE |
-| `platform.incidents` | ops incidents | `code` `INC-NNNN` from a sequence; `severity` sev1–sev4; `status` investigating/identified/monitoring/resolved; `module_id`, `summary`, `timeline jsonb`, `root_cause`, `opened_by`, `opened_at`, `resolved_at` |
+| `platform.incidents` | ops incidents | `code` `INC-NNNN` from a sequence; `title`; `severity` sev1–sev4; `status` investigating/identified/monitoring/resolved; `module_id`, `tenant_id?`, `summary`, `timeline jsonb`, `root_cause`, `opened_by`, `opened_at`, `resolved_at`, `updated_at`; annotated by `ops.incident_meta` |
 | `platform.idempotency_keys` | HTTP idempotency (24 h) | PK `(scope, key)`; `method`, `path`, `request_hash`, `status_code` (0 = in progress), `response_body bytea`, `response_headers`, `expires_at` |
 
 Functions:
@@ -108,179 +141,693 @@ requirements: security.md §3.4 (BUG-0015).
 | C19 | Comments | `COMMENT ON TABLE/COLUMN` for anything non-obvious; units in names (`_minor`, `_ms`, `_days`) |
 | C20 | Migrations | `migrations/NNNN_description.sql` per module, forward-only, one transaction per file; expand → migrate → contract across releases (runbook migrations.md) |
 
-## 4. Module schemas (planned)
+### 3.1 Deviations from the checklist (as built)
 
-Sketches give the main tables and the columns that matter for cross-module behaviour. Module teams own their
-section: refine it, mark tables **implemented** with the migration file name, and keep it current.
+| Where | Deviation | Why |
+|---|---|---|
+| crm (C4) | GIN indexes on `tags` and trigram on `name` do not lead with `tenant_id` | GIN cannot lead with a btree column without `btree_gist`/`btree_gin`; RLS still filters (D-080) |
+| crm, play, try, live (C5) | `created_at` / `updated_at` have no DB default or touch trigger; written from `Deps.Clock` | fixed-clock tests and deterministic replays (D-080) |
+| stock (C13) | **intra-schema FKs are composite** `(tenant_id, x_id) → (tenant_id, id)` | FK checks bypass RLS, so a single-column FK would let a tenant reference another tenant's row by guessing its UUID |
+| shield, closer, live | six tables are fenced (RLS enabled, not forced, no policy) | cross-tenant network data and tenant-less webhook routing (§1) |
+| identity (C3) | `identity.users` has no `tenant_id` (a person can belong to several tenants through `memberships`) | global identity; accessed only by identity's auth code |
+| books (C5) | `journal_lines` and `journal_entries` are immutable by trigger; posted invoices freeze | ADR-0008 |
+| try | `try.sessions` has no FK to `try.share_links` | purging dead links must not erase the product's analytics |
+
+## 4. Module schemas (as built)
+
+Each subsection: what the migrations create, a table list (purpose, keys and constraints that matter, cross-module uuid references, RLS status) and a diagram. Column-level detail lives in the migration files; `go run ./cmd/sola migrate status` and `make psql` (`\d+ <schema>.<table>`) show the live shape. Unique keys are listed without their leading `tenant_id` (every tenant table's unique keys are per tenant). Diagrams use the D-060 subset (flowchart): they are *not* full ER diagrams.
 
 ### 4.1 identity
 
-| Table | Tenant? | Key columns | Status |
+**identity** — workspaces' people and keys. `identity.users` is the one global table (a person signs in once and may belong to several tenants); everything else is tenant-scoped. Migration: `0001_schema.sql`. There is no `identity.md` module document yet (gap).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
-| `identity.users` | global (no RLS; accessed by identity auth code via platform tx) | `email citext` unique, `name`, `password_hash` (argon2id), `mfa_secret_enc`, `status`, `last_login_at`, `is_platform_admin` | planned |
-| `identity.memberships` | yes | `user_id`, `roles text[]` (owner/admin/accountant/sales/warehouse/marketer/viewer); `UNIQUE (tenant_id, user_id)` | planned |
-| `identity.api_keys` | yes | `prefix`, `key_hash` (SHA-256), `roles text[]`, `created_by`, `last_used_at`, `revoked_at` | planned |
-| `identity.companies` | yes | legal entities for multi-company books: `name`, `bin` (VAT registration), `address jsonb`, `currency` | planned |
-| `identity.refresh_tokens` | global | `user_id`, `token_hash`, `expires_at`, `rotated_from`, `revoked_at` | planned |
+| `identity.api_keys` | Machine credentials per tenant: SHA-256 hash of the secret plus a visible prefix; roles; revocation. | unique `key_hash` | forced |
+| `identity.companies` | The tenant's legal entity (one per tenant): legal name, BIN/VAT number, address, fiscal-year start month, time zone. | unique `tenant_id` | forced |
+| `identity.memberships` | A user's roles in one tenant (`roles text[]`); disabling a member sets `disabled_at`. | unique `user_id`; FK users | forced |
+| `identity.users` | People who can sign in (global, one row per email; members of many workspaces). Argon2id hash, platform-admin flag. | unique `email` | none (global) |
+
+```mermaid
+flowchart LR
+    identity_api_keys["api_keys"]
+    identity_companies["companies"]
+    identity_memberships["memberships"]
+    identity_users["users"]
+    identity_memberships --> identity_users
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.2 books
 
-| Table | Key columns | Notes |
-|---|---|---|
-| `books.accounts` | `company_id`, `code` (`UNIQUE (tenant_id, company_id, code)`), `name`, `type` asset/liability/equity/income/expense, `parent_id`, `is_control` | seeded from the country-pack COA template (e.g. 1120 AR, 1131 courier receivable, 1150 bKash clearing, 2210 VAT payable, 2310 customer advances) |
-| `books.journal_entries` | `company_id`, `entry_date`, `posted_at`, `source_module`, `source_ref` (`UNIQUE (tenant_id, source_module, source_ref)`), `memo`, `reverses_entry_id`, `reversed_by_entry_id` | immutable (ADR-0008) |
-| `books.journal_lines` | `entry_id`, `account_id`, `debit_minor ≥ 0`, `credit_minor ≥ 0`, `currency`, `CHECK ((debit_minor = 0) <> (credit_minor = 0))` | deferred constraint trigger `journal_balanced`; no UPDATE/DELETE grants |
-| `books.fiscal_periods` | `company_id`, `starts_on`, `ends_on`, `status` open/closed | postings into closed periods rejected |
-| `books.tax_rules` | `country`, `code`, `rate_bp` (basis points), `inclusive`, `effective_from`, `effective_to` | from the country pack, versioned by date (ADR-0019) |
-| `books.invoices` / `books.invoice_lines` | `number` (gapless series), `order_id` (no FK), `contact_id`, totals `_minor`, `currency`, `status` issued/paid/credited; lines with `tax_rule_id`, `line_total_minor` | `InvoiceFromOrder(OrderSnapshot)` |
-| `books.credit_notes` (+ lines) | `invoice_id`, reason (refusal, return) | reversal of revenue/VAT |
-| `books.payments` / `books.payment_allocations` | `method` cod_courier/bkash/nagad/bank/cash, `amount_minor`, `external_ref` (wallet `trx_id`, unique per tenant+method) | `RecordPayment` |
-| `books.fx_rates` | `base`, `quote`, `rate numeric(18,8)`, `as_of` | |
-| `books.account_balances` | per account/period/currency running balances | maintained incrementally; rebuildable |
+**books** — the double-entry ledger and documents (ADR-0008). Migrations: `0001_schema` (schema), `0002_ledger` (companies, chart, journals, sequences, taxes, periods, FX, entries, lines, balance cache, rejections, triggers), `0003_documents` (invoices, payments, allocations, statements, order marks, invoice freeze trigger), `0004_review_hardening` (period-lock serialisation, no posted→draft). Ledger tables carry `*_minor bigint` + `currency`. Module doc: [`modules/books.md`](modules/books.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `books.account_balances` | Daily debit / credit per account, a report cache maintained inside the posting transaction (`books.rebuild_report_cache` recomputes it). | 2 `_minor` columns | forced |
+| `books.accounts` | Chart of accounts (code, English and Bangla name, type, subtype, parent, reconcilable); archive, never delete. | unique `(company_id, code)`; FK companies; self-FK | forced |
+| `books.bank_statement_lines` | Statement lines: unmatched, reconciled or ignored; a ledger line reconciles at most one statement line. | unique `(statement_id, line_no)`; unique `journal_line_id` where journal_line_id IS NOT NULL; unique `(account_id, external_id)` where external_id <> ''; FK journal_entries, journal_lines, bank_statements; 1 `_minor` column | forced |
+| `books.bank_statements` | Imported bank / wallet statements. | unique `(company_id, account_id, name)`; FK accounts, companies, journals; 2 `_minor` columns | forced |
+| `books.companies` | Books configuration per legal entity: base currency, fiscal year, hard `lock_date`. | unique `tenant_id` where is_default | forced |
+| `books.fiscal_periods` | Monthly periods per fiscal year with `locked_at` / `locked_by`. | unique `(company_id, starts_on)`; FK companies | forced |
+| `books.fx_rates` | Exchange rates `(from, to, date) -> rate numeric(18,8)`. | unique `(from_currency, to_currency, rate_date)` | forced |
+| `books.invoice_lines` | Invoice lines with account, tax and optional product id. | unique `(invoice_id, line_no)`; FK accounts, invoices, taxes; uuid refs: `product_id`; 6 `_minor` columns | forced |
+| `books.invoices` | Customer invoices, credit notes, vendor bills and bill refunds (`kind`); gapless numbers; frozen once posted. | unique `(company_id, number)`; unique `(source_module, source_ref)`; FK companies, journal_entries, accounts; self-FK; uuid refs: `contact_id`, `supplier_id`, `order_id`; 5 `_minor` columns | forced |
+| `books.journal_entries` | Entry header: number, date, source, state, reversal links, currency, FX rate, total. The unique `(source_module, source_ref)` is the posting idempotency key. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `reversal_of`; FK companies, journals; self-FK; uuid refs: `source_id`; 1 `_minor` column | forced |
+| `books.journal_lines` | Entry lines (debit / credit minor, account, tax, contact), denormalised company and date for reports. Immutable; trigger-enforced balance (ADR-0008). | unique `(entry_id, line_no)`; FK accounts, journal_entries, taxes; uuid refs: `contact_id`; 3 `_minor` columns | forced |
+| `books.journals` | Journal books: sales, purchase, bank, cash, wallet, COD, misc (each with a default account). | unique `(company_id, code)`; FK accounts, companies | forced |
+| `books.order_marks` | Last order status books has seen per order (makes the order handlers commutative). | uuid refs: `order_id` | forced |
+| `books.payment_allocations` | Allocation of a payment or credit note to an invoice, with the transfer and exchange-difference entries. | FK invoices, journal_entries, payments; 1 `_minor` column | forced |
+| `books.payments` | Payments in and out (number = entry number); unique `(method, ref)` for posted inbound payments. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `(method, ref)` where ref <> ''AND direction = 'inbound'AN…; FK accounts, companies, journal_entries, journals; self-FK; uuid refs: `contact_id`, `order_id`; 4 `_minor` columns | forced |
+| `books.posting_rejections` | Failed posting requests kept for ops (mirrors `books.posting.rejected`). | — | forced |
+| `books.sequences` | Gapless counters per series and fiscal year (row-locked by `nextNumber`, C12). | — | forced |
+| `books.taxes` | VAT codes: rate in basis points, scope, inclusive flag, account, Mushak code. | unique `(company_id, code)`; FK accounts, companies | forced |
+
+```mermaid
+flowchart LR
+    books_account_balances["account_balances"]
+    books_accounts["accounts"]
+    books_bank_statement_lines["bank_statement_lines"]
+    books_bank_statements["bank_statements"]
+    books_companies["companies"]
+    books_fiscal_periods["fiscal_periods"]
+    books_fx_rates["fx_rates"]
+    books_invoice_lines["invoice_lines"]
+    books_invoices["invoices"]
+    books_journal_entries["journal_entries"]
+    books_journal_lines["journal_lines"]
+    books_journals["journals"]
+    books_order_marks["order_marks"]
+    books_payment_allocations["payment_allocations"]
+    books_payments["payments"]
+    books_posting_rejections["posting_rejections"]
+    books_sequences["sequences"]
+    books_taxes["taxes"]
+    ext_stock_products(["stock.products"])
+    ext_crm_contacts(["crm.contacts"])
+    ext_sales_orders(["sales.orders"])
+    ext_source_modules_entity(["(source module's entity)"])
+    books_accounts --> books_companies
+    books_bank_statement_lines --> books_journal_entries
+    books_bank_statement_lines --> books_journal_lines
+    books_bank_statement_lines --> books_bank_statements
+    books_bank_statements --> books_accounts
+    books_bank_statements --> books_companies
+    books_bank_statements --> books_journals
+    books_fiscal_periods --> books_companies
+    books_invoice_lines --> books_accounts
+    books_invoice_lines --> books_invoices
+    books_invoice_lines --> books_taxes
+    books_invoice_lines -.-> ext_stock_products
+    books_invoices --> books_companies
+    books_invoices --> books_journal_entries
+    books_invoices --> books_accounts
+    books_invoices -.-> ext_crm_contacts
+    books_invoices -.-> ext_sales_orders
+    books_journal_entries --> books_companies
+    books_journal_entries --> books_journals
+    books_journal_entries -.-> ext_source_modules_entity
+    books_journal_lines --> books_accounts
+    books_journal_lines --> books_journal_entries
+    books_journal_lines --> books_taxes
+    books_journal_lines -.-> ext_crm_contacts
+    books_journals --> books_accounts
+    books_journals --> books_companies
+    books_order_marks -.-> ext_sales_orders
+    books_payment_allocations --> books_invoices
+    books_payment_allocations --> books_journal_entries
+    books_payment_allocations --> books_payments
+    books_payments --> books_accounts
+    books_payments --> books_companies
+    books_payments --> books_journal_entries
+    books_payments --> books_journals
+    books_payments -.-> ext_crm_contacts
+    books_payments -.-> ext_sales_orders
+    books_taxes --> books_accounts
+    books_taxes --> books_companies
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.3 stock
 
-| Table | Key columns | Notes |
-|---|---|---|
-| `stock.products` | `sku` (`UNIQUE (tenant_id, sku)`), `name`, `description`, `attributes jsonb`, `base_price_minor`, `currency`, `off_season_behaviour` (show/hide/pre_order), `archived_at`, `version` | |
-| `stock.product_variants` | `product_id`, `sku`, `size`, `color`, `price_delta_minor` | variant-level stock |
-| `stock.price_rules` | `product_id` or category, `kind` season/event, `months int[]` **or** `starts_on/ends_on`, `event_key` (country-pack calendar), `price_minor`, `priority` | season ranges may wrap the year end (Nov–Feb, BUG-0009); overlapping events rejected at write time |
-| `stock.warehouses`, `stock.locations` | `name`, `address jsonb`, `delivery_zone` | |
-| `stock.stock_levels` | `product_id`/`variant_id`, `warehouse_id`, `on_hand numeric(18,4)`, `reserved numeric(18,4)`, `version` | hot rows during live sales — keep transactions tiny |
-| `stock.reservations` | `ref` (`UNIQUE (tenant_id, ref)`, e.g. `order:<id>`, `live:<comment_id>`), `lines jsonb`, `expires_at`, `status` active/committed/released/expired | `Reserve/Release/Commit` |
-| `stock.stock_moves` | `kind` receipt/outgoing/return/adjustment/transfer/write_off, `product_id`, `qty`, `unit_cost_minor`, `currency`, `ref`, `done_at` | valued moves feed books (COGS/inventory) |
-| `stock.lots`, `stock.serials` | lot/serial tracking where enabled | |
-| `stock.suppliers`, `stock.purchase_orders`, `stock.purchase_order_lines`, `stock.reorder_rules` | purchasing | |
-| `stock.product_embeddings` | `product_id`, `embedding vector(384)`, `embedding_model`, `content_hash` | retrieval (ai.md §5) |
+**stock** — catalog, pricing overlays and the stock ledger. Migrations: `0001_schema`, `0002_init` (every table, RLS, the codes trigger, `btree_gist`). Intra-schema FKs are composite on `(tenant_id, id)`. Module doc: [`modules/stock.md`](modules/stock.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `stock.categories` | Nested product categories. | unique `code`; self-FK | forced |
+| `stock.locations` | Stock-ledger nodes (one primary location per warehouse, plus virtual locations). | unique `code`; unique `warehouse_id` where is_primary; FK warehouses | forced |
+| `stock.lots` | Lot / serial numbers. | unique `(product_id, code)`; FK products | forced |
+| `stock.low_stock_flags` | Edge-trigger memory so a rule fires once until stock recovers. | FK products, warehouses | forced |
+| `stock.moves` | Append-only double-entry stock moves (`qty > 0`, from location to location, unit cost). | FK locations, lots, operations, products; 1 `_minor` column | forced |
+| `stock.operations` | Stock operations (receipt, outgoing, return, adjustment, transfer, write-off) with an idempotency key. | unique `idem_key` where idem_key IS NOT NULL; FK warehouses | forced |
+| `stock.price_events` | Festival / flash / season price overlays with a `tstzrange` period (EXCLUDE constraint prevents overlaps per scope and priority). | unique `code` where archived_at IS NULL; FK categories, products; 1 `_minor` column | forced |
+| `stock.product_codes` | Live / chat code to product (trigger-maintained from `products.codes`). | FK products | forced |
+| `stock.product_embeddings` | `vector(384)` embedding + model + content hash for hybrid search (ADR-0004). | FK products | forced |
+| `stock.products` | Products, templates and variants (variants are products with `parent_id`); SKU, barcode, price, seasonal `active_months`, `version`. | unique `sku`; unique `barcode` where barcode IS NOT NULL; FK categories; self-FK; 3 `_minor` columns | forced |
+| `stock.purchase_order_lines` | PO lines with unit cost and received quantity. | unique `(purchase_order_id, line_no)`; FK purchase_orders, products; 1 `_minor` column | forced |
+| `stock.purchase_orders` | Purchase orders (`PO-<year>-NNNN`) to a vendor contact. | unique `number`; FK warehouses; uuid refs: `vendor_contact_id`; 1 `_minor` column | forced |
+| `stock.quants` | On-hand per product x location x lot (hot rows during live sales). | FK locations, lots, products | forced |
+| `stock.reorder_rules` | Replenishment rules (one per product x warehouse). | unique `(product_id, warehouse_id)`; FK products, warehouses; uuid refs: `vendor_contact_id` | forced |
+| `stock.reservation_lines` | Reserved quantities pointing at the quant they hold. | FK products, quants, reservations, warehouses | forced |
+| `stock.reservations` | Holds on stock with a unique `ref` per tenant and an expiry. | unique `ref` | forced |
+| `stock.season_alerts` | One `stock.season.starting` per product x season start. | FK products | forced |
+| `stock.sequences` | Human-readable number counters. | — | forced |
+| `stock.tenant_state` | Tick-chain bookkeeping (one row per tenant). | — | forced |
+| `stock.warehouses` | Sites; one default per tenant. | unique `code`; unique `tenant_id` where is_default | forced |
+
+```mermaid
+flowchart LR
+    stock_categories["categories"]
+    stock_locations["locations"]
+    stock_lots["lots"]
+    stock_low_stock_flags["low_stock_flags"]
+    stock_moves["moves"]
+    stock_operations["operations"]
+    stock_price_events["price_events"]
+    stock_product_codes["product_codes"]
+    stock_product_embeddings["product_embeddings"]
+    stock_products["products"]
+    stock_purchase_order_lines["purchase_order_lines"]
+    stock_purchase_orders["purchase_orders"]
+    stock_quants["quants"]
+    stock_reorder_rules["reorder_rules"]
+    stock_reservation_lines["reservation_lines"]
+    stock_reservations["reservations"]
+    stock_season_alerts["season_alerts"]
+    stock_sequences["sequences"]
+    stock_tenant_state["tenant_state"]
+    stock_warehouses["warehouses"]
+    ext_crm_contacts(["crm.contacts"])
+    stock_locations --> stock_warehouses
+    stock_lots --> stock_products
+    stock_low_stock_flags --> stock_products
+    stock_low_stock_flags --> stock_warehouses
+    stock_moves --> stock_locations
+    stock_moves --> stock_lots
+    stock_moves --> stock_operations
+    stock_moves --> stock_products
+    stock_operations --> stock_warehouses
+    stock_price_events --> stock_categories
+    stock_price_events --> stock_products
+    stock_product_codes --> stock_products
+    stock_product_embeddings --> stock_products
+    stock_products --> stock_categories
+    stock_purchase_order_lines --> stock_purchase_orders
+    stock_purchase_order_lines --> stock_products
+    stock_purchase_orders --> stock_warehouses
+    stock_purchase_orders -.-> ext_crm_contacts
+    stock_quants --> stock_locations
+    stock_quants --> stock_lots
+    stock_quants --> stock_products
+    stock_reorder_rules --> stock_products
+    stock_reorder_rules --> stock_warehouses
+    stock_reorder_rules -.-> ext_crm_contacts
+    stock_reservation_lines --> stock_products
+    stock_reservation_lines --> stock_quants
+    stock_reservation_lines --> stock_reservations
+    stock_reservation_lines --> stock_warehouses
+    stock_season_alerts --> stock_products
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.4 crm
 
-| Table | Key columns | Notes |
-|---|---|---|
-| `crm.contacts` | `name`, `phone_e164`, `phone_hmac`, `email`, `address jsonb`, `district`, `tags text[]`, `archived_at`; **`UNIQUE (tenant_id, phone_e164)`** | fixes BUG-0005 (global unique phone) |
-| `crm.channel_identities` | `contact_id`, `channel` messenger/instagram/whatsapp, `external_id`; `UNIQUE (tenant_id, channel, external_id)` | `UpsertByChannelIdentity` |
-| `crm.pipelines`, `crm.stages`, `crm.deals` | B2B/wholesale pipeline: `contact_id`, `stage_id`, `value_minor`, `currency`, `owner_user_id` | |
-| `crm.activities` | notes, calls, tasks on contacts/deals | |
+**crm** — contacts, pipeline and the order projection. Migrations: `0001_schema`, `0002_init` (all tables), `0003_order_refunds` (customer-return refunds). Module doc: [`modules/crm.md`](modules/crm.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `crm.activities` | Calls, notes, tasks, meetings and messages on a contact or deal. | unique `source_ref` where source_ref IS NOT NULL; FK contacts, deals; uuid refs: `user_id` | forced |
+| `crm.channel_identities` | PSID / IGSID / wa_id mapped to a contact, with the last profile. | unique `(channel, external_id)`; FK contacts | forced |
+| `crm.contacts` | People and companies: normalised phone, `phone_hmac`, tags, addresses, lifecycle, stats, latest risk; merged duplicates stay as tombstones (D-072). | unique `phone_e164` where phone_e164 IS NOT NULL; self-FK; uuid refs: `owner_user_id`; 1 `_minor` column | forced |
+| `crm.deal_stage_history` | Append-only record of every deal stage move. | FK deals, stages | forced |
+| `crm.deals` | B2B / wholesale opportunities (`value_minor` + currency); unique `source_ref` makes automated deals idempotent. | unique `source_ref` where source_ref IS NOT NULL; FK contacts, pipelines, stages; uuid refs: `owner_user_id`; 1 `_minor` column | forced |
+| `crm.order_facts` | Projection of `sales.order.*` events and imported history; contact stats are recomputed from it (D-068). | FK contacts; 1 `_minor` column | forced |
+| `crm.order_refunds` | Customer-return refunds (`sales.return.refunded`), subtracted from lifetime value once per return. | uuid refs: `order_id`; 1 `_minor` column | forced |
+| `crm.pipelines` | Deal pipelines (one default per tenant). | unique `lower(name)` where archived_at IS NULL | forced |
+| `crm.segments` | Saved audience rules (D-076). | unique `lower(name)` | forced |
+| `crm.stages` | Kanban columns of a pipeline. | unique `(pipeline_id, lower(name))` where archived_at IS NULL; FK pipelines | forced |
+| `crm.timeline_events` | System facts on a contact (orders, risk, merges, conversations, quotes, deals); unique `dedupe_key` is consumer idempotency (D-075). | unique `dedupe_key` where dedupe_key IS NOT NULL; FK contacts | forced |
+
+```mermaid
+flowchart LR
+    crm_activities["activities"]
+    crm_channel_identities["channel_identities"]
+    crm_contacts["contacts"]
+    crm_deal_stage_history["deal_stage_history"]
+    crm_deals["deals"]
+    crm_order_facts["order_facts"]
+    crm_order_refunds["order_refunds"]
+    crm_pipelines["pipelines"]
+    crm_segments["segments"]
+    crm_stages["stages"]
+    crm_timeline_events["timeline_events"]
+    ext_identity_users(["identity.users"])
+    ext_sales_orders(["sales.orders"])
+    crm_activities --> crm_contacts
+    crm_activities --> crm_deals
+    crm_activities -.-> ext_identity_users
+    crm_channel_identities --> crm_contacts
+    crm_contacts -.-> ext_identity_users
+    crm_deal_stage_history --> crm_deals
+    crm_deal_stage_history --> crm_stages
+    crm_deals --> crm_contacts
+    crm_deals --> crm_pipelines
+    crm_deals --> crm_stages
+    crm_deals -.-> ext_identity_users
+    crm_order_facts --> crm_contacts
+    crm_order_refunds -.-> ext_sales_orders
+    crm_stages --> crm_pipelines
+    crm_timeline_events --> crm_contacts
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.5 sales
 
-| Table | Key columns | Notes |
-|---|---|---|
-| `sales.quotes` / `sales.quote_lines` | `contact_id`, `valid_until`, `status` draft/sent/accepted/expired | quote → order |
-| `sales.orders` | `number`, `contact_id`, `channel`, `status` (contract §7 lifecycle), `phone_e164` + `address jsonb` snapshots, `subtotal_minor`, `discount_minor`, `tax_minor`, `delivery_charge_minor`, `total_minor`, `paid_minor`, `currency`, `voucher_code`, `confirmed_at`, `dispatched_at`, `delivered_at`, `cancelled_at`, `courier`, `tracking_id`, `reservation_ref`, `version` | fixes BUG-0006/0010 |
-| `sales.order_lines` | `order_id`, `product_id`/`variant_id` (no FK), `sku`, `name` snapshots, `qty`, `unit_price_minor`, `discount_minor`, `tax_rule_code`, `line_total_minor`, `price_rule` (from `Quote.Rule`) | per-line stock, COGS and VAT |
-| `sales.order_status_history` | `order_id`, `from_status`, `to_status`, `reason`, `actor`, `at` | every transition; emits `sales.order.<status>` |
+**sales** — the order state machine's storage. Migrations: `0001_schema`, `0002_orders`, `0003_refunds_erasure` (payment kind `refund`, `pii_erasure_requested_at` / `pii_erased_at`). Applied in shared environments: never edit, add `0004_*`. Module doc: [`modules/sales.md`](modules/sales.md).
 
-### 4.6 shield (tenant tables and network tables)
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `sales.number_series` | Per-tenant counters for order (`SO-YYYY`) and return (`RET-YYYY`) numbers. | unique `series` | forced |
+| `sales.order_lines` | Priced lines with snapshots (sku, name, variant template, unit price and cost, discounts, VAT, price rule, pre-order). | unique `(order_id, "position")`; FK orders; uuid refs: `product_id`, `parent_product_id`, `warehouse_id`; 7 `_minor` columns | forced |
+| `sales.order_payments` | Money applied to an order: prepaid, advance fees, books payments and refunds; unique `dedupe_key` is consumer idempotency. | unique `dedupe_key`; FK orders; 1 `_minor` column | forced |
+| `sales.order_status_history` | Every transition (from, to, reason, actor, forced, at). | FK orders | forced |
+| `sales.orders` | The order: status (contract §7 state machine), customer snapshot incl. raw phone, address, money, risk, courier, reservation ref, voucher, invoice link, lifecycle timestamps, `version`. | unique `number`; unique `idempotency_key` where idempotency_key IS NOT NULL; uuid refs: `contact_id`, `risk_assessment_id`, `reservation_ref`, `gift_product_id`, `invoice_id`; 12 `_minor` columns | forced |
+| `sales.peer_modules` | Other modules' per-tenant enablement mirrored from `ops.module.enabled` / `disabled` (D-081). | unique `module_id` | forced |
+| `sales.return_lines` | Lines of a return with refund amount. | unique `(return_id, order_line_id)`; FK order_lines, returns; uuid refs: `product_id`; 1 `_minor` column | forced |
+| `sales.returns` | Customer RMAs and courier returns. | unique `number`; unique `order_id` where origin = 'courier'; FK orders; 1 `_minor` column | forced |
 
-Tenant tables (RLS):
+```mermaid
+flowchart LR
+    sales_number_series["number_series"]
+    sales_order_lines["order_lines"]
+    sales_order_payments["order_payments"]
+    sales_order_status_history["order_status_history"]
+    sales_orders["orders"]
+    sales_peer_modules["peer_modules"]
+    sales_return_lines["return_lines"]
+    sales_returns["returns"]
+    ext_stock_products(["stock.products"])
+    ext_stock_warehouses(["stock.warehouses"])
+    ext_crm_contacts(["crm.contacts"])
+    ext_shield_assessments(["shield.assessments"])
+    ext_stock_reservations(["stock.reservations"])
+    ext_books_invoices(["books.invoices"])
+    sales_order_lines --> sales_orders
+    sales_order_lines -.-> ext_stock_products
+    sales_order_lines -.-> ext_stock_warehouses
+    sales_order_payments --> sales_orders
+    sales_order_status_history --> sales_orders
+    sales_orders -.-> ext_crm_contacts
+    sales_orders -.-> ext_shield_assessments
+    sales_orders -.-> ext_stock_reservations
+    sales_orders -.-> ext_stock_products
+    sales_orders -.-> ext_books_invoices
+    sales_return_lines --> sales_order_lines
+    sales_return_lines --> sales_returns
+    sales_return_lines -.-> ext_stock_products
+    sales_returns --> sales_orders
+```
 
-| Table | Key columns |
-|---|---|
-| `shield.assessments` | `order_id`, `model_version`, `score`, `decision`, `decision_basis`, `probability double precision`, `confidence double precision`, `reasons jsonb`, `inputs jsonb` (snapshot, no raw phone), `settings_version`, `created_at` |
-| `shield.verifications` | `order_id` unique, `state` (fraud-scoring.md §10), `attempt`, timers, `override_reason` |
-| `shield.voice_calls` | `verification_id`, `attempt`, `provider_call_id` (unique), `outcome`, `digits`, `transcript` (optional) |
-| `shield.advance_fees` | `order_id`, `amount_minor`, `currency`, `mode`, `wallet_provider`, `payment_id`, `trx_id` (`UNIQUE (tenant_id, wallet_provider, trx_id)`), `status`, `expires_at`, `paid_at` |
-| `shield.parcels`, `shield.parcel_events` | `order_id`, `courier`, `tracking_id` (unique per courier), `consignment_id`, `status`, `cod_amount_minor`, `fee_minor`, `return_fee_minor`; events from webhooks/tracking |
-| `shield.settlements` | courier payout reports: `courier`, `period`, `gross_minor`, `fees_minor`, `net_minor`, lines → parcels |
-| `shield.courier_history_cache` | `phone_hmac`, `provider`, `delivered`, `returned`, `fetched_at` (TTL `courier_history_cache_ttl_hours`) |
-| `shield.local_outcomes` | `phone_hmac`, `dl`, `rl` (projection from sales events; merchant-local history) |
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
-**Network tables** (D-049) — cross-tenant by design, **not** RLS tenant tables, explicitly allow-listed in the
-RLS coverage test, no raw PII, no names/addresses/order contents:
+### 4.6 checkout
 
-| Table | Key columns | Access |
-|---|---|---|
-| `shield.network_outcomes` | `phone_hmac`, `pepper_version`, `contributor_tenant_id`, `outcome` delivered/refused/returned, `occurred_at` | aggregates only, via `SECURITY DEFINER` functions (fraud-scoring.md §3.7); retention 730 d |
-| `shield.network_orders` | `phone_hmac`, `pepper_version`, `contributor_tenant_id`, `placed_at` | velocity aggregate only |
-| `shield.blacklist_reports` | `phone_hmac`, `pepper_version`, `reporter_tenant_id`, `order_ref`, `status` unverified/verified/rejected/withdrawn, `verified_at`, `expires_at` | count of distinct verified reporters only |
+**checkout** — public order links. Migrations: `0001_schema`, `0002_links`. Module doc: [`modules/checkout.md`](modules/checkout.md).
 
-### 4.7 checkout
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `checkout.links` | Signed, expiring, revocable public links (order confirmation, live checkout, advance fee, order status); prefilled cart and source as jsonb; only the token hash is stored. | unique `token_hash`; self-FK; uuid refs: `order_id`, `contact_id`, `reservation_ref`; 1 `_minor` column | forced |
+| `checkout.submissions` | Every submit attempt, accepted or rejected, with the lines and prices shown (no name, phone or street). | unique `link_id` where outcome <> 'rejected'; FK links; uuid refs: `order_id` | forced |
 
-| Table | Key columns |
-|---|---|
-| `checkout.links` | `jti` (unique), `purpose`, `ref`, `kid`, `expires_at`, `opened_at`, `completed_at`, `revoked_at` |
-| `checkout.submissions` | `link_id`, `submitted_at`, `ip`, `user_agent`, `payload jsonb` (lines/prices shown, address entered), `order_id` |
+```mermaid
+flowchart LR
+    checkout_links["links"]
+    checkout_submissions["submissions"]
+    ext_sales_orders(["sales.orders"])
+    ext_crm_contacts(["crm.contacts"])
+    ext_stock_reservations(["stock.reservations"])
+    checkout_links -.-> ext_sales_orders
+    checkout_links -.-> ext_crm_contacts
+    checkout_links -.-> ext_stock_reservations
+    checkout_submissions --> checkout_links
+    checkout_submissions -.-> ext_sales_orders
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
+
+### 4.7 shield
+
+**shield** — risk, verification, advance fees, parcels and the cross-tenant fraud network (D-049). Migrations: `0001_schema`, `0002_core` (all tables and the `SECURITY DEFINER` network functions), `0003_review_fixes` (`wallet_payments`, refund claims, `min_merchants >= 2`), `0004_review2_fixes` (report status `expired`), `0005_prepayment` (prepaid-order support). Module doc: [`modules/shield.md`](modules/shield.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `shield.advance_payments` | Advance-fee attempts: wallet, amount, payment URL, link, status, transaction id, refunds, unallocated flag. | unique `(order_id, attempt)`; unique `(provider, provider_payment_id)`; unique `(provider, trx_id)`; FK verifications; uuid refs: `order_id`; 3 `_minor` columns | forced |
+| `shield.assessments` | One row per SRS-2 assessment (a re-assessment writes a new row) with reasons, inputs snapshot and override fields. | uuid refs: `order_id`, `contact_id`; 2 `_minor` columns | forced |
+| `shield.blacklist_reports` | The merchant's own view of reports it filed to the network blacklist. | unique `phone_hmac` where status = 'active'; uuid refs: `order_id`, `contact_id` | forced |
+| `shield.courier_history_cache` | Courier customer-history lookups per `phone_hmac` (TTL setting). | unique `(phone_hmac, provider)` | forced |
+| `shield.hook_routes` | Provider reference to tenant routing for courier / wallet webhooks. | — | enabled, no policy (SECURITY DEFINER only) |
+| `shield.local_outcomes` | Merchant-local outcome ledger projected from sales events (fraud-scoring §3.3). | unique `order_id`; uuid refs: `order_id`, `contact_id` | forced |
+| `shield.network_blacklist` | Cross-tenant verified blacklist reports (HMAC keys only). | unique `(contributor_hmac, phone_hmac)` where status = 'active' | enabled, no policy (SECURITY DEFINER only) |
+| `shield.network_orders` | Cross-tenant order sightings keyed by `order_key` (velocity signals). | unique `order_key` | enabled, no policy (SECURITY DEFINER only) |
+| `shield.network_outcomes` | Cross-tenant outcome history keyed by `phone_hmac` + `contributor_hmac` (D-049); no PII, no tenant ids. | unique `order_key` | enabled, no policy (SECURITY DEFINER only) |
+| `shield.shipments` | Courier parcels with events, COD, delivery / return / COD fees and payout (settlement) data. | unique `(courier, tracking_code)`; unique `(order_id, attempt)`; unique `order_id` where status <> 'cancelled'; uuid refs: `order_id`; 5 `_minor` columns | forced |
+| `shield.verifications` | Verification state machine per order (fraud-scoring §10). | unique `order_id`; FK assessments; uuid refs: `order_id`, `contact_id` | forced |
+| `shield.voice_calls` | Voice-confirmation call attempts: provider call id, script, DTMF, transcript, corrected address. | unique `(order_id, attempt)`; unique `(provider, provider_call_id)`; FK verifications; uuid refs: `order_id` | forced |
+| `shield.wallet_payments` | Every wallet payment created for an advance attempt (switching bKash / Nagad keeps the earlier payment findable). | unique `(provider, provider_payment_id)`; FK advance_payments; uuid refs: `order_id`; 1 `_minor` column | forced |
+
+```mermaid
+flowchart LR
+    shield_advance_payments["advance_payments"]
+    shield_assessments["assessments"]
+    shield_blacklist_reports["blacklist_reports"]
+    shield_courier_history_cache["courier_history_cache"]
+    shield_hook_routes["hook_routes"]
+    shield_local_outcomes["local_outcomes"]
+    shield_network_blacklist["network_blacklist"]
+    shield_network_orders["network_orders"]
+    shield_network_outcomes["network_outcomes"]
+    shield_shipments["shipments"]
+    shield_verifications["verifications"]
+    shield_voice_calls["voice_calls"]
+    shield_wallet_payments["wallet_payments"]
+    ext_sales_orders(["sales.orders"])
+    ext_crm_contacts(["crm.contacts"])
+    shield_advance_payments --> shield_verifications
+    shield_advance_payments -.-> ext_sales_orders
+    shield_assessments -.-> ext_sales_orders
+    shield_assessments -.-> ext_crm_contacts
+    shield_blacklist_reports -.-> ext_sales_orders
+    shield_blacklist_reports -.-> ext_crm_contacts
+    shield_local_outcomes -.-> ext_sales_orders
+    shield_local_outcomes -.-> ext_crm_contacts
+    shield_shipments -.-> ext_sales_orders
+    shield_verifications --> shield_assessments
+    shield_verifications -.-> ext_sales_orders
+    shield_verifications -.-> ext_crm_contacts
+    shield_voice_calls --> shield_verifications
+    shield_voice_calls -.-> ext_sales_orders
+    shield_wallet_payments --> shield_advance_payments
+    shield_wallet_payments -.-> ext_sales_orders
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.8 closer
 
-| Table | Key columns |
-|---|---|
-| `closer.channel_accounts` | `channel`, `page_id`/`waba_phone_number_id`/`ig_account_id`, credential reference (secret settings), `status` |
-| `closer.conversations` | `contact_id`, `channel`, `stage` (ai.md §3.3), `assigned_user_id`, `bot_paused_until`, `last_inbound_at` (24-hour window), `last_message_at` |
-| `closer.messages` | `conversation_id`, `direction` in/out, `external_id` (`UNIQUE (tenant_id, channel, external_id)`), `text`, `attachments jsonb`, `language`, `intent`, `confidence`, `provider`, `created_at` — high volume, monthly partitions |
-| `closer.knowledge_chunks` | FAQ/policy chunks with `embedding vector(384)`, `embedding_model`, `content_hash` |
-| `closer.message_templates` | WhatsApp templates and approval status |
+**closer** — the AI sales agent's conversations. Migrations: `0001_schema`, `0002_core` (tables + routing functions), `0003_route_stats` (stats for `Health`). Module doc: [`modules/closer.md`](modules/closer.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `closer.agent_state` | Tenant-wide AI pause and the brain-degraded latch (one row per tenant). | unique `tenant_id` | forced |
+| `closer.broadcast_recipients` | Per-contact outcome of a broadcast. | unique `(broadcast_id, contact_id)`; FK broadcasts; uuid refs: `contact_id` | forced |
+| `closer.broadcasts` | Opt-in campaigns (manual, season re-engagement drafts) with audience rules. | unique `source_ref` where source_ref IS NOT NULL; uuid refs: `segment_id` | forced |
+| `closer.channel_accounts` | Connected Meta page, Instagram account or WhatsApp number; mirrored into `channel_routes`. | unique `(channel, account_id)` | forced |
+| `closer.channel_routes` | Provider account to tenant routing for tenant-less Meta webhooks (cross-tenant by design). | — | enabled, no policy (SECURITY DEFINER only) |
+| `closer.conversations` | Chat threads: channel, stage, agent memory, attribution, `turn_lease_until` (serialises agent turns without holding locks across I/O). | unique `(channel, account_id, external_thread_id)`; uuid refs: `contact_id`, `assignee_user_id`, `order_id` | forced |
+| `closer.messages` | Chat messages (PII: customer text); unique inbound provider message id, unique AI reply per inbound; not published per item (D-063); retention `message_retention_days`. | unique `(channel, provider_message_id)` where direction = 'in'AND provider_message…; unique `reply_to_message_id` where sender = 'ai'AND reply_to_message_id…; unique `idempotency_key` where idempotency_key IS NOT NULL; FK conversations; uuid refs: `sender_user_id` | forced |
+| `closer.purchases` | Past buyers projected from `sales.order.*` for re-engagement audiences. | unique `(order_id, product_id)`; uuid refs: `contact_id`, `order_id`, `product_id`, `parent_product_id`, `category_id` | forced |
+| `closer.quick_replies` | Canned answers by shortcut. | unique `shortcut` | forced |
+
+```mermaid
+flowchart LR
+    closer_agent_state["agent_state"]
+    closer_broadcast_recipients["broadcast_recipients"]
+    closer_broadcasts["broadcasts"]
+    closer_channel_accounts["channel_accounts"]
+    closer_channel_routes["channel_routes"]
+    closer_conversations["conversations"]
+    closer_messages["messages"]
+    closer_purchases["purchases"]
+    closer_quick_replies["quick_replies"]
+    ext_crm_contacts(["crm.contacts"])
+    ext_crm_segments(["crm.segments"])
+    ext_identity_users(["identity.users"])
+    ext_sales_orders(["sales.orders"])
+    ext_stock_products(["stock.products"])
+    ext_stock_categories(["stock.categories"])
+    closer_broadcast_recipients --> closer_broadcasts
+    closer_broadcast_recipients -.-> ext_crm_contacts
+    closer_broadcasts -.-> ext_crm_segments
+    closer_conversations -.-> ext_crm_contacts
+    closer_conversations -.-> ext_identity_users
+    closer_conversations -.-> ext_sales_orders
+    closer_messages --> closer_conversations
+    closer_messages -.-> ext_identity_users
+    closer_purchases -.-> ext_crm_contacts
+    closer_purchases -.-> ext_sales_orders
+    closer_purchases -.-> ext_stock_products
+    closer_purchases -.-> ext_stock_categories
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.9 live
 
-| Table | Key columns |
-|---|---|
-| `live.sessions` | `channel_account_id`, `video_id`, `status` scheduled/live/ended, `lock_ttl_seconds`, `started_at`, `ended_at` |
-| `live.code_mappings` | `session_id`, `code` (e.g. `C12`), `product_id`, `variant_id`, `max_per_customer`; `UNIQUE (tenant_id, session_id, code)` |
-| `live.comments` | `session_id`, `comment_id` (unique per tenant), `from_external_id`, `text`, `parsed jsonb`, `status` received/parsed/locked/rejected/replied — high volume |
-| `live.locks` | `session_id`, `comment_id`, `reservation_ref`, `link_jti`, `expires_at`, `status` active/converted/expired/released |
+**live** — live-sale sessions, comments and stock locks. Migrations: `0001_schema`, `0002_core` (tables, `touch_rev`, `due_claim_tenants`, `health_counts`, routing functions). Module doc: [`modules/live.md`](modules/live.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `live.claims` | Timed stock locks taken from comments (`reservation_ref = live:<comment_id>`); `checkout_url` is a bearer secret cleared when the claim leaves `locked`. | unique `comment_id`; unique `reservation_ref`; unique `(session_id, author_external_id, product_id)` where status = ANY ARRAY['locked', 'ordere…; FK comments, sessions; uuid refs: `contact_id`, `product_id`, `reservation_ref`, `reservation_id`, `link_id` …; 2 `_minor` columns | forced |
+| `live.code_mappings` | Featured products per session, keyed by the code viewers type. | unique `(session_id, code)`; FK sessions; uuid refs: `product_id`; 1 `_minor` column | forced |
+| `live.comments` | Every live comment, parsed and classified; unique external comment id (webhook dedupe); not published per item (D-063). | unique `(platform, external_comment_id)`; FK sessions; uuid refs: `product_id`, `contact_id` | forced |
+| `live.sessions` | Live-selling sessions (scheduled, live, ended); `stats` frozen at the end; `rev` / `changed_at` trigger feeds the SSE stream. | unique `(platform, external_video_id)` where status <> 'ended'AND external_video_… | forced |
+| `live.video_routes` | Platform video key to tenant / session routing for tenant-less Meta webhooks (cross-tenant by design). | — | enabled, no policy (SECURITY DEFINER only) |
+
+```mermaid
+flowchart LR
+    live_claims["claims"]
+    live_code_mappings["code_mappings"]
+    live_comments["comments"]
+    live_sessions["sessions"]
+    live_video_routes["video_routes"]
+    ext_crm_contacts(["crm.contacts"])
+    ext_stock_products(["stock.products"])
+    ext_stock_reservations(["stock.reservations"])
+    ext_checkout_links(["checkout.links"])
+    ext_sales_orders(["sales.orders"])
+    live_claims --> live_comments
+    live_claims --> live_sessions
+    live_claims -.-> ext_crm_contacts
+    live_claims -.-> ext_stock_products
+    live_claims -.-> ext_stock_reservations
+    live_claims -.-> ext_checkout_links
+    live_claims -.-> ext_sales_orders
+    live_code_mappings --> live_sessions
+    live_code_mappings -.-> ext_stock_products
+    live_comments --> live_sessions
+    live_comments -.-> ext_stock_products
+    live_comments -.-> ext_crm_contacts
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.10 pulse
 
-| Table | Key columns |
-|---|---|
-| `pulse.ad_accounts`, `pulse.campaigns`, `pulse.ads` | Meta ids, names, status |
-| `pulse.ad_spend_daily` | `date`, `ad_id`, `spend_minor`, `currency`, `impressions`, `clicks`; `UNIQUE (tenant_id, ad_id, date)` |
-| `pulse.attributions` | `order_id`, `campaign_id`, `ad_id`, `model` (last-touch/ref-code), `weight` |
-| `pulse.profit_daily` | `date`, revenue, COGS, delivery, refusal losses, ad spend, net profit (all `_minor`) — pre-aggregated, rebuildable from events |
+**pulse** — ads, attribution and order-level profit. Migrations: `0001_schema`, `0002_core`, `0003_cancelled_index`. `*_on` columns are Dhaka calendar days. Module doc: [`modules/pulse.md`](modules/pulse.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `pulse.ad_accounts` | Connected Meta ad accounts and `synced_through`. | unique `external_id` | forced |
+| `pulse.ad_spend_daily` | Spend per ad per Dhaka day, in account currency and reporting currency. | unique `(ad_id, date)`; FK ad_accounts, ads, campaigns; 2 `_minor` columns | forced |
+| `pulse.ads` | Meta ads, with the boosted post id. | unique `external_id`; FK adsets, campaigns | forced |
+| `pulse.adsets` | Meta ad sets. | unique `external_id`; FK campaigns | forced |
+| `pulse.alerts` | Raised alerts (ROAS below threshold, spend spike, negative profit). | FK campaigns | forced |
+| `pulse.attributions` | At most one per order: model (ref code, last touch, first touch), ad / campaign, allocation day, weight. | unique `order_id`; FK ads, campaigns; uuid refs: `order_id`, `conversation_id`, `contact_id` | forced |
+| `pulse.campaigns` | Meta campaigns (external ids, names, status). | unique `external_id`; FK ad_accounts | forced |
+| `pulse.carts` | Checkout links issued, opened and completed (funnel middle). | unique `jti`; uuid refs: `conversation_id`, `contact_id`, `order_id`; 1 `_minor` column | forced |
+| `pulse.conversations` | Every non-sandbox conversation closer started (funnel top). | unique `conversation_id`; uuid refs: `conversation_id`, `contact_id` | forced |
+| `pulse.daily_kpis` | Pre-aggregated KPIs per Dhaka day; rebuildable. | unique `date`; 9 `_minor` columns | forced |
+| `pulse.kpi_dirty` | Days awaiting KPI recomputation. | — | forced |
+| `pulse.order_costs` | Shield cost facts per order (courier fees, return fee, COD fee, advance payments and refunds), kept apart so events commute. | unique `order_id`; uuid refs: `order_id`; 3 `_minor` columns | forced |
+| `pulse.order_economics` | The order-level profit projection: inputs, timeline, derived economics, allocated ad cost, net profit; rebuildable. | unique `order_id`; uuid refs: `order_id`, `contact_id`, `conversation_id`; 17 `_minor` columns | forced |
+| `pulse.stock_moves` | Outgoing / return stock moves of orders (COGS inputs), unique per operation. | unique `operation_id`; uuid refs: `operation_id`, `order_id`; 1 `_minor` column | forced |
+| `pulse.sync_runs` | One row per Meta sync attempt (ok / failed, rows, spend, error). | FK ad_accounts; 1 `_minor` column | forced |
+| `pulse.touches` | Ad touches that can earn orders. | unique `(conversation_id, ad_ref, campaign_ref)`; uuid refs: `conversation_id`, `contact_id` | forced |
+
+```mermaid
+flowchart LR
+    pulse_ad_accounts["ad_accounts"]
+    pulse_ad_spend_daily["ad_spend_daily"]
+    pulse_ads["ads"]
+    pulse_adsets["adsets"]
+    pulse_alerts["alerts"]
+    pulse_attributions["attributions"]
+    pulse_campaigns["campaigns"]
+    pulse_carts["carts"]
+    pulse_conversations["conversations"]
+    pulse_daily_kpis["daily_kpis"]
+    pulse_kpi_dirty["kpi_dirty"]
+    pulse_order_costs["order_costs"]
+    pulse_order_economics["order_economics"]
+    pulse_stock_moves["stock_moves"]
+    pulse_sync_runs["sync_runs"]
+    pulse_touches["touches"]
+    ext_sales_orders(["sales.orders"])
+    ext_closer_conversations(["closer.conversations"])
+    ext_crm_contacts(["crm.contacts"])
+    ext_stock_operations(["stock.operations"])
+    pulse_ad_spend_daily --> pulse_ad_accounts
+    pulse_ad_spend_daily --> pulse_ads
+    pulse_ad_spend_daily --> pulse_campaigns
+    pulse_ads --> pulse_adsets
+    pulse_ads --> pulse_campaigns
+    pulse_adsets --> pulse_campaigns
+    pulse_alerts --> pulse_campaigns
+    pulse_attributions --> pulse_ads
+    pulse_attributions --> pulse_campaigns
+    pulse_attributions -.-> ext_sales_orders
+    pulse_attributions -.-> ext_closer_conversations
+    pulse_attributions -.-> ext_crm_contacts
+    pulse_campaigns --> pulse_ad_accounts
+    pulse_carts -.-> ext_closer_conversations
+    pulse_carts -.-> ext_crm_contacts
+    pulse_carts -.-> ext_sales_orders
+    pulse_conversations -.-> ext_closer_conversations
+    pulse_conversations -.-> ext_crm_contacts
+    pulse_order_costs -.-> ext_sales_orders
+    pulse_order_economics -.-> ext_sales_orders
+    pulse_order_economics -.-> ext_crm_contacts
+    pulse_order_economics -.-> ext_closer_conversations
+    pulse_stock_moves -.-> ext_stock_operations
+    pulse_stock_moves -.-> ext_sales_orders
+    pulse_sync_runs --> pulse_ad_accounts
+    pulse_touches -.-> ext_closer_conversations
+    pulse_touches -.-> ext_crm_contacts
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.11 try
 
-| Table | Key columns |
-|---|---|
-| `try.assets` | `product_id`, `kind` glb/usdz/image360, `storage_key` (tenant-prefixed object path), `status` processing/published/failed |
-| `try.viewer_sessions` | `asset_id`, `contact_id?`, `started_at`, `duration_ms` (analytics) |
+**try** — 3D / AR assets and share links. Migrations: `0001_schema`, `0002_core`. Module doc: [`modules/try.md`](modules/try.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `try.assets` | 3D / 360 / overlay files per product (`glb`, `usdz`, `image360`, overlays) with status and metadata. | unique `(product_id, kind, md5(url))`; uuid refs: `product_id` | forced |
+| `try.sessions` | One row per visit: duration, AR launches, rotations, CTA clicks, conversion (no FK to links by design). | uuid refs: `product_id` | forced |
+| `try.share_links` | Signed share links (token hash only), expiry, revocation, views. | unique `token_hash`; uuid refs: `product_id`, `contact_id` | forced |
+
+```mermaid
+flowchart LR
+    try_assets["assets"]
+    try_sessions["sessions"]
+    try_share_links["share_links"]
+    ext_stock_products(["stock.products"])
+    ext_crm_contacts(["crm.contacts"])
+    try_assets -.-> ext_stock_products
+    try_sessions -.-> ext_stock_products
+    try_share_links -.-> ext_stock_products
+    try_share_links -.-> ext_crm_contacts
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.12 play
 
-| Table | Key columns |
-|---|---|
-| `play.campaigns` | `kind` spin/scratch, `starts_at`, `ends_at`, `rules jsonb`, `budget_minor` |
-| `play.prizes` | `campaign_id`, `label`, `probability_bp`, `stock`, `voucher_template jsonb` |
-| `play.plays` | `campaign_id`, `contact_id`, `prize_id`, `played_at`; per-contact limits |
-| `play.vouchers` | `code` (`UNIQUE (tenant_id, code)`), `value_minor` or `percent_bp`, `min_order_minor`, `expires_at`, `redeemed_at`, `order_id` |
+**play** — gamified vouchers. Migrations: `0001_schema`, `0002_core` (applied on shared databases: further changes go in `0003_*`). Module doc: [`modules/play.md`](modules/play.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `play.campaigns` | Spin / scratch campaign definition, window, budget counters and `version`. | 2 `_minor` columns | forced |
+| `play.play_links` | Signed play links (token hash only), one per contact per campaign. | unique `token_hash`; FK campaigns; uuid refs: `contact_id` | forced |
+| `play.plays` | One row per play with the audit JSON (candidates, weights, random draw). | FK campaigns, play_links, prizes, vouchers; uuid refs: `contact_id`; 1 `_minor` column | forced |
+| `play.prizes` | Segments and outcomes with weight, stock and terms (at most 24 per campaign). | FK campaigns; uuid refs: `gift_product_id`; 3 `_minor` columns | forced |
+| `play.vouchers` | Issued prizes: bearer code (unique per tenant), value or percent, expiry, redemption order. | unique `code`; FK campaigns, prizes; uuid refs: `contact_id`, `gift_product_id`, `order_id`; 3 `_minor` columns | forced |
+
+```mermaid
+flowchart LR
+    play_campaigns["campaigns"]
+    play_play_links["play_links"]
+    play_plays["plays"]
+    play_prizes["prizes"]
+    play_vouchers["vouchers"]
+    ext_crm_contacts(["crm.contacts"])
+    ext_stock_products(["stock.products"])
+    ext_sales_orders(["sales.orders"])
+    play_play_links --> play_campaigns
+    play_play_links -.-> ext_crm_contacts
+    play_plays --> play_campaigns
+    play_plays --> play_play_links
+    play_plays --> play_prizes
+    play_plays --> play_vouchers
+    play_plays -.-> ext_crm_contacts
+    play_prizes --> play_campaigns
+    play_prizes -.-> ext_stock_products
+    play_vouchers --> play_campaigns
+    play_vouchers --> play_prizes
+    play_vouchers -.-> ext_crm_contacts
+    play_vouchers -.-> ext_stock_products
+    play_vouchers -.-> ext_sales_orders
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ### 4.13 ops
 
-No business tables of its own: the control plane reads and writes `platform.*` through platform APIs. If
-operator-specific state is needed (saved views, runbook checklists) it goes in schema `ops`.
+**ops** — the control plane has no business tables of its own: it reads and writes `platform.*` through platform APIs. The one schema table annotates incidents. Migrations: `0001_schema`, `0002_incident_meta`, `0003_incident_meta_rls`. Module doc: [`modules/ops.md`](modules/ops.md).
+
+| Table | Purpose | Keys, parents and uuid references | RLS |
+|---|---|---|---|
+| `ops.incident_meta` | Annotates `platform.incidents`: draft flag, source (manual / kill switch / seed), linked kill switch. | — | forced, platform-only policy |
+
+```mermaid
+flowchart LR
+    ops_incident_meta["incident_meta"]
+```
+
+*Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
 ## 5. Cross-module references
 
-| Id | Owner | Referenced by (no FK, snapshot fields) |
+All of these are plain `uuid` (or text ref) columns with **no foreign key** (D-048). The owner is the module that mints the
+id; the referencing module stores the id plus whatever snapshot it needs *at that moment* (name, SKU, price, address) and
+resolves anything else through a port (contract §7) or learns of changes through events (event-catalog §4).
+
+| Id | Owner | Referenced by (tables) |
 |---|---|---|
-| `tenant_id` | platform | every module (FK allowed) |
-| `contact_id` | crm | sales (phone/address snapshot), closer, shield, play, pulse |
-| `product_id` / `variant_id` | stock | sales lines (SKU, name, price snapshot), live mappings, try assets, closer facts |
-| `order_id` | sales | books invoices, shield assessments/verifications/parcels, checkout submissions, pulse attributions, play vouchers |
-| `reservation_ref` | stock | sales orders, live locks |
-| `invoice_id` | books | sales (via `books.invoice.issued` event) |
-| `jti` (link) | checkout | live locks, shield advance fees |
-| `phone_hmac` | computed (platform PII helper) | shield local/network tables, crm contacts |
+| `tenant_id` | platform | every module (FK to `platform.tenants` is allowed and used) |
+| `contact_id` | crm | `sales.orders`, `shield.assessments / verifications / local_outcomes / blacklist_reports`, `closer.conversations / purchases / broadcast_recipients`, `live.claims / comments`, `pulse.attributions / carts / conversations / touches / order_economics`, `play.vouchers / plays / play_links`, `try.share_links`, `books.invoices / payments / journal_lines`, `checkout.links` |
+| `product_id`, `parent_product_id`, `gift_product_id` | stock | `sales.order_lines / return_lines`, `live.code_mappings / claims / comments`, `closer.purchases`, `play.prizes / vouchers`, `try.assets / sessions / share_links`, `books.invoice_lines`, `sales.orders` (gift) |
+| `warehouse_id` | stock | `sales.order_lines` |
+| `reservation_ref` (text `order:<id>[:r<v>\|:d<v>]` or `live:<comment_id>`) / `reservation_id` | stock | `sales.orders`, `live.claims`, `checkout.links`, `stock.operations` (intra) |
+| `order_id` | sales | `books.invoices / payments / order_marks`, `shield.*` (8 tables), `checkout.links / submissions`, `closer.conversations / purchases`, `pulse.* (5 tables)`, `play.vouchers`, `live.claims`, `crm.order_refunds` |
+| `invoice_id` | books | `sales.orders` (set by the `books.invoice.issued` handler) |
+| `risk_assessment_id` | shield | `sales.orders` (set by the `shield.assessment.completed` handler) |
+| `conversation_id` | closer | `pulse.conversations / carts / touches / attributions / order_economics` |
+| `link_id` / `jti` | checkout | `live.claims.link_id`, `shield.advance_payments.link_jti`, `pulse.carts.jti` |
+| `user_id` (`owner_user_id`, `assignee_user_id`, `sender_user_id`) | identity | `crm.contacts / deals / activities`, `closer.conversations / messages` |
+| `vendor_contact_id` / `supplier_id` | crm | `stock.purchase_orders / reorder_rules`, `books.invoices` |
+| `phone_hmac` + `pepper_version` | platform PII helper (ADR-0010) | `crm.contacts`, `checkout.submissions` (hmac only), and in shield `assessments`, `local_outcomes`, `blacklist_reports`, `courier_history_cache` and the three `network_*` tables |
+| event ids (`source_event_id`, `event_id`) | platform outbox | `sales.order_payments / peer_modules`, `books.order_marks` (consumer idempotency) |
 
 ## 6. Volume, retention and partitioning
 
 | Table | Growth driver | Plan |
 |---|---|---|
-| `closer.messages`, `live.comments` | chat and live bursts (PRD v2 §8.2: 300 msg/s burst at H1) | monthly range partitions on `created_at` when > ~50M rows; retention per tenant setting |
+| `closer.messages`, `live.comments` | chat and live bursts (PRD v2 §8.2: 300 msg/s burst at H1) | monthly range partitions on `created_at` when > ~50M rows; retention per tenant setting (`message_retention_days`, default 730, job `closer.retention_purge`); live comments retained with the session (purge job open, live.md §12) |
 | `platform.outbox` | every event | delete published rows after 7 days (archive first if needed) |
 | `platform.jobs` | every job | delete `done` after 7 days, `dead` after 30 days (after review) |
 | `platform.inbox` | per consumer × event | delete `processed` older than the JetStream duplicate/replay window + margin (30 days) |
-| `platform.audit_log` | privileged actions | keep 7 years; partition yearly |
-| `shield.network_*` | network outcomes | purge older than `network_max_age_days` (730) |
-| `books.journal_lines` | postings | never deleted; partition by year if needed |
+| `platform.audit_log` | privileged actions | keep 7 years; partition yearly; `ops.audit_retention` waits for Platform's `prune_audit_log` (BUG-0132) |
+| `shield.network_*`, `hook_routes` | network outcomes | purged daily past `network_max_age_days` (730) by `shield.purge_network` |
+| `books.journal_lines`, `books.account_balances` | postings (≈ 3–6 entries per COD order) | never deleted; partition `journal_lines` by year past ~10⁸ lines; reports read `account_balances` |
+| `stock.moves` | ~3 per order | partition by month past ~10⁷ rows |
+| `pulse.order_economics`, `pulse.ad_spend_daily` | one per order / ad-day | no partitioning needed in v0.x |
+
+Retention jobs listed as "open" are tracked in the module documents' §12.
 
 ## 7. Changing the model
 
 1. Write the migration in your module (`NNNN_description.sql`), following §3 and the runbook
-   [`migrations.md`](../runbooks/migrations.md).
-2. Update your section in §4 (mark the table *implemented*, name the migration file).
+   [`migrations.md`](../runbooks/migrations.md). Migrations already applied on shared databases are never edited (the
+   runner records a checksum; BUG-0094 tracks that drift is only logged); add the next number.
+2. Update your subsection in §4 (table list, diagram) and your module document §4 in the same pull request.
 3. If the change affects another module (new event field, snapshot field), update
    [`event-catalog.md`](event-catalog.md) and tell the consumer team in the PR.
 4. Breaking changes follow expand → migrate → contract across at least two releases.
+5. Regenerating this file's tables: the table list is derived from `pg_class` / `pg_constraint` / `pg_index` of a migrated
+   database; a `scripts/kb-lint` check (README §7) should compare the table count and names against the migrations.

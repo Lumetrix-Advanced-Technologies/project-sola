@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
@@ -35,6 +36,19 @@ func TestSeedDemoTenantIsIdempotentAndSound(t *testing.T) {
 		t.Fatalf("second seed changed data: %v → %v", first, second)
 	}
 	e.assertBooksSound(t)
+	// UI review 2026-12-01: the demo shop is solvent — cash, bank and wallets never go below zero
+	for _, code := range []string{"1101", "1102", "1110", "1150", "1151"} {
+		var bal int64
+		if err := e.DB.InTenantReadTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+			return tx.QueryRow(e.ctx, `SELECT COALESCE(sum(l.debit_minor - l.credit_minor), 0)::bigint FROM books.journal_lines l
+				JOIN books.accounts a ON a.id = l.account_id WHERE a.code = $1`, code).Scan(&bal)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if bal < 0 {
+			t.Errorf("seeded account %s is overdrawn: %d", code, bal)
+		}
+	}
 
 	// taxes and journals of the BD pack
 	taxes, err := e.s.ListTaxes(e.ctx, e.Tenant, false)

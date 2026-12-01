@@ -67,6 +67,7 @@ type Relay struct {
 	mu        sync.RWMutex
 	consumers []*consumer
 	ring      *ring
+	paused    PauseCheck
 }
 
 type consumer struct {
@@ -123,6 +124,24 @@ func NewRelay(database *db.DB, clk clock.Clock, log *slog.Logger, metrics *telem
 		}
 	}
 	return r
+}
+
+// PauseCheck reports whether module's work for tenantID is paused (a kill switch is engaged globally or for that
+// tenant). The platform wires tenancy.Store.IsKilled (app.BuildDeps).
+type PauseCheck func(ctx context.Context, tenantID uuid.UUID, module string) (bool, error)
+
+// PausedRetryDelay is how soon a delivery paused by a kill switch is tried again (attempts are not dead-lettered
+// for it), so a released module catches up within this delay instead of an exponential backoff of minutes.
+const PausedRetryDelay = 15 * time.Second
+
+// SetPauseCheck makes the relay hold deliveries to the consumers of a killed module (kill switch runbook §2:
+// "event consumers of the module: paused; events drain on release"). Without it, only handlers that themselves
+// called a killed module's port were paused — a tenant kill switch on, say, shield did not stop shield's own
+// consumers from assessing and approving that tenant's orders (found by the E2E suite).
+func (r *Relay) SetPauseCheck(fn PauseCheck) {
+	r.mu.Lock()
+	r.paused = fn
+	r.mu.Unlock()
 }
 
 // Mode returns ModeNATS or ModeInProcess.
@@ -265,14 +284,14 @@ func (r *Relay) markPublished(ctx context.Context, id uuid.UUID, attempts int) e
 	})
 }
 
-func (r *Relay) markRetry(ctx context.Context, id uuid.UUID, attempts int, cause string) error {
+func (r *Relay) markRetry(ctx context.Context, id uuid.UUID, attempts int, delay time.Duration, cause string) error {
 	now := r.clk.Now()
 	if len(cause) > 4000 {
 		cause = cause[:4000]
 	}
 	return r.db.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE platform.outbox SET attempts=$2, next_attempt_at=$3, last_error=$4 WHERE id=$1`,
-			id, attempts, now.Add(r.backoff(attempts)), cause)
+			id, attempts, now.Add(delay), cause)
 		return err
 	})
 }
@@ -318,7 +337,7 @@ func (r *Relay) publishNATS(ctx context.Context, row outboxRow) {
 	}
 	if err != nil {
 		r.log.Warn("events: publish failed", "event", row.ID, "type", row.Type, "attempt", attempts, "err", err)
-		if merr := r.markRetry(context.WithoutCancel(ctx), row.ID, attempts, err.Error()); merr != nil {
+		if merr := r.markRetry(context.WithoutCancel(ctx), row.ID, attempts, r.backoff(attempts), err.Error()); merr != nil {
 			r.log.Error("events: mark retry", "event", row.ID, "err", merr)
 		}
 		return
@@ -332,7 +351,7 @@ func (r *Relay) publishNATS(ctx context.Context, row outboxRow) {
 
 func (r *Relay) dispatchInProcess(ctx context.Context, row outboxRow) {
 	attempts := row.Attempts + 1
-	pending := false
+	pending, onlyPaused := false, true
 	var lastErr string
 	outcomes := map[string]string{}
 	for _, c := range r.matching(row.Type) {
@@ -340,12 +359,17 @@ func (r *Relay) dispatchInProcess(ctx context.Context, row outboxRow) {
 		outcomes[c.name] = status
 		if status == deliveryRetry {
 			pending = true
+			onlyPaused = onlyPaused && isPaused(err)
 			lastErr = c.name + ": " + err.Error()
 		}
 	}
 	bg := context.WithoutCancel(ctx)
 	if pending {
-		if err := r.markRetry(bg, row.ID, attempts, lastErr); err != nil {
+		delay := r.backoff(attempts)
+		if onlyPaused && delay > PausedRetryDelay {
+			delay = PausedRetryDelay
+		}
+		if err := r.markRetry(bg, row.ID, attempts, delay, lastErr); err != nil {
 			r.log.Error("events: mark retry", "event", row.ID, "err", err)
 		}
 		return
@@ -382,6 +406,21 @@ func (r *Relay) deliver(ctx context.Context, c *consumer, e Event, attempt int) 
 	if done {
 		return deliverySkipped, nil
 	}
+	r.mu.RLock()
+	paused := r.paused
+	r.mu.RUnlock()
+	if paused != nil {
+		killed, err := paused(ctx, e.TenantID, c.module)
+		if err != nil {
+			return deliveryRetry, err
+		}
+		if killed {
+			if r.metrics != nil {
+				r.metrics.EventsFailed.WithLabelValues(c.name).Inc()
+			}
+			return deliveryRetry, apperr.Unavailable("module_killed", "module "+c.module+" is paused by a kill switch")
+		}
+	}
 	herr := r.call(ctx, c, e)
 	bg := context.WithoutCancel(ctx)
 	if herr == nil {
@@ -396,7 +435,10 @@ func (r *Relay) deliver(ctx context.Context, c *consumer, e Event, attempt int) 
 	if r.metrics != nil {
 		r.metrics.EventsFailed.WithLabelValues(c.name).Inc()
 	}
-	if attempt >= c.sub.MaxAttempts || isPermanent(herr) {
+	// A handler that hit a killed module's port (503 module_killed, D-064) is
+	// paused, not failing: retry with backoff until the switch is released and
+	// never dead-letter for it.
+	if (attempt >= c.sub.MaxAttempts && !isPaused(herr)) || isPermanent(herr) {
 		r.log.Error("events: dead-lettered", "consumer", c.name, "event", e.ID, "type", e.Type, "attempt", attempt, "err", herr)
 		if err := r.inboxRecord(bg, c.name, e, "dead", attempt, herr.Error()); err != nil {
 			r.log.Error("events: inbox dead record", "consumer", c.name, "event", e.ID, "err", err)
@@ -426,6 +468,9 @@ func (p permanentErr) Unwrap() error { return p.err }
 // Permanent marks a handler error as non-retryable: the event is
 // dead-lettered for that consumer immediately.
 func Permanent(err error) error { return permanentErr{err} }
+
+// isPaused reports a module_killed error (a kill switch is engaged).
+func isPaused(err error) bool { return apperr.HasCode(err, "module_killed") }
 
 func isPermanent(err error) bool {
 	var p permanentErr
@@ -616,10 +661,14 @@ func (r *Relay) handleNATS(ctx context.Context, c *consumer, msg jetstream.Msg) 
 	if md, err := msg.Metadata(); err == nil {
 		attempt = int(md.NumDelivered)
 	}
-	status, _ := r.deliver(ctx, c, e, attempt)
+	status, err := r.deliver(ctx, c, e, attempt)
 	switch status {
 	case deliveryRetry:
-		_ = msg.NakWithDelay(r.backoff(attempt))
+		delay := r.backoff(attempt)
+		if isPaused(err) && delay > PausedRetryDelay {
+			delay = PausedRetryDelay
+		}
+		_ = msg.NakWithDelay(delay)
 	case deliveryDead:
 		_ = msg.Term()
 	default:

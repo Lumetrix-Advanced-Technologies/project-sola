@@ -6,7 +6,7 @@ func TestBuildRoleGrants(t *testing.T) {
 	m := Build([]string{
 		"books.journal.post", "books.report.read", "stock.item.write", "stock.item.read",
 		"shield.dispatch.book", "shield.rule.write", "pulse.campaign.write", "crm.contact.write",
-		"identity.owner.manage", "identity.user.read", "closer.inbox.reply", "try.asset.write", "play.game.write",
+		"identity.owner.manage", "identity.user.read", "closer.inbox.reply", "try.asset.write", "try.link.manage", "play.game.write",
 	})
 	cases := []struct {
 		role, perm string
@@ -21,6 +21,8 @@ func TestBuildRoleGrants(t *testing.T) {
 		{Sales, "crm.contact.write", true},
 		{Sales, "closer.inbox.reply", true},
 		{Sales, "books.journal.post", false},
+		{Sales, "try.link.manage", true},  // platform request (try.md): sales send try-on links in chat
+		{Sales, "try.asset.write", false}, // assets stay with marketers
 		{Warehouse, "stock.item.write", true},
 		{Warehouse, "shield.dispatch.book", true},
 		{Warehouse, "shield.rule.write", false},

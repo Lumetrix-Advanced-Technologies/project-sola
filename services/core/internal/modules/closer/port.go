@@ -22,12 +22,18 @@ var _ contracts.Messenger = messengerPort{}
 
 // SendToContact implements contracts.Messenger.
 func (p messengerPort) SendToContact(ctx context.Context, tenantID, contactID uuid.UUID, ch contracts.Channel, msg contracts.Message) (contracts.SentMessage, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil { // D-064: a killed module refuses mutating port calls
+		return contracts.SentMessage{}, err
+	}
 	return p.s.sendToContact(ctx, tenantID, contactID, ch, msg)
 }
 
 // ReplyToComment implements contracts.Messenger (Meta Private Replies).
 func (p messengerPort) ReplyToComment(ctx context.Context, tenantID uuid.UUID, ch contracts.Channel, commentID string, contactID *uuid.UUID, msg contracts.Message) (contracts.SentMessage, error) {
 	s := p.s
+	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return contracts.SentMessage{}, err
+	}
 	commentID = strings.TrimSpace(commentID)
 	if commentID == "" || strings.TrimSpace(msg.Text) == "" {
 		return contracts.SentMessage{}, apperr.Invalid("invalid reply", apperr.Field("comment_id", "required", "comment_id and text are required"))

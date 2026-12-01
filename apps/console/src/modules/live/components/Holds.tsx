@@ -43,7 +43,7 @@ const HoldRow = memo(function HoldRow({
       </div>
       {canManage ? (
         <div className="flex shrink-0 items-center">
-          {c.checkout_url ? <CopyButton value={c.checkout_url} label="Copy checkout link" /> : null}
+          {c.checkout_url ? <CopyButton text={c.checkout_url} label="Copy checkout link" size="sm" /> : null}
           <Tooltip content="Release: the link stops working and the stock goes back on sale">
             <IconButton aria-label={`Release ${c.code} held for ${c.author_name}`} size="sm" onClick={() => onRelease(c)}>
               <Undo2 />

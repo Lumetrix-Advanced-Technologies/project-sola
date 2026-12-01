@@ -20,6 +20,8 @@ export const LIVE_STYLE = {
   '--live-ink': 'color-mix(in oklab, var(--color-product) 75%, var(--color-fg))',
   '--live-mark': 'var(--color-product)',
   '--live-fill': 'color-mix(in oklab, var(--color-p-live) 80%, var(--color-ink))',
+  /** Shared names for components used by both live and play screens (ProductSearch). */
+  '--area-ink': 'var(--live-ink)',
 } as CSSProperties
 
 /** Classes for the one product-coloured primary action on a live screen (Go live). */
@@ -87,12 +89,38 @@ export interface LivePageProps {
   children: ReactNode
 }
 
+/**
+ * The one orchestrated motion on live screens: a new comment or hold arrives with a short product-tinted wash
+ * that fades to the surface. Off under reduced motion (the row is simply there).
+ */
+const LIVE_CSS = `
+@keyframes sola-live-arrive {
+  from { background-color: color-mix(in oklab, var(--color-product) 16%, transparent); }
+  to { background-color: transparent; }
+}
+.live-arrive { animation: sola-live-arrive 2.4s cubic-bezier(0.2, 0, 0, 1); }
+@media (prefers-reduced-motion: reduce) { .live-arrive { animation: none; } }
+`
+
+export function LiveStyles() {
+  return <style>{LIVE_CSS}</style>
+}
+
 /** Page frame for every live screen: product colour, header, area tabs. */
 export function LivePage({ title, description, actions, crumbs, meta, nav = true, width = 'wide', children }: LivePageProps) {
   return (
     <div style={LIVE_STYLE} className="min-h-full [&_.sola-scroll]:relative">
+      <LiveStyles />
       <PageContainer width={width}>
-        <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
+        <PageHeader
+          title={title}
+          description={description}
+          // the header keeps actions on one unshrinkable row; cap it at the screen so buttons wrap on phones
+          actions={actions ? <div className="flex max-w-[calc(100vw-2rem)] flex-wrap items-center gap-2">{actions}</div> : undefined}
+          crumbs={crumbs}
+          meta={meta}
+          className="pb-4"
+        >
           {nav ? <LiveNav /> : null}
         </PageHeader>
         <div className="flex flex-col gap-6">{children}</div>

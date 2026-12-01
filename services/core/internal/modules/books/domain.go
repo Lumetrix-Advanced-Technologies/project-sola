@@ -140,6 +140,44 @@ const (
 	MethodCard       = "card"
 )
 
+// MethodLabel is a payment method as merchants write it ("bKash", "Cash on delivery").
+func MethodLabel(m string) string {
+	switch m {
+	case MethodCash:
+		return "Cash"
+	case MethodBank:
+		return "Bank transfer"
+	case MethodBkash:
+		return "bKash"
+	case MethodNagad:
+		return "Nagad"
+	case MethodCODCourier:
+		return "Cash on delivery"
+	case MethodCard:
+		return "Card"
+	}
+	return m
+}
+
+// paymentMemo is the default journal memo of a payment in merchant words: "bKash payment received for
+// INV/2026/000011", "Cash payment made for BILL/…", "bKash refund paid for …" (never the raw enum codes).
+func paymentMemo(direction, method, docNumber string, refund bool) string {
+	label := MethodLabel(method)
+	var memo string
+	switch {
+	case refund:
+		memo = label + " refund paid"
+	case direction == DirInbound:
+		memo = label + " payment received"
+	default:
+		memo = label + " payment made"
+	}
+	if docNumber != "" {
+		memo += " for " + docNumber
+	}
+	return memo
+}
+
 // PaymentMethods lists every method.
 var PaymentMethods = []string{MethodCash, MethodBank, MethodBkash, MethodNagad, MethodCODCourier, MethodCard}
 

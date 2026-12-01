@@ -601,9 +601,12 @@ export const shield = {
     c.post<Verification>(`${API}/orders/${enc(orderId)}/override`, input, { idempotencyKey: true, ...opts }),
 
   // verification
+  /** A page of verifications plus `total`: the exact count of the state filter (e.g. the manual-review queue). */
   listVerifications: (c: SolaClient, params?: ListParams & { state?: VerificationState | VerificationState[] }, opts?: Opts) => {
     const { state, ...rest } = params ?? {}
-    return c.page<Verification>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts)
+    return c.page<Verification>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts) as Promise<
+      Page<Verification> & { total: number }
+    >
   },
   listVoiceCalls: (c: SolaClient, params?: ListParams & { order_id?: ID; status?: CallStatus }, opts?: Opts) =>
     c.page<VoiceCall>(`${API}/voice-calls`, params, opts),

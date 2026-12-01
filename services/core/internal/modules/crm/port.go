@@ -19,6 +19,9 @@ var _ contracts.Contacts = contactsPort{}
 
 // UpsertByPhone implements contracts.Contacts.
 func (p contactsPort) UpsertByPhone(ctx context.Context, tenantID uuid.UUID, in contracts.UpsertContactInput) (contracts.Contact, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil { // D-064: a killed module refuses mutating port calls
+		return contracts.Contact{}, err
+	}
 	c, err := p.s.upsertByPhone(ctx, tenantID, in)
 	if err != nil {
 		return contracts.Contact{}, err
@@ -29,6 +32,9 @@ func (p contactsPort) UpsertByPhone(ctx context.Context, tenantID uuid.UUID, in 
 // UpsertByChannelIdentity implements contracts.Contacts.
 func (p contactsPort) UpsertByChannelIdentity(ctx context.Context, tenantID uuid.UUID, channel contracts.Channel, externalID string,
 	profile contracts.Profile) (contracts.Contact, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return contracts.Contact{}, err
+	}
 	c, err := p.s.upsertByIdentity(ctx, tenantID, channel, externalID, profile)
 	if err != nil {
 		return contracts.Contact{}, err
@@ -67,6 +73,9 @@ func (p contactsPort) FindByPhone(ctx context.Context, tenantID uuid.UUID, phone
 
 // TagContact implements contracts.Contacts (atomic add/remove; system edit).
 func (p contactsPort) TagContact(ctx context.Context, tenantID, contactID uuid.UUID, add, remove []string) (contracts.Contact, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return contracts.Contact{}, err
+	}
 	c, err := p.s.UpdateTags(ctx, tenantID, contactID, add, remove, false)
 	if err != nil {
 		return contracts.Contact{}, err
@@ -121,4 +130,49 @@ func identityQuery(channel, ext string) (contracts.Channel, string, error) {
 		return "", "", apperr.Invalid("invalid identity lookup", fes...)
 	}
 	return ch, ext, nil
+}
+
+// SegmentMembers is an optional capability of the Contacts provider (not in contracts.Contacts; closer
+// probes for it to resolve audience.kind=segment broadcasts): the ids of the contacts a saved segment
+// selects right now (live rules, newest first, at most limit). Merged, archived and erased contacts never
+// match a segment.
+func (p contactsPort) SegmentMembers(ctx context.Context, tenantID, segmentID uuid.UUID, limit int) ([]uuid.UUID, error) {
+	if limit <= 0 || limit > 10000 {
+		limit = 10000
+	}
+	cs, err := p.s.SegmentMembers(ctx, tenantID, segmentID, nil, limit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]uuid.UUID, len(cs))
+	for i, c := range cs {
+		out[i] = c.ID
+	}
+	return out, nil
+}
+
+// InSegment is an optional capability of the Contacts provider (play probes for it to enforce a
+// campaign's eligibility.segment_id): whether the contact (a merged duplicate resolves to its survivor)
+// matches the segment's rules now.
+func (p contactsPort) InSegment(ctx context.Context, tenantID, contactID, segmentID uuid.UUID) (bool, error) {
+	if err := p.s.segmentsEnabled(ctx, tenantID); err != nil {
+		return false, err
+	}
+	in := false
+	err := p.s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		seg, err := p.s.st.segmentByID(ctx, tx, segmentID)
+		if err != nil {
+			return err
+		}
+		id, err := p.s.st.resolveContactID(ctx, tx, contactID)
+		if err != nil {
+			return err
+		}
+		a := &sqlArgs{}
+		where := compileRules(seg.Rules, p.s.now(), a) + " AND c.id = " + a.add(id)
+		n, err := p.s.st.countContacts(ctx, tx, where, a)
+		in = n > 0
+		return err
+	})
+	return in, err
 }

@@ -185,7 +185,7 @@ func NewHandler(d *module.Deps, root func(chi.Router)) http.Handler {
 	return httpx.NewRouter(httpx.RouterConfig{
 		Registry:    d.Platform.Registry,
 		Authn:       Authenticator(d),
-		Guard:       d.Platform.Tenancy,
+		Guard:       Guard(d),
 		DB:          d.DB,
 		Cache:       d.Cache,
 		Clock:       d.Clock,

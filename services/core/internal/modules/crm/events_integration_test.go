@@ -3,6 +3,7 @@ package crm_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -239,4 +240,37 @@ func toStrings(v any) []string {
 		}
 	}
 	return out
+}
+
+// Regression (UI review 2026-12-01): crm ignored sales returns, so a refund left the lifetime value and the
+// timeline unchanged. A refunded return now comes off the LTV (once, whatever the replays) and every return
+// state lands on the timeline; the timeline titles use merchant words.
+func TestReturnsReduceLTVAndReachTheTimeline(t *testing.T) {
+	env := newEnv(t)
+	owner := env.Token(t)
+	c := createContact(t, env, owner, map[string]any{"name": "Shirin", "phone": "01711500077", "source_channel": "messenger"})
+	t0 := env.Clock.Now().Add(-48 * time.Hour)
+	o := uuid.New()
+	publish(t, env, env.Tenant, "sales.order.delivered", t0, orderEvent(o, &c.ID, "SO-65", 663000, map[string]any{"confirmed_at": t0}))
+	ret := uuid.New()
+	payload := map[string]any{"return_id": ret, "number": "RET-2026-000005", "order_id": o, "order_number": "SO-65", "refund_minor": 185000,
+		"currency": "BDT", "contact_id": c.ID, "reason": "size too small"}
+	publish(t, env, env.Tenant, "sales.return.requested", t0.Add(time.Hour), payload)
+	publish(t, env, env.Tenant, "sales.return.refunded", t0.Add(2*time.Hour), payload)
+	publish(t, env, env.Tenant, "sales.return.refunded", t0.Add(2*time.Hour), payload) // replayed with a new event id
+	got := call[crm.Contact](t, env, "GET", "/v1/crm/contacts/"+c.ID.String(), owner, nil, 200)
+	if got.Stats.LTVMinor != 663000-185000 {
+		t.Fatalf("ltv after refund = %d", got.Stats.LTVMinor)
+	}
+	tl := call[page[crm.TimelineItem]](t, env, "GET", "/v1/crm/contacts/"+c.ID.String()+"/timeline?limit=50", owner, nil, 200)
+	kinds := map[string]string{}
+	for _, e := range tl.Data {
+		kinds[e.Type] = e.Title
+		if strings.Contains(e.Title, "(channel)") || strings.Contains(e.Title, "(manual)") {
+			t.Fatalf("internal word in timeline title: %q", e.Title)
+		}
+	}
+	if kinds["return.requested"] == "" || !strings.Contains(kinds["return.refunded"], "৳1,850.00") {
+		t.Fatalf("timeline = %+v", tl.Data)
+	}
 }

@@ -181,7 +181,7 @@ var settingsSchema = map[string]any{
 			"(SOLA_BRAIN_LLM_MODEL; sola-core never names a model, D-062)."),
 		"llm_enabled": boolP("Allow customer text to reach the external LLM through sola-brain (D-058, needs accepted data-processing terms). " +
 			"Off: deterministic templates only."),
-		"reply_languages":              map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": map[string]any{"type": "string", "enum": languageEnum}, "description": "Languages the agent replies in; others fall back to default_language."},
+		"reply_languages":              map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": map[string]any{"type": "string", "enum": languageEnum}, "description": "Languages the agent replies in; others fall back to default_language. Default bn + en: Banglish messages are answered in Bengali script (brand guidelines §10.2); add banglish to answer in Banglish."},
 		"default_language":             map[string]any{"type": "string", "enum": languageEnum, "description": "Reply language when the customer's language is unknown or not allowed."},
 		"in_chat_order":                boolP("When every detail is known, create and confirm the order inside the chat (after an explicit 'yes') instead of sending a checkout link."),
 		"collect_details_before_link":  boolP("Ask for name, phone and address in chat before sending the checkout link (prefills the page). Off: send the link as soon as the items are clear."),
@@ -224,12 +224,13 @@ var settingsSchema = map[string]any{
 
 func settingsDefaults() map[string]any {
 	return map[string]any{
-		"autopilot_default":            true,
-		"persona_name":                 "Sola",
-		"llm_model":                    "",
-		"llm_enabled":                  false,
-		"reply_languages":              []any{"bn", "en", "banglish"},
-		"default_language":             "banglish",
+		"autopilot_default": true,
+		"persona_name":      "Sola",
+		"llm_model":         "",
+		"llm_enabled":       false,
+		// brand guidelines §10.2: Banglish in → Bengali script out unless the merchant adds "banglish"
+		"reply_languages":              []any{"bn", "en"},
+		"default_language":             "bn",
 		"in_chat_order":                false,
 		"collect_details_before_link":  true,
 		"ask_quantity":                 false,

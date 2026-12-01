@@ -270,12 +270,25 @@ are regression tests from the 2026-11-27 adversarial review; each failed before 
 
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
-| Platform passes `d.Platform.Tenancy` as `RouterConfig.Guard` and has no hook for a decorated guard. Ops decorates the authenticator instead. | Authenticated `/v1` traffic honours maintenance today; unauthenticated `/public` routes do so only once Platform resolves the guard from the `httpx.ModuleChecker` port (one line in `app.NewHandler`). `guard_wired` in Health shows the state. | Platform | Reported in the ops report |
+| ~~Platform passes `d.Platform.Tenancy` as `RouterConfig.Guard` and has no hook for a decorated guard.~~ **Resolved 2026-12-01**: `app.Guard` resolves the `httpx.ModuleChecker` port (§12.1). | Authenticated `/v1` traffic honours maintenance today; unauthenticated `/public` routes do so only once Platform resolves the guard from the `httpx.ModuleChecker` port (one line in `app.NewHandler`). `guard_wired` in Health shows the state. | Platform | Reported in the ops report |
 | `platform.audit_log` is append-only for `sola_app`. | Audit retention only counts rows past retention (`ops_audit_rows_past_retention`) until Platform installs `platform.prune_audit_log(cutoff timestamptz) returns bigint` (SECURITY DEFINER). | Platform | Reported in the ops report |
 | Identity has no port for owner provisioning; ops calls identity's users API in-process. | Works and is audited by identity, but it is coupled to the HTTP contract. Swap to a `contracts.Directory.ProvisionOwner` port when it exists (only `provision.go` changes). | identity | Reported in the ops report |
 | Tenant creation is three steps: tenant tx → identity owner tx → audit + `ops.tenant.created` tx. | A failed owner deletes the tenant again (also when the request itself was cancelled: the compensation and the final step use a detached context, `TestReviewTenantCompensationSurvivesCancellation`). A process crash between the second and third step leaves a tenant with an owner but no `ops.tenant.created`, so downstream defaults (warehouse, number series) are not provisioned; a retry hits a slug conflict. Recovery: re-publish through the outbox, or delete the tenant. | ops | — |
 | "Orders today" is counted from `sales.order.created` rows in `platform.outbox`, because ops may not read `sales.*`. | `ops.prune_events_buffer` with `older_than_hours` < 24 under-counts today. A `contracts.Orders` cross-tenant count would remove this. | ops / sales | — |
 | `ops.reindex_kb` and `ops.invalidate_caches` act on the replica that runs them. | Other replicas converge within `kb_index_ttl_seconds` / cache TTLs. | ops | — |
+
+### 12.1 Platform fixes from the UI review (2026-12-01)
+
+- **Maintenance guard wired.** `app.NewHandler` now resolves the router guard from the `httpx.ModuleChecker` port
+  (`app.Guard`): `/v1`, `/public` and `/hooks` all go through ops' `Guard`, so checkout pages and other public
+  routes honour maintenance mode; `guard_wired` turns true on the first request. The authenticator decorator stays
+  as defence in depth.
+- **Port provenance.** ops wraps identity's `httpx.Authenticator` with `ports.Decorate` (not the test helper
+  `ports.Replace`): `GET /ops/v1/system` lists `{"port": "httpx.Authenticator", "provider": "identity",
+  "decorated_by": ["ops"]}` instead of provider `"replace"`.
+- **Kill switches and in-process ports (D-064).** A killed provider refuses mutating port calls with 503
+  `module_killed` (`module.Deps.RefuseIfKilled`); consumers and jobs that hit it are paused (retried, never
+  dead-lettered) — see event-catalog §4.
 
 ## 13. Change history
 
@@ -283,3 +296,4 @@ are regression tests from the 2026-11-27 adversarial review; each failed before 
 |---|---|---|
 | 2026-11-27 | Adversarial review: job pages at limit 200, audit/event survive client disconnects, tenant rollback survives cancellation, advisory locks for settings layers / kill switches / enablement / flags, `incident_meta` RLS (migration 0003), identity always maintenance-exempt, self-approval by email refused, stale ops setting no longer resets policy, password secrets never reveal a tail, tenant code validation, tenant job reads audited, consumed-events tenant filter, read-audit dedupe after failure, UTF-8-safe read reasons, `PUT /maintenance` requires `enabled` | review report |
 | 2026-11-21 | Module implemented: every §11 endpoint plus overview, per-module events/jobs/metrics, integrations, tenant create/suspend/detail, flags CRUD, masked secrets, KB, incidents with timeline/resolve/drafts, maintenance mode, five actions, audit retention job, seed incidents | ADR-0014, ADR-0020 |
+| 2026-12-01 | UI review: guard wired into the router (maintenance on `/public` and `/hooks`), `ports.Decorate` provenance, D-064 port kill switches | event-catalog §4 |

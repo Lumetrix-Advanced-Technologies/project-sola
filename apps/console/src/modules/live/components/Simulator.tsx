@@ -79,17 +79,17 @@ export function Simulator({ session, canManage }: { session: LiveSession; canMan
   const error = simulate.error ?? parse.error
   return (
     <form onSubmit={submit} className="flex flex-col gap-2 border-b border-line bg-surface-2/50 px-4 py-3" aria-label={isLive ? 'Simulate a comment' : 'Preview a comment'}>
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-col">
         <p className="flex items-center gap-1.5 text-sm font-medium text-fg">
           <FlaskConical className="size-4 text-[var(--live-ink)]" aria-hidden="true" />
           {isLive ? 'Simulate a comment' : 'Preview a comment'}
         </p>
         <p className="text-xs text-fg-subtle">{isLive ? 'Processed like a real comment, so stock is really held.' : 'Nothing is held until you go live.'}</p>
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row">
+      <div className="flex flex-col gap-2">
         {isLive ? (
-          <div className="flex min-w-0 items-center gap-1 sm:w-48">
-            <Input aria-label="Viewer name" value={viewer} onChange={(e) => setViewer(e.target.value)} disabled={!canManage} className="min-w-0 flex-1" lang="bn" />
+          <div className="flex min-w-0 items-center gap-1">
+            <Input aria-label="Viewer name" value={viewer} onChange={(e) => setViewer(e.target.value)} disabled={!canManage} className="min-w-0 flex-1" lang="bn" leading={<span className="text-xs">As</span>} />
             <IconButton
               aria-label="Another viewer"
               size="md"
@@ -118,7 +118,7 @@ export function Simulator({ session, canManage }: { session: LiveSession; canMan
           </Button>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1" role="group" aria-label="Example comments">
+      <div className="-mx-4 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" role="group" aria-label="Example comments">
         {samples.map((s) => (
           <button
             key={s}
@@ -130,7 +130,7 @@ export function Simulator({ session, canManage }: { session: LiveSession; canMan
             }}
             lang="bn"
             className={cn(
-              'h-7 rounded-full border border-line-strong bg-surface px-2.5 text-[13px] text-fg-muted outline-none transition-colors',
+              'h-7 shrink-0 rounded-full border border-line-strong bg-surface px-2.5 text-[14px] text-fg-muted outline-none transition-colors',
               'hover:border-fg-faint hover:text-fg focus-visible:ring-2 focus-visible:ring-[var(--live-ink)] disabled:opacity-50',
             )}
           >

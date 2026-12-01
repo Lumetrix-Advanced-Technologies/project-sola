@@ -491,7 +491,7 @@ func (s *Store) snap(ctx context.Context) (*snapshot, error) {
 		return st, nil
 	}
 	st = &snapshot{exp: now.Add(s.ttl), killed: map[string]map[uuid.UUID]bool{}, disabled: map[uuid.UUID]map[string]bool{}, status: map[uuid.UUID]string{}}
-	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	read := func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT module_id, coalesce(tenant_id, '00000000-0000-0000-0000-000000000000'::uuid) FROM platform.kill_switches`)
 		if err != nil {
 			return err
@@ -546,13 +546,26 @@ func (s *Store) snap(ctx context.Context) (*snapshot, error) {
 			st.status[t] = stt
 		}
 		return rows.Err()
-	})
+	}
+	// Ports call IsKilled (module.Deps.RefuseIfKilled) inside their callers' transactions: read through the
+	// ambient transaction instead of waiting for a second pool connection, which deadlocks the pool under load
+	// (db.Ambient; these platform tables have no RLS). A platform transaction may hold uncommitted switch
+	// changes: its reads are not cached.
+	cacheIt := true
+	var err error
+	if tx, platform, ok := db.Ambient(ctx); ok {
+		err, cacheIt = read(tx), !platform
+	} else {
+		err = s.db.InPlatformReadTx(ctx, read)
+	}
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	s.state = st
-	s.mu.Unlock()
+	if cacheIt {
+		s.mu.Lock()
+		s.state = st
+		s.mu.Unlock()
+	}
 	return st, nil
 }
 

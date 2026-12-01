@@ -593,9 +593,42 @@ export interface ReorderRuleInput {
   active?: boolean
 }
 
+/** One product × warehouse below its reorder point (GET /v1/stock/low-stock). */
+export interface LowStockItem {
+  product_id: ID
+  sku: string
+  name: string
+  warehouse_id: ID
+  warehouse_code: string
+  warehouse_name: string
+  on_hand: Qty
+  reserved: Qty
+  /** on hand − reserved */
+  available: Qty
+  /** open (draft / sent) purchase orders */
+  incoming: Qty
+  /** available + incoming */
+  forecast: Qty
+  /** The rule's min_qty, or the low_stock_threshold setting. */
+  threshold: Qty
+  /** reorder_rule: forecast < min_qty; low_stock_threshold: available < threshold (products without a rule). */
+  source: 'reorder_rule' | 'low_stock_threshold'
+  rule_id: ID | null
+  suggested_qty: Qty
+  out_of_stock: boolean
+}
+
+export interface LowStockReport {
+  /** The tenant's low_stock_threshold setting ("0" = off). */
+  low_stock_threshold: Qty
+  /** Lowest available first. */
+  data: LowStockItem[]
+}
+
 export type ReorderRulePatch = Partial<Omit<ReorderRuleInput, 'product_id' | 'warehouse_id'>>
 
 export interface ReorderResult {
+  /** Product × warehouse stock levels evaluated (every stockable product with stock, an open PO or a rule, per warehouse) — not the number of rules. */
   checked: number
   triggered: number
   low_stock: number
@@ -743,6 +776,9 @@ export const stock = {
   createLocation: (c: SolaClient, input: LocationInput, opts?: Opts) => c.post<Location>(`${P}/locations`, input, { idempotencyKey: true, ...opts }),
 
   // ── stock levels ──
+  /** Products below their reorder point (rule min_qty or the low_stock_threshold setting); read-only. */
+  lowStock: (c: SolaClient, warehouseId?: ID, opts?: Opts) =>
+    c.get<LowStockReport>(`${P}/low-stock`, { ...opts, query: warehouseId ? { warehouse_id: warehouseId } : undefined }),
   listQuants: (c: SolaClient, params?: QuantListParams, opts?: Opts) => c.get<List<Quant>>(`${P}/quants`, { ...opts, query: params }),
   /** Per-warehouse levels for up to 200 products: {data: {<product_id>: StockLevel[]}}. */
   stockLevels: (c: SolaClient, productIds: ID[], opts?: Opts) =>
@@ -817,6 +853,7 @@ export const stockKeys = {
   locations: (warehouseId?: ID) => ['stock', 'locations', warehouseId ?? 'all'] as const,
   quants: (params?: QuantListParams) => ['stock', 'quants', params ?? {}] as const,
   stockLevels: (productIds: ID[]) => ['stock', 'stock-levels', [...productIds].sort()] as const,
+  lowStock: (warehouseId?: ID) => ['stock', 'low-stock', warehouseId ?? 'all'] as const,
   moves: (params?: MoveListParams) => ['stock', 'moves', params ?? {}] as const,
   operations: (params?: OperationListParams) => ['stock', 'operations', params ?? {}] as const,
   reservations: (params?: ReservationListParams) => ['stock', 'reservations', params ?? {}] as const,

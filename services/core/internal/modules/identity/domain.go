@@ -1,6 +1,7 @@
 package identity
 
 import (
+	"encoding/json"
 	"net/mail"
 	"slices"
 	"strings"
@@ -107,7 +108,9 @@ type Session struct {
 	Tenants     []TenantView `json:"tenants"`
 }
 
-// Member is a workspace member (GET /v1/identity/users).
+// Member is a workspace member (GET /v1/identity/users). On the wire it
+// carries both "id" and "user_id" (same value): every other resource is
+// addressed by "id", and "user_id" stays for existing callers.
 type Member struct {
 	UserID      uuid.UUID  `json:"user_id"`
 	Email       string     `json:"email"`
@@ -116,6 +119,15 @@ type Member struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	LastLoginAt *time.Time `json:"last_login_at"`
 	DisabledAt  *time.Time `json:"disabled_at"`
+}
+
+// MarshalJSON adds "id" (= user_id).
+func (m Member) MarshalJSON() ([]byte, error) {
+	type plain Member
+	return json.Marshal(struct {
+		ID uuid.UUID `json:"id"`
+		plain
+	}{m.UserID, plain(m)})
 }
 
 // Company is the legal entity of a workspace.

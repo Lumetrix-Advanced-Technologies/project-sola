@@ -25,6 +25,7 @@ func (m *Module) subscriptions() []events.Subscription {
 	s := m.svc
 	return []events.Subscription{
 		{Name: "order_stats", Types: []string{EvSalesOrderAll}, Handler: s.onOrderEvent},
+		{Name: "return_activity", Types: []string{EvSalesReturnAll}, Handler: s.onReturnEvent},
 		{Name: "risk_tag", Types: []string{EvShieldAssessment}, Handler: s.onAssessment},
 		{Name: "conversation_activity", Types: []string{EvConversationStarted, EvConversationHandedOff}, Handler: s.onConversation},
 		{Name: "quote_activity", Types: []string{EvSalesQuoteAll}, Handler: s.onQuote},
@@ -224,6 +225,114 @@ func (s *service) onOrderEvent(ctx context.Context, e events.Event) error {
 	}
 	s.count(e.Type, result)
 	return nil
+}
+
+// returnEventData is the part of sales.return.* crm reads.
+type returnEventData struct {
+	ReturnID    uuid.UUID  `json:"return_id"`
+	Number      string     `json:"number"`
+	OrderID     uuid.UUID  `json:"order_id"`
+	OrderNumber string     `json:"order_number"`
+	RefundMinor int64      `json:"refund_minor"`
+	Currency    string     `json:"currency"`
+	ContactID   *uuid.UUID `json:"contact_id"`
+	Reason      string     `json:"reason"`
+}
+
+// onReturnEvent puts customer returns on the contact's timeline and, for sales.return.refunded, takes the
+// refund off the contact's lifetime value (crm.order_refunds; one row per return, replays are no-ops).
+func (s *service) onReturnEvent(ctx context.Context, e events.Event) error {
+	var d returnEventData
+	if err := e.Decode(&d); err != nil {
+		s.count(e.Type, "bad_payload")
+		return events.Permanent(fmt.Errorf("crm: decode %s: %w", e.Type, err))
+	}
+	state := strings.TrimPrefix(e.Type, "sales.return.")
+	if d.ReturnID == uuid.Nil || d.OrderID == uuid.Nil || e.TenantID == uuid.Nil {
+		s.count(e.Type, "ignored")
+		return nil
+	}
+	result := "applied"
+	err := s.d.DB.InTenantTx(ctx, e.TenantID, func(tx pgx.Tx) error {
+		cur, err := s.st.orderFact(ctx, tx, d.OrderID, false)
+		if err != nil {
+			return err
+		}
+		contactID := uuid.Nil
+		switch {
+		case cur != nil:
+			contactID = cur.ContactID
+		case d.ContactID != nil:
+			contactID = *d.ContactID
+		}
+		if contactID == uuid.Nil {
+			result = "no_contact"
+			return nil
+		}
+		if contactID, err = s.st.resolveContactID(ctx, tx, contactID); err != nil {
+			if apperr.IsNotFound(err) {
+				result = "no_contact"
+				return nil
+			}
+			return err
+		}
+		cur3, ok := validCurrency(d.Currency)
+		if !ok {
+			cur3 = "BDT"
+		}
+		kind, summary, ok := returnTimeline(state, d.Number, d.OrderNumber, d.RefundMinor, cur3)
+		if !ok {
+			result = "ignored"
+			return nil
+		}
+		data := map[string]any{"return_id": d.ReturnID, "number": d.Number, "order_id": d.OrderID, "order_number": d.OrderNumber,
+			"state": state, "refund_minor": d.RefundMinor, "currency": cur3}
+		if d.Reason != "" {
+			data["reason"] = d.Reason
+		}
+		if err := s.timeline(ctx, tx, e.TenantID, contactID, kind, summary, data, e.OccurredAt.UTC(),
+			"return:"+d.ReturnID.String()+":"+kind); err != nil {
+			return err
+		}
+		if state != "refunded" || d.RefundMinor <= 0 {
+			return nil
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO crm.order_refunds (id, tenant_id, order_id, refund_minor, currency, refunded_at, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING`, d.ReturnID, e.TenantID, d.OrderID, d.RefundMinor, cur3,
+			e.OccurredAt.UTC(), s.now()); err != nil {
+			return err
+		}
+		return s.recomputeAndAnnounce(ctx, tx, e.TenantID, []uuid.UUID{contactID}, s.now(), e.ID.String())
+	})
+	if err != nil {
+		s.count(e.Type, "error")
+		return err
+	}
+	s.count(e.Type, result)
+	return nil
+}
+
+// returnTimeline is the timeline row of a return state (merchant wording).
+func returnTimeline(state, number, orderNumber string, refund int64, cur string) (string, string, bool) {
+	ret := "Return"
+	if number != "" {
+		ret += " " + number
+	}
+	of := ""
+	if orderNumber != "" {
+		of = " for order " + orderNumber
+	}
+	switch state {
+	case "requested":
+		return "return.requested", ret + " requested" + of, true
+	case "received":
+		return "return.received", ret + " received back" + of, true
+	case "refunded":
+		return "return.refunded", "Refunded " + money.New(refund, cur).Format() + of, true
+	case "rejected":
+		return "return.rejected", ret + " rejected" + of, true
+	}
+	return "", "", false
 }
 
 // recomputeAndAnnounce rebuilds stats for ids and publishes crm.contact.updated

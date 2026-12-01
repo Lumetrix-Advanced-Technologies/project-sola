@@ -42,8 +42,12 @@ export type LinkChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream'
 /** `cod` = cash on delivery; `bkash` / `nagad` = pay in advance (collected by the sola shield advance-fee flow). */
 export type PaymentMethod = 'cod' | 'bkash' | 'nagad'
 export type SubmissionOutcome = 'order_created' | 'order_updated' | 'rejected'
-/** What the customer is waiting for: nothing, shield's confirmation call, or the advance-fee payment. */
-export type NextActionType = 'none' | 'await_call' | 'pay_advance'
+/**
+ * What the customer is waiting for: nothing, shield's confirmation call, or the advance-fee payment.
+ * `advance_expired`: the advance-fee request lapsed unpaid; nothing can be paid now, the shop reviews the order
+ * (asks again or cancels). `pay_advance` without `payment_url` means the request is still being issued: poll.
+ */
+export type NextActionType = 'none' | 'await_call' | 'pay_advance' | 'advance_expired'
 /** The order lifecycle simplified for the customer-facing status page. */
 export type CustomerStage =
   | 'received'
@@ -59,7 +63,7 @@ export type CustomerStage =
  * Problem `code`s a checkout page should handle (RFC 9457, `ProblemError.code`). 404: the link is dead.
  * 409 `link_used`: the link already produced an order for someone else. 422: the order system said no
  * (`price_changed` carries `unit_price_minor` and `product_id`; `insufficient_stock`, `product_unavailable`,
- * `variant_required`, `qty_edit_disabled`, `vouchers_disabled`, `voucher_not_found`, `order_phone_missing` …). 400 `validation_failed`
+ * `variant_required`, `qty_edit_disabled`, `vouchers_disabled`, the voucher codes below, `order_phone_missing` …). 400 `validation_failed`
  * carries per-field `errors[]` (name, phone, address.line1, address.district, address.area, payment_method,
  * lines[i].qty …). 429 `rate_limited`: too many attempts on this link.
  */
@@ -74,6 +78,13 @@ export type CheckoutProblemCode =
   | 'qty_edit_disabled'
   | 'vouchers_disabled'
   | 'voucher_not_applicable'
+  // voucher rejections, exactly as sales emits them (contracts.ErrVoucher*; 503 for vouchers_unavailable)
+  | 'voucher_not_found'
+  | 'voucher_expired'
+  | 'voucher_already_redeemed'
+  | 'voucher_min_order_not_met'
+  | 'voucher_not_for_this_customer'
+  | 'vouchers_unavailable'
   | 'order_not_draft'
   | 'order_phone_missing'
   | 'rate_limited'
@@ -396,7 +407,10 @@ export type QuoteRequest = SubmitRequest
 export interface PublicQuote {
   lines: PublicOrderLine[]
   totals: PublicOrderTotals
-  /** false until a district is chosen: `delivery_minor` is then the cheaper default zone. */
+  /**
+   * false until a district is chosen: `totals.delivery_minor` is then 0 and `total_minor` / `due_minor` exclude
+   * delivery (the charge depends on the district; ask for it before showing a payable total).
+   */
   delivery_known: boolean
   district?: string
   voucher_applied: boolean
@@ -412,6 +426,8 @@ export interface LinkSource {
   post_id?: string
   campaign_id?: string
   note?: string
+  /** A test link from closer's "Try the agent" sandbox. */
+  sandbox?: boolean
 }
 
 /** A link as the console sees it. `url` is only present for callers with `checkout.link.manage`. */
@@ -444,6 +460,8 @@ export interface CheckoutLink {
   /** "user:<id> (<name>)" · "system:closer" · "system:seed" · "system:checkout". */
   created_by: string
   seeded?: boolean
+  /** A test link from closer's "Try the agent" sandbox: left out of `stats` unless `include_sandbox`. */
+  sandbox?: boolean
   created_at: Timestamp
   /** Shareable link (bearer secret). Present for open and submitted links when the caller may manage links. */
   url?: string
@@ -503,6 +521,8 @@ export type ListLinksParams = {
   state?: LinkState
   order_id?: ID
   contact_id?: ID
+  /** true: only sandbox (test) links; false: only real ones; omitted: both. */
+  sandbox?: boolean
 }
 
 /** Counts of the checkout (cart) links created in a window. */
@@ -623,9 +643,17 @@ export const checkout = {
   /** Invalidate a link immediately. A link that already produced an order cannot be revoked (409 `link_used`). */
   revokeLink: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<CheckoutLink>(`${API}/links/${enc(id)}/revoke`, reason ? { reason } : undefined, opts),
-  /** The conversion funnel over the last `days` Dhaka days (default 30, max 366). */
-  stats: (c: SolaClient, days?: number, opts?: Opts) =>
-    c.get<CheckoutStats>(`${API}/stats`, { ...opts, query: days === undefined ? undefined : { days } }),
+  /**
+   * The conversion funnel over the last `days` Dhaka days (default 30, max 366). Sandbox (test) links from
+   * closer's "Try the agent" are excluded unless `includeSandbox`.
+   */
+  stats: (c: SolaClient, days?: number, opts?: Opts & { includeSandbox?: boolean }) => {
+    const { includeSandbox, ...rest } = opts ?? {}
+    const query: Record<string, number | boolean> = {}
+    if (days !== undefined) query.days = days
+    if (includeSandbox) query.include_sandbox = true
+    return c.get<CheckoutStats>(`${API}/stats`, { ...rest, query })
+  },
   /** Effective settings, payment methods, districts: everything the "new link" form needs. */
   meta: (c: SolaClient, opts?: Opts) => c.get<CheckoutMeta>(`${API}/meta`, opts),
 }

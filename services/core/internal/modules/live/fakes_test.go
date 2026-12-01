@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -272,6 +273,35 @@ func (f *fakeContacts) UpsertByChannelIdentity(_ context.Context, _ uuid.UUID, c
 	c.Blocked = f.blocked[ext]
 	f.byExt[k] = c
 	return c, nil
+}
+
+// TagContact records tags by contact id (simulated viewers get "sandbox").
+func (f *fakeContacts) TagContact(_ context.Context, _ uuid.UUID, id uuid.UUID, add, _ []string) (contracts.Contact, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, c := range f.byExt {
+		if c.ID == id {
+			for _, t := range add {
+				if !slices.Contains(c.Tags, t) {
+					c.Tags = append(c.Tags, t)
+				}
+			}
+			f.byExt[k] = c
+			return c, nil
+		}
+	}
+	return contracts.Contact{}, contracts.ErrContactNotFound
+}
+
+func (f *fakeContacts) tagsOf(ext string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for k, c := range f.byExt {
+		if strings.HasSuffix(k, "|"+ext) {
+			return c.Tags
+		}
+	}
+	return nil
 }
 
 func (f *fakeContacts) FindByPhone(_ context.Context, _ uuid.UUID, phone string) (contracts.Contact, error) {

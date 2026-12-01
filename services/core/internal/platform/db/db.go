@@ -171,6 +171,24 @@ func track(tx pgx.Tx, tenantID uuid.UUID, platform bool) *trackedTx {
 	return t
 }
 
+// Ambient returns the transaction ctx carries (see WithTx), whatever its scope, and whether it is a platform
+// (RLS-bypassing) transaction.
+//
+// It exists for reads of platform tables WITHOUT row-level security (platform.module_settings,
+// platform.feature_flags) that code needs while it already holds a business transaction: opening a second
+// transaction there waits for a second pool connection, and under load every request holds one connection
+// and waits for another — the pool deadlocks until the requests time out (found by the E2E suite: 12
+// concurrent checkout submits on a 12-connection pool all hung for 60 s on "settings: load sales: db: begin").
+// Reading through the ambient transaction needs no extra connection. Tables with RLS must not be read this
+// way (the ambient transaction may be scoped to a tenant).
+func Ambient(ctx context.Context) (tx pgx.Tx, platform bool, ok bool) {
+	st, ok := ctx.Value(txKey{}).(*txState)
+	if !ok || st == nil {
+		return nil, false, false
+	}
+	return st.tx, st.platform, true
+}
+
 func joinable(ctx context.Context, tenantID uuid.UUID, platform bool) (pgx.Tx, bool) {
 	st, ok := ctx.Value(txKey{}).(*txState)
 	if !ok || st == nil {

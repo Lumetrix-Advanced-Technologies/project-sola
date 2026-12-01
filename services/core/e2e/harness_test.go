@@ -1,0 +1,727 @@
+package e2e
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// ---------------------------------------------------------------------------------------------------------
+// Configuration
+// ---------------------------------------------------------------------------------------------------------
+
+// Config is read from the environment (kb/runbooks/e2e.md).
+type Config struct {
+	BaseURL         string // SOLA_E2E_BASE_URL (required; the suite is skipped when unset)
+	Password        string // SOLA_E2E_PASSWORD | SOLA_SEED_PASSWORD | sola-dev-password
+	OwnerEmail      string // SOLA_E2E_OWNER_EMAIL (default owner@dhakathreads.test)
+	AccountantEmail string // SOLA_E2E_ACCOUNTANT_EMAIL (default accounts@dhakathreads.test)
+	OpsEmail        string // SOLA_E2E_OPS_EMAIL (default ops@sola.local)
+	HookSecret      string // SOLA_E2E_WEBHOOK_SECRET | SOLA_LINK_SECRET | the .env.example dev value
+	Timeout         time.Duration
+}
+
+func getenv(def string, keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return def
+}
+
+func loadConfig() (Config, string) {
+	c := Config{
+		BaseURL:         strings.TrimRight(getenv("", "SOLA_E2E_BASE_URL"), "/"),
+		Password:        getenv("sola-dev-password", "SOLA_E2E_PASSWORD", "SOLA_SEED_PASSWORD"),
+		OwnerEmail:      getenv("owner@dhakathreads.test", "SOLA_E2E_OWNER_EMAIL"),
+		AccountantEmail: getenv("accounts@dhakathreads.test", "SOLA_E2E_ACCOUNTANT_EMAIL"),
+		OpsEmail:        getenv("ops@sola.local", "SOLA_E2E_OPS_EMAIL"),
+		HookSecret:      getenv("dev-only-insecure-link-secret-change-me-000", "SOLA_E2E_WEBHOOK_SECRET", "SOLA_LINK_SECRET"),
+		Timeout:         20 * time.Second,
+	}
+	if v := getenv("", "SOLA_E2E_WAIT_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			c.Timeout = time.Duration(n) * time.Second
+		}
+	}
+	if c.BaseURL == "" {
+		return c, "SOLA_E2E_BASE_URL is not set (the E2E suite drives a running stack; see kb/runbooks/e2e.md)"
+	}
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || u.Host == "" {
+		return c, "SOLA_E2E_BASE_URL is not a URL: " + c.BaseURL
+	}
+	// The suite creates data, flips tenant settings and engages kill switches: local stacks only unless the
+	// operator explicitly opts in (a staging stack with simulators).
+	host := u.Hostname()
+	local := host == "localhost" || host == "127.0.0.1" || host == "::1" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".test")
+	if !local && os.Getenv("SOLA_E2E_ALLOW_REMOTE") != "1" {
+		return c, "SOLA_E2E_BASE_URL is not a local host; set SOLA_E2E_ALLOW_REMOTE=1 to run against " + host
+	}
+	return c, ""
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Environment (shared, logged-in clients)
+// ---------------------------------------------------------------------------------------------------------
+
+// Env is the shared state of a run: logged-in clients and the demo tenant's facts.
+type Env struct {
+	Cfg        Config
+	RunID      string // short unique id of this run (names, SKUs, external ids)
+	Public     *Client
+	Owner      *Client // merchant owner of the demo tenant
+	Accountant *Client // accountant of the demo tenant (RBAC checks)
+	Ops        *Client // platform admin (/ops/v1)
+	TenantID   string  // demo tenant id
+	Warehouse  string  // demo tenant default warehouse id
+
+	mu      sync.Mutex
+	tenantB *TenantB // second tenant from public sign-up (lazily)
+}
+
+var (
+	envOnce sync.Once
+	envVal  *Env
+	envErr  error
+	envSkip string
+)
+
+// E2E returns the shared environment; it skips the test when SOLA_E2E_BASE_URL is unset and fails it when the
+// stack is unreachable or the demo logins do not work.
+func E2E(t *testing.T) *Env {
+	t.Helper()
+	envOnce.Do(func() {
+		cfg, skip := loadConfig()
+		if skip != "" {
+			envSkip = skip
+			return
+		}
+		envVal, envErr = newEnv(cfg)
+	})
+	if envSkip != "" {
+		t.Skip(envSkip)
+	}
+	if envErr != nil {
+		t.Fatalf("e2e environment: %v", envErr)
+	}
+	return envVal
+}
+
+func newEnv(cfg Config) (*Env, error) {
+	e := &Env{Cfg: cfg, RunID: newRunID()}
+	e.Public = &Client{env: e, Name: "public"}
+	resp, err := http.Get(cfg.BaseURL + "/readyz")
+	if err != nil {
+		return nil, fmt.Errorf("sola-core not reachable at %s: %w", cfg.BaseURL, err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("GET /readyz = %d: %s", resp.StatusCode, body)
+	}
+	for _, lg := range []struct {
+		dst   **Client
+		name  string
+		email string
+	}{{&e.Owner, "owner", cfg.OwnerEmail}, {&e.Accountant, "accountant", cfg.AccountantEmail}, {&e.Ops, "ops", cfg.OpsEmail}} {
+		c, j, err := e.login(lg.name, lg.email, cfg.Password)
+		if err != nil {
+			return nil, err
+		}
+		*lg.dst = c
+		if lg.name == "owner" {
+			e.TenantID = j.Get("tenant.id").Str()
+		}
+	}
+	r := e.Owner.call(http.MethodGet, "/v1/stock/warehouses", nil, nil)
+	if r.Status != 200 {
+		return nil, fmt.Errorf("list warehouses: %s", r.Dump())
+	}
+	for _, w := range r.J.Get("data").Arr() {
+		if w.Get("is_default").Bool() {
+			e.Warehouse = w.Get("id").Str()
+		}
+	}
+	if e.Warehouse == "" {
+		return nil, fmt.Errorf("demo tenant has no default warehouse: %s", r.Dump())
+	}
+	return e, nil
+}
+
+func (e *Env) login(name, email, password string) (*Client, J, error) {
+	r := e.Public.call(http.MethodPost, "/public/v1/identity/auth/login", map[string]any{"email": email, "password": password}, nil)
+	if r.Status != 200 {
+		return nil, J{}, fmt.Errorf("login %s (%s) failed — is the demo seed loaded (make seed)?\n%s", name, email, r.Dump())
+	}
+	return &Client{env: e, Name: name, Token: r.J.Get("access_token").Str()}, r.J, nil
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// HTTP client and recorded exchanges
+// ---------------------------------------------------------------------------------------------------------
+
+var httpClient = &http.Client{
+	Timeout: 60 * time.Second,
+	// Never follow redirects: wallet callbacks answer 302 and the suite asserts on Location.
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	Transport: &http.Transport{
+		DialContext:         (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		MaxIdleConnsPerHost: 64,
+	},
+}
+
+// Client is one caller identity (a bearer token, or none for public routes).
+type Client struct {
+	env   *Env
+	Name  string
+	Token string
+}
+
+// As returns a client calling with another bearer token (API keys, other tenants).
+func (e *Env) As(name, token string) *Client { return &Client{env: e, Name: name, Token: token} }
+
+// Opt modifies a request.
+type Opt func(*http.Request)
+
+// Idem sets the Idempotency-Key header.
+func Idem(key string) Opt { return func(r *http.Request) { r.Header.Set("Idempotency-Key", key) } }
+
+// Header sets a request header.
+func Header(k, v string) Opt { return func(r *http.Request) { r.Header.Set(k, v) } }
+
+// Res is a recorded HTTP exchange.
+type Res struct {
+	Client    string
+	Method    string
+	URL       string
+	ReqHeader http.Header
+	ReqBody   []byte
+	Status    int
+	Header    http.Header
+	Body      []byte
+	Err       error
+	Took      time.Duration
+	J         J
+}
+
+func (c *Client) call(method, path string, body any, opts []Opt) *Res {
+	var raw []byte
+	switch b := body.(type) {
+	case nil:
+	case []byte:
+		raw = b
+	case string:
+		raw = []byte(b)
+	default:
+		var err error
+		if raw, err = json.Marshal(b); err != nil {
+			return &Res{Client: c.Name, Method: method, URL: path, Err: err}
+		}
+	}
+	u := path
+	if !strings.HasPrefix(path, "http://") && !strings.HasPrefix(path, "https://") {
+		u = c.env.Cfg.BaseURL + path
+	}
+	var rd io.Reader
+	if raw != nil {
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, u, rd)
+	if err != nil {
+		return &Res{Client: c.Name, Method: method, URL: u, Err: err}
+	}
+	if raw != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "sola-e2e/"+c.env.RunID)
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	for _, o := range opts {
+		o(req)
+	}
+	res := &Res{Client: c.Name, Method: method, URL: u, ReqHeader: req.Header.Clone(), ReqBody: raw}
+	start := time.Now()
+	resp, err := httpClient.Do(req)
+	res.Took = time.Since(start)
+	if err != nil {
+		res.Err = err
+		return res
+	}
+	defer resp.Body.Close()
+	res.Status, res.Header = resp.StatusCode, resp.Header
+	res.Body, res.Err = io.ReadAll(resp.Body)
+	res.J = parseJ(res.Body)
+	return res
+}
+
+// Do performs a request and returns the exchange whatever the status (assert with Expect).
+func (c *Client) Do(t *testing.T, method, path string, body any, opts ...Opt) *Res {
+	t.Helper()
+	r := c.call(method, path, body, opts)
+	recordTrail(t, r)
+	return r
+}
+
+// Get, Post, Put, Patch and Delete are Do shortcuts.
+func (c *Client) Get(t *testing.T, path string, opts ...Opt) *Res {
+	t.Helper()
+	return c.Do(t, http.MethodGet, path, nil, opts...)
+}
+func (c *Client) Post(t *testing.T, path string, body any, opts ...Opt) *Res {
+	t.Helper()
+	return c.Do(t, http.MethodPost, path, body, opts...)
+}
+func (c *Client) Put(t *testing.T, path string, body any, opts ...Opt) *Res {
+	t.Helper()
+	return c.Do(t, http.MethodPut, path, body, opts...)
+}
+func (c *Client) Patch(t *testing.T, path string, body any, opts ...Opt) *Res {
+	t.Helper()
+	return c.Do(t, http.MethodPatch, path, body, opts...)
+}
+func (c *Client) Delete(t *testing.T, path string, opts ...Opt) *Res {
+	t.Helper()
+	return c.Do(t, http.MethodDelete, path, nil, opts...)
+}
+
+// Expect fails the test (printing the exchange) unless the status is one of want.
+func (r *Res) Expect(t *testing.T, want ...int) *Res {
+	t.Helper()
+	for _, w := range want {
+		if r.Status == w && r.Err == nil {
+			return r
+		}
+	}
+	t.Fatalf("%s %s: want HTTP %v, got %d\n%s", r.Method, r.path(), want, r.Status, r.Dump())
+	return r
+}
+
+// OK expects a 2xx answer.
+func (r *Res) OK(t *testing.T) *Res {
+	t.Helper()
+	if r.Err != nil || r.Status < 200 || r.Status > 299 {
+		t.Fatalf("%s %s: want 2xx, got %d\n%s", r.Method, r.path(), r.Status, r.Dump())
+	}
+	return r
+}
+
+// Problem expects an RFC 9457 problem with this status and code.
+func (r *Res) Problem(t *testing.T, status int, code string) *Res {
+	t.Helper()
+	r.Expect(t, status)
+	if got := r.J.Get("code").Str(); got != code {
+		t.Fatalf("%s %s: want problem code %q, got %q\n%s", r.Method, r.path(), code, got, r.Dump())
+	}
+	return r
+}
+
+func (r *Res) path() string {
+	if u, err := url.Parse(r.URL); err == nil {
+		return u.RequestURI()
+	}
+	return r.URL
+}
+
+const dumpLimit = 6000
+
+func clip(b []byte) string {
+	s := string(b)
+	if len(s) > dumpLimit {
+		s = s[:dumpLimit] + fmt.Sprintf("… (%d bytes total)", len(b))
+	}
+	return s
+}
+
+// Dump renders the exchange for a failure message.
+func (r *Res) Dump() string {
+	if r == nil {
+		return "  (no exchange)"
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "  ── request (%s) ──\n  %s %s\n", r.Client, r.Method, r.URL)
+	for _, k := range []string{"Idempotency-Key", "X-Sola-Signature"} {
+		if v := r.ReqHeader.Get(k); v != "" {
+			fmt.Fprintf(&b, "  %s: %s\n", k, v)
+		}
+	}
+	if len(r.ReqBody) > 0 {
+		fmt.Fprintf(&b, "  %s\n", clip(r.ReqBody))
+	}
+	if r.Err != nil {
+		fmt.Fprintf(&b, "  ── transport error ──\n  %v\n", r.Err)
+		return b.String()
+	}
+	fmt.Fprintf(&b, "  ── response %d (%s) ──\n", r.Status, r.Took.Round(time.Millisecond))
+	var keys []string
+	for k := range r.Header {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		switch k {
+		case "Date", "Content-Length", "Vary":
+			continue
+		}
+		fmt.Fprintf(&b, "  %s: %s\n", k, strings.Join(r.Header[k], ", "))
+	}
+	fmt.Fprintf(&b, "  %s\n", clip(r.Body))
+	return b.String()
+}
+
+// Short renders the exchange on one line (method, path, status, clipped body).
+func (r *Res) Short() string {
+	if r.Err != nil {
+		return fmt.Sprintf("%s %s → error %v", r.Method, r.path(), r.Err)
+	}
+	body := strings.Join(strings.Fields(string(r.Body)), " ")
+	if len(body) > 300 {
+		body = body[:300] + "…"
+	}
+	return fmt.Sprintf("[%s] %s %s → %d %s", r.Client, r.Method, r.path(), r.Status, body)
+}
+
+// trail keeps the last exchanges of every test; they are printed when the test fails, so a failure shows the
+// requests that led to it, not only the last one.
+var (
+	trailMu sync.Mutex
+	trails  = map[*testing.T][]*Res{}
+)
+
+const trailKeep = 12
+
+func recordTrail(t *testing.T, r *Res) {
+	trailMu.Lock()
+	defer trailMu.Unlock()
+	tr, ok := trails[t]
+	if !ok {
+		t.Cleanup(func() {
+			trailMu.Lock()
+			tr := trails[t]
+			delete(trails, t)
+			trailMu.Unlock()
+			if t.Failed() && len(tr) > 1 {
+				var b strings.Builder
+				fmt.Fprintf(&b, "last %d exchanges of %s (oldest first):\n", len(tr), t.Name())
+				for _, x := range tr {
+					fmt.Fprintf(&b, "  %s\n", x.Short())
+				}
+				t.Log(b.String())
+			}
+		})
+	}
+	tr = append(tr, r)
+	if len(tr) > trailKeep {
+		tr = tr[len(tr)-trailKeep:]
+	}
+	trails[t] = tr
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Assertions and polling
+// ---------------------------------------------------------------------------------------------------------
+
+// Check fails the test with the exchange when cond is false.
+func Check(t *testing.T, r *Res, cond bool, format string, args ...any) {
+	t.Helper()
+	if !cond {
+		t.Fatalf("%s\n%s", fmt.Sprintf(format, args...), r.Dump())
+	}
+}
+
+// Eq fails with the exchange when got != want.
+func Eq[T comparable](t *testing.T, r *Res, what string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s: got %v, want %v\n%s", what, got, want, r.Dump())
+	}
+}
+
+// Soft records a failure (with the exchange) but lets the scenario continue — for checks later steps do not
+// depend on, so one run reports every broken expectation of a flow instead of stopping at the first.
+func Soft(t *testing.T, r *Res, cond bool, format string, args ...any) {
+	t.Helper()
+	if !cond {
+		t.Errorf("%s\n%s", fmt.Sprintf(format, args...), r.Dump())
+	}
+}
+
+// SoftEq is Eq that lets the scenario continue.
+func SoftEq[T comparable](t *testing.T, r *Res, what string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s: got %v, want %v\n%s", what, got, want, r.Dump())
+	}
+}
+
+// Eventually polls fn (every 250 ms) until it reports done or the timeout passes; on timeout the last exchange
+// is printed. Asynchronous effects (events, consumers, jobs) are always awaited this way, never with sleeps.
+func (e *Env) Eventually(t *testing.T, what string, fn func() (*Res, bool)) *Res {
+	t.Helper()
+	return e.EventuallyWithin(t, e.Cfg.Timeout, what, fn)
+}
+
+// EventuallyWithin is Eventually with an explicit timeout.
+func (e *Env) EventuallyWithin(t *testing.T, timeout time.Duration, what string, fn func() (*Res, bool)) *Res {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	var last *Res
+	for {
+		r, ok := fn()
+		if r != nil {
+			last = r
+		}
+		if ok {
+			return last
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out after %s waiting for: %s\nlast exchange:\n%s", timeout, what, last.Dump())
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// JSON access
+// ---------------------------------------------------------------------------------------------------------
+
+// J is a read-only view of decoded JSON with dotted-path access ("data.0.id", "lines[1].qty").
+type J struct{ v any }
+
+func parseJ(b []byte) J {
+	if len(bytes.TrimSpace(b)) == 0 {
+		return J{}
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return J{}
+	}
+	return J{v}
+}
+
+// Get walks a dotted path; missing keys yield an empty J.
+func (j J) Get(path string) J {
+	cur := j.v
+	path = strings.ReplaceAll(strings.ReplaceAll(path, "[", "."), "]", "")
+	for _, p := range strings.Split(path, ".") {
+		if p == "" {
+			continue
+		}
+		switch x := cur.(type) {
+		case map[string]any:
+			cur = x[p]
+		case []any:
+			i, err := strconv.Atoi(p)
+			if err != nil || i < 0 || i >= len(x) {
+				return J{}
+			}
+			cur = x[i]
+		default:
+			return J{}
+		}
+	}
+	return J{cur}
+}
+
+// Exists reports whether the value is present and not null.
+func (j J) Exists() bool { return j.v != nil }
+
+// Str returns the value as a string (numbers and booleans are formatted).
+func (j J) Str() string {
+	switch x := j.v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return x.String()
+	case bool:
+		return strconv.FormatBool(x)
+	case nil:
+		return ""
+	}
+	b, _ := json.Marshal(j.v)
+	return string(b)
+}
+
+// Int returns the value as an int64 (numbers and numeric strings); 0 otherwise.
+func (j J) Int() int64 {
+	switch x := j.v.(type) {
+	case json.Number:
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+		f, _ := x.Float64()
+		return int64(f)
+	case string:
+		n, _ := strconv.ParseInt(x, 10, 64)
+		if n == 0 {
+			if f, err := strconv.ParseFloat(x, 64); err == nil {
+				return int64(f)
+			}
+		}
+		return n
+	}
+	return 0
+}
+
+// Float returns the value as a float64.
+func (j J) Float() float64 {
+	switch x := j.v.(type) {
+	case json.Number:
+		f, _ := x.Float64()
+		return f
+	case string:
+		f, _ := strconv.ParseFloat(x, 64)
+		return f
+	}
+	return 0
+}
+
+// Bool returns the value as a bool.
+func (j J) Bool() bool { b, _ := j.v.(bool); return b }
+
+// Arr returns the elements of an array (nil otherwise).
+func (j J) Arr() []J {
+	x, _ := j.v.([]any)
+	out := make([]J, len(x))
+	for i, v := range x {
+		out[i] = J{v}
+	}
+	return out
+}
+
+// Keys returns an object's keys (sorted).
+func (j J) Keys() []string {
+	x, _ := j.v.(map[string]any)
+	out := make([]string, 0, len(x))
+	for k := range x {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Raw returns the underlying value.
+func (j J) Raw() any { return j.v }
+
+func (j J) String() string {
+	b, _ := json.Marshal(j.v)
+	return string(b)
+}
+
+// Find returns the first array element for which pred holds.
+func (j J) Find(pred func(J) bool) (J, bool) {
+	for _, x := range j.Arr() {
+		if pred(x) {
+			return x, true
+		}
+	}
+	return J{}, false
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Unique data
+// ---------------------------------------------------------------------------------------------------------
+
+func randInt(n int64) int64 {
+	v, err := rand.Int(rand.Reader, big.NewInt(n))
+	if err != nil {
+		panic(err)
+	}
+	return v.Int64()
+}
+
+func newRunID() string {
+	return strconv.FormatInt(time.Now().Unix()%1_000_000_000, 36) + strconv.FormatInt(randInt(1296), 36)
+}
+
+// Uniq returns a short unique token for names and external ids ("<run>-<rand>").
+func (e *Env) Uniq(prefix string) string {
+	return fmt.Sprintf("%s-%s-%s", prefix, e.RunID, strconv.FormatInt(randInt(1<<30), 36))
+}
+
+// Phone returns a fresh Bangladeshi mobile number (local format 01XXXXXXXXX) ending in lastDigit. The
+// integration simulators key their deterministic outcomes off the last digit (kb/runbooks/integrations-simulator.md
+// §3): courier history 0-1 none · 2-6 good · 7 mixed · 8 poor · 9 bad; calls 0-4 confirm · 5 decline · 7 no answer;
+// wallet 0-6 paid · 7 failed · 8 cancelled · 9 expired.
+func Phone(lastDigit int) string {
+	ops := []string{"013", "014", "015", "016", "017", "018", "019"}
+	return fmt.Sprintf("%s%07d%d", ops[randInt(int64(len(ops)))], randInt(10_000_000), lastDigit)
+}
+
+// E164 converts a local BD mobile number to +880….
+func E164(local string) string { return "+88" + local }
+
+// ---------------------------------------------------------------------------------------------------------
+// Webhook signatures (simulator providers sign with SOLA_LINK_SECRET in dev)
+// ---------------------------------------------------------------------------------------------------------
+
+// SignedHook posts body to a /hooks route with the simulator HMAC (X-Sola-Signature: sha256=<hex>).
+func (e *Env) SignedHook(t *testing.T, path string, body any) *Res {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := hmac.New(sha256.New, []byte(e.Cfg.HookSecret))
+	m.Write(raw)
+	return e.Public.Do(t, http.MethodPost, path, raw, Header("X-Sola-Signature", "sha256="+hex.EncodeToString(m.Sum(nil))))
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// Money formatting (closer replies quote prices in Bangla digits with Indian grouping)
+// ---------------------------------------------------------------------------------------------------------
+
+// Taka formats whole taka of a minor amount with Indian digit grouping: 1350 → "1,350", 125000 → "1,25,000".
+func Taka(minor int64) string {
+	s := strconv.FormatInt(minor/100, 10)
+	if len(s) <= 3 {
+		return s
+	}
+	head, tail := s[:len(s)-3], s[len(s)-3:]
+	var parts []string
+	for len(head) > 2 {
+		parts = append([]string{head[len(head)-2:]}, parts...)
+		head = head[:len(head)-2]
+	}
+	if head != "" {
+		parts = append([]string{head}, parts...)
+	}
+	return strings.Join(append(parts, tail), ",")
+}
+
+// BanglaDigits maps ASCII digits to Bengali digits.
+func BanglaDigits(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' {
+			return '০' + (r - '0')
+		}
+		return r
+	}, s)
+}
+
+// MentionsAmount reports whether text quotes the amount in ASCII or Bangla digits.
+func MentionsAmount(text string, minor int64) bool {
+	a := Taka(minor)
+	return strings.Contains(text, a) || strings.Contains(text, BanglaDigits(a))
+}

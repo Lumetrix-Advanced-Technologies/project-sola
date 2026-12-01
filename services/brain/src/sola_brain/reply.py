@@ -310,6 +310,18 @@ def _lead(hon: str, rest: str) -> str:
     return f"{hon[:1].upper()}{hon[1:]}, {rest}"
 
 
+def _link_step(f: FactView, lang: str) -> str | None:
+    """The checkout link as the next step (closer sent one: the customer orders there, not in chat)."""
+    url = f.text(f.raw, "checkout_url")
+    if not url:
+        return None
+    return {
+        "en": f"Please confirm your order here: {url}",
+        "bn": f"এই লিংক থেকে অর্ডারটি কনফার্ম করুন: {url}",
+        "banglish": f"Ei link theke order ta confirm korun: {url}",
+    }[lang]
+
+
 def _next_step(f: FactView, lang: str, exclude: str | None = None) -> str:
     missing = f.missing
     if missing is None:  # infer from what the conversation already captured
@@ -321,6 +333,10 @@ def _next_step(f: FactView, lang: str, exclude: str | None = None) -> str:
         missing = [m for m in DEFAULT_MISSING if not known[m]]
     missing = [m for m in missing if m != exclude]
     if not missing:
+        # with a checkout link the order is placed on the page: never ask for an in-chat confirmation
+        link = _link_step(f, lang)
+        if link:
+            return link
         return {
             "en": "Shall I confirm the order?",
             "bn": "অর্ডারটি কনফার্ম করে দেব?",
@@ -633,17 +649,17 @@ def _order_intent(f: FactView, lang: str, persona: dict[str, Any], message: str)
                 "banglish": f"Order ta korte apnar {items} diye din please.",
             }[lang]
         )
+        url = f.text(f.raw, "checkout_url")
+        if url:
+            parts.append(
+                {
+                    "en": f"You can also order here: {url}",
+                    "bn": f"চাইলে এই লিংক থেকেও অর্ডার করতে পারেন: {url}",
+                    "banglish": f"Chaile ei link theke o order korte paren: {url}",
+                }[lang]
+            )
     else:
-        parts.append(_next_step(f, lang))
-    url = f.text(f.raw, "checkout_url")
-    if url:
-        parts.append(
-            {
-                "en": f"You can also order here: {url}",
-                "bn": f"চাইলে এই লিংক থেকেও অর্ডার করতে পারেন: {url}",
-                "banglish": f"Chaile ei link theke o order korte paren: {url}",
-            }[lang]
-        )
+        parts.append(_next_step(f, lang))  # the checkout link when closer sent one
     return " ".join(parts)
 
 

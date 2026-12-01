@@ -266,7 +266,7 @@ func Parse(text string, opts ParseOptions) Parsed {
 	if re == nil {
 		re = defaultCodeRe
 	}
-	matches := findCodes(s, re, toks)
+	matches := findCodes(s, re, toks, re == defaultCodeRe)
 	if len(matches) > 0 {
 		slices.SortStableFunc(matches, func(a, b codeMatch) int {
 			if a.tight != b.tight {
@@ -427,7 +427,9 @@ func markUsed(toks []token, start, end int) {
 }
 
 // findCodes scans s with re, enforcing boundaries and skipping matches over quantity markers.
-func findCodes(s string, re *regexp.Regexp, toks []token) []codeMatch {
+// strict (the default pattern) also rejects spaced candidates whose prefix reads as an ordinary word
+// ("hey 65", "dam 650", "ok 2"); a merchant's own pattern is trusted as written.
+func findCodes(s string, re *regexp.Regexp, toks []token, strict bool) []codeMatch {
 	var out []codeMatch
 	pos := 0
 	for pos < len(s) && len(out) < 8 {
@@ -462,8 +464,8 @@ func findCodes(s string, re *regexp.Regexp, toks []token) []codeMatch {
 		}
 		code := NormalizeCode(raw.String())
 		tight := !strings.ContainsAny(s[start:end], " \t")
-		if !reject && !tight && spacedFalsePositive(code) {
-			reject = true // "M 2", "XL 3": a size and a number, not code M2
+		if !reject && !tight && (spacedFalsePositive(code) || (strict && spacedWord(code))) {
+			reject = true // "M 2", "XL 3": a size and a number, not code M2; "hey 65": a word and a number
 		}
 		if reject || code == "" || len(code) > 24 {
 			_, w := utf8.DecodeRuneInString(s[start:])
@@ -494,6 +496,26 @@ func spacedFalsePositive(code string) bool {
 	_, color := colorWords[letters]
 	_, unit := kidSizeUnits[letters]
 	return size || color || unit || qtySuffixes[letters] || letters == "qty" || letters == "no"
+}
+
+// spacedChatWords are common two-letter chat words that, followed by a space and a number, are not a code.
+var spacedChatWords = map[string]bool{
+	"hi": true, "ok": true, "ki": true, "ar": true, "er": true, "ei": true, "oi": true, "ta": true, "to": true,
+	"re": true, "is": true, "it": true, "in": true, "on": true, "at": true, "of": true, "me": true, "my": true,
+	"we": true, "so": true, "go": true, "do": true, "be": true, "by": true, "up": true, "or": true, "an": true,
+	"am": true, "pm": true, "tk": true, "rs": true, "vi": true, "bh": true, "ji": true, "ha": true, "jo": true,
+}
+
+// spacedWord reports a spaced default-pattern candidate whose letters form a word rather than a code
+// prefix: three letters ("hey 65", "dam 650") or a common two-letter chat word ("ok 2", "tk 500").
+// "A 12" and "AB 12" stay codes; "HEY65" / "HEY-65" written tight still are.
+func spacedWord(code string) bool {
+	i := 0
+	for i < len(code) && code[i] >= 'A' && code[i] <= 'Z' {
+		i++
+	}
+	letters := strings.ToLower(code[:i])
+	return len(letters) >= 3 || spacedChatWords[letters]
 }
 
 // findPhrase reports the first phrase of list found in lower at word boundaries (multi-word phrases allowed).

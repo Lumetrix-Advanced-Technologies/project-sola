@@ -143,8 +143,11 @@ func ComputeEconomics(in EconInput, cfg Settings) Econ {
 	e := Econ{COGSSource: CogsNone, ShippingSource: ShipNone, AdAllocated: in.AdAllocatedMinor}
 	if in.Delivered {
 		e.RevenueExVAT = in.TotalMinor - in.TaxMinor
+		// a stock move valued at zero (goods received without a cost) is not a real cost when the order lines
+		// or the catalog know one (UI review 2026-12-01: ৳1,050 of hoodie cost became ৳0 and inflated profit)
+		otherCost := in.LinesCostMinor > 0 || (in.CatalogCostMinor != nil && *in.CatalogCostMinor > 0)
 		switch {
-		case in.StockCostMinor != nil:
+		case in.StockCostMinor != nil && (*in.StockCostMinor > 0 || !otherCost):
 			e.COGS, e.COGSSource = max(*in.StockCostMinor, 0), CogsStock
 		case in.HasLines && in.LinesCostComplete:
 			e.COGS, e.COGSSource = in.LinesCostMinor, CogsOrderLines

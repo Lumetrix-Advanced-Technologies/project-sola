@@ -120,6 +120,9 @@ const (
 	SourceSeed      = "seed"
 )
 
+// SandboxContactTag marks crm contacts created by simulated comments (rehearsals), like closer's sandbox.
+const SandboxContactTag = "sandbox"
+
 // Claim statuses. Event catalog naming: claim = lock, ordered = converted.
 const (
 	ClaimLocked    = "locked"

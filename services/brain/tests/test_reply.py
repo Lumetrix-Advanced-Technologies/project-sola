@@ -354,3 +354,23 @@ def test_single_zone_delivery_charge_is_stated(key: str, expected: dict[str, str
         text = template_reply("price_inquiry", language, facts, {}, None)
         assert fragment in text, text
         assert check_grounding(text, facts).ok
+
+
+@pytest.mark.parametrize("lang", ["bn", "en", "banglish"])
+def test_checkout_link_turn_points_to_the_link_without_an_in_chat_confirmation(lang: str) -> None:
+    """UI review 2026-12-01: with a checkout link (in_chat_order off) the reply must not ask "Shall I confirm?"."""
+    facts = {
+        "missing": [],
+        "checkout_url": "https://pay.test/l/abc",
+        "order": {
+            "items": [{"name": "Fleece Hoodie", "quantity": 1, "size": "L"}],
+            "total_minor": 185000,
+            "currency": "BDT",
+        },
+    }
+    text = template_reply("order_intent", lang, facts)
+    assert "https://pay.test/l/abc" in text
+    assert text.count("https://pay.test/l/abc") == 1
+    for question in ("Shall I confirm", "কনফার্ম করে দেব", "confirm kore dibo"):
+        assert question not in text
+    assert any(t in text for t in ("1,850", "১,৮৫০")), text

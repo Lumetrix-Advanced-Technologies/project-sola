@@ -2,11 +2,13 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/events"
 	"github.com/patihash/sola/core/internal/platform/testkit"
 	"github.com/patihash/sola/core/internal/platform/testkit/testmod"
@@ -142,6 +144,32 @@ func TestOutboxRetryBackoffAndDeadLetter(t *testing.T) {
 	}
 }
 
+// D-064: a consumer that hit a killed module's port (503 module_killed) is
+// paused, not failing: it keeps retrying past MaxAttempts and is never
+// dead-lettered for it.
+func TestConsumerPausedByKillSwitchIsNotDeadLettered(t *testing.T) {
+	ctx := context.Background()
+	mod := testmod.New()
+	mod.SubMax = 2
+	mod.FailEvents = 5
+	mod.FailErr = fmt.Errorf("reserve: %w", apperr.Unavailable("module_killed", "module stock is temporarily disabled by operations"))
+	env := testkit.New(t, mod)
+	if _, err := mod.CreateItem(ctx, env.Tenant, testmod.CreateInput{Name: "panjabi"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 6; i++ {
+		env.Drain(t)
+		env.Clock.Advance(time.Hour)
+	}
+	dead, err := env.Deps.Platform.Relay.DeadLetters(ctx, "", 10)
+	if err != nil || len(dead) != 0 {
+		t.Fatalf("dead letters = %+v err %v", dead, err)
+	}
+	if mod.ReceivedCount() != 1 || outboxPending(t, env) != 0 {
+		t.Fatalf("received=%d pending=%d", mod.ReceivedCount(), outboxPending(t, env))
+	}
+}
+
 func TestSubscriptionValidation(t *testing.T) {
 	env := testkit.New(t)
 	r := env.Deps.Platform.Relay
@@ -150,5 +178,56 @@ func TestSubscriptionValidation(t *testing.T) {
 	}
 	if err := r.Subscribe("testmod", events.Subscription{Name: "ok", Types: []string{"a.b.c"}}); err == nil {
 		t.Fatal("expected nil handler error")
+	}
+}
+
+// Regression (E2E suite): a kill switch on a module pauses that module's OWN consumers and jobs for the killed
+// tenant (runbook kill-switch.md §2), not only handlers that call a killed port. Before, a tenant switch on
+// shield did not stop shield__assess_order from approving that tenant's orders, nor books from invoicing them.
+func TestKillSwitchPausesTheModulesConsumersAndJobs(t *testing.T) {
+	ctx := context.Background()
+	mod := testmod.New()
+	env := testkit.New(t, mod)
+	tid := env.Tenant
+	other := testkit.NewTenant(t, env.DB)
+	if _, err := env.Deps.Platform.Tenancy.Kill(ctx, testmod.ID, &tid, "drill", "test"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond) // tenancy cache TTL in testkit is 1 ms (real clock)
+	if _, err := mod.CreateItem(ctx, tid, testmod.CreateInput{Name: "killed tenant"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mod.CreateItem(ctx, other, testmod.CreateInput{Name: "other tenant"}); err != nil {
+		t.Fatal(err)
+	}
+	env.Drain(t)
+	env.RunJobs(t)
+	if mod.ReceivedCount() != 1 || mod.Received[0].TenantID != other {
+		t.Fatalf("while killed for one tenant: consumer handled %d events (want only the other tenant's)", mod.ReceivedCount())
+	}
+	if mod.JobRuns != 1 {
+		t.Fatalf("while killed for one tenant: %d jobs ran, want 1 (the other tenant's)", mod.JobRuns)
+	}
+	for i := 0; i < 3; i++ { // stays paused however often it is retried, and is never dead-lettered
+		env.Clock.Advance(2 * time.Minute)
+		env.Drain(t)
+		env.RunJobs(t)
+	}
+	if dead, err := env.Deps.Platform.Relay.DeadLetters(ctx, "", 10); err != nil || len(dead) != 0 {
+		t.Fatalf("paused delivery dead-lettered: %+v %v", dead, err)
+	}
+	if mod.ReceivedCount() != 1 || mod.JobRuns != 1 {
+		t.Fatalf("paused work ran: events %d jobs %d", mod.ReceivedCount(), mod.JobRuns)
+	}
+
+	if _, err := env.Deps.Platform.Tenancy.Revive(ctx, testmod.ID, &tid); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	env.Clock.Advance(events.PausedRetryDelay + time.Minute) // both the relay and the job retry delays
+	env.Drain(t)
+	env.RunJobs(t)
+	if mod.ReceivedCount() != 2 || mod.JobRuns != 2 || outboxPending(t, env) != 0 {
+		t.Fatalf("after release: events %d jobs %d pending %d", mod.ReceivedCount(), mod.JobRuns, outboxPending(t, env))
 	}
 }

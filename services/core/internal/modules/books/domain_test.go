@@ -573,3 +573,21 @@ func mustQty(s string) qty.Qty {
 	}
 	return q
 }
+
+// Regression (UI review 2026-12-01): journal memos read "inbound bkash payment".
+func TestPaymentMemoUsesMerchantWords(t *testing.T) {
+	for _, c := range []struct {
+		dir, method, doc string
+		refund           bool
+		want             string
+	}{
+		{DirInbound, MethodBkash, "INV/2026/000011", false, "bKash payment received for INV/2026/000011"},
+		{DirOutbound, MethodCash, "", false, "Cash payment made"},
+		{DirOutbound, MethodBkash, "RINV/2026/000011", true, "bKash refund paid for RINV/2026/000011"},
+		{DirInbound, MethodCODCourier, "", false, "Cash on delivery payment received"},
+	} {
+		if got := paymentMemo(c.dir, c.method, c.doc, c.refund); got != c.want {
+			t.Errorf("paymentMemo(%q,%q,%q,%v) = %q, want %q", c.dir, c.method, c.doc, c.refund, got, c.want)
+		}
+	}
+}

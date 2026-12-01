@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -156,6 +157,11 @@ func (s *service) changes(ctx context.Context, tenantID, sessionID uuid.UUID, fs
 			if sess.Featured, err = s.st.listMappings(ctx, tx, sessionID); err != nil {
 				return err
 			}
+			cfg, err := s.settings(ctx, tenantID)
+			if err != nil {
+				return err
+			}
+			sess.EffectiveLockTTLMinutes = int(cfg.lockTTL(sess) / time.Minute) // same as GET /sessions/{id}
 			fs.sessionRev = sess.Rev
 			out.Session = &sess
 		}
@@ -233,10 +239,23 @@ func (s *service) Feed(ctx context.Context, tenantID, sessionID uuid.UUID, curso
 	return s.changes(ctx, tenantID, sessionID, fs, !ok)
 }
 
+// streamWriteGrace bounds one SSE write. The http.Server's WriteTimeout (60 s) is a deadline for the whole
+// response, which would cut every stream after a minute; each write instead pushes the connection's write
+// deadline this far ahead, so a healthy stream lives until stream_max_minutes and a stuck peer is still
+// dropped.
+const streamWriteGrace = 30 * time.Second
+
 // sseWriter writes Server-Sent Events.
 type sseWriter struct {
 	w  http.ResponseWriter
 	rc *http.ResponseController
+}
+
+// arm extends the write deadline before a write (no-op where unsupported, e.g. httptest recorders).
+func (e sseWriter) arm() {
+	if err := e.rc.SetWriteDeadline(time.Now().Add(streamWriteGrace)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		_ = err // the next write reports a broken connection
+	}
 }
 
 func (e sseWriter) event(name, id string, v any) error {
@@ -244,6 +263,7 @@ func (e sseWriter) event(name, id string, v any) error {
 	if err != nil {
 		return err
 	}
+	e.arm()
 	var sb strings.Builder
 	if id != "" {
 		sb.WriteString("id: " + id + "\n")
@@ -259,6 +279,7 @@ func (e sseWriter) event(name, id string, v any) error {
 }
 
 func (e sseWriter) comment(text string) error {
+	e.arm()
 	if _, err := fmt.Fprintf(e.w, ": %s\n\n", text); err != nil {
 		return err
 	}
@@ -317,6 +338,7 @@ func (s *service) Stream(ctx context.Context, w http.ResponseWriter, tenantID, s
 	wake, unsubscribe := s.bus.subscribe(tenantID, sessionID)
 	defer unsubscribe()
 
+	out.arm()
 	if _, err := fmt.Fprintf(w, "retry: %d\n\n", 3000); err != nil {
 		return nil
 	}
@@ -336,11 +358,27 @@ func (s *service) Stream(ctx context.Context, w http.ResponseWriter, tenantID, s
 	defer beat.Stop()
 	deadline := time.NewTimer(time.Duration(cfg.StreamMaxMinutes) * time.Minute)
 	defer deadline.Stop()
+	// Ending a session commits the status first and releases locked claims (and re-freezes the stats
+	// snapshot) in later transactions, so "end" is sent only after the session has been ended AND the stream
+	// saw no further change for streamEndQuiet; a session that ended long before the connection ends at once.
 	ended := first.Session != nil && first.Session.Status == SessionEnded
+	var quietUntil time.Time
+	if ended && (first.Session.EndedAt == nil || s.now().Sub(*first.Session.EndedAt) < streamEndSettled) {
+		quietUntil = time.Now().Add(streamEndQuiet)
+	}
+	quietT := time.NewTimer(time.Hour)
+	quietT.Stop()
+	defer quietT.Stop()
 	for {
+		var quiet <-chan time.Time
 		if ended {
-			_ = out.event("end", encodeStreamCursor(fs.cursor), map[string]any{"reason": "session_ended"})
-			return nil
+			wait := time.Until(quietUntil)
+			if wait <= 0 {
+				_ = out.event("end", encodeStreamCursor(fs.cursor), map[string]any{"reason": "session_ended"})
+				return nil
+			}
+			quietT.Reset(wait)
+			quiet = quietT.C
 		}
 		select {
 		case <-ctx.Done():
@@ -353,9 +391,12 @@ func (s *service) Stream(ctx context.Context, w http.ResponseWriter, tenantID, s
 				return nil
 			}
 			continue
+		case <-quiet:
+			continue
 		case <-wake:
 		case <-poll.C:
 		}
+		quietT.Stop()
 		f, err := s.changes(ctx, tenantID, sessionID, fs, false)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -368,11 +409,23 @@ func (s *service) Stream(ctx context.Context, w http.ResponseWriter, tenantID, s
 		if err := s.sendBatch(out, f); err != nil {
 			return nil
 		}
+		changed := f.Session != nil || len(f.Comments) > 0 || len(f.Claims) > 0
 		if f.Session != nil && f.Session.Status == SessionEnded {
 			ended = true
 		}
+		if ended && changed {
+			quietUntil = time.Now().Add(streamEndQuiet)
+		}
 	}
 }
+
+// streamEndQuiet is how long a stream keeps reading after its session ended without seeing a change
+// (end-of-session releases commit after the status change); streamEndSettled is the age after which an
+// ended session has nothing more to send.
+const (
+	streamEndQuiet   = 1500 * time.Millisecond
+	streamEndSettled = time.Minute
+)
 
 func (s *service) sendBatch(out sseWriter, f Feed) error {
 	if f.Session != nil {

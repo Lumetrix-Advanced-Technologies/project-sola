@@ -39,6 +39,9 @@ type LinkInput struct {
 	Cart           []CartLine    `json:"cart,omitempty"`
 	Amount         *money.Amount `json:"amount,omitempty"` // advance fee to collect
 	TTL            time.Duration `json:"ttl"`              // 0 = checkout default setting
+	// Sandbox marks a test link (closer's "Try the agent" sandbox; added 2026-12-01): checkout keeps it out of
+	// its stats by default and flags it on the link and its events so funnels can ignore it.
+	Sandbox bool `json:"sandbox,omitempty"`
 }
 
 // LinkInfo is a verified link as another module's public handler sees it

@@ -226,7 +226,7 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
 | The customer page (`/try/<token>`, model-viewer, AR launchers) is not built | links point at a route that 404s until apps/checkout adds it | frontend | apps/checkout backlog |
-| `try.link.manage` is not granted to the `sales` role by rbac (`sales` = `crm.* sales.* closer.* checkout.* live.*`) | sales agents cannot issue try links from the console; marketer, admin and owner can | platform | platform request in the module report |
+| ~~`try.link.manage` is not granted to the `sales` role~~ **Resolved 2026-12-01**: rbac grants `try.link.*` to sales | sales agents cannot issue try links from the console; marketer, admin and owner can | platform | platform request in the module report |
 | closer cannot create links (try provides no port); it learns of new assets from `try.asset.published` | the AI agent cannot send a viewer link by itself yet; a `contracts.TryOn` port (and filling `Product.TryOnURL`) would close this | closer / architecture | open |
 | iPadOS 13+ sends a macOS desktop User-Agent | iPads are counted as desktop | try | accepted |
 | Analytics are per product, not per asset or per viewer mode | cannot tell glb from usdz usage | try | accepted for genesis |
@@ -234,8 +234,15 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 | A link cannot be extended; issue a new one | an expiry is part of the token | try | by design |
 | A unique-keyed job that is *running* swallows a re-enqueue with the same key | try re-probes in-process after an edit during a probe; other modules enqueueing after a change may be affected | platform | platform request in the module report |
 
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **`POST /share-links`** answers `reused: true|false` in the body (the 200 vs 201 status is hidden by the SDK).
+- **Sales role** holds `try.link.*` (rbac): sales agents send try-on viewer links in chat like checkout links;
+  assets stay with marketers (row below resolved).
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
 |---|---|---|
 | 2026-11-21 | Module implemented: assets, SSRF-safe checker, share links, public page API, visits and conversion attribution, analytics, actions, maintenance chain, seeder, SDK client | — |
+| 2026-12-01 | UI review: `reused` flag, sales role manages try links | §12.1 |

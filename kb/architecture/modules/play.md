@@ -316,7 +316,7 @@ SDK: `packages/sdk/src/modules/play.test.ts`. Run: `cd services/core && SOLA_TES
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
 | The public game page (`/play/<token>`) does not exist: apps/checkout (or a new app) must add the route and animate to `segment_index` | links 404 in a browser until built; the API is complete | frontend | SDK `play.getGame` / `playGame` |
-| `contracts.Contacts` has no segment membership, so `eligibility.segment_id` is enforced only if the provider implements the optional `InSegment(ctx, tenantID, contactID, segmentID) (bool, error)` | a segment-targeted campaign is not restricted yet (tags and new-customers rules are) | crm | request to add the method to the port |
+| ~~`contracts.Contacts` has no segment membership~~ **Resolved 2026-12-01**: crm implements the optional `InSegment`, so `eligibility.segment_id` is enforced | a segment-targeted campaign is not restricted yet (tags and new-customers rules are) | crm | request to add the method to the port |
 | Event catalog needs: `play.voucher.released` (new); `play.voucher.issued` / `redeemed` / `campaign.*` / `game.played` payload additions (§7); play as consumer of `sales.order.cancelled`, `sales.order.pending_verification`, `sales.order.amended`, `crm.contact.merged`, `crm.contact.archived`; `kind` vocabulary (`spin`/`scratch` in events vs `spin_wheel`/`scratch_card` in the API) | KB lint (D-067) flags the unknown event until the catalog is updated | architecture | consolidation by the orchestrator |
 | `play.voucher.redeemed.discount_minor` is the last quote (cached 7 days) or the amount_off value; the exact discount arrives later via the sales order events and is stored on the voucher | pulse should prefer `voucher_discount_minor` on `sales.order.*` for promotion cost | pulse | §7 |
 | Business modules cannot enumerate tenants, so the tick is a per-tenant self-rescheduling chain; if the job table is wiped it restarts at the next activation or voucher issue | expiry announcements may be late, never wrong | platform | same note as sales' stale sweep |
@@ -325,8 +325,20 @@ SDK: `packages/sdk/src/modules/play.test.ts`. Run: `cd services/core && SOLA_TES
 | Redemption does not re-check the minimum order or contact (sales validates first) | a caller that skips `Validate` can over-apply | sales | contract: Validate then Redeem |
 | Reaching a customer who won but closed the page: only closer's reaction to `play.voucher.issued` | none if closer is installed | closer | `Vouchers.GetVoucher` |
 
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **`POST /v1/play/campaigns/{id}/simulate`** `{n?, respect_limits?}` (play.read; n ≤ 100 000, default 10 000):
+  the Monte-Carlo fairness check of the ops action `play.simulate_distribution` for the console. Writes nothing.
+- **Segment eligibility is enforced**: crm's Contacts provider now implements `InSegment` (row below resolved).
+- **Voucher rejection codes on the wire** (from `contracts.ErrVoucher*`): `voucher_not_found`, `voucher_expired`,
+  `voucher_already_redeemed` (ErrVoucherUsed), `voucher_min_order_not_met` (ErrVoucherMinOrder),
+  `voucher_not_for_this_customer` (ErrVoucherWrongContact); 503 `vouchers_unavailable` when play fails.
+- **D-064**: play's `Vouchers` port intentionally keeps answering while play is killed (a voucher a customer already
+  holds is honoured); every other provider refuses mutating port calls when killed.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
 |---|---|---|
 | 2026-11-20 | Module built: campaigns, prizes, signed links, fair server-side draw with audit, vouchers port, subscriptions, tick job, three ops actions, seeder, SDK client | — |
+| 2026-12-01 | UI review: tenant simulate route, segment eligibility live, wire codes documented | §12.1 |

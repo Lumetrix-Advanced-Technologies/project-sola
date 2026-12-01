@@ -2,6 +2,9 @@ import { useEffect, useReducer, useRef } from 'react'
 import { live, type LiveClaim, type LiveComment, type LiveFeed, type LiveSession, type LiveStats, type LiveStreamEvent } from '@sola/sdk/modules/live'
 import { useAuthStore, useSolaClient } from '@sola/sdk/react'
 
+/** Drop and reopen the stream when nothing, not even a keep-alive (every 15 s), arrived for this long. */
+export const IDLE_TIMEOUT_MS = 22_000
+
 /** How many comments the control room keeps in memory (older ones load on demand from the list API). */
 export const MAX_COMMENTS = 400
 
@@ -26,6 +29,8 @@ export type RoomAction =
   | { type: 'event'; event: LiveStreamEvent; at: number }
   | { type: 'merge'; comments?: LiveComment[]; claims?: LiveClaim[]; older?: boolean }
   | { type: 'status'; status: StreamStatus; failure?: number | null }
+  /** A session this page just changed (start, end, on-screen product): shown at once, the stream confirms it. */
+  | { type: 'session'; session: LiveSession }
   | { type: 'reset' }
 
 export const INITIAL_ROOM: LiveRoomState = {
@@ -80,6 +85,8 @@ export function roomReducer(state: LiveRoomState, action: RoomAction): LiveRoomS
   switch (action.type) {
     case 'reset':
       return INITIAL_ROOM
+    case 'session':
+      return !state.session || action.session.rev >= state.session.rev ? { ...state, session: action.session } : state
     case 'status':
       return { ...state, status: action.status, failure: action.failure ?? (action.status === 'failed' ? state.failure : null) }
     case 'merge':
@@ -142,8 +149,9 @@ function httpStatusOf(err: unknown): number | null {
  * Follows a session over Server-Sent Events (GET /v1/live/sessions/{id}/stream) and folds every event into one
  * state: newest-first comments, claims, stats and the session itself. Reconnects with Last-Event-ID (SDK); a
  * refused stream (4xx other than 408/429) stops instead of retrying forever.
+ * `reconnectKey`: change it to drop the connection and start over (the "Reconnect" button after a refusal).
  */
-export function useLiveRoom(sessionId: string | undefined, enabled = true) {
+export function useLiveRoom(sessionId: string | undefined, enabled = true, reconnectKey = 0) {
   const client = useSolaClient()
   const auth = useAuthStore()
   const [state, dispatch] = useReducer(roomReducer, INITIAL_ROOM)
@@ -158,6 +166,15 @@ export function useLiveRoom(sessionId: string | undefined, enabled = true) {
       .stream(client, sessionId, {
         getToken: () => auth.getToken(),
         signal: ctl.signal,
+        // keep-alives arrive every 15 s; a connection silent for longer died somewhere on the way (sola-core closes
+        // SSE at its 60 s write timeout, and a proxy may keep the browser side open): replace it
+        idleTimeoutMs: IDLE_TIMEOUT_MS,
+        onActivity: () => {
+          if (statusRef.current === 'reconnecting' || statusRef.current === 'connecting') {
+            statusRef.current = 'open'
+            dispatch({ type: 'status', status: 'open' })
+          }
+        },
         onEvent: (event) => {
           if (event.type === 'end' && event.data.reason === 'session_ended') statusRef.current = 'ended'
           else if (statusRef.current !== 'ended') statusRef.current = 'open'
@@ -179,7 +196,7 @@ export function useLiveRoom(sessionId: string | undefined, enabled = true) {
         if (!ctl.signal.aborted && statusRef.current !== 'failed') dispatch({ type: 'status', status: 'ended' })
       })
     return () => ctl.abort()
-  }, [client, auth, sessionId, enabled])
+  }, [client, auth, sessionId, enabled, reconnectKey])
 
   return { state, dispatch }
 }

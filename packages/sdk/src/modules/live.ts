@@ -380,6 +380,14 @@ export interface LiveStreamOptions {
   lastEventId?: string
   /** Reconnect after the server closes (max duration) or a network error. Default true; stops when the session ended. */
   reconnect?: boolean
+  /**
+   * Drop and reopen the connection when nothing (not even a keep-alive comment, sent every
+   * `stream_heartbeat_seconds`, default 15) arrives for this long. Catches connections that die silently, e.g. a
+   * proxy that keeps the client side open after the server side went away. Off by default; 25–45 s is sensible.
+   */
+  idleTimeoutMs?: number
+  /** Called for every chunk received, keep-alives included (connection liveness for "last heard" UIs). */
+  onActivity?: () => void
   fetch?: typeof fetch
 }
 
@@ -411,12 +419,27 @@ export async function streamLiveSession(c: SolaClient, sessionId: ID, o: LiveStr
   for (;;) {
     if (o.signal?.aborted) return
     let ended = false
+    // one controller per connection, so the idle watchdog can drop it without stopping the whole stream
+    const conn = new AbortController()
+    const onAbort = () => conn.abort()
+    o.signal?.addEventListener('abort', onAbort)
+    let idle: ReturnType<typeof setTimeout> | undefined
+    let idled = false
+    const arm = () => {
+      if (!o.idleTimeoutMs) return
+      clearTimeout(idle)
+      idle = setTimeout(() => {
+        idled = true
+        conn.abort()
+      }, o.idleTimeoutMs)
+    }
     try {
       const headers: Record<string, string> = { Accept: 'text/event-stream' }
       const token = o.getToken()
       if (token) headers.Authorization = `Bearer ${token}`
       if (last) headers['Last-Event-ID'] = last
-      const res = await doFetch(`${c.baseUrl}/v1/live/sessions/${enc(sessionId)}/stream`, { headers, signal: o.signal })
+      arm()
+      const res = await doFetch(`${c.baseUrl}/v1/live/sessions/${enc(sessionId)}/stream`, { headers, signal: conn.signal })
       if (!res.ok || !res.body) throw new Error(`live stream: HTTP ${res.status}`)
       delay = 1000
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -424,6 +447,8 @@ export async function streamLiveSession(c: SolaClient, sessionId: ID, o: LiveStr
       for (;;) {
         const { value, done } = await reader.read()
         if (done) break
+        arm()
+        o.onActivity?.()
         buf += value.replace(/\r\n/g, '\n')
         let k: number
         while ((k = buf.indexOf('\n\n')) >= 0) {
@@ -438,8 +463,17 @@ export async function streamLiveSession(c: SolaClient, sessionId: ID, o: LiveStr
       }
     } catch (err) {
       if (o.signal?.aborted) return
-      o.onError?.(err)
-      delay = Math.min(delay * 2, 30_000)
+      if (idled) {
+        // a silent connection is replaced at once; it is not a server failure, so no back-off
+        o.onError?.(new Error(`live stream: no data for ${o.idleTimeoutMs} ms, reconnecting`))
+        delay = 250
+      } else {
+        o.onError?.(err)
+        delay = Math.min(delay * 2, 30_000)
+      }
+    } finally {
+      clearTimeout(idle)
+      o.signal?.removeEventListener('abort', onAbort)
     }
     if (ended || o.reconnect === false) return
     await new Promise((r) => setTimeout(r, delay))

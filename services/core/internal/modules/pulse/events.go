@@ -362,6 +362,7 @@ type linkEvent struct {
 	Currency       string     `json:"currency"`
 	OpenedAt       *time.Time `json:"opened_at"`
 	CompletedAt    *time.Time `json:"completed_at"`
+	Sandbox        bool       `json:"sandbox"`
 }
 
 func (s *service) onCheckoutLink(ctx context.Context, e events.Event) error {
@@ -369,8 +370,8 @@ func (s *service) onCheckoutLink(ctx context.Context, e events.Event) error {
 	if err := e.Decode(&p); err != nil {
 		return events.Permanent(fmt.Errorf("pulse: decode %s: %w", e.Type, err))
 	}
-	if p.JTI == uuid.Nil {
-		return nil
+	if p.JTI == uuid.Nil || p.Sandbox {
+		return nil // test links from closer's sandbox are not carts
 	}
 	if p.Purpose != "" && p.Purpose != "order" {
 		return nil // advance-fee and live-lock links are not carts

@@ -217,6 +217,29 @@ func (store) listMappings(ctx context.Context, tx pgx.Tx, sessionID uuid.UUID) (
 	return out, rows.Err()
 }
 
+// mappingsFor loads the featured products of several sessions (session list).
+func (store) mappingsFor(ctx context.Context, tx pgx.Tx, sessionIDs []uuid.UUID) (map[uuid.UUID][]Featured, error) {
+	out := map[uuid.UUID][]Featured{}
+	if len(sessionIDs) == 0 {
+		return out, nil
+	}
+	rows, err := tx.Query(ctx, `SELECT session_id, code, product_id, sku, name, live_price_minor, currency, max_per_customer, position
+		FROM live.code_mappings WHERE session_id = ANY($1) ORDER BY session_id, position, code`, sessionIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sid uuid.UUID
+		var f Featured
+		if err := rows.Scan(&sid, &f.Code, &f.ProductID, &f.SKU, &f.Name, &f.LivePriceMinor, &f.Currency, &f.MaxPerCustomer, &f.Position); err != nil {
+			return nil, err
+		}
+		out[sid] = append(out[sid], f)
+	}
+	return out, rows.Err()
+}
+
 func (store) replaceMappings(ctx context.Context, tx pgx.Tx, tenantID, sessionID uuid.UUID, fs []Featured, now time.Time) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM live.code_mappings WHERE session_id = $1`, sessionID); err != nil {
 		return err

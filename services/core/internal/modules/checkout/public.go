@@ -194,7 +194,7 @@ type PublicAdvance struct {
 
 // NextAction tells the customer what to do now.
 type NextAction struct {
-	Type        string     `json:"type"` // none | await_call | pay_advance
+	Type        string     `json:"type"` // none | await_call | pay_advance | advance_expired
 	PaymentURL  string     `json:"payment_url,omitempty"`
 	AmountMinor *int64     `json:"amount_minor,omitempty"`
 	Currency    string     `json:"currency,omitempty"`
@@ -871,7 +871,9 @@ func quoteInput(l Link, picks []pickedLine, district, payment, voucher string) (
 	for i, p := range picks {
 		lines[i] = contracts.OrderLineInput{ProductID: p.ProductID, Qty: p.Qty}
 	}
-	in := contracts.CreateOrderInput{Channel: orderChannel(l), Lines: lines, PaymentMethod: payment,
+	// the link's contact prices contact-bound vouchers (play wins) like the submit does; place() replaces it
+	// with the contact crm resolves for the phone the customer typed
+	in := contracts.CreateOrderInput{Channel: orderChannel(l), Lines: lines, PaymentMethod: payment, ContactID: l.ContactID,
 		ShippingAddress: contracts.Address{District: district}, Source: orderSource(l)}
 	return in, contracts.CreateOrderOptions{VoucherCode: voucher, CampaignID: l.Source.CampaignID}
 }
@@ -990,6 +992,9 @@ func (s *service) Quote(ctx context.Context, token string, req QuoteRequest, met
 		if shown == "" {
 			shown = draft.ShippingAddress.District
 		}
+		if shown == "" {
+			t = withoutDelivery(t)
+		}
 		return PublicQuote{Lines: orderLines(*draft), Totals: t, DeliveryKnown: shown != "", District: shown, PaymentMethod: pm}, nil
 	}
 	in, opts := quoteInput(l, picks, district, pm, voucher)
@@ -999,8 +1004,22 @@ func (s *service) Quote(ctx context.Context, token string, req QuoteRequest, met
 	}
 	// sales refuses an invalid or non-qualifying code (voucher_* 422), so a priced quote with a code means it
 	// applied, including free-delivery and gift vouchers, which change no discount
-	return PublicQuote{Lines: orderLines(snap), Totals: totalsOf(snap), DeliveryKnown: district != "", District: district,
+	t := totalsOf(snap)
+	if district == "" {
+		t = withoutDelivery(t)
+	}
+	return PublicQuote{Lines: orderLines(snap), Totals: t, DeliveryKnown: district != "", District: district,
 		VoucherApplied: voucher != "", PaymentMethod: pm}, nil
+}
+
+// withoutDelivery takes delivery out of quote totals while no district is chosen (delivery_known false): sales
+// prices an address without a district at the outside-Dhaka rate, which the customer has not chosen yet, so
+// the quote shows items, discount and tax only and the page asks for the district.
+func withoutDelivery(t PublicOrderTotals) PublicOrderTotals {
+	t.TotalMinor -= t.DeliveryMinor
+	t.DueMinor = max(t.DueMinor-t.DeliveryMinor, 0)
+	t.DeliveryMinor = 0
+	return t
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -1424,15 +1443,29 @@ func (s *service) statusFor(ctx context.Context, tenantID, orderID uuid.UUID, cf
 	return st, nil
 }
 
-// fillAdvance adds the payment link and amount of the order's live advance-fee link (issued by shield).
+// fillAdvance adds the payment link and amount of the order's live advance-fee link (issued by shield). When
+// every advance link of the order has lapsed (expired, revoked or used without the order moving on) the
+// action becomes advance_expired: there is nothing the customer can pay; shield's advance_fee_expired_action
+// hands the order to the shop. No link at all yet means shield is still issuing it: pay_advance without a URL
+// (the page polls).
 func (s *service) fillAdvance(ctx context.Context, tenantID, orderID uuid.UUID, cfg Settings, na *NextAction) {
 	var ls []Link
+	var any int
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		ls, err = s.st.activeByRef(ctx, tx, refFilter{OrderID: &orderID, Purposes: []string{PurposeAdvanceFee}}, s.now(), false)
+		if ls, err = s.st.activeByRef(ctx, tx, refFilter{OrderID: &orderID, Purposes: []string{PurposeAdvanceFee}}, s.now(), false); err != nil || len(ls) > 0 {
+			return err
+		}
+		any, err = s.st.linkCountFor(ctx, tx, orderID, []string{PurposeAdvanceFee})
 		return err
 	})
-	if err != nil || len(ls) == 0 {
+	if err != nil {
+		return
+	}
+	if len(ls) == 0 {
+		if any > 0 {
+			na.Type = NextAdvanceExpired
+		}
 		return
 	}
 	l := ls[0]

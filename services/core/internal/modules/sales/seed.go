@@ -426,7 +426,7 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, i int, it s
 			at = now.Add(-time.Duration(len(path)-k) * time.Minute)
 		}
 		t := at
-		opts := transitionOpts{Actor: &sys, At: &t, SeedHold: open, SeedLive: open && k == len(path)-1}
+		opts := transitionOpts{Actor: &sys, At: &t, Seeding: true, SeedHold: open, SeedLive: open && k == len(path)-1}
 		reason := ""
 		switch st {
 		case contracts.StatusPendingVerification:

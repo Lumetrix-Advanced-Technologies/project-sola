@@ -521,3 +521,24 @@ func TestWaterfallAddsUp(t *testing.T) {
 		t.Fatalf("waterfall steps: %+v", w)
 	}
 }
+
+// Regression (UI review 2026-12-01): a zero-cost stock move must not hide the line cost.
+func TestZeroStockCostFallsBackToLineCost(t *testing.T) {
+	cfg := Settings{}
+	zero := int64(0)
+	e := ComputeEconomics(EconInput{Status: "delivered", Delivered: true, Dispatched: true, TotalMinor: 198000,
+		StockCostMinor: &zero, HasLines: true, LinesCostComplete: true, LinesCostMinor: 105000}, cfg)
+	if e.COGS != 105000 || e.COGSSource != CogsOrderLines {
+		t.Fatalf("cogs = %d (%s), want the line cost", e.COGS, e.COGSSource)
+	}
+	// a genuinely free item (no cost anywhere) keeps the stock answer
+	e = ComputeEconomics(EconInput{Status: "delivered", Delivered: true, TotalMinor: 1000, StockCostMinor: &zero, HasLines: true, LinesCostComplete: true}, cfg)
+	if e.COGS != 0 || e.COGSSource != CogsStock {
+		t.Fatalf("free item cogs = %d (%s)", e.COGS, e.COGSSource)
+	}
+	pos := int64(99000)
+	e = ComputeEconomics(EconInput{Status: "delivered", Delivered: true, TotalMinor: 198000, StockCostMinor: &pos, HasLines: true, LinesCostComplete: true, LinesCostMinor: 105000}, cfg)
+	if e.COGS != 99000 || e.COGSSource != CogsStock {
+		t.Fatalf("stock cost wins when known: %d (%s)", e.COGS, e.COGSSource)
+	}
+}

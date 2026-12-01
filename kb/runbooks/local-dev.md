@@ -7,10 +7,12 @@
 Contents: 1 Prerequisites · 2 Ports · 3 Environment · 4 Start the infrastructure · 5 Migrate and seed ·
 6 Run the services · 7 Demo logins · 8 Tests · 9 Reset and clean up · 10 Troubleshooting
 
-> **Honesty note.** The Go CLI (`services/core/cmd/sola`, `cmd/sola-core`), the root `Makefile` and `.env.example`
-> are owned by Platform and were still being written when this runbook was drafted. Commands below follow the
-> contract (§2: `sola migrate | seed | modules | outbox | jobs`; Makefile targets `dev test lint migrate seed up down`).
-> Run `sola --help` / `make help` to confirm exact flag spelling, and fix this document in the same PR if they differ.
+> **Verified 2026-12-01.** The commands below were checked against the code and a running stack; these exist: `services/core/cmd/sola` (`migrate up|status`, `seed`, `modules`,
+> `outbox status`, `jobs list`, `version`), `services/core/cmd/sola-core` (`--role=all|api|worker`), the root `Makefile` targets
+> (`make help` lists them: `up`, `down`, `migrate`, `seed`, `run`, `brain-venv`, `brain-run`, `web-install`, `web-dev-console`,
+> `web-dev-ops`, `web-dev-checkout`, `test`, `test-unit`) and `.env.example`. The quickstart in the repo-root `README.md` was run
+> against a live stack (login returned a token). If a flag spelling differs from this page, `make help` / `sola --help` win and
+> this page is fixed in the same change.
 
 ---
 
@@ -87,19 +89,20 @@ Check: `docker compose exec postgres psql -U sola -d sola -c "select extname fro
 From `services/core`:
 
 ```bash
-go run ./cmd/sola migrate          # platform schema first, then every module in dependency order
+go run ./cmd/sola migrate up       # platform schema first, then every module in dependency order
+go run ./cmd/sola migrate status   # every migration file and its state
 go run ./cmd/sola modules          # list registered modules, versions, enablement
 go run ./cmd/sola seed             # demo tenant "Dhaka Threads" + users (DEV ONLY)
 ```
 
-* `migrate` is idempotent: running it again applies nothing. It records files in `platform.schema_migrations`
+* `migrate up` is idempotent: running it again applies nothing. It records files in `platform.schema_migrations`
   and reports a *modified* checksum instead of re-running an edited file ([`migrations.md`](migrations.md)).
-* `seed` creates a demo tenant, the two demo users (§7), catalogue, stock, contacts and a few orders. It is
+* `seed` creates a demo tenant, the five demo users (§7), catalogue, stock, contacts, orders and the per-module demo history. It is
   **never** run against staging or production: it creates users with a published password.
 
 ## 6. Run the services
 
-Use one terminal per service (or `make dev` if the Makefile provides it).
+Use one terminal per service. From the repo root the equivalents are `make run`, `make brain-venv brain-run` and `make web-dev-console` / `web-dev-ops` / `web-dev-checkout`.
 
 ```bash
 # 1. sola-core  (roles: api | worker | all; default for dev is all)
@@ -131,12 +134,15 @@ To exercise the event bus with real JetStream: `docker compose up -d nats`, then
 
 ## 7. Demo logins
 
-Seeded by `sola seed`. Both addresses use reserved, non-routable domains. The password is `SOLA_SEED_PASSWORD`
+Seeded by `sola seed`. All addresses use reserved, non-routable domains. The password is `SOLA_SEED_PASSWORD`
 (default **`sola-dev-password`**) — a dev-only value that is deliberately public.
 
 | User | Role | Where | Purpose |
 |---|---|---|---|
 | `owner@dhakathreads.test` | `owner` of the demo tenant "Dhaka Threads" | console `http://localhost:5173` | full merchant experience: catalogue, orders, chat, risk queue |
+| `accounts@dhakathreads.test` | `accountant` | console | books: journals, invoices, reports |
+| `sales@dhakathreads.test` | `sales` | console | orders, inbox, contacts |
+| `warehouse@dhakathreads.test` | `warehouse` | console | stock, purchasing |
 | `ops@sola.local` | platform admin (`pa=true`) | ops `http://localhost:5174` | modules, settings, flags, kill switches, jobs, outbox, KB |
 
 Integrations run as **simulators** with deterministic behaviour keyed by the last digit of a phone number

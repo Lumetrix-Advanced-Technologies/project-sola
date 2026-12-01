@@ -265,6 +265,28 @@ func contactSource(ch string) string {
 	return "manual"
 }
 
+// contactCreatedSummary is the timeline title of a new contact in merchant words ("Contact created from a
+// Messenger chat"), never the internal source enum; the enum stays in the row's data.
+func contactCreatedSummary(source, ch string) string {
+	names := map[string]string{"messenger": "Messenger", "instagram": "Instagram", "whatsapp": "WhatsApp", "live_stream": "live stream",
+		"web": "web", "pos": "shop counter"}
+	switch source {
+	case "channel":
+		if n := names[ch]; n != "" {
+			if ch == "live_stream" {
+				return "Contact created from a live stream comment"
+			}
+			return "Contact created from a " + n + " chat"
+		}
+		return "Contact created from a chat"
+	case "checkout":
+		return "Contact created at checkout"
+	case "import":
+		return "Contact imported"
+	}
+	return "Contact added by your team"
+}
+
 type contactCreatedData struct {
 	ContactID     uuid.UUID `json:"contact_id"`
 	Source        string    `json:"source"`
@@ -296,7 +318,7 @@ func (s *service) insertNew(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if err != nil {
 		return false, err
 	}
-	if err := s.timeline(ctx, tx, tenantID, c.ID, "contact.created", "Contact created ("+source+")",
+	if err := s.timeline(ctx, tx, tenantID, c.ID, "contact.created", contactCreatedSummary(source, c.SourceChannel),
 		map[string]any{"source": source, "channel": c.SourceChannel}, c.CreatedAt, evt.ID.String()+":contact.created"); err != nil {
 		return false, err
 	}

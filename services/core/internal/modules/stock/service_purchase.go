@@ -3,6 +3,7 @@ package stock
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -192,7 +193,8 @@ type reorderEvent struct {
 	PurchaseOrderID *uuid.UUID `json:"purchase_order_id"`
 }
 
-// ReorderResult reports a reorder run.
+// ReorderResult reports a reorder run. Checked counts the product × warehouse stock levels evaluated (every
+// stockable product with stock, an open PO or a rule, in each warehouse), not the reorder rules.
 type ReorderResult struct {
 	Checked           int         `json:"checked"`
 	Triggered         int         `json:"triggered"`
@@ -331,6 +333,108 @@ func (s *service) RunReorder(ctx context.Context, tenantID uuid.UUID) (ReorderRe
 		return nil
 	})
 	return res, err
+}
+
+// LowStockItem is one product × warehouse below its reorder point (GET /v1/stock/low-stock).
+type LowStockItem struct {
+	ProductID     uuid.UUID  `json:"product_id"`
+	SKU           string     `json:"sku"`
+	Name          string     `json:"name"`
+	WarehouseID   uuid.UUID  `json:"warehouse_id"`
+	WarehouseCode string     `json:"warehouse_code"`
+	WarehouseName string     `json:"warehouse_name"`
+	OnHand        qty.Qty    `json:"on_hand"`
+	Reserved      qty.Qty    `json:"reserved"`
+	Available     qty.Qty    `json:"available"` // on hand − reserved
+	Incoming      qty.Qty    `json:"incoming"`  // open (draft / sent) purchase orders
+	Forecast      qty.Qty    `json:"forecast"`  // available + incoming
+	Threshold     qty.Qty    `json:"threshold"` // the rule's min_qty, or the low_stock_threshold setting
+	Source        string     `json:"source"`    // reorder_rule | low_stock_threshold
+	RuleID        *uuid.UUID `json:"rule_id"`
+	SuggestedQty  qty.Qty    `json:"suggested_qty"`
+	OutOfStock    bool       `json:"out_of_stock"` // available ≤ 0
+}
+
+// LowStockReport is GET /v1/stock/low-stock: what RunReorder would flag, read-only and without the
+// once-per-dip flags, plus the tenant's low_stock_threshold setting.
+type LowStockReport struct {
+	LowStockThreshold qty.Qty        `json:"low_stock_threshold"`
+	Data              []LowStockItem `json:"data"`
+}
+
+// LowStock lists stockable products below their reorder point: forecast < min_qty for products with a reorder
+// rule (like RunReorder), available < low_stock_threshold for the others (0 = off). Lowest available first.
+func (s *service) LowStock(ctx context.Context, tenantID uuid.UUID, warehouseID *uuid.UUID) (LowStockReport, error) {
+	out := LowStockReport{Data: []LowStockItem{}}
+	cfg, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return out, err
+	}
+	threshold := cfg.lowStockThreshold()
+	out.LowStockThreshold = threshold
+	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := s.st.forecasts(ctx, tx)
+		if err != nil {
+			return err
+		}
+		rules, err := s.st.listReorderRules(ctx, tx, nil, nil, true)
+		if err != nil {
+			return err
+		}
+		ruleOf := map[[2]uuid.UUID]ReorderRule{}
+		for _, r := range rules {
+			ruleOf[[2]uuid.UUID{r.ProductID, r.WarehouseID}] = r
+		}
+		whs, err := s.st.listWarehouses(ctx, tx, false)
+		if err != nil {
+			return err
+		}
+		wh := map[uuid.UUID]Warehouse{}
+		for _, w := range whs {
+			wh[w.ID] = w
+		}
+		pids := make([]uuid.UUID, 0, len(rows))
+		for _, f := range rows {
+			pids = append(pids, f.ProductID)
+		}
+		products, err := s.st.productsByIDs(ctx, tx, uniq(pids))
+		if err != nil {
+			return err
+		}
+		for _, f := range rows {
+			if warehouseID != nil && f.WarehouseID != *warehouseID {
+				continue
+			}
+			p := products[f.ProductID]
+			avail := f.OnHand.Sub(f.Reserved)
+			it := LowStockItem{ProductID: p.ID, SKU: p.SKU, Name: p.Name, WarehouseID: f.WarehouseID, WarehouseCode: wh[f.WarehouseID].Code,
+				WarehouseName: wh[f.WarehouseID].Name, OnHand: f.OnHand, Reserved: f.Reserved, Available: avail, Incoming: f.Incoming,
+				Forecast: f.forecast(), OutOfStock: avail <= 0}
+			if r, ok := ruleOf[[2]uuid.UUID{f.ProductID, f.WarehouseID}]; ok {
+				if f.forecast() >= r.MinQty {
+					continue
+				}
+				id := r.ID
+				it.Threshold, it.Source, it.RuleID = r.MinQty, "reorder_rule", &id
+				it.SuggestedQty = suggestQty(f.forecast(), r.MaxQty, r.MultipleQty)
+			} else {
+				if threshold <= 0 || avail >= threshold {
+					continue
+				}
+				it.Threshold, it.Source = threshold, "low_stock_threshold"
+				it.SuggestedQty = max(threshold.Add(threshold).Sub(f.forecast()), 0)
+			}
+			out.Data = append(out.Data, it)
+		}
+		return nil
+	})
+	sort.SliceStable(out.Data, func(i, j int) bool {
+		if out.Data[i].Available != out.Data[j].Available {
+			return out.Data[i].Available < out.Data[j].Available
+		}
+		return out.Data[i].SKU < out.Data[j].SKU
+	})
+	return out, err
 }
 
 // addToReorderPO adds (or tops up) a line on the open draft reorder PO of the rule's vendor and warehouse.

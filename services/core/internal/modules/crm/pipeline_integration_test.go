@@ -1,6 +1,7 @@
 package crm_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"testing"
@@ -9,8 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/modules/crm"
 	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/sola/core/internal/platform/ports"
 	"github.com/patihash/sola/core/internal/platform/testkit"
 )
 
@@ -336,6 +339,29 @@ func TestSegmentsCompileAgainstPostgres(t *testing.T) {
 	mem := call[page[crm.Contact]](t, env, "GET", "/v1/crm/segments/"+seg.ID.String()+"/members?limit=1", owner, nil, 200)
 	if len(mem.Data) != 1 || mem.NextCursor == nil {
 		t.Fatalf("members %+v", mem)
+	}
+	// the Contacts port's optional segment capabilities (closer: segment broadcast audiences; play: campaign
+	// eligibility) answer like the API (UI review 2026-12-01: closer returned segment_unavailable)
+	cp, err := ports.Get[contracts.Contacts](env.Deps.Ports)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sm, ok := cp.(interface {
+		SegmentMembers(context.Context, uuid.UUID, uuid.UUID, int) ([]uuid.UUID, error)
+		InSegment(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
+	})
+	if !ok {
+		t.Fatal("crm's Contacts port lacks SegmentMembers / InSegment")
+	}
+	ids, err := sm.SegmentMembers(ctx, env.Tenant, seg.ID, 100)
+	if err != nil || len(ids) != 2 {
+		t.Fatalf("port segment members %v %v", ids, err)
+	}
+	if in, err := sm.InSegment(ctx, env.Tenant, ids[0], seg.ID); err != nil || !in {
+		t.Fatalf("member not in segment: %v %v", in, err)
+	}
+	if in, _ := sm.InSegment(ctx, env.Tenant, uuid.New(), seg.ID); in {
+		t.Fatal("an unknown contact is in the segment")
 	}
 	seg = call[crm.Segment](t, env, "PATCH", "/v1/crm/segments/"+seg.ID.String(), owner, map[string]any{"rules": map[string]any{
 		"tags_any": []string{"winter"}, "districts": []string{"sylhet"}}}, 200)

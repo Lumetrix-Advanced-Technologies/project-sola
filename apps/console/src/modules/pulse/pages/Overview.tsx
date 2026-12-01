@@ -65,79 +65,84 @@ function OverviewBody({ data, dim }: { data: OverviewData; dim: boolean }) {
       ) : null}
 
       {p ? (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
-          <Section
-            id="bridge-h"
-            title="Where the money went"
-            description="Revenue counts only when the parcel is delivered. Every cost below is subtracted, including the ad spend that brought no order."
-          >
-            <HeroProfit data={data} />
-            <div className="mt-5">
-              <ProfitBridge steps={buildBridge(t, p)} currency={cur} dim={dim} />
+        <>
+          <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+            <Section
+              id="bridge-h"
+              title="Where the money went"
+              description="Revenue counts only when the parcel is delivered. Every cost below is subtracted, including the ad spend that brought no order."
+            >
+              <HeroProfit data={data} />
+              <div className="mt-5">
+                <ProfitBridge steps={buildBridge(t, p)} currency={cur} dim={dim} />
+              </div>
+            </Section>
+            <div className="flex min-w-0 flex-col gap-6">
+              <OrderFacts data={data} />
+              <DailySection data={data} dim={dim} />
             </div>
-          </Section>
-          <div className="flex min-w-0 flex-col gap-3">
-            <div className={cn('grid grid-cols-1 gap-3 transition-opacity min-[420px]:grid-cols-2', dim && 'opacity-55')}>
-              <StatTile
-                label="Placed order value"
-                hint="GMV"
-                value={moneyCompact(t.gmv_minor, cur)}
-                delta={deltaOf(t.gmv_minor, prev.gmv_minor, period)}
-                trend={pick((d) => d.gmv_minor)}
-                trendLabels={labels}
-                formatTrend={(v) => moneyCompact(v, cur)}
-              />
-              <StatTile
-                label="Delivered revenue"
-                hint="ex VAT"
-                value={moneyCompact(p.net_revenue_minor, cur)}
-                delta={deltaOf(p.net_revenue_minor, pp?.net_revenue_minor, period)}
-                trend={pick((d) => d.profit?.net_revenue_minor ?? 0)}
-                trendLabels={labels}
-                formatTrend={(v) => moneyCompact(v, cur)}
-              />
-              <StatTile
-                label="Cost of goods"
-                value={moneyCompact(p.cogs_minor, cur)}
-                delta={deltaOf(p.cogs_minor, pp?.cogs_minor, period, 'down')}
-                trend={pick((d) => d.profit?.cogs_minor ?? 0)}
-                trendLabels={labels}
-                formatTrend={(v) => moneyCompact(v, cur)}
-              />
-              <StatTile
-                label="Ad spend"
-                hint="Meta"
-                value={moneyCompact(t.ad_spend_minor, cur)}
-                delta={deltaOf(t.ad_spend_minor, prev.ad_spend_minor, period, 'down')}
-                trend={pick((d) => d.ad_spend_minor)}
-                trendLabels={labels}
-                formatTrend={(v) => moneyCompact(v, cur)}
-              />
-              <StatTile
-                label="Courier fees"
-                value={moneyCompact(p.shipping_minor, cur)}
-                delta={deltaOf(p.shipping_minor, pp?.shipping_minor, period, 'down')}
-                trend={pick((d) => d.profit?.shipping_minor ?? 0)}
-                trendLabels={labels}
-                formatTrend={(v) => moneyCompact(v, cur)}
-              />
-              <StatTile
-                label="Return courier (RTO)"
-                value={moneyCompact(p.rto_cost_minor, cur)}
-                delta={deltaOf(p.rto_cost_minor, pp?.rto_cost_minor, period, 'down')}
-                trend={pick((d) => d.profit?.rto_cost_minor ?? 0)}
-                trendLabels={labels}
-                formatTrend={(v) => moneyCompact(v, cur)}
-              />
-            </div>
-            <OrderFacts data={data} />
           </div>
-        </div>
+          <div className={cn('grid grid-cols-1 gap-3 transition-opacity min-[420px]:grid-cols-2 lg:grid-cols-3', dim && 'opacity-55')} role="group" aria-label="Money in and out, against the previous period">
+            <StatTile
+              label="Placed order value"
+              hint="GMV"
+              value={moneyCompact(t.gmv_minor, cur)}
+              delta={deltaOf(t.gmv_minor, prev.gmv_minor, period)}
+              trend={pick((d) => d.gmv_minor)}
+              trendLabels={labels}
+              formatTrend={(v) => moneyCompact(v, cur)}
+            />
+            <StatTile
+              label="Delivered revenue"
+              hint="ex VAT"
+              value={moneyCompact(p.net_revenue_minor, cur)}
+              delta={deltaOf(p.net_revenue_minor, pp?.net_revenue_minor, period)}
+              trend={pick((d) => d.profit?.net_revenue_minor ?? 0)}
+              trendLabels={labels}
+              formatTrend={(v) => moneyCompact(v, cur)}
+            />
+            <StatTile
+              label="Cost of goods"
+              value={moneyCompact(p.cogs_minor, cur)}
+              delta={deltaOf(p.cogs_minor, pp?.cogs_minor, period, 'down')}
+              trend={pick((d) => d.profit?.cogs_minor ?? 0)}
+              trendLabels={labels}
+              formatTrend={(v) => moneyCompact(v, cur)}
+            />
+            <StatTile
+              label="Ad spend"
+              hint="Meta"
+              value={moneyCompact(t.ad_spend_minor, cur)}
+              delta={deltaOf(t.ad_spend_minor, prev.ad_spend_minor, period, 'down')}
+              trend={pick((d) => d.ad_spend_minor)}
+              trendLabels={labels}
+              formatTrend={(v) => moneyCompact(v, cur)}
+            />
+            <StatTile
+              label="Courier fees"
+              value={moneyCompact(p.shipping_minor, cur)}
+              delta={deltaOf(p.shipping_minor, pp?.shipping_minor, period, 'down')}
+              trend={pick((d) => d.profit?.shipping_minor ?? 0)}
+              trendLabels={labels}
+              formatTrend={(v) => moneyCompact(v, cur)}
+            />
+            <StatTile
+              label="Return courier (RTO)"
+              value={moneyCompact(p.rto_cost_minor, cur)}
+              delta={deltaOf(p.rto_cost_minor, pp?.rto_cost_minor, period, 'down')}
+              trend={pick((d) => d.profit?.rto_cost_minor ?? 0)}
+              trendLabels={labels}
+              formatTrend={(v) => moneyCompact(v, cur)}
+            />
+          </div>
+        </>
       ) : (
-        <ProfitOff data={data} period={period} />
+        <>
+          <ProfitOff data={data} period={period} />
+          <DailySection data={data} dim={dim} />
+        </>
       )}
 
-      <DailySection data={data} dim={dim} />
 
       <div className="grid gap-6 lg:grid-cols-2">
         <CampaignsGlance />
@@ -510,9 +515,10 @@ function ChannelsGlance() {
           {rows.map((r) => (
             <li key={r.channel} className="grid grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-3 text-sm sm:grid-cols-[8rem_minmax(0,1fr)_9rem]">
               <span className="truncate text-fg">{channelLabel(r.channel)}</span>
-              <InlineBar value={r.orders} max={max} label={`${r.orders} orders`} />
+              <InlineBar value={r.orders} max={max} label={`${r.orders} ${r.orders === 1 ? 'order' : 'orders'}`} />
               <span className="text-right tabular-nums text-fg-muted">
-                <span className="font-medium text-fg">{r.orders}</span> orders, {bpPct(r.delivery_rate_bp, 0)} delivered
+                <span className="font-medium text-fg">{r.orders}</span> {r.orders === 1 ? 'order' : 'orders'},{' '}
+                {r.delivered + r.refused > 0 ? `${bpPct(r.delivery_rate_bp, 0)} delivered` : 'none finished yet'}
               </span>
             </li>
           ))}

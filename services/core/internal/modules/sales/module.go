@@ -116,7 +116,7 @@ func (m *Module) Manifest() module.Manifest {
 				})},
 		},
 		Publishes: publishedEvents(),
-		Consumes: []string{EvBooksInvoiceIssued, EvBooksPaymentRecorded, EvShieldAdvancePaid, EvShieldAdvanceExpired,
+		Consumes: []string{EvBooksInvoiceIssued, EvBooksPaymentRecorded, EvShieldAdvancePaid, EvShieldAdvanceExpired, EvShieldParcelStatus,
 			EvShieldAssessment, EvStockReservationExpir, EvCRMContactMerged, EvCRMContactArchived, EvOpsModuleEnabled, EvOpsModuleDisabled},
 		Metrics: []string{"sales_orders_created_total", "sales_order_transitions_total", "sales_stale_orders_cancelled_total"},
 	}

@@ -314,106 +314,108 @@ function CampaignDrawer({ id, range, onClose }: { id: string; range: DayRange; o
         ) : null
       }
     >
-      {q.isPending ? (
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-24" />
-          <Skeleton className="h-48" />
-        </div>
-      ) : q.isError ? (
-        <ProblemNotice error={q.error} onRetry={() => q.refetch()} />
-      ) : c ? (
-        <div className={cn('flex flex-col gap-6', q.isPlaceholderData && 'opacity-55')}>
-          <KeyValue
-            columns={2}
-            items={[
-              { label: 'Spend', value: <Money minor={c.spend_minor} currency={cur} fraction="auto" /> },
-              { label: 'Impressions', value: count(c.impressions) },
-              { label: 'Link clicks', value: count(c.clicks) },
-              { label: 'Conversations', value: `${count(c.conversations)} (${count(c.messages)} by Meta)` },
-              { label: 'Orders', value: `${count(c.orders)}, ${count(c.delivered)} delivered` },
-              { label: 'Delivery rate', value: bpPct(c.delivery_rate_bp, 0) },
-              { label: 'ROAS', value: `${ratio(c.roas)} claimed, ${ratio(c.true_roas)} true` },
-              { label: 'Booked revenue', value: <Money minor={c.revenue_booked_minor} currency={cur} fraction="auto" /> },
-              { label: 'Delivered revenue', value: <Money minor={c.revenue_delivered_minor} currency={cur} fraction="auto" /> },
-              ...(c.net_profit_minor !== undefined
-                ? [{ label: 'Net profit', value: <Money minor={c.net_profit_minor} currency={cur} fraction="auto" className={cn('font-semibold', c.net_profit_minor < 0 && 'text-down')} /> }]
-                : []),
-            ]}
-          />
-          {c.unallocated_spend_minor > 0 ? (
-            <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-              {money(c.unallocated_spend_minor, cur)} of this campaign’s spend fell on days when it brought no live order. pulse still subtracts it from the campaign’s profit.
-            </p>
-          ) : null}
-          <div>
-            <h3 className="mb-2 text-sm font-medium text-fg">Spend by day</h3>
-            <DailyChart
-              days={q.data.daily.map((d) => d.date)}
-              height={170}
-              caption="Campaign spend and orders per day"
-              summary={`Daily spend over ${q.data.daily.length} days, ${money(c.spend_minor, cur)} in total.`}
-              format={(v) => money(v, cur)}
-              formatAxis={(v) => moneyCompact(v, cur)}
-              series={[{ key: 'spend', label: 'Spend', kind: 'column', color: 'var(--area-mark)', values: q.data.daily.map((d) => d.spend_minor) }]}
-              tableExtra={[{ label: 'Orders', values: q.data.daily.map((d) => d.orders) }]}
+      <div className="p-5">
+        {q.isPending ? (
+          <div className="flex flex-col gap-3">
+            <Skeleton className="h-24" />
+            <Skeleton className="h-48" />
+          </div>
+        ) : q.isError ? (
+          <ProblemNotice error={q.error} onRetry={() => q.refetch()} />
+        ) : c ? (
+          <div className={cn('flex flex-col gap-6', q.isPlaceholderData && 'opacity-55')}>
+            <KeyValue
+              columns={2}
+              items={[
+                { label: 'Spend', value: <Money minor={c.spend_minor} currency={cur} fraction="auto" /> },
+                { label: 'Impressions', value: count(c.impressions) },
+                { label: 'Link clicks', value: count(c.clicks) },
+                { label: 'Conversations', value: `${count(c.conversations)} (${count(c.messages)} by Meta)` },
+                { label: 'Orders', value: `${count(c.orders)}, ${count(c.delivered)} delivered` },
+                { label: 'Delivery rate', value: bpPct(c.delivery_rate_bp, 0) },
+                { label: 'ROAS', value: `${ratio(c.roas)} claimed, ${ratio(c.true_roas)} true` },
+                { label: 'Booked revenue', value: <Money minor={c.revenue_booked_minor} currency={cur} fraction="auto" /> },
+                { label: 'Delivered revenue', value: <Money minor={c.revenue_delivered_minor} currency={cur} fraction="auto" /> },
+                ...(c.net_profit_minor !== undefined
+                  ? [{ label: 'Net profit', value: <Money minor={c.net_profit_minor} currency={cur} fraction="auto" className={cn('font-semibold', c.net_profit_minor < 0 && 'text-down')} /> }]
+                  : []),
+              ]}
             />
-          </div>
-          <div>
-            <h3 className="mb-2 text-sm font-medium text-fg">Ads</h3>
-            {q.data.ads.length === 0 ? (
-              <p className="text-sm text-fg-muted">No ad of this campaign spent money in these days.</p>
-            ) : (
-              <div className="sola-scroll overflow-x-auto rounded-md border border-line">
-                <table className="w-full min-w-[480px] text-sm">
-                  <caption className="sr-only">Ads of {c.name}</caption>
-                  <thead className="bg-surface-2/60 text-xs text-fg-subtle">
-                    <tr>
-                      <th scope="col" className="px-3 py-2 text-left font-medium">
-                        Ad
-                      </th>
-                      <th scope="col" className="px-3 py-2 text-right font-medium">
-                        Spend
-                      </th>
-                      <th scope="col" className="px-3 py-2 text-right font-medium">
-                        Clicks
-                      </th>
-                      <th scope="col" className="px-3 py-2 text-right font-medium">
-                        Chats
-                      </th>
-                      <th scope="col" className="px-3 py-2 text-right font-medium">
-                        Orders
-                      </th>
-                      <th scope="col" className="px-3 py-2 text-right font-medium">
-                        Delivered
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {q.data.ads.map((a) => (
-                      <tr key={a.id} className="border-t border-line">
-                        <th scope="row" className="max-w-[200px] px-3 py-2 text-left font-normal">
-                          <span className="block truncate text-fg" title={a.name}>
-                            {a.name}
-                          </span>
-                          <span className="block truncate text-xs text-fg-subtle">{a.external_id}</span>
+            {c.unallocated_spend_minor > 0 ? (
+              <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
+                {money(c.unallocated_spend_minor, cur)} of this campaign’s spend fell on days when it brought no live order. pulse still subtracts it from the campaign’s profit.
+              </p>
+            ) : null}
+            <div>
+              <h3 className="mb-2 text-sm font-medium text-fg">Spend by day</h3>
+              <DailyChart
+                days={q.data.daily.map((d) => d.date)}
+                height={170}
+                caption="Campaign spend and orders per day"
+                summary={`Daily spend over ${q.data.daily.length} days, ${money(c.spend_minor, cur)} in total.`}
+                format={(v) => money(v, cur)}
+                formatAxis={(v) => moneyCompact(v, cur)}
+                series={[{ key: 'spend', label: 'Spend', kind: 'column', color: 'var(--area-mark)', values: q.data.daily.map((d) => d.spend_minor) }]}
+                tableExtra={[{ label: 'Orders', values: q.data.daily.map((d) => d.orders) }]}
+              />
+            </div>
+            <div>
+              <h3 className="mb-2 text-sm font-medium text-fg">Ads</h3>
+              {q.data.ads.length === 0 ? (
+                <p className="text-sm text-fg-muted">No ad of this campaign spent money in these days.</p>
+              ) : (
+                <div className="sola-scroll overflow-x-auto rounded-md border border-line">
+                  <table className="w-full min-w-[480px] text-sm">
+                    <caption className="sr-only">Ads of {c.name}</caption>
+                    <thead className="bg-surface-2/60 text-xs text-fg-subtle">
+                      <tr>
+                        <th scope="col" className="px-3 py-2 text-left font-medium">
+                          Ad
                         </th>
-                        <td className="px-3 py-2 text-right">
-                          <Money minor={a.spend_minor} currency={cur} fraction="auto" />
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{count(a.clicks)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{count(a.messages)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{count(a.orders)}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{count(a.delivered)}</td>
+                        <th scope="col" className="px-3 py-2 text-right font-medium">
+                          Spend
+                        </th>
+                        <th scope="col" className="px-3 py-2 text-right font-medium">
+                          Clicks
+                        </th>
+                        <th scope="col" className="px-3 py-2 text-right font-medium">
+                          Chats
+                        </th>
+                        <th scope="col" className="px-3 py-2 text-right font-medium">
+                          Orders
+                        </th>
+                        <th scope="col" className="px-3 py-2 text-right font-medium">
+                          Delivered
+                        </th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-            <p className="mt-2 text-xs text-fg-subtle">Ad cost is shared between a campaign’s orders by day, so profit is shown per campaign, not per ad.</p>
+                    </thead>
+                    <tbody>
+                      {q.data.ads.map((a) => (
+                        <tr key={a.id} className="border-t border-line">
+                          <th scope="row" className="max-w-[200px] px-3 py-2 text-left font-normal">
+                            <span className="block truncate text-fg" title={a.name}>
+                              {a.name}
+                            </span>
+                            <span className="block truncate text-xs text-fg-subtle">{a.external_id}</span>
+                          </th>
+                          <td className="px-3 py-2 text-right">
+                            <Money minor={a.spend_minor} currency={cur} fraction="auto" />
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{count(a.clicks)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{count(a.messages)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{count(a.orders)}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">{count(a.delivered)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="mt-2 text-xs text-fg-subtle">Ad cost is shared between a campaign’s orders by day, so profit is shown per campaign, not per ad.</p>
+            </div>
           </div>
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </Drawer>
   )
 }

@@ -152,7 +152,7 @@ func (sd *seeder) opening(ctx context.Context, tx pgx.Tx) error {
 		seedCr("1290", 85_000, "Accumulated depreciation b/f"),
 		{AccountCode: "2110", Credit: tk(215_000), ContactID: tangail, PartnerName: "Tangail Tant Weavers Co.", Description: "Unpaid fabric bills (June)"},
 		seedCr("2210", 48_600, "June VAT (Mushak-9.1) payable"),
-		seedCr("2410", 120_000, "June salaries payable"),
+		seedCr("2410", 48_000, "June salaries payable"),
 		seedCr("2510", 500_000, "Working-capital loan (Dhaka Bank)"),
 		seedCr("3100", 1_500_000, "Owner's capital"),
 	}
@@ -172,7 +172,7 @@ func (sd *seeder) monthly(ctx context.Context, tx pgx.Tx) error {
 	// clear the June balances in July
 	if d := sd.open.AddDays(5); !d.After(sd.today) {
 		if err := sd.entry(ctx, tx, "june-salaries", "BNK", d, "SAL-JUN", "June salaries paid", "manual",
-			seedDr("2410", 120_000, "June salaries"), seedCr("1110", 120_000, "Salary transfer")); err != nil {
+			seedDr("2410", 48_000, "June salaries"), seedCr("1110", 48_000, "Salary transfer")); err != nil {
 			return err
 		}
 	}
@@ -205,7 +205,10 @@ func (sd *seeder) monthly(ctx context.Context, tx pgx.Tx) error {
 			}
 			return d, !d.After(sd.today) && d.After(sd.open)
 		}
-		meta := int64(85_000 + 15_000*i) // ramps up into the winter season
+		// costs of a small Dhaka f-commerce shop (3 staff, a shared warehouse room), sized to the revenue the
+		// sales / shield seeds produce (UI review 2026-12-01: the old figures drove the bank, cash and bKash
+		// accounts below zero and opex to 363 % of revenue)
+		meta := int64(14_000 + 4_000*i) // ramps up into the winter season
 		type rec struct {
 			key, journal  string
 			day           int
@@ -214,16 +217,18 @@ func (sd *seeder) monthly(ctx context.Context, tx pgx.Tx) error {
 			taka          int64
 		}
 		recs := []rec{
-			{"software", "BNK", 2, "SOLA-" + month, "Software subscriptions (Sola, Canva) " + label, "6450", "1110", 8_900},
-			{"rent", "BNK", 5, "RENT-" + month, "Mirpur warehouse & office rent " + label, "6420", "1110", 65_000},
+			{"software", "BNK", 2, "SOLA-" + month, "Software subscriptions (Sola, Canva) " + label, "6450", "1110", 2_900},
+			{"rent", "BNK", 5, "RENT-" + month, "Mirpur warehouse & office rent " + label, "6420", "1110", 18_000},
 			{"meta-1", "BNK", 10, "META-" + month + "-A", "Meta ads (Facebook/Instagram) — card charge " + label, "6210", "1110", meta / 2},
-			{"utilities", "BNK", 12, "DESCO-" + month, "Electricity & internet " + label, "6430", "1110", 12_800},
-			{"packaging", "CSH", 15, "PKG-" + month, "Poly mailers, tape, thank-you cards " + label, "6440", "1101", 9_500 + int64(i)*1_200},
-			{"bkash-sweep", "BNK", 20, "BKASH-SWEEP-" + month, "bKash merchant wallet → Dhaka Bank " + label, "1110", "1150", 100_000},
+			{"utilities", "BNK", 12, "DESCO-" + month, "Electricity & internet " + label, "6430", "1110", 4_200},
+			{"packaging", "CSH", 15, "PKG-" + month, "Poly mailers, tape, thank-you cards " + label, "6440", "1101", 2_800 + int64(i)*300},
+			// the sweep moves only part of the wallet: wallet inflows (advances, wholesale bKash payments) arrive later
+			// through events, so a fixed large sweep would overdraw it
+			{"bkash-sweep", "BNK", 20, "BKASH-SWEEP-" + month, "bKash merchant wallet → Dhaka Bank " + label, "1110", "1150", 15_000},
 			{"meta-2", "BNK", 25, "META-" + month + "-B", "Meta ads (Facebook/Instagram) — card charge " + label, "6210", "1110", meta - meta/2},
-			{"gateway", "WAL", 27, "BKASH-FEE-" + month, "bKash merchant charges " + label, "6310", "1150", 2_450 + int64(i)*310},
+			{"gateway", "WAL", 27, "BKASH-FEE-" + month, "bKash merchant charges " + label, "6310", "1150", 650 + int64(i)*90},
 			{"bank-charges", "BNK", 28, "BANK-CHG-" + month, "Account maintenance & SMS charges " + label, "6320", "1110", 575},
-			{"salaries", "BNK", 31, "SAL-" + month, "Salaries " + label + " (6 staff)", "6410", "1110", 210_000},
+			{"salaries", "BNK", 31, "SAL-" + month, "Salaries " + label + " (3 staff)", "6410", "1110", 48_000},
 			{"depreciation", "MISC", 31, "DEP-" + month, "Monthly depreciation " + label, "6510", "1290", 9_000},
 		}
 		for _, r := range recs {
@@ -242,6 +247,14 @@ func (sd *seeder) monthly(ctx context.Context, tx pgx.Tx) error {
 		}
 	}
 	return nil
+}
+
+// stockPurchase books a seeded supplier line (finished goods bought for resale, no catalog product id) to
+// inventory 1140; without it the line fell back to 6900 Miscellaneous expense and the demo P&L showed
+// ৳2.16 lakh of stock purchases as overhead (UI review 2026-12-01).
+func stockPurchase(l InvoiceLineInput) InvoiceLineInput {
+	l.AccountCode = "1140"
+	return l
 }
 
 func seedLine(kind, sku, desc string, n int64, unitTaka int64, tax string) InvoiceLineInput {
@@ -384,7 +397,7 @@ func (sd *seeder) vendorBills(ctx context.Context, tx pgx.Tx) error {
 	d1 := sd.day(106)
 	b1, err := sd.invoice(ctx, tx, "bill-1", InvoiceInput{Kind: KindInInvoice, SupplierID: tangail, PartnerName: "Tangail Tant Weavers Co.",
 		IssueDate: d1, DueDate: d1.AddDays(30), Ref: "TTW/INV/2026/0811", Notes: "Handloom saree fabric — Puja season", Post: true,
-		Lines: []InvoiceLineInput{seedLine("product", "DT-SAREE-001", "Taant saree (finished, wholesale)", 100, 1_200, "VAT15P")}})
+		Lines: []InvoiceLineInput{stockPurchase(seedLine("product", "DT-SAREE-001", "Taant saree (finished, wholesale)", 100, 1_200, "VAT15P"))}})
 	if err != nil {
 		return err
 	}
@@ -395,7 +408,7 @@ func (sd *seeder) vendorBills(ctx context.Context, tx pgx.Tx) error {
 	d2 := sd.day(30)
 	if _, err := sd.invoice(ctx, tx, "bill-2", InvoiceInput{Kind: KindInInvoice, SupplierID: tangail, PartnerName: "Tangail Tant Weavers Co.",
 		IssueDate: d2, DueDate: d2.AddDays(30), Ref: "TTW/INV/2026/1020", Notes: "Winter restock — shawls (net 30)", Post: true,
-		Lines: []InvoiceLineInput{seedLine("product", "DT-WINT-004", "Winter shawl (wholesale)", 120, 800, "VAT15P")}}); err != nil {
+		Lines: []InvoiceLineInput{stockPurchase(seedLine("product", "DT-WINT-004", "Winter shawl (wholesale)", 120, 800, "VAT15P"))}}); err != nil {
 		return err
 	}
 	d3 := sd.day(66)

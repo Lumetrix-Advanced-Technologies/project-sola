@@ -279,6 +279,13 @@ export interface Channels {
   currency: Currency
   profit_enabled: boolean
   data: ChannelRow[]
+  /** Ad spend of the range. */
+  ad_spend_minor: number
+  /**
+   * The part of `ad_spend_minor` no order placed in the range carries. Channel net profits already include their
+   * allocated ad cost, so Σ net_profit_minor − unallocated_ad_spend_minor is the range's net profit (placed-date basis).
+   */
+  unallocated_ad_spend_minor: number
 }
 
 // ── order economics ──────────────────────────────────────────────────────────────────────────

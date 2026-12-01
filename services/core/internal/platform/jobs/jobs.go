@@ -133,6 +133,10 @@ type retryAfterErr struct {
 func (r retryAfterErr) Error() string { return r.err.Error() }
 func (r retryAfterErr) Unwrap() error { return r.err }
 
+// KilledRetryDelay is when a job paused by a kill switch (its handler
+// returned 503 module_killed) runs again; the attempt is not counted.
+const KilledRetryDelay = time.Minute
+
 // RetryAfter asks for the next attempt after delay instead of the backoff.
 func RetryAfter(err error, delay time.Duration) error { return retryAfterErr{err, delay} }
 
@@ -150,6 +154,7 @@ type Queue struct {
 	workerID string
 
 	mu       sync.RWMutex
+	paused   func(ctx context.Context, tenantID uuid.UUID, module string) (bool, error)
 	kinds    map[string]kindEntry
 	every    map[string]time.Duration
 	base     time.Duration
@@ -180,6 +185,16 @@ func NewQueue(database *db.DB, clk clock.Clock, log *slog.Logger, metrics *telem
 func (q *Queue) SetBackoff(base, max time.Duration) {
 	q.mu.Lock()
 	q.base, q.max = base, max
+	q.mu.Unlock()
+}
+
+// SetPauseCheck makes workers hold the jobs of a killed module (kinds are "<module>.<name>"; the check gets the
+// job's tenant, uuid.Nil for platform jobs): they are rescheduled after KilledRetryDelay without spending an
+// attempt (kill switch runbook §2: "jobs of the module: workers skip its kinds"). The platform wires
+// tenancy.Store.IsKilled (app.BuildDeps). Without it a killed module's jobs kept running (E2E suite).
+func (q *Queue) SetPauseCheck(fn func(ctx context.Context, tenantID uuid.UUID, module string) (bool, error)) {
+	q.mu.Lock()
+	q.paused = fn
 	q.mu.Unlock()
 }
 
@@ -407,11 +422,28 @@ func (q *Queue) backoff(attempt int) time.Duration {
 func (q *Queue) execute(ctx context.Context, j Job) {
 	q.mu.RLock()
 	e, ok := q.kinds[j.Kind]
+	paused := q.paused
 	q.mu.RUnlock()
 	var herr error
-	if !ok {
+	switch {
+	case !ok:
 		herr = Permanent(fmt.Errorf("no handler registered for kind %q", j.Kind))
-	} else {
+	case paused != nil:
+		tid := uuid.Nil
+		if j.TenantID != nil {
+			tid = *j.TenantID
+		}
+		module, _, _ := strings.Cut(j.Kind, ".")
+		killed, err := paused(ctx, tid, module)
+		switch {
+		case err != nil:
+			herr = err
+		case killed:
+			herr = apperr.Unavailable("module_killed", "module "+module+" is paused by a kill switch")
+		default:
+			herr = q.call(ctx, e, j)
+		}
+	default:
 		herr = q.call(ctx, e, j)
 	}
 	if err := q.finish(context.WithoutCancel(ctx), j, herr); err != nil {
@@ -436,6 +468,7 @@ func (q *Queue) finish(ctx context.Context, j Job, herr error) error {
 	status := StatusDone
 	var lastErr *string
 	runAt := j.RunAt
+	refund := 0 // attempts given back (paused by a kill switch)
 	if herr != nil {
 		msg := herr.Error()
 		if len(msg) > 4000 {
@@ -445,6 +478,12 @@ func (q *Queue) finish(ctx context.Context, j Job, herr error) error {
 		var perm permanentErr
 		var ra retryAfterErr
 		switch {
+		case apperr.HasCode(herr, "module_killed") && !errors.As(herr, &perm):
+			// a kill switch is engaged on a module this job needs (D-064): pause
+			// without spending the attempt budget; resume after the release
+			status = StatusFailed
+			runAt = now.Add(KilledRetryDelay)
+			refund = 1
 		case errors.As(herr, &perm) || j.Attempts >= j.MaxAttempts:
 			status = StatusDead
 		case errors.As(herr, &ra):
@@ -465,8 +504,8 @@ func (q *Queue) finish(ctx context.Context, j Job, herr error) error {
 			finished = &now
 		}
 		tag, err := tx.Exec(ctx, `UPDATE platform.jobs SET status=$2, last_error=$3, run_at=$4, finished_at=$5,
-			locked_by=NULL, locked_at=NULL, updated_at=$6 WHERE id=$1 AND status='running'`,
-			j.ID, status, lastErr, runAt, finished, now)
+			locked_by=NULL, locked_at=NULL, updated_at=$6, attempts=greatest(attempts-$7, 0) WHERE id=$1 AND status='running'`,
+			j.ID, status, lastErr, runAt, finished, now, refund)
 		if err != nil {
 			return err
 		}

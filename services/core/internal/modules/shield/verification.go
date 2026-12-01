@@ -153,17 +153,22 @@ func (s *service) applyDecision(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 	if err := s.st.insertVerification(ctx, tx, tenantID, v); err != nil {
 		return err
 	}
+	if due := o.Totals.Due.Minor; cfg.CollectPrepayment && o.PaymentMethod == PaymentMethodPrepaid && due > 0 {
+		// the customer chose to pay before delivery (bKash / Nagad at checkout): collect what is due first
+		return s.enterAdvance(ctx, tx, tenantID, cfg, o, &v, due, FeeModePrepayment,
+			fmt.Sprintf("shield: payment of %s requested (the customer chose to pay before delivery; %s)", taka(due, o.Currency), decisionNote(a)))
+	}
 	switch a.Decision {
 	case contracts.DecisionAutoApprove:
-		return s.approve(ctx, tx, tenantID, &v, fmt.Sprintf("shield: auto-approved (risk %d, %s)", a.Score, a.DecisionBasis))
+		return s.approve(ctx, tx, tenantID, &v, "shield: auto-approved ("+decisionNote(a)+")")
 	case contracts.DecisionVoiceConfirm:
-		return s.enterVoice(ctx, tx, tenantID, cfg, &v, fmt.Sprintf("shield: voice confirmation (risk %d)", a.Score))
+		return s.enterVoice(ctx, tx, tenantID, cfg, &v, "shield: voice confirmation ("+decisionNote(a)+")")
 	default:
 		fee := int64(0)
 		if a.AdvanceFeeMinor != nil {
 			fee = *a.AdvanceFeeMinor
 		}
-		return s.enterAdvance(ctx, tx, tenantID, cfg, o, &v, fee, cfg.AdvanceFeeMode, fmt.Sprintf("shield: advance fee required (risk %d, %s)", a.Score, a.DecisionBasis))
+		return s.enterAdvance(ctx, tx, tenantID, cfg, o, &v, fee, cfg.AdvanceFeeMode, "shield: advance fee required ("+decisionNote(a)+")")
 	}
 }
 
@@ -608,6 +613,33 @@ func (s *service) abortOnCancel(ctx context.Context, tenantID, orderID uuid.UUID
 		s.d.Log.Warn("shield: could not cancel the parcel of a cancelled order", "order", orderID, "err", cerr)
 	}
 	return nil
+}
+
+// PaymentMethodPrepaid is sales' payment_method for an order the customer pays before dispatch (a wallet
+// chosen at checkout, or already paid in full).
+const PaymentMethodPrepaid = "prepaid"
+
+// decisionNote is the merchant wording of an assessment for order history: "risk 70" when the score
+// decided, plus the rule when a policy did ("risk 12, new-customer policy"); never internal basis codes.
+func decisionNote(a Assessment) string {
+	note := fmt.Sprintf("risk %d", a.Score)
+	if l := basisLabel(a.DecisionBasis); l != "" {
+		note += ", " + l
+	}
+	return note
+}
+
+// basisLabel names a decision basis in merchant words ("" for the plain score).
+func basisLabel(basis string) string {
+	switch basis {
+	case BasisPrepaid:
+		return "fully prepaid"
+	case BasisNewCustomerPolicy:
+		return "new-customer policy"
+	case BasisBlacklistRule:
+		return "reported by other shops"
+	}
+	return ""
 }
 
 func taka(minor int64, cur string) string {

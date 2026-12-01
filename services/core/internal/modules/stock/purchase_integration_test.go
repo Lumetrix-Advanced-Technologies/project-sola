@@ -223,3 +223,38 @@ func TestHealthAndProvisioningIdempotent(t *testing.T) {
 		t.Fatalf("locations = %v", kinds)
 	}
 }
+
+// Regression (UI review 2026-12-01): the console rebuilt the low-stock list client-side with a hard-coded
+// threshold; GET /low-stock answers it (rule min_qty or the low_stock_threshold setting) for any reader.
+func TestLowStockEndpoint(t *testing.T) {
+	h := newHarness(t)
+	saree := h.product(t, "SAR-L", 2850, nil)
+	muffler := h.product(t, "MUF-L", 450, nil)
+	plenty := h.product(t, "TSH-L", 650, nil)
+	h.receive(t, saree.ID, 5, 170000, nil)
+	h.receive(t, muffler.ID, 3, 22000, nil)
+	h.receive(t, plenty.ID, 40, 32000, nil)
+	call[stock.ReorderRule](t, h, "POST", "/v1/stock/reorder-rules", h.owner, map[string]any{"product_id": saree.ID,
+		"min_qty": 8, "max_qty": 30, "multiple_qty": 5}, 201)
+	rep := call[stock.LowStockReport](t, h, "GET", "/v1/stock/low-stock", h.env.Token(t, "viewer"), nil, 200)
+	if rep.LowStockThreshold != q(5) || len(rep.Data) != 2 {
+		t.Fatalf("low stock = %+v", rep)
+	}
+	by := map[string]stock.LowStockItem{}
+	for _, it := range rep.Data {
+		by[it.SKU] = it
+	}
+	if s := by["SAR-L"]; s.Source != "reorder_rule" || s.Threshold != q(8) || s.Available != q(5) || s.SuggestedQty != q(25) || s.WarehouseCode != "MAIN" {
+		t.Fatalf("rule row = %+v", s)
+	}
+	if m := by["MUF-L"]; m.Source != "low_stock_threshold" || m.Threshold != q(5) || m.Available != q(3) || m.Name == "" {
+		t.Fatalf("threshold row = %+v", m)
+	}
+	if rep.Data[0].SKU != "MUF-L" {
+		t.Fatalf("not lowest-available first: %+v", rep.Data)
+	}
+	// read-only: no event, no PO
+	if n := len(call[pageOf[stock.PurchaseOrder]](t, h, "GET", "/v1/stock/purchase-orders", h.owner, nil, 200).Data); n != 0 {
+		t.Fatalf("low-stock created %d POs", n)
+	}
+}

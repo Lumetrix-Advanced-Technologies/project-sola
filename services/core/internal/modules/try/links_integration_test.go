@@ -136,6 +136,10 @@ func TestShareLinkReuseForSameContact(t *testing.T) {
 	if second.ID != first.ID || second.URL != first.URL || second.Token != first.Token {
 		t.Fatalf("second = %+v, want the first link again", second)
 	}
+	// UI review 2026-12-01: the body says it was reused (the SDK hides the 200 vs 201)
+	if first.Reused == nil || *first.Reused || second.Reused == nil || !*second.Reused {
+		t.Fatalf("reused flags: first %v second %v", first.Reused, second.Reused)
+	}
 	if n := h.queryInt(t, `SELECT count(*) FROM try.share_links`); n != 1 {
 		t.Fatalf("links = %d, want 1", n)
 	}
@@ -269,8 +273,12 @@ func TestShareLinkListAndSecretVisibility(t *testing.T) {
 	if g.URL != a.URL || g.Token != a.Token {
 		t.Errorf("the url must re-derive to the same value: %q vs %q", g.URL, a.URL)
 	}
-	// only link managers create or revoke
-	for _, role := range []string{"viewer", "sales", "warehouse"} {
+	// only link managers create or revoke; since 2026-12-01 the sales role manages try links too (rbac
+	// try.link.*, the try.md platform request: agents send viewer links in chat like checkout links)
+	if rec := h.api(t, "sales", "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID}); rec.Code != 201 {
+		t.Errorf("sales could not create a link: %d", rec.Code)
+	}
+	for _, role := range []string{"viewer", "warehouse"} {
 		if rec := h.api(t, role, "POST", "/share-links", map[string]any{"product_id": h.hoodie.ID}); rec.Code != 403 {
 			t.Errorf("%s created a link: %d", role, rec.Code)
 		}

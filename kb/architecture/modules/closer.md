@@ -235,9 +235,29 @@ entities and the agent memory. Sandbox traffic never reaches a live provider.
 |---|---|---|---|
 | `closer.conversation.attributed` is not in the event catalog yet | pulse must subscribe by name from this doc | architecture | report to orchestrator |
 | No image matcher (`closer.image_match` reserved) | photo-only enquiries ask for a code / hand off | closer + brain | ai.md §10 |
-| CRM segment audiences need a crm port for segment members | `audience.kind=segment` returns 422 until crm exposes it | crm | platform request |
+| ~~CRM segment audiences need a crm port for segment members~~ **Resolved 2026-12-01**: crm implements the optional `SegmentMembers` capability | `audience.kind=segment` returns 422 until crm exposes it | crm | platform request |
 | Credentials are tenant settings (one page token / WA number per tenant) | multi-page tenants share one token | closer | future `channel_accounts` credential refs |
 | Message tags on Messenger outside 24 h are chosen by closer (`POST_PURCHASE_UPDATE`/`HUMAN_AGENT`) | Meta policy review of tag use | closer | — |
+
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **Reply language.** Defaults are `reply_languages: [bn, en]`, `default_language: bn` (brand guidelines §10.2):
+  Banglish is answered in Bengali script unless the merchant adds `banglish`; `ReplyLanguage` maps a Banglish
+  message (or conversation) to `bn` when Banglish is not allowed.
+- **Checkout-link turn.** The turn that sends the link carries the cart priced by `Orders.QuoteOrder`
+  (`order.total_minor`, `delivery_charge_minor`) and the reply points to the link ("confirm your order here") instead
+  of asking for an in-chat confirmation when `in_chat_order` is off (brain `_next_step`). Messenger quick replies are
+  postbacks, so the link itself stays the call to action.
+- **Sandbox.** Links issued from the sandbox carry `LinkInput.Sandbox` (checkout keeps them out of stats); sandbox
+  conversations never upsert the collected phone into crm (crm upserts by phone, so a test number would create or
+  update the real customer who owns it); the details stay in the conversation context.
+- **Broadcasts.** `POST /broadcasts/audience-preview` needs `closer.read` (it counts, writes nothing);
+  `created_by` (and quick replies / paused-by) use the platform actor format `user:<id> (<name>)`; an empty
+  contacts audience explains "pick between 1 and 5000 contacts …".
+- **Segment audiences** work: crm's Contacts provider implements the optional `SegmentMembers` capability, so
+  `audience.kind = segment` resolves (row below resolved).
+- "dam koto?" without a code answers for the conversation's focus product when there is one (the product just
+  discussed) — intended; a fresh conversation asks for a code or screenshot.
 
 ## 13. Change history
 
@@ -245,3 +265,4 @@ entities and the agent memory. Sandbox traffic never reaches a live provider.
 |---|---|---|
 | 2026-11-18 | Stub created by Platform | — |
 | 2026-11-21 | v0.2.0: full module — agent pipeline, inbox, hooks, broadcasts, Messenger port, live Graph adapters, seed | — |
+| 2026-12-01 | UI review: bn default reply language, priced link turn, sandbox links/phones, audience preview as a read, actor names, segment audiences | §12.1 |

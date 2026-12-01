@@ -316,10 +316,11 @@ func (s *service) recordPaymentTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	}
 	memo := strings.TrimSpace(in.Memo)
 	if memo == "" {
-		memo = fmt.Sprintf("%s %s payment", in.Direction, in.Method)
+		var num string
 		if target != nil && target.Number != nil {
-			memo += " for " + *target.Number
+			num = *target.Number
 		}
+		memo = paymentMemo(in.Direction, in.Method, num, in.refundOf != nil)
 	}
 	rate := in.FXRate
 	if cur == c.BaseCurrency {

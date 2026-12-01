@@ -285,3 +285,28 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// Regression (UI review 2026-12-01): with the default pattern a word followed by a number is not a code.
+func TestParseSpacedWordsAreNotCodes(t *testing.T) {
+	for _, tc := range []struct{ text, code string }{
+		{"hey 65", ""},
+		{"ok 2", ""},
+		{"dam 650 taka?", ""},
+		{"A 12", "A12"},
+		{"ab 12 nibo", "AB12"},
+		{"HEY65", "HEY65"},
+		{"hey-65", "HEY65"},
+	} {
+		if p := Parse(tc.text, ParseOptions{}); p.Code != tc.code {
+			t.Errorf("%q: code %q, want %q (%+v)", tc.text, p.Code, tc.code, p)
+		}
+	}
+	// a merchant's own pattern keeps spaced three-letter prefixes
+	re, err := CompileCodePattern(`(?i)(pan)[ ]?([0-9]{1,3})`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p := Parse("pan 12", ParseOptions{CodePattern: re}); p.Code != "PAN12" {
+		t.Fatalf("custom pattern: %+v", p)
+	}
+}

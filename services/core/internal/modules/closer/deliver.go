@@ -134,7 +134,7 @@ func (s *service) deliver(ctx context.Context, tenantID uuid.UUID, cfg Settings,
 		m := Message{ID: ids.New(), ConversationID: c.ID, Channel: c.Channel, Direction: DirOut, Sender: ob.Sender,
 			SenderUserID: ob.SenderUserID, Type: typ, Body: ob.Body, Attachments: ob.Attachments, Payload: payload,
 			Intent: strPtr(ob.Intent), Language: strPtr(ob.Language), Provider: strPtr(ob.TextProvider), Status: MsgQueued,
-			ReplyToMessageID: ob.ReplyTo, IdempotencyKey: strPtr(ob.IdempotencyKey), Flags: ob.Flags, CreatedAt: now}
+			ReplyToMessageID: ob.ReplyTo, IdempotencyKey: strPtr(ob.IdempotencyKey), Flags: ob.Flags, CreatedAt: now, UpdatedAt: now}
 		conflict := conflictNone
 		switch {
 		case ob.IdempotencyKey != "":
@@ -231,7 +231,9 @@ func (s *service) transmit(ctx context.Context, tenantID uuid.UUID, cfg Settings
 		status, errText = MsgFailed, truncate(err.Error(), 500)
 	}
 	if uerr := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		return s.st.setDelivery(ctx, tx, msg.ID, status, provName, res.MessageID, errText)
+		at, err := s.st.setDelivery(ctx, tx, msg.ID, status, provName, res.MessageID, errText)
+		msg.UpdatedAt = at
+		return err
 	}); uerr != nil {
 		return msg, uerr
 	}

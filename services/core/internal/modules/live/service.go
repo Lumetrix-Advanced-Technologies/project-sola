@@ -423,8 +423,17 @@ func (s *service) ListSessions(ctx context.Context, tenantID uuid.UUID, f sessio
 		if err != nil {
 			return err
 		}
+		featured, err := s.st.mappingsFor(ctx, tx, idsList)
+		if err != nil {
+			return err
+		}
 		for i := range out {
 			out[i].Counts = counts[out[i].ID]
+			if f, ok := featured[out[i].ID]; ok {
+				out[i].Featured = f
+			} else {
+				out[i].Featured = []Featured{}
+			}
 			out[i].EffectiveLockTTLMinutes = int(cfg.lockTTL(out[i]) / time.Minute)
 		}
 		return nil
@@ -720,10 +729,36 @@ func (s *service) EndSession(ctx context.Context, tenantID, id uuid.UUID, releas
 			}
 			res.Released = append(res.Released, cid)
 		}
+		if len(res.Released) > 0 {
+			// the snapshot was frozen before these releases: re-freeze it so GET /sessions/{id} stats agree
+			// with the claims (the live.session.ended event keeps the at-end figures)
+			if err := s.refreezeStats(ctx, tenantID, id); err != nil {
+				return res, err
+			}
+		}
 	}
 	s.bus.notify(tenantID, id)
 	res.Session, err = s.GetSession(ctx, tenantID, id)
 	return res, err
+}
+
+// refreezeStats recomputes the frozen stats snapshot of an ended session.
+func (s *service) refreezeStats(ctx context.Context, tenantID, id uuid.UUID) error {
+	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		sess, err := s.st.getSession(ctx, tx, id, "update")
+		if err != nil {
+			return err
+		}
+		if sess.Status != SessionEnded {
+			return nil
+		}
+		stats, err := s.statsTx(ctx, tx, sess)
+		if err != nil {
+			return err
+		}
+		sess.Stats, sess.UpdatedAt = stats.snapshot(), s.now()
+		return s.st.updateSession(ctx, tx, sess)
+	})
 }
 
 var errStop = errors.New("live: stop")

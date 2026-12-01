@@ -327,3 +327,24 @@ func TestHealth(t *testing.T) {
 		t.Fatalf("health without crm: %+v", got)
 	}
 }
+
+// Regression (UI review 2026-12-01): the simulation was only an ops action; the console now has a tenant
+// read route with the same engine.
+func TestSimulateTenantRoute(t *testing.T) {
+	h := setup(t)
+	c := h.campaign(nil)
+	viewer := h.env.Token(t, "viewer")
+	rec := h.do("POST", "/v1/play/campaigns/"+c.ID.String()+"/simulate", viewer, map[string]any{"n": 20000})
+	testkit.Status(t, rec, 200)
+	sim := testkit.JSON[play.SimResult](t, rec)
+	if sim.N != 20000 || !sim.Fair || len(sim.Rows) != 4 || sim.CampaignID != c.ID {
+		t.Fatalf("simulation: %+v", sim)
+	}
+	if rec := h.do("POST", "/v1/play/campaigns/"+c.ID.String()+"/simulate", viewer, nil); rec.Code != 200 {
+		t.Fatalf("default n: %d %s", rec.Code, rec.Body)
+	}
+	h.problem("POST", "/v1/play/campaigns/"+c.ID.String()+"/simulate", viewer, map[string]any{"n": 1_000_000}, 400, "validation_failed")
+	if cv := api[campaignView](h, "GET", "/campaigns/"+c.ID.String(), nil, 200); cv.PlaysCount != 0 {
+		t.Fatalf("simulation wrote: %+v", cv)
+	}
+}

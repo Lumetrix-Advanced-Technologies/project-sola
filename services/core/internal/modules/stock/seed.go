@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -168,8 +167,9 @@ func (s *service) seedCatalog(ctx context.Context, tenantID uuid.UUID, cats map[
 func (sp seedProduct) input(tenantID uuid.UUID, cats map[string]uuid.UUID, barcodeN *int) ProductInput {
 	minor := func(t int64) *int64 { v := t * 100; return &v }
 	in := ProductInput{id: SeedProductID(tenantID, sp.sku), SKU: sp.sku, Name: sp.name, NameBN: ptr(sp.nameBN),
-		Description: ptr(sp.desc), ListPriceMinor: minor(sp.price), CostMinor: minor(sp.cost), Codes: []string{sp.code},
-		Images: []string{"/demo/stock/" + strings.ToLower(sp.sku) + ".jpg"}}
+		// no images: the demo used to point at /demo/stock/<sku>.jpg, which nothing serves (every app 404ed and
+		// fell back to its monogram); merchants upload real photos (UI review 2026-12-01)
+		Description: ptr(sp.desc), ListPriceMinor: minor(sp.price), CostMinor: minor(sp.cost), Codes: []string{sp.code}}
 	if id, ok := cats[sp.category]; ok {
 		in.CategoryID = &id
 	}

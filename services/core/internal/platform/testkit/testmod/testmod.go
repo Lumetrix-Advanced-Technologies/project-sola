@@ -71,6 +71,7 @@ type Module struct {
 	mu         sync.Mutex
 	Received   []events.Event // events delivered to the subscription
 	FailEvents int            // the subscription fails this many times before succeeding
+	FailErr    error          // the induced event failure (default: a plain error)
 	JobRuns    int
 	FailJobs   int // the job fails this many times before succeeding
 	SubMax     int // subscription MaxAttempts (0 = default)
@@ -256,6 +257,9 @@ func (m *Module) onCreated(_ context.Context, e events.Event) error {
 	defer m.mu.Unlock()
 	if m.FailEvents > 0 {
 		m.FailEvents--
+		if m.FailErr != nil {
+			return m.FailErr
+		}
 		return errors.New("testmod: induced event failure")
 	}
 	m.Received = append(m.Received, e)

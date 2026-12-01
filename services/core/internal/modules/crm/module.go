@@ -128,7 +128,7 @@ func (m *Module) Manifest() module.Manifest {
 		},
 		Publishes: []string{EventContactCreated, EventContactUpdated, EventContactMerged, EventContactArchived, EventIdentityLinked,
 			EventDealCreated, EventDealStageChanged, EventDealWon, EventDealLost},
-		Consumes: []string{EvSalesOrderAll, EvSalesQuoteAll, EvShieldAssessment, EvConversationStarted, EvConversationHandedOff,
+		Consumes: []string{EvSalesOrderAll, EvSalesReturnAll, EvSalesQuoteAll, EvShieldAssessment, EvConversationStarted, EvConversationHandedOff,
 			EvIdentityTenantCreated, EvOpsTenantCreated},
 		Metrics: []string{"crm_contacts_created_total", "crm_contacts_merged_total", "crm_deal_stage_moves_total", "crm_events_consumed_total"},
 	}

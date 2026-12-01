@@ -137,6 +137,9 @@ func BuildDeps(o DepsOptions) (*module.Deps, error) {
 			System:    o.System,
 		},
 	}
+	// Kill switches pause a module's event consumers and jobs too, not only its HTTP routes (D-059).
+	d.Platform.Relay.SetPauseCheck(d.Platform.Tenancy.IsKilled)
+	d.Jobs.SetPauseCheck(d.Platform.Tenancy.IsKilled)
 	return d, nil
 }
 
@@ -166,4 +169,15 @@ func Authenticator(d *module.Deps) httpx.Authenticator {
 		return a
 	}
 	return httpx.JWTAuthenticator{Tokens: d.Platform.Tokens, RBAC: rbac.Build(d.Platform.Registry.PermissionKeys())}
+}
+
+// Guard returns the module guard used by the router (/v1 ModuleGuard,
+// /public and /hooks KillGuard, httpx.CheckModuleFor): the
+// httpx.ModuleChecker a module provides as a port — ops' maintenance guard,
+// which wraps the tenancy checks — else the tenancy store itself.
+func Guard(d *module.Deps) httpx.ModuleChecker {
+	if g, err := ports.Get[httpx.ModuleChecker](d.Ports); err == nil {
+		return g
+	}
+	return d.Platform.Tenancy
 }

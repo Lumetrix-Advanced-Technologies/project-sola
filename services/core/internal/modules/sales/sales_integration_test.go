@@ -837,6 +837,28 @@ func TestSeedDemoData(t *testing.T) {
 	if quiet != 0 || outcomes != counts[contracts.StatusDelivered] {
 		t.Fatalf("seed events: quiet=%d outcomes=%d delivered=%d", quiet, outcomes, counts[contracts.StatusDelivered])
 	}
+	// regression (UI review 2026-12-01): the quiet history is the seed's own; a LIVE transition of a seeded
+	// order (shield asking for an advance) is evented, or crm / checkout / closer never hear of it
+	var open *sales.Order
+	for i := range all {
+		if all[i].Status == contracts.StatusPendingVerification {
+			open = &all[i]
+			break
+		}
+	}
+	if open == nil {
+		t.Fatal("no seeded pending_verification order")
+	}
+	testkit.Status(t, h.transition(t, open.ID, contracts.StatusAdvanceRequired, nil), 200)
+	live := 0
+	for _, e := range h.events(t, open.ID.String()) {
+		if e.Type == "sales.order.advance_required" {
+			live++
+		}
+	}
+	if live != 1 {
+		t.Fatalf("live transition of a seeded order published %d sales.order.advance_required events", live)
+	}
 }
 
 func (h *harness) allOrders(t *testing.T) []sales.Order {

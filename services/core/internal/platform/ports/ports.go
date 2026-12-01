@@ -25,8 +25,9 @@ type Registry struct {
 }
 
 type entry struct {
-	impl     any
-	provider string
+	impl       any
+	provider   string
+	decorators []string // modules that wrapped the provider's implementation (Decorate), in order
 }
 
 // NewRegistry returns an empty registry.
@@ -50,7 +51,28 @@ func ProvideAs[T any](r *Registry, provider string, impl T) {
 	r.m[t] = entry{impl: impl, provider: provider}
 }
 
+// Decorate wraps the provided implementation of T with wrap and records
+// decorator (a module id) next to the original provider, so ops shows e.g.
+// httpx.Authenticator provided by identity, decorated by ops. It returns
+// the 503 port_unavailable error of Get when nothing provides T yet.
+func Decorate[T any](r *Registry, decorator string, wrap func(inner T) T) error {
+	t := reflect.TypeFor[T]()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.m[t]
+	if !ok {
+		return apperr.Unavailable("port_unavailable", fmt.Sprintf("port %v is not provided by any registered module", t))
+	}
+	impl := wrap(e.impl.(T))
+	if any(impl) == nil {
+		panic(fmt.Sprintf("ports: nil decorated implementation for %v", t))
+	}
+	r.m[t] = entry{impl: impl, provider: e.provider, decorators: append(append([]string(nil), e.decorators...), decorator)}
+	return nil
+}
+
 // Replace registers or overrides T (tests: swap a real port for a fake).
+// Modules wrapping another module's port use Decorate instead.
 func Replace[T any](r *Registry, impl T) {
 	t := reflect.TypeFor[T]()
 	r.mu.Lock()
@@ -94,8 +116,9 @@ func Lazy[T any](r *Registry) func() (T, error) {
 
 // Info describes a provided port.
 type Info struct {
-	Port     string `json:"port"`
-	Provider string `json:"provider"`
+	Port        string   `json:"port"`
+	Provider    string   `json:"provider"`
+	DecoratedBy []string `json:"decorated_by,omitempty"`
 }
 
 // List returns all provided ports, sorted by name (ops display).
@@ -104,7 +127,7 @@ func (r *Registry) List() []Info {
 	defer r.mu.RUnlock()
 	out := make([]Info, 0, len(r.m))
 	for t, e := range r.m {
-		out = append(out, Info{Port: t.String(), Provider: e.provider})
+		out = append(out, Info{Port: t.String(), Provider: e.provider, DecoratedBy: append([]string(nil), e.decorators...)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Port < out[j].Port })
 	return out

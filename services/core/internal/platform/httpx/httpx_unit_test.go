@@ -142,3 +142,20 @@ func TestClientIP(t *testing.T) {
 		t.Fatal("private proxy peer: X-Forwarded-For should be trusted")
 	}
 }
+
+// Platform request (checkout.md §12, 2026-11-21): link tokens are bearer secrets and must not reach the
+// access log, problem+json "instance" or platform.idempotency_keys.path.
+func TestRedactPath(t *testing.T) {
+	tok := "AQGiMK77W3FpqQOejiRqitnhB_EIO6bXOdcFFOVzXYZnaxJ3T7u_BgdRn7DjbhvuiJVXrVA"
+	for in, want := range map[string]string{
+		"/public/v1/checkout/links/" + tok + "/quote":                         "/public/v1/checkout/links/{token}/quote",
+		"/public/v1/shield/advance/sa1.eyJ0aWQiOiIwMWEy.deadbeefcafebabe0123": "/public/v1/shield/advance/{token}",
+		"/v1/sales/orders/f08f0c47-1d58-59c3-9562-9c8fa64b1cf7":               "/v1/sales/orders/f08f0c47-1d58-59c3-9562-9c8fa64b1cf7",
+		"/v1/stock/products/by-sku/DT-HOOD-001-L-BLACK":                       "/v1/stock/products/by-sku/DT-HOOD-001-L-BLACK",
+		"/healthz": "/healthz",
+	} {
+		if got := RedactPath(in); got != want {
+			t.Errorf("RedactPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -2,6 +2,9 @@ package shield
 
 import (
 	"encoding/json"
+	"fmt"
+	"math"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -184,6 +187,56 @@ type Assessment struct {
 
 	phoneHMAC string
 	placedAt  time.Time
+}
+
+// MarshalJSON adds "summary": one merchant-facing sentence explaining the decision. The reasons list only the
+// SRS-2 adjustments (fraud-scoring §5), so a decision driven by delivery history alone has no reasons; the
+// summary always says what drove it.
+func (a Assessment) MarshalJSON() ([]byte, error) {
+	type plain Assessment
+	return json.Marshal(struct {
+		plain
+		Summary string `json:"summary"`
+	}{plain(a), a.Summary()})
+}
+
+// Summary explains the assessment in one or two sentences (merchant wording, English).
+func (a Assessment) Summary() string {
+	if a.DecisionBasis == BasisPrepaid {
+		return "Fully prepaid: nothing is collected on delivery, so there is no COD risk."
+	}
+	var in struct {
+		Derived struct {
+			D float64 `json:"D"`
+			R float64 `json:"R"`
+		} `json:"derived"`
+		Blacklist int `json:"blacklist_reports"`
+	}
+	_ = json.Unmarshal(a.Inputs, &in)
+	d, r := in.Derived.D, in.Derived.R
+	var sb strings.Builder
+	if d+r < 0.5 {
+		sb.WriteString("No delivery history for this customer yet")
+	} else {
+		fmt.Fprintf(&sb, "Delivery history: %s refused or returned out of %s parcels with an outcome", trimFloat(r), trimFloat(d+r))
+	}
+	fmt.Fprintf(&sb, "; estimated refusal risk %d%%.", int(math.Round(a.Probability*100)))
+	var adj []string
+	for _, rs := range a.Reasons {
+		if rs.Points != 0 {
+			adj = append(adj, fmt.Sprintf("%s (%+d)", strings.ToLower(strings.ReplaceAll(rs.Code, "_", " ")), rs.Points))
+		}
+	}
+	if len(adj) > 0 {
+		sb.WriteString(" Adjusted for " + strings.Join(adj, ", ") + ".")
+	}
+	switch a.DecisionBasis {
+	case BasisNewCustomerPolicy:
+		sb.WriteString(" Your new-customer policy sets the minimum check.")
+	case BasisBlacklistRule:
+		fmt.Fprintf(&sb, " Reported by %d other shop%s: an advance is always required.", in.Blacklist, plural(in.Blacklist))
+	}
+	return sb.String()
 }
 
 // Contract converts to the port DTO.

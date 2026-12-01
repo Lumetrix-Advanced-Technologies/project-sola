@@ -325,3 +325,27 @@ func moduleCall(key string, tenant *uuid.UUID, input string) module.ActionCall {
 	return module.ActionCall{Key: key, TenantID: tenant, Input: []byte(input), Confirm: true,
 		Actor: audit.Actor{Type: audit.ActorPlatformAdmin, ID: "test", Name: "test"}}
 }
+
+// Regression (UI review 2026-12-01): the SDK addresses members by "id" and
+// signs out with POST /v1/identity/auth/logout; both 404'd / were missing.
+func TestMemberIDAliasAndLogout(t *testing.T) {
+	env := seeded(t)
+	owner := login(t, env, "owner@dhakathreads.test", pw)
+	rec := env.Do(t, "GET", "/v1/identity/users?limit=10", owner.AccessToken, nil)
+	testkit.Status(t, rec, 200)
+	page := testkit.JSON[struct {
+		Data []map[string]any `json:"data"`
+	}](t, rec)
+	if len(page.Data) == 0 {
+		t.Fatal("no members")
+	}
+	for _, m := range page.Data {
+		if m["id"] == nil || m["id"] != m["user_id"] {
+			t.Fatalf("member id/user_id mismatch: %+v", m)
+		}
+	}
+	testkit.Status(t, env.Do(t, "POST", "/v1/identity/auth/logout", owner.AccessToken, nil), 204)
+	if rec := env.Do(t, "POST", "/v1/identity/auth/logout", "", nil); rec.Code != 401 {
+		t.Fatalf("logout without a token: %d", rec.Code)
+	}
+}

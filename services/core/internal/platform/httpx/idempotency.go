@@ -29,8 +29,14 @@ const (
 	maxStoredResponse    = 1 << 20
 )
 
-// replayHeaders are the response headers stored and replayed.
-var replayHeaders = []string{"Content-Type", "Location"}
+// replayHeaders are the response headers stored and replayed. Besides the representation headers they include
+// the caching / privacy headers handlers set on public responses (checkout, play, try pages answer with
+// Cache-Control: no-store, Referrer-Policy: no-referrer, …): a replay is served by this middleware without
+// running the module's router, so a header not stored here would silently disappear from the replayed answer
+// (found by the E2E suite: a replayed checkout submit — which carries the order's public status token — was
+// cacheable). Per-request headers (X-Request-ID, rate-limit counters) are deliberately not replayed.
+var replayHeaders = []string{"Content-Type", "Location", "Cache-Control", "Pragma", "Expires",
+	"Referrer-Policy", "X-Content-Type-Options", "Content-Language"}
 
 // captureWriter tees the response so it can be stored.
 type captureWriter struct {
@@ -200,7 +206,7 @@ func claimIdempotencyKey(ctx context.Context, database *db.DB, clk clock.Clock, 
 		tag, err := tx.Exec(ctx, `INSERT INTO platform.idempotency_keys
 			(scope, key, method, path, request_hash, status_code, created_at, expires_at)
 			VALUES ($1,$2,$3,$4,$5,0,$6,$7) ON CONFLICT (scope, key) DO NOTHING`,
-			scope, key, r.Method, r.URL.Path, hash, now, now.Add(IdempotencyTTL))
+			scope, key, r.Method, RedactPath(r.URL.Path), hash, now, now.Add(IdempotencyTTL))
 		if err != nil {
 			return err
 		}

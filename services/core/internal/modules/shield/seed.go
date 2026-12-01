@@ -332,6 +332,22 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, cfg Setting
 	return err == nil, err
 }
 
+// seedCallScript is the Bengali confirmation script of a seeded call (what the live flow stores from
+// sola-brain), so the console's script view shows real text instead of a placeholder.
+func seedCallScript(cfg Settings, o contracts.OrderSnapshot) json.RawMessage {
+	merchant := cfg.MerchantName
+	if merchant == "" {
+		merchant = "আমাদের দোকান"
+	}
+	turns := []string{
+		fmt.Sprintf("আসসালামু আলাইকুম। %s থেকে একটি স্বয়ংক্রিয় কল। আপনার অর্ডার %s নিশ্চিত করার জন্য কল করছি।", merchant, o.Number),
+		fmt.Sprintf("ডেলিভারির সময় আপনাকে %s পরিশোধ করতে হবে।", taka(o.Totals.Due.Minor, o.Currency)),
+		"অর্ডার নিশ্চিত করতে ১ চাপুন, বাতিল করতে ২ চাপুন, ঠিকানা বদলাতে ৩ চাপুন।",
+	}
+	b, _ := json.Marshal(map[string]any{"language": "bn", "turns": turns})
+	return b
+}
+
 // seedEscalated: a voice confirmation that the live flow turns into an advance fee after
 // voice_max_attempts unanswered calls (voice_exhausted_action = advance_fee).
 func seedEscalated(cfg Settings, decision, path contracts.Decision) bool {
@@ -372,10 +388,11 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 	t0 := a.CreatedAt
 	v := Verification{ID: seedID(tenantID, "verification", o.ID), OrderID: o.ID, ContactID: o.ContactID, AssessmentID: a.ID, Decision: path,
 		State: StApproved, CreatedAt: t0, UpdatedAt: t0}
+	script := seedCallScript(cfg, o)
 	call := func(attempt int, status, outcome string, at time.Time) VoiceCall {
 		pid := fmt.Sprintf("SEEDCALL-%s-%d", o.ID, attempt)
 		vc := VoiceCall{ID: seedID(tenantID, "call", o.ID, attempt), VerificationID: v.ID, OrderID: o.ID, Attempt: attempt, Provider: cfg.TelephonyProvider,
-			ProviderCallID: &pid, Status: status, Script: json.RawMessage(`{"language":"bn","turns":["demo call"]}`), StartedAt: &at, CreatedAt: at}
+			ProviderCallID: &pid, Status: status, Script: script, StartedAt: &at, CreatedAt: at}
 		if outcome != "" {
 			vc.Outcome = &outcome
 		}
@@ -438,19 +455,30 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 		}
 		exp := now.Add(time.Duration(cfg.AdvanceFeeTTLHours) * time.Hour)
 		requested := now.Add(-time.Hour)
+		if seedEscalated(cfg, a.Decision, path) {
+			// the escalation happened when sales moved the order to advance_required (its updated_at), after
+			// the unanswered calls; the calls must not appear after the request they led to
+			if esc := o.UpdatedAt; esc.After(t0) && esc.Before(requested) {
+				requested = esc
+			}
+		}
 		p := AdvancePayment{ID: seedID(tenantID, "advance", o.ID, 1), VerificationID: v.ID, OrderID: o.ID, Attempt: 1, Provider: cfg.WalletProvider,
 			AmountMinor: fee, Currency: orDefault(o.Currency, "BDT"), Mode: cfg.AdvanceFeeMode, Status: PayInitiated, ExpiresAt: exp, CreatedAt: requested}
 		v.Decision, v.State, v.AdvanceDueAt = contracts.DecisionAdvanceFee, StAwaitingPayment, &exp
 		if seedEscalated(cfg, a.Decision, path) {
 			// voice_max_attempts unanswered calls, voice_retry_interval_minutes apart, then the advance request
 			n, gap := max(cfg.VoiceMaxAttempts, 1), time.Duration(cfg.VoiceRetryIntervalMinutes)*time.Minute
+			if span := requested.Sub(t0); span < time.Duration(n)*gap+5*time.Minute {
+				gap = span / time.Duration(n+1) // a short assessment → request window: spread the calls evenly inside it
+			}
 			for i := 1; i <= n; i++ {
 				at := requested.Add(-2*time.Minute - time.Duration(n-i)*gap)
-				if earliest := t0.Add(time.Duration(i) * 5 * time.Minute); at.Before(earliest) {
-					at = earliest
+				if !at.After(t0) {
+					at = t0.Add(time.Duration(i) * gap)
 				}
 				calls = append(calls, call(i, CallNoAnswer, "", at))
 			}
+			v.UpdatedAt = requested
 			out := "no_answer"
 			v.VoiceAttempts, v.LastVoiceResult = n, &out
 		}
@@ -473,7 +501,7 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 		}
 	}
 	if v.State == StApproved && v.OutcomeReason == nil {
-		why := fmt.Sprintf("shield: auto-approved (risk %d, %s)", a.Score, a.DecisionBasis)
+		why := "shield: auto-approved (" + decisionNote(a) + ")"
 		v.OutcomeReason = &why
 	}
 	if err := s.st.insertVerification(ctx, tx, tenantID, v); err != nil {

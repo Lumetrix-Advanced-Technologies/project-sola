@@ -62,6 +62,7 @@ func (m *Module) routes(r chi.Router) {
 	move.Post("/locations", httpx.H(m.createLocation))
 	read.Get("/quants", httpx.H(m.listQuants))
 	read.Get("/stock-levels", httpx.H(m.stockLevels))
+	read.Get("/low-stock", httpx.H(m.lowStock))
 	read.Get("/available", httpx.H(m.available))
 	read.Get("/moves", httpx.H(m.listMoves))
 	move.Post("/moves", httpx.H(m.createOperation))
@@ -1050,6 +1051,24 @@ func (m *Module) deleteReorderRule(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	return httpx.NoContent(w)
+}
+
+// lowStock is GET /low-stock[?warehouse_id=]: products below their reorder point plus the tenant's
+// low_stock_threshold (read-only; RunReorder is the action that raises events and POs).
+func (m *Module) lowStock(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	wid, err := httpx.QueryUUID(r, "warehouse_id")
+	if err != nil {
+		return err
+	}
+	res, err := m.svc.LowStock(r.Context(), tid, wid)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, res)
 }
 
 func (m *Module) runReorder(w http.ResponseWriter, r *http.Request) error {

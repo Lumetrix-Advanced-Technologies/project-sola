@@ -87,6 +87,9 @@ type turn struct {
 	lang     string
 	now      time.Time
 	captured bool
+	// what THIS message supplied (capture): the provide_phone / provide_address replies acknowledge the detail
+	// ("we've noted your number"), so they may only be used when it was actually taken.
+	gotPhone, gotAddress bool
 
 	// decided reply
 	intent     string
@@ -429,7 +432,7 @@ func (t *turn) capture(ctx context.Context) {
 	e := t.u.Entities
 	if e.Phone != "" {
 		if p, err := contracts.NormalizePhone(e.Phone); err == nil {
-			c.Phone, t.captured = p, true
+			c.Phone, t.captured, t.gotPhone = p, true, true
 		}
 	}
 	if e.Address != "" && (c.Awaiting == "address" || t.u.Intent == brain.IntentProvideAddress || c.Awaiting == "") {
@@ -439,7 +442,7 @@ func (t *turn) capture(ctx context.Context) {
 		}
 		if addr != "" {
 			c.Address = BuildAddress(addr, e.District)
-			t.captured = true
+			t.captured, t.gotAddress = true, true
 		}
 	}
 	if e.District != "" && c.Address != nil && c.Address.District == "" {
@@ -1074,7 +1077,10 @@ func (t *turn) orderFlow(ctx context.Context, intent string) {
 		c.Awaiting = missing[0]
 		t.stageTo = StageCollecting
 		t.intent = brain.IntentOrderIntent
-		if intent == brain.IntentProvidePhone || intent == brain.IntentProvideAddress {
+		// Acknowledge a phone / address only when this message really supplied one: a number that is not a
+		// valid BD mobile (e.g. 10 digits) used to be answered "thanks, we've noted your number — now your
+		// address" while the agent kept waiting for the phone (E2E suite). Otherwise ask for what is missing.
+		if (intent == brain.IntentProvidePhone && t.gotPhone) || (intent == brain.IntentProvideAddress && t.gotAddress) {
 			t.intent = intent
 		}
 		t.facts["missing"] = toAny(missing)
@@ -1100,10 +1106,12 @@ func (t *turn) orderFlow(ctx context.Context, intent string) {
 }
 
 // upsertContact saves the collected phone / name / address in crm (prefills checkout, links the identity).
+// Sandbox ("Try the agent") conversations never do: a test phone would create or update the real customer
+// who owns that number (crm upserts by phone); the details stay in the conversation context.
 func (t *turn) upsertContact(ctx context.Context) {
 	c := t.conv.Context
 	cp, ok := t.s.contacts()
-	if !ok || c.Phone == "" || t.conv.Sandbox && t.conv.ContactID == nil {
+	if !ok || c.Phone == "" || t.conv.Sandbox {
 		return
 	}
 	ct, err := cp.UpsertByPhone(ctx, t.tid, contracts.UpsertContactInput{Phone: c.Phone, Name: c.Name, Address: c.Address,
@@ -1190,7 +1198,7 @@ func (t *turn) sendLink(ctx context.Context) {
 			cart = append(cart, contracts.CartLine{ProductID: line.SellableID(), Qty: qty.Int(int64(max(line.Qty, 1))), Variant: variant})
 		}
 		in := contracts.LinkInput{Purpose: contracts.LinkCheckout, ContactID: t.conv.ContactID, Channel: contracts.Channel(t.conv.Channel),
-			ConversationID: t.conv.ID.String(), Cart: cart}
+			ConversationID: t.conv.ID.String(), Cart: cart, Sandbox: t.conv.Sandbox}
 		if t.cfg.CheckoutLinkTTLHours > 0 {
 			in.TTL = time.Duration(t.cfg.CheckoutLinkTTLHours) * time.Hour
 		}
@@ -1207,8 +1215,25 @@ func (t *turn) sendLink(ctx context.Context) {
 	}
 	t.checkout = c.CheckoutURL
 	t.facts["checkout_url"] = c.CheckoutURL
+	t.facts["order"] = t.linkOrderFacts(ctx)
 	c.Awaiting = ""
 	t.stageTo = StageCheckoutSent
+}
+
+// linkOrderFacts are the cart facts of a checkout-link turn, priced exactly as the order would be
+// (Orders.QuoteOrder) so the reply states the total next to the link; without a quote, the items only.
+func (t *turn) linkOrderFacts(ctx context.Context) map[string]any {
+	order := map[string]any{"items": t.itemsFacts()}
+	if o, err := t.s.orders(); err == nil && len(t.conv.Context.Cart) > 0 {
+		if snap, err := o.QuoteOrder(ctx, t.tid, t.orderInput(""), t.orderOptions()); err == nil {
+			order["total_minor"] = snap.Totals.Total.Minor
+			order["delivery_charge_minor"] = snap.Totals.Delivery.Minor
+			order["currency"] = snap.Currency
+		} else {
+			t.s.d.Log.Info("closer: quote for the link turn failed", "err", err)
+		}
+	}
+	return order
 }
 
 // confirm handles a "yes": place the in-chat order, confirm a cancellation, or resend the link.
@@ -1222,7 +1247,7 @@ func (t *turn) confirm(ctx context.Context) {
 	case t.conv.Stage == StageCheckoutSent && c.CheckoutURL != "":
 		t.intent = brain.IntentOrderIntent
 		t.facts["checkout_url"], t.facts["missing"] = c.CheckoutURL, []any{}
-		t.facts["order"] = map[string]any{"items": t.itemsFacts()}
+		t.facts["order"] = t.linkOrderFacts(ctx)
 		t.checkout = c.CheckoutURL
 	case t.conv.Stage == StageOrdered && c.OrderID != nil:
 		t.orderFacts(ctx, *c.OrderID)

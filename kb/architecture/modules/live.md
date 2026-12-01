@@ -268,8 +268,27 @@ the module/tenant enablement check (`httpx.CheckModuleFor`). Code patterns are R
 | No comment retention / purge job | table growth (~2k rows per busy live) | live | backlog |
 | Feed endpoint may repeat rows inside the 3 s overlap | clients dedupe by id + rev (documented) | — | by design |
 
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **Stream lifetime.** Each SSE write pushes the connection's write deadline 30 s ahead (`http.ResponseController`),
+  so the server's 60 s `WriteTimeout` no longer cuts streams; they end at `stream_max_minutes`.
+- **End of session.** A stream that sees the session end keeps reading until no change arrives for 1.5 s, so the
+  end-of-session releases (committed after the status change) reach clients before `end`; `EndSession` with
+  `release_locked` re-freezes the stats snapshot after releasing (the `live.session.ended` event keeps the at-end
+  figures).
+- **Stream snapshot** sessions carry `effective_lock_ttl_minutes`; `GET /sessions` returns `featured` like
+  `GET /sessions/{id}`.
+- **`GET /v1/live/settings`** (live.read): effective settings for the console's reference (reply templates,
+  keywords, TTLs, stream tuning); Meta secrets are reported as `*_set` booleans.
+- **Rehearsals.** Contacts created by simulated comments are tagged `sandbox` in crm (same marker as closer's
+  sandbox); they remain real contacts because claims need one for the checkout link.
+- **Code parsing.** With the default pattern a spaced candidate whose letters are a word — three letters ("hey 65")
+  or a common two-letter chat word ("ok 2", "tk 500") — is not a code; "A 12", "AB 12" and tight forms ("HEY65",
+  "hey-65") still are; merchant patterns are trusted as written.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
 |---|---|---|
 | 2026-11-21 | v0.2.0: full module — parser, claim engine with reservation handover, replies, webhooks, SSE console stream, stats, actions, seed, SDK `live.ts` | — |
+| 2026-12-01 | UI review: SSE write deadline, end-of-session drain and re-frozen stats, featured in list, settings route, sandbox-tagged rehearsal viewers, stricter spaced codes | §12.1 |

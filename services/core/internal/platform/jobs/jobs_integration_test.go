@@ -3,12 +3,14 @@ package jobs_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/jobs"
 	"github.com/patihash/sola/core/internal/platform/testkit"
 	"github.com/patihash/sola/core/internal/platform/testkit/testmod"
@@ -148,6 +150,33 @@ func TestJobPermanentRetryAfterUniqueAndPeriodic(t *testing.T) {
 	env.RunJobs(t, "test.tick")
 	if ticks.Load() != 2 {
 		t.Fatalf("ticks = %d, want 2", ticks.Load())
+	}
+}
+
+// D-064: a job whose handler hit a killed module's port is paused (retried
+// after KilledRetryDelay without spending its attempt budget), never dead.
+func TestJobPausedByKillSwitchKeepsAttempts(t *testing.T) {
+	ctx := context.Background()
+	q, env := setup(t)
+	var runs atomic.Int32
+	q.Register("test.killed", func(context.Context, jobs.Job) error {
+		if runs.Add(1) <= 3 {
+			return fmt.Errorf("reserve: %w", apperr.Unavailable("module_killed", "module stock is temporarily disabled by operations"))
+		}
+		return nil
+	}, jobs.WithMaxAttempts(1))
+	id, _ := q.Enqueue(ctx, jobs.Job{Kind: "test.killed"})
+	for i := 0; i < 3; i++ {
+		env.RunJobs(t)
+		j := get(t, q, id)
+		if j.Status != jobs.StatusFailed || j.Attempts != 0 || !j.RunAt.Equal(env.Clock.Now().Add(jobs.KilledRetryDelay)) {
+			t.Fatalf("run %d: %+v", i+1, j)
+		}
+		env.Clock.Advance(jobs.KilledRetryDelay)
+	}
+	env.RunJobs(t)
+	if j := get(t, q, id); j.Status != jobs.StatusDone || j.Attempts != 1 {
+		t.Fatalf("after release: %+v", j)
 	}
 }
 

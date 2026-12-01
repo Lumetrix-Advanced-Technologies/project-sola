@@ -48,7 +48,23 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Post("/claims/{id}/release", httpx.H(m.releaseClaim))
 
 	r.With(read).Get("/stats", httpx.H(m.overview))
+	r.With(read).Get("/settings", httpx.H(m.getSettings))
 	r.With(read).Post("/parse", httpx.H(m.parsePreview))
+}
+
+// getSettings returns the tenant's effective live settings (reply templates, keywords, lock TTL, stream
+// tuning) for the console's read-only reference; secrets are reported as set / not set. Changes go through
+// ops (manifest settings).
+func (m *Module) getSettings(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	cfg, err := m.svc.settings(r.Context(), tid)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, settingsViewOf(cfg))
 }
 
 // ---- helpers ----------------------------------------------------------------------------------

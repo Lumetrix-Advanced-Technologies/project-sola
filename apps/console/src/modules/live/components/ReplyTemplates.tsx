@@ -87,8 +87,8 @@ export function ReplyTemplates({ featured, ttlMinutes }: { featured: Pick<LiveFe
       <CardBody className="flex flex-col gap-3">
         <ul className="flex flex-col divide-y divide-line rounded-md border border-line">
           {DEFAULT_TEMPLATES.map((t) => (
-            <li key={t.kind} className="flex flex-col gap-1 px-3 py-2.5 sm:flex-row sm:gap-4">
-              <div className="shrink-0 sm:w-36">
+            <li key={t.kind} className="flex flex-col gap-1 px-3 py-2.5">
+              <div>
                 <p className="text-sm font-medium text-fg">{t.label}</p>
                 <p className="text-xs text-fg-subtle">{t.when}</p>
               </div>

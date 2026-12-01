@@ -93,11 +93,29 @@ describe('createClient', () => {
   })
 
   it('login is public: no Authorization header, public path', async () => {
-    const m = mockFetch(json({ token: 't' }))
+    const m = mockFetch(json({ access_token: 't', token_type: 'Bearer' }))
     const c = createClient({ fetch: m.fetch, getToken: () => 'old' })
-    await identity.login(c, { email: 'owner@dhakathreads.test', password: 'sola-dev-password' })
-    expect(m.calls[0]!.url).toBe('/public/v1/identity/login')
+    const res = await identity.login(c, { email: 'owner@dhakathreads.test', password: 'sola-dev-password' })
+    expect(m.calls[0]!.url).toBe('/public/v1/identity/auth/login')
     expect(headers(m.calls[0]!).Authorization).toBeUndefined()
+    // the server answers access_token; the SDK keeps the deprecated `token` alias for older callers
+    expect(res.access_token).toBe('t')
+    expect(res.token).toBe('t')
+  })
+
+  it('identity session routes match sola-core (auth/signup, auth/switch-tenant, auth/logout)', async () => {
+    const m = mockFetch(json({ access_token: 'a' }), json({ access_token: 'b' }), new Response(null, { status: 204 }))
+    const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
+    await identity.signup(c, { tenant_name: 'Shop', slug: 'shop', email: 'a@b.co', password: 'password123', name: 'A' })
+    const sw = await identity.switchTenant(c, '0190-tenant')
+    await identity.logout(c)
+    expect(m.calls.map((x) => x.url)).toEqual([
+      '/public/v1/identity/auth/signup',
+      '/v1/identity/auth/switch-tenant',
+      '/v1/identity/auth/logout',
+    ])
+    expect(JSON.parse(String(m.calls[1]!.init?.body))).toEqual({ tenant_id: '0190-tenant' })
+    expect(sw.token).toBe('b')
   })
 
   it('adds Idempotency-Key when asked (or for every POST with autoIdempotency) and keeps it across retries', async () => {

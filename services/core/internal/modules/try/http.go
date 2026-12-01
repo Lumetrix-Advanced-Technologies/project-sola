@@ -269,6 +269,8 @@ func (m *Module) createLink(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	reused := !created
+	l.Reused = &reused
 	if !created {
 		return httpx.OK(w, l)
 	}

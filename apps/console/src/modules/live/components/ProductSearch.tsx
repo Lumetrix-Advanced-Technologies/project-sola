@@ -76,7 +76,7 @@ export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU
   const forbidden = results.error?.status === 403
   return (
     <div className={cn('relative min-w-0', className)}>
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
+      <Search className="pointer-events-none absolute left-2.5 top-1/2 z-[1] size-4 -translate-y-1/2 text-fg-subtle" aria-hidden="true" />
       <input
         ref={inputRef}
         id={rest.id}
@@ -102,7 +102,7 @@ export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU
         onKeyDown={onKeyDown}
         className={cn(
           'h-8.5 w-full min-w-0 rounded-md border border-line-strong bg-surface pl-8.5 pr-3 text-sm text-fg shadow-xs outline-none placeholder:text-fg-faint',
-          'focus-visible:border-[var(--live-ink)] focus-visible:ring-3 focus-visible:ring-[var(--live-mark)]/20 disabled:opacity-60',
+          'focus-visible:border-[var(--area-ink)] focus-visible:ring-3 focus-visible:ring-[var(--area-ink)]/20 disabled:opacity-60',
         )}
       />
       {open ? (

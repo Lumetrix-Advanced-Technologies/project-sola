@@ -102,9 +102,9 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	guard := &Guard{inner: d.Platform.Tenancy, svc: m.svc}
 	m.svc.guard = guard
 	ports.ProvideAs[httpx.ModuleChecker](d.Ports, ModuleID, guard)
-	if inner, err := ports.Get[httpx.Authenticator](d.Ports); err == nil {
-		ports.Replace[httpx.Authenticator](d.Ports, maintenanceAuthenticator{inner: inner, guard: guard})
-	} else {
+	if err := ports.Decorate(d.Ports, ModuleID, func(inner httpx.Authenticator) httpx.Authenticator {
+		return maintenanceAuthenticator{inner: inner, guard: guard}
+	}); err != nil {
 		// No identity module (module tests): mirror app.Authenticator's JWT fallback.
 		fallback := httpx.JWTAuthenticator{Tokens: d.Platform.Tokens, RBAC: rbac.Build(d.Platform.Registry.PermissionKeys())}
 		ports.ProvideAs[httpx.Authenticator](d.Ports, ModuleID, maintenanceAuthenticator{inner: fallback, guard: guard})
@@ -115,8 +115,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	return nil
 }
 
-// Guard returns the maintenance guard (the platform guard hook). Platform
-// wiring: RouterConfig.Guard = the httpx.ModuleChecker port ops provides.
+// Guard returns the maintenance guard (the platform guard hook). app.Guard
+// resolves the httpx.ModuleChecker port ops provides as RouterConfig.Guard.
 func (m *Module) Guard() httpx.ModuleChecker { return m.svc.guard }
 
 // Routes implements module.Router (mounted at /ops/v1, platform admins only).

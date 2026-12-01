@@ -130,6 +130,14 @@ func (m *Module) listLinks(w http.ResponseWriter, r *http.Request) error {
 	if f.ContactID, err = httpx.QueryUUID(r, "contact_id"); err != nil {
 		return err
 	}
+	switch q.Get("sandbox") {
+	case "true", "false":
+		b := q.Get("sandbox") == "true"
+		f.Sandbox = &b
+	case "":
+	default:
+		return apperr.Invalid("invalid filter", apperr.Field("sandbox", "invalid", "sandbox must be true or false"))
+	}
 	var cp *linkCursor
 	if hasCursor {
 		cp = &after
@@ -265,7 +273,8 @@ func (m *Module) stats(w http.ResponseWriter, r *http.Request) error {
 	if days < 1 || days > 366 {
 		return apperr.Invalid("invalid window", apperr.Field("days", "out_of_range", "days must be between 1 and 366"))
 	}
-	out, err := m.svc.Stats(r.Context(), tid, days)
+	includeSandbox := r.URL.Query().Get("include_sandbox") == "true"
+	out, err := m.svc.Stats(r.Context(), tid, days, includeSandbox)
 	if err != nil {
 		return err
 	}

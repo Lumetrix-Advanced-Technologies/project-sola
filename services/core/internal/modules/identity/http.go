@@ -21,6 +21,7 @@ func (m *Module) Routes(r chi.Router) {
 	r.Get("/me", httpx.H(m.me))
 	r.Get("/roles", httpx.H(m.roles))
 	r.Post("/auth/switch-tenant", httpx.H(m.switchTenant))
+	r.Post("/auth/logout", httpx.H(m.logout))
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.RequireTenant)
 		r.With(httpx.Require(PermUserRead)).Get("/users", httpx.H(m.listUsers))
@@ -80,6 +81,14 @@ func (m *Module) switchTenant(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.OK(w, s)
+}
+
+// logout acknowledges a sign-out. Access tokens are stateless JWTs that expire
+// after session_ttl_hours; there is no server-side session to revoke, so the
+// client must drop its token. The route exists so clients have one stable
+// call (the SDK's identity.logout) instead of a 404.
+func (m *Module) logout(w http.ResponseWriter, _ *http.Request) error {
+	return httpx.NoContent(w)
 }
 
 func (m *Module) listUsers(w http.ResponseWriter, r *http.Request) error {

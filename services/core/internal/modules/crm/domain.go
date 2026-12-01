@@ -58,6 +58,7 @@ const (
 // Consumed events.
 const (
 	EvSalesOrderAll           = "sales.order.*"
+	EvSalesReturnAll          = "sales.return.*"
 	EvSalesQuoteAll           = "sales.quote.*"
 	EvShieldAssessment        = "shield.assessment.completed"
 	EvConversationStarted     = "closer.conversation.started"

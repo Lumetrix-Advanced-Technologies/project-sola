@@ -358,3 +358,27 @@ func TestEverySalesTableIsTenantIsolated(t *testing.T) {
 		}
 	}
 }
+
+// Regression (UI review 2026-12-01): cancelling a courier booking before pickup left the dead parcel's
+// tracking id on the order; sales now clears it (a newer booking's tracking is kept).
+func TestCancelledParcelClearsTracking(t *testing.T) {
+	h := setup(t)
+	o := h.create(t, orderBody(ln(h.panjabi.ID, "1")))
+	for _, step := range []contracts.OrderStatus{contracts.StatusPendingVerification, contracts.StatusReadyForDispatch} {
+		testkit.Status(t, h.transition(t, o.ID, step, nil), 200)
+	}
+	testkit.Status(t, h.transition(t, o.ID, contracts.StatusDispatched, map[string]any{"courier": "pathao", "tracking_id": "SIM-PATH-1"}), 200)
+	now := h.env.Clock.Now()
+	// a cancellation of some other parcel is ignored
+	h.publishAt(t, "shield.parcel.status_changed", now, map[string]any{"order_id": o.ID, "courier": "pathao", "tracking_id": "SIM-PATH-0", "to_status": "cancelled"})
+	h.env.Drain(t)
+	if got := h.get(t, o.ID); got.TrackingID != "SIM-PATH-1" {
+		t.Fatalf("unrelated cancellation cleared tracking: %+v", got)
+	}
+	h.publishAt(t, "shield.parcel.status_changed", now, map[string]any{"order_id": o.ID, "courier": "pathao", "tracking_id": "SIM-PATH-1", "to_status": "cancelled"})
+	h.env.Drain(t)
+	got := h.get(t, o.ID)
+	if got.TrackingID != "" || got.Courier != "" || got.Status != contracts.StatusDispatched {
+		t.Fatalf("after cancellation: status %s courier %q tracking %q", got.Status, got.Courier, got.TrackingID)
+	}
+}

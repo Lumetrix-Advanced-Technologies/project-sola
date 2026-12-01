@@ -131,7 +131,7 @@ func (s *Store) scope(ctx context.Context, tenant uuid.UUID) (map[string]bool, e
 		return e.vals, nil
 	}
 	vals := map[string]bool{}
-	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	read := func(tx pgx.Tx) error {
 		var rows pgx.Rows
 		var err error
 		if tenant == uuid.Nil {
@@ -152,13 +152,24 @@ func (s *Store) scope(ctx context.Context, tenant uuid.UUID) (map[string]bool, e
 			vals[k] = v
 		}
 		return rows.Err()
-	})
+	}
+	// Inside a caller's transaction read through it (feature_flags has no RLS): a second pool connection here
+	// deadlocks the pool under load (db.Ambient). Platform transactions may hold uncommitted flag writes: not cached.
+	cacheIt := true
+	var err error
+	if tx, platform, ok := db.Ambient(ctx); ok {
+		err, cacheIt = read(tx), !platform
+	} else {
+		err = s.db.InPlatformReadTx(ctx, read)
+	}
 	if err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	s.cache[tenant] = scopeEntry{vals: vals, exp: now.Add(s.ttl)}
-	s.mu.Unlock()
+	if cacheIt {
+		s.mu.Lock()
+		s.cache[tenant] = scopeEntry{vals: vals, exp: now.Add(s.ttl)}
+		s.mu.Unlock()
+	}
 	return vals, nil
 }
 

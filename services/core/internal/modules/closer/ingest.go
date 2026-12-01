@@ -216,7 +216,7 @@ func (s *service) Ingest(ctx context.Context, tenantID uuid.UUID, in channel.Inb
 		}
 		m := Message{ID: ids.New(), ConversationID: c.ID, Channel: c.Channel, Direction: DirIn, Sender: SenderCustomer,
 			Type: messageType(in), Body: truncate(body, 8000), Attachments: atts, Payload: payload, ProviderMessageID: &mid,
-			Provider: strPtr(ifs(sandbox, "sandbox", in.Channel)), Status: MsgReceived, CreatedAt: at}
+			Provider: strPtr(ifs(sandbox, "sandbox", in.Channel)), Status: MsgReceived, CreatedAt: at, UpdatedAt: at}
 		inserted, err := s.st.insertMessage(ctx, tx, tenantID, m, conflictProvider)
 		if err != nil {
 			return err

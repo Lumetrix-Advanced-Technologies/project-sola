@@ -194,7 +194,7 @@ func (s *Store) layer(ctx context.Context, moduleID string, tenant uuid.UUID) (m
 		return cloneMap(ce.layer), nil
 	}
 	var raw []byte
-	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	read := func(tx pgx.Tx) error {
 		var q string
 		var args []any
 		if tenant == uuid.Nil {
@@ -207,7 +207,17 @@ func (s *Store) layer(ctx context.Context, moduleID string, tenant uuid.UUID) (m
 			return nil
 		}
 		return err
-	})
+	}
+	// Inside a caller's transaction (db.WithTx) read through it: a second pool connection here deadlocks the
+	// pool under load (module_settings has no RLS, so any transaction may read it; see db.Ambient). A platform
+	// transaction may have written settings it has not committed yet, so its reads are not cached.
+	cacheIt := true
+	var err error
+	if tx, platform, ok := db.Ambient(ctx); ok {
+		err, cacheIt = read(tx), !platform
+	} else {
+		err = s.db.InPlatformReadTx(ctx, read)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("settings: load %s: %w", moduleID, err)
 	}
@@ -217,9 +227,11 @@ func (s *Store) layer(ctx context.Context, moduleID string, tenant uuid.UUID) (m
 			return nil, fmt.Errorf("settings: decode %s: %w", moduleID, err)
 		}
 	}
-	s.mu.Lock()
-	s.cache[k] = cacheEntry{layer: l, exp: now.Add(s.ttl)}
-	s.mu.Unlock()
+	if cacheIt {
+		s.mu.Lock()
+		s.cache[k] = cacheEntry{layer: l, exp: now.Add(s.ttl)}
+		s.mu.Unlock()
+	}
 	return cloneMap(l), nil
 }
 

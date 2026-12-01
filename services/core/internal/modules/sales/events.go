@@ -319,6 +319,7 @@ func (m *Module) subscriptions() []events.Subscription {
 		{Name: "attach_invoice", Types: []string{EvBooksInvoiceIssued}, Handler: m.svc.onInvoiceIssued},
 		{Name: "apply_payment", Types: []string{EvBooksPaymentRecorded, EvShieldAdvancePaid}, Handler: m.svc.onPayment},
 		{Name: "advance_fee_expired", Types: []string{EvShieldAdvanceExpired}, Handler: m.svc.onAdvanceExpired},
+		{Name: "parcel_cancelled", Types: []string{EvShieldParcelStatus}, Handler: m.svc.onParcelCancelled},
 		{Name: "record_assessment", Types: []string{EvShieldAssessment}, Handler: m.svc.onAssessment},
 		{Name: "reservation_expired", Types: []string{EvStockReservationExpir}, Handler: m.svc.onReservationExpired},
 		{Name: "repoint_contact", Types: []string{EvCRMContactMerged}, Handler: m.svc.onContactMerged},
@@ -443,6 +444,32 @@ func (s *service) onPayment(ctx context.Context, e events.Event) error {
 		return true, s.d.Audit.Record(tctx, tx, audit.Entry{Action: "sales.order.payment_applied", Resource: "sales.order",
 			ResourceID: o.ID.String(), After: map[string]any{"kind": row.Kind, "amount_minor": row.AmountMinor,
 				"paid_minor": paid, "event_id": e.ID}, Actor: audit.System("sales")})
+	})
+}
+
+// onParcelCancelled clears the tracking of a courier booking that was cancelled before pickup
+// (shield.parcel.status_changed to "cancelled"), so the order no longer shows a parcel that will never move.
+// The order keeps its status: with shield's dispatch_on = booking it was dispatched when the parcel was
+// booked (its stock already left) and waits for re-booking, which attaches the new tracking. A newer booking
+// that already replaced the tracking is left alone.
+func (s *service) onParcelCancelled(ctx context.Context, e events.Event) error {
+	var p struct {
+		OrderID    uuid.UUID `json:"order_id"`
+		Courier    string    `json:"courier"`
+		TrackingID string    `json:"tracking_id"`
+		ToStatus   string    `json:"to_status"`
+	}
+	if err := decodeOrPermanent(e, &p); err != nil || p.ToStatus != "cancelled" || p.OrderID == uuid.Nil || p.TrackingID == "" {
+		return err
+	}
+	return s.withOrder(ctx, e.TenantID, p.OrderID, func(tctx context.Context, tx pgx.Tx, o *Order) (bool, error) {
+		if o.TrackingID != p.TrackingID || !strings.EqualFold(o.Courier, p.Courier) {
+			return false, nil
+		}
+		o.Courier, o.TrackingID = "", ""
+		return true, s.d.Audit.Record(tctx, tx, audit.Entry{Action: "sales.order.tracking_cleared", Resource: "sales.order",
+			ResourceID: o.ID.String(), Before: map[string]any{"courier": p.Courier, "tracking_id": p.TrackingID},
+			After: map[string]any{"reason": "parcel booking cancelled before pickup"}, At: s.now()})
 	})
 }
 

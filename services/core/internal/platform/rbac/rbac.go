@@ -9,7 +9,7 @@
 //	owner       everything (always; also implies permissions added later)
 //	admin       everything except identity.owner.*
 //	accountant  books.*            + viewer
-//	sales       crm.*, sales.*, closer.*, checkout.*, live.* + viewer
+//	sales       crm.*, sales.*, closer.*, checkout.*, live.*, try.link.* + viewer
 //	warehouse   stock.*, shield.dispatch.*                   + viewer
 //	marketer    pulse.*, play.*, try.*                       + viewer
 //	viewer      every permission whose last segment is read/list/view/export
@@ -40,7 +40,7 @@ var Descriptions = map[string]string{
 	Owner:      "Full control of the workspace, including ownership and billing.",
 	Admin:      "Everything except ownership transfer and owner-only settings.",
 	Accountant: "Books: ledger, invoices, payments, taxes and reports. Read-only elsewhere.",
-	Sales:      "CRM, orders, the AI sales inbox, checkout links and live selling.",
+	Sales:      "CRM, orders, the AI sales inbox, checkout and try-on links and live selling.",
 	Warehouse:  "Stock, warehouses, purchasing and courier dispatch.",
 	Marketer:   "Ad attribution, profit dashboards, try-on and gamification.",
 	Viewer:     "Read-only access to everything.",
@@ -50,9 +50,10 @@ var Descriptions = map[string]string{
 var Grants = map[string][]string{
 	Admin:      {"*"},
 	Accountant: {"books.*"},
-	Sales:      {"crm.*", "sales.*", "closer.*", "checkout.*", "live.*"},
-	Warehouse:  {"stock.*", "shield.dispatch.*"},
-	Marketer:   {"pulse.*", "play.*", "try.*"},
+	// try.link.*: sales agents send try-on viewer links in chat like checkout links (try.md platform request)
+	Sales:     {"crm.*", "sales.*", "closer.*", "checkout.*", "live.*", "try.link.*"},
+	Warehouse: {"stock.*", "shield.dispatch.*"},
+	Marketer:  {"pulse.*", "play.*", "try.*"},
 }
 
 // Denies are removed from a role after grants (admin may not act as owner).

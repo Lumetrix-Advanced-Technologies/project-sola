@@ -29,6 +29,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(manage).Post("/campaigns/{id}/pause", httpx.H(m.transition(ActionPause)))
 	r.With(manage).Post("/campaigns/{id}/end", httpx.H(m.transition(ActionEnd)))
 	r.With(read).Get("/campaigns/{id}/stats", httpx.H(m.campaignStats))
+	r.With(read).Post("/campaigns/{id}/simulate", httpx.H(m.simulateCampaign))
 
 	r.With(read).Get("/campaigns/{id}/prizes", httpx.H(m.listPrizes))
 	r.With(manage).Post("/campaigns/{id}/prizes", httpx.H(m.addPrize))
@@ -225,6 +226,39 @@ func (m *Module) campaignStats(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.OK(w, st)
+}
+
+// maxTenantSimulationN caps the console's simulation (the ops action allows maxSimulationN): a read-only
+// role can run it, so it stays a sub-second draw.
+const maxTenantSimulationN = 100000
+
+// simulateCampaign is POST /campaigns/{id}/simulate {n?, respect_limits?}: the same Monte-Carlo fairness
+// check as the ops action play.simulate_distribution, for the merchant's console. Writes nothing.
+func (m *Module) simulateCampaign(w http.ResponseWriter, r *http.Request) error {
+	tid, id, err := tenantAndID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		N             int  `json:"n"`
+		RespectLimits bool `json:"respect_limits"`
+	}
+	if r.ContentLength != 0 {
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+	}
+	if in.N == 0 {
+		in.N = 10000
+	}
+	if in.N < 1 || in.N > maxTenantSimulationN {
+		return apperr.Invalid("validation failed", apperr.Field("n", "out_of_range", "n must be between 1 and 100000"))
+	}
+	res, err := m.svc.Simulate(r.Context(), tid, id, in.N, in.RespectLimits)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, res)
 }
 
 func tenantAndID(r *http.Request, param string) (uuid.UUID, uuid.UUID, error) {

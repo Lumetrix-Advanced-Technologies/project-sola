@@ -344,7 +344,8 @@ func (in BroadcastInput) apply(b *Broadcast) error {
 	case AudiencePastBuyers:
 	case AudienceContacts:
 		if len(b.Audience.ContactIDs) == 0 || len(b.Audience.ContactIDs) > maxAudience {
-			fes = append(fes, apperr.Field("audience.contact_ids", "invalid", fmt.Sprintf("1–%d contacts", maxAudience)))
+			fes = append(fes, apperr.Field("audience.contact_ids", "invalid",
+				fmt.Sprintf("pick between 1 and %d contacts for a contacts audience (got %d)", maxAudience, len(b.Audience.ContactIDs))))
 		}
 	case AudienceConversations:
 		if b.Audience.SinceDays < 0 || b.Audience.SinceDays > 3650 {

@@ -642,6 +642,11 @@ type ChannelsView struct {
 	Currency      string       `json:"currency"`
 	ProfitEnabled bool         `json:"profit_enabled"`
 	Data          []ChannelRow `json:"data"`
+	// AdSpendMinor is the ad spend of the range; UnallocatedAdSpendMinor the part no order placed in the range
+	// carries (days without attributed orders). Channel net profits already include their allocated ad cost,
+	// so Σ net_profit_minor − unallocated_ad_spend_minor is the range's net profit on a placed-date basis.
+	AdSpendMinor            int64 `json:"ad_spend_minor"`
+	UnallocatedAdSpendMinor int64 `json:"unallocated_ad_spend_minor"`
 }
 
 // Channels breaks the orders placed in the range down by sales channel.
@@ -692,7 +697,19 @@ func (s *service) Channels(ctx context.Context, tenantID uuid.UUID, r DateRange)
 		for i := range v.Data {
 			v.Data[i].ShareBP = BP(int64(v.Data[i].Orders), int64(total))
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		var alloc int64
+		if err := tx.QueryRow(ctx, `SELECT
+			  (SELECT coalesce(sum(spend_base_minor), 0) FROM pulse.ad_spend_daily WHERE date BETWEEN $1::date AND $2::date),
+			  (SELECT coalesce(sum(ad_cost_allocated_minor), 0) FROM pulse.order_economics
+			    WHERE stage >= 1 AND status <> 'cancelled' AND placed_on BETWEEN $1::date AND $2::date)`,
+			r.FromDate(), r.ToDate()).Scan(&v.AdSpendMinor, &alloc); err != nil {
+			return err
+		}
+		v.UnallocatedAdSpendMinor = max(v.AdSpendMinor-alloc, 0)
+		return nil
 	})
 	return v, err
 }

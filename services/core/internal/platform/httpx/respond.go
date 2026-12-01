@@ -116,7 +116,7 @@ func decodeErr(err error) error {
 // (with the request id) and never sent to the client.
 func Problem(w http.ResponseWriter, r *http.Request, err error) {
 	ae := apperr.From(err)
-	p := apperr.ToProblem(ae, r.URL.Path)
+	p := apperr.ToProblem(ae, RedactPath(r.URL.Path))
 	if ae.Status() >= 500 {
 		Log(r.Context()).Error("request failed", "status", ae.Status(), "code", ae.Code, "err", err)
 	}
@@ -220,4 +220,42 @@ func Log(ctx context.Context) *slog.Logger {
 // WithLog stores a logger in ctx.
 func WithLog(ctx context.Context, l *slog.Logger) context.Context {
 	return context.WithValue(ctx, logKey, l)
+}
+
+// RedactPath replaces bearer-token path segments (signed checkout / advance / try / play links) with
+// "{token}" so secrets never reach the access log, problem+json "instance" or platform.idempotency_keys
+// (security §8). A token segment is ≥ 32 characters of the URL-safe token alphabet that is not a UUID;
+// ids, numbers, slugs and codes are kept.
+func RedactPath(p string) string {
+	if len(p) < 32 {
+		return p
+	}
+	segs := strings.Split(p, "/")
+	changed := false
+	for i, s := range segs {
+		if looksLikeToken(s) {
+			segs[i], changed = "{token}", true
+		}
+	}
+	if !changed {
+		return p
+	}
+	return strings.Join(segs, "/")
+}
+
+func looksLikeToken(s string) bool {
+	if len(s) < 32 {
+		return false
+	}
+	if _, err := uuid.Parse(s); err == nil && len(s) == 36 {
+		return false
+	}
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.', r == '~':
+		default:
+			return false
+		}
+	}
+	return true
 }

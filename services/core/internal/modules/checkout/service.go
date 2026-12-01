@@ -308,7 +308,7 @@ func (s *service) issueTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cf
 	}
 	l := Link{ID: id, TenantID: tenantID, TokenHash: hashToken(token), Kind: plan.Kind, Purpose: plan.Purpose, OrderID: plan.OrderID,
 		ParentLinkID: o.ParentID, Cart: plan.Cart, ContactID: in.ContactID, Channel: plan.Channel,
-		Source:         LinkSource{ConversationID: plan.ConversationID, LiveSessionID: in.LiveSessionID},
+		Source:         LinkSource{ConversationID: plan.ConversationID, LiveSessionID: in.LiveSessionID, Sandbox: in.Sandbox},
 		ReservationRef: plan.ReservationRef, AmountMinor: plan.Amount, Currency: plan.Cur, ExpiresAt: expires,
 		MaxUses: 1, CreatedBy: truncateRunes(actor, 160), Seeded: o.Seeded, CreatedAt: now, UpdatedAt: now}
 	if o.MaxUses > 0 {
@@ -329,7 +329,8 @@ func (s *service) issueTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cf
 	}
 	if err := s.publish(ctx, tx, tenantID, EventLinkIssued, l.ID, linkIssuedData{JTI: l.ID, eventPurpose: purposeOf(l.Purpose), Kind: l.Kind, Ref: linkRef(l),
 		OrderID: l.OrderID, ContactID: l.ContactID, ParentJTI: l.ParentLinkID, Channel: l.Channel, ConversationID: l.Source.ConversationID,
-		LiveSessionID: l.Source.LiveSessionID, AmountMinor: l.AmountMinor, Currency: l.Currency, Lines: len(l.Cart), ExpiresAt: l.ExpiresAt}); err != nil {
+		LiveSessionID: l.Source.LiveSessionID, AmountMinor: l.AmountMinor, Currency: l.Currency, Lines: len(l.Cart), ExpiresAt: l.ExpiresAt,
+		Sandbox: l.Source.Sandbox}); err != nil {
 		return issued{}, err
 	}
 	if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "checkout.link.issued", Resource: "checkout.link", ResourceID: l.ID.String(),
@@ -641,7 +642,9 @@ type LinkView struct {
 	MaxUses        int                  `json:"max_uses"`
 	CreatedBy      string               `json:"created_by"`
 	Seeded         bool                 `json:"seeded,omitempty"`
-	CreatedAt      time.Time            `json:"created_at"`
+	// Sandbox: a test link from closer's "Try the agent" (also in source.sandbox); excluded from stats.
+	Sandbox   bool      `json:"sandbox"`
+	CreatedAt time.Time `json:"created_at"`
 	// URL is the shareable link; only returned to callers who may manage links (it is a bearer secret).
 	URL string `json:"url,omitempty"`
 }
@@ -651,7 +654,7 @@ func (s *service) view(l Link, cfg Settings, withURL bool) LinkView {
 		ParentLinkID: l.ParentLinkID, ContactID: l.ContactID, Cart: nonNilCart(l.Cart), Source: l.Source, ReservationRef: l.ReservationRef,
 		AmountMinor: l.AmountMinor, Currency: l.Currency, ExpiresAt: l.ExpiresAt, OpenedAt: l.OpenedAt, LastOpenedAt: l.LastOpenedAt,
 		OpenCount: l.OpenCount, SubmittedAt: l.SubmittedAt, RevokedAt: l.RevokedAt, RevokeReason: l.RevokeReason, Uses: l.Uses,
-		MaxUses: l.MaxUses, CreatedBy: l.CreatedBy, Seeded: l.Seeded, CreatedAt: l.CreatedAt}
+		MaxUses: l.MaxUses, CreatedBy: l.CreatedBy, Seeded: l.Seeded, Sandbox: l.Source.Sandbox, CreatedAt: l.CreatedAt}
 	if withURL && (v.State == StateOpen || v.State == StateSubmitted) {
 		v.URL = s.linkURL(cfg, s.sign.Token(l.ID, l.TenantID, l.ExpiresAt))
 	}
@@ -773,7 +776,8 @@ func ratio(n, d int64) *float64 {
 }
 
 // Stats computes the funnel over the last `days` Dhaka days (today included).
-func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int) (Stats, error) {
+// Stats is the link funnel of the last days. Sandbox (test) links count only with includeSandbox.
+func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int, includeSandbox bool) (Stats, error) {
 	if days <= 0 {
 		days = 30
 	}
@@ -788,21 +792,21 @@ func (s *service) Stats(ctx context.Context, tenantID uuid.UUID, days int) (Stat
 	out := Stats{From: clock.DhakaDate(from), To: clock.DhakaDate(today), Days: days}
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		if out.ByPurpose, err = s.st.funnelBy(ctx, tx, "purpose", from, to, now, nil); err != nil {
+		if out.ByPurpose, err = s.st.funnelBy(ctx, tx, "purpose", from, to, now, nil, includeSandbox); err != nil {
 			return err
 		}
-		if out.ByChannel, err = s.st.funnelBy(ctx, tx, "channel", from, to, now, funnelPurposes); err != nil {
+		if out.ByChannel, err = s.st.funnelBy(ctx, tx, "channel", from, to, now, funnelPurposes, includeSandbox); err != nil {
 			return err
 		}
-		daily, err := s.st.funnelBy(ctx, tx, "(created_at AT TIME ZONE 'Asia/Dhaka')::date::text", from, to, now, funnelPurposes)
+		daily, err := s.st.funnelBy(ctx, tx, "(created_at AT TIME ZONE 'Asia/Dhaka')::date::text", from, to, now, funnelPurposes, includeSandbox)
 		if err != nil {
 			return err
 		}
 		out.Daily = fillDays(daily, from, days)
-		if out.Submissions, err = s.st.submissionStats(ctx, tx, from, to); err != nil {
+		if out.Submissions, err = s.st.submissionStats(ctx, tx, from, to, includeSandbox); err != nil {
 			return err
 		}
-		if out.MedianMinutesToSubmit, err = s.st.medianMinutesToSubmit(ctx, tx, from, to); err != nil {
+		if out.MedianMinutesToSubmit, err = s.st.medianMinutesToSubmit(ctx, tx, from, to, includeSandbox); err != nil {
 			return err
 		}
 		out.ActiveLinks, _, err = s.st.liveCounts(ctx, tx, now)

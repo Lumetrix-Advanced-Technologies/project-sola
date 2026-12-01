@@ -33,6 +33,24 @@ type Settings struct {
 	StreamMaxMinutes       int                          `json:"stream_max_minutes"`
 }
 
+// SettingsView is GET /v1/live/settings: Settings without the Meta secrets.
+type SettingsView struct {
+	Settings
+	MetaAppSecret      string `json:"meta_app_secret,omitempty"`   // always empty (masked)
+	MetaVerifyToken    string `json:"meta_verify_token,omitempty"` // always empty (masked)
+	MetaAppSecretSet   bool   `json:"meta_app_secret_set"`
+	MetaVerifyTokenSet bool   `json:"meta_verify_token_set"`
+}
+
+func settingsViewOf(cfg Settings) SettingsView {
+	v := SettingsView{Settings: cfg, MetaAppSecretSet: cfg.MetaAppSecret != "", MetaVerifyTokenSet: cfg.MetaVerifyToken != ""}
+	v.Settings.MetaAppSecret, v.Settings.MetaVerifyToken = "", ""
+	if v.CodePattern == "" {
+		v.CodePattern = DefaultCodePattern
+	}
+	return v
+}
+
 func strP(max int, desc string) map[string]any {
 	return map[string]any{"type": "string", "maxLength": max, "description": desc}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -155,6 +156,58 @@ type evidenceOverride struct {
 	B     *int     `json:"b,omitempty"`
 	V     *int     `json:"v,omitempty"`
 	Q     *float64 `json:"q,omitempty"`
+}
+
+// validate checks what-if evidence: counts are non-negative, weighted outcomes too, and the address quality q
+// is a share in [0, 1] (fraud-scoring §4). Field names are dotted ("evidence.q") like the request.
+func (o *evidenceOverride) validate() error {
+	if o == nil {
+		return nil
+	}
+	var fes []apperr.FieldError
+	for _, f := range []struct {
+		name string
+		v    *float64
+	}{{"dnet_w", o.DnetW}, {"rnet_w", o.RnetW}} {
+		if f.v != nil && (*f.v < 0 || math.IsNaN(*f.v) || math.IsInf(*f.v, 0)) {
+			fes = append(fes, apperr.Field("evidence."+f.name, "out_of_range", "must be ≥ 0"))
+		}
+	}
+	for _, f := range []struct {
+		name string
+		v    *int
+	}{{"dc", o.Dc}, {"rc", o.Rc}, {"dl", o.Dl}, {"rl", o.Rl}, {"b", o.B}, {"v", o.V}} {
+		if f.v != nil && *f.v < 0 {
+			fes = append(fes, apperr.Field("evidence."+f.name, "out_of_range", "must be ≥ 0"))
+		}
+	}
+	if o.Q != nil && (*o.Q < 0 || *o.Q > 1 || math.IsNaN(*o.Q)) {
+		fes = append(fes, apperr.Field("evidence.q", "out_of_range", "address quality is between 0 and 1"))
+	}
+	if len(fes) > 0 {
+		return apperr.Invalid("invalid evidence", fes...)
+	}
+	return nil
+}
+
+// nestFields prefixes the field names of a validation error with parent ("low_threshold" →
+// "settings.low_threshold") so they match the request body.
+func nestFields(err error, parent string) error {
+	ae, ok := apperr.As(err)
+	if !ok || len(ae.Fields) == 0 {
+		return err
+	}
+	out := *ae
+	out.Fields = make([]apperr.FieldError, len(ae.Fields))
+	for i, f := range ae.Fields {
+		if f.Field == "" || f.Field == "$" || f.Field == parent {
+			f.Field = parent
+		} else if !strings.HasPrefix(f.Field, parent+".") {
+			f.Field = parent + "." + f.Field
+		}
+		out.Fields[i] = f
+	}
+	return &out
 }
 
 func (o *evidenceOverride) apply(in *ScoreInputs) {
@@ -518,6 +571,9 @@ func (s *service) publish(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ty
 // Assess implements contracts.Risk (scores, persists and publishes; it does
 // not drive the verification state machine, which follows sales events).
 func (s *service) Assess(ctx context.Context, tenantID uuid.UUID, in contracts.AssessInput) (contracts.Assessment, error) {
+	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil { // D-064: a killed module refuses mutating port calls
+		return contracts.Assessment{}, err
+	}
 	if in.OrderID == uuid.Nil {
 		return contracts.Assessment{}, apperr.Invalid("invalid input", apperr.Field("order_id", "required", "order_id is required"))
 	}
@@ -592,6 +648,9 @@ func (s *service) simulate(ctx context.Context, tenantID uuid.UUID, in simulateR
 	if in.AmountMinor < 0 {
 		return simulation{}, apperr.Invalid("invalid input", apperr.Field("amount_minor", "invalid", "must be ≥ 0"))
 	}
+	if err := in.Evidence.validate(); err != nil {
+		return simulation{}, err
+	}
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return simulation{}, err
@@ -609,7 +668,7 @@ func (s *service) simulate(ctx context.Context, tenantID uuid.UUID, in simulateR
 		}
 		tid := tenantID
 		if err := s.d.Settings.Validate(ctx, &tid, ModuleID, eff); err != nil {
-			return simulation{}, err
+			return simulation{}, nestFields(err, "settings")
 		}
 		b, _ := json.Marshal(eff)
 		var c2 Settings
@@ -617,7 +676,7 @@ func (s *service) simulate(ctx context.Context, tenantID uuid.UUID, in simulateR
 			return simulation{}, apperr.Invalid("invalid settings: " + err.Error())
 		}
 		if err := c2.Validate(); err != nil {
-			return simulation{}, err
+			return simulation{}, nestFields(err, "settings")
 		}
 		// What-if settings may narrow network access, never widen it: a workspace that does not
 		// share with the network must not read it through a simulation (give-to-get, §3.1/§12).

@@ -42,7 +42,7 @@ func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !cfg.AutopilotDefault || cfg.PersonaName != "Sola" || cfg.MaxAITurnsBeforeHandoff != 12 || cfg.MinConfidence != 0.45 ||
-		!reflect.DeepEqual(cfg.ReplyLanguages, []string{"bn", "en", "banglish"}) || cfg.GraphAPIVersion != "v21.0" || !cfg.ReengageOnSeasonStart {
+		!reflect.DeepEqual(cfg.ReplyLanguages, []string{"bn", "en"}) || cfg.DefaultLanguage != "bn" || cfg.GraphAPIVersion != "v21.0" || !cfg.ReengageOnSeasonStart {
 		t.Fatalf("decoded defaults: %+v", cfg)
 	}
 	// secrets are write-only
@@ -249,6 +249,11 @@ func TestReplyLanguage(t *testing.T) {
 		{"en", "", []string{"bn", "banglish"}, "banglish", "banglish"},
 		{"", "", nil, "", "banglish"},
 		{"fr", "", []string{"en"}, "", "en"},
+		// brand guidelines §10.2 (UI review 2026-12-01): Banglish → Bengali script unless banglish is allowed
+		{"banglish", "en", []string{"bn", "en"}, "bn", "bn"},
+		{"", "banglish", []string{"bn", "en"}, "bn", "bn"},
+		{"banglish", "", []string{"en"}, "en", "en"},
+		{"banglish", "", all, "bn", "banglish"},
 	}
 	for _, c := range cases {
 		if got := ReplyLanguage(c.detected, c.conv, c.allowed, c.fallback); got != c.want {

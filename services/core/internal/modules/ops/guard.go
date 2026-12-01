@@ -24,13 +24,12 @@ import (
 // (/public, /hooks) and httpx.CheckModuleFor all call ModuleChecker.Check, so
 // wiring it as RouterConfig.Guard covers every surface the spec names.
 //
-// PLATFORM GAP: app.NewHandler passes d.Platform.Tenancy as the guard and has
-// no hook to decorate it. Until Platform resolves the guard from the port
-// (one line: `if g, err := ports.Get[httpx.ModuleChecker](d.Ports); err == nil
-// { guard = g }`), ops ALSO decorates the request authenticator
-// (maintenanceAuthenticator), which enforces maintenance on every
-// authenticated /v1 request today. Unauthenticated /public traffic is only
-// covered once the platform wires Guard.
+// Wiring: app.NewHandler resolves the router guard from the
+// httpx.ModuleChecker port (app.Guard), so /v1, /public and /hooks all go
+// through Guard (fixed 2026-12-01; it used to be d.Platform.Tenancy and
+// /public kept serving during maintenance). ops ALSO decorates the request
+// authenticator (maintenanceAuthenticator, recorded with ports.Decorate) as
+// defence in depth for authenticated /v1 requests.
 
 // Guard decorates the tenancy checks with global maintenance mode.
 type Guard struct {
@@ -182,8 +181,8 @@ func isPlatformAdmin(ctx context.Context) bool {
 }
 
 // maintenanceAuthenticator decorates the request authenticator so that every
-// authenticated /v1 request honours maintenance mode even before the
-// platform wires Guard (see the package note above).
+// authenticated /v1 request honours maintenance mode even if a router is
+// built without Guard (see the package note above).
 type maintenanceAuthenticator struct {
 	inner httpx.Authenticator
 	guard *Guard

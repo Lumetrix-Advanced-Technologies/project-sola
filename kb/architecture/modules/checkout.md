@@ -320,16 +320,36 @@ Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
 | Token format is a fixed 53-byte binary layout, not the JSON payload sketched in D-056 / security §4.3 (that payload would expose `tid` and `ref` in clear, against the "no order or tenant ids in clear" requirement) | Documentation drift; behaviour is stricter than the sketch | architecture (update D-056) | decision recorded in the 2026-11-20 report |
 | Link purposes are the contract constants (`checkout`, `live_checkout`, `advance_fee`, `order_status`) in the API and the port; events use the catalog enum in `purpose` and the constant in `link_purpose` (fixed 2026-11-21; pulse had been dropping every event) | Catalog §3.7 should list `link_purpose` and the additive `order_status` value | architecture (catalog update) | 2026-11-21 report |
 | A draft-order link cannot change the customer's name, phone, payment method or note: `contracts.Orders` only offers `UpdateShippingAddress`. A phoneless draft is refused (`order_phone_missing`); a different phone typed on the page is used for the crm contact and the replay key but the order keeps the draft's phone. The page offers no payment choice for a draft (since 2026-11-27) and the record carries the draft's method | Shield calls the phone staff typed | sales (`Orders.UpdateCustomer`) | platform request, 2026-11-21 report |
-| Link tokens appear in the platform access log `path`, in problem+json `instance` and in `platform.idempotency_keys.path` | Bearer secrets in logs (security §8: "secrets never logged") | platform (httpx) | platform request, 2026-11-21 report |
+| ~~Link tokens appear in the platform access log `path`, in problem+json `instance` and in `platform.idempotency_keys.path`~~ **Resolved 2026-12-01** (httpx `RedactPath`) | Bearer secrets in logs (security §8: "secrets never logged") | platform (httpx) | platform request, 2026-11-21 report |
 | shield's `linkJTI` parses a D-056 JSON token and always gets nil from checkout's D-112 token | `shield.advance_payments.link_jti` stays empty; use `Links.ResolveLink(token).ID` | shield | 2026-11-21 report |
 | `checkout.link.*` and `checkout.submission.received` for a contact that crm later merges keep the old `contact_id` (checkout is not a `crm.contact.merged` consumer) | Prefill for an old link falls back to nothing if crm stops resolving the merged id | checkout | open |
-| In-process port calls ignore kill switches (D-064 open) | A killed checkout can still issue links to closer / live | platform | D-064 |
+| ~~In-process port calls ignore kill switches (D-064 open)~~ **Resolved 2026-12-01**: mutating `Links` calls refuse with `module_killed` | A killed checkout can still issue links to closer / live | platform | D-064 |
 | `payment_methods` bkash / nagad rely on shield to require and collect the advance fee; with shield absent the order is simply created with that method | Customer is not asked to pay | shield | — |
 | A used checkout token also serves the order status (items, totals, tracking, district) and, while it lives, the status token, so anyone holding the forwarded link can see them; D-115's "anyone else … learns nothing" holds for submit only | Same sensitivity as the status link itself; no PII; a tracking id can be looked up at the courier | checkout | accepted (design), noted in the 2026-11-21 review |
-| Choosing bKash / Nagad for the order makes sales store `prepaid` (its `derivePaymentMethod`), but nothing collects a full prepayment: shield only collects an advance fee when it decides one | A "pay by bKash" customer is not asked to pay unless shield asks for an advance | sales / shield (who collects a prepaid order) | 2026-11-27 report |
+| ~~Choosing bKash / Nagad for the order makes sales store `prepaid`, but nothing collects a full prepayment~~ **Resolved 2026-12-01**: shield `collect_prepayment` requests the full due amount (the stored method stays sales' `prepaid`) | A "pay by bKash" customer is not asked to pay unless shield asks for an advance | sales / shield (who collects a prepaid order) | 2026-11-27 report |
 | The advance-fee page's `methods` is the fixed wallet set (bkash, nagad); the tenant's actual wallets are shield's `wallet_providers_offered` | The page may list a wallet shield does not offer; shield's page refuses it | shield (expose the offered wallets through a port, or the page asks shield) | 2026-11-27 report |
 | `live.lock.created → checkout__link_for_lock` (catalog §3.10 / §4) is not consumed: live issues the link synchronously through `Links.IssueOrderLink` (one link per reservation, so a consumer would only re-find it) | Catalog drift | architecture (catalog update) | 2026-11-27 report |
 | District list is duplicated in Go and `apps/checkout` | Drift risk | checkout app | `TestDistricts` asserts the Go list; the page should prefer the API's `districts` |
+
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **Quote prices contact-bound vouchers.** `POST …/quote` passes the link's `contact_id` to `Orders.QuoteOrder`
+  (submit already did), so a play voucher bound to the link's customer no longer fails `voucher_not_for_this_customer`.
+- **Unknown district.** While no district is chosen (`delivery_known: false`) the quote's `delivery_minor` is 0 and
+  `total_minor` / `due_minor` exclude delivery (sales would otherwise price the outside-Dhaka rate).
+- **Lapsed advance request.** The status endpoint answers `next_action.type = "advance_expired"` (nothing to pay;
+  shield's `advance_fee_expired_action` hands the order to the shop) when every advance-fee link of the order has
+  lapsed; `pay_advance` without `payment_url` now only means the link is still being issued.
+- **Sandbox links.** `contracts.LinkInput.Sandbox` (closer's "Try the agent") is stored in `source.sandbox`, exposed
+  as `sandbox` on the link, filterable (`GET /links?sandbox=true|false`), carried on every `checkout.link.*` /
+  `checkout.submission.received` event, and excluded from `GET /stats` unless `include_sandbox=true`.
+- **Voucher problem codes** are sales' (`voucher_not_found`, `voucher_expired`, `voucher_already_redeemed`,
+  `voucher_min_order_not_met`, `voucher_not_for_this_customer`, 503 `vouchers_unavailable`) plus checkout's
+  `vouchers_disabled` / `voucher_not_applicable`; the SDK's `CheckoutProblemCode` lists them.
+- Rows resolved below: link tokens in logs (httpx `RedactPath` replaces token segments with `{token}` in the access
+  log, problem `instance` and `platform.idempotency_keys.path`); in-process port kill switches (D-064: issue/revoke
+  refuse with `module_killed` while checkout is killed; `ResolveLink` keeps working); bKash / Nagad orders (shield
+  `collect_prepayment` now asks for the full amount).
 
 ## 13. Change history
 
@@ -377,3 +397,4 @@ Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
 | R19 | medium | Submit / quote budgets were per link only (security §9 says "link jti + IP"): whoever else held a forwarded link could burn its hourly budget with garbage submits and lock the customer out of their own checkout (429 on a valid submit); this document claimed "honest customers are unaffected" | budget key = tenant, link, kind and client IP | `TestReview3RateLimitIsPerLinkAndClient` |
 | R20 | low | A draft-order link offered the cod / bKash / Nagad picker although confirming a draft cannot change its payment method: the choice was silently dropped, a COD-only store refused a submit over a choice that did not apply, and the submission (dispute record) and `checkout.submission.received` recorded a method the order does not have | no `payment` block for draft links; `payment_method` ignored on quote / submit; record and events carry the order's method | `TestReview3DraftLinkPaymentIsTheDrafts` |
 | R21 | low | The sweep purged in the same run that stamped expiries without requiring the stamp: with more than one batch (500) of expiries due (worker down, bulk import), links beyond the batch were deleted without their `checkout.link.expired` (R9 had fixed only the manual purge) | purge deletes only stamped expiries; the manual purge's dry run still counts what its real run deletes | `TestReview3SweepNeverPurgesAnUnannouncedExpiry`, `TestActions` |
+| 2026-12-01 | UI review: quote contact, unknown-district totals, `advance_expired`, sandbox links, token redaction, D-064 | §12.1 |

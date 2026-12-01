@@ -1611,3 +1611,86 @@ func TestRejectedSubmissionKeepsOrderTxClean(t *testing.T) {
 		t.Errorf("after the retry = %+v / %d submissions", d.LinkView, len(d.Submissions))
 	}
 }
+
+// Regressions from the UI review (2026-12-01): the quote prices contact-bound vouchers with the link's
+// contact, an unknown district leaves delivery out of the quote totals, and a lapsed advance-fee request
+// reports advance_expired instead of pay_advance without a payment link.
+func TestUIReviewCheckoutRegressions(t *testing.T) {
+	h := setup(t)
+	contact := uuid.New()
+	in := h.cart(cl(h.saree, 1))
+	in.ContactID = &contact
+	_, token := h.issue(t, in)
+	q := mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+token+"/quote", map[string]any{"payment_method": "cod"}), 200)
+	h.ord.mu.Lock()
+	last := h.ord.quoted[len(h.ord.quoted)-1]
+	h.ord.mu.Unlock()
+	if last.In.ContactID == nil || *last.In.ContactID != contact {
+		t.Fatalf("quote contact = %v, want the link's %s", last.In.ContactID, contact)
+	}
+	if q.DeliveryKnown || q.Totals.DeliveryMinor != 0 || q.Totals.TotalMinor != q.Totals.ItemsMinor-q.Totals.DiscountMinor || q.Totals.DueMinor != q.Totals.TotalMinor {
+		t.Fatalf("no-district quote totals = %+v", q.Totals)
+	}
+	q = mustJSON[checkout.PublicQuote](t, h.pub(t, "POST", "/links/"+token+"/quote", map[string]any{"address": map[string]any{"district": "Sylhet"}}), 200)
+	if !q.DeliveryKnown || q.Totals.DeliveryMinor != 13000 {
+		t.Fatalf("district quote = %+v", q.Totals)
+	}
+
+	// advance request lapsed: nothing to pay, the shop takes over
+	res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+token+"/submit", goodSubmit()), 201)
+	var oid uuid.UUID
+	for id := range h.ord.orders {
+		oid = id
+	}
+	h.ord.setStatus(oid, contracts.StatusAdvanceRequired)
+	get := func() checkout.PublicStatus {
+		return mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+	}
+	if st := get(); st.NextAction.Type != "pay_advance" || st.NextAction.PaymentURL != "" {
+		t.Fatalf("before the request is issued: %+v", st.NextAction)
+	}
+	fee := money.BDT(7000)
+	h.issue(t, contracts.LinkInput{Purpose: contracts.LinkAdvanceFee, OrderID: &oid, Amount: &fee, Channel: contracts.ChannelMessenger, TTL: time.Hour})
+	if st := get(); st.NextAction.Type != "pay_advance" || st.NextAction.PaymentURL == "" {
+		t.Fatalf("live request: %+v", st.NextAction)
+	}
+	h.env.Clock.Advance(2 * time.Hour)
+	if st := get(); st.NextAction.Type != checkout.NextAdvanceExpired || st.NextAction.PaymentURL != "" {
+		t.Fatalf("lapsed request: %+v", st.NextAction)
+	}
+}
+
+// Regression (UI review 2026-12-01): links issued from closer's "Try the agent" sandbox are flagged and kept
+// out of the funnel unless include_sandbox=true.
+func TestSandboxLinksAreFlaggedAndLeftOutOfStats(t *testing.T) {
+	h := setup(t)
+	h.issue(t, h.cart(cl(h.hoodie, 1)))
+	in := h.cart(cl(h.hoodie, 1))
+	in.ConversationID, in.Sandbox = "sandbox-conv", true
+	_, tok := h.issue(t, in)
+	h.pub(t, "GET", "/links/"+tok, nil)
+	st := mustJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7", nil), 200)
+	if st.Funnel.Issued != 1 || st.Funnel.Opened != 0 {
+		t.Fatalf("default stats count the sandbox link: %+v", st.Funnel)
+	}
+	st = mustJSON[checkout.Stats](t, h.api(t, "viewer", "GET", "/stats?days=7&include_sandbox=true", nil), 200)
+	if st.Funnel.Issued != 2 || st.Funnel.Opened != 1 {
+		t.Fatalf("include_sandbox stats: %+v", st.Funnel)
+	}
+	d := h.detail(t, h.linkID(t, tok))
+	if !d.Sandbox || !d.Source.Sandbox {
+		t.Fatalf("sandbox link view: %+v", d.LinkView)
+	}
+	page := mustJSON[struct {
+		Data []checkout.LinkView `json:"data"`
+	}](t, h.api(t, "owner", "GET", "/links?sandbox=true", nil), 200)
+	if len(page.Data) != 1 || !page.Data[0].Sandbox {
+		t.Fatalf("sandbox filter: %+v", page.Data)
+	}
+	h.env.Drain(t)
+	for _, ev := range h.events(t, "checkout.link.issued") {
+		if ev.Data["conversation_id"] == "sandbox-conv" && ev.Data["sandbox"] != true {
+			t.Fatalf("issued event without sandbox flag: %+v", ev.Data)
+		}
+	}
+}

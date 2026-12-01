@@ -1,34 +1,58 @@
-import { useEffect, useMemo, useState } from 'react'
-import { CheckoutPage, Frame } from './CheckoutPage'
-import { fixtureOrder } from './fixture'
-import { COPY, initialLang, rememberLang, type Lang } from './i18n'
-import { matchOrderToken } from './route'
+import { lazy, Suspense } from 'react'
+import { Skeleton } from '@sola/ui'
+import { CheckoutRoute } from './checkout/CheckoutRoute'
+import { Shell } from './components/Shell'
+import { NoLink, PageSkeleton } from './components/States'
+import { useDocTitle } from './lib/hooks'
+import { useLang } from './lib/lang'
+import { parseRoute, usePathname } from './lib/route'
+
+// try (model-viewer + three.js) and play are separate chunks: a checkout visit never downloads them.
+const TryRoute = lazy(() => import('./try/TryRoute'))
+const PlayRoute = lazy(() => import('./play/PlayRoute'))
 
 export function App() {
-  const [lang, setLang] = useState<Lang>(initialLang)
-  const token = matchOrderToken(window.location.pathname)
-  const order = useMemo(() => (token ? fixtureOrder(token) : null), [token])
+  const [lang, setLang] = useLang()
+  const route = parseRoute(usePathname())
 
-  useEffect(() => {
-    document.documentElement.lang = lang
-    document.title = order ? `${order.merchant.name} – ${COPY[lang].title}` : 'sola'
-  }, [lang, order])
-
-  const onLang = (l: Lang) => {
-    setLang(l)
-    rememberLang(l)
-  }
-
-  if (!order) {
-    const t = COPY[lang]
+  if (route.name === 'order') {
     return (
-      <Frame order={null} lang={lang} onLang={onLang}>
-        <section className="py-20 text-center">
-          <h1 className="font-display text-xl font-semibold text-fg">{t.badLinkTitle}</h1>
-          <p className="mx-auto mt-2 max-w-[34ch] text-fg-muted">{t.badLinkText}</p>
-        </section>
-      </Frame>
+      <Suspense
+        fallback={
+          <Shell merchant={null} lang={lang} onLang={setLang}>
+            <PageSkeleton lang={lang} />
+          </Shell>
+        }
+      >
+        <CheckoutRoute token={route.token} lang={lang} onLang={setLang} />
+      </Suspense>
     )
   }
-  return <CheckoutPage order={order} lang={lang} onLang={onLang} />
+  if (route.name === 'try' || route.name === 'play') {
+    // The route chunk brings its own skeleton; until it arrives, a neutral one (title and a large block).
+    const fallback = (
+      <Shell merchant={null} lang={lang} onLang={setLang}>
+        <div className="flex min-h-[70svh] flex-col items-center gap-3 pt-2" aria-busy="true">
+          <Skeleton className="h-7 w-2/3" />
+          <Skeleton className="h-4 w-1/2" />
+          <Skeleton className="mt-6 aspect-square w-full max-w-[340px] rounded-2xl" />
+        </div>
+      </Shell>
+    )
+    return (
+      <Suspense fallback={fallback}>
+        {route.name === 'try' ? <TryRoute token={route.token} lang={lang} onLang={setLang} /> : <PlayRoute token={route.token} lang={lang} onLang={setLang} />}
+      </Suspense>
+    )
+  }
+  return <Nowhere lang={lang} onLang={setLang} />
+}
+
+function Nowhere({ lang, onLang }: { lang: 'en' | 'bn'; onLang: (l: 'en' | 'bn') => void }) {
+  useDocTitle('sola')
+  return (
+    <Shell merchant={null} lang={lang} onLang={onLang}>
+      <NoLink lang={lang} />
+    </Shell>
+  )
 }

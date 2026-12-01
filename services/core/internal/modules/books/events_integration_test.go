@@ -317,3 +317,61 @@ func TestBadEventsAreRejectedNotRetried(t *testing.T) {
 		t.Fatalf("%d entries from bad events", n)
 	}
 }
+
+// Regression (E2E suite): the order's COGS entry carries source_id = the order whichever event posts it first —
+// stock.move.completed (outgoing, with order_id) or the order's own dispatch handler share the key, so
+// GET /v1/books/entries?source_id=<order> must find the COGS in both orders of arrival.
+func TestStockMoveCOGSUsesTheOrderAsSource(t *testing.T) {
+	e := newTestEnv(t)
+	order, op := uuid.New(), uuid.New()
+	day := time.Date(2026, 11, 12, 6, 0, 0, 0, time.UTC)
+	e.publish(t, EvStockMoveDone, day, map[string]any{"operation_id": op, "kind": "outgoing", "ref": "order:" + order.String(),
+		"order_id": order, "currency": "BDT", "total_cost_minor": 104000,
+		"lines": []map[string]any{{"product_id": uuid.New(), "qty": "2", "unit_cost_minor": 52000}}})
+	e.drain(t)
+	if n := e.count(t, `SELECT count(*) FROM books.journal_entries WHERE source_ref = $1 AND source_id = $2 AND source_type = 'cogs'`,
+		refCOGS(order), order); n != 1 {
+		t.Fatalf("COGS posted from the stock move: %d entries with source_id = order, want 1", n)
+	}
+	// the later dispatch event shares the key: no second COGS entry
+	e.publish(t, EvOrderDispatched, day, orderEvent(order, uuid.New(), "SO-77", map[string]any{"dispatched_at": day}))
+	e.drain(t)
+	if n := e.count(t, `SELECT count(*) FROM books.journal_entries WHERE source_ref = $1`, refCOGS(order)); n != 1 {
+		t.Fatalf("COGS entries after dispatch = %d, want 1", n)
+	}
+	// a courier return books the goods back under the order too
+	e.publish(t, EvStockMoveDone, day, map[string]any{"operation_id": uuid.New(), "kind": "return", "ref": "order:" + order.String(),
+		"order_id": order, "currency": "BDT", "total_cost_minor": 104000,
+		"lines": []map[string]any{{"product_id": uuid.New(), "qty": "2", "unit_cost_minor": 52000}}})
+	e.drain(t)
+	if n := e.count(t, `SELECT count(*) FROM books.journal_entries WHERE source_ref = $1 AND source_id = $2`, refCOGSReturn(order), order); n != 1 {
+		t.Fatalf("goods-returned entry with source_id = order: %d, want 1", n)
+	}
+	e.assertBooksSound(t)
+}
+
+// Regression (E2E suite): when shield.parcel.returned arrives before sales.order.refused, the RTO entry is labelled
+// with the order number (from the order's invoice), not "parcel <uuid prefix>".
+func TestParcelReturnedFirstLabelsTheReturnFeeWithTheOrder(t *testing.T) {
+	e := newTestEnv(t)
+	day := time.Date(2026, 11, 10, 6, 0, 0, 0, time.UTC)
+	order, contact := uuid.New(), uuid.New()
+	e.publish(t, EvOrderDispatched, day, orderEvent(order, contact, "SO-77", nil))
+	e.drain(t)
+	e.publish(t, EvParcelReturned, day.Add(48*time.Hour), map[string]any{"parcel_id": uuid.New(), "order_id": order, "courier": "steadfast",
+		"tracking_id": "SF-TRK-77", "return_fee_minor": 6000, "currency": "BDT", "reason": "refused"})
+	e.drain(t)
+	if n := e.count(t, `SELECT count(*) FROM books.journal_entries WHERE source_ref = $1 AND ref = 'SO-77' AND memo LIKE '%SO-77%'`,
+		refReturnFee(order)); n != 1 {
+		t.Fatalf("return-fee entry not labelled with the order number (%d)", n)
+	}
+	// without an invoice (no dispatch seen yet) the courier's tracking id is the label
+	other := uuid.New()
+	e.publish(t, EvParcelReturned, day.Add(48*time.Hour), map[string]any{"parcel_id": uuid.New(), "order_id": other, "courier": "pathao",
+		"tracking_id": "PT-TRK-9", "return_fee_minor": 5000, "currency": "BDT", "reason": "refused"})
+	e.drain(t)
+	if n := e.count(t, `SELECT count(*) FROM books.journal_entries WHERE source_ref = $1 AND ref = 'pathao PT-TRK-9'`, refReturnFee(other)); n != 1 {
+		t.Fatalf("return-fee entry not labelled with the tracking id (%d)", n)
+	}
+	e.assertBooksSound(t)
+}

@@ -70,6 +70,9 @@ func (p ordersPort) CreateOrder(ctx context.Context, tenantID uuid.UUID, in cont
 
 func (p ordersPort) CreateOrderWith(ctx context.Context, tenantID uuid.UUID, in contracts.CreateOrderInput,
 	opts contracts.CreateOrderOptions) (contracts.OrderSnapshot, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil { // D-064: a killed module refuses mutating port calls
+		return contracts.OrderSnapshot{}, err
+	}
 	ci, err := fromContract(in, opts)
 	if err != nil {
 		return contracts.OrderSnapshot{}, err
@@ -133,6 +136,9 @@ func (p ordersPort) ListOrdersByContact(ctx context.Context, tenantID, contactID
 }
 
 func (p ordersPort) Transition(ctx context.Context, tenantID, orderID uuid.UUID, to contracts.OrderStatus, reason string) (contracts.OrderSnapshot, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return contracts.OrderSnapshot{}, err
+	}
 	o, err := p.s.transition(ctx, tenantID, orderID, to, reason, transitionOpts{})
 	if err != nil {
 		return contracts.OrderSnapshot{}, err
@@ -141,12 +147,18 @@ func (p ordersPort) Transition(ctx context.Context, tenantID, orderID uuid.UUID,
 }
 
 func (p ordersPort) AttachTracking(ctx context.Context, tenantID, orderID uuid.UUID, courier, trackingID string) error {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return err
+	}
 	_, err := p.s.attachTracking(ctx, tenantID, orderID, courier, trackingID)
 	return err
 }
 
 func (p ordersPort) UpdateShippingAddress(ctx context.Context, tenantID, orderID uuid.UUID, addr contracts.Address,
 	reason string) (contracts.OrderSnapshot, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return contracts.OrderSnapshot{}, err
+	}
 	o, err := p.s.update(ctx, tenantID, orderID, orderPatch{ShippingAddress: &addr, Reason: reason})
 	if err != nil {
 		return contracts.OrderSnapshot{}, err

@@ -384,8 +384,110 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0327](#bug-0327) | 2026-11-29 | stock | S4 | Row actions share one screen-reader name; reorder thresholds unclear | Fixed |
 | [BUG-0328](#bug-0328) | 2026-11-29 | stock | S4 | 404 detail pages offer a useless Retry | Fixed |
 | [BUG-0329](#bug-0329) | 2026-11-29 | stock | S4 | SKU wraps in the products list | Fixed |
+| [BUG-0330](#bug-0330) | 2026-12-01 | pulse (console) | S2 | pulse routes lazy-loaded Channels and Orders pages that did not exist | Fixed |
+| [BUG-0331](#bug-0331) | 2026-12-01 | pulse (console) | S3 | Drawer content had no padding (campaign drawer) | Fixed |
+| [BUG-0332](#bug-0332) | 2026-12-01 | pulse (console) | S3 | Profit KPI tiles truncated their values at 1440 px | Fixed |
+| [BUG-0333](#bug-0333) | 2026-12-01 | pulse (console) | S4 | Pluralisation and misleading 0% in the channels summary on Profit | Fixed |
+| [BUG-0334](#bug-0334) | 2026-12-01 | pulse (console) | S4 | Negative zero percentages ('-0%') | Fixed |
+| [BUG-0335](#bug-0335) | 2026-12-01 | pulse (console) | S3 | Order economics counted in-flight orders as losses | Fixed |
+| [BUG-0336](#bug-0336) | 2026-12-01 | try (console) | S3 | Try product list grid misplaced its cells at md+ | Fixed |
+| [BUG-0337](#bug-0337) | 2026-12-01 | try (console) | S3 | Product picker search not focused inside dialogs | Fixed |
+| [BUG-0338](#bug-0338) | 2026-12-01 | try (console) | S4 | Spinner rendered huge in the 3D preview | Fixed |
+| [BUG-0339](#bug-0339) | 2026-12-01 | pulse (console) | S4 | Refused segment indistinguishable from delivered (magenta vs red) | Fixed |
+| [BUG-0340](#bug-0340) | 2026-12-01 | console home | S4 | Home product dots and bars under 3:1 in dark mode | Fixed |
+| [BUG-0341](#bug-0341) | 2026-12-01 | sdk/identity | S1 | Console login form cannot sign in (SDK identity path mismatch) | Open |
+| [BUG-0342](#bug-0342) | 2026-12-01 | console shell | S4 | Console shell header overflows at 375 px | Open |
+| [BUG-0343](#bug-0343) | 2026-12-01 | live | S2 | SSE live stream dies every 60 s; behind the dev proxy the control room freezes silently | Fixed |
+| [BUG-0344](#bug-0344) | 2026-12-01 | live | S3 | Ending a session left one released hold showing as locked | Fixed |
+| [BUG-0345](#bug-0345) | 2026-12-01 | live | S3 | Switching the on-screen product did not show until a stream event arrived | Fixed |
+| [BUG-0346](#bug-0346) | 2026-12-01 | live | S4 | 'N in the last minute' stayed 0 while comments poured in | Fixed |
+| [BUG-0347](#bug-0347) | 2026-12-01 | live | S4 | 'live-arrive' arrival highlight class had no CSS | Fixed |
+| [BUG-0348](#bug-0348) | 2026-12-01 | live | S4 | Product search icon hidden on focus | Fixed |
+| [BUG-0349](#bug-0349) | 2026-12-01 | live | S4 | Accessibility: unlabeled manual 'Hold' buttons and on-screen radios | Fixed |
+| [BUG-0350](#bug-0350) | 2026-12-01 | live | S4 | Simulator cramped in the 3-column room; Bengali sample chips at 13 px | Fixed |
+| [BUG-0351](#bug-0351) | 2026-12-01 | live | S4 | React Router warning: both ErrorBoundary and errorElement on the route | Fixed |
+| [BUG-0352](#bug-0352) | 2026-12-01 | live | S4 | Ended sessions showed stock skeletons forever | Fixed |
+| [BUG-0353](#bug-0353) | 2026-12-01 | play | S3 | Play detail and editor crushed at common laptop widths | Fixed |
+| [BUG-0354](#bug-0354) | 2026-12-01 | play | S4 | Header actions overflowed at 375 px | Fixed |
+| [BUG-0355](#bug-0355) | 2026-12-01 | play | S3 | Voucher code search put the bearer code in the page URL | Fixed |
+| [BUG-0356](#bug-0356) | 2026-12-01 | play | S4 | Play drawer content unpadded; Bengali customer names under 14 px; rates of 0% with no data; cost per play in paisa | Fixed |
+| [BUG-0357](#bug-0357) | 2026-12-01 | identity (SDK) / console | S1 | Console sign-in fails: identity SDK and API disagree | Open |
+| [BUG-0358](#bug-0358) | 2026-12-01 | console shell / @sola/ui AppShell | S4 | Console topbar overflows at 375 px | Open |
+| [BUG-0359](#bug-0359) | 2026-12-01 | apps/checkout | S2 | Every 3D model rendered untextured under the production CSP | Fixed |
+| [BUG-0360](#bug-0360) | 2026-12-01 | apps/checkout | S2 | Checkout route JS over budget (116.8 KB gz) | Fixed |
+| [BUG-0361](#bug-0361) | 2026-12-01 | apps/checkout | S3 | Keystrokes typed after opening the voucher field landed in the address box | Fixed |
+| [BUG-0362](#bug-0362) | 2026-12-01 | apps/checkout | S3 | pay_advance button dead-ended with 400 when the page was not on the public origin | Fixed |
+| [BUG-0363](#bug-0363) | 2026-12-01 | apps/checkout | S3 | Template (variant_required) lines showed 'Out of stock' and ignored the chosen variant's price | Fixed |
+| [BUG-0364](#bug-0364) | 2026-12-01 | apps/checkout | S3 | Total included a delivery charge while delivery read 'Choose a district' | Fixed |
+| [BUG-0365](#bug-0365) | 2026-12-01 | apps/checkout | S3 | Voucher refusals for real codes showed a generic message | Fixed |
+| [BUG-0366](#bug-0366) | 2026-12-01 | apps/checkout | S3 | Status page showed the raw 'prepaid' and no balance for an unpaid prepaid order | Fixed |
+| [BUG-0367](#bug-0367) | 2026-12-01 | apps/checkout | S3 | pay_advance without payment_url left the shopper with no guidance | Fixed |
+| [BUG-0368](#bug-0368) | 2026-12-01 | apps/checkout (root cause in packages/ui) | S3 | Product accent overrides never reached bg-product | Fixed |
+| [BUG-0369](#bug-0369) | 2026-12-01 | apps/checkout | S4 | Line row cramped in Bengali; attributes repeated the size already in the name | Fixed |
+| [BUG-0370](#bug-0370) | 2026-12-01 | apps/checkout | S4 | Voucher code broke mid-code in Bengali; the scratch drag selected text; result focus was lost | Fixed |
+| [BUG-0371](#bug-0371) | 2026-12-01 | apps/checkout | S4 | Smaller UI polish defects found in the walkthrough | Fixed |
+| [BUG-0372](#bug-0372) | 2026-12-01 | checkout (backend) | S2 | Quote never applies contact-bound vouchers (play vouchers always refused on quote) | Open |
+| [BUG-0373](#bug-0373) | 2026-12-01 | packages/ui | S4 | Dark-mode wordmark and light-mode focus colour miss brand contrast rules | Open |
+| [BUG-0374](#bug-0374) | 2026-12-01 | platform (settings, flags, tenancy, db) - surfaced via checkout/sales | S1 | Concurrent checkouts deadlock the DB pool (settings/flags/kill-switch reads opened a second connection inside the business transaction) | Fixed |
+| [BUG-0375](#bug-0375) | 2026-12-01 | platform (events relay, jobs queue, app wiring) | S2 | Kill switches did not pause the killed module's own event consumers and jobs | Fixed |
+| [BUG-0376](#bug-0376) | 2026-12-01 | platform/httpx (idempotency) | S3 | Idempotent replay drops the caching/privacy headers of public responses | Fixed |
+| [BUG-0377](#bug-0377) | 2026-12-01 | closer | S3 | Closer agent says an invalid phone number was 'noted' and moves on while still waiting for the phone | Fixed |
+| [BUG-0378](#bug-0378) | 2026-12-01 | closer | S4 | Agent reply messages returned with updated_at 0001-01-01T00:00:00Z | Fixed |
+| [BUG-0379](#bug-0379) | 2026-12-01 | books | S4 | Order COGS entry's source_id depends on event arrival order | Fixed |
+| [BUG-0380](#bug-0380) | 2026-12-01 | books | S4 | RTO return-fee entry labelled with a parcel uuid prefix instead of the order | Fixed |
+| [BUG-0381](#bug-0381) | 2026-12-01 | sdk/identity | S2 | SDK identity used nonexistent routes and wrong shapes | Fixed |
+| [BUG-0382](#bug-0382) | 2026-12-01 | identity | S4 | Workspace members exposed user_id but no id; logout route missing | Fixed |
+| [BUG-0383](#bug-0383) | 2026-12-01 | platform/ports, ops | S4 | Port provider recorded as "replace" | Fixed |
+| [BUG-0384](#bug-0384) | 2026-12-01 | platform/app, ops | S3 | Maintenance guard not wired into the router | Fixed |
+| [BUG-0385](#bug-0385) | 2026-12-01 | platform (module, events, jobs) + stock/books/sales/crm/shield/checkout/closer | S3 | Killed modules still accepted in-process port writes (D-064) | Fixed |
+| [BUG-0386](#bug-0386) | 2026-12-01 | live | S2 | Live SSE stream cut after 60 s | Fixed |
+| [BUG-0387](#bug-0387) | 2026-12-01 | live | S3 | Stream could end before the end-of-session releases | Fixed |
+| [BUG-0388](#bug-0388) | 2026-12-01 | live | S4 | Frozen session stats stale after release_locked | Fixed |
+| [BUG-0389](#bug-0389) | 2026-12-01 | live | S4 | Session list featured always []; ended-session stream snapshot effective TTL 0 | Fixed |
+| [BUG-0390](#bug-0390) | 2026-12-01 | live | S4 | Simulated comments created untagged crm contacts; 'hey 65' read as code HEY65 | Fixed |
+| [BUG-0391](#bug-0391) | 2026-12-01 | checkout | S2 | Checkout quote ignored the link's contact (contact-bound vouchers failed) | Fixed |
+| [BUG-0392](#bug-0392) | 2026-12-01 | checkout | S3 | Status said pay_advance with no payment URL after the advance request expired | Fixed |
+| [BUG-0393](#bug-0393) | 2026-12-01 | shield (with sales/checkout) | S2 | bKash/Nagad orders shipped with no payment step | Fixed |
+| [BUG-0394](#bug-0394) | 2026-12-01 | checkout | S4 | Quote with no district priced the outside-Dhaka delivery | Fixed |
+| [BUG-0395](#bug-0395) | 2026-12-01 | sdk/checkout, play docs | S4 | Voucher problem codes differed between sales and the SDK/KB | Fixed |
+| [BUG-0396](#bug-0396) | 2026-12-01 | checkout, closer, pulse | S3 | Sandbox checkout links counted in the funnel | Fixed |
+| [BUG-0397](#bug-0397) | 2026-12-01 | closer | S4 | Audience preview required closer.broadcast.manage | Fixed |
+| [BUG-0398](#bug-0398) | 2026-12-01 | crm, closer | S3 | Segment broadcast audiences returned segment_unavailable | Fixed |
+| [BUG-0399](#bug-0399) | 2026-12-01 | closer | S4 | Broadcast created_by lacked the person's name | Fixed |
+| [BUG-0400](#bug-0400) | 2026-12-01 | closer | S3 | Banglish answered in Latin script, against the brand guideline | Fixed |
+| [BUG-0401](#bug-0401) | 2026-12-01 | brain, closer | S3 | Checkout-link turn asked for an in-chat confirmation and stated no total | Fixed |
+| [BUG-0402](#bug-0402) | 2026-12-01 | closer | S4 | Sandbox wrote the test phone into crm by phone | Fixed |
+| [BUG-0403](#bug-0403) | 2026-12-01 | closer | S4 | Terse broadcast validation message | Fixed |
+| [BUG-0404](#bug-0404) | 2026-12-01 | sales, shield | S3 | Cancelled courier booking left its tracking id on the order | In progress |
+| [BUG-0405](#bug-0405) | 2026-12-01 | shield | S4 | Shield simulate didn't validate evidence; settings errors had no path prefix | Fixed |
+| [BUG-0406](#bug-0406) | 2026-12-01 | shield (seed) | S4 | Seeded voice calls came after the advance they triggered; scripts were English placeholders | Fixed |
+| [BUG-0407](#bug-0407) | 2026-12-01 | shield | S4 | Order history reason showed the internal basis code; assessments with no reasons | Fixed |
+| [BUG-0408](#bug-0408) | 2026-12-01 | sales | S2 | Seeded orders never announced later live status changes (crm order status stale) | Fixed |
+| [BUG-0409](#bug-0409) | 2026-12-01 | crm | S3 | crm ignored sales returns | Fixed |
+| [BUG-0410](#bug-0410) | 2026-12-01 | crm | S4 | crm timeline titles used internal words | Fixed |
+| [BUG-0411](#bug-0411) | 2026-12-01 | books (seed) | S4 | Books demo seed insolvent; supplier purchases booked as miscellaneous expense | Fixed |
+| [BUG-0412](#bug-0412) | 2026-12-01 | books | S4 | Payment memos used raw codes | Fixed |
+| [BUG-0413](#bug-0413) | 2026-12-01 | stock | S4 | Quote valid_until pointed at store-wide events for hidden products | Fixed |
+| [BUG-0414](#bug-0414) | 2026-12-01 | stock (seed) | S4 | Seeded product images pointed at unserved /demo/stock/*.jpg | Fixed |
+| [BUG-0415](#bug-0415) | 2026-12-01 | stock | S4 | No low-stock endpoint; threshold unreadable by tenants | Fixed |
+| [BUG-0416](#bug-0416) | 2026-12-01 | pulse | S3 | Pulse accepted a zero stock cost as final | Fixed |
+| [BUG-0417](#bug-0417) | 2026-12-01 | pulse | S4 | Channels didn't report unallocated ad spend | Fixed |
+| [BUG-0418](#bug-0418) | 2026-12-01 | try | S4 | Share-link reuse visible only through the HTTP status | Fixed |
+| [BUG-0419](#bug-0419) | 2026-12-01 | shield | S4 | No exact count for the manual-review queue | Fixed |
+| [BUG-0420](#bug-0420) | 2026-12-01 | platform/httpx | S3 | Link tokens in logs, error responses and idempotency rows | Fixed |
+| [BUG-0421](#bug-0421) | 2026-12-01 | platform/rbac | S4 | Sales role couldn't manage try links | Fixed |
+| [BUG-0422](#bug-0422) | 2026-12-01 | identity | S3 | identity.user.created event carries email and name (PII in an event payload) | Open |
+| [BUG-0423](#bug-0423) | 2026-12-01 | books / crm / identity / sales | S4 | Dead subscriptions: books__seed_chart_of_accounts (identity.company.created) and crm__quote_activity (sales.quote.*) | Open |
+| [BUG-0424](#bug-0424) | 2026-12-01 | identity, books, stock, sales, shield, closer | S3 | 21 published event types have no test that asserts them (implemented-dagger) | Open |
+| [BUG-0425](#bug-0425) | 2026-12-01 | kb (play) | S4 | modules/play.md section 7 sequence diagram does not parse | Open |
+| [BUG-0426](#bug-0426) | 2026-12-01 | kb / sdk / identity | S4 | bugs.md still lists the console sign-in S1/S2 bugs as Open although the SDK now matches the backend | Open |
+| [BUG-0427](#bug-0427) | 2026-12-01 | e2e (in progress) | S4 | go vet fails in the new services/core/e2e package | In progress |
+| [BUG-0428](#bug-0428) | 2026-12-01 | kb (runbooks) | S4 | local-dev runbook documented commands that do not exist | Fixed |
+| [BUG-0429](#bug-0429) | 2026-12-01 | kb (architecture) | S3 | KB docs had drifted from the code: event catalog statuses, consumers and names; data model all 'planned'; overview kill-switch flow described event-driven guard | Fixed |
+| [BUG-0430](#bug-0430) | 2026-12-01 | kb (event-catalog) | S4 | Misplaced kill-switch paragraph in the event catalog consumption table | Fixed |
+| [BUG-0431](#bug-0431) | 2026-12-01 | kb (product) | S4 | Roadmap and changelog baseline text was out of date (in build, no commit, no CLI, all events planned) | Fixed |
 
-Next free number: **BUG-0330**.
+Next free number: **BUG-0432**.
 
 ---
 
@@ -3793,6 +3895,1026 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** No whitespace-nowrap on the mono SKU.
 * **Fix:** Added nowrap and moved the category under the SKU.
 * **Links:** module `stock`
+
+### BUG-0330
+
+**pulse routes lazy-loaded Channels and Orders pages that did not exist** · 2026-12-01 · pulse (console) · **S2** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The console build failed on unresolved ./pages/Channels and ./pages/Orders, and both tabs were dead.
+* **Root cause:** The interrupted previous attempt wrote routes.tsx before the pages.
+* **Fix:** Built pulse/pages/Channels.tsx and pulse/pages/Orders.tsx.
+* **Links:** module `pulse (console)`
+
+### BUG-0331
+
+**Drawer content had no padding (campaign drawer)** · 2026-12-01 · pulse (console) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Campaign drawer content sat flush against the drawer edge.
+* **Root cause:** The @sola/ui Drawer body has no padding, unlike Dialog; callers must pad their content.
+* **Fix:** Wrapped the drawer bodies in p-5 (campaign drawer, order economics drawer, asset form).
+* **Links:** module `pulse (console)`
+
+### BUG-0332
+
+**Profit KPI tiles truncated their values at 1440 px** · 2026-12-01 · pulse (console) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Values showed as '৳1.8...' and '৳80....' in the 2-column tile grid beside the waterfall.
+* **Root cause:** Each tile was about 240 px wide, which left about 128 px for the value next to the 96 px sparkline.
+* **Fix:** Hero and waterfall now sit beside the facts and daily chart; the six tiles moved to their own 3-column row.
+* **Links:** module `pulse (console)`
+
+### BUG-0333
+
+**Pluralisation and misleading 0% in the channels summary on Profit** · 2026-12-01 · pulse (console) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** '1 orders'. 'Instagram 3 orders, 0% delivered' when no parcel had finished yet.
+* **Root cause:** Fixed plural, and delivery_rate_bp is 0 when nothing has an outcome.
+* **Fix:** Singular and plural forms, and 'none finished yet' when delivered + refused = 0.
+* **Links:** module `pulse (console)`
+
+### BUG-0334
+
+**Negative zero percentages ('-0%')** · 2026-12-01 · pulse (console) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** A tiny negative profit share rendered as '-0%'.
+* **Root cause:** toFixed keeps the sign of small negatives.
+* **Fix:** bpPct normalises -0 to 0, with a unit test.
+* **Links:** module `pulse (console)`
+
+### BUG-0335
+
+**Order economics counted in-flight orders as losses** · 2026-12-01 · pulse (console) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** '7 of those shown lost money' when most were simply not delivered yet.
+* **Root cause:** In-flight orders have their ad cost allocated but no revenue yet.
+* **Fix:** Only finished orders are counted, with a note that orders on their way show the costs known so far.
+* **Links:** module `pulse (console)`
+
+### BUG-0336
+
+**Try product list grid misplaced its cells at md+** · 2026-12-01 · try (console) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The chevron rendered in the first column and the thumbnail and name were shifted right.
+* **Root cause:** An item with a definite row but an auto column is placed first by the CSS grid algorithm.
+* **Fix:** Explicit column and row placement for every cell at both breakpoints.
+* **Links:** module `try (console)`
+
+### BUG-0337
+
+**Product picker search not focused inside dialogs** · 2026-12-01 · try (console) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Typing after opening 'Issue a link' or 'Add try-on' went nowhere; focus landed on Close.
+* **Root cause:** <dialog>.showModal() focuses the first [autofocus] element, but React's autoFocus prop sets no attribute, and the parent's showModal effect runs after the child's focus call.
+* **Fix:** A ref callback sets the autofocus attribute before the dialog opens.
+* **Links:** module `try (console)`
+
+### BUG-0338
+
+**Spinner rendered huge in the 3D preview** · 2026-12-01 · try (console) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The loading spinner filled the whole preview area.
+* **Root cause:** The UI Spinner svg has no intrinsic size.
+* **Fix:** className size-5.
+* **Links:** module `try (console)`
+
+### BUG-0339
+
+**Refused segment indistinguishable from delivered (magenta vs red)** · 2026-12-01 · pulse (console) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Outcome bars read as one colour.
+* **Root cause:** Status red sits next to pulse magenta.
+* **Fix:** Refused is drawn in ink, with the legend and text labels kept.
+* **Links:** module `pulse (console)`
+
+### BUG-0340
+
+**Home product dots and bars under 3:1 in dark mode** · 2026-12-01 · console home · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The pulse dot and bar on ink were about 2.9:1.
+* **Root cause:** Master product colours were used on dark surfaces.
+* **Fix:** Mixed toward fg in dark mode via --home-mark-mix.
+* **Links:** module `console home`
+
+### BUG-0341
+
+**Console login form cannot sign in (SDK identity path mismatch)** · 2026-12-01 · sdk/identity · **S1** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The login page shows 'no route for POST /public/v1/identity/login'.
+* **Root cause:** packages/sdk/src/modules/identity.ts posts to /public/v1/identity/login and expects `token`. The server route is /public/v1/identity/auth/login (services/core/internal/modules/identity/http.go:14) and it answers `access_token` and `token_type`. The client test asserts the wrong path too.
+* **Fix:** Owning team: change the path to /public/v1/identity/auth/login (and signup to /auth/signup) and map access_token to token, or alias it server-side.
+* **Links:** module `sdk/identity`
+
+### BUG-0342
+
+**Console shell header overflows at 375 px** · 2026-12-01 · console shell · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** document.scrollWidth is 386 at a 375 px viewport; the account avatar sits 11 px off-screen.
+* **Root cause:** Header row items do not shrink or hide at phone width (shell, not my area).
+* **Fix:** Owning team: let the tenant switcher truncate, or hide the theme button under sm.
+* **Links:** module `console shell`
+
+### BUG-0343
+
+**SSE live stream dies every 60 s; behind the dev proxy the control room freezes silently** · 2026-12-01 · live · **S2** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** After about a minute the control room stopped receiving comments, holds and stats while still showing 'Live updates on'. Simulated comments returned 201 but never appeared.
+* **Root cause:** sola-core http.Server has WriteTimeout 60s (internal/platform/app/app.go:229) and live Stream() never clears the write deadline. The server cuts the connection at 60 s without a clean end (curl exit 18), and the Vite proxy keeps the browser side open with no data.
+* **Fix:** Frontend: the SDK stream client got an idle watchdog (idleTimeoutMs, onActivity); useLiveRoom drops a connection after 22 s of silence (keep-alives arrive every 15 s) and resumes with Last-Event-ID. Backend fix still needed: call http.NewResponseController(w).SetWriteDeadline(time.Time{}) at stream start, or extend the deadline per write.
+* **Links:** module `live`
+
+### BUG-0344
+
+**Ending a session left one released hold showing as locked** · 2026-12-01 · live · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** After End session with 'release waiting holds', the control room still showed one hold counting down and 'Held now 1', though the API said it was released.
+* **Root cause:** The server's stream sends the final batch and 'end' as soon as it sees the session ended. A claim released a few milliseconds later in the same end operation is missed, and clients do not reconnect after session_ended.
+* **Fix:** When the stream ends, the control room reads the feed snapshot once more after 1.5 s and merges it
+* **Links:** module `live`
+
+### BUG-0345
+
+**Switching the on-screen product did not show until a stream event arrived** · 2026-12-01 · live · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Clicking 'Show now' returned PATCH 200, but the board kept the old product marked as on screen
+* **Root cause:** The page prefers the stream's copy of the session over the React Query cache, and only the cache was updated
+* **Fix:** Added a 'session' reducer action (newer rev wins); start, end and on-screen changes update the room state at once
+* **Links:** module `live`
+
+### BUG-0346
+
+**'N in the last minute' stayed 0 while comments poured in** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Comments counter showed '0 in the last minute' right after five simulated comments
+* **Root cause:** perMinute() dropped comments newer than a clock that ticked every 15 s, and the server clock can run slightly ahead
+* **Fix:** Newer-than-now comments count in the current minute; the clock ticks every 5 s
+* **Links:** module `live`
+
+### BUG-0347
+
+**'live-arrive' arrival highlight class had no CSS** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** New comments and holds had no arrival cue
+* **Root cause:** Feed and Holds used class live-arrive, but no keyframes were defined anywhere
+* **Fix:** LivePage now injects the keyframes: a 2.4 s product-tinted wash that fades out, disabled under prefers-reduced-motion
+* **Links:** module `live`
+
+### BUG-0348
+
+**Product search icon hidden on focus** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The magnifier disappeared from the 'Add a product' combobox
+* **Root cause:** The absolutely positioned icon was painted under the input background
+* **Fix:** Icon raised with z-[1]
+* **Links:** module `live`
+
+### BUG-0349
+
+**Accessibility: unlabeled manual 'Hold' buttons and on-screen radios** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Screen readers heard seven identical 'Hold' buttons, and radio buttons announced as 'on'
+* **Root cause:** No context in the accessible names
+* **Fix:** aria-labels now include the viewer and comment text; the radios say 'Show <product> on screen first'
+* **Links:** module `live`
+
+### BUG-0350
+
+**Simulator cramped in the 3-column room; Bengali sample chips at 13 px** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Title and help text wrapped awkwardly; Bengali text was below the 14 px brand minimum
+* **Root cause:** Side-by-side layout assumed a wide panel
+* **Fix:** Rows stack, sample chips sit in a single scrollable row, chips use 14 px
+* **Links:** module `live`
+
+### BUG-0351
+
+**React Router warning: both ErrorBoundary and errorElement on the route** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Console warning on the control room
+* **Root cause:** The page exported ErrorBoundary while the shell already sets errorElement
+* **Fix:** Removed the page-level ErrorBoundary; the shell's RouteError is used
+* **Links:** module `live`
+
+### BUG-0352
+
+**Ended sessions showed stock skeletons forever** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Product board rows of an ended session had permanent loading bars
+* **Root cause:** Stock queries are disabled for ended sessions, and disabled queries stay pending
+* **Fix:** Ended sessions skip the stock cell and show 'What sold in this session'
+* **Links:** module `live`
+
+### BUG-0353
+
+**Play detail and editor crushed at common laptop widths** · 2026-12-01 · play · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Distribution chart and prize cells squeezed to about 220 px, and a grey filler cell in the KPI band
+* **Root cause:** Viewport lg breakpoint ignored the sidebar width; 5 KPIs in a 3-column grid with a gap-px background
+* **Fix:** Two-column layouts move to xl, charts and simulation summary use container queries, the last KPI spans the remaining columns
+* **Links:** module `play`
+
+### BUG-0354
+
+**Header actions overflowed at 375 px** · 2026-12-01 · play · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Campaign page action row ran 27 px off screen
+* **Root cause:** PageHeader keeps actions on one shrink-0 row
+* **Fix:** PlayPage and LivePage wrap actions in a container capped at 100vw−2rem so the buttons wrap
+* **Links:** module `play`
+
+### BUG-0355
+
+**Voucher code search put the bearer code in the page URL** · 2026-12-01 · play · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Searching set ?code=… in the address bar and history
+* **Root cause:** The search term was stored in URL search params
+* **Fix:** The code is kept in component state; only the API request carries it, as the API requires
+* **Links:** module `play`
+
+### BUG-0356
+
+**Play drawer content unpadded; Bengali customer names under 14 px; rates of 0% with no data; cost per play in paisa** · 2026-12-01 · play · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Drawer content touched its edges; Bengali names rendered small; empty campaigns showed 'Win rate 0%'; cost per play read '৳123.81'
+* **Root cause:** The UI Drawer has no body padding; plain spans used instead of Bn; no empty-data case; no rounding
+* **Fix:** p-5 on the drawer body, Bn for names, '—' with 'No plays yet', cost per play rounded to whole taka
+* **Links:** module `play`
+
+### BUG-0357
+
+**Console sign-in fails: identity SDK and API disagree** · 2026-12-01 · identity (SDK) / console · **S1** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The login form shows 'no route for POST /public/v1/identity/login'; nobody can sign in through the UI
+* **Root cause:** SDK identity.login posts /public/v1/identity/login and reads `token`. The server mounts POST /public/v1/identity/auth/login and returns `access_token` (also `token_type`, `roles`).
+* **Fix:** Not my area. Owner should fix packages/sdk/src/modules/identity.ts (path auth/login, map access_token to token) or the server routes. For verification I put a token from the real endpoint into localStorage.
+* **Links:** module `identity (SDK) / console`
+
+### BUG-0358
+
+**Console topbar overflows at 375 px** · 2026-12-01 · console shell / @sola/ui AppShell · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Page scrolls horizontally by 11 px on phones; the avatar button's right edge is at 387 px in a 375 px viewport
+* **Root cause:** Topbar content (workspace switcher, search, theme, avatar) does not shrink
+* **Fix:** Not my area: the AppShell or ConsoleLayout topbar needs min-w-0 or shrinking at narrow widths
+* **Links:** module `console shell / @sola/ui AppShell`
+
+### BUG-0359
+
+**Every 3D model rendered untextured under the production CSP** · 2026-12-01 · apps/checkout · **S2** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The Corset (and other glTF) models showed as plain white. The console showed 'Connecting to blob:… violates connect-src' and 'GLTFLoader: Couldn't load texture blob:…'.
+* **Root cause:** three.js ImageBitmapLoader fetch()es embedded textures from blob: URLs; connect-src allowed only 'self' and https:.
+* **Fix:** Added blob: and data: to connect-src in vite.config.ts csp(). Re-verified: the Corset renders fully textured.
+* **Links:** module `apps/checkout`
+
+### BUG-0360
+
+**Checkout route JS over budget (116.8 KB gz)** · 2026-12-01 · apps/checkout · **S2** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The first build's entry chunk alone was 116.76 KB gz, against a budget under 100 KB.
+* **Root cause:** The bilingual copy (Bengali is 3 bytes per character), status/advance screens, fallbacks, the wordmark glyph table for all products, and chunk-split overhead were all on the critical path.
+* **Fix:** Code-splitting plan (see decisions). Now about 97 KiB (99.3 kB gzip-6, en).
+* **Links:** module `apps/checkout`
+
+### BUG-0361
+
+**Keystrokes typed after opening the voucher field landed in the address box** · 2026-12-01 · apps/checkout · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Typing 'jj6q wmww' right after tapping 'Have a voucher code?' appended it to the house/road textarea.
+* **Root cause:** The VoucherField chunk loaded asynchronously and focus stayed on the previous field until autofocus ran.
+* **Fix:** Preload the chunk on pointerenter/pointerdown/focus of the button, and blur the active element on open.
+* **Links:** module `apps/checkout`
+
+### BUG-0362
+
+**pay_advance button dead-ended with 400 when the page was not on the public origin** · 2026-12-01 · apps/checkout · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** 'The payment page could not be opened'; POST /public/v1/shield/advance/{token}/pay returned 400 validation_failed, field return_url: 'must be a page of this shop's payment link or of Sola'.
+* **Root cause:** The page sent its own URL as return_url; shield allows only the advance link's origin (SOLA_PUBLIC_BASE_URL) or Sola's.
+* **Fix:** On a return_url field error, retry payAdvance without return_url (shield then returns to the advance link).
+* **Links:** module `apps/checkout`
+
+### BUG-0363
+
+**Template (variant_required) lines showed 'Out of stock' and ignored the chosen variant's price** · 2026-12-01 · apps/checkout · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The puffer jacket line from try showed a red 'Out of stock' badge next to its option picker, and the line totals used the template price.
+* **Root cause:** The badge keyed on available=false, but the server sets available=false with unavailable_reason=variant_required for templates. Line prices came from the page payload, not the live quote.
+* **Fix:** Hide the badge for variant_required lines, use the quote's unit price for the line or chosen variant, and suppress the variant_required notice (the picker already asks).
+* **Links:** module `apps/checkout`
+
+### BUG-0364
+
+**Total included a delivery charge while delivery read 'Choose a district'** · 2026-12-01 · apps/checkout · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Lawn Three-Piece: Items ৳1,950, Delivery 'Choose a district', Total ৳2,080.
+* **Root cause:** With delivery_known=false the server still prices ৳130 into total_minor.
+* **Fix:** While delivery is unknown, show total minus delivery_minor.
+* **Links:** module `apps/checkout`
+
+### BUG-0365
+
+**Voucher refusals for real codes showed a generic message** · 2026-12-01 · apps/checkout · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** 'That code cannot be used on this order' for voucher_not_for_this_customer.
+* **Root cause:** The copy mapped the documented codes (voucher_wrong_contact, voucher_used, voucher_min_order); sales emits voucher_not_for_this_customer, voucher_already_redeemed, voucher_min_order_not_met and vouchers_unavailable.
+* **Fix:** Added the real codes in both languages, and treat vouchers_unavailable as a voucher problem.
+* **Links:** module `apps/checkout`
+
+### BUG-0366
+
+**Status page showed the raw 'prepaid' and no balance for an unpaid prepaid order** · 2026-12-01 · apps/checkout · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** SO-2026-000067: 'Payment: prepaid', with no due line although due_minor=663000.
+* **Root cause:** The balance row rendered only when paid_minor>0, and the wallet label map lacked 'prepaid'.
+* **Fix:** Always show the due amount ('To pay on delivery' for COD, 'Left to pay' otherwise), map prepaid to 'Advance payment', and hide balances for returned/cancelled orders.
+* **Links:** module `apps/checkout`
+
+### BUG-0367
+
+**pay_advance without payment_url left the shopper with no guidance** · 2026-12-01 · apps/checkout · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** SO-2026-000048 said 'Pay the advance to confirm' but showed no button.
+* **Root cause:** The advance link had expired; status still returns next_action pay_advance without payment_url.
+* **Fix:** Show 'The payment request for this order has expired. Message the shop for a new payment link.' (en and bn).
+* **Links:** module `apps/checkout`
+
+### BUG-0368
+
+**Product accent overrides never reached bg-product** · 2026-12-01 · apps/checkout (root cause in packages/ui) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Play CTA, pointer and hub were orange instead of the campaign's gold; the try CTA would have been orange.
+* **Root cause:** packages/ui tokens.css declares --color-product: var(--product, …) in @theme on :root, resolved once, so setting --product on a subtree has no effect.
+* **Fix:** Shell sets --color-product and --color-product-soft directly via productVars(). The UI owner should resolve --color-product per element (e.g. a [style*=--product] rule or utilities that reference var(--product)).
+* **Links:** module `apps/checkout (root cause in packages/ui)`
+
+### BUG-0369
+
+**Line row cramped in Bengali; attributes repeated the size already in the name** · 2026-12-01 · apps/checkout · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** 'বাদ দিন' and '৳৩,২৫০ প্রতিটি' wrapped onto two lines at 375 px; 'L' was printed under 'Three-Piece (L)'.
+* **Root cause:** Remove, unit price and the stepper shared one row; attributes were not deduplicated against the name.
+* **Fix:** Remove moved up beside the attributes, the unit price row is nowrap, and attributes already contained in the name are dropped.
+* **Links:** module `apps/checkout`
+
+### BUG-0370
+
+**Voucher code broke mid-code in Bengali; the scratch drag selected text; result focus was lost** · 2026-12-01 · apps/checkout · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** 'JJ6Q-' / 'WMWW' on two lines; the 'Free delivery' face highlighted after scratching; focus fell to <body> after reveal; 'Not this time' appeared twice.
+* **Root cause:** Flex row with a wide Bengali copy button; no select-none on the card; the CTA unmounts on reveal.
+* **Fix:** Code is nowrap and the button wraps instead; select-none on the card; focus moves to the result region; the duplicated heading is removed for scratch.
+* **Links:** module `apps/checkout`
+
+### BUG-0371
+
+**Smaller UI polish defects found in the walkthrough** · 2026-12-01 · apps/checkout · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Several smaller defects: a Bengali summary showed 'Sylhet-এ'; the voucher input showed lowercase; the tracking copy button was 36 px; status and advance tab titles said 'Confirm your order'; try hint and AR button wrapped over the model; the offer said 'until 1 Jan 2027' for a Dhaka-midnight valid_until; the try/play chunk showed an empty frame while loading; the advance page kept ?payment= in the URL; the hint said 'press the button below' while sitting below the button.
+* **Root cause:** Individual layout and copy oversights.
+* **Fix:** Localised district label from link.districts; value uppercased (the UA resets text-transform on inputs); size-11; per-view titles; shorter nowrap labels; valid_until minus 1 ms; neutral skeleton fallback; marker cleared via replaceState; copy fixed.
+* **Links:** module `apps/checkout`
+
+### BUG-0372
+
+**Quote never applies contact-bound vouchers (play vouchers always refused on quote)** · 2026-12-01 · checkout (backend) · **S2** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The voucher won by contact 01a23083-89f5-7795-b582-c3b89947bc65 is refused on a checkout link issued to that same contact.
+* **Root cause:** services/core/internal/modules/checkout/public.go quoteInput() builds CreateOrderInput without ContactID (place() sets it at submit), so sales validates the voucher against no contact.
+* **Fix:** Backend: set in.ContactID from the link's contact (or resolved prefill) in quoteInput. Frontend handles it gracefully by showing the refusal under the field.
+* **Links:** module `checkout (backend)`
+
+### BUG-0373
+
+**Dark-mode wordmark and light-mode focus colour miss brand contrast rules** · 2026-12-01 · packages/ui · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Footer 'sola shield' word in dark mode is master blue #2563EB on ink (3.38:1); focus outline is #F26B0F on cream (2.88:1).
+* **Root cause:** Wordmark uses product master colours in dark lock-ups instead of the -on-dark variants (brand §4.3/§7.2, A-04); --color-focus is still #F26B0F (brand A-02 says #AF4B08).
+* **Fix:** UI owner: use -on-dark colours for dark lock-ups and update the light focus token.
+* **Links:** module `packages/ui`
+
+### BUG-0374
+
+**Concurrent checkouts deadlock the DB pool (settings/flags/kill-switch reads opened a second connection inside the business transaction)** · 2026-12-01 · platform (settings, flags, tenancy, db) - surfaced via checkout/sales · **S1** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** 12 simultaneous public checkout submits for one product (more than the 12-connection pool on this machine) all hung for 60 s and failed 503 'canceled' with 'settings: load sales: db: begin: context canceled'. The whole API stalled for everyone until the requests timed out.
+* **Root cause:** settings.Store.layer, flags.Store.scope and tenancy.Store.snap always read through s.db.InPlatformReadTx, which takes a NEW pool connection, even when called inside a caller's transaction. The sales settings read happens while checkout's submit tx is open, and RefuseIfKilled is called from ports inside transactions. On a cold or expired cache, every request holds one connection and waits for a second, so the pool deadlocks.
+* **Fix:** Added db.Ambient(ctx) and made settings, flags and the tenancy snapshot read through the ambient transaction (these platform tables have no RLS); reads inside platform transactions are not cached. Regression test: TestSettingsAndFlagsReadThroughTheCallersTransaction (1-connection pool). E2E: TestInventoryConcurrency, also stress-tested with 40 buyers.
+* **Links:** module `platform (settings, flags, tenancy, db) - surfaced via checkout/sales`
+
+### BUG-0375
+
+**Kill switches did not pause the killed module's own event consumers and jobs** · 2026-12-01 · platform (events relay, jobs queue, app wiring) · **S2** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** With a tenant kill switch on shield, shield__assess_order still assessed and auto-approved that tenant's orders (ready_for_dispatch). With books killed, books still invoiced and recorded COD for the tenant's orders. Only the module's HTTP routes and its explicitly guarded port calls were stopped, contrary to kill-switch runbook §2 and D-059 ('consumers and jobs pause; drain on release').
+* **Root cause:** The relay's deliver() and the queue's execute() never checked whether the consumer's or job's own module was killed; they only treated a module_killed error returned by a handler as 'paused'.
+* **Fix:** Relay.SetPauseCheck and Queue.SetPauseCheck are wired to tenancy.IsKilled in app.BuildDeps. Paused deliveries retry every ≤15 s without dead-lettering; paused jobs are rescheduled after 1 min with the attempt refunded. Regression test: TestKillSwitchPausesTheModulesConsumersAndJobs. E2E: TestOperatorControl/kill_switch_pauses_consumers.
+* **Links:** module `platform (events relay, jobs queue, app wiring)`
+
+### BUG-0376
+
+**Idempotent replay drops the caching/privacy headers of public responses** · 2026-12-01 · platform/httpx (idempotency) · **S3** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** Replaying POST /public/v1/checkout/links/{token}/submit with the same Idempotency-Key returned the stored body, which includes the order's public_status_token, but without Cache-Control: no-store, Pragma, Referrer-Policy or X-Content-Type-Options, so the replayed answer was cacheable.
+* **Root cause:** The replay is served by the idempotency middleware without running the module router that sets those headers, and only Content-Type and Location were stored.
+* **Fix:** replayHeaders now also stores Cache-Control, Pragma, Expires, Referrer-Policy, X-Content-Type-Options and Content-Language; per-request headers such as X-Request-ID are still not replayed. Regression test: TestIdempotencyReplayKeepsHandlerHeaders. E2E: TestQuoteToCash.
+* **Links:** module `platform/httpx (idempotency)`
+
+### BUG-0377
+
+**Closer agent says an invalid phone number was 'noted' and moves on while still waiting for the phone** · 2026-12-01 · closer · **S3** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** Customer: 'amar number 0171227090' (10 digits). Agent: 'ধন্যবাদ, আপনার নম্বর নোট করে নিয়েছি। এখন আপনার সম্পূর্ণ ঠিকানা … দিন।' (thanks, your number is noted; now send your address), even though the phone was not captured and stayed awaited. After the address it asked for the phone again.
+* **Root cause:** orderFlow kept the brain's provide_phone/provide_address intent whenever the brain classified it, regardless of whether capture() accepted a value. sola-brain classifies 'amar number <digits>' as provide_phone even when the digits are not a BD mobile, and the provide_phone template always says the number was noted.
+* **Fix:** capture() records gotPhone and gotAddress; the acknowledging intents are used only when this message supplied a valid value, otherwise order_intent asks for the missing fields. Regression test: TestInvalidPhoneIsNotAcknowledged (scripted brain). E2E: the chat step in TestQuoteToCash.
+* **Links:** module `closer`
+
+### BUG-0378
+
+**Agent reply messages returned with updated_at 0001-01-01T00:00:00Z** · 2026-12-01 · closer · **S4** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** POST /v1/closer/sandbox/messages (and agent turns in general) returned reply messages with updated_at "0001-01-01T00:00:00Z", while the stored rows were correct.
+* **Root cause:** The Message structs built in deliver.go and ingest.go never set UpdatedAt, and setDelivery did not return the trigger-updated value.
+* **Fix:** UpdatedAt is set on insert, and setDelivery now uses RETURNING updated_at. Covered in TestInvalidPhoneIsNotAcknowledged; soft check in E2E.
+* **Links:** module `closer`
+
+### BUG-0379
+
+**Order COGS entry's source_id depends on event arrival order** · 2026-12-01 · books · **S4** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** GET /v1/books/entries?source_id=<order id> sometimes listed the order's COGS entry and sometimes did not.
+* **Root cause:** The order handler posts COGS with source_id = order id, but the stock.move.completed handler posted the same entry (shared key) with source_id = the stock operation id. Whichever event came first decided.
+* **Fix:** The stock-move path uses the order id as source_id for order moves (outgoing, and courier returns under 'order:<id>'). Regression test: TestStockMoveCOGSUsesTheOrderAsSource. E2E: TestRefusal now also accepts either way of taking the cost back (entry reversed or a goods-returned entry) and checks that net COGS is 0.
+* **Links:** module `books`
+
+### BUG-0380
+
+**RTO return-fee entry labelled with a parcel uuid prefix instead of the order** · 2026-12-01 · books · **S4** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** When shield.parcel.returned arrived before sales.order.refused, the RTO entry read ref 'parcel 01a230f3', memo 'Courier return charge for order parcel 01a230f3', which an accountant cannot match to an order or a courier statement.
+* **Root cause:** onParcelReturned passed "parcel "+ParcelID[:8] as the label, and the parcel payload's tracking_id was not decoded.
+* **Fix:** The label is the order number from the order's invoice, else '<courier> <tracking id>'. Regression test: TestParcelReturnedFirstLabelsTheReturnFeeWithTheOrder. E2E: soft check in TestRefusal.
+* **Links:** module `books`
+
+### BUG-0381
+
+**SDK identity used nonexistent routes and wrong shapes** · 2026-12-01 · sdk/identity · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Console sign-in failed: POST /public/v1/identity/login answered 404. The signup and switch-tenant paths also 404'd. The SDK expected `token` while the server sends access_token. Roles, invites, API keys and company types didn't match the server, and Me had no `modules`.
+* **Root cause:** identity.ts was written before the identity module existed (TODO(identity)) and never reconciled.
+* **Fix:** Rewrote identity.ts against http.go and domain.go: login, signup and switch-tenant use /auth/*, with a deprecated `token` alias filled in by the SDK; added Member, MeModule, InviteResult, CreatedApiKey and Company; getCompany/updateCompany replace the company-list functions that had no route; updated client.test.ts.
+* **Links:** module `sdk/identity`
+
+### BUG-0382
+
+**Workspace members exposed user_id but no id; logout route missing** · 2026-12-01 · identity · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /v1/identity/users items had user_id while the SDK said id. The console's sign-out call got a 404.
+* **Root cause:** The Member JSON had no id field, and no logout route existed.
+* **Fix:** Member.MarshalJSON adds id (equal to user_id). New POST /v1/identity/auth/logout returns 204. Test TestMemberIDAliasAndLogout.
+* **Links:** module `identity`
+
+### BUG-0383
+
+**Port provider recorded as "replace"** · 2026-12-01 · platform/ports, ops · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /ops/v1/system showed {port: httpx.Authenticator, provider: "replace"}.
+* **Root cause:** ops used the test helper ports.Replace, which hard-codes the provider name.
+* **Fix:** New ports.Decorate keeps the original provider and records decorated_by. ops uses it. Unit test added.
+* **Links:** module `platform/ports, ops`
+
+### BUG-0384
+
+**Maintenance guard not wired into the router** · 2026-12-01 · platform/app, ops · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** guard_wired=false; public pages such as checkout kept serving during maintenance.
+* **Root cause:** app.NewHandler passed d.Platform.Tenancy as the router guard.
+* **Fix:** app.Guard uses the ModuleChecker port that ops provides. The ops maintenance test now checks /public on the default router.
+* **Links:** module `platform/app, ops`
+
+### BUG-0385
+
+**Killed modules still accepted in-process port writes (D-064)** · 2026-12-01 · platform (module, events, jobs) + stock/books/sales/crm/shield/checkout/closer · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A killed stock or crm module could still be changed by sales, checkout or live through its ports.
+* **Root cause:** D-064 was left open; the kill switch only guarded HTTP routes.
+* **Fix:** Deps.RefuseIfKilled is called in every provider's write methods. The event relay and job queue now pause and retry on module_killed instead of failing. Tests added for jobs, events and stock.
+* **Links:** module `platform (module, events, jobs) + stock/books/sales/crm/shield/checkout/closer`
+
+### BUG-0386
+
+**Live SSE stream cut after 60 s** · 2026-12-01 · live · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** /stream was closed at 61 s with no clean end, and clients behind the Vite proxy then hung.
+* **Root cause:** The http.Server WriteTimeout of 60 s applies to the whole response.
+* **Fix:** Each SSE write extends the connection's write deadline by 30 s (ResponseController.SetWriteDeadline). TestStreamOutlivesServerWriteTimeout fails without the fix.
+* **Links:** module `live`
+
+### BUG-0387
+
+**Stream could end before the end-of-session releases** · 2026-12-01 · live · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The 'end' event was sent after only one of two releases.
+* **Root cause:** The stream sent 'end' as soon as it saw the ended status, but the releases commit in later transactions.
+* **Fix:** After the session ends, the stream keeps reading until 1.5 s pass with no change (sessions that ended long ago end at once).
+* **Links:** module `live`
+
+### BUG-0388
+
+**Frozen session stats stale after release_locked** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** stats.locked stayed 2 after both claims were released.
+* **Root cause:** The snapshot was frozen before the releases ran.
+* **Fix:** EndSession recomputes the snapshot after releasing.
+* **Links:** module `live`
+
+### BUG-0389
+
+**Session list featured always []; ended-session stream snapshot effective TTL 0** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The list couldn't show how many products a session features; the stream snapshot showed effective_lock_ttl_minutes 0.
+* **Root cause:** The list never loaded featured products; the stream never computed the effective TTL.
+* **Fix:** The list loads featured products in one batched query; the stream computes the TTL the same way GET /sessions/{id} does.
+* **Links:** module `live`
+
+### BUG-0390
+
+**Simulated comments created untagged crm contacts; 'hey 65' read as code HEY65** · 2026-12-01 · live · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Rehearsal viewers polluted crm; ordinary chat counted as 'needs a look'.
+* **Root cause:** There was no marker for simulated comments, and spaced code candidates accepted any 1–3 letter prefix.
+* **Fix:** Simulated viewers are tagged 'sandbox'. With the default pattern, a spaced 3-letter word or common 2-letter chat word followed by a number is not a code.
+* **Links:** module `live`
+
+### BUG-0391
+
+**Checkout quote ignored the link's contact (contact-bound vouchers failed)** · 2026-12-01 · checkout · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 422 voucher_not_for_this_customer on the quote for the customer's own voucher.
+* **Root cause:** quoteInput never set ContactID (the submit path did).
+* **Fix:** quoteInput passes l.ContactID. Covered by TestUIReviewCheckoutRegressions.
+* **Links:** module `checkout`
+
+### BUG-0392
+
+**Status said pay_advance with no payment URL after the advance request expired** · 2026-12-01 · checkout · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The shopper was told to pay but couldn't (SO-2026-000048).
+* **Root cause:** Only active advance links were considered, and shield's manual-review outcome leaves the order in advance_required.
+* **Fix:** New next_action 'advance_expired' when every advance link of the order has lapsed.
+* **Links:** module `checkout`
+
+### BUG-0393
+
+**bKash/Nagad orders shipped with no payment step** · 2026-12-01 · shield (with sales/checkout) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** SO-2026-000067 was dispatched within seconds with paid 0 and due ৳6,630.
+* **Root cause:** No module collected a prepayment: shield only requested an advance when its risk score decided one.
+* **Fix:** Setting collect_prepayment (default on) requests the full due amount through the advance flow; migration 0005 adds mode 'prepayment'.
+* **Links:** module `shield (with sales/checkout)`
+
+### BUG-0394
+
+**Quote with no district priced the outside-Dhaka delivery** · 2026-12-01 · checkout · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** delivery_known was false, yet delivery was ৳130 and included in the total.
+* **Root cause:** Sales prices an address without a district at the outside rate.
+* **Fix:** While delivery_known is false, the quote shows delivery 0 and the total excludes it. SDK doc corrected.
+* **Links:** module `checkout`
+
+### BUG-0395
+
+**Voucher problem codes differed between sales and the SDK/KB** · 2026-12-01 · sdk/checkout, play docs · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The UI had to map two sets of codes.
+* **Root cause:** play.md named the Go error identifiers instead of the codes sent to clients, and the SDK union lacked them.
+* **Fix:** SDK CheckoutProblemCode lists the real codes; play.md and checkout.md document them.
+* **Links:** module `sdk/checkout, play docs`
+
+### BUG-0396
+
+**Sandbox checkout links counted in the funnel** · 2026-12-01 · checkout, closer, pulse · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Funnel 'issued' grew with every Try-the-agent sale.
+* **Root cause:** Links carried no sandbox flag.
+* **Fix:** LinkInput.Sandbox is stored in source.sandbox, exposed and filterable, carried on events, excluded from stats by default; pulse skips such links.
+* **Links:** module `checkout, closer, pulse`
+
+### BUG-0397
+
+**Audience preview required closer.broadcast.manage** · 2026-12-01 · closer · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Read-only roles got 403 when previewing an audience size.
+* **Root cause:** The route used the broadcast-manage permission.
+* **Fix:** The route now requires closer.read.
+* **Links:** module `closer`
+
+### BUG-0398
+
+**Segment broadcast audiences returned segment_unavailable** · 2026-12-01 · crm, closer · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 422 segment_unavailable.
+* **Root cause:** crm's port didn't implement the optional SegmentMembers capability that closer already probed for (play's InSegment was missing too).
+* **Fix:** crm's Contacts port implements SegmentMembers and InSegment.
+* **Links:** module `crm, closer`
+
+### BUG-0399
+
+**Broadcast created_by lacked the person's name** · 2026-12-01 · closer · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'user:<uuid>' where checkout uses 'user:<uuid> (<name>)'.
+* **Root cause:** actorName preferred the principal's subject.
+* **Fix:** actorName uses the platform actor format.
+* **Links:** module `closer`
+
+### BUG-0400
+
+**Banglish answered in Latin script, against the brand guideline** · 2026-12-01 · closer · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'dam koto?' got a Banglish reply in Latin letters.
+* **Root cause:** The defaults were reply_languages [bn, en, banglish] with banglish as the default.
+* **Fix:** Defaults are now [bn, en] with bn; ReplyLanguage maps Banglish to bn.
+* **Links:** module `closer`
+
+### BUG-0401
+
+**Checkout-link turn asked for an in-chat confirmation and stated no total** · 2026-12-01 · brain, closer · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'Order ta confirm kore dibo? Chaile ei link…' with no price, although in_chat_order is off.
+* **Root cause:** brain's _next_step always asked to confirm when nothing was missing, and closer's link-turn data carried items only.
+* **Fix:** brain: the link itself is the next step. closer: the link turn is priced with QuoteOrder. Tests in brain and closer.
+* **Links:** module `brain, closer`
+
+### BUG-0402
+
+**Sandbox wrote the test phone into crm by phone** · 2026-12-01 · closer · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The sandbox contact showed no phone, while the test phone was upserted as or into another, possibly real, contact.
+* **Root cause:** upsertContact only skipped sandbox conversations that had no contact.
+* **Fix:** Sandbox conversations never upsert the phone into crm (documented).
+* **Links:** module `closer`
+
+### BUG-0403
+
+**Terse broadcast validation message** · 2026-12-01 · closer · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The error said only '1–5000 contacts'.
+* **Root cause:** Terse wording.
+* **Fix:** New message: 'pick between 1 and 5000 contacts for a contacts audience (got N)'.
+* **Links:** module `closer`
+
+### BUG-0404
+
+**Cancelled courier booking left its tracking id on the order** · 2026-12-01 · sales, shield · **S3** · In progress
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The order stayed dispatched and showed the dead parcel's tracking id.
+* **Root cause:** Nothing reacted to the cancellation event.
+* **Fix:** New sales consumer parcel_cancelled clears the courier and tracking when they belong to the cancelled parcel. The status stays dispatched under shield's dispatch_on=booking, because stock left at booking; this is documented.
+* **Links:** module `sales, shield`
+
+### BUG-0405
+
+**Shield simulate didn't validate evidence; settings errors had no path prefix** · 2026-12-01 · shield · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** q=3 was accepted; errors named 'low_threshold' instead of 'settings.low_threshold'.
+* **Root cause:** Missing validation and missing field nesting.
+* **Fix:** evidence.validate() and nestFields(settings).
+* **Links:** module `shield`
+
+### BUG-0406
+
+**Seeded voice calls came after the advance they triggered; scripts were English placeholders** · 2026-12-01 · shield (seed) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The demo timeline was inconsistent and the Bengali script view showed 'demo call'.
+* **Root cause:** Call times were computed from now−1h instead of from the escalation time.
+* **Fix:** The seed places calls between the assessment and the escalation (the order's updated_at) and writes a Bengali script. Applies to fresh seeds only.
+* **Links:** module `shield (seed)`
+
+### BUG-0407
+
+**Order history reason showed the internal basis code; assessments with no reasons** · 2026-12-01 · shield · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'shield: advance fee required (risk 70, score)'; a score of 70 came with reasons [].
+* **Root cause:** DecisionBasis was printed verbatim, and SRS-2 reasons list only adjustments, not the delivery history behind the score.
+* **Fix:** decisionNote wording, plus a `summary` on every assessment.
+* **Links:** module `shield`
+
+### BUG-0408
+
+**Seeded orders never announced later live status changes (crm order status stale)** · 2026-12-01 · sales · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** crm showed SO-2026-000054 as pending_verification while sales had it in advance_required.
+* **Root cause:** The seed's quiet-history check used the permanent Seeded flag, so live transitions such as shield's were silent too. The same flag also skipped repricing and auto-approval for live confirmations of seeded drafts.
+* **Fix:** transitionOpts.Seeding limits those rules to the seed's own steps. Test extended.
+* **Links:** module `sales`
+
+### BUG-0409
+
+**crm ignored sales returns** · 2026-12-01 · crm · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Lifetime value was unchanged after a ৳1,850 refund, and no return appeared on the timeline.
+* **Root cause:** No handler for sales.return.*.
+* **Fix:** New consumer return_activity, table crm.order_refunds (migration 0003), lifetime value net of refunds, timeline rows.
+* **Links:** module `crm`
+
+### BUG-0410
+
+**crm timeline titles used internal words** · 2026-12-01 · crm · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'Contact created (channel)'.
+* **Root cause:** The source enum was printed verbatim.
+* **Fix:** Plain wording such as 'Contact created from a Messenger chat'. The money format '(৳1,980.00)' is unchanged.
+* **Links:** module `crm`
+
+### BUG-0411
+
+**Books demo seed insolvent; supplier purchases booked as miscellaneous expense** · 2026-12-01 · books (seed) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Bank −৳8.4 lakh, bKash −৳2.97 lakh, cash negative; opex 363% of revenue; ৳2.16 lakh in 6900.
+* **Root cause:** Costs were sized for a big shop with a fixed ৳1 lakh bKash sweep, and bill lines with no product fell back to 6900.
+* **Fix:** Costs rescaled, the sweep reduced, purchases booked to 1140; the seed test checks that cash, bank and wallets never go negative. Applies to fresh seeds.
+* **Links:** module `books (seed)`
+
+### BUG-0412
+
+**Payment memos used raw codes** · 2026-12-01 · books · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'inbound bkash payment'.
+* **Root cause:** A format string over the raw enum values.
+* **Fix:** paymentMemo and MethodLabel ('bKash payment received for …').
+* **Links:** module `books`
+
+### BUG-0413
+
+**Quote valid_until pointed at store-wide events for hidden products** · 2026-12-01 · stock · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** valid_until was 8 Apr (Pohela Boishakh) for a hidden product the event can't affect.
+* **Root cause:** validUntil considered every event that matches the product.
+* **Fix:** While the product is hidden, store-wide events are skipped.
+* **Links:** module `stock`
+
+### BUG-0414
+
+**Seeded product images pointed at unserved /demo/stock/*.jpg** · 2026-12-01 · stock (seed) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 404 images in every app.
+* **Root cause:** Placeholder image paths.
+* **Fix:** The seed stores no images (fresh seeds).
+* **Links:** module `stock (seed)`
+
+### BUG-0415
+
+**No low-stock endpoint; threshold unreadable by tenants** · 2026-12-01 · stock · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The UI rebuilt the list client-side with a hard-coded 5.
+* **Root cause:** Missing API.
+* **Fix:** GET /v1/stock/low-stock, plus the SDK function. `checked` is now documented as stock levels evaluated.
+* **Links:** module `stock`
+
+### BUG-0416
+
+**Pulse accepted a zero stock cost as final** · 2026-12-01 · pulse · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** SO-2026-000065 showed COGS 0 and net profit ৳1,820 instead of about ৳770.
+* **Root cause:** The stock source always won over the order lines.
+* **Fix:** A stock cost of 0 only stands when no other source knows a cost.
+* **Links:** module `pulse`
+
+### BUG-0417
+
+**Channels didn't report unallocated ad spend** · 2026-12-01 · pulse · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Channel net profit summed to more than the overview's.
+* **Root cause:** The field was missing.
+* **Fix:** /channels returns ad_spend_minor and unallocated_ad_spend_minor.
+* **Links:** module `pulse`
+
+### BUG-0418
+
+**Share-link reuse visible only through the HTTP status** · 2026-12-01 · try · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The SDK hides 200 vs 201.
+* **Root cause:** No flag in the body.
+* **Fix:** `reused` added to the create response.
+* **Links:** module `try`
+
+### BUG-0419
+
+**No exact count for the manual-review queue** · 2026-12-01 · shield · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Home used the 30-day stats window instead.
+* **Root cause:** The list had no total.
+* **Fix:** GET /verifications returns `total` for its filter.
+* **Links:** module `shield`
+
+### BUG-0420
+
+**Link tokens in logs, error responses and idempotency rows** · 2026-12-01 · platform/httpx · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Bearer tokens appeared in the access log path, the error 'instance' and idempotency_keys.path (platform request).
+* **Root cause:** The raw URL path was used everywhere.
+* **Fix:** RedactPath replaces token segments with {token}. Verified in the live log.
+* **Links:** module `platform/httpx`
+
+### BUG-0421
+
+**Sales role couldn't manage try links** · 2026-12-01 · platform/rbac · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 403 for sales agents (try.md platform request).
+* **Root cause:** Missing grant.
+* **Fix:** try.link.* granted to sales.
+* **Links:** module `platform/rbac`
+
+### BUG-0422
+
+**identity.user.created event carries email and name (PII in an event payload)** · 2026-12-01 · identity · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Payload is {user_id, email, name}; event-catalog section 2 rule 5 and D-063 forbid PII in events. Nothing consumes it, but it sits in the outbox, JetStream and the ops events view for the retention window.
+* **Root cause:** identity/service.go builds the event with email and name for both sign-up and invite flows; the first catalog sketch was never reconciled with the code.
+* **Fix:** Not fixed (not my files). Publish user_id only and let consumers read through a port; add a test that asserts the payload (the type is implemented-dagger, no test). Flagged in event-catalog section 3.2.
+* **Links:** module `identity`
+
+### BUG-0423
+
+**Dead subscriptions: books__seed_chart_of_accounts (identity.company.created) and crm__quote_activity (sales.quote.*)** · 2026-12-01 · books / crm / identity / sales · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Handlers are registered and listed in Manifest.Consumes, but no module publishes identity.company.created or sales.quote.*; the paths can never fire. books creates its company lazily and via the books.provision_chart_of_accounts action instead.
+* **Root cause:** Subscriptions were built to the original design (identity.company.created, sales quotes) that was not built.
+* **Fix:** Documented in event-catalog sections 3.2, 3.5 and 4. Either remove the subscriptions or add the producers.
+* **Links:** module `books / crm / identity / sales`
+
+### BUG-0424
+
+**21 published event types have no test that asserts them (implemented-dagger)** · 2026-12-01 · identity, books, stock, sales, shield, closer · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** D-054 requires a test per implemented event. Untested: all 6 identity.*, books.period.closed/reopened, stock.product.updated, stock.reservation.released, sales.order.tracking_attached, sales.return.rejected, shield.voice_call.scheduled, shield.blacklist.verified/rejected/withdrawn, closer.brain.degraded/recovered, closer.channel_account.connected/disconnected/needs_attention.
+* **Root cause:** The emitting code and manifests were written and tested at the flow level, not at event level, for these paths (found by a source and test scan; the scan is a heuristic).
+* **Fix:** Marked in the catalog; each owning team should add one publish-and-assert test.
+* **Links:** module `identity, books, stock, sales, shield, closer`
+
+### BUG-0425
+
+**modules/play.md section 7 sequence diagram does not parse** · 2026-12-01 · kb (play) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Mermaid parse error at 'BEGIN; lock campaign, link, daily budget' (line ~90, block 2): a semicolon in a message label breaks the sequenceDiagram; the diagram would not render on GitHub or in apps/ops.
+* **Root cause:** Violates D-060 / README 4.7 (no ';' in labels).
+* **Fix:** Not fixed (module teams own modules/*.md): replace ';' with ',' or 'then'.
+* **Links:** module `kb (play)`
+
+### BUG-0426
+
+**bugs.md still lists the console sign-in S1/S2 bugs as Open although the SDK now matches the backend** · 2026-12-01 · kb / sdk / identity · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** BUG-0245, 0267, 0287, 0315, 0317, 0341 and 0357 describe SDK identity paths that do not match sola-core. packages/sdk/src/modules/identity.ts now calls /public/v1/identity/auth/login, /signup, /v1/identity/auth/switch-tenant, and a login against the running stack returned 200 with a token.
+* **Root cause:** The log's status lines were not updated when the SDK was fixed (orchestrator owns bugs.md).
+* **Fix:** Not fixed (orchestrator-owned). Verify with the console login and mark Fixed with the commit.
+* **Links:** module `kb / sdk / identity`
+
+### BUG-0427
+
+**go vet fails in the new services/core/e2e package** · 2026-12-01 · e2e (in progress) · **S4** · In progress
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** vet: e2e/harness_test.go:97: undefined: TenantB, so go vet ./... is not clean right now.
+* **Root cause:** Another agent is mid-way through building the black-box e2e suite (untracked, 7 tests so far; make e2e and kb/runbooks/e2e.md do not exist yet).
+* **Fix:** Not mine. Re-run go vet when that work lands; if it lands, README and the KB runbook index need an e2e entry.
+* **Links:** module `e2e (in progress)`
+
+### BUG-0428
+
+**local-dev runbook documented commands that do not exist** · 2026-12-01 · kb (runbooks) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'sola migrate' without 'up', 'make dev' (no such target), 'two demo users' (five are seeded), and an 'honesty note' saying the CLI, Makefile and .env.example were not written.
+* **Root cause:** The runbook was written before the code and never reconciled.
+* **Fix:** Fixed in kb/runbooks/local-dev.md.
+* **Links:** module `kb (runbooks)`
+
+### BUG-0429
+
+**KB docs had drifted from the code: event catalog statuses, consumers and names; data model all 'planned'; overview kill-switch flow described event-driven guard** · 2026-12-01 · kb (architecture) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Catalog said every event is planned and listed consumers such as pulse on books.journal_entry.posted that do not exist; data-model described planned tables (profit_daily, probability_bp, sales.quotes...) that are not built; overview 6.4 said the guard and workers react to ops.kill_switch.* events.
+* **Root cause:** Docs written before the code; module teams updated their own docs only.
+* **Fix:** Fixed in event-catalog.md, data-model.md and overview.md as described in the summary.
+* **Links:** module `kb (architecture)`
+
+### BUG-0430
+
+**Misplaced kill-switch paragraph in the event catalog consumption table** · 2026-12-01 · kb (event-catalog) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A paragraph inserted by another editor on 2026-12-01 sat between rows of the section 4 table, splitting it and orphaning the identity/stock/sales/crm provision_tenant row.
+* **Root cause:** Concurrent edit by a module team.
+* **Fix:** Fixed: the paragraph now follows the table and the row is restored in the rebuilt matrix.
+* **Links:** module `kb (event-catalog)`
+
+### BUG-0431
+
+**Roadmap and changelog baseline text was out of date (in build, no commit, no CLI, all events planned)** · 2026-12-01 · kb (product) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Readers would think nothing was built and the CLI, Makefile and module docs were missing.
+* **Root cause:** Not updated after Genesis was built.
+* **Fix:** Fixed: status sections and a superseding changelog entry.
+* **Links:** module `kb (product)`
 
 ---
 

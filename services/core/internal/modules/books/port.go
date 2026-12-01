@@ -41,6 +41,9 @@ func validSourceModule(m string) bool {
 // as books.posting.rejected.
 func (p *portImpl) Post(ctx context.Context, tid uuid.UUID, in contracts.JournalEntryInput) (contracts.JournalEntryID, error) {
 	s := p.s
+	if err := s.d.RefuseIfKilled(ctx, tid); err != nil { // D-064: a killed module refuses mutating port calls
+		return uuid.Nil, err
+	}
 	src := strings.ToLower(strings.TrimSpace(in.SourceModule))
 	if err := in.Validate(); err != nil {
 		s.recordRejection(ctx, tid, src, in.SourceRef, err)
@@ -106,6 +109,9 @@ func toContractAccount(a Account, base string) contracts.Account {
 
 // ReverseEntry implements contracts.Ledger: only entries of non-books sources can be reversed through the port.
 func (p *portImpl) ReverseEntry(ctx context.Context, tid uuid.UUID, entryID contracts.JournalEntryID, reason string) (contracts.JournalEntryID, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tid); err != nil {
+		return uuid.Nil, err
+	}
 	var out uuid.UUID
 	err := p.s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
 		e, err := entryByID(ctx, tx, entryID, true)
@@ -177,6 +183,9 @@ func invoiceRef(v Invoice) contracts.InvoiceRef {
 
 // InvoiceFromOrder implements contracts.Invoicing (idempotent per order: source ref order:<id>:invoice).
 func (p *portImpl) InvoiceFromOrder(ctx context.Context, tid uuid.UUID, o contracts.OrderSnapshot) (contracts.InvoiceRef, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tid); err != nil {
+		return contracts.InvoiceRef{}, err
+	}
 	if o.ID == uuid.Nil {
 		return contracts.InvoiceRef{}, apperr.Invalid("invalid order", apperr.Field("id", "required", "order id is required"))
 	}
@@ -209,6 +218,9 @@ func (p *portImpl) InvoiceFromOrder(ctx context.Context, tid uuid.UUID, o contra
 
 // RecordPayment implements contracts.Invoicing.
 func (p *portImpl) RecordPayment(ctx context.Context, tid uuid.UUID, in contracts.PaymentInput) (contracts.PaymentRef, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tid); err != nil {
+		return contracts.PaymentRef{}, err
+	}
 	pi := PaymentInput{Method: in.Method, AmountMinor: in.Amount.Minor, Currency: in.Amount.Currency, ContactID: in.ContactID,
 		OrderID: in.OrderID, InvoiceID: in.InvoiceID, Ref: in.Reference, Memo: in.Memo, automated: true}
 	if !in.ReceivedAt.IsZero() {

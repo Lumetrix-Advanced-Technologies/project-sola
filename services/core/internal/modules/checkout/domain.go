@@ -80,6 +80,9 @@ const (
 	NextNone       = "none"
 	NextAwaitCall  = "await_call"
 	NextPayAdvance = "pay_advance"
+	// NextAdvanceExpired: the order still waits for an advance fee but the payment request lapsed (shield's
+	// advance_fee_expired_action applies: the shop reviews the order, asks again or cancels). Nothing to pay now.
+	NextAdvanceExpired = "advance_expired"
 )
 
 // Customer-facing stages (a simplification of the order lifecycle for the status page).
@@ -117,6 +120,8 @@ type LinkSource struct {
 	PostID         string     `json:"post_id,omitempty"`
 	CampaignID     string     `json:"campaign_id,omitempty"`
 	Note           string     `json:"note,omitempty"`
+	// Sandbox: a test link (contracts.LinkInput.Sandbox), left out of stats unless asked for.
+	Sandbox bool `json:"sandbox,omitempty"`
 }
 
 // Link is a row of checkout.links.

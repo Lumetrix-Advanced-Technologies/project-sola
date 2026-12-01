@@ -1,8 +1,55 @@
 @import "@sola/ui/styles.css";
 
-/* Bengali copy reads better a touch larger and looser than Latin at the same size. */
+/*
+ * Bengali reads better a touch larger and looser than Latin at the same size (brand §5: never below 14 px,
+ * line height ≥ 1.6, no letter-spacing). The small steps of the type scale are raised while the page is in
+ * Bengali, so labels, help text and badges stay legible on budget phones.
+ */
+:root[lang="bn"] {
+  /* Each script keeps its own face: Latin in Inter / Poppins, Bengali falls through to Hind Siliguri. */
+  --font-sans: "Inter", "Hind Siliguri", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Poppins", "Hind Siliguri", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
+  --text-2xs: 13px;
+  --text-2xs--line-height: 20px;
+  --text-xs: 14px;
+  --text-xs--line-height: 22px;
+  --text-sm: 14px;
+  --text-sm--line-height: 22px;
+  --text-base: 15px;
+  --text-base--line-height: 24px;
+}
 :root[lang="bn"] body {
-  font-family: var(--font-bengali);
+  font-family: var(--font-sans);
   font-size: 15px;
   line-height: 1.6;
+}
+:root[lang="bn"] h1,
+:root[lang="bn"] h2,
+:root[lang="bn"] h3 {
+  letter-spacing: 0;
+  line-height: 1.35;
+}
+
+/* Customer pages have no horizontal scroll, ever. */
+html,
+body {
+  overflow-x: clip;
+}
+
+/* One burst of confetti on a win (play). The global reduced-motion rule shortens it to nothing. */
+@keyframes sola-confetti {
+  0% {
+    transform: translate(0, 0) rotate(0deg);
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--dx), var(--dy)) rotate(var(--r));
+    opacity: 0;
+  }
+}
+.sola-confetti {
+  animation: sola-confetti 1500ms cubic-bezier(0.12, 0.7, 0.3, 1) both;
 }

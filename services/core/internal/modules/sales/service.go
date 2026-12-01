@@ -1009,7 +1009,7 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if err := o.ShippingAddress.Validate("shipping_address"); err != nil {
 		return err
 	}
-	if reprice && !o.Seeded {
+	if reprice && !o.seeding {
 		reqs := make([]lineRequest, 0, len(o.Lines))
 		for _, l := range storedLineInputs(o.Lines, o.GiftProductID) {
 			reqs = append(reqs, lineRequest{ProductID: l.ProductID, Qty: l.Qty, DiscountMinor: l.Discount, WarehouseID: l.WarehouseID, Note: l.Note})
@@ -1032,7 +1032,7 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 		if err := s.st.replaceLines(ctx, tx, tenantID, o.ID, o.Lines, s.now()); err != nil {
 			return err
 		}
-	} else if pricingMode == confirmKeepPrices && !o.Seeded {
+	} else if pricingMode == confirmKeepPrices && !o.seeding {
 		// spec: unit cost is taken from the catalog at confirmation, even when prices are kept
 		if changed, err := s.refreshUnitCosts(ctx, tenantID, o); err != nil {
 			return err
@@ -1055,9 +1055,9 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	switch {
 	case o.ReservationStatus == ResAdopted:
 		// a live lock (or another hold) already reserves the stock
-	case o.Seeded && !o.seedHold:
+	case o.seeding && !o.seedHold:
 		// demo history: stock levels are seeded as they are today; never reserve for the past
-	case o.Seeded:
+	case o.seeding:
 		if err := savepoint(ctx, tx, func() error { return s.reserve(ctx, tenantID, cfg, o, reservationRefFor(o.ID)) }); err != nil {
 			s.d.Log.Info("sales seed: open demo order left without a reservation", "order", o.Number, "err", err)
 			o.ReservationRef, o.ReservationStatus = "", ResNone
@@ -1080,7 +1080,7 @@ func (s *service) confirmTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, 
 	if err != nil {
 		return err
 	}
-	if !o.Seeded && approve { // the seeder drives demo statuses explicitly
+	if !o.seeding && approve { // the seeder drives demo statuses explicitly
 		if err := s.applyTransition(ctx, tx, tenantID, o, contracts.StatusReadyForDispatch, "auto_approved", audit.System("sales"), false, now); err != nil {
 			return err
 		}

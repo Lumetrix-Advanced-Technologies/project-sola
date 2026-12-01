@@ -330,9 +330,11 @@ func (store) recomputeStats(ctx context.Context, tx pgx.Tx, ids []uuid.UUID, now
 				count(*) FILTER (WHERE f.status = 'refused')                                      AS refused,
 				count(*) FILTER (WHERE f.status = 'returned')                                     AS returned,
 				count(*) FILTER (WHERE f.status = 'cancelled')                                    AS cancelled,
-				coalesce(sum(f.total_minor) FILTER (WHERE f.status = 'delivered' AND f.currency = t.currency), 0) AS ltv,
+				coalesce(sum(greatest(f.total_minor - coalesce(r.refunded, 0), 0)) FILTER (WHERE f.status = 'delivered' AND f.currency = t.currency), 0) AS ltv,
 				max(f.placed_at) FILTER (WHERE f.status <> 'draft')                               AS last_order_at
 			FROM crm.order_facts f JOIN target t ON t.id = f.contact_id
+			LEFT JOIN (SELECT order_id, currency, sum(refund_minor) AS refunded FROM crm.order_refunds GROUP BY order_id, currency) r
+				ON r.order_id = f.id AND r.currency = f.currency
 			GROUP BY f.contact_id
 		), next AS (
 			SELECT t.id, t.lifecycle AS old_lifecycle,

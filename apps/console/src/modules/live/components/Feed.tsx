@@ -92,7 +92,7 @@ export const CommentRow = memo(function CommentRow({
         ) : null}
       </div>
       {manual ? (
-        <Button size="sm" variant="ghost" icon={<Hand />} onClick={() => onClaim(c)} className="shrink-0 self-start opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100">
+        <Button size="sm" variant="ghost" icon={<Hand />} onClick={() => onClaim(c)} aria-label={`Hold stock by hand for ${c.author_name || 'this viewer'}: “${c.text.slice(0, 40)}”`} className="shrink-0 self-start opacity-100 lg:opacity-0 lg:group-hover:opacity-100 lg:focus-visible:opacity-100">
           Hold
         </Button>
       ) : null}

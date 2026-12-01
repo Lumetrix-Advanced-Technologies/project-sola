@@ -11,8 +11,12 @@
     "test": "vitest run --passWithNoTests"
   },
   "dependencies": {
+    "@google/model-viewer": "^4.4.0",
+    "@sola/sdk": "*",
     "@sola/ui": "*",
+    "@tanstack/react-query": "^5.107.2",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "three": "^0.183.2"
   }
 }

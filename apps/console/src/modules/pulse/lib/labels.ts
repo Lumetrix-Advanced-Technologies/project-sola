@@ -4,8 +4,9 @@ import { formatMoney, formatMoneyCompact } from '@sola/ui'
 /** Basis points → "30.2%" (10000 = 100 %). */
 export function bpPct(bp: number | null | undefined, digits = 1): string {
   if (bp === null || bp === undefined || !Number.isFinite(bp)) return '—'
-  const v = (bp / 100).toFixed(digits)
-  return `${v.replace(/\.0+$/, '')}%`
+  const v = (bp / 100).toFixed(digits).replace(/\.0+$/, '')
+  // a tiny negative share rounds to "-0": show it as 0
+  return `${/^-0(\.0+)?$/.test(v) ? '0' : v}%`
 }
 
 /** ROAS as "৳5.50 back per ৳1": shown as "5.5×". 0 means nothing was spent. */

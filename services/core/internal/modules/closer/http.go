@@ -46,7 +46,7 @@ func (m *Module) routes(r chi.Router) {
 
 	r.With(read).Get("/broadcasts", httpx.H(m.listBroadcasts))
 	r.With(bcast).Post("/broadcasts", httpx.H(m.createBroadcast))
-	r.With(bcast).Post("/broadcasts/audience-preview", httpx.H(m.previewAudience))
+	r.With(read).Post("/broadcasts/audience-preview", httpx.H(m.previewAudience)) // a read: counts the audience, writes nothing
 	r.With(read).Get("/broadcasts/{id}", httpx.H(m.getBroadcast))
 	r.With(bcast).Patch("/broadcasts/{id}", httpx.H(m.updateBroadcast))
 	r.With(bcast).Delete("/broadcasts/{id}", httpx.H(m.deleteBroadcast))

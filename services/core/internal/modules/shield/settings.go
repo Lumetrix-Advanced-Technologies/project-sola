@@ -63,6 +63,7 @@ type Settings struct {
 	WalletProvidersOffered     []string `json:"wallet_providers_offered"`
 	AdvanceMessage             string   `json:"advance_message"`
 	SendAdvanceLink            bool     `json:"send_advance_link"`
+	CollectPrepayment          bool     `json:"collect_prepayment"`
 	// --- voice confirmation (fraud-scoring §10)
 	VoiceMaxAttempts          int        `json:"voice_max_attempts"`
 	VoiceRetryIntervalMinutes int        `json:"voice_retry_interval_minutes"`
@@ -126,6 +127,8 @@ const (
 	FeeModeDeliveryCharge = "delivery_charge"
 	FeeModePercent        = "percent"
 	FeeModeManual         = "manual" // override with an explicit amount
+	// FeeModePrepayment: the whole amount due of an order the customer chose to pay by wallet (collect_prepayment).
+	FeeModePrepayment = "prepayment"
 
 	ActionManualReview = "manual_review"
 	ActionCancel       = "cancel"
@@ -193,6 +196,7 @@ func settingsDefaults() map[string]any {
 		"wallet_providers_offered":      []any{"bkash", "nagad"},
 		"advance_message":               "",
 		"send_advance_link":             true,
+		"collect_prepayment":            true,
 
 		"voice_max_attempts":           3,
 		"voice_retry_interval_minutes": 30,
@@ -296,6 +300,8 @@ var settingsSchema = map[string]any{
 			"description": "Wallet used for the payment link sent to the customer."},
 		"wallet_providers_offered": map[string]any{"type": "array", "uniqueItems": true, "minItems": 1,
 			"items": map[string]any{"type": "string", "enum": anySlice(walletProviders)}, "description": "Wallets the customer may choose on the payment page."},
+		"collect_prepayment": map[string]any{"type": "boolean",
+			"description": "When the customer chose to pay by wallet (the order's payment_method is prepaid) and money is still due, request the full amount through the advance-fee flow before the order can ship, whatever the risk score. Off: such orders are scored like COD and the courier collects what is due."},
 		"send_advance_link": map[string]any{"type": "boolean",
 			"description": "Send the advance-fee payment link to the customer through sola closer (contracts.Messenger). Turn off if another flow sends it."},
 		"advance_message": map[string]any{"type": "string", "maxLength": 500,

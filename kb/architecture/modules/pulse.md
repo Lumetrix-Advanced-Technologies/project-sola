@@ -337,8 +337,19 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 | Seeded history estimates the status timeline from the snapshot (order version 0) and uses zone-based courier estimates | Demo only; real events override | pulse | §3.3 |
 | Funnel `carts` counts checkout links, so merchants selling only through in-chat orders see carts < orders | Cosmetic | pulse | — |
 
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **COGS.** A stock move valued at zero no longer hides a known cost: with order-line or catalog cost > 0 the
+  economics use it (`cogs_source` `order_lines` / `catalog`); a stock cost of 0 stands only when nothing else knows a
+  cost.
+- **`GET /channels`** answers `ad_spend_minor` and `unallocated_ad_spend_minor` (spend of the range no placed order
+  carries); Σ channel `net_profit_minor` − unallocated = the range's net profit on a placed-date basis. Campaigns
+  already report it per row and in `totals.unallocated_spend_minor`.
+- **Sandbox links** (`checkout.link.*` with `sandbox: true`) are not carts.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
 |---|---|---|
 | 2026-11-21 | v0.2.0: full module — order economics projection, attribution (ref code / last / first touch), ad-cost allocation, Meta live adapter + simulator, daily KPIs, funnel, channels, alerts, actions, seeder, SDK client | — |
+| 2026-12-01 | UI review: zero stock cost falls back to line cost, channel ad-spend reconciliation, sandbox links ignored | §12.1 |

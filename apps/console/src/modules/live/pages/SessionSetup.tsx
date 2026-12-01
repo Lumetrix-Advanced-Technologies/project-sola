@@ -232,7 +232,7 @@ function FeaturedRow({
           ) : null}
         </p>
         <label className="mt-1.5 inline-flex cursor-pointer items-center gap-1.5 text-xs text-fg-muted">
-          <input type="radio" name="on-screen" checked={onScreen} onChange={onScreenChange} disabled={disabled} className="accent-[var(--live-mark)]" />
+          <input type="radio" name="on-screen" checked={onScreen} onChange={onScreenChange} disabled={disabled} aria-label={`Show ${f.name} on screen first`} className="accent-[var(--live-mark)]" />
           On screen first
         </label>
       </div>
@@ -261,7 +261,7 @@ function FeaturedRow({
       </Field>
       <div className="col-span-2 flex items-center justify-end gap-0.5 md:col-span-1">
         <label className="mr-auto inline-flex cursor-pointer items-center gap-1.5 text-xs text-fg-muted md:hidden">
-          <input type="radio" name="on-screen-m" checked={onScreen} onChange={onScreenChange} disabled={disabled} className="accent-[var(--live-mark)]" />
+          <input type="radio" name="on-screen-m" checked={onScreen} onChange={onScreenChange} disabled={disabled} aria-label={`Show ${f.name} on screen first`} className="accent-[var(--live-mark)]" />
           On screen first
         </label>
         <IconButton aria-label={`Move ${f.name} up`} size="sm" disabled={disabled || index === 0} onClick={() => onMove(-1)}>
@@ -366,7 +366,7 @@ function SetupForm({ session }: { session: LiveSession | null }) {
   const handled = ['title', 'lock_ttl_minutes', 'code_pattern', 'external_video_id', 'account_id', 'scheduled_at', 'featured']
 
   return (
-    <form onSubmit={onSubmit} noValidate className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] lg:items-start">
+    <form onSubmit={onSubmit} noValidate className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(300px,380px)] xl:items-start">
       <div className="flex min-w-0 flex-col gap-6">
         {!canManage && !perms.loading ? (
           <p className="rounded-md border border-line bg-surface-2 px-4 py-3 text-sm text-fg-muted">{NO_PERMISSION} You can look, not change.</p>
@@ -520,7 +520,7 @@ function SetupForm({ session }: { session: LiveSession | null }) {
         </div>
       </div>
 
-      <aside className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-[calc(var(--topbar-h)+16px)]">
+      <aside className="flex min-w-0 flex-col gap-6 xl:sticky xl:top-[calc(var(--topbar-h)+16px)]">
         <Card className="p-4">
           <p className="flex items-center gap-2 text-sm font-medium text-fg">
             <Lock className="size-4 text-[var(--live-ink)]" aria-hidden="true" />

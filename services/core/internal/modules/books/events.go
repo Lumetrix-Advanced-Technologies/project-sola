@@ -204,27 +204,30 @@ func (s *service) onStockMove(ctx context.Context, e events.Event) error {
 			if st.COGSSource == COGSOrder {
 				return nil
 			}
-			key := ref + ":cogs"
+			key, src := ref+":cogs", &id
 			if p.OrderID != nil {
-				key = refCOGS(*p.OrderID)
+				// The order handler posts the same entry (shared key) with source_id = the order; whichever event
+				// arrives first must leave the same source_id, or GET /entries?source_id=<order> misses the COGS
+				// depending on event timing (found by the E2E suite).
+				key, src = refCOGS(*p.OrderID), p.OrderID
 			}
 			return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "COGS for "+orDefault(p.Ref, "stock move"), "cogs",
-				&id, key, a.COGS, a.Inventory, amount, nil)
+				src, key, a.COGS, a.Inventory, amount, nil)
 		case "return":
 			if st.COGSSource == COGSOrder {
 				return nil
 			}
-			key := ref + ":return"
+			key, src := ref+":return", &id
 			// a courier return (refusal / RTO) books back the whole shipment under the reservation ref "order:<id>"
 			// and shares its key with books' own refusal handler; a customer RMA ("order:<id>:rma:<return>") is one
 			// partial return among several and keeps its own per-move key.
 			if p.OrderID != nil && (p.Ref == "" || p.Ref == "order:"+p.OrderID.String()) {
-				key = refCOGSReturn(*p.OrderID)
+				key, src = refCOGSReturn(*p.OrderID), p.OrderID
 				if _, done, err := entryIDBySource(ctx, tx, sourceBooks, key); err != nil || done {
 					return err
 				}
 			}
-			return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Goods returned to stock "+p.Ref, "cogs", &id, key,
+			return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Goods returned to stock "+p.Ref, "cogs", src, key,
 				a.Inventory, a.COGS, amount, nil)
 		case "write_off":
 			return s.postSimple(ctx, tx, e.TenantID, c.ID, "MISC", date, p.Ref, "Inventory write-off "+p.Ref, "inventory_adjustment",
@@ -387,6 +390,7 @@ type parcelReturned struct {
 	ParcelID       uuid.UUID  `json:"parcel_id"`
 	OrderID        *uuid.UUID `json:"order_id"`
 	Courier        string     `json:"courier"`
+	TrackingID     string     `json:"tracking_id"`
 	ReturnFeeMinor int64      `json:"return_fee_minor"`
 	Currency       string     `json:"currency"`
 	ReturnedAt     *time.Time `json:"returned_at"`
@@ -413,7 +417,19 @@ func (s *service) onParcelReturned(ctx context.Context, e events.Event) error {
 		if err != nil {
 			return err
 		}
-		return s.bookReturnFee(ctx, tx, e.TenantID, st, orderID, "parcel "+p.ParcelID.String()[:8], p.Courier, p.ReturnFeeMinor, date)
+		// Label the entry like the order handler does (shared key; whichever event comes first posts it): the
+		// order number from the order's invoice, else the courier's tracking id — never the bare parcel uuid
+		// prefix ("Courier return charge for order parcel 01a230f3", E2E suite).
+		label := "parcel " + p.ParcelID.String()[:8]
+		if p.TrackingID != "" {
+			label = p.Courier + " " + p.TrackingID
+		}
+		if p.OrderID != nil {
+			if inv, ok, err := orderInvoice(ctx, tx, *p.OrderID, false); err == nil && ok && inv.OrderNumber != "" {
+				label = inv.OrderNumber
+			}
+		}
+		return s.bookReturnFee(ctx, tx, e.TenantID, st, orderID, label, p.Courier, p.ReturnFeeMinor, date)
 	})
 }
 

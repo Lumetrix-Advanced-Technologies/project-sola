@@ -1,6 +1,6 @@
 # Sola knowledge base
 
-> Owner: Architecture · Created 2026-11-17 · Last reviewed 2026-11-18
+> Owner: Architecture · Created 2026-11-17 · Last reviewed 2026-12-01 (Genesis v0.1: every file below exists and every relative link resolves)
 > This directory is Sola's institutional memory: what we are building, how it is built, why it is built
 > that way, what went wrong and how to operate it. It lives in the monorepo so it changes in the same pull
 > request as the code (ADR-0020) and is served read-only in the ops console (`GET /ops/v1/kb`).
@@ -20,38 +20,96 @@ A new engineer (human or agent) should read these in order. Allow about half a d
 | 2 | [`product/prd-v2.md`](product/prd-v2.md) §1–5 | What Sola is for and the product family (books, stock, closer, shield, live, pulse, try, play, ops). | 45 min |
 | 3 | [`architecture/overview.md`](architecture/overview.md) | C4 context/containers/components, module dependency graph, the four key runtime flows. | 45 min |
 | 4 | ADRs [0002](adr/0002-go-modular-monolith.md), [0003](adr/0003-postgres-schema-per-module-forced-rls.md), [0005](adr/0005-transactional-outbox-nats-jetstream.md), [0012](adr/0012-integration-ports-and-simulators.md), [0014](adr/0014-manifest-driven-ops-control-plane.md) | The five decisions every module depends on: monolith + ports, RLS tenancy, outbox events, simulators, manifest-driven ops. | 60 min |
-| 5 | [`architecture/data-model.md`](architecture/data-model.md), [`architecture/event-catalog.md`](architecture/event-catalog.md) | Table and event conventions you will apply in your first migration and first event. | 30 min |
+| 5 | [`architecture/data-model.md`](architecture/data-model.md), [`architecture/event-catalog.md`](architecture/event-catalog.md) | The real schema (127 tables) and the real events (123 types, who consumes what), plus the conventions you will apply in your first migration and first event. | 40 min |
 | 6 | [`architecture/security.md`](architecture/security.md) §1–4 | Trust boundaries, tenancy, webhook and link verification — the mistakes that become incidents. | 30 min |
 | 7 | [`runbooks/local-dev.md`](runbooks/local-dev.md) | Get the stack running with the demo tenant; log in as `owner@dhakathreads.test`. | 30 min |
 | 8 | [`architecture/modules/README.md`](architecture/modules/README.md) and your module's doc | The template every module documents itself with. | 15 min |
-| 9 | [`logbook/bugs.md`](logbook/bugs.md) (skim) | What has already gone wrong; how to log a bug. | 10 min |
+| 9 | [`logbook/bugs.md`](logbook/bugs.md) (skim), [`changelog.md`](changelog.md) (Genesis v0.1 entry), [`product/roadmap.md`](product/roadmap.md) §2.7 | What has already gone wrong, what Genesis delivered and what is still open. | 20 min |
 
-Working on a specific area? Add: shield → [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) (binding spec, test
+Working on a specific area? Add: payments and billing → [ADR-0021](adr/0021-payment-providers.md) (proposed); shield → [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) (binding spec, test
 vectors); closer/brain → [`architecture/ai.md`](architecture/ai.md); books → ADR-0007, ADR-0008 and
 [`overview.md` §6.3](architecture/overview.md); ops/on-call → [`runbooks/`](#2-map-of-the-kb) and
 [`logbook/incidents/README.md`](logbook/incidents/README.md).
 
 ## 2. Map of the KB
 
-| Path | Contents | Owner | Status |
+Every file that exists in `kb/` is listed here (65 files at 2026-12-01: 62 Markdown documents and 3 PRD-v1 images; the
+source and generated brand art live outside `kb/`, in the repo-root `brand/`). Status: **binding** (changes need an ADR), **living** (kept current by its owner),
+**historical**.
+
+### 2.1 Product (`product/`, owner Product)
+
+| File | Contents | Status |
+|---|---|---|
+| [`product/prd-v2.md`](product/prd-v2.md) | PRD v2: strategy, product family, requirements, NFRs and SLOs, pricing hypothesis, risks | current |
+| [`product/roadmap.md`](product/roadmap.md) | Genesis v0.1 and the horizons, exit criteria, **delivery status at 2026-12-01**, Payments track | living |
+| [`product/evaluation-v1.md`](product/evaluation-v1.md) | Evaluation of PRD v1: findings and the v2 response | historical |
+| [`product/competitive-analysis-odoo.md`](product/competitive-analysis-odoo.md) | Sola versus Odoo | living |
+| [`product/glossary.md`](product/glossary.md) | Terms used across the KB | living |
+| [`product/prd-v1-original.md`](product/prd-v1-original.md) and [`prd-v1-assets/`](product/prd-v1-assets/) (3 diagrams) | The original PRD, mirrored from `Project SOLA Draft.docx` | historical |
+
+### 2.2 Architecture (`architecture/`)
+
+| File | Contents | Owner | Status |
 |---|---|---|---|
-| [`README.md`](README.md) | This index and the KB conventions | Architecture | living |
-| [`product/`](product/) | [PRD v1 original](product/prd-v1-original.md) (+ [diagrams](product/prd-v1-assets/)), [evaluation of v1](product/evaluation-v1.md), [PRD v2](product/prd-v2.md), [competitive analysis vs Odoo](product/competitive-analysis-odoo.md) | Product | PRD v2 current; v1 historical |
-| [`brand/`](brand/brand-guidelines.md) | Brand evaluation and guidelines (written by the brand owner; source art and generated logos/tokens live in the repo-root [`brand/`](../brand/) directory) | Brand | living |
-| [`architecture/00-architecture-contract.md`](architecture/00-architecture-contract.md) | The binding contract | Platform | **binding** — changes need an ADR |
-| [`architecture/overview.md`](architecture/overview.md) | C4 L1–L3, dependency graph, runtime flows (chat→ledger, live, ledger postings, kill switch), deployment, scaling, quality targets | Architecture | living |
-| [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) | Shield Risk Score v2 (SRS-2) — formulas, parameters, test vectors T01–T33, verification state machine, calibration | Architecture (spec) / Shield (impl.) | **binding** (ADR-0009) |
-| [`architecture/security.md`](architecture/security.md) | STRIDE per container, tenancy/RLS, webhook & link verification, PII, secrets, LLM prompt injection, rate limits, audit, supply chain | Architecture / Security | living |
+| [`architecture/00-architecture-contract.md`](architecture/00-architecture-contract.md) | The binding contract: module system, data, events, ports, API, security bar | Platform | **binding** (changes need an ADR) |
+| [`architecture/overview.md`](architecture/overview.md) | C4 L1–L3, dependency graph, runtime flows, deployment, scaling, quality targets, and **§10 as built** (modules, ports, integrations live versus simulated, ops control plane) | Architecture | living |
+| [`architecture/data-model.md`](architecture/data-model.md) | Platform schema and **every module schema as built**: 127 tables, RLS status, cross-module uuid references, per-module diagrams | Architecture + module teams | living |
+| [`architecture/event-catalog.md`](architecture/event-catalog.md) | All 123 published event types and 100 consumed patterns: producer, actual consumers, payload, status (`implemented`, `implemented†`, `planned`) | Architecture + module teams | living |
+| [`architecture/security.md`](architecture/security.md) | STRIDE per container, tenancy and RLS, webhook and link verification, PII, secrets, LLM prompt injection, rate limits, audit, supply chain | Architecture / Security | living |
 | [`architecture/ai.md`](architecture/ai.md) | sola-brain design, intents, guardrails, retrieval, evaluation, provider strategy and cost, Bengali voice pipeline | AI | living |
-| [`architecture/data-model.md`](architecture/data-model.md) | Platform schema as implemented, per-module planned tables, data conventions | Architecture + module teams | living |
-| [`architecture/event-catalog.md`](architecture/event-catalog.md) | Every event type: producer, consumers, payload sketch, status (planned/implemented) | Architecture + module teams | living |
-| [`architecture/modules/`](architecture/modules/README.md) | One `<id>.md` per module (template in `modules/README.md`) | each module team | being written |
-| [`adr/`](adr/) | Architecture decision records (MADR 4), index in §3 | Architecture | see §3 |
-| [`decisions/decision-log.md`](decisions/decision-log.md) | One row per decision, large (→ ADR) or small (D-NNN) | Architecture | living |
-| [`logbook/bugs.md`](logbook/bugs.md) | Every bug found, by anyone, including by tests and review (BUG-NNNN) | everyone | living |
-| [`logbook/incidents/`](logbook/incidents/README.md) | Incident index, severity matrix, blameless postmortems (INC-NNNN) | Ops | living |
-| [`runbooks/`](runbooks/) | [local-dev](runbooks/local-dev.md) · [migrations](runbooks/migrations.md) · [outbox-and-events](runbooks/outbox-and-events.md) · [jobs](runbooks/jobs.md) · [kill-switch](runbooks/kill-switch.md) · [integrations-simulator](runbooks/integrations-simulator.md) · [incident-response](runbooks/incident-response.md) | Platform / Ops | living |
-| [`changelog.md`](changelog.md) | Keep-a-Changelog record of notable changes | everyone | living |
+| [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) | Shield Risk Score v2 (SRS-2): formulas, parameters, test vectors, verification state machine, calibration | Architecture (spec) / Shield (impl.) | **binding** (ADR-0009) |
+
+### 2.3 Module documents (`architecture/modules/`, owner: each module team)
+
+The template and rules are in [`architecture/modules/README.md`](architecture/modules/README.md). One document per module:
+
+| Module | Document | Product / tier |
+|---|---|---|
+| `books` | [`modules/books.md`](architecture/modules/books.md) | sola books · core |
+| `stock` | [`modules/stock.md`](architecture/modules/stock.md) | sola stock · core |
+| `crm` | [`modules/crm.md`](architecture/modules/crm.md) | sola closer · core |
+| `sales` | [`modules/sales.md`](architecture/modules/sales.md) | sola closer · core |
+| `checkout` | [`modules/checkout.md`](architecture/modules/checkout.md) | sola closer · suite |
+| `closer` | [`modules/closer.md`](architecture/modules/closer.md) | sola closer · suite |
+| `shield` | [`modules/shield.md`](architecture/modules/shield.md) | sola shield · suite |
+| `live` | [`modules/live.md`](architecture/modules/live.md) | sola live · suite |
+| `pulse` | [`modules/pulse.md`](architecture/modules/pulse.md) | sola pulse · suite |
+| `try` | [`modules/try.md`](architecture/modules/try.md) | sola try · extension |
+| `play` | [`modules/play.md`](architecture/modules/play.md) | sola play · extension |
+| `ops` | [`modules/ops.md`](architecture/modules/ops.md) | sola ops · platform |
+| `identity` | **no document yet** (the 13th registered module; platform tier) | sola · platform |
+
+Planned by ADR-0021 (proposed, nothing built): `payments` and `billing`.
+
+### 2.4 Decisions, logbook and history
+
+| File | Contents | Owner | Status |
+|---|---|---|---|
+| [`adr/`](adr/) | 22 files: template [`0000`](adr/0000-template.md) and ADRs 0001–0021 (MADR 4), indexed in §3 | Architecture | see §3 |
+| [`decisions/decision-log.md`](decisions/decision-log.md) | One row per decision, large (→ ADR) or small (D-NNN) | Architecture (orchestrator) | living |
+| [`logbook/bugs.md`](logbook/bugs.md) | Every bug found, by anyone, including by tests and review (BUG-NNNN) | everyone (orchestrator) | living |
+| [`logbook/incidents/README.md`](logbook/incidents/README.md), [`TEMPLATE.md`](logbook/incidents/TEMPLATE.md) | Incident index, severity matrix and the blameless postmortem template (INC-NNNN; none recorded yet) | Ops | living |
+| [`changelog.md`](changelog.md) | Keep-a-Changelog record, starting with the Genesis v0.1 entry | everyone | living |
+
+### 2.5 Runbooks (`runbooks/`, owner Platform / Ops)
+
+| Runbook | Use it to |
+|---|---|
+| [`runbooks/local-dev.md`](runbooks/local-dev.md) | get the stack and the demo tenant running locally |
+| [`runbooks/migrations.md`](runbooks/migrations.md) | write, review and deploy database migrations |
+| [`runbooks/outbox-and-events.md`](runbooks/outbox-and-events.md) | inspect lag, dead letters and replays of the event spine |
+| [`runbooks/jobs.md`](runbooks/jobs.md) | operate the `SKIP LOCKED` job queue |
+| [`runbooks/kill-switch.md`](runbooks/kill-switch.md) | engage and release a kill switch safely |
+| [`runbooks/integrations-simulator.md`](runbooks/integrations-simulator.md) | drive the provider simulators and switch to live mode |
+| [`runbooks/incident-response.md`](runbooks/incident-response.md) | run an incident from page to postmortem |
+
+### 2.6 Brand and this index
+
+| File | Contents | Owner | Status |
+|---|---|---|---|
+| [`brand/brand-guidelines.md`](brand/brand-guidelines.md) | Brand evaluation and guidelines (source art, generated logos and `tokens.json` live in the repo-root [`brand/`](../brand/) directory) | Brand | living |
+| [`README.md`](README.md) | This index and the KB conventions | Architecture | living |
 
 ## 3. ADR index
 
@@ -80,8 +138,9 @@ All ADRs follow [MADR 4](adr/0000-template.md). Every file in `kb/adr/` must app
 | [0018](adr/0018-edge-and-ingress.md) | Edge: Envoy/managed LB in production only; auth, rate limits, webhook verification in core | Accepted | 2026-11-17 | Envoy API gateway |
 | [0019](adr/0019-country-packs.md) | Country packs — Bangladesh first, not Bangladesh only | Accepted | 2026-11-17 | BD-only constraint |
 | [0020](adr/0020-knowledge-base-as-code.md) | Knowledge base as code, rendered read-only in the ops console | Accepted | 2026-11-17 | — |
+| [0021](adr/0021-payment-providers.md) | A general payment-provider port and integration kind for Stripe, bKash and Visa / Mastercard; new `payments` and `billing` modules | **Proposed** | 2026-12-01 | — (extends ADR-0012) |
 
-Next free number: **0021**.
+Next free number: **0022**.
 
 ## 4. Conventions
 
@@ -215,6 +274,17 @@ Review checklist (copy into PR descriptions):
 
 * **Ops console:** `GET /ops/v1/kb` lists this tree; `GET /ops/v1/kb/*path` serves raw Markdown, rendered with
   Mermaid by `apps/ops` (ADR-0020).
-* **Planned `scripts/kb-lint` (CI):** relative links resolve; ADR front matter valid and every ADR listed in
+* **Planned `scripts/kb-lint` (CI):** relative links and anchors resolve; ADR front matter valid and every ADR listed in
   §3; BUG/INC/D numbers unique and increasing; every event type in a manifest `Publishes` list appears in the
-  event catalog; Mermaid blocks parse. Until it exists, reviewers check these by hand.
+  event catalog; Mermaid blocks parse. **It does not exist yet**, so reviewers check these by hand (D-067). The checks
+  that were run for Genesis v0.1 (2026-12-01):
+  * **Links:** every relative Markdown link and `#anchor` in `kb/**` and the root `README.md` (about 1,250 links, 64 files),
+    skipping code fences; GitHub-style heading slugs.
+  * **Mermaid:** every block parsed with the repo's package (`node_modules/mermaid`, `mermaid.parse` under jsdom); only
+    `flowchart`, `sequenceDiagram` and `stateDiagram-v2` are used (D-060). The one exception is the `gantt` block in
+    `product/roadmap.md` §1, which parses but predates the rule and is outside the D-060 subset.
+  * **Events:** the catalog was re-derived from `go run ./cmd/sola modules --json` (every `Publishes` type has exactly one row;
+    status from the D-054 rule) and the consumers from each module's `Subscriptions()`.
+  * **Schema:** the table list in `data-model.md` was compared with a database migrated from the 36 migration files
+    (127 tables, no differences).
+  Writing `scripts/kb-lint` from these four checks is the first KB tooling task.

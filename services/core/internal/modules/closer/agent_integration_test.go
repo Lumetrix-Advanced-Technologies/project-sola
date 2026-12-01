@@ -205,7 +205,8 @@ func TestVoiceAndImageFallbacks(t *testing.T) {
 	audio := map[string]any{"text": "", "attachments": []any{map[string]any{"type": "audio", "url": "https://cdn.test/v.ogg"}}}
 	r := h.sandbox(t, "whatsapp", "8801911500003", "", audio)
 	m := reply(t, r)
-	if !r.Inbound.HasFlag(closer.FlagSTTUnavailable) || !strings.Contains(strings.ToLower(m.Body), "voice") {
+	// default reply languages are bn + en (brand guidelines §10.2): the ask-to-type comes in Bengali script
+	if !r.Inbound.HasFlag(closer.FlagSTTUnavailable) || !(strings.Contains(strings.ToLower(m.Body), "voice") || strings.Contains(m.Body, "ভয়েস")) {
 		t.Fatalf("voice fallback: flags=%v body=%q", r.Inbound.Flags, m.Body)
 	}
 	// with speech-to-text configured the voice note is transcribed and answered like text
@@ -337,4 +338,52 @@ func (b sttBrain) Transcribe(_ context.Context, req brain.TranscribeRequest) (br
 		return brain.Transcript{}, brain.ErrSTTUnavailable
 	}
 	return brain.Transcript{Text: b.text, Language: "banglish", Provider: "test"}, nil
+}
+
+// Regression (E2E suite): a phone number that is not a valid BD mobile must not be acknowledged as noted while
+// the agent keeps waiting for the phone; the customer is asked for the number again.
+func TestInvalidPhoneIsNotAcknowledged(t *testing.T) {
+	h := newHarness(t)
+	const ch, user = "messenger", "psid-bad-phone"
+	h.sandbox(t, ch, user, "A2 er dam koto?", map[string]any{"name": "Rahim"})
+	h.sandbox(t, ch, user, "A2 M size black 1 ta nibo")
+	// sola-brain classifies "amar number <digits>" as provide_phone even when the digits are no BD mobile
+	// (the local heuristic would not); script that understanding.
+	h.env.Deps.Integr.SetBrain(scriptedBrain{Client: h.env.Deps.Integr.Brain(), text: "amar number 0171150000",
+		u: brain.Understanding{Language: "banglish", Intent: brain.IntentProvidePhone, Confidence: 0.95}})
+	r := h.sandbox(t, ch, user, "amar number 0171150000") // 10 digits
+	m := reply(t, r)
+	if r.Conversation.Context.Phone != "" || r.Conversation.Context.Awaiting != "phone" {
+		t.Fatalf("an invalid number was taken: %+v", r.Conversation.Context)
+	}
+	low := strings.ToLower(m.Body)
+	if strings.Contains(m.Body, "নম্বর নোট") || strings.Contains(m.Body, "নোট করে নিয়েছি") || strings.Contains(low, "noted your number") ||
+		strings.Contains(low, "note kore nilam") {
+		t.Fatalf("the agent claims it noted an invalid number: %q", m.Body)
+	}
+	if !strings.Contains(m.Body, "নম্বর") && !strings.Contains(low, "number") {
+		t.Fatalf("the agent does not ask for the number again: %q", m.Body)
+	}
+	r = h.sandbox(t, ch, user, "01711500001")
+	if r.Conversation.Context.Phone != "+8801711500001" || r.Conversation.Context.Awaiting != "address" {
+		t.Fatalf("valid phone after an invalid one: %+v", r.Conversation.Context)
+	}
+	// Regression (E2E suite): the turn's reply carried updated_at 0001-01-01 (never set on the returned message).
+	if m := reply(t, r); m.UpdatedAt.IsZero() || m.UpdatedAt.Before(m.CreatedAt) {
+		t.Fatalf("reply updated_at = %s (created %s)", m.UpdatedAt, m.CreatedAt)
+	}
+}
+
+// scriptedBrain answers one text with a fixed understanding and delegates everything else.
+type scriptedBrain struct {
+	brain.Client
+	text string
+	u    brain.Understanding
+}
+
+func (b scriptedBrain) Understand(ctx context.Context, req brain.UnderstandRequest) (brain.Understanding, error) {
+	if strings.TrimSpace(req.Text) == b.text {
+		return b.u, nil
+	}
+	return b.Client.Understand(ctx, req)
 }

@@ -75,6 +75,11 @@ test: ## Go unit + integration tests (needs `make up`)
 test-unit: ## Go unit tests only (integration tests skip without a DB)
 	cd $(CORE) && env -u SOLA_TEST_DATABASE_URL -u SOLA_TEST_NATS_URL $(GO) test -p $(GOTEST_P) ./...
 
+.PHONY: e2e
+e2e: ## End-to-end suite against the RUNNING stack (SOLA_E2E_BASE_URL, default :8080; E2E_RUN=<regex> picks scenarios)
+	cd $(CORE) && SOLA_E2E_BASE_URL=$${SOLA_E2E_BASE_URL:-http://localhost:8080} \
+		$(GO) test -count=1 -timeout 20m -v -run '$(or $(E2E_RUN),.)' ./e2e/
+
 vet: ## go vet
 	cd $(CORE) && $(GO) vet ./...
 

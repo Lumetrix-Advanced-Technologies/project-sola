@@ -201,6 +201,13 @@ func (store) byRef(ctx context.Context, tx pgx.Tx, f refFilter, aliveAt *time.Ti
 	return collectLinks(rows)
 }
 
+// linkCountFor counts every link of an order with one of purposes, whatever its state.
+func (store) linkCountFor(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, purposes []string) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `SELECT count(*) FROM checkout.links WHERE order_id = $1 AND purpose = ANY($2)`, orderID, purposes).Scan(&n)
+	return n, err
+}
+
 func nonNilStrings(s []string) []string {
 	if s == nil {
 		return []string{}
@@ -216,6 +223,7 @@ type linkFilter struct {
 	ContactID *uuid.UUID
 	State     string // open | submitted | expired | revoked
 	Seeded    *bool
+	Sandbox   *bool // test links from closer's sandbox
 }
 
 type linkCursor struct {
@@ -245,6 +253,9 @@ func (store) listLinks(ctx context.Context, tx pgx.Tx, f linkFilter, after *link
 	}
 	if f.Seeded != nil {
 		q += ` AND seeded=` + arg(*f.Seeded)
+	}
+	if f.Sandbox != nil {
+		q += ` AND coalesce((source->>'sandbox')::boolean, false)=` + arg(*f.Sandbox)
 	}
 	switch f.State {
 	case StateRevoked:
@@ -418,7 +429,12 @@ type funnelRow struct {
 
 // funnelBy aggregates links created in [from, to) grouped by an expression (purpose, channel or day).
 // groupExpr is a trusted constant chosen by the caller, never user input.
-func (store) funnelBy(ctx context.Context, tx pgx.Tx, groupExpr string, from, to, now time.Time, purposes []string) ([]funnelRow, error) {
+// sandboxCond keeps test links out unless $n (a boolean "include sandbox" argument) is true.
+func sandboxCond(arg string) string {
+	return `(` + arg + `::boolean OR NOT coalesce((source->>'sandbox')::boolean, false))`
+}
+
+func (store) funnelBy(ctx context.Context, tx pgx.Tx, groupExpr string, from, to, now time.Time, purposes []string, includeSandbox bool) ([]funnelRow, error) {
 	rows, err := tx.Query(ctx, `SELECT `+groupExpr+` AS k,
 		count(*),
 		count(*) FILTER (WHERE opened_at IS NOT NULL),
@@ -426,8 +442,8 @@ func (store) funnelBy(ctx context.Context, tx pgx.Tx, groupExpr string, from, to
 		count(*) FILTER (WHERE submitted_at IS NULL AND revoked_at IS NULL AND expires_at <= $3),
 		count(*) FILTER (WHERE revoked_at IS NOT NULL)
 		FROM checkout.links
-		WHERE created_at >= $1 AND created_at < $2 AND (cardinality($4::text[]) = 0 OR purpose = ANY($4))
-		GROUP BY k ORDER BY k`, from, to, now, nonNilStrings(purposes))
+		WHERE created_at >= $1 AND created_at < $2 AND (cardinality($4::text[]) = 0 OR purpose = ANY($4)) AND `+sandboxCond("$5")+`
+		GROUP BY k ORDER BY k`, from, to, now, nonNilStrings(purposes), includeSandbox)
 	if err != nil {
 		return nil, err
 	}
@@ -449,10 +465,12 @@ type submissionStats struct {
 	Reasons  map[string]int64 `json:"reject_codes"`
 }
 
-func (store) submissionStats(ctx context.Context, tx pgx.Tx, from, to time.Time) (submissionStats, error) {
+func (store) submissionStats(ctx context.Context, tx pgx.Tx, from, to time.Time, includeSandbox bool) (submissionStats, error) {
 	out := submissionStats{Reasons: map[string]int64{}}
-	rows, err := tx.Query(ctx, `SELECT outcome, coalesce(reject_code,''), count(*) FROM checkout.submissions
-		WHERE submitted_at >= $1 AND submitted_at < $2 GROUP BY 1, 2`, from, to)
+	rows, err := tx.Query(ctx, `SELECT s.outcome, coalesce(s.reject_code,''), count(*) FROM checkout.submissions s
+		JOIN checkout.links l ON l.id = s.link_id
+		WHERE s.submitted_at >= $1 AND s.submitted_at < $2 AND ($3::boolean OR NOT coalesce((l.source->>'sandbox')::boolean, false))
+		GROUP BY 1, 2`, from, to, includeSandbox)
 	if err != nil {
 		return out, err
 	}
@@ -474,10 +492,11 @@ func (store) submissionStats(ctx context.Context, tx pgx.Tx, from, to time.Time)
 }
 
 // medianMinutesToSubmit is the median time from creation to submission for links submitted in the window.
-func (store) medianMinutesToSubmit(ctx context.Context, tx pgx.Tx, from, to time.Time) (*float64, error) {
+func (store) medianMinutesToSubmit(ctx context.Context, tx pgx.Tx, from, to time.Time, includeSandbox bool) (*float64, error) {
 	var v *float64
 	err := tx.QueryRow(ctx, `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY extract(epoch FROM (submitted_at - created_at)) / 60.0)
-		FROM checkout.links WHERE submitted_at >= $1 AND submitted_at < $2 AND purpose IN ('checkout','live_checkout')`, from, to).Scan(&v)
+		FROM checkout.links WHERE submitted_at >= $1 AND submitted_at < $2 AND purpose IN ('checkout','live_checkout')
+		AND `+sandboxCond("$3"), from, to, includeSandbox).Scan(&v)
 	return v, err
 }
 

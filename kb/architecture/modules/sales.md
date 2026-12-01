@@ -317,6 +317,21 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | `sales.quotes` (B2B quote documents) | not built; drafts + `/quote` cover COD commerce | sales | roadmap |
 | Variants | lines reference the product id; the catalog's variant products are ordered directly | sales / stock | — |
 
+### 12.1 Changes from the UI review (2026-12-01)
+
+- **Seeded orders are evented when they move live.** The seed's quiet-history, no-reserve and no-reprice rules apply
+  only to the seed's own transitions (`transitionOpts.Seeding`); a live transition of a seeded order (shield asking
+  for an advance, staff confirming a seeded draft) publishes `sales.order.<status>`, reserves and reprices like any
+  order. Before, crm's projection of SO-2026-000054 stayed `pending_verification` after shield moved it to
+  `advance_required`.
+- **Cancelled bookings.** `sales__parcel_cancelled` (on `shield.parcel.status_changed`, `to_status = cancelled`)
+  clears `courier` / `tracking_id` when they belong to the cancelled parcel (audited as
+  `sales.order.tracking_cleared`). The order stays `dispatched` under shield's `dispatch_on = booking` (its stock
+  left at booking) and the re-booking attaches the new tracking; `dispatch_on = pickup` keeps it
+  `ready_for_dispatch` until a courier picks up.
+- **D-064**: `CreateOrder(With)`, `Transition`, `AttachTracking` and `UpdateShippingAddress` refuse with
+  `module_killed` while sales is killed; reads and `QuoteOrder` keep working.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -324,3 +339,4 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-11-18 | First implementation: orders, pricing, state machine, returns, port, events, stale sweep, dashboard, demo seed | — |
 | 2026-11-21 | Independent review: refunds (outbound books payments) reduce `paid_minor` instead of adding to it; advance kind kept when books reports a wallet payment before shield; data-subject erasure (`crm.contact.archived`, migration 0003); stale sweep and advance-expiry re-check under the row lock; cumulative return refunds capped at the order total; event size budget (56 KiB, `snapshot_lines_truncated`); forced jumps past dispatch settle the reservation; unit cost refreshed at confirm without re-quote | — |
 | 2026-11-19 | Variants (`variant_required`, `parent_product_id`); shield enablement mirrored from `ops.module.*` (no more `Deps.Platform`); gift-voucher line kept on re-pricing; voucher re-validated on confirm re-quote; UTF-8-safe text caps; bodiless confirm/cancel with chunked encoding; demo customers = crm demo contacts | — |
+| 2026-12-01 | UI review: seeded orders evented when they move live, cancelled-parcel tracking cleared, D-064 | §12.1 |
