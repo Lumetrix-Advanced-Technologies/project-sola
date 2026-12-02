@@ -1,16 +1,18 @@
 # shield — sola shield module
 
-> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-11-27 (independent adversarial review, §11.1)
-> Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.2.1 · Tier: suite
+> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-02 (advance fee on online payments, §3.1)
+> Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.3.0 · Tier: suite
 
 ## 1. Purpose
 
 sola shield protects cash-on-delivery merchants from refused parcels. It scores every order that sales moves to
 `pending_verification` with **Shield Risk Score v2** ([fraud-scoring.md](../fraud-scoring.md), binding), then
 drives the verification state machine of fraud-scoring §10: auto-approve, a Bengali voice confirmation call, or an
-advance fee collected through bKash / Nagad. Approved orders are booked with Steadfast, Pathao or RedX and tracked
-to delivery or return; outcomes feed the merchant-local history and (opt-in, pseudonymous) the Sola network.
-It provides `contracts.Risk` and owns the `courier`, `wallet` and `telephony` integration kinds.
+advance fee collected **through the payments integration** (`contracts.Payments`, ADR-0021 step 4, since 2026-12-02:
+bKash in Bangladesh, into the merchant's own account). Approved orders are booked with Steadfast, Pathao or RedX and
+tracked to delivery or return; outcomes feed the merchant-local history and (opt-in, pseudonymous) the Sola network.
+It provides `contracts.Risk` and owns the `courier`, `wallet` (**deprecated**: only advance attempts created before
+2026-12-02 still finish on it) and `telephony` integration kinds.
 
 Out of scope: the order lifecycle itself (sales owns statuses; shield moves them only through `contracts.Orders`),
 customer messaging channels (closer, through `contracts.Messenger`), the advance-fee landing page (checkout renders
@@ -26,10 +28,10 @@ it; shield serves the payment step), accounting (books consumes shield's money e
 | Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via the `shield.dispatch.*` grant, which expands to `shield.dispatch.manage`; `/v1/identity/me` lists it with the viewer's `shield.read`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
 | Settings | All SRS-2 keys of fraud-scoring §4 with their binding defaults, plus operational keys (§8). |
 | Flags | `shield.voice_enabled` (on), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads) |
-| Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous) (global) |
-| Publishes | `shield.assessment.completed`, `shield.voice_call.scheduled`, `shield.voice_call.completed`, `shield.verification.review_requested`, `shield.verification.overridden`, `shield.advance_fee.requested`, `shield.advance_fee.paid`, `shield.advance_fee.expired`, `shield.advance_fee.refunded`, `shield.dispatch_sla.breached`, `shield.parcel.booked`, `shield.parcel.status_changed`, `shield.parcel.delivered` (additive), `shield.parcel.returned`, `shield.parcel.settled`, `shield.blacklist.reported`, `shield.blacklist.verified`, `shield.blacklist.rejected`, `shield.blacklist.withdrawn` (→ [event catalog](../event-catalog.md) §3.8) |
-| Consumes | `sales.order.pending_verification` → `shield__assess_order`; `sales.order.amended` → `shield__reassess_amended`; `sales.order.ready_for_dispatch` → `shield__book_parcel`; `sales.order.delivered\|refused\|returned` → `shield__record_outcome`; `sales.order.cancelled` → `shield__close_verification`; `crm.contact.merged` → `shield__repoint_contact`; `crm.contact.archived` → `shield__erase_contact` |
-| Integrations | `courier.steadfast`, `courier.pathao`, `courier.redx`, `wallet.bkash`, `wallet.nagad`, `telephony.gateway` (simulators in dev/test) |
+| Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous), `shield.migrate_advance_payments` (dangerous; `dry_run` default true; one-off, §3.1) (global); `shield.expire_advances {order_id?, as_of?}` (tenant; applies `advance_fee_expired_action` now to unpaid advances past their deadline — what the job `shield.advance_expire` does; `as_of` is a dev/test time lever refused in production, used by the E2E suite; 2026-12-02) |
+| Publishes | `shield.assessment.completed`, `shield.voice_call.scheduled`, `shield.voice_call.completed`, `shield.verification.review_requested`, `shield.verification.overridden`, `shield.advance_fee.requested`, `shield.advance_fee.paid`, `shield.advance_fee.expired`, `shield.advance_fee.refunded`, `shield.advance_fee.refund_due` (additive 2026-12-02), `shield.advance_fee.refund_overdue` (additive 2026-12-02), `shield.dispatch_sla.breached`, `shield.parcel.booked`, `shield.parcel.status_changed`, `shield.parcel.delivered` (additive), `shield.parcel.returned`, `shield.parcel.settled`, `shield.blacklist.reported`, `shield.blacklist.verified`, `shield.blacklist.rejected`, `shield.blacklist.withdrawn` (→ [event catalog](../event-catalog.md) §3.8) |
+| Consumes | `sales.order.pending_verification` → `shield__assess_order`; `sales.order.amended` → `shield__reassess_amended`; `sales.order.ready_for_dispatch` → `shield__book_parcel`; `sales.order.delivered\|refused\|returned` → `shield__record_outcome`; `sales.order.cancelled` → `shield__close_verification` (and the advance refund, §3.1); `crm.contact.merged` → `shield__repoint_contact`; `crm.contact.archived` → `shield__erase_contact`; `payments.payment.{captured,failed,expired,cancelled,refunded}` → `shield__advance_payment_result` (attempts shield created only) |
+| Integrations | `courier.steadfast`, `courier.pathao`, `courier.redx`, `wallet.bkash`, `wallet.nagad` (**deprecated**, in-flight advances only), `telephony.gateway` (simulators in dev/test); advance fees go through `contracts.Payments` (payments module: `payment.bkash`, `payment.nagad` off by default) |
 | Metrics | `shield_assessments_total{decision,basis}`, `shield_score`, `shield_assess_duration_seconds`, `shield_courier_history_errors_total{provider}`, `shield_voice_calls_total{outcome}`, `shield_advance_fee_total{state}`, `shield_parcels_total{status}`, `shield_webhooks_total{kind,result}` |
 
 ## 3. Domain model
@@ -57,8 +59,9 @@ stateDiagram-v2
     calling --> advance_pending: exhausted, voice_exhausted_action advance_fee
     calling --> manual_review: exhausted, manual_review
     calling --> rejected: exhausted, cancel
-    advance_pending --> awaiting_payment: job shield.advance_request (wallet payment, link, message)
-    awaiting_payment --> paid: wallet verified server-side
+    advance_pending --> awaiting_payment: job shield.advance_request (a payments provider is ready, link, message)
+    advance_pending --> manual_review: no payments provider ready
+    awaiting_payment --> paid: payments.payment.captured (verified by payments)
     awaiting_payment --> manual_review: expired, advance_fee_expired_action manual_review
     awaiting_payment --> rejected: expired, cancel
     paid --> approved: order ready_for_dispatch, dispatch SLA timer
@@ -84,6 +87,95 @@ Invariants and their tests:
 | Shield never cancels on its own initiative by default (D-046) | `TestAdvanceFeeFlow` (expiry → manual_review; cancel only when opted in) |
 | A payment is accepted only after server-side verification; a late/duplicate payment is never dropped | `TestAdvanceFeeFlow` (callback → execute; unallocated late payment; duplicate callback/IPN) |
 | One allocated paid advance per order | partial unique index `advance_payments_one_paid` |
+| New advance fees go through `contracts.Payments` (never the wallet kind); a decline / attempt expiry only closes that attempt | `TestAdvanceFeeThroughPaymentsDecisionPaths`, `TestAdvanceThroughPaymentsDeclineRetryAndExpiry` |
+| Books (and sales) record an advance fee once, whatever is redelivered | `TestAdvanceFeeIsPostedExactlyOnce` (real modules, both events redelivered twice) |
+| A cancelled order's advance is refunded in full to the original payment, within the country's deadline | `TestAdvanceRefundsOnCancellation`, `TestAdvanceFeeIsPostedExactlyOnce` |
+| A second (late / duplicate) payment is kept and owed back, never dropped | `TestAdvanceSecondPaymentIsKeptAndOwedBack` |
+| In-flight wallet advances finish on the legacy path; the one-off action moves stragglers | `TestAdvanceFeeThroughPaymentsIsolationAndMigration` |
+| Bangladesh's advance-fee rules apply only to BD workspaces (country-locked) | `TestAdvanceFeeRulesAreCountryLocked`, `TestAdvanceRulesAreCountryLocked` |
+
+### 3.1 Advance fee on the payments integration (ADR-0021 step 4, 2026-12-02)
+
+**Flow.** `startAdvance` creates attempt n+1 with `rail = payments` and no provider yet. The request job checks that
+a provider can take the payment (`contracts.Payments.ListProviders`: available in the workspace's country pack,
+enabled, ready — BD → bKash; none → **manual review** with the reason, never a dead link), issues the link and
+messages it. The shopper's `POST /public/v1/shield/advance/{token}/pay` opens (or resumes, when still open on the same
+provider) a payments attempt: `CreatePayment(purpose advance_fee — order_prepayment for the legacy
+`collect_prepayment` mode —, ref sales.order <order>, amount = the advance, provider = the shopper's choice or the
+pack default, idempotency key shield:advance:<advance>:<seq>)` and answers its `next_action` (bKash's page, or the
+simulator's TEST page). Every payments attempt is recorded in `shield.advance_payment_attempts` and the advance links
+the current one (`payment_attempt_id`). shield follows `payments.payment.*` (purpose advance_fee / order_prepayment,
+attempts it created): **captured** → paid → order `ready_for_dispatch` + dispatch SLA, and the advance's other open
+attempts are cancelled (a capture of an attempt the shopper switched away from still pays an advance that is open);
+*unallocated* when the advance had closed, was already paid, or the amount mismatches; **failed / expired / cancelled** → only that attempt closed (`failure_code` shown on the
+page; the shopper tries again: a new attempt); **refunded** → refunded (cumulative amounts, so a redelivery never
+counts twice). The payer returns through payments' return page to `GET /public/v1/shield/advance/{token}/return`
+(shield reads the verified attempt and redirects with `?payment=`). At the advance's own deadline every attempt is
+read once more (a capture wins), open ones are cancelled at payments, then `advance_fee_expired_action` (D-046:
+manual review by default). A closed advance (superseded, approved another way, order cancelled) gets its open
+attempts cancelled by the job `shield.advance_close_attempts`.
+
+**Exactly-once accounting (decision).** books keys off **`payments.payment.captured` / `payments.payment.refunded`**
+for advance fees collected through payments (the money event of the module that verified the money, with the
+provider fee, settlement and disputes on the same attempt; posting key `attempt:<id>:captured:advance`, so books'
+D-051 advance policy applies). `shield.advance_fee.paid` / `refunded` now carry `rail` and `payment_attempt_id`;
+books and sales **ignore them for rail `payments`** and still post them only for the deprecated wallet kind. Proven
+by `TestAdvanceFeeIsPostedExactlyOnce` (both events redelivered under new event ids, twice; the test fails when
+books also posts the shield event).
+
+**Refunds (Bangladesh rules, kb/legal/bangladesh-payments-and-bkash.md §5).** When an order holding a paid advance is
+cancelled, shield starts the refund clock (`refund_due_at`: `advance_refund_due_days`, default 3, ≤ 10 in BD — DCOG
+2021 ৩.৫.১ / Bangladesh Bank PSD Circular 10/2023 as reported; 72 h when the reason names force majeure or out of
+stock — ৩.৪.৪), publishes `shield.advance_fee.refund_due` and, with `advance_refund_on_cancel` (default on), refunds
+the **full** amount still held to the **original payment** (job `shield.advance_refund`; never store credit, never
+fees deducted). A late or duplicate payment gets the same clock (A11); one that lands after its order was cancelled
+(the shopper was still on the provider's page — Nagad captures on its own page — and shield saw the cancellation
+first) is money held for a cancelled order and, with `advance_refund_on_cancel`, is refunded automatically like an
+advance paid just before the cancellation (`refund_due` with `automatic: true`; adversarial review 2026-12-02,
+`TestReviewCaptureAfterCancellationIsRefundedAutomatically`). At the deadline money still held raises
+`shield.advance_fee.refund_overdue`. bKash refunds only within 60 days of the payment (`refund_window_closed` after
+`advance_refund_window_days`); Nagad has no refund API (`refund_outside_sola`); a failed refund (e.g. bKash
+collection balance too low) is `refund_failed`. A refused delivery's advance is never refunded automatically: whether
+the merchant may keep it is counsel question Q8d.
+
+**Country-locked rules (compliance.go, `GET /v1/shield/compliance`).** Only a BD workspace gets the Bangladeshi rules;
+every value is operator-editable with its source, access date and `verified_by_advisor: false`:
+
+| Rule (KB §5) | How it is encoded | Certainty |
+|---|---|---|
+| A1 Sola never holds the money | invariant: `contracts.Payments` with the merchant's own credentials | by design |
+| A3 not ready to ship → ≤ 10 % of the goods value in advance (৩.২.১০) | `advance_fee_goods_ready_to_ship` (default true) + `advance_fee_cap_percent_not_ready` (10; write-validated ≤ 10 in BD, clamped at run time); a prepayment above the cap → manual review | P; 48 vs 72 h and delivery-charge applicability: **needs counsel** (Q8a/b) |
+| A4 never more than the order total (৩.১.১৯) | override `amount_minor` ≤ total (400 `exceeds_total`) | P |
+| A5 hand-over within 48 h (৩.৩.১) | compliance warning when `dispatch_sla_hours` > 48 (not a rule) | partial advances: **needs counsel** (Q8c) |
+| A7 / A9 refund within 3 (≤ 10) days, full, same channel (৩.৫.১) | `advance_refund_due_days` (BD 1–10), `advance_refund_on_cancel` | P (10 days) / S (3 days) |
+| A8 force majeure: 72 h (৩.৪.৪) | `advance_refund_force_majeure_hours` (BD ≤ 72) | P |
+| A10 bKash refund window 60 days | `advance_refund_window_days` | P (bKash docs) |
+| A11 late / duplicate payments owed back | refund clock on unallocated payments | P |
+| A12 keep the advance on refusal? | note only; never automatic | **needs counsel** (Q8d) |
+| A13 Bangla disclosures before payment | `AdvanceView.disclosures` (bn + en, source per line; `merchant_identity_type/number`, `complaint_contact`; warnings when missing) | P; wording for counsel review |
+| A16 bKash Auth & Capture hold | note (not used) | **needs counsel** (Q6/Q8g) |
+| A17 no automatic cancellation to keep money | `advance_fee_expired_action` default `manual_review` (unchanged) | P |
+
+**In-flight migration.** Rows created before 2026-12-02 are `rail = wallet`: they finish on the legacy wallet path
+(callbacks, IPN, expiry pull, wallet refunds), which no new attempt uses (DEPRECATED, `advance.go`). The global ops
+action `shield.migrate_advance_payments {dry_run (default true), tenant_id?}` lists every workspace with open or
+paid-and-refundable wallet advances (`shield.legacy_wallet_advances()`, counts only; also in `Health`) and, without
+`dry_run`, pulls each open wallet attempt one last time and moves the still-unpaid ones onto payments on the same link
+(the old attempt becomes `cancelled`, `failure_code moved_to_payments`; a wallet payment completed later is still found
+and kept as an unallocated advance, owed back). Paid wallet advances stay refundable through the wallet.
+
+**Nagad, first-class (founders' decision 2026-12-02, superseding the earlier "off by default").** The wallet Nagad
+client is wrapped as the payment adapter `nagad`; the BD pack lists bKash **and** Nagad, both enabled by default
+(`payments.provider.{bkash,nagad}.enabled` on; payments' `providers_enabled` unset → the pack defaults), each usable once
+the merchant's own credentials are saved (or in simulator mode). The advance page offers every usable provider
+(`providers`, `provider_options` with `refund_mode`), bKash first; the shopper chooses and the payments attempt records the
+chosen provider (`advance_payment_attempts.provider`); with bKash killed or unready the default falls to Nagad; with none
+usable the advance goes to manual review. Nagad's callback is unsigned: payments pulls to verify (D-057). Nagad has no
+refund API: a cancellation's refund becomes a **pending manual refund** at payments (`refund_mode: manual`,
+`ManualRefundID` on the advance, audit `shield.advance_fee.manual_refund_required`); the merchant refunds in the Nagad
+merchant panel and confirms it in Sola (payments `POST /v1/payments/refunds/{id}/confirm`), after which
+`payments.payment.refunded` closes the advance and books posts the refund (`advance_nagad_integration_test.go`,
+`advance_payments_integration_test.go`).
 | One active parcel per order; booking is idempotent | index `shipments_one_active`; `TestDispatchAndTracking` |
 | No raw phone in snapshots or events; no reporter identity anywhere | `TestVerificationFlows`, `TestNetworkSignalsPrivacyAndBlacklist` |
 
@@ -94,7 +186,8 @@ Invariants and their tests:
 | `shield.assessments` | one row per SRS-2 assessment (order, port, re-assessment, seed) with reasons, inputs snapshot, override fields | RLS forced; `(tenant, order_id, created_at)`, `(tenant, phone_hmac, placed_at)` for own velocity |
 | `shield.verifications` | verification state machine per order | RLS; `UNIQUE (tenant, order_id)` |
 | `shield.voice_calls` | call attempts: provider call id, status, script (sola-brain VoiceScript), DTMF, transcript, corrected address | RLS; `UNIQUE (tenant, order_id, attempt)`, `(tenant, provider, provider_call_id)` |
-| `shield.advance_payments` | advance attempts: wallet, amount, payment URL, link, status, trx id, refunds (`refund_started_at` claim, `refunded_amount_minor`), unallocated flag | RLS; one allocated paid row per order |
+| `shield.advance_payments` | advance attempts: `rail` (payments · wallet, deprecated), provider, amount, `payment_attempt_id`, payment URL, link, status, trx id, refunds (`refund_started_at` claim, `refunded_amount_minor`), unallocated flag, refund clock (`refund_due_at`, `refund_due_reason`) | RLS; one allocated paid row per order; `payment_attempt_id` unique |
+| `shield.advance_payment_attempts` | every `contracts.Payments` attempt created for an advance attempt (`seq` 1, 2, …): a capture of any of them is found and applied | RLS; unique (tenant, payment_attempt_id), (tenant, advance_id, seq) |
 | `shield.wallet_payments` | every wallet payment created for an advance attempt (a customer switching bKash ↔ Nagad keeps the earlier payment findable for callbacks and the expiry pull) | RLS; `UNIQUE (tenant, provider, provider_payment_id)` |
 | `shield.shipments` | courier parcels with events, COD, delivery/return/COD fees, payout (settlement) | RLS; one active per order; `(tenant, courier, tracking_code)` unique |
 | `shield.courier_history_cache` | courier `CustomerHistory` per phone_hmac + provider (TTL setting) | RLS |
@@ -110,7 +203,9 @@ runner): `net_signals` (aggregates of §3.1/§3.4/§3.5 with exclusion, k-thresh
 
 Migrations: `0001_schema.sql` (schema), `0002_core.sql` (everything above), `0003_review_fixes.sql` (`wallet_payments`,
 refund claim columns, `net_signals` enforces `min_merchants ≥ 2` itself), `0004_review2_fixes.sql` (report status
-`expired`; `net_blacklist_add` never returns an expired report). Retention: network rows older than
+`expired`; `net_blacklist_add` never returns an expired report), `0005_prepayment.sql` (mode `prepayment`),
+`0006_payments_rail.sql` (`rail`, `payment_attempt_id`, refund clock, `advance_payment_attempts`,
+`legacy_wallet_advances()`). Retention: network rows older than
 `network_max_age_days` (730) and expired reports are deleted daily (`shield.purge_network`).
 
 Demo seed (`seed.go`, idempotent, deterministic UUIDv5 ids): anonymous network history for crm's demo contacts
@@ -137,7 +232,8 @@ All `/v1/shield` routes are tenant-scoped (credential) and behind the listed per
 | `GET /voice-calls`, `GET /voice-calls/{id}` | `shield.read` | calls |
 | `POST /voice-calls/{id}/retry`, `POST /orders/{order_id}/retry-call` | `shield.verification.manage` | place another call now |
 | `GET /advance-payments`, `GET /advance-payments/{id}` | `shield.read` | advance fees |
-| `POST /advance-payments/{id}/refund` `{reason, amount_minor?}` | `shield.override` | wallet refund (never automatic) |
+| `POST /advance-payments/{id}/refund` `{reason, amount_minor?}` | `shield.override` | refund to the original payment (payments rail: `contracts.Payments.Refund`; legacy: the wallet); automatic only for a cancelled order with `advance_refund_on_cancel` |
+| `GET /compliance` | `shield.read` | the advance-fee rules of the workspace's country (§3.1) with sources, counsel status and warnings (never legal advice) |
 | `GET /shipments` (`order_id, status, courier, needs_attention`), `GET /shipments/{id}` | `shield.read` | parcels |
 | `POST /shipments` `{order_id, courier?, weight_grams?, note?}` | `shield.dispatch.manage` | book manually (idempotent per order) |
 | `POST /shipments/{id}/cancel`, `POST /shipments/{id}/refresh` | `shield.dispatch.manage` | cancel before pickup / poll now |
@@ -150,9 +246,12 @@ Window filters (`from`, `to` on `/assessments` and `/stats`): an RFC 3339 instan
 `[from, to)`); a calendar day `YYYY-MM-DD` is a day in the tenant's `timezone` (Asia/Dhaka) and inclusive —
 `from=2026-11-19&to=2026-11-19` is that whole local day.
 
-Public (`/public/v1/shield`, no auth, rate-limited): `GET /advance/{token}` (amount, wallets, status — no PII) and
-`POST /advance/{token}/pay {provider, return_url?}` → `{redirect_url}` (`return_url` must be on Sola's public origin
-or the payment link's origin — never an open redirect). The token is a checkout `advance_fee` link
+Public (`/public/v1/shield`, no auth, rate-limited): `GET /advance/{token}` (amount, providers, status, `rail`,
+`next_action` of an open attempt, `failure_code`, `country`, `disclosures` — no PII),
+`POST /advance/{token}/pay {provider?, return_url?}` → `{redirect_url, next_action, attempt_id, rail}` (payments rail;
+`provider` defaults to the pack default; `return_url` must be on Sola's public origin or the payment link's origin —
+never an open redirect) and `GET /advance/{token}/return?payment_attempt=` (where payments' return page sends the
+payer: the verified attempt is applied, then a redirect with `?payment=paid|unallocated|failed|pending`). The token is a checkout `advance_fee` link
 (`Links.ResolveLink`) or shield's own `sa1.` token (HMAC with `SOLA_LINK_SECRET`) when checkout is absent.
 
 Hooks (`/hooks/shield`, tenant resolved by `route_get`, then verified with that tenant's credentials):
@@ -164,7 +263,9 @@ return → server-side execute/verify → redirect to the payment page with `?pa
 Error codes: `phone_required`, `order_not_assessable`, `not_in_verification`, `not_voice_confirming`,
 `not_retryable`, `call_already_scheduled`, `voice_disabled`, `payment_closed`, `wallet_unavailable`,
 `not_refundable`, `refund_failed`, `not_ready_for_dispatch`, `parcel_not_cancellable`, `report_closed`,
-`network_participation_off`, `invalid_settings`, `link_expired`, `refund_in_progress`, `setting_operator_only`.
+`network_participation_off`, `invalid_settings`, `link_expired`, `refund_in_progress`, `setting_operator_only`,
+`advance_provider_not_ready`, `payments_unavailable`, `refund_window_closed`, `refund_outside_sola`,
+`out_of_legal_range` (field code), `exceeds_total` (field code); payments' own codes pass through.
 
 ## 6. Ports and integrations
 
@@ -175,11 +276,13 @@ Error codes: `phone_required`, `order_not_assessable`, `not_in_verification`, `n
 | `contracts.Contacts` | consumes (crm, lazy) | blacklist report by contact; seed |
 | `contracts.Messenger` | consumes (closer, lazy, optional) | payment link + one reminder (`send_advance_link`); idempotency keys `shield:advance:<id>[:reminder]` |
 | `contracts.Links` | consumes (checkout, lazy, optional) | `IssueOrderLink(purpose advance_fee)` in shield's tx; `ResolveLink` on the payment page |
+| `contracts.Payments` | consumes (payments, lazy, optional) | `ListProviders`, `CreatePayment`, `GetAttempt`, `CancelAttempt`, `Refund` for advance fees (§3.1); missing → advance fees go to manual review (health warning) |
+| `contracts.Workspace` | consumes (identity, lazy, optional) | the workspace's country for the country-locked rules (missing → BD, the default pack) |
 | `courier.steadfast` | owns | API key + secret; create / status by tracking code / fraud-check history; no cancel API |
 | `courier.pathao` | owns | OAuth password grant (token cached); create / info / customer success rate; no cancel API |
 | `courier.redx` | owns | access token; area lookup by district, create, info, cancel; no history (`ErrUnsupported`) |
-| `wallet.bkash` | owns | tokenized checkout v1.2.0-beta: grant (cached), create, execute, status, refund |
-| `wallet.nagad` | owns | check-out v-0.2.0: RSA-encrypted initialize + complete, verify; refunds in the Nagad panel |
+| `wallet.bkash` | owns (**deprecated** for advance fees: in-flight wallet attempts only; still wrapped by `payment.bkash`) | tokenized checkout v1.2.0-beta: grant (cached), create, execute, status, refund |
+| `wallet.nagad` | owns (**deprecated** for advance fees; wrapped by `payment.nagad`) | check-out v-0.2.0: RSA-encrypted initialize + complete, verify; refunds in the Nagad panel |
 | `telephony.gateway` | owns | generic HTTP gateway contract (see `integrations/telephony/gateway.go`) |
 | simulators | dev/test | deterministic by the phone's last digit: courier history 0-1 none · 2-6 good · 7 6/4 · 8 3/7 · 9 2/8, parcels delivered 36 h after booking (9 → refused); calls 0-4 confirm · 5 decline · 6 new address · 7 no answer · 8 busy · 9 failed; wallet 0-6 paid · 7 failed · 8 cancelled · 9 expired. Ids are self-describing so any process can track them. |
 
@@ -188,7 +291,12 @@ Error codes: `phone_required`, `order_not_assessable`, `not_in_verification`, `n
 Payloads are documented in the [event catalog](../event-catalog.md) §3.8; differences to report there:
 `assessment.completed` adds `contact_id, settings_hash, trigger, advance_fee_minor, currency` (`settings_version` is
 `null` until the platform exposes it); `advance_fee.requested` adds `attempt, wallet_provider`;
-`advance_fee.paid` adds `unallocated`; `advance_fee.refunded` adds `wallet_provider, trx_id`;
+`advance_fee.paid` adds `unallocated`; `advance_fee.refunded` adds `wallet_provider, trx_id`; since 2026-12-02
+`advance_fee.requested|paid|refunded` add `rail` (`payments` | `wallet`), `provider` and `payment_attempt_id`
+(payments rail; books and sales ignore the money of rail-`payments` events, §3.1), `refunded` adds
+`refunded_total_minor`; new `shield.advance_fee.refund_due {advance_fee_id, order_id, amount_minor, currency, due_at,
+reason, automatic, rail, provider, payment_attempt_id}` and `shield.advance_fee.refund_overdue` (same, `due_at`
+required);
 `parcel.booked` adds `consignment_id, delivery_fee_minor, source`; `parcel.status_changed` adds `at`;
 `parcel.returned` adds `tracking_id, delivery_fee_minor, reason`; new `shield.parcel.delivered`
 `{parcel_id, order_id, courier, tracking_id, cod_amount_minor, cod_collected_minor, delivery_fee_minor, currency, delivered_at}`;
@@ -207,7 +315,11 @@ SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter
 
 | Key | Default | Effect |
 |---|---|---|
-| `wallet_provider` / `wallet_providers_offered` | `bkash` / `[bkash, nagad]` | wallet of the link / choices on the payment page |
+| `wallet_provider` / `wallet_providers_offered` | `bkash` / `[bkash, nagad]` | **deprecated**: wallet-kind advances requested before 2026-12-02 only; new ones offer the payments providers |
+| `advance_refund_on_cancel` | `true` | refund a cancelled order's advance automatically, in full, to the original payment |
+| `advance_refund_due_days`, `advance_refund_force_majeure_hours`, `advance_refund_window_days` | 3, 72, 60 | refund clock (BD: 1–10 days, ≤ 72 h, validated on write and clamped at run time) and bKash's refund window |
+| `advance_fee_goods_ready_to_ship`, `advance_fee_cap_percent_not_ready` | `true`, 10 | DCOG ৩.২.১০ cap when goods are not ready to ship (BD ≤ 10) |
+| `merchant_identity_type`, `merchant_identity_number`, `complaint_contact` | `""` | shown in the advance page's Bangla disclosures (BD; warnings when empty) |
 | `send_advance_link`, `advance_message` | `true`, `""` | message the link through closer; custom text (`{amount} {order} {link}`) |
 | `voice_result_poll_seconds`, `voice_result_max_polls`, `voice_max_duration_seconds` | 90, 5, 120 | polling fallback when no result webhook arrives |
 | `telephony_provider`, `merchant_name`, `timezone` | `gateway`, `""`, `Asia/Dhaka` | call disclosure name, quiet-hours zone |
@@ -220,7 +332,8 @@ SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter
 | `credentials.{steadfast,pathao,redx,bkash,nagad,gateway}` | — | write-only provider secrets (masked); `base_url` of each is **operator-only** |
 
 Cross-field rules checked by shield (400 on `PUT /settings`): `low_threshold < high_threshold`, `0 < μ0 < 1`,
-`min_merchants ≥ 2`, `loyal_points ≤ 0`, valid `timezone`, `default_courier ∈ enabled_couriers`.
+`min_merchants ≥ 2`, `loyal_points ≤ 0`, valid `timezone`, `default_courier ∈ enabled_couriers`; for a Bangladeshi
+workspace also the advance-fee bounds of §3.1 (`out_of_legal_range`).
 Flags: `voice_enabled` off → voice decisions go to manual review; `advance_fee_enabled` off → advance decisions go to
 manual review; `network_sharing` off → `network_participation = false` (neither contributes nor receives);
 `auto_dispatch` on → book the default courier on `ready_for_dispatch`.
@@ -230,10 +343,11 @@ manual review; `network_sharing` off → `network_participation = false` (neithe
 | Question | Answer |
 |---|---|
 | How do I know it is healthy? | `Health()`: network ledger sizes (`net_stats`), ports present (`orders` missing → degraded), integrations mode. Metrics above; a flat `shield_assessments_total` with orders piling in `pending_verification` means the consumer is dead-lettered or killed. |
-| Usual failure modes | `TELEMETRY_DEGRADED` reasons + `shield_courier_history_errors_total` → courier API down (assessment continues with 0). `review_requested` spikes → voice/wallet flags off or telephony/wallet not configured. Parcels `needs_attention` → tracking failing `tracking_max_failures` times or courier-cancelled: refresh or re-book. Unallocated advances → late/duplicate payments: reinstate (override) or refund. |
+| Usual failure modes | `TELEMETRY_DEGRADED` reasons + `shield_courier_history_errors_total` → courier API down (assessment continues with 0). `review_requested` spikes → voice/advance flags off, telephony not configured, or no payments provider ready ("cannot be collected online": enable bKash under Payments → Providers). Parcels `needs_attention` → tracking failing `tracking_max_failures` times or courier-cancelled: refresh or re-book. Unallocated advances → late/duplicate payments: reinstate (override) or refund before `refund_due_at`. `shield.advance_fee.refund_overdue` → refund by hand (runbook payments.md §advance fee). |
+| Legacy wallet advances | `Health().legacy_wallet_advances` (open / paid_refundable); run `shield.migrate_advance_payments` with `dry_run` first. |
 | Kill switch | API 503, consumers and jobs pause; orders wait in `pending_verification` and are processed on release. Hooks answer 503 so providers retry (they are not persisted while killed — platform request). |
 | Replay / repair | Dead letters replay safely (idempotent). `shield.reassess_order`, override, `POST /shipments/{id}/refresh`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (after enabling sharing). |
-| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily). |
+| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.advance_close_attempts`, `shield.advance_refund` (8 attempts), `shield.advance_refund_overdue`, `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily). |
 | What can wake someone up? | Mass advance-fee / review decisions (SEV2, fraud-scoring §13): raise `high_threshold`, set `voice_exhausted_action = manual_review` or engage the kill switch. |
 
 ## 10. Security and privacy
@@ -267,6 +381,14 @@ access but never widen it (a non-participating workspace reads nothing, whatever
   settings API (masking), tenant isolation, seed idempotency.
 - Adapters: `httptest` servers for Steadfast, Pathao, RedX, bKash, Nagad (real RSA round trip), gateway; simulator
   determinism.
+- Payments rail (2026-12-02): `advance_payments_integration_test.go` — shield with the REAL payments module and its
+  simulator (decision paths, decline / retry / attempt expiry / advance expiry, refunds on cancellation incl. force
+  majeure, overdue and the 60-day bKash window, a second payment kept and owed back with Nagad switched on, in-flight
+  wallet completion + the migration action + isolation, legacy `collect_prepayment`, country-locked rules);
+  `advance_books_integration_test.go` — real identity/books/stock/crm/sales/checkout/payments/shield/pulse, books and
+  sales exactly-once under redelivery of both events, refund on cancellation; `compliance_test.go` (clamps, bounds,
+  disclosures). The older integration tests run their advances on the deprecated wallet kind
+  (`shield.UseLegacyWalletRail`, standing for in-flight attempts).
 
 ### 11.1 Review findings (bug log)
 
@@ -362,3 +484,5 @@ refunded the order's `due` — and a parcel booked meanwhile — is lowered by t
 | 2026-11-22 | Independent review R1–R9 (retry/in-flight call races, refund claim, wallet switching, open redirect, webhook tenant routing, refunded advance COD, SQL privacy floor, RLS catalogue test); migration 0003 | §11.1 |
 | 2026-11-27 | Independent review R10–R18 (simulate give-to-get, operator-only provider URLs, report expiry, tenant-local date filters, reinstated late advance, late reminder, short-secret masking, provider token cache keys, voice override); migration 0004; version 0.2.1 | §11.1 |
 | 2026-12-01 | UI review: prepayment collection, merchant wording + assessment summary, simulate validation, verification totals, seed call timing/scripts; migration 0005 | §12.1 |
+| 2026-12-02 | Advance fee on the payments integration (rail payments; wallet kind deprecated for in-flight attempts), exactly-once accounting via payments events, refunds on cancellation with the Bangladeshi refund clock, country-locked advance-fee rules + Bangla disclosures + `GET /compliance`, `shield.migrate_advance_payments`, Nagad as a disabled-by-default payments adapter; migration 0006; version 0.3.0 | ADR-0021 step 4, §3.1 |
+| 2026-12-02 | Nagad first-class next to bKash (founders): enabled by default, the shopper chooses on the advance page, the attempt records the provider, Nagad refunds become pending manual refunds confirmed at payments | §3 (Nagad), founders 2026-12-02 |

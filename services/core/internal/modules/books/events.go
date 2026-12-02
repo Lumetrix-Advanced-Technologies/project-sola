@@ -321,25 +321,42 @@ func (s *service) onPurchaseReceived(ctx context.Context, e events.Event) error 
 	})
 }
 
-// advancePaid is shield.advance_fee.paid (catalog §3.8).
+// advancePaid is shield.advance_fee.paid / refunded (catalog §3.8; rail, payment_attempt_id additive 2026-12-02).
 type advancePaid struct {
-	AdvanceFeeID   uuid.UUID  `json:"advance_fee_id"`
-	OrderID        *uuid.UUID `json:"order_id"`
-	AmountMinor    int64      `json:"amount_minor"`
-	Currency       string     `json:"currency"`
-	WalletProvider string     `json:"wallet_provider"`
-	TrxID          string     `json:"trx_id"`
-	PaidAt         *time.Time `json:"paid_at"`
-	RefundRef      string     `json:"refund_ref"`
+	AdvanceFeeID     uuid.UUID  `json:"advance_fee_id"`
+	OrderID          *uuid.UUID `json:"order_id"`
+	AmountMinor      int64      `json:"amount_minor"`
+	Currency         string     `json:"currency"`
+	WalletProvider   string     `json:"wallet_provider"`
+	TrxID            string     `json:"trx_id"`
+	PaidAt           *time.Time `json:"paid_at"`
+	RefundRef        string     `json:"refund_ref"`
+	Rail             string     `json:"rail"`
+	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id"`
 }
 
 func refAdvance(id uuid.UUID) string { return "advance:" + id.String() }
 
+// viaPayments reports an advance fee shield collected through the payments integration (ADR-0021 step 4).
+//
+// EXACTLY-ONCE (decision 2026-12-02): books posts an advance fee collected through payments from
+// payments.payment.captured / payments.payment.refunded ONLY (payments_events.go: Dr <provider> clearing / Cr
+// customer advances, source ref "attempt:<id>:captured:advance", so the D-051 advance policy applies) — the money
+// event of the module that verified the money, with the provider's fee, settlement and disputes on the same
+// attempt. shield.advance_fee.paid / refunded of such an advance (rail "payments", with payment_attempt_id) is
+// ignored here; only the deprecated wallet-kind advances (rail "wallet", or no rail: events before 2026-12-02) are
+// still posted from the shield events. Each advance therefore has exactly one posting path, whatever is redelivered.
+func (p advancePaid) viaPayments() bool { return p.Rail == "payments" || p.PaymentAttemptID != nil }
+
 // onAdvancePaid books a paid advance fee: Dr wallet / Cr customer advances (or AR when the order is invoiced).
+// Deprecated wallet-kind advances only (see viaPayments).
 func (s *service) onAdvancePaid(ctx context.Context, e events.Event) error {
 	var p advancePaid
 	if err := decode(e, &p); err != nil {
 		return err
+	}
+	if p.viaPayments() {
+		return nil // posted from payments.payment.captured (exactly once)
 	}
 	if p.AdvanceFeeID == uuid.Nil || p.AmountMinor <= 0 {
 		return events.Permanent(fmt.Errorf("books: %s without advance_fee_id or amount", e.Type))
@@ -360,11 +377,16 @@ func (s *service) onAdvancePaid(ctx context.Context, e events.Event) error {
 	})
 }
 
-// onAdvanceRefunded pays a customer advance back to the wallet (Dr customer advances / Cr wallet).
+// onAdvanceRefunded pays a customer advance back to the wallet (Dr customer advances / Cr wallet). Deprecated
+// wallet-kind advances only: a refund of an advance collected through payments is posted from
+// payments.payment.refunded (see viaPayments).
 func (s *service) onAdvanceRefunded(ctx context.Context, e events.Event) error {
 	var p advancePaid
 	if err := decode(e, &p); err != nil {
 		return err
+	}
+	if p.viaPayments() {
+		return nil // posted from payments.payment.refunded (exactly once)
 	}
 	if p.AdvanceFeeID == uuid.Nil || p.AmountMinor <= 0 {
 		return events.Permanent(fmt.Errorf("books: %s without advance_fee_id or amount", e.Type))

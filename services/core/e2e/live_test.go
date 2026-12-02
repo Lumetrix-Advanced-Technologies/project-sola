@@ -139,7 +139,12 @@ func TestLiveCommerce(t *testing.T) {
 		res := e.Owner.Get(t, "/v1/stock/reservations?ref="+cl.J.Get("reservation_ref").Str()).Expect(t, 200)
 		rv, ok := res.J.Get("data").Find(func(x J) bool { return x.Get("ref").Str() == cl.J.Get("reservation_ref").Str() })
 		Check(t, res, ok, "the lock's reservation is gone from stock")
-		Eq(t, res, "reservation state after expiry", rv.Get("state").Str(), "expired")
+		// Two expiry paths race at the lock's TTL (grace 0): stock's own reservation TTL job ("expired") and live's claim
+		// expiry job, which releases the reservation ("released", reason "released"). Either frees the stock — what
+		// the shopper and the merchant see — and the claim is expired either way; the reservation's end state depends
+		// on which job ran first (reported to the live / stock owners, 2026-12-02). Never committed, never active.
+		Check(t, res, rv.Get("state").Str() == "expired" || rv.Get("state").Str() == "released",
+			"reservation state after expiry: %q (want expired, or released by live's expiry job)", rv.Get("state").Str())
 		dead := e.Public.Get(t, "/public/v1/checkout/links/"+link)
 		Eq(t, dead, "expired lock's link", dead.Status, 404)
 		e.Owner.Post(t, "/v1/live/sessions/"+sid2+"/end", map[string]any{}).Expect(t, 200)

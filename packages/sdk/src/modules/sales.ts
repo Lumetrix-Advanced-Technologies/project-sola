@@ -74,6 +74,7 @@ export interface OrderLine {
   /** This line's share of the order-level discount. */
   order_discount_minor: number
   tax_rate_bp: number
+  /** The regime's rate code the line was priced with (VAT15, VAT7_5, VATEX, GST10, GST_FREE, NO_TAX; legacy rows VAT<n>). */
   tax_rule_code: string
   tax_minor: number
   /** qty × unit price − line discount (what the customer saw for the line). */
@@ -392,6 +393,13 @@ export interface SalesMeta {
     verification_mode: 'shield' | 'auto_approve' | 'manual'
     allow_manual_discounts: boolean
     max_lines_per_order: number
+    /** Country-locked tax: BD_VAT | AU_GST | UNCONFIGURED ("" when unknown). */
+    tax_regime: string
+    /** "VAT", "GST", "" (no regime). */
+    tax_name: string
+    /** false: no tax is computed (no regime for the country, or a declared status that charges none). */
+    tax_computed: boolean
+    tax_warnings: string[]
   }
   features: { returns: boolean; vouchers: boolean }
 }

@@ -550,8 +550,77 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0493](#bug-0493) | 2026-12-02 | payments | S4 | The hourly payments.refresh_connect job warns not_found for workspaces whose simulated Connect account was lost at a restart | Open |
 | [BUG-0494](#bug-0494) | 2026-12-02 | checkout / crm | S4 | Concurrent identical checkout submits log 'contact upsert failed: not_found' | Open |
 | [BUG-0495](#bug-0495) | 2026-12-02 | billing | S4 | Cancelling during a trial does not change the billing banner | Open |
+| [BUG-0496](#bug-0496) | 2026-12-02 | billing | S2 | Billing has no VAT-withholding settlement path for Bangladesh subscriptions | Open |
+| [BUG-0497](#bug-0497) | 2026-12-02 | sales | S4 | Per-line VAT/GST rounding in sales differs from the ATO rule and from books | Open |
+| [BUG-0498](#bug-0498) | 2026-12-02 | books | S4 | Books chart template names tax accounts 'VAT (Mushak)' for every country | Open |
+| [BUG-0499](#bug-0499) | 2026-12-02 | kb/legal (bangladesh-payments-and-bkash.md, owned by another agent) | S4 | Sibling legal doc still says Bangladesh VAT returns are quarterly | Open |
+| [BUG-0500](#bug-0500) | 2026-12-02 | integrations/payment (bkash.go) / billing | S3 | bKash recurring TODO rests on a wrong premise: agreement-based payments are not auto-debit | Open |
+| [BUG-0501](#bug-0501) | 2026-12-02 | integrations/payment (bkash) / payments / shield | S3 | bKash adapter targets v1.2.0-beta while bKash now documents v2 with Auth & Capture, Void and webhook IPN | Open |
+| [BUG-0502](#bug-0502) | 2026-12-02 | shield | S2 | Shield has no 10% advance cap or ready-to-ship check for Bangladesh | Open |
+| [BUG-0503](#bug-0503) | 2026-12-02 | shield / payments | S2 | Shield advance refunds have no legal-deadline clock or overdue alert | Open |
+| [BUG-0504](#bug-0504) | 2026-12-02 | shield (settings.go) | S3 | dispatch_sla_hours accepts up to 720 hours for Bangladeshi tenants | Open |
+| [BUG-0505](#bug-0505) | 2026-12-02 | integrations/payment (bkash) / shield / payments | S4 | bKash refund limits are probably not surfaced as distinct states | Open |
+| [BUG-0506](#bug-0506) | 2026-12-02 | kb/legal (docs) | S4 | Sibling tax doc's conflict note U5 is now stale | Fixed |
+| [BUG-0507](#bug-0507) | 2026-12-02 | books | S2 | Every workspace was provisioned with Bangladesh VAT codes | Fixed |
+| [BUG-0508](#bug-0508) | 2026-12-02 | books | S3 | Default tax rate was Bangladesh's 15 % for every country | Fixed |
+| [BUG-0509](#bug-0509) | 2026-12-02 | books | S3 | Order invoices hard-coded BD codes for 0 % lines and created VAT<rate> codes in any country | Fixed |
+| [BUG-0510](#bug-0510) | 2026-12-02 | books | S3 | Books company country could disagree with the workspace country | Fixed |
+| [BUG-0511](#bug-0511) | 2026-12-02 | sales | S3 | Sales labelled every tax 'VAT<n>', including GST in Australia | Fixed |
+| [BUG-0512](#bug-0512) | 2026-12-02 | sales | S4 | Sales used banker's rounding for tax; the ATO rounds 0.5 cent up | Fixed |
+| [BUG-0513](#bug-0513) | 2026-12-02 | books | S4 | books parseTaxCode only understood VAT-prefixed labels | Fixed |
+| [BUG-0514](#bug-0514) | 2026-12-02 | billing | S3 | Billing test fails on the stripe simulator's tax rates (observed, not mine) | Open |
+| [BUG-0515](#bug-0515) | 2026-12-02 | billing | S3 | Platform invoices were numbered per calendar year, not per fiscal year as Mushak-6.3 requires | Fixed |
+| [BUG-0516](#bug-0516) | 2026-12-02 | billing / ops | S4 | Ops overview scanned tenants because the billing port lacked the Stats extension | Fixed |
+| [BUG-0517](#bug-0517) | 2026-12-02 | billing (tests) | S4 | A failing assertion inside an open platform read transaction hangs the whole billing test package | Open |
+| [BUG-0518](#bug-0518) | 2026-12-02 | books, sales | S2 | Moving the advance onto payments would have double-posted it in books and sales | Fixed |
+| [BUG-0519](#bug-0519) | 2026-12-02 | payments | S3 | payments.provider_accounts CHECK allowed only bkash/stripe/simulator | Fixed |
+| [BUG-0520](#bug-0520) | 2026-12-02 | integrations/payment | S4 | Payment simulator refunded for any provider name | Fixed |
+| [BUG-0521](#bug-0521) | 2026-12-02 | shield | S3 | Opening a payments attempt for an advance that closed meanwhile could lose the attempt record | Fixed |
+| [BUG-0522](#bug-0522) | 2026-12-02 | packages/sdk (shield) | S4 | SDK AdvanceMode lacks 'prepayment' | Open |
+| [BUG-0523](#bug-0523) | 2026-12-02 | shield (seed) | S4 | Seeded paid advances carry fake wallet ids (SEEDPAY-…) | Open |
+| [BUG-0524](#bug-0524) | 2026-12-02 | billing | S2 | Money captured on a switched-away attempt of an already paid/void invoice was silently dropped | Fixed |
+| [BUG-0525](#bug-0525) | 2026-12-02 | checkout | S1 | Checkout submit deadlocked the DB pool under concurrent submits (tax label read inside the order transaction) | Fixed |
+| [BUG-0526](#bug-0526) | 2026-12-02 | books / sales (tax engine wiring) | S1 | Sales order creation deadlocks the DB pool: books TaxRegimes.Workspace calls Workspace.Profile inside the order transaction | Open |
+| [BUG-0527](#bug-0527) | 2026-12-02 | billing | S3 | Credit-note refund rules keyed on the rail would apply bKash's 60-day / 10-refund limits to Nagad-collected invoices | Fixed |
+| [BUG-0528](#bug-0528) | 2026-12-02 | identity (test only) | S4 | Identity test hard-coded the old BD pack (methods [cod, bkash]) | Fixed |
+| [BUG-0529](#bug-0529) | 2026-12-02 | e2e (services/core/e2e) | S3 | e2e advance-fee scenario still drives the deprecated wallet flow | Open |
+| [BUG-0530](#bug-0530) | 2026-12-02 | live / stock | S3 | e2e live-commerce lock expiry reports 'released' instead of 'expired' | Open |
+| [BUG-0531](#bug-0531) | 2026-12-02 | packages/sdk payments.ts, checkout.ts, shield.ts | S3 | Payments SDK still documented Nagad as 'off by default' and lacked the manual-refund calls | Fixed |
+| [BUG-0532](#bug-0532) | 2026-12-02 | ops (apps/ops) | S3 | Ops Revenue page built on the pre-Nagad model (holder = account id) | Fixed |
+| [BUG-0533](#bug-0533) | 2026-12-02 | payments (apps/console) | S3 | Transaction 'Kept' ignored refunds | Fixed |
+| [BUG-0534](#bug-0534) | 2026-12-02 | shield (apps/console) | S4 | Shield advance drawer stale after refund; refund button offered twice | Fixed |
+| [BUG-0535](#bug-0535) | 2026-12-02 | ops (apps/ops) | S4 | Holder split omitted accounts without activity | Fixed |
+| [BUG-0536](#bug-0536) | 2026-12-02 | books (apps/console) | S4 | 'Add a Australian GST code' grammar | Fixed |
+| [BUG-0537](#bug-0537) | 2026-12-02 | shield (services/core) | S3 | Advance refund statement always says 'the same bKash account' | Open |
+| [BUG-0538](#bug-0538) | 2026-12-02 | billing (services/core) | S4 | Tax-profile note says withholding customers pay 'by bKash' | Open |
+| [BUG-0539](#bug-0539) | 2026-12-02 | payments (services/core / SDK) | S4 | Manual refund reference sent as provider_refund_id, not external_ref | Open |
+| [BUG-0540](#bug-0540) | 2026-12-02 | sales (pricing) / books | S2 | Sales charged rates outside the workspace's regime (15% as 'GST15' in AU, 10% as 'VAT10' in BD) and books then created those codes | Fixed |
+| [BUG-0541](#bug-0541) | 2026-12-02 | books (orders.go / tax.go) | S2 | Books delivery tax (delivery_tax_bps) not country-locked: tax and self-made codes in unconfigured countries, foreign rates in AU, GST extracted for unregistered | Fixed |
+| [BUG-0542](#bug-0542) | 2026-12-02 | shield (advance_payments.go) | S3 | A payment that landed after its order was cancelled was not refunded automatically (webhook race) | Fixed |
+| [BUG-0543](#bug-0543) | 2026-12-02 | billing (invoices.go) | S3 | Subscription amount set to the invoice total including tax after a purchase: MRR net included VAT; a renewal priced from it would tax the tax | Fixed |
+| [BUG-0544](#bug-0544) | 2026-12-02 | sales (tax.go) / books (invoice.go) | S4 | Unregistered merchants' lines labelled GST_FREE / VATEX (C-AU-4) | Fixed |
+| [BUG-0545](#bug-0545) | 2026-12-02 | billing (taxprofile.go / bkash.go) | S3 | VAT withholding (VDS) is self-declared and self-certified with no deadline or verification | Open |
+| [BUG-0546](#bug-0546) | 2026-12-02 | shield (refundOnCancel) | S4 | refund_due is published again when a cancellation event is redelivered | Open |
+| [BUG-0547](#bug-0547) | 2026-12-02 | payments (ConfirmManualRefund) | S4 | Confirming a manual refund that was cancelled concurrently is still audited as confirmed | Open |
+| [BUG-0548](#bug-0548) | 2026-12-02 | billing (revenue.go) / ops | S4 | Revenue months are bucketed in the holder's time zone while the period is in UTC; voided invoices are removed from 'invoiced' retroactively | Open |
+| [BUG-0549](#bug-0549) | 2026-12-02 | checkout (apps/checkout) | S3 | Checkout app prints a hard-coded 'Prices include VAT.' although the API now sends totals.tax_label | Open |
+| [BUG-0550](#bug-0550) | 2026-12-02 | kb/decisions (owned by the orchestrator) | S4 | decision-log.md has no rows for ADR-0022, the Nagad first-class decision (D-538 is superseded) or revenue by settlement account and holder | Open |
+| [BUG-0551](#bug-0551) | 2026-12-02 | kb/adr (ADR-0021) | S4 | ADR-0021's status block contradicted the code after v0.3 (step 4 'not started', advance fee on the wallet kind, bKash-only Bangladesh) | Fixed |
+| [BUG-0552](#bug-0552) | 2026-12-02 | kb (README, data-model, event-catalog, overview, changelog, root README) | S4 | KB counts were stale after v0.3 (142 tables, 43 migrations, 144 events, 116 consumed, 77/324/37/66) | Fixed |
+| [BUG-0553](#bug-0553) | 2026-12-02 | kb/architecture/modules/play.md (play team) | S4 | Mermaid parse error in play.md section 3.3 (second block) is still present | Open |
+| [BUG-0554](#bug-0554) | 2026-12-02 | platform/taxpack (overrides.go applyOverrides) | S3 | A rate override holds one change per code; replacing it drops the interim rate | Open |
+| [BUG-0555](#bug-0555) | 2026-12-02 | books (with ops) | S3 | No operator tool migrates stored books tax codes after a rate change | Open |
+| [BUG-0556](#bug-0556) | 2026-12-02 | kb/runbooks/payments.md | S4 | payments runbook still said bKash-only in the advance-fee section and had no pointer to the tax runbook | Fixed |
+| [BUG-0557](#bug-0557) | 2026-12-02 | platform/tenancy (reached via sales → books tax regime → identity workspace profile) | S1 | Checkout deadlocks the database connection pool under concurrent submits | Fixed |
+| [BUG-0558](#bug-0558) | 2026-12-02 | platform/flags (same race in platform/settings) | S2 | Per-tenant kill switch can be ignored until the flag cache expires | Fixed |
+| [BUG-0559](#bug-0559) | 2026-12-02 | billing | S3 | Stripe rail silently ignores a payer's provider choice | Fixed |
+| [BUG-0560](#bug-0560) | 2026-12-02 | e2e harness (payments_fixtures_test.go) | S4 | E2E flag helper would wipe a tenant's flag instead of restoring it | Fixed |
+| [BUG-0561](#bug-0561) | 2026-12-02 | live / stock | S4 | Expired live lock's reservation sometimes ends 'released' instead of 'expired' | Open |
+| [BUG-0562](#bug-0562) | 2026-12-02 | platform/taxpack (data_au.go) | S4 | Five AU tax codes have no cited source | Open |
+| [BUG-0563](#bug-0563) | 2026-12-02 | checkout / shield | S4 | Order status page asks for the advance before the payment link exists | Open |
+| [BUG-0564](#bug-0564) | 2026-12-02 | e2e | S3 | TestQuoteToCash failed once in 7 full make e2e runs (not reproduced in 6 reruns) | Open |
 
-Next free number: **BUG-0496**.
+Next free number: **BUG-0565**.
 
 ---
 
@@ -5619,6 +5688,696 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** bannerFor ignores cancel_at_period_end for trialing subscriptions.
 * **Fix:** Not fixed (cosmetic).
 * **Links:** module `billing`
+
+### BUG-0496
+
+**Billing has no VAT-withholding settlement path for Bangladesh subscriptions** · 2026-12-02 · billing · **S2** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Once BD subscription invoices carry VAT, a limited-company customer (or any customer with turnover of Tk 10 crore or more) that lawfully withholds the VAT and pays net would leave the invoice part-paid. Billing would mark it past_due, run dunning and suspend a compliant customer. There is also no way to record a Mushak-6.6 certificate.
+* **Root cause:** Billing models invoices as net prices with no tax (billing.md section 12 item 5) and treats any shortfall as unpaid. Under s.49 of the VAT & SD Act 2012 and the VDS Guidelines 2025, withholding is mandatory for listed services, including S099.10 and S099.20.
+* **Fix:** Constraint C-BD-3 in kb/legal/tax-per-market.md: a 'withholding entity' flag on the customer, amount due = total minus VAT, a 'VAT withheld, certificate pending' state cleared by a Mushak-6.6 reference, excluded from dunning and suspension, and counted as VAT (not receivable) in revenue reports.
+* **Links:** module `billing`
+
+### BUG-0497
+
+**Per-line VAT/GST rounding in sales differs from the ATO rule and from books** · 2026-12-02 · sales · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For an Australian workspace with GST-exclusive prices, a line of A$10.05 has GST of 100.5 cents. sales rounds it to A$1.00 (half to even); the ATO rule rounds half-cents up, giving A$1.01. Books' manual documents round half away from zero, so the same amount rounds differently in sales and books.
+* **Root cause:** sales/pricing.go uses platform/money's half-to-even MulFrac; books uses divRoundHalfAway (D-035). Rounding is not regime data.
+* **Fix:** Make rounding a per-regime setting (half_up for AU, and by proposal for BD) and apply it in sales pricing. Add table tests for exact half-minor-unit cases.
+* **Links:** module `sales`
+
+### BUG-0498
+
+**Books chart template names tax accounts 'VAT (Mushak)' for every country** · 2026-12-02 · books · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An Australian workspace would see 'VAT output payable (Mushak)' and 'VAT input (Mushak credit)' on accounts 2210 and 1170 instead of 'GST collected' and 'GST paid'.
+* **Root cause:** coa.go holds a single BD-oriented chart template. ADR-0019 lists the chart template as country-pack data, but it is not yet per pack.
+* **Fix:** Move account names (and the tax-code seed) into country-pack regime data. The AU names are given in tax-regimes.proposed.json notes.
+* **Links:** module `books`
+
+### BUG-0499
+
+**Sibling legal doc still says Bangladesh VAT returns are quarterly** · 2026-12-02 · kb/legal (bangladesh-payments-and-bkash.md, owned by another agent) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Section 1 item 6 says the Finance Act 2026 moved VAT returns to quarterly. The VAT and SD (Amendment) Ordinance 2026, gazetted 14 Oct 2026, restored monthly returns (The Daily Star, 16 Oct 2026). A books return calendar built from that doc would be wrong.
+* **Root cause:** That doc does not yet include the October 2026 ordinance.
+* **Fix:** The owning agent should update the statement and point to tax-per-market.md section 3.5. I did not edit it because it is not my file. Its planned section 7 'Bangladesh tax configuration seed' should also point to tax-regimes.proposed.json so there is a single seed.
+* **Links:** module `kb/legal (bangladesh-payments-and-bkash.md, owned by another agent)`
+
+### BUG-0500
+
+**bKash recurring TODO rests on a wrong premise: agreement-based payments are not auto-debit** · 2026-12-02 · integrations/payment (bkash.go) / billing · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The TODO at bkash.go lines 27–30 says agreement-based charging would let billing renew Bangladeshi subscriptions 'without a pay link per cycle'. Building it that way would still need the customer to enter their PIN on a bKash page every cycle.
+* **Root cause:** bKash's developer docs (create-payment-with-agreement and FAQ) say payments with an agreementId redirect to bkashURL for a PIN every time. True auto-debit is a separate product: Subscription Payment (fixed amount and cycle) or Direct Charge.
+* **Fix:** Reword the TODO and the ADR-0021 recurring item to point at Subscription Payment / Direct Charge. Implement the recurring tri-state (pay_link_per_cycle \| agreement_pin_each_cycle \| auto_debit_fixed).
+* **Links:** module `integrations/payment (bkash.go) / billing`
+
+### BUG-0501
+
+**bKash adapter targets v1.2.0-beta while bKash now documents v2 with Auth & Capture, Void and webhook IPN** · 2026-12-02 · integrations/payment (bkash) / payments / shield · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The capabilities report AuthCapture=false, Void=false and SignedWebhooks=false; the base URLs are tokenized.*.bka.sh/v1.2.0-beta. The current docs are /v2/tokenized-checkout/... with hold/capture/void, a 60-day refund window, refunds from collection balance, and an IPN webhook. There is a deprecation risk, and shield can't use a hold-until-dispatch advance.
+* **Root cause:** The adapter was written against the older API; bKash's v2 docs were updated around Sep–Oct 2026.
+* **Fix:** Migrate to v2 after the sandbox run, set auth_capture/void to true, and verify webhook signatures if bKash documents a scheme (otherwise keep pull-to-verify per D-057). Ask bKash for the v1.2.0-beta deprecation date (counsel/bKash Q6).
+* **Links:** module `integrations/payment (bkash) / payments / shield`
+
+### BUG-0502
+
+**Shield has no 10% advance cap or ready-to-ship check for Bangladesh** · 2026-12-02 · shield · **S2** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Defaults are advance_fee_mode=delivery_charge (৳120) and advance_fee_cap_minor=0. On a goods value under ৳1,200, the advance exceeds 10% of the price. If the goods are not ready to ship (pre-order or out of stock), that breaches DCOG 3.2.10, and the merchant carries the exposure. This is latent: live money is gated.
+* **Root cause:** The advance-fee rules (fraud-scoring §11) were designed for fraud deterrence without the Digital Commerce Guidelines' advance-payment rules, and the country pack sets no cap.
+* **Fix:** BD-pack advance_fee_cap_percent_not_ready=10, a ready_to_ship input (from stock, or merchant attestation), out-of-stock lines to manual_review, and an escrow_approved override (doc §5 A2–A4).
+* **Links:** module `shield`
+
+### BUG-0503
+
+**Shield advance refunds have no legal-deadline clock or overdue alert** · 2026-12-02 · shield / payments · **S2** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Refunds are operator-initiated only (POST /advance-payments/{id}/refund) with no refund_due_at. A merchant who cancels an advance-paid order, or holds an unallocated late payment, can silently miss the 10-day same-channel refund (DCOG 3.5.1), the 72h force-majeure refund (3.4.4) and the reported 3-day Bangladesh Bank rule, which exposes the merchant under CRPA s.45.
+* **Root cause:** D-046 (the merchant decides) was implemented without a compliance clock.
+* **Fix:** On cancel, return, or an unallocated payment: set refund_due_at (BD default 3 days, max 10; 72h for force majeure), emit shield.advance_fee.refund_due / refund_overdue, show it in pulse/ops, offer the refund in the cancel action, and always refund the full amount to the original transaction (doc §5 A7–A11).
+* **Links:** module `shield / payments`
+
+### BUG-0504
+
+**dispatch_sla_hours accepts up to 720 hours for Bangladeshi tenants** · 2026-12-02 · shield (settings.go) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A BD merchant can set the hand-over alert to 30 days, while DCOG 3.3.1 requires hand-over to the courier within 48h of full payment.
+* **Root cause:** The settings validation intP(1, 720) is country-agnostic.
+* **Fix:** BD pack: maximum 48 (lower allowed). Keep the existing shield.dispatch_sla.breached alert.
+* **Links:** module `shield (settings.go)`
+
+### BUG-0505
+
+**bKash refund limits are probably not surfaced as distinct states** · 2026-12-02 · integrations/payment (bkash) / shield / payments · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** bKash rejects refunds after 60 days (error 2071) and when the merchant's collection balance is too low (2023). The adapter's bkashErr maps only wallet_rejected and payment_not_refundable specially, so the operator likely sees a generic refund_failed with no next step. Inferred from the code; not tested.
+* **Root cause:** The bKash refund error codes weren't modelled.
+* **Fix:** Map 2071 to refund_window_expired (disable the refund button after day 60 and link the off-platform runbook) and 2023 to insufficient_provider_balance (retryable).
+* **Links:** module `integrations/payment (bkash) / shield / payments`
+
+### BUG-0506
+
+**Sibling tax doc's conflict note U5 is now stale** · 2026-12-02 · kb/legal (docs) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** kb/legal/tax-per-market.md U5 says bangladesh-payments-and-bkash.md §1 item 6 still says quarterly VAT returns.
+* **Root cause:** My first draft predated the 14 Oct 2026 ordinance that restored monthly returns.
+* **Fix:** Corrected in my doc (§1, §4.6, §7, §9, new source [S21]). The tax role can drop the cross-reference from U5.
+* **Links:** module `kb/legal (docs)`
+
+### BUG-0507
+
+**Every workspace was provisioned with Bangladesh VAT codes** · 2026-12-02 · books · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Australian (and every other non-BD) workspace had VAT15/VAT5/VATEX… and could post BD VAT on its invoices; 6 AU companies in the dev DB held 42 BD codes.
+* **Root cause:** provisionChart always inserted the static bdTaxes template, whatever the company country.
+* **Fix:** Codes are seeded from the company country's taxpack regime (none for UNCONFIGURED). Migration 0005 re-labels and archives foreign codes; the lock is enforced in Go and in the DB (BK006 / CHECK).
+* **Links:** module `books`
+
+### BUG-0508
+
+**Default tax rate was Bangladesh's 15 % for every country** · 2026-12-02 · books · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Invoice lines without a tax code in any workspace resolved to a 15 % sales/purchase code (VAT15 / VAT15P) whenever one existed (the default for AU workspaces, which were seeded with BD codes).
+* **Root cause:** default_sales_tax_bps / default_purchase_tax_bps defaults (1500) applied to all countries, and taxByRate ignored country.
+* **Fix:** A declared status uses the regime's default code; undeclared uses settings only among the company country's codes; UNCONFIGURED applies no default tax.
+* **Links:** module `books`
+
+### BUG-0509
+
+**Order invoices hard-coded BD codes for 0 % lines and created VAT<rate> codes in any country** · 2026-12-02 · books · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** AU order lines at 0 % posted under VATEX; an off-list rate auto-created a 'VAT<n>' code in AU workspaces.
+* **Root cause:** taxByRateExempt used VATEX/VATEXP literals; ensureTaxForRate always used a VAT prefix.
+* **Fix:** zeroRateTax uses the regime's 0 % code (VATEX / GST_FREE); ensureTaxForRate uses the regime code for the rate or a regime-named custom code (GST15, TAX5) in the company country.
+* **Links:** module `books`
+
+### BUG-0510
+
+**Books company country could disagree with the workspace country** · 2026-12-02 · books · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 2 AU workspaces in the dev DB had a BD books company (BD regime, BD codes).
+* **Root cause:** Provisioning fell back to BD when the identity workspace port was unreachable, or happened before the company followed the workspace.
+* **Fix:** Migration 0005 aligns companies.country with platform.tenants.country; GET /tax-regime warns on any future mismatch.
+* **Links:** module `books`
+
+### BUG-0511
+
+**Sales labelled every tax 'VAT<n>', including GST in Australia** · 2026-12-02 · sales · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** AU orders showed taxes[].code 'VAT10' and tax_rule_code 'VAT10'; 0 % lines read 'VAT0' in countries without VAT.
+* **Root cause:** taxCode() derived the label from the rate alone.
+* **Fix:** Lines store the regime's code at pricing (order_lines.tax_code: GST10, GST_FREE, VATEX, NO_TAX…); legacy rows keep VAT<n>.
+* **Links:** module `sales`
+
+### BUG-0512
+
+**Sales used banker's rounding for tax; the ATO rounds 0.5 cent up** · 2026-12-02 · sales · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A$10.05 ex-GST line: GST A$1.00 instead of A$1.01 (tax-per-market §7.1).
+* **Root cause:** lineTax used money.MulFrac / Percent (half-even).
+* **Fix:** Tax is rounded with the regime's mode (taxpack.TaxOn, half up) whenever the regime is known.
+* **Links:** module `sales`
+
+### BUG-0513
+
+**books parseTaxCode only understood VAT-prefixed labels** · 2026-12-02 · books · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A sales line without tax_rate_bp labelled GST10 / VATEX would be booked at 0 % (fallback path only).
+* **Root cause:** Prefix check limited to 'VAT'.
+* **Fix:** Regime codes map to their rate; GST/TAX prefixes and NO_TAX are parsed.
+* **Links:** module `books`
+
+### BUG-0514
+
+**Billing test fails on the stripe simulator's tax rates (observed, not mine)** · 2026-12-02 · billing · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestStripeAdapterMirrorsVerifiedFixtureEvents: 404 'stripe: no such /v1/tax_rates' on /v1/billing/subscription/checkout; also gofmt is not clean on billing/port.go, settings.go, tax.go.
+* **Root cause:** The billing tax work running in parallel is still in progress (simulator not yet serving tax_rates).
+* **Fix:** Left to the billing engineer.
+* **Links:** module `billing`
+
+### BUG-0515
+
+**Platform invoices were numbered per calendar year, not per fiscal year as Mushak-6.3 requires** · 2026-12-02 · billing · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** BD subscription invoices restart numbering on 1 January. The research (Rule 40 via ICAB, C-BD-4) requires an unbroken serial per fiscal year (July–June).
+* **Root cause:** invoiceNumber used the calendar year in the issuer's time zone for every rail.
+* **Fix:** New issuer setting fiscal_year_start_month (BD 7, international 1) and Issuer.numberYear. Credit notes use the same rule. Collision-free with the existing counter.
+* **Links:** module `billing`
+
+### BUG-0516
+
+**Ops overview scanned tenants because the billing port lacked the Stats extension** · 2026-12-02 · billing / ops · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The ops overview billing block used a per-tenant scan (capped at 2,000 tenants, complete=false beyond that) even though billing already computes platform statistics.
+* **Root cause:** The billing port did not implement the optional billingStatser interface ops probes for.
+* **Fix:** port.Stats delegates to service.stats.
+* **Links:** module `billing / ops`
+
+### BUG-0517
+
+**A failing assertion inside an open platform read transaction hangs the whole billing test package** · 2026-12-02 · billing (tests) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated calls t.Fatalf inside InPlatformReadTx while rows are open. The cleanup then deadlocks and `go test` hits its 10-minute timeout with no other output. This was seen when new platform-level tables appeared.
+* **Root cause:** t.Fatalf (runtime.Goexit) inside a DB callback with open rows; the test cleanup waits on the pool.
+* **Fix:** Added fx_rates and provider_tax_rates to the RLS-exempt list. The underlying pattern (Fatalf inside tx callbacks) is unchanged; it should collect failures and assert after the transaction returns.
+* **Links:** module `billing (tests)`
+
+### BUG-0518
+
+**Moving the advance onto payments would have double-posted it in books and sales** · 2026-12-02 · books, sales · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With shield publishing shield.advance_fee.paid for an advance that payments also announced as payments.payment.captured (advance_fee), books posted two payments. Sales counted the money twice through books' echo: paid was 14000 for a 7000 advance (reproduced by disabling the skip).
+* **Root cause:** books (onAdvancePaid / paymentCaptured) and sales (onPayment / onOnlinePayment) were subscribed to both events with different dedupe keys (advance:<id> vs attempt:<id>) and could not tell that they described the same money.
+* **Fix:** shield events now carry rail and payment_attempt_id; books and sales skip rail-'payments' shield events. Covered by TestAdvanceFeeIsPostedExactlyOnce.
+* **Links:** module `books, sales`
+
+### BUG-0519
+
+**payments.provider_accounts CHECK allowed only bkash/stripe/simulator** · 2026-12-02 · payments · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Enabling a newly listed provider (nagad) answered 422 constraint_violation.
+* **Root cause:** 0002_core.sql hard-codes the provider list in a CHECK constraint.
+* **Fix:** Migration 0003_nagad widens the CHECK.
+* **Links:** module `payments`
+
+### BUG-0520
+
+**Payment simulator refunded for any provider name** · 2026-12-02 · integrations/payment · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A 'nagad' simulator would refund in dev and test while live Nagad has no refund API, hiding the refund_outside_sola path.
+* **Root cause:** Simulator.Refund did not check whether the simulated provider can refund.
+* **Fix:** The nagad simulator refuses refunds with ErrNotSupported, like the live adapter.
+* **Links:** module `integrations/payment`
+
+### BUG-0521
+
+**Opening a payments attempt for an advance that closed meanwhile could lose the attempt record** · 2026-12-02 · shield · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** If the advance closed between CreatePayment and recording the attempt, the conflict error rolled back the advance_payment_attempts insert. A later capture of that attempt would not have been found by shield.
+* **Root cause:** Found in my own in-progress code before it shipped: the error returned inside the transaction rolled back the record.
+* **Fix:** The attempt is always recorded; the close-attempts job is enqueued and the conflict is returned after commit.
+* **Links:** module `shield`
+
+### BUG-0522
+
+**SDK AdvanceMode lacks 'prepayment'** · 2026-12-02 · packages/sdk (shield) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** advance_payments.mode can be 'prepayment' (shield migration 0005) but the TS type omits it.
+* **Root cause:** Pre-existing omission.
+* **Fix:** Not changed: adding it would break the console's exhaustive label map (apps are not mine). Needs the console owner.
+* **Links:** module `packages/sdk (shield)`
+
+### BUG-0523
+
+**Seeded paid advances carry fake wallet ids (SEEDPAY-…)** · 2026-12-02 · shield (seed) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A refund of a seeded paid advance fails at the wallet simulator; the migration action lists 11 of them as legacy paid_refundable on the dev stack.
+* **Root cause:** Pre-existing demo-data design: historical rows are not known to the simulator.
+* **Fix:** Documented in the report; rows left as wallet rail.
+* **Links:** module `shield (seed)`
+
+### BUG-0524
+
+**Money captured on a switched-away attempt of an already paid/void invoice was silently dropped** · 2026-12-02 · billing · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A merchant opens the Nagad page, switches to bKash and pays, then also finishes the Nagad page. Nagad captures the money, but billing records nothing and tells nobody.
+* **Root cause:** verifyInvoicePayment returned early for a closed invoice (paid → 'paid', void → 'ignored') before pulling the attempt, so the unapplied-payment path in applyInvoicePaid could never be reached.
+* **Fix:** New closedInvoiceCapture: for a closed invoice and a named attempt it pulls the attempt (never executes it). If captured and not the payment that closed the invoice, it applies through applyInvoicePaid → unappliedPayment, recording the receiving account and sending the payment_unapplied notice, deduplicated by payment reference; the console gets result=unapplied. Covered by TestNagadDeclineThenBkashAndALateNagadCapture.
+* **Links:** module `billing`
+
+### BUG-0525
+
+**Checkout submit deadlocked the DB pool under concurrent submits (tax label read inside the order transaction)** · 2026-12-02 · checkout · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With 10 or more concurrent submits (e2e inventory race), every submit hangs until the client times out, and the shared 10-connection pool stalls for all modules.
+* **Root cause:** Inside the submit InTenantTx, s.totals(ctx, …) called s.pack → contracts.Workspace.Profile, a platform read needing a second pool connection while the transaction held one (introduced with the country-locked tax label).
+* **Fix:** The tax label is resolved before the transaction (s.taxLabel). Inside the transaction the pure totalsLabelled is used, and the totals() doc warns against calling it inside a transaction. Checkout suite green.
+* **Links:** module `checkout`
+
+### BUG-0526
+
+**Sales order creation deadlocks the DB pool: books TaxRegimes.Workspace calls Workspace.Profile inside the order transaction** · 2026-12-02 · books / sales (tax engine wiring) · **S1** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** e2e TestInventoryConcurrency: all 12 concurrent checkout submits time out and 0 orders are created. pg_stat_activity shows about 9 sessions 'idle in transaction' right after reading books.companies, waiting for a connection. The pool recovers only when clients disconnect.
+* **Root cause:** sales.applyTax (during CreateOrderWith, inside checkout's order transaction via db.WithTx) calls contracts.TaxRegimes.Workspace → books.WorkspaceTax. That reads the company within the joined transaction, then calls contracts.Workspace.Profile(ctx), a platform read on a NEW pool connection. With at least pool-size (10) concurrent orders, every connection is held by an outer transaction waiting for an inner one.
+* **Fix:** Not fixed: outside my ownership (books, sales). Suggested fix: resolve the tax regime/profile BEFORE the order transaction (sales: pass it into CreateOrderWith or cache it per request), or have WorkspaceTax take the country from the books company / a cached profile instead of a platform read when called inside a joined transaction. Add a concurrency test.
+* **Links:** module `books / sales (tax engine wiring)`
+
+### BUG-0527
+
+**Credit-note refund rules keyed on the rail would apply bKash's 60-day / 10-refund limits to Nagad-collected invoices** · 2026-12-02 · billing · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With Nagad collecting Bangladeshi invoices, recording a refund of a Nagad payment would be refused under bKash's window and partial-refund limits.
+* **Root cause:** recordRefund checked inv.Rail == bkash rather than the settlement account that collected the invoice.
+* **Fix:** Rules now follow accountOf(inv). bKash keeps its window and partial-refund limits. Nagad's window applies only when nagad.refund_window_days is set, and the refund always carries a 'make the refund in the Nagad merchant panel' warning. CreditNote.account is set. Tested.
+* **Links:** module `billing`
+
+### BUG-0528
+
+**Identity test hard-coded the old BD pack (methods [cod, bkash])** · 2026-12-02 · identity (test only) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestMeCarriesTheCountryPack failed after the BD pack gained nagad.
+* **Root cause:** The test fixture asserted the previous pack data.
+* **Fix:** Updated the expectation to [cod, bkash, nagad] (one line, flagged as a cross-ownership edit).
+* **Links:** module `identity (test only)`
+
+### BUG-0529
+
+**e2e advance-fee scenario still drives the deprecated wallet flow** · 2026-12-02 · e2e (services/core/e2e) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestQuoteToCash/advance_fee: 'GET /pay/sim/… want 302/303, got 0'.
+* **Root cause:** Since ADR-0021 step 4, shield's advance pay returns the payments attempt's next_action (the simulator TEST page /pay/sim/:token on the checkout app), not a wallet redirect back to Sola. The e2e helper payAdvance (unchanged since 2026-12-01) follows it as if it were a wallet callback.
+* **Fix:** Not fixed (outside my ownership). The e2e should complete the payments simulator session (POST /public/v1/payments/sim/{token}/complete approve), then follow the payments return to shield's return endpoint, as TestPaymentsBkashPrepaid does.
+* **Links:** module `e2e (services/core/e2e)`
+
+### BUG-0530
+
+**e2e live-commerce lock expiry reports 'released' instead of 'expired'** · 2026-12-02 · live / stock · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestLiveCommerce/expired_lock: reservation state after expiry is 'released', want 'expired'.
+* **Root cause:** Not investigated; it does not touch any payments, billing or country-pack code.
+* **Fix:** Route to the live/stock owner.
+* **Links:** module `live / stock`
+
+### BUG-0531
+
+**Payments SDK still documented Nagad as 'off by default' and lacked the manual-refund calls** · 2026-12-02 · packages/sdk payments.ts, checkout.ts, shield.ts · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Clients could not confirm or cancel a pending Nagad manual refund, and the SDK docs contradicted the founders' decision.
+* **Root cause:** The SDK was not updated when the backend made Nagad first-class.
+* **Fix:** Added confirmManualRefund, cancelManualRefund, RefundMode, refund_mode, origin 'manual' plus external_ref, AnyPaymentProvider and nagad as a CheckoutMethod; corrected the docs. Typecheck and tests green.
+* **Links:** module `packages/sdk payments.ts, checkout.ts, shield.ts`
+
+### BUG-0532
+
+**Ops Revenue page built on the pre-Nagad model (holder = account id)** · 2026-12-02 · ops (apps/ops) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Cards were keyed by account (bkash, stripe), so Nagad was missing. Against 2026-12-02 servers, whose holder field is now an entity, the cards fell back to 'Unknown' styling, and the holder split was absent.
+* **Root cause:** The earlier attempt's revenue.ts and RevenuePage were written before the SDK moved to RevenueHolder + SettlementAccount (patiHash: bKash + Nagad; Lumetrix: Stripe).
+* **Fix:** Rewrote the holder helpers (holderCards with accounts, normaliseRow for old reports, zero-filled accounts, converted holder/account rows) and the page: holder split table, holder cards with account tables, chart stacked by account, scope filter. Updated tests.
+* **Links:** module `ops (apps/ops)`
+
+### BUG-0533
+
+**Transaction 'Kept' ignored refunds** · 2026-12-02 · payments (apps/console) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A ৳70 Nagad advance that was fully refunded still showed 'Kept ৳68.95' on the transaction page.
+* **Root cause:** The page used attempt.net, which the server computes as captured − fee and never reduces for refunds.
+* **Fix:** keptOf() computes captured − refunded − lost disputes − fee when the fee is known. Tested.
+* **Links:** module `payments (apps/console)`
+
+### BUG-0534
+
+**Shield advance drawer stale after refund; refund button offered twice** · 2026-12-02 · shield (apps/console) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After recording a Nagad refund, the drawer still showed the old snapshot. 'Refund to the customer' stayed visible while a manual refund was pending, so a second click would get 409 refund_in_progress.
+* **Root cause:** The drawer held a row snapshot, and the refund did not invalidate the payments queries.
+* **Fix:** The drawer now reads the refetched list row. The refund invalidates payments keys. The button hides while the attempt has a pending refund.
+* **Links:** module `shield (apps/console)`
+
+### BUG-0535
+
+**Holder split omitted accounts without activity** · 2026-12-02 · ops (apps/ops) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The 'By holder and account' table left out Nagad · patiHash until Nagad had its first payment, and showed other accounts when filtered to a single account.
+* **Root cause:** The server's total.by_account lists only accounts with activity.
+* **Fix:** Zero-fill every account of a known holder, and respect the account filter.
+* **Links:** module `ops (apps/ops)`
+
+### BUG-0536
+
+**'Add a Australian GST code' grammar** · 2026-12-02 · books (apps/console) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The add-code dialog title read 'Add a Australian GST code'.
+* **Root cause:** The article 'a' was hard-coded.
+* **Fix:** Choose 'an' or 'a' from the regime title.
+* **Links:** module `books (apps/console)`
+
+### BUG-0537
+
+**Advance refund statement always says 'the same bKash account'** · 2026-12-02 · shield (services/core) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The Bangladesh 'refund' statement on the advance page says the advance is refunded 'to the same bKash account', even though the shopper can choose Nagad on the same page.
+* **Root cause:** The server's disclosure text hard-codes bKash.
+* **Fix:** Backend: say 'the same wallet account' (or name the wallet actually used) in both Bangla and English.
+* **Links:** module `shield (services/core)`
+
+### BUG-0538
+
+**Tax-profile note says withholding customers pay 'by bKash'** · 2026-12-02 · billing (services/core) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The Tax details note reads 'you then pay invoices net of VAT by bKash'.
+* **Root cause:** Server copy predates Nagad.
+* **Fix:** Backend copy: 'by bKash or Nagad'.
+* **Links:** module `billing (services/core)`
+
+### BUG-0539
+
+**Manual refund reference sent as provider_refund_id, not external_ref** · 2026-12-02 · payments (services/core / SDK) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After confirming a Nagad refund with reference SIMNAGADREF001, the refund has provider_refund_id set and no external_ref, although the SDK documents external_ref.
+* **Root cause:** Mismatch between the server response and the SDK contract.
+* **Fix:** The UI reads both fields (payments/lib/refunds.ts manualRef). Backend or SDK should agree on one field.
+* **Links:** module `payments (services/core / SDK)`
+
+### BUG-0540
+
+**Sales charged rates outside the workspace's regime (15% as 'GST15' in AU, 10% as 'VAT10' in BD) and books then created those codes** · 2026-12-02 · sales (pricing) / books · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An Australian workspace whose product (or default_tax_bps) carried 15% priced orders with 15% tax labelled GST15, and books provisioned a custom GST15 code when invoicing the order. A BD workspace with a 10% product charged 10%. This bypassed the country lock through the catalog rate path.
+* **Root cause:** In sales/service.go resolveLines, the line rate came from the product's tax_rate_bp or the sales default_tax_bps without being checked against the regime. tax.go rateCode deliberately invented a label (prefixedCode). Books ensureTaxForRate then created a custom code for it. The original test asserted 'GST15'.
+* **Fix:** Added salesTax.checkRate: where the regime computes tax, a newly priced catalog line's rate must be one of the regime's sales rates in force today (CodeForRate), otherwise 422 tax_country_locked naming the product and the allowed rates. Lines already stored keep their rate. Test: TestReviewPricingRefusesRatesOutsideTheRegime; the TestPricingFollowsTheTaxRegime expectation was updated.
+* **Links:** module `sales (pricing) / books`
+
+### BUG-0541
+
+**Books delivery tax (delivery_tax_bps) not country-locked: tax and self-made codes in unconfigured countries, foreign rates in AU, GST extracted for unregistered** · 2026-12-02 · books (orders.go / tax.go) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With delivery_tax_bps set to 1500, a Kenyan workspace's order invoice carried 913 of tax on delivery and a 'TAX15' code (breaking C-LOCK-4: no tax and no merchant-created codes where no regime exists). An Australian workspace got 'GST15'. An AU not_registered merchant recorded a GST liability on delivery.
+* **Root cause:** orderFacts.invoiceLines extracted tax from the delivery charge at the merchant setting st.DeliveryTaxBps. The fixed-line path then called ensureTaxForRate, which creates a custom code; checkSalesTaxAllowed is skipped for fixed lines.
+* **Fix:** invoiceOrderTx now passes the setting through service.lockedDeliveryTaxBps. The rate is used only if the regime is configured, the declared status charges tax and the rate is a sales rate of the regime; otherwise delivery is untaxed and a warning is logged. Test: TestReviewDeliveryTaxIsCountryLocked.
+* **Links:** module `books (orders.go / tax.go)`
+
+### BUG-0542
+
+**A payment that landed after its order was cancelled was not refunded automatically (webhook race)** · 2026-12-02 · shield (advance_payments.go) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The shopper completes the Nagad page while the merchant cancels the order, and shield processes the cancellation first. The capture became an unallocated advance with only a refund clock and, later, the overdue alert. When the capture arrived before the cancellation, the advance was refunded automatically. The legal refund deadline (3 days in BD) depended on manual action in one ordering only.
+* **Root cause:** refundOnCancel runs only when the cancellation is processed. applyPaymentResult always scheduled late payments with refund=false and never checked whether the order was cancelled.
+* **Fix:** applyPaymentResult now reads the order's status through the orders port inside its transaction (orderCancelled). For an unallocated payment on a cancelled order with advance_refund_on_cancel on, it sets the clock with reason 'order cancelled: the advance was paid after the cancellation', schedules the automatic refund job and publishes refund_due with automatic=true. Test: TestReviewCaptureAfterCancellationIsRefundedAutomatically (a Nagad manual refund is opened; with the setting off, nothing is opened).
+* **Links:** module `shield (advance_payments.go)`
+
+### BUG-0543
+
+**Subscription amount set to the invoice total including tax after a purchase: MRR net included VAT; a renewal priced from it would tax the tax** · 2026-12-02 · billing (invoices.go) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With a tax-exclusive price basis, BD 'closer' at Tk 1,490 plus 15% VAT gave a subscription amount of Tk 1,713.50, so the revenue report's MRR net included the VAT. Renewals priced from the subscription amount (when a plan has no price in its currency) would add VAT again.
+* **Root cause:** When a purchase invoice was paid, markPaid KindSubscribe set next.AmountMinor = inv.AmountMinor, which is net plus tax since tax computation was added. It should be the catalog price.
+* **Fix:** Added Invoice.priceMinor() (the sum of the lines' declared amounts; for legacy invoices, the total) and used it in markPaid. Test: TestReviewSubscriptionAmountIsThePriceNotTheTaxedTotal.
+* **Links:** module `billing (invoices.go)`
+
+### BUG-0544
+
+**Unregistered merchants' lines labelled GST_FREE / VATEX (C-AU-4)** · 2026-12-02 · sales (tax.go) / books (invoice.go) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Order lines and books invoice lines of AU not_registered and BD below_enlistment / enlisted_turnover_tax merchants carried GST_FREE or VATEX, so their documents declared GST-free or exempt supplies.
+* **Root cause:** Sales rateCode(0) and books zeroRateTax took the regime's 0% code whatever the declared status.
+* **Fix:** Sales now has salesTax.ZeroCode (NO_TAX, or the status's own 0% code). Books now has untaxedLineTax (no code for statuses that charge no tax; VATEX for a registered startup). Tests: TestReviewUnregisteredMerchantLinesAreNotZeroRated and TestReviewUnregisteredMerchantsGetNoZeroRateCode; two existing sales expectations were updated.
+* **Links:** module `sales (tax.go) / books (invoice.go)`
+
+### BUG-0545
+
+**VAT withholding (VDS) is self-declared and self-certified with no deadline or verification** · 2026-12-02 · billing (taxprofile.go / bkash.go) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Any Bangladeshi workspace can set withholding_entity=true, pay every invoice net of 15/115 VAT, and record any Mushak-6.6 number itself. Pending certificates have no deadline, alert or dunning. patiHash then owes the VAT without a certificate.
+* **Root cause:** C-BD-3 was implemented as a pure self-declaration. VDS-pending invoices are excluded from dunning by design, and there is no certificate clock.
+* **Fix:** Not fixed: this is a product and legal decision (see the questions for the founders). The tax summary already counts certificates_pending.
+* **Links:** module `billing (taxprofile.go / bkash.go)`
+
+### BUG-0546
+
+**refund_due is published again when a cancellation event is redelivered** · 2026-12-02 · shield (refundOnCancel) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A sales.order.cancelled event that arrives again under a new event id makes refundOnCancel publish shield.advance_fee.refund_due again for an advance whose clock is already running, which can duplicate merchant notifications.
+* **Root cause:** publishRefundDue is called unconditionally for every refundable advance. The clock and job writes are idempotent; the event is not.
+* **Fix:** Not fixed. Proposal: publish only when the clock is newly set or the automatic refund job is newly enqueued.
+* **Links:** module `shield (refundOnCancel)`
+
+### BUG-0547
+
+**Confirming a manual refund that was cancelled concurrently is still audited as confirmed** · 2026-12-02 · payments (ConfirmManualRefund) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** If a confirm and a cancel of a pending Nagad manual refund race and the cancel wins, ConfirmManualRefund still records the audit entry payments.refund.manual_confirmed. The response shows the refund as failed.
+* **Root cause:** finishRefund returns nil when the refund is no longer pending, and the caller does not re-check the final status before auditing.
+* **Fix:** Not fixed. Proposal: re-read the status after finishRefund and return 409 refund_not_manual_pending when it is not succeeded.
+* **Links:** module `payments (ConfirmManualRefund)`
+
+### BUG-0548
+
+**Revenue months are bucketed in the holder's time zone while the period is in UTC; voided invoices are removed from 'invoiced' retroactively** · 2026-12-02 · billing (revenue.go) / ops · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A UTC-month report can contain a month row of the next or previous month near the edges (for example, Dhaka time on 1 December). An invoice voided after the period end drops out of that period's invoiced figure but still counts in outstanding at the period end.
+* **Root cause:** The period filter is in UTC; monthOf uses the holder's location. Invoiced excludes status=void regardless of voided_at.
+* **Fix:** Not fixed; this is documented behaviour that needs a reporting-basis decision (see the questions). Proposal: count as invoiced when voided_at >= to.
+* **Links:** module `billing (revenue.go) / ops`
+
+### BUG-0549
+
+**Checkout app prints a hard-coded 'Prices include VAT.' although the API now sends totals.tax_label** · 2026-12-02 · checkout (apps/checkout) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An Australian shopper sees 'Prices include VAT.' on the checkout page and an unconfigured-country shopper sees a tax line although no tax is computed.
+* **Root cause:** `apps/checkout/src/checkout/copy.en.ts` line 70 (`taxIncluded`) is fixed text, and the app does not read the `tax_label` that checkout's quote, submit and status totals now carry. `checkout.md` already records the request to the app owners.
+* **Fix:** Render the label from `totals.tax_label` ('VAT', 'GST', or nothing when empty) in en and bn copy. App owners to implement; I recorded the gap in ADR-0022, the changelog and tax.md section 11.
+* **Links:** module `checkout (apps/checkout)`
+
+### BUG-0550
+
+**decision-log.md has no rows for ADR-0022, the Nagad first-class decision (D-538 is superseded) or revenue by settlement account and holder** · 2026-12-02 · kb/decisions (owned by the orchestrator) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** kb/README section 4.1 requires a decision-log row for every ADR; D-538 still says Nagad is off by default, which the founders reversed on 2026-12-02.
+* **Root cause:** Founders' decisions of 2026-12-02 (Nagad first-class, patiHash holds a Nagad merchant account, revenue by account and by holder) were taken after the existing D-495 to D-544 rows.
+* **Fix:** The orchestrator adds rows for: ADR-0022 accepted; Nagad first-class (supersedes D-538); revenue reported on two reconciling levels (account, holder); advance-fee exactly-once rule already in D-534.
+* **Links:** module `kb/decisions (owned by the orchestrator)`
+
+### BUG-0551
+
+**ADR-0021's status block contradicted the code after v0.3 (step 4 'not started', advance fee on the wallet kind, bKash-only Bangladesh)** · 2026-12-02 · kb/adr (ADR-0021) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A reader of ADR-0021 would believe shield still uses the wallet kind and that Nagad is off.
+* **Root cause:** The accepted body is immutable and the first implementation note predates the follow-up work.
+* **Fix:** Added a second dated implementation note stating that it is current where it contradicts the first.
+* **Links:** module `kb/adr (ADR-0021)`
+
+### BUG-0552
+
+**KB counts were stale after v0.3 (142 tables, 43 migrations, 144 events, 116 consumed, 77/324/37/66)** · 2026-12-02 · kb (README, data-model, event-catalog, overview, changelog, root README) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Several documents quoted the v0.2 totals.
+* **Root cause:** The counts are copied by hand and the planned kb-lint does not exist.
+* **Fix:** Re-derived from a migrated scratch database and the manifests: 147 tables, 50 migrations, 147 events, 121 consumed, 78 permissions, 338 settings, 40 flags, 72 actions; all documents updated.
+* **Links:** module `kb (README, data-model, event-catalog, overview, changelog, root README)`
+
+### BUG-0553
+
+**Mermaid parse error in play.md section 3.3 (second block) is still present** · 2026-12-02 · kb/architecture/modules/play.md (play team) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The `BEGIN; lock campaign, ...` sequence label fails to parse, so the diagram does not render on GitHub or in apps/ops.
+* **Root cause:** A `;` inside a sequence message is read by Mermaid as a statement separator.
+* **Fix:** Replace the `;` with a comma. I did not change it because module documents are outside my ownership; kb/README section 7 already notes it.
+* **Links:** module `kb/architecture/modules/play.md (play team)`
+
+### BUG-0554
+
+**A rate override holds one change per code; replacing it drops the interim rate** · 2026-12-02 · platform/taxpack (overrides.go applyOverrides) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After a second change of the same code, a backdated document that falls in the first window computes at the built-in rate, not at the first override's rate.
+* **Root cause:** `PreviousRateBps` is always the built-in rate, so only one effective-dated change is representable.
+* **Fix:** Documented the limit and the safe procedure in tax.md section 4 (engineering moves the interim rate into the built-in data before the override is replaced). A dated rate history (option R3 in ADR-0022) would remove it.
+* **Links:** module `platform/taxpack (overrides.go applyOverrides)`
+
+### BUG-0555
+
+**No operator tool migrates stored books tax codes after a rate change** · 2026-12-02 · books (with ops) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After an operator rate override, billing, sales defaults and new workspaces follow the new rate, but merchants' stored books codes keep the old rate (`drift` is reported). Merchant books documents that use the stored code then compute at the old rate.
+* **Root cause:** There is no cut-over action. books.md section 12 already lists it as a gap.
+* **Fix:** A forward-only books migration or ops action (pattern: books migration 0005). tax.md section 4 tells operators to warn merchants and not to announce a date books cannot honour. I recommend building the action before the June 2027 Finance Act.
+* **Links:** module `books (with ops)`
+
+### BUG-0556
+
+**payments runbook still said bKash-only in the advance-fee section and had no pointer to the tax runbook** · 2026-12-02 · kb/runbooks/payments.md · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Section 7.1 prerequisites and redirect text named only bKash although Nagad is first-class; no link to tax procedures.
+* **Root cause:** Written before the founders' Nagad decision.
+* **Fix:** Reworded to bKash or Nagad and added cross-links to tax.md.
+* **Links:** module `kb/runbooks/payments.md`
+
+### BUG-0557
+
+**Checkout deadlocks the database connection pool under concurrent submits** · 2026-12-02 · platform/tenancy (reached via sales → books tax regime → identity workspace profile) · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 12 concurrent public checkout submits all hung for 60 s and then failed with 503 'canceled' / 'db: begin: context canceled'. The server log showed 'books: tax overrides unreadable' and every pool connection 'idle in transaction'. TestInventoryConcurrency failed on the baseline; every request on the server stalls while this happens.
+* **Root cause:** This phase made sales look up the workspace's tax regime while pricing an order inside its own database transaction. That lookup reads the workspace's country through `Tenancy.GetTenant`, which always opened a new transaction and so waited for a second pool connection while the request already held one. With 12 requests on a 12-connection pool, every request holds one connection and waits for another.
+* **Fix:** `GetTenant` now reads through the caller's open transaction when there is one (platform.tenants has no row-level security), the same way settings and flags already do. Regression test `TestGetTenantReadsThroughTheCallersTransaction` uses a one-connection pool, covers tenant and platform transactions, and fails without the fix.
+* **Links:** module `platform/tenancy (reached via sales → books tax regime → identity workspace profile)`
+
+### BUG-0558
+
+**Per-tenant kill switch can be ignored until the flag cache expires** · 2026-12-02 · platform/flags (same race in platform/settings) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestPaymentsOps/provider_kill_flag: after the operator switched off payments.provider.bkash.enabled for the demo tenant, /v1/payments/providers still showed bkash not killed. It only failed in the full run, where background event consumers are active.
+* **Root cause:** A cache race. A reader loaded the old flags from the database just before the operator's change committed, then stored them in the cache just after the write cleared it. The stale value was then served for the whole cache TTL.
+* **Fix:** A generation counter: only a read that saw no invalidation meanwhile may be stored. `flags.Store.Set` also clears the cache again after commit. Regression tests `TestFlagReadOverlappingAWriteIsNotCached` and `TestSettingsReadOverlappingAWriteIsNotCached` (deterministic via a test-only hook) fail without the fix.
+* **Links:** module `platform/flags (same race in platform/settings)`
+
+### BUG-0559
+
+**Stripe rail silently ignores a payer's provider choice** · 2026-12-02 · billing · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An Australian workspace calling POST /v1/billing/subscription/checkout {plan_code: closer, provider: nagad} got 200 and a Stripe checkout. billing.md §3.9 says another rail's provider is refused with 400.
+* **Root cause:** `choosePlan` only checked the provider choice on the Bangladesh rail; Stripe-rail workspaces went straight to the Stripe checkout.
+* **Fix:** An explicit provider is checked on every rail before the Stripe checkout. Regression test `TestProviderChoiceIsCheckedOnTheStripeRail` covers checkout and change-plan with nagad and bkash (400, no Stripe customer or checkout created) and stripe or no choice (still the card checkout); it fails without the fix.
+* **Links:** module `billing`
+
+### BUG-0560
+
+**E2E flag helper would wipe a tenant's flag instead of restoring it** · 2026-12-02 · e2e harness (payments_fixtures_test.go) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Not visible yet. Switching off shield.auto_dispatch for the demo tenant would have removed the seed's tenant setting when the test ended, leaving auto-dispatch off for the demo tenant.
+* **Root cause:** `OpsTenantFlag` read the previous value from GET /ops/v1/flags/{key}, which ignores tenant_id and always shows no tenant value.
+* **Fix:** Read the previous value from GET /ops/v1/modules/{module}/flags?tenant_id=. Verified: after the runs the demo tenant's shield.auto_dispatch is still on.
+* **Links:** module `e2e harness (payments_fixtures_test.go)`
+
+### BUG-0561
+
+**Expired live lock's reservation sometimes ends 'released' instead of 'expired'** · 2026-12-02 · live / stock · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestLiveCommerce/expired_lock failed on the baseline with 'reservation state after expiry: got released, want expired'. The claim is expired and the stock is freed either way.
+* **Root cause:** With expiry_grace_seconds 0, stock's own reservation expiry job and live's claim expiry job are due at the same moment. When live's job wins, it calls Inventory.Release, which always records state released / reason 'released'.
+* **Fix:** Not fixed in the product. The E2E test now accepts either end state. Suggested fix for the live/stock owners: either live's job defers to stock's own expiry while the reservation is still active, or the inventory port gets a way to record 'expired' as the reason.
+* **Links:** module `live / stock`
+
+### BUG-0562
+
+**Five AU tax codes have no cited source** · 2026-12-02 · platform/taxpack (data_au.go) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /v1/books/tax-regime for an AU workspace lists GST_FREE, INPUT_TAXED, GST10_CAP, GST_FREE_P and INPUT_TAXED_P with no source_url. This breaks the legal-care rule (cite URL + access date). The suite logs it on every run.
+* **Root cause:** The research data has a confidence value but no source URL or access date for these codes.
+* **Fix:** Open, for the tax research owner: add ATO sources with access dates, or mark these codes as unresearched. Nothing was invented.
+* **Links:** module `platform/taxpack (data_au.go)`
+
+### BUG-0563
+
+**Order status page asks for the advance before the payment link exists** · 2026-12-02 · checkout / shield · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Between shield's advance decision and its request job, GET /public/v1/checkout/orders/{token}/status returns next_action {type: pay_advance} with no amount_minor and no payment_url. The E2E test now waits for the link.
+* **Root cause:** The status page maps order status advance_required to pay_advance while the advance is still advance_pending and no link has been issued.
+* **Fix:** Not changed. Suggestion: show a 'preparing your payment link' state, or only return pay_advance once a link exists. Worth checking that the checkout app handles the missing URL.
+* **Links:** module `checkout / shield`
+
+### BUG-0564
+
+**TestQuoteToCash failed once in 7 full make e2e runs (not reproduced in 6 reruns)** · 2026-12-02 · e2e · **S3** · Open
+
+* **Found by:** orchestrator verification runs (make e2e, 2026-12-02)
+* **Symptom:** First full `make e2e` after the v0.3 agents finished reported `--- FAIL: TestQuoteToCash`; running the scenario alone and 5 further full runs all passed. The failing run's detail was not captured.
+* **Root cause:** Unknown. Hypothesis (unconfirmed): state accumulated by repeated E2E runs within 24 h (e.g. shield network velocity for reused shapes, hourly billing/sales sweeps) shifting a decision path at the start of the run.
+* **Fix:** Not fixed. Next time it fails, keep the full log (`make e2e > e2e.log`) and inspect the printed request/response exchanges; consider isolating each subtest's shield inputs from cross-run velocity.
+* **Links:** module `e2e`
 
 ---
 

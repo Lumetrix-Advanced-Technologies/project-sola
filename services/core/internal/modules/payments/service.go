@@ -645,7 +645,7 @@ func (s *service) settleRefunds(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 			return nil, err
 		}
 		r := Refund{ID: newID(), AttemptID: a.ID, Seq: seq, Amount: money.New(delta, cur), Status: payment.RefundSucceeded,
-			Origin: "provider", Reason: "refunded at the provider", CreatedAt: now, UpdatedAt: now, CompletedAt: &now}
+			Origin: originProvider, Reason: "refunded at the provider", CreatedAt: now, UpdatedAt: now, CompletedAt: &now}
 		if err := insertRefund(ctx, tx, tenantID, r); err != nil {
 			return nil, err
 		}
@@ -886,6 +886,12 @@ func (s *service) expireDueAt(ctx context.Context, tenantID uuid.UUID, at time.T
 // Refund implements contracts.Payments: refunds amount of a captured attempt through its provider. One pending
 // refund per attempt; the provider call is idempotent by "…:refund-<seq>", so a timed-out refund is retried by
 // the reconcile job without refunding twice.
+//
+// A provider without a refund API (Capabilities.ManualRefunds: Nagad) is never called: the refund is recorded as a
+// PENDING manual refund (origin manual) — the merchant refunds the payer in the provider's merchant panel, then
+// confirms it here with the provider's reference (ConfirmManualRefund; payments.payment.refunded follows, so books,
+// sales and shield record it like any refund) or cancels it (CancelManualRefund). Partial amounts are accepted (the
+// merchant enters the amount in the panel; whether Nagad's panel allows partial refunds is not verified).
 func (s *service) Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amount money.Amount, reason, actor string) (Refund, error) {
 	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
 		return Refund{}, err
@@ -906,6 +912,7 @@ func (s *service) Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amo
 	if err != nil {
 		return Refund{}, err
 	}
+	manual := client.Capabilities().ManualRefunds
 	var r Refund
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		a, err = getAttempt(ctx, tx, attemptID, true)
@@ -929,7 +936,7 @@ func (s *service) Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amo
 			return apperr.From(contracts.ErrRefundExceedsCaptured).WithMessage("at most %s can still be refunded", a.AmountRefundable.Format()).
 				WithMeta("refundable", a.AmountRefundable)
 		}
-		if amount.Minor < a.AmountRefundable.Minor && !client.Capabilities().RefundPartial {
+		if amount.Minor < a.AmountRefundable.Minor && !client.Capabilities().RefundPartial && !manual {
 			return apperr.From(payment.ErrNotSupported).WithMessage("%s does not support partial refunds", a.Provider)
 		}
 		seq, err := nextRefundSeq(ctx, tx, a.ID)
@@ -938,17 +945,112 @@ func (s *service) Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amo
 		}
 		now := s.now()
 		r = Refund{ID: newID(), AttemptID: a.ID, Seq: seq, Amount: money.New(amount.Minor, a.Amount.Currency), Status: payment.RefundPending,
-			Origin: "sola", Reason: reason, RequestedBy: truncate(actor, 200), CreatedAt: now, UpdatedAt: now}
+			Origin: originSola, Reason: reason, RequestedBy: truncate(actor, 200), CreatedAt: now, UpdatedAt: now}
+		action := "payments.refund.requested"
+		if manual {
+			r.Origin, action = originManual, "payments.refund.manual_required"
+		}
 		if err := insertRefund(ctx, tx, tenantID, r); err != nil {
 			return err
 		}
-		return s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.refund.requested", "payments.attempt", a.ID.String(), nil,
-			map[string]any{"refund_id": r.ID, "amount": r.Amount, "seq": seq}))
+		return s.d.Audit.Record(ctx, tx, auditEntry(tenantID, action, "payments.attempt", a.ID.String(), nil,
+			map[string]any{"refund_id": r.ID, "amount": r.Amount, "seq": seq, "provider": a.Provider, "origin": r.Origin}))
 	})
 	if err != nil {
 		return Refund{}, err
 	}
+	if manual {
+		inc(s.met.refunds, a.Provider, "manual_required")
+		return r, nil
+	}
 	return s.sendRefund(ctx, tenantID, a, r, client)
+}
+
+// errNotManualRefund: confirm / cancel of a refund that is not a pending manual refund (409).
+var errNotManualRefund = apperr.Conflict("refund_not_manual_pending", "only a pending manual refund can be confirmed or cancelled")
+
+// manualRefund reads a refund for confirm / cancel: it must be a manual refund; pending, or already in the state the
+// caller asks for (idempotent replay → done true).
+func (s *service) manualRefund(ctx context.Context, tenantID, refundID uuid.UUID, want string) (Refund, bool, error) {
+	var r Refund
+	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		r, err = getRefund(ctx, tx, refundID, false)
+		return err
+	})
+	if err != nil {
+		return Refund{}, false, err
+	}
+	switch {
+	case r.Origin != originManual:
+		return r, false, errNotManualRefund
+	case r.Status == want:
+		return r, true, nil
+	case r.Status != payment.RefundPending:
+		return r, false, apperr.From(errNotManualRefund).WithMessage("this manual refund is already %s", r.Status)
+	}
+	return r, false, nil
+}
+
+// ConfirmManualRefund records that the merchant made a pending manual refund in the provider's merchant panel
+// (providers without a refund API: Nagad). externalRef is the provider's reference of that refund (required,
+// e.g. the Nagad transaction id). The attempt's refunded amount moves and payments.payment.refunded is published
+// (origin manual, external_ref) — books posts the refund, sales and shield apply it. Idempotent: confirming a
+// confirmed refund returns it unchanged.
+func (s *service) ConfirmManualRefund(ctx context.Context, tenantID, refundID uuid.UUID, externalRef, note, actor string) (Refund, error) {
+	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return Refund{}, err
+	}
+	ref := strings.TrimSpace(externalRef)
+	if ref == "" || len(ref) > 100 || containsCardNumber(ref) {
+		return Refund{}, apperr.Invalid("invalid confirmation", apperr.Field("external_ref", "invalid",
+			"the provider's reference of the refund made in its merchant panel (1–100 characters, never a card number)"))
+	}
+	note = truncate(redactCards(strings.TrimSpace(note)), 300)
+	r, done, err := s.manualRefund(ctx, tenantID, refundID, payment.RefundSucceeded)
+	if err != nil || done {
+		return r, err
+	}
+	if err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{ID: ref, Status: payment.RefundSucceeded}); err != nil {
+		return Refund{}, err
+	}
+	if err := s.d.Audit.RecordStandalone(ctx, auditEntry(tenantID, "payments.refund.manual_confirmed", "payments.attempt", r.AttemptID.String(), nil,
+		map[string]any{"refund_id": r.ID, "amount": r.Amount, "external_ref": ref, "note": note, "confirmed_by": truncate(actor, 200)})); err != nil {
+		return Refund{}, err
+	}
+	inc(s.met.refunds, "manual", "confirmed")
+	return s.refundByID(ctx, tenantID, r.ID)
+}
+
+// CancelManualRefund withdraws a pending manual refund the merchant will not make (the attempt can be refunded again
+// later). Idempotent.
+func (s *service) CancelManualRefund(ctx context.Context, tenantID, refundID uuid.UUID, reason, actor string) (Refund, error) {
+	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return Refund{}, err
+	}
+	reason = truncate(redactCards(strings.TrimSpace(reason)), 300)
+	r, done, err := s.manualRefund(ctx, tenantID, refundID, payment.RefundFailed)
+	if err != nil || done {
+		return r, err
+	}
+	if err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: "manual_refund_cancelled"}); err != nil {
+		return Refund{}, err
+	}
+	if err := s.d.Audit.RecordStandalone(ctx, auditEntry(tenantID, "payments.refund.manual_cancelled", "payments.attempt", r.AttemptID.String(), nil,
+		map[string]any{"refund_id": r.ID, "amount": r.Amount, "reason": reason, "cancelled_by": truncate(actor, 200)})); err != nil {
+		return Refund{}, err
+	}
+	return s.refundByID(ctx, tenantID, r.ID)
+}
+
+func (s *service) refundByID(ctx context.Context, tenantID, id uuid.UUID) (Refund, error) {
+	var out Refund
+	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		var err error
+		out, err = getRefund(ctx, tx, id, false)
+		return err
+	})
+	return out, err
 }
 
 // sendRefund calls the provider for a pending refund and records the outcome.

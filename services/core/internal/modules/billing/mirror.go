@@ -188,13 +188,9 @@ func (s *service) mirrorInvoice(ctx context.Context, cfg Settings, tenantID uuid
 			}
 			billed := prev
 			billed.Currency = strings.ToUpper(ev.Amount.Currency)
-			inv, err = t.issueInvoice(billed, KindProvider, p, PlanPrice{AmountMinor: ev.Amount.Minor, Interval: prev.Interval},
-				start, end, t.now)
+			inv, err = t.issue(billed, KindProvider, p, PlanPrice{AmountMinor: ev.Amount.Minor, Interval: prev.Interval},
+				start, end, t.now, &providerInvoice{ID: ev.InvoiceID, Tax: ev.InvoiceTax})
 			if err != nil {
-				return err
-			}
-			inv.ProviderInvoiceID = ev.InvoiceID
-			if err := s.st.updateInvoice(t.ctx, t.tx, inv, t.now); err != nil {
 				return err
 			}
 		default:

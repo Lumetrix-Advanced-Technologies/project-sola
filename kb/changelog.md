@@ -15,6 +15,8 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 
 * (adr) [ADR-0021](adr/0021-payment-providers.md) (market-based payment rails, `payments` and `billing`) was proposed and **accepted on 2026-12-01** and is built:
   see **v0.2 Payments** below.
+* (adr) [ADR-0022](adr/0022-tax-per-market-country-locked.md) (tax per market, country-locked; revenue per holder entity and settlement account) was **accepted on 2026-12-02** (founders' request) and is built:
+  see **v0.3 Tax, revenue & advance fee** below.
 * (product) `Project SOLA PRD v2.docx` at the repository root: a Word edition of [PRD v2](product/prd-v2.md) with an executive evaluation of v1 and the brand family table.
 * (kb) Runbook and index coverage: every file in `kb/` is listed in [`README.md`](README.md) §2.
 
@@ -31,6 +33,76 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
   TTL 5 s; ports refuse with `module_killed`, D-064).
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
+
+## v0.3 Tax, revenue & advance fee — 2026-12-02
+
+The founders' follow-up request of 2026-12-02, built the same day **in simulator mode, against local databases and HTTP fakes**: tax per market that is **locked to the workspace's country**
+([ADR-0022](adr/0022-tax-per-market-country-locked.md)); Sola's own revenue shown as a total and **categorised by holder entity and settlement account**; the **bKash subscription terms and the Bangladeshi
+law that applies** researched and turned into product constraints ([`kb/legal/`](legal/README.md)); and **shield's advance fee moved onto the payments integration** (ADR-0021 step 4), with **Nagad kept as a first-class
+Bangladesh provider next to bKash** (founders' decision of the same day; patiHash holds a Nagad merchant account too). **Nothing moves real money. No rate, rule or classification has been verified by a tax adviser or a lawyer**
+(every value is `verified_by_adviser: false`); issuing live tax invoices stays gated on the counsel items in the ADR and the checklist in [`runbooks/tax.md`](runbooks/tax.md) §10. Built by the platform, books, sales, checkout,
+billing, payments, shield, ops and legal-research teams and the console, ops and checkout apps.
+
+**By the numbers (change since v0.2 Payments):** 15 modules (unchanged) · 147 tables in 16 schemas (+5: four in `billing`, one in `shield`; 50 migrations, +7) · 147 event types published (+3), 121 consumed patterns (+5) ·
+78 permissions (+1), 338 settings (+14), 40 flags (+3), 72 ops actions (+6) · 1,014 top-level Go test functions under `internal/` (934 at v0.2; counted 2026-12-02) · 10 new TypeScript test files (listed under tests; the vitest totals were not re-counted).
+
+### Added
+
+* (platform) **`internal/platform/taxpack`**: the country-locked indirect-tax engine (pure, no I/O). Regimes `BD_VAT` (VAT 15 %, 7.5 % trading stage, 5 % truncated, zero-rated, exempt, input codes; Mushak-6.3 and 6.7; registration statuses; half up per line),
+  `AU_GST` (GST 10 %, GST-free, export, input taxed, capital purchases; "Tax invoice"; half up per document) and the explicit `UNCONFIGURED` regime for every other country (no tax computed, "Invoice" and a footer, no codes, nothing borrowed). Every rate and rule carries source, access date,
+  confidence and `verified_by_adviser`; operator overrides (books global setting `tax_rate_overrides`) are effective-dated, sourced and country-locked by a generated JSON Schema; `TestParityWithResearchJSON` keeps the Go data equal to the research file.
+  `countrypack.Pack.TaxRegime` names the regime (pack version `2026.12.3`). New port `contracts.TaxRegimes` (provided by books).
+* (books) **Country-locked tax** (migration `0005_tax_country_lock`, [`books.md`](architecture/modules/books.md) §3.9): `taxes.country`, database triggers (`BK006`) and a CHECK so a company can only store or use its own country's codes, regime seeding (`VAT7_5` / `VAT7_5P` new; AU codes; none for
+  unconfigured countries; AU chart names "GST collected / paid"), the company's tax registration (`PATCH /v1/books/company`), `GET /v1/books/tax-regime`, a computed `tax_document` on invoices (Mushak-6.3 / "Tax invoice" / "Invoice") and the invoice's regime snapshot and buyer tax id; problem codes
+  `tax_country_locked`, `tax_regime_unconfigured`, `tax_rate_locked`, `tax_scope_mismatch`, `tax_not_registered`.
+* (sales) Regime defaults for `vat_inclusive`, `default_tax_bps` and rounding (half up: A$10.05 ex GST now has GST A$1.01), the line's regime `tax_code` (migration `0005_tax_codes`; `NO_TAX` where no regime computes tax), refusal of a catalog rate outside the regime (422 `tax_country_locked`), `GET /meta` tax fields.
+* (checkout) `tax_label` ("VAT" / "GST" / none) on every totals object; **Nagad as a pay-first method** next to bKash (`online:nagad`).
+* (billing) **VAT / GST on Sola's own invoices, by the issuing entity** (migration `0003_tax_revenue`, [`billing.md`](architecture/modules/billing.md) §3.5): patiHash (Bangladeshi VAT, default `VAT15`, Mushak-6.3) on the bKash / Nagad rail, Lumetrix (Australian GST; `GST_EXPORT` only for a documented
+  business abroad) on the Stripe rail; price basis per currency; a frozen tax snapshot; invoices numbered per fiscal year in Bangladesh; buyer details (`PUT /v1/billing/tax-profile`); **VAT withheld at source** accepted as settlement with a Mushak-6.6 certificate recorded later; **credit notes** for refunds
+  (`billing.record_refund`); Stripe tax rates created per (regime, code, rate) and the tax mirrored from verified webhooks; consumers outside Australia held for review (`billing.review_tax_profile`).
+* (billing) **Revenue and tax reporting**: `contracts.Billing.Revenue` and `TaxSummary`; the dated FX table (`billing.set_fx_rate`, `billing.list_fx_rates`); two reconciling levels (settlement account, holder entity) plus currency and a converted total labelled a management view; MRR and ARR per holder.
+  **Bangladeshi workspaces pay by bKash or Nagad** (their choice; both settle to patiHash; per-provider kill flags `billing.provider.<name>.enabled`); the second capture of a double payment is recorded, never dropped.
+* (payments) **Nagad adapter** (`payment.nagad`, wraps the wallet kind's Nagad client): first-class and enabled by default in Bangladesh; no refund API, so refunds are pending **manual refunds** the merchant confirms or cancels (`POST /v1/payments/refunds/{id}/confirm|cancel`);
+  migrations `0003_nagad`, `0004_nagad_first_class`; checkout migration `0004_nagad_method`.
+* (shield) **Advance fee on the payments integration** (ADR-0021 step 4; migration `0006_payments_rail`, shield 0.3.0): attempts created through `contracts.Payments`, the shopper chooses bKash or Nagad, retry after a decline, refunds on cancellation to the original payment within Bangladeshi deadlines
+  (events `shield.advance_fee.refund_due` and `.refund_overdue`), books and sales post the advance **once**, Bangla disclosures and country-locked advance-fee rules (`GET /v1/shield/compliance`: cap while goods are not ready to ship, refund clock, hand-over hours), the one-off action
+  `shield.migrate_advance_payments` for in-flight wallet advances.
+* (ops) Revenue and Tax: `GET /ops/v1/billing/revenue` and `/billing/tax-summary` (JSON and CSV), permission `ops.billing.read`; the ops console's **Revenue** page (account and holder cards, monthly columns, FX rates panel, CSV) and **Tax** page (regimes with sources, operator rate overrides, tax collected, CSV).
+* (apps) **console**: Tax details on Plan & billing, the tax document panel on books invoices, the regime and registration panel on Books → Taxes, a bKash or Nagad choice when paying, Nagad credentials and manual-refund confirmation in Payments, the advance-fee panels in shield. **checkout**: the advance-fee screen with a provider choice and retry.
+  `@sola/sdk`: tax, revenue, provider-choice and advance types (additive).
+* (tests) Per behaviour with the testkit: the country lock in the API, the schema and the database (including a migration test on a pre-lock database and a test that the migration's code lists equal `taxpack`), UNCONFIGURED, non-registered merchants, overrides, rounding, Flow A per issuer and customer country, VAT withheld at source, credit notes,
+  Stripe tax rates, revenue reconciliation and FX, bKash-or-Nagad payment, shield's advance fee through the real payments module (decision paths, retry, refunds, exactly-once accounting under redelivery, in-flight migration). New vitest files: `apps/checkout/src/checkout/advance.test.ts`,
+  `apps/console/src/modules/{billing/lib/pay,billing/lib/tax,books/lib/tax,payments/lib/credentials}.test.ts`, `apps/console/src/modules/shield/components/advance.test.tsx`, `apps/ops/src/lib/{revenue,taxRegimes}.test.ts`, `apps/ops/src/components/MonthlyColumns.test.ts`, `packages/sdk/src/modules/billing.test.ts`.
+* (kb) **[ADR-0022](adr/0022-tax-per-market-country-locked.md)** and dated notes on ADR-0019 (tax regimes per country) and ADR-0021 (advance fee on payments, Nagad, accounts and holders); the legal and regulatory research folder [`kb/legal/`](legal/README.md) (Bangladesh payments, bKash and the law; tax per market and its JSON seed);
+  new runbook [`runbooks/tax.md`](runbooks/tax.md) and tax, revenue and advance-fee sections in [`runbooks/payments.md`](runbooks/payments.md); event catalog (3 new types, changed payloads and consumers), data model (5 tables, columns, retention), overview §10.8, the architecture contract (port `TaxRegimes`, `Billing.Revenue` / `TaxSummary`, `nagad`); module documents `books`, `sales`, `billing`, `checkout`, `payments`, `shield`, `ops`; roadmap Payments track.
+
+### Changed
+
+* (billing) Invoices carry `net_minor + tax_minor = amount_minor`; a subscription's `amount_minor` is the catalog **price** per interval, not the taxed total (so MRR and renewals ignore the tax); invoice numbers in Bangladesh restart each fiscal year (July–June).
+* (books) Tax codes belong to a country; the default sales rate, `delivery_tax_bps` and the 0 % codes follow the company's regime and registration status instead of Bangladesh's; order lines use the regime's codes; `tax_rounding` defaults to the regime's level (Australia: per document).
+* (sales) Tax rounding is half up (was banker's), per the regime; order-line tax labels name the regime's codes (`GST10`, not `VAT10`).
+* (shield) The `wallet` kind is **deprecated** for advance fees (kept only for attempts requested before 2026-12-02); `shield.advance_fee.paid` / `.refunded` carry `rail`, `provider` and `payment_attempt_id`; books and sales ignore the money of rail-`payments` events (they post from `payments.payment.*`).
+* (payments, checkout) Bangladesh providers are `bkash` and `nagad`; default `providers_enabled` follows the pack (`bkash`, `nagad`); default checkout `payment_methods` gain `nagad` (Bangladeshi workspaces that offered bKash are backfilled).
+* (adr, kb) The decision-log row D-538 ("Nagad off by default") is superseded by the founders' decision of 2026-12-02. Counts in README, data model, event catalog, overview and roadmap now say 147 tables, 50 migrations and 147 event types.
+
+### Fixed
+
+* Bugs found and fixed while building: [BUG-0507](logbook/bugs.md) (every workspace was provisioned with Bangladeshi VAT codes), BUG-0508 (a default tax rate of 15 % in every country), BUG-0509 (order invoices hard-coded Bangladeshi codes), BUG-0510 (books company country disagreeing with the workspace),
+  BUG-0511 (sales labelled every tax "VAT"), BUG-0512 (banker's rounding against the ATO rule), BUG-0513, BUG-0515 (invoices numbered per calendar year, not per fiscal year), BUG-0516, BUG-0518 (the advance would have been posted twice), BUG-0519 to BUG-0521. The rest of BUG-0496 to BUG-0523 (research findings that this phase's code addresses, and review findings) are in the log, whose owner keeps their status.
+
+### Security
+
+* The tax lock is checked at the API, in the settings schema and in the database; a code of another country cannot be stored or used even by a direct write.
+* Nagad's unsigned callbacks are treated as hints and pulled from Nagad before anything is applied (D-057); manual refunds are never sent to a provider; operator rate overrides are global-layer only (a merchant's value is ignored) and audited; `ops.billing.read` guards the platform-wide revenue and tax reports.
+* A consumer outside Australia is held for operator review before buying a plan; a payer who completes both wallets is never charged silently (the second capture is kept and flagged).
+
+### Not done, gated or known (details: [ADR-0022](adr/0022-tax-per-market-country-locked.md), [runbook §12](runbooks/tax.md))
+
+* **Everything tax is unverified by an adviser** (G1 to G7 in ADR-0022: the rate and service code for Sola's subscription, patiHash's VAT registration, Lumetrix's GST treatment abroad, revenue attribution between the entities, merchant-side defaults, the Counsel status tables, **Nagad's merchant terms, which were not researched**).
+  Live tax invoices, filings and customer statements about tax stay gated; the four payment switches of v0.2 are still off and no sandbox run is recorded.
+* Only Bangladesh and Australia have regimes; every other country computes no tax. Stored books tax codes are **not migrated** when a rate changes (drift is reported); changing a workspace's country is not a guarded action; one override per code; Stripe subscriptions keep their original tax rate.
+* Not built: the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor, Mushak-9.1 and BAS exports, the Mushak-6.3 PDF, the turnover-tax invoice, non-creditable GST, an ops list of workspaces in unconfigured countries, executing refunds on the provider, a bKash v2 adapter (the adapter targets v1.2.0-beta; BUG-0501).
+* The checkout app still prints a fixed "Prices include VAT." line; the SDK `AdvanceMode` type lacks `prepayment` (BUG-0522); the demo's seeded paid advances carry fake wallet ids (BUG-0523).
 
 ## v0.2 Payments — 2026-12-02
 

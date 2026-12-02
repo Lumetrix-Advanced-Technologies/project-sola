@@ -6,14 +6,14 @@ import { useSolaMutation } from '@sola/sdk/react'
 import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@sola/sdk/modules/payments'
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, useToast } from '@sola/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
-import { BkashCard, StripeCard, stripeStatusLine } from '../components/ProviderCards'
+import { BkashCard, NagadCard, StripeCard, stripeStatusLine } from '../components/ProviderCards'
 import { PAYMENTS_PERM, useWorkspace } from '../lib/access'
 import { ProblemNotice, fieldError, problemMessage } from '../lib/problem'
 import { availableProviders, usePaymentSettings, useProviders } from '../lib/queries'
 
 /**
- * The payment providers the workspace's COUNTRY PACK offers, and nothing else: Bangladesh sees bKash (with cash on
- * delivery as the default), every other country sees Stripe. Handles the return from Stripe onboarding
+ * The payment providers the workspace's COUNTRY PACK offers, and nothing else: Bangladesh sees bKash and Nagad (both
+ * first-class and on by default, with cash on delivery as the default method), every other country sees Stripe. Handles the return from Stripe onboarding
  * (`?stripe=return` / `?stripe=refresh`, set by the server's connect_return_url).
  */
 export function Component() {
@@ -50,6 +50,8 @@ export function Component() {
         offered.map((p) =>
           p.name === 'bkash' ? (
             <BkashCard key={p.name} p={p} settings={settings.data} canManage={canManage} showDefault={offered.length > 1} />
+          ) : (p.name as string) === 'nagad' ? (
+            <NagadCard key={p.name} p={p} settings={settings.data} canManage={canManage} showDefault={offered.length > 1} />
           ) : p.name === 'stripe' ? (
             <StripeCard key={p.name} p={p} canManage={canManage} timeZone={ws.timeZone} showDefault={offered.length > 1} />
           ) : null,
@@ -73,7 +75,7 @@ function PackNote({ cards, cod, name }: { cards: boolean; cod: boolean; name: st
       <Info className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
       <span>
         Providers follow your workspace&rsquo;s country ({name}).
-        {cod && !cards ? ' Card payments are not offered to shoppers in Bangladesh yet: cash on delivery and bKash cover them.' : ''}
+        {cod && !cards ? ' Card payments are not offered to shoppers in Bangladesh yet: cash on delivery, bKash and Nagad cover them.' : ''}
       </span>
     </p>
   )

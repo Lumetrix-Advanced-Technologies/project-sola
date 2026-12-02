@@ -215,3 +215,77 @@ describe('Invoice', () => {
     expect(screen.getByRole('button', { name: 'Copy pay link' })).toBeInTheDocument()
   })
 })
+
+describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
+  const wallets: Subscription['pay_providers'] = [
+    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', account_label: 'bKash merchant account', holder: 'patihash', holder_entity: 'patiHash · SOLA team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', account_label: 'Nagad merchant account', holder: 'patihash', holder_entity: 'patiHash · SOLA team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
+  ]
+
+  it('the owner pays an overdue invoice with Nagad: the chosen provider is sent', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = api(OWNER, { ...pastDue, pay_providers: wallets }, [
+      ({ path, method }) => (path === '/v1/billing/invoices/inv1/pay' && method === 'POST' ? { body: { invoice, next_action: { type: 'none' } } } : undefined),
+    ])
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    expect((await screen.findAllByRole('button', { name: 'Pay with bKash' })).length).toBeGreaterThan(0)
+    expect(screen.getByText('Paid by bKash or Nagad')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: 'Pay with Nagad' })[0]!)
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/billing/invoices/inv1/pay')?.body).toEqual({ provider: 'nagad' }))
+  })
+
+  it('a trial workspace picks the wallet before buying a plan', async () => {
+    const user = userEvent.setup()
+    const trial = sub({ status: 'trialing', trial_end: '2026-12-10T00:00:00Z', pay_providers: wallets })
+    const { client, calls } = api(OWNER, trial, [
+      ({ path, method }) => (path === '/v1/billing/subscription/checkout' && method === 'POST' ? { body: { subscription: trial, next_action: { type: 'none' }, scheduled: false } } : undefined),
+    ])
+    renderAt(<Plans />, { path: '/billing/plans', client, roles: OWNER.roles })
+    await user.click(await screen.findByRole('button', { name: 'Choose sola suite: Scale' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('radio', { name: 'Nagad' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Pay ৳14,990 with Nagad' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/billing/subscription/checkout')?.body).toEqual({ plan_code: 'scale', provider: 'nagad' }))
+  })
+
+  it('a tax invoice shows its title, the issuer BIN, VAT per line and the pay choice', async () => {
+    const taxed: Invoice = {
+      ...invoice,
+      id: 'inv2',
+      legal_issuer: { name: 'patiHash · SOLA team', address: 'Dhaka, Bangladesh', country: 'BD', registration_id: '000123456-0101' },
+      lines: [{ ...invoice.lines[0]!, tax_code: 'VAT15', tax_rate_bps: 1500, net_minor: 433913, tax_minor: 65087, gross_minor: 499000 }],
+      net_minor: 433913,
+      tax_minor: 65087,
+      tax_status: 'computed',
+      tax: {
+        status: 'computed',
+        regime: 'BD_VAT',
+        country: 'BD',
+        tax_name: 'VAT',
+        title: 'Tax Invoice',
+        form: 'Mushak-6.3',
+        tax_invoice: true,
+        code: 'VAT15',
+        rate_bps: 1500,
+        inclusive: true,
+        decision_required: true,
+        issuer: { name: 'patiHash · SOLA team', id_label: 'BIN', id: '000123456-0101' },
+        buyer: { name: 'Dhaka Threads Ltd.', business_status: 'business', id_label: 'BIN' },
+        buyer_details_required: false,
+        buyer_details_missing: ['tax_id'],
+        verified_by_adviser: false,
+      },
+    }
+    const { client } = api(OWNER, sub({ pay_providers: wallets }), [({ path }) => (path === '/v1/billing/invoices/inv2' ? { body: taxed } : undefined)])
+    renderAt(<InvoiceDetail />, { path: '/billing/invoices/inv2', route: '/billing/invoices/:invoiceId', client, roles: OWNER.roles })
+    const doc = await screen.findByRole('article', { name: 'Tax Invoice SOLA-BD-2026-000004' })
+    expect(within(doc).getByRole('heading', { name: 'Tax Invoice' })).toBeInTheDocument()
+    expect(within(doc).getByText('Mushak-6.3')).toBeInTheDocument()
+    expect(within(doc).getByText('000123456-0101')).toBeInTheDocument()
+    expect(within(doc).getByText('VAT 15%')).toBeInTheDocument()
+    expect(within(doc).getAllByText('৳650.87').length).toBeGreaterThan(0)
+    expect(within(doc).getByText(/not yet confirmed by a tax adviser/)).toBeInTheDocument()
+    expect(within(doc).getByText(/This tax invoice needs|Not on record/)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Pay with Nagad' })).toBeEnabled()
+  })
+})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -20,6 +21,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/ids"
 	"github.com/patihash/sola/core/internal/platform/money"
 	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 // Sample districts used to price the two delivery zones for the page (sales decides the real zone at
@@ -250,6 +252,9 @@ type PublicOrderTotals struct {
 	DiscountMinor int64  `json:"discount_minor"`
 	TaxMinor      int64  `json:"tax_minor"`
 	TaxIncluded   bool   `json:"tax_included"`
+	// TaxLabel names the tax of the workspace's country-locked regime ("VAT" in Bangladesh, "GST" in Australia, ""
+	// where no regime is configured and no tax is computed). Added 2026-12-02.
+	TaxLabel      string `json:"tax_label"`
 	DeliveryMinor int64  `json:"delivery_minor"`
 	TotalMinor    int64  `json:"total_minor"`
 	PaidMinor     int64  `json:"paid_minor"`
@@ -511,7 +516,7 @@ func (s *service) PublicView(ctx context.Context, token string, meta reqMeta) (P
 		}
 		out.Status = &st
 	case l.Purpose == PurposeAdvanceFee:
-		out.Advance = &PublicAdvance{AmountMinor: deref64(l.AmountMinor), Currency: l.Currency, Methods: advanceMethods(),
+		out.Advance = &PublicAdvance{AmountMinor: deref64(l.AmountMinor), Currency: l.Currency, Methods: s.advanceMethods(ctx, l.TenantID),
 			Paid: l.State(now) == StateSubmitted}
 		if st, err := s.statusFor(ctx, l.TenantID, *l.OrderID, cfg); err == nil {
 			out.Status = &st
@@ -544,10 +549,27 @@ func deref64(p *int64) int64 {
 	return *p
 }
 
-// advanceMethods are the wallets an advance fee can be paid with. They do not depend on payment_methods, which is how
-// the customer may pay the ORDER: a COD-only store still collects shield's advance delivery fee by wallet. shield's
-// payment page (/public/v1/shield/advance/{token}, its wallet_providers_offered setting) has the authoritative list.
-func advanceMethods() []string {
+// advanceMethods are the providers an advance fee can be paid with: since 2026-12-02 shield collects it through
+// online payments (ADR-0021 step 4), so these are the payments providers the workspace can take a payment with now
+// (its country pack's, enabled and ready; Bangladesh: bKash and Nagad), the pack default first. They do not depend on payment_methods (how the customer may pay the ORDER): a COD-only store still
+// collects shield's advance. shield's payment page (/public/v1/shield/advance/{token}) has the authoritative list.
+// Without online payments (not installed) the legacy wallets are listed: only advances requested before the move
+// (deprecated wallet kind) can still be paid then.
+func (s *service) advanceMethods(ctx context.Context, tenantID uuid.UUID) []string {
+	if _, ok := s.payments(); ok {
+		usable := s.usableProviders(ctx, tenantID)
+		out := []string{}
+		for _, m := range []string{PayBkash, PayNagad, PayCard} { // a provider serves one method; keep a stable order
+			if p, ok := usable[m]; ok && !slices.Contains(out, p.Name) {
+				if p.Default {
+					out = append([]string{p.Name}, out...)
+				} else {
+					out = append(out, p.Name)
+				}
+			}
+		}
+		return out
+	}
 	var out []string
 	for _, m := range AllPaymentMethods {
 		if IsAdvanceMethod(m) {
@@ -790,7 +812,7 @@ func (s *service) draftDelivery(ctx context.Context, orders contracts.Orders, l 
 
 // draftTotals are a draft order's totals with the delivery charge for district ("" = its current address).
 func (s *service) draftTotals(ctx context.Context, orders contracts.Orders, l Link, d contracts.OrderSnapshot, district string) (PublicOrderTotals, error) {
-	t := totalsOf(d)
+	t := s.totals(ctx, l.TenantID, d)
 	delivery, err := s.draftDelivery(ctx, orders, l, d, district)
 	if err != nil {
 		return t, err
@@ -1027,7 +1049,7 @@ func (s *service) Quote(ctx context.Context, token string, req QuoteRequest, met
 	}
 	// sales refuses an invalid or non-qualifying code (voucher_* 422), so a priced quote with a code means it
 	// applied, including free-delivery and gift vouchers, which change no discount
-	t := totalsOf(snap)
+	t := s.totals(ctx, l.TenantID, snap)
 	if district == "" {
 		t = withoutDelivery(t)
 	}
@@ -1116,6 +1138,10 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 	contactID := s.resolveContact(ctx, l, cust)
 
 	actx := audit.WithActor(ctx, audit.Actor{Type: audit.ActorSystem, ID: "checkout-link:" + l.ID.String(), Name: "customer via checkout link"})
+	// Resolved BEFORE the transaction: the workspace profile is read on its own pool connection, and a port call
+	// made while this transaction holds one starves the pool under a burst of submits (every connection held by an
+	// outer transaction waiting for an inner one) — found by the e2e inventory race, 2026-12-02.
+	taxLabel := s.taxLabel(ctx, tenantID)
 	var res SubmitResult
 	var replay bool
 	var orderID uuid.UUID
@@ -1178,7 +1204,7 @@ func (s *service) Submit(ctx context.Context, token string, req SubmitRequest, m
 		}
 		tok := s.sign.Token(stat.Link.ID, tenantID, stat.Link.ExpiresAt)
 		res = SubmitResult{OrderNumber: snap.Number, PublicStatusToken: tok, StatusURL: s.linkURL(cfg, tok), Status: snap.Status,
-			Stage: customerStage(snap.Status), NextAction: NextAction{Type: nextActionType(snap.Status)}, Totals: totalsOf(snap), Outcome: outcome}
+			Stage: customerStage(snap.Status), NextAction: NextAction{Type: nextActionType(snap.Status)}, Totals: totalsLabelled(snap, taxLabel), Outcome: outcome}
 		if online {
 			orderID = snap.ID
 			return s.st.insertOnline(tctx, tx, newOnline(cur, snap, choice, holdRef, ownHold, res.StatusURL, now))
@@ -1486,7 +1512,7 @@ func (s *service) statusFor(ctx context.Context, tenantID, orderID uuid.UUID, cf
 		return PublicStatus{}, err
 	}
 	st := PublicStatus{OrderNumber: o.Number, Status: o.Status, Stage: customerStage(o.Status), PollAfterSeconds: pollAfter(o.Status, cfg.StatusPollSeconds),
-		PaymentMethod: o.PaymentMethod, Totals: totalsOf(o), Lines: orderLines(o), DeliveryDistrict: o.ShippingAddress.District,
+		PaymentMethod: o.PaymentMethod, Totals: s.totals(ctx, tenantID, o), Lines: orderLines(o), DeliveryDistrict: o.ShippingAddress.District,
 		PlacedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, NextAction: NextAction{Type: nextActionType(o.Status)}}
 	if o.ConfirmedAt != nil {
 		st.PlacedAt = *o.ConfirmedAt
@@ -1543,6 +1569,25 @@ func orderLines(o contracts.OrderSnapshot) []PublicOrderLine {
 		out = append(out, PublicOrderLine{ProductID: ln.ProductID, SKU: ln.SKU, Name: ln.Name, Qty: ln.Qty, UnitPriceMinor: ln.UnitPrice.Minor, LineTotalMinor: total})
 	}
 	return out
+}
+
+// totals are totalsOf with the workspace's tax label (the regime of its country pack, taxpack: tax is country-locked).
+// It reads the workspace profile through a port (its own DB connection): never call it inside a transaction — use
+// taxLabel before the transaction and totalsLabelled inside.
+func (s *service) totals(ctx context.Context, tenantID uuid.UUID, o contracts.OrderSnapshot) PublicOrderTotals {
+	return totalsLabelled(o, s.taxLabel(ctx, tenantID))
+}
+
+// taxLabel names the tax of the workspace's country-locked regime ("VAT", "GST", "" when unconfigured).
+func (s *service) taxLabel(ctx context.Context, tenantID uuid.UUID) string {
+	return taxpack.For(s.pack(ctx, tenantID).Country).TaxName
+}
+
+// totalsLabelled is totalsOf with a tax label resolved beforehand (pure: safe inside a transaction).
+func totalsLabelled(o contracts.OrderSnapshot, taxLabel string) PublicOrderTotals {
+	t := totalsOf(o)
+	t.TaxLabel = taxLabel
+	return t
 }
 
 func totalsOf(o contracts.OrderSnapshot) PublicOrderTotals {

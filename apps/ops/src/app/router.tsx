@@ -34,6 +34,8 @@ const routes: RouteObject[] = [
       { path: 'modules/:id', lazy: () => import('../pages/module/ModuleDetailPage').then((m) => ({ Component: m.ModuleDetailPage })) },
       { path: 'tenants', lazy: () => import('../pages/TenantsPage').then((m) => ({ Component: m.TenantsPage })) },
       { path: 'tenants/:tid', lazy: () => import('../pages/TenantDetailPage').then((m) => ({ Component: m.TenantDetailPage })) },
+      { path: 'revenue', lazy: () => import('../pages/RevenuePage').then((m) => ({ Component: m.RevenuePage })) },
+      { path: 'tax', lazy: () => import('../pages/TaxPage').then((m) => ({ Component: m.TaxPage })) },
       { path: 'jobs', lazy: () => import('../pages/JobsPage').then((m) => ({ Component: m.JobsPage })) },
       { path: 'events', lazy: () => import('../pages/EventsPage').then((m) => ({ Component: m.EventsPage })) },
       { path: 'audit', lazy: () => import('../pages/AuditPage').then((m) => ({ Component: m.AuditPage })) },

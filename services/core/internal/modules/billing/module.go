@@ -37,6 +37,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
 	"github.com/patihash/sola/core/internal/platform/events"
 	"github.com/patihash/sola/core/internal/platform/jobs"
 	"github.com/patihash/sola/core/internal/platform/module"
@@ -66,7 +68,7 @@ func (m *Module) Manifest() module.Manifest {
 		Name:      "sola billing",
 		Tagline:   "Your Sola plan, subscription and invoices",
 		Color:     "#1C1917",
-		Version:   "0.1.0",
+		Version:   "0.2.0",
 		Tier:      module.TierPlatform,
 		DependsOn: []string{"identity"},
 		Permissions: []module.Permission{
@@ -81,11 +83,15 @@ func (m *Module) Manifest() module.Manifest {
 				Description: "Make the plan's modules the workspace's enabled modules on every plan change (identity, ops and billing are never disabled). Off: plans are advisory."},
 			{Key: FlagLiveMode, Default: false,
 				Description: "Allow live payment credentials for Sola's own subscriptions (with settings mode=live). Only after the ADR-0021 counsel items and the sandbox run for that rail are closed."},
+			{Key: FlagProviderBkash, Default: true,
+				Description: "Kill switch: Bangladeshi workspaces may pay Sola invoices by bKash (patiHash's bKash merchant account). Off (per workspace or globally): bKash is not offered; payments already opened still finish."},
+			{Key: FlagProviderNagad, Default: true,
+				Description: "Kill switch: Bangladeshi workspaces may pay Sola invoices by Nagad (patiHash's Nagad merchant account; ready once credentials.nagad is complete or in simulator mode). Off: Nagad is not offered; payments already opened still finish."},
 		},
 		Actions:      actionSpecs(),
 		Publishes:    publishedEvents(),
 		Consumes:     []string{eventTenantCreated},
-		Integrations: []string{"payment.bkash", "payment.stripe"},
+		Integrations: []string{"payment.bkash", "payment.nagad", "payment.stripe"},
 		Metrics: []string{"billing_invoices_issued_total", "billing_invoices_paid_total", "billing_payments_failed_total",
 			"billing_webhooks_total", "billing_subscription_transitions_total", "billing_subscriptions", "billing_mrr_minor"},
 	}
@@ -154,12 +160,22 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		details["integrations"] = map[bool]string{true: "simulator", false: "live"}[simulated]
 		details["mode"] = cfg.Mode
 		details["live_mode_flag"] = s.live(ctx)
-		details["bkash_configured"] = cfg.Credentials.Bkash.AppKey != "" && cfg.Credentials.Bkash.Username != ""
+		details["bkash_configured"] = cfg.credentialsComplete(payment.NameBkash)
+		details["nagad_configured"] = cfg.credentialsComplete(payment.NameNagad)
+		pay := map[string]any{}
+		for _, n := range railProviders(countrypack.RailBkash) {
+			pay[n] = map[string]any{"enabled": s.d.Flags.Enabled(ctx, uuid.Nil, providerFlag(n)), "ready": simulated || cfg.credentialsComplete(n),
+				"holder": holderOf(countrypack.RailBkash)}
+		}
+		details["bd_pay_providers"] = pay // informational: one unconfigured BD wallet never degrades health
 		details["stripe_configured"] = cfg.Stripe.SecretKey != ""
 		details["stripe_webhook_configured"] = cfg.Stripe.WebhookSecret != ""
-		if !simulated && (cfg.Stripe.SecretKey == "" || cfg.Stripe.WebhookSecret == "" || cfg.Credentials.Bkash.AppKey == "") {
+		// degraded when a rail cannot collect at all: Stripe incomplete, or neither Bangladeshi wallet configured
+		bdReady := cfg.credentialsComplete(payment.NameBkash) || cfg.credentialsComplete(payment.NameNagad)
+		if !simulated && (cfg.Stripe.SecretKey == "" || cfg.Stripe.WebhookSecret == "" || !bdReady) {
 			status = module.HealthDegraded
 		}
+		details["tax_setup_warnings"] = taxSetupWarnings(cfg) // informational: never degrades health
 	}
 	counts, mrr, err := s.stats(ctx)
 	if err != nil {

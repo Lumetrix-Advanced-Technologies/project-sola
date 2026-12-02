@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -35,6 +36,7 @@ func (m *Module) routes(r chi.Router) {
 	read.Get("/blacklist", httpx.H(m.listReports))
 	read.Get("/stats", httpx.H(m.getStats))
 	read.Get("/settings", httpx.H(m.getSettings))
+	read.Get("/compliance", httpx.H(m.getCompliance))
 
 	r.With(httpx.Require(PermOverride)).Post("/orders/{order_id}/override", httpx.H(m.overrideOrder))
 	r.With(httpx.Require(PermOverride)).Post("/advance-payments/{id}/refund", httpx.H(m.refund))
@@ -243,6 +245,9 @@ func (m *Module) getOrderView(w http.ResponseWriter, r *http.Request) error {
 	if out.Assessment == nil && out.Verification == nil && len(out.Shipments) == 0 {
 		return apperr.NotFound("shield record for order", oid)
 	}
+	if tid, err := tenantOf(r); err == nil {
+		m.svc.decorateAdvances(r.Context(), tid, out.Advances)
+	}
 	return httpx.OK(w, out)
 }
 
@@ -416,6 +421,9 @@ func (m *Module) listAdvances(w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return err
 	}
+	if tid, err := tenantOf(r); err == nil {
+		m.svc.decorateAdvances(r.Context(), tid, rows)
+	}
 	return httpx.OK(w, httpx.NewPage(rows, limit, func(p AdvancePayment) any { return pageCursor{At: p.CreatedAt, ID: p.ID} }))
 }
 
@@ -431,6 +439,11 @@ func (m *Module) getAdvance(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}); err != nil {
 		return err
+	}
+	if tid, err := tenantOf(r); err == nil {
+		one := []AdvancePayment{p}
+		m.svc.decorateAdvances(r.Context(), tid, one)
+		p = one[0]
 	}
 	return httpx.OK(w, p)
 }
@@ -752,6 +765,10 @@ func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	// country-locked bounds (Bangladesh: DCOG 2021 refund deadlines and the not-ready-to-ship cap; compliance.go)
+	if err := cfg.ValidateForCountry(m.svc.countryOf(ctx, tid)); err != nil {
+		return err
+	}
 	actor := audit.ActorFrom(ctx)
 	if _, err := m.svc.d.Settings.Set(ctx, &tid, ModuleID, next, actor.String()); err != nil {
 		return err
@@ -807,6 +824,64 @@ func checkOperatorOnly(patch, current map[string]any) error {
 func (m *Module) PublicRoutes(r chi.Router) {
 	r.Get("/advance/{token}", httpx.H(m.publicAdvance))
 	r.Post("/advance/{token}/pay", httpx.H(m.publicPay))
+	r.Get("/advance/{token}/return", httpx.H(m.publicReturn))
+}
+
+// publicReturn is where payments' return page sends the payer back (?payment_attempt=&status=, a hint only): the
+// attempt is read from payments (which pulled the provider first), applied, and the payer is redirected to the
+// advance page with ?payment=paid|unallocated|failed|pending (or gets JSON).
+func (m *Module) publicReturn(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	tid, adv, err := m.svc.resolveAdvanceToken(ctx, chi.URLParam(r, "token"))
+	if err != nil {
+		return err
+	}
+	if err := httpx.CheckModuleFor(ctx, tid); err != nil {
+		return err
+	}
+	attemptID := uuid.Nil
+	if raw := r.URL.Query().Get("payment_attempt"); raw != "" {
+		if id, perr := uuid.Parse(raw); perr == nil {
+			attemptID = id
+		}
+	}
+	if attemptID == uuid.Nil && adv.PaymentAttemptID != nil {
+		attemptID = *adv.PaymentAttemptID
+	}
+	if attemptID == uuid.Nil {
+		return apperr.NotFound("payment", nil)
+	}
+	out, err := m.svc.confirmAttempt(ctx, tid, adv.OrderID, attemptID)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if out.ReturnURL != "" && !wantsJSON(r) {
+		u, perr := url.Parse(out.ReturnURL)
+		if perr == nil {
+			qq := u.Query()
+			qq.Set("payment", out.Status)
+			u.RawQuery = qq.Encode()
+			http.Redirect(w, r, u.String(), http.StatusFound)
+			return nil
+		}
+	}
+	return httpx.OK(w, map[string]string{"status": out.Status, "order_id": out.OrderID.String()})
+}
+
+// getCompliance answers GET /v1/shield/compliance: the advance-fee rules of the workspace's country with their
+// sources, the settings that may conflict with them (warnings) and the counsel status (never legal advice).
+func (m *Module) getCompliance(w http.ResponseWriter, r *http.Request) error {
+	tid, err := tenantOf(r)
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.compliance(r.Context(), tid)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
 }
 
 func (m *Module) publicAdvance(w http.ResponseWriter, r *http.Request) error {

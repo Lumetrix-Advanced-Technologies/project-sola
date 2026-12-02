@@ -161,7 +161,7 @@ func TestBkashConstruction(t *testing.T) {
 	}
 	caps := bkashCapabilities()
 	if caps.AuthCapture || caps.Recurring || caps.SignedWebhooks || caps.Void || caps.Settlements || !caps.ConfirmRequired ||
-		!caps.RefundPartial || !caps.SupportsCurrency("BDT") || caps.SupportsCurrency("USD") {
+		!caps.RefundPartial || caps.ManualRefunds || !caps.SupportsCurrency("BDT") || caps.SupportsCurrency("USD") {
 		t.Fatalf("capabilities %+v", caps)
 	}
 }

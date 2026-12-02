@@ -4,13 +4,14 @@ import { ArrowLeft, Check, ExternalLink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { newIdempotencyKey } from '@sola/sdk'
 import { useSolaMutation } from '@sola/sdk/react'
-import { billing, billingKeys, type CheckoutResult, type Plan, type Subscription } from '@sola/sdk/modules/billing'
+import { billing, billingKeys, type BillingProvider, type CheckoutResult, type Plan, type Subscription } from '@sola/sdk/modules/billing'
 import { Badge, Button, Dialog, EmptyState, Money, Skeleton, cn, useToast } from '@sola/ui'
 import { BillingPage, IncludedProducts, PlanName } from '../components/bits'
 import { OWNER_ONLY, OwnerGate } from '../components/PayButton'
 import { intervalText, limitRows } from '../lib/labels'
 import { planEffect, resultMessage, type PlanEffect } from '../lib/plan'
 import { goTo, usePlans, useSubscription } from '../lib/queries'
+import { payChoice } from '../lib/pay'
 import { ModeBadge } from '../../payments/components/bits'
 import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
@@ -42,7 +43,7 @@ export function Component() {
       title="Choose a plan"
       description={
         sub.data
-          ? `Prices in ${currency}, ${sub.data.rail === 'bkash' ? 'paid by bKash each month' : 'paid by card through Stripe'}. You can change or cancel at any time.`
+          ? `Prices in ${currency}, ${sub.data.rail === 'bkash' ? 'paid by bKash or Nagad each month' : 'paid by card through Stripe'}. You can change or cancel at any time.`
           : 'Every plan includes books, stock, CRM, sales and online payments.'
       }
       meta={sub.data ? <ModeBadge mode={sub.data.provider_mode} withHint /> : null}
@@ -103,6 +104,7 @@ function PlanTile({ plan, sub, owner, fmt, onChoose }: { plan: Plan; sub: Subscr
         <Money minor={plan.amount.minor} currency={plan.amount.currency} fraction="auto" tabular={false} className="font-display text-3xl font-semibold text-fg" />{' '}
         <span className="text-sm text-fg-muted">{plan.amount.minor === 0 ? 'forever' : intervalText(plan.interval)}</span>
       </p>
+      {plan.tax_label && plan.amount.minor > 0 ? <p className="mt-1 text-xs text-fg-subtle">Price {plan.tax_label}</p> : null}
       {plan.placeholder ? <p className="mt-1 text-xs text-degraded">Price not final</p> : null}
       {plan.description ? <p className="mt-3 text-sm text-fg-muted">{plan.description}</p> : null}
       <IncludedProducts modules={plan.entitlements.modules} className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5" />
@@ -165,8 +167,16 @@ function ChooseDialog({
   const navigate = useNavigate()
   const [key] = useState(() => newIdempotencyKey())
   const settled = sub.status !== 'trialing' && sub.status !== 'cancelled' && sub.amount.minor > 0
+  // Bangladesh: the new plan's invoice is paid with the wallet the owner picks here (bKash or Nagad)
+  const wallets = effect.kind === 'pay_now' ? payChoice({ rail: sub.rail }, sub) : null
+  const [provider, setProvider] = useState<BillingProvider | undefined>(() => wallets?.options[0]?.provider)
+  const chosen = wallets?.options.find((o) => o.provider === provider)
+  const action = chosen && effect.kind === 'pay_now' ? effect.action.replace(/with bKash$/, `with ${chosen.name}`) : effect.action
   const choose = useSolaMutation(
-    (c) => (settled ? billing.changePlan(c, plan.code, { idempotencyKey: key }) : billing.checkout(c, plan.code, { idempotencyKey: key })),
+    (c) =>
+      settled
+        ? billing.changePlan(c, plan.code, { idempotencyKey: key, provider })
+        : billing.checkout(c, plan.code, { idempotencyKey: key, provider }),
     {
       onSuccess: (r: CheckoutResult) => {
         if (r.next_action.type === 'redirect' && r.next_action.url) {
@@ -197,16 +207,36 @@ function ChooseDialog({
             variant={effect.redirects ? 'accent' : 'primary'}
             iconEnd={effect.redirects ? <ExternalLink /> : undefined}
             loading={choose.isPending}
-            disabled={effect.kind === 'blocked' || effect.kind === 'current'}
+            disabled={effect.kind === 'blocked' || effect.kind === 'current' || Boolean(wallets?.blocked)}
             onClick={() => choose.mutate()}
           >
-            {effect.action}
+            {action}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-fg">{effect.text}</p>
+        {wallets && wallets.options.length > 1 ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-xs text-fg-subtle">Pay with</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {wallets.options.map((o) => (
+                <label
+                  key={o.label}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-fg transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',
+                    provider === o.provider ? 'border-fg bg-surface-2' : 'border-line hover:border-line-strong',
+                  )}
+                >
+                  <input type="radio" name="wallet" value={o.provider} checked={provider === o.provider} onChange={() => setProvider(o.provider)} className="accent-[var(--color-fg)]" />
+                  <span className="font-medium">{o.name}</span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
+        {wallets?.unavailable.length ? <p className="text-xs text-fg-subtle">{wallets.unavailable.map((u) => `${u.name} is ${u.reason}.`).join(' ')}</p> : null}
         {effect.redirects ? (
           <p className="text-fg-muted">
             {sub.provider_mode === 'live'

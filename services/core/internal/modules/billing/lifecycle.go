@@ -32,6 +32,13 @@ type SubscriptionView struct {
 	SuspendAt          *time.Time             `json:"suspend_at,omitempty"`
 	PortalAvailable    bool                   `json:"portal_available"`
 	ProviderMode       string                 `json:"provider_mode"` // simulator | test | live (TEST badge)
+	// CollectionNotice explains how the bKash rail collects (every payment authorised by the customer; VDS).
+	CollectionNotice *CollectionNotice `json:"collection_notice,omitempty"`
+	// TaxProfileMissing lists the tax details the workspace should add (Billing → Tax details).
+	TaxProfileMissing []string `json:"tax_profile_missing"`
+	// PayProviders are the providers (settlement accounts) of the workspace's rail with their readiness: the
+	// console shows one pay button per usable one (Bangladesh: bKash and Nagad, the payer's choice). Added 2026-12-02.
+	PayProviders []PayProvider `json:"pay_providers"`
 }
 
 // NextInvoice is what the next renewal will charge (sola_managed) or what the provider will (provider_managed).
@@ -54,6 +61,10 @@ type PlanView struct {
 	Current      bool                   `json:"current"`
 	Pending      bool                   `json:"pending"`
 	Entitlements contracts.Entitlements `json:"entitlements"`
+	// TaxInclusive: the amount includes VAT / GST (tax.price_basis); TaxLabel describes it for this workspace
+	// ("includes VAT 15%", "plus GST 10%", "GST-free export"; "" when no tax applies).
+	TaxInclusive bool   `json:"tax_inclusive"`
+	TaxLabel     string `json:"tax_label,omitempty"`
 }
 
 // CheckoutResult answers checkout / change-plan / cancel / resume.
@@ -128,6 +139,18 @@ func (s *service) viewOf(ctx context.Context, sub Subscription) (SubscriptionVie
 	}
 	v.Banner = bannerFor(sub, oldest, cfg, s.now())
 	v.NextInvoice = s.nextInvoice(cfg, sub)
+	v.TaxProfileMissing = []string{}
+	v.PayProviders = s.payProviders(ctx, cfg, sub.TenantID, sub.Rail)
+	usable := []string{}
+	for _, p := range v.PayProviders {
+		if p.Usable {
+			usable = append(usable, p.Name)
+		}
+	}
+	if tp, err := s.getTaxProfile(ctx, sub.TenantID); err == nil {
+		v.TaxProfileMissing = tp.Missing
+		v.CollectionNotice = collectionNotice(cfg, sub, tp.WithholdingEntity && cfg.Tax.Rules[cfg.issuer(sub.Rail).Country].WithholdingAtSource, usable)
+	}
 	return v, nil
 }
 
@@ -164,15 +187,24 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 	if err != nil {
 		return nil, err
 	}
+	label, inclusive := "", cfg.Tax.inclusive(sub.Currency)
+	if dec, err := s.checkoutDecision(ctx, cfg, tenantID, sub.Rail, sub.Currency); err == nil {
+		label = taxLabel(dec)
+	}
 	out := []PlanView{}
 	for _, p := range cfg.Plans {
 		pr, ok := p.price(sub.Currency)
 		if !ok {
 			continue
 		}
-		out = append(out, PlanView{Code: p.Code, Name: p.Name, NameBN: p.NameBN, Description: p.Description,
+		pv := PlanView{Code: p.Code, Name: p.Name, NameBN: p.NameBN, Description: p.Description,
 			Amount: pr.amount(sub.Currency), Interval: pr.Interval, TrialDays: p.TrialDays, Placeholder: pr.Placeholder || p.Placeholder,
-			Current: p.Code == sub.PlanCode, Pending: p.Code == sub.PendingPlanCode, Entitlements: entitlementsFor(p, sub.Status)})
+			Current: p.Code == sub.PlanCode, Pending: p.Code == sub.PendingPlanCode, Entitlements: entitlementsFor(p, sub.Status),
+			TaxInclusive: inclusive}
+		if pr.AmountMinor > 0 { // a free plan carries no tax
+			pv.TaxLabel = label
+		}
+		out = append(out, pv)
 	}
 	return out, nil
 }
@@ -191,7 +223,10 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 // of the paid period, and the old subscription is cancelled when the new one is verified (the payment port has
 // no subscription update yet — reported to the payments owner; with it, Stripe would prorate). Choosing the
 // free plan cancels at the period end.
-func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code string) (CheckoutResult, error) {
+//
+// provider is the payer's choice of provider for a purchase invoice on the Bangladesh rail (bkash | nagad; ""
+// = the rail's first usable one); an unusable choice is refused before anything changes.
+func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code, provider string) (CheckoutResult, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
 		return CheckoutResult{}, err
@@ -214,6 +249,14 @@ func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code strin
 	if sub.unpaid() {
 		return CheckoutResult{}, apperr.Conflict("subscription_unpaid", "pay the open invoice before changing the plan")
 	}
+	// An explicit choice must be one of the rail's providers on every rail (400 otherwise). Found by the E2E suite
+	// (2026-12-02): an Australian workspace asking to pay by Nagad was silently sent to a Stripe checkout instead —
+	// the choice was only checked on the Bangladesh rail.
+	if strings.TrimSpace(provider) != "" && sub.providerManaged() {
+		if _, err := s.pickPayProvider(ctx, cfg, tenantID, sub.Rail, provider, ""); err != nil {
+			return CheckoutResult{}, err
+		}
+	}
 	if sub.providerManaged() {
 		return s.stripeChoose(ctx, cfg, sub, plan, price)
 	}
@@ -229,11 +272,15 @@ func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code strin
 	if price.AmountMinor == 0 {
 		return s.switchFree(ctx, cfg, sub, plan, "plan_change")
 	}
+	// refuse an unusable provider choice (or no usable provider at all) before issuing the purchase invoice
+	if _, err := s.pickPayProvider(ctx, cfg, tenantID, sub.Rail, provider, ""); err != nil {
+		return CheckoutResult{}, err
+	}
 	inv, err := s.subscribeInvoice(ctx, cfg, sub, plan, price)
 	if err != nil {
 		return CheckoutResult{}, err
 	}
-	pay, err := s.payInvoice(ctx, tenantID, inv.ID)
+	pay, err := s.payInvoice(ctx, tenantID, inv.ID, provider)
 	if err != nil {
 		return CheckoutResult{}, err
 	}
@@ -338,8 +385,18 @@ func (s *service) subscribeInvoice(ctx context.Context, cfg Settings, sub Subscr
 		if err != nil {
 			return err
 		}
+		// an open purchase invoice is reused only for the same plan, catalog price and tax treatment (a changed
+		// declaration or rate issues a fresh one)
+		dec, derr := t.decision(cur.Rail, cur.Currency)
+		same := func(inv Invoice) bool {
+			if derr != nil || len(inv.Lines) == 0 || inv.Lines[0].AmountMinor != price.AmountMinor || inv.TaxStatus != dec.Snap.Status {
+				return false
+			}
+			return inv.Tax.Code == dec.Code && inv.Tax.RateBps == dec.Snap.RateBps && inv.Tax.Inclusive == dec.Snap.Inclusive &&
+				(inv.VDSWithheldMinor > 0) == dec.Withhold
+		}
 		for _, inv := range open {
-			if out.ID == uuid.Nil && inv.PlanCode == plan.Code && inv.AmountMinor == price.AmountMinor && inv.Currency == cur.Currency {
+			if out.ID == uuid.Nil && inv.PlanCode == plan.Code && inv.Currency == cur.Currency && same(inv) {
 				out = inv
 				continue
 			}
@@ -443,8 +500,21 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 		}
 		return s.switchFree(ctx, cfg, sub, plan, "plan_change")
 	}
+	dec, err := s.checkoutDecision(ctx, cfg, sub.TenantID, sub.Rail, sub.Currency)
+	if err != nil {
+		return CheckoutResult{}, err
+	}
+	if err := strictCheckout(&dec, price.AmountMinor, sub.Currency); err != nil {
+		return CheckoutResult{}, err
+	}
 	if sub, err = s.ensureCustomer(ctx, cfg, sub, p); err != nil {
 		return CheckoutResult{}, err
+	}
+	var taxRates []string
+	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+		return CheckoutResult{}, err
+	} else if id != "" {
+		taxRates = []string{id}
 	}
 	trial := 0
 	switch {
@@ -479,7 +549,8 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 	a, err := p.CreateSubscriptionCheckout(ctx, payment.SubscriptionCheckoutRequest{IdempotencyKey: key, TenantID: sub.TenantID,
 		Owner: payment.OwnerBilling, Reference: ref, CustomerID: sub.ProviderCustomerID,
 		Price:     payment.Price{Code: plan.Code, Name: plan.Name, Amount: price.amount(sub.Currency), Interval: price.Interval, IntervalCount: 1},
-		TrialDays: trial, SuccessURL: ret + "?session_id={CHECKOUT_SESSION_ID}", CancelURL: ret + "?cancelled=1", Metadata: meta})
+		TrialDays: trial, SuccessURL: ret + "?session_id={CHECKOUT_SESSION_ID}", CancelURL: ret + "?cancelled=1", Metadata: meta,
+		TaxRateIDs: taxRates})
 	if err != nil {
 		return CheckoutResult{}, err
 	}

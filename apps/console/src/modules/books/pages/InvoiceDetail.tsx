@@ -5,12 +5,14 @@ import { books, booksKeys, type Invoice, type InvoiceLine } from '@sola/sdk/modu
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
 import { Badge, ConfirmDialog, DateTime, KeyValue, Money, Skeleton, SkeletonText, buttonClass, cn, useToast } from '@sola/ui'
 import { CancelInvoiceDialog, CreditNoteDialog, RegisterPaymentDialog } from '../components/InvoiceDialogs'
+import { TaxDocumentPanel } from '../components/TaxDocumentPanel'
 import { BackLink, BooksPage, DocNumber, GatedButton, InvoiceStateBadge, Panel, SectionTitle, TOTAL_ROW } from '../components/ui'
 import { daysBetween, formatBizDate, todayDhaka } from '../lib/dates'
 import { INVOICE_KIND, createdByLabel, formatRate } from '../lib/labels'
 import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice, problemMessage } from '../lib/problem'
-import { useBooksWritten } from '../lib/queries'
+import { useBooksWritten, useCompany } from '../lib/queries'
+import { taxNameFor } from '../lib/tax'
 
 type Modal = 'pay' | 'cancel' | 'credit' | 'post' | null
 
@@ -43,7 +45,7 @@ export function Component() {
           </span>
         </BackLink>
       }
-      description={inv ? `${kind!.label} ${inv.partner_name ? `for ${inv.partner_name}` : ''}`.trim() : undefined}
+      description={inv ? `${inv.tax_document?.title && inv.tax_document.title !== kind!.label ? `${inv.tax_document.title}${inv.tax_document.form ? ` (${inv.tax_document.form})` : ''}` : kind!.label} ${inv.partner_name ? `for ${inv.partner_name}` : ''}`.trim() : undefined}
       meta={inv ? <InvoiceStateBadge state={inv.state} kind={inv.kind} /> : null}
       actions={inv ? <Actions invoice={inv} onOpen={setModal} /> : null}
     >
@@ -153,6 +155,7 @@ function Modals({ invoice: inv, modal, onClose }: { invoice: Invoice; modal: Mod
 }
 
 function InvoiceBody({ invoice: inv }: { invoice: Invoice }) {
+  const company = useCompany()
   const lines = inv.lines ?? []
   const today = todayDhaka()
   const late = inv.amount_due_minor > 0 && (inv.state === 'posted' || inv.state === 'partial') && inv.due_date < today
@@ -171,6 +174,9 @@ function InvoiceBody({ invoice: inv }: { invoice: Invoice }) {
   }
   const cur = inv.currency
   const allocations = inv.allocations ?? []
+  // VAT in Bangladesh, GST in Australia: the document's own regime names its tax (country-locked).
+  const taxName = inv.tax_document?.tax_name || taxNameFor(inv.tax_regime || inv.tax_country)
+  const base = company.data?.base_currency ?? 'BDT'
   return (
     <div className="grid gap-8 xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="flex min-w-0 flex-col gap-6">
@@ -184,14 +190,14 @@ function InvoiceBody({ invoice: inv }: { invoice: Invoice }) {
           <SectionTitle
             id="inv-lines-title"
             className="mb-3"
-            aside={<span className="text-xs text-fg-subtle">{inv.tax_inclusive ? 'Prices include VAT' : 'Prices exclude VAT'}</span>}
+            aside={<span className="text-xs text-fg-subtle">{inv.tax_inclusive ? `Prices include ${taxName}` : `Prices exclude ${taxName}`}</span>}
           >
             Lines
           </SectionTitle>
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
             <div className="sola-scroll overflow-x-auto">
               <table className="w-full min-w-[560px] border-collapse text-sm">
-                <caption className="sr-only">Lines, VAT and totals</caption>
+                <caption className="sr-only">Lines, {taxName} and totals</caption>
                 <thead>
                   <tr className="border-b border-line bg-surface-2/60 text-xs text-fg-subtle">
                     <th scope="col" className="h-9 px-4 text-left font-medium">
@@ -204,7 +210,7 @@ function InvoiceBody({ invoice: inv }: { invoice: Invoice }) {
                       Unit price
                     </th>
                     <th scope="col" className="h-9 px-3 text-left font-medium">
-                      VAT
+                      {taxName}
                     </th>
                     <th scope="col" className="h-9 px-3 text-right font-medium">
                       Net
@@ -220,12 +226,12 @@ function InvoiceBody({ invoice: inv }: { invoice: Invoice }) {
                   ))}
                 </tbody>
                 <tfoot className="text-sm">
-                  <SumRow label="Subtotal before VAT" minor={inv.subtotal_minor} currency={cur} />
+                  <SumRow label={`Subtotal before ${taxName}`} minor={inv.subtotal_minor} currency={cur} />
                   {inv.discount_minor ? <SumRow label="Discounts given" minor={-inv.discount_minor} currency={cur} muted /> : null}
                   {[...taxes.values()].map((t) => (
                     <SumRow
                       key={t.code || 'untaxed'}
-                      label={t.code ? `VAT ${formatRate(t.rate)} on ` : 'No VAT on '}
+                      label={t.code ? `${taxName} ${formatRate(t.rate)} on ` : `No ${taxName} on `}
                       extra={<Money minor={t.net} currency={cur} />}
                       minor={t.tax}
                       currency={cur}
@@ -312,18 +318,21 @@ function InvoiceBody({ invoice: inv }: { invoice: Invoice }) {
                 ) : null,
               },
               { label: 'Reference', value: inv.ref || null },
+              { label: inv.tax_document?.issuer.registration_label ? `Customer ${inv.tax_document.issuer.registration_label}` : 'Customer tax ID', value: inv.buyer_tax_id || null, mono: true },
               {
                 label: 'Journal entry',
                 value: inv.entry_id ? <DocNumber value={inv.entry_number ?? 'Open entry'} to={`/books/entries/${inv.entry_id}`} /> : null,
               },
               {
                 label: 'Currency',
-                value: cur === 'BDT' ? null : `${cur} at ${inv.fx_rate} BDT`,
+                value: cur === base ? null : `${cur} at ${inv.fx_rate} ${base}`,
               },
               { label: 'Made by', value: createdByLabel(inv.created_by) },
             ].filter((x) => x.value !== null)}
           />
         </Panel>
+
+        {inv.tax_document ? <TaxDocumentPanel doc={inv.tax_document} currency={cur} partnerName={inv.partner_name} /> : null}
 
         <Panel className="px-5 py-4" aria-labelledby="settle-title">
           <SectionTitle id="settle-title" className="mb-2">

@@ -4,13 +4,15 @@ Sola is an ERP + CRM hybrid for conversation-driven, cash-on-delivery social com
 Bangladesh-first. It competes with Odoo on breadth (books, stock, sales, CRM) and aims to win on AI selling,
 COD fraud defence, live commerce and operations.
 
-> **Status: v0.2 Payments (2026-12-02) on top of Genesis v0.1 (2026-11-28).** One event spine runs a shopper's chat message through quote, order,
+> **Status: v0.3 Tax, revenue & advance fee (2026-12-02) on top of v0.2 Payments (2026-12-02) and Genesis v0.1 (2026-11-28).** One event spine runs a shopper's chat message through quote, order,
 > risk check, courier, delivery or refusal and the ledger, for every product in the family, on a laptop against
-> deterministic simulators. v0.2 adds online payments: shoppers pay merchants by **bKash in Bangladesh** (cash on delivery stays the default) or
+> deterministic simulators. v0.2 added online payments: shoppers pay merchants by **bKash or Nagad in Bangladesh** (cash on delivery stays the default) or
 > **by card through Stripe elsewhere**, and merchants pay Sola for their plan the same way ([payments quickstart](#payments-quickstart-simulator-mode) below).
+> v0.3 adds [**tax per market, locked to the workspace's country**](#whats-new-in-v03-tax-revenue--advance-fee), **revenue by holder entity and settlement account**, the Bangladeshi law and bKash terms researched into configuration, and shield's advance fee on the payments integration.
 > **Nothing is deployed, no real provider has been called and no real money can move.** Every external integration
 > (Meta, couriers, bKash, Stripe, Nagad, telephony, Meta Ads) is a simulator, or a live adapter tested only
 > against local fakes; live payments are gated on legal review and a recorded sandbox run, and production deployment is blocked by [BUG-0015](kb/logbook/bugs.md).
+> **No tax rate or rule has been verified by a tax adviser or a lawyer; nothing in this repository is tax or legal advice** ([`kb/legal/`](kb/legal/README.md)).
 > What exists and what does not: [changelog](kb/changelog.md) · [roadmap status](kb/product/roadmap.md).
 
 | Product | Modules | What it does |
@@ -32,7 +34,7 @@ if you start Redis and NATS only when you need them ([local-dev runbook](kb/runb
 ```bash
 cp .env.example .env      # dev defaults (fake secrets; sola-core refuses them when SOLA_ENV=prod)
 make up                   # postgres+pgvector :55432, redis :56379, nats :54222 (monitor :58222)
-make migrate              # platform schema, then every module in dependency order (43 migrations)
+make migrate              # platform schema, then every module in dependency order (50 migrations)
 make seed                 # demo workspace "Dhaka Threads Ltd." (idempotent)
 make run                  # sola-core API + workers on :8080
 ```
@@ -85,11 +87,11 @@ Two money flows, one provider port, and the **country pack** of a workspace pick
 
 | Workspace country | Shoppers pay the merchant (Flow B) | The merchant pays Sola (Flow A) |
 |---|---|---|
-| Bangladesh (`BD`) | cash on delivery (default) or the merchant's own bKash account | a BDT invoice with a bKash pay link each cycle |
+| Bangladesh (`BD`) | cash on delivery (default), or the merchant's own bKash or Nagad account (the shopper chooses) | a BDT invoice with a bKash and a Nagad pay link each cycle (the payer chooses) |
 | any other country | card (Visa, Mastercard) through Stripe-hosted Checkout, into the merchant's own Stripe account | Stripe Billing subscription in USD (AUD for Australia) |
 
 With `SOLA_INTEGRATIONS_MODE=simulator` (the default in `.env.example`) nothing leaves your machine: every provider is a simulator whose hosted page is a clearly labelled **TEST page**
-(`http://localhost:5175/pay/sim/<token>`, buttons Approve, Decline, Cancel). The demo workspace is on the Bangladesh pack with bKash already enabled and the Growth plan paid up.
+(`http://localhost:5175/pay/sim/<token>`, buttons Approve, Decline, Cancel). The demo workspace is on the Bangladesh pack with bKash already enabled (Nagad since the 2026-12-02 backfill) and the Growth plan paid up.
 
 **1. A shopper pays by bKash** (needs `make run` and `make web-dev-checkout`):
 
@@ -128,6 +130,33 @@ review items in ADR-0021 and a recorded sandbox run: [`kb/runbooks/payments.md`]
 Payment code lives in `services/core/internal/integrations/payment`, `internal/modules/payments`, `internal/modules/billing` and `internal/platform/countrypack`; tests: `go test ./internal/integrations/payment/... ./internal/modules/payments/... ./internal/modules/billing/...`
 (with `make up` running for the database tests).
 
+## What's new in v0.3: tax, revenue & advance fee
+
+**Not tax or legal advice.** Every rate and rule below was researched by engineers and an AI assistant and is **unverified by an adviser** (`verified_by_adviser: false` everywhere); issuing live tax invoices is gated ([ADR-0022](kb/adr/0022-tax-per-market-country-locked.md), [`kb/runbooks/tax.md`](kb/runbooks/tax.md) §10).
+
+* **Tax is locked to the workspace's country.** Bangladesh gets VAT (15 %, 7.5 % trading stage, 5 %, zero-rated, exempt; Mushak-6.3 tax invoices), Australia gets GST (10 %; "Tax invoice"), and every other country resolves to an explicit **unconfigured** regime that computes
+  no tax and says so. A workspace can never store or use another country's tax codes: the API, the settings schema **and the database** refuse. Rates are sourced, effective-dated, operator-editable configuration; merchants cannot edit them.
+* **Sola's own invoices carry VAT / GST by the issuing entity**: patiHash (Bangladeshi VAT, bKash or Nagad) or Lumetrix (Australian GST, Stripe). VAT withheld at source by limited-company customers is accepted as settlement; refunds are recorded as credit notes.
+* **Revenue is shown as a total and by holder.** The ops console's **Revenue** page (and `GET /ops/v1/billing/revenue`, CSV too) shows Sola's own subscription revenue **net of tax** per settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix), per holder entity
+  (patiHash, Lumetrix) and per currency, with a total in a reporting currency (a management view over a dated FX table) and a reconciliation that proves the levels add up. The **Tax** page and `GET /ops/v1/billing/tax-summary` give the adviser the VAT / GST figures.
+* **Bangladeshi law, researched into configuration:** the bKash subscription terms and the Bangladesh rules that bear on payments, advance fees, VAT and records are in [`kb/legal/`](kb/legal/README.md); shield's advance-fee rules (refund clock, cap while goods are not ready to ship, Bangla disclosures) are country-locked settings.
+* **shield's advance fee is collected through the payments integration** (bKash or Nagad, into the merchant's own account), refunded to the original payment on cancellation, and posted to the books exactly once. Nagad is first-class next to bKash.
+
+Try it (after `make migrate` and `make run`, with `API`, `TOKEN` as in the payments quickstart):
+
+```bash
+# the workspace's tax regime, registration and code states (Dhaka Threads is a Bangladesh workspace: BD_VAT)
+curl -s -H "authorization: Bearer $TOKEN" $API/v1/books/tax-regime | jq '{country, regime: .regime.code, status: .regime.status, charges_tax, default_sales_code, drift: (.drift | length)}'
+# Sola's own revenue and VAT, as a platform administrator
+OPS=$(curl -s -X POST $API/public/v1/identity/auth/login -H 'content-type: application/json' \
+  -d '{"email":"ops@sola.local","password":"sola-dev-password"}' | jq -r .access_token)
+curl -s -H "authorization: Bearer $OPS" "$API/ops/v1/billing/revenue?reporting_currency=USD" | jq '{reconciliation, total: .total}'
+curl -s -H "authorization: Bearer $OPS" "$API/ops/v1/billing/tax-summary?format=csv"
+```
+
+In the ops console (`make web-dev-ops`, `ops@sola.local`) open **Revenue** and **Tax**. A workspace outside Bangladesh and Australia (sign up with `"country":"KE"`) shows the unconfigured regime. Tests: `go test ./internal/platform/taxpack/... ./internal/modules/books/... ./internal/modules/billing/... ./internal/modules/sales/...`
+from `services/core` (with `make up` running for the database tests).
+
 ## Architecture at a glance
 
 ```mermaid
@@ -155,8 +184,8 @@ flowchart LR
   A module owns its Postgres schema and its migrations, never imports another module, and talks to others through typed ports
   (`internal/contracts`) and events ([ADR-0002](kb/adr/0002-go-modular-monolith.md)).
 * **Tenancy by row-level security**: every tenant table has `tenant_id` and *forced* RLS; the runtime role is not a superuser
-  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 142 tables, 43 migrations.
-* **Events through a transactional outbox** to NATS JetStream with idempotent consumers: 144 event types
+  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 147 tables, 50 migrations.
+* **Events through a transactional outbox** to NATS JetStream with idempotent consumers: 147 event types
   ([ADR-0005](kb/adr/0005-transactional-outbox-nats-jetstream.md), [catalog](kb/architecture/event-catalog.md)).
 * **Money is integer minor units**, the ledger is immutable and balanced by a database trigger
   ([ADR-0007](kb/adr/0007-money-integer-minor-units.md), [ADR-0008](kb/adr/0008-immutable-double-entry-ledger.md)).
@@ -190,9 +219,10 @@ Start with the [KB index](kb/README.md) (a reading order for new engineers and a
 
 * **Binding spec:** [architecture contract](kb/architecture/00-architecture-contract.md) · [Shield Risk Score v2](kb/architecture/fraud-scoring.md)
 * **Architecture:** [overview](kb/architecture/overview.md) · [data model](kb/architecture/data-model.md) · [event catalog](kb/architecture/event-catalog.md) · [security](kb/architecture/security.md) · [AI](kb/architecture/ai.md) · [module documents](kb/architecture/modules/README.md)
-* **Decisions:** [ADRs](kb/README.md#3-adr-index) (including the accepted [payment rails ADR-0021](kb/adr/0021-payment-providers.md)) · [decision log](kb/decisions/decision-log.md) · [changelog](kb/changelog.md)
-* **Operating it:** [local dev](kb/runbooks/local-dev.md) · [migrations](kb/runbooks/migrations.md) · [jobs](kb/runbooks/jobs.md) · [outbox and events](kb/runbooks/outbox-and-events.md) · [kill switches](kb/runbooks/kill-switch.md) · [simulators and live mode](kb/runbooks/integrations-simulator.md) · [payments and billing](kb/runbooks/payments.md) · [incident response](kb/runbooks/incident-response.md)
+* **Decisions:** [ADRs](kb/README.md#3-adr-index) (including the accepted [payment rails ADR-0021](kb/adr/0021-payment-providers.md) and [tax per market ADR-0022](kb/adr/0022-tax-per-market-country-locked.md)) · [decision log](kb/decisions/decision-log.md) · [changelog](kb/changelog.md)
+* **Operating it:** [local dev](kb/runbooks/local-dev.md) · [migrations](kb/runbooks/migrations.md) · [jobs](kb/runbooks/jobs.md) · [outbox and events](kb/runbooks/outbox-and-events.md) · [kill switches](kb/runbooks/kill-switch.md) · [simulators and live mode](kb/runbooks/integrations-simulator.md) · [payments and billing](kb/runbooks/payments.md) · [tax per market](kb/runbooks/tax.md) · [incident response](kb/runbooks/incident-response.md)
 * **Product:** [PRD v2](kb/product/prd-v2.md) · [roadmap](kb/product/roadmap.md) · [evaluation of v1](kb/product/evaluation-v1.md) · [competitive analysis vs Odoo](kb/product/competitive-analysis-odoo.md) · [glossary](kb/product/glossary.md)
+* **Legal and regulatory research (not advice, not reviewed by counsel):** [`kb/legal/`](kb/legal/README.md) · [Bangladesh payments and bKash](kb/legal/bangladesh-payments-and-bkash.md) · [tax per market](kb/legal/tax-per-market.md)
 * **Quality:** [bug log](kb/logbook/bugs.md) · [incidents](kb/logbook/incidents/README.md) · [brand guidelines](kb/brand/brand-guidelines.md)
 
 Whoever changes behaviour updates the KB in the same change ([contract §12](kb/architecture/00-architecture-contract.md)); the review checklist is in

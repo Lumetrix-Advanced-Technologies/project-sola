@@ -49,3 +49,18 @@ func (p port) Entitlements(ctx context.Context, tenantID uuid.UUID) (contracts.E
 	}
 	return p.s.entitlements(cfg, sub), nil
 }
+
+// Revenue implements contracts.Billing (platform-wide; callers authorise platform administrators).
+func (p port) Revenue(ctx context.Context, q contracts.RevenueQuery) (contracts.RevenueReport, error) {
+	return p.s.revenue(ctx, q)
+}
+
+// TaxSummary implements contracts.Billing (platform-wide; callers authorise platform administrators).
+func (p port) TaxSummary(ctx context.Context, q contracts.TaxSummaryQuery) (contracts.TaxSummary, error) {
+	return p.s.taxSummary(ctx, q)
+}
+
+// Stats is the optional platform-wide statistics extension ops uses for its overview (counts and MRR per currency).
+func (p port) Stats(ctx context.Context) (map[string]int, map[string]int64, error) {
+	return p.s.stats(ctx)
+}

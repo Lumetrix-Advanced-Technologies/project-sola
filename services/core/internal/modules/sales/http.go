@@ -616,6 +616,12 @@ type MetaSettings struct {
 	VerificationMode                string   `json:"verification_mode"`
 	AllowManualDiscounts            bool     `json:"allow_manual_discounts"`
 	MaxLinesPerOrder                int      `json:"max_lines_per_order"`
+	// Country-locked tax (added 2026-12-02): the workspace's regime (BD_VAT, AU_GST, UNCONFIGURED; "" = unknown),
+	// the tax's name (VAT, GST, "" when not configured), whether tax is computed at all, and warnings to show.
+	TaxRegime   string   `json:"tax_regime"`
+	TaxName     string   `json:"tax_name"`
+	TaxComputed bool     `json:"tax_computed"`
+	TaxWarnings []string `json:"tax_warnings"`
 }
 
 func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
@@ -634,7 +640,8 @@ func (m *Module) meta(w http.ResponseWriter, r *http.Request) error {
 		Settings: MetaSettings{OrderPrefix: cfg.OrderPrefix, DeliveryChargeInsideDhakaMinor: cfg.DeliveryChargeInsideDhakaMinor,
 			DeliveryChargeOutsideDhakaMinor: cfg.DeliveryChargeOutsideDhakaMinor, InsideDhakaDistricts: cfg.InsideDhakaDistricts,
 			FreeDeliveryOverMinor: cfg.FreeDeliveryOverMinor, VATInclusive: cfg.VATInclusive, DefaultTaxBPS: cfg.DefaultTaxBPS,
-			VerificationMode: cfg.VerificationMode, AllowManualDiscounts: cfg.AllowManualDiscounts, MaxLinesPerOrder: cfg.MaxLinesPerOrder},
+			VerificationMode: cfg.VerificationMode, AllowManualDiscounts: cfg.AllowManualDiscounts, MaxLinesPerOrder: cfg.MaxLinesPerOrder,
+			TaxRegime: cfg.tax.Regime.Code, TaxName: cfg.tax.taxLabel(), TaxComputed: !cfg.tax.Forbidden, TaxWarnings: cfg.tax.warnings()},
 		Features: map[string]bool{
 			"returns":  m.deps.Flags.Enabled(r.Context(), tid, FlagReturns),
 			"vouchers": vouchersErr == nil,

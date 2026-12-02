@@ -1,8 +1,10 @@
 # billing — sola (platform) · Billing module
 
-> Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-01
-> Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.1.0 · Tier: platform
-> Decision: [ADR-0021](../../adr/0021-payment-providers.md) (Flow A) · Rails: [ADR-0019](../../adr/0019-country-packs.md) country packs
+> Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-02 (bKash or Nagad; accounts and holders)
+> Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.2.0 · Tier: platform
+> Decision: [ADR-0021](../../adr/0021-payment-providers.md) (Flow A) · Rails: [ADR-0019](../../adr/0019-country-packs.md) country packs ·
+> Tax research (not advice, not adviser-reviewed): [`kb/legal/tax-per-market.md`](../../legal/tax-per-market.md),
+> [`kb/legal/bangladesh-payments-and-bkash.md`](../../legal/bangladesh-payments-and-bkash.md) · Tax engine: `internal/platform/taxpack` (`contracts.TaxRegimes`, books)
 
 ## 1. Purpose
 
@@ -14,7 +16,7 @@ The **rail follows the workspace's country pack** (via `contracts.Workspace`, ne
 
 | Pack | Rail | Collection | Currency | Legal issuer (settings) | Who renews and retries |
 |---|---|---|---|---|---|
-| BD | `bkash` | `sola_managed` | BDT | `issuer_bd`: "patiHash · SOLA team" | billing: an invoice and a bKash pay link each cycle, Sola-run dunning |
+| BD | `bkash` (the Bangladesh rail) | `sola_managed` | BDT | `issuer_bd`: "patiHash · SOLA team" | billing: an invoice and a pay link each cycle, paid by **bKash or Nagad** (the payer's choice; both patiHash merchant accounts, founders 2026-12-02), Sola-run dunning |
 | every other country (INTL) | `stripe` | `provider_managed` | USD (AUD for Australia) | `issuer_intl`: "Lumetrix · SOLA team" | Stripe Billing on the team's Stripe account; billing mirrors verified webhooks |
 
 The collection is chosen by **capability** (`payment.Capabilities.Recurring`), not by provider name: a provider
@@ -22,9 +24,15 @@ that runs subscriptions itself is `provider_managed`, any other is paid by link 
 presented as one SOLA team; entity names appear only as the legal issuer on invoices and the subscription summary
 (`legal_issuer`) — counsel item 1 of ADR-0021 decides the final wording, which is a setting.
 
+Since 0.2 billing also computes **VAT / GST on Sola's own invoices, country-locked to the issuing entity** (§3.5),
+records **refunds as credit notes** (§3.6) and reports **revenue per settlement account and per holder entity** (bKash ·
+patiHash, Nagad · patiHash, Stripe · Lumetrix; patiHash = bKash + Nagad) with a reporting-currency total over a dated FX
+table and a reconciliation of the levels (§3.7), exposed to ops (`GET /ops/v1/billing/revenue`, `/tax-summary`).
+
 Out of scope: shopper → merchant payments (`payments`, Flow B), the ledger (Sola's own revenue is not booked in a
 tenant's books), usage metering (limits are published; enforcement of quotas belongs to the modules that count),
-email delivery (none exists: notices are stored for the console).
+email delivery (none exists: notices are stored for the console), the tax rates themselves (the platform tax engine
+owns them; billing only chooses which of the issuer regime's codes applies), filing returns (the adviser files).
 
 Nothing moves real money: in `SOLA_INTEGRATIONS_MODE=simulator` (dev, test) every provider is the `payment`
 kind's simulator; live credentials additionally need settings `mode=live` **and** flag `billing.live_mode`
@@ -35,14 +43,15 @@ kind's simulator; live credentials additionally need settings `mode=live` **and*
 | | |
 |---|---|
 | Depends on | `identity` (`contracts.Workspace`: profile + country pack, owners) |
-| Provides | `contracts.Billing` (`Subscription`, `Entitlements`) |
+| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`) |
+| Uses (optional) | `contracts.TaxRegimes` (books: the effective tax registry with operator overrides); falls back to `taxpack.Builtin()` |
 | Consumes | `identity.tenant.created` (starts the trial) |
-| Publishes | `billing.subscription.{started,updated,past_due,suspended,reactivated,cancelled}`, `billing.invoice.{issued,paid,voided}`, `billing.payment.failed` |
+| Publishes | `billing.subscription.{started,updated,past_due,suspended,reactivated,cancelled}`, `billing.invoice.{issued,paid,voided}`, `billing.payment.failed`, `billing.credit_note.issued` |
 | Permissions | `billing.read` (owner, admin, accountant), `billing.manage` (owner only) — see §10 |
-| Flags | `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off) |
-| Actions | `billing.set_plan`, `billing.extend_trial`, `billing.mark_invoice_paid` (dangerous), `billing.void_invoice` (dangerous), `billing.run_dunning` (global), `billing.sync_from_stripe`, `billing.reactivate_tenant` |
+| Flags | `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off), `billing.provider.bkash.enabled` (on), `billing.provider.nagad.enabled` (on) — per-provider kill switches of the Bangladesh rail (2026-12-02) |
+| Actions | `billing.set_plan`, `billing.extend_trial`, `billing.mark_invoice_paid` (dangerous), `billing.void_invoice` (dangerous), `billing.run_dunning` (global), `billing.sync_from_stripe`, `billing.reactivate_tenant`, `billing.set_fx_rate` (global), `billing.list_fx_rates` (global), `billing.record_refund` (dangerous), `billing.record_vds_certificate`, `billing.review_tax_profile` |
 | Jobs | `billing.sweep` (every hour) → `billing.tenant` (one per workspace needing attention) |
-| Integrations | `payment.bkash`, `payment.stripe` (kind owned by `payments`), with the team's PLATFORM credentials |
+| Integrations | `payment.bkash`, `payment.nagad`, `payment.stripe` (kind owned by `payments`), with the team's PLATFORM credentials |
 | Metrics | `billing_invoices_issued_total{rail,kind}`, `billing_invoices_paid_total{rail}`, `billing_payments_failed_total{rail}`, `billing_webhooks_total{provider,outcome}`, `billing_subscription_transitions_total{to}`, gauges `billing_subscriptions{status}`, `billing_mrr_minor{currency}` (refreshed by health) |
 
 ## 3. Domain model
@@ -130,6 +139,142 @@ row gets the trial plan's, so workspaces that predate billing keep every module)
 plus their `DependsOn` closure — the workspace's enabled modules through `Tenancy.SetModuleEnabledTx`;
 platform-tier modules (identity, ops, billing) are never touched.
 
+### 3.5 Tax on Sola's invoices (0.2, country-locked)
+
+**Not tax advice.** The research ([`tax-per-market.md`](../../legal/tax-per-market.md)) is unreviewed; every rule carries
+`decision_required` / `verified_by_adviser` and every invoice snapshot says whether an adviser verified it.
+
+| Issuer (holder) | Issuer country (setting) | Customer | Rule (setting `tax.rules`) | Default code | Title |
+|---|---|---|---|---|---|
+| patiHash (bKash rail) | `issuer_bd.country` = **BD** (schema-locked) | BD | `BD.domestic_code` ∈ `VAT15` \| `VAT5` \| `VATEX` (C-BD-6) | `VAT15` (s.15(3)) | "Tax Invoice" (Mushak-6.3) |
+| patiHash | BD | any other country | — | **refused** (`billing_country_locked`) | — |
+| Lumetrix (Stripe rail) | `issuer_intl.country` = AU (never BD) | AU | `AU.domestic_code` | `GST10` | "Tax invoice" |
+| Lumetrix | AU | elsewhere, business, no AU establishment (or operator-reviewed) | `AU.foreign_code` | `GST_EXPORT` 0 % (s.38-190 item 2) | "Tax invoice" |
+| Lumetrix | AU | elsewhere, evidence missing / AU establishment | `AU.foreign_fallback_code` | `GST10` (C-AU-3) | "Tax invoice" |
+| Lumetrix | AU | BD | — | **refused** (`billing_country_locked`) | — |
+
+* **The regime is the issuer's** (`taxpack.Registry.For(issuer.country)`, operator overrides through `contracts.TaxRegimes`),
+  materialised at the invoice date (`Regime.At`). Billing never edits a rate; it chooses one of the regime's own sales codes, and
+  the **country lock** holds three times: the settings schema offers only that country's codes (`tax.rules.BD.domestic_code =
+  GST10` is refused at write time), the read-time rules re-check (`tax_country_locked` → 503 `billing_settings_invalid`), and the
+  decision checks the code against the effective registry (`Regime.CheckCode`, 422 `tax_country_locked`). The workspace's country
+  (pack) selects domestic vs foreign; its currency or rail never selects a regime.
+* **Issuer not registered** (`issuer_*.tax_registered = false`): no tax, plain "Invoice" (`tax_status not_registered`). **Issuer
+  country without a regime**: `UNCONFIGURED`, no tax, footer "No tax has been calculated…" (`tax_status unconfigured`); never a
+  fallback to BD or AU.
+* **Price basis** per currency (`tax.price_basis`, default BDT inclusive, AUD inclusive, USD exclusive): inclusive carves the tax out
+  of the catalog price (the Tk 4,990 plan → net Tk 4,339.13 + VAT Tk 650.87), exclusive adds it. Computed by `Regime.Compute`:
+  half up; BD per line, AU per document (ATO total invoice rule). `net + tax = total` is a database CHECK.
+* **Snapshot** (`billing.invoices.tax`, immutable): status, regime + version + status, code, name, rate, treatment, inclusive,
+  rounding, the rule that applied and why, issuer and buyer (name, address, country, BIN / ABN label and value, declarations),
+  `buyer_details_required` / `missing`, the regime's required fields (Mushak-6.3 list), footer, source URL / ref / date / confidence,
+  `verified_by_adviser`, provider tax-rate ids, warnings. Columns `tax_regime`, `tax_country`, `customer_country`, `tax_code`,
+  `tax_rate_bps`, `tax_inclusive` feed the reports. Lines carry `tax_code`, `tax_rate_bps`, `net_minor`, `tax_minor`, `gross_minor`.
+* **Numbering**: BD invoices restart per fiscal year (July–June; `issuer_bd.fiscal_year_start_month = 7`; the year in the number
+  is the fiscal year's start), international ones per calendar year.
+* **Buyer details** (`billing.tax_profiles`, owner: `GET|PUT /v1/billing/tax-profile`, or `tax_profile` in the checkout body):
+  legal name, address, tax id, business status, BD **withholding entity**, **Australian establishment**. A plan purchase is
+  refused (422 `tax_profile_required` with `missing`) when the regime requires buyer details on that invoice (BD above Tk 25,000;
+  AU at A$1,000 or more; a business export needs its tax id); a consumer abroad is refused (422 `tax_review_required`) until ops
+  runs `billing.review_tax_profile`. Renewals are always issued; a missing detail becomes a warning on the invoice.
+* **VAT withheld at source** (BD VDS, C-BD-3): a declared withholding entity's invoice is issued in full with
+  `vds_withheld_minor` = its VAT and `vds_status pending`; the pay link charges `amount_due_minor` (= total − withheld) and the
+  payment check compares the captured amount with it. The invoice is **paid** when the net arrives — no dunning on the VAT part —
+  and the Mushak-6.6 certificate is recorded later (`POST /v1/billing/invoices/{id}/vds-certificate`, or action
+  `billing.record_vds_certificate`) → `received`. Not applied to exempt / zero-rated codes.
+* **Stripe rail**: before a subscription Checkout Session billing ensures one provider **tax rate** per
+  (regime, code, rate, inclusive) (`payment.TaxRates.EnsureTaxRate` → `POST /v1/tax_rates` with `display_name`, `percentage`,
+  `inclusive`, `country`, `tax_type`, metadata `sola_tax_key`), reuses it from `billing.provider_tax_rates` (simulator rates are
+  never cached), and attaches it as `line_items[0][tax_rates][0]`. Stripe charges it on every renewal; the verified
+  `invoice.paid` / `invoice.payment_failed` events carry `total_excluding_tax`, `tax`, `total_tax_amounts`, which billing mirrors
+  (`tax_status provider`) and compares with the expected tax (a difference > 1 minor unit is a warning on the invoice).
+* **Legacy**: invoices issued before 0.2 keep `tax_status legacy`, `net_minor` NULL (= total) and tax 0; nothing rewrites them.
+
+### 3.6 Refunds (credit notes)
+
+Refunds are made on the provider (bKash or Nagad merchant panel, Stripe dashboard) or by bank transfer and **recorded** with action
+`billing.record_refund {invoice_id, amount_minor, reference, reason, off_platform?}` (dangerous): a credit note with its own gapless
+number (`<rail prefix>-CN-<year>-<seq>`), the original invoice's number and date, the nature of the adjustment, the tax effect pro rata
+to the invoice (the last refund takes the remainder, so credit notes never exceed the invoice's tax), the recipient (flagged when the tax
+effect exceeds `tax.rules.<cc>.credit_note_recipient_threshold_minor`, BD s.52: Tk 5,000), and `billing.credit_note.issued`. Only paid
+invoices; never more than the total; one record per (invoice, reference). The refund leaves the **settlement account that collected
+the invoice** (credit note `account`), so that account's rules apply unless `off_platform`: bKash within `bkash.refund_window_days`
+(60) of the payment and at most `bkash.max_partial_refunds` (10); Nagad only within `nagad.refund_window_days` when an operator set
+one (0 = unknown, not enforced — Nagad's rules are not researched) and always with a warning that the refund is made in the Nagad
+merchant panel. Invoices paid net of VAT withheld at source are refused
+(`vds_refund_manual`: handled with the adviser).
+
+### 3.7 Revenue by settlement account and holder entity
+
+`contracts.Billing.Revenue(RevenueQuery{From, To, ReportingCurrency, Holder, Account, Currency})` (ops: `GET /ops/v1/billing/revenue`,
+CSV with `?format=csv`) reads every tenant's invoices and credit notes in one platform read transaction and aggregates (pure
+`buildRevenue`) on **two levels that always reconcile** (founders, 2026-12-02):
+
+| Settlement account (`account`) | Holder entity (`holder`) | Rail |
+|---|---|---|
+| `bkash` — bKash merchant account | `patihash` — patiHash · SOLA team (BD) | Bangladesh (`bkash`) |
+| `nagad` — Nagad merchant account | `patihash` | Bangladesh (`bkash`) |
+| `stripe` — Stripe account | `lumetrix` — Lumetrix · SOLA team (AU) | international (`stripe`) |
+
+* An invoice's **account** is the provider that collected it (`invoices.provider`, set on payment, or by the operator's
+  `mark_invoice_paid {account}`); an unpaid invoice is shown under the account it was last offered on, else the rail's default —
+  it may move to its holder's other account when paid, its holder never changes. A refund leaves the account that collected the
+  invoice. Names and time zones come from the issuer settings (the holder is the rail's issuer).
+* Groups: account × currency × plan × month in the holder's time zone (`rows`), account × currency (`by_account`), holder × currency
+  (`by_holder` = the sum of its accounts), currency (`by_currency` = the sum of the holders). Filters: `holder`, `account` (a legacy
+  `holder=bkash|stripe` is read as the account), `currency`.
+* **Figures** (group currency, minor units): invoiced (issue date; void excluded; total / net / tax), collected (payment date: cash
+  received = total − VAT withheld), VAT withheld (paid VAT, never a receivable), tax collected (incl. withheld), refunded (credit-note
+  date; total / tax), outstanding (owed at `To`, under the month of issue), **net revenue excluding tax** (paid nets − refund nets),
+  counts. Tax per **holder** × regime × currency (`tax_by_regime`, legacy invoices under `LEGACY`) is never netted across regimes
+  (C-REV-2) and never split by account: the VAT is patiHash's whichever of its wallets collected the money.
+* **MRR / ARR** per holder × currency (holder-level only: a Bangladeshi payer chooses bKash or Nagad at every payment): current active
+  / past_due / grace subscriptions, yearly / 12; net excludes the VAT / GST of each subscription's latest invoice (inclusive bases).
+  A subscription's `amount_minor` is always the catalog **price** per interval (paying a purchase invoice stores the price, not
+  the taxed total — with an exclusive basis the total used to carry the VAT into MRR net and into a renewal priced from it;
+  adversarial review 2026-12-02, `TestReviewSubscriptionAmountIsThePriceNotTheTaxedTotal`).
+* **Reporting total** (`reporting.currency`, default USD): each currency converted at the latest rate of the platform FX table
+  (`billing.fx_rates`, 8-decimal rates, `billing.set_fx_rate`, audited with before / after) dated on or before the end date — the
+  direct pair, or the reverse pair inverted when it is newer — half away from zero honouring both currencies' exponents. Rates used are
+  listed; a currency without a rate is **left out and named** (`complete: false`). Labelled a **management view (not statutory)**.
+  Conversions are made per account × currency and summed upwards, so `total.by_account` adds up to `total.by_holder` and that to the
+  total **exactly** (no rounding drift between levels); holder rows also carry converted MRR / ARR.
+* **Reconciliation** (`reconciliation {balanced, checked, mismatches}`) re-checks every level figure by figure: detail rows → account,
+  accounts → holder, holders → currency, converted accounts → holders → total (MRR too). `balanced: false` is a defect to report.
+* `TaxSummary` (ops: `/tax-summary`) is the filing-support view: holder entity × regime country × regime × code × rate × currency × month —
+  taxable value and output tax of invoices issued, tax on invoices paid, VAT withheld, certificates pending, credit notes, net tax,
+  `verified_by_adviser`; legacy invoices are counted apart.
+
+### 3.8 bKash collection rules (research)
+
+From [`bangladesh-payments-and-bkash.md`](../../legal/bangladesh-payments-and-bkash.md) §3 (setting `bkash`, with `source_note` and
+`verified_by_adviser`): collection is a **pay link per cycle** (`collection_mode` enum has only `pay_link_per_cycle`): every payment is
+authorised by the merchant with wallet number, OTP and PIN on bKash's page; nothing is debited automatically and Sola runs no charge
+attempts of its own (bKash Subscription Payment / Direct Charge need enablement, fixed amounts and counsel: R5, R6, Q2, Q6). The
+subscription view carries `collection_notice` (English and Bangla; the VDS instruction when declared). Optional cap
+`max_payment_minor` (422 `payment_amount_over_limit`); bKash's own limit errors are shown as returned (R11). Refund window and partial
+refund limit as §3.6 (R8). Records are kept (no deletion; Bangladesh: 12 years, R16).
+
+### 3.9 Bangladesh: bKash or Nagad (founders, 2026-12-02)
+
+patiHash holds a bKash **and** a Nagad merchant account; a Bangladeshi workspace pays each Sola invoice with either, its choice at pay
+time. Both providers (`countrypack.BillingProviders`: `[bkash, nagad]`, bKash the default) are **enabled by default** (flags
+`billing.provider.<name>.enabled`, on; per workspace or global) and each is **ready** only once its PLATFORM credentials are complete in
+billing's global settings (`credentials.bkash.*`; `credentials.nagad.{merchant_id, merchant_number, merchant_private_key,
+pg_public_key}` write-only and masked, `base_url` operator-only) — or in simulator mode. The subscription view lists them
+(`pay_providers`: name, labels, account label, holder, `enabled`, `ready`, `usable`, `reason` killed | credentials_missing) and the
+collection notice names the usable wallets ("bKash or Nagad"). Choice: `POST /subscription/checkout|change-plan {plan_code, provider}`
+and `POST /invoices/{id}/pay {provider}` (or `?provider=`), the public pay link `?provider=` (invoices carry `pay_urls.{bkash,nagad}`);
+no choice = the invoice's last provider when usable, else the first usable one. 400 for another rail's provider, 503
+`provider_disabled` (killed) / `provider_not_ready` (no credentials) / `payment_provider_unavailable` (none usable — refused before a
+purchase invoice is issued). The issuer, invoice sequence and BD VAT rules are the rail's, unchanged: only the settlement account
+differs. The open attempt is reused only on the same provider; switching opens a new attempt and the return link names its provider,
+so the right provider is pulled. A payer who completes **both** (Nagad captures at once) is never charged silently: the second capture
+is pulled (never executed) and recorded as unapplied money on the account that received it, with a `payment_unapplied` notice
+(`?result=unapplied`). Nagad rules (setting `nagad`: `max_payment_minor`, `refund_window_days` 0 = unknown, `source_note`,
+`verified_by_adviser` false): Nagad's merchant terms, fees, limits and refund window were **not researched** — configuration, never a
+settled rule.
+
 ## 4. Data (schema `billing`)
 
 | Table | Notes |
@@ -139,7 +284,12 @@ platform-tier modules (identity, ops, billing) are never touched.
 | `dunning_events` | what the sweep did; `UNIQUE (tenant_id, dedupe_key)` makes every step happen once |
 | `notifications` | owner notices for the console (recipients = owner user ids from `contracts.Workspace.Owners`; no email infrastructure yet) |
 | `webhook_events` | verified provider events processed; `UNIQUE (provider, event_id)` (dedupe across tenants) |
-| `invoice_sequences` | `(prefix, year) → last_value`; platform-level counter, **no tenant_id and no RLS** (it holds no tenant data) |
+| `invoice_sequences` | `(prefix, year) → last_value`; platform-level counter, **no tenant_id and no RLS** (it holds no tenant data); also the credit-note sequences (`…-CN`) |
+| `invoices` (0003 columns) | `net_minor` (NULL = legacy), `tax_minor`, `tax_status` (legacy \| computed \| not_registered \| unconfigured \| provider), `tax_regime`, `tax_country`, `customer_country`, `tax_code`, `tax_rate_bps`, `tax_inclusive`, `tax` (snapshot jsonb), `vds_withheld_minor`, `vds_status`, `vds_certificate`, `vds_certificate_date`; CHECKs: net + tax = amount, withheld ≤ tax, received ⇒ certificate |
+| `credit_notes` | refunds: number (unique), invoice, rail, currency, amount = net + tax, reason, reference (unique per invoice), refunded_at, tax effect jsonb, created_by; tenant table, forced RLS |
+| `tax_profiles` | one per tenant: legal name, address, tax id, business status, withholding entity, Australian establishment, declared / operator-reviewed at, note |
+| `fx_rates` | platform FX table (`from`, `to`, `rate numeric(18,8)`, `as_of`, `source`, `note`, `created_by`); `UNIQUE (from, to, as_of)`; platform-level, no tenant data, no RLS |
+| `provider_tax_rates` | `(provider, mode, key) → provider_id` (Stripe `txr_…`); platform-level, no tenant data, no RLS |
 
 Every tenant table has `tenant_id` and forced RLS. Subscription transitions run in **one platform transaction**
 (`InPlatformTx`) because they commit together with `platform.tenants` (plan label, suspended / active) and
@@ -155,26 +305,41 @@ Tenant (`/v1/billing`, read = `billing.read` + owner / admin / accountant, manag
 |---|---|---|
 | GET | `/subscription` | summary + rail, collection, issuer, next invoice, open invoice, **banner** (`state`, severity, message, pay URL, due / suspend dates), entitlements, notices, `provider_mode` (TEST badge). Starts the trial when the workspace has no subscription. |
 | GET | `/plans` | catalog priced in the billing currency (`current`, `pending`, `placeholder`) |
-| POST | `/subscription/checkout` `{plan_code}` | → `{subscription, invoice?, next_action, scheduled}` (bKash pay page / Stripe Checkout URL, or a scheduled change) |
-| POST | `/subscription/change-plan` `{plan_code}` | same rules (§3.2, §6.2) |
+| POST | `/subscription/checkout` `{plan_code, provider?}` | → `{subscription, invoice?, next_action, scheduled}` (bKash / Nagad pay page — `provider` is the payer's choice, §3.9 — / Stripe Checkout URL, or a scheduled change) |
+| POST | `/subscription/change-plan` `{plan_code, provider?}` | same rules (§3.2, §6.2) |
 | POST | `/subscription/cancel` · `/subscription/resume` | at period end · undo (Stripe: portal) |
 | POST | `/portal` | Stripe customer portal URL (422 `portal_not_available` on the bKash rail) |
 | GET | `/invoices` · `/invoices/{id}` | paged, newest first; open invoices carry `pay_url` |
-| POST | `/invoices/{id}/pay` | → `{invoice, next_action}` (Stripe-collected invoices: the portal) |
+| POST | `/invoices/{id}/pay` `{provider?}` (or `?provider=`) | → `{invoice, next_action}` (Bangladesh: bkash or nagad, §3.9; Stripe-collected invoices: the portal) |
 | GET | `/notifications[?all=true]` · POST `/notifications/{id}/dismiss` | owner notices |
 | GET | `/dunning` | dunning record |
+| GET | `/tax-profile` | buyer details and declarations + `id_label`, `asks`, `missing`, `notes` (UI copy) for the workspace's market |
+| PUT | `/tax-profile` | (owner) merge buyer details / declarations; audited; a declaration change clears an operator review |
+| POST | `/invoices/{id}/vds-certificate` `{certificate_number, certificate_date}` | (owner) record the Mushak-6.6 certificate (422 `vds_not_applicable`) |
 
-Public (`/public/v1/billing`, no auth, rate limited): `GET /pay/{token}` (→ 303 provider page, or the console
-`?result=paid|closed`), `GET /return/{token}` (the provider sends the payer back; **pull-to-verify**, then 303 to
-`console_billing_url?result=paid|active|pending|failed|cancelled&invoice=`).
+The checkout / change-plan body accepts an optional `tax_profile` (saved first). Invoice responses carry `net_minor`, `tax_minor`,
+`tax_status`, `tax`, `vds_*`, `amount_due_minor`, `refunded_minor` (and `credit_notes` on the detail read); plans carry
+`tax_inclusive` and `tax_label`; the subscription view carries `collection_notice` and `tax_profile_missing`. Since 2026-12-02
+invoices carry `account` (settlement account) and `pay_urls`, credit notes `account`, the subscription view `pay_providers`.
+
+Public (`/public/v1/billing`, no auth, rate limited): `GET /pay/{token}[?provider=bkash|nagad]` (→ 303 provider page, or the console
+`?result=paid|closed`), `GET /return/{token}` (the provider sends the payer back — bKash `?paymentID=&status=`, Nagad
+`?payment_ref_id=&status=`; **pull-to-verify** on the provider the token names, then 303 to
+`console_billing_url?result=paid|active|pending|failed|cancelled|unapplied&invoice=`).
 
 Hooks (`/hooks/billing`): `POST /stripe` (Stripe-Signature, billing's own endpoint secret), `GET|POST /bkash?t=<return
-token>&paymentID=&status=` (unsigned hint → pull), `POST /simulator` (payment simulators; simulator mode only;
-only the instance names `simulator`, `bkash`, `stripe`).
+token>&paymentID=&status=` (unsigned hint → pull), `GET|POST /nagad?t=<return token>&payment_ref_id=&status=` (Nagad's unsigned
+callback → pull on Nagad, D-057; 2026-12-02), `POST /simulator` (payment simulators; simulator mode only; only the instance names
+`simulator`, `bkash`, `nagad`, `stripe`).
 
 ## 6. Ports and integrations
 
-### 6.1 bKash rail (sola_managed)
+### 6.1 Bangladesh rail (sola_managed): bKash or Nagad
+
+Nagad (2026-12-02, §3.9): `CreatePayment` on the team's Nagad merchant account (`credentials.nagad.*`); no execute step, the
+callback (`?payment_ref_id=&status=`) is only a hint — the payment is verified by a pull; no refund API (refunds in the Nagad
+merchant panel, recorded as credit notes). Everything below about verification, amount checks and unapplied money applies to
+both wallets; each callback and event is verified on the provider that opened the attempt.
 
 `CreatePayment` on the team's bKash merchant account (`credentials.bkash.*`, purpose `invoice`, reference = invoice
 id, return / callback URL = the signed return link). bKash's callback is unsigned: the attempt is pulled
@@ -182,12 +347,16 @@ id, return / callback URL = the signed return link). bKash's callback is unsigne
 too, because bKash's query reports an approved payment as `Initiated` (open) until it is executed; a refused execute
 falls back to the pulled state — and the invoice is paid only when the captured amount and currency equal the
 invoice (else a `payment_failed` record with `amount_mismatch`). Money captured for an invoice that was closed
-meanwhile (voided by a plan change, paid by a concurrent attempt) is never dropped: it is recorded on the voided
-invoice (`payment_ref`), audited (`billing.payment.unapplied`) and shown to the owner (`payment_unapplied` notice). The
+meanwhile (voided by a plan change, paid by a concurrent attempt or by the other wallet) is never dropped: a callback or
+event naming another attempt of a paid / void invoice is pulled (never executed) and, when captured, recorded on the voided
+invoice (`payment_ref`), audited (`billing.payment.unapplied`, with its account) and shown to the owner (`payment_unapplied`
+notice). Before 2026-12-02 a closed invoice short-circuited verification, so such a capture was dropped. The
 provider is never called inside a database transaction (the simulator delivers webhooks synchronously into the
 server).
 
 ### 6.2 Stripe rail (provider_managed)
+
+(0.2) Every subscription checkout carries the decision's Stripe **tax rate** and every mirrored invoice its tax (§3.5).
 
 * `CreateCustomer` once per workspace on the team's account (receipts to the oldest owner's email), then
   `CreateSubscriptionCheckout` (mode=subscription, inline `price_data`, `trial_period_days` = the rest of the Sola
@@ -216,6 +385,9 @@ server).
 | `billing.subscription.cancelled` | the paid plan ended (cancellation, Stripe deletion) | same |
 | `billing.invoice.issued` / `.paid` / `.voided` | invoice lifecycle | `InvoiceEvent`: `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at, reason` |
 | `billing.payment.failed` | a provider attempt failed / mismatched / a Stripe invoice failed | `invoice_id, subscription_id, rail, provider, failure_code, currency, amount_minor` |
+| `billing.credit_note.issued` | a refund was recorded | `credit_note_id, invoice_id, number, invoice_number, rail, currency, amount_minor, tax_minor, off_platform` |
+
+Since 0.2 `InvoiceEvent` also carries `net_minor, tax_minor, tax_status, tax_regime, tax_code, tax_rate_bps, vat_withheld_minor`.
 
 The section for billing in `kb/architecture/event-catalog.md` is pending (that file is not owned by billing).
 
@@ -228,6 +400,15 @@ Settings are **global only**: billing always reads `defaults ⊕ global` (a tena
 `issuer_intl` ({name, address, tax_id, timezone}), `public_api_base_url` and `console_billing_url` (operator only),
 `credentials.bkash.{app_key, app_secret, username, password}` (writeOnly, masked by ops) and `.base_url`,
 `stripe.{secret_key, webhook_secret}` (writeOnly) and `stripe.{api_version, base_url}`, `mode` (test | live).
+0.2: `issuer_*.{country, registration_id, tax_registered, account_label, fiscal_year_start_month}` (`issuer_bd.country` is
+schema-locked to BD; `issuer_intl.country` can never be BD), `tax.price_basis` (per currency inclusive | exclusive), `tax.rules.{BD,AU}`
+(codes per issuer country — only that regime's codes —, export conditions, `hold_foreign_consumers`, `withholding_at_source`,
+`credit_note_recipient_threshold_minor`, `decision_required`, `verified_by_adviser`, `note`), `reporting.currency` (USD),
+`bkash.{collection_mode, max_payment_minor, refund_window_days, max_partial_refunds, source_note, verified_by_adviser}`.
+2026-12-02: `credentials.nagad.{merchant_id, merchant_number, merchant_private_key, pg_public_key}` (writeOnly, masked) and
+`.base_url` (operator only), `nagad.{max_payment_minor, refund_window_days, source_note, verified_by_adviser}`; flags
+`billing.provider.bkash.enabled` / `billing.provider.nagad.enabled` (on). Health shows `bkash_configured`, `nagad_configured` and
+`bd_pay_providers` and is degraded (outside simulator mode) only when **neither** Bangladeshi wallet is configured.
 
 Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from the action call):
 
@@ -235,17 +416,24 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
 |---|---|
 | `billing.set_plan {plan_code, reason?}` | comp / migration: the plan starts now without payment. 409 while unpaid or for a Stripe-managed subscription (change it in Stripe, then sync). |
 | `billing.extend_trial {days}` | only a Sola trial (not a Stripe one) |
-| `billing.mark_invoice_paid {invoice_id, reference}` | **dangerous**; manual reconciliation (`payment_ref = manual:<reference>`), applied like a payment |
+| `billing.mark_invoice_paid {invoice_id, reference, account?}` | **dangerous**; manual reconciliation (`payment_ref = manual:<reference>`), applied like a payment; `account` = the settlement account the money was checked in (Bangladesh: bkash or nagad; default the invoice's) |
 | `billing.void_invoice {invoice_id, reason}` | **dangerous**; voiding the unpaid renewal forgives it: dunning ends, a billing suspension is lifted |
 | `billing.run_dunning {as_of?, tenant_id?}` | global; runs the sweep now and returns a report; `tenant_id` restricts it to one workspace (always pass it with a dev `as_of` on a shared stack: without it every workspace is renewed, dunned and suspended as of that time); `as_of` refused in production |
 | `billing.sync_from_stripe` | pull + mirror the Stripe subscription |
 | `billing.reactivate_tenant {days?, reason?}` | lifts a billing suspension without payment: status `grace` with `grace_until = now + days` (default grace_days) |
+| `billing.set_fx_rate {from_currency, to_currency, rate, as_of, source, note?}` | global; records / corrects a dated FX rate (audited with before / after) |
+| `billing.list_fx_rates {currency?, limit?}` | global; the FX table, newest first |
+| `billing.record_refund {invoice_id, amount_minor, reference, reason, off_platform?}` | **dangerous**; records a refund as a credit note (§3.6) |
+| `billing.record_vds_certificate {invoice_id, certificate_number, certificate_date}` | records a Mushak-6.6 certificate (§3.5) |
+| `billing.review_tax_profile {note, clear?}` | records an operator's review of the workspace's tax declarations (consumer abroad; export evidence) |
 
 ## 9. Operations (runbook)
 
 * **Health**: database, `contracts.Workspace`, valid settings, provider configuration (degraded in live integration
   mode without Stripe / bKash credentials), subscription counts per status, **MRR per currency** (active + dunning
-  subscriptions; yearly prices / 12), last sweep report.
+  subscriptions; yearly prices / 12), last sweep report, `tax_setup_warnings` (missing BIN / ABN, rules awaiting a decision
+  or an adviser; informational, never degrades).
+* Tax, refunds, VDS certificates, the FX table and the revenue report: [runbook](../../runbooks/payments.md) §10.1–10.3.
 * **A merchant paid but billing did not notice** (lost webhook): `billing.sync_from_stripe` (card) or open the
   invoice's pay link (bKash: the open attempt is pulled and executed); for money received outside the rail,
   `billing.mark_invoice_paid` with the transaction reference.
@@ -271,6 +459,10 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
   router (requested from platform: express both in `rbac`).
 * Events carry no PII; notifications store owner user ids, not emails; credentials are never logged
   (`payment.Credentials` masks itself) and ops shows them masked.
+* Tax profiles hold the buyer's legal name, address and tax id (business data; for a consumer, personal data): tenant table under
+  forced RLS, edited by the owner only, copied onto the invoices they appear on (tax evidence), never put in events. The revenue and
+  tax reports are cross-tenant aggregates for platform administrators only (`ops.billing.read`); `Revenue` / `TaxSummary` do no
+  authorisation themselves — callers must (contract comment).
 
 ## 11. Testing
 
@@ -288,6 +480,32 @@ isolation and forced RLS; owner-only manage; ops actions (confirmation, audit, `
 never disabling platform modules; settings schema and rules; the periodic job path; the demo seed (idempotent, no
 dunning); health counts and MRR.
 
+0.2 (`tax_test.go`, `tax_integration_test.go`, `stripe_integration_test.go`, ops `billing_revenue_integration_test.go`, payment
+`taxrates_test.go`): the decision per (issuer, customer) pair (BD→BD VAT15, AU→AU GST10, AU→abroad export / fallback / held consumer /
+reviewed consumer, every locked pair), unregistered and unconfigured issuers; the **country lock** (schema, read-time rules, decision,
+settings store); inclusive / exclusive amounts and half-up rounding per line (BD) and per document (AU, 100.5 → 101 cents; 2 × 100.5 →
+201); buyer-details thresholds (Tk 25,000 exclusive, A$1,000 inclusive) and the strict purchase; fiscal-year numbering; BD invoices
+end to end (columns, snapshot, lines, attempt amount, event payload, exclusive basis); VDS (amount due, no dunning, certificate,
+revenue and tax summary); a refused purchase uses no number; international customers through the simulator (0 % export rate, mirrored
+GST 5.36 on A$59); legacy invoices untouched; credit notes (numbers, pro rata and remainder tax, duplicates, over-refund, 60-day
+window, off-platform, partial limit, recipient threshold, unpaid invoice); the FX action (validation, correction audited, list) and
+the converted total; revenue math (holder split, multi-currency, refunds, withheld VAT, outstanding at the end, MRR net, FX with a
+missing currency, rows reconciling to totals, filters, invalid queries) and the tax summary; Stripe `tax_rates` form fields, reuse
+from the cache and the checkout's `line_items[0][tax_rates][0]` against the fake Stripe; mirrored `total_tax_amounts`; ops authz,
+JSON and CSV (decimals, CSV-injection guard, missing currency named).
+
+bKash or Nagad (2026-12-02; `providers_test.go`, `nagad_integration_test.go`, `tax_test.go`): rails → providers → holders
+(contract and billing agree), invoice accounts, readiness without credentials / with Nagad only, kill flags per provider, the
+collection notice naming the usable wallets, payment caps per provider; BD `pay_providers` (and Stripe-only for AU); a refused
+provider issues no invoice; Nagad killed (503 `provider_disabled`), both killed (503 `payment_provider_unavailable`), the default
+falling to Nagad; `mark_invoice_paid {account}` (never into Stripe); Nagad checkout through the simulator (return
+`?payment_ref_id=&status=Success`, invoice paid on the Nagad account, forged hook ignored), revenue on the Nagad account and its holder,
+the account filter and legacy `holder=bkash`; Nagad credit note (no bKash window, warning, window enforced once configured,
+off-platform); Nagad decline (`status=Aborted`), retry, switch to bKash (attempt reused per provider only), pay link `?provider=`
+validation, then a late Nagad capture recorded as unapplied (`?result=unapplied`, notice "(Nagad)") and idempotent under
+redelivery; revenue math with a Nagad account (accounts → holder → currency, converted levels exact, tax per holder, MRR per
+holder, account filter, tampered level caught by the reconciliation).
+
 ## 12. Known limitations and open questions
 
 1. **Payment port gaps** (requested from the payments owner): `UpdateSubscription` (Stripe price change with
@@ -298,11 +516,30 @@ dunning); health counts and MRR.
 3. **RBAC** cannot express "read for owner, admin and accountant" or "owner only"; billing gates roles itself.
 4. bKash recurring (agreement) charging is not used: a pay link per cycle until bKash confirms agreement terms
    (ADR-0021 counsel item 3).
-5. Tax (VAT / Mushak, GST) is not computed: invoice lines are net prices; the issuer's `tax_id` is a setting
-   (counsel item 1).
+5. Tax is computed (§3.5) but **not adviser-verified**: the BD rate decision (VAT15 vs VAT5 vs VATEX), patiHash's BIN and VAT
+   registration, Lumetrix's GST registration and the export evidence rules are open questions (kb/legal/tax-per-market.md §9).
+   Not built yet: a Mushak-6.3 / tax-invoice PDF (the API carries every field), electronic Mushak-6.3 / NBR-approved software,
+   the customer country's own VAT / GST (reverse-charge wording per country needs an adviser), Stripe refunds mirrored
+   automatically (refunds are recorded by ops), migrating existing Stripe subscriptions to a new tax rate (no
+   `UpdateSubscription` in the port), a VDS-aware refund, credit notes executed on the provider, and VAT on a refund of an
+   invoice paid partly by certificate.
+7. The revenue report reads the whole period in one query (bounded to 400 days); a materialised monthly table is the next
+   step at scale. The reporting total is a management view; how revenue is attributed and reported between patiHash and
+   Lumetrix is counsel item Q13.
 6. The event catalog section for billing is pending (§7).
 
 ## 13. Change history
 
 * 2026-12-01 — 0.1.0: first version (ADR-0021 Flow A): plans, subscriptions, invoices, dunning, suspension through
   `tenant_suspended`, entitlements, bKash and Stripe rails, ops actions, demo seed.
+* 2026-12-02 — 0.2.0 (founders' request: tax per market, revenue by holder account, bKash terms): country-locked VAT / GST on
+  invoices via the platform tax engine, issuer country / registration / fiscal-year numbering, tax profiles, VAT withheld at
+  source, credit notes, Stripe tax rates and mirrored invoice tax, the FX table, `Revenue` / `TaxSummary` on the port (ops reports),
+  bKash collection rules and notice; migration 0003 (legacy invoices untouched).
+* 2026-12-02 — 0.2.0 (founders: patiHash also holds a Nagad merchant account): Bangladeshi invoices are paid by **bKash or Nagad**
+  (payer's choice; `pay_providers`, `provider` on checkout / pay / pay link, `/hooks/billing/nagad`, kill flags
+  `billing.provider.{bkash,nagad}.enabled`, `credentials.nagad`, `nagad` rules); revenue on two reconciling levels — settlement
+  accounts (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) and holder entities (patiHash, Lumetrix) — with converted totals per
+  level and a reconciliation (contract change: rows' `holder` is now the entity id, the account is `account`); refund rules follow the
+  collecting account; a capture on another attempt of a closed invoice is recorded as unapplied instead of dropped. No migration
+  (`invoices.provider` already records the account).

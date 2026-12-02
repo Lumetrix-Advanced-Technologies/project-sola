@@ -95,7 +95,7 @@ func TestCredentialsNeverPrintSecrets(t *testing.T) {
 		!strings.HasSuffix(masked[CredSecretKey], "1234") || masked[CredSecretKey] == m[CredSecretKey] {
 		t.Fatalf("masked %v", masked)
 	}
-	if !IsSecretKey(CredPassword) || IsSecretKey(CredAccountID) || len(SecretKeys()) != 5 {
+	if !IsSecretKey(CredPassword) || !IsSecretKey(CredMerchantPrivateKey) || IsSecretKey(CredAccountID) || len(SecretKeys()) != 6 {
 		t.Fatal("secret key list")
 	}
 	if back := ParseCredentials(c.Map()); back.String() != c.String() || back.Map()[CredLiveEnabled] != "true" {
@@ -171,4 +171,23 @@ func TestRegistry(t *testing.T) {
 		t.Fatal("IsRetryable")
 	}
 	_ = time.Second
+}
+
+func TestCapabilitiesOf(t *testing.T) {
+	for name, manual := range map[string]bool{"bkash": false, "stripe": false, " Nagad ": true} {
+		c, ok := CapabilitiesOf(name)
+		if !ok || c.ManualRefunds != manual || len(c.Methods) == 0 {
+			t.Errorf("%q: %+v %v", name, c, ok)
+		}
+	}
+	if _, ok := CapabilitiesOf("paypal"); ok {
+		t.Error("unknown adapter")
+	}
+	// the simulator stand-in declares the same capabilities as the adapter it mimics
+	for _, n := range []string{NameBkash, NameNagad, NameStripe} {
+		c, _ := CapabilitiesOf(n)
+		if sc := simCapabilities(n); sc.ManualRefunds != c.ManualRefunds || sc.ConfirmRequired != c.ConfirmRequired || sc.RefundPartial != c.RefundPartial {
+			t.Errorf("%s: simulator %+v vs adapter %+v", n, sc, c)
+		}
+	}
 }

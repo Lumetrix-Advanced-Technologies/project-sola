@@ -64,6 +64,17 @@ type Settings struct {
 	AdvanceMessage             string   `json:"advance_message"`
 	SendAdvanceLink            bool     `json:"send_advance_link"`
 	CollectPrepayment          bool     `json:"collect_prepayment"`
+	// --- advance-fee rules (kb/legal/bangladesh-payments-and-bkash.md §5; country-locked: bounds apply to BD
+	// workspaces only, see compliance.go). Added 2026-12-02.
+	AdvanceRefundOnCancel          bool   `json:"advance_refund_on_cancel"`
+	AdvanceRefundDueDays           int    `json:"advance_refund_due_days"`
+	AdvanceRefundForceMajeureHours int    `json:"advance_refund_force_majeure_hours"`
+	AdvanceRefundWindowDays        int    `json:"advance_refund_window_days"`
+	AdvanceFeeGoodsReadyToShip     bool   `json:"advance_fee_goods_ready_to_ship"`
+	AdvanceFeeCapPercentNotReady   int64  `json:"advance_fee_cap_percent_not_ready"`
+	MerchantIdentityType           string `json:"merchant_identity_type"`
+	MerchantIdentityNumber         string `json:"merchant_identity_number"`
+	ComplaintContact               string `json:"complaint_contact"`
 	// --- voice confirmation (fraud-scoring §10)
 	VoiceMaxAttempts          int        `json:"voice_max_attempts"`
 	VoiceRetryIntervalMinutes int        `json:"voice_retry_interval_minutes"`
@@ -198,6 +209,19 @@ func settingsDefaults() map[string]any {
 		"send_advance_link":             true,
 		"collect_prepayment":            false, // ADR-0021: payments owns online prepayment (pay-first checkout); legacy wallet path opt-in
 
+		// advance-fee rules (legal research §5, verified_by_advisor: false): A7 refund within 3 days (Bangladesh Bank PSD
+		// Circular 10/2023 as reported; ≤ 10 by DCOG ৩.৫.১), A8 72 h after force majeure (৩.৪.৪), A10 bKash refund
+		// window 60 days, A3 10 % cap for goods not ready to ship (৩.২.১০)
+		"advance_refund_on_cancel":           true,
+		"advance_refund_due_days":            3,
+		"advance_refund_force_majeure_hours": 72,
+		"advance_refund_window_days":         60,
+		"advance_fee_goods_ready_to_ship":    true,
+		"advance_fee_cap_percent_not_ready":  10,
+		"merchant_identity_type":             "",
+		"merchant_identity_number":           "",
+		"complaint_contact":                  "",
+
 		"voice_max_attempts":           3,
 		"voice_retry_interval_minutes": 30,
 		"voice_quiet_hours":            map[string]any{"start": "21:00", "end": "09:00"},
@@ -297,11 +321,23 @@ var settingsSchema = map[string]any{
 			"description": "When the advance is not paid in time: manual_review (default, D-046) or cancel (merchant opt-in)."},
 		"dispatch_sla_hours": intP(1, 720, "Advance-paid orders must be dispatched within this many hours (alert)."),
 		"wallet_provider": map[string]any{"type": "string", "enum": anySlice(walletProviders),
-			"description": "Wallet used for the payment link sent to the customer."},
+			"description": "DEPRECATED (wallet kind): only advance fees requested before the move to online payments (2026-12-02) still use it. New advance fees are collected through online payments with the providers enabled under Payments (Bangladesh: bKash)."},
 		"wallet_providers_offered": map[string]any{"type": "array", "uniqueItems": true, "minItems": 1,
-			"items": map[string]any{"type": "string", "enum": anySlice(walletProviders)}, "description": "Wallets the customer may choose on the payment page."},
+			"items": map[string]any{"type": "string", "enum": anySlice(walletProviders)}, "description": "DEPRECATED (wallet kind): wallets offered on the payment page of advance fees requested before 2026-12-02. New advance fees offer the online payment providers enabled under Payments."},
 		"collect_prepayment": map[string]any{"type": "boolean",
 			"description": "LEGACY wallet prepayment (off by default since online payments, ADR-0021, collect prepayments before the order is confirmed): when the customer chose to pay by wallet (the order's payment_method is prepaid) and money is still due, request the full amount through the advance-fee flow before the order can ship, whatever the risk score. Turn on together with checkout's legacy_wallet_methods. Off: such orders are scored like COD and the courier collects what is due. An order confirmed already fully paid is approved as PREPAID either way."},
+		"advance_refund_on_cancel": map[string]any{"type": "boolean",
+			"description": "Refund a paid advance automatically, in full and to the original payment, when its order is cancelled (Bangladesh: Digital Commerce Operation Guidelines 2021 ৩.৫.১ require the refund; off = refund it by hand before advance_refund_due_days)."},
+		"advance_refund_due_days":            intP(1, 30, "Days within which an advance owed back to the shopper must be refunded (cancelled order, late or duplicate payment). Bangladesh: 1–10 (DCOG ৩.৫.১), default 3 (Bangladesh Bank PSD Circular 10/2023 as reported; not verified by an adviser)."),
+		"advance_refund_force_majeure_hours": intP(1, 240, "Hours within which the advance is refunded when the order is cancelled for force majeure or out of stock. Bangladesh: at most 72 (DCOG ৩.৪.৪)."),
+		"advance_refund_window_days":         intP(1, 365, "bKash refunds a payment only within this many days of it (bKash refund documentation: 60). Older advances are refunded outside Sola (runbook)."),
+		"advance_fee_goods_ready_to_ship": map[string]any{"type": "boolean",
+			"description": "The goods you sell are in Bangladesh and ready to hand to a courier within 48 hours. Off: advances are capped at advance_fee_cap_percent_not_ready % of the goods value (DCOG ৩.২.১০)."},
+		"advance_fee_cap_percent_not_ready": intP(0, 100, "Maximum advance, in % of the goods value, for goods not ready to ship (advance_fee_goods_ready_to_ship off). Bangladesh: at most 10 (DCOG ৩.২.১০)."),
+		"merchant_identity_type": map[string]any{"type": "string", "enum": []any{"", "trade_licence", "tin", "bin", "vat_enlistment", "ubid", "dbid", "pra"},
+			"description": "Kind of the business identity number shown to shoppers on the advance-fee page (Bangladesh: DCOG ৩.১.১২ requires one)."},
+		"merchant_identity_number": map[string]any{"type": "string", "maxLength": 40, "description": "The business identity number shown to shoppers (trade licence, TIN, BIN, UBID, DBID or PRA)."},
+		"complaint_contact":        map[string]any{"type": "string", "maxLength": 120, "description": "Where shoppers complain (phone or e-mail), shown on the advance-fee page; complaints are answered within 72 hours (DCOG ৩.৪.১–৩.৪.২)."},
 		"send_advance_link": map[string]any{"type": "boolean",
 			"description": "Send the advance-fee payment link to the customer through sola closer (contracts.Messenger). Turn off if another flow sends it."},
 		"advance_message": map[string]any{"type": "string", "maxLength": 500,

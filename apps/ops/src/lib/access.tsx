@@ -19,6 +19,7 @@ export type OpsPermission =
   | 'ops.job.manage'
   | 'ops.tenant.read'
   | 'ops.tenant.manage'
+  | 'ops.billing.read'
   | 'ops.audit.read'
   | 'ops.incident.read'
   | 'ops.incident.manage'

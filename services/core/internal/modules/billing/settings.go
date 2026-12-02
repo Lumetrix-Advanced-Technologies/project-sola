@@ -62,6 +62,20 @@ type Settings struct {
 	Stripe StripeSettings `json:"stripe"`
 	// Mode is test (provider sandboxes) or live. Live also needs the flag billing.live_mode (ADR-0021 gate).
 	Mode string `json:"mode"`
+	// Tax is VAT / GST on Sola's own subscription invoices (country-locked; tax.go).
+	Tax TaxSettings `json:"tax"`
+	// Reporting configures the revenue report (revenue.go).
+	Reporting ReportingSettings `json:"reporting"`
+	// Bkash holds the bKash-specific collection rules from the Bangladesh research (bkash.go).
+	Bkash BkashRules `json:"bkash"`
+	// Nagad holds the Nagad-specific collection rules (nagad.go; patiHash's Nagad merchant account, 2026-12-02).
+	Nagad NagadRules `json:"nagad"`
+}
+
+// ReportingSettings configure the revenue report.
+type ReportingSettings struct {
+	// Currency of the converted revenue total (default USD); rates come from the FX table (billing.set_fx_rate).
+	Currency string `json:"currency"`
 }
 
 // Plan is one catalog entry.
@@ -91,17 +105,64 @@ type PlanEntitlements struct {
 	Limits map[string]int64 `json:"limits"`
 }
 
-// Issuer is a legal invoice issuer.
+// Issuer is a legal invoice issuer: the SOLA-team entity that holds a rail's settlement account (the holder
+// account of the revenue report) and issues that rail's tax invoices.
 type Issuer struct {
-	Name     string `json:"name"`
-	Address  string `json:"address"`
-	TaxID    string `json:"tax_id"`
-	Timezone string `json:"timezone"` // invoice dates and number years
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	// TaxID is the pre-0.2 name of RegistrationID (read when RegistrationID is empty).
+	TaxID string `json:"tax_id"`
+	// Country is the entity's ISO country: it selects the tax regime of the rail's invoices (country lock: the
+	// bKash issuer is always BD).
+	Country string `json:"country"`
+	// RegistrationID is the entity's tax registration number printed on its invoices: BIN (BD), ABN (AU).
+	RegistrationID string `json:"registration_id"`
+	// TaxRegistered: the entity is registered for VAT / GST, so it charges tax and issues tax invoices. When
+	// false no tax is charged and invoices are plain "Invoice" documents (an unregistered business must not
+	// charge GST / issue Mushak-6.3).
+	TaxRegistered bool `json:"tax_registered"`
+	// AccountLabel names the settlement account ("bKash merchant account", "Stripe account").
+	AccountLabel string `json:"account_label"`
+	Timezone     string `json:"timezone"` // invoice dates and number years
+	// FiscalYearStartMonth: invoice numbers restart every fiscal year starting this month (BD Mushak-6.3:
+	// July); 1 = calendar year.
+	FiscalYearStartMonth int `json:"fiscal_year_start_month"`
+}
+
+// registrationID returns the registration number (falling back to the pre-0.2 tax_id).
+func (is Issuer) registrationID() string {
+	return orStr(strings.TrimSpace(is.RegistrationID), strings.TrimSpace(is.TaxID))
+}
+
+// numberYear is the year an invoice number issued at t carries: the calendar year, or the year the fiscal year
+// containing t started (FiscalYearStartMonth > 1), in the issuer's time zone.
+func (is Issuer) numberYear(t time.Time) int {
+	lt := t.In(is.location())
+	m := is.FiscalYearStartMonth
+	if m <= 1 || m > 12 {
+		return lt.Year()
+	}
+	if int(lt.Month()) < m {
+		return lt.Year() - 1
+	}
+	return lt.Year()
 }
 
 // Credentials are the platform payment credentials per provider.
 type Credentials struct {
 	Bkash BkashCredentials `json:"bkash"`
+	// Nagad is the team's Nagad merchant account (held by patiHash; founders, 2026-12-02). Added 2026-12-02.
+	Nagad NagadCredentials `json:"nagad"`
+}
+
+// NagadCredentials are the team's Nagad merchant account (check-out API v-0.2.0). Every value is write-only and
+// masked; base_url is an endpoint override (operator-only, like every billing setting).
+type NagadCredentials struct {
+	MerchantID         string `json:"merchant_id"`
+	MerchantNumber     string `json:"merchant_number"`
+	MerchantPrivateKey string `json:"merchant_private_key"`
+	PGPublicKey        string `json:"pg_public_key"`
+	BaseURL            string `json:"base_url"`
 }
 
 // BkashCredentials are the team's bKash merchant account (tokenized checkout).
@@ -236,6 +297,18 @@ func (s Settings) credentials(name string, live bool) map[string]string {
 			mode = ModeLive
 		}
 		set(payment.CredMode, mode)
+	case payment.NameNagad:
+		n := s.Credentials.Nagad
+		set(payment.CredMerchantID, n.MerchantID)
+		set(payment.CredMerchantNumber, n.MerchantNumber)
+		set(payment.CredMerchantPrivateKey, n.MerchantPrivateKey)
+		set(payment.CredPGPublicKey, n.PGPublicKey)
+		set(payment.CredBaseURL, n.BaseURL)
+		mode := ModeTest
+		if unlocked {
+			mode = ModeLive
+		}
+		set(payment.CredMode, mode)
 	case payment.NameStripe:
 		set(payment.CredSecretKey, s.Stripe.SecretKey)
 		set(payment.CredWebhookSecret, s.Stripe.WebhookSecret)
@@ -322,11 +395,26 @@ func (s Settings) validate() error {
 		if strings.TrimSpace(is.Name) == "" {
 			bad(name+".name", "the legal issuer name is required")
 		}
+		if !countrypack.Valid(is.Country) {
+			bad(name+".country", "the issuer's ISO country is required (it selects the tax regime)")
+		}
 		if is.Timezone != "" {
 			if _, err := time.LoadLocation(is.Timezone); err != nil {
 				bad(name+".timezone", "unknown time zone %q", is.Timezone)
 			}
 		}
+	}
+	// country lock: the bKash rail is Bangladesh's (BD workspaces only), so its issuer is Bangladeshi; the
+	// international rail never bills Bangladesh (kb/legal/tax-per-market.md §2, R22).
+	if c := strings.ToUpper(s.IssuerBD.Country); c != "" && c != countrypack.CodeBD {
+		bad("issuer_bd.country", "the bKash rail's issuer must be in BD (country lock)")
+	}
+	if strings.EqualFold(s.IssuerIntl.Country, countrypack.CodeBD) {
+		bad("issuer_intl.country", "the international rail's issuer cannot be in BD (country lock)")
+	}
+	fes = append(fes, s.Tax.validate()...)
+	if c := s.Reporting.Currency; c != "" && !currencyRe.MatchString(c) {
+		bad("reporting.currency", "ISO 4217 code")
 	}
 	if len(fes) > 0 {
 		return apperr.Unavailable("billing_settings_invalid", "billing settings are invalid; fix them in ops").
@@ -367,13 +455,23 @@ func intRange(minimum, maximum int, desc string) map[string]any {
 	return map[string]any{"type": "integer", "minimum": minimum, "maximum": maximum, "description": desc}
 }
 
-func issuerSchema(desc string) map[string]any {
+func issuerSchema(desc string, countries []any) map[string]any {
+	country := map[string]any{"type": "string", "pattern": "^[A-Z]{2}$",
+		"description": "ISO country of the legal entity: selects the tax regime of this rail's invoices (country lock)."}
+	if len(countries) > 0 {
+		country["enum"] = countries
+	}
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []any{"name"}, "description": desc,
 		"properties": map[string]any{
-			"name":     map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "Legal issuer shown on the tax invoice."},
-			"address":  map[string]any{"type": "string", "maxLength": 500},
-			"tax_id":   map[string]any{"type": "string", "maxLength": 60, "description": "VAT / BIN / ABN as counsel confirms (ADR-0021 counsel item 1)."},
-			"timezone": map[string]any{"type": "string", "maxLength": 64, "description": "IANA time zone for invoice dates and number years."},
+			"name":                    map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "Legal issuer shown on the tax invoice."},
+			"address":                 map[string]any{"type": "string", "maxLength": 500},
+			"tax_id":                  map[string]any{"type": "string", "maxLength": 60, "description": "Deprecated: use registration_id."},
+			"country":                 country,
+			"registration_id":         map[string]any{"type": "string", "maxLength": 60, "description": "Tax registration number printed on the invoices: BIN (Bangladesh), ABN (Australia). Verify with the adviser."},
+			"tax_registered":          map[string]any{"type": "boolean", "description": "Registered for VAT / GST: tax is charged and tax invoices issued. Off: no tax, plain invoices. Confirm the registration with the adviser."},
+			"account_label":           map[string]any{"type": "string", "maxLength": 80, "description": "Name of the settlement account (holder account in the revenue report)."},
+			"timezone":                map[string]any{"type": "string", "maxLength": 64, "description": "IANA time zone for invoice dates and number years."},
+			"fiscal_year_start_month": intRange(1, 12, "Invoice numbers restart each fiscal year starting this month (Mushak-6.3: July = 7); 1 = calendar year."),
 		}}
 }
 
@@ -425,8 +523,8 @@ var settingsSchema = map[string]any{
 				countrypack.RailBkash:  map[string]any{"type": "string", "pattern": prefixRe.String()},
 				countrypack.RailStripe: map[string]any{"type": "string", "pattern": prefixRe.String()},
 			}, "description": "Invoice number prefix per rail; each rail has its own gapless yearly sequence."},
-		"issuer_bd":           issuerSchema("Legal issuer of Bangladesh (bKash rail) invoices."),
-		"issuer_intl":         issuerSchema("Legal issuer of international (Stripe rail) invoices."),
+		"issuer_bd":           issuerSchema("Legal issuer of Bangladesh (bKash rail) invoices; holder of the bKash and Nagad merchant accounts.", []any{"BD"}),
+		"issuer_intl":         issuerSchema("Legal issuer of international (Stripe rail) invoices; holder of the Stripe account.", nil),
 		"public_api_base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Public origin of sola-core (pay links, provider return URLs, bKash callbacks). Operator only."},
 		"console_billing_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Console billing page payers return to."},
 		"credentials": map[string]any{"type": "object", "additionalProperties": false,
@@ -438,6 +536,16 @@ var settingsSchema = map[string]any{
 						"username": secretString("bKash username"), "password": secretString("bKash password"),
 						"base_url": map[string]any{"type": "string", "pattern": "^https://[^\\s?#]+$", "maxLength": 300, "description": "Endpoint override (sandbox). Operator only."},
 					}},
+				"nagad": map[string]any{"type": "object", "additionalProperties": false,
+					"description": "The team's Nagad merchant account (check-out API), held by patiHash. Nagad is ready to collect Bangladeshi invoices once these are complete (or in simulator mode). Refunds are made in the Nagad merchant panel and recorded with billing.record_refund.",
+					"properties": map[string]any{
+						"merchant_id":          secretString("Nagad merchant id"),
+						"merchant_number":      secretString("Nagad merchant wallet number"),
+						"merchant_private_key": secretString("Merchant RSA private key (PKCS#8, PEM or base64)"),
+						"pg_public_key":        secretString("Nagad PG public key (X.509, PEM or base64)"),
+						"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300,
+							"description": "Endpoint override (default: Nagad sandbox in test mode, production in live mode). Operator only."},
+					}},
 			}},
 		"stripe": map[string]any{"type": "object", "additionalProperties": false, "description": "The team's Stripe account (subscriptions outside Bangladesh).",
 			"properties": map[string]any{
@@ -447,6 +555,13 @@ var settingsSchema = map[string]any{
 				"base_url":       map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Endpoint override (tests). Operator only."},
 			}},
 		"mode": map[string]any{"type": "string", "enum": []any{ModeTest, ModeLive}, "description": "test (sandboxes) or live (also needs flag billing.live_mode)."},
+		"tax":  taxSchema(),
+		"reporting": map[string]any{"type": "object", "additionalProperties": false, "description": "Revenue report (ops: GET /ops/v1/billing/revenue).",
+			"properties": map[string]any{
+				"currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$", "description": "Reporting currency of the converted total (management view); rates: action billing.set_fx_rate."},
+			}},
+		"bkash": bkashRulesSchema(),
+		"nagad": nagadRulesSchema(),
 	},
 }
 
@@ -529,14 +644,20 @@ func settingsDefaults() map[string]any {
 		"checkout_invoice_ttl_days": 7,
 		"invoice_prefixes":          map[string]any{countrypack.RailBkash: "SOLA-BD", countrypack.RailStripe: "SOLA-INT"},
 		"issuer_bd": map[string]any{"name": "patiHash · SOLA team", "address": "Dhaka, Bangladesh", "tax_id": "",
-			"timezone": "Asia/Dhaka"},
+			"country": "BD", "registration_id": "", "tax_registered": true, "account_label": "bKash merchant account",
+			"timezone": "Asia/Dhaka", "fiscal_year_start_month": 7},
 		"issuer_intl": map[string]any{"name": "Lumetrix · SOLA team", "address": "Australia", "tax_id": "",
-			"timezone": "Australia/Sydney"},
+			"country": "AU", "registration_id": "", "tax_registered": true, "account_label": "Stripe account",
+			"timezone": "Australia/Sydney", "fiscal_year_start_month": 1},
 		"public_api_base_url": "http://localhost:8080",
 		"console_billing_url": "http://localhost:5173/billing",
-		"credentials":         map[string]any{"bkash": map[string]any{}},
+		"credentials":         map[string]any{"bkash": map[string]any{}, "nagad": map[string]any{}},
 		"stripe":              map[string]any{"api_version": ""},
 		"mode":                ModeTest,
+		"tax":                 taxDefaults(),
+		"reporting":           map[string]any{"currency": "USD"},
+		"bkash":               bkashRulesDefaults(),
+		"nagad":               nagadRulesDefaults(),
 	}
 }
 

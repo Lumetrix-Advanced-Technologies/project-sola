@@ -1,6 +1,6 @@
 # checkout — sola closer · Checkout module
 
-> Status: Living · Owner: checkout team · Created 2026-11-19 · Last reviewed 2026-12-01 (pay-first checkout, ADR-0021)
+> Status: Living · Owner: checkout team · Created 2026-11-19 · Last reviewed 2026-12-02 (country-locked tax label)
 > Manifest: `services/core/internal/modules/checkout/module.go` · Version: 0.2.0 · Tier: suite
 
 ## 1. Purpose
@@ -109,7 +109,7 @@ A token is **one URL-safe string of 71 characters** over 53 bytes (`token.go`):
 | The status token handed back (submit, replay, used-link page) is the order's **live** tracking link: the newest unrevoked, unexpired `order_status` link of the order, else the one issued from the link | `store.liveStatusLink` | `TestReview2StatusTokenIsTheOrdersLiveTrackingLink` |
 | A draft-order link shows, quotes and price-checks the draft's own unit prices, order discount and (fixed) delivery charge, because confirming keeps them | `fillOrderable`, `draftDelivery`, `draftTotals`, `checkExpectedPrices` | `TestReview2DraftLinkShowsTheDraftsOwnPrices` |
 | A draft-order link offers no payment choice (Orders cannot change a draft's method); quote, submission record and events carry the order's own method | `PublicView`, `Quote`, `Submit` | `TestReview3DraftLinkPaymentIsTheDrafts` |
-| The advance-fee page lists the wallets whatever the store's `payment_methods` (which is how the *order* is paid) | `advanceMethods` | `TestReview3AdvanceFeePageOffersWalletsOnACODOnlyStore` |
+| The advance-fee page lists the providers whatever the store's `payment_methods` (which is how the *order* is paid): since 2026-12-02 the usable payments providers | `advanceMethods` | `TestReview3AdvanceFeePageOffersWalletsOnACODOnlyStore` |
 | An advance-fee currency is a 3-letter ISO code, upper-cased (" bdt " → BDT); anything else is a validation error, never a 500 | `planLink` | `TestReview2AdvanceFeeCurrencyIsAnISOCode` |
 | Submit and quote budgets are per link **and client IP** (security §9): another holder of the link cannot lock the customer out | `hit` | `TestRateLimit`, `TestReview3RateLimitIsPerLinkAndClient` |
 | No link is deleted before its `checkout.link.expired` was published: the sweep purges only stamped expiries (however many were due), the manual purge stamps every due expiry first and its dry run counts exactly that | `purgeDead`, `Purge` | `TestReviewPurgeNeverDeletesAnUnannouncedExpiry`, `TestReview3SweepNeverPurgesAnUnannouncedExpiry`, `TestActions` |
@@ -149,16 +149,32 @@ Choosing bKash or Nagad does **not** make checkout collect money: the order is c
 shield decides whether an advance fee is required; when it is, the status endpoint hands the customer to shield's
 payment page.
 
+**Advance fee on online payments (2026-12-02, ADR-0021 step 4).** shield collects the advance through
+`contracts.Payments`: the advance page (`pay_advance` → the `advance_fee` link) lists `advance.methods` = the
+workspace's usable payments providers, pack default first (`advanceMethods`; Bangladesh: `bkash` and `nagad`, both
+enabled by default since the founders' decision of 2026-12-02, each once ready; the legacy wallets only when payments is not
+installed); the checkout app's advance screen
+calls shield's `POST /public/v1/shield/advance/{token}/pay`, which answers the payments attempt's `next_action` (the
+provider's page, or the simulator's TEST page at `/pay/sim/:token`); the payer comes back through payments' return
+page and shield's return endpoint to the same page with `?payment=`. checkout's `payments.payment.*` consumer ignores
+`advance_fee` attempts (it acts on `order_prepayment` attempts of its own pay-first orders); a legacy
+`collect_prepayment` request is an `order_prepayment` attempt for which checkout has no online-payment row, so it is
+ignored too. Since 2026-12-02 `nagad` is a checkout method of the Bangladesh pack (`cod, bkash, nagad`): the shopper chooses
+`online:bkash` or `online:nagad` on the pay-first page (§3.5).
+
 ### 3.5 Pay first: online prepayment (ADR-0021 Flow B)
 
 **Choices.** `paymentChoices` = the workspace's country pack checkout methods (`contracts.Workspace` → `Pack`; the
 Bangladesh pack when identity is unreachable), in pack order, that `payment_methods` allows:
 
 * `cod` → cash on delivery (BD pack only);
-* an online method (`bkash`, `card`) → `online:<provider>` when a payments provider serving it is available,
+* an online method (`bkash`, `nagad`, `card`) → `online:<provider>` when a payments provider serving it is available,
   enabled and ready for the tenant (`contracts.Payments.ListProviders`; the pack default provider wins), with its
-  `mode` so the page can show a TEST badge;
-* otherwise, a wallet (`bkash`; `nagad` in wallet markets) → the **legacy** "pay in advance" choice collected by
+  `mode` so the page can show a TEST badge. Bangladesh (founders, 2026-12-02): bKash and Nagad are both first-class —
+  the page offers each one that is usable (`online:bkash`, `online:nagad`, "Pay now with Nagad" / "এখনই নগদে পেমেন্ট
+  করুন"), the order records the chosen provider and the payments attempt is opened with it; a killed or unready
+  provider is simply not offered (`nagad_test.go`: approve, decline, expiry, kill per provider, AU never offers Nagad);
+* otherwise, a wallet (`bkash`, `nagad`) → the **legacy** "pay in advance" choice collected by
   shield's advance-fee flow, only with `legacy_wallet_methods` (enable together with shield's `collect_prepayment`);
 * nothing left → cash on delivery when `payment_methods` allows it (a store must always be able to take an order,
   e.g. an international store before its Stripe onboarding finishes).
@@ -331,7 +347,7 @@ public request re-checks the tenant's enablement, suspension and kill switch.
 | `allow_qty_edit` | setting | true | Customers may change quantities / drop lines on **plain cart links**; off = the cart is fixed. Draft-order and live (stock-lock) links are always fixed; the page's `rules.allow_qty_edit` is the value for the link | |
 | `max_qty_per_line` | setting | 10 | Highest quantity per line (a cart that already holds more keeps its own as the limit) | 1–1000 |
 | `max_cart_lines` | setting | 30 | Most distinct products per link | 1–100 |
-| `payment_methods` | setting | cod, bkash, card | How the customer may pay the **order** (cart links), filtered by the country pack (§3.5): `cod`; `bkash` / `card` online through payments once that provider is ready; `nagad` (and `bkash` without online payments) only as legacy advance choices. Does not limit the wallets of an advance-fee page | at least one |
+| `payment_methods` | setting | cod, bkash, nagad, card | How the customer may pay the **order** (cart links), filtered by the country pack (§3.5): `cod`; `bkash` / `nagad` / `card` online through payments once that provider is ready; without a ready provider `bkash` / `nagad` only as legacy advance choices. Migration 0004 added `nagad` to Bangladeshi workspaces whose own list offers `bkash` (`SELECT checkout.backfill_nagad_method();`). Does not limit the providers of an advance-fee page | at least one |
 | `legacy_wallet_methods` | setting | false | Offer bKash / Nagad as "pay in advance" (shield's advance-fee flow collects it after the order is placed) where online payments do not serve the method | turn on together with shield's `collect_prepayment`, else nobody asks for the money |
 | `online_hold_grace_minutes` | setting | 15 | Added to payments' `attempt_ttl_minutes` for the pay-first stock hold | 0–1440; 0 risks a capture finding the stock released |
 | `require_address_area` | setting | false | Area / thana becomes mandatory | |
@@ -414,6 +430,13 @@ Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
   crm, sales and checkout modules, start `sola-core --role=api`, then: page → quote → submit → replay → stranger (409) →
   status → advance link (`pay_advance`) → tracking link → tenant list / stats / create / revoke → role checks.
 
+**Tax (2026-12-02).** The page never computes tax: totals come from sales, which prices with the workspace
+country's regime (sales.md §3.2.1: VAT-inclusive in Bangladesh, GST-inclusive in Australia, no tax where the country
+has no regime). Every `totals` object (quote, submit, status, draft totals) adds `tax_label`, the regime's tax name
+from the workspace's country pack (`"VAT"`, `"GST"`, `""` = none computed); the page must show it instead of a
+hard-coded "VAT" (apps/checkout still prints its own label: requested from the checkout app owners).
+`TestQuoteNamesTheCountrysTax`.
+
 ## 12. Known limitations and open questions
 
 **Pay-first (2026-12-01):** the hold's TTL reads payments' `attempt_ttl_minutes` from the settings store (read-only;
@@ -439,7 +462,7 @@ checkout app).
 | `payment_methods` bkash / nagad rely on shield to require and collect the advance fee; with shield absent the order is simply created with that method | Customer is not asked to pay | shield | — |
 | A used checkout token also serves the order status (items, totals, tracking, district) and, while it lives, the status token, so anyone holding the forwarded link can see them; D-115's "anyone else … learns nothing" holds for submit only | Same sensitivity as the status link itself; no PII; a tracking id can be looked up at the courier | checkout | accepted (design), noted in the 2026-11-21 review |
 | ~~Choosing bKash / Nagad for the order makes sales store `prepaid`, but nothing collects a full prepayment~~ **Resolved 2026-12-01**: shield `collect_prepayment` requests the full due amount (the stored method stays sales' `prepaid`) | A "pay by bKash" customer is not asked to pay unless shield asks for an advance | sales / shield (who collects a prepaid order) | 2026-11-27 report |
-| The advance-fee page's `methods` is the fixed wallet set (bkash, nagad); the tenant's actual wallets are shield's `wallet_providers_offered` | The page may list a wallet shield does not offer; shield's page refuses it | shield (expose the offered wallets through a port, or the page asks shield) | 2026-11-27 report |
+| ~~The advance-fee page's `methods` is the fixed wallet set (bkash, nagad)~~ **Resolved 2026-12-02**: `methods` = the workspace's usable payments providers (`advanceMethods`) | — | — | ADR-0021 step 4 |
 | `live.lock.created → checkout__link_for_lock` (catalog §3.10 / §4) is not consumed: live issues the link synchronously through `Links.IssueOrderLink` (one link per reservation, so a consumer would only re-find it) | Catalog drift | architecture (catalog update) | 2026-11-27 report |
 | District list is duplicated in Go and `apps/checkout` | Drift risk | checkout app | `TestDistricts` asserts the Go list; the page should prefer the API's `districts` |
 
@@ -511,3 +534,6 @@ checkout app).
 | R20 | low | A draft-order link offered the cod / bKash / Nagad picker although confirming a draft cannot change its payment method: the choice was silently dropped, a COD-only store refused a submit over a choice that did not apply, and the submission (dispute record) and `checkout.submission.received` recorded a method the order does not have | no `payment` block for draft links; `payment_method` ignored on quote / submit; record and events carry the order's method | `TestReview3DraftLinkPaymentIsTheDrafts` |
 | R21 | low | The sweep purged in the same run that stamped expiries without requiring the stamp: with more than one batch (500) of expiries due (worker down, bulk import), links beyond the batch were deleted without their `checkout.link.expired` (R9 had fixed only the manual purge) | purge deletes only stamped expiries; the manual purge's dry run still counts what its real run deletes | `TestReview3SweepNeverPurgesAnUnannouncedExpiry`, `TestActions` |
 | 2026-12-01 | UI review: quote contact, unknown-district totals, `advance_expired`, sandbox links, token redaction, D-064 | §12.1 |
+| 2026-12-02 | Country-locked tax: `totals.tax_label` (VAT / GST / none) from the workspace's regime; pricing follows sales' regime defaults | §11 |
+| 2026-12-02 | Advance fee on online payments: `advance.methods` = usable payments providers; the advance flow uses the payments `next_action` through shield's pay / return endpoints | §3.4, ADR-0021 step 4 |
+| 2026-12-02 | Nagad first-class (founders): BD checkout methods `cod, bkash, nagad`; pay-first offers `online:nagad` next to `online:bkash` when usable; default `payment_methods` gains `nagad`; migration 0004 backfills Bangladeshi workspaces that offer bKash | §3.5, founders 2026-12-02 |

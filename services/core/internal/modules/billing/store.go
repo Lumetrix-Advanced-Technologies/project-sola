@@ -95,15 +95,18 @@ func (store) updateSubscription(ctx context.Context, tx pgx.Tx, s Subscription, 
 const invCols = `id, tenant_id, subscription_id, number, rail, kind, plan_code, period_start, period_end, lines, amount_minor,
 	currency, status, issued_at, due_at, paid_at, voided_at, coalesce(void_reason,''), legal_issuer, provider,
 	coalesce(provider_invoice_id,''), coalesce(payment_attempt_id,''), payment_attempts, coalesce(provider_pay_url,''),
-	provider_pay_expires, coalesce(payment_ref,''), created_at, updated_at`
+	provider_pay_expires, coalesce(payment_ref,''), created_at, updated_at,
+	coalesce(net_minor, amount_minor), tax_minor, tax_status, tax, vds_withheld_minor, vds_status, coalesce(vds_certificate,''),
+	vds_certificate_date`
 
 func scanInvoice(row pgx.Row) (Invoice, error) {
 	var i Invoice
-	var lines, issuer []byte
+	var lines, issuer, tax []byte
 	err := row.Scan(&i.ID, &i.TenantID, &i.SubscriptionID, &i.Number, &i.Rail, &i.Kind, &i.PlanCode, &i.PeriodStart,
 		&i.PeriodEnd, &lines, &i.AmountMinor, &i.Currency, &i.Status, &i.IssuedAt, &i.DueAt, &i.PaidAt, &i.VoidedAt,
 		&i.VoidReason, &issuer, &i.Provider, &i.ProviderInvoiceID, &i.PaymentAttemptID, &i.PaymentAttempts,
-		&i.ProviderPayURL, &i.ProviderPayExpires, &i.PaymentRef, &i.CreatedAt, &i.UpdatedAt)
+		&i.ProviderPayURL, &i.ProviderPayExpires, &i.PaymentRef, &i.CreatedAt, &i.UpdatedAt,
+		&i.NetMinor, &i.TaxMinor, &i.TaxStatus, &tax, &i.VDSWithheldMinor, &i.VDSStatus, &i.VDSCertificate, &i.VDSCertificateDate)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Invoice{}, apperr.NotFound("invoice", nil)
 	}
@@ -116,6 +119,13 @@ func scanInvoice(row pgx.Row) (Invoice, error) {
 	if i.Lines == nil {
 		i.Lines = []InvoiceLine{}
 	}
+	if err := json.Unmarshal(tax, &i.Tax); err != nil {
+		return Invoice{}, err
+	}
+	if i.Tax.Status == "" {
+		i.Tax.Status = i.TaxStatus
+	}
+	i.AmountDueMinor = i.AmountMinor - i.VDSWithheldMinor
 	return i, json.Unmarshal(issuer, &i.LegalIssuer)
 }
 
@@ -153,15 +163,35 @@ func (store) insertInvoice(ctx context.Context, tx pgx.Tx, i Invoice) error {
 	if err != nil {
 		return err
 	}
+	tax, err := json.Marshal(i.Tax)
+	if err != nil {
+		return err
+	}
+	status := orStr(i.TaxStatus, TaxLegacy)
+	var net any
+	if status != TaxLegacy {
+		net = i.NetMinor
+	}
+	var regime, country, code, customer any
+	var rate, inclusive any
+	if status != TaxLegacy {
+		regime, country, customer = nullStr(i.Tax.Regime), nullStr(i.Tax.Country), nullStr(i.Tax.Buyer.Country)
+		code, rate, inclusive = nullStr(i.Tax.Code), i.Tax.RateBps, i.Tax.Inclusive
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO billing.invoices (id, tenant_id, subscription_id, number, rail, kind, plan_code,
 		period_start, period_end, lines, amount_minor, currency, status, issued_at, due_at, paid_at, voided_at, void_reason,
 		legal_issuer, provider, provider_invoice_id, payment_attempt_id, payment_attempts, provider_pay_url,
-		provider_pay_expires, payment_ref, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$27)`,
+		provider_pay_expires, payment_ref, created_at, updated_at,
+		net_minor, tax_minor, tax_status, tax_regime, tax_country, customer_country, tax_code, tax_rate_bps, tax_inclusive, tax,
+		vds_withheld_minor, vds_status)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$27,
+		$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39)`,
 		i.ID, i.TenantID, i.SubscriptionID, i.Number, i.Rail, i.Kind, i.PlanCode, i.PeriodStart, i.PeriodEnd, lines,
 		i.AmountMinor, i.Currency, i.Status, i.IssuedAt, i.DueAt, i.PaidAt, i.VoidedAt, nullStr(i.VoidReason), issuer,
 		i.Provider, nullStr(i.ProviderInvoiceID), nullStr(i.PaymentAttemptID), i.PaymentAttempts, nullStr(i.ProviderPayURL),
-		i.ProviderPayExpires, nullStr(i.PaymentRef), i.CreatedAt)
+		i.ProviderPayExpires, nullStr(i.PaymentRef), i.CreatedAt,
+		net, i.TaxMinor, status, regime, country, customer, code, rate, inclusive, tax,
+		i.VDSWithheldMinor, orStr(i.VDSStatus, VDSNone))
 	return err
 }
 
@@ -202,10 +232,12 @@ func (store) listInvoices(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ha
 func (store) updateInvoice(ctx context.Context, tx pgx.Tx, i Invoice, now time.Time) error {
 	_, err := tx.Exec(ctx, `UPDATE billing.invoices SET status=$3, paid_at=$4, voided_at=$5, void_reason=$6,
 		payment_attempt_id=$7, payment_attempts=$8, provider_pay_url=$9, provider_pay_expires=$10, payment_ref=$11,
-		provider_invoice_id=$12, amount_minor=$13, updated_at=$14 WHERE tenant_id=$1 AND id=$2`,
+		provider_invoice_id=$12, updated_at=$13, vds_status=$14, vds_certificate=$15, vds_certificate_date=$16,
+		provider=coalesce(nullif($17, ''), provider)
+		WHERE tenant_id=$1 AND id=$2`,
 		i.TenantID, i.ID, i.Status, i.PaidAt, i.VoidedAt, nullStr(i.VoidReason), nullStr(i.PaymentAttemptID),
 		i.PaymentAttempts, nullStr(i.ProviderPayURL), i.ProviderPayExpires, nullStr(i.PaymentRef),
-		nullStr(i.ProviderInvoiceID), i.AmountMinor, now)
+		nullStr(i.ProviderInvoiceID), now, orStr(i.VDSStatus, VDSNone), nullStr(i.VDSCertificate), i.VDSCertificateDate, i.Provider)
 	return err
 }
 

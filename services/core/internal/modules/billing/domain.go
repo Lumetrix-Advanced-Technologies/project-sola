@@ -38,6 +38,11 @@ const (
 	ActionRunDunning      = "billing.run_dunning"
 	ActionSyncFromStripe  = "billing.sync_from_stripe"
 	ActionReactivate      = "billing.reactivate_tenant"
+	ActionSetFXRate       = "billing.set_fx_rate"
+	ActionListFXRates     = "billing.list_fx_rates"
+	ActionRecordRefund    = "billing.record_refund"
+	ActionRecordVDS       = "billing.record_vds_certificate"
+	ActionReviewTaxProf   = "billing.review_tax_profile"
 )
 
 // Jobs.
@@ -58,6 +63,7 @@ const (
 	EventInvoicePaid             = "billing.invoice.paid"
 	EventInvoiceVoided           = "billing.invoice.voided"
 	EventPaymentFailed           = "billing.payment.failed"
+	EventCreditNoteIssued        = "billing.credit_note.issued"
 )
 
 // Consumed events.
@@ -182,12 +188,19 @@ func (s Subscription) unpaid() bool {
 	return s.Status == StatusPastDue || s.Status == StatusGrace || s.Status == StatusSuspended
 }
 
-// InvoiceLine is one invoice line.
+// InvoiceLine is one invoice line. UnitAmountMinor and AmountMinor are the catalog price as declared (tax-inclusive
+// when the invoice's tax snapshot says inclusive, net otherwise); NetMinor + TaxMinor = GrossMinor is the line
+// after tax (legacy invoices: zero tax fields, the amount is the total).
 type InvoiceLine struct {
 	Description     string `json:"description"`
 	Quantity        int64  `json:"quantity"`
 	UnitAmountMinor int64  `json:"unit_amount_minor"`
 	AmountMinor     int64  `json:"amount_minor"`
+	TaxCode         string `json:"tax_code,omitempty"`
+	TaxRateBps      int    `json:"tax_rate_bps,omitempty"`
+	NetMinor        int64  `json:"net_minor,omitempty"`
+	TaxMinor        int64  `json:"tax_minor,omitempty"`
+	GrossMinor      int64  `json:"gross_minor,omitempty"`
 }
 
 // Invoice is a platform invoice (Sola → merchant).
@@ -218,14 +231,53 @@ type Invoice struct {
 	ProviderPayURL     string        `json:"-"`
 	ProviderPayExpires *time.Time    `json:"-"`
 	PaymentRef         string        `json:"payment_ref,omitempty"`
+	// Tax (0.2): NetMinor + TaxMinor = AmountMinor; TaxStatus legacy = issued before tax was computed (tax 0).
+	NetMinor  int64      `json:"net_minor"`
+	TaxMinor  int64      `json:"tax_minor"`
+	TaxStatus string     `json:"tax_status"`
+	Tax       InvoiceTax `json:"tax"`
+	// VAT withheld at source (BD VDS): the customer pays AmountDueMinor and settles VDSWithheldMinor with a
+	// Mushak-6.6 certificate (VDSStatus pending → received). Never dunned.
+	VDSWithheldMinor   int64      `json:"vds_withheld_minor"`
+	VDSStatus          string     `json:"vds_status"`
+	VDSCertificate     string     `json:"vds_certificate,omitempty"`
+	VDSCertificateDate *time.Time `json:"vds_certificate_date,omitempty"`
+	// AmountDueMinor is what the customer pays through the rail (total − VAT withheld at source).
+	AmountDueMinor int64 `json:"amount_due_minor"`
+	// RefundedMinor is the total of the credit notes against the invoice; CreditNotes lists them (detail reads only).
+	RefundedMinor int64        `json:"refunded_minor"`
+	CreditNotes   []CreditNote `json:"credit_notes,omitempty"`
 	// PayURL is Sola's stable public pay link (open invoices only; set by the service, never stored).
-	PayURL    string    `json:"pay_url,omitempty"`
+	PayURL string `json:"pay_url,omitempty"`
+	// PayURLs are the pay link per provider of a Bangladeshi invoice ({"bkash": …, "nagad": …}: the payer's choice;
+	// open invoices only, never stored). Added 2026-12-02.
+	PayURLs map[string]string `json:"pay_urls,omitempty"`
+	// Account is the invoice's settlement account (the provider that collected it, else the one of its latest
+	// attempt, else the rail's default): bkash | nagad | stripe. Response only (= Provider, normalised). Added
+	// 2026-12-02.
+	Account   string    `json:"account"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Amount is the invoice total.
 func (i Invoice) Amount() money.Amount { return money.New(i.AmountMinor, i.Currency) }
+
+// Due is what the customer pays through the rail: the total less VAT withheld at source.
+func (i Invoice) Due() money.Amount { return money.New(i.AmountMinor-i.VDSWithheldMinor, i.Currency) }
+
+// priceMinor is the catalog price the invoice was issued for (Σ line amounts as declared: tax-inclusive or net per
+// the snapshot), before any tax added on top; legacy invoices without lines: the total.
+func (i Invoice) priceMinor() int64 {
+	if len(i.Lines) == 0 {
+		return i.AmountMinor
+	}
+	var p int64
+	for _, l := range i.Lines {
+		p += l.AmountMinor
+	}
+	return p
+}
 
 // DunningEvent is one dunning step taken.
 type DunningEvent struct {

@@ -1,0 +1,778 @@
+{
+  "schema_version": "1.0.0",
+  "status": "proposed",
+  "prepared": "2026-12-02",
+  "prepared_by": "Sola engineering, tax research role. Not a tax adviser; nothing here is tax or legal advice.",
+  "companion_doc": "kb/legal/tax-per-market.md",
+  "disclaimer": "Research notes to seed operator-editable configuration. Every rate, rule and classification below must be confirmed by a qualified tax adviser in the relevant country before live money moves (ADR-0021 counsel item 1). Confidence and verified_at are per entry; treat 'low' entries as placeholders.",
+  "conventions": {
+    "rate_bps": "basis points of the taxable value: 1500 = 15 %. Matches books.taxes.rate_bps and sales tax_rate_bp.",
+    "amounts_minor": "money thresholds are integer minor units of the regime currency (ADR-0007): BDT poisha, AUD cents.",
+    "codes": "rate codes match books' tax code rule ^[A-Z][A-Z0-9_]{1,19}$; existing BD books codes (VAT15, VAT5, VAT0, VATEX, VAT15P, VAT5P, VATEXP) are kept unchanged.",
+    "scope": "'sales' or 'purchase', as books.taxes.scope.",
+    "confidence": {
+      "high": "read in the primary text (statute or gazette) or an official authority page during this research",
+      "medium": "from a professional secondary source (law or accounting firm, ICAB, major newspaper) or an official page seen only as a search extract; not contradicted",
+      "low": "single non-authoritative source, older source, or the researcher's working assumption; placeholder until an adviser confirms"
+    },
+    "verified_at": "date this research checked the entry against its source_url; null = not checked against a source in this research",
+    "applies_to": "free-text tags describing the supplies a rate covers; service codes (Sxxx.xx) are Bangladesh NBR service codes",
+    "customer_country_wildcards": {
+      "ANY_OTHER": "any ISO country other than the issuer country"
+    },
+    "country_lock": [
+      "A workspace's tax regime is selected only by its country (platform.tenants.country via the country pack). Nothing else selects it: not the currency, not the billing rail, not a merchant setting.",
+      "A workspace may only use rate codes from its own country's regime. Supplies to other countries use the home regime's export / zero-rated / GST-free codes, never the destination country's rates.",
+      "Operators (ops, global scope) edit regime data: rates, effective dates, labels, invoice rules. Merchants choose among their regime's codes, may archive codes they do not use, and may never edit a statutory code's rate or add a code from another regime.",
+      "Every rate and rule is effective-dated and versioned (ADR-0019 'tax rules change; they must be versioned and dated'). Tax documents keep the regime version they were issued under; a rate change never rewrites issued invoices.",
+      "Changing a workspace's country after any taxed document exists is not a setting change. It is an audited ops migration that starts a new regime from a cut-over date.",
+      "A country without a configured regime gets the UNCONFIGURED behaviour (see unconfigured_default): no tax computed, a visible warning, an ops alert. It never silently borrows another country's regime."
+    ]
+  },
+  "regimes": [
+    {
+      "country": "BD",
+      "regime_code": "BD_VAT",
+      "status": "proposed",
+      "tax_name": "VAT",
+      "tax_name_local": "মূল্য সংযোজন কর (মূসক)",
+      "law": "Value Added Tax and Supplementary Duty Act, 2012 (Act No. 47 of 2012), Authentic English Text gazetted 13 Nov 2025 (S.R.O. 440-Law/2025/326-Mushak), as amended by the Finance Act 2026 and the VAT and SD (Amendment) Ordinance 2026 (gazetted 14 Oct 2026); VAT and SD Rules 2016.",
+      "tax_authority": "National Board of Revenue (NBR)",
+      "currency": "BDT",
+      "minor_unit": "poisha (1/100 taka)",
+      "fiscal_year_start_month": 7,
+      "registration_id_label": "BIN",
+      "registration_id_label_local": "ব্যবসায় সনাক্তকরণ সংখ্যা (বিআইএন)",
+      "registration_id_format": {
+        "rule": "digits, optionally hyphenated; validate loosely (9 to 13 digits) and never reject on format alone",
+        "confidence": "low",
+        "note": "Exact eVAT BIN format not confirmed in this research."
+      },
+      "registration": {
+        "window": "any 12-month period of turnover from economic activities (excluding exempt supplies, capital asset sales, sale of the business, closing-down supplies)",
+        "enlistment_threshold_minor": 300000000,
+        "enlistment_threshold_display": "Tk 30 lakh",
+        "registration_threshold_minor": 500000000,
+        "registration_threshold_display": "Tk 50 lakh",
+        "turnover_tax_rate_bps": 400,
+        "statuses": [
+          {"code": "below_enlistment", "meaning": "turnover up to Tk 30 lakh: no VAT, no turnover tax; invoices are plain invoices without VAT"},
+          {"code": "enlisted_turnover_tax", "meaning": "turnover above Tk 30 lakh up to Tk 50 lakh: enlisted, 4 % turnover tax on turnover, no VAT on invoices, no input credit"},
+          {"code": "registered_vat", "meaning": "turnover above Tk 50 lakh (or voluntary / mandatory registration): VAT registered, BIN, Mushak-6.3 tax invoices, input credit"},
+          {"code": "registered_startup_exempt", "meaning": "registered startup under SRO 147/2026: local sales VAT-exempt until 30 June 2035; customers must not deduct VDS; no input credit"}
+        ],
+        "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+        "source_ref": "VAT & SD Act 2012 s.2(48) enlistment threshold, s.2(57) registration threshold (substituted by Ordinance No. 01 of 2025, w.e.f. 9 Jan 2025), s.63 turnover tax 4 %",
+        "verified_at": "2026-12-02",
+        "confidence": "high",
+        "notes": [
+          "Finance Act 2026 (s.63) lets the Government replace the 4 % turnover tax with fixed amounts by gazette (cap Tk 2,00,000); until notified, 4 % applies. Source: Tuhin & Partners briefing, medium confidence.",
+          "Finance Act 2026 (s.4(3)): a BIN or enlistment certificate is a precondition for opening MFS merchant accounts (bKash etc.), business bank accounts and loans, and for renewing trade licences. Source: Tuhin & Partners briefing; The Daily Star 9 Jun 2026. Medium confidence."
+        ]
+      },
+      "default_inclusive": true,
+      "default_inclusive_note": "Consumer-facing prices (f-commerce, checkout, MRP) are conventionally VAT-inclusive in Bangladesh and sales.vat_inclusive already defaults to true. B2B tax invoices (including Sola's own subscription invoices) should show the value excluding VAT, the VAT rate and the VAT amount per Mushak-6.3, so books' manual documents keep vat_inclusive_prices=false. No statutory rule requiring inclusive display was located in this research.",
+      "default_inclusive_confidence": "low",
+      "rounding": {
+        "mode": "half_up",
+        "unit": "poisha",
+        "level": "per_line",
+        "note": "No statutory per-line VAT rounding rule was found in the Act. Proposal: compute VAT per invoice line in poisha, rounding half up (half away from zero for negatives), which matches books (D-035). sales/pricing.go currently rounds half to even; see the companion doc, section 7.",
+        "source_url": null,
+        "verified_at": null,
+        "confidence": "low"
+      },
+      "return": {
+        "form": "Mushak-9.1 (turnover-tax payers: Mushak-9.2)",
+        "periodicity": "monthly",
+        "due": "within 15 days after the end of each tax period (20 days for government bodies, banks, insurers and zero-return filers)",
+        "note": "The Finance Act 2026 moved returns to quarterly from 1 July 2026; the VAT and SD (Amendment) Ordinance 2026, gazetted 14 Oct 2026, restored monthly returns. All returns are filed online through eVAT.",
+        "source_url": "https://www.thedailystar.net/business/economy/news/govt-restores-monthly-vat-returns-4299721",
+        "verified_at": "2026-12-02",
+        "confidence": "medium"
+      },
+      "rates": [
+        {
+          "code": "VAT15",
+          "name": "VAT 15% (standard)",
+          "name_local": "ভ্যাট ১৫% (আদর্শ হার)",
+          "rate_bps": 1500,
+          "scope": "sales",
+          "applies_to": ["standard-rated goods and services", "any supply without a truncated rate in the Third Schedule", "a registered person may elect 15% instead of a truncated rate (s.15(3) second proviso)"],
+          "account_code": "2210",
+          "input_credit": "supplier may claim input tax credit (s.46)",
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "VAT & SD Act 2012 s.15(3)",
+          "verified_at": "2026-12-02",
+          "confidence": "high"
+        },
+        {
+          "code": "VAT7_5",
+          "name": "VAT 7.5% (trading stage, goods)",
+          "name_local": "ভ্যাট ৭.৫% (ব্যবসায়ী পর্যায়)",
+          "rate_bps": 750,
+          "scope": "sales",
+          "applies_to": ["local supply of goods at the trading stage by a trader (resale without change in shape, nature or quality)", "online retail sales of goods (Finance Act 2026 general order: 7.5% or 15% without Mushak-4.3; medium confidence)"],
+          "account_code": "2210",
+          "input_credit": "truncated rate: the supplier cannot claim input credit on its purchases for these supplies (s.46(1)(l)); it may elect 15% instead",
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "VAT & SD Act 2012 Third Schedule paragraph (3), substituted by VAT & SD (Amendment) Ordinance 2025 (Ordinance No. 01 of 2025); medicines 3% and petroleum 2% at trading stage are separate (not seeded)",
+          "verified_at": "2026-12-02",
+          "confidence": "high"
+        },
+        {
+          "code": "VAT5",
+          "name": "VAT 5% (truncated)",
+          "name_local": "ভ্যাট ৫% (হ্রাসকৃত)",
+          "rate_bps": 500,
+          "scope": "sales",
+          "applies_to": ["Information Technology Enabled Services, service code S099.10", "Internet agency S012.14", "online advertisement S007.20 (Finance Act 2026; medium confidence)", "other Third Schedule Table-1 entries"],
+          "account_code": "2210",
+          "input_credit": "truncated rate: the supplier cannot claim input credit (s.46(1)(l)); it may elect 15% instead",
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "VAT & SD Act 2012 Third Schedule Table-1 Part-B (S099.10 ITES 5%, S012.14 Internet Agency 5%)",
+          "verified_at": "2026-12-02",
+          "confidence": "high"
+        },
+        {
+          "code": "VAT0",
+          "name": "Zero-rated (export) 0%",
+          "name_local": "শূন্য হার (রপ্তানি)",
+          "rate_bps": 0,
+          "scope": "sales",
+          "applies_to": ["export of goods (s.23)", "export of services; services to a non-resident outside Bangladesh not related to land or goods in Bangladesh (s.24(5), (6))"],
+          "account_code": null,
+          "input_credit": "supplier keeps input credit (zero-rated, not exempt)",
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "VAT & SD Act 2012 ss.21, 23, 24",
+          "verified_at": "2026-12-02",
+          "confidence": "high"
+        },
+        {
+          "code": "VATEX",
+          "name": "VAT exempt",
+          "name_local": "ভ্যাট অব্যাহতিপ্রাপ্ত",
+          "rate_bps": 0,
+          "scope": "sales",
+          "applies_to": ["First Schedule exempt goods and services (s.26)", "SRO exemptions, including supplies by registered startups until 30 June 2035 (SRO 147/2026; medium confidence) and content creators / freelancers until 30 June 2029 (medium confidence)"],
+          "account_code": null,
+          "input_credit": "no input credit on inputs used for exempt supplies (s.46(1)(i))",
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "VAT & SD Act 2012 s.26 and First Schedule",
+          "verified_at": "2026-12-02",
+          "confidence": "high"
+        },
+        {
+          "code": "VAT15P",
+          "name": "Input VAT 15%",
+          "name_local": "উপকরণ ভ্যাট ১৫%",
+          "rate_bps": 1500,
+          "scope": "purchase",
+          "applies_to": ["purchases at 15% with a Mushak-6.3 showing the name, address and BIN of both buyer and seller (s.46(1)(f))"],
+          "account_code": "1170",
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "VAT & SD Act 2012 s.46",
+          "verified_at": "2026-12-02",
+          "confidence": "high"
+        },
+        {
+          "code": "VAT7_5P",
+          "name": "Input VAT 7.5%",
+          "name_local": "উপকরণ ভ্যাট ৭.৫%",
+          "rate_bps": 750,
+          "scope": "purchase",
+          "applies_to": ["purchases from traders at the 7.5% trading-stage rate"],
+          "account_code": "1170",
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "Third Schedule paragraph (3); whether the buyer may credit VAT charged at a truncated rate is not settled in this research",
+          "verified_at": null,
+          "confidence": "low"
+        },
+        {
+          "code": "VAT5P",
+          "name": "Input VAT 5%",
+          "name_local": "উপকরণ ভ্যাট ৫%",
+          "rate_bps": 500,
+          "scope": "purchase",
+          "applies_to": ["purchases charged at a 5% truncated rate"],
+          "account_code": "1170",
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "whether the buyer may credit VAT charged at a truncated rate is not settled in this research",
+          "verified_at": null,
+          "confidence": "low"
+        },
+        {
+          "code": "VATEXP",
+          "name": "Exempt purchase",
+          "name_local": "অব্যাহতিপ্রাপ্ত ক্রয়",
+          "rate_bps": 0,
+          "scope": "purchase",
+          "applies_to": ["purchases of exempt goods or services", "purchases from unregistered or below-threshold suppliers"],
+          "account_code": null,
+          "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+          "source_ref": "VAT & SD Act 2012 s.26",
+          "verified_at": "2026-12-02",
+          "confidence": "high"
+        }
+      ],
+      "invoice": {
+        "title": "Tax Invoice",
+        "title_local": "কর চালানপত্র",
+        "form": "Mushak-6.3",
+        "issued_by": "every registered or enlisted person, on or before the date tax becomes payable (s.51); turnover-tax payers use the turnover tax invoice (Mushak-6.9, medium confidence)",
+        "required_fields": [
+          "form reference 'Mushak-6.3'",
+          "invoice serial number",
+          "date and time of issue",
+          "supplier name",
+          "supplier address",
+          "supplier BIN",
+          "buyer name and address (required on the invoice where the value of the supply exceeds Tk 25,000)",
+          "buyer BIN (required on the invoice where the value of the supply exceeds Tk 25,000; and always required for the buyer to claim input credit, s.46(1)(f))",
+          "description of goods or services",
+          "quantity",
+          "value of supply excluding VAT (per line)",
+          "VAT rate applicable (per line)",
+          "VAT amount payable (per line)",
+          "supplementary duty, if any (not applicable to Sola subscriptions)",
+          "total: value plus VAT",
+          "authorised signature, or electronic issue (Finance Act 2026 permits electronic Mushak-6.3)"
+        ],
+        "buyer_details_threshold_minor": 2500000,
+        "numbering": "serially numbered per fiscal year (1 July to 30 June), unbroken; preserve for at least 5 years",
+        "electronic": "Finance Act 2026 (VSA s.107, Rule 40): electronic Mushak-6.3 and electronic record preservation permitted; MFS notifications or statements recognised as Mushak-6.3 (medium confidence; scope unclear)",
+        "large_transactions_statement": "Mushak-6.10: purchases and sales above Tk 2 lakh are listed with the return (medium confidence)",
+        "source_url": "https://www.icab.org.bd/icabadmin/uploads/ckeditor/36051.%20b)%20%20CA%20PL-%20Tax%20Palnning%20&%20Compliance%20Manual%20(Indirect%20Tax-VAT%20Portion).pdf",
+        "source_ref": "VAT & SD Act 2012 s.51; VAT & SD Rules 2016 Rule 40 as summarised in the ICAB study manual (covers Finance Act 2023); Rule 40 primary text not obtained",
+        "verified_at": "2026-12-02",
+        "confidence": "medium"
+      },
+      "credit_note": {
+        "form": "Mushak-6.7 (credit note) / Mushak-6.8 (debit note)",
+        "required_fields": [
+          "serial number of the credit or debit note",
+          "date and time of issue",
+          "supplier name, address and BIN",
+          "serial number, date and time of the original tax invoice",
+          "nature of the adjustment",
+          "effect on the amount of VAT",
+          "recipient name, address and BIN (where applicable) if the VAT effect exceeds Tk 5,000; without these a credit note cannot support a decreasing adjustment",
+          "any other information needed to identify the adjustment amount"
+        ],
+        "recipient_details_threshold_minor": 500000,
+        "source_url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf",
+        "source_ref": "VAT & SD Act 2012 s.52",
+        "verified_at": "2026-12-02",
+        "confidence": "high"
+      },
+      "withholding": {
+        "name": "VAT deduction at source (VDS)",
+        "certificate_form": "Mushak-6.6",
+        "withholding_entities": [
+          "government entity",
+          "NGO approved by the NGO Affairs Bureau or the Department of Social Services",
+          "bank, insurance company or similar financial institution",
+          "educational institution of secondary level or higher",
+          "any limited company",
+          "any person or institution with annual turnover of Tk 10 crore or more"
+        ],
+        "withholding_entity_turnover_minor": 10000000000,
+        "rule": "A withholding entity withholds the determined VAT from the consideration for a supply that is not exempt or zero-rated (s.49). Under the VDS Guidelines (2021, replaced by Guidelines 2025, SRO 182/AIN/2025/310-Mushak of 27 May 2025) withholding is mandatory for listed service codes regardless of the rate charged, including S099.10 ITES (VDS 5%) and S099.20 other miscellaneous services (VDS 15%). Services not on the list are not subject to VDS.",
+        "supplier_effect": "The supplier receives the price net of the withheld VAT, gets a Mushak-6.6 certificate (within 3 working days of the withholder's return under the 2025 Guidelines) and makes a decreasing adjustment within the payment period or the next 6 tax periods (s.50).",
+        "exemptions": [
+          "supplies by registered startups (SRO 147/2026; customers must not deduct VDS; medium confidence)",
+          "invoices issued from PKI or POS machines showing the purchaser's name and BIN (Guidelines 2025)",
+          "exempt and zero-rated supplies"
+        ],
+        "source_url": "https://www.icab.org.bd/icabadmin/uploads/ckeditor/5679Changes_in_VDS_2025-26.pdf",
+        "source_ref": "VAT & SD Act 2012 s.2(21), ss.49, 50, 53; VDS Guidelines 2025; mandatory list as in ICAB manual (2021 list) and the 2025 changes deck",
+        "verified_at": "2026-12-02",
+        "confidence": "medium"
+      },
+      "platform_billing_rules": [
+        {
+          "issuer_country": "BD",
+          "issuer_account": "bKash merchant account (held by patiHash)",
+          "customer_country": "BD",
+          "rate_code": "VAT15",
+          "alternative_rate_codes": ["VAT5", "VATEX"],
+          "decision_required": true,
+          "note": "Sola subscription supplied by a Bangladesh company to Bangladesh merchants is a local taxable supply of a service. Default VAT15 because a registered person may always pay 15% instead of a truncated rate (s.15(3) second proviso), so it cannot under-collect. VAT5 applies only if an adviser confirms the subscription falls under ITES S099.10. VATEX applies only while patiHash holds startup registration under SRO 147/2026 (to 30 June 2035, records kept in ERP / NBR-approved VAT software). Customers that are withholding entities (any limited company; turnover Tk 10 crore or more) will usually deduct the VAT at source (VDS) and pay the net price; billing must accept a Mushak-6.6 certificate as settlement of the VAT part. Capture the merchant's BIN for every B2B invoice."
+        },
+        {
+          "issuer_country": "BD",
+          "issuer_account": "bKash merchant account (held by patiHash)",
+          "customer_country": "ANY_OTHER",
+          "rate_code": "NOT_APPLICABLE",
+          "note": "Country lock: the BD pack bills only Bangladesh workspaces through bKash. Workspaces in other countries are billed by the Stripe account (AU rules). If this path were ever opened, export of services is zero-rated (VAT0) under s.24(5)/(6), subject to conditions an adviser must confirm."
+        }
+      ],
+      "merchant_defaults": {
+        "default_sales_code_by_status": {
+          "below_enlistment": null,
+          "enlisted_turnover_tax": null,
+          "registered_vat": "VAT15",
+          "registered_startup_exempt": "VATEX"
+        },
+        "codes_to_seed": ["VAT15", "VAT7_5", "VAT5", "VAT0", "VATEX", "VAT15P", "VAT7_5P", "VAT5P", "VATEXP"],
+        "delivery_charge_note": "Delivery charges billed by the merchant are part of the consideration; the VAT treatment of a separately charged delivery fee is not settled in this research (books delivery_tax_bps defaults to 0).",
+        "threshold_monitor": "books should warn when a merchant's trailing 12-month turnover crosses Tk 30 lakh (enlist within 30 days) and Tk 50 lakh (register).",
+        "mushak_return_mapping_note": "The existing books mapping of codes to Mushak-9.1 notes is illustrative and must be confirmed against the current Mushak-9.1 form."
+      },
+      "notes": [
+        "Imported services: from 1 July 2026 all imported services (except First Schedule exemptions) are taxable at 15%, with the remitting bank deducting VAT; relevant to Bangladesh merchants paying foreign SaaS, not to Sola's BD billing (patiHash is local). Medium confidence.",
+        "Income tax (not VAT, for awareness): Finance Act 2026 treats a non-resident with 100,000 or more digital customers in Bangladesh as having a permanent establishment. Lumetrix does not bill Bangladesh workspaces under the country lock. Medium confidence.",
+        "Online marketplaces pay 15% VAT on their commission or fee only (Finance Act 2026 general order). Sola is not a marketplace; merchants are merchant of record (ADR-0021). Medium confidence."
+      ]
+    },
+    {
+      "country": "AU",
+      "regime_code": "AU_GST",
+      "status": "proposed",
+      "tax_name": "GST",
+      "tax_name_local": "Goods and Services Tax",
+      "law": "A New Tax System (Goods and Services Tax) Act 1999 (Cth); ATO rulings GSTR 2025/1 (replaces GSTR 2005/6)",
+      "tax_authority": "Australian Taxation Office (ATO)",
+      "currency": "AUD",
+      "minor_unit": "cent",
+      "fiscal_year_start_month": 7,
+      "registration_id_label": "ABN",
+      "registration_id_label_local": "Australian Business Number",
+      "registration_id_format": {
+        "rule": "11 digits (spaces allowed in display, e.g. 51 824 753 556); ABN has a public checksum; GST registration status is separate from holding an ABN",
+        "confidence": "medium",
+        "note": "Checksum algorithm not re-verified in this research."
+      },
+      "registration": {
+        "window": "current GST turnover (this month plus previous 11) or projected GST turnover (this month plus next 11)",
+        "registration_threshold_minor": 7500000,
+        "registration_threshold_display": "A$75,000",
+        "non_profit_threshold_minor": 15000000,
+        "non_profit_threshold_display": "A$150,000",
+        "register_within_days": 21,
+        "statuses": [
+          {"code": "not_registered", "meaning": "below threshold and not voluntarily registered: no GST on sales, cannot issue tax invoices, no GST credits"},
+          {"code": "registered_gst", "meaning": "registered: charge GST on taxable sales, issue tax invoices, claim GST credits, lodge BAS"}
+        ],
+        "source_url": "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/registering-for-gst",
+        "verified_at": "2026-12-02",
+        "confidence": "medium",
+        "note": "ATO pages returned HTTP 403 to the research fetcher; values were taken from ATO page extracts in search results. Non-profit threshold from the researcher's knowledge (not re-verified)."
+      },
+      "default_inclusive": true,
+      "default_inclusive_note": "Prices shown to consumers must be a single total price including GST (Australian Consumer Law s.48, single price rule; ACCC). Prices shown only to businesses need not include GST. Sola's own subscription prices to AU businesses may be shown ex-GST with GST added on the tax invoice.",
+      "default_inclusive_confidence": "medium",
+      "rounding": {
+        "mode": "half_up",
+        "unit": "cent",
+        "level": "per_invoice_per_rate",
+        "note": "ATO: one taxable sale on an invoice: round GST to the nearest cent, 0.5 cent up. Several taxable sales: either the total invoice rule (add unrounded GST per taxable sale, then round the total to the nearest cent, 0.5 up) or the taxable supply rule (round each sale's GST). books' tax_rounding=global plus half-away-from-zero matches the total invoice rule.",
+        "source_url": "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices",
+        "verified_at": "2026-12-02",
+        "confidence": "medium"
+      },
+      "return": {
+        "form": "Business Activity Statement (BAS)",
+        "periodicity": "monthly, quarterly or annually depending on GST turnover and election",
+        "note": "Not researched in depth. BAS labels in rate entries are the researcher's knowledge; confirm with an adviser.",
+        "source_url": null,
+        "verified_at": null,
+        "confidence": "low"
+      },
+      "rates": [
+        {
+          "code": "GST10",
+          "name": "GST 10%",
+          "name_local": "GST 10%",
+          "rate_bps": 1000,
+          "scope": "sales",
+          "applies_to": ["taxable supplies connected with Australia", "Lumetrix subscriptions to Australian businesses"],
+          "account_code": "2210",
+          "bas_labels": ["G1", "1A"],
+          "source_url": "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices",
+          "verified_at": "2026-12-02",
+          "confidence": "high"
+        },
+        {
+          "code": "GST_FREE",
+          "name": "GST-free",
+          "name_local": "GST-free",
+          "rate_bps": 0,
+          "scope": "sales",
+          "applies_to": ["GST-free domestic supplies (for example most basic food, some health and education)"],
+          "account_code": null,
+          "bas_labels": ["G1", "G3"],
+          "source_url": null,
+          "verified_at": null,
+          "confidence": "medium"
+        },
+        {
+          "code": "GST_EXPORT",
+          "name": "GST-free export",
+          "name_local": "GST-free export",
+          "rate_bps": 0,
+          "scope": "sales",
+          "applies_to": ["exports of goods (s.38-185)", "supplies of services and other intangibles to a non-resident not in Australia when the thing is done (s.38-190 item 2), subject to s.38-190(3) and (3A)"],
+          "account_code": null,
+          "bas_labels": ["G1", "G2"],
+          "source_url": "https://www.ato.gov.au/law/view/document?DocID=GST%2FGSTR20251%2FNAT%2FATO%2F00001&PiT=99991231235958",
+          "verified_at": "2026-12-02",
+          "confidence": "medium"
+        },
+        {
+          "code": "INPUT_TAXED",
+          "name": "Input taxed",
+          "name_local": "Input taxed",
+          "rate_bps": 0,
+          "scope": "sales",
+          "applies_to": ["financial supplies", "residential rent"],
+          "account_code": null,
+          "bas_labels": ["G1", "G4"],
+          "source_url": null,
+          "verified_at": null,
+          "confidence": "medium"
+        },
+        {
+          "code": "GST10P",
+          "name": "GST on purchases 10%",
+          "name_local": "GST on purchases 10%",
+          "rate_bps": 1000,
+          "scope": "purchase",
+          "applies_to": ["creditable acquisitions (non-capital); a tax invoice is needed to claim a credit when the purchase exceeds A$82.50 including GST"],
+          "account_code": "1170",
+          "bas_labels": ["G11", "1B"],
+          "source_url": "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices",
+          "verified_at": "2026-12-02",
+          "confidence": "medium"
+        },
+        {
+          "code": "GST10_CAP",
+          "name": "GST on capital purchases 10%",
+          "name_local": "GST on capital purchases 10%",
+          "rate_bps": 1000,
+          "scope": "purchase",
+          "applies_to": ["capital acquisitions"],
+          "account_code": "1170",
+          "bas_labels": ["G10", "1B"],
+          "source_url": null,
+          "verified_at": null,
+          "confidence": "low"
+        },
+        {
+          "code": "GST_FREE_P",
+          "name": "GST-free purchase",
+          "name_local": "GST-free purchase",
+          "rate_bps": 0,
+          "scope": "purchase",
+          "applies_to": ["GST-free acquisitions", "purchases from suppliers not registered for GST"],
+          "account_code": null,
+          "bas_labels": ["G11"],
+          "source_url": null,
+          "verified_at": null,
+          "confidence": "low"
+        },
+        {
+          "code": "INPUT_TAXED_P",
+          "name": "Purchase for input-taxed sales",
+          "name_local": "Purchase for input-taxed sales",
+          "rate_bps": 1000,
+          "scope": "purchase",
+          "applies_to": ["acquisitions used to make input-taxed supplies: GST paid but no credit"],
+          "account_code": null,
+          "bas_labels": ["G11", "G13"],
+          "source_url": null,
+          "verified_at": null,
+          "confidence": "low",
+          "note": "Needs books support for 'GST paid, not creditable' (expense the GST). Leave unseeded until books supports it."
+        }
+      ],
+      "invoice": {
+        "title": "Tax invoice",
+        "title_local": "Tax invoice",
+        "form": null,
+        "issued_by": "a GST-registered seller; must be provided within 28 days of a request for taxable sales above A$82.50 (GST inclusive) (medium confidence)",
+        "required_fields": [
+          "words showing the document is intended to be a tax invoice (use 'Tax invoice')",
+          "seller identity (name)",
+          "seller ABN",
+          "date of issue",
+          "brief description of each item sold, including quantity (if applicable) and price",
+          "GST amount payable (or, where every item is taxable, a statement that the total price includes GST)",
+          "extent to which each sale on the invoice is a taxable sale",
+          "buyer identity or buyer ABN, where the total price is A$1,000 or more"
+        ],
+        "buyer_details_threshold_minor": 100000,
+        "numbering": "no statutory numbering format; use a unique sequential number so adjustment notes can reference it (Sola billing's gapless SOLA-INT sequence satisfies this)",
+        "adjustment_notes": "A decreasing or increasing adjustment (refund, credit, price change) needs an adjustment note with similar identifying details referencing the original invoice. Not researched in depth; low confidence.",
+        "source_url": "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices",
+        "verified_at": "2026-12-02",
+        "confidence": "medium"
+      },
+      "platform_billing_rules": [
+        {
+          "issuer_country": "AU",
+          "issuer_account": "Stripe account (held by Lumetrix)",
+          "customer_country": "AU",
+          "rate_code": "GST10",
+          "decision_required": false,
+          "note": "Subscription supplied by an Australian company to an Australian business: taxable supply, GST 10%, tax invoice showing Lumetrix's ABN; buyer ABN or identity on invoices of A$1,000 or more. Applies only while Lumetrix is registered for GST (required at A$75,000 GST turnover)."
+        },
+        {
+          "issuer_country": "AU",
+          "issuer_account": "Stripe account (held by Lumetrix)",
+          "customer_country": "ANY_OTHER",
+          "rate_code": "GST_EXPORT",
+          "decision_required": true,
+          "note": "Subscription to a non-resident business that is not in Australia when the service is supplied: GST-free under s.38-190(1) item 2 (not work on goods in Australia, not connected with Australian real property). Not GST-free under s.38-190(3) if the supply is provided, or the agreement requires it to be provided, to another entity in Australia (for example the customer's Australian branch or staff), unless a s.38-190(3A) carve-out applies (that entity is GST-registered, or is an employee or officer as described). A non-resident with a branch or fixed place of business in Australia may itself be 'in Australia'. Billing must record the customer's country, business status and tax ID as documentary evidence. Customer-side VAT or GST in the customer's country (usually reverse charge for business customers) is the customer's obligation but is NOT computed by Sola; see unconfigured_default."
+        },
+        {
+          "issuer_country": "AU",
+          "issuer_account": "Stripe account (held by Lumetrix)",
+          "customer_country": "BD",
+          "rate_code": "NOT_APPLICABLE",
+          "note": "Country lock: Bangladesh workspaces are billed only by the bKash account (patiHash, BD VAT). A BD workspace must never be billed through Stripe."
+        }
+      ],
+      "reverse_charge_notes": [
+        "Australian GST-registered businesses that buy services or other intangibles from offshore suppliers, for a purpose that is not fully creditable, account for GST themselves under the Division 84 reverse charge (s.84-5). Not relevant to Sola's AU billing (Lumetrix is Australian) but relevant to AU merchants' purchases in books.",
+        "Overseas business customers of Lumetrix generally self-assess local VAT or GST under their own country's reverse charge (for example EU, UK, India for business recipients). Some jurisdictions put duties on the foreign supplier (for example a reverse-charge notice on the invoice, or registration where the customer is a consumer). Not researched per country; see the companion doc, section 5."
+      ],
+      "merchant_defaults": {
+        "default_sales_code_by_status": {
+          "not_registered": null,
+          "registered_gst": "GST10"
+        },
+        "codes_to_seed": ["GST10", "GST_FREE", "GST_EXPORT", "INPUT_TAXED", "GST10P", "GST10_CAP", "GST_FREE_P"],
+        "delivery_charge_note": "Delivery charged with a taxable sale is generally part of the taxable supply (GST 10%); not verified in this research.",
+        "threshold_monitor": "books should warn when a not-registered AU merchant's current or projected 12-month GST turnover reaches A$75,000 (register within 21 days)."
+      },
+      "notes": [
+        "From 1 July 2015 the GST law uses 'indirect tax zone' in place of 'Australia' for these tests; this file says 'Australia' for readability.",
+        "GSTR 2025/1 replaced GSTR 2005/6 (withdrawn) on the scope of s.38-190(3); it is broadly consistent with the old ruling (Knowledge Shop, July 2025).",
+        "account_code values reuse the books chart template codes (2210 tax output payable, 1170 tax input). The current template names them 'VAT ... (Mushak)'; an AU chart template should name them 'GST collected' and 'GST paid'.",
+        "INPUT_TAXED_P has a non-zero rate but no credit account on purpose: books cannot yet expense non-creditable GST, so it is not in codes_to_seed."
+      ]
+    }
+  ],
+  "unconfigured_default": {
+    "regime_code": "UNCONFIGURED",
+    "applies_when": "the workspace's country has no regime in this file (or the operator has not activated one)",
+    "tax_name": null,
+    "registration_id_label": "Tax ID",
+    "rates": [],
+    "behaviour": {
+      "tax_applied": false,
+      "effective_rate_bps": 0,
+      "merchant_may_create_tax_codes": false,
+      "invoice_title": "Invoice",
+      "invoice_footer": "No tax has been calculated on this document. Tax rules for {country} are not configured in Sola.",
+      "console_warning": "Tax is not configured for {country_name}. Sola is not calculating VAT, GST or sales tax on your sales or invoices. Check your obligations with a local tax adviser. Sola support has been notified.",
+      "ops_alert": "A workspace in a country without a configured tax regime is active (country, workspace, first-seen time); an operator must configure the regime or confirm 'no tax' for that country.",
+      "operator_must_configure": true,
+      "never": [
+        "never fall back to another country's regime (not BD, not AU)",
+        "never use the billing currency or rail to infer a regime",
+        "never print 'Tax invoice' or a tax registration label for that country"
+      ]
+    },
+    "platform_billing": "Workspaces outside BD are billed through the Stripe account held by Lumetrix (AU). Lumetrix's side follows the AU platform rules (usually GST_EXPORT). The customer country's VAT or GST is not computed: capture the customer's business status and tax ID at sign-up, show a reverse-charge style note only once an adviser approves the wording per country, and block or review consumer (non-business) sign-ups until the per-country exposure is assessed.",
+    "confidence": "medium",
+    "note": "This is a product-safety default, not a legal conclusion that no tax is due."
+  },
+  "not_configured_markets": [
+    {
+      "country": "IN",
+      "tax_name": "GST",
+      "registration_id_label": "GSTIN",
+      "headline_rates": [
+        {"name": "standard", "rate_bps": 1800},
+        {"name": "merit", "rate_bps": 500},
+        {"name": "demerit", "rate_bps": 4000}
+      ],
+      "notes": "Two-rate structure effective 22 Sep 2025; SaaS and OIDAR services stay at 18%. Foreign OIDAR suppliers to consumers must register; business recipients self-assess under reverse charge.",
+      "source_url": "https://kpmg.com/us/en/taxnewsflash/news/2025/09/india-recommendations-gst-council-meeting.html",
+      "verified_at": "2026-12-02",
+      "confidence": "medium",
+      "status": "not_configured"
+    },
+    {
+      "country": "PK",
+      "tax_name": "Sales tax (federal on goods; provincial on services)",
+      "registration_id_label": "NTN / STRN",
+      "headline_rates": [
+        {"name": "federal sales tax on goods", "rate_bps": 1800},
+        {"name": "provincial sales tax on services (Sindh, Balochistan, ICT)", "rate_bps": 1500},
+        {"name": "provincial sales tax on services (Punjab)", "rate_bps": 1600}
+      ],
+      "notes": "Services are taxed by each province or territory (SRB, PRA, KPRA, BRA, ICT); reduced rates for IT and IT-enabled services vary by province. A per-province regime would be needed.",
+      "source_url": "https://assets.kpmg.com/content/dam/kpmgsites/pk/pdf/2026/07/A-Brief-of-Provincial-Tax-Laws-2026.pdf.coredownload.inline.pdf",
+      "verified_at": null,
+      "confidence": "low",
+      "status": "not_configured"
+    },
+    {
+      "country": "AE",
+      "tax_name": "VAT",
+      "registration_id_label": "TRN",
+      "headline_rates": [{"name": "standard", "rate_bps": 500}],
+      "notes": "Headline rate only.",
+      "source_url": "https://taxsummaries.pwc.com/quick-charts/value-added-tax-vat-rates",
+      "verified_at": "2026-12-02",
+      "confidence": "medium",
+      "status": "not_configured"
+    },
+    {
+      "country": "GB",
+      "tax_name": "VAT",
+      "registration_id_label": "VAT registration number",
+      "headline_rates": [
+        {"name": "standard", "rate_bps": 2000},
+        {"name": "reduced", "rate_bps": 500},
+        {"name": "zero", "rate_bps": 0}
+      ],
+      "notes": "Registration threshold £90,000 taxable turnover (unchanged for 2026/27). Business customers account for VAT on services bought from abroad under the reverse charge; non-UK suppliers of digital services to consumers must register with no threshold (not re-verified).",
+      "source_url": "https://www.gov.uk/how-vat-works/vat-thresholds",
+      "verified_at": "2026-12-02",
+      "confidence": "medium",
+      "status": "not_configured"
+    },
+    {
+      "country": "US",
+      "tax_name": "Sales and use tax (state and local)",
+      "registration_id_label": "State sales tax permit",
+      "headline_rates": [],
+      "notes": "No federal VAT. Sales tax is set by states and localities; whether SaaS is taxable, and the economic-nexus thresholds, vary by state. Needs a per-state engine or a tax provider. Headline rate not meaningful.",
+      "source_url": null,
+      "verified_at": null,
+      "confidence": "low",
+      "status": "not_configured"
+    },
+    {
+      "country": "NZ",
+      "tax_name": "GST",
+      "registration_id_label": "GST number / IRD number",
+      "headline_rates": [{"name": "standard", "rate_bps": 1500}],
+      "notes": "Headline rate only.",
+      "source_url": "https://taxsummaries.pwc.com/quick-charts/value-added-tax-vat-rates",
+      "verified_at": null,
+      "confidence": "medium",
+      "status": "not_configured"
+    },
+    {
+      "country": "SG",
+      "tax_name": "GST",
+      "registration_id_label": "GST registration number",
+      "headline_rates": [{"name": "standard", "rate_bps": 900}],
+      "notes": "Headline rate only.",
+      "source_url": "https://taxsummaries.pwc.com/quick-charts/value-added-tax-vat-rates",
+      "verified_at": "2026-12-02",
+      "confidence": "medium",
+      "status": "not_configured"
+    },
+    {
+      "country": "MY",
+      "tax_name": "SST (sales tax and service tax)",
+      "registration_id_label": "SST registration number",
+      "headline_rates": [
+        {"name": "service tax (including digital services)", "rate_bps": 800},
+        {"name": "sales tax (standard)", "rate_bps": 1000}
+      ],
+      "notes": "Not a VAT; service tax applies to listed taxable services.",
+      "source_url": "https://taxsummaries.pwc.com/quick-charts/value-added-tax-vat-rates",
+      "verified_at": "2026-12-02",
+      "confidence": "medium",
+      "status": "not_configured"
+    },
+    {
+      "country": "TH",
+      "tax_name": "VAT",
+      "registration_id_label": "Tax ID",
+      "headline_rates": [{"name": "standard (reduced from statutory 10%)", "rate_bps": 700}],
+      "notes": "The 7% rate is a time-limited reduction extended to 30 Sep 2026 per the source; status after that date not verified.",
+      "source_url": "https://taxsummaries.pwc.com/thailand/corporate/other-taxes",
+      "verified_at": "2026-12-02",
+      "confidence": "low",
+      "status": "not_configured"
+    },
+    {
+      "country": "CA",
+      "tax_name": "GST / HST (plus provincial PST or QST)",
+      "registration_id_label": "Business number (GST/HST)",
+      "headline_rates": [{"name": "federal GST", "rate_bps": 500}],
+      "notes": "HST provinces combine federal and provincial rates; others add PST or QST. Per-province regime needed.",
+      "source_url": null,
+      "verified_at": null,
+      "confidence": "low",
+      "status": "not_configured"
+    },
+    {
+      "country": "JP",
+      "tax_name": "Consumption tax",
+      "registration_id_label": "Qualified invoice issuer number",
+      "headline_rates": [
+        {"name": "standard", "rate_bps": 1000},
+        {"name": "reduced (food, newspapers)", "rate_bps": 800}
+      ],
+      "notes": "Headline rates only.",
+      "source_url": null,
+      "verified_at": null,
+      "confidence": "low",
+      "status": "not_configured"
+    },
+    {
+      "country": "HK",
+      "tax_name": "none",
+      "registration_id_label": "Business registration number",
+      "headline_rates": [],
+      "notes": "Hong Kong has no VAT or GST; an explicit 'no indirect tax' regime could be configured.",
+      "source_url": null,
+      "verified_at": null,
+      "confidence": "medium",
+      "status": "not_configured"
+    },
+    {
+      "country": "EU (DE, FR, NL, ES, IT, IE)",
+      "tax_name": "VAT",
+      "registration_id_label": "VAT identification number",
+      "headline_rates": [
+        {"name": "DE standard", "rate_bps": 1900},
+        {"name": "FR standard", "rate_bps": 2000},
+        {"name": "NL standard", "rate_bps": 2100},
+        {"name": "ES standard", "rate_bps": 2100},
+        {"name": "IT standard", "rate_bps": 2200},
+        {"name": "IE standard", "rate_bps": 2300}
+      ],
+      "notes": "Each member state needs its own regime entry (country lock is per ISO country, not per EU). Business customers self-assess on services from a non-EU supplier (reverse charge); a non-EU supplier of electronic services to consumers registers from the first euro (non-Union OSS). Not re-verified in this research.",
+      "source_url": "https://taxsummaries.pwc.com/quick-charts/value-added-tax-vat-rates",
+      "verified_at": null,
+      "confidence": "low",
+      "status": "not_configured"
+    }
+  ],
+  "sources": [
+    {"id": "BD-ACT", "title": "Value Added Tax and Supplementary Duty Act, 2012, Authentic English Text (S.R.O. 440-Law/2025/326-Mushak), Bangladesh Gazette Extraordinary, 13 Nov 2025", "url": "https://www.dpp.gov.bd/upload_file/gazettes/59282_45242.pdf", "accessed": "2026-12-02", "kind": "primary"},
+    {"id": "BD-NBR-PR", "title": "NBR press release on publication of the Authentic English Text of the VAT Act 2012", "url": "https://nbr.gov.bd/uploads/public-notice/Press_Release_on_Publication_of_Authentic_English_Text_of_Value_Added_Tax_Act,_2012_and_Customs_Act,_2023.pdf", "accessed": "2026-12-02", "kind": "primary (seen in search results only)"},
+    {"id": "BD-FA26-TNP", "title": "Tuhin & Partners, The Finance Act 2026: A Practitioner's Guide (July 2026)", "url": "https://tnp.legal/wp-content/uploads/2026/07/TNP_Finance_Act_2026_Briefing.pdf", "accessed": "2026-12-02", "kind": "secondary (law firm)"},
+    {"id": "BD-FA26-TCC", "title": "The Corporate Consultancy, Changes in Budget 2026-27", "url": "https://www.thecorporateconsultancy.com/uploads/resources/1781334629Changes%20in%20Budget%202026-27.pdf", "accessed": "2026-12-02", "kind": "secondary (consultancy)"},
+    {"id": "BD-DS-MONTHLY", "title": "The Daily Star, Govt restores monthly VAT returns (16 Oct 2026)", "url": "https://www.thedailystar.net/business/economy/news/govt-restores-monthly-vat-returns-4299721", "accessed": "2026-12-02", "kind": "secondary (news)"},
+    {"id": "BD-DS-MFS-BIN", "title": "The Daily Star, Govt to make BIN mandatory for MFS merchants (9 Jun 2026)", "url": "https://www.thedailystar.net/business/economy/news/govt-make-bin-mandatory-mfs-merchants-4193956", "accessed": "2026-12-02", "kind": "secondary (news)"},
+    {"id": "BD-DS-FY27", "title": "The Daily Star, Budget FY27: who stands to win and lose from tax changes (11 Jun 2026)", "url": "https://www.thedailystar.net/business/bangladesh-budget-2026-27/news/budget-fy27-who-stands-win-and-lose-tax-changes-4195716", "accessed": "2026-12-02", "kind": "secondary (news)"},
+    {"id": "BD-ICAB-MANUAL", "title": "ICAB, Tax Planning & Compliance Study Manual, VAT portion (covering Finance Act 2023)", "url": "https://www.icab.org.bd/icabadmin/uploads/ckeditor/36051.%20b)%20%20CA%20PL-%20Tax%20Palnning%20&%20Compliance%20Manual%20(Indirect%20Tax-VAT%20Portion).pdf", "accessed": "2026-12-02", "kind": "secondary (professional body)"},
+    {"id": "BD-VDS-2025", "title": "ACNABIN (via ICAB), Important changes in VAT Deduction & Collection at Source by the Finance Ordinance 2025 (VDS Guidelines 2025, SRO 182/AIN/2025/310-Mushak, 27 May 2025)", "url": "https://www.icab.org.bd/icabadmin/uploads/ckeditor/5679Changes_in_VDS_2025-26.pdf", "accessed": "2026-12-02", "kind": "secondary (chartered accountants)"},
+    {"id": "BD-ITES-LIST", "title": "Global VAT Compliance, Bangladesh VAT on digital services: reduced rate for ITES (27 May 2020)", "url": "https://www.globalvatcompliance.com/globalvatnews/bangladesh-vat-on-digital-services-some-services-attract-reduced-rate/", "accessed": "2026-12-02", "kind": "secondary (older)"},
+    {"id": "AU-TAX-INVOICE", "title": "ATO, Tax invoices", "url": "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices", "accessed": "2026-12-02", "kind": "primary (fetch blocked, HTTP 403; content from search extracts)"},
+    {"id": "AU-REGISTER", "title": "ATO, Registering for GST", "url": "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/registering-for-gst", "accessed": "2026-12-02", "kind": "primary (fetch blocked, HTTP 403; content from search extracts)"},
+    {"id": "AU-S38-190", "title": "A New Tax System (Goods and Services Tax) Act 1999 s.38-190 (AustLII)", "url": "https://classic.austlii.edu.au/au/legis/cth/consol_act/antsasta1999402/s38.190.html", "accessed": "2026-12-02", "kind": "primary (fetch blocked, HTTP 403)"},
+    {"id": "AU-GSTR-2025-1", "title": "ATO, GSTR 2025/1 (supplies to non-residents provided to another entity in Australia)", "url": "https://www.ato.gov.au/law/view/document?DocID=GST%2FGSTR20251%2FNAT%2FATO%2F00001&PiT=99991231235958", "accessed": "2026-12-02", "kind": "primary (seen in search results only)"},
+    {"id": "AU-GSTR-2005-6", "title": "ATO, GSTR 2005/6 (withdrawn) on s.38-190(3) (AustLII)", "url": "https://www.austlii.edu.au/cgi-bin/sinodisp/au/other/rulings/ato/ATOGSTR/2005/GSTR20056.html", "accessed": "2026-12-02", "kind": "primary (historic)"},
+    {"id": "AU-EM-2015", "title": "Treasury, Exposure draft explanatory material, Tax Laws Amendment (GST Treatment of Cross-Border Transactions) Bill 2015 (s.38-190(3A))", "url": "https://treasury.gov.au/sites/default/files/2019-03/C2015-051_Explanatory-Material.pdf", "accessed": "2026-12-02", "kind": "primary (exposure draft; enacted form not re-read)"},
+    {"id": "AU-DIV84", "title": "ATO, GST cross-border transactions between businesses (Division 84 reverse charge)", "url": "https://www.ato.gov.au/businesses-and-organisations/international-tax-for-business/gst-for-non-resident-businesses/gst-cross-border-transactions-between-businesses", "accessed": "2026-12-02", "kind": "primary (search extracts)"},
+    {"id": "AU-ACCC-PRICE", "title": "ACCC, Price displays (single price rule, ACL s.48)", "url": "https://www.accc.gov.au/business/pricing/price-displays", "accessed": "2026-12-02", "kind": "primary (search extracts)"},
+    {"id": "AU-GMTAX", "title": "GM Tax, Do I charge GST to overseas clients? (19 Nov 2025)", "url": "https://gmtax.com.au/do-i-charge-gst-to-overseas-clients/", "accessed": "2026-12-02", "kind": "secondary (tax agent)"},
+    {"id": "AU-KS-2025", "title": "Knowledge Shop, July 2025 round up: GST on cross-border transactions", "url": "https://www.knowledgeshop.com.au/blog/july-2025-round-up-gst-on-cross-border-transactions-cfc-disclosure-risks", "accessed": "2026-12-02", "kind": "secondary"},
+    {"id": "INTL-PWC", "title": "PwC Worldwide Tax Summaries, VAT/GST rates quick chart", "url": "https://taxsummaries.pwc.com/quick-charts/value-added-tax-vat-rates", "accessed": "2026-12-02", "kind": "secondary (search extracts)"},
+    {"id": "IN-KPMG", "title": "KPMG, India: recommendations of the GST Council meeting (Sep 2025)", "url": "https://kpmg.com/us/en/taxnewsflash/news/2025/09/india-recommendations-gst-council-meeting.html", "accessed": "2026-12-02", "kind": "secondary (search extracts)"},
+    {"id": "GB-THRESHOLD", "title": "GOV.UK, VAT thresholds", "url": "https://www.gov.uk/how-vat-works/vat-thresholds", "accessed": "2026-12-02", "kind": "primary (search extracts)"},
+    {"id": "PK-KPMG", "title": "KPMG Pakistan, A Brief of Provincial Tax Laws 2026", "url": "https://assets.kpmg.com/content/dam/kpmgsites/pk/pdf/2026/07/A-Brief-of-Provincial-Tax-Laws-2026.pdf.coredownload.inline.pdf", "accessed": "2026-12-02", "kind": "secondary (seen in search results only)"}
+  ]
+}

@@ -54,6 +54,18 @@ const (
 	seedStatementTag = "Dhaka Bank current a/c"
 )
 
+// seedTaxRegistration declares the demo company VAT-registered (Mushak-6.3 invoices, VAT15 default) with the same
+// fictional BIN identity seeds, once: a status already declared is never overwritten. Bangladeshi demo tenants only.
+func (s *service) seedTaxRegistration(ctx context.Context, tid uuid.UUID, name string) error {
+	return s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE books.companies SET tax_status = 'registered_vat', tax_id = '004587219-0101',
+			legal_name = CASE WHEN legal_name = '' THEN $1 ELSE legal_name END,
+			address = CASE WHEN address = '' THEN 'House 12, Road 5, Dhanmondi, Dhaka 1205' ELSE address END, updated_at = $2
+			WHERE is_default AND country = 'BD' AND tax_status = ''`, truncate(name, 200), s.now())
+		return err
+	})
+}
+
 type seeder struct {
 	s     *service
 	tid   uuid.UUID
@@ -72,6 +84,9 @@ func (s *service) seed(ctx context.Context, tid uuid.UUID) error {
 	}
 	if _, err := s.Provision(ctx, tid, name); err != nil {
 		return fmt.Errorf("books seed: provision: %w", err)
+	}
+	if err := s.seedTaxRegistration(ctx, tid, name); err != nil {
+		return fmt.Errorf("books seed: tax registration: %w", err)
 	}
 	sd := &seeder{s: s, tid: tid, today: s.today()}
 	err := s.tx(ctx, tid, func(ctx context.Context, tx pgx.Tx) error {

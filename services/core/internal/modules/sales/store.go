@@ -319,7 +319,7 @@ func (store) listOrders(ctx context.Context, tx pgx.Tx, f orderFilter) ([]Order,
 
 const lineCols = `l.id, l.order_id, l.position, l.product_id, l.parent_product_id, l.sku, l.name, l.attributes, l.qty::text, l.currency,
 	l.unit_price_minor, l.unit_cost_minor, l.discount_minor, l.order_discount_minor, l.tax_rate_bp, l.tax_minor,
-	l.amount_minor, l.line_total_minor, l.price_rule, l.pre_order, l.tracked, l.warehouse_id, l.note`
+	l.amount_minor, l.line_total_minor, l.price_rule, l.pre_order, l.tracked, l.warehouse_id, l.note, l.tax_code`
 
 func scanLine(row pgx.Row) (Line, uuid.UUID, error) {
 	var l Line
@@ -328,7 +328,7 @@ func scanLine(row pgx.Row) (Line, uuid.UUID, error) {
 	var q string
 	err := row.Scan(&l.ID, &orderID, &l.Position, &l.ProductID, &l.ParentProductID, &l.SKU, &l.Name, &attrs, &q, &l.Currency,
 		&l.UnitPriceMinor, &l.UnitCostMinor, &l.DiscountMinor, &l.OrderDiscountMinor, &l.TaxRateBP, &l.TaxMinor,
-		&l.AmountMinor, &l.LineTotalMinor, &l.PriceRule, &l.PreOrder, &l.Tracked, &l.WarehouseID, &l.Note)
+		&l.AmountMinor, &l.LineTotalMinor, &l.PriceRule, &l.PreOrder, &l.Tracked, &l.WarehouseID, &l.Note, &l.TaxRuleCode)
 	if err != nil {
 		return Line{}, uuid.Nil, err
 	}
@@ -342,7 +342,7 @@ func scanLine(row pgx.Row) (Line, uuid.UUID, error) {
 			return Line{}, uuid.Nil, fmt.Errorf("sales: line attributes: %w", err)
 		}
 	}
-	l.TaxRuleCode = taxCode(l.TaxRateBP)
+	l.TaxRuleCode = lineTaxCode(l) // the regime code stored at pricing; legacy rows derive VAT<n>
 	return l, orderID, nil
 }
 
@@ -382,11 +382,11 @@ func (store) replaceLines(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid
 		}
 		batch.Queue(`INSERT INTO sales.order_lines (id, tenant_id, order_id, position, product_id, parent_product_id, sku, name, attributes, qty,
 			currency, unit_price_minor, unit_cost_minor, discount_minor, order_discount_minor, tax_rate_bp, tax_minor,
-			amount_minor, line_total_minor, price_rule, pre_order, tracked, warehouse_id, note, created_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::numeric,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)`,
+			amount_minor, line_total_minor, price_rule, pre_order, tracked, warehouse_id, note, created_at, tax_code)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::numeric,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)`,
 			l.ID, tenantID, orderID, l.Position, l.ProductID, l.ParentProductID, l.SKU, l.Name, attrs, l.Qty.String(),
 			l.Currency, l.UnitPriceMinor, l.UnitCostMinor, l.DiscountMinor, l.OrderDiscountMinor, l.TaxRateBP, l.TaxMinor,
-			l.AmountMinor, l.LineTotalMinor, l.PriceRule, l.PreOrder, l.Tracked, l.WarehouseID, l.Note, now)
+			l.AmountMinor, l.LineTotalMinor, l.PriceRule, l.PreOrder, l.Tracked, l.WarehouseID, l.Note, now, lineTaxCode(l))
 	}
 	return tx.SendBatch(ctx, batch).Close()
 }

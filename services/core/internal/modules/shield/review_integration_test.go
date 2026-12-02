@@ -394,7 +394,9 @@ func TestReviewRLSCoverageAndIsolation(t *testing.T) {
 		if theirs != 0 {
 			t.Errorf("tenant B sees %d rows of shield.%s", theirs, name)
 		}
-		if mine == 0 && name != "wallet_payments" {
+		// advance_payment_attempts is exercised by TestAdvanceFeeThroughPaymentsIsolationAndMigration (this harness
+		// has no payments module: its advances use the deprecated wallet kind)
+		if mine == 0 && name != "wallet_payments" && name != "advance_payment_attempts" {
 			t.Errorf("flow left shield.%s empty (isolation not exercised)", name)
 		}
 	}

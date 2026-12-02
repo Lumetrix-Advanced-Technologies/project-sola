@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Building2, Gauge, LayoutGrid, ListChecks, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
+import { Activity, BookMarked, Building2, Gauge, Landmark, LayoutGrid, ListChecks, Percent, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
 
 export interface OpsNavItem {
   to: string
@@ -14,6 +14,8 @@ export const OPS_NAV: OpsNavItem[] = [
   { to: '/', label: 'Overview', icon: Gauge, description: 'Platform health at a glance: modules, queues, incidents.' },
   { to: '/modules', label: 'Modules', icon: LayoutGrid, description: 'Every module from its manifest: settings, flags, actions, kill switches and health.', keywords: ['manifest', 'settings', 'flags', 'kill switch'] },
   { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on sola: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'Sola’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv'] },
+  { to: '/tax', label: 'Tax', icon: Percent, description: 'VAT and GST per market, locked to each country: rates with sources, operator overrides and tax collected.', keywords: ['vat', 'gst', 'mushak', 'regime', 'country'] },
   { to: '/jobs', label: 'Jobs', icon: ListChecks, description: 'Background jobs by status, with retry for the failed ones.', keywords: ['queue', 'retry', 'workers'] },
   { to: '/events', label: 'Events & Outbox', icon: Activity, description: 'Recent domain events, outbox lag and failed deliveries you can replay.', keywords: ['outbox', 'nats', 'replay'] },
   { to: '/audit', label: 'Audit', icon: ScrollText, description: 'Who changed what, when, and from where. Read-only.', keywords: ['log', 'history'] },

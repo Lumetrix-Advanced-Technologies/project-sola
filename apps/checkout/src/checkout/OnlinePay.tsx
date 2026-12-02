@@ -34,7 +34,7 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
   const [leaving, setLeaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const method = methodOfProvider(action?.provider ?? payment?.provider, payment?.method)
-  const key = method === 'bkash' || method === 'card' ? method : 'other'
+  const key = method === 'bkash' || method === 'nagad' || method === 'card' ? method : 'other'
   const amountMinor = action?.amount_minor ?? payment?.amount_minor ?? 0
   const cur = action?.currency ?? payment?.currency ?? currency
   const test = isTestMode(payment?.mode)

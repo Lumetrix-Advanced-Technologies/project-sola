@@ -483,7 +483,9 @@ func TestParseJSONLines(t *testing.T) {
 }
 
 func TestParseTaxCodeAndLabels(t *testing.T) {
-	for code, want := range map[string]int{"VAT15": 1500, "vat7.5": 750, "VAT7_5": 750, "VAT0": 0, "VAT": -1, "GST5": -1, "VAT101": -1} {
+	for code, want := range map[string]int{"VAT15": 1500, "vat7.5": 750, "VAT7_5": 750, "VAT0": 0, "VAT": -1, "VAT101": -1,
+		// country-locked tax: regime codes and the sales labels of other regimes (GST, TAX, NO_TAX)
+		"VATEX": 0, "GST10": 1000, "GST_FREE": 0, "GST15": 1500, "TAX5": 500, "NO_TAX": 0, "FOO": -1} {
 		if got := parseTaxCode(code); got != want {
 			t.Errorf("parseTaxCode(%q) = %d, want %d", code, got, want)
 		}

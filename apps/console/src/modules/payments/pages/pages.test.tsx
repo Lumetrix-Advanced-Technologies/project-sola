@@ -42,11 +42,11 @@ const settings = (over: Partial<PaymentSettings> = {}): PaymentSettings => ({
 const OWNER = { roles: ['owner'], permissions: ['*'] }
 const VIEWER = { roles: ['viewer'], permissions: ['*.read'] }
 
-function api(opts: { who: { roles: string[]; permissions: string[] }; pack: 'BD' | 'INTL'; providers: PaymentProvider[]; extra?: Handler[] }) {
+function api(opts: { who: { roles: string[]; permissions: string[] }; pack: 'BD' | 'INTL'; providers: PaymentProvider[]; extra?: Handler[]; settings?: PaymentSettings }) {
   return fakeApi([
     ({ path }) => (path === '/v1/identity/me' ? { body: me({ ...opts.who, pack: opts.pack }) } : undefined),
     ({ path, method }) => (path === '/v1/payments/providers' && method === 'GET' ? { body: { data: opts.providers, simulated: true } } : undefined),
-    ({ path, method }) => (path === '/v1/payments/settings' && method === 'GET' ? { body: settings() } : undefined),
+    ({ path, method }) => (path === '/v1/payments/settings' && method === 'GET' ? { body: opts.settings ?? settings() } : undefined),
     ...(opts.extra ?? []),
   ])
 }
@@ -84,7 +84,38 @@ describe('Providers', () => {
     renderAt(<Providers />, { path: '/payments/providers', client, roles: VIEWER.roles })
     expect(await screen.findByRole('heading', { name: 'bKash' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('switch', { name: /Take bKash payments/ })).toBeDisabled())
-    expect(screen.getByRole('button', { name: 'Add credentials' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Add bKash credentials' })).toBeDisabled()
+  })
+
+  it('Bangladesh: bKash and Nagad are both first-class cards, each with its own credentials and switch', async () => {
+    const user = userEvent.setup()
+    const nagad = { ...bkash, name: 'nagad', default: false, methods: ['nagad'], refund_mode: 'manual' } as unknown as PaymentProvider
+    const { client, calls } = api({
+      who: OWNER,
+      pack: 'BD',
+      providers: [bkash, nagad, stripeOff],
+      settings: settings({
+        providers_enabled: ['bkash', 'nagad' as never],
+        credentials: {
+          bkash: { app_key: '••••••••1234', app_secret: '', username: '', password: '', base_url: '', mode: 'test', complete: false },
+          nagad: { merchant_id: '••••••••6789', merchant_number: '', merchant_private_key: '', pg_public_key: '', base_url: '', mode: 'test', complete: false },
+        },
+      }),
+      extra: [({ path, method }) => (path === '/v1/payments/settings' && method === 'PUT' ? { body: settings() } : undefined)],
+    })
+    renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+    expect(await screen.findByRole('heading', { name: 'Nagad' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'bKash' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: /Take Nagad payments/ })).toBeEnabled()
+    expect(screen.getByText(/Nagad has no refund API/)).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Add Nagad credentials' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Nagad merchant credentials' })
+    expect(within(dialog).getByText('Saved: ••••••••6789')).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText('Merchant number'), ' 01700000000 ')
+    await user.click(within(dialog).getByRole('button', { name: 'Save credentials' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT' && c.path === '/v1/payments/settings')?.body).toEqual({ credentials: { nagad: { merchant_number: '01700000000' } } }),
+    )
   })
 
   it('international: shows only Stripe with the Connect Stripe onboarding and no cash on delivery', async () => {

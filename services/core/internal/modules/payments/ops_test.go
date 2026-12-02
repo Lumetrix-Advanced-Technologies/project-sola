@@ -286,11 +286,12 @@ func TestSeedIsIdempotent(t *testing.T) {
 	if stats.Attempts != 5 || stats.ByProvider[0].Volume.Currency != "BDT" {
 		t.Fatalf("seeded stats %+v", stats)
 	}
-	// historical rows publish nothing; enabling the provider published one connected event
+	// historical rows publish nothing; the seed's sync connected the two Bangladeshi rails (bKash and Nagad, both
+	// enabled by default) once each
 	if n := len(h.events(t, bd, contracts.EventPaymentCaptured)); n != 0 {
 		t.Fatalf("seed published captures: %d", n)
 	}
-	if n := len(h.events(t, bd, contracts.EventProviderConnected)); n != 1 {
+	if n := len(h.events(t, bd, contracts.EventProviderConnected)); n != 2 {
 		t.Fatalf("seed connected events: %d", n)
 	}
 	// a seeded captured attempt can be refunded through the simulator (the token-less session is unknown to the

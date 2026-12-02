@@ -101,7 +101,10 @@ func TestSeedIsIdempotentAndCoherent(t *testing.T) {
 		t.Fatalf("voice_confirming seed: %s calls=%d", vc.Verification.State, len(vc.Calls))
 	}
 	ar := h.view(t, all[6])
-	if ar.Verification.State != shield.StAwaitingPayment || ar.Advances[0].LinkURL == nil || ar.Advances[0].ProviderPaymentID == nil {
+	// an open advance is collected through online payments (ADR-0021 step 4): a link, no wallet payment; the
+	// payments attempt is opened when the shopper picks a provider on the payment page
+	if a := ar.Advances[0]; ar.Verification.State != shield.StAwaitingPayment || a.LinkURL == nil || a.Rail != shield.RailPayments ||
+		a.ProviderPaymentID != nil || a.PaymentAttemptID != nil {
 		t.Fatalf("advance seed: %+v", ar.Advances)
 	}
 	// a voice_confirm score that sales left in advance_required is told as the live escalation

@@ -201,6 +201,9 @@ func newHarness(t *testing.T) *harness {
 	ports.Replace[contracts.Contacts](env.Deps.Ports, h.contacts)
 	// one courier for courier telemetry keeps the arithmetic of the tests readable
 	h.setSettings(t, env.Tenant, map[string]any{"courier_history_providers": []any{"steadfast"}})
+	// This harness has no payments module: its advance fees stand for attempts created before the move to online
+	// payments (ADR-0021 step 4) and finish on the deprecated wallet kind. newPayHarness tests the payments rail.
+	shield.UseLegacyWalletRail(t, env.Tenant)
 	return h
 }
 

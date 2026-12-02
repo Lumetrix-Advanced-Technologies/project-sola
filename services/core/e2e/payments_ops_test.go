@@ -74,6 +74,11 @@ func TestPaymentsOps(t *testing.T) {
 		coid := e.OrderByNumber(t, cod.J.Get("order_number").Str()).J.Get("id").Str()
 
 		restore := e.OpsTenantFlag(t, "payments.provider.bkash.enabled", e.TenantID, false)
+		// flags are cached per process (other processes converge within the TTL): wait for the switch to be seen
+		e.Eventually(t, "bkash to be reported killed", func() (*Res, bool) {
+			provs, pr := e.Providers(t, e.Owner)
+			return pr, provs["bkash"].Get("killed").Bool()
+		})
 		provs, pr := e.Providers(t, e.Owner)
 		Check(t, pr, provs["bkash"].Get("killed").Bool(), "bkash not reported killed")
 		Eq(t, pr, "killed provider reason", provs["bkash"].Get("reason").Str(), "provider_killed")

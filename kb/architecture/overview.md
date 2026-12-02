@@ -536,8 +536,8 @@ refuse with `module_killed`, which the relay and job queue treat as "paused" (re
 ### 6.5 Flow B: a shopper pays the merchant online (pay-first checkout, ADR-0021)
 
 Cash on delivery stays the default in Bangladesh and needs none of this. When a store offers an online method, the checkout page lists the
-choices its **country pack** allows (bKash in Bangladesh, card in every other country) and a payments provider that is enabled and ready.
-Sola is never a party to the money: it goes to the merchant's own bKash merchant account or Stripe connected account.
+choices its **country pack** allows (bKash or Nagad in Bangladesh, card in every other country) and a payments provider that is enabled and ready.
+Sola is never a party to the money: it goes to the merchant's own bKash or Nagad merchant account, or Stripe connected account.
 
 ```mermaid
 sequenceDiagram
@@ -578,7 +578,7 @@ cash on delivery; refunds, chargebacks and payouts reach books as events (§10.7
 ### 6.6 Flow A: a merchant pays Sola (subscriptions, dunning, suspension)
 
 `billing` owns one subscription per workspace. The **rail follows the workspace's country pack**: a Bangladesh workspace is invoiced in BDT and pays each
-invoice by bKash into the team's bKash merchant account (`sola_managed`: Sola runs the reminders); any other workspace subscribes through Stripe Billing on the
+invoice by bKash or Nagad into patiHash's merchant accounts (`sola_managed`: Sola runs the reminders; VAT is on the invoice, [ADR-0022](../adr/0022-tax-per-market-country-locked.md)); any other workspace subscribes through Stripe Billing on the
 team's Stripe account (`provider_managed`: Stripe charges and retries, billing mirrors verified webhooks). Entity names appear only as the legal issuer on the
 invoice. Non-payment ends in the existing `tenant_suspended` path.
 
@@ -738,12 +738,12 @@ architectural mechanism that serves each. Where the two ever disagree, PRD v2 wi
 | Data isolation | zero cross-tenant reads (RLS tests in CI) | ADR-0003 |
 | RPO / RTO | RPO ≤ 5 min (PITR), RTO ≤ 1 h; restore drill monthly | managed Postgres PITR |
 
-## 10. As built — Genesis v0.1 (2026-12-01), updated for v0.2 Payments (2026-12-02)
+## 10. As built — Genesis v0.1 (2026-12-01), updated for v0.2 Payments and v0.3 Tax, revenue & advance fee (2026-12-02)
 
 Everything above is the architecture; this section records what actually exists in the repository today, derived from the
 module manifests (`go run ./cmd/sola modules --json` in `services/core`), the migrations, the integration registries and a
 running stack. Where an earlier section describes something that is not built, this section says so. §10.1 to §10.6 were written for Genesis v0.1 and
-updated on 2026-12-02 for the two modules and the integration kind that ADR-0021 added; §10.7 is the payments-specific as-built view.
+updated on 2026-12-02 for the two modules and the integration kind that ADR-0021 added and for v0.3 (country-locked tax, revenue reporting, shield's advance fee on payments, Nagad); §10.7 is the payments-specific as-built view and §10.8 the tax-and-revenue one.
 
 ### 10.1 What runs where
 
@@ -754,7 +754,7 @@ flowchart LR
         opsui["apps/ops :5174<br/>operations control plane"]
         checkout["apps/checkout :5175<br/>public mobile checkout, 3D / AR / play pages"]
     end
-    core["sola-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>15 modules, 142 tables"]
+    core["sola-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>15 modules, 147 tables"]
     brain["sola-brain :8090<br/>FastAPI, offline-capable NLU, replies,<br/>embeddings, voice scripts"]
     pg[("PostgreSQL 17 + pgvector :55432")]
     nats[["NATS JetStream :54222<br/>monitor :58222"]]
@@ -784,29 +784,29 @@ flowchart LR
 | Module | Product | Tier | Ver | DependsOn | Perms | Settings | Flags | Actions | Publishes | Consumes |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---:|
 | `identity` | platform | platform | 0.1.0 | — | 9 | 3 | 1 | 3 | 6 | 0 |
-| `books` | books | core | 0.2.0 | identity | 7 | 37 | 2 | 5 | 10 | 18 |
+| `books` | books | core | 0.2.0 | identity | 7 | 38 | 2 | 5 | 10 | 18 |
 | `stock` | stock | core | 0.1.0 | identity | 5 | 13 | 3 | 7 | 13 | 6 |
 | `crm` | closer | core | 0.2.0 | identity | 5 | 9 | 2 | 4 | 9 | 8 |
 | `sales` | closer | core | 0.2.0 | stock, books, crm | 4 | 19 | 2 | 3 | 16 | 14 |
 | `checkout` | closer | suite | 0.2.0 | sales | 2 | 19 | 1 | 2 | 6 | 9 |
-| `payments` | platform | core | 0.1.0 | identity | 3 | 8 | 4 | 5 | 11 | 0 |
-| `shield` | shield | suite | 0.2.1 | sales, crm | 6 | 66 | 4 | 9 | 19 | 9 |
+| `payments` | platform | core | 0.1.0 | identity | 3 | 8 | 5 | 5 | 11 | 0 |
+| `shield` | shield | suite | 0.3.0 | sales, crm | 6 | 75 | 4 | 10 | 21 | 14 |
 | `closer` | closer | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 35 | 4 | 5 | 10 | 10 |
 | `live` | live | suite | 0.2.0 | stock, sales, checkout, closer | 2 | 20 | 2 | 3 | 6 | 5 |
 | `pulse` | pulse | suite | 0.2.0 | sales, books | 2 | 22 | 2 | 3 | 4 | 27 |
 | `try` | try | extension | 0.2.0 | stock | 3 | 20 | 2 | 2 | 4 | 4 |
 | `play` | play | extension | 0.2.0 | crm | 2 | 11 | 2 | 3 | 7 | 5 |
-| `ops` | platform | platform | 1.0.0 | identity | 21 | 24 | 3 | 5 | 13 | 0 |
-| `billing` | platform | platform | 0.1.0 | identity | 2 | 18 | 3 | 7 | 10 | 1 |
-| **Total** | | | | | **77** | **324** | **37** | **66** | **144** | **116** |
+| `ops` | platform | platform | 1.0.0 | identity | 22 | 24 | 3 | 5 | 13 | 0 |
+| `billing` | platform | platform | 0.2.0 | identity | 2 | 22 | 5 | 12 | 11 | 1 |
+| **Total** | | | | | **78** | **338** | **40** | **72** | **147** | **121** |
 
-*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 324 tunables,
-37 flags and 66 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
-counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed.*
+*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 338 tunables,
+40 flags and 72 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
+counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116.*
 
 ### 10.3 Ports: provided and consumed
 
-Thirteen business ports live in `internal/contracts` (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021) and two platform ports in `httpx`. A module resolves a port it does not
+Fourteen business ports live in `internal/contracts` (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021 and `TaxRegimes` from ADR-0022) and two platform ports in `httpx`. A module resolves a port it does not
 declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of failing start-up.
 
 | Port | Provided by | Consumed by |
@@ -821,8 +821,9 @@ declare as a dependency lazily (`ports.Get`), so a missing optional provider deg
 | `Vouchers` | play | sales, closer |
 | `Ledger`, `Invoicing` | books | books itself (no cross-module caller yet; other modules use events) |
 | `Workspace` | identity | payments, billing, checkout: the tenant's profile (country, currency, plan, status) and **country pack**, plus its owners, so no module reads `platform.tenants` |
-| `Payments` | payments | checkout (pay-first orders), sales (refunds of paid returns), ops (provider state per tenant); shield later (advance fees) |
-| `Billing` | billing | ops (a tenant's subscription and entitlements, MRR in the overview) |
+| `Payments` | payments | checkout (pay-first orders), sales (refunds of paid returns), ops (provider state per tenant), **shield (advance fees, since 2026-12-02)** |
+| `Billing` | billing | ops (a tenant's subscription and entitlements, MRR in the overview; **revenue and tax reports**, platform-wide, `/ops/v1/billing/revenue` and `/tax-summary`) |
+| `TaxRegimes` | books | sales (the workspace's regime defaults), billing (the effective registry with operator rate overrides), checkout (tax label through sales) — country-locked tax, [ADR-0022](../adr/0022-tax-per-market-country-locked.md) |
 | `httpx.Authenticator` | identity (ops decorates it for maintenance mode) | the HTTP router |
 | `httpx.ModuleChecker` | ops (`Guard`) | the router: maintenance → kill switch → tenant status → module enablement; also `/public` and `/hooks` |
 
@@ -848,9 +849,9 @@ the tenant's credentials and fails with 422 `integration_not_configured` if one 
 No run against a real provider sandbox is recorded in the logbook; treat every live adapter as **unproven until a sandbox
 credential run** (roadmap, Next horizon). Credentials are tenant settings stored in `platform.module_settings`; ops masks them
 (BUG-0201) and `GET /ops/v1/integrations` shows presence only. The `payment` kind ([ADR-0021](../adr/0021-payment-providers.md), accepted
-2026-12-01) is the general payment-provider port for both money flows; the `wallet` kind stays for shield's bKash / Nagad advance fee until
-shield migrates to `payments` (staged plan, step 4). Payment credentials come in two layers: **merchant-owned** bKash credentials (tenant settings,
-Flow B) and the **team's platform accounts** (global, secret, ops-managed settings: the bKash merchant account held by patiHash and the Stripe account
+2026-12-01) is the general payment-provider port for both money flows; the `wallet` kind is **deprecated** since shield's advance fee moved to
+`payments` (staged plan, step 4, 2026-12-02): only advances requested before then still finish on it. Payment credentials come in two layers: **merchant-owned** bKash and Nagad credentials (tenant settings,
+Flow B) and the **team's platform accounts** (global, secret, ops-managed settings: the bKash and Nagad merchant accounts held by patiHash and the Stripe account
 held by Lumetrix, which is also the Stripe Connect platform for Flow B). Live payment credentials are refused unless the adapter's `live_enabled`
 is set, which happens only when the module's `live_mode` flag is on **and** the setting `mode` is `live` (§10.7).
 
@@ -883,7 +884,8 @@ module enablement, events, jobs, audit, incidents, KB viewer, system). Details: 
 | Runtime pool still connects as an owner role and relies on `SET ROLE sola_app` | production deploy is **blocked** (D-066) | BUG-0015 |
 | No live-provider adapter has run against a real sandbox, **including the Stripe and bKash `payment` adapters** | every external flow; payments live traffic is gated on it (ADR-0021) | roadmap Next, Payments track |
 | Counsel items of ADR-0021 (indirect tax per rail, revenue attribution across the two settlement accounts, bKash subscription terms, licensing, PCI, chargeback liability) are open | no live money on any rail | ADR-0021 More Information |
-| shield's advance fee still runs on the `wallet` kind, so bKash exists as two code paths | duplication until shield migrates to `payments` | ADR-0021 staged plan, step 4 |
+| The `wallet` kind is deprecated, not retired: advances requested before 2026-12-02 finish on it, so bKash and Nagad each exist as two code paths until `shield.migrate_advance_payments` has moved the stragglers | duplication, one-off action | ADR-0021 note (v0.3), [`modules/shield.md`](modules/shield.md) §3.1 |
+| Tax: only Bangladesh (VAT) and Australia (GST) have regimes; every rate is unverified by an adviser; stored books tax codes are not migrated when a rate changes; a workspace's country change is not guarded; the checkout app still prints a fixed "Prices include VAT." line | live tax invoices and any non-BD / non-AU market | ADR-0022, [`runbooks/tax.md`](../runbooks/tax.md) §12 |
 | Bangladesh shoppers cannot pay by card (deliberate); no BD card gateway adapter | a later founders' decision (T4) | ADR-0021 |
 | `payments.webhook_events` has no retention job; no auto-drafted incident when a provider's error rate crosses a threshold (ADR-0021 §10) | table growth; operators watch health and metrics | [`modules/payments.md`](modules/payments.md) §12 |
 | Suspended workspaces cannot open the console (they pay through the public pay link in their notices) | dunning UX | [`modules/billing.md`](modules/billing.md) §12 |
@@ -901,8 +903,8 @@ module enablement, events, jobs, audit, incidents, KB viewer, system). Details: 
 ```mermaid
 flowchart LR
     subgraph bd["Country pack BD (Bangladesh)"]
-        bdA["Flow A: merchant pays Sola<br/>BDT invoice, bKash pay link<br/>into the team's bKash merchant account"]
-        bdB["Flow B: shopper pays merchant<br/>the merchant's own bKash account<br/>cash on delivery stays the default"]
+        bdA["Flow A: merchant pays Sola<br/>BDT invoice, bKash or Nagad pay link<br/>into the patiHash merchant accounts"]
+        bdB["Flow B: shopper pays merchant<br/>the merchant's own bKash or Nagad account<br/>cash on delivery stays the default"]
     end
     subgraph intl["Country pack INTL (every other country)"]
         inA["Flow A: merchant pays Sola<br/>Stripe Billing on the<br/>team's Stripe account"]
@@ -927,11 +929,11 @@ flowchart LR
     ops -.-> port
 ```
 
-**Rails per country pack** (`internal/platform/countrypack`, version `2026.12.0`; a country without its own pack resolves to `INTL`):
+**Rails per country pack** (`internal/platform/countrypack`, version `2026.12.3`; a country without its own pack resolves to `INTL`):
 
 | Pack | Checkout methods (default first) | Flow B provider | Flow A rail, collection, currency | Legal issuer on invoices (a setting, counsel item 1) |
 |---|---|---|---|---|
-| `BD` | cash on delivery, bKash | `bkash`: the merchant's own bKash merchant account | `bkash`, `sola_managed` (invoice and pay link per cycle, Sola-run dunning), BDT | patiHash · SOLA team |
+| `BD` | cash on delivery, bKash, Nagad | `bkash` and `nagad` (both first-class, enabled by default since the founders' decision of 2026-12-02): the merchant's own bKash or Nagad merchant account | `bkash` rail, `sola_managed` (invoice and pay link per cycle, Sola-run dunning), BDT, paid by **bKash or Nagad** (the payer's choice) into patiHash's two merchant accounts | patiHash · SOLA team |
 | `INTL` (any other country) | card (Visa, Mastercard and other Stripe methods) | `stripe`: the merchant's own Stripe Connect connected account | `stripe`, `provider_managed` (Stripe charges and retries; billing mirrors verified webhooks), USD (AUD for an Australian workspace) | Lumetrix · SOLA team |
 
 A tenant can enable only the providers its pack offers (422 `provider_unavailable` otherwise); Bangladeshi shoppers are never offered a card.
@@ -944,6 +946,7 @@ Adding a market is a pack literal plus, if needed, one adapter ([`countrypack.go
 |---|---|---|---|---|
 | `simulator` (named `bkash`, `stripe` or anything else) | mimics the named provider; `Dispute`, `Payout`, `Renew`, `CompleteOnboarding`, `FailWith` for tests and demos | `X-Sola-Signature` HMAC, key derived from `SOLA_LINK_SECRET` | the same keys | contract tests per behaviour |
 | `bkash` | no auth / capture, no void, no recurring, partial refunds, no settlements API, **unsigned callbacks** (a hint; Sola executes and queries), BDT | none: pull-to-verify (D-057) | `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]` | `httptest` fake of the tokenized-checkout API |
+| `nagad` *(2026-12-02)* | no execute step (verify is authoritative), no void, no recurring, **no refund API** (a refund is a pending manual refund the merchant makes in the Nagad merchant panel and confirms in Sola), unsigned callbacks, BDT | none: pull-to-verify (D-057) | the same keys | `httptest` fake of the Nagad check-out API; Nagad's merchant terms are not researched |
 | `stripe` | Checkout Sessions, auth / capture, void, partial refunds, recurring (Billing), 3-D Secure on the hosted page, Connect Express onboarding, payouts and balance lines, disputes | `Stripe-Signature` (HMAC-SHA256 over `t.body`, 5-minute tolerance, comma-separated secrets for rotation) verified **before** parsing | `Idempotency-Key` on every POST | `httptest` fake of Stripe's HTTP API; **never run against Stripe test mode yet** |
 
 **Live is gated four times:** (1) `SOLA_INTEGRATIONS_MODE=live` builds live adapters at all (production only, ADR-0012); (2) the credential
@@ -965,3 +968,35 @@ Sola's own subscription revenue is **not** booked in any tenant's books.
 **Where the demo data is.** `make seed` enables the pack default provider for "Dhaka Threads Ltd." (bKash, simulator mode, TEST badge), records historical
 attempts against the seeded prepaid orders and puts the workspace on the Growth plan, bKash rail, paid up with three paid invoices
 ([root `README.md`](../../README.md) shows the demo flows; operator procedures are in [`../runbooks/payments.md`](../runbooks/payments.md)).
+
+
+### 10.8 Tax per market and revenue as built (v0.3 Tax, revenue & advance fee, 2026-12-02)
+
+[ADR-0022](../adr/0022-tax-per-market-country-locked.md) is built **in simulator mode and against local databases**; **nothing is verified by a tax adviser** and no live tax invoice has been issued. A workspace's tax follows its country and nothing else:
+
+```mermaid
+flowchart LR
+    ws["workspace country<br/>platform.tenants.country"]
+    pack["country pack<br/>names the regime"]
+    engine["internal/platform/taxpack<br/>BD_VAT, AU_GST, UNCONFIGURED"]
+    books["books<br/>codes, documents, lock triggers"]
+    sales["sales<br/>pricing and rate codes"]
+    billing["billing<br/>Sola invoices by issuing entity"]
+    ops["ops control plane<br/>rate overrides, Revenue, Tax"]
+    ws --> pack
+    pack --> engine
+    engine --> books
+    engine --> sales
+    engine --> billing
+    ops -.->|"tax_rate_overrides"| books
+    billing -->|"revenue and tax summary"| ops
+```
+
+* **Merchant side (Flow B).** `books` seeds the regime's codes, holds the company's registration (status, BIN or ABN), refuses another country's codes in the API (422 `tax_country_locked`) **and** in the database (`BK006` triggers, a CHECK) and renders the tax document
+  (Mushak-6.3 for a registered Bangladeshi merchant, "Tax invoice" for an Australian one, plain "Invoice" otherwise); `sales` prices with the regime's defaults, rounding and rate codes; `checkout` returns the tax label. `UNCONFIGURED` countries compute no tax.
+* **Sola's own invoices (Flow A).** `billing` taxes by the **issuing entity**: patiHash (Bangladeshi VAT on the bKash and Nagad rail, default `VAT15`, Mushak-6.3, VAT withheld at source accepted as settlement) or Lumetrix (Australian GST on the Stripe rail; `GST_EXPORT`
+  for a documented business abroad). Credit notes record refunds; a frozen `tax` snapshot makes a rate change never rewrite an issued invoice.
+* **Revenue.** `GET /ops/v1/billing/revenue` reports Sola's own subscription revenue **per settlement account** (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) and **per holder entity** (patiHash, Lumetrix), per currency, **net of VAT / GST**, with a converted total labelled a
+  management view (a dated FX table) and a reconciliation of the levels; `GET /ops/v1/billing/tax-summary` is the filing-support view. Both need `ops.billing.read`; the ops console's **Revenue** and **Tax** pages render them.
+* **Configuration, not code, and sourced.** Rates are built-in data plus operator overrides (`tax_rate_overrides`, books global setting) that must cite a source and carry `verified_by_adviser`; operating procedures are in [`../runbooks/tax.md`](../runbooks/tax.md), the research in [`../legal/`](../legal/README.md).
+* **Same pattern for Bangladeshi law that is not tax:** shield's advance-fee rules (Digital Commerce Operation Guidelines 2021) are country-locked, sourced shield settings, and the advance fee itself is collected through `contracts.Payments` ([`modules/shield.md`](modules/shield.md) §3.1).

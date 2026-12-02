@@ -2,11 +2,13 @@ package billing
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/patihash/sola/core/internal/integrations/payment"
 	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/audit"
 	"github.com/patihash/sola/core/internal/platform/module"
@@ -37,10 +39,12 @@ func actionSpecs() []module.ActionSpec {
 				"reason": map[string]any{"type": "string", "maxLength": 300},
 			})},
 		{Key: ActionMarkInvoicePaid, Title: "Mark invoice paid", Scope: module.ScopeTenant, Dangerous: true,
-			Description: "Manual reconciliation: records an open invoice as paid with your reference (e.g. a bKash transaction id checked in the merchant portal, a bank transfer). Applies it like a payment: the plan starts, dunning ends, a billing suspension is lifted. Audited.",
+			Description: "Manual reconciliation: records an open invoice as paid with your reference (e.g. a bKash or Nagad transaction id checked in the merchant portal, a bank transfer) and the settlement account it landed in. Applies it like a payment: the plan starts, dunning ends, a billing suspension is lifted. Audited.",
 			InputSchema: objectSchema([]any{"invoice_id", "reference"}, map[string]any{
 				"invoice_id": uuidProp,
 				"reference":  map[string]any{"type": "string", "minLength": 3, "maxLength": 120},
+				"account": map[string]any{"type": "string", "enum": []any{payment.NameBkash, payment.NameNagad, payment.NameStripe},
+					"description": "Settlement account the money was checked in (Bangladeshi invoices: bkash or nagad, both held by patiHash). Default: the invoice's account."},
 			})},
 		{Key: ActionVoidInvoice, Title: "Void invoice", Scope: module.ScopeTenant, Dangerous: true,
 			Description: "Voids an open invoice (its number stays used). Voiding the unpaid renewal ends dunning and lifts a billing suspension: the debt is forgiven.",
@@ -62,6 +66,44 @@ func actionSpecs() []module.ActionSpec {
 			InputSchema: objectSchema(nil, map[string]any{
 				"days":   map[string]any{"type": "integer", "minimum": 1, "maximum": 60, "description": "Grace before a new suspension (default grace_days)."},
 				"reason": map[string]any{"type": "string", "maxLength": 300},
+			})},
+		{Key: ActionSetFXRate, Title: "Set FX rate", Scope: module.ScopeGlobal,
+			Description: "Records (or corrects) the exchange rate of a currency pair on a date in the platform FX table: 1 from_currency = rate to_currency. The revenue report converts each currency into the reporting currency at the latest rate on or before its end date and lists the rates it used (a management view). Cite the source. Audited with before / after.",
+			InputSchema: objectSchema([]any{"from_currency", "to_currency", "rate", "as_of", "source"}, map[string]any{
+				"from_currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$"},
+				"to_currency":   map[string]any{"type": "string", "pattern": "^[A-Z]{3}$"},
+				"rate":          map[string]any{"type": "string", "pattern": `^[0-9]+(\.[0-9]{1,8})?$`, "description": "Decimal, at most 8 decimals (e.g. 0.00817)."},
+				"as_of":         map[string]any{"type": "string", "format": "date"},
+				"source":        map[string]any{"type": "string", "minLength": 2, "maxLength": 200, "description": "Where the rate comes from (Bangladesh Bank reference rate, RBA, the bank statement, …)."},
+				"note":          map[string]any{"type": "string", "maxLength": 500},
+			})},
+		{Key: ActionListFXRates, Title: "List FX rates", Scope: module.ScopeGlobal,
+			Description: "Lists the platform FX table, newest date first (optionally for one currency).",
+			InputSchema: objectSchema(nil, map[string]any{
+				"currency": map[string]any{"type": "string", "pattern": "^[A-Z]{3}$"},
+				"limit":    map[string]any{"type": "integer", "minimum": 1, "maximum": 500},
+			})},
+		{Key: ActionRecordRefund, Title: "Record refund (credit note)", Scope: module.ScopeTenant, Dangerous: true,
+			Description: "Records a refund of a paid invoice made on the provider (bKash merchant portal, Stripe dashboard) or by bank transfer, as a credit note with its own gapless number (BD: Mushak-6.7 fields; tax effect pro rata to the invoice's VAT / GST). bKash refunds: within refund_window_days of the payment and at most max_partial_refunds per payment, unless off_platform (a bank transfer). Invoices paid net of VAT withheld at source are refunded off-platform with the adviser. Audited.",
+			InputSchema: objectSchema([]any{"invoice_id", "amount_minor", "reference", "reason"}, map[string]any{
+				"invoice_id":   uuidProp,
+				"amount_minor": map[string]any{"type": "integer", "minimum": 1},
+				"reference":    map[string]any{"type": "string", "minLength": 3, "maxLength": 160, "description": "The provider's refund id or the bank reference."},
+				"reason":       map[string]any{"type": "string", "minLength": 3, "maxLength": 300, "description": "Nature of the adjustment (printed on the credit note)."},
+				"off_platform": map[string]any{"type": "boolean", "description": "Refunded outside the rail (e.g. bank transfer after bKash's refund window)."},
+			})},
+		{Key: ActionRecordVDS, Title: "Record VDS certificate (Mushak-6.6)", Scope: module.ScopeTenant,
+			Description: "Records the Mushak-6.6 certificate a Bangladeshi withholding entity issued for the VAT it withheld at source on an invoice (vds_status pending → received). The owner can also record it in the console.",
+			InputSchema: objectSchema([]any{"invoice_id", "certificate_number", "certificate_date"}, map[string]any{
+				"invoice_id":         uuidProp,
+				"certificate_number": map[string]any{"type": "string", "minLength": 1, "maxLength": 80},
+				"certificate_date":   map[string]any{"type": "string", "format": "date"},
+			})},
+		{Key: ActionReviewTaxProf, Title: "Review tax profile", Scope: module.ScopeTenant,
+			Description: "Records an operator's review of the workspace's tax declarations: a consumer outside the issuer's country may then buy a paid plan, and a reviewed customer abroad without a business declaration is treated as an export when it declared no Australian establishment. clear=true removes the review. Audited.",
+			InputSchema: objectSchema([]any{"note"}, map[string]any{
+				"note":  map[string]any{"type": "string", "minLength": 3, "maxLength": 500, "description": "What was checked (evidence, adviser's answer)."},
+				"clear": map[string]any{"type": "boolean"},
 			})},
 	}
 }
@@ -91,6 +133,27 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			ctx = withAsOf(ctx, in.AsOf.UTC())
 		}
 		return s.runDunning(ctx)
+	}
+	switch call.Key {
+	case ActionSetFXRate:
+		var in FXRateInput
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return s.setFXRate(ctx, in)
+	case ActionListFXRates:
+		var in struct {
+			Currency string `json:"currency"`
+			Limit    int    `json:"limit"`
+		}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		rates, err := s.listFXRates(ctx, in.Currency, in.Limit)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"data": rates}, nil
 	}
 	if call.TenantID == nil {
 		return nil, apperr.BadRequest("tenant_required", "this action runs per workspace; pass tenant_id")
@@ -122,6 +185,9 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		var in struct {
 			InvoiceID uuid.UUID `json:"invoice_id"`
 			Reference string    `json:"reference"`
+			// Account is the settlement account the money was checked in (bkash | nagad | stripe; "" = the
+			// invoice's account): the revenue report counts the payment there.
+			Account string `json:"account"`
 		}
 		if err := call.DecodeInput(&in); err != nil {
 			return nil, apperr.BadRequest("invalid_input", err.Error())
@@ -133,7 +199,12 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		if inv.Status != InvoiceOpen {
 			return nil, apperr.Conflict("invoice_not_open", "invoice "+inv.Number+" is "+inv.Status)
 		}
-		if err := s.applyInvoicePaid(ctx, cfg, tid, inv.ID, "manual:"+strings.TrimSpace(in.Reference), "manual"); err != nil {
+		account := strings.ToLower(strings.TrimSpace(in.Account))
+		if account != "" && !slices.Contains(railProviders(inv.Rail), account) {
+			return nil, apperr.Invalid("invalid account", apperr.Field("account", "invalid",
+				"invoice "+inv.Number+" is collected into "+strings.Join(railProviders(inv.Rail), " or ")))
+		}
+		if err := s.applyInvoicePaid(ctx, cfg, tid, inv.ID, "manual:"+strings.TrimSpace(in.Reference), "manual", orStr(account, accountOf(inv))); err != nil {
 			return nil, err
 		}
 		return s.readInvoice(ctx, tid, inv.ID)
@@ -161,6 +232,27 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			return nil, apperr.BadRequest("invalid_input", err.Error())
 		}
 		return s.reactivate(ctx, cfg, tid, in.Days, in.Reason)
+	case ActionRecordRefund:
+		var in RefundInput
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return s.recordRefund(ctx, cfg, tid, in)
+	case ActionRecordVDS:
+		var in VDSCertificateInput
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return s.recordVDSCertificate(ctx, tid, in)
+	case ActionReviewTaxProf:
+		var in struct {
+			Note  string `json:"note"`
+			Clear bool   `json:"clear"`
+		}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return s.reviewTaxProfile(ctx, tid, in.Note, in.Clear)
 	}
 	return nil, apperr.NotFound("action", call.Key)
 }

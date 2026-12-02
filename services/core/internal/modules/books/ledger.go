@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/db"
 	"github.com/patihash/sola/core/internal/platform/events"
 	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 func withTx(ctx context.Context, tx pgx.Tx) context.Context { return db.WithTx(ctx, tx) }
@@ -143,8 +144,14 @@ func (s *service) postTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, in PostI
 			} else if cached, ok := taxes[l.TaxCode]; ok {
 				t = cached
 			} else if t, err = taxByCode(ctx, tx, c.ID, l.TaxCode); err != nil {
+				if owner, ok := taxpack.CountryOfCode(l.TaxCode); ok && owner != c.Country {
+					return PostResult{}, taxLocked(c, Tax{Code: l.TaxCode, Country: owner}).WithMeta("field", f+".tax_code")
+				}
 				fes = append(fes, apperr.Field(f+".tax_code", "tax_missing", fmt.Sprintf("tax %s does not exist", l.TaxCode)))
 				continue
+			}
+			if err := taxUsable(c, t); err != nil && in.ReversalOf == nil { // a reversal mirrors history, even a locked code
+				return PostResult{}, apperr.From(err).WithMeta("field", f+".tax_code")
 			}
 			taxes[t.Code] = t
 			role := l.TaxRole

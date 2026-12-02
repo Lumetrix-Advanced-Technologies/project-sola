@@ -351,6 +351,76 @@ func TestSimulatorBkashMimicsBkash(t *testing.T) {
 	}
 }
 
+// TestSimulatorNagadMimicsNagad: the nagad simulator behaves like the Nagad adapter — no execute step (approved =
+// captured), Nagad-style callback redirect (?payment_ref_id=&status=Success|Aborted) that is only a hint, a wallet
+// decline, expiry, and no refund API (manual refunds).
+func TestSimulatorNagadMimicsNagad(t *testing.T) {
+	ctx := context.Background()
+	s, h, clk := newSim(t, NameNagad)
+	caps := s.Capabilities()
+	if caps.ConfirmRequired || caps.AuthCapture || caps.Void || caps.RefundPartial || !caps.ManualRefunds || caps.SignedWebhooks ||
+		len(caps.Methods) != 1 || caps.Methods[0] != "nagad" || caps.SupportsCurrency("USD") {
+		t.Fatalf("nagad sim caps %+v", caps)
+	}
+	req := payReq(t, "n1", 12000, "BDT")
+	req.ReturnURL = "https://core.test/public/v1/payments/return/tok"
+	a, err := s.CreatePayment(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, _ := s.Complete(ctx, tokenOf(t, a), OutcomeApprove)
+	if v.Status != StatusCaptured {
+		t.Fatalf("approved nagad payment is captured at once (no execute): %s", v.Status)
+	}
+	u, _ := url.Parse(v.RedirectURL)
+	if u.Query().Get("payment_ref_id") != a.ID || u.Query().Get("status") != "Success" || u.Path != "/public/v1/payments/return/tok" {
+		t.Fatalf("redirect %s", v.RedirectURL)
+	}
+	hint, err := s.ParseWebhook(WebhookInput{Query: u.Query()})
+	if err != nil || hint.Verified || hint.NextStep != NextStepRetrieve || hint.AttemptID != a.ID || hint.ID != "" || hint.Provider != NameNagad {
+		t.Fatalf("callback hint %+v %v", hint, err)
+	}
+	if ev := h.last(); ev.Verified || ev.NextStep != NextStepRetrieve || ev.Type != EventPaymentSucceeded {
+		t.Fatalf("nagad sim event %+v", ev)
+	}
+	g, _ := s.Retrieve(ctx, a.ID)
+	if g.PaymentMethod == nil || g.PaymentMethod.Type != "nagad" || g.PaymentMethod.Last4 != "5678" || g.Fee == nil || g.Fee.Minor != 180 {
+		t.Fatalf("captured nagad payment %+v", g)
+	}
+	// no refund API: the merchant refunds from the Nagad panel and records it in Sola
+	if _, err := s.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(12000, "BDT"), IdempotencyKey: key(t, PurposeOrderPrepayment, "n1", 1, "refund-1")}); !errors.Is(err, ErrNotSupported) {
+		t.Fatalf("nagad refund: %v", err)
+	}
+	if _, err := s.Void(ctx, VoidRequest{ID: a.ID, IdempotencyKey: key(t, PurposeOrderPrepayment, "n1", 1, "void")}); !errors.Is(err, ErrNotSupported) {
+		t.Fatalf("void: %v", err)
+	}
+	// decline → wallet failure, Aborted callback
+	r2 := payReq(t, "n2", 12000, "BDT")
+	r2.ReturnURL = "https://core.test/public/v1/payments/return/tok2"
+	a2, _ := s.CreatePayment(ctx, r2)
+	v2, _ := s.Complete(ctx, tokenOf(t, a2), OutcomeDecline)
+	if g, _ := s.Retrieve(ctx, a2.ID); g.FailureCode != "insufficient_balance" || !strings.Contains(v2.RedirectURL, "status=Aborted") {
+		t.Fatalf("decline %+v %s", g, v2.RedirectURL)
+	}
+	if hint, _ := s.ParseWebhook(WebhookInput{Query: url.Values{"payment_ref_id": {a2.ID}, "status": {"Aborted"}}}); hint.Type != EventPaymentFailed || hint.NextStep != NextStepRetrieve {
+		t.Fatalf("aborted hint %+v", hint)
+	}
+	// expiry
+	r3 := payReq(t, "n3", 12000, "BDT")
+	r3.ExpiresAt = clk.Now().Add(30 * time.Minute)
+	a3, _ := s.CreatePayment(ctx, r3)
+	clk.Advance(31 * time.Minute)
+	if n := s.ExpireDue(ctx); n != 1 {
+		t.Fatalf("ExpireDue = %d", n)
+	}
+	if g, _ := s.Retrieve(ctx, a3.ID); g.Status != StatusExpired {
+		t.Fatalf("expired nagad %s", g.Status)
+	}
+	if _, err := s.ParseWebhook(WebhookInput{Query: url.Values{"payment_ref_id": {""}}}); err == nil {
+		t.Fatal("an empty callback must be refused")
+	}
+}
+
 func TestSimulatorSubscriptions(t *testing.T) {
 	ctx := context.Background()
 	s, h, clk := newSim(t, NameStripe)

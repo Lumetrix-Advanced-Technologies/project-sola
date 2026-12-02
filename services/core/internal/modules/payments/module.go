@@ -71,13 +71,13 @@ func (m *Module) Manifest() module.Manifest {
 	}
 	for _, p := range knownProviders() {
 		flags = append(flags, module.FlagSpec{Key: providerFlag(p), Default: true,
-			Description: "Kill switch for " + p + ": off makes new payments fail with 503 provider_disabled; started payments still finish through verified webhooks and pulls"})
+			Description: "Kill switch for " + p + ": off makes new payments fail with 503 provider_disabled; started payments still finish through verified webhooks and pulls (and their refunds)"})
 	}
 	return module.Manifest{
 		ID:        ModuleID,
 		Product:   "platform",
 		Name:      "online payments",
-		Tagline:   "Shoppers pay by bKash or card, straight into the merchant's own account",
+		Tagline:   "Shoppers pay by bKash, Nagad or card, straight into the merchant's own account",
 		Color:     "#1C1917",
 		Version:   "0.1.0",
 		Tier:      module.TierCore,

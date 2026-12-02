@@ -151,16 +151,35 @@ type Capabilities struct {
 	Recurring       bool `json:"recurring"`        // customers + subscription checkout + portal (Flow A)
 	ThreeDS         bool `json:"three_ds"`         // 3-D Secure handled on the hosted page
 	RefundPartial   bool `json:"refund_partial"`
-	Settlements     bool `json:"settlements"`        // ListSettlements returns payout reports with fees
-	SignedWebhooks  bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
-	Connect         bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
-	HostedCheckout  bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
+	// ManualRefunds: the provider has no refund API in this adapter — refunds are made by the merchant in the
+	// provider's own merchant panel and recorded in Sola (payments' manual refund record), never sent through Refund
+	// (which answers ErrNotSupported). Nagad (2026-12-02). Zero value = refunds through the API.
+	ManualRefunds  bool `json:"manual_refunds"`
+	Settlements    bool `json:"settlements"`        // ListSettlements returns payout reports with fees
+	SignedWebhooks bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
+	Connect        bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
+	HostedCheckout bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
 	// Methods are the payer methods the provider serves (countrypack.MethodCard, MethodBkash).
 	Methods []string `json:"methods"`
 	// Currencies the provider accepts (ISO 4217); empty = any.
 	Currencies []string `json:"currencies"`
 	// Exponents overrides ISO 4217 minor-unit exponents where the provider differs (empty = money.Exponent).
 	Exponents map[string]int `json:"exponents,omitempty"`
+}
+
+// CapabilitiesOf returns the static capabilities of a registered adapter by name (bkash, nagad, stripe) without
+// building it (no credentials needed): what the live adapter and its simulator stand-in both declare. ok is false
+// for an unknown name. Added 2026-12-02 (provider listings show the refund mode without a client).
+func CapabilitiesOf(name string) (Capabilities, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case NameBkash:
+		return bkashCapabilities(), true
+	case NameNagad:
+		return nagadCapabilities(), true
+	case NameStripe:
+		return stripeCapabilities(), true
+	}
+	return Capabilities{}, false
 }
 
 // SupportsCurrency reports whether the provider accepts currency.
@@ -379,6 +398,9 @@ type SubscriptionCheckoutRequest struct {
 	SuccessURL     string            `json:"success_url"`
 	CancelURL      string            `json:"cancel_url"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
+	// TaxRateIDs are provider tax rates (TaxRates.EnsureTaxRate) applied to the subscription's line: the provider
+	// charges them on every renewal and reports them on its invoices (Event.InvoiceTax).
+	TaxRateIDs []string `json:"tax_rate_ids,omitempty"`
 }
 
 // Subscription is a provider-managed subscription.
@@ -478,7 +500,8 @@ type Event struct {
 	Status       string            `json:"status,omitempty"` // the object's normalised status
 	Amount       *money.Amount     `json:"amount,omitempty"`
 	FailureCode  string            `json:"failure_code,omitempty"`
-	PeriodEnd    *time.Time        `json:"period_end,omitempty"` // invoices: the period paid for
+	PeriodEnd    *time.Time        `json:"period_end,omitempty"`  // invoices: the period paid for
+	InvoiceTax   *InvoiceTax       `json:"invoice_tax,omitempty"` // invoices: the tax the provider charged (nil = none reported)
 	Subscription *Subscription     `json:"subscription,omitempty"`
 	AccountState *Account          `json:"account_state,omitempty"`
 	Metadata     map[string]string `json:"metadata,omitempty"`

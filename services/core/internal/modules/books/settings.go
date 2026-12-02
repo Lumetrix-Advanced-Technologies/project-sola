@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 // Setting enum values.
@@ -245,6 +247,7 @@ var settingsSchema = map[string]any{
 		"report_cache_ttl_seconds":        intProp("Report cache lifetime (0 disables caching).", 0, 3600),
 		"auto_provision_chart":            boolProp("Create the books company, chart of accounts, taxes and journals on first use."),
 		"integrity_check_hour":            intProp("Asia/Dhaka hour of the nightly ledger integrity check.", 0, 23),
+		taxpack.SettingKey:                taxpack.OverridesSchema(),
 	},
 }
 
@@ -275,5 +278,6 @@ func settingsDefaults() map[string]any {
 		"return_fee_credit": ReturnFeeCourierReceivable, "cod_receivable_timing": CODOnDelivery,
 		"bank_match_window_days": 5, "bank_match_tolerance_minor": 0, "bank_auto_match_min_score": 80,
 		"report_cache_ttl_seconds": 60, "auto_provision_chart": true, "integrity_check_hour": 2,
+		taxpack.SettingKey: map[string]any{},
 	}
 }

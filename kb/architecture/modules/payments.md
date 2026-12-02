@@ -1,6 +1,6 @@
 # payments — online payments module (sola platform family)
 
-> Status: Living · Owner: payments team · Created 2026-12-01 · Last reviewed 2026-12-01
+> Status: Living · Owner: payments team · Created 2026-12-01 · Last reviewed 2026-12-02 (shield's advance fee; Nagad first-class next to bKash)
 > Manifest: `services/core/internal/modules/payments/module.go` · Version: 0.1.0 · Tier: core
 > Decision: [ADR-0021](../../adr/0021-payment-providers.md) (Accepted 2026-12-01) — Flow B. Related: ADR-0007, ADR-0008,
 > ADR-0012, ADR-0014, ADR-0019, D-057 (pull-to-verify), D-059 / D-064 (kill switches), BUG-0190 (operator-only URLs).
@@ -13,8 +13,9 @@ the merchant of record; **Sola never holds the money and never sees card data** 
 SAQ A). Rails follow the workspace's **country pack** (ADR-0019): BD → bKash (cash on delivery stays the checkout
 default and needs no provider; no cards for Bangladeshi shoppers at launch), every other country → Stripe first.
 
-Out of scope: merchant → Sola subscriptions (module `billing`, Flow A); shield's advance fee still runs on the
-`wallet` kind until shield migrates (ADR-0021 staged plan step 4); posting to the ledger (books consumes our events).
+Out of scope: merchant → Sola subscriptions (module `billing`, Flow A); posting to the ledger (books consumes our
+events). Since 2026-12-02 shield's advance fee is collected here (ADR-0021 staged plan step 4: purpose `advance_fee`,
+ref `sales.order`; shield.md §3.1); only advances requested before that still finish on the deprecated `wallet` kind.
 
 ## 2. Manifest summary
 
@@ -24,23 +25,28 @@ Out of scope: merchant → Sola subscriptions (module `billing`, Flow A); shield
 | Colour | `#1C1917` (ink; parent family) |
 | DependsOn | `identity` — `contracts.Workspace` (tenant profile + country pack, owners' e-mail for Stripe onboarding) |
 | Permissions | `payments.read` (viewer and up), `payments.manage` (admin, owner: providers, settings, payment links, cancel), `payments.refund` (admin, owner) |
-| Settings | `providers_enabled` [] · `attempt_ttl_minutes` 30 · `platform_fee_bps` 0 (operator-only) · `statement_descriptor` "" · `return_base_url` (operator-only) · `connect_return_url` (operator-only) · `credentials.bkash.{app_key, app_secret, username, password, base_url (operator-only), mode}` · `stripe.{secret_key, publishable_key, connect_webhook_secret, api_version, mode, base_url}` (**global layer only**) |
-| Flags | `payments.provider.bkash.enabled` true · `payments.provider.stripe.enabled` true (per-provider kill) · `payments.refunds` true · `payments.live_mode` **false** |
+| Settings | `providers_enabled` (unset = the country pack's `ProvidersEnabledByDefault`: Bangladesh `[bkash, nagad]`, elsewhere none) · `attempt_ttl_minutes` 30 · `platform_fee_bps` 0 (operator-only) · `statement_descriptor` "" · `return_base_url` (operator-only) · `connect_return_url` (operator-only) · `credentials.bkash.{app_key, app_secret, username, password, base_url (operator-only), mode}` · `credentials.nagad.{merchant_id, merchant_number, merchant_private_key (secret), pg_public_key, base_url (operator-only), mode}` (2026-12-02) · `stripe.{secret_key, publishable_key, connect_webhook_secret, api_version, mode, base_url}` (**global layer only**) |
+| Flags | `payments.provider.bkash.enabled` true · `payments.provider.nagad.enabled` true · `payments.provider.stripe.enabled` true (per-provider kill; founders' decision 2026-12-02: bKash and Nagad both first-class) · `payments.refunds` true · `payments.live_mode` **false** |
 | Actions | `payments.reconcile_provider` {provider, since} · `payments.replay_webhook` {event_id} · `payments.expire_attempts` {as_of? — dev/test only, refused in production} · `payments.sync_connect_account` {} · `payments.sync_settlements` {since} — all tenant scope, none dangerous |
 | Publishes | `payments.payment.{created,captured,failed,expired,cancelled,refunded}`, `payments.dispute.{opened,closed}`, `payments.settlement.recorded`, `payments.provider.{connected,disconnected}` |
 | Consumes | none |
-| Integrations | `payment.bkash`, `payment.stripe` (kind `payment`, `internal/integrations/payment`; simulator by default) |
+| Integrations | `payment.bkash`, `payment.nagad`, `payment.stripe` (kind `payment`, `internal/integrations/payment`; simulator by default) |
 | Metrics | `payments_attempts_created_total{provider,purpose}`, `payments_attempts_finished_total{provider,status}`, `payments_webhooks_total{provider,result}`, `payments_refunds_total{provider,status}`, `payments_provider_errors_total{provider,op}`, `payments_amount_mismatch_total{provider}`, `payments_late_captures_total{provider}` |
 
 ## 3. Domain model
 
-**Rail selection.** For each provider some pack offers (`bkash`, `stripe`) the tenant sees `available` (its pack
-offers it), `enabled` (in `providers_enabled` and its kill flag on), `ready` and a `reason` when it cannot take a
+**Rail selection.** For each provider some pack offers (`bkash`, `nagad`, `stripe`) the tenant sees `available` (its
+pack offers it), `enabled` (in `providers_enabled` and its kill flag on), `ready` and a `reason` when it cannot take a
 new payment — first failing of `not_in_country_pack`, `provider_killed`, `disabled_for_tenant`,
-`credentials_missing` (bKash), `platform_not_configured` / `onboarding_incomplete` (Stripe), `disconnected`,
-`live_mode_gated`. Readiness: bKash credentials complete; Stripe platform keys present **and** the tenant's
+`credentials_missing` (bKash, Nagad), `platform_not_configured` / `onboarding_incomplete` (Stripe), `disconnected`,
+`live_mode_gated`. Readiness: bKash (or Nagad) credentials complete; Stripe platform keys present **and** the tenant's
 connected account `charges_enabled`; in simulator mode every rail is ready (except an explicitly disconnected
-connected account). A payment without a provider uses the pack default. Errors: not in pack → 422
+connected account). A payment without a provider uses the pack default (bKash), else the first usable provider of the
+pack. **Bangladesh (founders, 2026-12-02): bKash and Nagad are both first-class** — offered by the pack, enabled by
+default (`providers_enabled` unset → the pack's `ProvidersEnabledByDefault`), each ready once the merchant's own
+credentials are saved (or in simulator mode); the shopper chooses on the checkout pay-first page and on shield's advance
+page, and the attempt records the chosen provider. Each provider's `refund_mode` is `api` or `manual` (Nagad: no
+refund API — invariant 8). Errors: not in pack → 422
 `provider_unavailable`; killed or not enabled → **503 `provider_disabled`**; not ready → 422 `provider_not_ready`;
 each carries `reason`.
 
@@ -91,6 +97,12 @@ Invariants (tests in brackets):
    `dispute_lost`, never a refund [`TestDisputesSettlementsAndStats`].
 7. **Refunds settle once.** A refund the provider reports (webhook pull) first settles Sola's pending refund rows,
    then any remainder becomes a `origin = provider` refund (made in the provider's dashboard).
+8. **Manual refunds (Nagad, 2026-12-02).** A provider without a refund API (`Capabilities.ManualRefunds`) is never
+   called: `Refund` records a `pending` refund with `origin = manual` (the attempt's money does not move in Sola's
+   records); the merchant refunds the payer in the Nagad merchant panel, then `POST /v1/payments/refunds/{id}/confirm
+   {external_ref, note}` records it (`succeeded`, `payments.payment.refunded` → books posts the refund, sales and
+   shield apply it) — or `/cancel {reason}`. The reconcile job never sends a manual refund to the provider.
+   `refund_mode` (`api` | `manual`) is shown on providers and attempt details [`TestNagadRefundsAreManual`].
 
 ## 4. Data
 
@@ -98,15 +110,17 @@ Invariants (tests in brackets):
 |---|---|---|
 | `payments.provider_accounts` | the merchant's account per rail (mode, status pending/active/restricted/disabled, `external_account_id` acct_…, charges/payouts/details flags, capabilities, requirements, connected/disconnected/synced at) | RLS; unique (tenant, provider); **global** unique (provider, external_account_id) |
 | `payments.attempts` | attempts (see §3): provider ids, amounts captured/refunded/dispute_lost, fee, application fee, net, settlement JSON (FX), next action, payment method (brand/last4/expiry only), return/cancel URLs, idempotency key + request hash, failure, timestamps, `version` | RLS; unique (tenant, idempotency_key), (tenant, purpose, ref_type, ref_id, number); global unique (provider, provider_ref) |
-| `payments.refunds` | refunds per attempt (`seq`, provider refund id, status, origin sola/provider, reason — card numbers redacted) | RLS; one `pending` per attempt |
+| `payments.refunds` | refunds per attempt (`seq`, provider refund id, status, origin sola/provider/manual, external ref, reason — card numbers redacted) | RLS; one `pending` per attempt |
 | `payments.webhook_events` | every received event: provider, event id, type, verified, account, object ref, attempt, **SHA-256 digest of the body** (no raw payload, no PII), status, error, process count | RLS; **global** unique (provider, event_id) = dedupe |
 | `payments.settlements` + `settlement_lines` | payouts with gross/fees/net and their balance lines (linked to attempts) | RLS; unique (tenant, provider, payout id) |
 | `payments.disputes` | chargebacks (open/won/lost/closed, provider status, reason, amount) | RLS; unique (tenant, provider, dispute id) |
 
 Migrations: `0001_schema.sql` (schema), `0002_core.sql` (tables above, RLS, SECURITY DEFINER helpers
 `payments.route_attempt`, `payments.route_account` — webhook routing by provider id, `payments.due_tenants` —
-periodic sweeps, `payments.health_counts` — counts only). No customer name/phone/email is stored: payer details go
-to the provider (prefill) and nowhere else.
+periodic sweeps, `payments.health_counts` — counts only), `0003_nagad.sql` (2026-12-02: `provider_accounts.provider`
+may be `nagad`), `0004_nagad_first_class.sql` (2026-12-02: refund origin `manual`; backfill — a Bangladeshi
+workspace whose explicit `providers_enabled` contains bkash gets nagad added, re-runnable as
+`SELECT payments.backfill_nagad_enabled();`). No customer name/phone/email is stored: payer details go to the provider (prefill) and nowhere else.
 
 ## 5. API
 
@@ -149,11 +163,12 @@ path or query of any payments route → 400 `card_data_rejected` (the access log
 
 | Port / integration | Direction | Notes |
 |---|---|---|
-| `contracts.Payments` | provides | `ListProviders`, `CreatePayment`, `GetAttempt`, `Refund`, `AttemptsFor` (added), `CancelAttempt` (added) — for checkout (prepaid orders), sales (refunds), shield (advance fees, later). Mutating methods refuse while the module is killed (D-064) |
+| `contracts.Payments` | provides | `ListProviders`, `CreatePayment`, `GetAttempt`, `Refund`, `AttemptsFor` (added), `CancelAttempt` (added) — for checkout (prepaid orders), sales (refunds), shield (advance fees since 2026-12-02: purpose `advance_fee`, ref `sales.order`; shield follows `payments.payment.*` of the attempts it created). Mutating methods refuse while the module is killed (D-064) |
 | `contracts.Workspace` | consumes (identity) | profile + pack on every rail decision; owners' e-mail for Connect |
 | `contracts.Orders` | consumes lazily (sales) | amount validation for `sales.order` refs; payment links; seeder |
 | `contracts.Contacts` | consumes lazily (crm) | seeder only (find the demo prepaid orders) |
 | `payment.bkash` | uses | merchant's own credentials (tenant settings); confirm-required (execute after approval), no void, no settlements API, unsigned callbacks |
+| `payment.nagad` | uses | the wallet kind's Nagad client re-homed (2026-12-02): merchant's own credentials, no execute step (verify is authoritative), no void, **no refund API** (`ManualRefunds`: `Refund` records a PENDING manual refund the merchant makes in the Nagad merchant panel and confirms with Nagad's reference — `POST /v1/payments/refunds/{id}/confirm` / `cancel`), unsigned callbacks (pull-to-verify, D-057). **First-class** in Bangladesh since the founders' decision of 2026-12-02: enabled by default, ready once `credentials.nagad` is complete |
 | `payment.stripe` | uses | **platform** key (global settings) + `Stripe-Account: acct_…` on every Flow B call (direct charges, application fee = `platform_fee_bps`); Checkout Sessions, Connect Express onboarding, signed webhooks, payouts |
 | simulator | uses | one per provider name, mimicking its capabilities; TEST page, signed webhooks delivered to `/hooks/<owner>/simulator`; `Dispute`, `Payout`, `CompleteOnboarding` for tests and demos |
 
@@ -166,7 +181,7 @@ attempt id (dispute events: attempt id; settlement: settlement id; provider: pro
 | Event | When | Payload (until the event catalog has its §) |
 |---|---|---|
 | `payments.payment.created` | hosted session opened | `attempt_id, number, purpose, ref_type, ref_id, provider, mode, status, amount, amount_captured, amount_refunded, fee?, application_fee, net?, settlement?, failure_code?, late_capture?` |
-| `payments.payment.captured` | money captured (pulled) | same; books posts Dr gateway clearing / Cr customer advance (ADR-0021 §9) |
+| `payments.payment.captured` | money captured (pulled) | same; books posts Dr gateway clearing / Cr customer advance (ADR-0021 §9) — for purpose `advance_fee` this is the ONLY books posting of shield's advance fee (shield.advance_fee.paid of rail `payments` is ignored by books and sales: exactly once) |
 | `payments.payment.failed` / `expired` / `cancelled` | closed without money (`cancelled` also for `voided`) | same |
 | `payments.payment.refunded` | each refund that succeeded (Sola's or the provider's) | same + `refund {id, attempt_id, amount, status, reason, created_at}` |
 | `payments.dispute.opened` / `closed` | verified dispute events | `dispute_id, attempt_id, purpose, ref_type, ref_id, provider, status, outcome (won/lost/closed), reason, amount` |
@@ -181,15 +196,16 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 
 | Key | Kind | Default | Effect | Safe range / danger |
 |---|---|---|---|---|
-| `providers_enabled` | setting | `[]` | rails the merchant takes payments with; validated against the pack on every merchant write | — |
+| `providers_enabled` | setting | unset = pack defaults (BD: bkash, nagad) | rails the merchant takes payments with; validated against the pack on every merchant write; `providers_enabled_default` in the view says the defaults apply | disabling one wallet keeps the other |
 | `attempt_ttl_minutes` | setting | 30 | attempt expiry (Stripe sessions are clamped to ≥ 31 min / ≤ 24 h; Sola voids them at its own expiry) | 5–1440 |
 | `platform_fee_bps` | setting, operator-only | 0 | Sola's application fee on Stripe Connect direct charges | 0–1000; a fee is a commercial decision |
 | `statement_descriptor` | setting | "" | name on the hosted page (≤ 22 chars, a letter, ≤ 12 digits: never card-like) | — |
 | `return_base_url` | setting, operator-only | `http://localhost:8080` | public base URL of sola-core for the return endpoint | must be sola-core's public URL |
 | `connect_return_url` | setting, operator-only | console `/payments/providers` | where merchants land after Stripe onboarding | — |
 | `credentials.bkash.*` | setting (secrets masked) | — | merchant's bKash credentials; `base_url` operator-only; `mode` test/live | live needs `payments.live_mode` |
+| `credentials.nagad.*` | setting (private key masked) | — | merchant's Nagad credentials (2026-12-02); `base_url` operator-only (mirrors bKash's R11 rule) | live needs `payments.live_mode` |
 | `stripe.*` | setting, **global layer only** | `mode: test` | team's platform Stripe account (held by Lumetrix); tenant overrides are ignored | live needs `payments.live_mode` |
-| `payments.provider.<name>.enabled` | flag (global/tenant) | true | off → new payments 503 `provider_disabled`; webhooks, pulls and refunds continue | — |
+| `payments.provider.<name>.enabled` | flag (global/tenant) | true (bkash, nagad, stripe) | off → new payments 503 `provider_disabled`; webhooks, pulls and refunds continue; the other wallet keeps working | — |
 | `payments.refunds` | flag | true | off → refunds 503 `refunds_disabled` | — |
 | `payments.live_mode` | flag | **false** | allows live credentials (sk_live_, bKash live) | turn on only after the ADR-0021 counsel items and the rail's sandbox run |
 | actions | — | — | see §2; all idempotent (pulls, original idempotency keys) | — |
@@ -230,7 +246,10 @@ events without PII); decline/cancel/expiry; refunds (permission, limits, flag, s
 validation against orders; tenant isolation; Stripe Connect + Checkout + webhooks in **live mode against an
 httptest fake Stripe** (forged/expired/tampered/replayed signatures, duplicate events, direct-charge headers,
 application fee, refunds, disputes, live gate); settings masking and operator-only keys; card numbers never
-logged; disputes, settlements, stats, ops actions, reconcile job, Connect onboarding in the simulator; idempotent seed.
+logged; disputes, settlements, stats, ops actions, reconcile job, Connect onboarding in the simulator; idempotent seed;
+Nagad first-class (enabled by default in BD, absent elsewhere; approve / decline / expiry through the simulator; kill
+switch per provider; manual refunds confirm / cancel — `nagad_test.go`). shield's tests drive
+the advance fee through this module and its simulator (shield.md §11).
 
 ## 12. Known limitations and open questions
 
@@ -250,3 +269,5 @@ logged; disputes, settlements, stats, ops actions, reconcile job, Connect onboar
 | Date | Change | PR / ADR |
 |---|---|---|
 | 2026-12-01 | Module built: rails by pack, bKash + Stripe Connect, simulator TEST page API, webhooks, refunds, disputes, settlements, jobs, actions, seed | ADR-0021 |
+| 2026-12-02 | shield's advance fee collected through `contracts.Payments` (ADR-0021 step 4); `payment.nagad` adapter (wraps the wallet Nagad client), `credentials.nagad`, migration 0003; Nagad simulator mimics Nagad (no execute, no refunds) | ADR-0021, shield.md §3.1 |
+| 2026-12-02 | Founders' decision: **Nagad first-class** next to bKash in Bangladesh — enabled by default (pack `ProvidersEnabledByDefault`, flag default on), manual refunds (origin `manual`, confirm / cancel endpoints, `refund_mode`), migration 0004 (backfill) | founders 2026-12-02 (supersedes the "off by default" decision point) |

@@ -58,6 +58,7 @@ var permissions = []module.Permission{
 	{Key: PermMaintenance, Description: "Switch global maintenance mode on or off"},
 	{Key: PermTenantRead, Description: "View tenants, their modules and usage"},
 	{Key: PermTenantManage, Description: "Create tenants, suspend/reactivate them and toggle their modules"},
+	{Key: PermBillingRead, Description: "View Sola's own subscription revenue by holder account and the VAT / GST on it (reports, CSV)"},
 	{Key: PermJobRead, Description: "View background jobs"},
 	{Key: PermJobManage, Description: "Retry or cancel background jobs"},
 	{Key: PermEventRead, Description: "View the outbox, dead letters and recent events"},

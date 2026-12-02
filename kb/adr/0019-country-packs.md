@@ -128,6 +128,22 @@ consumers, so a first slice of this ADR is built:
 * **How to add a country:** the checklist is in the `countrypack` package comment (write or amend an ADR, add a pack literal, extend the table test, update the
   runbook); payment providers named in a pack must already exist as adapters of the `payment` integration kind.
 
+## Implementation note (2026-12-02, v0.3): tax regimes per country
+
+*A second dated note; it records what the code does and does not change the decision. The design is [ADR-0022](0022-tax-per-market-country-locked.md); the research behind it is in [`kb/legal/`](../legal/README.md).*
+
+* **The Tax row of the table above is built, in a separate package.** Tax rules (rates, inclusive or exclusive prices, the Mushak-6.3 and "Tax invoice" particulars, registration statuses, rounding, effective-dated overrides) live in `services/core/internal/platform/taxpack`,
+  keyed by **ISO country**, not inside the pack and not behind the sketched `pack.Tax().RulesAt(date)`. The pack only **names** the regime: `Pack.TaxRegime` is `BD_VAT` for `BD`, `AU_GST` for `AU` and `UNCONFIGURED` for every other country
+  (`taxpack.CodeFor`). The regime follows the country, **not the pack**: Australia sits inside the `INTL` pack but has its own regime, and the `INTL` definition itself carries none. Consumers do not branch on country codes: they ask `contracts.TaxRegimes` (provided by books,
+  with operator rate overrides) or `taxpack.For(country).At(date)`. Tax is also chosen by the workspace country **alone**, never by the pack's currency or billing rail, and the lock is enforced in the API, in the settings schema and in the database.
+* **Two regimes exist** (`BD`, `AU`) and every other country resolves to the explicit `UNCONFIGURED` regime: no tax computed, loud warnings, nothing borrowed from another country. Data version `2026.12.0`; every value carries its source, confidence and `verified_by_adviser` (all false).
+  Rates change by an operator override (books global setting `tax_rate_overrides`), regime structure by release. **How to add a country's regime:** [`runbooks/tax.md`](../runbooks/tax.md) §7 (in addition to the pack checklist in the `countrypack` package comment).
+* **What else the Bangladesh pack gained** (pack version `2026.12.3`, founders' decision of 2026-12-02): **Nagad is a first-class wallet next to bKash** (checkout providers `[bkash, nagad]`, methods `cod, bkash, nagad`, billing providers `[bkash, nagad]`, both enabled by default), new fields
+  `ProvidersEnabledByDefault`, `BillingProviders`, `BillingProvidersGated` and `TaxRegime`. This widens the **Wallets** row, which already named bKash and Nagad. See the ADR-0021 note of the same date.
+* **Still not pack data:** the event calendar, phone and address models, couriers, the Bangladeshi chart-of-accounts template (its tax account *names* are now regime data: `TaxAccountNames`, so an Australian chart says "GST collected"), shield priors and the voice locale. The Bangladeshi
+  advance-fee rules of the Digital Commerce Operation Guidelines are country-locked **shield settings** (`GET /v1/shield/compliance`), not pack data. The grep lint of the Confirmation section still does not exist: tax literals (`VAT15`, `GST10`, "Mushak") outside `taxpack`, migrations, seeds and tests are
+  caught by review, while the tax-code lock itself is enforced by tests and database constraints.
+
 ## More Information
 
 * Related: ADR-0007 (money), ADR-0009 (Shield priors), ADR-0011 (languages), BUG-0009 (seasonal wrap).

@@ -3,9 +3,10 @@ package checkout
 // Pay-first checkout (online prepayment, ADR-0021 Flow B).
 //
 // The payment choices on the page follow the workspace's country pack (contracts.Workspace → Pack: Bangladesh =
-// cash on delivery + bKash, elsewhere = card) filtered by the store's payment_methods setting; an online method is
-// offered only when a payments provider serving it is available, enabled and ready (contracts.Payments.
-// ListProviders), as "online:<provider>".
+// cash on delivery + bKash + Nagad, elsewhere = card) filtered by the store's payment_methods setting; an online
+// method is offered only when a payments provider serving it is available, enabled and ready (contracts.Payments.
+// ListProviders), as "online:<provider>" — in Bangladesh the shopper chooses bKash or Nagad (both first-class,
+// founders' decision 2026-12-02; the order records the chosen provider, the attempt is opened with it).
 //
 // Submitting "online:<provider>" on a cart link:
 //
@@ -113,8 +114,8 @@ type onlinePayment struct {
 // PublicOnlinePayment is the online prepayment of a pay-first order on the status page (no PII, no card data).
 type PublicOnlinePayment struct {
 	State        string `json:"state"`    // awaiting_payment | paid | failed | cod_fallback | needs_review | cancelled
-	Provider     string `json:"provider"` // bkash | stripe
-	Method       string `json:"method"`   // bkash | card
+	Provider     string `json:"provider"` // bkash | nagad | stripe
+	Method       string `json:"method"`   // bkash | nagad | card
 	Mode         string `json:"mode,omitempty"`
 	AmountMinor  int64  `json:"amount_minor"`
 	Currency     string `json:"currency"`
@@ -152,6 +153,7 @@ func (s *service) pack(ctx context.Context, tenantID uuid.UUID) countrypack.Pack
 var choiceLabels = map[string][2]string{
 	PayCOD:                          {"Cash on delivery", "ক্যাশ অন ডেলিভারি"},
 	PayKindOnline + ":" + PayBkash:  {"Pay now with bKash", "এখনই বিকাশে পেমেন্ট করুন"},
+	PayKindOnline + ":" + PayNagad:  {"Pay now with Nagad", "এখনই নগদে পেমেন্ট করুন"},
 	PayKindOnline + ":" + PayCard:   {"Pay now by card (Visa / Mastercard)", "এখনই কার্ডে পেমেন্ট করুন (ভিসা / মাস্টারকার্ড)"},
 	PayKindAdvance + ":" + PayBkash: {"Pay in advance with bKash", "বিকাশে অগ্রিম পেমেন্ট"},
 	PayKindAdvance + ":" + PayNagad: {"Pay in advance with Nagad", "নগদে অগ্রিম পেমেন্ট"},
@@ -230,10 +232,6 @@ func (s *service) paymentChoices(ctx context.Context, tenantID uuid.UUID, cfg Se
 		} else if cfg.LegacyWalletMethods && IsAdvanceMethod(m) {
 			legacy(m)
 		}
-	}
-	// nagad has no payments adapter: it is only ever the legacy advance choice, in wallet markets
-	if cfg.LegacyWalletMethods && cfg.allows(PayNagad) && pack.OffersMethod(PayBkash) {
-		legacy(PayNagad)
 	}
 	if len(p.Options) == 0 && cfg.allows(PayCOD) {
 		cod()

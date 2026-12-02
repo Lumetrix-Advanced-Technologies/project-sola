@@ -1,10 +1,13 @@
 // Package shield is the "sola shield" module: COD fraud scoring (Shield Risk Score v2,
 // kb/architecture/fraud-scoring.md), courier telemetry, Bengali voice confirmation, the
-// advance-fee gateway (bKash / Nagad) and courier booking & tracking (Steadfast, Pathao, RedX).
-// It provides contracts.Risk and owns the courier, wallet and telephony integration kinds.
+// advance fee (collected through the payments integration since 2026-12-02, ADR-0021 step 4) and courier
+// booking & tracking (Steadfast, Pathao, RedX). It provides contracts.Risk and owns the courier, wallet
+// (deprecated: in-flight advances only) and telephony integration kinds.
 //
 // Files: scoring.go (pure SRS-2), settings.go, address.go (bd-v1 parser), service.go (assessment),
-// verification.go + voice.go + advance.go (verification state machine, §10–11), dispatch.go,
+// verification.go + voice.go + advance.go + advance_payments.go (verification state machine, §10–11;
+// advance fees on payments), compliance.go (country-locked advance-fee rules), migrate.go (the one-off
+// move of wallet-kind advances), dispatch.go,
 // events.go (consumers), blacklist.go, stats.go, http.go + hooks.go (API, public page, webhooks),
 // store.go + network_store.go (SQL; network tables only via SECURITY DEFINER functions, D-049),
 // seed.go (demo data). Module doc: kb/architecture/modules/shield.md.
@@ -69,7 +72,7 @@ func (m *Module) Manifest() module.Manifest {
 		Name:      "sola shield",
 		Tagline:   "COD fraud scoring, voice confirmation, advance fees and dispatch",
 		Color:     "#2563EB",
-		Version:   "0.2.1",
+		Version:   "0.3.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"sales", "crm"},
 		Permissions: []module.Permission{
@@ -83,7 +86,7 @@ func (m *Module) Manifest() module.Manifest {
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{
 			{Key: FlagVoice, Description: "Place automated voice confirmation calls (off: voice_confirm orders go to manual review)", Default: true},
-			{Key: FlagAdvanceFee, Description: "Collect advance fees through bKash / Nagad (off: advance_fee orders go to manual review)", Default: true},
+			{Key: FlagAdvanceFee, Description: "Collect advance fees through online payments (bKash in Bangladesh; off: advance_fee orders go to manual review)", Default: true},
 			{Key: FlagNetworkSharing, Description: "Share delivery outcomes with and read signals from the Sola network (off = network_participation false)", Default: true},
 			{Key: FlagAutoDispatch, Description: "Book the default courier automatically when an order is ready for dispatch", Default: false},
 		},
@@ -110,13 +113,20 @@ func (m *Module) Manifest() module.Manifest {
 				Dangerous: true, Scope: module.ScopeGlobal, InputSchema: obj(map[string]any{})},
 			{Key: ActEraseNetworkPhn, Title: "Erase phone from the network", Description: "Verified data-subject request: delete every network row of one phone (all merchants).",
 				Dangerous: true, Scope: module.ScopeGlobal, InputSchema: obj(map[string]any{"phone": phoneProp}, "phone")},
+			{Key: ActMigrateAdvances, Title: "Move advance fees onto online payments",
+				Description: "One-off (ADR-0021 step 4): report the advance fees still on the deprecated wallet kind (dry_run, the default) or move them — open ones are verified with the wallet one last time and, still unpaid, re-requested through online payments on the same link; paid ones stay refundable through the wallet. All workspaces, or one with tenant_id.",
+				Dangerous:   true, Scope: module.ScopeGlobal, InputSchema: obj(map[string]any{"dry_run": map[string]any{"type": "boolean"}, "tenant_id": uuidProp})},
+			{Key: ActExpireAdvances, Title: "Expire unpaid advance fees now",
+				Description: "Applies advance_fee_expired_action (manual review by default) to the workspace's advance fees whose payment deadline has passed — what the job shield.advance_expire does at each deadline; a payment found by the last look still wins. order_id restricts it to one order. as_of expires the advances that would be past their deadline at that time; it is for development and tests and refused in production.",
+				Scope:       module.ScopeTenant, InputSchema: obj(map[string]any{"order_id": uuidProp,
+					"as_of": map[string]any{"type": "string", "format": "date-time", "description": "Dev/test only."}})},
 		},
 		Publishes: []string{EvAssessmentCompleted, EvVoiceCallScheduled, EvVoiceCallCompleted, EvReviewRequested, EvVerificationOverriden,
-			EvAdvanceRequested, EvAdvancePaid, EvAdvanceExpired, EvAdvanceRefunded, EvDispatchSLABreached, EvParcelBooked,
+			EvAdvanceRequested, EvAdvancePaid, EvAdvanceExpired, EvAdvanceRefunded, EvAdvanceRefundDue, EvAdvanceRefundOverdue, EvDispatchSLABreached, EvParcelBooked,
 			EvParcelStatusChanged, EvParcelDelivered, EvParcelReturned, EvParcelSettled, EvBlacklistReported, EvBlacklistVerified,
 			EvBlacklistRejected, EvBlacklistWithdrawn},
-		Consumes: []string{EvOrderPendingVerification, EvOrderAmended, EvOrderReadyForDispatch, EvOrderDelivered, EvOrderRefused,
-			EvOrderReturned, EvOrderCancelled, EvContactMerged, EvContactArchived},
+		Consumes: append([]string{EvOrderPendingVerification, EvOrderAmended, EvOrderReadyForDispatch, EvOrderDelivered, EvOrderRefused,
+			EvOrderReturned, EvOrderCancelled, EvContactMerged, EvContactArchived}, paymentEvents...),
 		Integrations: []string{"courier.steadfast", "courier.pathao", "courier.redx", "wallet.bkash", "wallet.nagad", "telephony.gateway"},
 		Metrics: []string{"shield_assessments_total", "shield_score", "shield_assess_duration_seconds", "shield_courier_history_errors_total",
 			"shield_voice_calls_total", "shield_advance_fee_total", "shield_parcels_total", "shield_webhooks_total"},
@@ -140,6 +150,9 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobBookParcel, m.svc.runBookParcel, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
 	d.Jobs.Register(JobTrackParcel, m.svc.runTrackParcel, jobs.WithMaxAttempts(3), jobs.WithTimeout(30*time.Second))
 	d.Jobs.Register(JobPurgeNetwork, m.svc.runPurgeNetwork, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
+	d.Jobs.Register(JobAdvanceRefund, m.svc.runAdvanceRefund, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobAdvanceRefundOverdue, m.svc.runRefundOverdue, jobs.WithMaxAttempts(3), jobs.WithTimeout(30*time.Second))
+	d.Jobs.Register(JobAdvanceCloseAttempts, m.svc.runCloseAttempts, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	d.Jobs.Every(JobPurgeNetwork, 24*time.Hour)
 	return nil
 }
@@ -157,6 +170,7 @@ func (m *Module) Subscriptions() []events.Subscription {
 		{Name: "close_verification", Types: []string{EvOrderCancelled}, Handler: m.svc.onCancelled},
 		{Name: "repoint_contact", Types: []string{EvContactMerged}, Handler: m.svc.onContactMerged},
 		{Name: "erase_contact", Types: []string{EvContactArchived}, Handler: m.svc.onContactArchived},
+		{Name: "advance_payment_result", Types: paymentEvents, Handler: m.svc.onPaymentEvent},
 	}
 }
 
@@ -172,10 +186,12 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		return *call.TenantID, nil
 	}
 	var in struct {
-		OrderID  uuid.UUID `json:"order_id"`
-		ReportID uuid.UUID `json:"report_id"`
-		Phone    string    `json:"phone"`
-		DryRun   bool      `json:"dry_run"`
+		OrderID  uuid.UUID  `json:"order_id"`
+		ReportID uuid.UUID  `json:"report_id"`
+		Phone    string     `json:"phone"`
+		DryRun   *bool      `json:"dry_run"`
+		TenantID *uuid.UUID `json:"tenant_id"`
+		AsOf     *time.Time `json:"as_of"`
 		OverrideInput
 	}
 	if err := call.DecodeInput(&in); err != nil {
@@ -215,7 +231,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		if err != nil {
 			return nil, err
 		}
-		return m.svc.backfillNetwork(ctx, tid, in.DryRun)
+		return m.svc.backfillNetwork(ctx, tid, in.DryRun != nil && *in.DryRun)
 	case ActVerifyReport, ActRejectReport:
 		tid, err := tenant()
 		if err != nil {
@@ -230,6 +246,14 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		return m.svc.purgeNow(ctx)
 	case ActEraseNetworkPhn:
 		return m.svc.eraseNetworkPhone(ctx, in.Phone)
+	case ActMigrateAdvances:
+		return m.svc.migrateAdvances(ctx, in.TenantID, in.DryRun == nil || *in.DryRun)
+	case ActExpireAdvances:
+		tid, err := tenant()
+		if err != nil {
+			return nil, err
+		}
+		return m.svc.expireAdvancesNow(ctx, tid, in.OrderID, in.AsOf)
 	}
 	return nil, apperr.NotFound("action", call.Key)
 }
@@ -263,6 +287,14 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	if m.deps.Integr != nil {
 		details["integrations_mode"] = m.deps.Integr.Mode()
+	}
+	ports["payments"] = portOK[contracts.Payments](m.deps)
+	if !ports["payments"] {
+		// optional like links: advance fees then go to manual review (the merchant collects them another way)
+		details["warning_payments"] = "contracts.Payments is not provided: advance fees cannot be collected online (they go to manual review)"
+	}
+	if legacy, err := legacyWalletCounts(ctx, m.deps.DB); err == nil {
+		details["legacy_wallet_advances"] = legacy // stragglers for shield.migrate_advance_payments
 	}
 	return module.Health{Status: status, Details: details}
 }

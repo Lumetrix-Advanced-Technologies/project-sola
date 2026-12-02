@@ -9,10 +9,11 @@ import (
 	"github.com/google/uuid"
 )
 
-// Payment methods of the payment_methods setting (the countrypack checkout methods plus the legacy nagad wallet).
-// "cod" is cash on delivery. "bkash" and "card" are paid online, now, through sola payments (the merchant's own
-// bKash merchant account / Stripe connected account; ADR-0021) when the tenant's country pack offers them and a
-// payments provider serving them is ready: the page shows them as "online:<provider>". "bkash" and "nagad" can also
+// Payment methods of the payment_methods setting (the countrypack checkout methods).
+// "cod" is cash on delivery. "bkash", "nagad" and "card" are paid online, now, through sola payments (the merchant's
+// own bKash / Nagad merchant account, Stripe connected account; ADR-0021) when the tenant's country pack offers them
+// and a payments provider serving them is ready: the page shows them as "online:<provider>" (Bangladesh: bKash and
+// Nagad are both first-class, founders' decision 2026-12-02). Without a ready provider "bkash" and "nagad" can still
 // be the LEGACY "pay in advance" choice collected by shield's advance-fee flow (legacy_wallet_methods; enable it
 // together with shield's collect_prepayment).
 const (
@@ -122,7 +123,7 @@ func settingsDefaults() map[string]any {
 		"allow_qty_edit":             true,
 		"max_qty_per_line":           10,
 		"max_cart_lines":             30,
-		"payment_methods":            []any{PayCOD, PayBkash, PayCard},
+		"payment_methods":            []any{PayCOD, PayBkash, PayNagad, PayCard},
 		"require_address_area":       false,
 		"public_base_url":            "",
 		"link_path_prefix":           "/o",
@@ -160,7 +161,7 @@ var settingsSchema = map[string]any{
 		"max_cart_lines": intProp(1, 100, "Most distinct products on one link."),
 		"payment_methods": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true,
 			"items":       map[string]any{"type": "string", "enum": []any{PayCOD, PayBkash, PayNagad, PayCard}},
-			"description": "Payment choices the store allows, filtered by the workspace's country pack (Bangladesh: cash on delivery and bKash; elsewhere: card). cod = cash on delivery; bkash / card = pay online now through sola payments (the store's own bKash merchant account / Stripe account) once that provider is set up; nagad (and bkash without online payments) = pay in advance through the sola shield advance-fee flow, only with legacy_wallet_methods."},
+			"description": "Payment choices the store allows, filtered by the workspace's country pack (Bangladesh: cash on delivery, bKash and Nagad; elsewhere: card). cod = cash on delivery; bkash / nagad / card = pay online now through sola payments (the store's own bKash / Nagad merchant account, Stripe account) once that provider is set up under Payments; without a ready provider, bkash / nagad = pay in advance through the sola shield advance-fee flow, only with legacy_wallet_methods."},
 		"require_address_area": map[string]any{"type": "boolean",
 			"description": "Make the area / thana field mandatory (couriers deliver better with it)."},
 		"public_base_url": map[string]any{"type": "string", "maxLength": 300, "pattern": "^(https?://[^\\s/]+/?)?$",

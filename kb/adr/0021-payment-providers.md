@@ -313,6 +313,35 @@ accounts, bKash terms for subscriptions and for platforms, payment-service licen
 runs above. Live traffic additionally needs `SOLA_INTEGRATIONS_MODE=live`, the credential `mode` set to `live`, the flag `payments.live_mode` /
 `billing.live_mode` turned on and the adapter's `live_enabled` (all default off); the procedure is in [`runbooks/payments.md`](../runbooks/payments.md).
 
+#### Implementation note (2026-12-02, v0.3): shield's advance fee on payments, Nagad first-class, settlement accounts and holders
+
+*A second dated note. It records what the code does after the founders' follow-up request of 2026-12-02 and one founders' decision of the same day; it changes no option and no rejected alternative. Where it contradicts a sentence of the
+status block above ("step 4 not started", "shield's advance fee still uses the wallet kind"), **this note is current**. Design of the tax and revenue part: [ADR-0022](0022-tax-per-market-country-locked.md).*
+
+* **Staged plan step 4 is built.** shield collects its advance fee through `contracts.Payments` (purpose `advance_fee`, ref `sales.order <order>`; the shopper picks the provider, the attempt records it). Money goes into the merchant's own account, never Sola's
+  (invariant A1). `payments.payment.captured` / `.refunded` are the **only** books and sales postings of such an advance (`shield.advance_fee.paid` / `.refunded` with `rail: "payments"` are ignored: exactly once, BUG-0518, `TestAdvanceFeeIsPostedExactlyOnce`).
+  The `wallet` kind is **deprecated, not removed**: advances requested before 2026-12-02 finish on it (rail `wallet`), and the global ops action `shield.migrate_advance_payments` reports and moves stragglers. Shield migration `0006_payments_rail.sql`; shield 0.3.0.
+  A cancelled order's advance is refunded in full to the original payment inside the Bangladeshi deadlines; a rail without a refund API raises a pending manual refund. The Bangladeshi advance-fee rules are **country-locked** configuration with sources and `verified_by_advisor: false`
+  ([`shield.md`](../architecture/modules/shield.md) §3.1; research [`kb/legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §5). Steps 0 to 2 and 4 are done; step 3 (further processors) and the Bangladesh card gateway (T4) are not started.
+* **Founders' decision of 2026-12-02: bKash and Nagad are both first-class Bangladesh providers**, for checkout (pay-first orders) and for advance fees, and **patiHash will hold a Nagad merchant account as well as the bKash one**, so Bangladeshi merchants pay Sola's
+  subscription by **bKash or Nagad** (their choice at pay time). Read "bKash" for Bangladesh in the decision text above as "bKash and Nagad": the topology (T1: market-based rails, merchants' own accounts for Flow B, the team's accounts for Flow A) is unchanged, and
+  T1 already says a further processor is one adapter plus a country-pack entry. What was built: payment adapter `nagad` (wraps the wallet kind's Nagad client; no execute step, no void, unsigned callbacks pulled to verify (D-057), **no refund API** — a refund is a pending
+  `manual` refund the merchant makes in the Nagad merchant panel and confirms in Sola); pack `BD` lists `[bkash, nagad]` for checkout, billing and `ProvidersEnabledByDefault`, checkout methods `cod, bkash, nagad` (default `cod`), pack version `2026.12.3`; flags
+  `payments.provider.nagad.enabled` and `billing.provider.<bkash|nagad>.enabled` default on; migrations payments `0003_nagad.sql`, `0004_nagad_first_class.sql` and checkout `0004_nagad_method.sql` (idempotent backfills for Bangladeshi workspaces that already offer bKash).
+  The decision-log row D-538 ("Nagad off by default") is **superseded** by this decision. **Nagad's merchant terms, fees, limits, settlement timing and refund rules were not researched**: they are unset configuration (`nagad.*`, `verified_by_adviser: false`) and an open question for Nagad and counsel.
+* **Settlement accounts and holders.** Sola's own subscription revenue is reported per **settlement account** and per **holder entity** ([ADR-0022](0022-tax-per-market-country-locked.md) §7, ops `GET /ops/v1/billing/revenue`, runbook [`tax.md`](../runbooks/tax.md) §8):
+
+  | Settlement account | Holder entity | Rail |
+  |---|---|---|
+  | bKash merchant account | patiHash (Bangladesh) | Bangladesh |
+  | Nagad merchant account | patiHash | Bangladesh |
+  | Stripe account | Lumetrix (Australia) | international |
+
+  Sola still presents as **one SOLA team**; the holder names appear to operators, on the legal issuer line of invoices and in the revenue and tax reports only. Counsel item 2 (attribution and sharing between the two entities) stays open; the report never nets the holders and labels its converted total a management view.
+* **Counsel items 1 and 3 have research, not answers.** Indirect tax per rail and the issuer of each tax invoice are designed in ADR-0022 (patiHash issues the Bangladeshi VAT invoice, Lumetrix the Australian GST one; every value `verified_by_adviser: false`); bKash's subscription terms are in
+  [`kb/legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §3 (collection stays a pay link per cycle). Both items remain **open** for counsel; ADR-0022 lists the gates. The Nagad terms are a new, unresearched counsel and provider question.
+* **Not changed:** the four live switches, the sandbox-run gate, the SAQ A rule, no card payments for Bangladeshi shoppers. Nothing in v0.3 moves real money.
+
 ## Pros and Cons of the Options
 
 ### S1. Extend the `wallet` kind

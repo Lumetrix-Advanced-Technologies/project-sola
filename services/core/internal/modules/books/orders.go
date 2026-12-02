@@ -15,6 +15,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/ports"
 	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 // orderFacts is what books needs from a sales order (event catalog §3.5 payload, or a contracts.OrderSnapshot).
@@ -60,10 +61,24 @@ type orderTax struct {
 // parseTaxCode turns a sales tax rule code into basis points: "VAT15" → 1500, "VAT7.5" → 750 (−1 = unknown).
 func parseTaxCode(code string) int {
 	c := strings.ToUpper(strings.TrimSpace(code))
-	if !strings.HasPrefix(c, "VAT") {
+	if cc, ok := taxpack.CountryOfCode(c); ok { // a regime code (VAT7_5, VATEX, GST10, GST_FREE …)
+		if r, ok := taxpack.For(cc).Rate(c); ok {
+			return r.RateBps
+		}
+	}
+	if c == "NO_TAX" {
+		return 0
+	}
+	var prefix string
+	for _, p := range []string{"VAT", "GST", "TAX"} {
+		if strings.HasPrefix(c, p) {
+			prefix = p
+		}
+	}
+	if prefix == "" {
 		return -1
 	}
-	c = strings.ReplaceAll(strings.TrimPrefix(c, "VAT"), "_", ".")
+	c = strings.ReplaceAll(strings.TrimPrefix(c, prefix), "_", ".")
 	whole, frac, _ := strings.Cut(c, ".")
 	w, err := strconv.Atoi(whole)
 	if err != nil || w < 0 || w > 100 {
@@ -369,6 +384,13 @@ func (s *service) invoiceOrderTx(ctx context.Context, tx pgx.Tx, tid uuid.UUID, 
 	st, err := s.settings(ctx, tid)
 	if err != nil {
 		return Invoice{}, false, err
+	}
+	if st.DeliveryTaxBps > 0 { // the merchant's delivery_tax_bps is country-locked like every tax rate (tax.go)
+		c, err := s.company(ctx, tx, tid, uuid.Nil)
+		if err != nil {
+			return Invoice{}, false, err
+		}
+		st.DeliveryTaxBps = s.lockedDeliveryTaxBps(ctx, c, st.DeliveryTaxBps)
 	}
 	lines, err := f.invoiceLines(st)
 	if err != nil {

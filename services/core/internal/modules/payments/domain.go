@@ -169,7 +169,7 @@ type Refund struct {
 	ProviderRefundID string       `json:"provider_refund_id,omitempty"`
 	Amount           money.Amount `json:"amount"`
 	Status           string       `json:"status"`
-	Origin           string       `json:"origin"` // sola | provider (made in the provider's dashboard)
+	Origin           string       `json:"origin"` // sola | provider (made in the provider's dashboard) | manual (no refund API)
 	Reason           string       `json:"reason"`
 	FailureCode      string       `json:"failure_code,omitempty"`
 	RequestedBy      string       `json:"requested_by,omitempty"`
@@ -178,8 +178,28 @@ type Refund struct {
 	CompletedAt      *time.Time   `json:"completed_at,omitempty"`
 }
 
+// Refund origins (contracts.PaymentRefundOrigin*).
+const (
+	originSola     = contracts.PaymentRefundOriginSola
+	originProvider = contracts.PaymentRefundOriginProvider
+	originManual   = contracts.PaymentRefundOriginManual
+)
+
 func (r Refund) toContract() contracts.PaymentRefund {
-	return contracts.PaymentRefund{ID: r.ID, AttemptID: r.AttemptID, Amount: r.Amount, Status: r.Status, Reason: r.Reason, CreatedAt: r.CreatedAt}
+	c := contracts.PaymentRefund{ID: r.ID, AttemptID: r.AttemptID, Amount: r.Amount, Status: r.Status, Reason: r.Reason, CreatedAt: r.CreatedAt,
+		Origin: r.Origin}
+	if r.Origin == originManual {
+		c.ExternalRef = r.ProviderRefundID
+	}
+	return c
+}
+
+// refundModeOf is how a provider's payments are refunded (contracts.PaymentRefundMode*).
+func refundModeOf(caps payment.Capabilities) string {
+	if caps.ManualRefunds {
+		return contracts.PaymentRefundModeManual
+	}
+	return contracts.PaymentRefundModeAPI
 }
 
 // Dispute is a chargeback on a captured attempt.

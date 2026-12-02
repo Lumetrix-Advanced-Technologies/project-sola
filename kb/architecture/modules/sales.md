@@ -1,6 +1,6 @@
 # sales — sola closer module (quote → order → invoice, returns)
 
-> Status: Living · Owner: Sales team · Created 2026-11-18 · Last reviewed 2026-11-21 (independent review)
+> Status: Living · Owner: Sales team · Created 2026-11-18 · Last reviewed 2026-12-02 (country-locked tax, §3.2.1)
 > Manifest: `services/core/internal/modules/sales/module.go` · Version: 0.2.0 · Tier: core
 
 ## 1. Purpose
@@ -27,7 +27,7 @@ invoices and credit notes (books), courier booking (shield), stock valuation (st
 | Flags | `sales.returns` (default on), `sales.vouchers` (default on; also needs sola play) |
 | Actions | `sales.cancel_stale_orders` (tenant), `sales.recalculate_order` (tenant), `sales.force_transition` (tenant, **dangerous**) |
 | Publishes | `sales.order.created`, `sales.order.<status>` for the 9 non-draft statuses, `sales.order.amended`, `sales.order.tracking_attached`, `sales.return.requested/received/refunded/rejected` |
-| Consumes | `payments.payment.captured` / `.refunded` + `payments.dispute.closed` (`sales__apply_online_payment`, ADR-0021, §3.4), `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` (except books' echo of online payments, `source_module: "payments"`) + `shield.advance_fee.paid` (`sales__apply_payment`), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
+| Consumes | `payments.payment.captured` / `.refunded` + `payments.dispute.closed` (`sales__apply_online_payment`, ADR-0021, §3.4), `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` (except books' echo of online payments, `source_module: "payments"`) + `shield.advance_fee.paid` (`sales__apply_payment`; deprecated wallet-kind advances only — rail `payments` is recorded from `payments.payment.captured`, §3.4), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
 | Integrations | none (couriers are shield's) |
 | Metrics | `sales_orders_created_total{channel}`, `sales_order_transitions_total{to,forced}`, `sales_stale_orders_cancelled_total{kind}` |
 
@@ -79,7 +79,8 @@ gross_i      = unit_price_i × qty_i                    (catalog QuotePrice at o
 amount_i     = gross_i − line_discount_i
 D            = manual order discount + voucher discount  (≤ Σ amount_i)
 alloc_i      = D allocated ∝ amount_i                    (largest remainder, money.Allocate)
-tax_i        = inclusive ? (amount_i − alloc_i)·r/(10000+r) : (amount_i − alloc_i)·r/10000   (banker's, per line)
+tax_i        = inclusive ? (amount_i − alloc_i)·r/(10000+r) : (amount_i − alloc_i)·r/10000   (per line; the regime's
+               rounding — half up for BD and AU; banker's only when the regime is unknown, §3.2.1)
 line_total_i = inclusive ? amount_i − tax_i : amount_i  (contract OrderLine.LineTotal, excl. VAT)
 subtotal     = Σ line_total_i ;  tax = Σ tax_i
 delivery     = override ?? (voucher free delivery | free_delivery_over_minor reached ? 0 : zone charge)
@@ -90,7 +91,38 @@ Zone: the shipping district (case-insensitive, " district"/" city"/" zila"… su
 `inside_dhaka_districts` → `delivery_charge_inside_dhaka_minor`, else outside. VAT rate per line = product
 `tax_rate_bp`, or `default_tax_bps` when the product has none. With inclusive VAT the customer pays
 `Σ amount − D + delivery` whatever the rate. Invariants checked in `pricing_test.go`: total identity, Σ alloc = D,
-inclusive VAT never changes the customer total, half-even rounding per line.
+inclusive VAT never changes the customer total, half-even rounding per line (legacy path).
+
+#### 3.2.1 Country-locked tax (2026-12-02)
+
+Tax is chosen by the workspace country only (`taxpack`, `kb/legal/tax-per-market.md`; not tax advice). `settings()`
+loads the workspace's position from books' `contracts.TaxRegimes` (fallback: the built-in regime of the
+`contracts.Workspace` country; neither reachable → legacy behaviour) and derives:
+
+- `vat_inclusive` = the regime's consumer default (BD and AU: tax-inclusive) unless an operator set it;
+- `default_tax_bps` = the declared registration status's default code (BD `registered_vat` → 1500, AU
+  `registered_gst` → 1000, non-charging statuses → 0) unless an operator set it; undeclared keeps the setting
+  (0 = VAT-exempt SME);
+- **no tax at all** (every catalog line at 0 %, `default_tax_bps` 0) for an UNCONFIGURED country or a declared status
+  that charges none (`below_enlistment`, `enlisted_turnover_tax`, `not_registered`, C-LOCK-4 / C-AU-4) — product
+  rates are ignored. Stored lines keep their agreed rate on re-pricing;
+- rounding per line with the regime's mode (`taxpack.TaxOn`, half up: A$10.05 ex GST → A$1.01; banker's gave A$1.00,
+  tax-per-market §7.1);
+- each line stores the regime's rate code in `order_lines.tax_code` (migration 0005): `VAT15`, `VAT7_5`, `VATEX`
+  (0 % in BD), `GST10`, `GST_FREE` (0 % in AU), `NO_TAX` where no regime is configured **and for a declared status
+  that charges no tax** (AU `not_registered`, BD `below_enlistment` / `enlisted_turnover_tax`: no supply under the
+  regime, never GST-free / exempt — C-AU-4; a BD `registered_startup_exempt` keeps its own `VATEX`). `tax_rule_code`
+  and the order's `taxes[].code` use it; legacy rows keep `VAT<rate>`. books maps codes back to rates (it prefers
+  `tax_rate_bp`);
+- **a rate outside the regime is refused** (adversarial review 2026-12-02): where the regime computes tax, a newly
+  priced catalog line whose rate (the product's `tax_rate_bp`, else `default_tax_bps`) is not one of the regime's
+  sales rates in force today — 15 % in an Australian workspace, 10 % in a Bangladeshi one — is 422
+  `tax_country_locked` (meta `field`, `product_id`, `line`, `rate_bps`, `regime`, `country`). It used to be charged
+  under an invented label (`GST15`), and books then created that code. Stored lines keep their agreed rate. An
+  operator rate change (books `tax_rate_overrides`) therefore refuses products that still carry the old explicit rate
+  from its effective date until the merchant updates them (products at 0 % follow the status default).
+
+`GET /meta` adds `settings.tax_regime`, `tax_name` ("VAT" / "GST" / ""), `tax_computed` and `tax_warnings`.
 
 Catalog rules: `QuotePrice` decides the unit price and rule (`base`, `season`, `off_season`, `pre_order`,
 `event:<code>`). `Available = false` and `PreOrder = false` (off-season hide) → 422 `product_unavailable`.
@@ -127,6 +159,12 @@ quote is 422 `price_changed`.
   `payments:<attempt id>`; `payments.payment.refunded` a `refund` row `payments:refund:<refund id>`;
   `payments.dispute.closed` with outcome `lost` a `refund` row `payments:dispute:<dispute id>`. `books.payment.recorded`
   with `source_module: "payments"` is books' echo of the same money and is ignored. Idempotent by dedupe key.
+* **shield's advance fee (2026-12-02, ADR-0021 step 4)** is collected through payments: its capture arrives as
+  `payments.payment.captured` (purpose `advance_fee`, kind `advance`, `payments:<attempt>`) and its refund as
+  `payments.payment.refunded`. `shield.advance_fee.paid` with `rail: "payments"` (or a `payment_attempt_id`) is
+  therefore **ignored** (it announces the same money); only deprecated wallet-kind advances (`rail` `wallet` or no
+  rail) are still recorded from it (`advance:<id>` / `<wallet>:<trx>`). One row per advance however often either event
+  is redelivered (`shield/advance_books_integration_test.go`).
 * **`Orders.RecordPayment`** (additive) records a payment row with the caller's dedupe key inside the caller's
   transaction; checkout records a capture with the same `payments:<attempt>` key before confirming a pay-first order,
   so the money is on the order before shield assesses it, and sales' consumer later counts it once.
@@ -245,7 +283,7 @@ orders already erased or already scheduled).
 | `delivery_charge_inside_dhaka_minor` / `_outside_dhaka_minor` | setting | 7000 / 13000 | zone charges (paisa) |
 | `inside_dhaka_districts` | setting | `["Dhaka","ঢাকা"]` | districts charged the inside rate |
 | `free_delivery_over_minor` | setting | 0 (off) | free delivery when items − discounts ≥ value |
-| `vat_inclusive` / `default_tax_bps` | setting | true / 0 | catalog prices include VAT; rate for products without one (0 = VAT-exempt SME) |
+| `vat_inclusive` / `default_tax_bps` | setting | true / 0 | catalog prices include VAT; rate for products without one (0 = VAT-exempt SME). Both follow the country's regime and the declared registration status unless an operator sets them; no tax is computed in UNCONFIGURED countries or for non-charging statuses (§3.2.1) |
 | `order_reservation_ttl_minutes` | setting | 2880 | stock hold lifetime from confirm (0 = until dispatch/cancel) |
 | `auto_cancel_unverified_hours` / `auto_cancel_statuses` | setting | 72 / `pending_verification`, `voice_confirming` | stale sweep for unverified orders (0 = off); **orders with money paid are never auto-cancelled**; `advance_required` is opt-in (unpaid advance fees go to merchant review, D-046) |
 | `auto_cancel_draft_hours` | setting | 168 | abandoned drafts (0 = off) |
@@ -349,6 +387,9 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | Business modules cannot read other modules' per-tenant enablement | sales mirrors `ops.module.*` events; until ops publishes them, a tenant with shield disabled (but registered) must use `verification_mode = auto_approve` | platform / ops | report 2026-11-19 |
 | `sales.quotes` (B2B quote documents) | not built; drafts + `/quote` cover COD commerce | sales | roadmap |
 | Variants | lines reference the product id; the catalog's variant products are ordered directly | sales / stock | — |
+| Tax: product rates are not validated against the regime (stock owns `tax_rate_bp`); an off-regime rate prices under a `<TAX><rate>` label | A BD product at 10 % stays 10 % | stock / sales | 2026-12-02 |
+| Tax: `settings()` asks books for the tax position on every call (two indexed reads) | Small per-request cost | sales | 2026-12-02 |
+| Tax: delivery charges are never taxed by sales (books' `delivery_tax_bps`); the treatment of a separately charged delivery fee is not researched | tax-per-market §3.6 | books / advisers | 2026-12-02 |
 
 ### 12.1 Changes from the UI review (2026-12-01)
 
@@ -373,4 +414,6 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-11-21 | Independent review: refunds (outbound books payments) reduce `paid_minor` instead of adding to it; advance kind kept when books reports a wallet payment before shield; data-subject erasure (`crm.contact.archived`, migration 0003); stale sweep and advance-expiry re-check under the row lock; cumulative return refunds capped at the order total; event size budget (56 KiB, `snapshot_lines_truncated`); forced jumps past dispatch settle the reservation; unit cost refreshed at confirm without re-quote | — |
 | 2026-11-19 | Variants (`variant_required`, `parent_product_id`); shield enablement mirrored from `ops.module.*` (no more `Deps.Platform`); gift-voucher line kept on re-pricing; voucher re-validated on confirm re-quote; UTF-8-safe text caps; bodiless confirm/cancel with chunked encoding; demo customers = crm demo contacts | — |
 | 2026-12-01 | UI review: seeded orders evented when they move live, cancelled-parcel tracking cleared, D-064 | §12.1 |
+| 2026-12-02 | Country-locked tax: regime defaults for `vat_inclusive` / `default_tax_bps`, no tax for unconfigured countries or non-charging statuses, regime rounding (half up), `order_lines.tax_code` (migration 0005), `GET /meta` tax fields | §3.2.1 |
 | 2026-12-01 | Online payments (ADR-0021): `payments.*` consumers, `Orders.RecordPayment` / `SetPaymentMethod`, books echo skipped, return refunds through payments (job + `sales.online_refunds`, migration 0004), `due_minor` 0 for refused / returned / cancelled orders + `refund_due_minor`, `IsPrepaid` reads paid | §3.4 |
+| 2026-12-02 | shield's advance fee on payments: `shield.advance_fee.paid` with `rail: "payments"` ignored (recorded once from `payments.payment.captured`) | §3.4, ADR-0021 step 4 |

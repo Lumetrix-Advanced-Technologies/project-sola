@@ -27,8 +27,9 @@ breadth (finance, inventory, sales, CRM) and beats it on AI, social commerce, ri
 Payment features are named by function inside the parent family, never as a product (no "Sola Pay" or other
 payments-led naming, `kb/brand/brand-guidelines.md` §2.4): `payments` and `billing` carry `Product: "platform"`
 (ADR-0021). Payment rails follow the tenant's **country pack** (`internal/platform/countrypack`, ADR-0019):
-Bangladesh = bKash (cash on delivery stays the checkout default; no cards for Bangladeshi shoppers at launch),
-every other country = international processors, Stripe first (Stripe-hosted Checkout only, SAQ A).
+Bangladesh = bKash and Nagad, both first-class (cash on delivery stays the checkout default; no cards for Bangladeshi shoppers at launch),
+every other country = international processors, Stripe first (Stripe-hosted Checkout only, SAQ A). **Tax follows the workspace's country, locked**
+(`internal/platform/taxpack`, [ADR-0022](../adr/0022-tax-per-market-country-locked.md)): Bangladesh VAT, Australian GST, and an explicit `UNCONFIGURED` regime (no tax computed) everywhere else; a workspace can never use another country's tax codes.
 
 Brand base tokens: cream background `#FBF8F2`, ink `#1C1917`, muted text `#57534E`, hairline `#E5E2DC`.
 Typeface: **Poppins** (wordmark + UI headings), body may use Poppins or Inter. Wordmark: lowercase `sola`
@@ -45,7 +46,7 @@ lighter weight (see `brand/source/sola-brand-family.png`).
 │  ├─ cmd/sola-core/      HTTP API + workers (single binary, role via flags)
 │  ├─ cmd/sola/           CLI: migrate | seed | modules | outbox | jobs
 │  ├─ internal/platform/  config, db, httpx, auth, tenancy, events, outbox, jobs, settings, flags,
-│  │                      audit, money, ids, clock, telemetry, module (registry), countrypack, testkit
+│  │                      audit, money, ids, clock, telemetry, module (registry), countrypack, taxpack, testkit
 │  ├─ internal/contracts/ cross-module port interfaces + shared DTOs (§7)
 │  ├─ internal/integrations/<kind>/  provider interfaces + adapters + simulators (§8)
 │  └─ internal/modules/<id>/          one directory per module (§4)
@@ -241,9 +242,10 @@ Interfaces + DTOs (names are binding; methods may be extended, not renamed):
 | `contracts.Messenger` | closer | `SendToContact(contactID, channel, Message)` (for other modules to message customers) |
 | `contracts.Workspace` | identity | `Profile(tenantID) (WorkspaceProfile{TenantID, Name, Slug, Country, Currency, Timezone, Locale, Plan, Status, Pack countrypack.Pack}, error)`, `Owners(tenantID) ([]WorkspaceUser{ID, Name, Email}, error)` — tenant profile and its country pack, so modules never read `platform.tenants` (ADR-0019, ADR-0021) |
 | `contracts.Payments` | payments | `ListProviders(tenantID) ([]PaymentProviderStatus{Name, Available, Enabled, Ready, Default, Mode, Methods, Reason}, error)`, `CreatePayment(tenantID, PaymentRequest{Purpose, RefType, RefID, Amount, Description, Customer, ReturnURL, CancelURL, Provider, IdempotencyKey}) (PaymentAttempt{ID, Status, Provider, NextAction, ExpiresAt, …}, error)`, `GetAttempt(tenantID, attemptID)`, `Refund(tenantID, attemptID, amount, reason) (PaymentRefund, error)`; typed errors `ErrProviderUnavailable`, `ErrProviderDisabled` (503), `ErrAmountMismatch`, … — Flow B (ADR-0021) |
-| `contracts.Billing` | billing | `Subscription(tenantID) (SubscriptionSummary{Plan, Status, Rail, Collection, Currency, Amount, Interval, CurrentPeriodEnd, TrialEnd, PastDueSince, LegalIssuer, …}, error)`, `Entitlements(tenantID) (Entitlements{Plan, Status, Modules, Limits}, error)` — Flow A (ADR-0021) |
+| `contracts.Billing` | billing | `Subscription(tenantID) (SubscriptionSummary{Plan, Status, Rail, Collection, Currency, Amount, Interval, CurrentPeriodEnd, TrialEnd, PastDueSince, LegalIssuer, …}, error)`, `Entitlements(tenantID) (Entitlements{Plan, Status, Modules, Limits}, error)`; platform-wide, for ops only (callers must authorise; no `tenantID`): `Revenue(RevenueQuery) (RevenueReport, error)` and `TaxSummary(TaxSummaryQuery) (TaxSummary, error)` — Sola's own revenue per settlement account and holder entity and the VAT / GST on its invoices (ADR-0022) — Flow A (ADR-0021) |
+| `contracts.TaxRegimes` | books | `Workspace(tenantID) (WorkspaceTax{Country, Regime taxpack.Regime, Configured, RegistrationStatus, RegistrationID, ChargesTax, DefaultSalesCode, DefaultPurchaseCode, PricesInclusive, DocumentTitle, Warnings, …}, error)` — the tenant's country-locked tax regime (operator rate overrides applied) and the registration it declared; `Registry(tenantID or uuid.Nil) (*taxpack.Registry, error)` — the effective registry for platform callers such as billing, which taxes by the issuing entity's country. Callers without the port use `taxpack.Builtin()` (ADR-0022) |
 
-All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments.
+All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments. The platform-wide reports `Billing.Revenue` and `Billing.TaxSummary` are the exception: they read every tenant's invoices for platform administrators only and the caller (ops) must authorise (ADR-0022).
 `contracts` also hosts shared value types (`OrderStatus`, `Channel`, `Line`, `NormalizePhone`, `Address`).
 
 **Order lifecycle (sales, binding):**
@@ -264,7 +266,7 @@ memory or `platform`-agnostic tables owned by the consuming module), and live ad
 | `channel` | messenger, instagram, whatsapp (Cloud API) | `VerifySignature`, `ParseWebhook`, `Send`, `PrivateReply(commentID)` |
 | `ads` | meta marketing API | `Spend(adAccount, from, to)` per campaign/ad |
 | `brain` | sola-brain HTTP | `Understand`, `Reply`, `Embed`, `VoiceScript` (+ local heuristic fallback) |
-| `payment` (owner `payments`; `billing` also uses it) | bkash (wraps the `wallet` kind's tokenized-checkout client), stripe (raw HTTPS: Checkout Sessions, Billing, Connect Express) | `CreatePayment` → `Attempt{NextAction{redirect\|none, URL}}`, `Retrieve` (pull-to-verify), `Capture`, `Void`, `Refund`, `ParseWebhook` (signature verified **before** parsing; bKash callbacks are unsigned hints, D-057), `ListSettlements`; Flow A `CreateCustomer`, `CreateSubscriptionCheckout`, `RetrieveSubscription`, `CancelSubscription`, `CustomerPortal`; `Capabilities{AuthCapture, Recurring, ThreeDS, RefundPartial, Currencies, …}`; idempotency keys `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`; Connect onboarding via `payment.AsAccounts` ([ADR-0021](../adr/0021-payment-providers.md)) |
+| `payment` (owner `payments`; `billing` also uses it) | bkash (wraps the `wallet` kind's tokenized-checkout client), nagad (wraps the wallet kind's Nagad client; no refund API: manual refunds), stripe (raw HTTPS: Checkout Sessions, Billing, Connect Express) | `CreatePayment` → `Attempt{NextAction{redirect\|none, URL}}`, `Retrieve` (pull-to-verify), `Capture`, `Void`, `Refund`, `ParseWebhook` (signature verified **before** parsing; bKash callbacks are unsigned hints, D-057), `ListSettlements`; Flow A `CreateCustomer`, `CreateSubscriptionCheckout`, `RetrieveSubscription`, `CancelSubscription`, `CustomerPortal`; `Capabilities{AuthCapture, Recurring, ThreeDS, RefundPartial, Currencies, …}`; idempotency keys `sola:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`; Connect onboarding via `payment.AsAccounts` ([ADR-0021](../adr/0021-payment-providers.md)) |
 
 `integrations.Hub` selects simulator vs live per `SOLA_INTEGRATIONS_MODE` and per-tenant module settings.
 Credentials are never logged; ops shows them masked. Payment simulators (one per provider name, mimicking its

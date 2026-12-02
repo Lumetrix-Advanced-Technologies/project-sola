@@ -351,24 +351,31 @@ func (store) listCalls(ctx context.Context, tx pgx.Tx, orderID *uuid.UUID, statu
 
 const advanceCols = `id, verification_id, order_id, attempt, provider, amount_minor, currency, mode, provider_payment_id, payment_url,
 	link_url, link_jti, status, trx_id, failure_code, paid_amount_minor, unallocated, expires_at, paid_at, refunded_at, refund_ref,
-	notified_at, reminded_at, return_url, refund_started_at, refunded_amount_minor, created_at, updated_at`
+	notified_at, reminded_at, return_url, refund_started_at, refunded_amount_minor, created_at, updated_at, rail, payment_attempt_id,
+	refund_due_at, refund_due_reason`
 
 func scanAdvance(row pgx.Row) (AdvancePayment, error) {
 	var p AdvancePayment
 	err := row.Scan(&p.ID, &p.VerificationID, &p.OrderID, &p.Attempt, &p.Provider, &p.AmountMinor, &p.Currency, &p.Mode,
 		&p.ProviderPaymentID, &p.PaymentURL, &p.LinkURL, &p.LinkJTI, &p.Status, &p.TrxID, &p.FailureCode, &p.PaidAmountMinor,
 		&p.Unallocated, &p.ExpiresAt, &p.PaidAt, &p.RefundedAt, &p.RefundRef, &p.NotifiedAt, &p.RemindedAt, &p.ReturnURL,
-		&p.RefundStartedAt, &p.RefundedAmountMinor, &p.CreatedAt, &p.UpdatedAt)
+		&p.RefundStartedAt, &p.RefundedAmountMinor, &p.CreatedAt, &p.UpdatedAt, &p.Rail, &p.PaymentAttemptID, &p.RefundDueAt,
+		&p.RefundDueReason)
 	p.Currency = strings.TrimSpace(p.Currency)
 	return p, err
 }
 
 func (store) insertAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p AdvancePayment) error {
+	rail := p.Rail
+	if rail == "" {
+		rail = RailPayments
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO shield.advance_payments (id, tenant_id, verification_id, order_id, attempt, provider,
-		amount_minor, currency, mode, provider_payment_id, payment_url, link_url, link_jti, status, expires_at, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16)`,
+		amount_minor, currency, mode, provider_payment_id, payment_url, link_url, link_jti, status, expires_at, created_at, updated_at,
+		rail, payment_attempt_id, notified_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$16,$17,$18,$19)`,
 		p.ID, tenantID, p.VerificationID, p.OrderID, p.Attempt, p.Provider, p.AmountMinor, p.Currency, p.Mode, p.ProviderPaymentID,
-		p.PaymentURL, p.LinkURL, p.LinkJTI, p.Status, p.ExpiresAt, p.CreatedAt)
+		p.PaymentURL, p.LinkURL, p.LinkJTI, p.Status, p.ExpiresAt, p.CreatedAt, rail, p.PaymentAttemptID, p.NotifiedAt)
 	return err
 }
 
@@ -424,10 +431,10 @@ func (store) updateAdvance(ctx context.Context, tx pgx.Tx, p *AdvancePayment, no
 	_, err := tx.Exec(ctx, `UPDATE shield.advance_payments SET provider_payment_id=$2, payment_url=$3, link_url=$4, link_jti=$5,
 		status=$6, trx_id=$7, failure_code=$8, paid_amount_minor=$9, unallocated=$10, expires_at=$11, paid_at=$12, refunded_at=$13,
 		refund_ref=$14, notified_at=$15, reminded_at=$16, return_url=$17, provider=$18, updated_at=$19, refund_started_at=$20,
-		refunded_amount_minor=$21 WHERE id=$1`,
+		refunded_amount_minor=$21, payment_attempt_id=$22, refund_due_at=$23, refund_due_reason=$24 WHERE id=$1`,
 		p.ID, p.ProviderPaymentID, p.PaymentURL, p.LinkURL, p.LinkJTI, p.Status, p.TrxID, p.FailureCode, p.PaidAmountMinor,
 		p.Unallocated, p.ExpiresAt, p.PaidAt, p.RefundedAt, p.RefundRef, p.NotifiedAt, p.RemindedAt, p.ReturnURL, p.Provider, now,
-		p.RefundStartedAt, p.RefundedAmountMinor)
+		p.RefundStartedAt, p.RefundedAmountMinor, p.PaymentAttemptID, p.RefundDueAt, p.RefundDueReason)
 	return err
 }
 
@@ -444,6 +451,83 @@ func (p AdvancePayment) NetPaid() int64 {
 		paid = 0
 	}
 	return max(paid, 0)
+}
+
+// --- payments attempts (rail payments: every contracts.Payments attempt of an advance attempt) ---
+
+// advanceAttempt is a row of shield.advance_payment_attempts.
+type advanceAttempt struct {
+	AdvanceID        uuid.UUID
+	PaymentAttemptID uuid.UUID
+	Seq              int
+	Provider         string
+}
+
+// insertAdvanceAttempt records a payments attempt created for an advance (idempotent per attempt id).
+func (store) insertAdvanceAttempt(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, adv AdvancePayment, a advanceAttempt, now time.Time) error {
+	_, err := tx.Exec(ctx, `INSERT INTO shield.advance_payment_attempts (id, tenant_id, advance_id, order_id, payment_attempt_id, seq,
+		provider, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (tenant_id, payment_attempt_id) DO NOTHING`,
+		ids.New(), tenantID, adv.ID, adv.OrderID, a.PaymentAttemptID, a.Seq, a.Provider, now)
+	return err
+}
+
+// advanceAttemptsOf lists the payments attempts of an advance attempt, oldest first.
+func (store) advanceAttemptsOf(ctx context.Context, tx pgx.Tx, advanceID uuid.UUID) ([]advanceAttempt, error) {
+	rows, err := tx.Query(ctx, `SELECT advance_id, payment_attempt_id, seq, provider FROM shield.advance_payment_attempts
+		WHERE advance_id=$1 ORDER BY seq`, advanceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []advanceAttempt
+	for rows.Next() {
+		var a advanceAttempt
+		if err := rows.Scan(&a.AdvanceID, &a.PaymentAttemptID, &a.Seq, &a.Provider); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// nextAdvanceAttemptSeq is the next attempt number of an advance (1 for the first).
+func (store) nextAdvanceAttemptSeq(ctx context.Context, tx pgx.Tx, advanceID uuid.UUID) (int, error) {
+	var n int
+	err := tx.QueryRow(ctx, `SELECT coalesce(max(seq),0)+1 FROM shield.advance_payment_attempts WHERE advance_id=$1`, advanceID).Scan(&n)
+	return n, err
+}
+
+// advanceByPaymentAttempt finds (and locks) the advance a payments attempt belongs to: the row that holds it
+// (a paid advance, or a duplicate payment kept as its own unallocated row) first, else the attempt it was created for.
+func (store) advanceByPaymentAttempt(ctx context.Context, tx pgx.Tx, attemptID uuid.UUID) (AdvancePayment, error) {
+	p, err := scanAdvance(tx.QueryRow(ctx, `SELECT `+advanceCols+` FROM shield.advance_payments WHERE payment_attempt_id=$1 FOR UPDATE`, attemptID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		p, err = scanAdvance(tx.QueryRow(ctx, `SELECT `+advanceCols+` FROM shield.advance_payments WHERE id = (
+			SELECT advance_id FROM shield.advance_payment_attempts WHERE payment_attempt_id=$1) FOR UPDATE`, attemptID))
+	}
+	return p, notFound(err, "advance payment", attemptID)
+}
+
+// refundableAdvances returns (and locks) the order's advances that still hold the shopper's money (paid, net of
+// refunds, allocated or not).
+func (store) refundableAdvances(ctx context.Context, tx pgx.Tx, orderID uuid.UUID) ([]AdvancePayment, error) {
+	rows, err := tx.Query(ctx, `SELECT `+advanceCols+` FROM shield.advance_payments WHERE order_id=$1 AND status IN ('paid','refunded')
+		ORDER BY attempt FOR UPDATE`, orderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AdvancePayment
+	for rows.Next() {
+		p, err := scanAdvance(rows)
+		if err != nil {
+			return nil, err
+		}
+		if p.NetPaid() > 0 {
+			out = append(out, p)
+		}
+	}
+	return out, rows.Err()
 }
 
 // --- wallet payments (every payment created for an advance attempt) ---------------------------

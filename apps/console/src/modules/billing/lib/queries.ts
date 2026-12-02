@@ -1,6 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaQuery } from '@sola/sdk/react'
-import { billing, billingKeys } from '@sola/sdk/modules/billing'
+import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { billing, billingKeys, type BillingProvider, type Invoice, type Subscription } from '@sola/sdk/modules/billing'
+import { useToast } from '@sola/ui'
+import { problemMessage } from '../../payments/lib/problem'
+import { payChoice, providerProblemText } from './pay'
 
 /** The subscription with banner, open invoice, entitlements and notices (starts the trial on first read). */
 export function useSubscription(enabled = true) {
@@ -20,4 +23,30 @@ export function useRefreshBilling() {
 /** Send the browser to a provider page (bKash, Stripe Checkout, the Stripe portal or the simulator's TEST page). */
 export function goTo(url: string) {
   window.location.assign(url)
+}
+
+/**
+ * Open (or resume) the payment of an open invoice with the payer's choice of wallet (Bangladesh: bKash or Nagad)
+ * and leave for its page. `pending` is the provider being opened ('' on the card rail) so only that button spins.
+ */
+export function usePayInvoice(sub?: Pick<Subscription, 'pay_providers'> | null) {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const m = useSolaMutation((c, v: { invoice: Invoice; provider?: BillingProvider }) => billing.payInvoice(c, v.invoice.id, { provider: v.provider }), {
+    onSuccess: (r) => {
+      if (r.next_action.type === 'redirect' && r.next_action.url) goTo(r.next_action.url)
+      else {
+        void qc.invalidateQueries({ queryKey: billingKeys.all })
+        toast({ tone: 'ok', title: 'Nothing to pay', description: 'This invoice is already settled.' })
+      }
+    },
+    onError: (e, v) =>
+      toast({
+        tone: 'down',
+        title: 'Could not open the payment page',
+        description: providerProblemText(e.code, v.provider, payChoice(v.invoice, sub)) ?? problemMessage(e),
+      }),
+  })
+  const pending: BillingProvider | '' | null = m.isPending ? (m.variables?.provider ?? '') : null
+  return { pay: (invoice: Invoice, provider?: BillingProvider) => m.mutate({ invoice, provider }), pending, error: m.error }
 }

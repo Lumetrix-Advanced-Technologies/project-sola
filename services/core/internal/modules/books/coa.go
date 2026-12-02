@@ -80,23 +80,8 @@ var bdChart = []accountTpl{
 	{Code: "6990", Name: "Rounding & settlement differences", NameBn: "রাউন্ডিং ও নিষ্পত্তি পার্থক্য", Type: TypeExpense, Subtype: "rounding", System: true},
 }
 
-type taxTpl struct {
-	Code, Name, NameBn, Scope, Account, Mushak string
-	RateBps                                    int
-}
-
-// BD VAT (VAT & SD Act 2012): standard 15 %, reduced 5 %, zero-rated (export) and exempt supplies. Mushak codes
-// name the Mushak-9.1 return note the base is reported under (illustrative mapping; confirm with the
-// merchant's VAT consultant).
-var bdTaxes = []taxTpl{
-	{Code: "VAT15", Name: "VAT 15%", NameBn: "ভ্যাট ১৫%", Scope: "sales", RateBps: 1500, Account: "2210", Mushak: "9.1-note-4"},
-	{Code: "VAT5", Name: "VAT 5% (reduced)", NameBn: "ভ্যাট ৫% (হ্রাসকৃত)", Scope: "sales", RateBps: 500, Account: "2210", Mushak: "9.1-note-7"},
-	{Code: "VAT0", Name: "Zero-rated (export) 0%", NameBn: "শূন্য হার (রপ্তানি)", Scope: "sales", RateBps: 0, Mushak: "9.1-note-1"},
-	{Code: "VATEX", Name: "VAT exempt", NameBn: "ভ্যাট অব্যাহতিপ্রাপ্ত", Scope: "sales", RateBps: 0, Mushak: "9.1-note-3"},
-	{Code: "VAT15P", Name: "Input VAT 15%", NameBn: "উপকরণ ভ্যাট ১৫%", Scope: "purchase", RateBps: 1500, Account: "1170", Mushak: "9.1-note-14"},
-	{Code: "VAT5P", Name: "Input VAT 5%", NameBn: "উপকরণ ভ্যাট ৫%", Scope: "purchase", RateBps: 500, Account: "1170", Mushak: "9.1-note-17"},
-	{Code: "VATEXP", Name: "Exempt purchase", NameBn: "অব্যাহতিপ্রাপ্ত ক্রয়", Scope: "purchase", RateBps: 0, Mushak: "9.1-note-12"},
-}
+// Tax codes are not part of the chart template: the company country's regime seeds them (internal/platform/taxpack,
+// country-locked; BD VAT codes for Bangladeshi workspaces, AU GST codes for Australian ones, none elsewhere).
 
 type journalTpl struct {
 	Code, Name, Type, Account string

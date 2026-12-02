@@ -431,8 +431,9 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 		at := t0.Add(40 * time.Minute)
 		tail := strings.ToUpper(strings.ReplaceAll(o.ID.String(), "-", "")[20:])
 		pid, trx := "SEEDPAY-"+o.ID.String(), "SEEDTRX"+tail
+		// historical demo payments (fake wallet ids): recorded as the wallet kind of the time, never refundable online
 		payments = append(payments, AdvancePayment{ID: seedID(tenantID, "advance", o.ID, 1), VerificationID: v.ID, OrderID: o.ID, Attempt: 1,
-			Provider: cfg.WalletProvider, AmountMinor: paid, Currency: orDefault(o.Currency, "BDT"), Mode: cfg.AdvanceFeeMode, ProviderPaymentID: &pid,
+			Rail: RailWallet, Provider: cfg.WalletProvider, AmountMinor: paid, Currency: orDefault(o.Currency, "BDT"), Mode: cfg.AdvanceFeeMode, ProviderPaymentID: &pid,
 			Status: PayPaid, TrxID: &trx, PaidAmountMinor: &paid, ExpiresAt: t0.Add(time.Duration(cfg.AdvanceFeeTTLHours) * time.Hour), PaidAt: &at, CreatedAt: t0})
 		v.AdvancePaidAt = &at
 		why := "shield: advance fee paid"
@@ -462,7 +463,9 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 				requested = esc
 			}
 		}
-		p := AdvancePayment{ID: seedID(tenantID, "advance", o.ID, 1), VerificationID: v.ID, OrderID: o.ID, Attempt: 1, Provider: cfg.WalletProvider,
+		// an open advance is collected through online payments (ADR-0021 step 4): the shopper picks the provider
+		// (Bangladesh: bKash) on the payment page, which opens the payments attempt
+		p := AdvancePayment{ID: seedID(tenantID, "advance", o.ID, 1), VerificationID: v.ID, OrderID: o.ID, Attempt: 1, Rail: RailPayments,
 			AmountMinor: fee, Currency: orDefault(o.Currency, "BDT"), Mode: cfg.AdvanceFeeMode, Status: PayInitiated, ExpiresAt: exp, CreatedAt: requested}
 		v.Decision, v.State, v.AdvanceDueAt = contracts.DecisionAdvanceFee, StAwaitingPayment, &exp
 		if seedEscalated(cfg, a.Decision, path) {
@@ -481,11 +484,6 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 			v.UpdatedAt = requested
 			out := "no_answer"
 			v.VoiceAttempts, v.LastVoiceResult = n, &out
-		}
-		if s.d.Integr != nil && s.d.Integr.Simulated() {
-			if wp, err := s.createWalletPayment(ctx, tenantID, cfg, p, o, p.Provider); err == nil {
-				p.ProviderPaymentID, p.PaymentURL = &wp.ID, strPtrOrNil(wp.RedirectURL)
-			}
 		}
 		url, jti := s.issueLink(ctx, tx, tenantID, cfg, o, p)
 		p.LinkURL, p.LinkJTI = &url, jti

@@ -3,14 +3,16 @@ import { Link, useLocation, useNavigate } from 'react-router'
 import { ArrowRight, Bell, CalendarClock, CreditCard, ExternalLink, Lock, RotateCcw, TriangleAlert, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { billing, billingKeys, returnResult, type Invoice, type Subscription } from '@sola/sdk/modules/billing'
+import { billing, billingKeys, returnResult, type BillingProvider, type BillingReturnResult, type Invoice, type Subscription } from '@sola/sdk/modules/billing'
 import { Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, Skeleton, buttonClass, cn, formatMoney, useToast } from '@sola/ui'
 import { BillingPage, IncludedProducts, PlanName, SubscriptionStatusPill } from '../components/bits'
 import { InvoiceTable } from '../components/InvoiceTable'
+import { TaxDetails } from '../components/TaxDetails'
 import { DunningTrack, PeriodRuler } from '../components/Tracks'
 import { OwnerGate, PayButton } from '../components/PayButton'
 import { RAIL_TEXT, RETURN_TEXT, billedBy, intervalText, limitRows } from '../lib/labels'
-import { goTo, usePlans, useRefreshBilling, useSubscription } from '../lib/queries'
+import { goTo, usePayInvoice, usePlans, useRefreshBilling, useSubscription } from '../lib/queries'
+import { railPayText } from '../lib/pay'
 import { bannerText, bannerTone } from '../lib/state'
 import { isCardSubscribed } from '../lib/plan'
 import { ModeBadge } from '../../payments/components/bits'
@@ -69,7 +71,7 @@ function useReturnResult() {
   const refresh = useRefreshBilling()
   // read once on arrival; the effect below only refetches and cleans the URL
   const [shown, setShown] = useState(() => {
-    const r = returnResult(location.search)
+    const r = returnResult(location.search) as { result?: BillingReturnResult; invoiceId?: string }
     return r.result && RETURN_TEXT[r.result] ? r : null
   })
   const done = useRef(false)
@@ -117,16 +119,6 @@ function useBillingActions() {
   const onError = (title: string) => (e: unknown) => toast({ tone: 'down', title, description: problemMessage(e) })
   const after = (r: { subscription: Subscription }) => qc.setQueryData(billingKeys.subscription(), r.subscription)
 
-  const pay = useSolaMutation((c, id: string) => billing.payInvoice(c, id), {
-    onSuccess: (r) => {
-      if (r.next_action.type === 'redirect' && r.next_action.url) goTo(r.next_action.url)
-      else {
-        void qc.invalidateQueries({ queryKey: billingKeys.all })
-        toast({ tone: 'ok', title: 'Nothing to pay', description: 'This invoice is already settled.' })
-      }
-    },
-    onError: onError('Could not open the payment page'),
-  })
   const portal = useSolaMutation((c) => billing.portal(c), {
     onSuccess: (next) => (next.url ? goTo(next.url) : undefined),
     onError: onError('Could not open the Stripe portal'),
@@ -147,7 +139,7 @@ function useBillingActions() {
     },
     onError: onError('Could not keep the plan'),
   })
-  return { pay, portal, cancel, resume }
+  return { portal, cancel, resume }
 }
 
 function Loaded({ sub }: { sub: Subscription }) {
@@ -169,14 +161,11 @@ function Loaded({ sub }: { sub: Subscription }) {
   const unpaid = sub.status === 'past_due' || sub.status === 'grace' || sub.status === 'suspended'
   const cardSubscribed = isCardSubscribed(sub)
 
-  const payOpen = (inv: Invoice) => {
-    if (owner) actions.pay.mutate(inv.id)
-    else if (inv.pay_url) goTo(inv.pay_url)
-  }
+  const payer = usePayInvoice(sub)
 
   return (
     <>
-      <StatusNotice sub={sub} owner={owner} onPay={payOpen} paying={actions.pay.isPending} />
+      <StatusNotice sub={sub} owner={owner} onPay={payer.pay} pending={payer.pending} />
 
       <section aria-labelledby="plan-title" className="overflow-hidden rounded-xl border border-line bg-surface">
         <div className="grid lg:grid-cols-[minmax(0,1fr)_300px]">
@@ -264,7 +253,7 @@ function Loaded({ sub }: { sub: Subscription }) {
                   Invoice <Link to={`/billing/invoices/${open.id}`} className="font-mono text-xs text-fg underline decoration-line-strong underline-offset-4">{open.number}</Link>, due{' '}
                   <When value={open.due_at} timeZone={ws.timeZone} format="date" />
                 </p>
-                <PayButton invoice={open} owner={owner} rail={sub.rail} loading={actions.pay.isPending} onPay={() => payOpen(open)} />
+                <PayButton invoice={open} owner={owner} sub={sub} pending={payer.pending} onPay={(p) => payer.pay(open, p)} />
               </>
             ) : sub.next_invoice && !sub.cancel_at_period_end ? (
               <>
@@ -282,8 +271,9 @@ function Loaded({ sub }: { sub: Subscription }) {
               </>
             )}
             <div className="mt-auto border-t border-line pt-3 text-sm text-fg-muted">
-              <p className="font-medium text-fg">{sub.rail === 'bkash' ? 'Paid by bKash' : 'Paid by card'}</p>
-              <p>{RAIL_TEXT[sub.rail]?.long}</p>
+              <p className="font-medium text-fg">Paid by {railPayText(sub.rail, sub)}</p>
+              <p>{sub.collection_notice?.text || RAIL_TEXT[sub.rail]?.long}</p>
+              {sub.collection_notice?.vds ? <p className="mt-1">{sub.collection_notice.vds}</p> : null}
             </div>
           </aside>
         </div>
@@ -324,6 +314,8 @@ function Loaded({ sub }: { sub: Subscription }) {
           <InvoiceTable className="rounded-none border-x-0 border-b-0" rows={invoices.data?.data} loading={invoices.isPending} timeZone={ws.timeZone} />
         )}
       </Card>
+
+      <TaxDetails owner={owner} />
 
       {dunning.data && dunning.data.length ? (
         <Card>
@@ -382,7 +374,17 @@ function planLabel(code: string): string {
 }
 
 /** The billing state in words, with the dunning track when something is unpaid. */
-function StatusNotice({ sub, owner, onPay, paying }: { sub: Subscription; owner: boolean; onPay: (inv: Invoice) => void; paying: boolean }) {
+function StatusNotice({
+  sub,
+  owner,
+  onPay,
+  pending,
+}: {
+  sub: Subscription
+  owner: boolean
+  onPay: (inv: Invoice, provider?: BillingProvider) => void
+  pending: BillingProvider | '' | null
+}) {
   const ws = useWorkspace()
   const b = sub.banner
   if (!b || b.state === 'none' || b.state === 'cancel_scheduled') return null
@@ -409,7 +411,7 @@ function StatusNotice({ sub, owner, onPay, paying }: { sub: Subscription; owner:
         <Icon className={cn('mt-0.5 size-5 shrink-0', tone === 'down' ? 'text-down' : tone === 'degraded' ? 'text-degraded' : 'text-accent-strong')} aria-hidden="true" />
         <p className="min-w-0 flex-1 basis-64 text-sm text-fg">{text}</p>
         {unpaid && sub.open_invoice ? (
-          <PayButton invoice={sub.open_invoice} owner={owner} rail={sub.rail} loading={paying} onPay={() => onPay(sub.open_invoice!)} size="sm" />
+          <PayButton invoice={sub.open_invoice} owner={owner} sub={sub} pending={pending} onPay={(p) => onPay(sub.open_invoice!, p)} size="sm" />
         ) : (b.state === 'trial_ending' || b.state === 'trial') && !cardSubscribed ? (
           <Link to="/billing/plans" className={buttonClass({ size: 'sm', variant: 'primary' })}>
             Choose a plan

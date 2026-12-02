@@ -78,6 +78,7 @@ type Simulator struct {
 	payouts    []simPayout
 	deliveries []Delivery
 	failures   map[string]error
+	taxRates   map[string]*simTaxRate
 }
 
 // SimOptions configure a simulator.
@@ -187,6 +188,7 @@ type simSession struct {
 	cancelURL   string
 	capture     string
 	price       *Price
+	taxRates    []TaxRate // subscription checkouts: applied to every invoice
 	trialDays   int
 	outcome     string
 	disputeLost int64 // minor units lost to chargebacks (included in at.AmountRefunded)
@@ -196,9 +198,10 @@ type simSession struct {
 }
 
 type simSub struct {
-	sub    Subscription
-	owner  string
-	tenant uuid.UUID
+	sub      Subscription
+	owner    string
+	tenant   uuid.UUID
+	taxRates []TaxRate
 }
 
 type simAccount struct {
@@ -248,6 +251,8 @@ func simCapabilities(name string) Capabilities {
 		return bkashCapabilities()
 	case NameStripe:
 		return stripeCapabilities()
+	case NameNagad:
+		return nagadCapabilities()
 	}
 	return Capabilities{AuthCapture: true, Void: true, Recurring: true, ThreeDS: true, RefundPartial: true,
 		Settlements: true, SignedWebhooks: true, Connect: true, HostedCheckout: true, Methods: []string{"card", "bkash"}}
@@ -423,6 +428,17 @@ func (s *Simulator) subEvent(typ string, ss *simSub) Event { // caller holds s.m
 	return ev
 }
 
+// invoiceEvent is subEvent for an invoice of the subscription: the amount is the invoice total with the
+// subscription's tax rates applied (like Stripe), and the tax is reported (caller holds s.mu).
+func (s *Simulator) invoiceEvent(typ string, ss *simSub) Event {
+	ev := s.subEvent(typ, ss)
+	if ss.sub.Price != nil && len(ss.taxRates) > 0 {
+		total, tax := simInvoiceTax(ss.sub.Price.Amount, ss.taxRates)
+		ev.Amount, ev.InvoiceTax = &total, tax
+	}
+	return ev
+}
+
 // queue records deliveries; the caller (holding s.mu) flushes them after unlocking.
 func (s *Simulator) queue(owner string, evs ...Event) []int { // caller holds s.mu
 	if owner == "" {
@@ -571,9 +587,25 @@ func (s *Simulator) view(ss *simSession) SimSession { // caller holds s.mu
 	return v
 }
 
-// redirectFor mimics the provider: bKash calls its callback with ?paymentID=&status=; hosted card pages go to
-// the success URL (with {CHECKOUT_SESSION_ID} filled in) or the cancel URL.
+// redirectFor mimics the provider: bKash calls its callback with ?paymentID=&status=; Nagad sends the payer to its
+// callback URL with ?payment_ref_id=&status=Success|Aborted whatever the outcome; hosted card pages go to the success
+// URL (with {CHECKOUT_SESSION_ID} filled in) or the cancel URL.
 func (s *Simulator) redirectFor(ss *simSession) string {
+	if s.name == NameNagad && ss.returnURL != "" && ss.kind != SimKindSubscription {
+		st := "Aborted"
+		if ss.outcome == OutcomeApprove {
+			st = "Success"
+		}
+		u, err := url.Parse(ss.returnURL)
+		if err != nil {
+			return ss.returnURL
+		}
+		q := u.Query()
+		q.Set("payment_ref_id", ss.at.ID)
+		q.Set("status", st)
+		u.RawQuery = q.Encode()
+		return u.String()
+	}
 	if s.caps.ConfirmRequired && ss.returnURL != "" {
 		st := map[string]string{OutcomeApprove: "success", OutcomeDecline: "failure", OutcomeCancel: "cancel"}[ss.outcome]
 		if st == "" {
@@ -703,12 +735,16 @@ func (s *Simulator) method(ss *simSession) *PaymentMethod {
 	if len(digits) > 4 {
 		digits = digits[len(digits)-4:]
 	}
-	return &PaymentMethod{Type: "bkash", Last4: digits}
+	typ := "bkash"
+	if len(s.caps.Methods) > 0 {
+		typ = s.caps.Methods[0] // the wallet the simulator mimics (bkash, nagad)
+	}
+	return &PaymentMethod{Type: typ, Last4: digits}
 }
 
 // fee is the simulated provider fee: card 2.9 % + 30 minor units, bKash 1.5 %, banker's rounding.
 func (s *Simulator) fee(a money.Amount) money.Amount {
-	if s.name == NameBkash {
+	if s.name == NameBkash || s.name == NameNagad {
 		f, _ := a.Percent(150)
 		return f
 	}
@@ -1002,10 +1038,14 @@ func (s *Simulator) Void(ctx context.Context, req VoidRequest) (Attempt, error) 
 	return out, nil
 }
 
-// Refund implements Provider (idempotent by key).
+// Refund implements Provider (idempotent by key). The nagad simulator refuses like the live adapter (ManualRefunds:
+// refunds are made from the Nagad merchant panel and recorded in Sola).
 func (s *Simulator) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
 	if err := requireKey(req.IdempotencyKey); err != nil {
 		return Refund{}, err
+	}
+	if s.name == NameNagad {
+		return Refund{}, notSupported(NameNagad, "refunds through the API (refund from the Nagad merchant panel and record it)")
 	}
 	s.mu.Lock()
 	if err := s.failure("refund"); err != nil {
@@ -1232,6 +1272,9 @@ func (s *Simulator) ParseWebhook(in WebhookInput) (Event, error) {
 	if len(in.Body) == 0 && in.Query.Get("paymentID") != "" && s.caps.ConfirmRequired {
 		return callbackHint(s.name, ModeSimulator, in.Query, s.clk.Now())
 	}
+	if len(in.Body) == 0 && s.name == NameNagad && in.Query.Get("payment_ref_id") != "" {
+		return nagadCallbackHint(ModeSimulator, in.Query, s.clk.Now())
+	}
 	ev, err := ParseSimulatorWebhook(s.key, in, s.clk.Now())
 	if err != nil {
 		return Event{}, err
@@ -1263,6 +1306,21 @@ func ParseSimulatorWebhook(key string, in WebhookInput, now time.Time) (Event, e
 	}
 	ev.Mode = ModeSimulator
 	ev.Verified = true
+	return ev, nil
+}
+
+// nagadCallbackHint turns a Nagad-style redirect callback (?payment_ref_id=&status=Success|Aborted|…) into an
+// unverified hint: whatever the status says, the owner retrieves (verifies) the payment (D-057).
+func nagadCallbackHint(mode string, q url.Values, now time.Time) (Event, error) {
+	id := strings.TrimSpace(q.Get("payment_ref_id"))
+	if id == "" || len(id) > 200 {
+		return Event{}, apperr.BadRequest("invalid_payload", "payment_ref_id is required")
+	}
+	ev := Event{Type: EventPaymentFailed, ProviderType: "callback." + q.Get("status"), Provider: NameNagad, Mode: mode,
+		NextStep: NextStepRetrieve, CreatedAt: now, AttemptID: id, PaymentID: id, Status: StatusFailed}
+	if strings.EqualFold(q.Get("status"), "success") {
+		ev.Type, ev.Status = EventPaymentSucceeded, StatusCaptured
+	}
 	return ev, nil
 }
 
@@ -1386,7 +1444,12 @@ func (s *Simulator) CreateSubscriptionCheckout(_ context.Context, req Subscripti
 	if _, ok := s.customers[req.CustomerID]; !ok {
 		return Attempt{}, apperr.NotFound("customer", req.CustomerID)
 	}
-	fp := fmt.Sprintf("%s|%s|%s|%d|%s|%s", req.TenantID, req.CustomerID, req.Price.Code, req.Price.Amount.Minor, req.Price.Amount.Currency, req.Price.Interval)
+	taxRates, err := s.simTaxRates(req.TaxRateIDs)
+	if err != nil {
+		return Attempt{}, err
+	}
+	fp := fmt.Sprintf("%s|%s|%s|%d|%s|%s", req.TenantID, req.CustomerID, req.Price.Code, req.Price.Amount.Minor, req.Price.Amount.Currency, req.Price.Interval) +
+		fingerprintTaxRates(req.TaxRateIDs)
 	if id, found, err := s.keyed("subcheckout", req.IdempotencyKey, fp); err != nil {
 		return Attempt{}, err
 	} else if found {
@@ -1406,6 +1469,7 @@ func (s *Simulator) CreateSubscriptionCheckout(_ context.Context, req Subscripti
 		A: price.Amount.Minor, C: cur, R: req.Reference, U: req.CustomerID, N: price.Interval, E: exp.Unix()})
 	ss := &simSession{kind: SimKindSubscription, token: tok, owner: owner, tenant: req.TenantID, description: price.Name,
 		returnURL: req.SuccessURL, cancelURL: req.CancelURL, capture: CaptureAutomatic, price: &price, trialDays: req.TrialDays,
+		taxRates: taxRates,
 		at: Attempt{Provider: s.name, Mode: ModeSimulator, ID: id, Reference: req.Reference, Status: StatusRequiresAction,
 			Amount: price.Amount, AmountCaptured: money.Zero(cur), AmountRefunded: money.Zero(cur),
 			NextAction: NextAction{Type: NextActionRedirect, URL: s.pageURL(tok)}, CustomerID: req.CustomerID,
@@ -1443,17 +1507,18 @@ func (s *Simulator) startSubscription(ss *simSession) []int {
 		ss.at.AmountCaptured = money.Zero(price.Amount.Currency)
 		ss.at.CapturedAt = ptrTime(now)
 	} else {
-		s.capture(ss, price.Amount)
+		gross, _ := simInvoiceTax(price.Amount, ss.taxRates)
+		s.capture(ss, gross)
 		sub.LatestInvoiceID = s.nextID("simin")
 	}
 	sub.CurrentPeriodEnd = ptrTime(end)
 	ss.at.SubscriptionID = sub.ID
-	rec := &simSub{sub: sub, owner: ss.owner, tenant: ss.tenant}
+	rec := &simSub{sub: sub, owner: ss.owner, tenant: ss.tenant, taxRates: slices.Clone(ss.taxRates)}
 	s.subs[sub.ID] = rec
 	s.subOrder = append(s.subOrder, sub.ID)
 	evs := []Event{s.event(EventCheckoutCompleted, ss), s.subEvent(EventSubscriptionCreated, rec)}
 	if ss.trialDays == 0 {
-		inv := s.subEvent(EventInvoicePaid, rec)
+		inv := s.invoiceEvent(EventInvoicePaid, rec)
 		inv.Status, inv.PeriodEnd = "paid", ptrTime(end)
 		evs = append(evs, inv)
 	}
@@ -1491,13 +1556,13 @@ func (s *Simulator) Renew(ctx context.Context, subscriptionID, outcome string) (
 		end := addInterval(start, rec.sub.Price)
 		rec.sub.Status, rec.sub.CurrentPeriodStart, rec.sub.CurrentPeriodEnd = SubscriptionActive, ptrTime(start), ptrTime(end)
 		rec.sub.LatestInvoiceID = s.nextID("simin")
-		inv := s.subEvent(EventInvoicePaid, rec)
+		inv := s.invoiceEvent(EventInvoicePaid, rec)
 		inv.Status, inv.PeriodEnd = "paid", ptrTime(end)
 		evs = append(evs, inv, s.subEvent(EventSubscriptionUpdated, rec))
 	default:
 		rec.sub.Status = SubscriptionPastDue
 		rec.sub.LatestInvoiceID = s.nextID("simin")
-		inv := s.subEvent(EventInvoicePaymentFailed, rec)
+		inv := s.invoiceEvent(EventInvoicePaymentFailed, rec)
 		inv.Status, inv.FailureCode = "open", "card_declined"
 		evs = append(evs, inv, s.subEvent(EventSubscriptionUpdated, rec))
 	}

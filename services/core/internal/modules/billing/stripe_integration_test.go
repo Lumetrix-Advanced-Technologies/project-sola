@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -204,6 +205,9 @@ func (f *fakeStripe) serve(w http.ResponseWriter, r *http.Request) {
 		s := f.sub
 		f.mu.Unlock()
 		reply(s)
+	case r.Method == http.MethodPost && r.URL.Path == "/v1/tax_rates":
+		reply(map[string]any{"id": "txr_TEST_GST10", "object": "tax_rate", "active": true, "display_name": form.Get("display_name"),
+			"inclusive": form.Get("inclusive") == "true", "percentage": 10.0})
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/billing_portal/sessions":
 		reply(map[string]any{"id": "bps_1", "url": "https://billing.stripe.test/p/session/bps_1"})
 	default:
@@ -303,6 +307,35 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 			t.Fatalf("card data in a Stripe request: %s", k)
 		}
 	}
+	// GST: an AU workspace of the Lumetrix (AU) issuer → GST10, AUD prices declared GST-inclusive: one Stripe tax
+	// rate (created once, then reused from billing.provider_tax_rates) on the subscription line
+	tr, ok := fs.find("POST", "/v1/tax_rates")
+	if !ok || tr.Form.Get("display_name") != "GST" || tr.Form.Get("percentage") != "10" || tr.Form.Get("inclusive") != "true" ||
+		tr.Form.Get("country") != "AU" || tr.Form.Get("tax_type") != "gst" || tr.Form.Get("metadata[sola_tax_key]") != "AU_GST:GST10:1000:inclusive" ||
+		tr.Auth != "Bearer sk_test_billing" || !strings.HasPrefix(tr.Idem, "sola:"+au.String()+":tax_rate:AU-GST.GST10.1000.inclusive:1") {
+		t.Fatalf("tax rate request %+v", tr)
+	}
+	if f.Get("line_items[0][tax_rates][0]") != "txr_TEST_GST10" || f.Get("line_items[0][price_data][unit_amount]") != "5900" {
+		t.Fatalf("checkout tax rates %v", f)
+	}
+	var cached string
+	_ = h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(h.ctx, `SELECT provider_id FROM billing.provider_tax_rates WHERE provider='stripe' AND mode='test' AND key='AU_GST:GST10:1000:inclusive'`).Scan(&cached)
+	})
+	if cached != "txr_TEST_GST10" {
+		t.Fatalf("provider tax rate not cached: %q", cached)
+	}
+	// a second checkout reuses the cached rate (no second POST /v1/tax_rates)
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "growth"}), 200)
+	n := 0
+	for _, r := range fs.requests {
+		if r.Path == "/v1/tax_rates" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("tax rate created %d times", n)
+	}
 
 	// verified subscription event → pulled and mirrored
 	ev1 := stripeEvent("evt_sub_created", "customer.subscription.created", now, fs.sub, nil)
@@ -342,6 +375,8 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	// a failed invoice: past_due, a payment_failed record and event, the invoice mirrored as SOLA-INT open
 	invObj := map[string]any{"id": "in_TEST1", "object": "invoice", "customer": "cus_TEST1", "subscription": "sub_TEST1",
 		"status": "open", "amount_due": 5900, "amount_paid": 0, "currency": "aud", "billing_reason": "subscription_cycle",
+		"total": 5900, "total_excluding_tax": 5364, "tax": 536,
+		"total_tax_amounts":    []any{map[string]any{"amount": 536, "inclusive": true, "tax_rate": "txr_TEST_GST10", "taxable_amount": 5364}},
 		"subscription_details": map[string]any{"metadata": meta()},
 		"lines":                map[string]any{"data": []any{map[string]any{"period": map[string]any{"start": now.Unix(), "end": periodEnd.Unix()}}}}}
 	failed := stripeEvent("evt_inv_failed", "invoice.payment_failed", now, invObj, nil)
@@ -353,6 +388,12 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	if len(invs) != 1 || invs[0].ProviderInvoiceID != "in_TEST1" || invs[0].Status != InvoiceOpen || invs[0].Kind != KindProvider ||
 		!strings.HasPrefix(invs[0].Number, "SOLA-INT-") || invs[0].AmountMinor != 5900 || invs[0].Currency != "AUD" {
 		t.Fatalf("mirrored invoice %+v", invs)
+	}
+	// the tax Stripe charged is mirrored from the verified invoice event (no mismatch: 59.00 incl. 10 % = 5.36)
+	if it := invs[0]; it.TaxStatus != TaxProvider || it.TaxMinor != 536 || it.NetMinor != 5364 || it.Tax.Regime != "AU_GST" ||
+		it.Tax.Code != "GST10" || it.Tax.Title != "Tax invoice" || len(it.Tax.ProviderTaxRateIDs) != 1 ||
+		it.Tax.ProviderTaxRateIDs[0] != "txr_TEST_GST10" || slices.ContainsFunc(it.Tax.Warnings, func(w string) bool { return strings.Contains(w, "provider charged") }) {
+		t.Fatalf("mirrored tax %+v %+v", it.TaxStatus, it.Tax)
 	}
 	// the open provider invoice is paid through Stripe's portal, not a Sola pay link
 	if invs[0].PayURL != "" {

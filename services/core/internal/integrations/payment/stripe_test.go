@@ -244,7 +244,7 @@ func TestStripeConstruction(t *testing.T) {
 	}
 	caps := p.Capabilities()
 	if !caps.AuthCapture || !caps.Recurring || !caps.SignedWebhooks || !caps.Connect || !caps.HostedCheckout || !caps.ThreeDS ||
-		!caps.RefundPartial || !caps.Settlements || caps.ConfirmRequired || !caps.SupportsCurrency("aud") {
+		!caps.RefundPartial || caps.ManualRefunds || !caps.Settlements || caps.ConfirmRequired || !caps.SupportsCurrency("aud") {
 		t.Fatalf("capabilities %+v", caps)
 	}
 	if _, ok := AsAccounts(p); !ok {

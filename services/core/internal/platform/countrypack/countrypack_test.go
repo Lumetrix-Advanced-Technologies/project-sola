@@ -17,9 +17,9 @@ func TestForTable(t *testing.T) {
 		methods           []string
 		rail, billCur     string
 	}{
-		{"BD", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
-		{"bd", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
-		{"", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
+		{"BD", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
+		{"bd", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
+		{"", "", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
 		{"AU", "", CodeINTL, "AUD", "Australia/Sydney", []string{"stripe"}, []string{"card"}, "stripe", "AUD"},
 		{"US", "", CodeINTL, "USD", "America/New_York", []string{"stripe"}, []string{"card"}, "stripe", "USD"},
 		{"GB", "", CodeINTL, "GBP", "Europe/London", []string{"stripe"}, []string{"card"}, "stripe", "USD"},
@@ -29,9 +29,9 @@ func TestForTable(t *testing.T) {
 		// the tenant currency wins over the country default, never over the billing currency
 		{"KE", "kes", CodeINTL, "KES", "UTC", []string{"stripe"}, []string{"card"}, "stripe", "USD"},
 		{"AU", "USD", CodeINTL, "USD", "Australia/Sydney", []string{"stripe"}, []string{"card"}, "stripe", "AUD"},
-		{"BD", "USD", CodeBD, "USD", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
+		{"BD", "USD", CodeBD, "USD", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
 		// invalid currency hints are ignored
-		{"BD", "TK", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash"}, []string{"cod", "bkash"}, "bkash", "BDT"},
+		{"BD", "TK", CodeBD, "BDT", "Asia/Dhaka", []string{"bkash", "nagad"}, []string{"cod", "bkash", "nagad"}, "bkash", "BDT"},
 		// an unknown code still resolves (INTL); input validation is Normalize's job
 		{"XX", "", CodeINTL, "USD", "UTC", []string{"stripe"}, []string{"card"}, "stripe", "USD"},
 	}
@@ -54,6 +54,25 @@ func TestForTable(t *testing.T) {
 	}
 }
 
+// Tax is country-locked: the regime follows the country, never the currency or the rail (C-LOCK-1).
+func TestTaxRegimeFollowsCountry(t *testing.T) {
+	cases := []struct{ country, currency, regime string }{
+		{"BD", "", "BD_VAT"}, {"BD", "USD", "BD_VAT"}, {"", "", "BD_VAT"},
+		{"AU", "", "AU_GST"}, {"AU", "USD", "AU_GST"},
+		{"KE", "", "UNCONFIGURED"}, {"US", "", "UNCONFIGURED"}, {"GB", "GBP", "UNCONFIGURED"}, {"NZ", "AUD", "UNCONFIGURED"},
+	}
+	for _, c := range cases {
+		if got := ForTenant(c.country, c.currency).TaxRegime; got != c.regime {
+			t.Errorf("%s/%s: %s, want %s", c.country, c.currency, got, c.regime)
+		}
+	}
+	for _, p := range All() {
+		if (p.Code == CodeBD) != (p.TaxRegime == "BD_VAT") || (p.IsInternational() && p.TaxRegime != "") {
+			t.Errorf("All(): %s regime %q", p.Code, p.TaxRegime)
+		}
+	}
+}
+
 func TestPackRules(t *testing.T) {
 	bd := For("BD")
 	if bd.DefaultCheckoutMethod() != MethodCOD || bd.DefaultCheckoutProvider() != ProviderBkash {
@@ -66,9 +85,33 @@ func TestPackRules(t *testing.T) {
 	if !bd.OffersProvider("bKash") || !bd.OffersMethod(" COD ") {
 		t.Fatal("BD offers bkash and cod (case-insensitive)")
 	}
+	// founders' decision 2026-12-02: bKash and Nagad are both first-class Bangladesh providers, enabled by default
+	if !bd.OffersProvider("Nagad") || !bd.OffersMethod("nagad") || !bd.EnabledByDefault("bkash") || !bd.EnabledByDefault(" NAGAD ") ||
+		bd.EnabledByDefault("stripe") || !slices.Equal(bd.ProvidersEnabledByDefault, []string{"bkash", "nagad"}) {
+		t.Fatalf("BD providers: %+v", bd)
+	}
+	if !slices.Equal(bd.MethodsOf("nagad"), []string{"nagad"}) || !slices.Equal(bd.MethodsOf("bkash"), []string{"bkash"}) ||
+		len(bd.MethodsOf("stripe")) != 0 || bd.MethodsOf("stripe") == nil {
+		t.Fatalf("BD methods of providers: %v %v %v", bd.MethodsOf("nagad"), bd.MethodsOf("bkash"), bd.MethodsOf("stripe"))
+	}
+	// Flow A: bKash or Nagad, both settling to patiHash (founders confirmed patiHash's Nagad merchant account,
+	// 2026-12-02); nothing gated any more
+	if !slices.Equal(bd.BillingProviders, []string{"bkash", "nagad"}) || len(bd.BillingProvidersGated) != 0 || bd.BillingRail != RailBkash {
+		t.Fatalf("BD billing providers %v gated %v", bd.BillingProviders, bd.BillingProvidersGated)
+	}
+	if !slices.Equal(BillingProvidersOf(RailBkash), []string{"bkash", "nagad"}) || !slices.Equal(BillingProvidersOf(" STRIPE "), []string{"stripe"}) ||
+		len(BillingProvidersOf("paypal")) != 0 || BillingProvidersOf("paypal") == nil {
+		t.Fatalf("providers of rails: %v %v %v", BillingProvidersOf(RailBkash), BillingProvidersOf("stripe"), BillingProvidersOf("paypal"))
+	}
 	au := For("AU")
 	if au.OffersProvider(ProviderBkash) || au.OffersMethod(MethodCOD) || !au.OffersProvider(ProviderStripe) || !au.IsInternational() {
 		t.Fatalf("INTL rules: %+v", au)
+	}
+	// Bangladeshi wallets never exist elsewhere, enabled or not
+	if au.OffersProvider(ProviderNagad) || au.OffersMethod(MethodNagad) || au.EnabledByDefault(ProviderNagad) || au.EnabledByDefault(ProviderBkash) ||
+		len(au.ProvidersEnabledByDefault) != 0 || len(au.MethodsOf(ProviderNagad)) != 0 || !slices.Equal(au.MethodsOf("stripe"), []string{"card"}) ||
+		!slices.Equal(au.BillingProviders, []string{"stripe"}) || len(au.BillingProvidersGated) != 0 {
+		t.Fatalf("INTL wallets: %+v", au)
 	}
 	if bd.IsInternational() || bd.Version == "" || au.Version == "" {
 		t.Fatal("version / international flag")
@@ -86,9 +129,15 @@ func TestPacksAreCopies(t *testing.T) {
 	if q := For("BD"); q.CheckoutPaymentProviders[0] != "bkash" || q.CheckoutMethods[0] != "cod" {
 		t.Fatalf("caller mutated the registry: %+v", q)
 	}
+	p.ProvidersEnabledByDefault[1] = "stripe"
+	p.BillingProviders[1] = "stripe"
+	if q := For("BD"); q.ProvidersEnabledByDefault[1] != "nagad" || q.BillingProviders[1] != "nagad" {
+		t.Fatalf("caller mutated the registry defaults: %+v", q)
+	}
 	all := All()
 	all[0].CheckoutMethods[0] = "x"
-	if For("BD").CheckoutMethods[0] != "cod" {
+	all[0].ProvidersEnabledByDefault[0] = "x"
+	if For("BD").CheckoutMethods[0] != "cod" || For("BD").ProvidersEnabledByDefault[0] != "bkash" {
 		t.Fatal("All() leaked registry slices")
 	}
 }
@@ -137,8 +186,24 @@ func TestPackDataIsWellFormed(t *testing.T) {
 	}
 	for _, p := range All() {
 		check(p.Code, p.Currency, p.Timezone, p.BillingCurrency)
-		if len(p.CheckoutPaymentProviders) == 0 || len(p.CheckoutMethods) == 0 || p.BillingRail == "" {
+		if len(p.CheckoutPaymentProviders) == 0 || len(p.CheckoutMethods) == 0 || p.BillingRail == "" || len(p.BillingProviders) == 0 {
 			t.Errorf("%s: incomplete pack %+v", p.Code, p)
+		}
+		// a provider enabled by default must be offered; every offered provider serves one of the pack's methods
+		for _, n := range p.ProvidersEnabledByDefault {
+			if !p.OffersProvider(n) {
+				t.Errorf("%s: %s enabled by default but not offered", p.Code, n)
+			}
+		}
+		for _, n := range p.CheckoutPaymentProviders {
+			if len(p.MethodsOf(n)) == 0 {
+				t.Errorf("%s: provider %s serves none of the pack's methods %v", p.Code, n, p.CheckoutMethods)
+			}
+		}
+		for _, n := range p.BillingProvidersGated {
+			if slices.Contains(p.BillingProviders, n) {
+				t.Errorf("%s: %s is both a billing provider and gated", p.Code, n)
+			}
 		}
 	}
 	for cc, d := range intlDefaults {

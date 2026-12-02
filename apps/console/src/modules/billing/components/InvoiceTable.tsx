@@ -4,7 +4,15 @@ import type { Invoice } from '@sola/sdk/modules/billing'
 import { DataTable, Money, type Column } from '@sola/ui'
 import { InvoiceStatusPill } from './bits'
 import { INVOICE_KIND } from '../lib/labels'
+import { invoiceTax } from '../lib/tax'
 import { formatWhen, When } from '../../payments/lib/time'
+
+/** "Tax Invoice (Mushak-6.3), " before the kind when the regime issues a tax invoice. */
+function docTitle(r: Invoice): string {
+  const t = invoiceTax(r)
+  if (t.legacy || t.title === 'Invoice') return ''
+  return `${t.title}${t.form ? ` (${t.form})` : ''}, `
+}
 
 /** Invoices, newest first. A row opens the invoice; the number is a real link (middle-click, copy link). */
 export function InvoiceTable({
@@ -40,7 +48,10 @@ export function InvoiceTable({
           >
             {r.number}
           </Link>
-          <span className="block text-xs text-fg-subtle">{INVOICE_KIND[r.kind] ?? r.kind}</span>
+          <span className="block text-xs text-fg-subtle">
+            {docTitle(r)}
+            {INVOICE_KIND[r.kind] ?? r.kind}
+          </span>
         </div>
       ),
     },
@@ -61,6 +72,22 @@ export function InvoiceTable({
       cell: (r) => (r.status === 'paid' && r.paid_at ? <span className="whitespace-nowrap text-fg-subtle">Paid <When value={r.paid_at} timeZone={timeZone} format="date" /></span> : <When value={r.due_at} timeZone={timeZone} format="date" />),
     },
     { id: 'status', header: 'Status', cell: (r) => <InvoiceStatusPill status={r.status} /> },
+    {
+      id: 'tax',
+      header: 'Tax',
+      align: 'right',
+      hideOnMobile: true,
+      cell: (r) => {
+        const t = invoiceTax(r)
+        if (t.legacy || !t.taxName) return <span className="text-fg-subtle">None</span>
+        return (
+          <span className="whitespace-nowrap text-fg-muted">
+            <Money minor={t.tax} currency={r.currency} fraction="auto" />
+            <span className="block text-xs text-fg-subtle">{t.rateText || t.taxName}</span>
+          </span>
+        )
+      },
+    },
     { id: 'amount', header: 'Amount', align: 'right', cell: (r) => <Money minor={r.amount_minor} currency={r.currency} fraction="auto" className="font-medium text-fg" /> },
   ]
   return (

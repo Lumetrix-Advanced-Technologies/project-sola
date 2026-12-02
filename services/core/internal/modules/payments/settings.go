@@ -15,7 +15,10 @@ import (
 )
 
 // Settings are the payments module settings (tenant layer over the global layer over the defaults). The
-// `stripe` block is the team's PLATFORM Stripe account (held by Lumetrix; Stripe Connect platform for Flow B):
+// providers_enabled list has NO default: left unset (no layer sets it) a workspace has its country pack's
+// ProvidersEnabledByDefault enabled (Bangladesh: bKash and Nagad, founders' decision 2026-12-02; elsewhere none —
+// Stripe is enabled on Connect onboarding); once the merchant enables or disables a provider the list is explicit.
+// The `stripe` block is the team's PLATFORM Stripe account (held by Lumetrix; Stripe Connect platform for Flow B):
 // it is read from the GLOBAL layer only and can never be written by a merchant.
 type Settings struct {
 	ProvidersEnabled    []string       `json:"providers_enabled"`
@@ -31,6 +34,24 @@ type Settings struct {
 // Credentials are the merchant's own provider credentials (Flow B: the merchant is the merchant of record).
 type Credentials struct {
 	Bkash BkashCredentials `json:"bkash"`
+	Nagad NagadCredentials `json:"nagad"` // added 2026-12-02 (first-class Bangladesh provider)
+}
+
+// NagadCredentials are the merchant's Nagad check-out credentials (the payment adapter "nagad": a first-class
+// Bangladesh provider since the founders' decision of 2026-12-02, enabled by default, ready once these are complete).
+type NagadCredentials struct {
+	MerchantID         string `json:"merchant_id"`
+	MerchantNumber     string `json:"merchant_number"`
+	MerchantPrivateKey string `json:"merchant_private_key"` // secret (PKCS#8, PEM or base64)
+	PGPublicKey        string `json:"pg_public_key"`
+	BaseURL            string `json:"base_url"` // operator-only (SSRF, BUG-0190)
+	Mode               string `json:"mode"`     // test (sandbox, default) | live (gated by payments.live_mode)
+}
+
+// Complete reports whether every credential Nagad needs is present.
+func (c NagadCredentials) Complete() bool {
+	return strings.TrimSpace(c.MerchantID) != "" && strings.TrimSpace(c.MerchantNumber) != "" &&
+		strings.TrimSpace(c.MerchantPrivateKey) != "" && strings.TrimSpace(c.PGPublicKey) != ""
 }
 
 // BkashCredentials are the merchant's bKash tokenized-checkout credentials.
@@ -72,6 +93,21 @@ var (
 	globalOnlySections = []string{"stripe"}
 )
 
+// enabledProviders is the workspace's effective providers_enabled: the explicit list when a layer sets one, else the
+// country pack's ProvidersEnabledByDefault (Bangladesh: bkash, nagad).
+func enabledProviders(list []string, pack countrypack.Pack) []string {
+	if list != nil {
+		return slices.Clone(list)
+	}
+	out := []string{}
+	for _, p := range pack.ProvidersEnabledByDefault {
+		if pack.OffersProvider(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // knownProviders are the payment providers Flow B can use (every provider some country pack offers).
 func knownProviders() []string {
 	var out []string
@@ -112,7 +148,7 @@ func settingsSchema() map[string]any {
 		"properties": map[string]any{
 			"providers_enabled": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 8,
 				"items":       map[string]any{"type": "string", "enum": anyList(knownProviders())},
-				"description": "Payment providers this workspace takes online payments with. Only providers the workspace's country pack offers can be used (Bangladesh: bkash; elsewhere: stripe). Cash on delivery needs no provider."},
+				"description": "Payment providers this workspace takes online payments with. Only providers the workspace's country pack offers can be used (Bangladesh: bkash and nagad; elsewhere: stripe). Unset = the country pack's defaults (Bangladesh: bkash and nagad both enabled; elsewhere none until Stripe is connected). A provider also needs its credentials (or simulator mode) to be ready. Cash on delivery needs no provider."},
 			"attempt_ttl_minutes": map[string]any{"type": "integer", "minimum": 5, "maximum": 1440,
 				"description": "Minutes a shopper has to finish paying before the attempt expires (the hosted page is closed where the provider allows it)."},
 			"platform_fee_bps": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000,
@@ -136,6 +172,18 @@ func settingsSchema() map[string]any {
 						"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
 							"description": "test = bKash sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
 					}},
+					"nagad": map[string]any{"type": "object", "additionalProperties": false,
+						"description": "The merchant's own Nagad merchant account (check-out API). Nagad is a first-class Bangladesh provider (enabled by default); it is ready once these are complete. Refunds of Nagad payments are made in the Nagad merchant panel and recorded in Sola (no refund API).",
+						"properties": map[string]any{
+							"merchant_id":          str(40, "Nagad merchant id"),
+							"merchant_number":      str(20, "Nagad merchant wallet number"),
+							"merchant_private_key": secret("Merchant RSA private key (PKCS#8, PEM or base64)"),
+							"pg_public_key":        map[string]any{"type": "string", "maxLength": 4096, "description": "Nagad PG public key (X.509, PEM or base64)"},
+							"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
+								"description": "Nagad endpoint override (operator-only; default: sandbox in test mode, production in live mode)."},
+							"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
+								"description": "test = Nagad sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
+						}},
 				}},
 			"stripe": map[string]any{"type": "object", "additionalProperties": false,
 				"description": "The team's platform Stripe account (Stripe Connect platform for Flow B). GLOBAL layer only; never per workspace.",
@@ -153,7 +201,6 @@ func settingsSchema() map[string]any {
 
 func settingsDefaults() map[string]any {
 	return map[string]any{
-		"providers_enabled":    []any{},
 		"attempt_ttl_minutes":  30,
 		"platform_fee_bps":     0,
 		"statement_descriptor": "",
@@ -221,16 +268,18 @@ func (s *service) platformStripe(ctx context.Context) (StripePlatform, error) {
 
 // SettingsView is what a merchant sees: secrets masked, the platform account reduced to presence.
 type SettingsView struct {
-	ProvidersEnabled    []string          `json:"providers_enabled"`
-	AttemptTTLMinutes   int               `json:"attempt_ttl_minutes"`
-	PlatformFeeBps      int64             `json:"platform_fee_bps"`
-	StatementDescriptor string            `json:"statement_descriptor"`
-	ReturnBaseURL       string            `json:"return_base_url"`
-	ConnectReturnURL    string            `json:"connect_return_url"`
-	Credentials         map[string]any    `json:"credentials"`
-	Platform            PlatformView      `json:"platform"`
-	OperatorOnly        []string          `json:"operator_only"`
-	Pack                PackProvidersView `json:"pack"`
+	ProvidersEnabled []string `json:"providers_enabled"` // effective (the pack's defaults while unset)
+	// ProvidersEnabledDefault: no layer sets providers_enabled, so the country pack's defaults apply (2026-12-02).
+	ProvidersEnabledDefault bool              `json:"providers_enabled_default"`
+	AttemptTTLMinutes       int               `json:"attempt_ttl_minutes"`
+	PlatformFeeBps          int64             `json:"platform_fee_bps"`
+	StatementDescriptor     string            `json:"statement_descriptor"`
+	ReturnBaseURL           string            `json:"return_base_url"`
+	ConnectReturnURL        string            `json:"connect_return_url"`
+	Credentials             map[string]any    `json:"credentials"`
+	Platform                PlatformView      `json:"platform"`
+	OperatorOnly            []string          `json:"operator_only"`
+	Pack                    PackProvidersView `json:"pack"`
 }
 
 // PlatformView says whether the team's platform Stripe account is configured (never its keys).
@@ -247,6 +296,8 @@ type PackProvidersView struct {
 	Providers       []string `json:"providers"`
 	DefaultProvider string   `json:"default_provider"`
 	Methods         []string `json:"methods"`
+	// EnabledByDefault are the providers enabled while providers_enabled is unset (2026-12-02).
+	EnabledByDefault []string `json:"enabled_by_default"`
 }
 
 // maskSecret hides a secret; only long secrets (≥ 16 characters) keep their last 4 as a hint.
@@ -273,17 +324,17 @@ func (s *service) settingsView(ctx context.Context, tenantID uuid.UUID) (Setting
 	b := cfg.Credentials.Bkash
 	bk := map[string]any{"app_key": maskSecret(b.AppKey), "app_secret": maskSecret(b.AppSecret), "username": b.Username,
 		"password": maskSecret(b.Password), "base_url": b.BaseURL, "mode": orDefault(b.Mode, "test"), "complete": b.Complete()}
-	enabled := cfg.ProvidersEnabled
-	if enabled == nil {
-		enabled = []string{}
-	}
-	v := SettingsView{ProvidersEnabled: enabled, AttemptTTLMinutes: cfg.AttemptTTLMinutes, PlatformFeeBps: cfg.PlatformFeeBps,
+	n := cfg.Credentials.Nagad
+	ng := map[string]any{"merchant_id": n.MerchantID, "merchant_number": n.MerchantNumber, "merchant_private_key": maskSecret(n.MerchantPrivateKey),
+		"pg_public_key": maskSecret(n.PGPublicKey), "base_url": n.BaseURL, "mode": orDefault(n.Mode, "test"), "complete": n.Complete()}
+	v := SettingsView{ProvidersEnabled: enabledProviders(cfg.ProvidersEnabled, prof.Pack), ProvidersEnabledDefault: cfg.ProvidersEnabled == nil,
+		AttemptTTLMinutes: cfg.AttemptTTLMinutes, PlatformFeeBps: cfg.PlatformFeeBps,
 		StatementDescriptor: cfg.StatementDescriptor, ReturnBaseURL: cfg.ReturnBaseURL, ConnectReturnURL: cfg.ConnectReturnURL,
-		Credentials:  map[string]any{"bkash": bk},
+		Credentials:  map[string]any{"bkash": bk, "nagad": ng},
 		Platform:     PlatformView{StripeConfigured: cfg.Stripe.Configured(), StripeMode: cfg.Stripe.Mode, StripePublishableKey: cfg.Stripe.PublishableKey},
-		OperatorOnly: []string{"return_base_url", "connect_return_url", "platform_fee_bps", "credentials.bkash.base_url", "stripe"},
+		OperatorOnly: []string{"return_base_url", "connect_return_url", "platform_fee_bps", "credentials.bkash.base_url", "credentials.nagad.base_url", "stripe"},
 		Pack: PackProvidersView{Code: prof.Pack.Code, Country: prof.Pack.Country, Providers: prof.Pack.CheckoutPaymentProviders,
-			DefaultProvider: prof.Pack.DefaultCheckoutProvider(), Methods: prof.Pack.CheckoutMethods}}
+			DefaultProvider: prof.Pack.DefaultCheckoutProvider(), Methods: prof.Pack.CheckoutMethods, EnabledByDefault: prof.Pack.ProvidersEnabledByDefault}}
 	return v, nil
 }
 
@@ -423,7 +474,8 @@ func (s *service) UpdateSettings(ctx context.Context, tenantID uuid.UUID, patch 
 }
 
 // SetProviderEnabled enables or disables one provider for the tenant (tenant layer providers_enabled),
-// validated against the country pack.
+// validated against the country pack. It starts from the effective list (the pack's defaults while unset), so
+// disabling Nagad in Bangladesh leaves bKash enabled; a call that changes nothing writes nothing.
 func (s *service) SetProviderEnabled(ctx context.Context, tenantID uuid.UUID, name string, enable bool, actor string) error {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if !slices.Contains(knownProviders(), name) {
@@ -440,7 +492,7 @@ func (s *service) SetProviderEnabled(ctx context.Context, tenantID uuid.UUID, na
 	if err != nil {
 		return err
 	}
-	list := slices.Clone(cfg.ProvidersEnabled)
+	list := enabledProviders(cfg.ProvidersEnabled, prof.Pack)
 	has := slices.Contains(list, name)
 	switch {
 	case enable && !has:

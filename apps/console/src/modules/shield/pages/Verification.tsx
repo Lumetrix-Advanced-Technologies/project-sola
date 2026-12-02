@@ -25,10 +25,10 @@ import {
 } from '@sola/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { DecisionBadge, FilterBar, Gate, LabelPill, OrderCell } from '../components/bits'
-import { AdvanceCard, CallAttempt } from '../components/Panels'
+import { AdvanceCard, CallAttempt, advanceWallet } from '../components/Panels'
 import { OverrideDialog, allowedOverrides } from '../components/OverrideDialog'
 import { ProblemNotice, problemMessage } from '../lib/problem'
-import { ADVANCE_STATUS, CALL_STATUS, VERIFICATION_STATE, VOICE_OUTCOME, VOICE_STATES, WALLET } from '../lib/labels'
+import { ADVANCE_STATUS, CALL_STATUS, VERIFICATION_STATE, VOICE_OUTCOME, VOICE_STATES } from '../lib/labels'
 import { duration } from '../lib/format'
 import { useCursorList, useOrderLookup, useShieldSettings } from '../lib/queries'
 import { useNow } from '../lib/time'
@@ -332,11 +332,13 @@ function CallDrawer({ call, order, onClose, max }: { call: VoiceCall | null; ord
 
 function AdvanceTab() {
   const [status, setStatus] = useState<AdvanceStatus | ''>('')
-  const [selected, setSelected] = useState<AdvancePayment | null>(null)
+  const [picked, setSelected] = useState<AdvancePayment | null>(null)
   const perms = usePermissions()
   const list = useCursorList<AdvancePayment>(shieldKeys.advancePayments({ status }), (c, cursor, signal) =>
     shield.listAdvancePayments(c, { status: status || undefined, cursor, limit: 50 }, { signal }),
   )
+  // the drawer follows the list: after a refund or a payment the refetched row replaces the snapshot
+  const selected = picked ? (list.rows?.find((r) => r.id === picked.id) ?? picked) : null
   const orders = useOrderLookup(list.rows?.map((p) => p.order_id) ?? [])
   const now = useNow()
   const columns: Column<AdvancePayment>[] = [
@@ -349,7 +351,21 @@ function AdvanceTab() {
       sortable: true,
       cell: (p) => <Money minor={p.amount_minor} currency={p.currency} fraction="auto" />,
     },
-    { id: 'wallet', header: 'Wallet', hideOnMobile: true, cell: (p) => WALLET[p.provider] ?? p.provider },
+    {
+      id: 'wallet',
+      header: 'Wallet',
+      hideOnMobile: true,
+      cell: (p) => (
+        <span className="flex flex-col">
+          <span>{advanceWallet(p)}</span>
+          {p.refund_due_at ? (
+            <span className="text-2xs text-degraded">
+              refund due <DateTime value={p.refund_due_at} format="relative" />
+            </span>
+          ) : null}
+        </span>
+      ),
+    },
     {
       id: 'status',
       header: 'Status',
@@ -408,7 +424,8 @@ function AdvanceTab() {
         </Field>
       </FilterBar>
       <p className="text-sm text-fg-muted">
-        Customers get a bKash or Nagad link for the delivery charge; it is taken off what they pay at the door. Unpaid links follow your expiry setting: shield
+        Customers get a link for the delivery charge and pay it by bKash or Nagad, their choice, into your own wallet accounts through sola payments; it
+        is taken off what they pay at the door. Unpaid links follow your expiry setting: shield
         never cancels on its own unless you turned that on.
       </p>
       {list.error ? <ProblemNotice error={list.error} onRetry={() => void list.refetch()} /> : null}
@@ -459,6 +476,9 @@ function AdvanceTab() {
                     ...(selected.reminded_at ? [{ label: 'Reminder sent', value: <DateTime value={selected.reminded_at} /> }] : []),
                     ...(selected.provider_payment_id
                       ? [{ label: 'Wallet payment id', value: selected.provider_payment_id, mono: true, copy: selected.provider_payment_id }]
+                      : []),
+                    ...(selected.payment_attempt_id
+                      ? [{ label: 'Payment', value: selected.payment_attempt_id, mono: true, copy: selected.payment_attempt_id }]
                       : []),
                   ]}
                 />

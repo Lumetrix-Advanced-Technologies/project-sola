@@ -14,7 +14,7 @@ import type { Tone } from '@sola/ui'
 import type {
   DisputeStatus,
   PaymentMode,
-  PaymentProviderName,
+  AnyPaymentProvider,
   PaymentPurpose,
   PaymentStatus,
   ProviderAccountStatus,
@@ -68,14 +68,15 @@ export const ACCOUNT_STATUS: Record<ProviderAccountStatus, StatusLook> = {
 }
 
 /** Provider names as merchants know them. Never "Sola Pay" (brand §2.4). */
-export const PROVIDER_LABEL: Record<PaymentProviderName, string> = {
+export const PROVIDER_LABEL: Record<AnyPaymentProvider, string> = {
   bkash: 'bKash',
+  nagad: 'Nagad',
   stripe: 'Stripe',
 }
 
 export function providerLabel(p: string | undefined | null): string {
   if (!p) return 'Unknown'
-  return PROVIDER_LABEL[p as PaymentProviderName] ?? humanize(p)
+  return PROVIDER_LABEL[p as AnyPaymentProvider] ?? humanize(p)
 }
 
 export const PURPOSE_LABEL: Record<PaymentPurpose, string> = {

@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, ExternalLink, Hash, Keyboard, MapPin } from 'lucide-react'
-import { useSolaMutation } from '@sola/sdk/react'
+import { Link } from 'react-router'
+import { ChevronDown, Clock, ExternalLink, Hash, Keyboard, MapPin } from 'lucide-react'
+import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { payments, paymentsKeys, type AttemptDetail } from '@sola/sdk/modules/payments'
 import { salesKeys } from '@sola/sdk/modules/sales'
 import { shield, shieldKeys, type AdvancePayment, type Shipment, type VoiceCall } from '@sola/sdk/modules/shield'
 import { Button, CopyButton, DateTime, Dialog, Field, Input, Money, Textarea, cn, formatMoney, parseMoneyInput, useToast } from '@sola/ui'
@@ -10,6 +12,9 @@ import { duration } from '../lib/format'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { useNow } from '../lib/time'
 import { Bn, LabelPill } from './bits'
+import { ModeBadge, PaymentStatusPill, RefundStatusPill } from '../../payments/components/bits'
+import { providerLabel } from '../../payments/lib/labels'
+import { manualRef } from '../../payments/lib/refunds'
 
 /** One call attempt: status, outcome, timing, and on demand the Bengali script, keys pressed and transcript. */
 export function CallAttempt({ call, max }: { call: VoiceCall; max?: number }) {
@@ -98,6 +103,17 @@ export function CallAttempt({ call, max }: { call: VoiceCall; max?: number }) {
 }
 
 /** An advance-fee attempt: amount, wallet, status, the customer link and (when paid) the refund. */
+/** The advance's wallet: "bKash", "Nagad", or that the shopper has not chosen yet (payments rail). */
+export function advanceWallet(p: Pick<AdvancePayment, 'provider'>): string {
+  return (p.provider && WALLET[p.provider]) || (p.provider ? String(p.provider) : 'Wallet not chosen yet')
+}
+
+/** Nagad has no refund API: its refunds are recorded in Sola and made in the Nagad merchant panel. */
+export function advanceRefundsManually(p: AdvancePayment): boolean {
+  const mode = (p as AdvancePayment & { refund_mode?: string }).refund_mode
+  return mode ? mode === 'manual' : p.provider === 'nagad'
+}
+
 export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; canRefund: boolean }) {
   const [refund, setRefund] = useState(false)
   const st = ADVANCE_STATUS[payment.status]
@@ -106,11 +122,19 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
   // a closed link would only confuse: show it while the customer can still pay
   const link = open ? (payment.link_url ?? payment.payment_url) : null
   const expired = open && new Date(payment.expires_at).getTime() < now
+  const viaPayments = payment.rail === 'payments'
+  const attempt = useSolaQuery(
+    paymentsKeys.attempt(payment.payment_attempt_id ?? ''),
+    (c, { signal }) => payments.getAttempt(c, payment.payment_attempt_id!, { signal }),
+    { enabled: viaPayments && Boolean(payment.payment_attempt_id), retry: false, staleTime: 15_000 },
+  )
+  // a refund already waiting (Nagad: to be made in its merchant panel) blocks another one
+  const refundPending = Boolean(attempt.data?.refunds.some((r) => r.status === 'pending'))
   return (
     <div className="rounded-md border border-line bg-surface px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <Money minor={payment.amount_minor} currency={payment.currency} fraction="auto" className="text-sm font-semibold" />
-        <span className="text-xs text-fg-muted">{WALLET[payment.provider] ?? payment.provider}</span>
+        <span className="text-xs text-fg-muted">{advanceWallet(payment)}</span>
         {st ? <LabelPill label={st} /> : null}
         {payment.unallocated ? <span className="text-xs font-medium text-fg">Paid late or twice: held for you</span> : null}
         <span className="ml-auto text-xs text-fg-subtle">
@@ -127,7 +151,20 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
           )}
         </span>
       </div>
-      {link || payment.trx_id || payment.refunded_at ? (
+      <p className="mt-1 text-xs text-fg-subtle">
+        {viaPayments ? 'Collected through sola payments, into your own wallet account.' : 'Collected by the earlier wallet connection (requested before 2 Dec 2026).'}
+      </p>
+      {payment.refund_due_at ? (
+        <p className="mt-2 flex items-start gap-1.5 rounded-sm bg-degraded/8 px-2 py-1.5 text-xs text-fg">
+          <Clock className="mt-px size-3.5 shrink-0 text-degraded" aria-hidden="true" />
+          <span>
+            Refund due by <DateTime value={payment.refund_due_at} />
+            {payment.refund_due_reason ? `: ${refundDueText(payment.refund_due_reason)}` : ''}. The money goes back to the customer&rsquo;s{' '}
+            {advanceWallet(payment)} account.
+          </span>
+        </p>
+      ) : null}
+      {link || payment.trx_id || payment.refunded_at || payment.failure_code ? (
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-fg-muted">
           {link ? (
             <span className="flex min-w-0 items-center gap-1">
@@ -156,10 +193,11 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
               <DateTime value={payment.refunded_at} />
             </span>
           ) : null}
-          {payment.failure_code ? <span>Wallet said: {payment.failure_code}</span> : null}
+          {payment.failure_code ? <span>Last try failed: {humanizeCode(payment.failure_code)}. The customer can try again.</span> : null}
         </div>
       ) : null}
-      {payment.status === 'paid' && canRefund ? (
+      {viaPayments && payment.payment_attempt_id ? <AdvanceAttempt attemptId={payment.payment_attempt_id} q={attempt} /> : null}
+      {payment.status === 'paid' && canRefund && !refundPending ? (
         <div className="mt-2.5 flex justify-end border-t border-line pt-2.5">
           <Button size="sm" variant="secondary" onClick={() => setRefund(true)}>
             Refund to the customer
@@ -167,6 +205,64 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
         </div>
       ) : null}
       {refund ? <RefundDialog payment={payment} onClose={() => setRefund(false)} /> : null}
+    </div>
+  )
+}
+
+/** shield writes the refund clock's reason as a sentence ("order cancelled: out of stock"); codes are spelled out. */
+export function refundDueText(reason: string): string {
+  return /^[a-z0-9_]+$/.test(reason) ? reason.replace(/_+/g, ' ') : reason.trim()
+}
+
+/** "insufficient_balance" → "Insufficient balance". */
+export function humanizeCode(code: string): string {
+  const t = code.replace(/_+/g, ' ').trim()
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : code
+}
+
+/**
+ * The payments attempt behind an advance (since 2026-12-02): provider, status, TEST badge and refunds, read from
+ * payments. Someone without access to Payments still gets the link (the API answers 403 for them).
+ */
+function AdvanceAttempt({ attemptId, q }: { attemptId: string; q: { data?: AttemptDetail; isPending: boolean } }) {
+  const a = q.data
+  return (
+    <div className="mt-2.5 border-t border-line pt-2.5 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-fg-subtle">Payment</span>
+        {a ? (
+          <>
+            <span className="text-fg">{providerLabel(a.provider)}</span>
+            <PaymentStatusPill status={a.status} />
+            <ModeBadge mode={a.mode} />
+          </>
+        ) : q.isPending ? (
+          <span className="text-fg-faint">Loading…</span>
+        ) : null}
+        <Link
+          to={`/payments/transactions/${attemptId}`}
+          className="ml-auto inline-flex items-center gap-1 rounded-xs text-fg underline decoration-line-strong underline-offset-4 outline-none hover:decoration-fg focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]"
+        >
+          Open in Payments
+        </Link>
+      </div>
+      {a?.refunds.length ? (
+        <ul className="mt-1.5 flex flex-col gap-1" aria-label="Refunds of this payment">
+          {a.refunds.map((r) => (
+            <li key={r.id} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-fg-muted">
+              <RefundStatusPill status={r.status} />
+              <Money minor={r.amount.minor} currency={r.amount.currency} fraction="auto" className="text-fg" />
+              {r.origin === 'manual' && r.status === 'pending' ? (
+                <span>waiting for you: refund it in the {providerLabel(a.provider)} merchant panel, then confirm it in Payments</span>
+              ) : manualRef(r) ? (
+                <span>
+                  {providerLabel(a.provider)} reference <span className="font-mono">{manualRef(r)}</span>
+                </span>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   )
 }
@@ -182,14 +278,18 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
   const minor = amount.trim() ? parseMoneyInput(amount, payment.currency) : null
   const amountBad = amount.trim() !== '' && (minor === null || minor <= 0n || Number(minor) > left)
   const reasonBad = reason.trim().length < 3
+  const manual = advanceRefundsManually(payment)
   const refund = useSolaMutation((c, v: { reason: string; amount_minor?: number }) => shield.refundAdvance(c, payment.id, v), {
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       void qc.invalidateQueries({ queryKey: salesKeys.all })
+      void qc.invalidateQueries({ queryKey: paymentsKeys.all })
       toast({
         tone: 'ok',
-        title: 'Refund sent',
-        description: `${formatMoney(res.refunded_amount_minor ?? minor ?? left, { currency: payment.currency, fraction: 'auto' })} back to the customer's ${WALLET[payment.provider]}.`,
+        title: manual ? 'Refund recorded' : 'Refund sent',
+        description: manual
+          ? `Recorded. Refund it in your ${advanceWallet(payment)} merchant panel, then confirm it in Payments with the ${advanceWallet(payment)} reference.`
+          : `${formatMoney(res.refunded_amount_minor ?? minor ?? left, { currency: payment.currency, fraction: 'auto' })} back to the customer's ${advanceWallet(payment)}.`,
       })
       onClose()
     },
@@ -204,7 +304,11 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
       open
       onClose={() => !refund.isPending && onClose()}
       title="Refund the advance"
-      description={`The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${WALLET[payment.provider]}. Refunds go back to the same wallet and cannot be undone.`}
+      description={
+        manual
+          ? `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. ${advanceWallet(payment)} has no refund API: Sola records the refund, you make it in your ${advanceWallet(payment)} merchant panel to the same account, then confirm it in Payments.`
+          : `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. Refunds go back to the same wallet and cannot be undone.`
+      }
       size="sm"
       footer={
         <>
@@ -212,7 +316,7 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
             Keep the payment
           </Button>
           <Button variant="primary" onClick={submit} loading={refund.isPending}>
-            Refund {formatMoney(minor && !amountBad ? minor : left, { currency: payment.currency, fraction: 'auto' })}
+            {manual ? 'Record refund of' : 'Refund'} {formatMoney(minor && !amountBad ? minor : left, { currency: payment.currency, fraction: 'auto' })}
           </Button>
         </>
       }

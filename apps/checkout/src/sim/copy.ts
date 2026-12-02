@@ -2,7 +2,7 @@ import type { Lang } from '../lib/lang'
 
 /**
  * Copy of the payment simulator's TEST page (`/pay/sim/<token>`). The page exists only in simulator mode: it stands
- * in for a provider's hosted page (bKash, a Stripe card page, Stripe onboarding) so the whole flow can be walked
+ * in for a provider's hosted page (bKash, Nagad, a Stripe card page, Stripe onboarding) so the whole flow can be walked
  * without money. Every sentence says so; nothing on it may look like a real bank, wallet or card page.
  */
 const en = {
@@ -24,7 +24,7 @@ const en = {
   trial: (n: string) => `${n}-day free trial first`,
   openUntil: 'Open until',
   methods: 'Methods it simulates',
-  method: { bkash: 'bKash wallet', card: 'Card', cod: 'Cash on delivery' } as Record<string, string>,
+  method: { bkash: 'bKash wallet', nagad: 'Nagad wallet', card: 'Card', cod: 'Cash on delivery' } as Record<string, string>,
   question: { payment: 'What should this test payment do?', subscription: 'What should this test subscription do?', onboarding: 'What should this test account setup do?' } as Record<string, string>,
   outcome: { approve: 'Approve', decline: 'Decline', cancel: 'Cancel' } as Record<string, string>,
   outcomeHint: {
@@ -77,7 +77,7 @@ const bn: SimCopy = {
   trial: (n) => `প্রথমে ${n} দিনের ফ্রি ট্রায়াল`,
   openUntil: 'চালু থাকবে',
   methods: 'যেসব পদ্ধতি সিমুলেট করে',
-  method: { bkash: 'বিকাশ ওয়ালেট', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি' },
+  method: { bkash: 'বিকাশ ওয়ালেট', nagad: 'নগদ ওয়ালেট', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি' },
   question: { payment: 'এই টেস্ট পেমেন্টে কী হবে?', subscription: 'এই টেস্ট সাবস্ক্রিপশনে কী হবে?', onboarding: 'এই টেস্ট অ্যাকাউন্ট সেটআপে কী হবে?' },
   outcome: { approve: 'অনুমোদন', decline: 'প্রত্যাখ্যান', cancel: 'বাতিল' },
   outcomeHint: {
@@ -114,6 +114,7 @@ export const SIM_COPY: Record<Lang, SimCopy> = { en, bn }
 /** Provider names as testers know them (plain text only: the page never carries a provider's logo or colours). */
 export function providerName(p: string): string {
   if (p === 'bkash') return 'bKash'
+  if (p === 'nagad') return 'Nagad'
   if (p === 'stripe') return 'Stripe'
   if (p === 'simulator') return 'Simulator'
   return p

@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/ids"
 	"github.com/patihash/sola/core/internal/platform/jobs"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 // --- company & provisioning -----------------------------------------------------------------------------------
@@ -187,12 +188,14 @@ func (s *service) ListJournals(ctx context.Context, tid uuid.UUID) ([]Journal, e
 
 // --- taxes --------------------------------------------------------------------------------------------------------
 
-// TaxInput creates a tax.
+// TaxInput adds one of the regime's rate codes to the company (country-locked). Rate, scope, names, account and
+// return label default to the regime's; a given rate or scope must equal the regime's (merchants never change a
+// statutory rate: operators do, through the books global setting tax_rate_overrides).
 type TaxInput struct {
 	Code        string `json:"code"`
 	Name        string `json:"name"`
 	NameBn      string `json:"name_bn"`
-	RateBps     int    `json:"rate_bps"`
+	RateBps     *int   `json:"rate_bps"`
 	Scope       string `json:"scope"`
 	Inclusive   bool   `json:"inclusive"`
 	AccountCode string `json:"account_code"`
@@ -218,13 +221,22 @@ func (s *service) ListTaxes(ctx context.Context, tid uuid.UUID, archived bool) (
 		if err != nil {
 			return err
 		}
+		if err := s.ensureSeedCodes(ctx, tx, tid, c); err != nil {
+			return err
+		}
 		out, err = listTaxes(ctx, tx, c.ID, archived)
 		return err
 	})
 	return out, err
 }
 
-// CreateTax adds a tax rate.
+// ErrTaxRateLocked: a merchant tried to create a regime code with a rate other than the regime's.
+var ErrTaxRateLocked = apperr.Unprocessable("tax_rate_locked",
+	"statutory rates are set by Sola operators per country; merchants cannot change them")
+
+// CreateTax adds a rate code of the company country's regime (country lock: 422 tax_country_locked for a code of
+// another country or of none, 422 tax_regime_unconfigured where no regime exists, 422 tax_rate_locked for a
+// different rate).
 func (s *service) CreateTax(ctx context.Context, tid uuid.UUID, in TaxInput) (Tax, error) {
 	in.Code = strings.ToUpper(strings.TrimSpace(in.Code))
 	in.Name = strings.TrimSpace(in.Name)
@@ -233,17 +245,14 @@ func (s *service) CreateTax(ctx context.Context, tid uuid.UUID, in TaxInput) (Ta
 	if !taxCodeRe.MatchString(in.Code) {
 		fes = append(fes, apperr.Field("code", "invalid", "2–20 upper-case letters, digits or '_' starting with a letter"))
 	}
-	if in.Name == "" || len(in.Name) > 100 {
-		fes = append(fes, apperr.Field("name", "invalid", "name is required (max 100 chars)"))
+	if len(in.Name) > 100 {
+		fes = append(fes, apperr.Field("name", "invalid", "max 100 chars"))
 	}
-	if in.RateBps < 0 || in.RateBps > 10000 {
+	if in.RateBps != nil && (*in.RateBps < 0 || *in.RateBps > 10000) {
 		fes = append(fes, apperr.Field("rate_bps", "out_of_range", "0–10000 basis points"))
 	}
-	if in.Scope != "sales" && in.Scope != "purchase" {
+	if in.Scope != "" && in.Scope != "sales" && in.Scope != "purchase" {
 		fes = append(fes, apperr.Field("scope", "invalid", "sales or purchase"))
-	}
-	if in.RateBps > 0 && strings.TrimSpace(in.AccountCode) == "" {
-		fes = append(fes, apperr.Field("account_code", "required", "a tax with a rate needs a tax account"))
 	}
 	if len(in.MushakCode) > 40 {
 		fes = append(fes, apperr.Field("mushak_code", "too_long", "max 40 characters"))
@@ -257,20 +266,42 @@ func (s *service) CreateTax(ctx context.Context, tid uuid.UUID, in TaxInput) (Ta
 		if err != nil {
 			return err
 		}
+		reg := s.regimeOf(ctx, c)
+		rate, err := reg.CheckCode(in.Code, in.Scope)
+		if err != nil {
+			return err
+		}
+		if in.RateBps != nil && *in.RateBps != rate.RateBps {
+			return ErrTaxRateLocked.WithMessage("%s is %s in %s (operator-managed); merchants cannot change statutory rates",
+				rate.Code, taxpack.PercentLabel(rate.RateBps), reg.Code).WithMeta("code", rate.Code).WithMeta("rate_bps", rate.RateBps)
+		}
+		accountCode := strings.TrimSpace(in.AccountCode)
+		if accountCode == "" {
+			accountCode = rate.AccountCode
+		}
+		if rate.RateBps > 0 && accountCode == "" {
+			return apperr.Invalid("invalid tax", apperr.Field("account_code", "required", "a tax with a rate needs a tax account"))
+		}
 		var accID *uuid.UUID
-		if code := strings.TrimSpace(in.AccountCode); code != "" {
-			a, err := accountsFor(ctx, tx, c.ID, code)
+		if accountCode != "" {
+			a, err := accountsFor(ctx, tx, c.ID, accountCode)
 			if err != nil {
 				return err
 			}
-			id := a[code].ID
+			id := a[accountCode].ID
 			accID = &id
+		}
+		name, nameBn, mushak := orDefault(in.Name, truncate(rate.Name, 100)), strings.TrimSpace(in.NameBn), strings.TrimSpace(in.MushakCode)
+		if nameBn == "" {
+			nameBn = rate.NameLocal
+		}
+		if mushak == "" {
+			mushak = truncate(strings.Join(rate.ReturnLabels, "/"), 40)
 		}
 		id := ids.New()
 		if _, err := tx.Exec(ctx, `INSERT INTO books.taxes (id, tenant_id, company_id, code, name, name_bn, rate_bps, scope, inclusive,
-			account_id, mushak_code, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12)`,
-			id, tid, c.ID, in.Code, in.Name, strings.TrimSpace(in.NameBn), in.RateBps, in.Scope, in.Inclusive, accID,
-			strings.TrimSpace(in.MushakCode), s.now()); err != nil {
+			account_id, mushak_code, country, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$13)`,
+			id, tid, c.ID, rate.Code, name, nameBn, rate.RateBps, rate.Scope, in.Inclusive, accID, mushak, c.Country, s.now()); err != nil {
 			if apperr.HasCode(err, "already_exists") {
 				return apperr.Conflict("tax_code_taken", fmt.Sprintf("tax %s already exists", in.Code)).Wrap(err)
 			}
@@ -291,6 +322,14 @@ func (s *service) UpdateTax(ctx context.Context, tid, id uuid.UUID, p TaxPatch) 
 		t, err := taxByID(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		var c Company
+		if err := tx.QueryRow(ctx, `SELECT country FROM books.companies WHERE id = (SELECT company_id FROM books.taxes WHERE id = $1)`,
+			id).Scan(&c.Country); err != nil {
+			return err
+		}
+		if err := taxUsable(c, t); err != nil {
+			return err // another country's code (archived by the country lock): it can never be edited or restored
 		}
 		before := t
 		if p.Name != nil {

@@ -108,6 +108,22 @@ const (
 	PaymentRefundFailed    = "failed"
 )
 
+// Payment refund origins (PaymentRefund.Origin). Added 2026-12-02 (additive).
+const (
+	PaymentRefundOriginSola     = "sola"     // sent through the provider's refund API by Sola
+	PaymentRefundOriginProvider = "provider" // made outside Sola and detected on a pull (the provider's dashboard)
+	// PaymentRefundOriginManual: the provider has no refund API in Sola (Nagad): Refund records a PENDING manual
+	// refund the merchant makes in the provider's merchant panel and then confirms in Sola with the provider's
+	// reference (or cancels); only the confirmation moves money in Sola's records (payments.payment.refunded).
+	PaymentRefundOriginManual = "manual"
+)
+
+// Refund modes of a provider (PaymentProviderStatus.RefundMode). Added 2026-12-02 (additive).
+const (
+	PaymentRefundModeAPI    = "api"    // Refund sends the refund through the provider
+	PaymentRefundModeManual = "manual" // refunds are made in the provider's merchant panel and recorded in Sola
+)
+
 // Event types published by payments (payloads: PaymentEvent, DisputeEvent, SettlementEvent, ProviderEvent below
 // and kb/architecture/modules/payments.md §6). books posts captures and settlements from these (ADR-0021 §9);
 // checkout/sales/shield move orders on them. Payloads carry ids, purpose, ref, amounts and currency — never PII.
@@ -206,8 +222,11 @@ type PaymentProviderStatus struct {
 	Ready     bool     `json:"ready"`     // credentials present / connected account can take charges
 	Default   bool     `json:"default"`   // the pack's default provider (used when PaymentRequest.Provider is "")
 	Mode      string   `json:"mode"`      // PaymentModeSimulator | PaymentModeTest | PaymentModeLive
-	Methods   []string `json:"methods"`   // checkout methods it serves (countrypack.MethodCard, MethodBkash)
+	Methods   []string `json:"methods"`   // checkout methods it serves (countrypack.MethodCard, MethodBkash, MethodNagad)
 	Reason    string   `json:"reason,omitempty"`
+	// RefundMode is how refunds of this provider's payments are made: PaymentRefundModeAPI or
+	// PaymentRefundModeManual (Nagad: in the merchant panel, then recorded in Sola). Added 2026-12-02 (additive).
+	RefundMode string `json:"refund_mode"`
 }
 
 // PaymentCustomer is the payer as known to the merchant (optional fields; passed to the hosted page).
@@ -274,6 +293,11 @@ type PaymentRefund struct {
 	Status    string       `json:"status"` // PaymentRefundPending | PaymentRefundSucceeded | PaymentRefundFailed
 	Reason    string       `json:"reason"`
 	CreatedAt time.Time    `json:"created_at"`
+	// Origin says how the refund is made (PaymentRefundOrigin*): a PENDING manual refund waits for the merchant to
+	// refund in the provider's panel and confirm it in Sola. ExternalRef is the provider's reference of a confirmed
+	// manual refund (e.g. the Nagad transaction id). Added 2026-12-02 (additive).
+	Origin      string `json:"origin,omitempty"`
+	ExternalRef string `json:"external_ref,omitempty"`
 }
 
 // Typed errors (match with errors.Is).
@@ -316,7 +340,10 @@ type Payments interface {
 	GetAttempt(ctx context.Context, tenantID, attemptID uuid.UUID) (PaymentAttempt, error)
 	// Refund refunds amount (≤ captured − refunded) of a captured attempt through its provider. It is not
 	// idempotent by itself: payments allows one pending refund per attempt (ErrRefundInProgress), so callers
-	// retry after a timeout only once GetAttempt shows the refund did not happen.
+	// retry after a timeout only once GetAttempt shows the refund did not happen. For a provider without a refund
+	// API (RefundMode manual: Nagad) it records a PENDING refund with Origin manual instead of calling the provider:
+	// the merchant refunds in the provider's panel and confirms it in Sola; payments.payment.refunded follows the
+	// confirmation (since 2026-12-02).
 	Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amount money.Amount, reason string) (PaymentRefund, error)
 
 	// AttemptsFor lists the attempts for one referenced document (e.g. "sales.order", orderID), newest first

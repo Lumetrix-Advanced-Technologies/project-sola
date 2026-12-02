@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 
@@ -24,6 +25,8 @@ import (
 //                mode: real Stripe never reaches a simulated deployment).
 //   - bkash      unsigned callbacks / notifications: nothing in them is trusted; the paymentID routes the hint
 //                to the tenant (payments.route_attempt) and the attempt is pulled (execute or query), D-057.
+//   - nagad      unsigned callbacks (?payment_ref_id=&status=) / notifications, like bKash: the payment_ref_id routes
+//                the hint and the attempt is pulled (Nagad verify), D-057. Added 2026-12-02.
 //   - simulator  the payment simulators' signed webhooks (X-Sola-Signature, key derived from SOLA_LINK_SECRET);
 //                404 outside simulator mode.
 //
@@ -39,6 +42,8 @@ func (m *Module) Hooks(r chi.Router) {
 	r.Post("/stripe", httpx.H(m.stripeHook))
 	r.Post("/bkash", httpx.H(m.bkashHook))
 	r.Get("/bkash", httpx.H(m.bkashHook))
+	r.Post("/nagad", httpx.H(m.nagadHook))
+	r.Get("/nagad", httpx.H(m.nagadHook))
 	r.Post("/simulator", httpx.H(m.simulatorHook))
 }
 
@@ -169,6 +174,78 @@ func (m *Module) bkashHook(w http.ResponseWriter, r *http.Request) error {
 		src = []byte(r.URL.RawQuery)
 	}
 	res, err := s.ingest(ctx, tid, countrypack.ProviderBkash, client, ev, src)
+	if err != nil {
+		return err
+	}
+	return ack(w, res)
+}
+
+// nagadRefs collects candidate payment_ref_ids from a callback query or a JSON / form notification (routing only).
+func nagadRefs(r *http.Request, body []byte) []string {
+	var refs []string
+	for _, k := range []string{"payment_ref_id", "paymentRefId"} {
+		if v := strings.TrimSpace(r.URL.Query().Get(k)); v != "" {
+			refs = append(refs, v)
+		}
+	}
+	if len(body) > 0 {
+		var m map[string]any
+		if json.Unmarshal(body, &m) == nil {
+			for _, k := range []string{"payment_ref_id", "paymentRefId", "paymentReferenceId"} {
+				if v, ok := m[k].(string); ok && strings.TrimSpace(v) != "" {
+					refs = append(refs, strings.TrimSpace(v))
+				}
+			}
+		} else if q, err := url.ParseQuery(string(body)); err == nil {
+			if v := strings.TrimSpace(q.Get("payment_ref_id")); v != "" {
+				refs = append(refs, v)
+			}
+		}
+	}
+	return refs
+}
+
+// nagadHook takes Nagad's unsigned callbacks: a hint only — the tenant comes from our own attempt record and the
+// attempt is pulled (Nagad verify) before anything changes (D-057).
+func (m *Module) nagadHook(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	s := m.svc
+	var body []byte
+	if r.Method == http.MethodPost {
+		var err error
+		if body, err = readBody(r); err != nil {
+			return err
+		}
+	}
+	refs := nagadRefs(r, body)
+	tid, err := s.routeAttempt(ctx, countrypack.ProviderNagad, refs...)
+	if err != nil {
+		return err
+	}
+	if tid == uuid.Nil {
+		inc(s.met.webhooks, countrypack.ProviderNagad, "unknown")
+		return ack(w, hookIgnored)
+	}
+	if err := httpx.CheckModuleFor(ctx, tid); err != nil {
+		return err
+	}
+	client, err := s.clientFor(ctx, tid, countrypack.ProviderNagad)
+	if err != nil {
+		return err
+	}
+	ev, err := client.ParseWebhook(payment.WebhookInput{Body: body, Header: r.Header.Clone(), Query: r.URL.Query()})
+	if err != nil {
+		inc(s.met.webhooks, countrypack.ProviderNagad, "rejected")
+		return err
+	}
+	ev.Verified = false // Nagad callbacks are never trusted: always a hint (D-057)
+	ev.NextStep = payment.NextStepRetrieve
+	ev.ID = "" // hints carry no trustworthy id
+	src := body
+	if len(src) == 0 {
+		src = []byte(r.URL.RawQuery)
+	}
+	res, err := s.ingest(ctx, tid, countrypack.ProviderNagad, client, ev, src)
 	if err != nil {
 		return err
 	}

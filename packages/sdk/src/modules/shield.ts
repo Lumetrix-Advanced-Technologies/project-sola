@@ -11,9 +11,13 @@
  *     and refreshing parcels and recording courier payouts need `shield.dispatch.manage` (warehouse role);
  *     blacklist reports need `shield.blacklist.manage`; settings need `shield.settings.manage`.
  *  2. PUBLIC (`/public/v1/shield/advance/{token}`, no credentials): the advance-fee payment step. The token is the
- *     checkout `advance_fee` link token (or shield's own `sa1.` token). `payAdvance` returns the wallet URL to send
- *     the customer to; the wallet brings them back through shield's callback, which verifies the payment
- *     server-side and redirects to `return_url?payment=paid|failed|pending|unallocated`.
+ *     checkout `advance_fee` link token (or shield's own `sa1.` token). Since 2026-12-02 (ADR-0021 step 4) the
+ *     advance is collected through online payments (`rail: 'payments'`): `payAdvance` opens (or resumes) a payments
+ *     attempt and returns its `next_action` (the provider's page — bKash in Bangladesh — or the simulator's TEST
+ *     page); the payer comes back through payments' return page and shield's `…/advance/{token}/return`, which reads
+ *     the verified attempt and redirects to `return_url?payment=paid|failed|pending|unallocated` (a hint: poll
+ *     `getAdvance`). Advances requested before the move finish on the deprecated wallet kind (`rail: 'wallet'`).
+ *     `disclosures` (Bangladesh) must be shown before the pay buttons, Bangla first (DCOG 2021; not removable).
  *
  * Money is `<name>_minor` (integer paisa) + `currency` (BDT). Scores are 0–100; `probability`/`confidence` are
  * floats. Lists are cursor-paginated (`?limit=` 50 default, 200 max). Times are RFC 3339.
@@ -59,7 +63,10 @@ export type VerificationState =
   | 'approved'
   | 'rejected'
 export type CallStatus = 'queued' | 'ringing' | 'answered' | 'confirmed' | 'declined' | 'no_answer' | 'failed'
+/** Providers of advance fees in Bangladesh (payments rail: bKash and Nagad, both first-class since 2026-12-02; the shopper chooses). */
 export type WalletProvider = 'bkash' | 'nagad'
+/** `payments`: collected through online payments (since 2026-12-02); `wallet`: the deprecated wallet kind (in flight). */
+export type AdvanceRail = 'payments' | 'wallet'
 export type AdvanceStatus = 'initiated' | 'paid' | 'failed' | 'expired' | 'cancelled' | 'refunded'
 export type AdvanceMode = 'delivery_charge' | 'percent' | 'manual'
 export type CourierProvider = 'steadfast' | 'pathao' | 'redx'
@@ -288,7 +295,18 @@ export interface AdvancePayment {
   verification_id: ID
   order_id: ID
   attempt: number
+  /** Added 2026-12-02. */
+  rail?: AdvanceRail
+  /** The payments provider the shopper chose (payments rail: '' until then) or the wallet (legacy). */
   provider: WalletProvider
+  /** The payments attempt holding (or last trying to collect) the money (payments rail). Added 2026-12-02. */
+  payment_attempt_id?: ID | null
+  /**
+   * Refund clock: the money must go back to the shopper by then (order cancelled after paying, late or duplicate
+   * payment; Bangladesh: DCOG 2021 ৩.৫.১). Cleared once refunded or applied. Added 2026-12-02.
+   */
+  refund_due_at?: Timestamp | null
+  refund_due_reason?: string | null
   amount_minor: number
   currency: string
   mode: AdvanceMode
@@ -323,9 +341,14 @@ export interface OverrideInput {
   amount_minor?: number
 }
 
+/**
+ * Refunds go back to the original payment only (never store credit). Errors: 409 `refund_in_progress`,
+ * 422 `refund_window_closed` (bKash refunds only within 60 days of the payment: refund outside Sola),
+ * 422 `refund_outside_sola` (Nagad has no refund API), 422 `refund_failed` (e.g. bKash collection balance too low).
+ */
 export interface RefundInput {
   reason: string
-  /** Default: everything paid. */
+  /** Default: everything still held. */
   amount_minor?: number
 }
 
@@ -547,6 +570,23 @@ export interface ShieldSettings {
   savings_return_cost_minor: number
   /** Operator-only: a merchant PUT that changes it answers 403 `setting_operator_only` (SSRF guard). */
   webhook_base_url: string
+  // advance-fee rules (added 2026-12-02; Bangladesh bounds per kb/legal/bangladesh-payments-and-bkash.md §5, see
+  // getCompliance; out-of-range writes answer 400 `out_of_legal_range` for a Bangladeshi workspace)
+  /** Refund a cancelled order's advance automatically, in full, to the original payment (default true). */
+  advance_refund_on_cancel?: boolean
+  /** Bangladesh: 1–10 (DCOG ৩.৫.১), default 3 (Bangladesh Bank 2023, as reported). */
+  advance_refund_due_days?: number
+  /** Bangladesh: ≤ 72 (DCOG ৩.৪.৪). */
+  advance_refund_force_majeure_hours?: number
+  /** bKash refunds only within 60 days of the payment. */
+  advance_refund_window_days?: number
+  /** Off: advances are capped at `advance_fee_cap_percent_not_ready` % of the goods value (DCOG ৩.২.১০). */
+  advance_fee_goods_ready_to_ship?: boolean
+  /** Bangladesh: ≤ 10. */
+  advance_fee_cap_percent_not_ready?: number
+  merchant_identity_type?: '' | 'trade_licence' | 'tin' | 'bin' | 'vat_enlistment' | 'ubid' | 'dbid' | 'pra'
+  merchant_identity_number?: string
+  complaint_contact?: string
 }
 
 /**
@@ -566,23 +606,91 @@ export type SettingsPatch = Partial<ShieldSettings> & { credentials?: ShieldCred
 
 // ── public payment page ──────────────────────────────────────────────────────────────────────
 
+/** One statement the advance page shows before payment (Bangla governs; Bangladesh only, not removable). */
+export interface AdvanceDisclosure {
+  key: 'seller' | 'advance_covers' | 'delivery_time' | 'refund' | 'refusal' | 'consent' | 'complaints' | (string & {})
+  bn: string
+  en: string
+  /** The KB section and the rule it implements. */
+  source: string
+  /** The wording depends on an open counsel question (show it; it is the conservative reading). */
+  needs_counsel?: boolean
+}
+
+export interface AdvanceNextAction {
+  type: 'redirect' | 'none'
+  /** The provider's page (bKash) or the simulator's TEST page. */
+  url?: string
+}
+
 export interface AdvanceView {
   order_number: string
   amount_minor: number
   currency: string
   status: 'awaiting_payment' | 'paid' | 'expired' | 'closed'
+  /** Payments rail: the workspace's usable payments providers, default first (Bangladesh: bkash). */
   providers: WalletProvider[]
   provider: WalletProvider
   expires_at: Timestamp
   merchant: string
   message: string
+  // added 2026-12-02 (payments rail)
+  rail?: AdvanceRail
+  /** An open payments attempt the payer can resume (send them to `url`); absent = call `payAdvance`. */
+  next_action?: AdvanceNextAction
+  attempt_status?: string
+  /** Why the last attempt failed (e.g. `insufficient_balance`, `payment_expired`); the payer may try again. */
+  failure_code?: string
+  country?: string
+  /** Bangladesh: show before the pay buttons, Bangla first. Empty elsewhere. */
+  disclosures?: AdvanceDisclosure[]
 }
 
 export interface PayStart {
   provider: WalletProvider
-  /** Send the customer here (bKash / Nagad checkout). */
+  /** Send the customer here (the provider's page, or the simulator's TEST page). */
   redirect_url: string
+  /** The payments attempt id (payments rail) or the wallet payment id (legacy). */
   payment_id: string
+  // added 2026-12-02
+  rail?: AdvanceRail
+  attempt_id?: ID
+  next_action?: AdvanceNextAction
+}
+
+// ── compliance (GET /v1/shield/compliance) ──────────────────────────────────────────────────
+
+/** One advance-fee rule of the workspace's country (research, NOT reviewed by counsel: never legal advice). */
+export interface ComplianceRule {
+  /** A1…A19 of kb/legal/bangladesh-payments-and-bkash.md §5. */
+  id: string
+  rule: string
+  enforcement: 'invariant' | 'default' | 'validation' | 'clamp' | 'ui_copy' | 'note'
+  settings?: string[]
+  value?: unknown
+  source: string
+  citation: string
+  url?: string
+  accessed_on: string
+  /** P primary · S secondary · W weak · C conflicting. */
+  confidence: 'P' | 'S' | 'W' | 'C'
+  needs_counsel: boolean
+  counsel_question?: string
+  /** Always false until counsel confirms. */
+  verified_by_advisor: boolean
+  note?: string
+}
+
+export interface ComplianceView {
+  country: string
+  /** false: no advance-fee rules are encoded for this country (country-locked). */
+  applies: boolean
+  status: 'research_not_reviewed_by_counsel'
+  source: string
+  rules: ComplianceRule[]
+  /** Current settings that may conflict with a rule (never blocking). */
+  warnings: { rule_id: string; setting: string; message: string }[]
+  disclaimer: string
 }
 
 type ListParams = { limit?: number; cursor?: string | null }
@@ -639,10 +747,13 @@ export const shield = {
   getSettings: (c: SolaClient, opts?: Opts) => c.get<SettingsView>(`${API}/settings`, opts),
   /** Partial update; send masked secrets back unchanged to keep them, null to remove a tenant override. */
   updateSettings: (c: SolaClient, patch: SettingsPatch, opts?: Opts) => c.put<SettingsView>(`${API}/settings`, patch, opts),
+  /** The advance-fee rules of the workspace's country with sources, counsel status and warnings (2026-12-02). */
+  getCompliance: (c: SolaClient, opts?: Opts) => c.get<ComplianceView>(`${API}/compliance`, opts),
 
   // public payment page (no credentials)
   getAdvance: (c: SolaClient, token: string, opts?: PublicOpts) => c.get<AdvanceView>(`${PUB}/advance/${enc(token)}`, { ...opts, auth: false }),
-  payAdvance: (c: SolaClient, token: string, input: { provider: WalletProvider; return_url?: string }, opts?: PublicOpts) =>
+  /** Opens (or resumes) the payment; `provider` defaults to the workspace's default (Bangladesh: bkash). */
+  payAdvance: (c: SolaClient, token: string, input: { provider?: WalletProvider; return_url?: string }, opts?: PublicOpts) =>
     c.post<PayStart>(`${PUB}/advance/${enc(token)}/pay`, input, { idempotencyKey: true, ...opts, auth: false }),
 }
 
@@ -661,6 +772,7 @@ export const shieldKeys = {
   reports: (status?: ReportStatus) => ['shield', 'blacklist', status ?? 'all'] as const,
   stats: (params?: { from?: string; to?: string }) => ['shield', 'stats', params ?? {}] as const,
   settings: () => ['shield', 'settings'] as const,
+  compliance: () => ['shield', 'compliance'] as const,
   advance: (token: string) => ['shield', 'advance', token] as const,
 }
 

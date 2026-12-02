@@ -49,6 +49,27 @@ type InvoiceEvent struct {
 	DueAt          time.Time  `json:"due_at"`
 	PaidAt         *time.Time `json:"paid_at,omitempty"`
 	Reason         string     `json:"reason,omitempty"`
+	// Tax (0.2): net + tax = amount; tax_status legacy for invoices issued before tax was computed.
+	NetMinor         int64  `json:"net_minor"`
+	TaxMinor         int64  `json:"tax_minor"`
+	TaxStatus        string `json:"tax_status,omitempty"`
+	TaxRegime        string `json:"tax_regime,omitempty"`
+	TaxCode          string `json:"tax_code,omitempty"`
+	TaxRateBps       int    `json:"tax_rate_bps,omitempty"`
+	VATWithheldMinor int64  `json:"vat_withheld_minor,omitempty"`
+}
+
+// CreditNoteEvent is the payload of billing.credit_note.issued (a refund recorded against a paid invoice).
+type CreditNoteEvent struct {
+	CreditNoteID  uuid.UUID `json:"credit_note_id"`
+	InvoiceID     uuid.UUID `json:"invoice_id"`
+	Number        string    `json:"number"`
+	InvoiceNumber string    `json:"invoice_number"`
+	Rail          string    `json:"rail"`
+	Currency      string    `json:"currency"`
+	AmountMinor   int64     `json:"amount_minor"`
+	TaxMinor      int64     `json:"tax_minor"`
+	OffPlatform   bool      `json:"off_platform"`
 }
 
 // PaymentFailedEvent is the payload of billing.payment.failed.
@@ -65,7 +86,7 @@ type PaymentFailedEvent struct {
 func publishedEvents() []string {
 	return []string{EventSubscriptionStarted, EventSubscriptionUpdated, EventSubscriptionPastDue, EventSubscriptionSuspended,
 		EventSubscriptionReactivated, EventSubscriptionCancelled, EventInvoiceIssued, EventInvoicePaid, EventInvoiceVoided,
-		EventPaymentFailed}
+		EventPaymentFailed, EventCreditNoteIssued}
 }
 
 func subEvent(s Subscription, prev *Subscription, reason string) SubscriptionEvent {
@@ -87,7 +108,8 @@ func subEvent(s Subscription, prev *Subscription, reason string) SubscriptionEve
 func invEvent(i Invoice, reason string) InvoiceEvent {
 	return InvoiceEvent{InvoiceID: i.ID, SubscriptionID: i.SubscriptionID, Number: i.Number, Kind: i.Kind, Plan: i.PlanCode,
 		Rail: i.Rail, Status: i.Status, Currency: i.Currency, AmountMinor: i.AmountMinor, PeriodStart: i.PeriodStart,
-		PeriodEnd: i.PeriodEnd, DueAt: i.DueAt, PaidAt: i.PaidAt, Reason: reason}
+		PeriodEnd: i.PeriodEnd, DueAt: i.DueAt, PaidAt: i.PaidAt, Reason: reason, NetMinor: i.NetMinor, TaxMinor: i.TaxMinor,
+		TaxStatus: i.TaxStatus, TaxRegime: i.Tax.Regime, TaxCode: i.Tax.Code, TaxRateBps: i.Tax.RateBps, VATWithheldMinor: i.VDSWithheldMinor}
 }
 
 // publish writes one event to the outbox inside tx.

@@ -16,15 +16,17 @@ import (
 )
 
 // Rails (ADR-0021 §3): the tenant's country pack decides which providers exist for it; a provider can take a
-// new payment only when it is (a) offered by the pack, (b) enabled in the tenant's settings and not killed by
-// its flag, and (c) ready: bKash merchant credentials complete / the Stripe connected account can take charges,
-// or the platform runs in simulator mode. Existing attempts always finish (webhooks, pulls, refunds) whatever
+// new payment only when it is (a) offered by the pack, (b) enabled in the tenant's settings (unset: the pack's
+// ProvidersEnabledByDefault — Bangladesh: bKash and Nagad) and not killed by its own flag, and (c) ready: bKash /
+// Nagad merchant credentials complete / the Stripe connected account can take charges, or the platform runs in
+// simulator mode. Existing attempts always finish (webhooks, pulls, refunds) whatever
 // the enablement, because the money already moved or may still move.
 
 // methodsOf are the checkout methods each provider serves (countrypack.Method*).
 var methodsOf = map[string][]string{
 	countrypack.ProviderBkash:  {countrypack.MethodBkash},
 	countrypack.ProviderStripe: {countrypack.MethodCard},
+	countrypack.ProviderNagad:  {countrypack.MethodNagad},
 }
 
 // profile returns the tenant's workspace profile (country pack) through identity's port.
@@ -83,6 +85,10 @@ func (s *service) modeOf(name string, cfg Settings) string {
 		if strings.EqualFold(cfg.Stripe.Mode, contracts.PaymentModeLive) {
 			return contracts.PaymentModeLive
 		}
+	case countrypack.ProviderNagad:
+		if strings.EqualFold(cfg.Credentials.Nagad.Mode, contracts.PaymentModeLive) {
+			return contracts.PaymentModeLive
+		}
 	}
 	return contracts.PaymentModeTest
 }
@@ -98,6 +104,7 @@ func (s *service) railStates(ctx context.Context, tenantID uuid.UUID) ([]railSta
 	if err != nil {
 		return nil, prof, err
 	}
+	cfg.ProvidersEnabled = enabledProviders(cfg.ProvidersEnabled, prof.Pack)
 	var accounts map[string]ProviderAccount
 	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		accounts, err = listAccounts(ctx, tx)
@@ -129,8 +136,12 @@ func (s *service) railState(ctx context.Context, tenantID uuid.UUID, name string
 	if r.Methods == nil {
 		r.Methods = []string{}
 	}
+	r.RefundMode = contracts.PaymentRefundModeAPI
+	if caps, ok := payment.CapabilitiesOf(name); ok {
+		r.RefundMode = refundModeOf(caps)
+	}
 	r.Killed = !s.d.Flags.Enabled(ctx, tenantID, providerFlag(name))
-	enabled := slices.Contains(cfg.ProvidersEnabled, name)
+	enabled := slices.Contains(enabledProviders(cfg.ProvidersEnabled, prof.Pack), name)
 	r.Enabled = enabled && !r.Killed
 	r.Ready, r.Reason = s.readiness(ctx, tenantID, name, cfg, acct)
 	switch { // the first reason that blocks a new payment
@@ -156,6 +167,10 @@ func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string
 	switch name {
 	case countrypack.ProviderBkash:
 		if !cfg.Credentials.Bkash.Complete() {
+			return false, reasonCredsMissing
+		}
+	case countrypack.ProviderNagad:
+		if !cfg.Credentials.Nagad.Complete() {
 			return false, reasonCredsMissing
 		}
 	case countrypack.ProviderStripe:
@@ -193,6 +208,14 @@ func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, c
 			payment.CredPassword: b.Password, payment.CredMode: orDefault(strings.ToLower(b.Mode), contracts.PaymentModeTest)}
 		if b.BaseURL != "" {
 			creds[payment.CredBaseURL] = b.BaseURL
+		}
+	case countrypack.ProviderNagad:
+		n := cfg.Credentials.Nagad
+		creds = map[string]string{payment.CredMerchantID: n.MerchantID, payment.CredMerchantNumber: n.MerchantNumber,
+			payment.CredMerchantPrivateKey: n.MerchantPrivateKey, payment.CredPGPublicKey: n.PGPublicKey,
+			payment.CredMode: orDefault(strings.ToLower(n.Mode), contracts.PaymentModeTest)}
+		if n.BaseURL != "" {
+			creds[payment.CredBaseURL] = n.BaseURL
 		}
 	case countrypack.ProviderStripe:
 		creds = s.stripeCreds(cfg.Stripe)

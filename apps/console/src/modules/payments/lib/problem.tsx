@@ -19,6 +19,10 @@ export const PROBLEM_TEXT: Record<string, string> = {
   card_data_rejected: 'Card numbers cannot be typed into Sola. Remove the number and try again.',
   setting_operator_only: 'Only the Sola operations team can change this setting.',
   setting_global_only: 'Only the Sola operations team can change this setting.',
+  refund_not_manual_pending: 'This refund is not waiting for a manual confirmation any more. Reload the payment.',
+  refund_outside_sola: 'Nagad has no refund API: refund it in the Nagad merchant panel, then confirm it here with its reference.',
+  refund_window_closed: 'bKash refunds only within 60 days of the payment. Refund this one outside Sola.',
+  refund_failed: 'The provider refused the refund (for example, the bKash collection balance is too low). Try again later.',
   // billing
   subscription_unpaid: 'Pay the open invoice first, then change the plan.',
   nothing_to_cancel: 'There is no paid plan to cancel.',
@@ -30,6 +34,13 @@ export const PROBLEM_TEXT: Record<string, string> = {
   invoice_collected_by_provider: 'Stripe collects this invoice automatically. Update your card in the Stripe portal.',
   billing_settings_invalid: 'Billing is being reconfigured by the Sola team. Nothing was charged. Try again later.',
   tenant_suspended: 'This workspace is suspended for non-payment. Pay the open invoice to reactivate it.',
+  tax_profile_required: 'Your tax invoice needs your business details first. Add them under Plan & billing, then try again.',
+  tax_review_required: 'Sola support reviews your tax declarations before this purchase. You will get an email when it is done.',
+  billing_country_locked: 'Your workspace’s country cannot be billed this way. Contact Sola support.',
+  payment_amount_over_limit: 'This invoice is above the wallet’s payment limit. Try the other wallet, or contact Sola support.',
+  payment_provider_unavailable: 'No payment method can collect right now. Try again in a little while.',
+  vds_not_applicable: 'This invoice was not issued with VAT deducted at source.',
+  tax_unavailable: 'Tax could not be calculated right now, so no invoice was issued. Try again in a little while.',
 }
 
 /** Plain sentence for a problem+json error. */

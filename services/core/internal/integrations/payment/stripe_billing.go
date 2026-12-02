@@ -141,6 +141,9 @@ func (s *stripeProvider) CreateSubscriptionCheckout(ctx context.Context, req Sub
 			f.Set("line_items[0][price_data][product_data][metadata][sola_plan]", req.Price.Code)
 		}
 	}
+	for i, id := range req.TaxRateIDs {
+		f.Set("line_items[0][tax_rates]["+strconv.Itoa(i)+"]", id)
+	}
 	if req.TrialDays > 0 {
 		f.Set("subscription_data[trial_period_days]", strconv.Itoa(req.TrialDays))
 	}
