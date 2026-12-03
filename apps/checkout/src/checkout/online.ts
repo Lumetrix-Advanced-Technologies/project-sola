@@ -75,7 +75,7 @@ export function onlineViewOf(
 }
 
 /** Copy key for a failure code (provider codes and checkout's own), so the shopper hears what happened. */
-export type FailureKey = 'declined' | 'balance' | 'expired' | 'cancelled' | 'unavailable' | 'generic'
+export type FailureKey = 'declined' | 'balance' | 'expired' | 'cancelled' | 'unavailable' | 'amount' | 'generic'
 
 export function failureKeyOf(code: string | undefined): FailureKey {
   switch (code) {
@@ -98,16 +98,33 @@ export function failureKeyOf(code: string | undefined): FailureKey {
     case 'provider_disabled':
     case 'provider_unavailable':
       return 'unavailable'
+    // SSLCommerz takes 10.00 – 500,000.00 BDT per payment (D-608): the attempt fails before any page opens
+    case 'amount_out_of_range':
+      return 'amount'
     default:
       return 'generic'
   }
 }
 
-/** The payment method an online provider stands for on the page (`stripe` takes cards). */
+/**
+ * The payment method an online provider stands for on the page: `stripe` takes cards, and so does `sslcommerz` (the
+ * Bangladesh card contingency, D-585 / D-586: the shop's own SSLCommerz store).
+ */
 export function methodOfProvider(provider: string | undefined, method?: string): 'bkash' | 'card' | string {
   if (method) return method
-  if (provider === 'stripe') return 'card'
+  if (provider === 'stripe' || provider === 'sslcommerz') return 'card'
   return provider ?? ''
+}
+
+/**
+ * Which "you will pay on…" line the pay button carries: the method's (`bkash`, `nagad`, `card`), except for a gateway
+ * whose page carries its own brand rather than the shop's. SSLCommerz gets its own line, which says the shop is paid
+ * directly: Sola never receives the shopper's money (founders 2026-12-03, D-587).
+ */
+export function payPageKey(provider: string | undefined, method: string | undefined): 'bkash' | 'nagad' | 'card' | 'sslcommerz' | 'other' {
+  if (provider === 'sslcommerz') return 'sslcommerz'
+  const m = methodOfProvider(provider, method)
+  return m === 'bkash' || m === 'nagad' || m === 'card' ? m : 'other'
 }
 
 /** `simulator` and `test` move no real money: the page says so. */

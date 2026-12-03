@@ -29,7 +29,7 @@ const (
 )
 
 // secretKeys are masked by Masked / MaskCredentials.
-var secretKeys = []string{CredSecretKey, CredWebhookSecret, CredAppKey, CredAppSecret, CredPassword, CredMerchantPrivateKey}
+var secretKeys = []string{CredSecretKey, CredWebhookSecret, CredAppKey, CredAppSecret, CredPassword, CredMerchantPrivateKey, CredStorePasswd}
 
 // SecretKeys lists the credential keys whose values are secret (settings schemas mark them writeOnly/secret).
 func SecretKeys() []string { return slices.Clone(secretKeys) }

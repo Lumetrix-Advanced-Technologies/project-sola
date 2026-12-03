@@ -169,7 +169,7 @@ var settingsSchema = map[string]any{
 		"link_path_prefix": map[string]any{"type": "string", "maxLength": 40, "pattern": "^(/[A-Za-z0-9_-]+)?$",
 			"description": "Path the checkout app serves links under; the link is <base>/<prefix>/<token>. Default /o."},
 		"merchant_name": map[string]any{"type": "string", "maxLength": 120,
-			"description": "Store name shown at the top of the checkout page. Empty shows a neutral heading."},
+			"description": "Store name shown at the top of the checkout page (the seller). Empty = the workspace's name: the business owner is always presented as the seller (D-587)."},
 		"logo_color": map[string]any{"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$",
 			"description": "Brand colour of the store avatar on the page (hex)."},
 		"submit_attempts_per_hour": intProp(1, 1000,

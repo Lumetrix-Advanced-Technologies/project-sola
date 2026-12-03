@@ -1,10 +1,11 @@
 # billing — sola (platform) · Billing module
 
-> Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-02 (bKash or Nagad; accounts and holders)
+> Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-03 (Bangladesh card contingency, dormant; renewals waiting for 3-D Secure, BUG-0567)
 > Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.2.0 · Tier: platform
 > Decision: [ADR-0021](../../adr/0021-payment-providers.md) (Flow A) · Rails: [ADR-0019](../../adr/0019-country-packs.md) country packs ·
 > Tax research (not advice, not adviser-reviewed): [`kb/legal/tax-per-market.md`](../../legal/tax-per-market.md),
-> [`kb/legal/bangladesh-payments-and-bkash.md`](../../legal/bangladesh-payments-and-bkash.md) · Tax engine: `internal/platform/taxpack` (`contracts.TaxRegimes`, books)
+> [`kb/legal/bangladesh-payments-and-bkash.md`](../../legal/bangladesh-payments-and-bkash.md) · Tax engine: `internal/platform/taxpack` (`contracts.TaxRegimes`, books) ·
+> Card contingency (D-585 / D-586): [`stripe-bd-cardholders.md`](../integrations/stripe-bd-cardholders.md), §3.10 below
 
 ## 1. Purpose
 
@@ -18,6 +19,7 @@ The **rail follows the workspace's country pack** (via `contracts.Workspace`, ne
 |---|---|---|---|---|---|
 | BD | `bkash` (the Bangladesh rail) | `sola_managed` | BDT | `issuer_bd`: "patiHash · SOLA team" | billing: an invoice and a pay link each cycle, paid by **bKash or Nagad** (the payer's choice; both patiHash merchant accounts, founders 2026-12-02), Sola-run dunning |
 | every other country (INTL) | `stripe` | `provider_managed` | USD (AUD for Australia) | `issuer_intl`: "Lumetrix · SOLA team" | Stripe Billing on the team's Stripe account; billing mirrors verified webhooks |
+| BD, **card contingency** (dormant; only while `billing.bd_card_contingency` is on, §3.10) | the subscription **moves** to `stripe` | `provider_managed` | USD (`bd_card_contingency_currency`) | `issuer_intl`: "Lumetrix · SOLA team" | Stripe Billing, exactly as INTL; back to `bkash` when the card subscription ends |
 
 The collection is chosen by **capability** (`payment.Capabilities.Recurring`), not by provider name: a provider
 that runs subscriptions itself is `provider_managed`, any other is paid by link per cycle (`sola_managed`). Sola is
@@ -28,6 +30,11 @@ Since 0.2 billing also computes **VAT / GST on Sola's own invoices, country-lock
 records **refunds as credit notes** (§3.6) and reports **revenue per settlement account and per holder entity** (bKash ·
 patiHash, Nagad · patiHash, Stripe · Lumetrix; patiHash = bKash + Nagad) with a reporting-currency total over a dated FX
 table and a reconciliation of the levels (§3.7), exposed to ops (`GET /ops/v1/billing/revenue`, `/tax-summary`).
+
+**Sola's role (founders 2026-12-03, binding):** Sola is a dashboard / management layer for business owners. Its only revenue is
+the business owners' own subscriptions (this module). Sola never takes, holds, routes or forwards payments from the business
+owners' buyers and takes no cut of them: those go straight into the owner's own provider account (`payments`, Flow B). Nothing in
+billing touches a buyer payment.
 
 Out of scope: shopper → merchant payments (`payments`, Flow B), the ledger (Sola's own revenue is not booked in a
 tenant's books), usage metering (limits are published; enforcement of quotas belongs to the modules that count),
@@ -43,12 +50,12 @@ kind's simulator; live credentials additionally need settings `mode=live` **and*
 | | |
 |---|---|
 | Depends on | `identity` (`contracts.Workspace`: profile + country pack, owners) |
-| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`) |
+| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`, and since 2026-12-03 `CardContingencyGate` / `CardContingencyDetail` for ops' Bangladesh contingency panel) |
 | Uses (optional) | `contracts.TaxRegimes` (books: the effective tax registry with operator overrides); falls back to `taxpack.Builtin()` |
 | Consumes | `identity.tenant.created` (starts the trial) |
 | Publishes | `billing.subscription.{started,updated,past_due,suspended,reactivated,cancelled}`, `billing.invoice.{issued,paid,voided}`, `billing.payment.failed`, `billing.credit_note.issued` |
 | Permissions | `billing.read` (owner, admin, accountant), `billing.manage` (owner only) — see §10 |
-| Flags | `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off), `billing.provider.bkash.enabled` (on), `billing.provider.nagad.enabled` (on) — per-provider kill switches of the Bangladesh rail (2026-12-02) |
+| Flags | `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off), `billing.provider.bkash.enabled` (on), `billing.provider.nagad.enabled` (on) — per-provider kill switches of the Bangladesh rail (2026-12-02); `billing.bd_card_contingency` (**off**; global or per workspace) — the Bangladesh card contingency (2026-12-03, §3.10) |
 | Actions | `billing.set_plan`, `billing.extend_trial`, `billing.mark_invoice_paid` (dangerous), `billing.void_invoice` (dangerous), `billing.run_dunning` (global), `billing.sync_from_stripe`, `billing.reactivate_tenant`, `billing.set_fx_rate` (global), `billing.list_fx_rates` (global), `billing.record_refund` (dangerous), `billing.record_vds_certificate`, `billing.review_tax_profile` |
 | Jobs | `billing.sweep` (every hour) → `billing.tenant` (one per workspace needing attention) |
 | Integrations | `payment.bkash`, `payment.nagad`, `payment.stripe` (kind owned by `payments`), with the team's PLATFORM credentials |
@@ -126,6 +133,9 @@ and degrades health instead of charging a wrong price.
   mirrored when `invoice.paid` / `invoice.payment_failed` arrives, numbered on the international sequence).
 * Statuses: `open` → `paid` | `void` (`draft` and `uncollectible` are reserved). The legal issuer is copied onto
   every invoice when it is issued.
+* **Waiting for the customer (2026-12-03, BUG-0567, §6.2.1).** An open `provider` invoice whose card renewal the issuer
+  wants authenticated (3-D Secure) carries `action_required_at` and `action_url` (Stripe's hosted invoice page); the API
+  shows `action_required: true` and the link while it is open, and clears both when the invoice is paid or voided.
 * Every open Sola-collected invoice has a **stable public pay link** `GET /public/v1/billing/pay/{token}`: each
   click reuses the open provider attempt while its hosted page is valid, otherwise opens a new attempt (attempt
   number in the idempotency key `sola:<tenant>:invoice:<invoice id>:<n>`). It works while the workspace is
@@ -152,6 +162,7 @@ platform-tier modules (identity, ops, billing) are never touched.
 | Lumetrix | AU | elsewhere, business, no AU establishment (or operator-reviewed) | `AU.foreign_code` | `GST_EXPORT` 0 % (s.38-190 item 2) | "Tax invoice" |
 | Lumetrix | AU | elsewhere, evidence missing / AU establishment | `AU.foreign_fallback_code` | `GST10` (C-AU-3) | "Tax invoice" |
 | Lumetrix | AU | BD | — | **refused** (`billing_country_locked`) | — |
+| Lumetrix | AU | BD, **card contingency only** (a checkout under `billing.bd_card_contingency`, or a subscription marked `bd_card`; §3.10) | `AU.foreign_code` with the evidence, else **held for review** (never the fallback) | `GST_EXPORT` 0 % | "Tax invoice" |
 
 * **The regime is the issuer's** (`taxpack.Registry.For(issuer.country)`, operator overrides through `contracts.TaxRegimes`),
   materialised at the invoice date (`Regime.At`). Billing never edits a rate; it chooses one of the regime's own sales codes, and
@@ -275,6 +286,89 @@ is pulled (never executed) and recorded as unapplied money on the account that r
 `verified_by_adviser` false): Nagad's merchant terms, fees, limits and refund window were **not researched** — configuration, never a
 settled rule.
 
+### 3.10 Bangladesh card contingency — the subscription side (Flow A; founders 2026-12-03, D-585 / D-586; **dormant**)
+
+bKash and Nagad stay the Bangladesh rails. If either rejects Sola, operators switch it off (`billing.provider.<name>.enabled`) and turn
+on **`billing.bd_card_contingency`** (global, or per workspace for a pilot; default **off**). While it is off **nothing changes for
+anyone**: a Bangladeshi workspace never sees the card (D-508 holds), a `provider: "stripe"` request takes the usual path and is refused
+as before (400), and no other country is affected. The shopper side (cards for buyers through the merchant's own SSLCommerz store) is
+a separate switch in `payments` (`payments.bd_card_contingency`); this section is only the business owner paying **its own Sola
+subscription** by Visa / Mastercard. Research: [`stripe-bd-cardholders.md`](../integrations/stripe-bd-cardholders.md); runbook:
+[`payments.md`](../../runbooks/payments.md) §3.3 and §10.5.
+
+**The model — the subscription moves to the card rail (chosen).** While the switch is on, a Bangladeshi workspace may buy a plan by
+card; once Stripe confirms, its subscription **becomes a Lumetrix subscription**, exactly like an international workspace's: rail
+`stripe`, `provider_managed` (Stripe Billing renews and retries), currency `bd_card_contingency_currency` (USD), legal issuer **and**
+holder Lumetrix · SOLA team, settlement account `stripe`, invoices mirrored from Stripe's verified invoices on the **international
+sequence** (`SOLA-INT-<calendar year>-…`), tax under Lumetrix's regime (AU GST). The subscription carries `contingency = 'bd_card'`.
+
+| | A. patiHash BDT invoice paid by a Stripe one-off payment | **B. The subscription moves to the Lumetrix / Stripe rail (chosen)** |
+|---|---|---|
+| Who issues, who receives the money | patiHash issues, **Lumetrix's** Stripe account receives: issuer ≠ holder, an intercompany receivable, Lumetrix collecting for patiHash (an agency arrangement that needs the P1-16 agreement first) | Lumetrix issues **and** receives: one entity per invoice, no money crosses between the entities |
+| Tax | patiHash's BD VAT (Mushak-6.3) on money received offshore by another entity | Lumetrix's own regime: an export to an overseas business (`GST_EXPORT`) only with evidence, else held (ADR-0022 G3) |
+| Revenue report | breaks the rule "an invoice's holder is its rail's issuer" (patiHash's invoice in Lumetrix's account) | unchanged rules: account `stripe`, holder `lumetrix`, the levels reconcile |
+| Currency, renewal | BDT through Stripe adds a 2 % conversion; a new one-off payment every cycle, Sola-run dunning | USD (research §3); Stripe renews automatically; the same grace / suspension clock as every card subscription |
+| Code | a second collection path for Bangladeshi invoices | the existing Stripe rail (§6.2), plus the rail switch and its return |
+
+B keeps tax, issuer and revenue-holder attribution correct by construction and is the legally cautious choice: no entity ever collects
+another entity's invoice. Its open questions are counsel's (Lumetrix's Bangladeshi exposure, legal Q14 and decision report P1-16; the
+Bangladesh Bank card limits for a business paying a foreign SaaS), which is why live use is gated (below).
+
+**What the merchant sees** (API; the console UI is not built yet, §12): `GET /v1/billing/subscription` → `card_contingency` (present
+only while the card is offered to this Bangladeshi workspace, or while it is on the card rail): `offered`, `active`, `provider: stripe`,
+`currency`, `issuer`, `holder`, `ready`, `mode`, `reason` (`credentials_missing` | `contingency_off` | `counsel_not_cleared`) and a
+`notice` (English and Bangla: renews automatically on the card in USD, invoices from Lumetrix instead of patiHash, the card must be
+enabled for international online payments, the bank's own charges and Bangladesh Bank limits apply). `GET /v1/billing/plans` → each paid
+plan carries `card {amount, interval, tax_label, issuer, tax_review_required}` while offered. `pay_providers` is unchanged (bKash and
+Nagad): **the card never pays a BDT invoice** — it replaces the patiHash subscription. Buying: `POST /subscription/checkout` or
+`/change-plan` with `{plan_code, provider: "stripe"}` (or `"card"`) → a Stripe Checkout `next_action`.
+
+**Lifecycle.**
+
+1. **Checkout** (`contingency.go` `cardChoose`), only while offered (pack lists `stripe` in `BillingProvidersGated` — Bangladesh only —,
+   the switch is on for the workspace, and the counsel gate passes). Allowed **also while an invoice is unpaid** (that is what the
+   contingency is for: merchants who cannot pay by wallet). The tax decision must pass first (below). A Stripe customer on the **team's**
+   account (no `Stripe-Account` header: Sola sells its own subscription; customer metadata `sola_contingency=bd_card`, `sola_country=BD`),
+   then a Checkout Session in subscription mode with `billing_address_collection=required` (country evidence), the export tax rate, and
+   subscription metadata `sola_plan`, `sola_ref`, `sola_contingency`, `sola_country`. Trial: a Sola trial keeps its remaining days; a
+   paid-up bKash / Nagad period runs out first (the card starts billing at its end); otherwise (free plan, cancelled, an open or overdue
+   BDT renewal invoice) the card is charged at once. Audited (`billing.card_contingency.checkout`, with the counsel state). The
+   workspace stays on its own rail until Stripe confirms.
+2. **Adoption** (verify before trust, D-057): only a subscription **pulled** from Stripe (`RetrieveSubscription`, after a verified
+   webhook or the return link's session pull) of the workspace's own customer on the team's account and carrying Sola's contingency
+   marker moves the workspace (any of its card checkouts: a merchant who opened two and paid the older one is charged, so that one is
+   adopted): rail `stripe`, `provider_managed`, `contingency = bd_card`; every open invoice of its own
+   rail is voided `superseded_by_card` (the card period covers it — a paid-up period was a trial, so nothing is voided then); owner notice
+   `card_contingency_started`; audit `billing.card_contingency.adopted` (rail, issuer, holder, voided invoices). Stripe does not order its
+   events: an `invoice.paid` that arrives before the subscription events first adopts the pending checkout, then is mirrored (never
+   ignored and lost). Money is never dropped: a checkout completed after the switch was turned off is still adopted.
+3. **Renewals, failures, dunning**: exactly the Stripe rail (§6.2): `invoice.paid` / `invoice.payment_failed` mirrored on `SOLA-INT`, a
+   failure starts the same grace / suspension clock. Plan changes and cancel / resume / portal as §6.2.
+4. **Switch off** (or the counsel gate closes): new card purchases and card plan changes stop at once (503 `card_contingency_off`, `meta.reason`);
+   **running card subscriptions continue** (founders' question Q-F2) and can be cancelled; the view says so.
+5. **Return**: when the card subscription ends (Stripe `customer.subscription.deleted`), the workspace returns to its own rail — `bkash`,
+   `sola_managed`, BDT, free plan, cancelled, `contingency` cleared (the Stripe customer id is kept for a later card stint); owner notice
+   `card_contingency_ended`; audit `billing.card_contingency.ended`. Its next purchase is a patiHash BDT invoice again.
+
+**Tax** (`decideTax` with `CardContingency`; not tax advice). The ADR-0022 country lock is relaxed for **exactly one row** — international
+issuer → Bangladeshi customer — and only for a checkout under the switch or a subscription already marked `bd_card` (never the reverse,
+never another country). Under it the export rule is strict: `GST_EXPORT` (0 %) only with the documented evidence — a declared business,
+its tax id (the BIN; buyer details required on the invoice) and no Australian establishment, or an operator review
+(`billing.review_tax_profile`); **otherwise the purchase is held for review** (422 `tax_review_required`), never the domestic `GST10`
+fallback. Every contingency invoice's snapshot carries the warning that the treatment awaits counsel and the adviser (ADR-0022 G3, legal Q14).
+
+**The counsel gate.** "Live" = live integrations **and** settings `mode = live` **and** flag `billing.live_mode`. In live mode the
+contingency is refused unless the global setting **`bd_card_contingency_counsel_cleared`** is true (default false; ops requires a reason to
+set it, audited with the settings write): (a) ops refuses `PUT /ops/v1/flags/billing.bd_card_contingency {value: true}` with 422
+`counsel_not_cleared` (the message is the counsel warning; logged and audited `ops.flag.refused`); (b) at run time billing hides the card and
+answers a card checkout 503 `provider_disabled` (`meta.reason = counsel_not_cleared`, logged). An allowed live use logs the warning and the
+checkout's audit record carries it. Test and simulator modes move no money and need no clearance.
+
+**Ops.** `GET /ops/v1/payments/contingency` (ops.md §5) shows every switch and this module's side through the port extensions
+`CardContingencyGate(ctx) (live, counselCleared, warning, err)` and `CardContingencyDetail(ctx)` (currency, issuer, holder, account, invoice
+prefix, mode, the counsel gate, readiness of the team's bKash / Nagad / Stripe platform accounts, the workspaces on the card rail by status).
+Health shows `bd_card_contingency {switch_global, currency, live, counsel_cleared, blocked_by_counsel}` (informational, never degrades).
+
 ## 4. Data (schema `billing`)
 
 | Table | Notes |
@@ -290,6 +384,8 @@ settled rule.
 | `tax_profiles` | one per tenant: legal name, address, tax id, business status, withholding entity, Australian establishment, declared / operator-reviewed at, note |
 | `fx_rates` | platform FX table (`from`, `to`, `rate numeric(18,8)`, `as_of`, `source`, `note`, `created_by`); `UNIQUE (from, to, as_of)`; platform-level, no tenant data, no RLS |
 | `provider_tax_rates` | `(provider, mode, key) → provider_id` (Stripe `txr_…`); platform-level, no tenant data, no RLS |
+| `subscriptions.contingency` (0004, 2026-12-03) | `'bd_card'` for a Bangladeshi workspace on the card rail through the contingency (§3.10), else NULL; partial index for ops' count |
+| `invoices` (0005, 2026-12-03) | `action_required_at` (NULL = not waiting), `action_url` (the provider's hosted invoice page, CHECK absolute http(s), ≤ 2000 chars) — cleared by every write of a non-open invoice; `dunning_events.kind` adds `action_required` (BUG-0567) |
 
 Every tenant table has `tenant_id` and forced RLS. Subscription transitions run in **one platform transaction**
 (`InPlatformTx`) because they commit together with `platform.tenants` (plan label, suspended / active) and
@@ -320,7 +416,9 @@ Tenant (`/v1/billing`, read = `billing.read` + owner / admin / accountant, manag
 The checkout / change-plan body accepts an optional `tax_profile` (saved first). Invoice responses carry `net_minor`, `tax_minor`,
 `tax_status`, `tax`, `vds_*`, `amount_due_minor`, `refunded_minor` (and `credit_notes` on the detail read); plans carry
 `tax_inclusive` and `tax_label`; the subscription view carries `collection_notice` and `tax_profile_missing`. Since 2026-12-02
-invoices carry `account` (settlement account) and `pay_urls`, credit notes `account`, the subscription view `pay_providers`.
+invoices carry `account` (settlement account) and `pay_urls`, credit notes `account`, the subscription view `pay_providers`. Since 2026-12-03
+the subscription view carries `card_contingency` and plans carry `card` (Bangladesh card contingency, §3.10; absent while it is off); checkout and
+change-plan accept `provider: "stripe"` (or `"card"`) for it; new problem 503 `card_contingency_off`.
 
 Public (`/public/v1/billing`, no auth, rate limited): `GET /pay/{token}[?provider=bkash|nagad]` (→ 303 provider page, or the console
 `?result=paid|closed`), `GET /return/{token}` (the provider sends the payer back — bKash `?paymentID=&status=`, Nagad
@@ -366,12 +464,36 @@ server).
   another customer, a Connect event (`account` set) or another owner's event is ignored. `invoice.paid` /
   `invoice.payment_failed` are mirrored as Sola invoices; a failure starts the same grace / suspension clock as the
   bKash rail (Stripe sends its own reminders).
+* **Renewals waiting for 3-D Secure (§6.2.1)**: `invoice.payment_action_required` is handled since 2026-12-03.
 * **Change plan**: the payment port has no subscription update yet, so a workspace with a Stripe subscription gets a
   new checkout for the new plan whose trial runs to the end of the paid period; when the new subscription is
   verified it becomes current and the old one is cancelled (immediately, no refund — the old period was paid in
   full). Requested from the payments owner: `UpdateSubscription` (price change with `proration_behavior`), after
   which Stripe prorates as ADR-0021 intends. **Resume** goes through the customer portal for the same reason
   (no "un-cancel" in the port).
+
+#### 6.2.1 Renewals that wait for the customer (`invoice.payment_action_required`, BUG-0567, 2026-12-03)
+
+An off-session renewal whose card issuer asks for authentication (3-D Secure) is not a declined card: Stripe puts the
+PaymentIntent in `requires_action` and sends `invoice.payment_action_required` together with `invoice.payment_failed`
+(research [`stripe-bd-cardholders.md`](../integrations/stripe-bd-cardholders.md) §5). More likely for Bangladeshi cards on the
+dormant card contingency rail (§3.10), but handled for every Stripe-rail workspace.
+
+| Step | Behaviour |
+|---|---|
+| Verify | `POST /hooks/billing/stripe`: signature verified before parsing (as every event); duplicates by event id |
+| Pull (D-057) | `payment.InvoiceRetriever.RetrieveInvoice` (`GET /v1/invoices/{id}?expand[]=payment_intent`): only the **pulled** invoice's status, customer and `hosted_invoice_url` are used — the event's own copy only if Stripe no longer knows the invoice. Pulled `paid` / no longer `requires_action` → outcome `not_waiting`, nothing shown; another customer's invoice → ignored |
+| Link check | absolute `https` (http only from the simulator), no credentials, ≤ 2000 chars; live Stripe: host `stripe.com` / `*.stripe.com`; otherwise refused (logged, ignored) |
+| Record | the mirrored `provider` invoice (issued now if `payment_failed` has not arrived yet) gets `action_required_at` + `action_url`; dunning event `action_required`; audit `billing.invoice.action_required` |
+| Tell the owner | notice `payment_action_required` (once per invoice) with the link — "a security check (3-D Secure), not a declined card"; the `payment_failed` notice says the same instead of "update your card"; the **banner** keeps its state (`past_due` / `grace` / `suspended`, or `invoice_due` if the failure has not arrived) with a confirm message, `action_url` and `pay_url` = the link; `POST /v1/billing/invoices/{id}/pay` redirects to the link instead of the card portal; `open_invoice` / invoices carry `action_required`, `action_url` |
+| Reminders | Stripe cannot finish an off-session retry without the cardholder, so for a provider-managed subscription with such an invoice Sola sends its reminders on `dunning_schedule_days` (day 0 is the notice itself) with the link; the final notice and the suspension notice carry it too (provider-managed reminders without a waiting invoice now say "update your card in the billing portal" instead of an empty bKash link) |
+| Clock | unchanged: `invoice.payment_failed` starts past_due → grace → suspension as before |
+| Confirmed | Stripe sends `invoice.paid`: the invoice is paid, the action fields are cleared, dunning ends |
+| Simulator | `payment.RenewActionRequired` (`Renew(…, "action_required")`): the action and failed events with a TEST page of kind `invoice`; approving it (`ConfirmInvoice`) pays the invoice |
+
+Tests: `TestRenewalNeedingAuthenticationThroughTheSimulator`, `TestStripeActionRequiredIsPulledBeforeTheLinkIsShown` (fake Stripe:
+forged event, pulled link wins over the event's, replay, `not_waiting`, paid clears, other customer ignored),
+`TestValidActionURL`, `TestBannerForARenewalWaitingForConfirmation`; adapter `TestStripeRetrieveInvoice`, webhook mapping.
 
 ## 7. Events
 
@@ -405,6 +527,8 @@ schema-locked to BD; `issuer_intl.country` can never be BD), `tax.price_basis` (
 (codes per issuer country — only that regime's codes —, export conditions, `hold_foreign_consumers`, `withholding_at_source`,
 `credit_note_recipient_threshold_minor`, `decision_required`, `verified_by_adviser`, `note`), `reporting.currency` (USD),
 `bkash.{collection_mode, max_payment_minor, refund_window_days, max_partial_refunds, source_note, verified_by_adviser}`.
+2026-12-03 (§3.10): flag `billing.bd_card_contingency` (off; global or per workspace); settings `bd_card_contingency_counsel_cleared` (false;
+required for live use, set with a reason) and `bd_card_contingency_currency` (`USD` | `BDT`, default USD).
 2026-12-02: `credentials.nagad.{merchant_id, merchant_number, merchant_private_key, pg_public_key}` (writeOnly, masked) and
 `.base_url` (operator only), `nagad.{max_payment_minor, refund_window_days, source_note, verified_by_adviser}`; flags
 `billing.provider.bkash.enabled` / `billing.provider.nagad.enabled` (on). Health shows `bkash_configured`, `nagad_configured` and
@@ -506,6 +630,18 @@ validation, then a late Nagad capture recorded as unapplied (`?result=unapplied`
 redelivery; revenue math with a Nagad account (accounts → holder → currency, converted levels exact, tax per holder, MRR per
 holder, account filter, tampered level caught by the reconciliation).
 
+Bangladesh card contingency (2026-12-03; `contingency_test.go`, `contingency_integration_test.go`, ops `contingency_integration_test.go`,
+countrypack): the tax decision (lock unchanged without the flag and for every other pair; export only with business + BIN + no AU
+establishment or a review; held otherwise, never GST10; buyer details strict); dormant by default (no card in the view or plans, a card request
+refused as before and creating nothing; an Australian workspace unaffected with the switch on); per-workspace switch; end to end through the
+Stripe simulator (held without evidence, BIN required, checkout, trial kept, adoption only after the verified subscription, return link,
+Lumetrix invoice on `SOLA-INT` with `GST_EXPORT` and the snapshot warning, revenue on Stripe · Lumetrix reconciling with MRR, dunning
+unchanged, switch off → 503 `card_contingency_off` with the subscription running, cancel → return to the Bangladesh rail and a patiHash BDT
+purchase again); an overdue BDT invoice superseded (wallets killed, voided `superseded_by_card`, dunning ended, each holder's revenue); a
+paid-up period kept as the card trial; an older card checkout paid after a newer one was opened still adopted; live mode refused without counsel and allowed (audited with the warning) after clearance; the
+first invoice arriving before the subscription events (adopted, mirrored once, redeliveries change nothing); the real Stripe adapter
+against the fake (team account, USD, `billing_address_collection`, markers, 0 % export rate, no card data).
+
 ## 12. Known limitations and open questions
 
 1. **Payment port gaps** (requested from the payments owner): `UpdateSubscription` (Stripe price change with
@@ -527,6 +663,12 @@ holder, account filter, tampered level caught by the reconciliation).
    step at scale. The reporting total is a management view; how revenue is attributed and reported between patiHash and
    Lumetrix is counsel item Q13.
 6. The event catalog section for billing is pending (§7).
+8. **Bangladesh card contingency (§3.10), not built yet**: the console UI for `card_contingency` / `plans[].card` (apps are not billing's);
+   `invoice.payment_action_required` is handled since 2026-12-03 (§6.2.1; the Stripe webhook endpoint must subscribe to it — runbook
+   §4; founders' Q-F4 on also enabling Stripe's own confirmation email stays open); the BIN is not sent to Stripe as a `bd_bin` customer tax id (Sola's tax profile holds the
+   evidence); what happens to running card subscriptions when the switch is turned off (today: they continue — Q-F2); voiding an overdue BDT
+   invoice when the card supersedes it forgives the days between its period start and the card start (a business choice to confirm);
+   counsel's answers (legal Q14, P1-16, Bangladesh Bank limits) gate live use; nothing has run against Stripe test mode.
 
 ## 13. Change history
 
@@ -543,3 +685,13 @@ holder, account filter, tampered level caught by the reconciliation).
   level and a reconciliation (contract change: rows' `holder` is now the entity id, the account is `account`); refund rules follow the
   collecting account; a capture on another attempt of a closed invoice is recorded as unapplied instead of dropped. No migration
   (`invoices.provider` already records the account).
+* 2026-12-03 — 0.2.0 (founders D-585 / D-586, built **dormant**): the Bangladesh card contingency on the subscription side (§3.10) —
+  flag `billing.bd_card_contingency`, settings `bd_card_contingency_counsel_cleared` / `bd_card_contingency_currency`, the rail switch to
+  Stripe · Lumetrix and back, the one-row relaxation of the country lock with a strict export rule, the counsel gate (runtime and ops),
+  `card_contingency` / `plans[].card`, port extensions for ops, migration 0004 (`subscriptions.contingency`); countrypack BD
+  `BillingProvidersGated = [stripe]`; payment `SubscriptionCheckoutRequest.BillingAddressRequired`. Nothing changes while the switch is off.
+* 2026-12-03 — 0.2.0 (BUG-0567): renewals waiting for 3-D Secure (§6.2.1) — `invoice.payment_action_required` handled on
+  `/hooks/billing/stripe` (pulled through `payment.InvoiceRetriever` before the link is stored), invoice `action_required` /
+  `action_required_at` / `action_url`, banner `action_url`, pay redirects to Stripe's hosted invoice page, notice
+  `payment_action_required`, reminders with the link for provider-managed subscriptions, dunning kind `action_required`;
+  migration 0005. Contract additions only.

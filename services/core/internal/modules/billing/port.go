@@ -64,3 +64,23 @@ func (p port) TaxSummary(ctx context.Context, q contracts.TaxSummaryQuery) (cont
 func (p port) Stats(ctx context.Context) (map[string]int, map[string]int64, error) {
 	return p.s.stats(ctx)
 }
+
+// CardContingencyGate is the optional extension ops uses before an operator switches the Bangladesh card contingency
+// on (flag billing.bd_card_contingency): live reports that billing takes real money now (live integrations, settings
+// mode live and flag billing.live_mode), counselCleared the global setting bd_card_contingency_counsel_cleared, and
+// warning the counsel warning to show and log. In live mode without clearance the switch must be refused.
+func (p port) CardContingencyGate(ctx context.Context) (live, counselCleared bool, warning string, err error) {
+	cfg, err := p.s.settings(ctx)
+	if err != nil {
+		return false, false, CounselWarning, err
+	}
+	g := p.s.cardGate(ctx, cfg)
+	return g.Live, g.CounselCleared, CounselWarning, nil
+}
+
+// CardContingencyDetail is billing's side of ops' Bangladesh contingency panel (JSON-able; platform-wide, callers
+// authorise platform administrators): currency, issuer and holder of the card rail, the counsel gate, the readiness of
+// the team's platform accounts and the workspaces on the card rail.
+func (p port) CardContingencyDetail(ctx context.Context) (map[string]any, error) {
+	return p.s.contingencyDetail(ctx)
+}

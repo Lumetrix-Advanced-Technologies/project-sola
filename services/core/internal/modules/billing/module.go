@@ -87,6 +87,8 @@ func (m *Module) Manifest() module.Manifest {
 				Description: "Kill switch: Bangladeshi workspaces may pay Sola invoices by bKash (patiHash's bKash merchant account). Off (per workspace or globally): bKash is not offered; payments already opened still finish."},
 			{Key: FlagProviderNagad, Default: true,
 				Description: "Kill switch: Bangladeshi workspaces may pay Sola invoices by Nagad (patiHash's Nagad merchant account; ready once credentials.nagad is complete or in simulator mode). Off: Nagad is not offered; payments already opened still finish."},
+			{Key: FlagBDCardContingency, Default: false,
+				Description: "Bangladesh card contingency, subscription side (D-585 / D-586): on (globally or per workspace) = Bangladeshi workspaces may also pay their Sola subscription by Visa / Mastercard through Stripe Billing on the team's Stripe account; the subscription then moves to the card rail (issuer and holder Lumetrix, USD, international invoice sequence, GST export only with evidence, else held for review) until it ends. Use when bKash or Nagad rejects Sola. Off = dormant: Bangladeshi workspaces never see the card; running card subscriptions continue. Live mode: refused unless setting bd_card_contingency_counsel_cleared is true. " + CounselWarning},
 		},
 		Actions:      actionSpecs(),
 		Publishes:    publishedEvents(),
@@ -176,6 +178,10 @@ func (m *Module) Health(ctx context.Context) module.Health {
 			status = module.HealthDegraded
 		}
 		details["tax_setup_warnings"] = taxSetupWarnings(cfg) // informational: never degrades health
+		g := s.cardGate(ctx, cfg)
+		details["bd_card_contingency"] = map[string]any{ // informational: the dormant contingency never degrades health
+			"switch_global": s.d.Flags.Enabled(ctx, uuid.Nil, FlagBDCardContingency), "currency": cfg.cardCurrency(),
+			"live": g.Live, "counsel_cleared": g.CounselCleared, "blocked_by_counsel": g.Blocked}
 	}
 	counts, mrr, err := s.stats(ctx)
 	if err != nil {

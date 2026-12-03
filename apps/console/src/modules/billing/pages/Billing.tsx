@@ -10,11 +10,13 @@ import { InvoiceTable } from '../components/InvoiceTable'
 import { TaxDetails } from '../components/TaxDetails'
 import { DunningTrack, PeriodRuler } from '../components/Tracks'
 import { OwnerGate, PayButton } from '../components/PayButton'
+import { CardPaySection } from '../components/CardContingency'
 import { RAIL_TEXT, RETURN_TEXT, billedBy, intervalText, limitRows } from '../lib/labels'
 import { goTo, usePayInvoice, usePlans, useRefreshBilling, useSubscription } from '../lib/queries'
 import { railPayText } from '../lib/pay'
 import { bannerText, bannerTone } from '../lib/state'
 import { isCardSubscribed } from '../lib/plan'
+import { cardOffered } from '../lib/card'
 import { ModeBadge } from '../../payments/components/bits'
 import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice, problemMessage } from '../../payments/lib/problem'
@@ -162,6 +164,8 @@ function Loaded({ sub }: { sub: Subscription }) {
   const cardSubscribed = isCardSubscribed(sub)
 
   const payer = usePayInvoice(sub)
+  const card = cardOffered(sub)
+  useScrollToHash(Boolean(sub))
 
   return (
     <>
@@ -254,6 +258,11 @@ function Loaded({ sub }: { sub: Subscription }) {
                   <When value={open.due_at} timeZone={ws.timeZone} format="date" />
                 </p>
                 <PayButton invoice={open} owner={owner} sub={sub} pending={payer.pending} onPay={(p) => payer.pay(open, p)} />
+                {card ? (
+                  <a href="#card-pay" className="text-sm text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg">
+                    Or pay by card (Visa / Mastercard)
+                  </a>
+                ) : null}
               </>
             ) : sub.next_invoice && !sub.cancel_at_period_end ? (
               <>
@@ -278,6 +287,12 @@ function Loaded({ sub }: { sub: Subscription }) {
           </aside>
         </div>
       </section>
+
+      {sub.card_contingency ? (
+        <div id="card-pay" className="scroll-mt-6">
+          <CardPaySection sub={sub} plans={plans.data} owner={owner} walletIssuer={sub.card_contingency.active ? undefined : sub.issuer?.name || sub.legal_issuer} />
+        </div>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
@@ -355,6 +370,16 @@ function Loaded({ sub }: { sub: Subscription }) {
       />
     </>
   )
+}
+
+/** `/billing#tax-details` (from the card dialog) or `#card-pay`: scroll there once the page has rendered. */
+function useScrollToHash(ready: boolean) {
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (!ready || !hash) return
+    const el = document.getElementById(hash.slice(1))
+    el?.scrollIntoView?.({ block: 'start' })
+  }, [ready, hash])
 }
 
 const DUNNING_TEXT: Record<string, string> = {

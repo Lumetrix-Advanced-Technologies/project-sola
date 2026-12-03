@@ -1017,6 +1017,84 @@ export interface TaxSummary {
   notes: string[]
 }
 
+/**
+ * GET /ops/v1/payments/contingency (ops.flag.read; from 2026-12-03): ONE panel for the Bangladesh contingency
+ * (D-585 / D-586) — every switch involved globally and, with `tenant_id`, for one workspace; the counsel gate; billing's
+ * side; the workspace's subscription and Flow B providers. It changes nothing: switch with `putFlag` (audited).
+ * Engaging `billing.bd_card_contingency` in live mode answers 422 `counsel_not_cleared` until billing's setting
+ * `bd_card_contingency_counsel_cleared` is true (set with a reason); turning anything off is never blocked.
+ */
+export interface ContingencyPanel {
+  generated_at: Timestamp
+  engaged: ContingencyEngaged
+  switches: ContingencySwitch[]
+  counsel: ContingencyCounsel
+  /** Billing's side: card currency, issuer, holder, account, platform credential readiness, workspaces on the card rail. */
+  billing: Record<string, unknown> | null
+  tenant?: ContingencyTenant
+  /** The operator procedure (kb path). */
+  runbook: string
+}
+
+export type ContingencySide = 'shopper' | 'subscription'
+export type ContingencySwitchKind = 'kill' | 'contingency' | 'live_mode' | 'dunning'
+
+export interface ContingencySwitch {
+  key: string
+  module: string
+  side: ContingencySide
+  provider?: 'bkash' | 'nagad' | 'sslcommerz' | 'stripe'
+  kind: ContingencySwitchKind
+  purpose: string
+  /** Declared by a deployed module (false: that module is not registered). */
+  registered: boolean
+  default: boolean
+  global: boolean | null
+  global_effective: boolean
+  /** With tenant_id only. */
+  tenant?: boolean | null
+  tenant_effective?: boolean
+  /** Per-workspace overrides (pilots). */
+  overrides: FlagOverride[]
+}
+
+export interface ContingencyEngaged {
+  /** payments.bd_card_contingency, globally. */
+  shopper: boolean
+  /** billing.bd_card_contingency, globally. */
+  subscription: boolean
+  /** Kill flags switched off globally. */
+  killed_global: string[]
+  shopper_tenants: number
+  subscription_tenants: number
+}
+
+export interface ContingencyCounsel {
+  /** Billing offers the gate. */
+  available: boolean
+  /** Billing takes real money now (live integrations, settings mode live, flag billing.live_mode). */
+  live: boolean
+  counsel_cleared: boolean
+  /** Live and not cleared: engaging the subscription contingency is refused. */
+  blocked: boolean
+  /** "billing.bd_card_contingency_counsel_cleared" */
+  setting: string
+  /** Show it next to the switch, always. */
+  warning?: string
+}
+
+export interface ContingencyTenant {
+  tenant_id: ID
+  name: string
+  country: string
+  bangladesh: boolean
+  subscription?: TenantBilling['subscription']
+  /** The workspace's Sola subscription moved to the card rail (Stripe, Lumetrix). */
+  on_card_rail: boolean
+  /** Flow B providers with the readiness of the merchant's own credentials (SSLCommerz store, wallets). */
+  payment_providers: Omit<OpsPaymentProvider, 'credentials' | 'credentials_configured'>[]
+}
+
 /** A payment provider of a tenant in GET /ops/v1/integrations?tenant_id= (ADR-0021 §10). */
 export interface OpsPaymentProvider {
   name: string
@@ -1184,6 +1262,12 @@ export const ops = {
     c.get<TaxSummary>('/ops/v1/billing/tax-summary', { ...opts, query: { ...params } }),
   billingTaxSummaryCSV: (c: SolaClient, params?: TaxSummaryParams, opts?: Opts) =>
     c.get<string>('/ops/v1/billing/tax-summary', { ...opts, query: { ...params, format: 'csv' } }),
+  /**
+   * The Bangladesh contingency panel (ops.flag.read). With `tenant_id` the read of that workspace is audited (pass a
+   * `reason`). Switch with `putFlag`; record counsel's clearance with `patchSettings('billing', …)` and a reason.
+   */
+  paymentsContingency: (c: SolaClient, params?: { tenant_id?: ID } & ReadReason, opts?: Opts) =>
+    c.get<ContingencyPanel>('/ops/v1/payments/contingency', { ...opts, query: params }),
   setTenantModule: (c: SolaClient, tenantId: ID, moduleId: string, enabled: boolean, opts?: Opts & { force?: boolean; reason?: string }) => {
     const { force, reason, ...rest } = opts ?? {}
     return c.put<SetModuleResult>(`/ops/v1/tenants/${enc(tenantId)}/modules/${enc(moduleId)}`, { enabled, force, reason }, rest)
@@ -1288,4 +1372,5 @@ export const opsKeys = {
   integrations: (tenantId?: ID | null) => ['ops', 'integrations', tenantId ?? 'all'] as const,
   billingRevenue: (params?: object) => ['ops', 'billing', 'revenue', params ?? {}] as const,
   billingTaxSummary: (params?: object) => ['ops', 'billing', 'tax-summary', params ?? {}] as const,
+  paymentsContingency: (tenantId?: ID | null) => ['ops', 'payments', 'contingency', tenantId ?? 'all'] as const,
 }

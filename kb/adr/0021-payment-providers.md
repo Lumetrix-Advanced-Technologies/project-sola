@@ -7,7 +7,7 @@ consulted: ["Shield lead (wallet adapters)", "Books lead", "Checkout lead", "Ops
 informed: ["All engineers", "Product", "Finance"]
 supersedes: []
 superseded-by: ""
-tags: [payments, billing, integrations, stripe, bkash, cards, pci, books, ops, country-packs]
+tags: [payments, billing, integrations, stripe, bkash, nagad, sslcommerz, cards, pci, books, ops, country-packs, contingency]
 ---
 
 # ADR-0021: Market-based payment rails — bKash in Bangladesh, international processors elsewhere — behind one payment-provider port, with a `billing` module for platform subscriptions
@@ -144,7 +144,7 @@ Chosen: **S2 + C1 + T1**. *Accepted 2026-12-01 by the founders for implementatio
    * **Bangladesh merchants** connect **their own bKash merchant account** (existing adapter); cash on delivery remains the
      default, and shield's advance fee keeps using bKash. **No card payments for Bangladeshi shoppers at launch** — a deliberate
      choice; a Bangladesh card gateway can be added later as one more adapter behind the same port without redesign (T4 kept
-     as a future option).
+     as a future option). *(2026-12-03: built, **dormant**, as the Bangladesh card contingency — see the v0.4 implementation note.)*
    * **International merchants** (incorporated in Stripe-supported countries) connect through **Stripe Connect** (their own
      connected account; Sola takes no custody). Further processors are added per country pack.
 8. **Cards: SAQ A only.** Card entry happens on a provider-hosted page or in provider-hosted fields. Sola stores only provider ids,
@@ -342,6 +342,40 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
   [`kb/legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §3 (collection stays a pay link per cycle). Both items remain **open** for counsel; ADR-0022 lists the gates. The Nagad terms are a new, unresearched counsel and provider question.
 * **Not changed:** the four live switches, the sandbox-run gate, the SAQ A rule, no card payments for Bangladeshi shoppers. Nothing in v0.3 moves real money.
 
+#### Implementation note (2026-12-03, v0.4): option T4 built dormant as the Bangladesh card contingency (D-585, D-586, D-587)
+
+*A third dated note. It records the founders' decisions of 2026-12-03 and what the code now does; it adds a built, switched-off path and changes no accepted option. Where it contradicts a sentence above ("no card payments for Bangladeshi shoppers", "the Stripe rail is never offered to a Bangladeshi workspace", Express connected accounts), **this note is current**. Design detail: [`modules/payments.md`](../architecture/modules/payments.md) §14, [`modules/billing.md`](../architecture/modules/billing.md) §3.10, [`modules/ops.md`](../architecture/modules/ops.md) §5; research: [`integrations/sslcommerz.md`](../architecture/integrations/sslcommerz.md) and [`integrations/stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md); operating it: [`runbooks/payments.md`](../runbooks/payments.md) §3.2, §3.3 and §10.5.*
+
+* **The decision (founders, 2026-12-03; D-585, D-586).** bKash and Nagad **stay the Bangladesh rails**. If either rejects Sola, operators switch it off from the ops console (the per-provider kill flags `payments.provider.<name>.enabled` and `billing.provider.<name>.enabled`) and Sola runs on Visa and Mastercard.
+  The founders chose to build that fallback now and **leave it dormant**: **option T4 is built, but as a contingency, not "at launch"**. The "revisit when" trigger "the founders decide to offer card payments to Bangladeshi shoppers (T4)" has fired; what it brings in is switched off by default.
+* **Two halves, two switches, both default off, both global or per workspace** (a pilot): `payments.bd_card_contingency` for shoppers (Flow B) and `billing.bd_card_contingency` for Sola's own subscription (Flow A). Each is a manifest flag, visible in the ops flags view, audited when written,
+  and shown on one page: **ops → Payments → Bangladesh contingency** (`GET /ops/v1/payments/contingency`, permission `ops.flag.read`), whose procedures are runbook §3.3.
+* **Shopper side (Flow B): SSLCommerz on the merchant's own account.** Stripe cannot onboard Bangladesh-registered merchants, so cards for Bangladeshi shoppers need a **local gateway**; **SSLCommerz** is first, and per its documentation it also carries bKash and Nagad, which keeps wallets reachable even if Sola's direct bKash or Nagad
+  integration is rejected (`channels: auto`). Each merchant contracts with SSLCommerz **itself** (its own Merchant Enrollment Form, store id and password); the shopper pays on SSLCommerz's **hosted** page (never its embedded "Easy Checkout", D-590) and SSLCommerz settles the net amount to the **merchant's own bank account**. New payment adapter `payment.sslcommerz`
+  (raw HTTPS, no SDK; simulator by default and never constructed in simulator mode), country pack `BD` gains **gated** data (`CheckoutPaymentProvidersGated = [sslcommerz]`, `CheckoutMethodsGated = [card]`, pack version `2026.12.3.2`) that only payments applies, and only while its switch is on (D-598), so checkout and shield never read the flag: they offer the card only when payments reports a usable provider.
+  Other countries never see it. **Verify before trust (D-057, D-588, D-589):** an IPN or a browser return is only a hint (`verify_sign` is an MD5 filter, not proof); a payment is applied only after the transaction query and the **Order Validation API** with the merchant's credentials, with an exact `tran_id`, BDT, amount and a fresh `val_id`.
+  The merchant connects its store itself (credential writes are refused while the switch is off, D-604), `base_url` is operator-only, refunds are by API and stay pending until SSLCommerz reports them, books posts SSLCommerz's fee at capture (D-603), and BDT 10.00 to 500,000.00 is the range SSLCommerz accepts.
+* **Subscription side (Flow A): Stripe Billing on the team's account (Lumetrix).** While `billing.bd_card_contingency` is on, a Bangladeshi merchant may pay its Sola subscription by Visa / Mastercard. **This supersedes D-508's "never offered the Stripe rail" only while the switch is on.** The subscription **moves** to the card rail (Model B, D-609):
+  issuer **and** holder Lumetrix, USD (D-593), `SOLA-INT` numbering, rail `stripe`, tracked by `subscriptions.contingency = 'bd_card'`, and it returns to bKash / Nagad and the free plan when the card subscription ends (D-614). The card is **never a way to pay a BDT invoice** (D-611), so no entity ever collects another entity's invoice. Australian GST is treated as an export (`GST_EXPORT`) **only** with documented evidence
+  (a declared business, its BIN and no Australian establishment, or an operator review); otherwise the purchase is **held for review**, never taxed with the domestic fallback (D-610; the [ADR-0022](0022-tax-per-market-country-locked.md) lock is relaxed for exactly this one issuer-and-customer pair, see its v0.4 note).
+  A Stripe renewal that needs 3-D Secure (likelier for Bangladeshi cards) is handled for every Stripe-rail workspace (BUG-0567).
+* **The counsel gate is in code, twice (D-615, D-616).** "Live" means live integrations **and** settings `mode = live` **and** flag `billing.live_mode`. In live mode ops refuses to switch `billing.bd_card_contingency` on (422 `counsel_not_cleared`, audited `ops.flag.refused`) and billing hides the card unless the global setting `bd_card_contingency_counsel_cleared` is true, which ops will only set **with a reason** that names counsel's written advice.
+  Test and simulator modes need no clearance. Live use also stays behind `payments.live_mode`, SSLCommerz's own questions (Q-S1 to Q-S7) and the sandbox run.
+* **Sola's role (founders, 2026-12-03, binding; D-587).** Sola is a dashboard and management layer for business owners. It never takes, holds, pools, routes or forwards a payment from the owners' customers, takes no cut and is never their merchant of record; every buyer payment goes straight into the owner's **own** provider account under the owner's own agreement; Sola's own revenue is subscriptions only (answers decision report P2-06: no per-transaction fee).
+  Consequences already built: the Stripe Connect account Sola creates for a merchant is a **Standard-equivalent** account (`controller.losses.payments=stripe`, `fees.payer=account`, `requirement_collection=stripe`, `stripe_dashboard.type=full`), **not Express**; Sola refuses to charge on any account that is not merchant-owned (reason `reconnect_required`); there is **no application fee** (`platform_fee_bps` capped at 0, the request type has no fee field); shopper copy says
+  who is paid ("You pay the shop directly on SSLCommerz's secure page. Your card details never reach Sola."). This **supersedes the Express wording** of this ADR's body and of counsel item 6, which becomes simpler: chargeback and refund handling sit in the merchant's own full Stripe Dashboard or SSLCommerz panel, and the platform carries no negative-balance risk when Stripe is the loss bearer (BUG-0565 and BUG-0566, [`stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md) §8).
+* **Unchanged:** SAQ A (hosted pages only; no card data reaches Sola on either side), the four live switches of runbook §5, the sandbox-run gate, the rail rules and the [ADR-0022](0022-tax-per-market-country-locked.md) country lock for everything but the one pair above, the invariant that the merchant is the merchant of record in Flow B.
+* **Evidence (the tests that exist on 2026-12-03; run them with `go test -count=1 -p 2` and the test database, [`runbooks/local-dev.md`](../runbooks/local-dev.md); this note lists test names and does not itself record a pass: the phase's full-suite run is reported by the build, not by the KB).** Adapter: `integrations/payment/sslcommerz_test.go` and `sslcommerz_review_test.go` (identifiers and amounts, request shape, retrieve verifies before trusting, refunds, IPN as a filtered hint, credentials never leaked, mode and host agree, a refund whose answer was lost); `modules/payments/sslcommerz_test.go` and `sslcommerz_review_test.go`
+  (dormant by default and invisible outside Bangladesh, per-workspace switch, simulator end to end, live adapter against an `httptest` fake with forged, unsigned and replayed IPNs, form-POST return); `modules/billing/contingency_test.go`, `contingency_integration_test.go` (dormant, checkout, adoption, return, overdue BDT invoice superseded, paid-up period kept, an older checkout adopted, counsel gate, first invoice before the subscription events, Stripe request shapes);
+  `modules/ops/contingency_integration_test.go` (the panel, authorisation, the live-mode gate); `modules/checkout/card_contingency_test.go`, `modules/shield/advance_card_contingency_integration_test.go`, `modules/books/payments_sslcommerz_integration_test.go`, `modules/books/payments_capture_fee_review_test.go`, `modules/pulse/online_payments_sslcommerz_integration_test.go`;
+  `platform/countrypack` (`TestBangladeshCardContingencyIsGated`, `TestBangladeshSubscriptionCardContingencyIsGated`); and for D-587 `modules/payments/connect_d587_test.go` and `integrations/payment/stripe_d587_test.go`. Console, ops and checkout screens: vitest files beside them. The black-box scenario `TestBangladeshCardContingency` (`services/core/e2e/card_contingency_test.go`) drives dormant defaults, the operator switches, a card checkout, an advance, a refund, a subscription by card and the restore on a running stack.
+* **What is not proven, and what blocks live use.** **No run against SSLCommerz's sandbox or Stripe's test mode exists**; the SSLCommerz adapter and the Stripe contingency requests were exercised only against `httptest` fakes built from the providers' documentation. The Confirmation item "a sandbox run per adapter is recorded in the logbook" therefore applies to `sslcommerz` too (runbook §9).
+  **Counsel questions the contingency depends on** (this ADR asserts no legal conclusion on any of them): Lumetrix's possible Bangladeshi tax exposure and the written patiHash and Lumetrix agreement ([legal §8 Q14](../legal/bangladesh-payments-and-bkash.md), decision report P1-16); the Bangladesh Bank limits on a business paying a foreign SaaS by card and the VAT the buyer's bank may deduct (legal §4.8); the GST export treatment (ADR-0022 gate G3);
+  licensing, escrow and "marketplace" status now that a card gateway is in the flow (legal Q1, Q5, Q16; counsel items 4 and 6; P1-12, P1-19); and SSLCommerz's consent for a software provider to operate a merchant's store (its Q-S1). SSLCommerz's licence status is as stated by SSLCommerz and the press, not checked against Bangladesh Bank (D-597).
+* **Status of the staged plan.** Steps 0 to 2 and 4 are done; step 3 (further processors) is not started; **the Bangladesh card gateway (T4) is now built and dormant**, and a second Bangladesh card gateway (ShurjoPay, aamarPay or a bank acquirer) would be one more adapter and one more gated pack entry.
+* **Where the build and the decisions differ from what was proposed** (research [`sslcommerz.md`](../architecture/integrations/sslcommerz.md) §13): the kill flag `payments.provider.sslcommerz.enabled` defaults **on**, like every other provider, and the dormant state comes from the separate contingency flag (D-599); SSLCommerz refunds are polled through the optional `RefundQuerier` interface (D-602);
+  the `tran_id` is the provider reference (D-600); a risky payment (`risk_level = 1`) is captured like any other and **not yet held for the merchant's review** (D-592 proposed it; a gap).
+
 ## Pros and Cons of the Options
 
 ### S1. Extend the `wallet` kind
@@ -400,6 +434,7 @@ status block above ("step 4 not started", "shield's advance fee still uses the w
 * Bad, because it adds a gateway contract, an adapter, reconciliation and support load for a small share of Bangladeshi social
   commerce payments, where cash on delivery and bKash dominate. **Not chosen for launch** (founders' decision); kept as a future
   adapter behind the same port.
+  **Update 2026-12-03:** the founders asked for it as a **contingency**, built now and dormant (D-586; the v0.4 implementation note above): still not chosen for launch, but ready to switch on from the ops console if bKash or Nagad rejects Sola.
 
 ## More Information
 
@@ -427,14 +462,16 @@ Lumetrix; patiHash and Lumetrix together are the SOLA team.
 lists and contract tests; (1) bKash adapter re-homed; `billing` with the Bangladesh bKash invoice flow and Stripe Billing in
 test mode, both behind flags; `payments` for prepaid orders with merchants' own bKash; (2) Stripe Connect for international
 merchants in supported countries; (3) further international processors per country pack; (4) migrate shield advance fees to
-`payments`, retire the `wallet` kind. A Bangladesh card gateway (T4) is added only on a later founders' decision. Nothing is
+`payments`, retire the `wallet` kind. A Bangladesh card gateway (T4) is added only on a later founders' decision *(taken 2026-12-03: built dormant as a contingency, see the v0.4 note)*. Nothing is
 enabled in production before the sandbox runs in Confirmation and the counsel items above are closed for that path.
 
 **Related:** [ADR-0007](0007-money-integer-minor-units.md), [ADR-0008](0008-immutable-double-entry-ledger.md),
 [ADR-0010](0010-phone-pseudonymisation-hmac.md), [ADR-0012](0012-integration-ports-and-simulators.md),
 [ADR-0014](0014-manifest-driven-ops-control-plane.md), [ADR-0019](0019-country-packs.md) (rails are selected by country
-pack), [security.md](../architecture/security.md) §4 (webhook verification), decision-log D-050, D-051, D-057,
-D-059, D-064, D-106; BUG-0201 (masked secrets); [overview.md](../architecture/overview.md) §10.4 (live versus simulated
+pack), [ADR-0022](0022-tax-per-market-country-locked.md) (tax per market, and the one exception for the card contingency),
+[integration research](../architecture/integrations/README.md) (SSLCommerz; Stripe and Bangladeshi cardholders),
+[security.md](../architecture/security.md) §4 (webhook verification), decision-log D-050, D-051, D-057,
+D-059, D-064, D-106, D-585 to D-619; BUG-0201 (masked secrets); [overview.md](../architecture/overview.md) §10.4 (live versus simulated
 adapters); [roadmap](../product/roadmap.md) Payments item.
 
 **References (re-verify at acceptance):** Stripe's supported-countries list
@@ -442,4 +479,4 @@ adapters); [roadmap](../product/roadmap.md) Payments item.
 bKash tokenized checkout (already implemented in `internal/integrations/wallet/bkash.go`).
 
 **Revisit when:** Stripe adds Bangladesh as a business country, the founders decide to offer card payments to Bangladeshi
-shoppers (T4), a licensed aggregator partner appears (T3), or a new market needs a processor Stripe does not cover.
+shoppers (T4: **fired 2026-12-03, built dormant**; revisit when a switch is turned on, or if SSLCommerz or a counsel answer rules the contingency out), a licensed aggregator partner appears (T3), or a new market needs a processor Stripe does not cover.

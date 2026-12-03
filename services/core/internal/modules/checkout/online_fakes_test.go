@@ -154,11 +154,13 @@ func (f *fakeInventory) hold(ref string) fakeHold {
 type fakeWorkspace struct {
 	contracts.Workspace
 	country string
+	name    string // the workspace's (business owner's) name; "" as before
 }
 
 func (w *fakeWorkspace) Profile(_ context.Context, tenantID uuid.UUID) (contracts.WorkspaceProfile, error) {
 	p := countrypack.For(w.country)
-	return contracts.WorkspaceProfile{TenantID: tenantID, Country: p.Country, Currency: p.Currency, Pack: p, Status: contracts.WorkspaceActive}, nil
+	return contracts.WorkspaceProfile{TenantID: tenantID, Name: w.name, Country: p.Country, Currency: p.Currency, Pack: p,
+		Status: contracts.WorkspaceActive}, nil
 }
 
 // --- payments ----------------------------------------------------------------------------------------------------

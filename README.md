@@ -4,13 +4,14 @@ Sola is an ERP + CRM hybrid for conversation-driven, cash-on-delivery social com
 Bangladesh-first. It competes with Odoo on breadth (books, stock, sales, CRM) and aims to win on AI selling,
 COD fraud defence, live commerce and operations.
 
-> **Status: v0.3 Tax, revenue & advance fee (2026-12-02) on top of v0.2 Payments (2026-12-02) and Genesis v0.1 (2026-11-28).** One event spine runs a shopper's chat message through quote, order,
+> **Status: v0.4 Bangladesh card contingency (2026-12-03, built dormant) on top of v0.3 Tax, revenue & advance fee (2026-12-02), v0.2 Payments (2026-12-02) and Genesis v0.1 (2026-11-28).** One event spine runs a shopper's chat message through quote, order,
 > risk check, courier, delivery or refusal and the ledger, for every product in the family, on a laptop against
 > deterministic simulators. v0.2 added online payments: shoppers pay merchants by **bKash or Nagad in Bangladesh** (cash on delivery stays the default) or
 > **by card through Stripe elsewhere**, and merchants pay Sola for their plan the same way ([payments quickstart](#payments-quickstart-simulator-mode) below).
 > v0.3 adds [**tax per market, locked to the workspace's country**](#whats-new-in-v03-tax-revenue--advance-fee), **revenue by holder entity and settlement account**, the Bangladeshi law and bKash terms researched into configuration, and shield's advance fee on the payments integration.
+> v0.4 adds a [**Bangladesh card contingency**](#whats-new-in-v04-the-bangladesh-card-contingency-dormant), **off by default**: if bKash or Nagad rejects Sola, operators can switch it off and open Visa / Mastercard through SSLCommerz (shoppers pay the business owner's own store) and Stripe (owners pay their Sola subscription).
 > **Nothing is deployed, no real provider has been called and no real money can move.** Every external integration
-> (Meta, couriers, bKash, Stripe, Nagad, telephony, Meta Ads) is a simulator, or a live adapter tested only
+> (Meta, couriers, bKash, Nagad, SSLCommerz, Stripe, telephony, Meta Ads) is a simulator, or a live adapter tested only
 > against local fakes; live payments are gated on legal review and a recorded sandbox run, and production deployment is blocked by [BUG-0015](kb/logbook/bugs.md).
 > **No tax rate or rule has been verified by a tax adviser or a lawyer; nothing in this repository is tax or legal advice** ([`kb/legal/`](kb/legal/README.md)).
 > What exists and what does not: [changelog](kb/changelog.md) · [roadmap status](kb/product/roadmap.md).
@@ -87,7 +88,7 @@ Two money flows, one provider port, and the **country pack** of a workspace pick
 
 | Workspace country | Shoppers pay the merchant (Flow B) | The merchant pays Sola (Flow A) |
 |---|---|---|
-| Bangladesh (`BD`) | cash on delivery (default), or the merchant's own bKash or Nagad account (the shopper chooses) | a BDT invoice with a bKash and a Nagad pay link each cycle (the payer chooses) |
+| Bangladesh (`BD`) | cash on delivery (default), or the merchant's own bKash or Nagad account (the shopper chooses); *dormant, off by default:* card through the merchant's own SSLCommerz store ([v0.4](#whats-new-in-v04-the-bangladesh-card-contingency-dormant)) | a BDT invoice with a bKash and a Nagad pay link each cycle (the payer chooses); *dormant, off by default:* the subscription by card through Stripe |
 | any other country | card (Visa, Mastercard) through Stripe-hosted Checkout, into the merchant's own Stripe account | Stripe Billing subscription in USD (AUD for Australia) |
 
 With `SOLA_INTEGRATIONS_MODE=simulator` (the default in `.env.example`) nothing leaves your machine: every provider is a simulator whose hosted page is a clearly labelled **TEST page**
@@ -124,7 +125,7 @@ curl -s -X POST $API/public/v1/identity/auth/signup -H 'content-type: applicatio
 
 Once Stripe is enabled and ready, that workspace's checkout offers card payments (never bKash); until then it falls back to cash on delivery. Its plan is billed in AUD through Stripe.
 
-**What is real and what is not.** The bKash and Stripe adapters are complete against the providers' documented HTTP APIs and tested against local fakes (forged, expired and replayed webhooks, idempotency, refunds,
+**What is real and what is not.** The bKash, Nagad, SSLCommerz and Stripe adapters are complete against the providers' documented HTTP APIs and tested against local fakes (forged, expired and replayed webhooks, idempotency, refunds,
 disputes, payouts), but **no real or sandbox account has been used**, no card number ever reaches Sola (Stripe-hosted pages only) and live credentials are refused by four switches that are off. Going live needs the legal
 review items in ADR-0021 and a recorded sandbox run: [`kb/runbooks/payments.md`](kb/runbooks/payments.md) (enable bKash, connect Stripe, webhooks and secrets, reconciliation, refunds, disputes, kill flags, billing operations).
 Payment code lives in `services/core/internal/integrations/payment`, `internal/modules/payments`, `internal/modules/billing` and `internal/platform/countrypack`; tests: `go test ./internal/integrations/payment/... ./internal/modules/payments/... ./internal/modules/billing/...`
@@ -157,6 +158,31 @@ curl -s -H "authorization: Bearer $OPS" "$API/ops/v1/billing/tax-summary?format=
 In the ops console (`make web-dev-ops`, `ops@sola.local`) open **Revenue** and **Tax**. A workspace outside Bangladesh and Australia (sign up with `"country":"KE"`) shows the unconfigured regime. Tests: `go test ./internal/platform/taxpack/... ./internal/modules/books/... ./internal/modules/billing/... ./internal/modules/sales/...`
 from `services/core` (with `make up` running for the database tests).
 
+## What's new in v0.4: the Bangladesh card contingency (dormant)
+
+bKash and Nagad stay the Bangladesh rails. **If either rejects Sola, an operator switches it off from the ops console and Sola runs on Visa and Mastercard.** That fallback is built now and **dormant: every switch is off by default, and nothing changes for anyone until an operator turns one on.**
+**Not legal advice, and not cleared for real money**: nothing has been run against SSLCommerz's sandbox or Stripe's test mode, and counsel's answers (Bangladesh Bank card limits for a business paying a foreign SaaS, Lumetrix's possible Bangladeshi tax exposure, licensing and escrow questions) are open.
+
+* **Sola's role (binding).** Sola is a dashboard and management layer for business owners. It **never takes, holds, pools, routes or forwards a payment from a business owner's own customers**, takes no cut of it and is never their merchant of record: every buyer payment goes straight into the owner's **own** provider account under the owner's own agreement, and the shopper's pages present the owner as the seller.
+  Sola's own revenue is the owners' subscriptions only. Card details never reach Sola (hosted pages, SAQ A).
+* **Shoppers (Flow B)** pay Bangladeshi merchants by Visa / Mastercard through **SSLCommerz on the merchant's own store**; SSLCommerz also carries bKash and Nagad, so wallets stay reachable even if Sola's direct integration is rejected. Switch: `payments.bd_card_contingency`. A payment counts only after Sola has checked it with SSLCommerz itself.
+* **Business owners (Flow A)** may pay their **Sola subscription** by card through **Stripe Billing on the team's Stripe account (Lumetrix)**, in USD, while `billing.bd_card_contingency` is on. In live mode the switch is refused until counsel's written clearance is recorded.
+* **Operators** see every switch on one page: ops → **Payments → Bangladesh contingency**, with the procedure in [runbook §3.3](kb/runbooks/payments.md). Other countries never see any of it.
+
+Try it in the simulator (after `make migrate`, `make seed` and `make run`; `API` and `OPS` as in the v0.3 commands below):
+
+```bash
+# every switch with its default: both contingencies off, nothing engaged
+curl -s -H "authorization: Bearer $OPS" $API/ops/v1/payments/contingency | jq '{engaged, counsel: .counsel.blocked, switches: [.switches[] | {key, global_effective}]}'
+# switch the shopper side on for ONE workspace (a pilot), with a reason; every flag write is audited
+curl -s -X PUT -H "authorization: Bearer $OPS" -H 'content-type: application/json' $API/ops/v1/flags/payments.bd_card_contingency \
+  -d '{"value": true, "tenant_id": "<workspace id>", "reason": "pilot"}'
+# that workspace can now connect its own SSLCommerz store (Payments → Providers in the console); checkout then offers "Pay now by card"
+```
+
+Details: [ADR-0021 v0.4 note](kb/adr/0021-payment-providers.md), the provider research in [`kb/architecture/integrations/`](kb/architecture/integrations/README.md), and the modules ([`payments.md`](kb/architecture/modules/payments.md) §14, [`billing.md`](kb/architecture/modules/billing.md) §3.10, [`ops.md`](kb/architecture/modules/ops.md) §5).
+Tests: `go test ./internal/integrations/payment/... ./internal/modules/payments/... ./internal/modules/billing/... ./internal/modules/ops/... ./internal/platform/countrypack/...` from `services/core` (with `make up` running), and the black-box scenario `TestBangladeshCardContingency` in `services/core/e2e`.
+
 ## Architecture at a glance
 
 ```mermaid
@@ -184,7 +210,7 @@ flowchart LR
   A module owns its Postgres schema and its migrations, never imports another module, and talks to others through typed ports
   (`internal/contracts`) and events ([ADR-0002](kb/adr/0002-go-modular-monolith.md)).
 * **Tenancy by row-level security**: every tenant table has `tenant_id` and *forced* RLS; the runtime role is not a superuser
-  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 147 tables, 50 migrations.
+  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 147 tables, 53 migrations.
 * **Events through a transactional outbox** to NATS JetStream with idempotent consumers: 147 event types
   ([ADR-0005](kb/adr/0005-transactional-outbox-nats-jetstream.md), [catalog](kb/architecture/event-catalog.md)).
 * **Money is integer minor units**, the ledger is immutable and balanced by a database trigger
@@ -218,7 +244,7 @@ Details: [architecture overview](kb/architecture/overview.md) (§10 is the as-bu
 Start with the [KB index](kb/README.md) (a reading order for new engineers and a map of every file).
 
 * **Binding spec:** [architecture contract](kb/architecture/00-architecture-contract.md) · [Shield Risk Score v2](kb/architecture/fraud-scoring.md)
-* **Architecture:** [overview](kb/architecture/overview.md) · [data model](kb/architecture/data-model.md) · [event catalog](kb/architecture/event-catalog.md) · [security](kb/architecture/security.md) · [AI](kb/architecture/ai.md) · [module documents](kb/architecture/modules/README.md)
+* **Architecture:** [overview](kb/architecture/overview.md) · [data model](kb/architecture/data-model.md) · [event catalog](kb/architecture/event-catalog.md) · [security](kb/architecture/security.md) · [AI](kb/architecture/ai.md) · [module documents](kb/architecture/modules/README.md) · [provider research](kb/architecture/integrations/README.md) (SSLCommerz; Stripe and Bangladeshi cardholders)
 * **Decisions:** [ADRs](kb/README.md#3-adr-index) (including the accepted [payment rails ADR-0021](kb/adr/0021-payment-providers.md) and [tax per market ADR-0022](kb/adr/0022-tax-per-market-country-locked.md)) · [decision log](kb/decisions/decision-log.md) · [changelog](kb/changelog.md)
 * **Operating it:** [local dev](kb/runbooks/local-dev.md) · [migrations](kb/runbooks/migrations.md) · [jobs](kb/runbooks/jobs.md) · [outbox and events](kb/runbooks/outbox-and-events.md) · [kill switches](kb/runbooks/kill-switch.md) · [simulators and live mode](kb/runbooks/integrations-simulator.md) · [payments and billing](kb/runbooks/payments.md) · [tax per market](kb/runbooks/tax.md) · [incident response](kb/runbooks/incident-response.md)
 * **Product:** [PRD v2](kb/product/prd-v2.md) · [roadmap](kb/product/roadmap.md) · [evaluation of v1](kb/product/evaluation-v1.md) · [competitive analysis vs Odoo](kb/product/competitive-analysis-odoo.md) · [glossary](kb/product/glossary.md)

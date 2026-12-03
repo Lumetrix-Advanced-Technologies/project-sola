@@ -22,10 +22,12 @@ export function subscriptionStatus(status: string): { label: string; tone: Tone;
   return SUBSCRIPTION_STATUS[status] ?? { label: status, tone: 'neutral', meaning: '' }
 }
 
-/** `bkash` in Bangladesh, `stripe` elsewhere (country pack). Plain names only: no provider logos in ops. */
+/** `bkash` in Bangladesh, `stripe` elsewhere (country pack); also Nagad and SSLCommerz (the Bangladesh card contingency). Plain names only: no provider logos in ops. */
 export function railLabel(rail: string): string {
   if (rail === 'bkash') return 'bKash'
+  if (rail === 'nagad') return 'Nagad'
   if (rail === 'stripe') return 'Stripe'
+  if (rail === 'sslcommerz') return 'SSLCommerz'
   return rail || 'None'
 }
 
@@ -199,6 +201,10 @@ const REASON: Record<string, string> = {
   disconnected: 'Disconnected',
   not_ready: 'Not ready',
   unavailable: 'Status unavailable',
+  // 2026-12-03: the Bangladesh card contingency is off for the workspace (SSLCommerz); a connected Stripe account that
+  // is not the merchant's own full account (D-587)
+  contingency_off: 'Contingency dormant',
+  reconnect_required: 'Reconnect required',
 }
 
 export function providerReasonLabel(reason: string | undefined): string {

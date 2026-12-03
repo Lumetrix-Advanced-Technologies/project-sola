@@ -35,6 +35,8 @@ type stripeCall struct {
 
 type fakeStripe struct {
 	mu       sync.Mutex
+	acctSeq  int
+	express  bool // answer account creation with a platform-liable Express account (a misconfigured platform)
 	calls    []stripeCall
 	accounts map[string]map[string]any
 	sessions map[string]map[string]any
@@ -66,8 +68,21 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := r.URL.Path
 	switch {
 	case r.Method == http.MethodPost && p == "/v1/accounts":
-		id := "acct_test" + strconv.Itoa(len(f.accounts)+1)
-		f.accounts[id] = map[string]any{"id": id, "object": "account", "country": form.Get("country"), "email": form.Get("email"),
+		f.acctSeq++
+		id := "acct_test" + strconv.Itoa(f.acctSeq)
+		// Stripe renders the controller it applied; type is derived (standard when the values match Standard)
+		typ, ctl := "none", map[string]any{"type": "application", "is_controller": true,
+			"losses": map[string]any{"payments": form.Get("controller[losses][payments]")}, "fees": map[string]any{"payer": form.Get("controller[fees][payer]")},
+			"requirement_collection": form.Get("controller[requirement_collection]"),
+			"stripe_dashboard":       map[string]any{"type": form.Get("controller[stripe_dashboard][type]")}}
+		if form.Get("controller[losses][payments]") == "stripe" && form.Get("controller[fees][payer]") == "account" &&
+			form.Get("controller[requirement_collection]") == "stripe" && form.Get("controller[stripe_dashboard][type]") == "full" {
+			typ = "standard"
+		}
+		if form.Get("type") == "express" || f.express {
+			typ, ctl = "express", expressController()
+		}
+		f.accounts[id] = map[string]any{"id": id, "object": "account", "type": typ, "controller": ctl, "country": form.Get("country"), "email": form.Get("email"),
 			"default_currency": "aud", "charges_enabled": false, "payouts_enabled": false, "details_submitted": false,
 			"requirements": map[string]any{"currently_due": []string{"external_account"}}}
 		reply(200, f.accounts[id])
@@ -161,6 +176,31 @@ func (f *fakeStripe) pay(id string) map[string]any {
 	return f.expanded(cs)
 }
 
+func standardController() map[string]any {
+	return map[string]any{"type": "application", "is_controller": true, "losses": map[string]any{"payments": "stripe"},
+		"fees": map[string]any{"payer": "account"}, "requirement_collection": "stripe", "stripe_dashboard": map[string]any{"type": "full"}}
+}
+
+func expressController() map[string]any {
+	return map[string]any{"type": "application", "is_controller": true, "losses": map[string]any{"payments": "application"},
+		"fees": map[string]any{"payer": "application_express"}, "requirement_collection": "stripe", "stripe_dashboard": map[string]any{"type": "express"}}
+}
+
+// noApplicationFee fails the test when any request to the fake carried a platform fee or moved money to another
+// account (D-587: Sola takes no cut and routes no money).
+func (f *fakeStripe) noApplicationFee(t *testing.T) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.calls {
+		for k := range c.Form {
+			if strings.Contains(k, "application_fee") || strings.Contains(k, "transfer_data") || strings.Contains(k, "on_behalf_of") {
+				t.Errorf("%s %s sent %s (D-587)", c.Method, c.Path, k)
+			}
+		}
+	}
+}
+
 func (f *fakeStripe) find(method, path string) []stripeCall {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -189,7 +229,7 @@ func newLiveHarness(t *testing.T) (*harness, *fakeStripe) {
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	h.setGlobal(t, map[string]any{"stripe": map[string]any{"secret_key": "sk_test_platform_0123456789abcdef", "connect_webhook_secret": whsec,
-		"base_url": srv.URL, "mode": "test", "publishable_key": "pk_test_abc"}, "platform_fee_bps": 150})
+		"base_url": srv.URL, "mode": "test", "publishable_key": "pk_test_abc"}})
 	return h, fake
 }
 
@@ -229,17 +269,29 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 		t.Fatalf("not ready: %v", err)
 	}
 
-	// connect: an Express account on the PLATFORM account (no Stripe-Account header), hosted onboarding link
+	// connect: the merchant's OWN full Stripe account (Standard controller properties, never Express: D-587,
+	// BUG-0565) created with the PLATFORM key (no Stripe-Account header), hosted onboarding link
 	rec := h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil)
 	testkit.Status(t, rec, 200)
 	res := testkit.JSON[payments.ConnectResult](t, rec)
 	if res.Account.ExternalAccountID != "acct_test1" || res.Account.Status != "pending" || !strings.HasPrefix(res.OnboardingURL, "https://connect.stripe.test/") || !res.Test {
 		t.Fatalf("connect %+v", res)
 	}
+	if r := res.Relationship; r.AccountHolder != "merchant" || r.Seller != "merchant" || r.SolaTakesCut || r.Dashboard != "stripe_full" ||
+		r.DashboardURL != payments.StripeDashboardURL || !strings.Contains(r.Notice, "your own full Stripe account") || !strings.Contains(r.Notice, "you are the seller") ||
+		res.Replaced != "" {
+		t.Fatalf("relationship %+v", res)
+	}
 	c := fake.find("POST", "/v1/accounts")[0]
-	if c.Account != "" || c.Form.Get("type") != "express" || c.Form.Get("country") != "AU" || c.IdemKey != "sola:"+au.String()+":account:"+au.String()+":1" ||
+	if c.Account != "" || c.Form.Has("type") || c.Form.Get("controller[losses][payments]") != "stripe" || c.Form.Get("controller[fees][payer]") != "account" ||
+		c.Form.Get("controller[requirement_collection]") != "stripe" || c.Form.Get("controller[stripe_dashboard][type]") != "full" ||
+		c.Form.Get("capabilities[card_payments][requested]") != "true" ||
+		c.Form.Get("country") != "AU" || c.IdemKey != "sola:"+au.String()+":account:"+au.String()+":1" ||
 		c.Auth != "Bearer sk_test_platform_0123456789abcdef" {
 		t.Fatalf("create account call %+v", c)
+	}
+	if l := fake.find("POST", "/v1/account_links"); len(l) != 1 || l[0].Form.Get("type") != "account_onboarding" || l[0].Form.Get("account") != "acct_test1" || l[0].Account != "" {
+		t.Fatalf("account link %+v", l)
 	}
 	// connecting again reuses the account
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
@@ -249,7 +301,8 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 
 	// account.updated: verified BEFORE parse; forged / expired signatures change nothing
 	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
-		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}}}
+		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
+		"type": "standard", "controller": standardController()}
 	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, now)
 	problem(t, h.postStripe(t, body, payment.SignTimestamped("whsec_wrong", now, body)), 401, "webhook_signature_invalid")
 	problem(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now.Add(-10*time.Minute), body)), 401, "webhook_signature_expired")
@@ -278,7 +331,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 		t.Fatalf("unknown account %d %s", rec.Code, rec.Body.String())
 	}
 
-	// card checkout: a Stripe-hosted Checkout Session as a DIRECT charge on the connected account, with Sola's fee
+	// card checkout: a Stripe-hosted Checkout Session as a DIRECT charge on the merchant's own account, NO fee (D-587)
 	req := h.request(5000, "AUD", "")
 	a, err := h.port.CreatePayment(h.ctx, au, req)
 	if err != nil {
@@ -290,7 +343,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	cs := fake.find("POST", "/v1/checkout/sessions")[0]
 	exp, _ := strconv.ParseInt(cs.Form.Get("expires_at"), 10, 64)
 	if cs.Account != "acct_test1" || cs.IdemKey != fmt.Sprintf("sola:%s:order_prepayment:%s:1", au, req.RefID) ||
-		cs.Form.Get("payment_intent_data[application_fee_amount]") != "75" || cs.Form.Get("mode") != "payment" ||
+		cs.Form.Has("payment_intent_data[application_fee_amount]") || cs.Form.Get("mode") != "payment" ||
 		!strings.Contains(cs.Form.Get("success_url"), "/public/v1/payments/return/") || !strings.HasSuffix(cs.Form.Get("cancel_url"), "?cancelled=1") ||
 		cs.Form.Get("client_reference_id") != a.ID.String() || exp < now.Add(30*time.Minute).Unix() || cs.Form.Get("customer_email") != "r@shop.test" {
 		t.Fatalf("checkout session call %+v", cs)
@@ -322,7 +375,7 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 		t.Fatalf("pulls %+v", gets)
 	}
 	d := h.attempt(t, au, a.ID)
-	if d.PaymentMethod == nil || d.PaymentMethod.Brand != "visa" || d.PaymentMethod.Last4 != "4242" || d.ApplicationFee.Minor != 75 {
+	if d.PaymentMethod == nil || d.PaymentMethod.Brand != "visa" || d.PaymentMethod.Last4 != "4242" || d.ApplicationFee.Minor != 0 {
 		t.Fatalf("detail %+v", d.Attempt)
 	}
 	// the shopper's return redirect shows the pulled state
@@ -393,6 +446,8 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	if st := providerOf(t, list.Data, "stripe"); !st.Ready {
 		t.Fatalf("live allowed %+v", st)
 	}
+	// across the whole flow — account, link, checkout, pull, refund — no request carried a fee (D-587)
+	fake.noApplicationFee(t)
 }
 
 // baseURLForTest returns the fake's URL as stored in the global settings.

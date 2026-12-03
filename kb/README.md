@@ -1,6 +1,6 @@
 # Sola knowledge base
 
-> Owner: Architecture · Created 2026-11-17 · Last reviewed 2026-12-02 (v0.3 Tax, revenue & advance fee: every file below exists and every relative link resolves; earlier reviews 2026-12-02 v0.2 Payments and 2026-12-01 Genesis v0.1)
+> Owner: Architecture · Created 2026-11-17 · Last reviewed 2026-12-03 (v0.4 Bangladesh card contingency: the new `architecture/integrations/` folder is mapped, every file below exists and every relative link resolves; earlier reviews 2026-12-02 v0.3 Tax, revenue & advance fee and v0.2 Payments, and 2026-12-01 Genesis v0.1)
 > This directory is Sola's institutional memory: what we are building, how it is built, why it is built
 > that way, what went wrong and how to operate it. It lives in the monorepo so it changes in the same pull
 > request as the code (ADR-0020) and is served read-only in the ops console (`GET /ops/v1/kb`).
@@ -26,8 +26,8 @@ A new engineer (human or agent) should read these in order. Allow about half a d
 | 8 | [`architecture/modules/README.md`](architecture/modules/README.md) and your module's doc | The template every module documents itself with. | 15 min |
 | 9 | [`logbook/bugs.md`](logbook/bugs.md) (skim), [`changelog.md`](changelog.md) (Genesis v0.1, v0.2 Payments and v0.3 Tax, revenue & advance fee entries), [`product/roadmap.md`](product/roadmap.md) §2.7 and §3.6 | What has already gone wrong, what Genesis and the payments phase delivered and what is still open. | 20 min |
 
-Working on a specific area? Add: payments and billing → [ADR-0021](adr/0021-payment-providers.md) (accepted; read its implementation status and the v0.3 note), [`modules/payments.md`](architecture/modules/payments.md),
-[`modules/billing.md`](architecture/modules/billing.md), [`runbooks/payments.md`](runbooks/payments.md) and [ADR-0019](adr/0019-country-packs.md) (rails follow the country pack); tax, VAT / GST, revenue reporting or anything
+Working on a specific area? Add: payments and billing → [ADR-0021](adr/0021-payment-providers.md) (accepted; read its implementation status and the v0.3 and v0.4 notes), [`modules/payments.md`](architecture/modules/payments.md),
+[`modules/billing.md`](architecture/modules/billing.md), [`runbooks/payments.md`](runbooks/payments.md) and [ADR-0019](adr/0019-country-packs.md) (rails follow the country pack); a payment provider's own API, fees and limits, or the **Bangladesh card contingency** (if bKash or Nagad rejects Sola) → [`architecture/integrations/`](architecture/integrations/README.md) and runbook §3.3; tax, VAT / GST, revenue reporting or anything
 legal → [ADR-0022](adr/0022-tax-per-market-country-locked.md), [`runbooks/tax.md`](runbooks/tax.md) and the research in [`legal/`](legal/README.md) (**not legal or tax advice, not reviewed by counsel**); shield → [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) (binding spec, test
 vectors); closer/brain → [`architecture/ai.md`](architecture/ai.md); books → ADR-0007, ADR-0008 and
 [`overview.md` §6.3](architecture/overview.md); ops/on-call → [`runbooks/`](#2-map-of-the-kb) and
@@ -35,7 +35,7 @@ vectors); closer/brain → [`architecture/ai.md`](architecture/ai.md); books →
 
 ## 2. Map of the KB
 
-Every file that exists in `kb/` is listed here (75 files at 2026-12-02: 71 Markdown documents, 1 JSON file and 3 PRD-v1 images; the
+Every file that exists in `kb/` is listed here (80 files at 2026-12-03: 75 Markdown documents, 2 JSON files and 3 PRD-v1 images; the
 source and generated brand art live outside `kb/`, in the repo-root `brand/`). Status: **binding** (changes need an ADR), **living** (kept current by its owner),
 **historical**.
 
@@ -55,12 +55,15 @@ source and generated brand art live outside `kb/`, in the repo-root `brand/`). S
 | File | Contents | Owner | Status |
 |---|---|---|---|
 | [`architecture/00-architecture-contract.md`](architecture/00-architecture-contract.md) | The binding contract: module system, data, events, ports, API, security bar | Platform | **binding** (changes need an ADR) |
-| [`architecture/overview.md`](architecture/overview.md) | C4 L1–L3, dependency graph, runtime flows (including payments Flow A and Flow B, §6.5 and §6.6), deployment, scaling, quality targets, and **§10 as built** (modules, ports, integrations live versus simulated, ops control plane, **§10.7 payments rails and adapters**) | Architecture | living |
+| [`architecture/overview.md`](architecture/overview.md) | C4 L1–L3, dependency graph, runtime flows (including payments Flow A and Flow B, §6.5 and §6.6), deployment, scaling, quality targets, and **§10 as built** (modules, ports, integrations live versus simulated, ops control plane, **§10.7 payments rails and adapters**, **§10.9 the Bangladesh card contingency**) | Architecture | living |
 | [`architecture/data-model.md`](architecture/data-model.md) | Platform schema and **every module schema as built**: 147 tables in 16 schemas (with `payments` and `billing`, and the v0.3 tax, revenue and advance-fee tables), RLS status, cross-module uuid references, per-module diagrams | Architecture + module teams | living |
 | [`architecture/event-catalog.md`](architecture/event-catalog.md) | All 147 published event types and 121 consumed patterns (including `payments.*`, `billing.*` and shield's refund clock): producer, actual consumers, payload, status (`implemented`, `implemented†`, `planned`) | Architecture + module teams | living |
 | [`architecture/security.md`](architecture/security.md) | STRIDE per container, tenancy and RLS, webhook and link verification (including payment processors), PII and card-data scope, secrets, LLM prompt injection, rate limits, audit, supply chain | Architecture / Security | living |
 | [`architecture/ai.md`](architecture/ai.md) | sola-brain design, intents, guardrails, retrieval, evaluation, provider strategy and cost, Bengali voice pipeline | AI | living |
 | [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) | Shield Risk Score v2 (SRS-2): formulas, parameters, test vectors, verification state machine, calibration | Architecture (spec) / Shield (impl.) | **binding** (ADR-0009) |
+| [`architecture/integrations/README.md`](architecture/integrations/README.md) | Index of the **provider research** (one document per external provider: API, verify-before-trust sequence, limits, fees, what we could not confirm), the Bangladesh card contingency at a glance with Sola's role, the open questions it raises and how to add a document | Architecture + module teams | living |
+| [`architecture/integrations/sslcommerz.md`](architecture/integrations/sslcommerz.md) | SSLCommerz, a Bangladeshi card gateway on the merchant's own store (Flow B contingency): session, hosted page, IPN, Order Validation API, refunds, limits, fees, PCI posture, verify-before-trust, adapter shape as built, questions Q-S1 to Q-S7 | Payments | living; research, not legal advice; never run against SSLCommerz |
+| [`architecture/integrations/stripe-bd-cardholders.md`](architecture/integrations/stripe-bd-cardholders.md) | Stripe and Bangladeshi cardholders paying Sola on Lumetrix's account (Flow A contingency): currency, 3-D Secure, restrictions, Bangladesh Bank limits as cited; Stripe Connect account types and liability (Flow B) | Billing + Payments | living; research, not legal or tax advice; never run in Stripe test mode |
 
 ### 2.3 Module documents (`architecture/modules/`, owner: each module team)
 
@@ -106,7 +109,7 @@ The template and rules are in [`architecture/modules/README.md`](architecture/mo
 | [`runbooks/jobs.md`](runbooks/jobs.md) | operate the `SKIP LOCKED` job queue |
 | [`runbooks/kill-switch.md`](runbooks/kill-switch.md) | engage and release a kill switch safely |
 | [`runbooks/integrations-simulator.md`](runbooks/integrations-simulator.md) | drive the provider simulators and switch to live mode |
-| [`runbooks/payments.md`](runbooks/payments.md) | enable bKash or Nagad for a Bangladesh merchant, shield's advance fee on payments (refunds, deadlines, in-flight wallet advances), tax, revenue by settlement account and holder entity and the bKash and Nagad collection rules for Sola's own invoices (§10),  connect Stripe for an international one, test versus live, webhook endpoints and secret rotation, reconciliation, refunds, disputes, provider kill flags, the sandbox-run gate, billing dunning, suspension and manual invoice reconciliation |
+| [`runbooks/payments.md`](runbooks/payments.md) | enable bKash or Nagad for a Bangladesh merchant, shield's advance fee on payments (refunds, deadlines, in-flight wallet advances), tax, revenue by settlement account and holder entity and the bKash and Nagad collection rules for Sola's own invoices (§10),  connect Stripe for an international one, test versus live, webhook endpoints and secret rotation, reconciliation, refunds, disputes, provider kill flags, the sandbox-run gate (bKash, SSLCommerz, Stripe), billing dunning, suspension and manual invoice reconciliation, and **if bKash or Nagad rejects Sola: the Bangladesh card contingency** (shoppers through SSLCommerz §3.2, the operator procedure §3.3, Sola's subscription by card §10.5; all dormant until switched on) |
 | [`runbooks/tax.md`](runbooks/tax.md) | operate country-locked VAT / GST: who may change what, answer "which tax does this workspace use?", change a country's rate, set Sola's own issuer, code and price basis, handle workspaces in a country with no regime, add a new country regime, export revenue and tax summaries for the adviser, VAT withheld at source and credit notes, the go-live checklist and recording an adviser's review |
 | [`runbooks/e2e.md`](runbooks/e2e.md) | run the black-box end-to-end suite against the running stack |
 | [`runbooks/incident-response.md`](runbooks/incident-response.md) | run an incident from page to postmortem |
@@ -120,8 +123,9 @@ the folder README.
 | File | Contents | Status |
 |---|---|---|
 | [`product/founder-questions-v0.3.md`](product/founder-questions-v0.3.md) | The 65 open questions the v0.3 build raised for the founders (registrations, VAT code for Sola's subscriptions, advisers, advance-fee policy, bKash auto-debit, Nagad terms, FX source); tick each as it is decided | open |
+| [`product/decision-bank-v0.3.json`](product/decision-bank-v0.3.json) | The machine-readable bank behind the consolidated "Decisions Needed from the patiHash Team" report (47 prioritised questions, adviser packets, accounts, decisions already made, and a coverage map from every earlier question to its report id: P1-16, P2-06 and the others cited in the legal research); it predates the 2026-12-03 contingency, whose questions are in [`architecture/integrations/README.md`](architecture/integrations/README.md) §4 | open |
 | [`legal/README.md`](legal/README.md) | Why the folder exists, the document list, confidence codes (`P`, `S`, `W`, `C`), the rule that rates and limits are configuration with source and `verified_by_adviser`, when to re-research | living |
-| [`legal/bangladesh-payments-and-bkash.md`](legal/bangladesh-payments-and-bkash.md) | bKash merchant products and subscription terms, the Payment and Settlement Systems Act 2024, MFS limits, the Digital Commerce Operation Guidelines 2021 and escrow rules (shield's advance fee), consumer, VAT, income-tax, foreign-exchange, data and records law; implications table (finding → product constraint); questions for counsel and bKash | research, not reviewed by counsel |
+| [`legal/bangladesh-payments-and-bkash.md`](legal/bangladesh-payments-and-bkash.md) | bKash merchant products and subscription terms, the Payment and Settlement Systems Act 2024, MFS limits, the Digital Commerce Operation Guidelines 2021 and escrow rules (shield's advance fee), consumer, VAT, income-tax, foreign-exchange, data and records law; implications table (finding → product constraint); questions for counsel and bKash (**Q19 to Q22, 2026-12-03: the Bangladesh card contingency**) | research, not reviewed by counsel |
 | [`legal/tax-per-market.md`](legal/tax-per-market.md) | Country-locked VAT / GST: Bangladesh VAT (Mushak-6.3, VAT withheld at source, Sola's own subscription), Australia GST (Lumetrix), the `UNCONFIGURED` catch-all; product constraints C-LOCK, C-BD, C-AU, C-REV; uncertainties; questions for advisers | research, proposed, not reviewed by an adviser |
 | [`legal/tax-regimes.proposed.json`](legal/tax-regimes.proposed.json) | The machine-readable seed of the same regimes; `internal/platform/taxpack` is tested against it (`TestParityWithResearchJSON`) | research, proposed |
 
@@ -161,8 +165,8 @@ All ADRs follow [MADR 4](adr/0000-template.md). Every file in `kb/adr/` must app
 | [0018](adr/0018-edge-and-ingress.md) | Edge: Envoy/managed LB in production only; auth, rate limits, webhook verification in core | Accepted | 2026-11-17 | Envoy API gateway |
 | [0019](adr/0019-country-packs.md) | Country packs — Bangladesh first, not Bangladesh only | Accepted | 2026-11-17 | BD-only constraint |
 | [0020](adr/0020-knowledge-base-as-code.md) | Knowledge base as code, rendered read-only in the ops console | Accepted | 2026-11-17 | — |
-| [0021](adr/0021-payment-providers.md) | Market-based payment rails (bKash and Nagad in Bangladesh, international processors elsewhere) behind one payment-provider port; new `payments` and `billing` modules | Accepted (built in simulator mode; live gated; v0.3 note: advance fee on payments, Nagad first-class) | 2026-12-01 | — (extends ADR-0012; rails follow ADR-0019 country packs) |
-| [0022](adr/0022-tax-per-market-country-locked.md) | Tax per market, country-locked: Bangladesh VAT, Australian GST and an explicit `UNCONFIGURED` regime; rates as sourced, operator-editable configuration; Sola's own revenue per holder entity and settlement account | Accepted (built in simulator mode; every rate unverified by an adviser; live tax invoices gated) | 2026-12-02 | — (extends ADR-0019 and ADR-0021) |
+| [0021](adr/0021-payment-providers.md) | Market-based payment rails (bKash and Nagad in Bangladesh, international processors elsewhere) behind one payment-provider port; new `payments` and `billing` modules | Accepted (built in simulator mode; live gated; v0.3 note: advance fee on payments, Nagad first-class; v0.4 note: Bangladesh card contingency built dormant) | 2026-12-01 | — (extends ADR-0012; rails follow ADR-0019 country packs) |
+| [0022](adr/0022-tax-per-market-country-locked.md) | Tax per market, country-locked: Bangladesh VAT, Australian GST and an explicit `UNCONFIGURED` regime; rates as sourced, operator-editable configuration; Sola's own revenue per holder entity and settlement account | Accepted (built in simulator mode; every rate unverified by an adviser; live tax invoices gated; v0.4 note: the one dormant exception for the card contingency) | 2026-12-02 | — (extends ADR-0019 and ADR-0021) |
 
 Next free number: **0023**.
 
@@ -304,16 +308,16 @@ Review checklist (copy into PR descriptions):
 * **Planned `scripts/kb-lint` (CI):** relative links and anchors resolve; ADR front matter valid and every ADR listed in
   §3; BUG/INC/D numbers unique and increasing; every event type in a manifest `Publishes` list appears in the
   event catalog; Mermaid blocks parse. **It does not exist yet**, so reviewers check these by hand (D-067). The checks
-  that were run for Genesis v0.1 (2026-12-01) and re-run for v0.2 Payments and v0.3 Tax, revenue & advance fee (2026-12-02):
-  * **Links:** every relative Markdown link and `#anchor` in `kb/**` and the root `README.md` (1,747 links, 72 files on 2026-12-02, after v0.3),
+  that were run for Genesis v0.1 (2026-12-01) and re-run for v0.2 Payments and v0.3 Tax, revenue & advance fee (2026-12-02) and for v0.4 Bangladesh card contingency (2026-12-03):
+  * **Links:** every relative Markdown link and `#anchor` in `kb/**` and the root `README.md` (1,975 links, 76 files on 2026-12-03, after v0.4; 1,747 links in 72 files on 2026-12-02),
     skipping code fences; GitHub-style heading slugs.
   * **Mermaid:** every block parsed with the repo's package (`node_modules/mermaid`, `mermaid.parse` under jsdom); only
     `flowchart`, `sequenceDiagram` and `stateDiagram-v2` are used (D-060). The one exception is the `gantt` block in
-    `product/roadmap.md` §1, which parses but predates the rule and is outside the D-060 subset. On 2026-12-02 (after v0.3) 69 blocks were checked and **one fails**: the second block of
+    `product/roadmap.md` §1, which parses but predates the rule and is outside the D-060 subset. On 2026-12-03 (after v0.4) 77 blocks were checked (69 on 2026-12-02) and **the same one fails**: the second block of
     [`modules/play.md`](architecture/modules/play.md) §3.3 has a `;` inside a sequence label (`BEGIN; lock campaign, …`), which Mermaid reads as a statement separator. It is a module document (the
     play team's) and was left unchanged; replace the `;` with a comma.
   * **Events:** the catalog was re-derived from `go run ./cmd/sola modules --json` (every `Publishes` type has exactly one row;
-    status from the D-054 rule) and the consumers from each module's `Subscriptions()` (147 published types and 121 consumed patterns on 2026-12-02).
+    status from the D-054 rule) and the consumers from each module's `Subscriptions()` (147 published types and 121 consumed patterns on 2026-12-02 and again on 2026-12-03: v0.4 added no event).
   * **Schema:** the table list in `data-model.md` was compared with a database migrated from the migration files
-    (147 tables from 50 files on 2026-12-02, no differences; foreign keys checked: none across module schemas).
+    (147 tables from 50 files on 2026-12-02, and again 147 tables from 53 files on 2026-12-03 against the dev database migrated by `migrate up`, 53 migrations applied, no differences; foreign keys checked on 2026-12-02: none across module schemas).
   Writing `scripts/kb-lint` from these four checks is the first KB tooling task.

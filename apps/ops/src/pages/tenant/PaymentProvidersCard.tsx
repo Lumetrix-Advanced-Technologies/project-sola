@@ -50,6 +50,11 @@ export function PaymentProvidersCard({ t }: { t: TenantDetail }) {
           <Link to={`/modules/payments?tab=flags&tenant=${t.id}`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
             Provider kill switches
           </Link>
+          {t.country?.toUpperCase() === 'BD' ? (
+            <Link to={`/payments/contingency?tenant=${t.id}`} className="text-fg-muted underline underline-offset-2 hover:text-fg">
+              Bangladesh contingency
+            </Link>
+          ) : null}
         </div>
       </CardBody>
     </Card>
@@ -74,7 +79,7 @@ function ProviderRow({ p, creds }: { p: OpsPaymentProvider; creds: ReturnType<ty
         <Flag label="Enabled" on={p.enabled} />
         <Flag label="Ready" on={p.ready && p.available && p.enabled} />
       </dl>
-      {p.methods.length ? <p className="text-xs text-fg-muted">Takes {p.methods.map((m) => (m === 'card' ? 'cards' : m === 'bkash' ? 'bKash' : m)).join(', ')}</p> : null}
+      {p.methods.length ? <p className="text-xs text-fg-muted">Takes {p.methods.map((m) => (m === 'card' ? 'cards' : m === 'bkash' ? 'bKash' : m === 'nagad' ? 'Nagad' : m)).join(', ')}</p> : null}
       {p.available ? (
         <div>
           <p className="mb-1 flex items-center gap-1.5 text-xs text-fg-subtle">

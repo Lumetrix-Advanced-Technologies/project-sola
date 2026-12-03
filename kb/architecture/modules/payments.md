@@ -1,6 +1,6 @@
 # payments — online payments module (sola platform family)
 
-> Status: Living · Owner: payments team · Created 2026-12-01 · Last reviewed 2026-12-02 (shield's advance fee; Nagad first-class next to bKash)
+> Status: Living · Owner: payments team · Created 2026-12-01 · Last reviewed 2026-12-03 (Bangladesh card contingency: SSLCommerz, dormant; Stripe Connect on the merchant's own full Stripe account, no platform fee — D-587)
 > Manifest: `services/core/internal/modules/payments/module.go` · Version: 0.1.0 · Tier: core
 > Decision: [ADR-0021](../../adr/0021-payment-providers.md) (Accepted 2026-12-01) — Flow B. Related: ADR-0007, ADR-0008,
 > ADR-0012, ADR-0014, ADR-0019, D-057 (pull-to-verify), D-059 / D-064 (kill switches), BUG-0190 (operator-only URLs).
@@ -8,10 +8,32 @@
 ## 1. Purpose
 
 A shopper pays the **merchant** online — a prepaid order or an advance fee — straight into the merchant's **own**
-account: its bKash merchant account in Bangladesh, its Stripe Connect connected account elsewhere. The merchant is
-the merchant of record; **Sola never holds the money and never sees card data** (Stripe-hosted Checkout only,
-SAQ A). Rails follow the workspace's **country pack** (ADR-0019): BD → bKash (cash on delivery stays the checkout
+account: its bKash merchant account in Bangladesh, **its own full Stripe account** (connected to the team's Stripe
+Connect platform) elsewhere. The merchant is the seller and merchant of record; **Sola never holds the money, takes no
+cut and never sees card data** (Stripe-hosted Checkout only, SAQ A). Rails follow the workspace's **country pack** (ADR-0019): BD → bKash (cash on delivery stays the checkout
 default and needs no provider; no cards for Bangladeshi shoppers at launch), every other country → Stripe first.
+
+**Sola's role (founders 2026-12-03, binding; D-587):** Sola is a dashboard / management layer for business owners. It
+never takes, holds, pools, routes or forwards a buyer's payment, takes no cut of it and is never the buyer's merchant
+of record: every buyer payment goes straight into the business owner's **own** provider account under the owner's own
+agreement with that provider; Sola only provides the software (pages, orchestration, verification, records) and
+shopper-facing pages present the business owner as the seller. Sola's own revenue is subscriptions only (module
+`billing`).
+
+**Stripe Connect account type (D-587, BUG-0565; 2026-12-03).** Each international merchant gets a **Standard-equivalent**
+connected account — Accounts v1 controller properties `controller[losses][payments]=stripe`, `controller[fees][payer]=account`,
+`controller[requirement_collection]=stripe`, `controller[stripe_dashboard][type]=full` (no `type`; the research and Stripe
+sources are in [`integrations/stripe-bd-cardholders.md`](../integrations/stripe-bd-cardholders.md) §8) — never Express,
+which makes the platform (the team's Stripe account, held by Lumetrix) liable for the merchant's fraud, dispute and
+negative-balance losses. Charges are **direct charges** (`Stripe-Account`) with **no application fee**: the merchant
+pays Stripe's fees, handles refunds and disputes in its own full Stripe Dashboard, and Stripe — not the platform — bears
+what the merchant's balance cannot cover. Sola refuses to charge on any connected account that is not merchant-owned
+(reason `reconnect_required`, §3 invariant 8); `platform_fee_bps` is capped at 0. Every rail's provider view carries a
+`relationship` (account holder and seller = the merchant, `sola_takes_cut: false`, a sentence for the merchant).
+
+**Bangladesh card contingency (D-585 / D-586, founders 2026-12-03), built DORMANT** (§14): if bKash or Nagad rejects
+Sola, operators switch it off and Bangladeshi shoppers can pay by Visa / Mastercard through **SSLCommerz on the
+merchant's own store**. Nothing changes for anyone until an operator switches `payments.bd_card_contingency` on.
 
 Out of scope: merchant → Sola subscriptions (module `billing`, Flow A); posting to the ledger (books consumes our
 events). Since 2026-12-02 shield's advance fee is collected here (ADR-0021 staged plan step 4: purpose `advance_fee`,
@@ -25,12 +47,12 @@ ref `sales.order`; shield.md §3.1); only advances requested before that still f
 | Colour | `#1C1917` (ink; parent family) |
 | DependsOn | `identity` — `contracts.Workspace` (tenant profile + country pack, owners' e-mail for Stripe onboarding) |
 | Permissions | `payments.read` (viewer and up), `payments.manage` (admin, owner: providers, settings, payment links, cancel), `payments.refund` (admin, owner) |
-| Settings | `providers_enabled` (unset = the country pack's `ProvidersEnabledByDefault`: Bangladesh `[bkash, nagad]`, elsewhere none) · `attempt_ttl_minutes` 30 · `platform_fee_bps` 0 (operator-only) · `statement_descriptor` "" · `return_base_url` (operator-only) · `connect_return_url` (operator-only) · `credentials.bkash.{app_key, app_secret, username, password, base_url (operator-only), mode}` · `credentials.nagad.{merchant_id, merchant_number, merchant_private_key (secret), pg_public_key, base_url (operator-only), mode}` (2026-12-02) · `stripe.{secret_key, publishable_key, connect_webhook_secret, api_version, mode, base_url}` (**global layer only**) |
-| Flags | `payments.provider.bkash.enabled` true · `payments.provider.nagad.enabled` true · `payments.provider.stripe.enabled` true (per-provider kill; founders' decision 2026-12-02: bKash and Nagad both first-class) · `payments.refunds` true · `payments.live_mode` **false** |
+| Settings | `providers_enabled` (unset = the country pack's `ProvidersEnabledByDefault`: Bangladesh `[bkash, nagad]`, elsewhere none) · `attempt_ttl_minutes` 30 · `platform_fee_bps` 0 (operator-only) · `statement_descriptor` "" · `return_base_url` (operator-only) · `connect_return_url` (operator-only) · `credentials.bkash.{app_key, app_secret, username, password, base_url (operator-only), mode}` · `credentials.nagad.{merchant_id, merchant_number, merchant_private_key (secret), pg_public_key, base_url (operator-only), mode}` (2026-12-02) · `credentials.sslcommerz.{store_id, store_passwd (secret), channels auto/cards/all, base_url (operator-only), mode}` (2026-12-03; writable only while the card contingency is on) · `stripe.{secret_key, publishable_key, connect_webhook_secret, api_version, mode, base_url}` (**global layer only**) |
+| Flags | `payments.provider.bkash.enabled` true · `payments.provider.nagad.enabled` true · `payments.provider.stripe.enabled` true · `payments.provider.sslcommerz.enabled` true (per-provider kill; founders' decision 2026-12-02: bKash and Nagad both first-class) · `payments.refunds` true · `payments.live_mode` **false** · `payments.bd_card_contingency` **false** (2026-12-03: the Bangladesh card contingency switch, global or per workspace) |
 | Actions | `payments.reconcile_provider` {provider, since} · `payments.replay_webhook` {event_id} · `payments.expire_attempts` {as_of? — dev/test only, refused in production} · `payments.sync_connect_account` {} · `payments.sync_settlements` {since} — all tenant scope, none dangerous |
 | Publishes | `payments.payment.{created,captured,failed,expired,cancelled,refunded}`, `payments.dispute.{opened,closed}`, `payments.settlement.recorded`, `payments.provider.{connected,disconnected}` |
 | Consumes | none |
-| Integrations | `payment.bkash`, `payment.nagad`, `payment.stripe` (kind `payment`, `internal/integrations/payment`; simulator by default) |
+| Integrations | `payment.bkash`, `payment.nagad`, `payment.stripe`, `payment.sslcommerz` (dormant contingency, 2026-12-03) (kind `payment`, `internal/integrations/payment`; simulator by default) |
 | Metrics | `payments_attempts_created_total{provider,purpose}`, `payments_attempts_finished_total{provider,status}`, `payments_webhooks_total{provider,result}`, `payments_refunds_total{provider,status}`, `payments_provider_errors_total{provider,op}`, `payments_amount_mismatch_total{provider}`, `payments_late_captures_total{provider}` |
 
 ## 3. Domain model
@@ -103,6 +125,17 @@ Invariants (tests in brackets):
    {external_ref, note}` records it (`succeeded`, `payments.payment.refunded` → books posts the refund, sales and
    shield apply it) — or `/cancel {reason}`. The reconcile job never sends a manual refund to the provider.
    `refund_mode` (`api` | `manual`) is shown on providers and attempt details [`TestNagadRefundsAreManual`].
+9. **Only merchant-owned connected accounts take charges (D-587, 2026-12-03).** A Stripe connected account is usable
+   only when Stripe reports the Standard controller values (`losses.payments=stripe`, `fees.payer=account`,
+   `requirement_collection=stripe`, `stripe_dashboard.type=full`) or `type=standard` (an OAuth-connected account);
+   anything else — Express, Custom, an unreported configuration — is mirrored with charges off, `status = restricted`,
+   `last_error = account_not_merchant_owned` (reason `reconnect_required`, audited `payments.provider.account_refused`)
+   whatever Stripe says about `charges_enabled`, and a failing refresh never clears that. `POST …/stripe/connect`
+   then creates the merchant's own account in its place (idempotency key `sola:<tenant>:account:<old acct>:1:replace`,
+   audited `payments.provider.account_replaced`); events for the old account are ignored. No application fee is ever
+   computed or sent (`application_fee` is always 0) [`TestStripeConnectRefusesPlatformLiableAccounts`,
+   `TestStripeConnectNeverOnboardsAPlatformLiableAccount`, `TestPlatformFeeIsCappedAtZero`,
+   `TestStripeConnectNeverSendsAnApplicationFee`].
 
 ## 4. Data
 
@@ -128,8 +161,8 @@ workspace whose explicit `providers_enabled` contains bkash gets nagad added, re
 |---|---|---|
 | `GET /v1/payments/providers` | read | providers with availability, enablement, readiness, reason, mode, capabilities, account; `simulated` |
 | `POST /v1/payments/providers/{bkash\|stripe}/enable` · `/disable` | manage | writes `providers_enabled` (tenant layer) validated against the pack; syncs `provider_accounts`; audit |
-| `POST /v1/payments/providers/stripe/connect` | manage | creates/reuses the Express account on the **platform** account, returns `onboarding_url` (Stripe-hosted or TEST page) |
-| `GET /v1/payments/providers/stripe/status` | read | pulls the connected account from Stripe |
+| `POST /v1/payments/providers/stripe/connect` | manage | creates/reuses the merchant's **own full Stripe account** (Standard controller properties, D-587) with the **platform** key, returns `onboarding_url` (Stripe-hosted account link `account_onboarding`, or the TEST page), `relationship` and, when a refused (not merchant-owned) account was replaced, `replaced_account_id`; 503 `account_not_merchant_owned` if Stripe ever answered with another configuration (nothing stored) |
+| `GET /v1/payments/providers/stripe/status` | read | pulls the connected account from Stripe (charges / details / requirements and the controller properties: a non-merchant-owned account is refused, `reconnect_required`) |
 | `DELETE /v1/payments/providers/stripe/connect` | manage | stops using the account (it stays the merchant's at Stripe) |
 | `GET /v1/payments/settings` · `PUT` | read · manage | masked view (secrets `••••••••1234`, platform account as presence only); partial update, masked placeholders keep stored secrets, null drops an override; 403 `setting_operator_only` / `setting_global_only` |
 | `GET /v1/payments/attempts?status=&provider=&purpose=&ref_type=&ref_id=&from=&to=` | read | cursor page |
@@ -144,7 +177,8 @@ after the provider: pulls (bKash `status=success` → execute; Stripe `?cancelle
 the attempt's `return_url` (or `cancel_url` when failed/cancelled/expired) with `?status=&payment_attempt=` — a
 hint, never proof. `GET /return/{token}/status` — polling view (no PII). `GET /sim/{token}` and
 `POST /sim/{token}/complete {outcome: approve|decline|cancel}` — the simulator TEST page API used by
-`apps/checkout` (`/pay/sim/:token`) for **every** simulator session (payments, billing, Connect onboarding);
+`apps/checkout` (`/pay/sim/:token`) for **every** simulator session (payments, billing, Connect onboarding, and since
+2026-12-03 billing's renewal confirmations — kind `invoice`, outcomes approve / cancel);
 **404 outside simulator mode** and for forged tokens. The return token is `base64url(v1 | attempt | tenant ⊕
 mask | HMAC)` derived from `SOLA_LINK_SECRET` (never stored).
 
@@ -169,7 +203,8 @@ path or query of any payments route → 400 `card_data_rejected` (the access log
 | `contracts.Contacts` | consumes lazily (crm) | seeder only (find the demo prepaid orders) |
 | `payment.bkash` | uses | merchant's own credentials (tenant settings); confirm-required (execute after approval), no void, no settlements API, unsigned callbacks |
 | `payment.nagad` | uses | the wallet kind's Nagad client re-homed (2026-12-02): merchant's own credentials, no execute step (verify is authoritative), no void, **no refund API** (`ManualRefunds`: `Refund` records a PENDING manual refund the merchant makes in the Nagad merchant panel and confirms with Nagad's reference — `POST /v1/payments/refunds/{id}/confirm` / `cancel`), unsigned callbacks (pull-to-verify, D-057). **First-class** in Bangladesh since the founders' decision of 2026-12-02: enabled by default, ready once `credentials.nagad` is complete |
-| `payment.stripe` | uses | **platform** key (global settings) + `Stripe-Account: acct_…` on every Flow B call (direct charges, application fee = `platform_fee_bps`); Checkout Sessions, Connect Express onboarding, signed webhooks, payouts |
+| `payment.sslcommerz` | uses | **Bangladesh card contingency, dormant** (2026-12-03, §14): the merchant's own SSLCommerz store (`credentials.sslcommerz`), raw HTTPS form calls, hosted page only (SAQ A; never "Easy Checkout"), `tran_id` = `S` + Crockford base32 of the attempt UUID (27 chars) = `provider_ref`; IPN `verify_sign` checked as a filter, then ALWAYS pulled (query by `tran_id` + Order Validation API, amount / currency / tran_id must match); no void / auth-capture / settlement / dispute API; refunds by API, `pending` until the refund-status query says `refunded` (`payment.RefundQuerier`, polled by the reconcile job); fee = amount − `store_amount` |
+| `payment.stripe` | uses | **platform** key (global settings) + `Stripe-Account: acct_…` on every Flow B call (direct charges on the merchant's own account, **no application fee** — `PaymentRequest` has no fee field since 2026-12-03, D-587); Checkout Sessions, Connect onboarding of Standard-equivalent accounts (controller properties), signed webhooks, payouts |
 | simulator | uses | one per provider name, mimicking its capabilities; TEST page, signed webhooks delivered to `/hooks/<owner>/simulator`; `Dispute`, `Payout`, `CompleteOnboarding` for tests and demos |
 
 ## 7. Events
@@ -198,14 +233,16 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 |---|---|---|---|---|
 | `providers_enabled` | setting | unset = pack defaults (BD: bkash, nagad) | rails the merchant takes payments with; validated against the pack on every merchant write; `providers_enabled_default` in the view says the defaults apply | disabling one wallet keeps the other |
 | `attempt_ttl_minutes` | setting | 30 | attempt expiry (Stripe sessions are clamped to ≥ 31 min / ≤ 24 h; Sola voids them at its own expiry) | 5–1440 |
-| `platform_fee_bps` | setting, operator-only | 0 | Sola's application fee on Stripe Connect direct charges | 0–1000; a fee is a commercial decision |
+| `platform_fee_bps` | setting, operator-only | 0 | kept for compatibility; never applied | **capped at 0** (schema `maximum: 0` on every write path, the ops console's included; `validate` code `d587_no_platform_fee`): Sola takes no cut of buyer payments (D-587). Since 2026-12-03 no application fee is computed or sent whatever is stored |
 | `statement_descriptor` | setting | "" | name on the hosted page (≤ 22 chars, a letter, ≤ 12 digits: never card-like) | — |
 | `return_base_url` | setting, operator-only | `http://localhost:8080` | public base URL of sola-core for the return endpoint | must be sola-core's public URL |
 | `connect_return_url` | setting, operator-only | console `/payments/providers` | where merchants land after Stripe onboarding | — |
 | `credentials.bkash.*` | setting (secrets masked) | — | merchant's bKash credentials; `base_url` operator-only; `mode` test/live | live needs `payments.live_mode` |
 | `credentials.nagad.*` | setting (private key masked) | — | merchant's Nagad credentials (2026-12-02); `base_url` operator-only (mirrors bKash's R11 rule) | live needs `payments.live_mode` |
+| `credentials.sslcommerz.*` | setting (`store_passwd` masked) | `channels: auto`, `mode: test` | the merchant's own SSLCommerz store (2026-12-03); writes refused (422 `provider_unavailable`, reason `contingency_off`) while the contingency is off; `base_url` operator-only; `channels` auto = cards only while Sola's direct bKash or Nagad can take payments, every store channel (cards and wallets) once both are off | live needs `payments.live_mode` and counsel |
+| `payments.bd_card_contingency` | flag (global/tenant) | **false** | on → Bangladeshi workspaces are offered `sslcommerz` (method `card`) in `ListProviders`, settings, checkout and the advance-fee page; off → listed unavailable with reason `contingency_off` (Bangladesh only; other countries never see it); started attempts and their refunds always finish | switch on only when bKash or Nagad rejects Sola (runbook) |
 | `stripe.*` | setting, **global layer only** | `mode: test` | team's platform Stripe account (held by Lumetrix); tenant overrides are ignored | live needs `payments.live_mode` |
-| `payments.provider.<name>.enabled` | flag (global/tenant) | true (bkash, nagad, stripe) | off → new payments 503 `provider_disabled`; webhooks, pulls and refunds continue; the other wallet keeps working | — |
+| `payments.provider.<name>.enabled` | flag (global/tenant) | true (bkash, nagad, stripe, sslcommerz) | off → new payments 503 `provider_disabled`; webhooks, pulls and refunds continue; the other wallet keeps working | — |
 | `payments.refunds` | flag | true | off → refunds 503 `refunds_disabled` | — |
 | `payments.live_mode` | flag | **false** | allows live credentials (sk_live_, bKash live) | turn on only after the ADR-0021 counsel items and the rail's sandbox run |
 | actions | — | — | see §2; all idempotent (pulls, original idempotency keys) | — |
@@ -218,9 +255,11 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 | Shopper paid but the order still waits | `GET /v1/payments/attempts/{id}` (webhook trail) → `POST …/sync`; or action `payments.reconcile_provider {provider}`. Missing Stripe webhooks: check the Connect endpoint secret (`stripe.connect_webhook_secret`) and `payments_webhooks_total{result="rejected"}`. |
 | bKash shows paid, Sola expired | by design bKash payments are executed only while the attempt is open; an approved-but-unexecuted bKash payment is not taken. A `late_capture` row means money moved after closure: refund or reconcile with the order. |
 | Kill switches | module kill (D-059/D-064): routes 503, hooks 503 (providers retry), jobs skip the tenant, port mutations refuse; provider flag: only new payments stop. |
+| Stripe shows `reconnect_required` | the connected account is not the merchant's own full Stripe account (a pre-2026-12-03 Express test account; audit `payments.provider.account_refused`): Sola never charges on it. The merchant clicks **connect** again → a new Standard-equivalent account (audit `payments.provider.account_replaced`); close the old test account in Stripe. Runbook §4. |
 | Replay / repair | `payments.replay_webhook {event_id}` re-pulls the event's object (raw bodies are never stored); `payments.expire_attempts` (an attempt the provider no longer knows — never created there, purged, or a simulator restarted — is closed: nothing can be captured on it; an outage keeps it open); `payments.sync_settlements {since}`; `payments.sync_connect_account`. |
 | Jobs | `payments.expire_attempts` every 1 min · `payments.reconcile_pending` every 5 min (open attempts not synced for 2 min, pending refunds re-sent with their original keys) · `payments.sync_settlements` every 6 h · `payments.refresh_connect` every 1 h · `payments.process_webhook` (retry of a webhook whose pull failed; 10 attempts). Tenants come from `payments.due_tenants`. |
-| Go live on a rail | close the ADR-0021 counsel items + sandbox run, set the platform keys (global layer), register the Connect webhook endpoint `https://<core>/hooks/payments/stripe` (events: checkout.session.*, payment_intent.*, charge.refunded, charge.dispute.*, account.updated, payout.paid) with the pinned API version, then flip `payments.live_mode`. |
+| bKash or Nagad rejects Sola | runbooks/payments.md "If bKash or Nagad rejects us — the card contingency": kill the rejected wallet, switch `payments.bd_card_contingency` on, merchants connect their own SSLCommerz store and enable it; health shows `bd_card_contingency`. |
+| Go live on a rail | close the ADR-0021 counsel items + sandbox run (Stripe: confirm in test mode that `POST /v1/accounts` with the Standard controller properties returns `type=standard`, and that Lumetrix's platform profile is "SaaS, Stripe handles pricing"), set the platform keys (global layer), register the Connect webhook endpoint `https://<core>/hooks/payments/stripe` (events: checkout.session.*, payment_intent.*, charge.refunded, charge.dispute.*, account.updated, payout.paid) with the pinned API version, then flip `payments.live_mode`. |
 
 ## 10. Security and privacy
 
@@ -235,6 +274,10 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
   operator-only (BUG-0190 pattern).
 * **RLS** on every table; webhook ingress and sweeps use only routing functions that return tenant ids.
 * **Live money gated** by `payments.live_mode` (default off) and by the adapters' `live_enabled`.
+* **SSLCommerz** (contingency): credentials travel in query strings on its GET APIs — the adapter never logs a URL and
+  strips the URL from transport errors (`TestSSLCommerzNeverLeaksCredentials`); its hosted page URL must be on the
+  configured SSLCommerz host (no open redirect); the browser return is a form POST whose body is never read; an IPN
+  with a missing or wrong `verify_sign` or another store's `store_id` → 401, and a valid one is still only a hint.
 * No PII in tables or events (payer details go to the provider only).
 
 ## 11. Testing
@@ -244,11 +287,17 @@ tokens, settings rules, schema/defaults, state helpers) and DB integration tests
 kill switch; bKash flow through the simulator (TEST page, signed hint, execute, return redirect, idempotency,
 events without PII); decline/cancel/expiry; refunds (permission, limits, flag, single event per refund); amount
 validation against orders; tenant isolation; Stripe Connect + Checkout + webhooks in **live mode against an
-httptest fake Stripe** (forged/expired/tampered/replayed signatures, duplicate events, direct-charge headers,
-application fee, refunds, disputes, live gate); settings masking and operator-only keys; card numbers never
+httptest fake Stripe** (forged/expired/tampered/replayed signatures, duplicate events, direct-charge headers, the
+Standard controller form fields on account creation and **no `application_fee_amount` in any request** (D-587),
+refused Express accounts and their replacement, `platform_fee_bps` capped at 0, refunds, disputes, live gate); settings masking and operator-only keys; card numbers never
 logged; disputes, settlements, stats, ops actions, reconcile job, Connect onboarding in the simulator; idempotent seed;
 Nagad first-class (enabled by default in BD, absent elsewhere; approve / decline / expiry through the simulator; kill
-switch per provider; manual refunds confirm / cancel — `nagad_test.go`). shield's tests drive
+switch per provider; manual refunds confirm / cancel — `nagad_test.go`); the card contingency (`sslcommerz_test.go`: dormant by
+default and invisible outside Bangladesh, per-workspace switch, merchant store credentials and operator-only base_url,
+approve / decline / expire / below-minimum through the simulator, pending refund completed by the reconcile job, kill
+flag, switch-off keeps started payments refundable; live adapter against an httptest fake SSLCommerz: forged / unsigned
+/ replayed IPNs change nothing, a validation with another amount is refused, form-POST return pulls, refund status
+polling). shield's tests drive
 the advance fee through this module and its simulator (shield.md §11).
 
 ## 12. Known limitations and open questions
@@ -263,6 +312,16 @@ the advance fee through this module and its simulator (shield.md §11).
 | No auto-drafted incident on provider error rate (ADR-0021 §10) | ops watches metrics/health | ops + payments | next phase |
 | Seeded historical attempts are unknown to the in-memory simulator (refunds of them fail at the provider) | demo only | payments | — |
 | Counsel items (tax, settlement attribution, bKash terms, licensing, PCI, chargebacks) | live traffic blocked | founders / counsel | ADR-0021 |
+| Connect: merchants who already have a Stripe account cannot link it by OAuth yet (Connect always creates a new Standard-equivalent account; an OAuth-connected `type=standard` account would already be accepted) | merchant may hold two Stripe accounts | payments | stripe-bd-cardholders.md §8.4; gap 2026-12-03 |
+| Connect: Accounts v1 controller properties, not Accounts v2 (Stripe's current recommendation for new SaaS platforms) | none today (v1 stays supported) | payments | stripe-bd-cardholders.md §8.4 [ST19] |
+| Connect: never run against Stripe test mode; the Standard controller request and Lumetrix's platform profile ("Stripe handles pricing", SaaS) are unconfirmed there | live traffic blocked | payments + founders | ADR-0021 counsel item 6; research §10 Q-F3 |
+| `platform_fee_bps` capped by the settings schema: the ops console shows the schema's generic "must be <= 0" plus the field description citing D-587 (jsonschemax has no per-field message) | cosmetic | platform | gap 2026-12-03 |
+| SSLCommerz: no dispute / settlement API — chargebacks and payouts surface only in the merchant panel and the bank statement; no `disputed` state is opened automatically | merchant handles chargebacks with SSLCommerz | payments + books | kb/architecture/integrations/sslcommerz.md §9, §14 |
+| SSLCommerz: a second paid try under one `tran_id` is reported (`sslcommerz_paid_transactions` in the pulled metadata) but not recorded as a second payment | rare; investigate in the merchant panel | payments | gap reported 2026-12-03 |
+| SSLCommerz: `risk_level = 1` payments are captured like any other (no shield hold yet) | merchant reviews risky card payments itself | shield + payments | research §8 proposal |
+| SSLCommerz: shopper address / e-mail are sent only when the order has them (`cus_add1`, `cus_city` never) — the sandbox must confirm SSLCommerz accepts that | session may be refused | payments | research Q-S4 |
+| SSLCommerz: a refund SSLCommerz accepted without returning `refund_ref_id` (its first answer was lost; a retry answers `processing` with no reference) can never be polled. Since the review of 2026-12-03 it becomes a pending **manual** refund (audit `payments.refund.manual_required`, reason `provider_reference_lost`): never re-sent; the merchant confirms it with SSLCommerz's reference from the merchant panel (or cancels it) | merchant confirms by hand | payments | review 2026-12-03 (`TestSSLCommerzRefundWhoseAnswerWasLost`) |
+| SSLCommerz: changing a workspace's `store_id` while card attempts are open — the pull then asks the NEW store, so a payment made at the old store is never seen (no false capture: a `tran_id` is unique per attempt) | rare lost late capture; check the old store's panel | payments | review 2026-12-03 |
 
 ## 13. Change history
 
@@ -270,4 +329,24 @@ the advance fee through this module and its simulator (shield.md §11).
 |---|---|---|
 | 2026-12-01 | Module built: rails by pack, bKash + Stripe Connect, simulator TEST page API, webhooks, refunds, disputes, settlements, jobs, actions, seed | ADR-0021 |
 | 2026-12-02 | shield's advance fee collected through `contracts.Payments` (ADR-0021 step 4); `payment.nagad` adapter (wraps the wallet Nagad client), `credentials.nagad`, migration 0003; Nagad simulator mimics Nagad (no execute, no refunds) | ADR-0021, shield.md §3.1 |
+| 2026-12-03 | **Bangladesh card contingency, dormant** (D-585 / D-586): `payment.sslcommerz` adapter + simulator, flag `payments.bd_card_contingency` (default off), `credentials.sslcommerz`, reason `contingency_off`, IPN hook `/hooks/payments/sslcommerz`, POST return, refund-status polling (`payment.RefundQuerier`), migration 0005 (provider_accounts constraint) | D-585, D-586, D-587 |
+| 2026-12-03 | Review of the card contingency: the SSLCommerz adapter refuses the sandbox host in live mode and the live host in test mode whatever the case, port or path of an operator's `base_url`; a refund accepted without `refund_ref_id` (`payment.RefundReferenceLost`) becomes a pending manual refund instead of being re-sent forever | review 2026-12-03 |
+| 2026-12-03 | **Stripe Connect on the merchant's own full Stripe account** (D-587, BUG-0565 / BUG-0566): accounts created with the Standard controller properties instead of `type=express`; non-merchant-owned accounts refused for charges (reason `reconnect_required`) and replaced on the next connect; `payment.PaymentRequest` loses its application-fee field, `platform_fee_bps` capped at 0; providers and connect results carry `relationship`; simulator accounts are Standard-equivalent; TEST page kind `invoice` for billing's 3-D Secure renewals. No migration (nothing live) | D-587 |
 | 2026-12-02 | Founders' decision: **Nagad first-class** next to bKash in Bangladesh — enabled by default (pack `ProvidersEnabledByDefault`, flag default on), manual refunds (origin `manual`, confirm / cancel endpoints, `refund_mode`), migration 0004 (backfill) | founders 2026-12-02 (supersedes the "off by default" decision point) |
+
+## 14. The Bangladesh card contingency (SSLCommerz, dormant)
+
+Decisions D-585 / D-586 (founders 2026-12-03); research `kb/architecture/integrations/sslcommerz.md`; runbook
+`runbooks/payments.md` "If bKash or Nagad rejects us — the card contingency".
+
+| Aspect | Behaviour |
+|---|---|
+| Who is paid | the **merchant**, on SSLCommerz's hosted page under the merchant's own store and Merchant Enrollment Form; SSLCommerz settles to the merchant's own bank account. Sola creates the session with the merchant's credentials, verifies, records and refunds on the merchant's instruction — no application fee, split or payout exists |
+| Gate | country pack BD lists `sslcommerz` in `CheckoutPaymentProvidersGated` and `card` in `CheckoutMethodsGated`; payments applies `Pack.WithCheckoutContingency()` only while `payments.bd_card_contingency` is on for the workspace (global or tenant layer). Off: `ListProviders` shows `sslcommerz` unavailable with reason `contingency_off` (Bangladesh only), enable / credentials writes / payments are refused 422 `provider_unavailable`. Other packs never list it |
+| On | the merchant saves `credentials.sslcommerz.{store_id, store_passwd}` and enables the provider (never enabled by default, never the default provider); checkout offers "Pay now by card (Visa / Mastercard)" with a note that the shop is paid directly; shield's advance page offers "Card (Visa / Mastercard)" next to bKash / Nagad. The per-provider kill flag `payments.provider.sslcommerz.enabled` stops new card payments; bKash / Nagad keep their own kill flags |
+| Verification | IPN (`POST /hooks/payments/sslcommerz`, routed by `tran_id`) and browser returns (`POST /public/v1/payments/return/{token}`) are hints; capture only after the transaction query + Order Validation API with the tenant's credentials (tran_id, BDT, initiation amount = settled amount, then payments' own amount check) |
+| Amounts | BDT only, 10.00 – 500,000.00 per transaction (refused before any call otherwise) |
+| Refunds | API (partial allowed), `refund_trans_id` derived from the idempotency key; the refund stays `pending` until the reconcile job's status query reports `refunded` (`cancelled` = failed); then `payments.payment.refunded` |
+| Books | captures to 1155 "Card & gateway clearing (SSLCommerz)"; SSLCommerz's fee (amount − `store_amount`) posted at capture to 6310 (books setting `capture_fee_providers`) |
+| Switching off again | new card payments stop at once; attempts already started finish and stay refundable |
+| Live money | needs `payments.live_mode` and the counsel items of D-586 (legal §8 Q14, decision report P1-16) plus the SSLCommerz questions Q-S1…Q-S7 |

@@ -27,6 +27,10 @@ import (
 //                to the tenant (payments.route_attempt) and the attempt is pulled (execute or query), D-057.
 //   - nagad      unsigned callbacks (?payment_ref_id=&status=) / notifications, like bKash: the payment_ref_id routes
 //                the hint and the attempt is pulled (Nagad verify), D-057. Added 2026-12-02.
+//   - sslcommerz the IPN of a merchant's SSLCommerz store (Bangladesh card contingency, D-585 / D-586): a form POST
+//                whose tran_id (a Sola attempt id) routes it; its verify_sign (MD5 keyed by the store password) is
+//                checked as a filter (401 when missing or wrong) and the attempt is ALWAYS pulled (query by tran_id +
+//                Order Validation API), D-057. Added 2026-12-03.
 //   - simulator  the payment simulators' signed webhooks (X-Sola-Signature, key derived from SOLA_LINK_SECRET);
 //                404 outside simulator mode.
 //
@@ -44,6 +48,7 @@ func (m *Module) Hooks(r chi.Router) {
 	r.Get("/bkash", httpx.H(m.bkashHook))
 	r.Post("/nagad", httpx.H(m.nagadHook))
 	r.Get("/nagad", httpx.H(m.nagadHook))
+	r.Post("/sslcommerz", httpx.H(m.sslcommerzHook))
 	r.Post("/simulator", httpx.H(m.simulatorHook))
 }
 
@@ -246,6 +251,48 @@ func (m *Module) nagadHook(w http.ResponseWriter, r *http.Request) error {
 		src = []byte(r.URL.RawQuery)
 	}
 	res, err := s.ingest(ctx, tid, countrypack.ProviderNagad, client, ev, src)
+	if err != nil {
+		return err
+	}
+	return ack(w, res)
+}
+
+// sslcommerzHook takes an SSLCommerz IPN: routed by its tran_id to our own attempt record, filtered by verify_sign
+// with the tenant's store password, then only ever a hint — the attempt is pulled before anything changes (D-057).
+// The kill switch of the provider and the contingency switch do not stop it: started attempts must finish.
+func (m *Module) sslcommerzHook(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	s := m.svc
+	body, err := readBody(r)
+	if err != nil {
+		return err
+	}
+	tranID := payment.SSLCommerzIPNTranID(body)
+	tid, err := s.routeAttempt(ctx, countrypack.ProviderSSLCommerz, tranID)
+	if err != nil {
+		return err
+	}
+	if tid == uuid.Nil {
+		inc(s.met.webhooks, countrypack.ProviderSSLCommerz, "unknown")
+		return ack(w, hookIgnored)
+	}
+	if err := httpx.CheckModuleFor(ctx, tid); err != nil {
+		return err
+	}
+	client, err := s.clientFor(ctx, tid, countrypack.ProviderSSLCommerz)
+	if err != nil {
+		return err
+	}
+	ev, err := client.ParseWebhook(payment.WebhookInput{Body: body, Header: r.Header.Clone()})
+	if err != nil {
+		inc(s.met.webhooks, countrypack.ProviderSSLCommerz, "rejected")
+		return err
+	}
+	ev.Verified = false // an IPN is never trusted: always a hint (D-057)
+	ev.NextStep = payment.NextStepRetrieve
+	ev.ID = ""                                  // hints carry no trustworthy id
+	ev.AttemptID, ev.PaymentID = tranID, tranID // only the routed tran_id is used
+	res, err := s.ingest(ctx, tid, countrypack.ProviderSSLCommerz, client, ev, body)
 	if err != nil {
 		return err
 	}

@@ -12,10 +12,24 @@ import { ACCOUNT_STATUS, humanize, providerLabel, reasonText } from '../lib/labe
 import { problemMessage } from '../lib/problem'
 import { When } from '../lib/time'
 
+/** Why a provider cannot take payments, naming the provider itself (a missing Nagad key is not a bKash one). */
+export function providerReasonText(p: Pick<PaymentProvider, 'name' | 'reason'>): string | undefined {
+  if (p.reason === 'credentials_missing') {
+    const name = providerLabel(p.name)
+    return (p.name as string) === 'sslcommerz' ? 'Add your SSLCommerz store ID and password to take payments.' : `Add your ${name} merchant credentials to take payments.`
+  }
+  return reasonText(p.reason)
+}
+
 /** "Ready to take payments" or the reason it is not, as a line with an icon (never colour alone). */
 export function Readiness({ p }: { p: PaymentProvider }) {
   const ok = p.enabled && p.ready && !p.killed
-  const why = !p.enabled ? 'Switched off: shoppers do not see it at checkout.' : reasonText(p.reason) ?? 'Not ready yet.'
+  // a provider Sola's operators paused (kill switch, e.g. the Bangladesh contingency) is reported disabled too: say who paused it
+  const why = p.killed
+    ? (reasonText('provider_killed') ?? 'Paused by Sola.')
+    : !p.enabled
+      ? 'Switched off: shoppers do not see it at checkout.'
+      : (providerReasonText(p) ?? 'Not ready yet.')
   return (
     <p className={cn('flex items-start gap-2 text-sm', ok ? 'text-ok' : 'text-fg')}>
       {ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />}
@@ -37,7 +51,7 @@ function useToggle(p: PaymentProvider) {
   })
 }
 
-function ProviderShell({ p, blurb, children, showDefault }: { p: PaymentProvider; blurb: ReactNode; children: ReactNode; showDefault?: boolean }) {
+export function ProviderShell({ p, blurb, children, showDefault, badge }: { p: PaymentProvider; blurb: ReactNode; children: ReactNode; showDefault?: boolean; badge?: ReactNode }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-4 pt-5">
@@ -47,6 +61,7 @@ function ProviderShell({ p, blurb, children, showDefault }: { p: PaymentProvider
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {p.default && showDefault ? <Badge tone="accent">Default online provider</Badge> : null}
+          {badge}
           <ModeBadge mode={p.mode} withHint />
         </div>
       </div>
@@ -55,7 +70,9 @@ function ProviderShell({ p, blurb, children, showDefault }: { p: PaymentProvider
   )
 }
 
-function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boolean; label: string }) {
+const PAUSED_BY_SOLA = 'Paused by Sola’s operations team; your setting is kept and applies again when they resume it.'
+
+export function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boolean; label: string }) {
   const toggle = useToggle(p)
   const id = `enable-${p.name}`
   return (
@@ -66,9 +83,9 @@ function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boo
         </label>
         <Readiness p={p} />
       </div>
-      <Tooltip content={canManage ? undefined : NO_PERMISSION}>
-        <span tabIndex={canManage ? undefined : 0} className="inline-flex">
-          <Switch id={id} checked={p.enabled} disabled={!canManage || toggle.isPending} onCheckedChange={(on) => toggle.mutate(on)} />
+      <Tooltip content={!canManage ? NO_PERMISSION : p.killed ? PAUSED_BY_SOLA : undefined}>
+        <span tabIndex={canManage && !p.killed ? undefined : 0} className="inline-flex">
+          <Switch id={id} checked={p.enabled} disabled={!canManage || toggle.isPending || p.killed} onCheckedChange={(on) => toggle.mutate(on)} />
         </span>
       </Tooltip>
     </div>
@@ -364,7 +381,7 @@ export function stripeStatusLine(acc: ProviderAccount): string {
   return 'Stripe is reviewing your account. This usually takes a few minutes.'
 }
 
-function Capabilities({ p }: { p: PaymentProvider }) {
+export function Capabilities({ p }: { p: PaymentProvider }) {
   const c = p.capabilities
   if (!c) return null
   const items = [

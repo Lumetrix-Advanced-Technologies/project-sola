@@ -99,6 +99,10 @@ const (
 	PaymentReasonCredentialsMissing   = "credentials_missing"   // merchant credentials not configured
 	PaymentReasonOnboardingIncomplete = "onboarding_incomplete" // Stripe connected account cannot take charges yet
 	PaymentReasonLiveGated            = "live_mode_gated"       // live keys present but live mode is not enabled
+	// PaymentReasonContingencyOff: a provider of the country pack's dormant contingency (Bangladesh: sslcommerz, the
+	// card contingency of D-585 / D-586) while the operator switch payments.bd_card_contingency is off. Added by
+	// payments 2026-12-03 (additive).
+	PaymentReasonContingencyOff = "contingency_off"
 )
 
 // Payment refund statuses.
@@ -160,7 +164,7 @@ type PaymentEvent struct {
 	AmountCaptured money.Amount   `json:"amount_captured"`
 	AmountRefunded money.Amount   `json:"amount_refunded"`
 	Fee            *money.Amount  `json:"fee,omitempty"`        // provider fee when known
-	ApplicationFee money.Amount   `json:"application_fee"`      // Sola's platform fee (Stripe Connect), usually 0
+	ApplicationFee money.Amount   `json:"application_fee"`      // always 0: Sola takes no cut of buyer payments (D-587)
 	Net            *money.Amount  `json:"net,omitempty"`        // captured − fee when the fee is known
 	Settlement     *Settlement    `json:"settlement,omitempty"` // provider settlement-currency view (FX, D-106)
 	Refund         *PaymentRefund `json:"refund,omitempty"`     // payments.payment.refunded only
@@ -216,7 +220,7 @@ type ProviderEvent struct {
 // PaymentProviderStatus is one provider as a tenant sees it. A provider can take payments only when
 // Available && Enabled && Ready.
 type PaymentProviderStatus struct {
-	Name      string   `json:"name"`      // payment-kind adapter: "bkash", "stripe"
+	Name      string   `json:"name"`      // payment-kind adapter: "bkash", "nagad", "stripe", "sslcommerz"
 	Available bool     `json:"available"` // offered by the tenant's country pack
 	Enabled   bool     `json:"enabled"`   // enabled for the tenant and not killed
 	Ready     bool     `json:"ready"`     // credentials present / connected account can take charges

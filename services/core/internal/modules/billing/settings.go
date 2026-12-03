@@ -70,6 +70,14 @@ type Settings struct {
 	Bkash BkashRules `json:"bkash"`
 	// Nagad holds the Nagad-specific collection rules (nagad.go; patiHash's Nagad merchant account, 2026-12-02).
 	Nagad NagadRules `json:"nagad"`
+	// BDCardContingencyCounselCleared records that counsel cleared the Bangladesh card contingency of Sola's own
+	// subscription (D-586: Bangladesh Bank card limits for a business paying a foreign SaaS, Lumetrix's possible
+	// Bangladeshi tax exposure — legal §8 Q14, decision report P1-16). Without it the contingency is refused in live
+	// mode (contingency.go). Set by an operator with a reason (the settings write is audited). Added 2026-12-03.
+	BDCardContingencyCounselCleared bool `json:"bd_card_contingency_counsel_cleared"`
+	// BDCardContingencyCurrency is the currency Bangladeshi workspaces are charged in on the card rail (USD, the
+	// research's recommendation, kb/architecture/integrations/stripe-bd-cardholders.md §3; or BDT). Added 2026-12-03.
+	BDCardContingencyCurrency string `json:"bd_card_contingency_currency"`
 }
 
 // ReportingSettings configure the revenue report.
@@ -562,6 +570,10 @@ var settingsSchema = map[string]any{
 			}},
 		"bkash": bkashRulesSchema(),
 		"nagad": nagadRulesSchema(),
+		"bd_card_contingency_counsel_cleared": map[string]any{"type": "boolean",
+			"description": "Counsel cleared the Bangladesh card contingency of Sola's subscription (Bangladeshi merchants paying Sola by Visa / Mastercard through Stripe on Lumetrix's account; D-586, legal Q14, decision report P1-16). Required before flag billing.bd_card_contingency can be engaged in live mode. Set it with a reason naming counsel's written advice."},
+		"bd_card_contingency_currency": map[string]any{"type": "string", "enum": []any{"USD", "BDT"},
+			"description": "Currency Bangladeshi workspaces are charged in on the card contingency rail (Stripe, Lumetrix). USD recommended (research §3: Bangladesh Bank card limits are in USD; BDT adds Stripe's conversion)."},
 	},
 }
 
@@ -658,6 +670,9 @@ func settingsDefaults() map[string]any {
 		"reporting":           map[string]any{"currency": "USD"},
 		"bkash":               bkashRulesDefaults(),
 		"nagad":               nagadRulesDefaults(),
+		// the Bangladesh card contingency (contingency.go): dormant, counsel not cleared, USD
+		"bd_card_contingency_counsel_cleared": false,
+		"bd_card_contingency_currency":        "USD",
 	}
 }
 

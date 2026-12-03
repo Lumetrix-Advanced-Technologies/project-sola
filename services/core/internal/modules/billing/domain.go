@@ -112,6 +112,9 @@ const (
 	DunPaymentFailed     = "payment_failed"
 	DunTrialEnding       = "trial_ending"
 	DunTrialEnded        = "trial_ended"
+	// DunActionRequired: a provider-collected renewal waits for the customer to confirm the card payment (3-D Secure;
+	// Stripe invoice.payment_action_required). Added 2026-12-03 (BUG-0567).
+	DunActionRequired = "action_required"
 )
 
 // Notification severities.
@@ -163,9 +166,13 @@ type Subscription struct {
 	GraceUntil             *time.Time `json:"grace_until,omitempty"`
 	SuspendedAt            *time.Time `json:"suspended_at,omitempty"`
 	SuspendedByBilling     bool       `json:"suspended_by_billing"`
-	Version                int        `json:"version"`
-	CreatedAt              time.Time  `json:"created_at"`
-	UpdatedAt              time.Time  `json:"updated_at"`
+	// Contingency is "bd_card" for a Bangladeshi workspace whose subscription moved to the card rail (Stripe Billing on
+	// the team's Stripe account, issuer and holder Lumetrix) through the Bangladesh card contingency (D-586,
+	// contingency.go); "" otherwise. Added 2026-12-03.
+	Contingency string    `json:"contingency,omitempty"`
+	Version     int       `json:"version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // Amount is the price per interval.
@@ -255,13 +262,24 @@ type Invoice struct {
 	// Account is the invoice's settlement account (the provider that collected it, else the one of its latest
 	// attempt, else the rail's default): bkash | nagad | stripe. Response only (= Provider, normalised). Added
 	// 2026-12-02.
-	Account   string    `json:"account"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Account string `json:"account"`
+	// ActionRequired: the provider is waiting for the owner to confirm this invoice's card payment (3-D Secure) on
+	// ActionURL, the provider's hosted invoice page (open invoices only; BUG-0567, added 2026-12-03). Paying the
+	// invoice from the console (POST …/pay) goes there too.
+	ActionRequired   bool       `json:"action_required"`
+	ActionRequiredAt *time.Time `json:"action_required_at,omitempty"`
+	ActionURL        string     `json:"action_url,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // Amount is the invoice total.
 func (i Invoice) Amount() money.Amount { return money.New(i.AmountMinor, i.Currency) }
+
+// needsAction reports whether the provider waits for the owner to confirm the open invoice's payment.
+func (i Invoice) needsAction() bool {
+	return i.Status == InvoiceOpen && i.ActionRequiredAt != nil && i.ActionURL != ""
+}
 
 // Due is what the customer pays through the rail: the total less VAT withheld at source.
 func (i Invoice) Due() money.Amount { return money.New(i.AmountMinor-i.VDSWithheldMinor, i.Currency) }
@@ -445,6 +463,9 @@ type Banner struct {
 	Message   string     `json:"message,omitempty"`
 	InvoiceID *uuid.UUID `json:"invoice_id,omitempty"`
 	PayURL    string     `json:"pay_url,omitempty"`
+	// ActionURL: the open invoice's card payment waits for the owner's confirmation (3-D Secure) on the provider's
+	// hosted page (then PayURL is the same link). Added 2026-12-03 (BUG-0567).
+	ActionURL string     `json:"action_url,omitempty"`
 	DueAt     *time.Time `json:"due_at,omitempty"`
 	SuspendAt *time.Time `json:"suspend_at,omitempty"`
 	TrialEnd  *time.Time `json:"trial_end,omitempty"`
@@ -504,8 +525,28 @@ func bannerFor(sub Subscription, open *Invoice, cfg Settings, now time.Time) Ban
 			b.Message = fmt.Sprintf("Your plan ends on %s.", sub.CurrentPeriodEnd.Format("2 Jan 2006"))
 		}
 	}
+	if open != nil && open.needsAction() && sub.Status != StatusCancelled {
+		// the card works but the issuer wants the owner to confirm the renewal (3-D Secure): say so, and send the
+		// owner to the provider's page instead of "update your card"
+		b.ActionURL, b.PayURL = open.ActionURL, open.ActionURL
+		msg := fmt.Sprintf("Your bank needs you to confirm the card payment for invoice %s (%s). Open the secure Stripe page to confirm it; your card does not need to change.",
+			open.Number, amount())
+		switch b.State {
+		case BannerSuspended:
+			b.Message = msg + " Confirming it reactivates the workspace."
+		case BannerGrace:
+			b.Message = msg
+			if b.SuspendAt != nil {
+				b.Message += fmt.Sprintf(" Otherwise the workspace will be suspended on %s.", b.SuspendAt.Format("2 Jan 2006"))
+			}
+		case BannerPastDue:
+			b.Message = msg
+		default:
+			b.State, b.Severity, b.Message = BannerInvoiceDue, SeverityWarning, msg
+		}
+	}
 	if b.State == BannerNone {
-		b.InvoiceID, b.PayURL, b.DueAt = nil, "", nil
+		b.InvoiceID, b.PayURL, b.ActionURL, b.DueAt = nil, "", "", nil
 	}
 	return b
 }

@@ -51,6 +51,72 @@ function api(opts: { who: { roles: string[]; permissions: string[] }; pack: 'BD'
   ])
 }
 
+const sslcommerz = (over: Partial<PaymentProvider> = {}): PaymentProvider =>
+  ({ name: 'sslcommerz', available: true, enabled: false, ready: true, default: false, mode: 'simulator', methods: ['card'], killed: false, test: true, contingency: true, reason: 'disabled_for_tenant', refund_mode: 'api', ...over }) as unknown as PaymentProvider
+
+describe('Providers: the Bangladesh card contingency (SSLCommerz)', () => {
+  const withStore = (available: boolean) =>
+    settings({
+      credentials: {
+        bkash: { app_key: '', app_secret: '', username: '', password: '', base_url: '', mode: 'test', complete: false },
+        sslcommerz: { store_id: '', store_passwd: '', channels: 'auto', base_url: '', mode: 'test', complete: false, available },
+      },
+    })
+
+  it('stays out of sight while the operators’ switch is off', async () => {
+    const { client } = api({ who: OWNER, pack: 'BD', providers: [bkash, sslcommerz({ available: false, reason: 'contingency_off' as never })], settings: withStore(false) })
+    renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+    expect(await screen.findByRole('heading', { name: 'bKash' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'SSLCommerz' })).toBeNull()
+    expect(screen.getByText(/Card payments are not offered to shoppers in Bangladesh/)).toBeInTheDocument()
+  })
+
+  it('when it is on: says the shop is paid into its own store, connects the store and switches cards on', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = api({
+      who: OWNER,
+      pack: 'BD',
+      providers: [bkash, sslcommerz()],
+      settings: withStore(true),
+      extra: [
+        ({ path, method }) => (path === '/v1/payments/settings' && method === 'PUT' ? { body: withStore(true) } : undefined),
+        ({ path }) => (path === '/v1/payments/providers/sslcommerz/enable' ? { body: { data: [bkash, sslcommerz({ enabled: true, reason: undefined })], simulated: true } } : undefined),
+      ],
+    })
+    renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+    expect(await screen.findByRole('heading', { name: 'SSLCommerz' })).toBeInTheDocument()
+    expect(screen.getByText(/into your own SSLCommerz store/)).toBeInTheDocument()
+    expect(screen.getByText(/never holds the money/)).toBeInTheDocument()
+    expect(screen.queryByText(/Card payments are not offered to shoppers in Bangladesh/)).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Connect your SSLCommerz store' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Your SSLCommerz store' })
+    await user.type(within(dialog).getByLabelText('Store ID'), 'dhaka0001')
+    await user.type(within(dialog).getByLabelText('Store password'), 'sandbox-pass')
+    await user.selectOptions(within(dialog).getByLabelText(/What shoppers see/), 'cards')
+    await user.click(within(dialog).getByRole('button', { name: 'Save store details' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT' && c.path === '/v1/payments/settings')?.body).toEqual({
+        credentials: { sslcommerz: { store_id: 'dhaka0001', store_passwd: 'sandbox-pass', channels: 'cards' } },
+      }),
+    )
+
+    await user.click(screen.getByRole('switch', { name: /Take card payments at checkout/ }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/payments/providers/sslcommerz/enable')).toBe(true))
+  })
+})
+
+describe('Providers: a wallet paused by Sola’s operators (the Bangladesh contingency)', () => {
+  it('says Sola paused it, not the shop, and keeps the shop’s own switch out of reach', async () => {
+    const killed: PaymentProvider = { ...bkash, enabled: false, killed: true, reason: 'provider_killed' as never }
+    const { client } = api({ who: OWNER, pack: 'BD', providers: [killed], settings: settings() })
+    renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+    expect(await screen.findByText(/Paused by the Sola operations team/)).toBeInTheDocument()
+    expect(screen.queryByText(/Switched off: shoppers do not see it/)).toBeNull()
+    expect(screen.getByRole('switch', { name: /Take bKash payments at checkout/ })).toBeDisabled()
+  })
+})
+
 describe('Providers', () => {
   it('Bangladesh: shows cash on delivery and bKash only, with masked credentials and a TEST badge', async () => {
     const { client } = api({ who: OWNER, pack: 'BD', providers: [bkash, stripeOff] })

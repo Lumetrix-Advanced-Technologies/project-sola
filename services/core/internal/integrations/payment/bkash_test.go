@@ -325,12 +325,6 @@ func TestBkashStatesErrorsAndUnsupported(t *testing.T) {
 	if _, err := p.CreatePayment(ctx, usd); !errors.Is(err, ErrCurrencyUnsupported) {
 		t.Fatalf("USD: %v", err)
 	}
-	fee := money.New(1, "BDT")
-	withFee := bkashPayReq(t, "u2")
-	withFee.ApplicationFee = &fee
-	if _, err := p.CreatePayment(ctx, withFee); !errors.Is(err, ErrNotSupported) {
-		t.Fatalf("application fee: %v", err)
-	}
 	manual := bkashPayReq(t, "u3")
 	manual.CaptureMethod = CaptureManual
 	if _, err := p.CreatePayment(ctx, manual); !errors.Is(err, ErrNotSupported) {

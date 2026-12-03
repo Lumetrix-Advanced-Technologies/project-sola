@@ -35,7 +35,8 @@ func errTaxProfile(missing []string, title string) error {
 }
 
 // decision is the tax decision for an invoice of the transition's tenant (profile read in the transaction).
-func (t *txn) decision(rail, currency string) (taxDecision, error) {
+// contingency: the subscription is on the Bangladesh card contingency (Subscription.Contingency, D-586).
+func (t *txn) decision(rail, currency string, contingency bool) (taxDecision, error) {
 	if t.customerErr != nil {
 		return taxDecision{}, t.customerErr
 	}
@@ -47,12 +48,13 @@ func (t *txn) decision(rail, currency string) (taxDecision, error) {
 		return taxDecision{}, err
 	}
 	return decideTax(t.cfg, t.taxReg, taxInput{Rail: rail, CustomerCountry: t.customer.Pack.Country, CustomerName: t.customer.Name,
-		Currency: currency, Profile: prof, On: t.now})
+		Currency: currency, Profile: prof, On: t.now, CardContingency: contingency})
 }
 
-// applyTax taxes an invoice being issued (lines, net, tax, total, VAT withheld at source, snapshot).
-func (t *txn) applyTax(inv *Invoice, strict bool, provider *providerInvoice) error {
-	dec, err := t.decision(inv.Rail, inv.Currency)
+// applyTax taxes an invoice being issued (lines, net, tax, total, VAT withheld at source, snapshot). contingency:
+// the invoice belongs to a subscription on the Bangladesh card contingency.
+func (t *txn) applyTax(inv *Invoice, contingency, strict bool, provider *providerInvoice) error {
+	dec, err := t.decision(inv.Rail, inv.Currency, contingency)
 	if provider != nil {
 		applyProviderTax(inv, dec, err, provider)
 		return nil
@@ -119,8 +121,9 @@ func applyProviderTax(inv *Invoice, dec taxDecision, derr error, p *providerInvo
 
 // --- decisions outside a transition (checkout on the Stripe rail, the plan list) ---------------------------------
 
-// checkoutDecision decides the tax of a tenant's next invoice without issuing one.
-func (s *service) checkoutDecision(ctx context.Context, cfg Settings, tenantID uuid.UUID, rail, currency string) (taxDecision, error) {
+// checkoutDecision decides the tax of a tenant's next invoice without issuing one. contingency: a checkout (or a
+// subscription) on the Bangladesh card contingency (D-586).
+func (s *service) checkoutDecision(ctx context.Context, cfg Settings, tenantID uuid.UUID, rail, currency string, contingency bool) (taxDecision, error) {
 	prof, err := s.profile(ctx, tenantID)
 	if err != nil {
 		return taxDecision{}, err
@@ -139,7 +142,7 @@ func (s *service) checkoutDecision(ctx context.Context, cfg Settings, tenantID u
 		return taxDecision{}, err
 	}
 	return decideTax(cfg, reg, taxInput{Rail: rail, CustomerCountry: prof.Pack.Country, CustomerName: prof.Name, Currency: currency,
-		Profile: p, On: s.now()})
+		Profile: p, On: s.now(), CardContingency: contingency})
 }
 
 // strictCheckout applies a plan purchase's refusals to a decision for a price (hold for review, missing buyer details).

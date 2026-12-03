@@ -70,11 +70,15 @@ func consoleURL(cfg Settings, params map[string]string) string {
 
 // decorate fills the computed fields of invoices for API responses: the pay link, one pay link per provider of a
 // wallet rail (?provider=bkash|nagad: the payer's choice; the plain link uses the invoice's last provider, else
-// the rail's default) and the settlement account.
+// the rail's default), the settlement account and whether the provider waits for the owner's confirmation.
 func (s *service) decorate(cfg Settings, invs ...Invoice) []Invoice {
 	for i := range invs {
 		invs[i].PayURL = s.payURL(cfg, invs[i])
 		invs[i].Account = accountOf(invs[i])
+		invs[i].ActionRequired = invs[i].needsAction()
+		if !invs[i].ActionRequired { // the confirmation link is only shown while the provider waits for it
+			invs[i].ActionRequiredAt, invs[i].ActionURL = nil, ""
+		}
 		invs[i].PayURLs = nil
 		if invs[i].PayURL != "" && isWalletRail(invs[i].Rail) {
 			invs[i].PayURLs = map[string]string{}
@@ -105,7 +109,7 @@ func (t *txn) issue(sub Subscription, kind string, p Plan, price PlanPrice, star
 		PlanCode: p.Code, PeriodStart: start, PeriodEnd: end, AmountMinor: price.AmountMinor, Currency: sub.Currency,
 		Lines:  []InvoiceLine{{Description: desc, Quantity: 1, UnitAmountMinor: price.AmountMinor, AmountMinor: price.AmountMinor}},
 		Status: InvoiceOpen, IssuedAt: t.now, DueAt: dueAt, LegalIssuer: is, Provider: sub.Rail, CreatedAt: t.now, UpdatedAt: t.now}
-	if err := t.applyTax(&inv, kind == KindSubscribe, provider); err != nil {
+	if err := t.applyTax(&inv, sub.Contingency != "", kind == KindSubscribe, provider); err != nil {
 		return Invoice{}, err
 	}
 	number, err := t.s.st.nextNumber(t.ctx, t.tx, t.cfg.prefix(sub.Rail), is.numberYear(t.now))
@@ -161,6 +165,11 @@ func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID,
 	case InvoiceOpen:
 	default:
 		return PayResult{}, apperr.Conflict("invoice_not_open", "invoice "+inv.Number+" is "+inv.Status)
+	}
+	if inv.Kind == KindProvider && inv.needsAction() {
+		// the provider waits for the owner to confirm this renewal (3-D Secure): its hosted invoice page is where that
+		// happens (BUG-0567), not the card portal
+		return PayResult{Invoice: s.decorate(cfg, inv)[0], NextAction: NextAction{Type: NextRedirect, URL: inv.ActionURL}}, nil
 	}
 	name := accountOf(inv)
 	if inv.Kind != KindProvider {

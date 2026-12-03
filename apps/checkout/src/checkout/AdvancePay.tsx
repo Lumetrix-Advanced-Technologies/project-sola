@@ -1,14 +1,14 @@
 import { useState } from 'react'
-import { ExternalLink, FlaskConical, TriangleAlert } from 'lucide-react'
+import { ExternalLink, FlaskConical, LockKeyhole, TriangleAlert } from 'lucide-react'
 import { Button, cn } from '@sola/ui'
 import { ProblemError } from '@sola/sdk'
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { shield, shieldKeys, type WalletProvider } from '@sola/sdk/modules/shield'
+import { shield, shieldKeys, type AdvanceProvider, type WalletProvider } from '@sola/sdk/modules/shield'
 import { Amount } from '../components/Amount'
 import { fmtFor, type Lang } from '../lib/lang'
 import { navigate } from '../lib/navigate'
 import { appPathOf } from '../lib/route'
-import { advanceChoices, disclosureLines, isSimulatorUrl, lastTryFailed, payStartUrl } from './advance'
+import { advanceChoices, disclosureLines, isSimulatorUrl, lastTryFailed, payStartUrl, type AdvanceChoice } from './advance'
 import { useStatusCopy } from './statusCopy'
 
 /**
@@ -16,7 +16,8 @@ import { useStatusCopy } from './statusCopy'
  * collects the advance through sola payments: the shopper chooses bKash or Nagad, shield opens (or resumes) a
  * payments attempt and answers with its `next_action` (the wallet's page, or the simulator's TEST page), and the
  * shopper comes back here with `?payment=…`. Bangladesh's statements are shown before the buttons, Bangla first.
- * checkout never touches the money itself.
+ * While the Bangladesh card contingency is on, a card button (the shop's own SSLCommerz store) sits under the wallets,
+ * with the line that says the shop is paid directly. checkout never touches the money itself.
  */
 export function AdvancePay({
   token,
@@ -44,7 +45,7 @@ export function AdvancePay({
   const choices = advanceChoices(view.data, fallbackProviders)
   const closed = view.data && (view.data.status === 'expired' || view.data.status === 'closed')
   const pay = useSolaMutation(
-    async (c, provider: WalletProvider) => {
+    async (c, provider: AdvanceProvider) => {
       const back = new URL(window.location.href)
       back.searchParams.delete('payment')
       try {
@@ -75,6 +76,8 @@ export function AdvancePay({
   const resuming = choices.find((c) => c.resumeUrl)
   const lines = disclosureLines(view.data?.disclosures, lang)
   const walletName = (p: string) => t.wallet[p] ?? p
+  // the card contingency's button names the card, not the gateway; the wallets keep "Pay with bKash"
+  const label = (c: AdvanceChoice) => (c.card ? (c.resumeUrl ? t.advCardContinue : t.advCard) : c.resumeUrl ? t.advContinue(walletName(c.provider)) : t.payWith(walletName(c.provider)))
   return (
     <div className={className}>
       {lines.length ? (
@@ -99,34 +102,48 @@ export function AdvancePay({
       ) : null}
 
       {choices.length > 1 ? <p className="mb-2.5 text-sm font-medium text-fg">{t.advChoose}</p> : null}
-      {resuming ? <p className="mb-2.5 text-sm text-fg-muted">{t.advStarted(walletName(resuming.provider))}</p> : null}
+      {resuming ? <p className="mb-2.5 text-sm text-fg-muted">{resuming.card ? t.advCardStarted : t.advStarted(walletName(resuming.provider))}</p> : null}
       {lastTryFailed(view.data) && !resuming ? (
         <p role="status" className="mb-2.5 text-sm text-fg">
           {t.advLastFailed}
         </p>
       ) : null}
       <div className="flex flex-col gap-2.5">
-        {choices.map((c) => (
-          <Button
-            key={c.provider}
-            variant={c.primary ? 'primary' : 'secondary'}
-            size="xl"
-            fullWidth
-            loading={pay.isPending && pay.variables === c.provider}
-            disabled={pay.isPending}
-            onClick={() => {
-              setFailed(false)
-              if (c.resumeUrl) window.location.assign(c.resumeUrl)
-              else pay.mutate(c.provider)
-            }}
-          >
-            {c.resumeUrl ? t.advContinue(walletName(c.provider)) : t.payWith(walletName(c.provider))}
-            <span className="font-normal opacity-80">
-              {' '}
-              <Amount minor={amountMinorShown} currency={cur} lang={lang} />
-            </span>
-          </Button>
-        ))}
+        {choices.map((c) => {
+          const button = (
+            <Button
+              key={c.provider}
+              variant={c.primary ? 'primary' : 'secondary'}
+              size="xl"
+              fullWidth
+              loading={pay.isPending && pay.variables === c.provider}
+              disabled={pay.isPending}
+              aria-describedby={c.card ? 'adv-card-note' : undefined}
+              onClick={() => {
+                setFailed(false)
+                if (c.resumeUrl) window.location.assign(c.resumeUrl)
+                else pay.mutate(c.provider)
+              }}
+            >
+              {label(c)}
+              <span className="font-normal opacity-80">
+                {' '}
+                <Amount minor={amountMinorShown} currency={cur} lang={lang} />
+              </span>
+            </Button>
+          )
+          if (!c.card) return button
+          // who is paid, said where the card is chosen: the shop, directly, on SSLCommerz's page (D-587)
+          return (
+            <div key={c.provider}>
+              {button}
+              <p id="adv-card-note" className="mt-2 px-3 text-center text-xs text-fg-muted" lang={lang === 'bn' && c.note_bn ? 'bn' : undefined}>
+                <LockKeyhole className="mr-1 inline size-3.5 align-[-2px]" aria-hidden="true" />
+                {f.pick(c.note, c.note_bn) || t.advCardNote}
+              </p>
+            </div>
+          )
+        })}
       </div>
       <span className="sr-only" aria-live="polite">
         {pay.isPending ? `${t.payStarting} (${amount})` : ''}

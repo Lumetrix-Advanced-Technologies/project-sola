@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import {
   ArrowLeftRight,
   CircleCheck,
@@ -24,6 +24,7 @@ import { useSolaClient, useSolaQuery } from "@sola/sdk/react";
 import {
   Badge,
   Button,
+  buttonClass,
   Card,
   CardBody,
   DateTime,
@@ -243,6 +244,12 @@ export function RevenuePage() {
             >
               Export CSV
             </Button>
+            <Link
+              to="/payments/contingency"
+              className={buttonClass({ variant: "ghost", size: "md" })}
+            >
+              Bangladesh contingency
+            </Link>
           </div>
         }
       >

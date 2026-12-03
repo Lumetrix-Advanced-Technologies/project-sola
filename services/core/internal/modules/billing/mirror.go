@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
 	"github.com/patihash/sola/core/internal/platform/ids"
 )
 
@@ -40,7 +41,10 @@ func (s *service) mirror(ctx context.Context, cfg Settings, tenantID uuid.UUID, 
 		if err != nil {
 			return err
 		}
-		if !prev.providerManaged() || prev.ProviderCustomerID == "" || ps.CustomerID != prev.ProviderCustomerID {
+		// a Bangladeshi workspace's contingency checkout (contingency.go): its verified subscription moves the workspace
+		// from its own rail to the card rail
+		switching := cardSwitchPending(prev, ps)
+		if !switching && (!prev.providerManaged() || prev.ProviderCustomerID == "" || ps.CustomerID != prev.ProviderCustomerID) {
 			outcome = resultIgnored
 			s.d.Log.Warn("billing: provider subscription of another customer ignored", "tenant_id", tenantID, "subscription", ps.ID)
 			return nil
@@ -51,12 +55,21 @@ func (s *service) mirror(ctx context.Context, cfg Settings, tenantID uuid.UUID, 
 			if !live || !adoptable(prev, ps) {
 				// an old, abandoned or replaced subscription of this customer: never flip back to it
 				outcome = resultIgnored
+				if switching && !live {
+					outcome = resultPending // incomplete: the checkout is not paid yet
+				}
 				return nil
 			}
-			if old := prev.ProviderSubscriptionID; old != "" && prev.Status != StatusCancelled {
+			if old := prev.ProviderSubscriptionID; old != "" && prev.Status != StatusCancelled && !switching {
 				t.later(func(ctx context.Context) { s.cancelReplaced(ctx, cfg, tenantID, prev.Rail, old) })
 			}
 			next.ProviderSubscriptionID = ps.ID
+			if switching {
+				if err := t.adoptCard(prev, &next); err != nil {
+					return err
+				}
+				reason = "card_contingency"
+			}
 		}
 		if code := planOf(ps); code != "" {
 			if _, ok := cfg.plan(code); ok {
@@ -88,6 +101,9 @@ func (s *service) mirror(ctx context.Context, cfg Settings, tenantID uuid.UUID, 
 			free, _ := cfg.plan(cfg.FreePlan)
 			if ps.ID != prev.ProviderSubscriptionID || prev.Status == StatusCancelled {
 				return nil
+			}
+			if prev.Contingency != "" { // the card subscription ended: back to the workspace's own rail
+				return t.returnFromCard(prev, free)
 			}
 			_, err := t.downgrade(prev, free, StatusCancelled, "cancelled")
 			return err
@@ -166,34 +182,12 @@ func (s *service) mirrorInvoice(ctx context.Context, cfg Settings, tenantID uuid
 		if err != nil {
 			return err
 		}
-		if !prev.providerManaged() || prev.ProviderCustomerID == "" || (ev.CustomerID != "" && ev.CustomerID != prev.ProviderCustomerID) {
+		if !ownsProviderInvoice(prev, ev) {
 			outcome = resultIgnored
 			return nil
 		}
-		inv, err := s.st.invoiceByProviderID(t.ctx, t.tx, tenantID, provider, ev.InvoiceID)
-		switch {
-		case err == nil:
-		case isNotFound(err):
-			start, end := prev.CurrentPeriodStart, prev.CurrentPeriodEnd
-			if ev.PeriodEnd != nil {
-				end = *ev.PeriodEnd
-				start = end.AddDate(0, -1, 0)
-				if prev.Interval == IntervalYear {
-					start = end.AddDate(-1, 0, 0)
-				}
-			}
-			p, ok := cfg.plan(orStr(planOf(payment.Subscription{Metadata: ev.Metadata}), prev.PlanCode))
-			if !ok {
-				p, _ = cfg.plan(prev.PlanCode)
-			}
-			billed := prev
-			billed.Currency = strings.ToUpper(ev.Amount.Currency)
-			inv, err = t.issue(billed, KindProvider, p, PlanPrice{AmountMinor: ev.Amount.Minor, Interval: prev.Interval},
-				start, end, t.now, &providerInvoice{ID: ev.InvoiceID, Tax: ev.InvoiceTax})
-			if err != nil {
-				return err
-			}
-		default:
+		inv, err := s.mirroredInvoice(t, cfg, prev, provider, ev)
+		if err != nil {
 			return err
 		}
 		id := inv.ID
@@ -260,11 +254,46 @@ func (s *service) mirrorInvoice(ctx context.Context, cfg Settings, tenantID uuid
 				return err
 			}
 		}
-		return t.notify("payment_failed", SeverityWarning, "Card payment failed",
-			fmt.Sprintf("We could not charge your card for invoice %s (%s). Update your card in the billing portal.",
-				inv.Number, inv.Amount().Format()), &id, "payment_failed:"+ev.InvoiceID+":"+ev.ID)
+		title, body := "Card payment failed", fmt.Sprintf("We could not charge your card for invoice %s (%s). Update your card in the billing portal.",
+			inv.Number, inv.Amount().Format())
+		if inv.needsAction() || ev.FailureCode == failureAuthRequired {
+			// Stripe sends payment_failed with payment_action_required: the card works, the bank wants a confirmation
+			title, body = "Confirm your card payment", confirmText(inv, inv.ActionURL)
+		}
+		return t.notify("payment_failed", SeverityWarning, title, body, &id, "payment_failed:"+ev.InvoiceID+":"+ev.ID)
 	})
 	return outcome, err
+}
+
+// ownsProviderInvoice reports whether a provider invoice event belongs to the tenant's provider-managed subscription
+// (same customer).
+func ownsProviderInvoice(prev Subscription, ev payment.Event) bool {
+	return prev.providerManaged() && prev.ProviderCustomerID != "" && (ev.CustomerID == "" || ev.CustomerID == prev.ProviderCustomerID)
+}
+
+// mirroredInvoice returns the Sola invoice mirroring a provider invoice, issuing it (kind provider, on the rail's
+// sequence, with the tax the provider reported) the first time the provider names it.
+func (s *service) mirroredInvoice(t *txn, cfg Settings, prev Subscription, provider string, ev payment.Event) (Invoice, error) {
+	inv, err := s.st.invoiceByProviderID(t.ctx, t.tx, t.tid, provider, ev.InvoiceID)
+	if err == nil || !isNotFound(err) {
+		return inv, err
+	}
+	start, end := prev.CurrentPeriodStart, prev.CurrentPeriodEnd
+	if ev.PeriodEnd != nil {
+		end = *ev.PeriodEnd
+		start = end.AddDate(0, -1, 0)
+		if prev.Interval == IntervalYear {
+			start = end.AddDate(-1, 0, 0)
+		}
+	}
+	p, ok := cfg.plan(orStr(planOf(payment.Subscription{Metadata: ev.Metadata}), prev.PlanCode))
+	if !ok {
+		p, _ = cfg.plan(prev.PlanCode)
+	}
+	billed := prev
+	billed.Currency = strings.ToUpper(ev.Amount.Currency)
+	return t.issue(billed, KindProvider, p, PlanPrice{AmountMinor: ev.Amount.Minor, Interval: prev.Interval},
+		start, end, t.now, &providerInvoice{ID: ev.InvoiceID, Tax: ev.InvoiceTax})
 }
 
 // sync pulls the tenant's provider subscription and mirrors it (ops action billing.sync_from_stripe; also
@@ -304,7 +333,13 @@ func (s *service) verifyCheckout(ctx context.Context, cfg Settings, tenantID uui
 	if err != nil {
 		return "", err
 	}
-	p, err := s.provider(ctx, cfg, sub.Rail)
+	// subscription checkouts exist only on the card rail: a workspace on its own (wallet) rail can have one pending
+	// only through the Bangladesh card contingency (contingency.go)
+	rail := sub.Rail
+	if !sub.providerManaged() {
+		rail = countrypack.RailStripe
+	}
+	p, err := s.provider(ctx, cfg, rail)
 	if err != nil {
 		return "", err
 	}

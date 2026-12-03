@@ -23,6 +23,7 @@ const VariantPick = lazy(() => import('./LineExtras').then((m) => ({ default: m.
 import {
   FIELD_ORDER,
   canEditLines,
+  choiceLine,
   clampQty,
   effectiveDistrict,
   groupCode,
@@ -647,7 +648,7 @@ function PayChoice({ option, lang, t, checked, onChange }: { option: PaymentOpti
           ) : null}
         </>
       }
-      text={option.kind === 'cod' ? t.codText : option.kind === 'online' ? (t.onlineText[option.channel ?? ''] ?? t.onlineText.other) : t.advanceText}
+      text={choiceLine(option, lang, { cod: t.codText, advance: t.advanceText, online: t.onlineText })}
     />
   )
 }

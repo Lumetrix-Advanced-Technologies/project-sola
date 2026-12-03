@@ -644,6 +644,28 @@ export interface AdvanceView {
   country?: string
   /** Bangladesh: show before the pay buttons, Bangla first. Empty elsewhere. */
   disclosures?: AdvanceDisclosure[]
+  /**
+   * The pay buttons: `providers` with their labels and refund mode, default first. While the operator's Bangladesh
+   * card contingency is on (and the shop has connected its own SSLCommerz store) `providers` / `provider_options`
+   * also carry `sslcommerz` — label "Card (Visa / Mastercard)" with a `note` saying the shop is paid directly. From
+   * 2026-12-02 (`note` from 2026-12-03).
+   */
+  provider_options?: AdvanceProviderOption[]
+}
+
+/** The provider of an advance payment: a wallet, or the card contingency's SSLCommerz store (from 2026-12-03). */
+export type AdvanceProvider = WalletProvider | 'sslcommerz'
+
+/** One pay button of the advance page. */
+export interface AdvanceProviderOption {
+  name: AdvanceProvider | string
+  label: string
+  label_bn: string
+  /** `api` (Sola sends the refund) or `manual` (Nagad: the shop refunds in its Nagad merchant panel). */
+  refund_mode?: 'api' | 'manual'
+  /** Who the shopper pays, when the provider's page carries a gateway's brand (SSLCommerz). From 2026-12-03. */
+  note?: string
+  note_bn?: string
 }
 
 export interface PayStart {
@@ -753,7 +775,7 @@ export const shield = {
   // public payment page (no credentials)
   getAdvance: (c: SolaClient, token: string, opts?: PublicOpts) => c.get<AdvanceView>(`${PUB}/advance/${enc(token)}`, { ...opts, auth: false }),
   /** Opens (or resumes) the payment; `provider` defaults to the workspace's default (Bangladesh: bkash). */
-  payAdvance: (c: SolaClient, token: string, input: { provider?: WalletProvider; return_url?: string }, opts?: PublicOpts) =>
+  payAdvance: (c: SolaClient, token: string, input: { provider?: AdvanceProvider; return_url?: string }, opts?: PublicOpts) =>
     c.post<PayStart>(`${PUB}/advance/${enc(token)}/pay`, input, { idempotencyKey: true, ...opts, auth: false }),
 }
 

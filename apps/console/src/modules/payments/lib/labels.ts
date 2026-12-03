@@ -14,7 +14,7 @@ import type { Tone } from '@sola/ui'
 import type {
   DisputeStatus,
   PaymentMode,
-  AnyPaymentProvider,
+  AnyProviderName,
   PaymentPurpose,
   PaymentStatus,
   ProviderAccountStatus,
@@ -68,15 +68,16 @@ export const ACCOUNT_STATUS: Record<ProviderAccountStatus, StatusLook> = {
 }
 
 /** Provider names as merchants know them. Never "Sola Pay" (brand §2.4). */
-export const PROVIDER_LABEL: Record<AnyPaymentProvider, string> = {
+export const PROVIDER_LABEL: Record<AnyProviderName, string> = {
   bkash: 'bKash',
   nagad: 'Nagad',
   stripe: 'Stripe',
+  sslcommerz: 'SSLCommerz',
 }
 
 export function providerLabel(p: string | undefined | null): string {
   if (!p) return 'Unknown'
-  return PROVIDER_LABEL[p as AnyPaymentProvider] ?? humanize(p)
+  return PROVIDER_LABEL[p as AnyProviderName] ?? humanize(p)
 }
 
 export const PURPOSE_LABEL: Record<PaymentPurpose, string> = {
@@ -100,9 +101,14 @@ export const REASON_TEXT: Record<ProviderReason, string> = {
   disconnected: 'Disconnected. Connect again to take payments.',
 }
 
+/** Reasons typed apart from `ProviderReason` (the dormant Bangladesh card contingency, from 2026-12-03). */
+const EXTRA_REASON_TEXT: Record<string, string> = {
+  contingency_off: 'Not offered right now. Sola opens card payments for Bangladeshi shops only when needed.',
+}
+
 export function reasonText(r: string | undefined): string | undefined {
   if (!r) return undefined
-  return REASON_TEXT[r as ProviderReason] ?? humanize(r)
+  return REASON_TEXT[r as ProviderReason] ?? EXTRA_REASON_TEXT[r] ?? humanize(r)
 }
 
 export interface ModeLook {

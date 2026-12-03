@@ -17,6 +17,13 @@
 > **country-locked, operator-editable configuration with its source and a `verified_by_advisor: false` flag** until counsel
 > confirms it. Where we are unsure we say so (confidence codes in §0).
 
+> [!NOTE]
+> **Update 2026-12-03: the Bangladesh card contingency is built, dormant (founders' decisions D-585, D-586, D-587).** bKash and Nagad stay the Bangladesh rails; if either rejects Sola, operators switch it off and two **switched-off-by-default** card paths can be turned on:
+> **(Flow B)** shoppers pay Bangladeshi merchants by Visa / Mastercard through **SSLCommerz on the merchant's own store**, and **(Flow A)** a Bangladeshi merchant pays its Sola subscription by Visa / Mastercard through **Stripe Billing on Lumetrix's account**.
+> This **supersedes the constraint in §4.8 and row R22 below** ("the Stripe rail is never offered to a Bangladeshi workspace", D-508) **only while the Flow A switch is on**; with it off, nothing in this document's constraints has changed. Sola's role is unchanged and binding (D-587): a dashboard for business owners that never takes, holds, routes or forwards a buyer's payment and takes no cut.
+> **No finding here has been reviewed by counsel, and the contingency is not cleared for live money.** The code refuses to switch the Flow A path on in live mode until counsel's written clearance is recorded, and every live use also waits on the questions the contingency depends on: Q14 (Lumetrix's possible Bangladeshi obligation; decision report P1-16), §4.8 (Bangladesh Bank limits on a business paying a foreign SaaS by card and the VAT the buyer's bank may deduct), ADR-0022 gate G3 (the GST treatment of Lumetrix's invoices to Bangladeshi businesses), Q1, Q3, Q5 and Q16 (licensing, escrow and "marketplace" now that a card gateway is in the flow; P1-12, P1-19) and the new **Q19 to Q22 in §8 H**.
+> What was built: [ADR-0021 v0.4 note](../adr/0021-payment-providers.md), [`integrations/sslcommerz.md`](../architecture/integrations/sslcommerz.md), [`integrations/stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md), [runbook §3.2, §3.3 and §10.5](../runbooks/payments.md).
+
 Contents: 0 How to read this · 1 Executive summary · 2 Sola's position · 3 bKash for merchants · 4 Laws and regulations ·
 5 What shield's advance fee must respect · 6 Implications table · 7 Bangladesh tax configuration seed · 8 Questions for
 counsel · 9 What changed recently (2024–2026) · 10 Limits of this research · 11 Counsel status · 12 Sources
@@ -372,7 +379,7 @@ MFS services; §8 Q10).
 * Conversely, Lumetrix (Australia) billing Bangladeshi merchants directly could create Bangladeshi tax exposure for
   Lumetrix (digital PE at 100,000 subscribers; DBID registration for foreign sellers under the draft 2026 policy) [S10, S15].
 * **Constraint (already ADR-0021):** a `BD` workspace is always billed on the bKash rail in BDT by patiHash; the Stripe rail
-  is never offered to a `BD` workspace. Any transfer of value between patiHash and Lumetrix is out of product scope and a
+  is never offered to a `BD` workspace. *(2026-12-03: unchanged **while `billing.bd_card_contingency` is off**, its default. When an operator turns it on, a Bangladeshi workspace may move its whole subscription to the Lumetrix / Stripe card rail in USD; live use waits on Q14, this section's limits and Q19. See the note at the top.)* Any transfer of value between patiHash and Lumetrix is out of product scope and a
   counsel/finance item (§8 Q13).
 
 ### 4.9 Data protection and cyber security
@@ -468,7 +475,7 @@ until answered) · **E** engineering gap.
 | R19 | PSS Act s.4(2) licensing; 22 unlicensed platforms named [S7] | Invariants: no pooled collection, no payouts to merchants, no stored value, no netting Sola fees from shopper money; architecture review before any change | V, N | payments, billing | S | Q1–Q3 |
 | R20 | bKash API is now v2 with Auth & Capture, Direct Charge, webhook IPN [P3, P5–P7] | Migrate adapter to v2; set `auth_capture = true`; verify webhook signatures if bKash documents a scheme, else keep pull-to-verify (D-057) | E | integrations/payment (bkash), payments, shield | P | Q6 |
 | R21 | Merchant credentials used by Sola on the merchant's behalf | Confirm bKash permits it (partner/aggregator agreement?); merchant terms authorise Sola as technology provider | N, R | payments, shield | — | Q4 |
-| R22 | FE limits, imported-services VAT, digital PE for foreign platforms [W1, S10] | BD workspaces always billed in BDT by patiHash on bKash; Stripe rail never offered to BD (already in country pack); block sign-ups that would put a BD-registered business on the Lumetrix rail | V | countrypack, billing | S/W | Q14 |
+| R22 | FE limits, imported-services VAT, digital PE for foreign platforms [W1, S10] | BD workspaces always billed in BDT by patiHash on bKash; Stripe rail never offered to BD (already in country pack); block sign-ups that would put a BD-registered business on the Lumetrix rail. **Since 2026-12-03 the one exception is the dormant card contingency** (`billing.bd_card_contingency`, default off; `BillingProvidersGated = [stripe]` for `BD`; live use refused until counsel's clearance is recorded): the subscription moves to the Lumetrix rail only under that switch | V | countrypack, billing, ops | S/W | Q14, Q19, Q20 |
 | R23 | ITES income-tax exemption needs income received through **bank transfer** [S9, S11] | Finance runbook: sweep bKash collections to patiHash's bank account promptly; consider offering bank transfer for BD subscriptions | R, N | billing (ops) | S | Q12 |
 | R24 | PDPO 2025/2026: consent, possible in-country copy for restricted data | Wallet numbers, `payerReference`, `agreementId` treated as personal data: pseudonymised (ADR-0010) or encrypted, minimal retention beyond the 12-year financial record | V, N | payments, shield, billing | S | Q15 |
 | R25 | Digital Commerce Guidelines advance-payment rules | Shield rules **A1–A19** (§5) | D, V, U | shield, payments, checkout, sales, books | P | Q5, Q8 |
@@ -624,6 +631,20 @@ Precise enough to hand over as written. Each names what we will do until it is a
 * **Q17.** Confirm the retention periods for patiHash and for merchants (12 years ITA s.72Ka vs 6 years DCOG vs 5 years VAT)
   and how to reconcile them with PDPO data minimisation.
 * **Q18.** Must patiHash itself hold a DBID (and display it), and must merchants display theirs on Sola-hosted pages?
+
+**H. The Bangladesh card contingency (added 2026-12-03; built dormant, D-585 / D-586)**
+
+Precise enough to hand over. They add to Q1, Q3, Q5, Q13, Q14 and Q16; they do not replace them. Each names what the product does until it is answered.
+
+* **Q19.** (Flow A, card) May a Bangladeshi **business** pay a foreign company (Lumetrix, Australia) for a SaaS subscription by an **international Visa or Mastercard**? Which Bangladesh Bank limit, quota (for example the BASIS or e-CAB business quotas reported in §4.8) or authorisation applies per transaction and per year, does the card-issuing bank deduct the 15 % VAT on imported services or any income-tax withholding at source, and what must the customer or Lumetrix record?
+  *Until answered:* the card path is off by default and, in live mode, cannot be switched on without the recorded clearance setting; the notice tells the owner the card must be enabled for international online payments and that the bank's own charges and limits apply; **no limit or tax is encoded**.
+* **Q20.** (Flow A, tax) For Lumetrix's invoice to a Bangladeshi business on the card rail: is Australian GST-free export treatment correct, which evidence must Lumetrix keep (the product requires a declared business, its BIN and no Australian establishment, or an operator review; otherwise the purchase is **held**, never taxed with GST10), and does the Bangladeshi recipient's reverse-charge or withholding obligation require anything on Lumetrix's invoice? Does Lumetrix register or report anything in Bangladesh (Q14)?
+  *Until answered:* strict export evidence or a held purchase; every contingency invoice's tax snapshot carries the warning that the treatment awaits counsel and an adviser (ADR-0022 G3).
+* **Q21.** (Flow B, card gateway) Do the answers to Q1, Q3, Q5 and Q16 change when the provider is a **licensed card and wallet gateway** (SSLCommerz, reported as a payment service operator, not verified here) used by the merchant under its **own** Merchant Enrollment Form, with Sola storing the merchant's store credentials, creating sessions, validating and refunding on the merchant's instruction and never receiving funds?
+  Does the escrow regime of PSD Circular 10 apply to card payments for social-commerce merchants through such a gateway, and who bears the reported 3-day refund rule? Is the merchant's chargeback liability under the MEF consistent with Sola never being the merchant of record (ADR-0021 counsel item 6)?
+  *Until answered:* invariants R19; Sola never holds or routes buyer money and takes no fee; shopper pages say "You pay the shop directly on SSLCommerz's secure page"; the merchant, not Sola, contracts with SSLCommerz.
+* **Q22.** (Flow B, wallets through the gateway) SSLCommerz also carries bKash and Nagad as channels. If bKash or Nagad **reject Sola's direct integration**, may a merchant still accept those wallets through its own SSLCommerz store on Sola-hosted pages (the `channels: auto` default shows wallets once Sola's direct bKash and Nagad are both off), or would that contradict bKash's or Nagad's position or the merchant's agreements with them? (Ask bKash, Nagad and SSLCommerz.)
+  *Until answered:* the merchant chooses `cards` only, `all` or `auto` for its store; the contingency is off by default and switched on only after a rejection.
 
 ## 9. What changed recently (2024–2026)
 

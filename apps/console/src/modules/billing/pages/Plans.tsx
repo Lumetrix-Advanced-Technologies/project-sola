@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, Check, ExternalLink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { newIdempotencyKey } from '@sola/sdk'
@@ -12,6 +12,8 @@ import { intervalText, limitRows } from '../lib/labels'
 import { planEffect, resultMessage, type PlanEffect } from '../lib/plan'
 import { goTo, usePlans, useSubscription } from '../lib/queries'
 import { payChoice } from '../lib/pay'
+import { cardOffered, cardPriceText, planCardPrice } from '../lib/card'
+import { CardCheckoutBody, useCardCheckout } from '../components/CardContingency'
 import { ModeBadge } from '../../payments/components/bits'
 import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
@@ -26,6 +28,10 @@ export function Component() {
   const plans = usePlans(allowed)
   const [picked, setPicked] = useState<Plan | null>(null)
   const fmt = (iso: string) => formatWhen(iso, 'date', ws.timeZone)
+  // Bangladesh card contingency: `?pay=card` (from Plan & billing) preselects the card in the dialog
+  const [search] = useSearchParams()
+  const card = cardOffered(sub.data)
+  const preferCard = card && search.get('pay') === 'card'
 
   const crumbs = (
     <Link to="/billing" className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
@@ -43,7 +49,9 @@ export function Component() {
       title="Choose a plan"
       description={
         sub.data
-          ? `Prices in ${currency}, ${sub.data.rail === 'bkash' ? 'paid by bKash or Nagad each month' : 'paid by card through Stripe'}. You can change or cancel at any time.`
+          ? `Prices in ${currency}, ${sub.data.rail === 'bkash' ? 'paid by bKash or Nagad each month' : 'paid by card through Stripe'}.${
+              card && sub.data.card_contingency ? ` You can also pay by card in ${sub.data.card_contingency.currency}, billed by ${sub.data.card_contingency.issuer}.` : ''
+            } You can change or cancel at any time.`
           : 'Every plan includes books, stock, CRM, sales and online payments.'
       }
       meta={sub.data ? <ModeBadge mode={sub.data.provider_mode} withHint /> : null}
@@ -53,6 +61,7 @@ export function Component() {
       {sub.data && (sub.data.status === 'past_due' || sub.data.status === 'grace' || sub.data.status === 'suspended') ? (
         <p className="rounded-lg border border-degraded/30 bg-degraded/6 px-4 py-3 text-sm text-fg">
           Pay the open invoice on <Link to="/billing" className="underline underline-offset-4">Plan &amp; billing</Link> first; then you can change the plan.
+          {card ? ' Or pay a plan by card now: the card subscription replaces the open invoice.' : ''}
         </p>
       ) : null}
       {!owner && allowed && !ws.loading ? <p className="text-sm text-fg-muted">{OWNER_ONLY}</p> : null}
@@ -66,20 +75,34 @@ export function Component() {
       ) : plans.data && sub.data ? (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {plans.data.map((p) => (
-            <PlanTile key={p.code} plan={p} sub={sub.data!} owner={owner} fmt={fmt} onChoose={() => setPicked(p)} />
+            <PlanTile key={p.code} plan={p} sub={sub.data!} owner={owner} fmt={fmt} card={card} onChoose={() => setPicked(p)} />
           ))}
         </ul>
       ) : null}
 
       {anyPlaceholder ? <p className="text-xs text-fg-subtle">Prices marked &ldquo;not final&rdquo; may change before launch in your country; you are told before any change applies.</p> : null}
 
-      {picked && sub.data ? <ChooseDialog plan={picked} sub={sub.data} effect={planEffect(sub.data, picked, fmt)} onClose={() => setPicked(null)} fmt={fmt} plans={plans.data ?? []} /> : null}
+      {picked && sub.data ? (
+        <ChooseDialog
+          plan={picked}
+          sub={sub.data}
+          effect={planEffect(sub.data, picked, fmt)}
+          onClose={() => setPicked(null)}
+          fmt={fmt}
+          plans={plans.data ?? []}
+          card={card && Boolean(planCardPrice(picked))}
+          preferCard={preferCard}
+        />
+      ) : null}
     </BillingPage>
   )
 }
 
-function PlanTile({ plan, sub, owner, fmt, onChoose }: { plan: Plan; sub: Subscription; owner: boolean; fmt: (iso: string) => string; onChoose: () => void }) {
+function PlanTile({ plan, sub, owner, fmt, card, onChoose }: { plan: Plan; sub: Subscription; owner: boolean; fmt: (iso: string) => string; card: boolean; onChoose: () => void }) {
   const effect = planEffect(sub, plan, fmt)
+  const cardPrice = card ? planCardPrice(plan) : undefined
+  // the card subscription replaces an unpaid invoice, so an unpaid workspace may still buy a plan by card
+  const cardOnly = effect.kind === 'blocked' && Boolean(cardPrice)
   const isCurrent = effect.kind === 'current'
   const featured = plan.code === 'growth'
   const bn = sub.rail === 'bkash' ? plan.name_bn : undefined
@@ -105,6 +128,11 @@ function PlanTile({ plan, sub, owner, fmt, onChoose }: { plan: Plan; sub: Subscr
         <span className="text-sm text-fg-muted">{plan.amount.minor === 0 ? 'forever' : intervalText(plan.interval)}</span>
       </p>
       {plan.tax_label && plan.amount.minor > 0 ? <p className="mt-1 text-xs text-fg-subtle">Price {plan.tax_label}</p> : null}
+      {cardPrice ? (
+        <p className="mt-1.5 text-sm text-fg-muted">
+          or <span className="font-medium text-fg tabular-nums">{cardPriceText(cardPrice)}</span> by card, billed by {cardPrice.issuer}
+        </p>
+      ) : null}
       {plan.placeholder ? <p className="mt-1 text-xs text-degraded">Price not final</p> : null}
       {plan.description ? <p className="mt-3 text-sm text-fg-muted">{plan.description}</p> : null}
       <IncludedProducts modules={plan.entitlements.modules} className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5" />
@@ -125,20 +153,14 @@ function PlanTile({ plan, sub, owner, fmt, onChoose }: { plan: Plan; sub: Subscr
         ) : null}
       </ul>
       <div className="mt-auto pt-5">
-        {isCurrent ? (
+        {isCurrent && !cardPrice ? (
           <p className="text-sm text-fg-muted">Your current plan.</p>
         ) : plan.pending ? (
           <p className="text-sm text-fg-muted">Starts on {sub.current_period_end ? fmt(sub.current_period_end) : 'the next renewal'}.</p>
         ) : (
-          <OwnerGate owner={owner} reason={effect.kind === 'blocked' ? effect.text : undefined}>
-            <Button
-              variant={featured ? 'primary' : 'secondary'}
-              fullWidth
-              disabled={!owner || effect.kind === 'blocked'}
-              onClick={onChoose}
-              aria-label={`${effect.kind === 'keep' ? 'Keep' : 'Choose'} ${plan.name}`}
-            >
-              {effect.kind === 'keep' ? `Keep ${plan.name}` : `Choose ${plan.name}`}
+          <OwnerGate owner={owner} reason={effect.kind === 'blocked' && !cardOnly ? effect.text : undefined}>
+            <Button variant={featured ? 'primary' : 'secondary'} fullWidth disabled={!owner || (effect.kind === 'blocked' && !cardOnly)} onClick={onChoose}>
+              {cardOnly || effect.kind === 'current' ? `Pay ${plan.name} by card` : effect.kind === 'keep' ? `Keep ${plan.name}` : `Choose ${plan.name}`}
             </Button>
           </OwnerGate>
         )}
@@ -154,6 +176,8 @@ function ChooseDialog({
   onClose,
   fmt,
   plans,
+  card,
+  preferCard,
 }: {
   plan: Plan
   sub: Subscription
@@ -161,6 +185,9 @@ function ChooseDialog({
   onClose: () => void
   fmt: (iso: string) => string
   plans: Plan[]
+  /** The Bangladesh card contingency offers this plan by card (Stripe, international issuer). */
+  card: boolean
+  preferCard: boolean
 }) {
   const qc = useQueryClient()
   const { toast } = useToast()
@@ -169,9 +196,14 @@ function ChooseDialog({
   const settled = sub.status !== 'trialing' && sub.status !== 'cancelled' && sub.amount.minor > 0
   // Bangladesh: the new plan's invoice is paid with the wallet the owner picks here (bKash or Nagad)
   const wallets = effect.kind === 'pay_now' ? payChoice({ rail: sub.rail }, sub) : null
+  // the wallet path does nothing for these (blocked: unpaid; current: already on it) — only the card can be chosen
+  const walletPossible = effect.kind !== 'blocked' && effect.kind !== 'current'
+  const cardChoosable = card && effect.kind !== 'keep' && effect.kind !== 'free_now' && effect.kind !== 'stripe_cancel'
   const [provider, setProvider] = useState<BillingProvider | undefined>(() => wallets?.options[0]?.provider)
+  const [byCard, setByCard] = useState(() => cardChoosable && (preferCard || !walletPossible))
   const chosen = wallets?.options.find((o) => o.provider === provider)
   const action = chosen && effect.kind === 'pay_now' ? effect.action.replace(/with bKash$/, `with ${chosen.name}`) : effect.action
+  const buyByCard = useCardCheckout(plan, onClose)
   const choose = useSolaMutation(
     (c) =>
       settled
@@ -193,59 +225,106 @@ function ChooseDialog({
       },
     },
   )
+  const pending = choose.isPending || buyByCard.isPending
+  const cardBlocked = Boolean(plan.card?.tax_review_required)
+  // a wallet radio per wallet when an invoice is paid now; one "next invoice" choice when the change is scheduled
+  const walletRadios: Array<{ value: string; label: string; provider?: BillingProvider }> = !walletPossible
+    ? []
+    : wallets && wallets.options.length
+      ? wallets.options.map((o) => ({ value: o.provider ?? o.label, label: o.name || o.label, provider: o.provider }))
+      : [{ value: 'wallet', label: sub.rail === 'bkash' ? 'bKash or Nagad' : 'Card on file' }]
+  const showChoice = cardChoosable && walletPossible ? true : wallets ? wallets.options.length > 1 : false
+
   return (
     <Dialog
       open
-      onClose={() => !choose.isPending && onClose()}
-      title={effect.kind === 'keep' ? `Keep ${plan.name}?` : plan.code === sub.plan ? `Subscribe to ${plan.name}?` : `Switch to ${plan.name}?`}
+      onClose={() => !pending && onClose()}
+      title={
+        byCard
+          ? `Pay ${plan.name} by card?`
+          : effect.kind === 'keep'
+            ? `Keep ${plan.name}?`
+            : plan.code === sub.plan
+              ? `Subscribe to ${plan.name}?`
+              : `Switch to ${plan.name}?`
+      }
       footer={
         <>
-          <Button variant="ghost" onClick={onClose} disabled={choose.isPending}>
+          <Button variant="ghost" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button
-            variant={effect.redirects ? 'accent' : 'primary'}
-            iconEnd={effect.redirects ? <ExternalLink /> : undefined}
-            loading={choose.isPending}
-            disabled={effect.kind === 'blocked' || effect.kind === 'current' || Boolean(wallets?.blocked)}
-            onClick={() => choose.mutate()}
-          >
-            {action}
-          </Button>
+          {byCard ? (
+            <Button variant="accent" iconEnd={<ExternalLink />} loading={buyByCard.isPending} disabled={cardBlocked} onClick={() => buyByCard.mutate()}>
+              Continue to Stripe
+            </Button>
+          ) : (
+            <Button
+              variant={effect.redirects ? 'accent' : 'primary'}
+              iconEnd={effect.redirects ? <ExternalLink /> : undefined}
+              loading={choose.isPending}
+              disabled={effect.kind === 'blocked' || effect.kind === 'current' || Boolean(wallets?.blocked)}
+              onClick={() => choose.mutate()}
+            >
+              {action}
+            </Button>
+          )}
         </>
       }
     >
       <div className="flex flex-col gap-3 text-sm">
-        <p className="text-fg">{effect.text}</p>
-        {wallets && wallets.options.length > 1 ? (
+        {showChoice ? (
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-xs text-fg-subtle">Pay with</legend>
             <div className="grid grid-cols-2 gap-2">
-              {wallets.options.map((o) => (
-                <label
-                  key={o.label}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-fg transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',
-                    provider === o.provider ? 'border-fg bg-surface-2' : 'border-line hover:border-line-strong',
-                  )}
-                >
-                  <input type="radio" name="wallet" value={o.provider} checked={provider === o.provider} onChange={() => setProvider(o.provider)} className="accent-[var(--color-fg)]" />
-                  <span className="font-medium">{o.name}</span>
-                </label>
+              {walletRadios.map((o) => (
+                <PayRadio key={o.value} checked={!byCard && (o.provider ? provider === o.provider : true)} onChange={() => (setByCard(false), o.provider && setProvider(o.provider))}>
+                  {o.label}
+                </PayRadio>
               ))}
+              {cardChoosable ? (
+                <PayRadio checked={byCard} onChange={() => setByCard(true)}>
+                  Card (Visa / Mastercard)
+                  {sub.card_contingency?.label_bn ? (
+                    <span lang="bn" className="block font-bengali text-[14px] font-normal leading-[1.6] text-fg-muted">
+                      {sub.card_contingency.label_bn}
+                    </span>
+                  ) : null}
+                </PayRadio>
+              ) : null}
             </div>
           </fieldset>
         ) : null}
-        {wallets?.unavailable.length ? <p className="text-xs text-fg-subtle">{wallets.unavailable.map((u) => `${u.name} is ${u.reason}.`).join(' ')}</p> : null}
-        {effect.redirects ? (
-          <p className="text-fg-muted">
-            {sub.provider_mode === 'live'
-              ? 'You come back here when the payment is done.'
-              : 'This workspace is in test mode: the payment page is a simulation and no real money moves.'}
-          </p>
-        ) : null}
-        {choose.error ? <ProblemNotice error={choose.error} compact /> : null}
+        {byCard ? (
+          <CardCheckoutBody plan={plan} sub={sub} walletIssuer={sub.issuer?.name || sub.legal_issuer} error={buyByCard.error} onLeave={onClose} />
+        ) : (
+          <>
+            <p className="text-fg">{effect.text}</p>
+            {wallets?.unavailable.length ? <p className="text-xs text-fg-subtle">{wallets.unavailable.map((u) => `${u.name} is ${u.reason}.`).join(' ')}</p> : null}
+            {effect.redirects ? (
+              <p className="text-fg-muted">
+                {sub.provider_mode === 'live'
+                  ? 'You come back here when the payment is done.'
+                  : 'This workspace is in test mode: the payment page is a simulation and no real money moves.'}
+              </p>
+            ) : null}
+            {choose.error ? <ProblemNotice error={choose.error} compact /> : null}
+          </>
+        )}
       </div>
     </Dialog>
+  )
+}
+
+function PayRadio({ checked, onChange, children }: { checked: boolean; onChange: () => void; children: ReactNode }) {
+  return (
+    <label
+      className={cn(
+        'flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 text-fg transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus',
+        checked ? 'border-fg bg-surface-2' : 'border-line hover:border-line-strong',
+      )}
+    >
+      <input type="radio" name="pay-with" checked={checked} onChange={onChange} className="mt-1 accent-[var(--color-fg)]" />
+      <span className="min-w-0 font-medium">{children}</span>
+    </label>
   )
 }

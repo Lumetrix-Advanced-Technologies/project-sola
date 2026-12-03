@@ -4,6 +4,8 @@
 > Collected verbatim from the engineers who built v0.3. Several overlap (registrations, the VAT code for Sola's own subscriptions, FX source, Nagad terms); answering one usually closes its duplicates.
 > Legal and tax background: [`../legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md), [`../legal/tax-per-market.md`](../legal/tax-per-market.md), [ADR-0021](../adr/0021-payment-providers.md), [ADR-0022](../adr/0022-tax-per-market-country-locked.md).
 
+> **Consolidated for the team (2026-12-02):** these 65 questions, the legal and tax adviser questions, the ADR gates and the payments-phase decisions were merged into 47 prioritised questions in the shared report "Sola — Decisions Needed from the patiHash Team" (https://claude.ai/artifact/RvTwbWVndcyvcT8jdzhxyZ). The machine-readable bank, with a coverage map from every original question to its report ID, is [`decision-bank-v0.3.json`](decision-bank-v0.3.json). Answer in the report; engineering records each answer in the decision log.
+
 Record each answer in [`../decisions/decision-log.md`](../decisions/decision-log.md) and tick it here.
 
 ## Tax research (Bangladesh VAT, Australian GST)
@@ -100,3 +102,19 @@ Record each answer in [`../decisions/decision-log.md`](../decisions/decision-log
 - [ ] **Q63.** Which market after Bangladesh and Australia should get a tax regime first (India, UAE, the UK, ...)? Each one needs research and an adviser before activation; until then its merchants see 'tax not configured' and compute no tax.
 - [ ] **Q64.** Priority: should the books tax-code migration after a rate change be built before the June 2027 Finance Act? Today an operator rate edit moves billing and sales but not stored merchant books codes.
 - [ ] **Q65.** Do you want to pursue NBR approval of Sola as VAT software (tax-per-market question 5)? It is a condition of the startup VAT exemption for Sola's own startup customers and a likely sales point.
+
+## Bangladesh card contingency (raised 2026-12-03 by the v0.4 build)
+
+*Built dormant after the founders' decisions D-585 and D-586; the consolidated report above predates it, so these are not in its bank. Research and counsel questions: [`../architecture/integrations/README.md`](../architecture/integrations/README.md) §4, [`../legal/bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §8 H (Q19 to Q22).*
+
+- [ ] **Q66.** SSLCommerz's published terms for the shopper-side fallback are a one-time setup fee of ৳ 25,500 and 2.5 % per transaction (3.5 % for Amex). Is that acceptable for small Bangladeshi merchants, and when the switch is turned on will Sola tell merchants to apply to SSLCommerz themselves (Sola cannot apply for them: each merchant signs its own enrollment form)? Who asks SSLCommerz our provider questions (may a software provider operate a merchant's store, does a Sola-hosted page pass its website review, settlement and proof of delivery)?
+- [ ] **Q67.** Currency on the card rail for a Bangladeshi workspace paying Sola: **USD** (the default and the research's recommendation, because BDT adds a 2 % conversion and the payment is cross-border either way) or BDT? Should Lumetrix's Stripe account have USD settlement enabled?
+- [ ] **Q68.** When the subscription switch is turned **off**, what should happen to Bangladeshi workspaces whose subscription is already on the card? Today they keep running, renew and can be cancelled; the alternatives are to cancel at period end or to move them back to bKash / Nagad invoices at the next renewal.
+- [ ] **Q69.** When a merchant with an overdue BDT invoice moves to the card, Sola voids the invoice and starts the card subscription at once, so the days between the invoice's period start and the card start are forgiven. Is that the business rule you want?
+- [ ] **Q70.** A card renewal that needs 3-D Secure (likelier with Bangladeshi cards) now shows the owner Stripe's hosted invoice page through Sola's own notice, banner and reminders. Do you also want Stripe's own "confirm payment" e-mail switched on for Lumetrix's account (a second, Stripe-branded e-mail to the same owner)?
+- [ ] **Q71.** Who records counsel's clearance for the subscription card (setting `bd_card_contingency_counsel_cleared`, with a reason naming counsel's written advice), which written answers must exist first (legal Q14 and decision report P1-16, Q19, Q20), and who runs the two sandbox runs (an SSLCommerz sandbox store; Stripe test mode with a Bangladeshi test workspace) that the live gate asks for?
+- [ ] **Q72.** If bKash or Nagad rejects Sola's direct integration, should merchants' SSLCommerz pages also show bKash and Nagad (the default `channels: auto` once both direct wallets are off, relying on SSLCommerz carrying them) or cards only? Does the answer to legal Q22 change this?
+- [ ] **Q73.** SSLCommerz's website review lists what a merchant's site must show: terms and conditions, a refund policy with a timeline, delivery times, the trade licence number and an unchecked consent checkbox before the order. Sola's checkout page shows none of these yet. Build them from merchant settings before the contingency can be used, or wait for SSLCommerz's answer on whether a Sola-hosted page counts as the merchant's site?
+- [ ] **Q74.** An SSLCommerz payment it flags as risky (`risk_level = 1`) is captured like any other today. Should Sola hold the order for the merchant's review instead (SSLCommerz's own advice is to hold the service)?
+- [ ] **Q75.** If a merchant completes a second card checkout while a card subscription exists, the second replaces the first and the first is cancelled without a refund (BUG-0571). Should Sola refuse a second checkout while a card subscription is running?
+

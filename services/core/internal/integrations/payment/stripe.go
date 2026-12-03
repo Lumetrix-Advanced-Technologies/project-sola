@@ -22,7 +22,8 @@ import (
 
 // Stripe, called over raw HTTPS (no SDK; ADR-0021 and the contract's dependency rule): form-encoded bodies,
 // "Authorization: Bearer <secret key>", "Idempotency-Key" on every POST, "Stripe-Account" for Connect direct
-// charges (Flow B: the merchant's connected account is the merchant of record), and a pinned "Stripe-Version"
+// charges (Flow B: the merchant's own full Stripe account is the seller and merchant of record; no application
+// fee, D-587), and a pinned "Stripe-Version"
 // (the setting api_version overrides it; the webhook endpoint must be created with the same version, because
 // event payloads are rendered in the endpoint's version).
 //
@@ -458,14 +459,12 @@ func setMeta(f url.Values, prefix string, m map[string]string) {
 
 func (s *stripeProvider) account() string { return s.creds.AccountID }
 
-// CreatePayment implements Provider: a Stripe Checkout Session in payment mode.
+// CreatePayment implements Provider: a Stripe Checkout Session in payment mode. With a connected account it is a
+// DIRECT charge on the merchant's own Stripe account (Stripe-Account header) and never carries an application fee
+// (D-587: Sola takes no cut of buyer payments; payment_intent_data[application_fee_amount] is never sent).
 func (s *stripeProvider) CreatePayment(ctx context.Context, req PaymentRequest) (Attempt, error) {
 	if err := validatePayment(req, stripeCapabilities()); err != nil {
 		return Attempt{}, err
-	}
-	if req.ApplicationFee != nil && s.account() == "" {
-		return Attempt{}, apperr.Invalid("invalid payment request", apperr.Field("application_fee", "invalid",
-			"an application fee needs a connected account (account_id)"))
 	}
 	c := strings.ToLower(req.Amount.Currency)
 	f := url.Values{}
@@ -497,9 +496,6 @@ func (s *stripeProvider) CreatePayment(ctx context.Context, req PaymentRequest) 
 	}
 	if req.CaptureMethod == CaptureManual {
 		f.Set("payment_intent_data[capture_method]", "manual")
-	}
-	if req.ApplicationFee != nil {
-		f.Set("payment_intent_data[application_fee_amount]", strconv.FormatInt(req.ApplicationFee.Minor, 10))
 	}
 	if !req.ExpiresAt.IsZero() {
 		f.Set("expires_at", strconv.FormatInt(req.ExpiresAt.Unix(), 10))

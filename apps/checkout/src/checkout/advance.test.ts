@@ -62,3 +62,47 @@ describe('advance fee through sola payments', () => {
     expect(STATUS_COPY.bn.wallet.nagad).toBe('নগদ')
   })
 })
+
+describe('the card contingency on the advance page (SSLCommerz, the shop’s own store)', () => {
+  const note = 'You pay the shop directly on SSLCommerz\'s secure page. Your card details never reach Sola.'
+  const options = [
+    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', refund_mode: 'api' as const },
+    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', refund_mode: 'manual' as const },
+    { name: 'sslcommerz', label: 'Card (Visa / Mastercard)', label_bn: 'কার্ড (ভিসা / মাস্টারকার্ড)', refund_mode: 'api' as const, note, note_bn: 'সরাসরি দোকানকে' },
+  ]
+
+  it('offers the card after the wallets, with the server’s note on who is paid', () => {
+    const choices = advanceChoices({ providers: ['bkash', 'nagad', 'sslcommerz' as never], provider: 'bkash', provider_options: options }, [])
+    expect(choices).toEqual([
+      { provider: 'bkash', primary: true },
+      { provider: 'nagad', primary: false },
+      { provider: 'sslcommerz', primary: false, card: true, note, note_bn: 'সরাসরি দোকানকে' },
+    ])
+  })
+
+  it('resumes an open card attempt first', () => {
+    const choices = advanceChoices(
+      { providers: ['bkash', 'nagad', 'sslcommerz' as never], provider: 'sslcommerz' as never, provider_options: options, next_action: { type: 'redirect', url: 'http://x/pay/sim/sim_9.z' } },
+      [],
+    )
+    expect(choices[0]).toMatchObject({ provider: 'sslcommerz', primary: true, card: true, resumeUrl: 'http://x/pay/sim/sim_9.z' })
+  })
+
+  it('stays wallets only while the contingency is dormant', () => {
+    const choices = advanceChoices({ providers: ['bkash', 'nagad'], provider: 'bkash', provider_options: options.slice(0, 2) }, [])
+    expect(choices.some((c) => c.card)).toBe(false)
+  })
+
+  it('has the card strings in Bengali and English, naming SSLCommerz and Sola in the fallback note', () => {
+    for (const lang of ['en', 'bn'] as const) {
+      const t = STATUS_COPY[lang]
+      expect(t.advCard).toBeTruthy()
+      expect(t.advCardContinue).toBeTruthy()
+      expect(t.advCardStarted).toBeTruthy()
+      expect(t.advCardNote).toMatch(/SSLCommerz/)
+      expect(t.advCardNote).toMatch(/Sola/)
+      expect(t.wallet.card).toBeTruthy()
+    }
+    expect(STATUS_COPY.en.advCard).toBe('Pay by card (Visa / Mastercard)')
+  })
+})

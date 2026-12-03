@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Building2, Gauge, Landmark, LayoutGrid, ListChecks, Percent, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
+import { Activity, BookMarked, Building2, Gauge, Landmark, LayoutGrid, ListChecks, Percent, Route, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
 
 export interface OpsNavItem {
   to: string
@@ -14,6 +14,13 @@ export const OPS_NAV: OpsNavItem[] = [
   { to: '/', label: 'Overview', icon: Gauge, description: 'Platform health at a glance: modules, queues, incidents.' },
   { to: '/modules', label: 'Modules', icon: LayoutGrid, description: 'Every module from its manifest: settings, flags, actions, kill switches and health.', keywords: ['manifest', 'settings', 'flags', 'kill switch'] },
   { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on sola: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  {
+    to: '/payments/contingency',
+    label: 'Payments',
+    icon: Route,
+    description: 'The Bangladesh contingency: if bKash or Nagad rejects Sola, switch it off and open card payments for shoppers (SSLCommerz) and for Sola’s own subscriptions (Stripe).',
+    keywords: ['bangladesh contingency', 'bkash', 'nagad', 'sslcommerz', 'card', 'rejected', 'kill', 'counsel', 'flags'],
+  },
   { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'Sola’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv'] },
   { to: '/tax', label: 'Tax', icon: Percent, description: 'VAT and GST per market, locked to each country: rates with sources, operator overrides and tax collected.', keywords: ['vat', 'gst', 'mushak', 'regime', 'country'] },
   { to: '/jobs', label: 'Jobs', icon: ListChecks, description: 'Background jobs by status, with retry for the failed ones.', keywords: ['queue', 'retry', 'workers'] },
@@ -26,5 +33,6 @@ export const OPS_NAV: OpsNavItem[] = [
 
 export function isActivePath(pathname: string, to: string): boolean {
   if (to === '/') return pathname === '/'
+  if (to.startsWith('/payments/')) return pathname === '/payments' || pathname.startsWith('/payments/')
   return pathname === to || pathname.startsWith(`${to}/`)
 }

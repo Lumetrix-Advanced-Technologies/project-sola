@@ -143,9 +143,13 @@ type PaymentOption struct {
 	Label   string `json:"label"`
 	LabelBN string `json:"label_bn"`
 	// Online choices only.
-	Provider string `json:"provider,omitempty"` // payments provider: bkash | stripe
+	Provider string `json:"provider,omitempty"` // payments provider: bkash | nagad | stripe | sslcommerz
 	Channel  string `json:"channel,omitempty"`  // the country-pack checkout method it serves: bkash | card
 	Mode     string `json:"mode,omitempty"`     // simulator | test | live (the page shows a TEST badge unless live)
+	// Note says who the shopper pays when the provider's page carries a gateway's brand (SSLCommerz: the shop, directly;
+	// card details never reach Sola). Added 2026-12-03 (card contingency).
+	Note   string `json:"note,omitempty"`
+	NoteBN string `json:"note_bn,omitempty"`
 }
 
 // PublicPayment lists what the customer may pick.
@@ -473,8 +477,15 @@ func initials(name string) string {
 	return string(out)
 }
 
-func (s *service) merchant(cfg Settings) PublicMerchant {
-	return PublicMerchant{Name: cfg.MerchantName, Initials: initials(cfg.MerchantName), LogoColor: cfg.LogoColor}
+// merchant is the page's store header: the seller is the business owner (D-587, founders 2026-12-03) — the store's own
+// merchant_name, else the workspace's name (contracts.Workspace), so a store that never set a name is still presented
+// as the seller instead of an anonymous heading. Neutral ("") only when identity cannot say.
+func (s *service) merchant(ctx context.Context, tenantID uuid.UUID, cfg Settings) PublicMerchant {
+	name := strings.TrimSpace(cfg.MerchantName)
+	if name == "" {
+		name = s.workspaceName(ctx, tenantID)
+	}
+	return PublicMerchant{Name: name, Initials: initials(name), LogoColor: cfg.LogoColor}
 }
 
 // rules are the page's client-side constraints for this link (allow_qty_edit is what applies to this link, not
@@ -495,7 +506,7 @@ func (s *service) PublicView(ctx context.Context, token string, meta reqMeta) (P
 	out := PublicLink{
 		Link: PublicLinkMeta{Purpose: l.Purpose, Kind: l.Kind, State: l.State(now), Channel: string(l.Channel), ExpiresAt: l.ExpiresAt,
 			ExpiresInSeconds: max64(int64(l.ExpiresAt.Sub(now).Seconds()), 0)},
-		Merchant: s.merchant(cfg),
+		Merchant: s.merchant(ctx, l.TenantID, cfg),
 	}
 	switch {
 	case l.Submittable() && out.Link.State == StateSubmitted:

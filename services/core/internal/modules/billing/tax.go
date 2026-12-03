@@ -301,6 +301,12 @@ type taxInput struct {
 	Currency        string
 	Profile         TaxProfile
 	On              time.Time
+	// CardContingency: a Bangladeshi workspace billed on the card rail through the Bangladesh card contingency (D-586,
+	// contingency.go) — a checkout while the switch is on, or a subscription already moved to the card rail. It relaxes
+	// exactly one row of the country lock (international issuer → BD customer) and makes the export rule strict: the
+	// export code applies only with the documented evidence (business, tax id, no establishment in the issuer's
+	// country, or an operator review), otherwise the purchase is HELD for review — never the domestic fallback.
+	CardContingency bool
 }
 
 // errCountryLocked is the 422 refusing a rail / customer country combination the lock forbids.
@@ -319,8 +325,10 @@ func decideTax(cfg Settings, reg *taxpack.Registry, in taxInput) (taxDecision, e
 	if cc == "" {
 		cc = countrypack.DefaultCountry
 	}
-	// the lock between rails and countries: bKash bills BD only; the international issuer never bills BD
-	if (ic == countrypack.CodeBD) != (cc == countrypack.CodeBD) {
+	// the lock between rails and countries: bKash bills BD only; the international issuer never bills BD — except a
+	// Bangladeshi workspace on the card contingency (international issuer → BD customer, D-586; never the reverse)
+	contingency := in.CardContingency && ic != countrypack.CodeBD && cc == countrypack.CodeBD
+	if (ic == countrypack.CodeBD) != (cc == countrypack.CodeBD) && !contingency {
 		return taxDecision{}, errCountryLocked(ic, cc)
 	}
 	regime := reg.For(ic)
@@ -379,9 +387,22 @@ func decideTax(cfg Settings, reg *taxpack.Registry, in taxInput) (taxDecision, e
 			dec.Hold = true
 			dec.HoldReason = "paid plans for customers outside " + ic + " who are not businesses are held for review: contact Sola support"
 		}
-		if eligible {
+		if contingency {
+			snap.Warnings = append(snap.Warnings, contingencyTaxWarning)
+		}
+		switch {
+		case eligible && contingency:
+			code, which, reason = rule.ForeignCode, ruleForeign, "Bangladeshi business on the card contingency (D-586) with export evidence (business, tax id, no "+ic+" establishment)"
+		case eligible:
 			code, which, reason = rule.ForeignCode, ruleForeign, "customer in "+cc+" with export evidence (business, no "+ic+" establishment)"
-		} else {
+		case contingency:
+			// the card contingency never falls back to the issuer's domestic tax: no evidence = held for review
+			code, which, reason = rule.ForeignFallbackCode, ruleForeignFallback, "export conditions not met ("+strings.Join(why, "; ")+"): held for review (card contingency)"
+			dec.Hold = true
+			dec.HoldReason = "paying Sola by card needs your business details for the invoice (business status, tax id / BIN, no establishment in " +
+				ic + "): add them in Billing → Tax details, or contact Sola support for a review"
+			snap.Warnings = append(snap.Warnings, "Export conditions are not met ("+strings.Join(why, "; ")+"); the card contingency holds the purchase for review instead of charging "+code+".")
+		default:
 			code, which, reason = rule.ForeignFallbackCode, ruleForeignFallback, "export conditions not met ("+strings.Join(why, "; ")+"): fallback until an operator reviews"
 			snap.Warnings = append(snap.Warnings, "Export conditions are not met ("+strings.Join(why, "; ")+"); "+code+" applies until the customer's declarations or an operator review change it.")
 		}

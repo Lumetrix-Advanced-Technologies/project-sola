@@ -28,7 +28,7 @@ const en = {
   payWith: (w: string) => `Pay with ${w}`,
   payBy: (when: string) => `Pay by ${when}`,
   payStarting: 'Opening the payment page',
-  payFailed: 'The payment page could not be opened. Try again, or use the other wallet.',
+  payFailed: 'The payment page could not be opened. Try again, or choose another way to pay.',
   payExpired: 'The payment request for this order has expired. Message the shop for a new payment link.',
   openPayPage: 'Open the payment page',
   autoUpdate: 'This page updates by itself',
@@ -41,7 +41,7 @@ const en = {
   due: 'To pay on delivery',
   dueNow: 'Left to pay',
   paidInFull: 'Paid in full',
-  wallet: { bkash: 'bKash', nagad: 'Nagad', cod: 'Cash on delivery', prepaid: 'Advance payment' } as Record<string, string>,
+  wallet: { bkash: 'bKash', nagad: 'Nagad', card: 'Card', cod: 'Cash on delivery', prepaid: 'Advance payment' } as Record<string, string>,
   paymentMethod: 'Payment',
 
   // advance link
@@ -60,8 +60,16 @@ const en = {
   /** Advance fees through sola payments (2026-12-02): the shopper chooses the wallet. */
   advChoose: 'Choose how to pay',
   advContinue: (w: string) => `Continue paying with ${w}`,
-  advStarted: (w: string) => `You started paying with ${w}. Continue there, or choose another wallet.`,
-  advLastFailed: 'The last try did not go through. No money was taken. Try again, or use the other wallet.',
+  advStarted: (w: string) => `You started paying with ${w}. Continue there, or choose another way to pay.`,
+  advLastFailed: 'The last try did not go through. No money was taken. Try again, or choose another way to pay.',
+  /**
+   * The Bangladesh card contingency (D-585 / D-586, from 2026-12-03): the shop's own SSLCommerz store takes Visa and
+   * Mastercard. The note says who is paid (the shop, directly); the server sends its own, this is the fallback.
+   */
+  advCard: 'Pay by card (Visa / Mastercard)',
+  advCardContinue: 'Continue paying by card',
+  advCardStarted: 'You started paying by card. Continue there, or choose another way to pay.',
+  advCardNote: 'You pay the shop directly on SSLCommerz’s secure page. Your card details never reach Sola.',
   advBeforePay: 'Before you pay',
   advTestPage: 'Test mode: the next page is a payment simulator. No real money moves.',
 
@@ -74,12 +82,15 @@ const en = {
       bkash: (a: string) => `Pay ${a} with bKash`,
       nagad: (a: string) => `Pay ${a} with Nagad`,
       card: (a: string) => `Pay ${a} by card`,
+      sslcommerz: (a: string) => `Pay ${a} by card`,
       other: (a: string) => `Pay ${a}`,
     } as Record<string, (a: string) => string>,
     leaving: {
       bkash: 'You will pay on bKash and come back here.',
       nagad: 'You will pay on Nagad and come back here.',
       card: 'You will pay on a secure card page and come back here.',
+      /** SSLCommerz carries its own brand, so the line says who is paid (D-587). */
+      sslcommerz: 'You pay the shop directly on SSLCommerz’s secure page, then come back here. Your card details never reach Sola.',
       other: 'You will pay on the payment page and come back here.',
     } as Record<string, string>,
     payBy: (when: string) => `Pay by ${when}.`,
@@ -94,6 +105,7 @@ const en = {
       expired: 'The time to pay ran out. No money was taken.',
       cancelled: 'The payment was cancelled. No money was taken.',
       unavailable: 'Paying online is not possible right now. No money was taken.',
+      amount: 'This amount cannot be paid by card here. No money was taken.',
       generic: 'The payment did not go through. No money was taken.',
     } as Record<string, string>,
     tryAgain: 'Try paying again',
@@ -148,7 +160,7 @@ const bn: StatusCopy = {
   payWith: (w) => `${w} দিয়ে পেমেন্ট`,
   payBy: (when) => `${when}-এর মধ্যে দিন`,
   payStarting: 'পেমেন্ট পেজ খোলা হচ্ছে',
-  payFailed: 'পেমেন্ট পেজ খোলা যায়নি। আবার চেষ্টা করুন, বা অন্য ওয়ালেট ব্যবহার করুন।',
+  payFailed: 'পেমেন্ট পেজ খোলা যায়নি। আবার চেষ্টা করুন, অথবা অন্যভাবে পেমেন্ট করুন।',
   payExpired: 'এই অর্ডারের পেমেন্টের অনুরোধের মেয়াদ শেষ। নতুন পেমেন্ট লিংকের জন্য দোকানকে মেসেজ করুন।',
   openPayPage: 'পেমেন্ট পেজ খুলুন',
   autoUpdate: 'এই পেজ নিজে থেকেই আপডেট হয়',
@@ -161,7 +173,7 @@ const bn: StatusCopy = {
   due: 'ডেলিভারির সময় দেবেন',
   dueNow: 'বাকি',
   paidInFull: 'সম্পূর্ণ পরিশোধ',
-  wallet: { bkash: 'বিকাশ', nagad: 'নগদ', cod: 'ক্যাশ অন ডেলিভারি', prepaid: 'অগ্রিম পেমেন্ট' },
+  wallet: { bkash: 'বিকাশ', nagad: 'নগদ', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি', prepaid: 'অগ্রিম পেমেন্ট' },
   paymentMethod: 'পেমেন্ট',
 
   advTitle: 'অগ্রিম ডেলিভারি চার্জ দিন',
@@ -178,8 +190,12 @@ const bn: StatusCopy = {
   advClosed: 'এই পেমেন্টের অনুরোধ বন্ধ হয়ে গেছে। কিছু জানার থাকলে দোকানকে মেসেজ করুন।',
   advChoose: 'কীভাবে পেমেন্ট করবেন বেছে নিন',
   advContinue: (w) => `${w}-এ পেমেন্ট চালিয়ে যান`,
-  advStarted: (w) => `আপনি ${w}-এ পেমেন্ট শুরু করেছিলেন। সেখানে চালিয়ে যান, অথবা অন্য ওয়ালেট বেছে নিন।`,
-  advLastFailed: 'আগের চেষ্টাটি সম্পন্ন হয়নি। কোনো টাকা কাটা হয়নি। আবার চেষ্টা করুন, বা অন্য ওয়ালেট ব্যবহার করুন।',
+  advStarted: (w) => `আপনি ${w}-এ পেমেন্ট শুরু করেছিলেন। সেখানে চালিয়ে যান, অথবা অন্যভাবে পেমেন্ট করুন।`,
+  advLastFailed: 'আগের চেষ্টাটি সম্পন্ন হয়নি। কোনো টাকা কাটা হয়নি। আবার চেষ্টা করুন, অথবা অন্যভাবে পেমেন্ট করুন।',
+  advCard: 'কার্ডে পেমেন্ট (ভিসা / মাস্টারকার্ড)',
+  advCardContinue: 'কার্ডে পেমেন্ট চালিয়ে যান',
+  advCardStarted: 'আপনি কার্ডে পেমেন্ট শুরু করেছিলেন। সেখানে চালিয়ে যান, অথবা অন্যভাবে পেমেন্ট করুন।',
+  advCardNote: 'আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।',
   advBeforePay: 'পেমেন্টের আগে জেনে নিন',
   advTestPage: 'টেস্ট মোড: পরের পেজটি একটি পেমেন্ট সিমুলেটর। আসল টাকা কাটা হবে না।',
 
@@ -191,12 +207,14 @@ const bn: StatusCopy = {
       bkash: (a) => `বিকাশে ${a} পেমেন্ট করুন`,
       nagad: (a) => `নগদে ${a} পেমেন্ট করুন`,
       card: (a) => `কার্ডে ${a} পেমেন্ট করুন`,
+      sslcommerz: (a) => `কার্ডে ${a} পেমেন্ট করুন`,
       other: (a) => `${a} পেমেন্ট করুন`,
     },
     leaving: {
       bkash: 'বিকাশে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
       nagad: 'নগদে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
       card: 'নিরাপদ কার্ড পেজে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
+      sslcommerz: 'SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন। আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।',
       other: 'পেমেন্ট পেজে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
     },
     payBy: (when) => `${when}-এর মধ্যে পেমেন্ট করুন।`,
@@ -211,6 +229,7 @@ const bn: StatusCopy = {
       expired: 'পেমেন্টের সময় শেষ হয়ে গেছে। কোনো টাকা কাটা হয়নি।',
       cancelled: 'পেমেন্ট বাতিল করা হয়েছে। কোনো টাকা কাটা হয়নি।',
       unavailable: 'এখন অনলাইনে পেমেন্ট করা যাচ্ছে না। কোনো টাকা কাটা হয়নি।',
+      amount: 'এই পরিমাণ এখানে কার্ডে পেমেন্ট করা যায় না। কোনো টাকা কাটা হয়নি।',
       generic: 'পেমেন্ট সম্পন্ন হয়নি। কোনো টাকা কাটা হয়নি।',
     },
     tryAgain: 'আবার পেমেন্ট করুন',

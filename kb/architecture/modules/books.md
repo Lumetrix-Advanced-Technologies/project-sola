@@ -477,6 +477,21 @@ and TRUNCATE.
 - **D-064**: `Ledger.Post`, `ReverseEntry`, `Invoicing.InvoiceFromOrder` and `RecordPayment` refuse with
   `module_killed` while books is killed; the books consumers pause until the release.
 
+### 12.x Card gateway clearing for SSLCommerz (2026-12-03, dormant contingency)
+
+D-585 / D-586: captures of the Bangladesh card contingency (`provider: sslcommerz`) post Dr **1155 "Card & gateway
+clearing (SSLCommerz)"** / Cr customer advances 2310 (or the open invoice), like any provider (setting
+`payment_provider_accounts.sslcommerz = 1155`; 1155 is ensured with the other payments accounts). Because SSLCommerz
+pays out net with no payout report, its own per-payment fee (amount − `store_amount`, from its Order Validation API,
+carried as `PaymentEvent.fee`) is posted **at capture** in the same handler: Dr 6310 gateway fees / Cr 1155, source
+ref `attempt:<id>:captured:fee` (exactly once). The new setting `capture_fee_providers` (default `["sslcommerz"]`)
+lists the providers treated this way; others keep booking fees from payouts (bKash / Nagad: bank reconciliation). A
+provider whose payouts carry their fees (`stripe`) is refused by the setting's schema and ignored at capture (review
+2026-12-03): its fee would otherwise be expensed twice, once at capture and again at the payout
+(`payments_capture_fee_review_test.go`).
+1155 then holds what SSLCommerz owes the merchant and is reconciled against the net bank deposit. Test:
+`payments_sslcommerz_integration_test.go`.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -488,3 +503,4 @@ and TRUNCATE.
 | 2026-12-02 | Country-locked tax (§3.9): taxpack regimes, `taxes.country` + BK006 triggers + CHECK, regime seeding (VAT7_5 / VAT7_5P; AU GST codes; none for unconfigured), company tax registration (`PATCH /company`), `GET /tax-regime`, invoice `tax_document` / snapshot / `buyer_tax_id`, port `contracts.TaxRegimes`, global setting `tax_rate_overrides`, migration 0005 | founders 2026-12-02 |
 | 2026-12-01 | Online payments (ADR-0021 §9): `payments.*` postings (clearing per provider, refunds against credit notes, chargeback hold, payouts with gateway fees), accounts 1156 / 1157, settings `payment_provider_accounts`, `accounts.gateway_fees` / `disputes_held`, `source_module` in `books.payment.recorded`, online prepayments exempt from the advance-retain policy | §7 |
 | 2026-12-02 | Advance fees exactly once: an advance fee collected through payments is posted from `payments.payment.captured` / `.refunded` only; `shield.advance_fee.paid` / `.refunded` with `rail: "payments"` are skipped (the shield path remains for deprecated wallet-kind advances) | ADR-0021 step 4, §7 |
+| 2026-12-03 | Card contingency (dormant): `payment_provider_accounts.sslcommerz = 1155`, setting `capture_fee_providers` (default sslcommerz) posts the gateway's own fee at capture (Dr 6310 / Cr 1155), 1155 ensured, label "Card (SSLCommerz)" | §12.x, D-585 / D-586 |

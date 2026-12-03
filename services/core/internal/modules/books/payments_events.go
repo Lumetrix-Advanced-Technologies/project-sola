@@ -12,6 +12,11 @@ package books
 //	                              account (like a refund)
 //	payments.settlement.recorded  Dr bank (net) + Dr payment gateway fees (fees) / Cr clearing (gross)
 //
+// SSLCommerz (the Bangladesh card contingency, D-585 / D-586) posts its captures to card & gateway clearing 1155 and,
+// because it pays out net with no payout report, its own per-payment fee at capture (setting capture_fee_providers):
+// Dr payment gateway fees 6310 / Cr 1155, in the capture's transaction — 1155 then holds what SSLCommerz owes the
+// merchant and is matched against the net bank deposit.
+//
 // Clearing accounts per provider are the setting payment_provider_accounts; gateway fees and the dispute hold are
 // accounts.gateway_fees / accounts.disputes_held. Posting keys are (payments, "attempt:<id>:captured" |
 // "refund:<id>" | "dispute:<id>:<step>" | "settlement:<id>") — every delivery after the first is a no-op, and the
@@ -22,6 +27,7 @@ package books
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +37,7 @@ import (
 	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/platform/events"
 	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/sola/core/internal/platform/money"
 )
 
 const sourcePayments = "payments"
@@ -73,7 +80,7 @@ func providerMethod(provider string) string {
 
 // paymentsChartCodes are the template accounts the payments postings need; a chart provisioned before they existed
 // gets them on first use (provisionChart only adds missing accounts).
-var paymentsChartCodes = []string{"1150", "1156", "1157", "6310"}
+var paymentsChartCodes = []string{"1150", "1155", "1156", "1157", "6310"}
 
 func (s *service) ensurePaymentsAccounts(ctx context.Context, tx pgx.Tx, tid uuid.UUID) (Company, error) {
 	c, err := s.company(ctx, tx, tid, uuid.Nil)
@@ -170,7 +177,41 @@ func (s *service) paymentCaptured(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 			in.FXRate = r
 		}
 	}
-	_, _, err = s.recordPaymentTx(ctx, tx, tid, in)
+	if _, _, err = s.recordPaymentTx(ctx, tx, tid, in); err != nil {
+		return err
+	}
+	return s.captureFee(ctx, tx, tid, st, c, p, amt, date)
+}
+
+// payoutFeeProviders report their payouts WITH the fees (payments.settlement.recorded: Dr bank net + Dr fees / Cr
+// clearing gross): their fees are booked from the payout, so they can never be capture-fee providers — the fee would be
+// expensed twice and the clearing account left short (the settings schema refuses them; captureFee ignores them).
+// Review 2026-12-03.
+var payoutFeeProviders = []string{"stripe"}
+
+func anySlice(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
+}
+
+// captureFee posts the provider's own fee of a capture for providers listed in capture_fee_providers (they pay out
+// net without a payout report): Dr gateway fees / Cr the provider's clearing, keyed "attempt:<id>:fee" (exactly once).
+func (s *service) captureFee(ctx context.Context, tx pgx.Tx, tid uuid.UUID, st Settings, c Company, p contracts.PaymentEvent, amt money.Amount, date Date) error {
+	prov := strings.ToLower(strings.TrimSpace(p.Provider))
+	if p.Fee == nil || p.Fee.Minor <= 0 || p.Fee.Minor >= amt.Minor || !strings.EqualFold(p.Fee.Currency, amt.Currency) ||
+		!slices.Contains(st.CaptureFeeProviders, prov) || slices.Contains(payoutFeeProviders, prov) {
+		return nil
+	}
+	id := p.AttemptID
+	label := providerLabel(p.Provider)
+	_, err := s.postTx(ctx, tx, tid, PostInput{CompanyID: c.ID, JournalCode: "BNK", Date: date, Ref: truncate(p.AttemptID.String(), 60),
+		Memo: label + " fee on an online payment", SourceModule: sourcePayments, SourceType: "payment_fee", SourceID: &id,
+		SourceRef: refCapture(p.AttemptID) + ":fee", Currency: amt.Currency, Automated: true,
+		Lines: []PostLine{{AccountCode: st.Accounts.gatewayFees(), Debit: p.Fee.Minor, Description: label + " fee"},
+			{AccountCode: st.providerAccount(p.Provider), Credit: p.Fee.Minor, Description: label + " clearing"}}})
 	return err
 }
 
@@ -385,6 +426,8 @@ func providerLabel(p string) string {
 		return "bKash"
 	case "stripe":
 		return "Card (Stripe)"
+	case "sslcommerz":
+		return "Card (SSLCommerz)"
 	}
 	return p
 }

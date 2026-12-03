@@ -95,8 +95,8 @@ func TestPackRules(t *testing.T) {
 		t.Fatalf("BD methods of providers: %v %v %v", bd.MethodsOf("nagad"), bd.MethodsOf("bkash"), bd.MethodsOf("stripe"))
 	}
 	// Flow A: bKash or Nagad, both settling to patiHash (founders confirmed patiHash's Nagad merchant account,
-	// 2026-12-02); nothing gated any more
-	if !slices.Equal(bd.BillingProviders, []string{"bkash", "nagad"}) || len(bd.BillingProvidersGated) != 0 || bd.BillingRail != RailBkash {
+	// 2026-12-02); Stripe gated: the dormant card contingency of the subscription side (D-586, billing's switch)
+	if !slices.Equal(bd.BillingProviders, []string{"bkash", "nagad"}) || !slices.Equal(bd.BillingProvidersGated, []string{"stripe"}) || bd.BillingRail != RailBkash {
 		t.Fatalf("BD billing providers %v gated %v", bd.BillingProviders, bd.BillingProvidersGated)
 	}
 	if !slices.Equal(BillingProvidersOf(RailBkash), []string{"bkash", "nagad"}) || !slices.Equal(BillingProvidersOf(" STRIPE "), []string{"stripe"}) ||
@@ -222,6 +222,69 @@ func TestPackDataIsWellFormed(t *testing.T) {
 	for cc := range packs {
 		if !Valid(cc) {
 			t.Errorf("dedicated pack for invalid country %q", cc)
+		}
+	}
+}
+
+// TestBangladeshCardContingencyIsGated: the card contingency (D-585 / D-586) is dormant data — SSLCommerz and the card
+// method exist for Bangladesh only behind WithCheckoutContingency, never by default, never elsewhere.
+func TestBangladeshCardContingencyIsGated(t *testing.T) {
+	bd := For("BD")
+	if bd.OffersProvider(ProviderSSLCommerz) || bd.OffersMethod(MethodCard) || bd.CheckoutContingency || len(bd.MethodsOf(ProviderSSLCommerz)) != 0 {
+		t.Fatalf("dormant by default: %+v", bd)
+	}
+	if !bd.GatesProvider("SSLCommerz") || !bd.GatesMethod(MethodCard) || bd.EnabledByDefault(ProviderSSLCommerz) {
+		t.Fatalf("BD gates sslcommerz and card: %+v", bd)
+	}
+	on := bd.WithCheckoutContingency()
+	if !on.OffersProvider(ProviderSSLCommerz) || !on.OffersMethod(MethodCard) || !on.CheckoutContingency ||
+		!slices.Equal(on.CheckoutPaymentProviders, []string{ProviderBkash, ProviderNagad, ProviderSSLCommerz}) ||
+		!slices.Equal(on.CheckoutMethods, []string{MethodCOD, MethodBkash, MethodNagad, MethodCard}) ||
+		on.DefaultCheckoutProvider() != ProviderBkash || on.DefaultCheckoutMethod() != MethodCOD ||
+		!slices.Equal(on.ProvidersEnabledByDefault, bd.ProvidersEnabledByDefault) || !slices.Equal(on.MethodsOf(ProviderSSLCommerz), []string{MethodCard}) {
+		t.Fatalf("contingency on: %+v", on)
+	}
+	if twice := on.WithCheckoutContingency(); !slices.Equal(twice.CheckoutPaymentProviders, on.CheckoutPaymentProviders) || !slices.Equal(twice.CheckoutMethods, on.CheckoutMethods) {
+		t.Fatalf("idempotent: %+v", twice)
+	}
+	on.CheckoutPaymentProvidersGated[0] = "x"
+	if !For("BD").GatesProvider(ProviderSSLCommerz) || For("BD").OffersProvider(ProviderSSLCommerz) {
+		t.Fatal("WithCheckoutContingency must not touch the registry")
+	}
+	for _, cc := range []string{"AU", "US", "GB", "IN"} {
+		p := For(cc).WithCheckoutContingency()
+		if p.OffersProvider(ProviderSSLCommerz) || p.GatesProvider(ProviderSSLCommerz) || p.CheckoutContingency || len(p.CheckoutPaymentProvidersGated) != 0 {
+			t.Fatalf("%s must never see sslcommerz: %+v", cc, p)
+		}
+	}
+	if got := ContingencyProviders(); !slices.Equal(got, []string{ProviderSSLCommerz}) {
+		t.Fatalf("contingency providers %v", got)
+	}
+	for _, p := range All() {
+		for _, n := range p.CheckoutPaymentProvidersGated {
+			if p.OffersProvider(n) || p.EnabledByDefault(n) || len(p.WithCheckoutContingency().MethodsOf(n)) == 0 {
+				t.Errorf("%s: gated provider %s must be offered only under the contingency and serve a gated method", p.Code, n)
+			}
+		}
+	}
+}
+
+// TestBangladeshSubscriptionCardContingencyIsGated: the subscription side of the card contingency (D-586) is dormant
+// data — Stripe is gated for Bangladesh's Flow A, never one of the Bangladesh rail's providers (so it never settles a
+// patiHash invoice), and no other country gates anything.
+func TestBangladeshSubscriptionCardContingencyIsGated(t *testing.T) {
+	bd := For("bd")
+	if !slices.Equal(bd.BillingProvidersGated, []string{ProviderStripe}) || slices.Contains(bd.BillingProviders, ProviderStripe) ||
+		slices.Contains(BillingProvidersOf(RailBkash), ProviderStripe) || bd.BillingRail != RailBkash || bd.BillingCurrency != "BDT" {
+		t.Fatalf("BD Flow A: providers %v gated %v rail %s", bd.BillingProviders, bd.BillingProvidersGated, bd.BillingRail)
+	}
+	bd.BillingProvidersGated[0] = "x"
+	if For("BD").BillingProvidersGated[0] != ProviderStripe {
+		t.Fatal("callers must not mutate the registry")
+	}
+	for _, cc := range []string{"AU", "US", "GB", "IN", "NZ"} {
+		if p := For(cc); len(p.BillingProvidersGated) != 0 || p.BillingRail != RailStripe {
+			t.Fatalf("%s gates %v", cc, p.BillingProvidersGated)
 		}
 	}
 }

@@ -98,3 +98,57 @@ export function walletPatch(provider: WalletProvider, draft: Record<string, stri
   if (mode !== (stored?.mode ?? 'test')) body.mode = mode
   return Object.keys(body).length ? ({ credentials: { [provider]: body } } as PaymentSettingsPatch) : null
 }
+
+// ── SSLCommerz (the Bangladesh card contingency, D-585 / D-586, from 2026-12-03) ──────────────────
+
+/** The SSLCommerz store's channels on its page: `auto` = cards only while bKash or Nagad direct still works. */
+export type SSLCommerzChannels = 'auto' | 'cards' | 'all'
+
+export const SSLCOMMERZ_FIELDS: CredentialField[] = [
+  { key: 'store_id', label: 'Store ID', secret: false, help: 'From the e-mail SSLCommerz sends when your store is approved.' },
+  { key: 'store_passwd', label: 'Store password', secret: true, help: 'The API password of the store (not your panel login).' },
+]
+
+export const CHANNEL_TEXT: Record<SSLCommerzChannels, { label: string; help: string }> = {
+  auto: {
+    label: 'Automatic',
+    help: 'Cards only while Sola’s own bKash or Nagad checkout works; every channel of your store (cards and the wallets SSLCommerz carries) once both are off.',
+  },
+  cards: { label: 'Cards only', help: 'Visa and Mastercard. Shoppers who want a wallet choose bKash or Nagad at checkout.' },
+  all: { label: 'Everything your store takes', help: 'Cards and every wallet or bank channel SSLCommerz carries for your store.' },
+}
+
+export type StoredSSLCommerz = NonNullable<PaymentSettings['credentials']['sslcommerz']>
+
+/** The SSLCommerz store's masked settings, if the server sent them (Bangladesh only). */
+export function storedSSLCommerz(settings: PaymentSettings | undefined): StoredSSLCommerz | undefined {
+  return settings?.credentials.sslcommerz
+}
+
+/** Masked rows for the SSLCommerz card (store password comes back masked; the store id is not a secret). */
+export function sslcommerzRows(stored: StoredSSLCommerz | undefined): Array<{ key: string; label: string; masked: string | null }> {
+  return SSLCOMMERZ_FIELDS.map((f) => {
+    const v = stored?.[f.key as 'store_id' | 'store_passwd']
+    return { key: f.key, label: f.label, masked: typeof v === 'string' && v ? v : null }
+  })
+}
+
+/**
+ * The patch for the SSLCommerz form: only typed boxes (trimmed), plus mode and channels when they changed; null when
+ * nothing changed. The base URL is operator-only and never sent from here.
+ */
+export function sslcommerzPatch(
+  draft: { store_id: string; store_passwd: string },
+  mode: 'test' | 'live',
+  channels: SSLCommerzChannels,
+  stored: StoredSSLCommerz | undefined,
+): PaymentSettingsPatch | null {
+  const body: NonNullable<NonNullable<PaymentSettingsPatch['credentials']>['sslcommerz']> = {}
+  const id = draft.store_id.trim()
+  const pw = draft.store_passwd.trim()
+  if (id) body.store_id = id
+  if (pw) body.store_passwd = pw
+  if (mode !== (stored?.mode ?? 'test')) body.mode = mode
+  if (channels !== (stored?.channels ?? 'auto')) body.channels = channels
+  return Object.keys(body).length ? { credentials: { sslcommerz: body } } : null
+}

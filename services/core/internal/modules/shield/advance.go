@@ -427,19 +427,27 @@ type AdvanceView struct {
 
 // AdvanceProviderOption is one way to pay an advance fee on the public page.
 type AdvanceProviderOption struct {
-	Name    string `json:"name"`     // bkash | nagad | stripe
-	Label   string `json:"label"`    // "bKash", "Nagad"
-	LabelBN string `json:"label_bn"` // "বিকাশ", "নগদ"
+	Name    string `json:"name"`     // bkash | nagad | sslcommerz (Bangladesh card contingency) | stripe
+	Label   string `json:"label"`    // "bKash", "Nagad", "Card (Visa / Mastercard)"
+	LabelBN string `json:"label_bn"` // "বিকাশ", "নগদ", "কার্ড (ভিসা / মাস্টারকার্ড)"
 	// RefundMode is how a refund of this payment is made: api (Sola sends it) or manual (Nagad: the shop refunds from
 	// its Nagad merchant account). "" for the deprecated wallet rail.
 	RefundMode string `json:"refund_mode,omitempty"`
+	// Note says who the shopper pays when the provider's page carries a gateway's brand (SSLCommerz: the shop,
+	// directly; card details never reach Sola). Added 2026-12-03 (card contingency).
+	Note   string `json:"note,omitempty"`
+	NoteBN string `json:"note_bn,omitempty"`
 }
 
 func providerOptions(names []string, modes map[string]string) []AdvanceProviderOption {
 	out := make([]AdvanceProviderOption, 0, len(names))
 	for _, n := range names {
-		en, bn := providerLabel(n)
-		out = append(out, AdvanceProviderOption{Name: n, Label: en, LabelBN: bn, RefundMode: modes[n]})
+		en, bn := providerButton(n)
+		o := AdvanceProviderOption{Name: n, Label: en, LabelBN: bn, RefundMode: modes[n]}
+		if note, ok := providerNotes[n]; ok {
+			o.Note, o.NoteBN = note[0], note[1]
+		}
+		out = append(out, o)
 	}
 	return out
 }
@@ -516,6 +524,11 @@ func (s *service) advanceView(ctx context.Context, tenantID uuid.UUID, adv Advan
 		st = "expired"
 	case adv.Status == PayCancelled:
 		st = "closed"
+	}
+	// the seller on the shopper's page is the business owner (D-587): the shop's merchant_name, else the workspace's
+	// name — also in the seller disclosure (DCOG 2021 3.1.12) — never an anonymous "this shop" while identity knows it
+	if strings.TrimSpace(cfg.MerchantName) == "" {
+		cfg.MerchantName = s.workspaceName(ctx, tenantID)
 	}
 	merchant := cfg.MerchantName
 	v := AdvanceView{OrderNumber: number, AmountMinor: adv.AmountMinor, Currency: adv.Currency, Status: st,

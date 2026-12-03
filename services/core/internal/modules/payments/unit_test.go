@@ -138,6 +138,7 @@ func TestSettingsSchemaAndDefaults(t *testing.T) {
 		{"providers_enabled": []any{"paypal"}},
 		{"attempt_ttl_minutes": 1},
 		{"platform_fee_bps": 5000},
+		{"platform_fee_bps": 1}, // capped at 0 (D-587): Sola takes no cut of buyer payments
 		{"statement_descriptor": "4111111111111111"},
 		{"credentials": map[string]any{"bkash": map[string]any{"base_url": "http://plain-http"}}},
 		{"stripe": map[string]any{"mode": "prod"}},
@@ -152,6 +153,20 @@ func TestSettingsSchemaAndDefaults(t *testing.T) {
 	}
 	if err := (Settings{StatementDescriptor: "1234567"}).validate(); err == nil {
 		t.Error("descriptor without a letter")
+	}
+	// the platform fee is capped at 0 everywhere: the schema (every write path, ops included) and validate, whose
+	// message cites the founders' rule; the description the ops console shows says the same
+	if err := sch.Validate(map[string]any{"platform_fee_bps": 0}); err != nil {
+		t.Errorf("0 refused: %v", err)
+	}
+	err = (Settings{PlatformFeeBps: 150}).validate()
+	if fe := apperr.From(err).Fields; len(fe) != 1 || fe[0].Field != "platform_fee_bps" || fe[0].Code != "d587_no_platform_fee" ||
+		!strings.Contains(fe[0].Message, "D-587") || !strings.Contains(fe[0].Message, "no cut of buyer payments") {
+		t.Errorf("platform fee: %v", err)
+	}
+	props := settingsSchema()["properties"].(map[string]any)
+	if d := props["platform_fee_bps"].(map[string]any); d["maximum"] != 0 || !strings.Contains(d["description"].(string), "D-587") {
+		t.Errorf("schema %v", d)
 	}
 }
 

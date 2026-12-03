@@ -163,9 +163,6 @@ func (n *nagadProvider) CreatePayment(ctx context.Context, req PaymentRequest) (
 	if err := validatePayment(req, nagadCapabilities()); err != nil {
 		return Attempt{}, err
 	}
-	if req.ApplicationFee != nil {
-		return Attempt{}, notSupported(NameNagad, "application fees")
-	}
 	p, err := n.w.CreatePayment(ctx, wallet.PaymentRequest{IdempotencyKey: req.IdempotencyKey, MerchantRef: req.Reference,
 		AmountMinor: req.Amount.Minor, Currency: "BDT", PayerPhone: req.Payer.Phone, CallbackURL: req.ReturnURL, Intent: "sale"})
 	if err != nil {

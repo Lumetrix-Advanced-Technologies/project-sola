@@ -237,12 +237,18 @@ export interface PaymentOption {
   kind: 'cod' | 'online' | 'advance'
   label: string
   label_bn: string
-  /** Online only: the payments provider (`bkash`, `stripe`). */
+  /**
+   * Online only: the payments provider (`bkash`, `nagad`, `stripe`; `sslcommerz` — channel `card` — while the operator's
+   * Bangladesh card contingency is on and the shop has connected its own SSLCommerz store).
+   */
   provider?: string
   /** Online only: the country-pack method it serves (`bkash`, `card`). */
   channel?: string
   /** Online only: `simulator` | `test` | `live` — show a TEST badge unless `live`. */
   mode?: string
+  /** Who the shopper pays, when the provider's page carries a gateway's brand (SSLCommerz: the shop, directly). From 2026-12-03. */
+  note?: string
+  note_bn?: string
 }
 
 export interface PublicPayment {

@@ -322,7 +322,7 @@ SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter
 | `merchant_identity_type`, `merchant_identity_number`, `complaint_contact` | `""` | shown in the advance page's Bangla disclosures (BD; warnings when empty) |
 | `send_advance_link`, `advance_message` | `true`, `""` | message the link through closer; custom text (`{amount} {order} {link}`) |
 | `voice_result_poll_seconds`, `voice_result_max_polls`, `voice_max_duration_seconds` | 90, 5, 120 | polling fallback when no result webhook arrives |
-| `telephony_provider`, `merchant_name`, `timezone` | `gateway`, `""`, `Asia/Dhaka` | call disclosure name, quiet-hours zone |
+| `telephony_provider`, `merchant_name`, `timezone` | `gateway`, `""`, `Asia/Dhaka` | call disclosure name, quiet-hours zone; the public advance page and its seller disclosure show the workspace's name when `merchant_name` is empty (the business owner is the seller, D-587; since 2026-12-03) — the call script still says "your shop" |
 | `address_brain_fallback` | `true` | ask sola-brain for the district when the gazetteer fails |
 | `default_courier`, `enabled_couriers`, `dispatch_on` | `steadfast`, all three, `booking` | auto-dispatch courier; `pickup` keeps parcels cancellable until collected |
 | `default_parcel_weight_grams`, `tracking_poll_minutes`, `tracking_max_days`, `tracking_max_failures` | 500, 60, 14, 6 | parcel tracking |
@@ -474,6 +474,18 @@ refunded the order's `due` — and a parcel booked meanwhile — is lowered by t
   9 expired); demo customers whose numbers end in 7–9 exercise the failure paths on purpose.
 - **D-064**: `Risk.Assess` refuses with `module_killed` while shield is killed.
 
+### 12.x Bangladesh card contingency (2026-12-03, dormant)
+
+D-585 / D-586: while the operator switch `payments.bd_card_contingency` is on and the merchant has enabled its own
+SSLCommerz store, payments lists `sslcommerz` as usable and the advance-fee page offers it after the wallets:
+`provider_options[]` entry `{name: sslcommerz, label: "Card (Visa / Mastercard)", refund_mode: api, note: "You pay the
+shop directly on SSLCommerz's secure page…"}`; the refund disclosure says "the same card account". The advance is
+collected, verified and accounted exactly like a wallet advance (purpose `advance_fee`, books posts from
+`payments.payment.*` only). A refund of a card advance is **pending** at payments until SSLCommerz reports it done
+(the reconcile job polls the refund status), so the advance stays `paid` with its refund claim until
+`payments.payment.refunded` arrives; the Bangladeshi refund clock keeps running meanwhile. Tests:
+`advance_card_contingency_integration_test.go`.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -486,3 +498,4 @@ refunded the order's `due` — and a parcel booked meanwhile — is lowered by t
 | 2026-12-01 | UI review: prepayment collection, merchant wording + assessment summary, simulate validation, verification totals, seed call timing/scripts; migration 0005 | §12.1 |
 | 2026-12-02 | Advance fee on the payments integration (rail payments; wallet kind deprecated for in-flight attempts), exactly-once accounting via payments events, refunds on cancellation with the Bangladeshi refund clock, country-locked advance-fee rules + Bangla disclosures + `GET /compliance`, `shield.migrate_advance_payments`, Nagad as a disabled-by-default payments adapter; migration 0006; version 0.3.0 | ADR-0021 step 4, §3.1 |
 | 2026-12-02 | Nagad first-class next to bKash (founders): enabled by default, the shopper chooses on the advance page, the attempt records the provider, Nagad refunds become pending manual refunds confirmed at payments | §3 (Nagad), founders 2026-12-02 |
+| 2026-12-03 | Bangladesh card contingency (dormant): `sslcommerz` on the advance page as "Card (Visa / Mastercard)" with a who-is-paid note (`AdvanceProviderOption.note`); card advances and their (pending, then confirmed) refunds through payments | §12.x, D-585 / D-586 |

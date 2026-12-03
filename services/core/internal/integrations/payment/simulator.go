@@ -34,7 +34,9 @@ import (
 //
 // It mimics the provider it stands in for: an instance named "bkash" has bKash's capabilities (no auth/capture,
 // no recurring, unsigned callbacks: its events are hints and Capture = execute is required after approval);
-// "stripe" has Stripe's (recurring, connected accounts, settlements); any other name has every capability.
+// "stripe" has Stripe's (recurring, connected accounts, settlements); "nagad" Nagad's (manual refunds);
+// "sslcommerz" SSLCommerz's (card contingency: hints only, 2.5 % fee, refunds pending until RefundStatus); any other
+// name has every capability.
 //
 // Flow:
 //
@@ -47,8 +49,9 @@ import (
 //     itself), so owners exercise the same verify → dedupe → pull path as for real providers. Without a
 //     Deliverer, deliveries are recorded (Deliveries) for tests to replay.
 //
-// On demand (tests, ops demos): Renew (subscription renewal paid/failed), Dispute / ResolveDispute, Payout
-// (settlement with fees), CompleteOnboarding, ExpireDue, FailWith (inject errors).
+// On demand (tests, ops demos): Renew (subscription renewal paid / failed / action_required), ConfirmInvoice (the
+// customer authenticates a renewal on the invoice TEST page), Dispute / ResolveDispute, Payout (settlement with
+// fees), CompleteOnboarding, ExpireDue, FailWith (inject errors).
 //
 // State lives in memory. Tokens are signed and self-describing, so a session whose process restarted is
 // re-adopted from its token (amount, owner, tenant, reference); everything else is lost on restart.
@@ -75,6 +78,7 @@ type Simulator struct {
 	refunds    []Refund
 	accounts   map[string]*simAccount
 	acctOrder  []string
+	invoices   map[string]*simInvoice // provider-managed subscription invoices (Renew)
 	payouts    []simPayout
 	deliveries []Delivery
 	failures   map[string]error
@@ -103,6 +107,10 @@ const (
 const (
 	RenewPaid   = "paid"
 	RenewFailed = "failed"
+	// RenewActionRequired: the issuer asks the customer to authenticate the renewal (3-D Secure): like Stripe, the
+	// invoice stays open with a hosted confirmation page (invoice.payment_action_required + invoice.payment_failed +
+	// subscription.updated past_due) until ConfirmInvoice. Added 2026-12-03 (BUG-0567).
+	RenewActionRequired = "action_required"
 )
 
 // Session kinds.
@@ -110,6 +118,7 @@ const (
 	SimKindPayment      = "payment"
 	SimKindSubscription = "subscription"
 	SimKindOnboarding   = "onboarding"
+	SimKindInvoice      = "invoice" // a renewal waiting for the customer's confirmation (3-D Secure TEST page)
 )
 
 // Delivery statuses.
@@ -210,6 +219,13 @@ type simAccount struct {
 	ref    string
 }
 
+type simInvoice struct {
+	inv    ProviderInvoice
+	sub    string
+	tenant uuid.UUID
+	owner  string
+}
+
 type simPayout struct {
 	s      Settlement
 	tenant uuid.UUID
@@ -241,7 +257,7 @@ func NewSimulator(cfg ikit.Config, opts SimOptions) *Simulator {
 		tokKey: simTokenKey(cfg.WebhookSecret), base: base, nonce: hex.EncodeToString(n[:]), deliver: opts.Deliver,
 		sessions: map[string]*simSession{}, tokens: map[string]string{}, keys: map[string]simKeyed{},
 		customers: map[string]*Customer{}, subs: map[string]*simSub{}, accounts: map[string]*simAccount{},
-		failures: map[string]error{},
+		invoices: map[string]*simInvoice{}, failures: map[string]error{},
 	}
 }
 
@@ -253,6 +269,8 @@ func simCapabilities(name string) Capabilities {
 		return stripeCapabilities()
 	case NameNagad:
 		return nagadCapabilities()
+	case NameSSLCommerz:
+		return sslcommerzCapabilities()
 	}
 	return Capabilities{AuthCapture: true, Void: true, Recurring: true, ThreeDS: true, RefundPartial: true,
 		Settlements: true, SignedWebhooks: true, Connect: true, HostedCheckout: true, Methods: []string{"card", "bkash"}}
@@ -284,7 +302,7 @@ func (s *Simulator) SetDeliverer(d Deliverer) {
 }
 
 // FailWith makes op fail with err until cleared with nil. Ops: create, retrieve, capture, void, refund,
-// settlements, customer, subscription, portal, account, complete.
+// refund_status, settlements, customer, subscription, portal, account, complete.
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -540,7 +558,7 @@ func (s *Simulator) lookup(id string) (*simSession, bool) { // caller holds s.mu
 		return s.sessions[aid], true
 	}
 	if strings.HasPrefix(id, "sim_") {
-		if c, err := parseToken(s.tokKey, id); err == nil && c.P == s.name && c.K != SimKindOnboarding {
+		if c, err := parseToken(s.tokKey, id); err == nil && c.P == s.name && c.K != SimKindOnboarding && c.K != SimKindInvoice {
 			return s.adopt(id, c), true
 		}
 	}
@@ -647,6 +665,21 @@ func (s *Simulator) Session(token string) (SimSession, error) {
 		return SimSession{Token: token, Kind: c.K, Provider: s.name, Owner: c.O, TenantID: c.T, ID: c.I, Status: st,
 			ExpiresAt: time.Unix(c.E, 0).UTC(), Test: true}, nil
 	}
+	if c.K == SimKindInvoice {
+		si, ok := s.invoices[c.I]
+		if !ok {
+			return SimSession{}, apperr.NotFound("simulator session", nil)
+		}
+		v := SimSession{Token: token, Kind: c.K, Provider: s.name, Owner: c.O, TenantID: c.T, ID: c.I, Status: StatusRequiresAction,
+			Description: "Confirm the card payment of your subscription renewal (3-D Secure)", ExpiresAt: time.Unix(c.E, 0).UTC(), Test: true}
+		if si.inv.Status != "open" || !si.inv.ActionRequired {
+			v.Status = si.inv.Status
+		}
+		if si.inv.AmountDue != nil {
+			v.Amount = *si.inv.AmountDue
+		}
+		return v, nil
+	}
 	ss, _ := s.lookup(token)
 	return s.view(ss), nil
 }
@@ -691,6 +724,14 @@ func (s *Simulator) Complete(ctx context.Context, token, outcome string) (SimSes
 		}
 		if _, err := s.CompleteOnboarding(ctx, c.I); err != nil {
 			return SimSession{}, err
+		}
+		return s.Session(token)
+	}
+	if c.K == SimKindInvoice {
+		if outcome == OutcomeApprove {
+			if _, err := s.ConfirmInvoice(ctx, c.I); err != nil {
+				return SimSession{}, err
+			}
 		}
 		return s.Session(token)
 	}
@@ -742,10 +783,15 @@ func (s *Simulator) method(ss *simSession) *PaymentMethod {
 	return &PaymentMethod{Type: typ, Last4: digits}
 }
 
-// fee is the simulated provider fee: card 2.9 % + 30 minor units, bKash 1.5 %, banker's rounding.
+// fee is the simulated provider fee: card 2.9 % + 30 minor units, bKash 1.5 %, SSLCommerz 2.5 % (its published
+// standard rate), banker's rounding.
 func (s *Simulator) fee(a money.Amount) money.Amount {
 	if s.name == NameBkash || s.name == NameNagad {
 		f, _ := a.Percent(150)
+		return f
+	}
+	if s.name == NameSSLCommerz {
+		f, _ := a.Percent(250)
 		return f
 	}
 	f, _ := a.Percent(290)
@@ -852,10 +898,6 @@ func validatePayment(req PaymentRequest, caps Capabilities) error {
 			fes = append(fes, apperr.Field("line_items", "amount_mismatch", "line items must sum to amount"))
 		}
 	}
-	if req.ApplicationFee != nil && (req.ApplicationFee.Minor < 0 || req.ApplicationFee.Minor >= req.Amount.Minor ||
-		!strings.EqualFold(req.ApplicationFee.Currency, req.Amount.Currency)) {
-		fes = append(fes, apperr.Field("application_fee", "invalid", "must be ≥ 0, below the amount, in the payment currency"))
-	}
 	if err := validURL("return_url", req.ReturnURL, true); err != nil {
 		fes = append(fes, apperr.From(err).Fields...)
 	}
@@ -897,6 +939,11 @@ func simMeta(tenant uuid.UUID, owner, purpose, ref string, extra map[string]stri
 func (s *Simulator) CreatePayment(_ context.Context, req PaymentRequest) (Attempt, error) {
 	if err := validatePayment(req, s.caps); err != nil {
 		return Attempt{}, err
+	}
+	if s.name == NameSSLCommerz { // like SSLCommerz: 10.00 – 500,000.00 BDT per transaction
+		if err := sslAmountInRange(req.Amount.Minor); err != nil {
+			return Attempt{}, err
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1086,6 +1133,14 @@ func (s *Simulator) Refund(ctx context.Context, req RefundRequest) (Refund, erro
 	}
 	r := Refund{ID: s.id("simref", req.IdempotencyKey), PaymentID: ss.at.ID, Amount: money.New(req.Amount.Minor, ss.at.Amount.Currency),
 		Status: RefundSucceeded, Reason: req.Reason, CreatedAt: s.clk.Now()}
+	if s.name == NameSSLCommerz {
+		// like SSLCommerz: the refund is initiated (pending) and completes when RefundStatus is asked; no notification
+		r.Status = RefundPending
+		s.refunds = append(s.refunds, r)
+		s.keys["refund|"+req.IdempotencyKey] = simKeyed{id: r.ID, fingerprint: fp}
+		s.mu.Unlock()
+		return r, nil
+	}
 	s.refunds = append(s.refunds, r)
 	s.keys["refund|"+req.IdempotencyKey] = simKeyed{id: r.ID, fingerprint: fp}
 	ss.at.AmountRefunded = money.New(ss.at.AmountRefunded.Minor+r.Amount.Minor, r.Amount.Currency)
@@ -1099,6 +1154,43 @@ func (s *Simulator) Refund(ctx context.Context, req RefundRequest) (Refund, erro
 	s.mu.Unlock()
 	s.flush(ctx, pending)
 	return r, nil
+}
+
+// RefundStatus implements RefundQuerier: a pending refund (the sslcommerz simulator's) completes now — the payment's
+// refunded amount grows and the refund is returned succeeded. Settled refunds are returned as they are.
+func (s *Simulator) RefundStatus(_ context.Context, refundID string) (Refund, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.failure("refund_status"); err != nil {
+		return Refund{}, err
+	}
+	for i, r := range s.refunds {
+		if r.ID != refundID {
+			continue
+		}
+		if r.Status != RefundPending {
+			return r, nil
+		}
+		ss, ok := s.lookup(r.PaymentID)
+		if !ok {
+			return Refund{}, apperr.NotFound("payment", r.PaymentID)
+		}
+		remaining := ss.at.AmountCaptured.Minor - ss.at.AmountRefunded.Minor
+		if r.Amount.Minor > remaining {
+			r.Status, r.FailureCode = RefundFailed, "exceeds_captured"
+			s.refunds[i] = r
+			return r, nil
+		}
+		ss.at.AmountRefunded = money.New(ss.at.AmountRefunded.Minor+r.Amount.Minor, r.Amount.Currency)
+		ss.at.Status = StatusPartiallyRefunded
+		if ss.at.AmountRefunded.Minor == ss.at.AmountCaptured.Minor {
+			ss.at.Status = StatusRefunded
+		}
+		r.Status = RefundSucceeded
+		s.refunds[i] = r
+		return r, nil
+	}
+	return Refund{}, apperr.NotFound("refund", refundID)
 }
 
 // Refunds lists refunds (oldest first).
@@ -1529,8 +1621,8 @@ func (s *Simulator) startSubscription(ss *simSession) []int {
 // subscription.updated); failed → past_due (invoice.payment_failed + subscription.updated). A subscription set
 // to cancel at the period end ends instead (subscription.deleted).
 func (s *Simulator) Renew(ctx context.Context, subscriptionID, outcome string) (Subscription, error) {
-	if outcome != RenewPaid && outcome != RenewFailed {
-		return Subscription{}, apperr.Invalid("invalid outcome", apperr.Field("outcome", "invalid", "paid | failed"))
+	if outcome != RenewPaid && outcome != RenewFailed && outcome != RenewActionRequired {
+		return Subscription{}, apperr.Invalid("invalid outcome", apperr.Field("outcome", "invalid", "paid | failed | action_required"))
 	}
 	s.mu.Lock()
 	rec, ok := s.subs[subscriptionID]
@@ -1558,16 +1650,98 @@ func (s *Simulator) Renew(ctx context.Context, subscriptionID, outcome string) (
 		rec.sub.LatestInvoiceID = s.nextID("simin")
 		inv := s.invoiceEvent(EventInvoicePaid, rec)
 		inv.Status, inv.PeriodEnd = "paid", ptrTime(end)
+		s.recordInvoice(rec, inv, false)
 		evs = append(evs, inv, s.subEvent(EventSubscriptionUpdated, rec))
+	case outcome == RenewActionRequired:
+		rec.sub.Status = SubscriptionPastDue
+		rec.sub.LatestInvoiceID = s.nextID("simin")
+		ar := s.invoiceEvent(EventInvoiceActionRequired, rec)
+		var amt money.Amount
+		if ar.Amount != nil {
+			amt = *ar.Amount
+		}
+		tok := signToken(s.tokKey, simClaims{V: 1, P: s.name, K: SimKindInvoice, O: rec.owner, T: rec.tenant, I: rec.sub.LatestInvoiceID,
+			A: amt.Minor, C: amt.Currency, U: rec.sub.CustomerID, E: now.Add(30 * 24 * time.Hour).Unix()})
+		ar.Status, ar.FailureCode, ar.HostedURL = "open", "authentication_required", s.pageURL(tok)
+		failed := s.invoiceEvent(EventInvoicePaymentFailed, rec)
+		failed.Status, failed.FailureCode, failed.HostedURL = "open", "authentication_required", ar.HostedURL
+		s.recordInvoice(rec, ar, true)
+		evs = append(evs, ar, failed, s.subEvent(EventSubscriptionUpdated, rec))
 	default:
 		rec.sub.Status = SubscriptionPastDue
 		rec.sub.LatestInvoiceID = s.nextID("simin")
 		inv := s.invoiceEvent(EventInvoicePaymentFailed, rec)
 		inv.Status, inv.FailureCode = "open", "card_declined"
+		s.recordInvoice(rec, inv, false)
 		evs = append(evs, inv, s.subEvent(EventSubscriptionUpdated, rec))
 	}
 	pending := s.queue(rec.owner, evs...)
 	out := cloneSub(rec.sub)
+	s.mu.Unlock()
+	s.flush(ctx, pending)
+	return out, nil
+}
+
+// recordInvoice keeps a renewal invoice for RetrieveInvoice (caller holds s.mu).
+func (s *Simulator) recordInvoice(rec *simSub, ev Event, actionRequired bool) {
+	inv := ProviderInvoice{ID: ev.InvoiceID, CustomerID: rec.sub.CustomerID, SubscriptionID: rec.sub.ID, Status: ev.Status,
+		HostedURL: ev.HostedURL, ActionRequired: actionRequired, Metadata: maps.Clone(rec.sub.Metadata)}
+	if ev.Amount != nil {
+		a := *ev.Amount
+		inv.AmountDue = &a
+	}
+	s.invoices[inv.ID] = &simInvoice{inv: inv, sub: rec.sub.ID, tenant: rec.tenant, owner: rec.owner}
+}
+
+// RetrieveInvoice implements InvoiceRetriever (the renewal invoices Renew created).
+func (s *Simulator) RetrieveInvoice(_ context.Context, id string) (ProviderInvoice, error) {
+	if err := s.requireRecurring("invoices"); err != nil {
+		return ProviderInvoice{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.failure("invoice"); err != nil {
+		return ProviderInvoice{}, err
+	}
+	si, ok := s.invoices[id]
+	if !ok {
+		return ProviderInvoice{}, apperr.NotFound("invoice", id)
+	}
+	return cloneProviderInvoice(si.inv), nil
+}
+
+// ConfirmInvoice is the customer authenticating a renewal that waits for it (the invoice TEST page's approve): the
+// invoice is paid and the subscription runs one more period (invoice.paid + subscription.updated). An invoice that
+// does not wait for confirmation is returned unchanged (no events).
+func (s *Simulator) ConfirmInvoice(ctx context.Context, invoiceID string) (ProviderInvoice, error) {
+	s.mu.Lock()
+	si, ok := s.invoices[invoiceID]
+	if !ok {
+		s.mu.Unlock()
+		return ProviderInvoice{}, apperr.NotFound("invoice", invoiceID)
+	}
+	rec, ok := s.subs[si.sub]
+	if si.inv.Status != "open" || !si.inv.ActionRequired || !ok || rec.sub.Status == SubscriptionCanceled {
+		out := cloneProviderInvoice(si.inv)
+		s.mu.Unlock()
+		return out, nil
+	}
+	start := s.clk.Now()
+	if rec.sub.CurrentPeriodEnd != nil {
+		start = *rec.sub.CurrentPeriodEnd
+	}
+	end := addInterval(start, rec.sub.Price)
+	rec.sub.Status, rec.sub.CurrentPeriodStart, rec.sub.CurrentPeriodEnd = SubscriptionActive, ptrTime(start), ptrTime(end)
+	rec.sub.LatestInvoiceID = invoiceID
+	si.inv.Status, si.inv.ActionRequired = "paid", false
+	paid := s.invoiceEvent(EventInvoicePaid, rec)
+	paid.Status, paid.PeriodEnd, paid.HostedURL = "paid", ptrTime(end), si.inv.HostedURL
+	if si.inv.AmountDue != nil {
+		a := *si.inv.AmountDue
+		paid.Amount = &a
+	}
+	pending := s.queue(rec.owner, paid, s.subEvent(EventSubscriptionUpdated, rec))
+	out := cloneProviderInvoice(si.inv)
 	s.mu.Unlock()
 	s.flush(ctx, pending)
 	return out, nil
@@ -1691,8 +1865,10 @@ func (s *Simulator) CreateAccount(_ context.Context, req AccountRequest) (Accoun
 	} else if found {
 		return cloneAccount(s.accounts[id].acct), nil
 	}
+	ctl := MerchantOwnedController // the merchant's own full Stripe account, like the real adapter creates (D-587)
 	a := &simAccount{tenant: req.TenantID, ref: req.Reference, acct: Account{ID: s.id("simacct", req.IdempotencyKey),
-		Country: strings.ToUpper(req.Country), Email: req.Email, CurrentlyDue: []string{"business_profile.url", "external_account"}}}
+		Country: strings.ToUpper(req.Country), Email: req.Email, CurrentlyDue: []string{"business_profile.url", "external_account"},
+		Type: "standard", Controller: &ctl}}
 	s.accounts[a.acct.ID] = a
 	s.acctOrder = append(s.acctOrder, a.acct.ID)
 	s.keys["account|"+req.IdempotencyKey] = simKeyed{id: a.acct.ID, fingerprint: fp}
@@ -1799,7 +1975,20 @@ func cloneSub(s Subscription) Subscription {
 
 func cloneAccount(a Account) Account {
 	a.CurrentlyDue = append([]string(nil), a.CurrentlyDue...)
+	if a.Controller != nil {
+		c := *a.Controller
+		a.Controller = &c
+	}
 	return a
+}
+
+func cloneProviderInvoice(i ProviderInvoice) ProviderInvoice {
+	i.Metadata = maps.Clone(i.Metadata)
+	if i.AmountDue != nil {
+		a := *i.AmountDue
+		i.AmountDue = &a
+	}
+	return i
 }
 
 func cloneSettlement(s Settlement) Settlement {

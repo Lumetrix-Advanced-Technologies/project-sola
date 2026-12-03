@@ -95,7 +95,8 @@ func TestCredentialsNeverPrintSecrets(t *testing.T) {
 		!strings.HasSuffix(masked[CredSecretKey], "1234") || masked[CredSecretKey] == m[CredSecretKey] {
 		t.Fatalf("masked %v", masked)
 	}
-	if !IsSecretKey(CredPassword) || !IsSecretKey(CredMerchantPrivateKey) || IsSecretKey(CredAccountID) || len(SecretKeys()) != 6 {
+	if !IsSecretKey(CredPassword) || !IsSecretKey(CredMerchantPrivateKey) || !IsSecretKey(CredStorePasswd) || IsSecretKey(CredAccountID) ||
+		IsSecretKey(CredStoreID) || len(SecretKeys()) != 7 {
 		t.Fatal("secret key list")
 	}
 	if back := ParseCredentials(c.Map()); back.String() != c.String() || back.Map()[CredLiveEnabled] != "true" {
@@ -135,7 +136,6 @@ func TestValidatePayment(t *testing.T) {
 		"line currency": func(r *PaymentRequest) {
 			r.LineItems = []LineItem{{Name: "a", Quantity: 1, UnitAmount: money.New(1000, "EUR")}}
 		},
-		"fee too big": func(r *PaymentRequest) { f := money.New(1000, "USD"); r.ApplicationFee = &f },
 	}
 	for name, mut := range cases {
 		r := ok

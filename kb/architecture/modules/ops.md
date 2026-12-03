@@ -1,6 +1,6 @@
 # ops — sola ops module (control plane backend)
 
-> Status: Living · Owner: ops team · Created 2026-11-21 · Last reviewed 2026-11-27 (adversarial review)
+> Status: Living · Owner: ops team · Created 2026-11-21 · Last reviewed 2026-12-03 (Bangladesh contingency panel)
 > Manifest: `services/core/internal/modules/ops/module.go` · Version: 1.0.0 · Tier: platform
 > Binding: [contract §11](../00-architecture-contract.md), [ADR-0014](../../adr/0014-manifest-driven-ops-control-plane.md)
 > (manifest-driven console), [ADR-0020](../../adr/0020-knowledge-base-as-code.md) (KB served read-only),
@@ -118,7 +118,7 @@ API keys are refused (403 `platform_admin_required`). Every `POST` honours `Idem
 | `GET /maintenance` · `PUT /maintenance` | `ops.overview.read` · `ops.maintenance.manage` | Read / switch maintenance (`enabled` **required** — 400 without it, so a message-only update can never switch maintenance off; `message`, `until`, `retry_after_seconds`) |
 | `GET /modules` · `GET /modules/{id}` | `ops.module.read` | Manifests + health + enablement counts + kill switches |
 | `GET /modules/{id}/settings?tenant_id=` | `ops.settings.read` | Global, tenant and effective layers, secrets masked |
-| `PUT` / `PATCH` / `DELETE /modules/{id}/settings?tenant_id=` | `ops.settings.write` | Replace / merge / reset a layer; JSON-Schema validated (422 `settings_invalid` with field errors); `expected_version` → 409 `settings_version_conflict` (writers of one layer are serialised, so this also holds for the first write of a layer) |
+| `PUT` / `PATCH` / `DELETE /modules/{id}/settings?tenant_id=` | `ops.settings.write` | Replace / merge / reset a layer; JSON-Schema validated (422 `settings_invalid` with field errors); `expected_version` → 409 `settings_version_conflict` (writers of one layer are serialised, so this also holds for the first write of a layer). Turning billing's `bd_card_contingency_counsel_cleared` on needs a `reason` (400 `validation_failed`, field `reason`; audited with it — name counsel's written advice) |
 | `GET /modules/{id}/flags` | `ops.flag.read` | The module's flags with global and tenant overrides |
 | `GET /modules/{id}/actions` · `POST /modules/{id}/actions/{key}` | `ops.module.read` · `ops.action.run` | List / run an action (`input`, `tenant_id`, `confirm`); dangerous ones need `confirm: true` (422 `confirmation_required`) |
 | `GET` / `POST` / `DELETE /modules/{id}/kill-switch` | `ops.module.read` / `ops.kill_switch.manage` | List / engage (`reason`, `tenant_id?`, `incident_code?`, `approved_by?`) / release (`?tenant_id=`) |
@@ -126,12 +126,13 @@ API keys are refused (403 `platform_admin_required`). Every `POST` honours `Idem
 | `GET /modules/{id}/jobs` (`?status=`, `?kind=`, `?tenant_id=`, `?limit=` ≤ 200, `?cursor=`) | `ops.job.read` | Jobs whose kind belongs to the module; an unknown `status` is 400 |
 | `GET /modules/{id}/metrics` | `ops.module.read` | The module's declared metrics with current values |
 | `GET /kill-switches` | `ops.module.read` | Every engaged switch |
-| `GET /flags` · `PUT /flags` · `GET` / `PUT` / `DELETE /flags/{key}` | `ops.flag.read` / `ops.flag.write` | Flags CRUD, global or per tenant (`value: null` or `DELETE` clears the override) |
+| `GET /flags` · `PUT /flags` · `GET` / `PUT` / `DELETE /flags/{key}` | `ops.flag.read` / `ops.flag.write` | Flags CRUD, global or per tenant (`value: null` or `DELETE` clears the override). **Counsel gate** (2026-12-03): engaging `billing.bd_card_contingency` (`value: true`, global or per tenant) asks billing's `CardContingencyGate` first — in live mode without `billing.bd_card_contingency_counsel_cleared` it is refused with 422 `counsel_not_cleared` (detail = the counsel warning; logged; audited `ops.flag.refused`); an allowed engagement's audit row carries `counsel {live, counsel_cleared, counsel_warning in live mode}`. Switching off or clearing is never blocked |
 | `GET /tenants` (`?q=`, `?status=`) · `POST /tenants` | `ops.tenant.read` · `ops.tenant.manage` | List (keyset) / create tenant + optional owner (`ops.tenant_creation` flag) |
 | `GET /tenants/{tid}` · `PATCH` (or `PUT`) `/tenants/{tid}` | `ops.tenant.read` · `ops.tenant.manage` | Detail with modules and usage / change `name`, `status` (`active` \| `suspended` \| `archived`), `plan`, `timezone`, `locale`, `metadata` |
 | `GET /tenants/{tid}/modules` · `PUT /tenants/{tid}/modules/{module}` | `ops.tenant.read` · `ops.tenant.manage` | Enablement with dependency checks (`enabled`, `force?`) |
 | `GET /billing/revenue` (`?from&to` YYYY-MM-DD UTC or RFC 3339, `to` exclusive, default the current month; `&reporting_currency&holder=patihash\|lumetrix&account=bkash\|nagad\|stripe&currency`; a legacy `holder=bkash\|stripe` is read as the account; `&format=csv`) | `ops.billing.read` | Sola's own subscription revenue through `contracts.Billing.Revenue` on **two reconciling levels** (founders, 2026-12-02): per **settlement account** (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix; `by_account`) and per **holder entity** (patiHash = bKash + Nagad, Lumetrix = Stripe; `by_holder`), × currency (× plan × month in `rows`) — invoiced, collected, VAT withheld at source, tax collected, refunded, outstanding, net revenue excluding tax —, tax per holder and regime, MRR / ARR per holder, the total in a reporting currency (a management view) with the FX rates used and converted per account and per holder (exact sums), and `reconciliation {balanced, checked, mismatches}`; a currency without a rate is left out and named. CSV: one table with `holder`, `account`, `account_label` columns, `row_type` detail \| account_total \| holder_total \| currency_total \| fx_rate \| reporting_account \| reporting_holder \| reporting_total \| reconciliation, decimals in each currency's exponent, free text guarded against spreadsheet formulas. 400 bad dates / format / filters; 503 `billing_unavailable` without billing |
 | `GET /billing/tax-summary` (`?from&to&holder&country&format=csv`) | `ops.billing.read` | VAT / GST on Sola's invoices for filing support (`contracts.Billing.TaxSummary`): per holder entity (patihash \| lumetrix; never split by account) × regime country × regime × code × currency × month — taxable value, output tax, tax paid, VAT withheld, certificates pending, credit notes, net tax, `verified_by_adviser`; legacy invoices counted apart. Not a return |
+| `GET /payments/contingency` (`?tenant_id=&reason=`) | `ops.flag.read` | The **Bangladesh contingency panel** (founders 2026-12-03, D-585 / D-586): every switch the card contingency involves, in display order — Flow B (shopper side, `payments`): `payments.provider.{bkash,nagad}.enabled`, `payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `payments.provider.stripe.enabled`, `payments.live_mode`; Flow A (subscription side, `billing`): `billing.provider.{bkash,nagad}.enabled`, `billing.bd_card_contingency`, `billing.live_mode`, `billing.suspend_on_nonpayment` — each with `side`, `provider`, `kind` (kill \| contingency \| live_mode \| dunning), `purpose`, `registered`, `default`, `global` / `global_effective`, the per-workspace `overrides` and, with `tenant_id`, `tenant` / `tenant_effective`; `engaged` (shopper / subscription contingency globally, kill flags off globally, pilot counts); `counsel` (billing's gate: `live`, `counsel_cleared`, `blocked`, the setting `billing.bd_card_contingency_counsel_cleared`, the `warning` to show); `billing` (billing's side through `CardContingencyDetail`: currency, issuer, holder, account, invoice prefix, mode, readiness of the team's bKash / Nagad / Stripe platform accounts, workspaces on the card rail by status); with `tenant_id`: `tenant` (country, `bangladesh`, the subscription and `on_card_rail`, the Flow B `payment_providers` with the readiness of the merchant's own credentials) — an audited tenant-data read (`payments.contingency`); `runbook`. It changes nothing: switching uses `PUT /flags/{key}` (audited). 400 bad `tenant_id`, 404 unknown tenant |
 | `GET /tenants/{tid}/billing` | `ops.tenant.read` | The workspace's subscription (`contracts.Billing.Subscription`: plan, status, rail, collection, amount, period, legal issuer …), entitlements and `in_good_standing`; audited tenant-data read; 503 `billing_unavailable` without billing; 404 unknown tenant (ADR-0021 Flow A) |
 | `GET /jobs` · `GET /jobs/stats` · `GET /jobs/{jid}` | `ops.job.read` | Jobs by status / kind / tenant (`?limit=` ≤ 200 with a correct `next_cursor` at the cap); a tenant-filtered list or a tenant job's detail (its payload is tenant data) is an audited tenant-data read |
 | `POST /jobs/{jid}/retry` · `POST /jobs/{jid}/cancel` | `ops.job.manage` | Retry a failed or dead job / cancel a job (`reason` required) |
@@ -152,7 +153,7 @@ meta), `settings_invalid`, `settings_version_conflict`, `global_only`, `confirma
 `action_not_runnable`, `kill_switch_forbidden`, `module_protected`, `global_kill_needs_approval`,
 `dependency_disabled`, `dependents_enabled`, `incident_not_draft`, `kb_path_invalid`, `kb_file_too_large`,
 `kb_unavailable`, `identity_unavailable`, `owner_provisioning_failed`, `feature_disabled`, `invalid_cursor`,
-`settings_unavailable` (503), `probe_failed`. Platform codes ops relies on: `module_killed` (503), `module_disabled` (403),
+`settings_unavailable` (503), `probe_failed`, `counsel_not_cleared` (422, 2026-12-03). Platform codes ops relies on: `module_killed` (503), `module_disabled` (403),
 `tenant_suspended` (403).
 
 ## 6. Ports and integrations
@@ -164,7 +165,8 @@ meta), `settings_invalid`, `settings_version_conflict`, `global_only`, `confirma
 | identity users API (`POST /v1/identity/users`) | consumes (in-process) | Creates a new tenant's owner through identity's own router, as a synthetic owner principal carrying the operator's identity, so identity audits it. No identity package is imported. |
 | `d.Platform` (Registry, Tenancy, Incidents, Relay, System, Tokens) | consumes | Platform tier only |
 | `contracts.Billing` | consumes (billing, lazy, optional) | `Subscription`, `Entitlements` (tenant billing, overview counts and MRR); `Revenue`, `TaxSummary` (`/billing/revenue`, `/billing/tax-summary`); the optional `Stats(ctx) (counts, mrr, error)` — billing's port provides it since 0.2, so the overview's billing block is `port_stats` |
-| `contracts.Payments` | consumes (payments, lazy, optional) | `ListProviders` for the integrations view |
+| `contracts.Payments` | consumes (payments, lazy, optional) | `ListProviders` for the integrations view and the contingency panel's workspace side |
+| billing's contingency extensions | consumes (optional interfaces on `contracts.Billing`, 2026-12-03) | `CardContingencyGate(ctx) (live, counselCleared bool, warning string, err error)` — the flag guard and the panel's `counsel`; `CardContingencyDetail(ctx) (map[string]any, error)` — the panel's `billing` block. Without them (or without billing) the panel shows `counsel.available: false` and the guard does nothing |
 
 ## 7. Events
 
@@ -271,6 +273,13 @@ are regression tests from the 2026-11-27 adversarial review; each failed before 
   replaced by `fakeIdentity`, a fake module that serves `POST /users` (and can be told to fail, to test the tenant
   rollback), and a `probe` module stands in for any business module behind the guard.
 
+Bangladesh contingency (2026-12-03, `contingency_integration_test.go`, with manifest-only stand-ins of payments and billing and fake
+ports): the panel (eleven switches, defaults, dormant, engaging through the flag endpoints, killed flags, a per-workspace pilot, the
+workspace side with its subscription on the card rail and its Flow B providers, audited tenant read, 404 / 400); authz (anonymous 401,
+tenant user 403, read-only operator reads but cannot switch or record clearance); live mode (global and per-tenant engagement refused
+with the counsel warning and audited, nothing changed, switching off allowed, clearance needs a reason, then allowed with the warning in
+the audit row).
+
 ## 12. Known limitations and open questions
 
 | Limitation / question | Impact | Owner | Tracking |
@@ -305,3 +314,4 @@ are regression tests from the 2026-11-27 adversarial review; each failed before 
 | 2026-12-02 | Sola's own revenue and tax (founders' request): `GET /billing/revenue` and `GET /billing/tax-summary` (JSON and CSV), permission `ops.billing.read` (read-only operators included) |
 | 2026-12-02 | Revenue by settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) and holder entity (patiHash, Lumetrix): `account` filter, account / holder / currency / converted levels and a reconciliation row in the CSV (founders: patiHash also holds a Nagad merchant account) | §5 |
 | 2026-12-01 | UI review: guard wired into the router (maintenance on `/public` and `/hooks`), `ports.Decorate` provenance, D-064 port kill switches | event-catalog §4 |
+| 2026-12-03 | Bangladesh card contingency (founders D-585 / D-586, dormant): `GET /payments/contingency` (one panel, `ops.flag.read`), the counsel gate on engaging `billing.bd_card_contingency` in live mode (422 `counsel_not_cleared`, `ops.flag.refused`), a reason required to record counsel's clearance; consumes billing's optional `CardContingencyGate` / `CardContingencyDetail` | §5, billing.md §3.10 |

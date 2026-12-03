@@ -34,6 +34,9 @@ type service struct {
 	st      store
 	resolve resolver
 	met     metrics
+	// integrationsLive reports live integrations (SOLA_INTEGRATIONS_MODE=live): one of the three conditions of the
+	// card contingency's counsel gate (contingency.go). Tests replace it to exercise the live-mode refusal.
+	integrationsLive func() bool
 
 	sweepMu   sync.Mutex
 	lastSweep sweepReport
@@ -54,6 +57,7 @@ func newService(d *module.Deps) *service {
 	s.resolve = func(name string, creds map[string]string) (payment.Provider, error) {
 		return d.Integr.Payment(name, creds)
 	}
+	s.integrationsLive = func() bool { return !d.Integr.Simulated() }
 	if d.Metrics != nil {
 		s.met = metrics{
 			issued:      d.Metrics.Counter(ModuleID, "invoices_issued_total", "Platform invoices issued", "rail", "kind"),

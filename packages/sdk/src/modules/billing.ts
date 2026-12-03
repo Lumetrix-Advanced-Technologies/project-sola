@@ -143,6 +143,12 @@ export type BillingProblemCode =
   | 'vds_not_applicable'
   /** 503: the tax engine is unavailable (no invoice is issued without it). */
   | 'tax_unavailable'
+  /**
+   * 503: a Bangladeshi workspace on the card rail asked for a card purchase or plan change while the card contingency
+   * is closed (`meta.reason`: contingency_off | counsel_not_cleared). Its card subscription continues; cancel to return
+   * to bKash / Nagad. From 2026-12-03.
+   */
+  | 'card_contingency_off'
 
 // ── types ────────────────────────────────────────────────────────────────────────────────────
 
@@ -312,8 +318,16 @@ export interface Banner {
   severity?: Severity
   message?: string
   invoice_id?: ID
-  /** Public pay link of the open invoice (works while suspended). */
+  /**
+   * Public pay link of the open invoice (works while suspended). While the provider waits for the owner's 3-D Secure
+   * confirmation it is that confirmation page (= `action_url`).
+   */
   pay_url?: string
+  /**
+   * The open invoice's card payment waits for the owner's confirmation (3-D Secure) on the provider's hosted page
+   * (Stripe's hosted invoice page); the message says so. From 2026-12-03 (BUG-0567).
+   */
+  action_url?: string
   due_at?: Timestamp
   suspend_at?: Timestamp
   trial_end?: Timestamp
@@ -384,12 +398,21 @@ export interface Invoice {
   refunded_minor?: number
   /** Detail reads only. */
   credit_notes?: CreditNote[]
+  /**
+   * A provider-collected renewal waits for the owner to confirm the card payment (3-D Secure: the card works, the bank
+   * asks for a check) on `action_url`, the provider's hosted invoice page; `billing.payInvoice` redirects there too.
+   * Open invoices only. From 2026-12-03 (BUG-0567).
+   */
+  action_required?: boolean
+  action_required_at?: Timestamp
+  action_url?: string
   created_at: Timestamp
   updated_at: Timestamp
 }
 
 export interface Notification {
   id: ID
+  /** e.g. `payment_failed`, `payment_action_required` (from 2026-12-03: the body carries the confirmation link), `dunning_reminder`. */
   kind: string
   severity: Severity
   title: string
@@ -443,6 +466,55 @@ export interface Subscription {
   pay_providers?: PayProvider[]
   /** Tax details the workspace should add (Billing → Tax details). Present from billing 0.2. */
   tax_profile_missing?: string[]
+  /**
+   * Paying Sola by card under the Bangladesh card contingency (D-586, from 2026-12-03): present only for a Bangladeshi
+   * workspace while the card is offered, or while its subscription is on the card rail. Absent otherwise — Bangladeshi
+   * workspaces never see the card while the contingency is off.
+   */
+  card_contingency?: CardContingency
+}
+
+/**
+ * The Bangladesh card contingency on the subscription side (D-585 / D-586, dormant until ops switches
+ * `billing.bd_card_contingency` on). Buying a plan with `provider: 'stripe'` MOVES the subscription to the card rail:
+ * Stripe Billing on the team's Stripe account, invoices issued by `issuer` (Lumetrix · SOLA team) in `currency` (USD),
+ * renewed automatically on the card. It is never a way to pay a BDT invoice (those stay bKash / Nagad). When the card
+ * subscription ends, the workspace returns to bKash / Nagad.
+ */
+export interface CardContingency {
+  /** A plan can be bought by card now: `billing.checkout(c, plan, { provider: 'stripe' })` (or `checkoutByCard`). */
+  offered: boolean
+  /** The subscription is on the card rail (renewed by Stripe, invoiced by the international issuer). */
+  active: boolean
+  provider: 'stripe'
+  label: string
+  label_bn: string
+  currency: Currency
+  /** Legal issuer of card invoices ("Lumetrix · SOLA team"). */
+  issuer: string
+  holder: BillingHolder
+  /** The team's Stripe account is configured (or simulator mode). */
+  ready: boolean
+  mode: ProviderMode
+  /** Why a new card purchase is not possible now. */
+  reason?: 'credentials_missing' | 'contingency_off' | 'counsel_not_cleared'
+  /** Show next to the card option: what changes (currency, issuer, automatic renewal, international card). */
+  notice: string
+  notice_bn: string
+}
+
+/** A plan's price on the card rail (`Plan.card`), present only while the card contingency is offered. */
+export interface PlanCardPrice {
+  provider: 'stripe'
+  amount: MoneyValue
+  interval: BillingInterval
+  placeholder: boolean
+  tax_inclusive: boolean
+  /** e.g. "GST-free export" (absent while the tax details are incomplete). */
+  tax_label?: string
+  issuer: string
+  /** The tax details do not support the export treatment yet: ask for Billing → Tax details (business, BIN) first. */
+  tax_review_required?: boolean
 }
 
 export interface Plan {
@@ -463,6 +535,8 @@ export interface Plan {
   tax_inclusive?: boolean
   /** "includes VAT 15%", "plus GST 10%", "GST-free export" (absent when no tax applies). */
   tax_label?: string
+  /** The price when paying by card under the Bangladesh card contingency (from 2026-12-03; see `CardContingency`). */
+  card?: PlanCardPrice
 }
 
 /** checkout / change-plan / cancel / resume. */
@@ -493,6 +567,8 @@ export interface DunningEvent {
     | 'payment_failed'
     | 'trial_ending'
     | 'trial_ended'
+    /** A provider-collected renewal waits for the owner's 3-D Secure confirmation. From 2026-12-03. */
+    | 'action_required'
   step: number
   details?: Record<string, unknown>
   occurred_at: Timestamp
@@ -519,6 +595,13 @@ export const billing = {
     return c.post<CheckoutResult>(`${API}/subscription/checkout`, withProvider({ plan_code: planCode, tax_profile: taxProfile }, provider),
       { idempotencyKey: true, ...o })
   },
+  /**
+   * Bangladesh card contingency (owner): buy `planCode` by card (Visa / Mastercard) on Stripe's hosted page. Only while
+   * `subscription.card_contingency.offered`; the subscription moves to the card rail once Stripe confirms (verified, never
+   * from the redirect). 422 `tax_review_required` / `tax_profile_required`: the business details (BIN) come first.
+   */
+  checkoutByCard: (c: SolaClient, planCode: string, opts?: Opts) =>
+    c.post<CheckoutResult>(`${API}/subscription/checkout`, { plan_code: planCode, provider: 'stripe' }, { idempotencyKey: true, ...opts }),
   /** Change plan (owner): same rules as `checkout`; choosing the current plan clears a scheduled change. */
   changePlan: (c: SolaClient, planCode: string, opts?: PayOpts) => {
     const { provider, ...o } = opts ?? {}
@@ -570,6 +653,22 @@ function withProvider<T extends object>(body: T, provider?: BillingProvider): T 
 export function usablePayProviders(s: Pick<Subscription, 'pay_providers'>): PayProvider[] {
   return (s.pay_providers ?? []).filter((p) => p.usable).sort((a, b) => Number(b.default) - Number(a.default))
 }
+
+/** True when the Bangladesh card contingency lets this workspace buy a plan by card now. */
+export function cardOffered(s: Pick<Subscription, 'card_contingency'>): boolean {
+  return Boolean(s.card_contingency?.offered && s.card_contingency.ready)
+}
+
+/**
+ * The provider's confirmation page when an open invoice's card payment waits for the owner (3-D Secure), else
+ * undefined. Send the owner there ("Confirm payment"), not to the card portal: the card works. From 2026-12-03.
+ */
+export function confirmationLink(inv: Pick<Invoice, 'status' | 'action_required' | 'action_url'>): string | undefined {
+  return inv.status === 'open' && inv.action_required && inv.action_url ? inv.action_url : undefined
+}
+
+/** The flag ops switches for the subscription side of the Bangladesh card contingency. */
+export const BILLING_CARD_CONTINGENCY_FLAG = 'billing.bd_card_contingency'
 
 /** Page type for invoice lists, re-exported for convenience. */
 export type InvoicePage = Page<Invoice>

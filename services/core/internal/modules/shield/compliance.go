@@ -62,6 +62,17 @@ func (s *service) countryOf(ctx context.Context, tenantID uuid.UUID) string {
 	return countrypack.DefaultCountry
 }
 
+// workspaceName is the business owner's workspace name (contracts.Workspace): the seller on the advance page when the
+// shop set no merchant_name; "" when identity is not reachable.
+func (s *service) workspaceName(ctx context.Context, tenantID uuid.UUID) string {
+	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
+		if p, err := ws.Profile(ctx, tenantID); err == nil {
+			return strings.TrimSpace(p.Name)
+		}
+	}
+	return ""
+}
+
 func (s *service) rulesFor(ctx context.Context, tenantID uuid.UUID, cfg Settings) advanceRules {
 	return rulesForCountry(s.countryOf(ctx, tenantID), cfg)
 }
@@ -276,10 +287,26 @@ func providerLabel(p string) (string, string) {
 		return "bKash", "বিকাশ"
 	case countrypack.ProviderNagad:
 		return "Nagad", "নগদ"
-	case countrypack.ProviderStripe:
+	case countrypack.ProviderStripe, countrypack.ProviderSSLCommerz:
 		return "card", "কার্ড"
 	}
 	return "the same payment method", "একই পেমেন্ট মাধ্যম"
+}
+
+// providerButton is the pay button of a provider on the advance page (the method the shopper recognises; the card
+// gateway of the Bangladesh card contingency, D-585 / D-586, is shown as the card brands it takes).
+func providerButton(p string) (string, string) {
+	if p == countrypack.ProviderSSLCommerz {
+		return "Card (Visa / Mastercard)", "কার্ড (ভিসা / মাস্টারকার্ড)"
+	}
+	return providerLabel(p)
+}
+
+// providerNotes tell the shopper who they pay when the provider's page carries a gateway's brand rather than the
+// shop's (Sola's role, founders 2026-12-03: the shop is the seller and is paid directly; Sola never receives the money).
+var providerNotes = map[string][2]string{
+	countrypack.ProviderSSLCommerz: {"You pay the shop directly on SSLCommerz's secure page. Your card details never reach Sola.",
+		"আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।"},
 }
 
 // disclosuresFor builds the Bangla-first disclosure block of the advance page (BD only; nil elsewhere). The

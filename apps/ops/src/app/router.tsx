@@ -1,4 +1,4 @@
-import { createBrowserRouter, type RouteObject } from 'react-router'
+import { Navigate, createBrowserRouter, type RouteObject } from 'react-router'
 import { OpsLayout } from '../shell/OpsLayout'
 import { RouteError } from '../shell/RouteError'
 import { LoginPage } from '../pages/LoginPage'
@@ -34,6 +34,8 @@ const routes: RouteObject[] = [
       { path: 'modules/:id', lazy: () => import('../pages/module/ModuleDetailPage').then((m) => ({ Component: m.ModuleDetailPage })) },
       { path: 'tenants', lazy: () => import('../pages/TenantsPage').then((m) => ({ Component: m.TenantsPage })) },
       { path: 'tenants/:tid', lazy: () => import('../pages/TenantDetailPage').then((m) => ({ Component: m.TenantDetailPage })) },
+      { path: 'payments', element: <Navigate to="/payments/contingency" replace /> },
+      { path: 'payments/contingency', lazy: () => import('../pages/contingency/ContingencyPage').then((m) => ({ Component: m.ContingencyPage })) },
       { path: 'revenue', lazy: () => import('../pages/RevenuePage').then((m) => ({ Component: m.RevenuePage })) },
       { path: 'tax', lazy: () => import('../pages/TaxPage').then((m) => ({ Component: m.TaxPage })) },
       { path: 'jobs', lazy: () => import('../pages/JobsPage').then((m) => ({ Component: m.JobsPage })) },

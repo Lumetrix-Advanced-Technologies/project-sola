@@ -144,6 +144,16 @@ consumers, so a first slice of this ADR is built:
   advance-fee rules of the Digital Commerce Operation Guidelines are country-locked **shield settings** (`GET /v1/shield/compliance`), not pack data. The grep lint of the Confirmation section still does not exist: tax literals (`VAT15`, `GST10`, "Mushak") outside `taxpack`, migrations, seeds and tests are
   caught by review, while the tax-code lock itself is enforced by tests and database constraints.
 
+## Implementation note (2026-12-03, v0.4): gated providers and methods for a dormant contingency
+
+*A third dated note; it records the pack fields the Bangladesh card contingency ([ADR-0021 v0.4 note](0021-payment-providers.md)) added and changes no decision.*
+
+* **Pack data can describe something that exists but is off.** Pack `BD` (version `2026.12.3.2`) lists `CheckoutPaymentProvidersGated = [sslcommerz]` and `CheckoutMethodsGated = [card]` (shopper side) and `BillingProvidersGated = [stripe]` (subscription side). A gated entry is **not** offered
+  (`OffersProvider` is false, it is never in a default list or `ProvidersEnabledByDefault`, never the default) until a caller applies `Pack.WithCheckoutContingency()`, which **only `payments`** does, and only while the operator flag `payments.bd_card_contingency` is on for the workspace. Consumers (checkout, shield, the console) do not read the flag: they ask payments which providers are usable.
+  `CheckoutContingency` reports that it was applied. `countrypack.ContingencyProviders()` names providers that some pack gates and none offers regularly, so a workspace of another pack never sees them (`INTL` gates nothing).
+* **`BillingProvidersGated` was repurposed.** On 2026-12-02 it listed adapters awaiting a merchant account (empty after the Nagad decision). It now lists Flow A adapters of a dormant contingency: **never** one of `BillingRail`'s providers (`BillingProvidersOf` ignores them), offered only while billing's flag `billing.bd_card_contingency` is on. For `BD` the Stripe entry does not make Stripe a provider of the Bangladesh rail: the subscription **moves** to the card rail.
+* **The pack is still data, and the gate is still one place per side.** Tests: `TestBangladeshCardContingencyIsGated`, `TestBangladeshSubscriptionCardContingencyIsGated`. Adding a second Bangladesh card gateway would be one adapter and one more gated pack entry.
+
 ## More Information
 
 * Related: ADR-0007 (money), ADR-0009 (Shield priors), ADR-0011 (languages), BUG-0009 (seasonal wrap).

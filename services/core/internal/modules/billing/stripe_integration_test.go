@@ -151,12 +151,14 @@ type fakeStripe struct {
 	srv      *httptest.Server
 	mu       sync.Mutex
 	requests []fakeReq
-	sub      map[string]any // the subscription GET /v1/subscriptions/sub_TEST1 returns
+	sub      map[string]any            // the subscription GET /v1/subscriptions/sub_TEST1 returns
+	invoices map[string]map[string]any // GET /v1/invoices/<id> (2026-12-03: invoice.payment_action_required pulls)
 	ref      string
 }
 
 type fakeReq struct {
 	Method, Path, Idem, Auth, Version string
+	Account                           string // Stripe-Account header (Connect); "" = the team's own account
 	Form                              url.Values
 }
 
@@ -175,7 +177,7 @@ func (f *fakeStripe) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	f.requests = append(f.requests, fakeReq{Method: r.Method, Path: r.URL.Path, Idem: r.Header.Get("Idempotency-Key"),
-		Auth: r.Header.Get("Authorization"), Version: r.Header.Get("Stripe-Version"), Form: form})
+		Auth: r.Header.Get("Authorization"), Version: r.Header.Get("Stripe-Version"), Account: r.Header.Get("Stripe-Account"), Form: form})
 	f.mu.Unlock()
 	reply := func(v any) {
 		w.Header().Set("Content-Type", "application/json")
@@ -208,6 +210,16 @@ func (f *fakeStripe) serve(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/tax_rates":
 		reply(map[string]any{"id": "txr_TEST_GST10", "object": "tax_rate", "active": true, "display_name": form.Get("display_name"),
 			"inclusive": form.Get("inclusive") == "true", "percentage": 10.0})
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/invoices/"):
+		f.mu.Lock()
+		inv, ok := f.invoices[strings.TrimPrefix(r.URL.Path, "/v1/invoices/")]
+		f.mu.Unlock()
+		if !ok {
+			w.WriteHeader(404)
+			reply(map[string]any{"error": map[string]any{"type": "invalid_request_error", "code": "resource_missing", "message": "no such invoice"}})
+			return
+		}
+		reply(inv)
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/billing_portal/sessions":
 		reply(map[string]any{"id": "bps_1", "url": "https://billing.stripe.test/p/session/bps_1"})
 	default:

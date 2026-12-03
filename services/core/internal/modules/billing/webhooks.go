@@ -18,7 +18,9 @@ import (
 //
 //   - POST /hooks/billing/stripe: Stripe-Signature verified by the adapter with billing's OWN endpoint secret
 //     (stripe.webhook_secret) BEFORE anything is parsed; forged, expired or replayed bodies are 401 and change
-//     nothing. The event only routes: subscription state is pulled (RetrieveSubscription) and mirrored.
+//     nothing. The event only routes: subscription state is pulled (RetrieveSubscription) and mirrored; an
+//     invoice.payment_action_required pulls the invoice (RetrieveInvoice) before its hosted page reaches the owner
+//     (actionrequired.go, 2026-12-03).
 //   - GET|POST /hooks/billing/bkash?t=<return token>&paymentID=&status=: an unsigned hint; the attempt is pulled
 //     (bKash query / execute) and must belong to the token's invoice.
 //   - GET|POST /hooks/billing/nagad?t=<return token>&payment_ref_id=&status=: Nagad's unsigned callback, a hint
@@ -108,7 +110,17 @@ func (s *service) route(ctx context.Context, cfg Settings, p payment.Provider, e
 		}
 		return s.mirror(ctx, cfg, tid, ps, "provider")
 	case payment.EventInvoicePaid, payment.EventInvoicePaymentFailed:
+		// a pending Bangladesh card contingency checkout is adopted first: its first invoice may arrive before the
+		// subscription events (contingency.go)
+		if err := s.adoptPendingCard(ctx, cfg, p, tid, ev); err != nil {
+			return "", err
+		}
 		return s.mirrorInvoice(ctx, cfg, tid, p.Name(), ev)
+	case payment.EventInvoiceActionRequired: // a renewal waiting for the owner's 3-D Secure confirmation (BUG-0567)
+		if err := s.adoptPendingCard(ctx, cfg, p, tid, ev); err != nil {
+			return "", err
+		}
+		return s.invoiceActionRequired(ctx, cfg, tid, p, ev)
 	}
 	return resultIgnored, nil
 }

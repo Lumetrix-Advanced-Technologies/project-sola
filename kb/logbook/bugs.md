@@ -619,8 +619,46 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0562](#bug-0562) | 2026-12-02 | platform/taxpack (data_au.go) | S4 | Five AU tax codes have no cited source | Open |
 | [BUG-0563](#bug-0563) | 2026-12-02 | checkout / shield | S4 | Order status page asks for the advance before the payment link exists | Open |
 | [BUG-0564](#bug-0564) | 2026-12-02 | e2e | S3 | TestQuoteToCash failed once in 7 full make e2e runs (not reproduced in 6 reruns) | Open |
+| [BUG-0565](#bug-0565) | 2026-12-03 | payments (integrations/payment/stripe_connect.go) | S2 | Stripe Connect uses Express accounts, which makes Lumetrix (the platform) liable for buyer-payment losses | Open |
+| [BUG-0566](#bug-0566) | 2026-12-03 | payments (kb/runbooks/payments.md §7) | S3 | Runbook tells merchants to submit dispute evidence in 'their Stripe dashboard', but Express merchants get only the Express Dashboard | Open |
+| [BUG-0567](#bug-0567) | 2026-12-03 | billing (Stripe Billing webhooks) | S3 | Stripe renewals that need 3-D Secure do not tell the merchant to authenticate | Open |
+| [BUG-0568](#bug-0568) | 2026-12-03 | kb (README.md §2.2) | S4 | KB map does not list the new architecture/integrations/ folder | Open |
+| [BUG-0569](#bug-0569) | 2026-12-03 | ops / runbook (dev environment) | S4 | Running the server restart step can build the CLI instead of the server | Open |
+| [BUG-0570](#bug-0570) | 2026-12-03 | billing | S2 | Paid older contingency checkout would be ignored (money taken, workspace not moved) | Fixed |
+| [BUG-0571](#bug-0571) | 2026-12-03 | billing | S3 | Two completed subscription checkouts: the second replaces the first, which is cancelled without a refund | Open |
+| [BUG-0572](#bug-0572) | 2026-12-03 | billing | S4 | billing.sync_from_stripe cannot recover a not-yet-adopted contingency checkout | Open |
+| [BUG-0573](#bug-0573) | 2026-12-03 | payments (integrations/payment/stripe_connect.go, modules/payments/connect.go) | S2 | Stripe Connect used Express accounts, making Lumetrix (the platform) liable for buyer-payment losses (BUG-0565) | Fixed |
+| [BUG-0574](#bug-0574) | 2026-12-03 | payments (kb/runbooks/payments.md §7) | S3 | Runbook told merchants to submit dispute evidence in 'their Stripe dashboard' while Express merchants had only the Express Dashboard (BUG-0566) | Fixed |
+| [BUG-0575](#bug-0575) | 2026-12-03 | billing (webhooks / mirror / sweep) | S3 | Stripe renewals needing 3-D Secure did not tell the owner to authenticate (BUG-0567) | Fixed |
+| [BUG-0576](#bug-0576) | 2026-12-03 | billing (sweep.go) | S3 | Stripe-rail final and suspension notices said 'Pay with bKash:' followed by an empty link | Fixed |
+| [BUG-0577](#bug-0577) | 2026-12-03 | apps/console (billing pages.test.tsx, card contingency UI) | S3 | Console billing page tests fail: 'Paid by bKash or Nagad' is never rendered | Open |
+| [BUG-0578](#bug-0578) | 2026-12-03 | apps/console (billing/lib/card.test.ts) | S4 | Console typecheck fails in card.test.ts (open_invoice: null) | Open |
+| [BUG-0579](#bug-0579) | 2026-12-03 | ops (apps/ops/src/pages/contingency/ProcedureDialog.tsx) | S3 | The procedure's list of switches showed the new state as 'already set' right after applying | Fixed |
+| [BUG-0580](#bug-0580) | 2026-12-03 | ops (ProcedureDialog, SwitchDialog) | S4 | Double full stop after workspace names ending in '.' | Fixed |
+| [BUG-0581](#bug-0581) | 2026-12-03 | ops (ContingencyPage) | S4 | Workspace summary left out wallets switched off for that workspace | Fixed |
+| [BUG-0582](#bug-0582) | 2026-12-03 | ops (ContingencyPage) | S4 | Counsel and accounts values cut off at about 1366 px | Fixed |
+| [BUG-0583](#bug-0583) | 2026-12-03 | ops (ContingencyPage, lib/billing.ts) | S4 | SSLCommerz not yet switched on by the owner shown as 'Turned off for this tenant' | Fixed |
+| [BUG-0584](#bug-0584) | 2026-12-03 | console payments (ProviderCards.tsx) | S3 | Console showed a wallet switched off by Sola as if the shop had switched it off | Fixed |
+| [BUG-0585](#bug-0585) | 2026-12-03 | checkout (CheckoutForm PayChoice, form.ts) | S3 | Card choice at checkout used generic card text instead of who is paid | Fixed |
+| [BUG-0586](#bug-0586) | 2026-12-03 | checkout (AdvancePay.tsx, advance.ts) | S3 | Advance-fee page would label the card button with the raw gateway name | Fixed |
+| [BUG-0587](#bug-0587) | 2026-12-03 | checkout (online.ts, statusCopy.ts, sim/copy.ts) | S4 | Status page, simulator and failure text did not know SSLCommerz | Fixed |
+| [BUG-0588](#bug-0588) | 2026-12-03 | console billing (lib/card.test.ts, pages/pages.test.tsx) | S4 | Typecheck error and failing billing tests left by the interrupted attempt | Fixed |
+| [BUG-0589](#bug-0589) | 2026-12-03 | shield (services/core/internal/modules/shield/compliance.go disclosuresFor) | S3 | Advance-page refund statement names bKash while bKash is switched off for the workspace | Open |
+| [BUG-0590](#bug-0590) | 2026-12-03 | sdk (packages/sdk/src/modules/shield.ts AdvanceView) | S4 | SDK types the advance page's `providers` / `provider` as wallets although they can be 'sslcommerz' | Open |
+| [BUG-0591](#bug-0591) | 2026-12-03 | checkout (apps/checkout/src/checkout/CheckoutForm.tsx:86) | S4 | Lint error in checkout voucher handling (already present at HEAD) | Open |
+| [BUG-0592](#bug-0592) | 2026-12-03 | payments (service.go sendRefund) + integrations/payment (sslcommerz.go Refund) | S3 | SSLCommerz refund whose answer was lost stays pending forever and is re-sent every reconcile run | Fixed |
+| [BUG-0593](#bug-0593) | 2026-12-03 | integrations/payment (sslcommerz.go newSSLCommerz) | S3 | SSLCommerz live mode accepted the sandbox host; the test-mode live-host check was bypassable by case, port or path | Fixed |
+| [BUG-0594](#bug-0594) | 2026-12-03 | books (settings.go schema, payments_events.go captureFee) | S4 | books `capture_fee_providers` accepted stripe, so Stripe fees were booked twice | Fixed |
+| [BUG-0595](#bug-0595) | 2026-12-03 | integrations/payment (sslcommerz.go sslVerifySign) | S4 | SSLCommerz IPN filter refused genuine IPNs whose verify_key lists a field the post does not carry | Fixed |
+| [BUG-0596](#bug-0596) | 2026-12-03 | kb (architecture/modules/billing.md §3.10 line ~317 and §12 item 8 line ~666) | S4 | Billing module doc says the console UI for the card contingency is not built, but it is | Open |
+| [BUG-0597](#bug-0597) | 2026-12-03 | kb (runbooks/payments.md) | S4 | Payments runbook had stale or missing lines around the engineers' contingency sections | Fixed |
+| [BUG-0598](#bug-0598) | 2026-12-03 | kb (README.md §2.2) | S4 | KB map did not list the new architecture/integrations/ folder (BUG-0568) | Fixed |
+| [BUG-0599](#bug-0599) | 2026-12-03 | kb (architecture/integrations/sslcommerz.md §13; stripe-bd-cardholders.md §7 and §8) | S4 | Research documents described proposals and the former Express set-up as current | Fixed |
+| [BUG-0600](#bug-0600) | 2026-12-03 | checkout (apps/checkout, Sola-hosted shopper pages) | S3 | Sola checkout page shows none of the merchant content SSLCommerz's website review lists | Open |
+| [BUG-0601](#bug-0601) | 2026-12-03 | kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438) | S4 | Markdown table defects in module docs and the legal research | Open |
+| [BUG-0602](#bug-0602) | 2026-12-03 | checkout + shield | S3 | Pages a shopper sees name no seller for workspaces that never set merchant_name | Fixed |
 
-Next free number: **BUG-0565**.
+Next free number: **BUG-0603**.
 
 ---
 
@@ -6378,6 +6416,386 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** Unknown. Hypothesis (unconfirmed): state accumulated by repeated E2E runs within 24 h (e.g. shield network velocity for reused shapes, hourly billing/sales sweeps) shifting a decision path at the start of the run.
 * **Fix:** Not fixed. Next time it fails, keep the full log (`make e2e > e2e.log`) and inspect the printed request/response exchanges; consider isolating each subtest's shield inputs from cross-run velocity.
 * **Links:** module `e2e`
+
+### BUG-0565
+
+**Stripe Connect uses Express accounts, which makes Lumetrix (the platform) liable for buyer-payment losses** · 2026-12-03 · payments (integrations/payment/stripe_connect.go) · **S2** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Each international merchant gets a type=express connected account and is charged by direct charge. Stripe's table puts fraud and dispute liability on the platform for Express, and Express maps to controller.losses.payments=application. When a merchant's Stripe balance cannot cover refunds or chargebacks, the team's Stripe account (Lumetrix) absorbs the loss. Stripe also does not recommend direct charges on legacy Express, and Express may cost A$2 per active account plus per-payout fees.
+* **Root cause:** Express was chosen at Genesis/v0.2 for onboarding convenience. The liability side of that choice was not weighed against the rule that Sola never carries buyer-payment risk.
+* **Fix:** Create Standard-equivalent accounts instead: controller[losses][payments]=stripe, controller[fees][payer]=account, controller[requirement_collection]=stripe, controller[stripe_dashboard][type]=full (or the Accounts v2 equivalent). Keep direct charges and no application fee, and offer OAuth for merchants who already have Stripe. Update payments.md, runbook §4/§7 and ADR-0021 counsel item 6. Nothing is live, so no migration is needed.
+* **Links:** module `payments (integrations/payment/stripe_connect.go)`
+
+### BUG-0566
+
+**Runbook tells merchants to submit dispute evidence in 'their Stripe dashboard', but Express merchants get only the Express Dashboard** · 2026-12-03 · payments (kb/runbooks/payments.md §7) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With Express, the platform typically handles disputes and refunds unless it enables them in the Express Dashboard. Merchants may find nowhere to respond to a chargeback, and the platform would have to.
+* **Root cause:** The runbook was written as if merchants held full Stripe accounts.
+* **Fix:** This goes away with the Standard-equivalent change above. Otherwise, enable dispute management in the Express Dashboard settings and correct the runbook.
+* **Links:** module `payments (kb/runbooks/payments.md §7)`
+
+### BUG-0567
+
+**Stripe renewals that need 3-D Secure do not tell the merchant to authenticate** · 2026-12-03 · billing (Stripe Billing webhooks) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** When a renewal needs customer authentication, Stripe sends invoice.payment_action_required plus invoice.payment_failed, with the PaymentIntent in requires_action. Billing handles only payment_failed, so it starts dunning, but the notice carries no link to authenticate. The merchant can drift into suspension even though their card works. This is likely to matter more for Bangladeshi OTP cards on the contingency rail.
+* **Root cause:** /hooks/billing/stripe does not subscribe to invoice.payment_action_required, and Stripe's hosted confirmation email is not part of the documented account set-up.
+* **Fix:** Subscribe to invoice.payment_action_required and put the invoice's hosted_invoice_url in the dunning notice, or turn on 'Send a Stripe-hosted link for customers to confirm their payments when required' on Lumetrix's account. Add it to the runbook §4 event list.
+* **Links:** module `billing (Stripe Billing webhooks)`
+
+### BUG-0568
+
+**KB map does not list the new architecture/integrations/ folder** · 2026-12-03 · kb (README.md §2.2) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The two new integration research documents cannot be found from the KB index.
+* **Root cause:** The folder is new in this phase, and README.md is owned by Architecture, not by me.
+* **Fix:** Add an 'architecture/integrations/' row to kb/README.md §2.2, and link both documents from payments.md and runbook §3/§4.
+* **Links:** module `kb (README.md §2.2)`
+
+### BUG-0569
+
+**Running the server restart step can build the CLI instead of the server** · 2026-12-03 · ops / runbook (dev environment) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The task's restart step says to restart 'the rebuilt binary'. Building `./cmd/sola` into `./tmp/sola-core` produces the CLI, which prints its usage text and exits, so nothing serves :8080.
+* **Root cause:** `services/core` has two mains: `cmd/sola` (CLI and migrations) and `cmd/sola-core` (the server, run as `./tmp/sola-core --role=all`). The restart instructions don't say which one to build.
+* **Fix:** I rebuilt from `./cmd/sola-core`; the server is up with /readyz ok after about one minute of downtime. The dev runbook or the services/core README (not in my ownership) should spell out `go build -o ./tmp/sola-core ./cmd/sola-core`.
+* **Links:** module `ops / runbook (dev environment)`
+
+### BUG-0570
+
+**Paid older contingency checkout would be ignored (money taken, workspace not moved)** · 2026-12-03 · billing · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A Bangladeshi merchant who opened two card checkouts and paid the older one would be charged by Stripe while the workspace stayed on bKash / Nagad.
+* **Root cause:** The first draft of `cardSwitchPending` required the pulled subscription's `sola_ref` to equal the workspace's latest `checkout_ref`.
+* **Fix:** Adopt any live contingency subscription of the workspace's own customer that carries Sola's marker (always pulled from Stripe). Covered by `TestCardContingencyOlderCheckoutPaidIsAdopted` and the updated unit test.
+* **Links:** module `billing`
+
+### BUG-0571
+
+**Two completed subscription checkouts: the second replaces the first, which is cancelled without a refund** · 2026-12-03 · billing · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Pre-existing on the international Stripe rail, and it applies to the card rail too. If a merchant completes two hosted checkouts, the later one is adopted (via `sola_replaces` or the latest ref) and the earlier one is cancelled immediately with no refund. The merchant is charged twice for overlapping periods.
+* **Root cause:** `stripeChoose` opens a new Checkout Session on every click, and `mirror()` replaces the current subscription without prorating or refunding (the payment port has no UpdateSubscription).
+* **Fix:** Not changed in this phase. Options: reuse an open session per (plan, price), or refund / prorate the replaced subscription once the payments owner adds UpdateSubscription.
+* **Links:** module `billing`
+
+### BUG-0572
+
+**billing.sync_from_stripe cannot recover a not-yet-adopted contingency checkout** · 2026-12-03 · billing · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** If every webhook of a contingency checkout is lost and the merchant never opens the return link, the operator's sync action answers nothing_to_sync, because no provider subscription id is stored yet.
+* **Root cause:** Sync pulls by the stored provider subscription id, which only exists after adoption.
+* **Fix:** Documented the recovery in runbook §10.5: the merchant reopens the return link, or the operator resends the event from Stripe's dashboard. A later fix could list the customer's subscriptions on Stripe.
+* **Links:** module `billing`
+
+### BUG-0573
+
+**Stripe Connect used Express accounts, making Lumetrix (the platform) liable for buyer-payment losses (BUG-0565)** · 2026-12-03 · payments (integrations/payment/stripe_connect.go, modules/payments/connect.go) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Every merchant got a type=express connected account. Stripe puts fraud, dispute and negative-balance losses that the merchant's balance cannot cover on the platform.
+* **Root cause:** Express was chosen for onboarding convenience; the liability was never weighed against D-587.
+* **Fix:** Accounts are now created with the Standard controller properties. Accounts that are not merchant-owned are refused for charges (reconnect_required) and replaced on the next connect. No application fee can be sent: the request field was removed and platform_fee_bps is capped at 0. Tests run against the fake Stripe server.
+* **Links:** module `payments (integrations/payment/stripe_connect.go, modules/payments/connect.go)`
+
+### BUG-0574
+
+**Runbook told merchants to submit dispute evidence in 'their Stripe dashboard' while Express merchants had only the Express Dashboard (BUG-0566)** · 2026-12-03 · payments (kb/runbooks/payments.md §7) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Merchants could find nowhere to respond to a chargeback.
+* **Root cause:** The runbook was written as if merchants held full Stripe accounts.
+* **Fix:** Every connected account now has the full Stripe Dashboard (stripe_dashboard.type=full). Runbook §7 is corrected and now explains liability under the new setup.
+* **Links:** module `payments (kb/runbooks/payments.md §7)`
+
+### BUG-0575
+
+**Stripe renewals needing 3-D Secure did not tell the owner to authenticate (BUG-0567)** · 2026-12-03 · billing (webhooks / mirror / sweep) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Only invoice.payment_failed was handled. The owner was told to 'update your card' even though the card worked, and could drift into suspension.
+* **Root cause:** /hooks/billing/stripe did not handle invoice.payment_action_required.
+* **Fix:** The event is now handled: the invoice is fetched from Stripe and the link checked, then the invoice is marked action_required with action_url. The link appears in the banner, the pay redirect, the notices and the reminders. Migration 0005; simulator support added; tests added.
+* **Links:** module `billing (webhooks / mirror / sweep)`
+
+### BUG-0576
+
+**Stripe-rail final and suspension notices said 'Pay with bKash:' followed by an empty link** · 2026-12-03 · billing (sweep.go) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For a Stripe-rail subscription, the grace and suspension notices ended with 'Pay with bKash: ' and no link. These merchants cannot pay by bKash at all.
+* **Root cause:** The dunning text assumed a Sola-collected invoice and its pay link.
+* **Fix:** These notices now point to Stripe's confirmation page when an invoice waits for 3-D Secure, and otherwise tell the owner to update the card in the billing portal. Wording for the bKash/Nagad rail is unchanged.
+* **Links:** module `billing (sweep.go)`
+
+### BUG-0577
+
+**Console billing page tests fail: 'Paid by bKash or Nagad' is never rendered** · 2026-12-03 · apps/console (billing pages.test.tsx, card contingency UI) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 2 of 19 tests in apps/console/src/modules/billing/pages/pages.test.tsx fail deterministically ('stays out of sight while the card is not offered' and 'says who bills and in which currency …'), so root `npm test` fails.
+* **Root cause:** The test expects the text 'Paid by bKash or Nagad', which no console source file contains. The test and the component disagree; both came from the earlier card-contingency console work (files last changed 08:30–08:33, before this task).
+* **Fix:** Not fixed: outside my files. The console owner should align the component or the test.
+* **Links:** module `apps/console (billing pages.test.tsx, card contingency UI)`
+
+### BUG-0578
+
+**Console typecheck fails in card.test.ts (open_invoice: null)** · 2026-12-03 · apps/console (billing/lib/card.test.ts) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Root `npm run typecheck` fails: TS2322 "Type 'null' is not assignable to type 'Invoice \| undefined'" at lines 56 and 59.
+* **Root cause:** The test fixtures pass open_invoice: null, but the SDK type is open_invoice?: Invoice. This was already there; my SDK changes did not touch this type.
+* **Fix:** Not fixed: outside my files. Use undefined in the fixtures, or widen the console helper's parameter type.
+* **Links:** module `apps/console (billing/lib/card.test.ts)`
+
+### BUG-0579
+
+**The procedure's list of switches showed the new state as 'already set' right after applying** · 2026-12-03 · ops (apps/ops/src/pages/contingency/ProcedureDialog.tsx) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After 'Apply 4 switches' every row read 'off → off' with an 'Already set' badge next to 'Done', so the operator could not see what they had just changed.
+* **Root cause:** The list was recomputed from the panel on every render, and the panel is read again after each write.
+* **Fix:** The list and the panel snapshot are frozen when Apply is pressed and shown from that snapshot. Tested with a fake server that remembers writes.
+* **Links:** module `ops (apps/ops/src/pages/contingency/ProcedureDialog.tsx)`
+
+### BUG-0580
+
+**Double full stop after workspace names ending in '.'** · 2026-12-03 · ops (ProcedureDialog, SwitchDialog) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** '…for Dhaka Threads Ltd.. Each step is an audited flag write.'
+* **Root cause:** Templates added '.' after the name.
+* **Fix:** `endSentence()` adds a full stop only when one is missing. Covered by unit and page tests.
+* **Links:** module `ops (ProcedureDialog, SwitchDialog)`
+
+### BUG-0581
+
+**Workspace summary left out wallets switched off for that workspace** · 2026-12-03 · ops (ContingencyPage) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With bKash switched off for Dhaka Threads, the top summary only mentioned the cards.
+* **Root cause:** The summary read only the two card switches.
+* **Fix:** `tenantSummary()` names wallets switched off per side first. Unit tested.
+* **Links:** module `ops (ContingencyPage)`
+
+### BUG-0582
+
+**Counsel and accounts values cut off at about 1366 px** · 2026-12-03 · ops (ContingencyPage) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'Not cle…', 'Lumetrix · SOL…' in the counsel and accounts boxes.
+* **Root cause:** Three columns from xl, and the value cells used truncate.
+* **Fix:** Three columns only at 2xl; values wrap.
+* **Links:** module `ops (ContingencyPage)`
+
+### BUG-0583
+
+**SSLCommerz not yet switched on by the owner shown as 'Turned off for this tenant'** · 2026-12-03 · ops (ContingencyPage, lib/billing.ts) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The workspace's provider list in the panel used wording that suggested an operator action.
+* **Root cause:** The generic label for `disabled_for_tenant` was used; the `contingency_off` and `reconnect_required` reasons had no labels.
+* **Fix:** The panel shows 'Not switched on by the owner'; the label map covers contingency_off and reconnect_required.
+* **Links:** module `ops (ContingencyPage, lib/billing.ts)`
+
+### BUG-0584
+
+**Console showed a wallet switched off by Sola as if the shop had switched it off** · 2026-12-03 · console payments (ProviderCards.tsx) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With bKash switched off by ops: 'Switched off: shoppers do not see it at checkout.' and an active on/off switch.
+* **Root cause:** The server reports a provider switched off by operators as `enabled: false`; Readiness checked `enabled` before `killed`.
+* **Fix:** A provider switched off by operators shows 'Paused by the Sola operations team…' and its switch is disabled with a tooltip. Tested.
+* **Links:** module `console payments (ProviderCards.tsx)`
+
+### BUG-0585
+
+**Card choice at checkout used generic card text instead of who is paid** · 2026-12-03 · checkout (CheckoutForm PayChoice, form.ts) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The SSLCommerz option read 'Pay now by Visa or Mastercard on a secure card page. The shop never sees your card number.' and ignored the server's note.
+* **Root cause:** The choice line was taken only from the method's local copy.
+* **Fix:** `choiceLine()` prefers the server's note in the page's language. Tested.
+* **Links:** module `checkout (CheckoutForm PayChoice, form.ts)`
+
+### BUG-0586
+
+**Advance-fee page would label the card button with the raw gateway name** · 2026-12-03 · checkout (AdvancePay.tsx, advance.ts) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With the contingency on, the button would read 'Pay with sslcommerz' and nothing said who is paid.
+* **Root cause:** The buttons were built for wallets only and ignored `provider_options`.
+* **Fix:** Card choices carry the server's note; the button reads 'Pay by card (Visa / Mastercard)' with the note underneath; a card-specific resume message; text in both languages. Verified live and in tests.
+* **Links:** module `checkout (AdvancePay.tsx, advance.ts)`
+
+### BUG-0587
+
+**Status page, simulator and failure text did not know SSLCommerz** · 2026-12-03 · checkout (online.ts, statusCopy.ts, sim/copy.ts) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Generic 'secure card page' line on the pay button; the simulator showed 'sslcommerz'; `amount_out_of_range` fell through to the generic failure message.
+* **Root cause:** These lists of providers and failure codes predate SSLCommerz.
+* **Fix:** `payPageKey` with an SSLCommerz-specific line, `providerName('sslcommerz')`, `failed.amount`, and simulator titles for `invoice`. Tested.
+* **Links:** module `checkout (online.ts, statusCopy.ts, sim/copy.ts)`
+
+### BUG-0588
+
+**Typecheck error and failing billing tests left by the interrupted attempt** · 2026-12-03 · console billing (lib/card.test.ts, pages/pages.test.tsx) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TS2322 (null passed where undefined is expected for `open_invoice`); two failing tests (expected text 'Paid by bKash or Nagad'; a query that ran before the plans loaded); one lint error on an `import()` type annotation.
+* **Root cause:** Test fixtures did not match the component.
+* **Fix:** undefined fixtures, a regex match, `findByRole`, and a typed `import type * as Queries`.
+* **Links:** module `console billing (lib/card.test.ts, pages/pages.test.tsx)`
+
+### BUG-0589
+
+**Advance-page refund statement names bKash while bKash is switched off for the workspace** · 2026-12-03 · shield (services/core/internal/modules/shield/compliance.go disclosuresFor) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Dhaka Threads with bKash switched off: the shopper can only pay with Nagad or card, but the Bangla-first refund statement says the advance is refunded 'to the same bKash account'.
+* **Root cause:** The statements are computed for the workspace's default provider (bkash), not the providers the shopper can use or chooses.
+* **Fix:** Suggested: compute the refund statement for the usable providers (or per button), and use D-606's 'same card account' wording for SSLCommerz. Not my module.
+* **Links:** module `shield (services/core/internal/modules/shield/compliance.go disclosuresFor)`
+
+### BUG-0590
+
+**SDK types the advance page's `providers` / `provider` as wallets although they can be 'sslcommerz'** · 2026-12-03 · sdk (packages/sdk/src/modules/shield.ts AdvanceView) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The frontend needs a cast to handle the card provider.
+* **Root cause:** `providers: WalletProvider[]` and `provider: WalletProvider` predate the contingency.
+* **Fix:** Suggested: type both as `AdvanceProvider`. I worked around it in advance.ts.
+* **Links:** module `sdk (packages/sdk/src/modules/shield.ts AdvanceView)`
+
+### BUG-0591
+
+**Lint error in checkout voucher handling (already present at HEAD)** · 2026-12-03 · checkout (apps/checkout/src/checkout/CheckoutForm.tsx:86) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `react-hooks/set-state-in-effect` makes `npm run lint` fail on CheckoutForm.tsx.
+* **Root cause:** The voucher-error effect calls setState directly; present at HEAD, not introduced this phase.
+* **Fix:** Derive the voucher error from the quote error, or set it in the quote query's onError. Outside the payment-choice scope I own.
+* **Links:** module `checkout (apps/checkout/src/checkout/CheckoutForm.tsx:86)`
+
+### BUG-0592
+
+**SSLCommerz refund whose answer was lost stays pending forever and is re-sent every reconcile run** · 2026-12-03 · payments (service.go sendRefund) + integrations/payment (sslcommerz.go Refund) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A refund call times out or gets a 5xx after SSLCommerz has already initiated the refund. Every retry with the same `refund_trans_id` answers 'processing — initiated already' without `refund_ref_id`. The refund stays pending with no provider reference: it is re-sent on every reconcile run and never polled. The payment never shows refunded, books never posts the refund, and new refunds are blocked with `refund_in_progress`.
+* **Root cause:** D-602 noted that a retry carries no reference, but the code still treated a reference-less pending answer like any pending refund. Polling by `refund_ref_id` was the only way out, and that reference was missing.
+* **Fix:** The adapter marks a success or processing answer that has no `refund_ref_id` with the new `FailureCode` `payment.RefundReferenceLost`. payments' `sendRefund` then calls the new `refundToMerchant`: the refund becomes a pending manual refund (audited as `payments.refund.manual_required`) that is never re-sent, and the merchant confirms it with SSLCommerz's reference or cancels it. Tests: `TestSSLCommerzRefundWhoseAnswerWasLost` (payments; the fake SSLCommerz now models repeated initiations and lost replies) and `TestSSLCommerzRefundWithoutReference` (adapter).
+* **Links:** module `payments (service.go sendRefund) + integrations/payment (sslcommerz.go Refund)`
+
+### BUG-0593
+
+**SSLCommerz live mode accepted the sandbox host; the test-mode live-host check was bypassable by case, port or path** · 2026-12-03 · integrations/payment (sslcommerz.go newSSLCommerz) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** If an operator left `base_url=https://sandbox.sslcommerz.com` on a workspace and the merchant switched to mode live (with `payments.live_mode` on), the adapter was built against the sandbox. Sandbox validations of test cards would then be captured as real payments and the merchant would ship goods unpaid. Also, test mode with `https://SecurePay.SSLCommerz.com`, `:443` or a path reached the live host.
+* **Root cause:** The host was compared with an exact string, and only in one direction (copied from the bKash adapter's pattern).
+* **Fix:** After parsing, compare the lowercase hostname. Refuse live mode on `sandbox.sslcommerz.com` and test mode on `securepay.sslcommerz.com` with `integration_not_configured`. Test: `TestSSLCommerzModeAndHostAgree`. Runbook §3.2 step 4 updated.
+* **Links:** module `integrations/payment (sslcommerz.go newSSLCommerz)`
+
+### BUG-0594
+
+**books `capture_fee_providers` accepted stripe, so Stripe fees were booked twice** · 2026-12-03 · books (settings.go schema, payments_events.go captureFee) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With `capture_fee_providers=["sslcommerz","stripe"]`, a Stripe capture with a 3.20 fee followed by its payout posted 6310 = 640 instead of 320, and left clearing 1156 at -320.
+* **Root cause:** The new setting accepted any provider name. Stripe's payouts already book fees (`payments.settlement.recorded`: Dr bank net + Dr fees / Cr clearing gross), so listing Stripe expenses each fee twice.
+* **Fix:** The schema item now has `not: {enum: ["stripe"]}`, and `captureFee` ignores providers in `payoutFeeProviders`. Test: `TestCaptureFeeNeverDoubleBooksPayoutFees`. books.md §12.x updated.
+* **Links:** module `books (settings.go schema, payments_events.go captureFee)`
+
+### BUG-0595
+
+**SSLCommerz IPN filter refused genuine IPNs whose verify_key lists a field the post does not carry** · 2026-12-03 · integrations/payment (sslcommerz.go sslVerifySign) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A genuine IPN signed as the official library signs it (skipping listed but absent fields) got 401. The hint was lost, so confirmation waited for the browser return or the next reconcile run (up to five minutes).
+* **Root cause:** The Go port signed every listed key as `key=value`, including absent ones as `key=`. The PHP library includes only keys present in the post.
+* **Fix:** Sign only the listed keys the post actually carries. Test: `TestSSLCommerzIPNSignatureMatchesTheLibrary` uses an independent reimplementation of the library, and also checks that forged, tampered and fields added after signing are still refused.
+* **Links:** module `integrations/payment (sslcommerz.go sslVerifySign)`
+
+### BUG-0596
+
+**Billing module doc says the console UI for the card contingency is not built, but it is** · 2026-12-03 · kb (architecture/modules/billing.md §3.10 line ~317 and §12 item 8 line ~666) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Both places say the console UI for `card_contingency` / `plans[].card` is not built yet. apps/console has billing/components/CardContingency.tsx, Plans.tsx and Billing.tsx changes, payments/components/SSLCommerzCard.tsx, and ops has the contingency page.
+* **Root cause:** The module doc was written before the app work landed; modules/*.md are not mine to edit.
+* **Fix:** Billing team: change both statements to say the screens exist (console Plan & billing 'Pay Sola by card', Payments → Providers → SSLCommerz; ops Payments → Bangladesh contingency). The same stale sentence in runbooks/payments.md §3.3 is already fixed.
+* **Links:** module `kb (architecture/modules/billing.md §3.10 line ~317 and §12 item 8 line ~666)`
+
+### BUG-0597
+
+**Payments runbook had stale or missing lines around the engineers' contingency sections** · 2026-12-03 · kb (runbooks/payments.md) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Intro and Limitations still said Bangladeshi shoppers cannot pay by card and that no SSLCommerz sandbox exists; §3.3 said the console screens were not built; §6 had no SSLCommerz hook row; §9 had no SSLCommerz sandbox plan; the §11 reasons table lacked `contingency_off` and `reconnect_required`; no link to the provider research.
+* **Root cause:** The engineers' sections were added as self-contained blocks; the surrounding generic sections were not revisited.
+* **Fix:** Corrected each line without rewriting the contingency sections; added the §6 SSLCommerz row, the §9 SSLCommerz sandbox plan and the Stripe contingency run, the §11 rows and error codes, and cross-links to architecture/integrations/.
+* **Links:** module `kb (runbooks/payments.md)`
+
+### BUG-0598
+
+**KB map did not list the new architecture/integrations/ folder (BUG-0568)** · 2026-12-03 · kb (README.md §2.2) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The research documents could not be found from the KB index.
+* **Root cause:** The folder was created by the research role; README.md is the KB editor's.
+* **Fix:** Added rows for the folder README and both documents, the decision bank file, the file count (80), the ADR index status text and the area pointers. The logbook row for BUG-0568 is the orchestrator's to close.
+* **Links:** module `kb (README.md §2.2)`
+
+### BUG-0599
+
+**Research documents described proposals and the former Express set-up as current** · 2026-12-03 · kb (architecture/integrations/sslcommerz.md §13; stripe-bd-cardholders.md §7 and §8) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** sslcommerz.md §13 proposed a default-off kill flag, a signed IPN token and fees via bank reconciliation, but the code defaults the flag on, routes by tran_id and posts the fee at capture. stripe-bd-cardholders.md §7 proposed tax-id collection and §8 described Express 'today'; the code is Standard-equivalent, with no bd_bin sent.
+* **Root cause:** The research preceded the build.
+* **Fix:** Added dated as-built notes listing each difference with its decision id; left the research text intact.
+* **Links:** module `kb (architecture/integrations/sslcommerz.md §13; stripe-bd-cardholders.md §7 and §8)`
+
+### BUG-0600
+
+**Sola checkout page shows none of the merchant content SSLCommerz's website review lists** · 2026-12-03 · checkout (apps/checkout, Sola-hosted shopper pages) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** SSLCommerz's website requirements bind the page where its payment is offered: terms and conditions, refund policy and timeline, privacy policy, delivery times, trade licence number, payment banner and an unchecked consent checkbox before the order (research §3.3, Q-S2). The checkout app has none of these (no policy, terms or consent code found). The research's own design consequence says the page should show them from merchant settings.
+* **Root cause:** The contingency was built around the payment mechanics; the merchant-policy surface was not in scope. It also overlaps legal R14 (consent checkbox on BD checkout).
+* **Fix:** A product decision (founders' Q73): build the merchant policy pages and consent checkbox from merchant settings, or wait for SSLCommerz's answer on whether a Sola-hosted page counts as the merchant's site. The contingency should not go live before it is settled.
+* **Links:** module `checkout (apps/checkout, Sola-hosted shopper pages)`
+
+### BUG-0601
+
+**Markdown table defects in module docs and the legal research** · 2026-12-03 · kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A table-column check flags rows with the wrong cell count: checkout.md's change-history rows sit directly under the five-column review-log table without their own header; one ops.md change-history row has two cells for a three-column table; the legal A16 row has six cells for five columns. They will render wrongly on GitHub.
+* **Root cause:** Likely a missing blank line and header before the change-history table, a missing cell, and an unescaped pipe. Not confirmed whether each predates this phase; my own edits introduced no mismatch after I fixed one.
+* **Fix:** Module teams fix checkout.md and ops.md; the legal row (my file) is left because it is the legal research role's table and the cause needs a source check.
+* **Links:** module `kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438)`
+
+### BUG-0602
+
+**Pages a shopper sees name no seller for workspaces that never set merchant_name** · 2026-12-03 · checkout + shield · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For a freshly signed-up Bangladeshi workspace (no `merchant_name` set), the checkout link page returned `merchant.name` and `merchant.initials` as empty strings, so the page showed a neutral heading. The advance-fee page returned `merchant` as an empty string and its DCOG seller disclosure read "Seller: this shop." The payment simulator's page did name the shop. This contradicts the founders' binding rule that pages a shopper sees present the business owner as the seller (D-587), and it weakens the seller-identity disclosure. The new E2E scenario caught it.
+* **Root cause:** checkout `merchant(cfg)` and shield `advanceView` read only each module's own `merchant_name` setting, which defaults to "". Neither fell back to the workspace's own name, even though both modules already read contracts.Workspace for the country.
+* **Fix:** checkout/public.go `merchant(ctx, tenantID, cfg)` and shield/advance.go `advanceView` now fall back to `contracts.Workspace.Profile(...).Name`; the shield page's seller disclosure uses the same name. New helpers `workspaceName` are in checkout/online.go and shield/compliance.go. A store's own name still wins, and the page stays neutral only when identity is unreachable. Regression tests: checkout/seller_name_test.go (TestCheckoutPageNamesTheBusinessOwnerAsSeller) and shield/seller_name_integration_test.go (TestAdvancePageNamesTheBusinessOwnerAsSeller). The E2E scenario now asserts the shop name on the checkout page, the advance page and the seller disclosure. Settings descriptions and the module docs are updated.
+* **Links:** module `checkout + shield`
 
 ---
 

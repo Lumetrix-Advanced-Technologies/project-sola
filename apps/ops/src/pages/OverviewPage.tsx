@@ -1,5 +1,5 @@
 import { Link, useNavigate } from 'react-router'
-import { OctagonX, RefreshCw, Siren } from 'lucide-react'
+import { OctagonX, RefreshCw, Route, Siren } from 'lucide-react'
 import { ops, opsKeys, type BillingOverview, type ModuleHealthRow, type Overview } from '@sola/sdk/modules/ops'
 import { useSolaQuery } from '@sola/sdk/react'
 import { Badge, DataTable, DateTime, IconButton, Money, PageContainer, PageHeader, StatTile, Tooltip, buttonClass, cn, type Column } from '@sola/ui'
@@ -7,6 +7,8 @@ import { ProportionBar } from '../components/BarList'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
 import { billingTiles } from '../lib/billing'
+import { useCan } from '../lib/access'
+import { engagedSummary } from '../lib/contingency'
 import { count, plural, rate, seconds } from '../lib/format'
 import { COMPONENT_LABEL, ComponentPill, IncidentStatusBadge, ModuleHealthPill, SeverityBadge } from '../lib/status'
 import { TenantRef, useTenantLookup } from '../lib/tenants'
@@ -105,6 +107,7 @@ function OverviewBody({ data }: { data: Overview }) {
 
         <aside className="grid min-w-0 content-start gap-8 md:grid-cols-2 xl:grid-cols-1">
           <OpenIncidents counts={data.open_incidents} />
+          <BangladeshRails />
           <KillSwitches total={data.kill_switches} />
           <TenantsCard data={data} />
           <Integrations data={data} />
@@ -348,6 +351,44 @@ function OpenIncidents({ counts }: { counts: Record<string, number> }) {
             ))}
             {total > (q.data?.data.length ?? 0) && q.data ? <li className="px-4 py-2.5 text-xs text-fg-subtle">{count(total - q.data.data.length)} more open</li> : null}
           </ul>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/** The Bangladesh contingency (D-585 / D-586) in one line: dormant, or what is engaged, with the way to the panel. */
+function BangladeshRails() {
+  const can = useCan()
+  const allowed = can('ops.flag.read')
+  const q = useSolaQuery(opsKeys.paymentsContingency(null), (c, { signal }) => ops.paymentsContingency(c, undefined, { signal }), { enabled: allowed, refetchInterval: 60_000, retry: false })
+  if (!allowed) return null
+  const s = q.data ? engagedSummary(q.data) : null
+  return (
+    <section aria-labelledby="bd-h">
+      <SectionTitle
+        id="bd-h"
+        aside={
+          <Link to="/payments/contingency" className={buttonClass({ variant: 'link', size: 'sm' })}>
+            Contingency panel
+          </Link>
+        }
+      >
+        Bangladesh rails
+      </SectionTitle>
+      <div className={cn('rounded-lg border bg-surface px-4 py-3.5', !s || s.dormant ? 'border-line' : s.tone === 'down' ? 'border-down/40' : 'border-accent/50')}>
+        {q.isError ? (
+          <ProblemNotice error={q.error} compact />
+        ) : !s ? (
+          <p className="text-sm text-fg-subtle">Reading the switches…</p>
+        ) : (
+          <p className="flex items-start gap-2 text-sm text-fg-muted">
+            <Route className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+            <span>
+              {s.dormant ? 'bKash and Nagad on both sides; the card contingency is dormant.' : s.text}
+              {q.data?.counsel.blocked ? ' Counsel has not cleared the card for subscriptions in live mode.' : ''}
+            </span>
+          </p>
         )}
       </div>
     </section>

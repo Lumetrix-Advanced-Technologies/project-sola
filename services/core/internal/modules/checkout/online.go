@@ -3,7 +3,8 @@ package checkout
 // Pay-first checkout (online prepayment, ADR-0021 Flow B).
 //
 // The payment choices on the page follow the workspace's country pack (contracts.Workspace → Pack: Bangladesh =
-// cash on delivery + bKash + Nagad, elsewhere = card) filtered by the store's payment_methods setting; an online
+// cash on delivery + bKash + Nagad — plus card through the merchant's own SSLCommerz store while the operator's card
+// contingency switch is on, D-585 / D-586 — elsewhere = card) filtered by the store's payment_methods setting; an online
 // method is offered only when a payments provider serving it is available, enabled and ready (contracts.Payments.
 // ListProviders), as "online:<provider>" — in Bangladesh the shopper chooses bKash or Nagad (both first-class,
 // founders' decision 2026-12-02; the order records the chosen provider, the attempt is opened with it).
@@ -30,6 +31,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -148,6 +150,17 @@ func (s *service) pack(ctx context.Context, tenantID uuid.UUID) countrypack.Pack
 	return countrypack.For("")
 }
 
+// workspaceName is the business owner's workspace name (contracts.Workspace), the seller shown on the shopper's page
+// when the store has no merchant_name of its own; "" when identity is not reachable.
+func (s *service) workspaceName(ctx context.Context, tenantID uuid.UUID) string {
+	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
+		if p, err := ws.Profile(ctx, tenantID); err == nil {
+			return strings.TrimSpace(p.Name)
+		}
+	}
+	return ""
+}
+
 // --- payment choices ------------------------------------------------------------------------------------------
 
 var choiceLabels = map[string][2]string{
@@ -157,6 +170,14 @@ var choiceLabels = map[string][2]string{
 	PayKindOnline + ":" + PayCard:   {"Pay now by card (Visa / Mastercard)", "এখনই কার্ডে পেমেন্ট করুন (ভিসা / মাস্টারকার্ড)"},
 	PayKindAdvance + ":" + PayBkash: {"Pay in advance with bKash", "বিকাশে অগ্রিম পেমেন্ট"},
 	PayKindAdvance + ":" + PayNagad: {"Pay in advance with Nagad", "নগদে অগ্রিম পেমেন্ট"},
+}
+
+// paidToNotes tell the shopper who they pay (Sola's role, founders 2026-12-03: the business owner is the seller and
+// is paid directly; Sola never receives the money): shown under an online choice whose provider page carries a
+// gateway's brand rather than the shop's.
+var paidToNotes = map[string][2]string{
+	"sslcommerz": {"You pay the shop directly on SSLCommerz's secure page. Your card details never reach Sola.",
+		"আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।"},
 }
 
 func labelFor(kind, method string) (string, string) {
@@ -217,8 +238,13 @@ func (s *service) paymentChoices(ctx context.Context, tenantID uuid.UUID, cfg Se
 		l, bn := labelFor(PayKindAdvance, m)
 		add(PaymentOption{Method: m, Kind: PayKindAdvance, Label: l, LabelBN: bn})
 	}
-	for _, m := range pack.CheckoutMethods {
-		if !cfg.allows(m) {
+	// the pack's methods, then its dormant contingency methods (Bangladesh: card through the merchant's own SSLCommerz
+	// store, D-585 / D-586) — those only ever through a usable provider, which payments reports only while the
+	// operator's contingency switch is on
+	methods := append(slices.Clone(pack.CheckoutMethods), pack.CheckoutMethodsGated...)
+	for i, m := range methods {
+		gated := i >= len(pack.CheckoutMethods)
+		if !cfg.allows(m) || (gated && slices.Contains(pack.CheckoutMethods, m)) {
 			continue
 		}
 		if m == PayCOD {
@@ -227,9 +253,13 @@ func (s *service) paymentChoices(ctx context.Context, tenantID uuid.UUID, cfg Se
 		}
 		if prov, ok := usable[m]; ok {
 			l, bn := labelFor(PayKindOnline, m)
-			add(PaymentOption{Method: PayOnlinePrefix + prov.Name, Kind: PayKindOnline, Label: l, LabelBN: bn, Provider: prov.Name,
-				Channel: m, Mode: prov.Mode})
-		} else if cfg.LegacyWalletMethods && IsAdvanceMethod(m) {
+			o := PaymentOption{Method: PayOnlinePrefix + prov.Name, Kind: PayKindOnline, Label: l, LabelBN: bn, Provider: prov.Name,
+				Channel: m, Mode: prov.Mode}
+			if n, ok := paidToNotes[prov.Name]; ok {
+				o.Note, o.NoteBN = n[0], n[1]
+			}
+			add(o)
+		} else if !gated && cfg.LegacyWalletMethods && IsAdvanceMethod(m) {
 			legacy(m)
 		}
 	}

@@ -51,6 +51,8 @@ type stInvoice struct {
 	Currency            string            `json:"currency"`
 	AttemptCount        int               `json:"attempt_count"`
 	BillingReason       string            `json:"billing_reason"`
+	HostedInvoiceURL    string            `json:"hosted_invoice_url"`
+	PaymentIntent       json.RawMessage   `json:"payment_intent"` // id, or the object when expanded (API 2024-06-20)
 	Metadata            map[string]string `json:"metadata"`
 	SubscriptionDetails *struct {
 		Metadata map[string]string `json:"metadata"`
@@ -212,7 +214,7 @@ func parseStripeEvent(body []byte) (Event, error) {
 		default:
 			ev.Status = "onboarding"
 		}
-	case "invoice.paid", "invoice.payment_failed":
+	case "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required":
 		var inv stInvoice
 		if err := json.Unmarshal(obj, &inv); err != nil {
 			return Event{}, badObject(raw.Type, err)
@@ -227,9 +229,16 @@ func parseStripeEvent(body []byte) (Event, error) {
 			ev.PeriodEnd = unix(inv.Lines.Data[n-1].Period.End)
 		}
 		ev.InvoiceTax = inv.invoiceTax()
-		if raw.Type == "invoice.paid" {
+		ev.HostedURL = inv.HostedInvoiceURL
+		ev.PaymentID = expandable(inv.PaymentIntent, nil)
+		switch raw.Type {
+		case "invoice.paid":
 			ev.Type, ev.Amount = EventInvoicePaid, amountPtr(inv.AmountPaid, inv.Currency)
-		} else {
+		case "invoice.payment_action_required":
+			// a renewal the card issuer wants the customer to authenticate (3-D Secure): the PaymentIntent is
+			// requires_action; Stripe sends invoice.payment_failed too (stripe-bd-cardholders.md §5, BUG-0567)
+			ev.Type, ev.Amount, ev.FailureCode = EventInvoiceActionRequired, amountPtr(inv.AmountDue, inv.Currency), "authentication_required"
+		default:
 			ev.Type, ev.Amount, ev.FailureCode = EventInvoicePaymentFailed, amountPtr(inv.AmountDue, inv.Currency), "payment_failed"
 			if inv.LastFinalizationError != nil {
 				ev.FailureCode = inv.LastFinalizationError.Code

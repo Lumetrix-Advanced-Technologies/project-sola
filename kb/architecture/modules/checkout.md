@@ -353,7 +353,7 @@ public request re-checks the tenant's enablement, suspension and kill switch.
 | `require_address_area` | setting | false | Area / thana becomes mandatory | |
 | `public_base_url` | setting | "" | Origin of the checkout app in links (empty = `SOLA_PUBLIC_BASE_URL`) | existing links keep working: the token does not contain the URL |
 | `link_path_prefix` | setting | /o | Path the app serves links under (`<base><prefix>/<token>`) | must match `apps/checkout` routing |
-| `merchant_name`, `logo_color` | setting | "", #F26B0F | Store header on the page | |
+| `merchant_name`, `logo_color` | setting | "", #F26B0F | Store header on the page (the seller). Empty `merchant_name` = the workspace's name from identity (`contracts.Workspace`), so the business owner is always presented as the seller (D-587; since 2026-12-03, found by the E2E card contingency scenario); neutral only when identity cannot say | |
 | `submit_attempts_per_hour` | setting | 20 | Submit attempts per link **and client IP** per hour (form-stuffing bots; another holder of the link cannot use up the customer's budget) | too low blocks honest retries |
 | `quote_requests_per_hour` | setting | 120 | Price-preview requests per link and client IP per hour | |
 | `status_poll_seconds` | setting | 5 | Poll interval returned while shield is still deciding | 2–300 |
@@ -486,6 +486,18 @@ checkout app).
   refuse with `module_killed` while checkout is killed; `ResolveLink` keeps working); bKash / Nagad orders (shield
   `collect_prepayment` now asks for the full amount).
 
+### 12.x Bangladesh card contingency (2026-12-03, dormant)
+
+D-585 / D-586: the Bangladesh pack lists `card` as a GATED checkout method (`Pack.CheckoutMethodsGated`), served by the
+gated provider `sslcommerz` (the merchant's own SSLCommerz store). Checkout appends the pack's gated methods after its
+regular ones but offers them **only through a usable payments provider** — payments reports `sslcommerz` usable only
+while the operator switch `payments.bd_card_contingency` is on and the merchant has enabled its store — never as a
+legacy advance choice and never as the COD fallback. The option is `online:sslcommerz` (channel `card`), labelled
+"Pay now by card (Visa / Mastercard)", with `note` / `note_bn` telling the shopper they pay the shop directly on
+SSLCommerz's page and card details never reach Sola (Sola's role, founders 2026-12-03). The pay-first flow, retries,
+cash-on-delivery fallback and capture handling are unchanged (provider-agnostic). A store whose own `payment_methods`
+list leaves out `card` keeps its choice. Tests: `card_contingency_test.go`.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -537,3 +549,4 @@ checkout app).
 | 2026-12-02 | Country-locked tax: `totals.tax_label` (VAT / GST / none) from the workspace's regime; pricing follows sales' regime defaults | §11 |
 | 2026-12-02 | Advance fee on online payments: `advance.methods` = usable payments providers; the advance flow uses the payments `next_action` through shield's pay / return endpoints | §3.4, ADR-0021 step 4 |
 | 2026-12-02 | Nagad first-class (founders): BD checkout methods `cod, bkash, nagad`; pay-first offers `online:nagad` next to `online:bkash` when usable; default `payment_methods` gains `nagad`; migration 0004 backfills Bangladeshi workspaces that offer bKash | §3.5, founders 2026-12-02 |
+| 2026-12-03 | Bangladesh card contingency (dormant): gated method `card` offered through a usable `sslcommerz` provider only; `PaymentOption.note` / `note_bn` (who is paid) | §12.x, D-585 / D-586 |

@@ -7,13 +7,16 @@ import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch
 import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, useToast } from '@sola/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { BkashCard, NagadCard, StripeCard, stripeStatusLine } from '../components/ProviderCards'
+import { SSLCommerzCard } from '../components/SSLCommerzCard'
 import { PAYMENTS_PERM, useWorkspace } from '../lib/access'
 import { ProblemNotice, fieldError, problemMessage } from '../lib/problem'
 import { availableProviders, usePaymentSettings, useProviders } from '../lib/queries'
 
 /**
  * The payment providers the workspace's COUNTRY PACK offers, and nothing else: Bangladesh sees bKash and Nagad (both
- * first-class and on by default, with cash on delivery as the default method), every other country sees Stripe. Handles the return from Stripe onboarding
+ * first-class and on by default, with cash on delivery as the default method) — plus SSLCommerz for cards while Sola's
+ * operators have the Bangladesh card contingency on (D-585 / D-586) — every other country sees Stripe. Every provider
+ * pays into the shop's own account. Handles the return from Stripe onboarding
  * (`?stripe=return` / `?stripe=refresh`, set by the server's connect_return_url).
  */
 export function Component() {
@@ -54,6 +57,8 @@ export function Component() {
             <NagadCard key={p.name} p={p} settings={settings.data} canManage={canManage} showDefault={offered.length > 1} />
           ) : p.name === 'stripe' ? (
             <StripeCard key={p.name} p={p} canManage={canManage} timeZone={ws.timeZone} showDefault={offered.length > 1} />
+          ) : (p.name as string) === 'sslcommerz' ? (
+            <SSLCommerzCard key={p.name} p={p} settings={settings.data} canManage={canManage} showDefault={offered.length > 1} />
           ) : null,
         )
       )}
@@ -62,7 +67,13 @@ export function Component() {
         <p className="rounded-lg border border-line bg-surface px-5 py-4 text-sm text-fg-muted">No online payment provider is offered in your country yet.</p>
       ) : null}
 
-      {ws.pack ? <PackNote cards={ws.pack.cards_at_checkout} cod={ws.pack.cash_on_delivery} name={ws.pack.name} /> : null}
+      {ws.pack ? (
+        <PackNote
+          cards={ws.pack.cards_at_checkout || offered.some((p) => (p.name as string) === 'sslcommerz')}
+          cod={ws.pack.cash_on_delivery}
+          name={ws.pack.name}
+        />
+      ) : null}
 
       {settings.data ? <CheckoutSettings settings={settings.data} canManage={canManage} businessName={ws.me?.tenant?.name} /> : null}
     </PaymentsPage>

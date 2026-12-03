@@ -347,6 +347,13 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
   already report it per row and in `totals.unallocated_spend_minor`.
 - **Sandbox links** (`checkout.link.*` with `sandbox: true`) are not carts.
 
+### 12.x Card contingency fees (2026-12-03)
+
+The `online_payment_fees` consumer is provider-agnostic: a card payment through the merchant's own SSLCommerz store
+(the dormant Bangladesh card contingency, D-585 / D-586) brings SSLCommerz's real fee (2.5 % published; amount −
+`store_amount`) into `gateway_fee_minor` like any provider's fee, replacing the 1.5 % `gateway_fee_bps` wallet
+estimate, and keeps it after a refund. No code change was needed; test `online_payments_sslcommerz_integration_test.go`.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -354,3 +361,4 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
 | 2026-11-21 | v0.2.0: full module — order economics projection, attribution (ref code / last / first touch), ad-cost allocation, Meta live adapter + simulator, daily KPIs, funnel, channels, alerts, actions, seeder, SDK client | — |
 | 2026-12-01 | UI review: zero stock cost falls back to line cost, channel ad-spend reconciliation, sandbox links ignored | §12.1 |
 | 2026-12-01 | Online payments (ADR-0021): `payments.*` consumer `online_payment_fees`, the providers' real fees replace the `gateway_fee_bps` estimate in `gateway_fee_minor` and net profit (`order_costs.online`, migration 0004; lost chargebacks counted once) | §3.2 |
+| 2026-12-03 | Card contingency (dormant): SSLCommerz's real fee feeds `gateway_fee_minor` through the existing consumer (test added; no code change) | §12.x, D-585 / D-586 |

@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { billing, usablePayProviders } from './billing'
-import type { PayProvider } from './billing'
-import { HOLDER_ACCOUNTS, isRevenueHolder } from './ops'
+import { BILLING_CARD_CONTINGENCY_FLAG, billing, cardOffered, confirmationLink, usablePayProviders } from './billing'
+import type { CardContingency, PayProvider, Plan } from './billing'
+import { HOLDER_ACCOUNTS, isRevenueHolder, ops } from './ops'
+import type { ContingencyPanel } from './ops'
 
 type Call = { url: string; init: RequestInit }
 
@@ -56,5 +57,57 @@ describe('revenue levels: accounts and holders', () => {
     expect(HOLDER_ACCOUNTS.lumetrix).toEqual(['stripe'])
     expect(isRevenueHolder('patihash')).toBe(true)
     expect(isRevenueHolder('bkash')).toBe(false) // a pre-2026-12-02 server's account id
+  })
+})
+
+describe('the Bangladesh card contingency, subscription side (dormant; 2026-12-03)', () => {
+  it('names the operator switch', () => {
+    expect(BILLING_CARD_CONTINGENCY_FLAG).toBe('billing.bd_card_contingency')
+  })
+
+  it('buys a plan by card with provider stripe', async () => {
+    const m = mockFetch({ subscription: {}, next_action: { type: 'redirect', url: 'https://checkout.stripe.test' }, scheduled: false })
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.checkoutByCard(c, 'growth')
+    await billing.checkout(c, 'growth', { provider: 'stripe' })
+    const [byCard, viaCheckout] = m.calls
+    expect(byCard!.url).toBe('https://api.test/v1/billing/subscription/checkout')
+    expect(bodyOf(byCard!)).toEqual({ plan_code: 'growth', provider: 'stripe' })
+    expect(bodyOf(viaCheckout!)).toEqual(bodyOf(byCard!))
+  })
+
+  it('offers the card only while the server says so', () => {
+    const cc: CardContingency = {
+      offered: true, active: false, provider: 'stripe', label: 'Card (Visa / Mastercard)', label_bn: 'কার্ড', currency: 'USD',
+      issuer: 'Lumetrix · SOLA team', holder: 'lumetrix', ready: true, mode: 'simulator', notice: 'n', notice_bn: 'n',
+    }
+    expect(cardOffered({ card_contingency: cc })).toBe(true)
+    expect(cardOffered({ card_contingency: { ...cc, ready: false, reason: 'credentials_missing' } })).toBe(false)
+    expect(cardOffered({ card_contingency: { ...cc, offered: false, active: true, reason: 'contingency_off' } })).toBe(false)
+    expect(cardOffered({})).toBe(false) // dormant: the field is absent
+    const plan = { code: 'growth', card: { provider: 'stripe', amount: { minor: 3900, currency: 'USD' }, interval: 'month', placeholder: true,
+      tax_inclusive: false, issuer: 'Lumetrix · SOLA team', tax_review_required: true } } as unknown as Plan
+    expect(plan.card?.amount.currency).toBe('USD')
+  })
+
+  it('reads the ops contingency panel, for one workspace with an audit reason', async () => {
+    const panel = { switches: [], engaged: { shopper: false, subscription: false, killed_global: [] }, counsel: { available: true }, billing: null }
+    const m = mockFetch(panel)
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    const got: ContingencyPanel = await ops.paymentsContingency(c, { tenant_id: 't-1', reason: 'INC-0042' })
+    await ops.paymentsContingency(c)
+    expect(m.calls[0]!.url).toBe('https://api.test/ops/v1/payments/contingency?tenant_id=t-1&reason=INC-0042')
+    expect(m.calls[1]!.url).toBe('https://api.test/ops/v1/payments/contingency')
+    expect(got.counsel.available).toBe(true)
+  })
+})
+
+describe('renewals waiting for 3-D Secure (BUG-0567; 2026-12-03)', () => {
+  const link = 'https://invoice.stripe.com/i/acct_x/test_1'
+  it('offers the confirmation page only while the open invoice waits for it', () => {
+    expect(confirmationLink({ status: 'open', action_required: true, action_url: link })).toBe(link)
+    expect(confirmationLink({ status: 'paid', action_required: true, action_url: link })).toBeUndefined()
+    expect(confirmationLink({ status: 'open', action_required: false })).toBeUndefined()
+    expect(confirmationLink({ status: 'open' })).toBeUndefined()
   })
 })

@@ -174,6 +174,7 @@ func (s *service) CreatePayment(ctx context.Context, tenantID uuid.UUID, in cont
 	if err != nil {
 		return Attempt{}, err
 	}
+	prof.Pack = s.effectivePack(ctx, tenantID, prof.Pack) // the card contingency's providers only while its switch is on
 	name := in.Provider
 	if name == "" {
 		name = prof.Pack.DefaultCheckoutProvider()
@@ -216,12 +217,7 @@ func (s *service) CreatePayment(ctx context.Context, tenantID uuid.UUID, in cont
 		Status: stCreated, Amount: money.New(in.Amount.Minor, in.Amount.Currency), NextAction: contracts.PaymentNextAction{Type: contracts.PaymentNextNone},
 		Description: in.Description, ReturnURL: in.ReturnURL, CancelURL: in.CancelURL, ExpiresAt: &exp, CreatedBy: truncate(createdBy, 200),
 		CreatedAt: now, UpdatedAt: now, Version: 1, idemKey: in.IdempotencyKey, requestHash: hash}
-	a.ApplicationFee = money.Zero(a.Amount.Currency)
-	if name == countrypack.ProviderStripe && cfg.PlatformFeeBps > 0 && acct != nil && acct.ExternalAccountID != "" {
-		if fee, err := a.Amount.Percent(cfg.PlatformFeeBps); err == nil && fee.Minor > 0 && fee.Minor < a.Amount.Minor {
-			a.ApplicationFee = fee
-		}
-	}
+	a.ApplicationFee = money.Zero(a.Amount.Currency) // always zero: Sola takes no cut of a buyer's payment (D-587)
 	if a.Description == "" {
 		a.Description = orDefault(cfg.StatementDescriptor, prof.Name)
 	}
@@ -347,10 +343,6 @@ func (s *service) submit(ctx context.Context, tenantID uuid.UUID, a Attempt, cli
 		Payer:     payment.Payer{Name: payer.Name, Email: payer.Email, Phone: payer.Phone},
 		ReturnURL: ret, CancelURL: ret + "?cancelled=1", CaptureMethod: payment.CaptureAutomatic,
 		Metadata: map[string]string{"sola_attempt": a.ID.String(), "sola_ref_type": a.RefType, "sola_ref_id": a.RefID.String()}}
-	if a.ApplicationFee.Minor > 0 {
-		fee := a.ApplicationFee
-		req.ApplicationFee = &fee
-	}
 	if a.ExpiresAt != nil && client.Capabilities().HostedCheckout && a.Provider != countrypack.ProviderBkash {
 		req.ExpiresAt = providerExpiry(a.Provider, s.now(), *a.ExpiresAt)
 	}
@@ -1053,8 +1045,13 @@ func (s *service) refundByID(ctx context.Context, tenantID, id uuid.UUID) (Refun
 	return out, err
 }
 
-// sendRefund calls the provider for a pending refund and records the outcome.
+// sendRefund calls the provider for a pending refund and records the outcome. A refund the provider already accepted
+// (it has the provider's refund id) on a provider that reports refunds asynchronously (payment.RefundQuerier:
+// SSLCommerz) is polled for its status instead of being sent again.
 func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt, r Refund, client payment.Provider) (Refund, error) {
+	if q, ok := payment.AsRefundQuerier(client); ok && r.ProviderRefundID != "" && r.Status == payment.RefundPending {
+		return s.pollRefund(ctx, tenantID, a, r, q)
+	}
 	key, err := payment.IdempotencyKey(tenantID, a.Purpose, a.RefID.String(), a.Number, fmt.Sprintf("refund-%d", r.Seq))
 	if err != nil {
 		return Refund{}, err
@@ -1076,6 +1073,9 @@ func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 		}
 		return Refund{}, err
 	}
+	if pr.Status == payment.RefundPending && pr.ID == "" && pr.FailureCode == payment.RefundReferenceLost {
+		return s.refundToMerchant(ctx, tenantID, a, r)
+	}
 	if err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
 		return Refund{}, err
 	}
@@ -1088,6 +1088,62 @@ func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 		return out, apperr.Unprocessable("refund_failed", "the payment provider declined the refund").WithMeta("failure_code", out.FailureCode)
 	}
 	return out, err
+}
+
+// refundToMerchant hands a pending refund the provider accepted WITHOUT its refund reference (payment.RefundReferenceLost:
+// SSLCommerz answers a retry of a refund whose first answer was lost with "processing" and no refund_ref_id) to the
+// merchant: it becomes a pending MANUAL refund — never re-sent (the reconcile job skips manual refunds), shown with
+// Confirm / Cancel — because without the reference its status can never be asked. The merchant checks the refund in the
+// provider's merchant panel and confirms it with the provider's reference (ConfirmManualRefund: payments.payment.refunded
+// follows) or cancels it when the provider shows none. Audited as payments.refund.manual_required. Review 2026-12-03.
+func (s *service) refundToMerchant(ctx context.Context, tenantID uuid.UUID, a Attempt, r Refund) (Refund, error) {
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		cur, err := getRefund(ctx, tx, r.ID, true)
+		if err != nil {
+			return err
+		}
+		if cur.Status != payment.RefundPending || cur.Origin == originManual || cur.ProviderRefundID != "" {
+			return nil // settled, handed over or polled meanwhile
+		}
+		if _, err := tx.Exec(ctx, `UPDATE payments.refunds SET origin = $2, updated_at = $3 WHERE id = $1 AND status = 'pending'`,
+			r.ID, originManual, s.now()); err != nil {
+			return err
+		}
+		inc(s.met.refunds, a.Provider, "manual_required")
+		s.d.Log.Warn("payments: provider accepted a refund without its reference; the merchant confirms it from the provider's panel",
+			"tenant_id", tenantID, "attempt_id", a.ID, "refund_id", r.ID, "provider", a.Provider)
+		return s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.refund.manual_required", "payments.attempt", a.ID.String(), nil,
+			map[string]any{"refund_id": r.ID, "amount": r.Amount, "seq": r.Seq, "provider": a.Provider, "origin": originManual,
+				"reason": payment.RefundReferenceLost}))
+	})
+	if err != nil {
+		return Refund{}, err
+	}
+	return s.refundByID(ctx, tenantID, r.ID)
+}
+
+// pollRefund asks the provider for the status of an accepted, still pending refund and records a final answer.
+func (s *service) pollRefund(ctx context.Context, tenantID uuid.UUID, a Attempt, r Refund, q payment.RefundQuerier) (Refund, error) {
+	pr, err := q.RefundStatus(ctx, r.ProviderRefundID)
+	if err != nil {
+		inc(s.met.errors, a.Provider, "refund_status")
+		if payment.IsRetryable(err) {
+			return r, nil // stays pending: the reconcile job asks again
+		}
+		return r, err
+	}
+	if pr.Status == payment.RefundPending {
+		_ = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error { // touch it so the reconcile job asks again later, not at once
+			_, err := tx.Exec(ctx, `UPDATE payments.refunds SET updated_at = $2 WHERE id = $1 AND status = 'pending'`, r.ID, s.now())
+			return err
+		})
+		return r, nil
+	}
+	pr.ID = ""
+	if err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
+		return Refund{}, err
+	}
+	return s.refundByID(ctx, tenantID, r.ID)
 }
 
 // finishRefund records the provider's answer for a refund (a webhook may have settled it already).

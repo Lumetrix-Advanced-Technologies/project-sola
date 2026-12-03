@@ -18,15 +18,36 @@ import (
 // Rails (ADR-0021 §3): the tenant's country pack decides which providers exist for it; a provider can take a
 // new payment only when it is (a) offered by the pack, (b) enabled in the tenant's settings (unset: the pack's
 // ProvidersEnabledByDefault — Bangladesh: bKash and Nagad) and not killed by its own flag, and (c) ready: bKash /
-// Nagad merchant credentials complete / the Stripe connected account can take charges, or the platform runs in
-// simulator mode. Existing attempts always finish (webhooks, pulls, refunds) whatever
-// the enablement, because the money already moved or may still move.
+// Nagad merchant credentials complete / the Stripe connected account can take charges / the merchant's SSLCommerz
+// store saved, or the platform runs in simulator mode. Existing attempts always finish (webhooks, pulls, refunds)
+// whatever the enablement, because the money already moved or may still move.
+//
+// The Bangladesh card contingency (D-585 / D-586, founders 2026-12-03) is DORMANT: the pack lists sslcommerz as a
+// GATED provider (and card as a gated method); effectivePack offers them only while the operator switch
+// payments.bd_card_contingency is on for the workspace (global or per tenant). While it is off a Bangladeshi
+// workspace sees sslcommerz unavailable with reason contingency_off; a workspace of any other pack never sees it.
 
 // methodsOf are the checkout methods each provider serves (countrypack.Method*).
 var methodsOf = map[string][]string{
 	countrypack.ProviderBkash:  {countrypack.MethodBkash},
 	countrypack.ProviderStripe: {countrypack.MethodCard},
 	countrypack.ProviderNagad:  {countrypack.MethodNagad},
+	// SSLCommerz's hosted page shows cards (and, with channels "all" / "auto" once direct wallets are off, the store's
+	// wallets too); at checkout it is the card method.
+	countrypack.ProviderSSLCommerz: {countrypack.MethodCard},
+}
+
+// contingencyOn reports whether the operator switch of the Bangladesh card contingency is on for the tenant.
+func (s *service) contingencyOn(ctx context.Context, tenantID uuid.UUID) bool {
+	return s.d.Flags.Enabled(ctx, tenantID, FlagBDCardContingency)
+}
+
+// effectivePack is the tenant's pack with its dormant contingency providers and methods offered while the switch is on.
+func (s *service) effectivePack(ctx context.Context, tenantID uuid.UUID, pack countrypack.Pack) countrypack.Pack {
+	if len(pack.CheckoutPaymentProvidersGated) > 0 && s.contingencyOn(ctx, tenantID) {
+		return pack.WithCheckoutContingency()
+	}
+	return pack
 }
 
 // profile returns the tenant's workspace profile (country pack) through identity's port.
@@ -89,6 +110,10 @@ func (s *service) modeOf(name string, cfg Settings) string {
 		if strings.EqualFold(cfg.Credentials.Nagad.Mode, contracts.PaymentModeLive) {
 			return contracts.PaymentModeLive
 		}
+	case countrypack.ProviderSSLCommerz:
+		if strings.EqualFold(cfg.Credentials.SSLCommerz.Mode, contracts.PaymentModeLive) {
+			return contracts.PaymentModeLive
+		}
 	}
 	return contracts.PaymentModeTest
 }
@@ -100,6 +125,7 @@ func (s *service) railStates(ctx context.Context, tenantID uuid.UUID) ([]railSta
 	if err != nil {
 		return nil, prof, err
 	}
+	prof.Pack = s.effectivePack(ctx, tenantID, prof.Pack)
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return nil, prof, err
@@ -113,8 +139,14 @@ func (s *service) railStates(ctx context.Context, tenantID uuid.UUID) ([]railSta
 		return nil, prof, err
 	}
 	names := slices.Clone(prof.Pack.CheckoutPaymentProviders)
-	for _, n := range knownProviders() {
+	for _, n := range prof.Pack.CheckoutPaymentProvidersGated { // dormant: listed (contingency_off) for this pack only
 		if !slices.Contains(names, n) {
+			names = append(names, n)
+		}
+	}
+	contingencyOnly := countrypack.ContingencyProviders()
+	for _, n := range knownProviders() {
+		if !slices.Contains(names, n) && !slices.Contains(contingencyOnly, n) { // another pack's contingency: never shown
 			names = append(names, n)
 		}
 	}
@@ -145,6 +177,8 @@ func (s *service) railState(ctx context.Context, tenantID uuid.UUID, name string
 	r.Enabled = enabled && !r.Killed
 	r.Ready, r.Reason = s.readiness(ctx, tenantID, name, cfg, acct)
 	switch { // the first reason that blocks a new payment
+	case !r.Available && prof.Pack.GatesProvider(name):
+		r.Reason = reasonContingency
 	case !r.Available:
 		r.Reason = reasonNotInPack
 	case r.Killed:
@@ -160,6 +194,9 @@ func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string
 	if acct != nil && acct.ExternalAccountID != "" && acct.Status == acctDisabled {
 		return false, reasonDisconnected // the merchant disconnected its connected account (also in simulator mode)
 	}
+	if acct != nil && acct.ExternalAccountID != "" && acct.LastError == errNotMerchantOwned {
+		return false, reasonReconnect // never charge on an account the platform would be liable for (D-587; also in simulator mode)
+	}
 	if s.d.Integr.Simulated() {
 		return true, ""
 	}
@@ -173,6 +210,10 @@ func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string
 		if !cfg.Credentials.Nagad.Complete() {
 			return false, reasonCredsMissing
 		}
+	case countrypack.ProviderSSLCommerz:
+		if !cfg.Credentials.SSLCommerz.Complete() {
+			return false, reasonCredsMissing
+		}
 	case countrypack.ProviderStripe:
 		if !cfg.Stripe.Configured() {
 			return false, reasonPlatformMiss
@@ -181,6 +222,9 @@ func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string
 			return false, reasonOnboarding
 		}
 		if !acct.ChargesEnabled {
+			if acct.Status == acctRestricted && acct.LastError == errNotMerchantOwned {
+				return false, reasonReconnect
+			}
 			return false, reasonOnboarding
 		}
 	default:
@@ -194,7 +238,8 @@ func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string
 
 // client builds the payment adapter for the tenant's provider (simulator in simulator mode). It does not check
 // enablement: existing attempts must be able to finish. Stripe calls carry the tenant's connected account
-// (Stripe-Account: direct charges, the merchant is the merchant of record).
+// (Stripe-Account: direct charges on the merchant's own full Stripe account; the merchant is the seller and merchant
+// of record; no application fee, D-587).
 func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, cfg Settings, acct *ProviderAccount) (payment.Provider, error) {
 	if s.d.Integr.Simulated() {
 		return s.d.Integr.Payment(name, nil)
@@ -217,6 +262,16 @@ func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, c
 		if n.BaseURL != "" {
 			creds[payment.CredBaseURL] = n.BaseURL
 		}
+	case countrypack.ProviderSSLCommerz:
+		sc := cfg.Credentials.SSLCommerz
+		creds = map[string]string{payment.CredStoreID: sc.StoreID, payment.CredStorePasswd: sc.StorePasswd,
+			payment.CredMode: orDefault(strings.ToLower(sc.Mode), contracts.PaymentModeTest), payment.CredMultiCardName: s.sslChannels(ctx, tenantID, cfg)}
+		if sc.BaseURL != "" {
+			creds[payment.CredBaseURL] = sc.BaseURL
+		}
+		if cfg.ReturnBaseURL != "" { // the IPN listener (a hint only: every IPN is pulled, D-057)
+			creds[payment.CredIPNURL] = strings.TrimRight(cfg.ReturnBaseURL, "/") + "/hooks/" + ModuleID + "/" + countrypack.ProviderSSLCommerz
+		}
 	case countrypack.ProviderStripe:
 		creds = s.stripeCreds(cfg.Stripe)
 		if acct != nil && acct.ExternalAccountID != "" {
@@ -229,6 +284,30 @@ func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, c
 		creds[payment.CredLiveEnabled] = "true"
 	}
 	return s.d.Integr.Payment(name, creds)
+}
+
+// sslChannels is the multi_card_name the merchant's SSLCommerz page is limited to: cards only, every channel of the
+// store (""), or — auto, the default — cards only while Sola's direct bKash or Nagad can take payments for the
+// workspace, every channel once both are off (the contingency keeps wallets reachable through SSLCommerz, D-585).
+func (s *service) sslChannels(ctx context.Context, tenantID uuid.UUID, cfg Settings) string {
+	switch strings.ToLower(strings.TrimSpace(cfg.Credentials.SSLCommerz.Channels)) {
+	case ChannelsCards:
+		return payment.SSLCommerzCardsOnly
+	case ChannelsAll:
+		return ""
+	}
+	prof, err := s.profile(ctx, tenantID)
+	if err != nil {
+		return payment.SSLCommerzCardsOnly
+	}
+	prof.Pack = s.effectivePack(ctx, tenantID, prof.Pack)
+	cfg.ProvidersEnabled = enabledProviders(cfg.ProvidersEnabled, prof.Pack)
+	for _, w := range []string{countrypack.ProviderBkash, countrypack.ProviderNagad} {
+		if s.railState(ctx, tenantID, w, cfg, prof, nil).usable() {
+			return payment.SSLCommerzCardsOnly
+		}
+	}
+	return ""
 }
 
 func (s *service) stripeCreds(p StripePlatform) map[string]string {
@@ -299,7 +378,8 @@ func (s *service) providerViews(ctx context.Context, tenantID uuid.UUID) ([]Prov
 	out := make([]ProviderView, 0, len(states))
 	for _, r := range states {
 		v := ProviderView{PaymentProviderStatus: r.PaymentProviderStatus, Killed: r.Killed, Account: r.Account,
-			Test: r.Mode != contracts.PaymentModeLive}
+			Test: r.Mode != contracts.PaymentModeLive, Contingency: slices.Contains(countrypack.ContingencyProviders(), r.Name),
+			Relationship: relationshipOf(r.Name)}
 		if r.Available {
 			if c, err := s.client(ctx, tenantID, r.Name, r.cfg, r.Account); err == nil {
 				caps := c.Capabilities()

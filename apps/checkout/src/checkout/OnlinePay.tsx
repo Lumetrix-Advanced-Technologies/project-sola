@@ -8,7 +8,7 @@ import { checkout, checkoutKeys, type NextAction, type PublicOnlinePayment, type
 import { Amount } from '../components/Amount'
 import { fmtFor, type Lang } from '../lib/lang'
 import { openIssuedLink } from '../lib/navigate'
-import { isTestMode, methodOfProvider, type OnlineView } from './online'
+import { isTestMode, payPageKey, type OnlineView } from './online'
 import { useStatusCopy } from './statusCopy'
 
 interface Props {
@@ -33,8 +33,8 @@ export function OnlinePay({ token, view, action, payment, currency, lang }: Prop
   const qc = useQueryClient()
   const [leaving, setLeaving] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const method = methodOfProvider(action?.provider ?? payment?.provider, payment?.method)
-  const key = method === 'bkash' || method === 'nagad' || method === 'card' ? method : 'other'
+  // the line under the pay button names the page the shopper goes to; SSLCommerz's also says the shop is paid directly
+  const key = payPageKey(action?.provider ?? payment?.provider, payment?.method)
   const amountMinor = action?.amount_minor ?? payment?.amount_minor ?? 0
   const cur = action?.currency ?? payment?.currency ?? currency
   const test = isTestMode(payment?.mode)

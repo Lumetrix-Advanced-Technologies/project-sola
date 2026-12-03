@@ -355,7 +355,7 @@ var settingsSchema = map[string]any{
 		"voice_result_max_polls":     intP(1, 50, "Result polls per call before it is treated as failed."),
 		"voice_max_duration_seconds": intP(30, 900, "Maximum call length."),
 		"telephony_provider":         map[string]any{"type": "string", "enum": anySlice(telephonyProviders), "description": "Telephony adapter."},
-		"merchant_name":              map[string]any{"type": "string", "maxLength": 80, "description": "Name spoken in the call disclosure and used in messages (empty = 'your shop')."},
+		"merchant_name":              map[string]any{"type": "string", "maxLength": 80, "description": "Name spoken in the call disclosure and used in messages (empty = 'your shop'); the advance-fee page and its seller disclosure show the workspace's name when empty (the business owner is the seller, D-587)."},
 		"timezone":                   map[string]any{"type": "string", "minLength": 1, "maxLength": 64, "description": "IANA time zone for quiet hours (default Asia/Dhaka)."},
 
 		"courier_history_providers": map[string]any{"type": "array", "uniqueItems": true,
