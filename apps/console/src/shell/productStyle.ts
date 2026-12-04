@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { PRODUCTS, type ProductId } from '@sola/ui'
+import { PRODUCTS, type ProductId } from '@owletly/ui'
 
 /**
  * Product accent for a section of the console, theme aware (brand §4.3, §4.5).

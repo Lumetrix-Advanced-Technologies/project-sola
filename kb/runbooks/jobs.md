@@ -25,7 +25,7 @@ Jobs are rows in `platform.jobs` claimed by workers with `SELECT … FOR UPDATE 
 | Uniqueness | `unique_key` dedupes while a job with that key is `pending`/`running`/`failed`; enqueue returns the existing id |
 | Periodic | `Jobs.Every(kind, interval)`: exactly **one** active occurrence per kind across all workers; the next is scheduled when one finishes — even if it died. `EnsureSchedules` (re)creates missing ones at start |
 | Scheduling | `run_at` in the future = delayed job (e.g. `live.lock_expiry` at the lock's expiry) |
-| Concurrency | `SOLA_WORKER_CONCURRENCY` (default 8, range 1–256) per worker process |
+| Concurrency | `OWLETLY_WORKER_CONCURRENCY` (default 8, range 1–256) per worker process |
 
 ## 2. Health and alerts
 
@@ -67,7 +67,7 @@ WHERE status = 'running' AND locked_at < now() - interval '15 minutes';
 | Inspect | `GET /ops/v1/jobs`, row detail | payload is shown to platform admins only; payloads carry ids, not PII |
 | **Retry** | `POST /ops/v1/jobs/{id}/retry` | only `failed`/`dead` → `pending`, `attempts = 0`, runs now. `409 job_not_retryable` otherwise; `409 job_duplicate_active` if another job with the same `unique_key` is active |
 | **Cancel** | ops action | only `pending`/`failed` → `dead` with `last_error = "cancelled: <reason>"` |
-| Reap stale | automatic (`ReapStale`); can be run from the CLI (`sola jobs …`; confirm with `--help`) | `running` older than the lease → `failed`, retried with backoff |
+| Reap stale | automatic (`ReapStale`); can be run from the CLI (`owletly jobs …`; confirm with `--help`) | `running` older than the lease → `failed`, retried with backoff |
 | Pause a module's jobs | kill switch ([`kill-switch.md`](kill-switch.md)) | workers skip that module's kinds; jobs wait as `pending` |
 
 Always note retries and cancellations on the incident; ops actions are audited (`platform.audit_log`).
@@ -79,8 +79,8 @@ Always note retries and cancellations on the incident; ops actions are audited (
 | Many `failed` jobs of one kind with the same error | provider outage or credential expiry (courier, wallet, telephony, Meta) | check the provider; jobs retry automatically; fix credentials in tenant settings; if the outage is long, communicate (incident matrix) |
 | `dead` jobs after a deploy | handler bug, payload shape changed (job payloads outlive deploys) | fix forward; handlers must read old payload shapes; retry the dead jobs |
 | Jobs run twice | at-least-once (retry after timeout, lease reaped a slow worker) | handlers idempotent; call providers with idempotency keys; shorten work or raise `WithTimeout` |
-| Pending jobs pile up while workers are idle | workers do not have the kind registered (module not in that binary), kill switch engaged, DB connection exhaustion | check `sola modules`, kill switches, pool size |
-| Pickup slow while DB is healthy | too few workers / `SOLA_WORKER_CONCURRENCY` low, one slow kind occupying slots | scale workers; give heavy kinds their own pool (§5) |
+| Pending jobs pile up while workers are idle | workers do not have the kind registered (module not in that binary), kill switch engaged, DB connection exhaustion | check `owletly modules`, kill switches, pool size |
+| Pickup slow while DB is healthy | too few workers / `OWLETLY_WORKER_CONCURRENCY` low, one slow kind occupying slots | scale workers; give heavy kinds their own pool (§5) |
 | Thundering herd after provider recovery | thousands of retries due at once | backoff jitter is not guaranteed; throttle in the handler or temporarily lower concurrency |
 | Duplicate periodic occurrences | should not happen (one active per kind) | report as a bug with the rows |
 | `live.lock_expiry` late | worker down at the expiry time; stock stays reserved | restart workers; the job fires when due and releases the reservation; check checkout link `expires_at` (links expire independently) |
@@ -88,7 +88,7 @@ Always note retries and cancellations on the incident; ops actions are audited (
 ## 5. Scaling
 
 * Horizontal: run more `worker` replicas; `SKIP LOCKED` makes claims contention-free. Each worker uses up to
-  `SOLA_WORKER_CONCURRENCY` DB connections for claims plus whatever handlers use — size the pgxpool accordingly
+  `OWLETLY_WORKER_CONCURRENCY` DB connections for claims plus whatever handlers use — size the pgxpool accordingly
   (overview.md §8).
 * Split pools by kind if one module dominates (for example `closer.*` during a live sale): run dedicated workers that
   register only some modules, or lower the dominant kind's concurrency.

@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/events"
 )
 
 // Consumed event types (event-catalog §4).

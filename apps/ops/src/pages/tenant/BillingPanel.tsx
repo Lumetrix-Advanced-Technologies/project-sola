@@ -2,9 +2,9 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { BadgeCheck, CalendarPlus, LifeBuoy, RefreshCw, Replace } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type ActionView, type EventRecord, type TenantBilling, type TenantDetail } from '@sola/sdk/modules/ops'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type ActionView, type EventRecord, type TenantBilling, type TenantDetail } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -26,7 +26,7 @@ import {
   useToast,
   type Column,
   type KeyValueItem,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { NO_PERMISSION, useAccessReason, useCan } from '../../lib/access'
 import {
@@ -73,13 +73,13 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
   const { reason } = useAccessReason()
   const can = useCan()
   const runner = can('ops.action.run')
-  const q = useSolaQuery([...billingKey(t.id), reason], (c, { signal }) => ops.tenantBilling(c, t.id, { signal, reason: reason || undefined }), {
+  const q = useOwletlyQuery([...billingKey(t.id), reason], (c, { signal }) => ops.tenantBilling(c, t.id, { signal, reason: reason || undefined }), {
     refetchInterval: 30_000,
     retry: (n, e) => !(e.status === 503 || e.status === 404) && n < 2,
   })
-  const actionsQ = useSolaQuery(opsKeys.actions('billing'), (c, { signal }) => ops.listActions(c, 'billing', { signal }), { staleTime: 60_000, retry: false })
+  const actionsQ = useOwletlyQuery(opsKeys.actions('billing'), (c, { signal }) => ops.listActions(c, 'billing', { signal }), { staleTime: 60_000, retry: false })
   const [since] = useState(() => new Date(Date.now() - INVOICE_LOOKBACK_DAYS * 86_400_000).toISOString())
-  const eventsQ = useSolaQuery(
+  const eventsQ = useOwletlyQuery(
     [...billingKey(t.id), 'invoice-events', reason],
     (c, { signal }) => ops.moduleEvents(c, 'billing', { kind: 'published', type: 'billing.invoice.', tenant_id: t.id, since, limit: 200, reason: reason || undefined }, { signal }),
     { enabled: q.isSuccess, refetchInterval: 30_000, retry: false },
@@ -322,7 +322,7 @@ function BillingActionDialogs({
   onClose: () => void
 }) {
   const qc = useQueryClient()
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const { toast } = useToast()
   const s = billing.subscription
   const [planCode, setPlanCode] = useState('')
@@ -330,7 +330,7 @@ function BillingActionDialogs({
   const [invoiceId, setInvoiceId] = useState('')
   const [reference, setReference] = useState('')
   const [why, setWhy] = useState('')
-  const catalogQ = useSolaQuery(opsKeys.settings('billing'), (c, { signal }) => ops.getSettings(c, 'billing', null, { signal }), { enabled: pending?.kind === 'set_plan', staleTime: 30_000 })
+  const catalogQ = useOwletlyQuery(opsKeys.settings('billing'), (c, { signal }) => ops.getSettings(c, 'billing', null, { signal }), { enabled: pending?.kind === 'set_plan', staleTime: 30_000 })
   const plans = catalogPlans(catalogQ.data?.effective)
 
   const reset = () => {

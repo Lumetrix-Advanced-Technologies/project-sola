@@ -9,11 +9,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // SubscriptionView is GET /v1/billing/subscription.
@@ -40,13 +40,13 @@ type SubscriptionView struct {
 	// PayProviders are the providers (settlement accounts) of the workspace's rail with their readiness: the
 	// console shows one pay button per usable one (Bangladesh: bKash and Nagad, the payer's choice). Added 2026-12-02.
 	PayProviders []PayProvider `json:"pay_providers"`
-	// CardContingency: paying Sola by card under the Bangladesh card contingency (D-586; contingency.go) — present
+	// CardContingency: paying Owletly by card under the Bangladesh card contingency (D-586; contingency.go) — present
 	// only for a Bangladeshi workspace while the card is offered, or while its subscription is on the card rail.
 	// Added 2026-12-03.
 	CardContingency *CardContingencyView `json:"card_contingency,omitempty"`
 }
 
-// NextInvoice is what the next renewal will charge (sola_managed) or what the provider will (provider_managed).
+// NextInvoice is what the next renewal will charge (owletly_managed) or what the provider will (provider_managed).
 type NextInvoice struct {
 	Date   time.Time    `json:"date"`
 	Plan   string       `json:"plan"`
@@ -80,7 +80,7 @@ type CheckoutResult struct {
 	Subscription SubscriptionView `json:"subscription"`
 	Invoice      *Invoice         `json:"invoice,omitempty"`
 	NextAction   NextAction       `json:"next_action"`
-	// Scheduled: the change takes effect with the next billing cycle (sola_managed proration policy).
+	// Scheduled: the change takes effect with the next billing cycle (owletly_managed proration policy).
 	Scheduled bool `json:"scheduled"`
 }
 
@@ -223,7 +223,7 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 
 // choosePlan is POST subscription/checkout and POST subscription/change-plan.
 //
-// sola_managed (bKash): a workspace that is trialing, on the free plan or cancelled buys the plan now — a
+// owletly_managed (bKash): a workspace that is trialing, on the free plan or cancelled buys the plan now — a
 // "subscribe" invoice and its pay link (the plan starts when it is paid; an unpaid one is voided, no dunning).
 // A paying workspace's change applies at the next cycle (proration policy: next cycle): the renewal invoice
 // is for the new plan. Choosing the free plan while paying schedules the downgrade.
@@ -331,7 +331,7 @@ func (s *service) result(ctx context.Context, sub Subscription, inv *Invoice, ne
 	return CheckoutResult{Subscription: v, Invoice: inv, NextAction: next, Scheduled: scheduled}, nil
 }
 
-// schedule sets (or clears, code "") the next-cycle plan of a paying sola_managed subscription, and clears a
+// schedule sets (or clears, code "") the next-cycle plan of a paying owletly_managed subscription, and clears a
 // scheduled cancellation.
 func (s *service) schedule(ctx context.Context, cfg Settings, sub Subscription, code string) (CheckoutResult, error) {
 	err := s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
@@ -364,7 +364,7 @@ func (s *service) schedule(ctx context.Context, cfg Settings, sub Subscription, 
 	return s.result(ctx, sub, nil, NextAction{Type: NextNone}, true)
 }
 
-// switchFree moves a trialing / cancelled sola_managed workspace to a free plan now.
+// switchFree moves a trialing / cancelled owletly_managed workspace to a free plan now.
 func (s *service) switchFree(ctx context.Context, cfg Settings, sub Subscription, plan Plan, reason string) (CheckoutResult, error) {
 	err := s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
 		prev, err := t.sub()
@@ -575,7 +575,7 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 	case hasProviderSub:
 		trial = remainingDays(s.now(), sub.CurrentPeriodEnd) // the new plan bills from the end of the paid period
 	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
-		trial = remainingDays(s.now(), *sub.TrialEnd) // keep the rest of the Sola trial
+		trial = remainingDays(s.now(), *sub.TrialEnd) // keep the rest of the Owletly trial
 	}
 	ref := "chk_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	err = s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
@@ -596,9 +596,9 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 		return CheckoutResult{}, err
 	}
 	ret := s.returnURL(cfg, sub.TenantID, targetSubscription, sub.ID, ref)
-	meta := map[string]string{"sola_plan": plan.Code}
+	meta := map[string]string{"owletly_plan": plan.Code}
 	if hasProviderSub {
-		meta["sola_replaces"] = sub.ProviderSubscriptionID
+		meta["owletly_replaces"] = sub.ProviderSubscriptionID
 	}
 	if sub.Contingency != "" {
 		meta[metaContingency], meta[metaCountry] = sub.Contingency, countrypack.CodeBD

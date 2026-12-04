@@ -11,11 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Webhook ingestion (ADR-0021 sequence): the hook handler has VERIFIED the body (or, for unsigned providers,
@@ -370,7 +370,7 @@ func (s *service) applyDispute(ctx context.Context, tenantID, attemptID uuid.UUI
 
 // applyAccountState mirrors a connected account's onboarding state (account.updated, status refresh). An account that
 // is not the merchant's own full Stripe account (payment.Account.MerchantOwned: a legacy Express or Custom account,
-// or one whose configuration Stripe does not report) is never usable: Sola's view of it has charges off, status
+// or one whose configuration Stripe does not report) is never usable: Owletly's view of it has charges off, status
 // restricted and last_error account_not_merchant_owned (reason reconnect_required), whatever Stripe says about
 // charges — the platform would otherwise carry its losses (D-587, BUG-0565). Connecting again replaces it.
 func (s *service) applyAccountState(ctx context.Context, tenantID uuid.UUID, provider string, st payment.Account) error {

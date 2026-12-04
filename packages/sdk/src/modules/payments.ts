@@ -1,6 +1,6 @@
 /**
  * payments — online payments (ADR-0021 Flow B): a shopper pays the MERCHANT for a prepaid order or an advance fee,
- * straight into the merchant's own account (bKash merchant account in Bangladesh, Stripe Connect elsewhere). Sola
+ * straight into the merchant's own account (bKash merchant account in Bangladesh, Stripe Connect elsewhere). Owletly
  * never holds the money and never sees card data: card entry happens only on the provider-hosted page.
  * Server: services/core/internal/modules/payments · port: services/core/internal/contracts/payments.go ·
  * docs: kb/architecture/modules/payments.md.
@@ -13,14 +13,14 @@
  * Access: reads need `payments.read` (every role incl. viewer); providers, settings, payment requests and cancels
  * need `payments.manage`; refunds need `payments.refund` (admin, owner).
  *
- * Payments never complete in the console or the shop: an attempt is paid only after Sola verified it with the
+ * Payments never complete in the console or the shop: an attempt is paid only after Owletly verified it with the
  * provider (signed webhook or a server-side pull). The payer is sent to `next_action.url` (the provider page, or
  * the simulator's TEST page in development) and comes back through `/public/v1/payments/return/{token}`, which
  * pulls the provider and redirects to the attempt's `return_url` with `?status=&payment_attempt=` — a hint, not
  * proof: poll `publicStatus` or refetch the attempt. `mode` `simulator` / `test` must show a clear TEST badge.
  * Money is `{minor, currency}`, never floats. Secrets are write-only: responses show them masked ("••••••••1234").
  */
-import type { PageParams, RequestOptions, SolaClient } from '../client'
+import type { PageParams, RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, MoneyValue, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -45,7 +45,7 @@ export type NagadProviderName = 'nagad'
 export type AnyPaymentProvider = PaymentProviderName | NagadProviderName
 /**
  * SSLCommerz (Bangladesh): the CARD CONTINGENCY of D-585 / D-586 (founders 2026-12-03), built dormant. The merchant's
- * own SSLCommerz store takes Visa / Mastercard (method `card`) on SSLCommerz's hosted page; Sola never holds the money.
+ * own SSLCommerz store takes Visa / Mastercard (method `card`) on SSLCommerz's hosted page; Owletly never holds the money.
  * Offered to Bangladeshi workspaces only while the operator switch `payments.bd_card_contingency` is on — otherwise
  * listed with reason `contingency_off` (`ContingencyReason`); never listed outside Bangladesh. Refunds go through the
  * API and stay `pending` until SSLCommerz reports them done. Typed separately (like Nagad) so exhaustive label maps
@@ -57,21 +57,21 @@ export type AnyProviderName = AnyPaymentProvider | SSLCommerzProviderName
 /** Why a contingency provider cannot be used: its operator switch is off. From 2026-12-03 (typed apart from `ProviderReason`). */
 export type ContingencyReason = 'contingency_off'
 /**
- * The Stripe connected account is not the merchant's own full Stripe account (a legacy Express test account): Sola never
+ * The Stripe connected account is not the merchant's own full Stripe account (a legacy Express test account): Owletly never
  * charges on it; `connectStripe` again creates the merchant's own (D-587). From 2026-12-03 (typed apart from
  * `ProviderReason`).
  */
 export type ConnectReason = 'reconnect_required'
 /**
- * Sola's role on a rail, for the merchant (founders' rule D-587, 2026-12-03): the business owner holds its own provider
- * account, is the seller and merchant of record and receives every shopper's payment directly; Sola provides the
+ * Owletly's role on a rail, for the merchant (founders' rule D-587, 2026-12-03): the business owner holds its own provider
+ * account, is the seller and merchant of record and receives every shopper's payment directly; Owletly provides the
  * software only and takes no cut. Show `notice` as is.
  */
 export interface Relationship {
   account_holder: 'merchant'
   seller: 'merchant'
   /** Always false: no application fee, split or commission. */
-  sola_takes_cut: false
+  owletly_takes_cut: false
   /** `stripe_full`: the merchant's own full Stripe Dashboard; `provider_panel`: the provider's merchant panel. */
   dashboard: 'stripe_full' | 'provider_panel'
   dashboard_url?: string
@@ -82,8 +82,8 @@ export const BD_CARD_CONTINGENCY_FLAG = 'payments.bd_card_contingency'
 /** SSLCommerz page channels (`credentials.sslcommerz.channels`): auto = cards only while bKash or Nagad direct works. */
 export type SSLCommerzChannels = 'auto' | 'cards' | 'all'
 /**
- * How a provider's payments are refunded: `api` (Sola sends it), or `manual` (Nagad has no refund API: the merchant
- * refunds in the provider's merchant panel, then confirms the pending manual refund in Sola with its reference).
+ * How a provider's payments are refunded: `api` (Owletly sends it), or `manual` (Nagad has no refund API: the merchant
+ * refunds in the provider's merchant panel, then confirms the pending manual refund in Owletly with its reference).
  */
 export type RefundMode = 'api' | 'manual'
 /** `simulator` and `test` move no real money (show a TEST badge); `live` is gated by ops (payments.live_mode). */
@@ -240,7 +240,7 @@ export interface PaymentAttempt {
   amount_dispute_lost: MoneyValue
   amount_refundable: MoneyValue
   fee?: MoneyValue
-  /** Always zero: Sola takes no cut of a shopper's payment (D-587). Kept for compatibility. */
+  /** Always zero: Owletly takes no cut of a shopper's payment (D-587). Kept for compatibility. */
   application_fee: MoneyValue
   net?: MoneyValue
   settlement?: SettlementView
@@ -256,7 +256,7 @@ export interface PaymentAttempt {
   captured_at?: Timestamp
   finished_at?: Timestamp
   last_synced_at?: Timestamp
-  /** Money the provider captured after Sola had closed the attempt (recorded, flagged for review). */
+  /** Money the provider captured after Owletly had closed the attempt (recorded, flagged for review). */
   late_capture: boolean
   created_by?: string
   created_at: Timestamp
@@ -275,7 +275,7 @@ export interface PaymentRefund {
    * `provider`: made in the provider's dashboard, found by a pull. `manual` (from 2026-12-02): a provider without a
    * refund API (Nagad) — `pending` until the merchant confirms it with the provider's reference (`external_ref`).
    */
-  origin: 'sola' | 'provider' | 'manual'
+  origin: 'owletly' | 'provider' | 'manual'
   /** The provider's reference of a confirmed manual refund (e.g. the Nagad transaction id). */
   external_ref?: string
   reason: string
@@ -306,7 +306,7 @@ export interface WebhookEvent {
   event_id: string
   type: string
   provider_type: string
-  /** false: an unsigned hint (bKash) that Sola verified by pulling. */
+  /** false: an unsigned hint (bKash) that Owletly verified by pulling. */
   verified: boolean
   account?: string
   object_ref?: string
@@ -389,7 +389,7 @@ export interface PaymentSettings {
   /** True while no layer sets providers_enabled (the pack's defaults apply). From 2026-12-02. */
   providers_enabled_default?: boolean
   attempt_ttl_minutes: number
-  /** Operator-only and always 0: capped at 0 by D-587 (Sola takes no cut of buyer payments). */
+  /** Operator-only and always 0: capped at 0 by D-587 (Owletly takes no cut of buyer payments). */
   platform_fee_bps: number
   statement_descriptor: string
   /** Operator-only. */
@@ -475,7 +475,7 @@ export interface ConnectResult {
   onboarding_url: string
   expires_at: Timestamp
   test: boolean
-  /** The merchant's own full Stripe account; the merchant is the seller; Sola takes no cut (D-587). From 2026-12-03. */
+  /** The merchant's own full Stripe account; the merchant is the seller; Owletly takes no cut (D-587). From 2026-12-03. */
   relationship?: Relationship
   /** The refused (not merchant-owned) account this connect replaced. From 2026-12-03. */
   replaced_account_id?: string
@@ -547,69 +547,69 @@ export type SimOutcome = 'approve' | 'decline' | 'cancel'
 
 export const payments = {
   /** Providers with pack availability, enablement, readiness and mode (pack default first). */
-  listProviders: (c: SolaClient, opts?: Opts) =>
+  listProviders: (c: OwletlyClient, opts?: Opts) =>
     c.get<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers`, opts),
   /** Enable / disable a provider (validated against the country pack; 422 provider_unavailable otherwise). */
-  enableProvider: (c: SolaClient, name: AnyPaymentProvider, opts?: Opts) =>
+  enableProvider: (c: OwletlyClient, name: AnyPaymentProvider, opts?: Opts) =>
     c.post<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers/${enc(name)}/enable`, undefined, opts),
-  disableProvider: (c: SolaClient, name: AnyPaymentProvider, opts?: Opts) =>
+  disableProvider: (c: OwletlyClient, name: AnyPaymentProvider, opts?: Opts) =>
     c.post<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers/${enc(name)}/disable`, undefined, opts),
   /**
    * Stripe Connect: create/reuse the merchant's own full Stripe account (Standard controller properties, D-587) and get a
    * Stripe-hosted onboarding link (send the browser there). A refused account (`reconnect_required`) is replaced.
    */
-  connectStripe: (c: SolaClient, opts?: Opts) => c.post<ConnectResult>(`${API}/providers/stripe/connect`, undefined, opts),
+  connectStripe: (c: OwletlyClient, opts?: Opts) => c.post<ConnectResult>(`${API}/providers/stripe/connect`, undefined, opts),
   /** Refresh the connected account from Stripe (after onboarding returns). */
-  stripeStatus: (c: SolaClient, opts?: Opts) => c.get<ProviderAccount>(`${API}/providers/stripe/status`, opts),
-  disconnectStripe: (c: SolaClient, opts?: Opts) => c.delete<ProviderAccount>(`${API}/providers/stripe/connect`, opts),
+  stripeStatus: (c: OwletlyClient, opts?: Opts) => c.get<ProviderAccount>(`${API}/providers/stripe/status`, opts),
+  disconnectStripe: (c: OwletlyClient, opts?: Opts) => c.delete<ProviderAccount>(`${API}/providers/stripe/connect`, opts),
 
-  getSettings: (c: SolaClient, opts?: Opts) => c.get<PaymentSettings>(`${API}/settings`, opts),
+  getSettings: (c: OwletlyClient, opts?: Opts) => c.get<PaymentSettings>(`${API}/settings`, opts),
   /** 403 setting_operator_only / setting_global_only for keys only ops may change. */
-  updateSettings: (c: SolaClient, patch: PaymentSettingsPatch, opts?: Opts) => c.put<PaymentSettings>(`${API}/settings`, patch, opts),
+  updateSettings: (c: OwletlyClient, patch: PaymentSettingsPatch, opts?: Opts) => c.put<PaymentSettings>(`${API}/settings`, patch, opts),
 
-  listAttempts: (c: SolaClient, filter?: AttemptFilter, opts?: Opts) => c.page<PaymentAttempt>(`${API}/attempts`, filter, opts),
-  getAttempt: (c: SolaClient, id: ID, opts?: Opts) => c.get<AttemptDetail>(`${API}/attempts/${enc(id)}`, opts),
+  listAttempts: (c: OwletlyClient, filter?: AttemptFilter, opts?: Opts) => c.page<PaymentAttempt>(`${API}/attempts`, filter, opts),
+  getAttempt: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<AttemptDetail>(`${API}/attempts/${enc(id)}`, opts),
   /** A payment request for a sales order (send `next_action.url` to the shopper). */
-  createPaymentLink: (c: SolaClient, input: CreatePaymentLink, opts?: Opts) =>
+  createPaymentLink: (c: OwletlyClient, input: CreatePaymentLink, opts?: Opts) =>
     c.post<PaymentAttempt>(`${API}/attempts`, input, { idempotencyKey: true, ...opts }),
-  cancelAttempt: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+  cancelAttempt: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<PaymentAttempt>(`${API}/attempts/${enc(id)}/cancel`, reason ? { reason } : undefined, opts),
   /** Pull the provider's record now. */
-  syncAttempt: (c: SolaClient, id: ID, opts?: Opts) => c.post<AttemptDetail>(`${API}/attempts/${enc(id)}/sync`, undefined, opts),
+  syncAttempt: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<AttemptDetail>(`${API}/attempts/${enc(id)}/sync`, undefined, opts),
   /**
    * Refund (amount omitted = everything still refundable). 201 succeeded, 202 pending at the provider;
    * 422 refund_exceeds_captured / payment_not_refundable, 409 refund_in_progress, 503 refunds_disabled.
    */
-  refund: (c: SolaClient, id: ID, input: { amount?: MoneyValue; reason?: string } = {}, opts?: Opts) =>
+  refund: (c: OwletlyClient, id: ID, input: { amount?: MoneyValue; reason?: string } = {}, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/attempts/${enc(id)}/refund`, input, { idempotencyKey: true, ...opts }),
   /**
    * A pending MANUAL refund (Nagad) was made in the provider's merchant panel: record it with the provider's
    * reference (payments.payment.refunded follows: books, sales and shield apply it). Idempotent. 409
    * `refund_not_manual_pending` for any other refund. From 2026-12-02.
    */
-  confirmManualRefund: (c: SolaClient, refundId: ID, input: { external_ref: string; note?: string }, opts?: Opts) =>
+  confirmManualRefund: (c: OwletlyClient, refundId: ID, input: { external_ref: string; note?: string }, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/refunds/${enc(refundId)}/confirm`, input, { idempotencyKey: true, ...opts }),
   /** A pending manual refund will not be made (the payment stays refundable). From 2026-12-02. */
-  cancelManualRefund: (c: SolaClient, refundId: ID, input: { reason: string }, opts?: Opts) =>
+  cancelManualRefund: (c: OwletlyClient, refundId: ID, input: { reason: string }, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/refunds/${enc(refundId)}/cancel`, input, { idempotencyKey: true, ...opts }),
 
-  listSettlements: (c: SolaClient, params?: PageParams & { provider?: PaymentProviderName }, opts?: Opts) =>
+  listSettlements: (c: OwletlyClient, params?: PageParams & { provider?: PaymentProviderName }, opts?: Opts) =>
     c.page<Settlement>(`${API}/settlements`, params, opts),
-  getSettlement: (c: SolaClient, id: ID, opts?: Opts) => c.get<Settlement>(`${API}/settlements/${enc(id)}`, opts),
-  listDisputes: (c: SolaClient, params?: PageParams & { status?: DisputeStatus }, opts?: Opts) =>
+  getSettlement: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Settlement>(`${API}/settlements/${enc(id)}`, opts),
+  listDisputes: (c: OwletlyClient, params?: PageParams & { status?: DisputeStatus }, opts?: Opts) =>
     c.get<Page<PaymentDispute>>(`${API}/disputes`, { ...opts, query: params }),
-  listWebhookEvents: (c: SolaClient, params?: PageParams & { attempt_id?: ID }, opts?: Opts) =>
+  listWebhookEvents: (c: OwletlyClient, params?: PageParams & { attempt_id?: ID }, opts?: Opts) =>
     c.get<Page<WebhookEvent>>(`${API}/webhook-events`, { ...opts, query: params }),
-  stats: (c: SolaClient, range?: { from?: string; to?: string }, opts?: Opts) =>
+  stats: (c: OwletlyClient, range?: { from?: string; to?: string }, opts?: Opts) =>
     c.get<PaymentStats>(`${API}/stats`, { ...opts, query: range }),
 
   // public (no credential)
   /** Waiting page: poll until `final` or `paid` (pulls the provider at most every 10 s). */
-  publicStatus: (c: SolaClient, returnToken: string, opts?: Opts) =>
+  publicStatus: (c: OwletlyClient, returnToken: string, opts?: Opts) =>
     c.get<PublicPaymentStatus>(`${PUBLIC}/return/${enc(returnToken)}/status`, { auth: false, ...opts }),
   /** Simulator TEST page (404 outside simulator mode). */
-  simSession: (c: SolaClient, token: string, opts?: Opts) => c.get<SimPage>(`${PUBLIC}/sim/${enc(token)}`, { auth: false, ...opts }),
-  simComplete: (c: SolaClient, token: string, outcome: SimOutcome, opts?: Opts) =>
+  simSession: (c: OwletlyClient, token: string, opts?: Opts) => c.get<SimPage>(`${PUBLIC}/sim/${enc(token)}`, { auth: false, ...opts }),
+  simComplete: (c: OwletlyClient, token: string, outcome: SimOutcome, opts?: Opts) =>
     c.post<SimPage>(`${PUBLIC}/sim/${enc(token)}/complete`, { outcome }, { auth: false, idempotencyKey: true, ...opts }),
 } as const
 

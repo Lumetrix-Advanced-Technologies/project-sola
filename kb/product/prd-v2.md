@@ -2,13 +2,13 @@
 
 ## Product Requirements Document, v2
 
-> **Sola is now owletly (2026-12-03, D-661 to D-664, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This PRD was written in November 2026 under the code name
+> **Owletly is now owletly (2026-12-03, D-661 to D-664, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This PRD was written in November 2026 under the code name
 > owletly. Product names, colours and diagrams below now describe the current family: **owletly** (parent), **owlERP**, **owlKEEPER**, **owlLIVE**, **owlEDU** (new, §5.11)
 > and **owlXR**. Requirements, personas, the Genesis scope and the figures are unchanged and keep their original dates. Internal identifiers (module ids,
-> `sola-brain`, `SOLA_*`) keep the old code name on purpose. The Word edition `Project SOLA PRD v2.docx` at the repository root is a dated copy and still says Sola.
+> `owletly-brain`, `OWLETLY_*`) keep the old code name on purpose. The Word edition `Project OWLETLY PRD v2.docx` at the repository root is a dated copy and still says Owletly.
 
 > **Status:** Accepted for Genesis v0.1 · **Owner:** Product strategy · **Date:** 2026-11-17 · **Revised:** 2026-12-04 (rebrand)
-> **Supersedes:** [`prd-v1-original.md`](prd-v1-original.md) ("Project SOLA Draft"). The reasons for every change are in [`evaluation-v1.md`](evaluation-v1.md).
+> **Supersedes:** [`prd-v1-original.md`](prd-v1-original.md) ("Project OWLETLY Draft"). The reasons for every change are in [`evaluation-v1.md`](evaluation-v1.md).
 > **Binding technical companion:** [`../architecture/00-architecture-contract.md`](../architecture/00-architecture-contract.md). Where this PRD and
 > the contract disagree on a technical point, the contract wins until it is changed by ADR.
 > **Related:** [roadmap](roadmap.md) · [competitive analysis](competitive-analysis-odoo.md) · [glossary](glossary.md) · [brand guidelines](../brand/brand-guidelines.md)
@@ -53,7 +53,7 @@ ERP and CRM are not separate products bolted together. They are two views of the
    average of **Tk 5,883 crore a day** in 2025
    ([The Daily Star, 2026-07-11](https://www.thedailystar.net/business/news/tk-6000cr-moves-daily-not-every-wallet-winning-4220811)).
 4. **LLMs can now understand Bengali and Banglish affordably** when they are wrapped in deterministic guardrails, which makes a
-   24/7 AI sales agent viable at SME prices (see [ADR-0011](../adr/0011-sola-brain-ai-service.md)).
+   24/7 AI sales agent viable at SME prices (see [ADR-0011](../adr/0011-owletly-brain-ai-service.md)).
 5. **Incumbent ERPs are adding AI to the back office, not to the customer conversation.** Odoo 20 (unveiled at Odoo
    Experience, 24–26 September 2026) lets AI agents search, create and update records and connect external AI tools through
    the Model Context Protocol ([Deccan Chronicle, 2026-10-27](https://www.deccanchronicle.com/business/in-other-news/odoo-20-strengthens-business-operations-with-deeper-india-specific-compliance-features-1999331)).
@@ -192,7 +192,7 @@ sequenceDiagram
   participant Shopper
   participant Meta as Meta (Messenger / IG / WhatsApp)
   participant Closer as owlKEEPER
-  participant Brain as sola-brain
+  participant Brain as owletly-brain
   participant Stock as owlERP stock
   participant Shield as owlERP order risk
   participant Wallet as bKash / Nagad
@@ -410,7 +410,7 @@ New with the rebrand (D-663, [ADR-0023](../adr/0023-rebrand-to-owletly.md) §3; 
 | Offline tolerance | Idempotent writes; retry-safe clients; checkout works on slow 3G | POS and warehouse offline queues with conflict resolution (H2) |
 | i18n and country packs | bn and en; Asia/Dhaka; BDT; lakh/crore formatting | Packs: tax, CoA, couriers, wallets, language, residency, regulatory timers ([ADR-0019](../adr/0019-country-packs.md)) |
 | Importers and exporters | CSV/XLSX for contacts and products | Odoo, Shopify, WooCommerce and Excel importers (H1); full export (H1) |
-| AI service | `sola-brain`: understand, reply, embed, voice script; offline deterministic fallback ([ADR-0011](../adr/0011-sola-brain-ai-service.md)) | Speech-to-text and text-to-speech providers (H1), image embeddings (H2), fine-tuned Bengali models (H2+) |
+| AI service | `owletly-brain`: understand, reply, embed, voice script; offline deterministic fallback ([ADR-0011](../adr/0011-owletly-brain-ai-service.md)) | Speech-to-text and text-to-speech providers (H1), image embeddings (H2), fine-tuned Bengali models (H2+) |
 
 ## 7. Future suite (Horizons)
 

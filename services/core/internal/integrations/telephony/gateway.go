@@ -12,9 +12,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // Generic HTTP telephony gateway ("gateway"): any SIP/PSTN provider fronted by a small adapter
@@ -24,7 +24,7 @@ import (
 //	POST {base}/calls        Authorization: Bearer <api_key>   body = CallRequest   → Call (status queued)
 //	GET  {base}/calls/{id}   Authorization: Bearer <api_key>                       → Call
 //	result webhook → POST /hooks/shield/telephony, body = Call JSON,
-//	                 X-Sola-Signature: sha256=hex(HMAC-SHA256(webhook_secret, body))
+//	                 X-Owletly-Signature: sha256=hex(HMAC-SHA256(webhook_secret, body))
 //
 // PlaceCall is idempotent per CallRequest.Ref on the gateway side (Idempotency-Key header).
 type gateway struct {

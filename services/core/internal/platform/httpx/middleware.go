@@ -17,12 +17,12 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/cache"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/telemetry"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
 // Middleware is the chi/net/http middleware shape.
@@ -87,7 +87,7 @@ func RequestIDMiddleware(next http.Handler) http.Handler {
 
 // RealIP resolves the client IP. X-Real-IP / the first X-Forwarded-For entry
 // are trusted only when the TCP peer is a loopback or private address (i.e. a
-// reverse proxy in front of sola-core); otherwise the peer address is used, so
+// reverse proxy in front of owletly-core); otherwise the peer address is used, so
 // internet clients cannot spoof their IP to dodge per-IP rate limits.
 func RealIP(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -244,7 +244,7 @@ func Observe(base *slog.Logger, metrics *telemetry.Metrics) Middleware {
 // ---------------------------------------------------------------------------
 
 // CORS answers preflight requests and sets CORS headers for allowed origins
-// (SOLA_CORS_ORIGINS; "*" allows any origin). Credentials are bearer tokens,
+// (OWLETLY_CORS_ORIGINS; "*" allows any origin). Credentials are bearer tokens,
 // not cookies, so Access-Control-Allow-Credentials is never sent.
 func CORS(origins []string) Middleware {
 	allowAll := false
@@ -289,7 +289,7 @@ func CORS(origins []string) Middleware {
 // Authentication & authorization
 // ---------------------------------------------------------------------------
 
-// Authenticate resolves "Authorization: Bearer <jwt | sola_sk_...>" through
+// Authenticate resolves "Authorization: Bearer <jwt | owletly_sk_...>" through
 // a (the identity module's resolver, or the JWT-only fallback). Requests
 // without an Authorization header pass through unauthenticated (RequireAuth
 // rejects them); a present but invalid credential is 401 immediately.

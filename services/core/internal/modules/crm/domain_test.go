@@ -12,12 +12,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {

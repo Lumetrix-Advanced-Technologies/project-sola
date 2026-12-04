@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
 // Workspace statuses (platform.tenants.status).
@@ -19,7 +19,7 @@ const (
 
 // WorkspaceProfile is what business modules may know about a tenant (workspace) without reading platform
 // tables: its identity, market and plan. Pack is the tenant's country pack (ADR-0019), resolved with the
-// tenant's own currency; ADR-0021 rails (which payment providers a tenant may use, how Sola bills it) come
+// tenant's own currency; ADR-0021 rails (which payment providers a tenant may use, how Owletly bills it) come
 // from Pack, never from branching on Country.
 type WorkspaceProfile struct {
 	TenantID uuid.UUID        `json:"tenant_id"`

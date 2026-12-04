@@ -7,8 +7,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
 // JobTick is the per-tenant, time-driven sweep. Business modules cannot enumerate tenants, so (like the

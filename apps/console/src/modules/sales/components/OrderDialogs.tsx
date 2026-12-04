@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { sales, type Order } from '@sola/sdk/modules/sales'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Checkbox, Dialog, Field, Input, Money, Select, Textarea, useToast } from '@sola/ui'
+import { sales, type Order } from '@owletly/sdk/modules/sales'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Checkbox, Dialog, Field, Input, Money, Select, Textarea, useToast } from '@owletly/ui'
 import { AddressFields, cleanAddress, type AddressValue } from '../../crm/shared/AddressFields'
 import { minorToTaka, takaToMinor } from '../../crm/shared/format'
 import { ProblemNotice, fieldError } from '../../crm/shared/problem'
@@ -19,7 +19,7 @@ function TrackingBody({ order, onClose }: { order: Order; onClose: () => void })
   const written = useOrderWritten()
   const [courier, setCourier] = useState(order.courier || 'steadfast')
   const [tracking, setTracking] = useState(order.tracking_id)
-  const save = useSolaMutation((c) => sales.attachTracking(c, order.id, courier, tracking.trim()), {
+  const save = useOwletlyMutation((c) => sales.attachTracking(c, order.id, courier, tracking.trim()), {
     onSuccess: (o) => {
       written(o)
       toast({ title: `Tracking saved for ${o.number}`, tone: 'ok' })
@@ -83,7 +83,7 @@ function EditDeliveryBody({ order, onClose, onConflict }: { order: Order; onClos
   const chargeMinor = takaToMinor(charge)
   const s = meta.data?.settings
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c) =>
       sales.updateOrder(c, order.id, {
         customer: { name: name.trim(), phone: phone.trim(), ...(order.customer.email ? { email: order.customer.email } : {}) },

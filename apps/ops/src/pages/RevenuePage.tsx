@@ -19,8 +19,8 @@ import {
   type RevenueReport,
   type RevenueTaxRow,
   type SettlementAccount,
-} from "@sola/sdk/modules/ops";
-import { useSolaClient, useSolaQuery } from "@sola/sdk/react";
+} from "@owletly/sdk/modules/ops";
+import { useOwletlyClient, useOwletlyQuery } from "@owletly/sdk/react";
 import {
   Badge,
   Button,
@@ -38,7 +38,7 @@ import {
   Tooltip,
   cn,
   useToast,
-} from "@sola/ui";
+} from "@owletly/ui";
 import { FxRatesPanel } from "../components/FxRatesPanel";
 import { MonthlyColumns } from "../components/MonthlyColumns";
 import {
@@ -161,7 +161,7 @@ function useRevenueParams() {
 export function RevenuePage() {
   const can = useCan();
   const p = useRevenueParams();
-  const client = useSolaClient();
+  const client = useOwletlyClient();
   const { toast } = useToast();
   const [exporting, setExporting] = useState(false);
   const [fxOpen, setFxOpen] = useState(false);
@@ -175,7 +175,7 @@ export function RevenuePage() {
     reporting_currency: p.reporting,
     ...scopeParams(p.scope),
   };
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     opsKeys.billingRevenue(params),
     (c, { signal }) => ops.billingRevenue(c, params, { signal }),
     {

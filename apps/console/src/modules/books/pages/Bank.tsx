@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Landmark, Upload } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { books, booksKeys, type BankStatement } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Button, DataTable, EmptyState, Money, Select, type Column } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { books, booksKeys, type BankStatement } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, DataTable, EmptyState, Money, Select, type Column } from '@owletly/ui'
 import { ImportStatementDialog } from '../components/ImportStatementDialog'
 import { BooksPage, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate } from '../lib/dates'
@@ -20,7 +20,7 @@ export function Component() {
   const accounts = useAccounts()
   const [account, setAccount] = useParamState('account')
   const [importing, setImporting] = useState(false)
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     booksKeys.statements(account || undefined),
     (c, { signal }) => books.listStatements(c, { account_code: account || undefined, limit: 100 }, { signal }).then((r) => r.data),
     {

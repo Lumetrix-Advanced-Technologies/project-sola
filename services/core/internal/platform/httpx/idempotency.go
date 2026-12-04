@@ -15,9 +15,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 )
 
 // Idempotency-Key handling (contract §10).

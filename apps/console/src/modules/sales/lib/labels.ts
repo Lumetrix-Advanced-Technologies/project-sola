@@ -1,6 +1,6 @@
-import type { OrderStatus } from '@sola/sdk'
-import type { PaymentMethod, ReturnState } from '@sola/sdk/modules/sales'
-import { ORDER_STATUS, type Tone } from '@sola/ui'
+import type { OrderStatus } from '@owletly/sdk'
+import type { PaymentMethod, ReturnState } from '@owletly/sdk/modules/sales'
+import { ORDER_STATUS, type Tone } from '@owletly/ui'
 
 /** The COD lifecycle as merchants think of it: stations grouped by where the parcel is. */
 export const LIFECYCLE_GROUPS: { id: string; label: string; statuses: OrderStatus[] }[] = [

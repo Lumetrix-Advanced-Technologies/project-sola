@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 func TestForTable(t *testing.T) {

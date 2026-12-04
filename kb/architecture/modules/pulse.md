@@ -1,4 +1,4 @@
-# pulse — sola pulse module (ad attribution and net realised profit)
+# pulse — owletly pulse module (ad attribution and net realised profit)
 
 > Status: Living · Owner: pulse team · Created 2026-11-21 · Last reviewed 2026-11-21
 > Manifest: `services/core/internal/modules/pulse/module.go` · Version: 0.2.0 · Tier: suite
@@ -25,7 +25,7 @@ tax reporting.
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `pulse` / `pulse` / `sola pulse` |
+| ID / Product / Name | `pulse` / `pulse` / `owletly pulse` |
 | Colour | `#BE185D` |
 | DependsOn | `sales` (orders are what pulse measures), `books` (D-027: initialisation and seed order; pulse reads nothing from it). `closer`, `shield`, `stock`, `checkout`, `crm` are event producers / lazy ports, not dependencies. |
 | Permissions | `pulse.read` (every role, via the viewer rule), `pulse.settings.manage` (owner, admin, marketer) |
@@ -308,11 +308,11 @@ Tested with shuffled, duplicated, stale and concurrent deliveries.
   tenant transaction). SQL is parameterised everywhere.
 * **Authorisation**: every route behind `httpx.Require`; `TestEveryRouteIsProtected` walks the real router and fails on an
   unexpected or unprotected route.
-* STRIDE rows: [security.md](../security.md) §2.4–2.5 (sola-core api / worker), §3.3 (tenant isolation).
+* STRIDE rows: [security.md](../security.md) §2.4–2.5 (owletly-core api / worker), §3.3 (tenant isolation).
 
 ## 11. Testing
 
-`cd services/core && SOLA_TEST_DATABASE_URL='postgres://sola:sola@localhost:55432/postgres?sslmode=disable' go test -p 2 ./internal/modules/pulse/... ./internal/integrations/ads/...`
+`cd services/core && OWLETLY_TEST_DATABASE_URL='postgres://owletly:owletly@localhost:55432/postgres?sslmode=disable' go test -p 2 ./internal/modules/pulse/... ./internal/integrations/ads/...`
 
 * Domain table tests (`domain_test.go`): the cost model (14 cases), allocation, attribution (15 cases), FX, ranges, sync
   windows, merge rules, timeline fallbacks, settings validation.

@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, RefreshCw, TriangleAlert } from 'lucide-react'
-import { describeError } from '@sola/sdk'
-import { useSolaMutation } from '@sola/sdk/react'
-import { pulse, pulseKeys, type Alert, type Overview as OverviewData, type SyncResult } from '@sola/sdk/modules/pulse'
-import { Badge, Button, DateTime, EmptyState, Money, Skeleton, StatTile, Tooltip, cn, formatPercent, formatRelative, useToast } from '@sola/ui'
+import { describeError } from '@owletly/sdk'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { pulse, pulseKeys, type Alert, type Overview as OverviewData, type SyncResult } from '@owletly/sdk/modules/pulse'
+import { Badge, Button, DateTime, EmptyState, Money, Skeleton, StatTile, Tooltip, cn, formatPercent, formatRelative, useToast } from '@owletly/ui'
 import { PulsePage } from '../components/PulsePage'
 import { Section } from '../components/AreaFrame'
 import { ProfitBridge } from '../components/ProfitBridge'
@@ -400,7 +400,7 @@ function SyncAds({ canSync, loading }: { canSync: boolean; loading: boolean }) {
   const qc = useQueryClient()
   const { toast } = useToast()
   const active = (accounts.data?.data ?? []).filter((a) => a.status !== 'paused')
-  const sync = useSolaMutation(
+  const sync = useOwletlyMutation(
     async (c) => {
       const out: SyncResult[] = []
       for (const a of active) out.push(await pulse.syncAdAccount(c, a.id))

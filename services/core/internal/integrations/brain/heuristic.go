@@ -16,8 +16,8 @@ import (
 // Heuristic is the local, deterministic fallback brain (no I/O). It is
 // deliberately simple: language by Unicode range + a Banglish lexicon, BD
 // phone extraction, keyword intents with conversation context
-// (context.awaiting / previous_intent, like sola-brain), template replies
-// grounded only in the given facts (sola-brain's facts schema: flat keys
+// (context.awaiting / previous_intent, like owletly-brain), template replies
+// grounded only in the given facts (owletly-brain's facts schema: flat keys
 // plus nested "product" / "order"), hashed embeddings and a template Bengali
 // voice script.
 type Heuristic struct{}
@@ -37,7 +37,7 @@ var banglishWords = map[string]bool{
 
 var (
 	bdPhoneRe = regexp.MustCompile(`(?:\+?88)?0?1[3-9]\d{8}`)
-	// product codes like A2, A12, #A12, DT-12, P102b (canonical: no separators, upper case, as sola-brain)
+	// product codes like A2, A12, #A12, DT-12, P102b (canonical: no separators, upper case, as owletly-brain)
 	codeRe      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9#])#?([a-z]{1,3})-?(\d{1,5})([a-z]?)(?:[^a-z0-9]|$)`)
 	qtyRe       = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])(\d{1,3})\s*(?:ta|ti|to|pcs|pc|piece|pieces|টা|টি)(?:[^a-z0-9]|$)|(?:qty|quantity|পরিমাণ)\s*[:=]?\s*(\d{1,3})`)
 	namedSizeRe = regexp.MustCompile(`(?i)(?:^|[^a-z0-9])([2-5]xl|xxxl|xxl|xl|xs)(?:[^a-z0-9]|$)`)
@@ -320,7 +320,7 @@ func extractQuantity(lower string, tokens map[string]bool, awaitingQty bool) *in
 	return nil
 }
 
-// Understand implements Client. Context keys (as sola-brain): previous_intent,
+// Understand implements Client. Context keys (as owletly-brain): previous_intent,
 // awaiting (phone|address|confirmation|cancel_confirmation|quantity|size|color|name), language.
 func (h *Heuristic) Understand(_ context.Context, req UnderstandRequest) (Understanding, error) {
 	text := strings.TrimSpace(req.Text)
@@ -872,7 +872,7 @@ func (h *Heuristic) Reply(_ context.Context, req ReplyRequest) (Reply, error) {
 	return Reply{Text: strings.TrimSpace(text), Provider: ProviderHeuristic, Language: lang}, nil
 }
 
-// EmbedDim matches sola-brain (contract §9).
+// EmbedDim matches owletly-brain (contract §9).
 const EmbedDim = 384
 
 // Embed implements Client with L2-normalised hashed bag-of-words vectors

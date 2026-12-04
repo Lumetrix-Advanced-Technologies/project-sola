@@ -10,9 +10,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // subscriptions are books' event consumers (event catalog §4; durable consumer "books__<name>"). Every handler

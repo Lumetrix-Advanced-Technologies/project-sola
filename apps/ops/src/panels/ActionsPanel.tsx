@@ -1,9 +1,9 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Play, TriangleAlert } from 'lucide-react'
-import { ProblemError, describeError } from '@sola/sdk'
-import type { ActionResult, ActionView, RunActionInput } from '@sola/sdk/modules/ops'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, EmptyState, Field, JsonViewer, SchemaForm, Textarea, type JSONSchema } from '@sola/ui'
+import { ProblemError, describeError } from '@owletly/sdk'
+import type { ActionResult, ActionView, RunActionInput } from '@owletly/sdk/modules/ops'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, EmptyState, Field, JsonViewer, SchemaForm, Textarea, type JSONSchema } from '@owletly/ui'
 import { ProblemNotice } from '../components/QueryState'
 import { hasInputFields, markSecrets } from '../lib/schema'
 

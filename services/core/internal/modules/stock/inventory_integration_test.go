@@ -9,9 +9,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/stock"
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/stock"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // TestReserveConcurrencyLastUnits is the Facebook Live scenario: 50 viewers comment "A12" at the same moment for

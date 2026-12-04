@@ -2,9 +2,9 @@ import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Disc3, Info, Ticket, TriangleAlert } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ProblemError } from '@sola/sdk'
-import { play, playKeys, type CampaignDetail, type CampaignKind, type PlayMeta, type Theme } from '@sola/sdk/modules/play'
-import { useSolaMutation } from '@sola/sdk/react'
+import { ProblemError } from '@owletly/sdk'
+import { play, playKeys, type CampaignDetail, type CampaignKind, type PlayMeta, type Theme } from '@owletly/sdk/modules/play'
+import { useOwletlyMutation } from '@owletly/sdk/react'
 import {
   Button,
   Card,
@@ -21,7 +21,7 @@ import {
   cn,
   parseMoneyInput,
   useToast,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { CampaignsCrumb, PLAY_BUTTON, PlayPage } from '../components/PlayPage'
 import { GamePreview, type PreviewPrize } from '../components/GamePreview'
 import { PrizeEditor } from '../components/PrizeEditor'
@@ -140,7 +140,7 @@ function EditorForm({ campaign, meta }: { campaign: CampaignDetail | null; meta:
     [d.prizes, odds, currency],
   )
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     async (c, draft: CampaignDraft) => {
       if (!campaign) return play.createCampaign(c, campaignInputFrom(draft, currency))
       const patch = campaignPatchFrom(campaign, draft)

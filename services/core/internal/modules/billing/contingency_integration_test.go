@@ -13,12 +13,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // The Bangladesh card contingency, subscription side (D-585 / D-586; contingency.go): dormant by default; while
@@ -333,7 +333,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = h.sub(bd)
-	if s.Rail != countrypack.RailBkash || s.Collection != contracts.CollectionSolaManaged || s.Currency != "BDT" || s.Contingency != "" ||
+	if s.Rail != countrypack.RailBkash || s.Collection != contracts.CollectionOwletlyManaged || s.Currency != "BDT" || s.Contingency != "" ||
 		s.Status != StatusCancelled || s.PlanCode != "free" || s.ProviderSubscriptionID != "" || s.ProviderCustomerID == "" {
 		t.Fatalf("back on the Bangladesh rail %+v", s)
 	}
@@ -351,7 +351,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	}
 }
 
-// bKash rejected Sola: both wallets killed, a paying Bangladeshi workspace's renewal is overdue. With the contingency on
+// bKash rejected Owletly: both wallets killed, a paying Bangladeshi workspace's renewal is overdue. With the contingency on
 // it pays by card at once; the overdue BDT invoice is superseded (voided), dunning ends, and each holder keeps its own
 // money in the revenue report.
 func TestCardContingencySupersedesAnOverdueBDTInvoice(t *testing.T) {
@@ -613,15 +613,15 @@ func TestCardContingencyStripeRequestShapes(t *testing.T) {
 	h.setFlag(&bd, FlagBDCardContingency, true)
 	testkit.Status(t, h.cardCheckout(bd, "growth"), 200)
 	cust, ok := fs.find("POST", "/v1/customers")
-	if !ok || cust.Account != "" || cust.Form.Get("metadata[sola_contingency]") != ContingencyBDCard || cust.Form.Get("metadata[sola_country]") != "BD" {
+	if !ok || cust.Account != "" || cust.Form.Get("metadata[owletly_contingency]") != ContingencyBDCard || cust.Form.Get("metadata[owletly_country]") != "BD" {
 		t.Fatalf("customer %+v", cust)
 	}
 	cs, ok := fs.find("POST", "/v1/checkout/sessions")
 	f := cs.Form
 	if !ok || cs.Account != "" || f.Get("mode") != "subscription" || f.Get("line_items[0][price_data][currency]") != "usd" ||
 		f.Get("line_items[0][price_data][unit_amount]") != "3900" || f.Get("billing_address_collection") != "required" ||
-		f.Get("metadata[sola_contingency]") != ContingencyBDCard || f.Get("subscription_data[metadata][sola_contingency]") != ContingencyBDCard ||
-		f.Get("subscription_data[metadata][sola_country]") != "BD" || f.Get("subscription_data[trial_period_days]") != "14" ||
+		f.Get("metadata[owletly_contingency]") != ContingencyBDCard || f.Get("subscription_data[metadata][owletly_contingency]") != ContingencyBDCard ||
+		f.Get("subscription_data[metadata][owletly_country]") != "BD" || f.Get("subscription_data[trial_period_days]") != "14" ||
 		f.Get("line_items[0][tax_rates][0]") == "" || cs.Auth != "Bearer sk_test_billing" {
 		t.Fatalf("checkout session %+v", cs)
 	}
@@ -631,7 +631,7 @@ func TestCardContingencyStripeRequestShapes(t *testing.T) {
 		}
 	}
 	tr, ok := fs.find("POST", "/v1/tax_rates")
-	if !ok || tr.Form.Get("percentage") != "0" || tr.Form.Get("country") != "AU" || tr.Form.Get("metadata[sola_tax_key]") != "AU_GST:GST_EXPORT:0:exclusive" {
+	if !ok || tr.Form.Get("percentage") != "0" || tr.Form.Get("country") != "AU" || tr.Form.Get("metadata[owletly_tax_key]") != "AU_GST:GST_EXPORT:0:exclusive" {
 		t.Fatalf("export tax rate %+v", tr)
 	}
 }

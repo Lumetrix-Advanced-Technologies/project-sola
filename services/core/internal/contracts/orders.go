@@ -8,9 +8,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // Customer is the buyer as captured on the order.
@@ -152,7 +152,7 @@ type CreateOrderOptions struct {
 	// lock "live:<comment_id>") instead of reserving again when the order
 	// leaves draft; Commit/Release then act on this ref (overview.md §6.2).
 	ReservationRef string `json:"reservation_ref,omitempty"`
-	// VoucherCode applies a sola play voucher: validated when priced, redeemed
+	// VoucherCode applies a owletly play voucher: validated when priced, redeemed
 	// when the order leaves draft, released if it is cancelled before dispatch.
 	VoucherCode string `json:"voucher_code,omitempty"`
 	// CampaignID is the ad campaign for attribution (pulse).

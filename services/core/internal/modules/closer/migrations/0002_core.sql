@@ -1,4 +1,4 @@
--- sola closer: AI sales agent + omnichannel inbox (tenant tables, forced RLS) and the cross-tenant webhook
+-- owletly closer: AI sales agent + omnichannel inbox (tenant tables, forced RLS) and the cross-tenant webhook
 -- routing table (RLS enabled with no policies; SECURITY DEFINER access only, like shield.hook_routes).
 -- Conventions: data-model.md §3 (tenant_id after id, tenant-leading indexes, text+CHECK enums, no cross-schema FKs).
 
@@ -36,7 +36,7 @@ CREATE TABLE closer.channel_routes (
   PRIMARY KEY (channel, account_id)
 );
 CREATE INDEX channel_routes_token_idx ON closer.channel_routes (verify_token_hash) WHERE active AND verify_token_hash <> '';
-ALTER TABLE closer.channel_routes ENABLE ROW LEVEL SECURITY; -- no policies: sola_app sees nothing; functions only
+ALTER TABLE closer.channel_routes ENABLE ROW LEVEL SECURITY; -- no policies: owletly_app sees nothing; functions only
 REVOKE ALL ON closer.channel_routes FROM PUBLIC;
 
 -- Claim (or refresh) a route for p_tenant. Returns false when another tenant already owns the account.
@@ -85,7 +85,7 @@ REVOKE ALL ON FUNCTION closer.route_claim(text, text, uuid, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION closer.route_release(text, text, uuid) FROM PUBLIC;
 REVOKE ALL ON FUNCTION closer.route_lookup(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION closer.verify_token_known(text) FROM PUBLIC;
--- EXECUTE for sola_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA closer).
+-- EXECUTE for owletly_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA closer).
 
 -- ---------------------------------------------------------------------------------------------
 -- Per-tenant agent state (tenant-wide autopilot pause, brain degradation latch).
@@ -173,7 +173,7 @@ CREATE TABLE closer.messages (
   confidence          real,
   entities            jsonb,
   language            text,
-  provider            text,                                   -- simulator | messenger | ... | core-heuristic / sola-brain for AI text
+  provider            text,                                   -- simulator | messenger | ... | core-heuristic / owletly-brain for AI text
   provider_message_id text,
   status              text NOT NULL CHECK (status IN ('received','queued','sent','delivered','read','failed')),
   error               text,

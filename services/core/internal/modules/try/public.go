@@ -5,7 +5,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/patihash/sola/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // publicRoutes mounts the unauthenticated customer API at /public/v1/try. The tenant comes from the signed

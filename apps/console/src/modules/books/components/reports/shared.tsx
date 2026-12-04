@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 import { useCompany } from '../../lib/queries'
 import { isDateString, todayDhaka, type DateString } from '../../lib/dates'
 import { useFilterParams } from '../../lib/hooks'
@@ -60,7 +60,7 @@ export const REPORTS: ReportDef[] = [
 /** The row of report links above every report. */
 export function ReportTabs({ current }: { current: string }) {
   return (
-    <nav aria-label="Reports" className="sola-scroll -mx-1 mb-6 flex gap-1 overflow-x-auto px-1 pb-1">
+    <nav aria-label="Reports" className="owletly-scroll -mx-1 mb-6 flex gap-1 overflow-x-auto px-1 pb-1">
       {REPORTS.map((r) => (
         <Link
           key={r.id}

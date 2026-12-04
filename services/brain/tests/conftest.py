@@ -7,9 +7,9 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from sola_brain.config import Settings
-from sola_brain.main import create_app
-from sola_brain.providers.llm import LLMError, LLMResult
+from owletly_brain.config import Settings
+from owletly_brain.main import create_app
+from owletly_brain.providers.llm import LLMError, LLMResult
 
 DATA = Path(__file__).parent / "data"
 
@@ -21,7 +21,7 @@ EVAL_SUMMARIES: dict[str, str] = {}
 def pytest_terminal_summary(terminalreporter: Any) -> None:
     if not EVAL_SUMMARIES:
         return
-    terminalreporter.section("sola-brain intent evaluation")
+    terminalreporter.section("owletly-brain intent evaluation")
     for name, text in EVAL_SUMMARIES.items():
         terminalreporter.write_line(f"== {name}")
         for line in text.splitlines():

@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // The Stripe adapter is exercised only against this fake (test mode keys; nothing reaches api.stripe.com). The
@@ -24,10 +24,10 @@ import (
 // payloads shaped like Stripe's API (version 2024-06-20).
 
 const (
-	testStripeKey    = "sk_test_51SolaFakeKey0000"
-	testStripeHook   = "whsec_test_sola_fake_endpoint_secret"
-	testStripeHook2  = "whsec_test_sola_rotated_secret"
-	testConnectAcct  = "acct_1SolaMerchantAU"
+	testStripeKey    = "sk_test_51OwletlyFakeKey0000"
+	testStripeHook   = "whsec_test_owletly_fake_endpoint_secret"
+	testStripeHook2  = "whsec_test_owletly_rotated_secret"
+	testConnectAcct  = "acct_1OwletlyMerchantAU"
 	checkoutPayURL   = "https://checkout.stripe.com/c/pay/cs_test_a1"
 	stripeTestNowUTC = 1796090400 // 2026-12-01T10:00:00Z
 )
@@ -282,13 +282,13 @@ func TestStripeCreatePaymentCheckoutSession(t *testing.T) {
 		"line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "usd",
 		"line_items[0][price_data][unit_amount]": "125000", "line_items[0][price_data][product_data][name]": "Order order-1",
 		"customer_email": "ava@shop.test", "customer": "",
-		"metadata[sola_tenant]": tenantA.String(), "metadata[sola_owner]": OwnerPayments, "metadata[sola_purpose]": PurposeOrderPrepayment,
-		"metadata[sola_ref]": "order-1", "metadata[order_no]": "SO-1",
-		"payment_intent_data[metadata][sola_tenant]": tenantA.String(), "payment_intent_data[metadata][sola_ref]": "order-1",
+		"metadata[owletly_tenant]": tenantA.String(), "metadata[owletly_owner]": OwnerPayments, "metadata[owletly_purpose]": PurposeOrderPrepayment,
+		"metadata[owletly_ref]": "order-1", "metadata[order_no]": "SO-1",
+		"payment_intent_data[metadata][owletly_tenant]": tenantA.String(), "payment_intent_data[metadata][owletly_ref]": "order-1",
 		"payment_intent_data[description]": "Order order-1", "payment_intent_data[capture_method]": "",
 		"payment_intent_data[application_fee_amount]": "", "expires_at": "1796097600",
 	})
-	// card data never travels through Sola: no card fields in the request
+	// card data never travels through Owletly: no card fields in the request
 	for k := range c.Form {
 		if strings.Contains(k, "card") || strings.Contains(k, "payment_method_data") {
 			t.Fatalf("card field %s sent to Stripe", k)
@@ -532,7 +532,7 @@ func TestStripeRefund(t *testing.T) {
 	}
 	c := e.fake.last()
 	assertHeaders(t, c, rk, "")
-	assertForm(t, c, map[string]string{"payment_intent": "pi_1", "amount": "5000", "reason": "requested_by_customer", "metadata[sola_reason]": ""})
+	assertForm(t, c, map[string]string{"payment_intent": "pi_1", "amount": "5000", "reason": "requested_by_customer", "metadata[owletly_reason]": ""})
 
 	// a free-text reason travels as metadata; a session id is resolved to its PaymentIntent first
 	paid := openSession("cs_paid")
@@ -547,7 +547,7 @@ func TestStripeRefund(t *testing.T) {
 	if len(calls) != 2 || calls[0].Method != http.MethodGet || calls[1].Path != "/v1/refunds" {
 		t.Fatalf("calls %+v", calls)
 	}
-	assertForm(t, calls[1], map[string]string{"payment_intent": "pi_p", "reason": "", "metadata[sola_reason]": "wrong size"})
+	assertForm(t, calls[1], map[string]string{"payment_intent": "pi_p", "reason": "", "metadata[owletly_reason]": "wrong size"})
 
 	for name, req := range map[string]RefundRequest{
 		"no key":   {PaymentID: "pi_1", Amount: money.New(1, "USD")},
@@ -618,10 +618,10 @@ func stripeSub(status string, cancelAtEnd bool) map[string]any {
 	return map[string]any{"id": "sub_1", "object": "subscription", "customer": "cus_1", "status": status,
 		"current_period_start": stripeTestNowUTC, "current_period_end": stripeTestNowUTC + 30*86400, "trial_end": nil,
 		"cancel_at_period_end": cancelAtEnd, "canceled_at": nil, "latest_invoice": "in_1",
-		"metadata": map[string]string{MetaTenant: tenantA.String(), MetaOwner: OwnerBilling, "sola_plan": "growth"},
+		"metadata": map[string]string{MetaTenant: tenantA.String(), MetaOwner: OwnerBilling, "owletly_plan": "growth"},
 		"items": map[string]any{"data": []any{map[string]any{"price": map[string]any{"id": "price_1", "unit_amount": 4900,
 			"currency": "aud", "nickname": "Owletly Growth", "lookup_key": "growth_monthly", "recurring": map[string]any{"interval": "month", "interval_count": 1},
-			"metadata": map[string]string{"sola_plan": "growth"}}}}}}
+			"metadata": map[string]string{"owletly_plan": "growth"}}}}}}
 }
 
 func TestStripeBillingCalls(t *testing.T) {
@@ -640,7 +640,7 @@ func TestStripeBillingCalls(t *testing.T) {
 	c := e.fake.last()
 	assertHeaders(t, c, ck, "")
 	assertForm(t, c, map[string]string{"name": "Dhaka Threads", "email": "owner@shop.test", "phone": "+61400000000",
-		"metadata[sola_tenant]": tenantA.String(), "metadata[sola_owner]": OwnerBilling, "metadata[sola_ref]": "tenant-a"})
+		"metadata[owletly_tenant]": tenantA.String(), "metadata[owletly_owner]": OwnerBilling, "metadata[owletly_ref]": "tenant-a"})
 
 	sess := openSession("cs_sub")
 	sess["mode"], sess["customer"], sess["url"] = "subscription", "cus_1", "https://checkout.stripe.com/c/pay/cs_sub"
@@ -659,9 +659,9 @@ func TestStripeBillingCalls(t *testing.T) {
 		"client_reference_id": "sub-1", "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "aud",
 		"line_items[0][price_data][unit_amount]": "4900", "line_items[0][price_data][recurring][interval]": "month",
 		"line_items[0][price_data][recurring][interval_count]": "1", "line_items[0][price_data][product_data][name]": "Owletly Growth",
-		"line_items[0][price_data][product_data][metadata][sola_plan]": "growth", "line_items[0][price]": "",
-		"subscription_data[trial_period_days]": "14", "subscription_data[metadata][sola_tenant]": tenantA.String(),
-		"subscription_data[metadata][sola_plan]": "growth", "metadata[sola_owner]": OwnerBilling, "metadata[sola_purpose]": PurposeSubscription})
+		"line_items[0][price_data][product_data][metadata][owletly_plan]": "growth", "line_items[0][price]": "",
+		"subscription_data[trial_period_days]": "14", "subscription_data[metadata][owletly_tenant]": tenantA.String(),
+		"subscription_data[metadata][owletly_plan]": "growth", "metadata[owletly_owner]": OwnerBilling, "metadata[owletly_purpose]": PurposeSubscription})
 	// a dashboard price id instead of inline price_data
 	chk.Price.ProviderPriceID, chk.TrialDays = "price_growth", 0
 	if _, err := p.CreateSubscriptionCheckout(ctx, chk); err != nil {
@@ -752,7 +752,7 @@ func TestStripeConnectCalls(t *testing.T) {
 		"controller[losses][payments]": "stripe", "controller[fees][payer]": "account", "controller[requirement_collection]": "stripe",
 		"controller[stripe_dashboard][type]":     "full",
 		"capabilities[card_payments][requested]": "true", "capabilities[transfers][requested]": "true",
-		"metadata[sola_tenant]": tenantA.String(), "metadata[sola_purpose]": PurposeAccount})
+		"metadata[owletly_tenant]": tenantA.String(), "metadata[owletly_purpose]": PurposeAccount})
 	for k := range c.Form {
 		if strings.Contains(k, "application_fee") || strings.Contains(k, "tos_acceptance") || strings.HasPrefix(k, "type") {
 			t.Fatalf("platform-side field %s sent on account creation", k)

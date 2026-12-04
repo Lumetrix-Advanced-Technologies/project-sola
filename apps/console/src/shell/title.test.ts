@@ -24,6 +24,6 @@ describe('pageTitle', () => {
   })
 
   it('never says the retired name', () => {
-    for (const e of entries) expect(pageTitle(e.to, entries)).not.toMatch(/sola/i)
+    for (const e of entries) expect(pageTitle(e.to, entries)).not.toMatch(/s[o]la/i)
   })
 })

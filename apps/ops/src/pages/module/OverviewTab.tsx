@@ -1,9 +1,9 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { ops, opsKeys, type MetricSample } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, Card, CardBody, CardHeader, DataTable, DateTime, KeyValue, Skeleton, type Column } from '@sola/ui'
+import { ops, opsKeys, type MetricSample } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Card, CardBody, CardHeader, DataTable, DateTime, KeyValue, Skeleton, type Column } from '@owletly/ui'
 import { BarList } from '../../components/BarList'
 import { ModuleName } from '../../components/ModuleName'
 import { ProblemNotice } from '../../components/QueryState'
@@ -57,8 +57,8 @@ function sumByName(samples: MetricSample[]): Map<string, { total: number; series
 export function OverviewTab({ module: m }: ModuleTabProps) {
   const qc = useQueryClient()
   const man = m.manifest
-  const detail = useSolaQuery(opsKeys.module(man.id), (c, { signal }) => ops.getModule(c, man.id, { signal }), { enabled: false })
-  const metrics = useSolaQuery(opsKeys.moduleMetrics(man.id), (c, { signal }) => ops.moduleMetrics(c, man.id, { signal }), { refetchInterval: 30_000 })
+  const detail = useOwletlyQuery(opsKeys.module(man.id), (c, { signal }) => ops.getModule(c, man.id, { signal }), { enabled: false })
+  const metrics = useOwletlyQuery(opsKeys.moduleMetrics(man.id), (c, { signal }) => ops.moduleMetrics(c, man.id, { signal }), { refetchInterval: 30_000 })
   const globalKill = m.kill_switches.some((k) => k.tenant_id === null)
   const stats = m.event_stats
 

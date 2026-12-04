@@ -8,7 +8,7 @@ supersedes: ["PRD v1 §System Architecture A (API Gateway (Envoy): JWT/OAuth, ra
 tags: [edge, security, deployment]
 ---
 
-# ADR-0018: Edge — Envoy or a managed load balancer only in production for TLS/routing; authentication, rate limiting and webhook verification live in sola-core
+# ADR-0018: Edge — Envoy or a managed load balancer only in production for TLS/routing; authentication, rate limiting and webhook verification live in owletly-core
 
 ## Context and Problem Statement
 
@@ -30,19 +30,19 @@ Where do TLS, routing, authentication, rate limiting and webhook verification li
 
 ## Considered Options
 
-* Thin edge in production only (**Envoy or managed L7 load balancer/CDN**): TLS, routing, HTTP/2, coarse IP limits, body-size caps; **auth, fine-grained rate limiting, webhook verification in sola-core middleware**
+* Thin edge in production only (**Envoy or managed L7 load balancer/CDN**): TLS, routing, HTTP/2, coarse IP limits, body-size caps; **auth, fine-grained rate limiting, webhook verification in owletly-core middleware**
 * Full API gateway (Envoy/Kong) doing JWT validation, rate limiting and webhook validation (PRD v1)
-* No edge at all (sola-core terminates TLS on the internet)
+* No edge at all (owletly-core terminates TLS on the internet)
 
 ## Decision Outcome
 
-Chosen option: **thin production edge; security logic in sola-core**, because the controls that
+Chosen option: **thin production edge; security logic in owletly-core**, because the controls that
 protect tenants depend on application context, must be unit/integration-tested, and must be present in
 every environment, while TLS and coarse traffic shaping are commodity edge functions.
 
 Split of responsibilities:
 
-| Concern | Edge (prod only) | sola-core |
+| Concern | Edge (prod only) | owletly-core |
 |---|---|---|
 | TLS termination, HTTP/2, HSTS | ✔ | — (plain HTTP behind the LB; `X-Forwarded-*` trusted only from the LB CIDR) |
 | Routing `api.` / `pay.` (checkout) / `ops.` hosts, static SPA hosting | ✔ (CDN/object storage for SPAs) | — |
@@ -52,7 +52,7 @@ Split of responsibilities:
 | Module enabled / kill-switch guard | — | ✔ |
 | Fine-grained rate limits (per tenant, per API key, per public link, per IP on `/public`) | — | ✔ Redis token buckets (in-memory fallback) |
 | Webhook signature verification (Meta, wallets, couriers, telephony) | — | ✔ in each module's `HookRouter` (ADR-0013) |
-| CORS | — | ✔ from `SOLA_CORS_ORIGINS` |
+| CORS | — | ✔ from `OWLETLY_CORS_ORIGINS` |
 | Ops console network restriction | ✔ (IP allow-list/VPN/zero-trust proxy) | ✔ (`pa` claim) |
 
 Deployment targets: Kubernetes (ingress-nginx/Envoy Gateway or cloud LB) or VMs behind a managed LB;
@@ -63,9 +63,9 @@ either is acceptable because the edge holds no business logic.
 * Good, because every security control is in Go code with tests and runs in dev/CI.
 * Good, because one fewer component with complex config (no JWT/rate-limit policy in YAML).
 * Good, because edge can be swapped (Envoy ↔ cloud LB ↔ Cloudflare) without app changes.
-* Bad, because abusive traffic reaches sola-core before fine-grained limits apply; mitigated by
+* Bad, because abusive traffic reaches owletly-core before fine-grained limits apply; mitigated by
   coarse edge limits and cheap early rejection (rate limiter before auth lookups/DB access).
-* Bad, because sola-core must correctly handle proxy headers (trust boundary configuration).
+* Bad, because owletly-core must correctly handle proxy headers (trust boundary configuration).
 
 ### Confirmation
 

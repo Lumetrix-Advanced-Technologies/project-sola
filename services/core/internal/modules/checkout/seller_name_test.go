@@ -3,9 +3,9 @@ package checkout_test
 import (
 	"testing"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/checkout"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // The seller on the shopper's checkout page is the business owner (D-587, founders 2026-12-03): a store that never set

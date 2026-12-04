@@ -1,4 +1,4 @@
-// Package live is the "sola live" module: Facebook / Instagram live selling. Viewers comment a product code
+// Package live is the "owletly live" module: Facebook / Instagram live selling. Viewers comment a product code
 // ("A12 M 2ta"); live parses the comment, locks the stock for a few minutes (Inventory.Reserve), finds or creates
 // the viewer in crm, issues a private checkout link (Links.IssueOrderLink) and sends it as a Meta private reply
 // (Messenger.ReplyToComment). The checkout order adopts the lock's reservation, so stock is held exactly once
@@ -16,11 +16,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql

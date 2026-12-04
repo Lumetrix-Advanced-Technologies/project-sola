@@ -37,7 +37,7 @@ describe('refund references and what is kept', () => {
     const { manualRef } = await import('./refunds')
     expect(manualRef({ origin: 'manual', provider_refund_id: 'NGD1' })).toBe('NGD1')
     expect(manualRef({ origin: 'manual', external_ref: 'NGD2', provider_refund_id: 'x' })).toBe('NGD2')
-    expect(manualRef({ origin: 'sola', provider_refund_id: 'r1' })).toBeUndefined()
+    expect(manualRef({ origin: 'owletly', provider_refund_id: 'r1' })).toBeUndefined()
   })
 
   it('takes refunds and lost disputes off what is kept', async () => {

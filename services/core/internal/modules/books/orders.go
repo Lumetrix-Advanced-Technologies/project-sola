@@ -11,11 +11,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/qty"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
 // orderFacts is what books needs from a sales order (event catalog §3.5 payload, or a contracts.OrderSnapshot).

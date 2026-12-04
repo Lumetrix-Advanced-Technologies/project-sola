@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { MonitorPlay, Plus, Search } from 'lucide-react'
-import type { LiveSession, LiveSessionStatus } from '@sola/sdk/modules/live'
+import type { LiveSession, LiveSessionStatus } from '@owletly/sdk/modules/live'
 import {
   Button,
   Card,
@@ -16,7 +16,7 @@ import {
   buttonClass,
   formatMoneyCompact,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { LIVE_BUTTON, LivePage } from '../components/LivePage'
 import { LiveDot, SessionStatusBadge } from '../components/bits'
 import { PLATFORM_LABEL } from '../lib/labels'

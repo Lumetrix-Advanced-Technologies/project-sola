@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { CircleCheck, CircleDashed, CircleX, PackageCheck, Undo2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { sales, salesKeys, type Order, type ReturnState, type SalesReturn } from '@sola/sdk/modules/sales'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, Checkbox, DateTime, Dialog, Drawer, Field, Input, KeyValue, Money, Select, Skeleton, Textarea, useToast } from '@sola/ui'
+import { sales, salesKeys, type Order, type ReturnState, type SalesReturn } from '@owletly/sdk/modules/sales'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, Checkbox, DateTime, Dialog, Drawer, Field, Input, KeyValue, Money, Select, Skeleton, Textarea, useToast } from '@owletly/ui'
 import { formatQty, minorToTaka, takaToMinor } from '../../crm/shared/format'
 import { NO_PERMISSION, PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice, fieldError } from '../../crm/shared/problem'
@@ -69,7 +69,7 @@ function CreateReturnBody({ order, returns, onClose, onCreated }: { order: Order
   const picked = lines.filter((l) => Number(qty[l.id] || 0) > 0)
   const finalReason = (preset === 'other' ? reason : preset).trim()
 
-  const create = useSolaMutation(
+  const create = useOwletlyMutation(
     (c) =>
       sales.createReturn(c, {
         order_id: order.id,
@@ -192,7 +192,7 @@ type ReturnAction = 'receive' | 'refund' | 'reject' | null
 /** A return with its lines, timestamps and the next steps of its state machine. */
 export function ReturnDrawer({ returnId, onClose }: { returnId: string | null; onClose: () => void }) {
   const perms = usePermissions()
-  const q = useSolaQuery(salesKeys.return(returnId ?? ''), (c, { signal }) => sales.getReturn(c, returnId!, { signal }), { enabled: Boolean(returnId) })
+  const q = useOwletlyQuery(salesKeys.return(returnId ?? ''), (c, { signal }) => sales.getReturn(c, returnId!, { signal }), { enabled: Boolean(returnId) })
   const [action, setAction] = useState<ReturnAction>(null)
   const r = q.data
   const canManage = perms.can(PERM.returnManage)
@@ -297,7 +297,7 @@ function ReturnActionDialog({ ret, action, onClose }: { ret: SalesReturn; action
   const [amount, setAmount] = useState(minorToTaka(ret.refund_minor))
   const [reason, setReason] = useState('')
   const amountMinor = takaToMinor(amount)
-  const run = useSolaMutation(
+  const run = useOwletlyMutation(
     (c) => {
       if (action === 'receive') return sales.receiveReturn(c, ret.id, { restock, version: ret.version })
       if (action === 'refund') return sales.refundReturn(c, ret.id, { refund_minor: amountMinor ?? undefined, version: ret.version })

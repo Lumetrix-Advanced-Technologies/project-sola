@@ -166,7 +166,7 @@
   color-scheme: light;
 
   /*
-   * Sola-era aliases (D-664): kept so existing code renders in the new palette while the apps are rebranded.
+   * pre-rebrand aliases (D-664): kept so existing code renders in the new palette while the apps are rebranded.
    * cream → mist, dot → owl teal, p-<old product> → its owletly family colour (D-662). Do not use in new code.
    */
   --color-cream: var(--color-mist);

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CircleAlert, Clock, Info, Users } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { closer, closerKeys, type Audience, type AudienceKind, type Broadcast, type BroadcastInput } from '@sola/sdk/modules/closer'
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { stock, stockKeys } from '@sola/sdk/modules/stock'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Drawer, Field, Input, Select, Skeleton, Textarea, cn, formatDateTime, useToast } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { closer, closerKeys, type Audience, type AudienceKind, type Broadcast, type BroadcastInput } from '@owletly/sdk/modules/closer'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { stock, stockKeys } from '@owletly/sdk/modules/stock'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Drawer, Field, Input, Select, Skeleton, Textarea, cn, formatDateTime, useToast } from '@owletly/ui'
 import { ContactPicker } from '../components/ContactPicker'
 import { ProblemNotice, fieldError } from '../components/ProblemNotice'
 import { CHANNEL_LABEL } from '../lib/labels'
@@ -74,7 +74,7 @@ function AudienceCount({ audience }: { audience: Audience }) {
     return () => clearTimeout(t)
   }, [key])
   const ready = debounced.kind !== 'segment' || Boolean(debounced.segment_id)
-  const q = useSolaQuery(['closer', 'audience-preview', debounced], (c, { signal }) => closer.previewAudience(c, debounced, { signal }), {
+  const q = useOwletlyQuery(['closer', 'audience-preview', debounced], (c, { signal }) => closer.previewAudience(c, debounced, { signal }), {
     enabled: ready && !(debounced.kind === 'contacts' && !debounced.contact_ids?.length),
     staleTime: 30_000,
     retry: false,
@@ -161,13 +161,13 @@ export function BroadcastForm({ open, onClose, broadcast, onSaved }: BroadcastFo
   }
   const set = <K extends keyof FormState>(k: K, v: FormState[K]) => setF((s) => ({ ...s, [k]: v }))
 
-  const categories = useSolaQuery(stockKeys.categories(), (c, { signal }) => stock.listCategories(c, undefined, { signal }), { enabled: open, staleTime: 5 * 60_000 })
-  const segments = useSolaQuery([...crmKeys.all, 'segments'], (c, { signal }) => crm.listSegments(c, { counts: true }, { signal }), {
+  const categories = useOwletlyQuery(stockKeys.categories(), (c, { signal }) => stock.listCategories(c, undefined, { signal }), { enabled: open, staleTime: 5 * 60_000 })
+  const segments = useOwletlyQuery([...crmKeys.all, 'segments'], (c, { signal }) => crm.listSegments(c, { counts: true }, { signal }), {
     enabled: open && f.kind === 'segment',
     staleTime: 60_000,
   })
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c, input: BroadcastInput) => (broadcast ? closer.updateBroadcast(c, broadcast.id, input) : closer.createBroadcast(c, input)),
     {
       onSuccess: (b) => {

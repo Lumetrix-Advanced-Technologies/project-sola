@@ -31,7 +31,7 @@ export function matchOrderToken(pathname: string): string | null {
 }
 
 /** Fired by lib/navigate after a client-side route change. */
-export const NAVIGATE_EVENT = 'sola:navigate'
+export const NAVIGATE_EVENT = 'owletly:navigate'
 
 export function usePathname(): string {
   return useSyncExternalStore(

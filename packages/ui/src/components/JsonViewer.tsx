@@ -22,7 +22,7 @@ export function JsonViewer({ value, expandDepth = 2, className, copyable = true,
           <CopyButton text={safeStringify(value)} label="Copy JSON" />
         </div>
       ) : null}
-      <div className="sola-scroll overflow-auto p-3 pr-10 font-mono text-xs leading-5" style={{ maxHeight }}>
+      <div className="owletly-scroll overflow-auto p-3 pr-10 font-mono text-xs leading-5" style={{ maxHeight }}>
         <Node value={value} depth={0} expandDepth={expandDepth} />
       </div>
     </div>

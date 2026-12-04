@@ -21,7 +21,7 @@
  * `answers.q1`); 422 `no_quiz`; ops: 409 `slug_taken`, `has_progress` (unpublish instead of deleting),
  * 503 `edu_unavailable`.
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -233,21 +233,21 @@ export const eduKeys = {
 }
 
 export const edu = {
-  listCourses: (c: SolaClient, opts?: Opts) => c.get<{ data: Course[]; settings: LearnerSettings }>(`${API}/courses`, opts),
-  getCourse: (c: SolaClient, ref: string, opts?: Opts) => c.get<CourseDetail>(`${API}/courses/${enc(ref)}`, opts),
-  getLesson: (c: SolaClient, ref: string, opts?: Opts) => c.get<Lesson>(`${API}/lessons/${enc(ref)}`, opts),
+  listCourses: (c: OwletlyClient, opts?: Opts) => c.get<{ data: Course[]; settings: LearnerSettings }>(`${API}/courses`, opts),
+  getCourse: (c: OwletlyClient, ref: string, opts?: Opts) => c.get<CourseDetail>(`${API}/courses/${enc(ref)}`, opts),
+  getLesson: (c: OwletlyClient, ref: string, opts?: Opts) => c.get<Lesson>(`${API}/lessons/${enc(ref)}`, opts),
   /** Record that the member opened the lesson (idempotent; counts today for the streak). */
-  startLesson: (c: SolaClient, ref: string, opts?: Opts) => c.post<Progress>(`${API}/lessons/${enc(ref)}/start`, undefined, opts),
+  startLesson: (c: OwletlyClient, ref: string, opts?: Opts) => c.post<Progress>(`${API}/lessons/${enc(ref)}/start`, undefined, opts),
   /** Idempotent: a second call answers `already_completed: true`. */
-  completeLesson: (c: SolaClient, ref: string, opts?: Opts) =>
+  completeLesson: (c: OwletlyClient, ref: string, opts?: Opts) =>
     c.post<CompleteResult>(`${API}/lessons/${enc(ref)}/complete`, undefined, opts),
   /** Answers: `{ [question_id]: option_id }` for every question. */
-  submitQuiz: (c: SolaClient, ref: string, answers: Record<string, string>, opts?: Opts) =>
+  submitQuiz: (c: OwletlyClient, ref: string, answers: Record<string, string>, opts?: Opts) =>
     c.post<QuizResult>(`${API}/lessons/${enc(ref)}/quiz`, { answers }, opts),
   /** "Not now": the lesson stops appearing as a tip (it stays in the academy). */
-  dismissTip: (c: SolaClient, ref: string, opts?: Opts) => c.post<void>(`${API}/lessons/${enc(ref)}/dismiss`, undefined, opts),
-  progress: (c: SolaClient, opts?: Opts) => c.get<Summary>(`${API}/progress`, opts),
-  tips: (c: SolaClient, q: TipsQuery = {}, opts?: Opts) => c.get<Tips>(`${API}/tips`, { ...opts, query: { ...q } }),
+  dismissTip: (c: OwletlyClient, ref: string, opts?: Opts) => c.post<void>(`${API}/lessons/${enc(ref)}/dismiss`, undefined, opts),
+  progress: (c: OwletlyClient, opts?: Opts) => c.get<Summary>(`${API}/progress`, opts),
+  tips: (c: OwletlyClient, q: TipsQuery = {}, opts?: Opts) => c.get<Tips>(`${API}/tips`, { ...opts, query: { ...q } }),
 }
 
 /** Pick the text of a bilingual field pair for a language (falls back to the other language when empty). */
@@ -398,27 +398,27 @@ export const eduOpsKeys = {
 }
 
 export const eduOps = {
-  listCourses: (c: SolaClient, opts?: Opts) => c.get<{ data: AcademyCourse[] }>(`${OPS}/courses`, opts),
-  getCourse: (c: SolaClient, id: ID, opts?: Opts) =>
+  listCourses: (c: OwletlyClient, opts?: Opts) => c.get<{ data: AcademyCourse[] }>(`${OPS}/courses`, opts),
+  getCourse: (c: OwletlyClient, id: ID, opts?: Opts) =>
     c.get<{ course: AcademyCourse; lessons: AcademyLesson[] }>(`${OPS}/courses/${enc(id)}`, opts),
-  createCourse: (c: SolaClient, input: AcademyCourseInput, opts?: Opts) =>
+  createCourse: (c: OwletlyClient, input: AcademyCourseInput, opts?: Opts) =>
     c.post<AcademyCourse>(`${OPS}/courses`, input, { idempotencyKey: true, ...opts }),
-  updateCourse: (c: SolaClient, id: ID, input: AcademyCourseInput, opts?: Opts) => c.patch<AcademyCourse>(`${OPS}/courses/${enc(id)}`, input, opts),
+  updateCourse: (c: OwletlyClient, id: ID, input: AcademyCourseInput, opts?: Opts) => c.patch<AcademyCourse>(`${OPS}/courses/${enc(id)}`, input, opts),
   /** 409 `has_progress` once learners started one of its lessons: unpublish instead. */
-  deleteCourse: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${OPS}/courses/${enc(id)}`, opts),
+  deleteCourse: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${OPS}/courses/${enc(id)}`, opts),
   /** Every course id exactly once, in the new order. */
-  reorderCourses: (c: SolaClient, courseIds: ID[], opts?: Opts) =>
+  reorderCourses: (c: OwletlyClient, courseIds: ID[], opts?: Opts) =>
     c.put<{ data: AcademyCourse[] }>(`${OPS}/courses/order`, { course_ids: courseIds }, opts),
-  createLesson: (c: SolaClient, courseId: ID, input: AcademyLessonInput, opts?: Opts) =>
+  createLesson: (c: OwletlyClient, courseId: ID, input: AcademyLessonInput, opts?: Opts) =>
     c.post<AcademyLesson>(`${OPS}/courses/${enc(courseId)}/lessons`, input, { idempotencyKey: true, ...opts }),
   /** Every lesson id of the course exactly once, in the new order. */
-  reorderLessons: (c: SolaClient, courseId: ID, lessonIds: ID[], opts?: Opts) =>
+  reorderLessons: (c: OwletlyClient, courseId: ID, lessonIds: ID[], opts?: Opts) =>
     c.put<{ course: AcademyCourse; lessons: AcademyLesson[] }>(`${OPS}/courses/${enc(courseId)}/lessons/order`, { lesson_ids: lessonIds }, opts),
-  getLesson: (c: SolaClient, id: ID, opts?: Opts) => c.get<AcademyLesson>(`${OPS}/lessons/${enc(id)}`, opts),
-  updateLesson: (c: SolaClient, id: ID, input: AcademyLessonInput, opts?: Opts) => c.patch<AcademyLesson>(`${OPS}/lessons/${enc(id)}`, input, opts),
+  getLesson: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<AcademyLesson>(`${OPS}/lessons/${enc(id)}`, opts),
+  updateLesson: (c: OwletlyClient, id: ID, input: AcademyLessonInput, opts?: Opts) => c.patch<AcademyLesson>(`${OPS}/lessons/${enc(id)}`, input, opts),
   /** 409 `has_progress` once learners started it: unpublish instead. */
-  deleteLesson: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${OPS}/lessons/${enc(id)}`, opts),
-  stats: (c: SolaClient, opts?: Opts) => c.get<AcademyStats>(`${OPS}/stats`, opts),
+  deleteLesson: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${OPS}/lessons/${enc(id)}`, opts),
+  stats: (c: OwletlyClient, opts?: Opts) => c.get<AcademyStats>(`${OPS}/stats`, opts),
   /** Install the built-in starter academy (missing rows); `overwrite` restores the text of starter rows. */
-  installStarter: (c: SolaClient, overwrite = false, opts?: Opts) => c.post<AcademyStarterResult>(`${OPS}/starter`, { overwrite }, opts),
+  installStarter: (c: OwletlyClient, overwrite = false, opts?: Opts) => c.post<AcademyStarterResult>(`${OPS}/starter`, { overwrite }, opts),
 }

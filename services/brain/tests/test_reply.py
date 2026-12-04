@@ -8,11 +8,11 @@ from typing import Any
 
 import pytest
 
-from sola_brain.config import Settings
-from sola_brain.intents import INTENTS
-from sola_brain.normalize import count_bn_letters
-from sola_brain.providers.llm import AnthropicProvider, LLMError, NoLLM, build_llm_provider
-from sola_brain.reply import (
+from owletly_brain.config import Settings
+from owletly_brain.intents import INTENTS
+from owletly_brain.normalize import count_bn_letters
+from owletly_brain.providers.llm import AnthropicProvider, LLMError, NoLLM, build_llm_provider
+from owletly_brain.reply import (
     SYSTEM_PROMPT,
     build_user_prompt,
     check_grounding,
@@ -395,7 +395,7 @@ def test_guardrail_rejects_vendor_name() -> None:
     for text in (
         "Ami Owletly, apnake kivabe help korte pari?",
         "I am owlKEEPER from Dhaka Threads.",
-        "আমি সোলা।",
+        "আমি ওলেটলি।",
     ):
         report = check_grounding(text, facts, persona)
         assert "vendor_named" in report.violations, text
@@ -404,12 +404,12 @@ def test_guardrail_rejects_vendor_name() -> None:
     assert check_grounding(
         "Owl Keeper mug ta stock e ache.", {"product_name": "Owl Keeper mug", "in_stock": True}, persona
     ).ok
-    assert check_grounding("Ami Sola, bolun!", facts, {"name": "Sola"}).ok
+    assert check_grounding("Ami Owletly, bolun!", facts, {"name": "Owletly"}).ok
 
 
 def test_system_prompt_speaks_for_the_shop() -> None:
-    from sola_brain.reply import SYSTEM_PROMPT
+    from owletly_brain.reply import SYSTEM_PROMPT
 
-    assert "sola closer" not in SYSTEM_PROMPT.lower()
+    assert "owletly closer" not in SYSTEM_PROMPT.lower()
     assert "never call yourself owletly" in SYSTEM_PROMPT.lower()
     assert "shop_name" in SYSTEM_PROMPT

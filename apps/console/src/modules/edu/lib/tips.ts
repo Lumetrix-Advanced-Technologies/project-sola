@@ -1,4 +1,4 @@
-import type { EduProduct } from '@sola/sdk/modules/edu'
+import type { EduProduct } from '@owletly/sdk/modules/edu'
 
 export interface TipPlace {
   product: EduProduct

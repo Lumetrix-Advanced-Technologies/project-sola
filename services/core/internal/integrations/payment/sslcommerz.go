@@ -21,22 +21,22 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // SSLCommerz (API v4) as a payment adapter: the Bangladesh CARD CONTINGENCY of D-585 / D-586 (founders, 2026-12-03),
 // built DORMANT. Research: kb/architecture/integrations/sslcommerz.md (section numbers below refer to it).
 //
-// Sola's role (founders 2026-12-03, binding; D-587): Sola is software for the business owner. The shopper pays on
+// Owletly's role (founders 2026-12-03, binding; D-587): Owletly is software for the business owner. The shopper pays on
 // SSLCommerz's hosted page under the MERCHANT's own store (store_id / store_passwd from the merchant's own Merchant
-// Enrollment Form); SSLCommerz settles to the merchant's own bank account. Sola never receives, holds, pools or
+// Enrollment Form); SSLCommerz settles to the merchant's own bank account. Owletly never receives, holds, pools or
 // forwards the money and takes no cut: there is no application fee, split or payout here (none exists in the API).
 //
 // Dormancy: the adapter exists in every build, but payments offers it only to Bangladeshi workspaces and only while
-// the operator switch payments.bd_card_contingency is on (countrypack: a GATED checkout provider). Flow A (Sola's own
+// the operator switch payments.bd_card_contingency is on (countrypack: a GATED checkout provider). Flow A (Owletly's own
 // subscription) never runs through a merchant's store.
 //
 // Calls (raw HTTPS, §4–§5; credentials travel as form fields or query parameters, so no URL of this adapter is ever
@@ -57,7 +57,7 @@ import (
 // filter — a forged or mis-signed IPN is refused with 401 — but even a correctly signed IPN is only a hint
 // (Event.Verified false, NextStep retrieve): MD5 with no timestamp or nonce does not stop replay.
 //
-// Identity: one Sola attempt = one tran_id = "S" + the attempt UUID in Crockford base32 (27 characters ≤ 30, §6.3).
+// Identity: one Owletly attempt = one tran_id = "S" + the attempt UUID in Crockford base32 (27 characters ≤ 30, §6.3).
 // Attempt.ID = PaymentID = tran_id (queries are by tran_id: one tran_id may carry several tries on the hosted page,
 // and the IPN carries tran_id, not the session key); ChargeID = bank_tran_id (needed for refunds); the session key is
 // kept in Metadata only. A repeated CreatePayment for the same attempt reuses the tran_id (SSLCommerz has no
@@ -68,7 +68,7 @@ import (
 // refund_trans_id, derived here from the idempotency key; the refund is PENDING until RefundStatus reports
 // "refunded"; "cancelled" is treated as a failed refund, §5.7), no settlement or dispute API (payouts and chargebacks
 // surface in the merchant panel and the bank statement), BDT only (10.00 – 500,000.00 per transaction, §6.1),
-// 3-D Secure on the hosted page. Hosted redirect only: Sola never embeds "Easy Checkout" (PCI SAQ A, §10).
+// 3-D Secure on the hosted page. Hosted redirect only: Owletly never embeds "Easy Checkout" (PCI SAQ A, §10).
 //
 // Credentials (the merchant's own; tenant settings of payments): store_id, store_passwd (secret), mode test (default,
 // sandbox host) | live (refused unless live_enabled=true, the ADR-0021 gate), base_url (operator-only override),
@@ -233,7 +233,7 @@ func (p *sslcommerzProvider) Capabilities() Capabilities { return sslcommerzCapa
 // crockford is Crockford's base32 alphabet (no I, L, O, U), unpadded.
 var crockford = base32.NewEncoding("0123456789ABCDEFGHJKMNPQRSTVWXYZ").WithPadding(base32.NoPadding)
 
-// SSLCommerzTranID is the tran_id of a Sola attempt: "S" + the attempt UUID in Crockford base32 (27 characters;
+// SSLCommerzTranID is the tran_id of a Owletly attempt: "S" + the attempt UUID in Crockford base32 (27 characters;
 // SSLCommerz allows 30). Reversible with ParseSSLCommerzTranID.
 func SSLCommerzTranID(attempt uuid.UUID) string { return "S" + crockford.EncodeToString(attempt[:]) }
 
@@ -256,7 +256,7 @@ func ParseSSLCommerzTranID(tranID string) (uuid.UUID, bool) {
 // sslRefundTransID derives the refund_trans_id from the refund's idempotency key: the same refund retried sends the
 // same id (SSLCommerz answers "processing — initiated already"), a different refund never collides.
 func sslRefundTransID(idemKey string) string {
-	sum := sha256.Sum256([]byte("sola/sslcommerz/refund/v1|" + idemKey))
+	sum := sha256.Sum256([]byte("owletly/sslcommerz/refund/v1|" + idemKey))
 	return "R" + crockford.EncodeToString(sum[:16])
 }
 
@@ -775,7 +775,7 @@ func (p *sslcommerzProvider) Refund(ctx context.Context, req RefundRequest) (Ref
 	}
 	q := url.Values{"bank_tran_id": {paid.BankTranID}, "refund_trans_id": {sslRefundTransID(req.IdempotencyKey)},
 		"refund_amount": {formatBDT(req.Amount.Minor)}, "refund_remarks": {truncateStr(remarks, 255)}, "v": {"1"}, "format": {"json"}}
-	if ref := strings.TrimSpace(req.Metadata["sola_refund"]); ref != "" {
+	if ref := strings.TrimSpace(req.Metadata["owletly_refund"]); ref != "" {
 		q.Set("refe_id", truncateStr(ref, 50))
 	}
 	var ra sslRefundAnswer
@@ -947,7 +947,7 @@ func (p *sslcommerzProvider) CreateCustomer(context.Context, CustomerRequest) (C
 	return Customer{}, notSupported(NameSSLCommerz, "customers")
 }
 
-// CreateSubscriptionCheckout implements Provider (not supported: Sola's subscriptions never use a merchant's store).
+// CreateSubscriptionCheckout implements Provider (not supported: Owletly's subscriptions never use a merchant's store).
 func (p *sslcommerzProvider) CreateSubscriptionCheckout(context.Context, SubscriptionCheckoutRequest) (Attempt, error) {
 	return Attempt{}, notSupported(NameSSLCommerz, "subscriptions")
 }

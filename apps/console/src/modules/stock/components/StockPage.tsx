@@ -11,7 +11,7 @@ import {
   Warehouse as WarehouseIcon,
   type LucideIcon,
 } from 'lucide-react'
-import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 
 /**
@@ -111,7 +111,7 @@ export interface StockPageProps {
  */
 export function StockPage({ title, description, actions, crumbs, meta, nav = true, width = 'wide', children }: StockPageProps) {
   return (
-    <div style={STOCK_STYLE} className={cn('min-h-full [&_.sola-scroll]:relative', STOCK_SERIES_CLASS)}>
+    <div style={STOCK_STYLE} className={cn('min-h-full [&_.owletly-scroll]:relative', STOCK_SERIES_CLASS)}>
       <PageContainer width={width}>
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
           {nav ? <StockNav /> : null}

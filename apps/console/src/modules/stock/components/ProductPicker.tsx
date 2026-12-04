@@ -1,7 +1,7 @@
 import { useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Search, X } from 'lucide-react'
-import { cn, useFieldControl } from '@sola/ui'
-import type { Product } from '@sola/sdk/modules/stock'
+import { cn, useFieldControl } from '@owletly/ui'
+import type { Product } from '@owletly/sdk/modules/stock'
 import { useCatalogIndex } from '../lib/queries'
 import { Bn, ProductThumb } from './bits'
 
@@ -166,7 +166,7 @@ export function ProductPicker({ value, onChange, filter, placeholder = 'Search n
           id={listId}
           role="listbox"
           aria-label="Products"
-          className="sola-scroll absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
+          className="owletly-scroll absolute left-0 right-0 top-full z-30 mt-1 max-h-72 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
         >
           {results.length === 0 ? (
             <li className="px-3 py-2.5 text-sm text-fg-subtle">{isPending ? 'Loading…' : `No product matches "${query}".`}</li>

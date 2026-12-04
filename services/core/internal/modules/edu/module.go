@@ -8,7 +8,7 @@
 // course completions, learning days and dismissed tips are per user per workspace under tenant RLS.
 //
 // A built-in starter academy (starter_content.go, StarterVersion) is installed by the action
-// edu.reseed_starter_content, by `sola seed`, and by workers at start when auto_install_starter is on and the
+// edu.reseed_starter_content, by `owletly seed`, and by workers at start when auto_install_starter is on and the
 // installed version is older.
 package edu
 
@@ -22,10 +22,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql
@@ -163,7 +163,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	return module.Health{Status: module.HealthOK, Details: details}
 }
 
-// Seed implements module.Seeder (`sola seed`): installs the starter academy and gives the demo workspace's
+// Seed implements module.Seeder (`owletly seed`): installs the starter academy and gives the demo workspace's
 // owner some progress (two lessons done, a passed quiz, a two-day streak).
 func (m *Module) Seed(ctx context.Context, _ *module.Deps, tenantID uuid.UUID) error {
 	return m.svc.seed(ctx, tenantID)

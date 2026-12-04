@@ -240,7 +240,7 @@ func (e *Env) payAdvanceOnline(t *testing.T, a advanceCase, provider, outcome st
 }
 
 // followReturn follows the payer's browser from the provider's return URL through Owletly's redirects (payments'
-// return page → shield's advance return) and returns the first location outside sola-core (the checkout app page).
+// return page → shield's advance return) and returns the first location outside owletly-core (the checkout app page).
 func (e *Env) followReturn(t *testing.T, u string) string {
 	t.Helper()
 	for i := 0; i < 5 && strings.HasPrefix(u, e.Cfg.BaseURL); i++ {

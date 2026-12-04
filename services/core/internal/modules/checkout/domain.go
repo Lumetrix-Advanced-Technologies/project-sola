@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // ModuleID is checkout's module id.
@@ -27,7 +27,7 @@ const (
 	PermSettings = "checkout.settings.manage"
 )
 
-// FlagVouchers lets customers type a sola play voucher code on the page.
+// FlagVouchers lets customers type a owletly play voucher code on the page.
 const FlagVouchers = "checkout.vouchers"
 
 // Actions.

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import type { EventRecord } from '@sola/sdk/modules/ops'
-import { Badge, DataTable, DateTime, Drawer, JsonViewer, KeyValue, type Column } from '@sola/ui'
+import type { EventRecord } from '@owletly/sdk/modules/ops'
+import { Badge, DataTable, DateTime, Drawer, JsonViewer, KeyValue, type Column } from '@owletly/ui'
 import { ModuleName } from './ModuleName'
 import { TenantRef, useTenantLookup } from '../lib/tenants'
 

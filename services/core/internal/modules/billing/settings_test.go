@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 func decodeDefaults(t *testing.T) Settings {
@@ -102,7 +102,7 @@ func TestSettingsRulesRejectBadCatalogs(t *testing.T) {
 		"unsorted dunning days":   func(s *Settings) { s.DunningScheduleDays = []int{3, 0, 7} },
 		"duplicate dunning days":  func(s *Settings) { s.DunningScheduleDays = []int{0, 3, 3} },
 		"no dunning days":         func(s *Settings) { s.DunningScheduleDays = nil },
-		"shared invoice prefixes": func(s *Settings) { s.InvoicePrefixes = map[string]string{"bkash": "SOLA", "stripe": "SOLA"} },
+		"shared invoice prefixes": func(s *Settings) { s.InvoicePrefixes = map[string]string{"bkash": "OWLETLY", "stripe": "OWLETLY"} },
 		"bad trial end action":    func(s *Settings) { s.TrialEndAction = "explode" },
 		"no issuer name":          func(s *Settings) { s.IssuerBD.Name = " " },
 		"bad issuer time zone":    func(s *Settings) { s.IssuerIntl.Timezone = "Mars/Olympus" },

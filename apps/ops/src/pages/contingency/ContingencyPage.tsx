@@ -1,10 +1,10 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { BookOpen, Building2, Globe2, RefreshCw, Scale, ShieldOff, Undo2, X } from 'lucide-react'
-import type { ContingencyPanel, ContingencySwitch, ContingencyTenant } from '@sola/sdk/modules/ops'
-import { ops, opsKeys } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, DateTime, IconButton, Money, PageContainer, PageHeader, Select, Skeleton, Tooltip, buttonClass, cn } from '@sola/ui'
+import type { ContingencyPanel, ContingencySwitch, ContingencyTenant } from '@owletly/sdk/modules/ops'
+import { ops, opsKeys } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, DateTime, IconButton, Money, PageContainer, PageHeader, Select, Skeleton, Tooltip, buttonClass, cn } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useAccessReason, useCan } from '../../lib/access'
@@ -48,7 +48,7 @@ export function ContingencyPage() {
   const can = useCan()
   const canWrite = can('ops.flag.write')
   const canSettings = can('ops.settings.write')
-  const q = useSolaQuery([...opsKeys.paymentsContingency(tenantId), reason], (c, { signal }) =>
+  const q = useOwletlyQuery([...opsKeys.paymentsContingency(tenantId), reason], (c, { signal }) =>
     ops.paymentsContingency(c, tenantId ? { tenant_id: tenantId, reason: reason || undefined } : undefined, { signal }),
   )
   const [procedure, setProcedure] = useState<ProcedureKind | null>(null)
@@ -565,7 +565,7 @@ function WorkspaceSide({ t }: { t: ContingencyTenant }) {
               )
             })}
           </ul>
-          <p className="mt-2 text-xs text-fg-subtle">Readiness of the business owner’s own credentials. Values never leave the owletly API (sola-core).</p>
+          <p className="mt-2 text-xs text-fg-subtle">Readiness of the business owner’s own credentials. Values never leave the owletly API (owletly-core).</p>
         </div>
       </div>
     </section>

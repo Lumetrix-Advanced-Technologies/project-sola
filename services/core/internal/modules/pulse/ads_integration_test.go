@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ads"
+	"github.com/patihash/owletly/core/internal/integrations/ads"
 )
 
 type accountResp struct {

@@ -1,4 +1,4 @@
--- sola shield: the advance fee moves onto the payments integration (ADR-0021 step 4, 2026-12-02).
+-- owletly shield: the advance fee moves onto the payments integration (ADR-0021 step 4, 2026-12-02).
 --
 -- New advance attempts are collected through contracts.Payments (rail 'payments'): the shopper pays the merchant's
 -- own bKash merchant account (Nagad only where operations switched it on), payments verifies the result and
@@ -64,4 +64,4 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET a
                             AND coalesce(a.paid_amount_minor, 0) > coalesce(a.refunded_amount_minor, CASE WHEN a.status = 'refunded' THEN a.paid_amount_minor ELSE 0 END)) > 0
 $$;
 REVOKE ALL ON FUNCTION shield.legacy_wallet_advances() FROM PUBLIC;
--- EXECUTE for sola_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA shield).
+-- EXECUTE for owletly_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA shield).

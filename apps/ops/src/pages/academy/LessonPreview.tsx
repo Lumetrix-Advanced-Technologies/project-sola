@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Check, Clock, Eye, RotateCcw, X } from 'lucide-react'
-import type { EduLanguage } from '@sola/sdk/modules/edu'
-import { Badge, Button, OwlMark, SuccessBurst, cn, markColor } from '@sola/ui'
-import { Markdown } from '@sola/ui/markdown'
+import type { EduLanguage } from '@owletly/sdk/modules/edu'
+import { Badge, Button, OwlMark, SuccessBurst, cn, markColor } from '@owletly/ui'
+import { Markdown } from '@owletly/ui/markdown'
 import { DIFFICULTIES, brandOf, productLabel, type LessonDraft } from '../../lib/academy'
 
 const UI = {

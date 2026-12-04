@@ -1,5 +1,5 @@
 /**
- * play — in-chat games and vouchers (sola play): spin-the-wheel and scratch-card campaigns, signed public game
+ * play — in-chat games and vouchers (owletly play): spin-the-wheel and scratch-card campaigns, signed public game
  * links, and the vouchers customers redeem at checkout.
  * Server: services/core/internal/modules/play · docs: kb/architecture/modules/play.md.
  *
@@ -24,7 +24,7 @@
  * campaign and daily budgets, inside one transaction that holds the campaign lock. Every play stores the
  * candidates, their weights and the roll (`Play.audit`); `audit_replay_ok` says the stored roll re-derives the prize.
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -575,70 +575,70 @@ export const play = {
    * The page config for a link: campaign, segments, theme and the customer's state. Safe to poll; it never
    * changes anything except marking the link "opened" the first time.
    */
-  getGame: (c: SolaClient, token: string, opts?: PublicOpts) =>
+  getGame: (c: OwletlyClient, token: string, opts?: PublicOpts) =>
     c.get<PublicGame>(`${PUB}/games/${enc(token)}`, { ...opts, auth: false }),
   /**
    * Play. The server draws the result; animate to `segment_index`, then show `voucher_code`. Sends an
    * Idempotency-Key, so a retried tap (flaky network, 502/504) replays the stored result instead of failing
    * with 409 `already_played`.
    */
-  playGame: (c: SolaClient, token: string, opts?: PublicOpts) =>
+  playGame: (c: OwletlyClient, token: string, opts?: PublicOpts) =>
     c.post<PublicPlay>(`${PUB}/games/${enc(token)}/play`, undefined, { idempotencyKey: true, ...opts, auth: false }),
 
   // ── tenant: campaigns ──
 
-  listCampaigns: (c: SolaClient, params?: ListCampaignsParams, opts?: Opts) => c.page<Campaign>(`${API}/campaigns`, params, opts),
-  getCampaign: (c: SolaClient, id: ID, opts?: Opts) => c.get<CampaignDetail>(`${API}/campaigns/${enc(id)}`, opts),
+  listCampaigns: (c: OwletlyClient, params?: ListCampaignsParams, opts?: Opts) => c.page<Campaign>(`${API}/campaigns`, params, opts),
+  getCampaign: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<CampaignDetail>(`${API}/campaigns/${enc(id)}`, opts),
   /** Creates a draft (optionally with its prizes). Needs `play.campaign.manage`. */
-  createCampaign: (c: SolaClient, input: CampaignInput, opts?: Opts) =>
+  createCampaign: (c: OwletlyClient, input: CampaignInput, opts?: Opts) =>
     c.post<CampaignDetail>(`${API}/campaigns`, input, { idempotencyKey: true, ...opts }),
-  updateCampaign: (c: SolaClient, id: ID, patch: CampaignPatch, opts?: Opts) =>
+  updateCampaign: (c: OwletlyClient, id: ID, patch: CampaignPatch, opts?: Opts) =>
     c.patch<CampaignDetail>(`${API}/campaigns/${enc(id)}`, patch, opts),
   /** Only a draft that never ran can be deleted (409 `campaign_not_deletable`): end it instead. */
-  deleteCampaign: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${API}/campaigns/${enc(id)}`, opts),
+  deleteCampaign: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${API}/campaigns/${enc(id)}`, opts),
   /**
    * Draft or paused → active. Needs a prize that can be drawn and one that gives a voucher (422 `no_prizes`,
    * `no_winning_prize`), and the game type switched on (422 `game_disabled`).
    */
-  activateCampaign: (c: SolaClient, id: ID, opts?: Opts) => c.post<CampaignDetail>(`${API}/campaigns/${enc(id)}/activate`, undefined, opts),
+  activateCampaign: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<CampaignDetail>(`${API}/campaigns/${enc(id)}/activate`, undefined, opts),
   /** Active → paused. Vouchers already issued keep working. */
-  pauseCampaign: (c: SolaClient, id: ID, opts?: Opts) => c.post<CampaignDetail>(`${API}/campaigns/${enc(id)}/pause`, undefined, opts),
+  pauseCampaign: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<CampaignDetail>(`${API}/campaigns/${enc(id)}/pause`, undefined, opts),
   /** Terminal. Vouchers already issued keep working until they expire. */
-  endCampaign: (c: SolaClient, id: ID, opts?: Opts) => c.post<CampaignDetail>(`${API}/campaigns/${enc(id)}/end`, undefined, opts),
-  campaignStats: (c: SolaClient, id: ID, opts?: Opts) => c.get<CampaignStats>(`${API}/campaigns/${enc(id)}/stats`, opts),
+  endCampaign: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<CampaignDetail>(`${API}/campaigns/${enc(id)}/end`, undefined, opts),
+  campaignStats: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<CampaignStats>(`${API}/campaigns/${enc(id)}/stats`, opts),
 
   // ── tenant: prizes ──
 
-  listPrizes: (c: SolaClient, campaignId: ID, opts?: Opts) => c.get<{ data: Prize[] }>(`${API}/campaigns/${enc(campaignId)}/prizes`, opts),
-  addPrize: (c: SolaClient, campaignId: ID, input: PrizeInput, opts?: Opts) =>
+  listPrizes: (c: OwletlyClient, campaignId: ID, opts?: Opts) => c.get<{ data: Prize[] }>(`${API}/campaigns/${enc(campaignId)}/prizes`, opts),
+  addPrize: (c: OwletlyClient, campaignId: ID, input: PrizeInput, opts?: Opts) =>
     c.post<Prize>(`${API}/campaigns/${enc(campaignId)}/prizes`, input, { idempotencyKey: true, ...opts }),
   /** Weights, stock, labels, colour and `active` stay editable; type and terms freeze after the first award (422 `prize_locked`). */
-  updatePrize: (c: SolaClient, campaignId: ID, prizeId: ID, patch: PrizePatch, opts?: Opts) =>
+  updatePrize: (c: OwletlyClient, campaignId: ID, prizeId: ID, patch: PrizePatch, opts?: Opts) =>
     c.patch<Prize>(`${API}/campaigns/${enc(campaignId)}/prizes/${enc(prizeId)}`, patch, opts),
   /** Only an unawarded prize (409 `prize_has_history`): otherwise set `active: false`. */
-  deletePrize: (c: SolaClient, campaignId: ID, prizeId: ID, opts?: Opts) =>
+  deletePrize: (c: OwletlyClient, campaignId: ID, prizeId: ID, opts?: Opts) =>
     c.delete<void>(`${API}/campaigns/${enc(campaignId)}/prizes/${enc(prizeId)}`, opts),
 
   // ── tenant: links ──
 
   /** Issue (or get back) the customer's play link. Needs `play.campaign.manage`. */
-  issueLink: (c: SolaClient, campaignId: ID, input: IssueLinkInput = {}, opts?: Opts) =>
+  issueLink: (c: OwletlyClient, campaignId: ID, input: IssueLinkInput = {}, opts?: Opts) =>
     c.post<IssuedLink>(`${API}/campaigns/${enc(campaignId)}/links`, input, opts),
   /** The page answers `link_revoked` from then on; plays and vouchers already made stay valid. */
-  revokeLink: (c: SolaClient, linkId: ID, opts?: Opts) => c.post<Link>(`${API}/links/${enc(linkId)}/revoke`, undefined, opts),
+  revokeLink: (c: OwletlyClient, linkId: ID, opts?: Opts) => c.post<Link>(`${API}/links/${enc(linkId)}/revoke`, undefined, opts),
 
   // ── tenant: plays, vouchers, stats ──
 
-  listPlays: (c: SolaClient, params?: ListPlaysParams, opts?: Opts) => c.page<Play>(`${API}/plays`, params, opts),
-  listVouchers: (c: SolaClient, params?: ListVouchersParams, opts?: Opts) => c.page<Voucher>(`${API}/vouchers`, params, opts),
-  getVoucher: (c: SolaClient, id: ID, opts?: Opts) => c.get<Voucher>(`${API}/vouchers/${enc(id)}`, opts),
+  listPlays: (c: OwletlyClient, params?: ListPlaysParams, opts?: Opts) => c.page<Play>(`${API}/plays`, params, opts),
+  listVouchers: (c: OwletlyClient, params?: ListVouchersParams, opts?: Opts) => c.page<Voucher>(`${API}/vouchers`, params, opts),
+  getVoucher: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Voucher>(`${API}/vouchers/${enc(id)}`, opts),
   /** Cancels an unredeemed voucher (idempotent). A redeemed one belongs to its order: 409 `voucher_redeemed`. */
-  voidVoucher: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+  voidVoucher: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<Voucher>(`${API}/vouchers/${enc(id)}/void`, reason ? { reason } : undefined, opts),
   /** The workspace at a glance: campaigns by status, today's plays and spend, voucher funnel. */
-  overview: (c: SolaClient, opts?: Opts) => c.get<OverviewStats>(`${API}/stats`, opts),
+  overview: (c: OwletlyClient, opts?: Opts) => c.get<OverviewStats>(`${API}/stats`, opts),
   /** Effective settings, flags and enums: everything the "new campaign" form needs. */
-  meta: (c: SolaClient, opts?: Opts) => c.get<PlayMeta>(`${API}/meta`, opts),
+  meta: (c: OwletlyClient, opts?: Opts) => c.get<PlayMeta>(`${API}/meta`, opts),
 }
 
 export type PlayApi = typeof play

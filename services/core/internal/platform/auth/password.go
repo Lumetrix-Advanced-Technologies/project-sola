@@ -101,7 +101,7 @@ func decodeHash(encoded string) (Argon2Params, []byte, []byte, error) {
 // dummyHash is verified against when a user does not exist, so login timing
 // does not reveal which emails are registered.
 var dummyHash = sync.OnceValue(func() string {
-	h, _ := HashPassword("sola-timing-equaliser")
+	h, _ := HashPassword("owletly-timing-equaliser")
 	return h
 })
 

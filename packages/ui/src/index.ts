@@ -1,17 +1,17 @@
 /**
- * @sola/ui — the owletly design system (the npm name stays @sola/ui, D-664).
+ * @owletly/ui — the owletly design system.
  *
- *   import '@sola/ui/styles.css'            (once, from the app's CSS entry via @import)
- *   import { Button, Wordmark, OwlMark } from '@sola/ui'
- *   import { Markdown } from '@sola/ui/markdown'   (separate entry: pulls react-markdown, lazy mermaid)
+ *   import '@owletly/ui/styles.css'            (once, from the app's CSS entry via @import)
+ *   import { Button, Wordmark, OwlMark } from '@owletly/ui'
+ *   import { Markdown } from '@owletly/ui/markdown'   (separate entry: pulls react-markdown, lazy mermaid)
  *
  * Everything here is tree-shakeable (sideEffects: css only), so the public checkout can import
  * Wordmark + formatters without shipping the console's components. Motion is CSS-only (no animation library).
  */
 
 // Brand
-export { Wordmark, SolaDot } from './brand/Wordmark'
-export type { WordmarkProps, WordmarkSize, WordmarkProduct, SolaDotProps } from './brand/Wordmark'
+export { Wordmark } from './brand/Wordmark'
+export type { WordmarkProps, WordmarkSize, WordmarkProduct } from './brand/Wordmark'
 export { OwlMark, OwlDot, OwlFigure, OWL_STATES } from './brand/OwlMark'
 export type { OwlMarkProps, OwlDotProps, OwlFigureProps, OwlState, OwlSize } from './brand/OwlMark'
 export { ProductIcon, ProductBadge, ProductMark } from './brand/ProductIcon'

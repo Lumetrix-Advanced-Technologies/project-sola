@@ -1,4 +1,4 @@
-import { ProblemError } from '@sola/sdk'
+import { ProblemError } from '@owletly/sdk'
 
 /** Plain sentences for the owlEDU problem codes (kb/architecture/modules/edu.md). */
 const EDU_PROBLEM: Record<string, string> = {

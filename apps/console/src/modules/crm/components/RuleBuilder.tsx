@@ -1,8 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
-import { crm, crmKeys, type Channel, type ContactKind, type Lifecycle, type SegmentRules } from '@sola/sdk/modules/crm'
-import { useSolaQuery } from '@sola/sdk/react'
-import { IconButton, Input, Menu, Select, Switch, cn, formatMoney, type MenuEntry } from '@sola/ui'
+import { crm, crmKeys, type Channel, type ContactKind, type Lifecycle, type SegmentRules } from '@owletly/sdk/modules/crm'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { IconButton, Input, Menu, Select, Switch, cn, formatMoney, type MenuEntry } from '@owletly/ui'
 import { BD_DISTRICTS, dhakaToday, minorToTaka, normTag, takaToMinor } from '../shared/format'
 import { CHANNELS, LIFECYCLE, channelLabel } from '../shared/labels'
 import { TagChip } from '../shared/ui'
@@ -111,7 +111,7 @@ function Toggles<T extends string>({ options, value, onChange, label }: { option
 }
 
 function TagPicker({ value, onChange, label }: { value: string[] | undefined; onChange: (v: string[]) => void; label: string }) {
-  const tags = useSolaQuery(crmKeys.tags(), (c, { signal }) => crm.tags(c, { limit: 100 }, { signal }), { staleTime: 5 * 60_000 })
+  const tags = useOwletlyQuery(crmKeys.tags(), (c, { signal }) => crm.tags(c, { limit: 100 }, { signal }), { staleTime: 5 * 60_000 })
   const [text, setText] = useState('')
   const v = value ?? []
   const add = (t: string) => {

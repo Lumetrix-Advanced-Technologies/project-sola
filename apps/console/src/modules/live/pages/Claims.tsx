@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Undo2 } from 'lucide-react'
-import { live, type LiveClaim, type LiveClaimStatus } from '@sola/sdk/modules/live'
-import { useSolaClient } from '@sola/sdk/react'
-import { ConfirmDialog, CopyButton, DataTable, DateTime, EmptyState, IconButton, Money, TabList, Tabs, Tooltip, type Column, useToast } from '@sola/ui'
+import { live, type LiveClaim, type LiveClaimStatus } from '@owletly/sdk/modules/live'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { ConfirmDialog, CopyButton, DataTable, DateTime, EmptyState, IconButton, Money, TabList, Tabs, Tooltip, type Column, useToast } from '@owletly/ui'
 import { LivePage } from '../components/LivePage'
 import { Bn, HoldRing, StateBadge } from '../components/bits'
 import { CLAIM_STATUS, reasonLabel } from '../lib/labels'
@@ -28,7 +28,7 @@ function Timer({ claim, now }: { claim: LiveClaim; now: number }) {
 
 /** Every hold across sessions: who holds what, until when, and what became of it. */
 export function Component() {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const { toast } = useToast()
   const invalidate = useInvalidateLive()
   const perms = usePermissions()

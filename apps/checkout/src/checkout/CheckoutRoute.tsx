@@ -1,6 +1,6 @@
 import { Suspense, useState, type ReactNode } from 'react'
-import { useSolaQuery } from '@sola/sdk/react'
-import { checkout, checkoutKeys, type SubmitResult } from '@sola/sdk/modules/checkout'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { checkout, checkoutKeys, type SubmitResult } from '@owletly/sdk/modules/checkout'
 import { Shell, type Merchant } from '../components/Shell'
 import { DeadLink, LoadError, PageSkeleton, isDeadLink } from '../components/States'
 import { useDocTitle } from '../lib/hooks'
@@ -20,7 +20,7 @@ import { merchantOf } from './merchantOf'
 export function CheckoutRoute({ token, lang, onLang }: { token: string; lang: Lang; onLang: (l: Lang) => void }) {
   const [placed, setPlaced] = useState<SubmitResult | null>(null)
   const [dead, setDead] = useState<string | null>(null)
-  const q = useSolaQuery(checkoutKeys.page(token), (c, { signal }) => checkout.getLink(c, token, { signal }), {
+  const q = useOwletlyQuery(checkoutKeys.page(token), (c, { signal }) => checkout.getLink(c, token, { signal }), {
     staleTime: Infinity,
     retry: (n, e) => !(e.status >= 400 && e.status < 500) && n < 2,
   })

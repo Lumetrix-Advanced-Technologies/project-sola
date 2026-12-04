@@ -1,4 +1,4 @@
-// Package stock is the "sola stock" module: catalog (with seasonal / event pricing), warehouses and
+// Package stock is the "owletly stock" module: catalog (with seasonal / event pricing), warehouses and
 // locations, Odoo-style double-entry stock moves, race-safe reservations, lots/serials, reorder rules and
 // purchase orders. It provides contracts.Catalog and contracts.Inventory.
 //
@@ -20,12 +20,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql
@@ -120,14 +120,14 @@ func (m *Module) Manifest() module.Manifest {
 		Flags: []module.FlagSpec{
 			{Key: FlagLotsSerials, Description: "Lot / serial number tracking (lot codes required on incoming stock of tracked products)", Default: false},
 			{Key: FlagPurchaseOrders, Description: "Purchase orders and automatic draft POs from reorder rules", Default: true},
-			{Key: FlagVectorSearch, Description: "Hybrid search: add embedding similarity (sola-brain) to trigram search", Default: true},
+			{Key: FlagVectorSearch, Description: "Hybrid search: add embedding similarity (owletly-brain) to trigram search", Default: true},
 		},
 		Actions: []module.ActionSpec{
 			{Key: ActionExpireReservations, Title: "Expire overdue reservations", Scope: module.ScopeTenant,
 				Description: "Releases every active reservation whose TTL elapsed (publishes stock.reservation.expired).",
 				InputSchema: objSchema(map[string]any{"limit": integer(1, 10000, "maximum reservations to expire")})},
 			{Key: ActionReindexEmbeddings, Title: "Re-index search embeddings", Scope: module.ScopeTenant,
-				Description: "Recomputes product embeddings through sola-brain (only changed products unless force).",
+				Description: "Recomputes product embeddings through owletly-brain (only changed products unless force).",
 				InputSchema: objSchema(map[string]any{"force": map[string]any{"type": "boolean"}})},
 			{Key: ActionRunReorderRules, Title: "Run reorder rules now", Scope: module.ScopeTenant,
 				Description: "Evaluates reorder rules and the low-stock threshold; creates draft POs and stock.reorder.triggered.",

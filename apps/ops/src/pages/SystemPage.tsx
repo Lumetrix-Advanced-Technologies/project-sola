@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Construction, Search } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type IntegrationsView, type MaintenanceInput, type MaintenanceView } from '@sola/sdk/modules/ops'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, DateTime, Field, Input, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, Switch, Textarea, useToast, type Column, type HealthStatus } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type IntegrationsView, type MaintenanceInput, type MaintenanceView } from '@owletly/sdk/modules/ops'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, DateTime, Field, Input, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, Switch, Textarea, useToast, type Column, type HealthStatus } from '@owletly/ui'
 import { AuditTrail } from '../components/AuditTrail'
 import { ModuleName } from '../components/ModuleName'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../components/QueryState'
@@ -16,7 +16,7 @@ import { COMPONENT_LABEL, ComponentPill } from '../lib/status'
 
 /** Versions, uptime, dependencies, maintenance mode, ports, metrics and integration modes. */
 export function SystemPage() {
-  const q = useSolaQuery(opsKeys.system(), (c, { signal }) => ops.system(c, { signal }), { refetchInterval: 15_000 })
+  const q = useOwletlyQuery(opsKeys.system(), (c, { signal }) => ops.system(c, { signal }), { refetchInterval: 15_000 })
   const { hash } = useLocation()
   useEffect(() => {
     if (!hash || !q.data) return
@@ -39,7 +39,7 @@ export function SystemPage() {
         <div className="flex flex-col gap-8">
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <CardHeader title="owletly API" description="This replica of sola-core." />
+              <CardHeader title="owletly API" description="This replica of owletly-core." />
               <CardBody>
                 <KeyValue
                   items={[
@@ -51,7 +51,7 @@ export function SystemPage() {
                     { label: 'Uptime', value: seconds(s.uptime_seconds) },
                     { label: 'Event relay', value: s.relay_mode ?? null },
                     { label: 'Integrations', value: s.integrations_mode ? <Badge tone={s.integrations_mode === 'live' ? 'ok' : 'info'}>{s.integrations_mode}</Badge> : null },
-                    { label: 'Knowledge base', value: s.kb_available ? 'Mounted' : <Badge tone="degraded">Not mounted (SOLA_KB_DIR)</Badge> },
+                    { label: 'Knowledge base', value: s.kb_available ? 'Mounted' : <Badge tone="degraded">Not mounted (OWLETLY_KB_DIR)</Badge> },
                     { label: 'Modules', value: s.modules ? `${count(s.modules.length)} registered` : null },
                   ]}
                 />
@@ -140,7 +140,7 @@ function Maintenance({ initial }: { initial: MaintenanceView | undefined }) {
   const { toast } = useToast()
   const can = useCan()
   const manage = can('ops.maintenance.manage')
-  const q = useSolaQuery(opsKeys.maintenance(), (c, { signal }) => ops.getMaintenance(c, { signal }), { initialData: initial, refetchInterval: 15_000 })
+  const q = useOwletlyQuery(opsKeys.maintenance(), (c, { signal }) => ops.getMaintenance(c, { signal }), { initialData: initial, refetchInterval: 15_000 })
   const m = q.data
   const [form, setForm] = useState(() => ({ enabled: m?.enabled ?? false, message: m?.message ?? '', until: untilToLocal(m?.until ?? ''), retry: String(m?.retry_after_seconds ?? 300) }))
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -150,7 +150,7 @@ function Maintenance({ initial }: { initial: MaintenanceView | undefined }) {
     setSynced(m)
     setForm({ enabled: m.enabled, message: m.message, until: untilToLocal(m.until), retry: String(m.retry_after_seconds) })
   }
-  const save = useSolaMutation((c, input: MaintenanceInput) => ops.setMaintenance(c, input), {
+  const save = useOwletlyMutation((c, input: MaintenanceInput) => ops.setMaintenance(c, input), {
     onSuccess: (next) => {
       qc.setQueryData(opsKeys.maintenance(), next)
       void qc.invalidateQueries({ queryKey: opsKeys.system() })
@@ -260,7 +260,7 @@ function Maintenance({ initial }: { initial: MaintenanceView | undefined }) {
 }
 
 function MetricsSummary() {
-  const q = useSolaQuery(opsKeys.metrics(), (c, { signal }) => ops.metricsSummary(c, undefined, { signal }), { refetchInterval: 30_000 })
+  const q = useOwletlyQuery(opsKeys.metrics(), (c, { signal }) => ops.metricsSummary(c, undefined, { signal }), { refetchInterval: 30_000 })
   const [needle, setNeedle] = useState('')
   const rows = useMemo(() => {
     const n = needle.trim().toLowerCase()
@@ -283,7 +283,7 @@ function MetricsSummary() {
         Metrics
       </SectionTitle>
       {q.isError ? <ProblemNotice error={q.error} onRetry={() => void q.refetch()} compact className="mb-3" /> : null}
-      <div className="max-h-[420px] overflow-auto rounded-lg border border-line bg-surface sola-scroll">
+      <div className="max-h-[420px] overflow-auto rounded-lg border border-line bg-surface owletly-scroll">
         <DataTable columns={columns} rows={rows} getRowId={(r) => r.name} loading={q.isPending} density="compact" stickyHeader empty={needle ? `No metric contains “${needle}”.` : 'No samples yet.'} caption="Metric totals" />
       </div>
     </section>
@@ -293,7 +293,7 @@ function MetricsSummary() {
 type IntegrationRow = NonNullable<IntegrationsView['tenants']>[number]
 
 function IntegrationModes() {
-  const q = useSolaQuery(opsKeys.integrations(), (c, { signal }) => ops.integrations(c, { limit: 50 }, { signal }), { staleTime: 30_000 })
+  const q = useOwletlyQuery(opsKeys.integrations(), (c, { signal }) => ops.integrations(c, { limit: 50 }, { signal }), { staleTime: 30_000 })
   const v = q.data
   const keys = useMemo(() => [...new Set((v?.tenants ?? []).flatMap((t) => Object.keys(t.providers)))].sort(), [v])
   const payKeys = useMemo(() => [...new Set((v?.tenants ?? []).flatMap((t) => Object.keys(t.payments ?? {})))].sort(), [v])
@@ -342,10 +342,10 @@ function IntegrationModes() {
       {v ? (
         <div className="mb-3 flex flex-wrap gap-2">
           <Badge tone={v.simulated ? 'info' : 'ok'}>{v.simulated ? 'Platform in simulator mode' : 'Platform in live mode'}</Badge>
-          <Badge tone={v.brain_configured ? 'ok' : 'degraded'}>{v.brain_configured ? 'AI service (sola-brain) configured' : 'AI service (sola-brain) not configured'}</Badge>
+          <Badge tone={v.brain_configured ? 'ok' : 'degraded'}>{v.brain_configured ? 'AI service (owletly-brain) configured' : 'AI service (owletly-brain) not configured'}</Badge>
         </div>
       ) : null}
-      <div className="overflow-x-auto rounded-lg border border-line bg-surface sola-scroll">
+      <div className="overflow-x-auto rounded-lg border border-line bg-surface owletly-scroll">
         <DataTable columns={columns} rows={v?.tenants ?? []} getRowId={(t) => t.tenant_id} loading={q.isPending} density="compact" empty="No tenants." caption="Integration modes per tenant" />
       </div>
     </section>

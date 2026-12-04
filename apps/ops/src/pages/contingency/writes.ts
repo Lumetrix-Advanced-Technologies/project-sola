@@ -1,13 +1,13 @@
 import type { QueryClient } from '@tanstack/react-query'
-import type { SolaClient } from '@sola/sdk'
-import { ops } from '@sola/sdk/modules/ops'
+import type { OwletlyClient } from '@owletly/sdk'
+import { ops } from '@owletly/sdk/modules/ops'
 import type { PlannedWrite } from '../../lib/contingency'
 
 /**
  * Send one planned flag write through the generic, audited flag endpoints: PUT /ops/v1/flags for on / off, DELETE
  * /ops/v1/flags/{key} to remove the override at that scope. The reason goes into the audit record of every write.
  */
-export function sendWrite(c: SolaClient, w: Pick<PlannedWrite, 'key' | 'value'>, tenantId: string | null, reason: string) {
+export function sendWrite(c: OwletlyClient, w: Pick<PlannedWrite, 'key' | 'value'>, tenantId: string | null, reason: string) {
   return w.value === null ? ops.clearFlag(c, w.key, tenantId, reason) : ops.putFlag(c, { key: w.key, value: w.value, tenant_id: tenantId, reason })
 }
 

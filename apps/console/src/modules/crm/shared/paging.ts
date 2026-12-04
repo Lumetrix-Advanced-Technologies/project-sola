@@ -1,6 +1,6 @@
 import { useInfiniteQuery, type QueryKey } from '@tanstack/react-query'
-import type { Page, ProblemError, SolaClient } from '@sola/sdk'
-import { useSolaClient } from '@sola/sdk/react'
+import type { Page, ProblemError, OwletlyClient } from '@owletly/sdk'
+import { useOwletlyClient } from '@owletly/sdk/react'
 
 export interface CursorList<T> {
   rows: T[] | undefined
@@ -21,10 +21,10 @@ export interface CursorList<T> {
  */
 export function useCursorList<T>(
   key: QueryKey,
-  fetchPage: (client: SolaClient, cursor: string | null, signal: AbortSignal) => Promise<Page<T>>,
+  fetchPage: (client: OwletlyClient, cursor: string | null, signal: AbortSignal) => Promise<Page<T>>,
   options?: { enabled?: boolean; staleTime?: number; refetchInterval?: number },
 ): CursorList<T> {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const q = useInfiniteQuery<Page<T>, ProblemError, { pages: Page<T>[] }, QueryKey, string | null>({
     queryKey: [...key, 'pages'],
     queryFn: ({ pageParam, signal }) => fetchPage(client, pageParam, signal),

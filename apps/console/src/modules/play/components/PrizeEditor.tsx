@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, Lock, Plus, Trash2 } from 'lucide-react'
-import type { PrizeType } from '@sola/sdk/modules/play'
-import { stock } from '@sola/sdk/modules/stock'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Button, Field, IconButton, Input, Select, Switch, Tooltip, cn, formatMoney, parseMoneyInput } from '@sola/ui'
+import type { PrizeType } from '@owletly/sdk/modules/play'
+import { stock } from '@owletly/sdk/modules/stock'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Field, IconButton, Input, Select, Switch, Tooltip, cn, formatMoney, parseMoneyInput } from '@owletly/ui'
 import { ProductSearch } from '../../live/components/ProductSearch'
 import { blankPrize, type PrizeDraft } from '../lib/draft'
 import { PRIZE_TYPE } from '../lib/labels'
@@ -12,7 +12,7 @@ import { pct } from '../lib/format'
 const TYPES: PrizeType[] = ['percent_off', 'amount_off', 'free_delivery', 'gift_product', 'nothing']
 
 function GiftName({ id }: { id: string }) {
-  const q = useSolaQuery(['play', 'gift', id], (c, { signal }) => stock.getProduct(c, id, { signal }), { enabled: Boolean(id), staleTime: 5 * 60_000 })
+  const q = useOwletlyQuery(['play', 'gift', id], (c, { signal }) => stock.getProduct(c, id, { signal }), { enabled: Boolean(id), staleTime: 5 * 60_000 })
   if (!id) return null
   return <span className="truncate text-sm text-fg">{q.data?.name ?? (q.isError ? 'Product not found in Stock' : 'Loading product…')}</span>
 }

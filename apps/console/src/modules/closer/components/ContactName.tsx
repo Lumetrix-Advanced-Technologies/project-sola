@@ -1,6 +1,6 @@
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Skeleton, cn } from '@sola/ui'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Skeleton, cn } from '@owletly/ui'
 import { formatBdPhone, langOf } from '../lib/text'
 
 /**
@@ -19,7 +19,7 @@ export function ContactName({
   markTest?: boolean
   className?: string
 }) {
-  const q = useSolaQuery(crmKeys.contact(id ?? ''), (c, { signal }) => crm.getContact(c, id!, { signal }), {
+  const q = useOwletlyQuery(crmKeys.contact(id ?? ''), (c, { signal }) => crm.getContact(c, id!, { signal }), {
     enabled: Boolean(id),
     staleTime: 5 * 60_000,
   })

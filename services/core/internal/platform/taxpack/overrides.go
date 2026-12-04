@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // SettingKey is the books global setting that holds operator overrides (ops console → books → global settings).

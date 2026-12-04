@@ -12,16 +12,16 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Advance fees through the payments integration (ADR-0021 staged plan step 4, 2026-12-02).
@@ -41,7 +41,7 @@ import (
 //	refunds                         → contracts.Payments.Refund (its outcome also arrives as payments.payment.refunded)
 //
 // Money is never accepted on a redirect: shield moves on the attempt state payments verified (webhook or pull,
-// D-057). Sola never holds the money: the shopper pays the merchant's own provider account (ADR-0021 Flow B;
+// D-057). Owletly never holds the money: the shopper pays the merchant's own provider account (ADR-0021 Flow B;
 // kb/legal/bangladesh-payments-and-bkash.md §5 A1). Accounting is exactly-once: books posts the advance from
 // payments.payment.captured / refunded (it ignores shield.advance_fee.paid / refunded for rail payments), sales
 // records it from the same events.
@@ -850,7 +850,7 @@ func (s *service) refundViaPayments(ctx context.Context, tenantID uuid.UUID, cfg
 		}
 		release()
 		if apperr.HasCode(err, "payment_operation_not_supported") {
-			return AdvancePayment{}, apperr.Unprocessable("refund_outside_sola", fmt.Sprintf("%s cannot refund through Owletly: refund the shopper "+
+			return AdvancePayment{}, apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("%s cannot refund through Owletly: refund the shopper "+
 				"from the %s merchant panel and record it (kb/runbooks/payments.md, advance fee refunds)", adv.Provider, adv.Provider)).Wrap(err)
 		}
 		return AdvancePayment{}, err

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { CircleX, RotateCw, WifiOff } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { Button, cn } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { Button, cn } from '@owletly/ui'
 
 /** Problem codes of the payments and billing APIs, in words the merchant can act on. */
 export const PROBLEM_TEXT: Record<string, string> = {
@@ -20,7 +20,7 @@ export const PROBLEM_TEXT: Record<string, string> = {
   setting_operator_only: 'Only the owletly operations team can change this setting.',
   setting_global_only: 'Only the owletly operations team can change this setting.',
   refund_not_manual_pending: 'This refund is not waiting for a manual confirmation any more. Reload the payment.',
-  refund_outside_sola: 'Nagad has no refund API: refund it in the Nagad merchant panel, then confirm it here with its reference.',
+  refund_outside_owletly: 'Nagad has no refund API: refund it in the Nagad merchant panel, then confirm it here with its reference.',
   refund_window_closed: 'bKash refunds only within 60 days of the payment. Refund this one outside owletly.',
   refund_failed: 'The provider refused the refund (for example, the bKash collection balance is too low). Try again later.',
   // billing

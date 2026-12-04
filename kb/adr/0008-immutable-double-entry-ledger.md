@@ -11,7 +11,7 @@ tags: [books, ledger, data-integrity]
 
 ## Context and Problem Statement
 
-sola books is the financial system of record (PRD Module A: multi-company, multi-currency double-entry
+owletly books is the financial system of record (PRD Module A: multi-company, multi-currency double-entry
 ledger, VAT, reconciliation). Other modules post to it through `contracts.Ledger.Post` and
 `contracts.Invoicing` (contract §7): invoices at dispatch, COGS, COD collections via couriers, courier
 settlements net of fees, refusals (stock return + reversal + return-fee expense), advance fees, ad

@@ -10,8 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
 // The sweep (job billing.sweep, every SweepInterval; ops action billing.run_dunning) finds subscriptions that
@@ -19,7 +19,7 @@ import (
 //
 //  1. trial: a reminder trial_reminder_days before it ends; at its end → the free plan (or, with
 //     trial_end_action require_payment, an invoice for the trial plan);
-//  2. renewal (sola_managed): at the period end a scheduled cancellation takes effect (→ free plan, cancelled),
+//  2. renewal (owletly_managed): at the period end a scheduled cancellation takes effect (→ free plan, cancelled),
 //     else the next period starts with a renewal invoice for the (pending) plan and a pay link;
 //  3. dunning: an unpaid renewal invoice → past_due on its due date, reminders on dunning_schedule_days, grace
 //     after the last reminder, suspension when grace ends (flag billing.suspend_on_nonpayment; through the
@@ -81,7 +81,7 @@ func (s *service) candidates(ctx context.Context, cfg Settings, now time.Time) (
 		rows, err := tx.Query(ctx, `SELECT s.tenant_id FROM billing.subscriptions s
 			WHERE s.status IN ('past_due', 'grace')
 			   OR (s.status = 'trialing' AND s.trial_end IS NOT NULL AND s.trial_end <= $2)
-			   OR (s.status = 'active' AND (s.collection = 'sola_managed' OR s.provider_subscription_id IS NULL)
+			   OR (s.status = 'active' AND (s.collection = 'owletly_managed' OR s.provider_subscription_id IS NULL)
 			       AND s.current_period_end <= $1)
 			   OR EXISTS (SELECT 1 FROM billing.invoices i WHERE i.tenant_id = s.tenant_id AND i.status = 'open'
 			              AND ((i.kind = 'renewal' AND i.due_at <= $1) OR (i.kind = 'subscribe' AND i.issued_at <= $3)))
@@ -300,7 +300,7 @@ func (t *txn) renewInto(prev Subscription, plan Plan, price PlanPrice, start tim
 		map[string]any{"number": inv.Number, "amount_minor": inv.AmountMinor, "currency": inv.Currency, "reason": reason})
 }
 
-// --- 2. renewal (sola_managed) ---------------------------------------------------------------------------------------------
+// --- 2. renewal (owletly_managed) ---------------------------------------------------------------------------------------------
 
 func (s *service) sweepRenewal(ctx context.Context, cfg Settings, tenantID uuid.UUID, now time.Time) (bool, error) {
 	sub, err := s.read(ctx, tenantID)
@@ -310,7 +310,7 @@ func (s *service) sweepRenewal(ctx context.Context, cfg Settings, tenantID uuid.
 		}
 		return false, err
 	}
-	if !sub.solaCollected() || sub.Status != StatusActive || now.Before(sub.CurrentPeriodEnd) {
+	if !sub.owletlyCollected() || sub.Status != StatusActive || now.Before(sub.CurrentPeriodEnd) {
 		return false, nil
 	}
 	did := false
@@ -319,7 +319,7 @@ func (s *service) sweepRenewal(ctx context.Context, cfg Settings, tenantID uuid.
 		if err != nil {
 			return err
 		}
-		if !prev.solaCollected() || prev.Status != StatusActive || now.Before(prev.CurrentPeriodEnd) {
+		if !prev.owletlyCollected() || prev.Status != StatusActive || now.Before(prev.CurrentPeriodEnd) {
 			return nil
 		}
 		did = true
@@ -360,7 +360,7 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 	if sub.Status == StatusCancelled || sub.Status == StatusSuspended || sub.Status == StatusTrialing {
 		return false, nil
 	}
-	if !sub.solaCollected() && sub.PastDueSince == nil {
+	if !sub.owletlyCollected() && sub.PastDueSince == nil {
 		return false, nil
 	}
 	suspend := s.d.Flags.Enabled(ctx, tenantID, FlagSuspendOnNonpayment)
@@ -377,7 +377,7 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 		var due time.Time
 		var sent map[int]bool
 		ref := "provider:" + strconv.FormatInt(unixOr(prev.PastDueSince), 10)
-		if !prev.solaCollected() {
+		if !prev.owletlyCollected() {
 			if prev.PastDueSince == nil {
 				return nil
 			}
@@ -395,7 +395,7 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 				}
 			}
 			if act != nil {
-				// the provider cannot finish an off-session retry without the cardholder, so Sola reminds the owner on
+				// the provider cannot finish an off-session retry without the cardholder, so Owletly reminds the owner on
 				// the dunning schedule (day 0 is the action notice itself)
 				if sent, err = s.st.sentReminders(t.ctx, t.tx, tenantID, act.ID); err != nil {
 					return err
@@ -427,7 +427,7 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 				return err
 			}
 		}
-		st := evaluateDunning(prev, due, cfg, now, sent, !prev.solaCollected() && act == nil)
+		st := evaluateDunning(prev, due, cfg, now, sent, !prev.owletlyCollected() && act == nil)
 		if st.empty() {
 			return nil
 		}
@@ -438,7 +438,7 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 			id := inv.ID
 			invID, pay, number, amount = &id, s.payURL(cfg, *inv), "invoice "+inv.Number, " ("+inv.Amount().Format()+")"
 		}
-		// how to pay: Sola's pay link (Sola-collected rails), the provider's confirmation page (a renewal waiting for
+		// how to pay: Owletly's pay link (Owletly-collected rails), the provider's confirmation page (a renewal waiting for
 		// 3-D Secure), or the card portal (a provider-collected renewal that failed)
 		hint, reactivate := "Pay with bKash: "+pay, "Paying it reactivates the workspace at once: "+pay
 		switch {

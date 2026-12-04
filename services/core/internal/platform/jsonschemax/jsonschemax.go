@@ -1,4 +1,4 @@
-// Package jsonschemax wraps santhosh-tekuri/jsonschema/v6 for Sola's needs:
+// Package jsonschemax wraps santhosh-tekuri/jsonschema/v6 for Owletly's needs:
 // compiling manifest schemas (settings, action inputs) from Go maps and
 // turning validation failures into apperr field errors.
 package jsonschemax
@@ -13,7 +13,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Schema is a compiled JSON Schema.
@@ -37,7 +37,7 @@ func Compile(name string, schema map[string]any) (*Schema, error) {
 	}
 	c := jsonschema.NewCompiler()
 	c.DefaultDraft(jsonschema.Draft2020)
-	url := fmt.Sprintf("mem://sola/%s/%d.json", strings.ReplaceAll(name, " ", "_"), seq.Add(1))
+	url := fmt.Sprintf("mem://owletly/%s/%d.json", strings.ReplaceAll(name, " ", "_"), seq.Add(1))
 	if err := c.AddResource(url, doc); err != nil {
 		return nil, fmt.Errorf("schema %s: %w", name, err)
 	}

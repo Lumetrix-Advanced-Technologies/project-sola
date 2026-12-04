@@ -1,4 +1,4 @@
-import { MODULE_PRODUCT, PRODUCT_ORDER, type ProductId } from '@sola/ui'
+import { MODULE_PRODUCT, PRODUCT_ORDER, type ProductId } from '@owletly/ui'
 import type { ConsoleModule, ConsoleNavItem } from '../modules/types'
 
 export interface NavEntry extends ConsoleNavItem {

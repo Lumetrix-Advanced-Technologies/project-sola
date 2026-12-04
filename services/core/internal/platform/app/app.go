@@ -14,24 +14,24 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/nats-io/nats.go"
 
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/platform/cache"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/sysinfo"
-	"github.com/patihash/sola/core/internal/platform/telemetry"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/sysinfo"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
 )
 
-// Process roles (cmd/sola-core --role).
+// Process roles (cmd/owletly-core --role).
 const (
 	RoleAll    = "all"    // api + worker
 	RoleAPI    = "api"    // HTTP only
 	RoleWorker = "worker" // outbox relay + job workers + event consumers + module Starters
-	RoleCLI    = "cli"    // cmd/sola (no background loops)
+	RoleCLI    = "cli"    // cmd/owletly (no background loops)
 )
 
 // ValidRole reports whether r is all|api|worker.
@@ -45,7 +45,7 @@ type Options struct {
 	Clock   clock.Clock  // default clock.Real
 }
 
-// App is a wired sola-core process.
+// App is a wired owletly-core process.
 type App struct {
 	Config   config.Config
 	Role     string
@@ -64,7 +64,7 @@ type App struct {
 	inited  bool
 }
 
-// New connects to Postgres (runtime pool, SET ROLE sola_app), NATS and Redis
+// New connects to Postgres (runtime pool, SET ROLE owletly_app), NATS and Redis
 // (when configured; otherwise in-process bus and memory cache), and builds
 // module.Deps. Call Init next.
 func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
@@ -93,14 +93,14 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	if opts.Role == RoleCLI {
 		maxConns = 4
 	}
-	a.DB, err = db.Open(ctx, cfg.DatabaseURL, db.Options{MaxConns: maxConns, AppName: "sola-core:" + opts.Role, Log: a.Log})
+	a.DB, err = db.Open(ctx, cfg.DatabaseURL, db.Options{MaxConns: maxConns, AppName: "owletly-core:" + opts.Role, Log: a.Log})
 	if err != nil {
 		return nil, err
 	}
 	a.closers = append(a.closers, a.DB.Close)
 
 	if cfg.NATSURL != "" && opts.Role != RoleCLI {
-		nc, err := nats.Connect(cfg.NATSURL, nats.Name("sola-core:"+opts.Role), nats.MaxReconnects(-1),
+		nc, err := nats.Connect(cfg.NATSURL, nats.Name("owletly-core:"+opts.Role), nats.MaxReconnects(-1),
 			nats.ReconnectWait(2*time.Second), nats.Timeout(5*time.Second))
 		if err != nil {
 			return nil, fmt.Errorf("nats: %w", err)
@@ -202,7 +202,7 @@ func (a *App) Handler() http.Handler { return a.handler }
 // Root registers /healthz (liveness), /readyz (dependencies) and /metrics.
 func (a *App) Root(r chi.Router) {
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		_ = httpx.OK(w, map[string]any{"status": "ok", "service": "sola-core", "version": a.Config.Version, "role": a.Role})
+		_ = httpx.OK(w, map[string]any{"status": "ok", "service": "owletly-core", "version": a.Config.Version, "role": a.Role})
 	})
 	r.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {
 		rep := a.System.Check(r.Context())
@@ -298,7 +298,7 @@ func (a *App) Close() {
 	a.closers = nil
 }
 
-// NewLogger builds the process logger from SOLA_LOG_LEVEL / SOLA_LOG_FORMAT.
+// NewLogger builds the process logger from OWLETLY_LOG_LEVEL / OWLETLY_LOG_FORMAT.
 func NewLogger(cfg config.Config) *slog.Logger {
 	var lvl slog.Level
 	switch strings.ToLower(cfg.LogLevel) {
@@ -318,7 +318,7 @@ func NewLogger(cfg config.Config) *slog.Logger {
 	} else {
 		h = slog.NewJSONHandler(os.Stderr, ho)
 	}
-	return slog.New(h).With("service", "sola-core")
+	return slog.New(h).With("service", "owletly-core")
 }
 
 // maintenance job kind: prunes expired idempotency keys, old published

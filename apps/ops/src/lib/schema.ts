@@ -1,8 +1,8 @@
-import type { JSONSchema } from '@sola/ui'
+import type { JSONSchema } from '@owletly/ui'
 
 /**
- * sola-core treats a settings property as secret when it has `writeOnly: true`, `format: "password"`,
- * `x-secret` or `x-sensitive` (kb/architecture/modules/ops.md §3). @sola/ui SchemaForm masks only
+ * owletly-core treats a settings property as secret when it has `writeOnly: true`, `format: "password"`,
+ * `x-secret` or `x-sensitive` (kb/architecture/modules/ops.md §3). @owletly/ui SchemaForm masks only
  * `x-secret` / `x-widget: password` and *hides* `writeOnly` fields that lack `x-secret`, so module
  * credentials would disappear from the form. Normalise every secret to `x-secret: true` (masked input,
  * masked diff) before rendering. Returns a new schema; the input is not mutated.

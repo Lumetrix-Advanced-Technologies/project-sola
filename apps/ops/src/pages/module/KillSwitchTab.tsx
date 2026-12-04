@@ -1,8 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { OctagonX } from 'lucide-react'
-import { ops, opsKeys } from '@sola/sdk/modules/ops'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
-import { Button, Card, CardHeader, DateTime, useToast } from '@sola/ui'
+import { ops, opsKeys } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Card, CardHeader, DateTime, useToast } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
 import { useCan } from '../../lib/access'
@@ -12,16 +12,16 @@ import type { ModuleTabProps } from './ModuleDetailPage'
 
 export function KillSwitchTab({ module: m, tenantId, setTenantId }: ModuleTabProps) {
   const id = m.manifest.id
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const can = useCan()
   const { toast } = useToast()
   const { byId } = useTenantLookup()
   const scopeLabel = useScopeLabel(tenantId)
-  const q = useSolaQuery(opsKeys.killSwitches(id), (c, { signal }) => ops.moduleKillSwitches(c, id, { signal }), { initialData: { data: m.kill_switches }, refetchInterval: 15_000 })
+  const q = useOwletlyQuery(opsKeys.killSwitches(id), (c, { signal }) => ops.moduleKillSwitches(c, id, { signal }), { initialData: { data: m.kill_switches }, refetchInterval: 15_000 })
   const switches = q.data?.data ?? []
   // Kill-switch policy lives in the ops settings (platform-wide). Without it the panel makes no promise.
-  const policyQ = useSolaQuery(opsKeys.settings('ops', null), (c, { signal }) => ops.getSettings(c, 'ops', null, { signal }), {
+  const policyQ = useOwletlyQuery(opsKeys.settings('ops', null), (c, { signal }) => ops.getSettings(c, 'ops', null, { signal }), {
     staleTime: 60_000,
     enabled: !m.protected,
   })

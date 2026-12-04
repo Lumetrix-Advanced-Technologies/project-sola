@@ -1,4 +1,4 @@
--- sola ops 0002: control-plane metadata the platform tables do not carry.
+-- owletly ops 0002: control-plane metadata the platform tables do not carry.
 --
 -- ops.incident_meta annotates platform.incidents rows (one row per incident ops
 -- touched): whether the incident is a DRAFT auto-opened by a kill switch

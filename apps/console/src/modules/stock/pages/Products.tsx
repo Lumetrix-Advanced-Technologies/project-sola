@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Archive, LayoutGrid, List, PackagePlus, Search, TriangleAlert } from 'lucide-react'
-import { useSolaClient } from '@sola/sdk/react'
-import type { ProblemError } from '@sola/sdk'
-import { stock, stockKeys, type Product, type ProductListParams, type ProductType } from '@sola/sdk/modules/stock'
-import { Badge, Button, Card, DataTable, EmptyState, Input, Select, Skeleton, Tooltip, buttonClass, cn, safeStorage, type Column } from '@sola/ui'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import type { ProblemError } from '@owletly/sdk'
+import { stock, stockKeys, type Product, type ProductListParams, type ProductType } from '@owletly/sdk/modules/stock'
+import { Badge, Button, Card, DataTable, EmptyState, Input, Select, Skeleton, Tooltip, buttonClass, cn, safeStorage, type Column } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Bn, CodeChips, Gate, ProductThumb, Segmented } from '../components/bits'
 import { SeasonGlyph } from '../components/SeasonRing'
@@ -19,7 +19,7 @@ import { dhakaMonth } from '../lib/dates'
 import { formatQty } from '../lib/qty'
 import { PRODUCT_TYPE } from '../lib/labels'
 
-const VIEW_KEY = 'sola.console.stock.productsView'
+const VIEW_KEY = 'owletly.console.stock.productsView'
 const PAGE = 24
 
 type SeasonFilter = 'all' | 'seasonal' | 'regular'
@@ -95,7 +95,7 @@ function ProductCard({ p, t, stockLoading, nowMonth }: { p: Product; t: StockTot
 }
 
 export function Component() {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const navigate = useNavigate()
   const perms = usePermissions()
   const [params, setParams] = useSearchParams()

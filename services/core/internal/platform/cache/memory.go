@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // Memory is an in-process Cache (dev without Redis, tests). Expired entries

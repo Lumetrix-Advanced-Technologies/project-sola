@@ -1,4 +1,4 @@
--- sola billing 0003: tax on Sola's own subscription invoices per market (country-locked, founders' request of
+-- owletly billing 0003: tax on Owletly's own subscription invoices per market (country-locked, founders' request of
 -- 2026-12-02; research kb/legal/tax-per-market.md) and revenue reporting by holder account.
 --
 --   invoices (new columns)  the tax snapshot each invoice was issued with: net + tax = total; legacy rows keep

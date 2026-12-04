@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import type { LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 
 export interface AreaNavItem {
@@ -94,7 +94,7 @@ export interface AreaFrameProps {
  */
 export function AreaFrame({ product, nav, navLabel, navSearch, title, description, actions, crumbs, meta, filters, children }: AreaFrameProps) {
   return (
-    <div style={areaStyle(product)} className={cn('min-h-full [&_.sola-scroll]:relative', AREA_TOKENS[product])}>
+    <div style={areaStyle(product)} className={cn('min-h-full [&_.owletly-scroll]:relative', AREA_TOKENS[product])}>
       <PageContainer width="wide">
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
           <AreaNav items={nav} label={navLabel} search={navSearch} />

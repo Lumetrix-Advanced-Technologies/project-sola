@@ -8,10 +8,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/testkit"
-	"github.com/patihash/sola/core/internal/platform/testkit/testmod"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
 func insertItem(ctx context.Context, tx pgx.Tx, tenant any, name string) error {
@@ -50,7 +50,7 @@ func TestRLSTenantIsolation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Run("runtime role is sola_app without BYPASSRLS", func(t *testing.T) {
+	t.Run("runtime role is owletly_app without BYPASSRLS", func(t *testing.T) {
 		var user string
 		var super, bypass bool
 		err := database.Pool().QueryRow(ctx, `SELECT current_user, r.rolsuper, r.rolbypassrls FROM pg_roles r WHERE r.rolname = current_user`).
@@ -59,7 +59,7 @@ func TestRLSTenantIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 		if user != db.AppRole || super || bypass {
-			t.Fatalf("runtime role = %s super=%v bypassrls=%v; want sola_app, false, false", user, super, bypass)
+			t.Fatalf("runtime role = %s super=%v bypassrls=%v; want owletly_app, false, false", user, super, bypass)
 		}
 	})
 
@@ -138,7 +138,7 @@ func TestRLSTenantIsolation(t *testing.T) {
 		}
 	})
 
-	t.Run("audit_log is append-only for sola_app", func(t *testing.T) {
+	t.Run("audit_log is append-only for owletly_app", func(t *testing.T) {
 		err := database.InPlatformTx(ctx, func(tx pgx.Tx) error {
 			_, err := tx.Exec(ctx, `INSERT INTO platform.audit_log (id, actor_type, action, at) VALUES ($1,'system','test.audit.written',now())`, ids.New())
 			return err

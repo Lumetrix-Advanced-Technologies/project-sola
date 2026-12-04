@@ -17,7 +17,7 @@ import (
 
 // Helpers of the payments scenarios (ADR-0021): online prepayment through the payments module (Flow B), platform
 // billing (Flow A), the payment simulators' TEST page API and their signed webhooks. The stack runs with
-// SOLA_INTEGRATIONS_MODE=simulator: every provider is the payment kind's simulator and no money moves.
+// OWLETLY_INTEGRATIONS_MODE=simulator: every provider is the payment kind's simulator and no money moves.
 
 // ---------------------------------------------------------------------------------------------------------
 // Simulator TEST page (what apps/checkout's /pay/sim/:token page calls) and simulator webhooks
@@ -55,7 +55,7 @@ func (e *Env) SimComplete(t *testing.T, token, outcome string) *Res {
 // the courier).
 func (e *Env) simWebhookKey() string {
 	m := hmac.New(sha256.New, []byte(e.Cfg.HookSecret))
-	m.Write([]byte("sola/payment-simulator/webhook/v1"))
+	m.Write([]byte("owletly/payment-simulator/webhook/v1"))
 	return hex.EncodeToString(m.Sum(nil))
 }
 
@@ -94,8 +94,8 @@ func (e *Env) SimHook(t *testing.T, owner, key string, ev SimEvent) *Res {
 		t.Fatal(err)
 	}
 	return e.Public.Do(t, http.MethodPost, "/hooks/"+owner+"/simulator", raw,
-		Header("X-Sola-Signature", signTimestamped(key, time.Now(), raw)), Header("X-Sola-Simulator", ev.Provider),
-		Header("X-Sola-Event-Id", ev.ID))
+		Header("X-Owletly-Signature", signTimestamped(key, time.Now(), raw)), Header("X-Owletly-Simulator", ev.Provider),
+		Header("X-Owletly-Event-Id", ev.ID))
 }
 
 // ---------------------------------------------------------------------------------------------------------

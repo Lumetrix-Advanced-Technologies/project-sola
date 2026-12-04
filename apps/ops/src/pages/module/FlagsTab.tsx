@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
-import { ops, opsKeys, type FlagDetail } from '@sola/sdk/modules/ops'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Card, CardBody, Field, Input, Skeleton } from '@sola/ui'
+import { ops, opsKeys, type FlagDetail } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Card, CardBody, Field, Input, Skeleton } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ProblemNotice } from '../../components/QueryState'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
@@ -13,14 +13,14 @@ import type { ModuleTabProps } from './ModuleDetailPage'
 
 export function FlagsTab({ module: m, tenantId, setTenantId }: ModuleTabProps) {
   const id = m.manifest.id
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const can = useCan()
   const canWrite = can('ops.flag.write')
   const scopeLabel = useScopeLabel(tenantId)
   const [reason, setReason] = useState('')
 
-  const q = useSolaQuery(opsKeys.flags(id, tenantId), (c, { signal }) => ops.moduleFlags(c, id, tenantId, { signal }))
+  const q = useOwletlyQuery(opsKeys.flags(id, tenantId), (c, { signal }) => ops.moduleFlags(c, id, tenantId, { signal }))
   const flags = q.data?.data ?? []
   // Each flag's tenant overrides (GET /flags/{key}); a module declares a handful at most.
   const details = useQueries({

@@ -9,12 +9,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/channel"
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/channel"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 func currentTenant(tx pgx.Tx) uuid.UUID { return db.CurrentTenant(tx) }
@@ -36,7 +36,7 @@ type outbound struct {
 	IdempotencyKey string
 	Intent         string
 	Language       string
-	TextProvider   string // who wrote the text: sola-brain | core-heuristic | closer | human
+	TextProvider   string // who wrote the text: owletly-brain | core-heuristic | closer | human
 	Flags          []string
 	CommentID      string // Private Reply to this comment instead of a thread message
 	Human          bool

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { DHAKA_TZ } from '@sola/ui'
+import { DHAKA_TZ } from '@owletly/ui'
 
 /** The current time in ms, refreshed every `everyMs`, so render never calls Date.now() itself. */
 export function useNow(everyMs = 30_000): number {

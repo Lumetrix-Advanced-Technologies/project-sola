@@ -1,4 +1,4 @@
-// Package taxpack is Sola's country-locked indirect-tax engine (VAT / GST): the registry of tax regimes keyed by
+// Package taxpack is Owletly's country-locked indirect-tax engine (VAT / GST): the registry of tax regimes keyed by
 // ISO country, the operator overrides on top of it, and the pure computation of tax on lines and documents.
 // Owned by Platform (accounting). Research input: kb/legal/tax-per-market.md and kb/legal/tax-regimes.proposed.json.
 //
@@ -41,7 +41,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Version is the built-in data version (bump whenever regime data changes; documents may snapshot it).

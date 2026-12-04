@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, ExternalLink, ImageOff, ShieldAlert } from 'lucide-react'
-import type { AssetKind, AssetMetadata } from '@sola/sdk/modules/try'
-import { Button, Spinner, cn } from '@sola/ui'
+import type { AssetKind, AssetMetadata } from '@owletly/sdk/modules/try'
+import { Button, Spinner, cn } from '@owletly/ui'
 import { KIND } from '../lib/labels'
 
 /**
@@ -187,7 +187,7 @@ function ModelViewOnce({ url, posterUrl, name, autoRotate, arScale, onRetry }: M
 function ImageView({ url, name, panorama }: { url: string; name: string; panorama: boolean }) {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   return (
-    <div className={cn('relative size-full min-h-56', panorama && 'sola-scroll overflow-x-auto')}>
+    <div className={cn('relative size-full min-h-56', panorama && 'owletly-scroll overflow-x-auto')}>
       {state !== 'error' ? (
         <img
           src={url}

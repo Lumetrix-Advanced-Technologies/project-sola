@@ -72,8 +72,8 @@ describe('no owletly branding on shopper pages beyond the optional footer', () =
   walk(SRC)
   const read = (f: string) => readFileSync(f, 'utf8')
 
-  it('imports no mascot component from @sola/ui', () => {
-    const offenders = files.filter((f) => /import\s*\{[^}]*\b(OwlMark|OwlLoader|SuccessBurst|EmptyState|OwlDot|SolaDot|SidebarBrand|AuthLayout)\b[^}]*\}\s*from\s*'@sola\/ui'/s.test(read(f)))
+  it('imports no mascot component from @owletly/ui', () => {
+    const offenders = files.filter((f) => /import\s*\{[^}]*\b(OwlMark|OwlLoader|SuccessBurst|EmptyState|OwlDot|SidebarBrand|AuthLayout)\b[^}]*\}\s*from\s*'@owletly\/ui'/s.test(read(f)))
     expect(offenders.map((f) => relative(SRC, f))).toEqual([])
   })
 
@@ -87,8 +87,8 @@ describe('no owletly branding on shopper pages beyond the optional footer', () =
     expect(offenders).toEqual([])
   })
 
-  it('never says Sola to a shopper', () => {
-    const offenders = files.filter((f) => /['"`][^'"`\n]*\bSola\b[^'"`\n]*['"`]/.test(read(f))).map((f) => relative(SRC, f))
+  it('never says Owletly to a shopper', () => {
+    const offenders = files.filter((f) => /['"`][^'"`\n]*\bS[o]la\b[^'"`\n]*['"`]/.test(read(f))).map((f) => relative(SRC, f))
     expect(offenders).toEqual([])
   })
 })

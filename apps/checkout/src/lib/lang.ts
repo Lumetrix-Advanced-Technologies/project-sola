@@ -1,9 +1,9 @@
-import { formatDateTime, formatMoney, toBengaliDigits } from '@sola/ui'
+import { formatDateTime, formatMoney, toBengaliDigits } from '@owletly/ui'
 import { useCallback, useEffect, useState, useTransition } from 'react'
 
 export type Lang = 'en' | 'bn'
 
-const KEY = 'sola.checkout.lang'
+const KEY = 'owletly.checkout.lang'
 
 /** Remembered choice, else Bengali when the phone is set to Bengali, else English. */
 export function initialLang(): Lang {

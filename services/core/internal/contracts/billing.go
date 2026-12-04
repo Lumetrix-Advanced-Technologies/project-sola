@@ -9,12 +9,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
-// Billing is Flow A of ADR-0021: a merchant (tenant) pays SOLA for its subscription. The rail follows the
+// Billing is Flow A of ADR-0021: a merchant (tenant) pays OWLETLY for its subscription. The rail follows the
 // tenant's country pack: BD tenants pay a BDT invoice by bKash or Nagad (the payer's choice; both merchant accounts
-// held by patiHash, founders 2026-12-02) with Sola-run dunning (collection "sola_managed"); other tenants pay through Stripe Billing on the team's Stripe
+// held by patiHash, founders 2026-12-02) with Owletly-run dunning (collection "owletly_managed"); other tenants pay through Stripe Billing on the team's Stripe
 // account (collection "provider_managed"). One summary hides both. Non-payment ends in the existing
 // tenant_suspended path (ops), never in an ad-hoc check in another module.
 
@@ -26,12 +26,12 @@ const (
 	SubscriptionPastDue   = "past_due"  // a renewal failed; dunning in progress
 	SubscriptionGrace     = "grace"     // the last reminder went out; suspension follows when grace ends
 	SubscriptionSuspended = "suspended" // dunning exhausted; the workspace is suspended
-	SubscriptionCancelled = "cancelled" // ended (by the merchant or by Sola)
+	SubscriptionCancelled = "cancelled" // ended (by the merchant or by Owletly)
 )
 
 // Collection methods.
 const (
-	CollectionSolaManaged     = "sola_managed"     // billing issues invoices + pay links and runs dunning (bKash rail)
+	CollectionOwletlyManaged  = "owletly_managed"  // billing issues invoices + pay links and runs dunning (bKash rail)
 	CollectionProviderManaged = "provider_managed" // the provider renews and retries (Stripe Billing); billing mirrors verified webhooks
 )
 
@@ -46,7 +46,7 @@ type SubscriptionSummary struct {
 	Plan              string       `json:"plan"`       // plan code (mirrors platform.tenants.plan)
 	Status            string       `json:"status"`     // Subscription*
 	Rail              string       `json:"rail"`       // countrypack.RailBkash | countrypack.RailStripe ("" when none)
-	Collection        string       `json:"collection"` // CollectionSolaManaged | CollectionProviderManaged
+	Collection        string       `json:"collection"` // CollectionOwletlyManaged | CollectionProviderManaged
 	Currency          string       `json:"currency"`   // billing currency (countrypack BillingCurrency)
 	Amount            money.Amount `json:"amount"`     // price per interval
 	Interval          string       `json:"interval"`   // BillingMonthly | BillingYearly
@@ -89,22 +89,22 @@ type Billing interface {
 	Subscription(ctx context.Context, tenantID uuid.UUID) (SubscriptionSummary, error)
 	// Entitlements returns the modules and limits the tenant's plan allows.
 	Entitlements(ctx context.Context, tenantID uuid.UUID) (Entitlements, error)
-	// Revenue reports Sola's own subscription revenue (platform-wide, for platform administrators only: callers
+	// Revenue reports Owletly's own subscription revenue (platform-wide, for platform administrators only: callers
 	// must authorise) per settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) and per
 	// holder entity (patiHash, Lumetrix), per currency, plan and month, with a total in a reporting currency
 	// converted at billing's dated FX table; the levels reconcile. 400 validation_failed for an invalid query.
 	Revenue(ctx context.Context, q RevenueQuery) (RevenueReport, error)
-	// TaxSummary reports the VAT / GST on Sola's own subscription invoices per holder account, regime country,
+	// TaxSummary reports the VAT / GST on Owletly's own subscription invoices per holder account, regime country,
 	// regime, rate code, currency and month (filing support; never netted across regimes). Platform
 	// administrators only: callers must authorise.
 	TaxSummary(ctx context.Context, q TaxSummaryQuery) (TaxSummary, error)
 }
 
-// --- revenue and tax reporting (Sola's own subscription revenue) -----------------------------------------------
+// --- revenue and tax reporting (Owletly's own subscription revenue) -----------------------------------------------
 
-// Settlement accounts and their holder entities (ADR-0021; founders' decisions of 2026-12-02). Sola's own
+// Settlement accounts and their holder entities (ADR-0021; founders' decisions of 2026-12-02). Owletly's own
 // subscription money lands in a SETTLEMENT ACCOUNT (the provider that collected it); every account is held by one
-// legal entity of the SOLA team, its HOLDER — a legal fact, not a label: revenue is reported per account, per
+// legal entity of the OWLETLY team, its HOLDER — a legal fact, not a label: revenue is reported per account, per
 // holder and per currency and never netted across holders.
 //
 //	account bkash   bKash merchant account   holder patihash (patiHash, Bangladesh; the Bangladesh rail's issuer)
@@ -185,7 +185,7 @@ type RevenueFigures struct {
 // (account × currency), a holder row (holder × currency) or a currency row (Holder and Account "").
 type RevenueRow struct {
 	Holder        string `json:"holder"`         // HolderPatiHash | HolderLumetrix ("" on currency rows)
-	HolderEntity  string `json:"holder_entity"`  // the holder's legal name (billing's issuer setting: "patiHash · SOLA team")
+	HolderEntity  string `json:"holder_entity"`  // the holder's legal name (billing's issuer setting: "patiHash · OWLETLY team")
 	HolderCountry string `json:"holder_country"` // the holder's country (BD, AU)
 	// Account is the settlement account (AccountBkash | AccountNagad | AccountStripe) on detail and account rows,
 	// "" on holder and currency rows. Added 2026-12-02.

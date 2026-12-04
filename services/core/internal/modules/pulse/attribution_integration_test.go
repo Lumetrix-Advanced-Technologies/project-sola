@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ads"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/integrations/ads"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 func (h *harness) conversationStarted(conv, contact uuid.UUID, at time.Time, adID, campaignID string, sandbox bool) {

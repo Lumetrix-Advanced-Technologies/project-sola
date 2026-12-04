@@ -1,10 +1,10 @@
-// Package try is the "sola try" module: WebAR try-on assets and 3D / 360 product viewers, shared with
+// Package try is the "owletly try" module: WebAR try-on assets and 3D / 360 product viewers, shared with
 // customers through signed, expiring links.
 //
 // A merchant registers assets by URL (a .glb / .usdz model, a 360 image, a face / ear / wrist overlay) per
 // product, then issues a share link to a customer in chat. The customer opens the link (/public/v1/try) and
-// gets the product, its live price from sola stock, the assets the page can show and an order button backed
-// by sola checkout. Every visit is recorded (views, AR launches, rotations, order-button taps, conversions) so
+// gets the product, its live price from owletly stock, the assets the page can show and an order button backed
+// by owletly checkout. Every visit is recorded (views, AR launches, rotations, order-button taps, conversions) so
 // the merchant can see which products win with try-on.
 //
 // Layout: module.go (manifest, init, actions, health) · domain.go (types, pure rules, validation) ·
@@ -24,13 +24,13 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql

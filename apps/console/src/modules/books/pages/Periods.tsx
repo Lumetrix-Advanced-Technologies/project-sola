@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Lock, LockOpen } from 'lucide-react'
-import { books, booksKeys, type FiscalPeriod } from '@sola/sdk/modules/books'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, ConfirmDialog, DateTime, Dialog, Field, Skeleton, Textarea, cn, useToast } from '@sola/ui'
+import { books, booksKeys, type FiscalPeriod } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, ConfirmDialog, DateTime, Dialog, Field, Skeleton, Textarea, cn, useToast } from '@owletly/ui'
 import { BooksPage, GatedButton, Note, Panel, SectionTitle } from '../components/ui'
 import { formatBizDate, formatMonth, todayDhaka } from '../lib/dates'
 import { createdByLabel } from '../lib/labels'
@@ -14,7 +14,7 @@ import { useBooksWritten, useCompany } from '../lib/queries'
 export function Component() {
   const perms = usePermissions()
   const company = useCompany()
-  const periods = useSolaQuery(booksKeys.periods(), (c, { signal }) => books.listPeriods(c, undefined, { signal }).then((r) => r.data), { staleTime: 60_000 })
+  const periods = useOwletlyQuery(booksKeys.periods(), (c, { signal }) => books.listPeriods(c, undefined, { signal }).then((r) => r.data), { staleTime: 60_000 })
   const [lockTarget, setLockTarget] = useState<FiscalPeriod | null>(null)
   const [reopenTarget, setReopenTarget] = useState<FiscalPeriod | null>(null)
   const today = todayDhaka()
@@ -157,7 +157,7 @@ export function Component() {
 function LockDialog({ period: p, periods, onClose }: { period: FiscalPeriod; periods: FiscalPeriod[]; onClose: () => void }) {
   const toast = useToast()
   const written = useBooksWritten()
-  const lock = useSolaMutation((c) => books.lockPeriods(c, p.ends_on), {
+  const lock = useOwletlyMutation((c) => books.lockPeriods(c, p.ends_on), {
     onSuccess: (r) => {
       written()
       toast.toast({
@@ -198,7 +198,7 @@ function ReopenDialog({ period: p, onClose }: { period: FiscalPeriod; onClose: (
   const toast = useToast()
   const written = useBooksWritten()
   const [reason, setReason] = useState('')
-  const reopen = useSolaMutation((c) => books.reopenPeriods(c, p.starts_on, reason.trim()), {
+  const reopen = useOwletlyMutation((c) => books.reopenPeriods(c, p.starts_on, reason.trim()), {
     onSuccess: () => {
       written()
       toast.toast({ tone: 'ok', title: `${formatMonth(p.name)} reopened` })

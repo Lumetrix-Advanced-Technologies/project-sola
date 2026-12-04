@@ -8,10 +8,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Permissions. billing.read is meant for owner, admin and accountant and billing.manage for the owner only;
@@ -97,7 +97,7 @@ const (
 // Invoice kinds.
 const (
 	KindSubscribe = "subscribe" // a plan purchase (checkout): paid → the plan starts; unpaid → voided, no dunning
-	KindRenewal   = "renewal"   // the next period of a sola_managed subscription: dunning applies
+	KindRenewal   = "renewal"   // the next period of a owletly_managed subscription: dunning applies
 	KindProvider  = "provider"  // mirror of a provider-managed invoice (Stripe)
 )
 
@@ -183,10 +183,10 @@ func (s Subscription) providerManaged() bool {
 	return s.Collection == contracts.CollectionProviderManaged
 }
 
-// solaCollected reports whether billing collects this subscription itself (invoices, pay links, dunning): the
-// sola_managed rail, or a provider-rail workspace without a provider subscription (free plan after a trial, an
+// owletlyCollected reports whether billing collects this subscription itself (invoices, pay links, dunning): the
+// owletly_managed rail, or a provider-rail workspace without a provider subscription (free plan after a trial, an
 // ops comp) — nobody else would renew it.
-func (s Subscription) solaCollected() bool {
+func (s Subscription) owletlyCollected() bool {
 	return !s.providerManaged() || s.ProviderSubscriptionID == ""
 }
 
@@ -210,7 +210,7 @@ type InvoiceLine struct {
 	GrossMinor      int64  `json:"gross_minor,omitempty"`
 }
 
-// Invoice is a platform invoice (Sola → merchant).
+// Invoice is a platform invoice (Owletly → merchant).
 type Invoice struct {
 	ID                 uuid.UUID     `json:"id"`
 	TenantID           uuid.UUID     `json:"tenant_id"`
@@ -254,7 +254,7 @@ type Invoice struct {
 	// RefundedMinor is the total of the credit notes against the invoice; CreditNotes lists them (detail reads only).
 	RefundedMinor int64        `json:"refunded_minor"`
 	CreditNotes   []CreditNote `json:"credit_notes,omitempty"`
-	// PayURL is Sola's stable public pay link (open invoices only; set by the service, never stored).
+	// PayURL is Owletly's stable public pay link (open invoices only; set by the service, never stored).
 	PayURL string `json:"pay_url,omitempty"`
 	// PayURLs are the pay link per provider of a Bangladeshi invoice ({"bkash": …, "nagad": …}: the payer's choice;
 	// open invoices only, never stored). Added 2026-12-02.
@@ -340,12 +340,12 @@ func railFor(p countrypack.Pack) (rail, currency string) {
 
 // collectionFor degrades on the provider's capabilities, never on its name: a provider that renews on its own
 // (Recurring: customers, subscription checkout, portal) is provider_managed; any other provider is paid by an
-// invoice and a pay link each cycle, with Sola-run dunning (sola_managed).
+// invoice and a pay link each cycle, with Owletly-run dunning (owletly_managed).
 func collectionFor(caps payment.Capabilities) string {
 	if caps.Recurring {
 		return contracts.CollectionProviderManaged
 	}
-	return contracts.CollectionSolaManaged
+	return contracts.CollectionOwletlyManaged
 }
 
 // --- periods ------------------------------------------------------------------------------------------------
@@ -564,7 +564,7 @@ func entitlementsFor(p Plan, status string) contracts.Entitlements {
 	return contracts.Entitlements{Plan: p.Code, Status: status, Modules: mods, Limits: lim}
 }
 
-// planChangeKind classifies a plan change for a sola_managed subscription.
+// planChangeKind classifies a plan change for a owletly_managed subscription.
 type planChangeKind int
 
 const (
@@ -573,7 +573,7 @@ const (
 	changeScheduled                       // paying customer: the new plan starts with the next cycle
 )
 
-// classifyChange decides how a sola_managed plan change applies (proration policy: next cycle).
+// classifyChange decides how a owletly_managed plan change applies (proration policy: next cycle).
 func classifyChange(sub Subscription, target string, freePlan string) planChangeKind {
 	switch {
 	case target == sub.PlanCode && sub.Status != StatusTrialing && sub.Status != StatusCancelled:

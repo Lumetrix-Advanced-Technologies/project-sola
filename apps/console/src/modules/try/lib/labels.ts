@@ -1,4 +1,4 @@
-import type { AssetKind, AssetStatus, DeviceClass, LinkChannel, LinkState, OsName } from '@sola/sdk/modules/try'
+import type { AssetKind, AssetStatus, DeviceClass, LinkChannel, LinkState, OsName } from '@owletly/sdk/modules/try'
 
 /** What each asset kind is, in the merchant's words, and which file extensions fit it (server check §3.3). */
 export const KIND: Record<AssetKind, { label: string; short: string; detail: string; ext: string[]; preview: 'model' | 'image' | 'none' }> = {

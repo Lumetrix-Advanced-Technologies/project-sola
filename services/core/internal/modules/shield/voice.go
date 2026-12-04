@@ -11,13 +11,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/integrations/telephony"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/integrations/telephony"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
 var errQuietHours = errors.New("shield: inside voice quiet hours")
@@ -27,7 +27,7 @@ type pollJob struct {
 	Poll   int       `json:"poll"`
 }
 
-// voiceScript asks sola-brain for the call script (heuristic fallback when unconfigured).
+// voiceScript asks owletly-brain for the call script (heuristic fallback when unconfigured).
 func (s *service) voiceScript(ctx context.Context, cfg Settings, o contracts.OrderSnapshot) brain.VoiceScript {
 	items := make([]map[string]any, 0, len(o.Lines))
 	for i, l := range o.Lines {

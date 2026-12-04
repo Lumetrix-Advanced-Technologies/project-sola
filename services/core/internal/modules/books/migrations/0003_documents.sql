@@ -1,4 +1,4 @@
--- sola books: invoices, credit notes, vendor bills, payments, allocations, bank statements. Forward-only.
+-- owletly books: invoices, credit notes, vendor bills, payments, allocations, bank statements. Forward-only.
 
 CREATE TABLE books.invoices (
   id                uuid PRIMARY KEY,

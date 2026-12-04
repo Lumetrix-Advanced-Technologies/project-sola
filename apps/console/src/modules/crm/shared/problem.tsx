@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { CircleX, RotateCw, WifiOff } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { Button, cn } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { Button, cn } from '@owletly/ui'
 
 /** Plain-language messages for the problem codes sales and crm return most often. */
 const CODE_MESSAGE: Record<string, string> = {

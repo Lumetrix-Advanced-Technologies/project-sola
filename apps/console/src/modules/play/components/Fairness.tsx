@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { CircleCheck, FlaskConical, Info, TriangleAlert } from 'lucide-react'
-import type { CampaignStats, Prize } from '@sola/sdk/modules/play'
-import { Button, Checkbox, Money, OwlLoader, Select, cn } from '@sola/ui'
+import type { CampaignStats, Prize } from '@owletly/sdk/modules/play'
+import { Button, Checkbox, Money, OwlLoader, Select, cn } from '@owletly/ui'
 import { fit, oddsOf, simulate, type SimulationResult } from '../lib/odds'
 import { bp, pct } from '../lib/format'
 
@@ -59,7 +59,7 @@ function RealPlaysCheck({ stats, campaignId }: { stats: CampaignStats; campaignI
 const SIZES = [1_000, 10_000, 100_000]
 
 /**
- * Monte-Carlo check of the configuration, run in the browser with the server's draw rule. sola-core has this as an
+ * Monte-Carlo check of the configuration, run in the browser with the server's draw rule. owletly-core has this as an
  * operations action (play.simulate_distribution) but does not expose it to workspaces, so the console runs the same
  * rule locally; nothing is saved.
  */

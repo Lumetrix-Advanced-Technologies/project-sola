@@ -15,7 +15,7 @@ describe('decodeJwt', () => {
     expect(decodeJwt(t)).toMatchObject({ sub: 'u1', tid: 't1', roles: ['owner'], name: 'রহিম' })
   })
   it('returns null for API keys and garbage', () => {
-    expect(decodeJwt('sola_sk_abc')).toBeNull()
+    expect(decodeJwt('owletly_sk_abc')).toBeNull()
     expect(decodeJwt('a.b.c')).toBeNull()
     expect(decodeJwt(jwt({ no: 'sub' }))).toBeNull()
   })

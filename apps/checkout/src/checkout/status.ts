@@ -1,4 +1,4 @@
-import type { CustomerStage, PublicStatus } from '@sola/sdk/modules/checkout'
+import type { CustomerStage, PublicStatus } from '@owletly/sdk/modules/checkout'
 
 /**
  * The customer's progress as four steps: placed → confirmed → shipped → delivered. Verifying and awaiting the

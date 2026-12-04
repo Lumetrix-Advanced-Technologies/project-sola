@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query'
 import { Link2, Plus } from 'lucide-react'
-import type { Page, ProblemError } from '@sola/sdk'
-import { checkout, checkoutKeys, type CheckoutLink, type LinkChannel, type LinkPurpose, type LinkState, type ListLinksParams } from '@sola/sdk/modules/checkout'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
+import type { Page, ProblemError } from '@owletly/sdk'
+import { checkout, checkoutKeys, type CheckoutLink, type LinkChannel, type LinkPurpose, type LinkState, type ListLinksParams } from '@owletly/sdk/modules/checkout'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -23,7 +23,7 @@ import {
   StatTile,
   Tooltip,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { ContactName } from '../../closer/components/ContactName'
 import { ProblemNotice } from '../../closer/components/ProblemNotice'
@@ -49,7 +49,7 @@ function minutesLabel(m: number | null): string {
 }
 
 function Overview({ days }: { days: number }) {
-  const stats = useSolaQuery(checkoutKeys.stats(days), (c, { signal }) => checkout.stats(c, days, { signal }), { refetchInterval: 60_000 })
+  const stats = useOwletlyQuery(checkoutKeys.stats(days), (c, { signal }) => checkout.stats(c, days, { signal }), { refetchInterval: 60_000 })
   // Two tiles a row on phones leave no room for a sparkline beside the figure; the day-by-day chart carries the trend there.
   const roomy = useMedia('(min-width: 640px)')
   if (stats.isError) return <ProblemNotice error={stats.error} title="Conversion numbers did not load" onRetry={() => void stats.refetch()} className="mb-8" />
@@ -150,7 +150,7 @@ function linkWhat(l: CheckoutLink) {
 }
 
 export function Component() {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const navigate = useNavigate()
   const { linkId } = useParams()
   const [sp, setSp] = useSearchParams()
@@ -175,7 +175,7 @@ export function Component() {
       },
       { replace: true },
     )
-  const meta = useSolaQuery(checkoutKeys.meta(), (c, { signal }) => checkout.meta(c, { signal }), { staleTime: 5 * 60_000 })
+  const meta = useOwletlyQuery(checkoutKeys.meta(), (c, { signal }) => checkout.meta(c, { signal }), { staleTime: 5 * 60_000 })
   const list = useInfiniteQuery<Page<CheckoutLink>, ProblemError, InfiniteData<Page<CheckoutLink>>, ReturnType<typeof checkoutKeys.links>, string | null>({
     queryKey: checkoutKeys.links(filters),
     queryFn: ({ pageParam, signal }) => checkout.listLinks(client, { ...filters, limit: 25, cursor: pageParam }, { signal }),

@@ -12,11 +12,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/settings"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // routes mounts /v1/shield (every route behind a manifest permission).
@@ -788,7 +788,7 @@ func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
 	return httpx.OK(w, v)
 }
 
-// checkOperatorOnly rejects merchant writes of the URLs sola-core calls or hands to providers:
+// checkOperatorOnly rejects merchant writes of the URLs owletly-core calls or hands to providers:
 // webhook_base_url and every credentials.<provider>.base_url. A merchant choosing them would make
 // the server send requests (with credentials) to any host — SSRF (security.md §4: "base URLs from
 // configuration, never from request data"; pulse D-194). The operator sets them in the ops console

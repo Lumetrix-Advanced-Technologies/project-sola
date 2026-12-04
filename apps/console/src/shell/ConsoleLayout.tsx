@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useMatches, useNavigate, useNavigation } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { House, LogOut, Moon, Receipt, Search, Settings, Sun } from 'lucide-react'
-import { identity, identityKeys } from '@sola/sdk'
-import { useAuthStore, useSession, useSolaClient, useSolaQuery } from '@sola/sdk/react'
+import { identity, identityKeys } from '@owletly/sdk'
+import { useAuthStore, useSession, useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   AppShell,
   Avatar,
@@ -25,9 +25,9 @@ import {
   productOf,
   useTheme,
   type CommandItem,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { MODULES } from '../modules'
-import { THEME_KEY } from '../app/sola'
+import { THEME_KEY } from '../app/owletly'
 import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 import { PaletteContext } from './palette'
 import { productClass } from './productStyle'
@@ -44,7 +44,7 @@ const PLATFORM_ENTRIES = platformNavEntries(MODULES)
 /** The signed-in user's roles and permissions (cached /me), for nav entries only some roles see. */
 function useMe() {
   const session = useSession()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
   const billing = canReadBilling(me.data?.roles ?? session?.claims.roles, me.data?.permissions)
   return { me, session, billing }
 }
@@ -153,7 +153,7 @@ function usePageKey(): string {
 /** Signed-in frame: owletly product-grouped sidebar, topbar (workspace, search, theme, account), ⌘K palette. */
 export function ConsoleLayout() {
   const navigate = useNavigate()
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const auth = useAuthStore()
   const qc = useQueryClient()
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -195,7 +195,7 @@ export function ConsoleLayout() {
     <PaletteContext.Provider value={{ open: () => setPaletteOpen(true) }}>
       <RouteProgress />
       <AppShell
-        storageKey="sola.console.sidebar"
+        storageKey="owletly.console.sidebar"
         sidebar={<Sidebar />}
         topbar={
           <>

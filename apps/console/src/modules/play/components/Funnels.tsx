@@ -1,5 +1,5 @@
-import type { CampaignStats, VoucherStats } from '@sola/sdk/modules/play'
-import { Money, cn } from '@sola/ui'
+import type { CampaignStats, VoucherStats } from '@owletly/sdk/modules/play'
+import { Money, cn } from '@owletly/ui'
 import { bp, pct } from '../lib/format'
 
 /**

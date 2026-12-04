@@ -1,7 +1,7 @@
 import { KeyRound, Landmark, Users } from 'lucide-react'
-import { identity, identityKeys } from '@sola/sdk'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill } from '@sola/ui'
+import { identity, identityKeys } from '@owletly/sdk'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill } from '@owletly/ui'
 
 const AREAS = [
   { icon: Users, title: 'Team', text: 'Invite people and choose what each role can do.' },
@@ -11,7 +11,7 @@ const AREAS = [
 
 /** Workspace settings (identity module). Lazy-loaded; the full screens land with the identity UI. */
 export function Component() {
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }))
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }))
   return (
     <PageContainer width="narrow">
       <PageHeader title="Workspace settings" description="Your business details, the people who can sign in, and keys for connected tools." />

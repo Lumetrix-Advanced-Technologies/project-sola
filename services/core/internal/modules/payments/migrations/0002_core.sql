@@ -1,9 +1,9 @@
--- sola payments (ADR-0021 Flow B: shopper → merchant). Owned by the payments team.
+-- owletly payments (ADR-0021 Flow B: shopper → merchant). Owned by the payments team.
 -- Money is integer minor units + ISO 4217 (ADR-0007). No card data is ever stored: only provider ids, brand,
 -- last four digits and expiry (SAQ A). No raw webhook bodies are stored: only a SHA-256 digest (no PII).
 
 -- One row per (tenant, provider): the merchant's own account on the rail (bKash merchant credentials, Stripe
--- Connect Express account acct_…). The merchant is the merchant of record; Sola never holds the money.
+-- Connect Express account acct_…). The merchant is the merchant of record; Owletly never holds the money.
 CREATE TABLE payments.provider_accounts (
   id                  uuid PRIMARY KEY,
   tenant_id           uuid NOT NULL,
@@ -54,7 +54,7 @@ CREATE TABLE payments.attempts (
   refunded_minor        bigint NOT NULL DEFAULT 0 CHECK (refunded_minor >= 0),
   dispute_lost_minor    bigint NOT NULL DEFAULT 0 CHECK (dispute_lost_minor >= 0),
   fee_minor             bigint,        -- provider fee, when reported
-  application_fee_minor bigint NOT NULL DEFAULT 0 CHECK (application_fee_minor >= 0), -- Sola platform fee (Connect)
+  application_fee_minor bigint NOT NULL DEFAULT 0 CHECK (application_fee_minor >= 0), -- Owletly platform fee (Connect)
   net_minor             bigint,        -- captured − fee, when the fee is known
   settlement            jsonb,         -- provider settlement-currency view {gross, fee, net, exchange_rate} (FX)
   next_action           jsonb NOT NULL DEFAULT '{"type":"none"}'::jsonb,
@@ -64,7 +64,7 @@ CREATE TABLE payments.attempts (
   cancel_url            text CHECK (cancel_url IS NULL OR length(cancel_url) <= 2000),
   idempotency_key       text NOT NULL CHECK (length(idempotency_key) BETWEEN 1 AND 200),
   request_hash          text NOT NULL,  -- fingerprint of the request (same key + different request → 422)
-  provider_idem_key     text NOT NULL,  -- sola:<tenant>:<purpose>:<ref>:<attempt>
+  provider_idem_key     text NOT NULL,  -- owletly:<tenant>:<purpose>:<ref>:<attempt>
   failure_code          text,
   failure_message       text,
   expires_at            timestamptz,
@@ -73,7 +73,7 @@ CREATE TABLE payments.attempts (
   finished_at           timestamptz,    -- reached a final status
   last_synced_at        timestamptz,    -- last pull from the provider
   sync_failures         int NOT NULL DEFAULT 0,
-  late_capture          boolean NOT NULL DEFAULT false, -- money captured after Sola had closed the attempt
+  late_capture          boolean NOT NULL DEFAULT false, -- money captured after Owletly had closed the attempt
   created_by            text NOT NULL DEFAULT '',
   created_at            timestamptz NOT NULL,
   updated_at            timestamptz NOT NULL,
@@ -101,7 +101,7 @@ CREATE TABLE payments.refunds (
   amount_minor       bigint NOT NULL CHECK (amount_minor > 0),
   currency           text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
   status             text NOT NULL CHECK (status IN ('pending','succeeded','failed')),
-  origin             text NOT NULL DEFAULT 'sola' CHECK (origin IN ('sola','provider')), -- provider: made outside Sola
+  origin             text NOT NULL DEFAULT 'owletly' CHECK (origin IN ('owletly','provider')), -- provider: made outside Owletly
   reason             text NOT NULL DEFAULT '',
   failure_code       text,
   requested_by       text NOT NULL DEFAULT '',
@@ -262,4 +262,4 @@ REVOKE ALL ON FUNCTION payments.route_attempt(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION payments.route_account(text, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION payments.due_tenants(text, timestamptz, timestamptz, int) FROM PUBLIC;
 REVOKE ALL ON FUNCTION payments.health_counts(timestamptz) FROM PUBLIC;
--- EXECUTE for sola_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA payments).
+-- EXECUTE for owletly_app is granted by the migration runner (GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA payments).

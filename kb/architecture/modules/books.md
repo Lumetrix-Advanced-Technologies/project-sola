@@ -1,11 +1,11 @@
-# books — sola books module
+# books — owletly books module
 
 > Status: Living · Owner: Books team · Created 2026-11-18 · Last reviewed 2026-12-02 (country-locked tax, §3.9)
 > Manifest: `services/core/internal/modules/books/module.go` · Version: 0.2.0 · Tier: core
 
 ## 1. Purpose
 
-sola books is the accounting core. It keeps an **immutable, double-entry ledger**: chart of accounts, journals, journal
+owletly books is the accounting core. It keeps an **immutable, double-entry ledger**: chart of accounts, journals, journal
 entries, taxes (Bangladesh VAT, Mushak-9.1 style), fiscal periods with locking, and FX rates. On top of the ledger it
 runs **documents**: customer invoices and credit notes, vendor bills and refunds, payments with allocations, and bank
 or wallet statements with reconciliation. It turns COD social-commerce events (dispatch, delivery, refusal, return,
@@ -21,7 +21,7 @@ manual or seeded entry), e-filing of Mushak returns, and consolidation across co
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `books` / `books` / `sola books` |
+| ID / Product / Name | `books` / `books` / `owletly books` |
 | Colour | `#0E8C7E` |
 | DependsOn | `identity`: companies and users. books provisions its own company record from `identity.company.created`. Every other module is reached through events or lazily through ports. |
 | Permissions | `books.read` (all roles, read-only) · `books.reports.read` (all roles) · `books.journal.post` · `books.invoice.manage` · `books.payment.manage` · `books.settings.manage` · `books.period.lock`. The accountant role holds `books.*`. Owner and admin hold everything. |
@@ -408,12 +408,12 @@ Every table is under forced RLS, and all access goes through `InTenantTx` / `InT
 everywhere. Partner names on invoices and lines are business PII. Phones and addresses are never stored, since contacts
 are referenced by id. Every route requires a declared permission. Dangerous actions are marked as such in the
 manifest. Manual entries, reversals, period locks and reopens, invoice and payment changes, and reconciliations are
-audited. Posted data cannot be altered even with SQL access as `sola_app`, because the triggers block UPDATE, DELETE
+audited. Posted data cannot be altered even with SQL access as `owletly_app`, because the triggers block UPDATE, DELETE
 and TRUNCATE.
 
 ## 11. Testing
 
-`go test -p 2 ./internal/modules/books/...` (integration tests need `SOLA_TEST_DATABASE_URL`).
+`go test -p 2 ./internal/modules/books/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`).
 
 - Unit tests (`domain_test.go`):
   - the manifest, its settings schema and defaults, and the action schemas;

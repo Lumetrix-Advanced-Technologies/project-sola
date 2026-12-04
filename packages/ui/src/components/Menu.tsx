@@ -99,7 +99,7 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', width =
           onKeyDown={onListKey}
           style={{ width, ['--pop-origin' as string]: `${side === 'bottom' ? 'top' : 'bottom'} ${align === 'start' ? 'left' : 'right'}` }}
           className={cn(
-            'sola-pop sola-scroll absolute z-50 max-h-[min(420px,70vh)] overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover',
+            'owletly-pop owletly-scroll absolute z-50 max-h-[min(420px,70vh)] overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover',
             side === 'bottom' ? 'top-full mt-1.5' : 'bottom-full mb-1.5',
             align === 'start' ? 'left-0' : 'right-0',
           )}

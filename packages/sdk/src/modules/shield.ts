@@ -1,6 +1,6 @@
 /**
  * shield — COD risk scoring (Shield Risk Score v2), verification (voice call / advance fee), courier dispatch
- * and the Sola network blacklist.
+ * and the Owletly network blacklist.
  * Server: services/core/internal/modules/shield · docs: kb/architecture/modules/shield.md,
  * kb/architecture/fraud-scoring.md (binding algorithm).
  *
@@ -22,7 +22,7 @@
  * Money is `<name>_minor` (integer paisa) + `currency` (BDT). Scores are 0–100; `probability`/`confidence` are
  * floats. Lists are cursor-paginated (`?limit=` 50 default, 200 max). Times are RFC 3339.
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, OrderStatus, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -117,7 +117,7 @@ export interface AssessmentInputs {
   local: { dl: number; rl: number }
   blacklist_reports: number
   velocity_24h: number
-  /** Own and network orders from this phone inside `velocity_window_hours` (sola-core ≥ 0.2). */
+  /** Own and network orders from this phone inside `velocity_window_hours` (owletly-core ≥ 0.2). */
   velocity?: { own: number; network: number; window_hours: number }
   order: {
     amount_minor: number
@@ -277,7 +277,7 @@ export interface VoiceCall {
   provider_call_id: string | null
   status: CallStatus
   outcome: string | null
-  /** sola-brain VoiceScript: {turns, ssml, language}. */
+  /** owletly-brain VoiceScript: {turns, ssml, language}. */
   script: { turns?: string[]; ssml?: string; language?: string }
   dtmf: string | null
   transcript: string | null
@@ -343,8 +343,8 @@ export interface OverrideInput {
 
 /**
  * Refunds go back to the original payment only (never store credit). Errors: 409 `refund_in_progress`,
- * 422 `refund_window_closed` (bKash refunds only within 60 days of the payment: refund outside Sola),
- * 422 `refund_outside_sola` (Nagad has no refund API), 422 `refund_failed` (e.g. bKash collection balance too low).
+ * 422 `refund_window_closed` (bKash refunds only within 60 days of the payment: refund outside Owletly),
+ * 422 `refund_outside_owletly` (Nagad has no refund API), 422 `refund_failed` (e.g. bKash collection balance too low).
  */
 export interface RefundInput {
   reason: string
@@ -437,7 +437,7 @@ export interface BlacklistReport {
   reason_code: BlacklistReasonCode
   note: string | null
   status: ReportStatus
-  /** Only verified, unexpired reports count (evidence: the cited order was refused; or Sola trust & safety). */
+  /** Only verified, unexpired reports count (evidence: the cited order was refused; or Owletly trust & safety). */
   verified: boolean
   verified_at: Timestamp | null
   verified_by: string | null
@@ -661,7 +661,7 @@ export interface AdvanceProviderOption {
   name: AdvanceProvider | string
   label: string
   label_bn: string
-  /** `api` (Sola sends the refund) or `manual` (Nagad: the shop refunds in its Nagad merchant panel). */
+  /** `api` (Owletly sends the refund) or `manual` (Nagad: the shop refunds in its Nagad merchant panel). */
   refund_mode?: 'api' | 'manual'
   /** Who the shopper pays, when the provider's page carries a gateway's brand (SSLCommerz). From 2026-12-03. */
   note?: string
@@ -721,61 +721,61 @@ type ListParams = { limit?: number; cursor?: string | null }
 
 export const shield = {
   // assessments
-  simulate: (c: SolaClient, input: SimulateInput, opts?: Opts) => c.post<Simulation>(`${API}/simulate`, input, opts),
-  listAssessments: (c: SolaClient, params?: AssessmentListParams, opts?: Opts) => c.page<Assessment>(`${API}/assessments`, params, opts),
-  getAssessment: (c: SolaClient, id: ID, opts?: Opts) => c.get<Assessment>(`${API}/assessments/${enc(id)}`, opts),
+  simulate: (c: OwletlyClient, input: SimulateInput, opts?: Opts) => c.post<Simulation>(`${API}/simulate`, input, opts),
+  listAssessments: (c: OwletlyClient, params?: AssessmentListParams, opts?: Opts) => c.page<Assessment>(`${API}/assessments`, params, opts),
+  getAssessment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Assessment>(`${API}/assessments/${enc(id)}`, opts),
   /** Everything shield knows about an order (404 when shield never saw it). */
-  getOrder: (c: SolaClient, orderId: ID, opts?: Opts) => c.get<OrderView>(`${API}/orders/${enc(orderId)}`, opts),
-  reassess: (c: SolaClient, orderId: ID, opts?: Opts) => c.post<Assessment>(`${API}/orders/${enc(orderId)}/reassess`, undefined, opts),
-  override: (c: SolaClient, orderId: ID, input: OverrideInput, opts?: Opts) =>
+  getOrder: (c: OwletlyClient, orderId: ID, opts?: Opts) => c.get<OrderView>(`${API}/orders/${enc(orderId)}`, opts),
+  reassess: (c: OwletlyClient, orderId: ID, opts?: Opts) => c.post<Assessment>(`${API}/orders/${enc(orderId)}/reassess`, undefined, opts),
+  override: (c: OwletlyClient, orderId: ID, input: OverrideInput, opts?: Opts) =>
     c.post<Verification>(`${API}/orders/${enc(orderId)}/override`, input, { idempotencyKey: true, ...opts }),
 
   // verification
   /** A page of verifications plus `total`: the exact count of the state filter (e.g. the manual-review queue). */
-  listVerifications: (c: SolaClient, params?: ListParams & { state?: VerificationState | VerificationState[] }, opts?: Opts) => {
+  listVerifications: (c: OwletlyClient, params?: ListParams & { state?: VerificationState | VerificationState[] }, opts?: Opts) => {
     const { state, ...rest } = params ?? {}
     return c.page<Verification>(`${API}/verifications`, { ...rest, state: Array.isArray(state) ? state.join(',') : state }, opts) as Promise<
       Page<Verification> & { total: number }
     >
   },
-  listVoiceCalls: (c: SolaClient, params?: ListParams & { order_id?: ID; status?: CallStatus }, opts?: Opts) =>
+  listVoiceCalls: (c: OwletlyClient, params?: ListParams & { order_id?: ID; status?: CallStatus }, opts?: Opts) =>
     c.page<VoiceCall>(`${API}/voice-calls`, params, opts),
-  getVoiceCall: (c: SolaClient, id: ID, opts?: Opts) => c.get<VoiceCall>(`${API}/voice-calls/${enc(id)}`, opts),
-  retryVoiceCall: (c: SolaClient, callId: ID, opts?: Opts) => c.post<Verification>(`${API}/voice-calls/${enc(callId)}/retry`, undefined, opts),
-  retryOrderCall: (c: SolaClient, orderId: ID, opts?: Opts) => c.post<Verification>(`${API}/orders/${enc(orderId)}/retry-call`, undefined, opts),
-  listAdvancePayments: (c: SolaClient, params?: ListParams & { order_id?: ID; status?: AdvanceStatus }, opts?: Opts) =>
+  getVoiceCall: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<VoiceCall>(`${API}/voice-calls/${enc(id)}`, opts),
+  retryVoiceCall: (c: OwletlyClient, callId: ID, opts?: Opts) => c.post<Verification>(`${API}/voice-calls/${enc(callId)}/retry`, undefined, opts),
+  retryOrderCall: (c: OwletlyClient, orderId: ID, opts?: Opts) => c.post<Verification>(`${API}/orders/${enc(orderId)}/retry-call`, undefined, opts),
+  listAdvancePayments: (c: OwletlyClient, params?: ListParams & { order_id?: ID; status?: AdvanceStatus }, opts?: Opts) =>
     c.page<AdvancePayment>(`${API}/advance-payments`, params, opts),
-  getAdvancePayment: (c: SolaClient, id: ID, opts?: Opts) => c.get<AdvancePayment>(`${API}/advance-payments/${enc(id)}`, opts),
-  refundAdvance: (c: SolaClient, id: ID, input: RefundInput, opts?: Opts) =>
+  getAdvancePayment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<AdvancePayment>(`${API}/advance-payments/${enc(id)}`, opts),
+  refundAdvance: (c: OwletlyClient, id: ID, input: RefundInput, opts?: Opts) =>
     c.post<AdvancePayment>(`${API}/advance-payments/${enc(id)}/refund`, input, { idempotencyKey: true, ...opts }),
 
   // dispatch
-  listShipments: (c: SolaClient, params?: ShipmentListParams, opts?: Opts) => c.page<Shipment>(`${API}/shipments`, params, opts),
-  getShipment: (c: SolaClient, id: ID, opts?: Opts) => c.get<Shipment>(`${API}/shipments/${enc(id)}`, opts),
-  bookShipment: (c: SolaClient, input: BookInput, opts?: Opts) => c.post<Shipment>(`${API}/shipments`, input, { idempotencyKey: true, ...opts }),
-  cancelShipment: (c: SolaClient, id: ID, reason?: string, opts?: Opts) =>
+  listShipments: (c: OwletlyClient, params?: ShipmentListParams, opts?: Opts) => c.page<Shipment>(`${API}/shipments`, params, opts),
+  getShipment: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Shipment>(`${API}/shipments/${enc(id)}`, opts),
+  bookShipment: (c: OwletlyClient, input: BookInput, opts?: Opts) => c.post<Shipment>(`${API}/shipments`, input, { idempotencyKey: true, ...opts }),
+  cancelShipment: (c: OwletlyClient, id: ID, reason?: string, opts?: Opts) =>
     c.post<Shipment>(`${API}/shipments/${enc(id)}/cancel`, reason ? { reason } : undefined, opts),
-  refreshShipment: (c: SolaClient, id: ID, opts?: Opts) => c.post<Shipment>(`${API}/shipments/${enc(id)}/refresh`, undefined, opts),
-  recordSettlement: (c: SolaClient, input: SettlementInput, opts?: Opts) =>
+  refreshShipment: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Shipment>(`${API}/shipments/${enc(id)}/refresh`, undefined, opts),
+  recordSettlement: (c: OwletlyClient, input: SettlementInput, opts?: Opts) =>
     c.post<SettlementResult>(`${API}/settlements`, input, { idempotencyKey: true, ...opts }),
 
   // blacklist
-  listReports: (c: SolaClient, params?: ListParams & { status?: ReportStatus }, opts?: Opts) => c.page<BlacklistReport>(`${API}/blacklist`, params, opts),
-  report: (c: SolaClient, input: ReportInput, opts?: Opts) => c.post<BlacklistReport>(`${API}/blacklist`, input, { idempotencyKey: true, ...opts }),
-  withdrawReport: (c: SolaClient, id: ID, opts?: Opts) => c.post<BlacklistReport>(`${API}/blacklist/${enc(id)}/withdraw`, undefined, opts),
+  listReports: (c: OwletlyClient, params?: ListParams & { status?: ReportStatus }, opts?: Opts) => c.page<BlacklistReport>(`${API}/blacklist`, params, opts),
+  report: (c: OwletlyClient, input: ReportInput, opts?: Opts) => c.post<BlacklistReport>(`${API}/blacklist`, input, { idempotencyKey: true, ...opts }),
+  withdrawReport: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<BlacklistReport>(`${API}/blacklist/${enc(id)}/withdraw`, undefined, opts),
 
   // stats & settings
-  stats: (c: SolaClient, params?: { from?: string; to?: string }, opts?: Opts) => c.get<Stats>(`${API}/stats`, { ...opts, query: params }),
-  getSettings: (c: SolaClient, opts?: Opts) => c.get<SettingsView>(`${API}/settings`, opts),
+  stats: (c: OwletlyClient, params?: { from?: string; to?: string }, opts?: Opts) => c.get<Stats>(`${API}/stats`, { ...opts, query: params }),
+  getSettings: (c: OwletlyClient, opts?: Opts) => c.get<SettingsView>(`${API}/settings`, opts),
   /** Partial update; send masked secrets back unchanged to keep them, null to remove a tenant override. */
-  updateSettings: (c: SolaClient, patch: SettingsPatch, opts?: Opts) => c.put<SettingsView>(`${API}/settings`, patch, opts),
+  updateSettings: (c: OwletlyClient, patch: SettingsPatch, opts?: Opts) => c.put<SettingsView>(`${API}/settings`, patch, opts),
   /** The advance-fee rules of the workspace's country with sources, counsel status and warnings (2026-12-02). */
-  getCompliance: (c: SolaClient, opts?: Opts) => c.get<ComplianceView>(`${API}/compliance`, opts),
+  getCompliance: (c: OwletlyClient, opts?: Opts) => c.get<ComplianceView>(`${API}/compliance`, opts),
 
   // public payment page (no credentials)
-  getAdvance: (c: SolaClient, token: string, opts?: PublicOpts) => c.get<AdvanceView>(`${PUB}/advance/${enc(token)}`, { ...opts, auth: false }),
+  getAdvance: (c: OwletlyClient, token: string, opts?: PublicOpts) => c.get<AdvanceView>(`${PUB}/advance/${enc(token)}`, { ...opts, auth: false }),
   /** Opens (or resumes) the payment; `provider` defaults to the workspace's default (Bangladesh: bkash). */
-  payAdvance: (c: SolaClient, token: string, input: { provider?: AdvanceProvider; return_url?: string }, opts?: PublicOpts) =>
+  payAdvance: (c: OwletlyClient, token: string, input: { provider?: AdvanceProvider; return_url?: string }, opts?: PublicOpts) =>
     c.post<PayStart>(`${PUB}/advance/${enc(token)}/pay`, input, { idempotencyKey: true, ...opts, auth: false }),
 }
 

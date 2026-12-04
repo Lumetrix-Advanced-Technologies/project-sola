@@ -9,14 +9,14 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/ops"
-	"github.com/patihash/sola/core/internal/platform/auth"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/ops"
+	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // fakeBilling embeds the port and answers per tenant (unknown tenants have no subscription).
@@ -48,7 +48,7 @@ func (statsBilling) Stats(context.Context) (map[string]int, map[string]int64, er
 }
 
 func sub(status, cur string, amount int64, interval string) contracts.SubscriptionSummary {
-	return contracts.SubscriptionSummary{Plan: "growth", Status: status, Rail: "bkash", Collection: contracts.CollectionSolaManaged, Currency: cur,
+	return contracts.SubscriptionSummary{Plan: "growth", Status: status, Rail: "bkash", Collection: contracts.CollectionOwletlyManaged, Currency: cur,
 		Amount: money.New(amount, cur), Interval: interval, LegalIssuer: "patiHash · Owletly team"}
 }
 
@@ -134,7 +134,7 @@ func (fakeProviders) ListProviders(context.Context, uuid.UUID) ([]contracts.Paym
 // with the masked presence of the merchant's credentials; the global view has the per-tenant state.
 func TestOpsIntegrationsShowPaymentProviders(t *testing.T) {
 	env := testkit.New(t, &fakeIdentity{}, ops.New(), payModule{})
-	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@sola.local"})
+	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@owletly.local"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestOpsIntegrationsShowPaymentProviders(t *testing.T) {
 	}
 }
 
-// billingPayModule declares the payment integrations with the SOLA team's platform credentials (like billing).
+// billingPayModule declares the payment integrations with the OWLETLY team's platform credentials (like billing).
 type billingPayModule struct{}
 
 func (billingPayModule) Manifest() module.Manifest {
@@ -210,7 +210,7 @@ func (billingPayModule) Init(context.Context, *module.Deps) error { return nil }
 func TestOpsPaymentProvidersShowOnlyTheMerchantsCredentials(t *testing.T) {
 	env := testkit.New(t, &fakeIdentity{}, ops.New(), payModule{}, billingPayModule{})
 	ports.Replace[contracts.Payments](env.Deps.Ports, fakeProviders{})
-	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@sola.local"})
+	tok, _, err := env.Deps.Platform.Tokens.Issue(auth.TokenInput{UserID: ids.New(), PlatformAdmin: true, Name: "ops@owletly.local"})
 	if err != nil {
 		t.Fatal(err)
 	}

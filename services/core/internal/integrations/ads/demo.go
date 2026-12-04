@@ -7,7 +7,7 @@ import (
 	"hash/fnv"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 // DemoAccountID is the simulated ad account of the demo tenant "Dhaka Threads Ltd.". Its structure matches

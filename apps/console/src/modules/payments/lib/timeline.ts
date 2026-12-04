@@ -1,5 +1,5 @@
-import type { MoneyValue } from '@sola/sdk'
-import type { AttemptDetail } from '@sola/sdk/modules/payments'
+import type { MoneyValue } from '@owletly/sdk'
+import type { AttemptDetail } from '@owletly/sdk/modules/payments'
 import { DISPUTE_STATUS, humanize, providerLabel } from './labels'
 
 export type TimelineKind = 'created' | 'action' | 'authorised' | 'captured' | 'finished' | 'refund' | 'dispute' | 'webhook' | 'synced'

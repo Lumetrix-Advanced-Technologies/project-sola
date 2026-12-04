@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 import { shortDay, weekday } from '../lib/range'
 
 /** Width of an element, tracked with a ResizeObserver (charts draw in real pixels so text never scales). */
@@ -151,7 +151,7 @@ export function DailyChart({ days, series, format, formatAxis, summary, height =
         </button>
       </div>
       {table ? (
-        <div className="sola-scroll relative max-h-80 overflow-auto rounded-md border border-line">
+        <div className="owletly-scroll relative max-h-80 overflow-auto rounded-md border border-line">
           <table className="w-full text-sm">
             <caption className="sr-only">{caption}</caption>
             <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">

@@ -59,7 +59,7 @@ describe('Stripe Connect: the merchant\'s own full Stripe account, no cut (D-587
       relationship: {
         account_holder: 'merchant',
         seller: 'merchant',
-        sola_takes_cut: false,
+        owletly_takes_cut: false,
         dashboard: 'stripe_full',
         dashboard_url: 'https://dashboard.stripe.com/',
         notice: 'You hold your own full Stripe account and you are the seller …',
@@ -70,7 +70,7 @@ describe('Stripe Connect: the merchant\'s own full Stripe account, no cut (D-587
     const got = await payments.connectStripe(c)
     expect(m.calls[0]!.url).toBe('https://api.test/v1/payments/providers/stripe/connect')
     expect(m.calls[0]!.init.method).toBe('POST')
-    expect(got.relationship?.sola_takes_cut).toBe(false)
+    expect(got.relationship?.owletly_takes_cut).toBe(false)
     expect(got.replaced_account_id).toBe('acct_1')
   })
 

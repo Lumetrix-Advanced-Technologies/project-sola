@@ -11,15 +11,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Next action types returned to the console.
 const (
-	NextRedirect = "redirect" // send the owner to URL (provider-hosted page or Sola pay link)
+	NextRedirect = "redirect" // send the owner to URL (provider-hosted page or Owletly pay link)
 	NextNone     = "none"
 )
 

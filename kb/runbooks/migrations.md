@@ -21,14 +21,14 @@ Contents: 1 How migrations work · 2 Running them · 3 Writing a migration · 4 
 | Idempotent runs | Re-running applies nothing new |
 | Edited applied file | Detected by checksum: reported as `modified` and logged, **never re-run** |
 | Concurrency | A Postgres advisory lock serialises concurrent runners; two deploys cannot interleave |
-| Privileges | The runner connects as the database **owner** (dev: the compose superuser `sola`). It creates `sola_app` (`NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`) if missing and, after each module, grants it `USAGE` on the module schema, DML on its tables and `USAGE, SELECT` on its sequences (plus default privileges for future objects). `platform.audit_log` is append-only for `sola_app` |
+| Privileges | The runner connects as the database **owner** (dev: the compose superuser `owletly`). It creates `owletly_app` (`NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`) if missing and, after each module, grants it `USAGE` on the module schema, DML on its tables and `USAGE, SELECT` on its sequences (plus default privileges for future objects). `platform.audit_log` is append-only for `owletly_app` |
 
 ## 2. Running them
 
 ```bash
 cd services/core
-go run ./cmd/sola migrate              # apply everything pending (dev, CI, one-off jobs)
-go run ./cmd/sola migrate --help       # confirm the status/dry-run options in your build
+go run ./cmd/owletly migrate              # apply everything pending (dev, CI, one-off jobs)
+go run ./cmd/owletly migrate --help       # confirm the status/dry-run options in your build
 ```
 
 Inspect state:
@@ -42,8 +42,8 @@ FROM platform.schema_migrations ORDER BY applied_at DESC LIMIT 20;
 SELECT module, max(version) FROM platform.schema_migrations GROUP BY module ORDER BY module;
 ```
 
-`sola-core` does **not** migrate on boot in production; migrations are a separate step (§6). In dev,
-`make migrate` / `sola migrate` is part of the startup recipe ([`local-dev.md`](local-dev.md) §5).
+`owletly-core` does **not** migrate on boot in production; migrations are a separate step (§6). In dev,
+`make migrate` / `owletly migrate` is part of the startup recipe ([`local-dev.md`](local-dev.md) §5).
 
 ## 3. Writing a migration
 
@@ -101,7 +101,7 @@ Zero-downtime deploys require every migration to be **backward compatible with t
 ## 5. Testing
 
 * `testkit.NewDB(t, modules...)` creates an isolated throw-away database, runs the real migrations for the listed
-  modules and returns a `*db.DB` whose runtime role is `sola_app` — so RLS genuinely applies in tests.
+  modules and returns a `*db.DB` whose runtime role is `owletly_app` — so RLS genuinely applies in tests.
 * Required for every module with tables: a test that every table with a `tenant_id` column has `relrowsecurity` **and**
   `relforcerowsecurity` (the **RLS coverage test**), and a cross-tenant read test (tenant A cannot see B's rows,
   and a query without tenant context returns zero rows — BUG-0017).
@@ -128,15 +128,15 @@ Run in order. A box left unchecked blocks the deploy.
 - [ ] **Backup point.** A fresh PITR restore point / snapshot exists and its timestamp is noted in the release ticket (RPO ≤ 5 min).
 - [ ] **Backward compatible.** The previous release of `api` and `worker` works against the post-migration schema
       (reviewed against §4; expand phase only).
-- [ ] **Role model (BUG-0015).** The runtime pool logs in as `sola_app_login` (or equivalent): neither superuser,
+- [ ] **Role model (BUG-0015).** The runtime pool logs in as `owletly_app_login` (or equivalent): neither superuser,
       `BYPASSRLS`, nor owner of any module table. Verify:
       ```sql
       SELECT rolname, rolsuper, rolbypassrls, rolcanlogin FROM pg_roles
-      WHERE rolname IN ('sola_owner','sola_app','sola_app_login');
+      WHERE rolname IN ('owletly_owner','owletly_app','owletly_app_login');
       ```
       and, from an application session, `SELECT current_user, session_user;` — **both** must be the non-privileged role.
       **While BUG-0015 is open (startup check not implemented), do not deploy to production.**
-- [ ] **Migrations run as a separate job** with the owner role (`sola migrate`), before the rollout — never from the api/worker boot path.
+- [ ] **Migrations run as a separate job** with the owner role (`owletly migrate`), before the rollout — never from the api/worker boot path.
 - [ ] **Applied list reviewed.** `schema_migrations` shows exactly the expected new files, none reported `modified`.
 - [ ] **RLS coverage query** (§5) returns only the allow-listed exceptions.
 - [ ] **Smoke:** `GET /readyz` green on every replica; one tenant read and one write succeed; `GET /ops/v1/system` shows the new versions.

@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from 'react'
 import { Check, Search, X } from 'lucide-react'
-import { crm, crmKeys, type Contact } from '@sola/sdk/modules/crm'
-import { useSolaQuery } from '@sola/sdk/react'
-import { IconButton, Input, Skeleton, cn } from '@sola/ui'
+import { crm, crmKeys, type Contact } from '@owletly/sdk/modules/crm'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { IconButton, Input, Skeleton, cn } from '@owletly/ui'
 import { formatBdPhone, langOf } from '../lib/text'
 import { ContactName } from './ContactName'
 
@@ -32,7 +32,7 @@ export function ContactPicker({ value, onChange, multiple, label, invalid, descr
   const dq = useDebounced(q.trim())
   const listId = useId()
   const params = { q: dq || undefined, limit: 8 }
-  const results = useSolaQuery(crmKeys.contacts(params), (c, { signal }) => crm.listContacts(c, params, { signal }), {
+  const results = useOwletlyQuery(crmKeys.contacts(params), (c, { signal }) => crm.listContacts(c, params, { signal }), {
     enabled: dq.length >= 2,
     staleTime: 30_000,
   })

@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Bot, ChevronDown, CircleCheck, ExternalLink, Link2, MapPin, Phone, ShoppingBag, UserRound, UserRoundCheck } from 'lucide-react'
-import { checkout, checkoutKeys } from '@sola/sdk/modules/checkout'
-import { closer, type Conversation, type ConversationOutcome } from '@sola/sdk/modules/closer'
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { sales, salesKeys } from '@sola/sdk/modules/sales'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { checkout, checkoutKeys } from '@owletly/sdk/modules/checkout'
+import { closer, type Conversation, type ConversationOutcome } from '@owletly/sdk/modules/closer'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { sales, salesKeys } from '@owletly/sdk/modules/sales'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -19,7 +19,7 @@ import {
   Tooltip,
   cn,
   useToast,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { ProblemNotice } from '../components/ProblemNotice'
 import { HANDOFF_LABEL, OUTCOME_LABEL, languageLabel, priceRuleLabel } from '../lib/labels'
 import { PERM, type Permissions, type TeamMember } from '../lib/permissions'
@@ -215,7 +215,7 @@ function Controls({ c, perms, team }: { c: Conversation; perms: Permissions; tea
 }
 
 function CustomerCard({ c }: { c: Conversation }) {
-  const contact = useSolaQuery(crmKeys.contact(c.contact_id ?? ''), (cl, { signal }) => crm.getContact(cl, c.contact_id!, { signal }), {
+  const contact = useOwletlyQuery(crmKeys.contact(c.contact_id ?? ''), (cl, { signal }) => crm.getContact(cl, c.contact_id!, { signal }), {
     enabled: Boolean(c.contact_id),
     staleTime: 60_000,
   })
@@ -313,7 +313,7 @@ function Cart({ c, perms, onInsert }: { c: Conversation; perms: Permissions; onI
   const total = cart.reduce((n, l) => n + (l.unit_price_minor ?? 0) * l.qty, 0)
   const currency = cart[0]?.currency ?? 'BDT'
   const canLink = perms.can(PERM.linkManage)
-  const create = useSolaMutation(
+  const create = useOwletlyMutation(
     (cl) =>
       checkout.createLink(cl, {
         purpose: 'checkout',
@@ -414,7 +414,7 @@ function Cart({ c, perms, onInsert }: { c: Conversation; perms: Permissions; onI
 function Orders({ c }: { c: Conversation }) {
   const ctx = c.context ?? { ai_turns: 0 }
   const params = { contact_id: c.contact_id ?? undefined, limit: 5 }
-  const orders = useSolaQuery(salesKeys.orders(params), (cl, { signal }) => sales.listOrders(cl, params, { signal }), {
+  const orders = useOwletlyQuery(salesKeys.orders(params), (cl, { signal }) => sales.listOrders(cl, params, { signal }), {
     enabled: Boolean(c.contact_id),
     staleTime: 30_000,
   })

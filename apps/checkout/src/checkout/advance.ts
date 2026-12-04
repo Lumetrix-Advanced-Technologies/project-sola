@@ -1,4 +1,4 @@
-import type { AdvanceDisclosure, AdvanceProvider, AdvanceView, PayStart, WalletProvider } from '@sola/sdk/modules/shield'
+import type { AdvanceDisclosure, AdvanceProvider, AdvanceView, PayStart, WalletProvider } from '@owletly/sdk/modules/shield'
 import type { Lang } from '../lib/lang'
 
 /**

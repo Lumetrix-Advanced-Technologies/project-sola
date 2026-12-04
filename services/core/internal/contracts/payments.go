@@ -8,12 +8,12 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Payments is Flow B of ADR-0021: a shopper pays the MERCHANT (the merchant is the merchant of record; money
-// goes straight to the merchant's own bKash merchant account or Stripe connected account; Sola never holds it).
+// goes straight to the merchant's own bKash merchant account or Stripe connected account; Owletly never holds it).
 // Consumers: checkout (prepaid orders), sales (refunds), shield (advance fees, after it migrates off the
 // wallet kind). Rails follow the tenant's country pack (contracts.Workspace → Pack): BD = bKash (cash on
 // delivery stays the default and needs no payment), elsewhere = Stripe-hosted Checkout (cards, SAQ A).
@@ -30,7 +30,7 @@ const (
 
 // Payment provider modes.
 const (
-	PaymentModeSimulator = "simulator" // SOLA_INTEGRATIONS_MODE=simulator: no provider is called
+	PaymentModeSimulator = "simulator" // OWLETLY_INTEGRATIONS_MODE=simulator: no provider is called
 	PaymentModeTest      = "test"      // provider sandbox / test mode (bKash sandbox, Stripe test keys)
 	PaymentModeLive      = "live"      // real money; gated by ADR-0021 (counsel items, sandbox runs)
 )
@@ -87,7 +87,7 @@ func PaymentStatusPaid(s string) bool {
 
 // Next action types.
 const (
-	PaymentNextRedirect = "redirect" // send the shopper to URL (provider-hosted page; Sola never sees card data)
+	PaymentNextRedirect = "redirect" // send the shopper to URL (provider-hosted page; Owletly never sees card data)
 	PaymentNextNone     = "none"     // nothing to do (e.g. already captured)
 )
 
@@ -114,18 +114,18 @@ const (
 
 // Payment refund origins (PaymentRefund.Origin). Added 2026-12-02 (additive).
 const (
-	PaymentRefundOriginSola     = "sola"     // sent through the provider's refund API by Sola
-	PaymentRefundOriginProvider = "provider" // made outside Sola and detected on a pull (the provider's dashboard)
-	// PaymentRefundOriginManual: the provider has no refund API in Sola (Nagad): Refund records a PENDING manual
-	// refund the merchant makes in the provider's merchant panel and then confirms in Sola with the provider's
-	// reference (or cancels); only the confirmation moves money in Sola's records (payments.payment.refunded).
+	PaymentRefundOriginOwletly  = "owletly"  // sent through the provider's refund API by Owletly
+	PaymentRefundOriginProvider = "provider" // made outside Owletly and detected on a pull (the provider's dashboard)
+	// PaymentRefundOriginManual: the provider has no refund API in Owletly (Nagad): Refund records a PENDING manual
+	// refund the merchant makes in the provider's merchant panel and then confirms in Owletly with the provider's
+	// reference (or cancels); only the confirmation moves money in Owletly's records (payments.payment.refunded).
 	PaymentRefundOriginManual = "manual"
 )
 
 // Refund modes of a provider (PaymentProviderStatus.RefundMode). Added 2026-12-02 (additive).
 const (
 	PaymentRefundModeAPI    = "api"    // Refund sends the refund through the provider
-	PaymentRefundModeManual = "manual" // refunds are made in the provider's merchant panel and recorded in Sola
+	PaymentRefundModeManual = "manual" // refunds are made in the provider's merchant panel and recorded in Owletly
 )
 
 // Event types published by payments (payloads: PaymentEvent, DisputeEvent, SettlementEvent, ProviderEvent below
@@ -164,12 +164,12 @@ type PaymentEvent struct {
 	AmountCaptured money.Amount   `json:"amount_captured"`
 	AmountRefunded money.Amount   `json:"amount_refunded"`
 	Fee            *money.Amount  `json:"fee,omitempty"`        // provider fee when known
-	ApplicationFee money.Amount   `json:"application_fee"`      // always 0: Sola takes no cut of buyer payments (D-587)
+	ApplicationFee money.Amount   `json:"application_fee"`      // always 0: Owletly takes no cut of buyer payments (D-587)
 	Net            *money.Amount  `json:"net,omitempty"`        // captured − fee when the fee is known
 	Settlement     *Settlement    `json:"settlement,omitempty"` // provider settlement-currency view (FX, D-106)
 	Refund         *PaymentRefund `json:"refund,omitempty"`     // payments.payment.refunded only
 	FailureCode    string         `json:"failure_code,omitempty"`
-	LateCapture    bool           `json:"late_capture,omitempty"` // captured after Sola had closed the attempt
+	LateCapture    bool           `json:"late_capture,omitempty"` // captured after Owletly had closed the attempt
 }
 
 // Settlement is the provider's settlement-currency view of a capture (a foreign-currency capture keeps its
@@ -229,7 +229,7 @@ type PaymentProviderStatus struct {
 	Methods   []string `json:"methods"`   // checkout methods it serves (countrypack.MethodCard, MethodBkash, MethodNagad)
 	Reason    string   `json:"reason,omitempty"`
 	// RefundMode is how refunds of this provider's payments are made: PaymentRefundModeAPI or
-	// PaymentRefundModeManual (Nagad: in the merchant panel, then recorded in Sola). Added 2026-12-02 (additive).
+	// PaymentRefundModeManual (Nagad: in the merchant panel, then recorded in Owletly). Added 2026-12-02 (additive).
 	RefundMode string `json:"refund_mode"`
 }
 
@@ -298,7 +298,7 @@ type PaymentRefund struct {
 	Reason    string       `json:"reason"`
 	CreatedAt time.Time    `json:"created_at"`
 	// Origin says how the refund is made (PaymentRefundOrigin*): a PENDING manual refund waits for the merchant to
-	// refund in the provider's panel and confirm it in Sola. ExternalRef is the provider's reference of a confirmed
+	// refund in the provider's panel and confirm it in Owletly. ExternalRef is the provider's reference of a confirmed
 	// manual refund (e.g. the Nagad transaction id). Added 2026-12-02 (additive).
 	Origin      string `json:"origin,omitempty"`
 	ExternalRef string `json:"external_ref,omitempty"`
@@ -346,7 +346,7 @@ type Payments interface {
 	// idempotent by itself: payments allows one pending refund per attempt (ErrRefundInProgress), so callers
 	// retry after a timeout only once GetAttempt shows the refund did not happen. For a provider without a refund
 	// API (RefundMode manual: Nagad) it records a PENDING refund with Origin manual instead of calling the provider:
-	// the merchant refunds in the provider's panel and confirms it in Sola; payments.payment.refunded follows the
+	// the merchant refunds in the provider's panel and confirms it in Owletly; payments.payment.refunded follows the
 	// confirmation (since 2026-12-02).
 	Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amount money.Amount, reason string) (PaymentRefund, error)
 

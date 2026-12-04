@@ -7,8 +7,8 @@ import type {
   Intent,
   MessageFlag,
   RecipientStatus,
-} from '@sola/sdk/modules/closer'
-import type { Tone } from '@sola/ui'
+} from '@owletly/sdk/modules/closer'
+import type { Tone } from '@owletly/ui'
 
 /** Merchant-facing names. Keep them short: they sit in dense list rows. */
 export const CHANNEL_LABEL: Record<CloserChannel, string> = {

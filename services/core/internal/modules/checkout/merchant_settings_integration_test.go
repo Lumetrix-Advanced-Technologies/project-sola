@@ -6,7 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/modules/checkout"
 )
 
 // D-587: "Powered by owletly" is a merchant setting, on by default, that the merchant can turn off themselves

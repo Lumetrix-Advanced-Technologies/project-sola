@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link2, Search } from 'lucide-react'
 import { keepPreviousData } from '@tanstack/react-query'
-import { crm, type Contact } from '@sola/sdk/modules/crm'
-import { play, type Campaign, type IssuedLink } from '@sola/sdk/modules/play'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, CodeBlock, DateTime, Dialog, Field, Input, cn } from '@sola/ui'
+import { crm, type Contact } from '@owletly/sdk/modules/crm'
+import { play, type Campaign, type IssuedLink } from '@owletly/sdk/modules/play'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, CodeBlock, DateTime, Dialog, Field, Input, cn } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { Bn } from './bits'
 
@@ -20,7 +20,7 @@ function useDebounced<T>(value: T, ms: number): T {
 function ContactPicker({ value, onPick }: { value: Contact | null; onPick: (c: Contact | null) => void }) {
   const [q, setQ] = useState('')
   const term = useDebounced(q.trim(), 250)
-  const res = useSolaQuery(['play', 'contact-search', term], (c, { signal }) => crm.listContacts(c, { q: term || undefined, limit: 8 }, { signal }), {
+  const res = useOwletlyQuery(['play', 'contact-search', term], (c, { signal }) => crm.listContacts(c, { q: term || undefined, limit: 8 }, { signal }), {
     staleTime: 30_000,
     placeholderData: keepPreviousData,
   })
@@ -75,7 +75,7 @@ export function IssueLinkDialog({ campaign, open, onClose, defaultTtl }: { campa
   const [contact, setContact] = useState<Contact | null>(null)
   const [ttl, setTtl] = useState(String(defaultTtl))
   const [issued, setIssued] = useState<IssuedLink | null>(null)
-  const issue = useSolaMutation((c, v: { contact_id: string; ttl_hours?: number }) => play.issueLink(c, campaign.id, v), { onSuccess: setIssued })
+  const issue = useOwletlyMutation((c, v: { contact_id: string; ttl_hours?: number }) => play.issueLink(c, campaign.id, v), { onSuccess: setIssued })
 
   function close() {
     setContact(null)

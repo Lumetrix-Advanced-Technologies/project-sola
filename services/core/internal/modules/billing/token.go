@@ -10,11 +10,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Public billing links (security.md §4.3). A token is "<base64url(claims JSON)>.<base64url(MAC[:16])>" with
-// MAC = HMAC-SHA256(key, claims) and key derived from SOLA_LINK_SECRET with a billing label (domain
+// MAC = HMAC-SHA256(key, claims) and key derived from OWLETLY_LINK_SECRET with a billing label (domain
 // separation from checkout links and simulator tokens). It carries the tenant because a public request has no
 // credential and every billing table is under forced RLS; the MAC is checked in constant time before anything
 // is read, and the referenced row is then loaded inside that tenant's transaction (the invoice must still be
@@ -48,7 +48,7 @@ var errBadLink = apperr.NotFound("billing link", nil)
 
 func linkKey(secret string) []byte {
 	m := hmac.New(sha256.New, []byte(secret))
-	m.Write([]byte("sola/billing/link/v1"))
+	m.Write([]byte("owletly/billing/link/v1"))
 	return m.Sum(nil)
 }
 

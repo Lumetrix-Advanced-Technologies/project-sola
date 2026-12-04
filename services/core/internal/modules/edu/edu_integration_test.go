@@ -12,14 +12,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/edu"
-	"github.com/patihash/sola/core/internal/modules/ops"
-	"github.com/patihash/sola/core/internal/platform/auth"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/edu"
+	"github.com/patihash/owletly/core/internal/modules/ops"
+	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 type harness struct {
@@ -230,7 +230,7 @@ func TestTipsAndFlags(t *testing.T) {
 			}
 		}
 	}
-	for _, bad := range []string{"?product=sola", "?limit=9", "?context=In%20Box", "?limit=x"} {
+	for _, bad := range []string{"?product=acme", "?limit=9", "?context=In%20Box", "?limit=x"} {
 		if rec := h.do(t, "GET", "/v1/edu/tips"+bad, tok, nil, 0); rec.Code/100 != 4 {
 			t.Fatalf("tips%s = %d", bad, rec.Code)
 		}

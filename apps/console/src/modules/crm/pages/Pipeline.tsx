@@ -1,9 +1,9 @@
 import { useState, type DragEvent } from 'react'
 import { ArrowRightLeft, CalendarDays, Plus, Trophy } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { crm, crmKeys, type Board, type BoardColumn, type Deal, type Stage } from '@sola/sdk/modules/crm'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Avatar, Badge, Button, EmptyState, Menu, Money, PageContainer, PageHeader, Select, Skeleton, cn, formatMoneyCompact } from '@sola/ui'
+import { crm, crmKeys, type Board, type BoardColumn, type Deal, type Stage } from '@owletly/sdk/modules/crm'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Avatar, Badge, Button, EmptyState, Menu, Money, PageContainer, PageHeader, Select, Skeleton, cn, formatMoneyCompact } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { DealDialog, DealDrawer, useMoveDeal, usePipelines } from '../components/DealParts'
@@ -42,7 +42,7 @@ export function Component() {
   const [pidParam, setPid] = useParamState('pipeline')
   const def = pipelines.data?.data.find((p) => p.is_default) ?? pipelines.data?.data[0]
   const pid = pidParam || def?.id || ''
-  const board = useSolaQuery(crmKeys.board(pid), (c, { signal }) => crm.board(c, pid, { per_stage: 100 }, { signal }), { enabled: Boolean(pid), staleTime: 15_000 })
+  const board = useOwletlyQuery(crmKeys.board(pid), (c, { signal }) => crm.board(c, pid, { per_stage: 100 }, { signal }), { enabled: Boolean(pid), staleTime: 15_000 })
   const [creating, setCreating] = useState<string | null>(null)
   const [openDeal, setOpenDeal] = useState<string | null>(null)
   const [dragging, setDragging] = useState<Deal | null>(null)
@@ -107,7 +107,7 @@ export function Component() {
         ) : (
           <>
             <p className="mb-2 text-xs text-fg-subtle">Drag cards between stages, or use a card's move button. Moving to Lost asks for a reason.</p>
-            <div className="sola-scroll -mx-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0" role="list" aria-label={`${board.data.pipeline.name} stages`}>
+            <div className="owletly-scroll -mx-4 overflow-x-auto px-4 pb-4 sm:mx-0 sm:px-0" role="list" aria-label={`${board.data.pipeline.name} stages`}>
               <div className="flex min-w-max items-start gap-3">
                 {cols.map((col) => (
                   <StageColumn

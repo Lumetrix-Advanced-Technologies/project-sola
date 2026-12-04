@@ -3,9 +3,9 @@ requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sola-brain"
+name = "owletly-brain"
 version = "0.1.0"
-description = "sola-brain: conversational NLP, reply generation, embeddings and Bengali voice scripts for Owletly (owlKEEPER / owlERP Shield)."
+description = "owletly-brain: conversational NLP, reply generation, embeddings and Bengali voice scripts for Owletly (owlKEEPER / owlERP Shield)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "LicenseRef-Proprietary"
@@ -29,8 +29,8 @@ dev = [
 ]
 
 [project.scripts]
-sola-brain = "sola_brain.__main__:main"
-sola-brain-eval = "sola_brain.evaluation:main"
+owletly-brain = "owletly_brain.__main__:main"
+owletly-brain-eval = "owletly_brain.evaluation:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -51,4 +51,4 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "C4", "PIE"]
 ignore = ["E501", "RUF001", "RUF002", "RUF003", "RUF012", "SIM905"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["sola_brain"]
+known-first-party = ["owletly_brain"]

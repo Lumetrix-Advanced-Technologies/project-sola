@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ops, opsKeys, type ActionView } from '@sola/sdk/modules/ops'
-import { useSolaClient } from '@sola/sdk/react'
-import { useToast } from '@sola/ui'
+import { ops, opsKeys, type ActionView } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { useToast } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ScopePicker } from '../../components/ScopePicker'
 import { NO_PERMISSION, useCan } from '../../lib/access'
@@ -11,7 +11,7 @@ import type { ModuleTabProps } from './ModuleDetailPage'
 
 export function ActionsTab({ module: m, tenantId, setTenantId }: ModuleTabProps) {
   const id = m.manifest.id
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const can = useCan()
   const { toast } = useToast()

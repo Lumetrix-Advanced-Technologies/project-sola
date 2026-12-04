@@ -7,7 +7,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from sola_brain.config import Settings
+from owletly_brain.config import Settings
 
 from .conftest import FakeLLM
 
@@ -184,7 +184,7 @@ def test_embed(client: TestClient) -> None:
     r = client.post("/v1/embed", json={"texts": ["lal saree", "লাল শাড়ি", "kalo jeans"]})
     body = r.json()
     assert r.status_code == 200
-    assert body["dim"] == 384 and body["model"] == "sola-hash-384-v1"
+    assert body["dim"] == 384 and body["model"] == "owletly-hash-384-v1"
     assert len(body["vectors"]) == 3 and all(len(v) == 384 for v in body["vectors"])
     again = client.post("/v1/embed", json={"texts": ["lal saree"]}).json()
     assert again["vectors"][0] == body["vectors"][0]

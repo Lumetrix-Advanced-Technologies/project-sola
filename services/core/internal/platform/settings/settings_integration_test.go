@@ -7,11 +7,11 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/flags"
-	"github.com/patihash/sola/core/internal/platform/settings"
-	"github.com/patihash/sola/core/internal/platform/testkit"
-	"github.com/patihash/sola/core/internal/platform/testkit/testmod"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/flags"
+	"github.com/patihash/owletly/core/internal/platform/settings"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/testkit/testmod"
 )
 
 func TestEffectiveLayeringAndFlags(t *testing.T) {

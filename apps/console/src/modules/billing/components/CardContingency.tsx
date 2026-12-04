@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { CreditCard, ExternalLink } from 'lucide-react'
-import { newIdempotencyKey, ProblemError } from '@sola/sdk'
-import { useSolaMutation } from '@sola/sdk/react'
-import { billing, type CardContingency, type CheckoutResult, type Plan, type Subscription } from '@sola/sdk/modules/billing'
-import { Badge, Button, Dialog, buttonClass, cn } from '@sola/ui'
+import { newIdempotencyKey, ProblemError } from '@owletly/sdk'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { billing, type CardContingency, type CheckoutResult, type Plan, type Subscription } from '@owletly/sdk/modules/billing'
+import { Badge, Button, Dialog, buttonClass, cn } from '@owletly/ui'
 import { ModeBadge } from '../../payments/components/bits'
 import { useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
@@ -98,7 +98,7 @@ export function CardPaySection({ sub, plans, owner, walletIssuer }: { sub: Subsc
 /** Buy `plan` by card on the team's Stripe account: leaves for Stripe's hosted page (one idempotency key per dialog). */
 export function useCardCheckout(plan: Plan, onDone: () => void) {
   const [key] = useState(() => newIdempotencyKey())
-  return useSolaMutation((client) => billing.checkoutByCard(client, plan.code, { idempotencyKey: key }), {
+  return useOwletlyMutation((client) => billing.checkoutByCard(client, plan.code, { idempotencyKey: key }), {
     onSuccess: (r: CheckoutResult) => {
       if (r.next_action.type === 'redirect' && r.next_action.url) goTo(r.next_action.url)
       else onDone()

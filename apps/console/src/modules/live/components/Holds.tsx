@@ -1,8 +1,8 @@
 import { memo } from 'react'
 import { Link } from 'react-router'
 import { Undo2 } from 'lucide-react'
-import type { LiveClaim } from '@sola/sdk/modules/live'
-import { CopyButton, EmptyState, IconButton, Money, Tooltip, cn } from '@sola/ui'
+import type { LiveClaim } from '@owletly/sdk/modules/live'
+import { CopyButton, EmptyState, IconButton, Money, Tooltip, cn } from '@owletly/ui'
 import { CLAIM_STATUS, reasonLabel } from '../lib/labels'
 import { clock, dhakaTime, holdProgress, qty } from '../lib/format'
 import { useNow } from '../lib/time'
@@ -102,7 +102,7 @@ export function HoldsList({
   const locked = claims.filter((c) => c.status === 'locked').sort((a, b) => Date.parse(a.expires_at) - Date.parse(b.expires_at))
   const closed = claims.filter((c) => c.status !== 'locked').slice(0, 40)
   return (
-    <div className="sola-scroll min-h-0 flex-1 overflow-y-auto">
+    <div className="owletly-scroll min-h-0 flex-1 overflow-y-auto">
       {locked.length ? (
         <ul className="divide-y divide-line" aria-label="Stock held now">
           {locked.map((c) => (

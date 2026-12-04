@@ -11,11 +11,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
-// Tax rates on Flow A subscription checkouts (Stripe Billing tax_rates). Sola computes VAT / GST itself
+// Tax rates on Flow A subscription checkouts (Stripe Billing tax_rates). Owletly computes VAT / GST itself
 // (internal/platform/taxpack, country-locked); a provider that renews on its own must apply the same rate, so the
 // owner (billing) creates — or reuses — one provider tax rate per (regime, code, rate, inclusive) and attaches its
 // id to the subscription checkout. The provider then charges the tax on every renewal and reports it on its
@@ -28,7 +28,7 @@ const PurposeTaxRate = "tax_rate"
 type TaxRateRequest struct {
 	IdempotencyKey string    `json:"idempotency_key"`
 	TenantID       uuid.UUID `json:"tenant_id"` // the workspace whose checkout needs it (routing / audit only)
-	// Key is Sola's stable identity of the rate ("AU_GST:GST10:1000:exclusive"); stored as metadata sola_tax_key.
+	// Key is Owletly's stable identity of the rate ("AU_GST:GST10:1000:exclusive"); stored as metadata owletly_tax_key.
 	Key         string `json:"key"`
 	DisplayName string `json:"display_name"` // "GST", "VAT" (shown on the provider's invoice)
 	Description string `json:"description,omitempty"`
@@ -137,7 +137,7 @@ func (s *stripeProvider) EnsureTaxRate(ctx context.Context, req TaxRateRequest) 
 	if t := strings.ToLower(strings.TrimSpace(req.TaxType)); t == "vat" || t == "gst" {
 		f.Set("tax_type", t)
 	}
-	setMeta(f, "metadata", map[string]string{"sola_tax_key": req.Key, MetaOwner: OwnerBilling, MetaPurpose: PurposeTaxRate})
+	setMeta(f, "metadata", map[string]string{"owletly_tax_key": req.Key, MetaOwner: OwnerBilling, MetaPurpose: PurposeTaxRate})
 	var tr stTaxRate
 	if err := s.call(ctx, http.MethodPost, "/v1/tax_rates", f, req.IdempotencyKey, s.account(), &tr); err != nil {
 		return TaxRate{}, err

@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { CalendarClock, Lock, TriangleAlert, X } from 'lucide-react'
-import { useSession, useSolaQuery } from '@sola/sdk/react'
-import { billing, billingKeys, type Banner } from '@sola/sdk/modules/billing'
-import { IconButton, buttonClass, cn } from '@sola/ui'
+import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
+import { billing, billingKeys, type Banner } from '@owletly/sdk/modules/billing'
+import { IconButton, buttonClass, cn } from '@owletly/ui'
 import { canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { formatWhen } from '../../payments/lib/time'
 import { bannerDismissible, bannerKey, bannerText, bannerTone, showGlobalBanner } from '../lib/state'
@@ -36,7 +36,7 @@ export function BillingBanner() {
   // /me itself answers 403 for a suspended workspace: fall back to the roles in the session token
   const roles = ws.roles.length ? ws.roles : (session?.claims.roles ?? [])
   const allowed = canReadBilling(roles, ws.me?.permissions)
-  const q = useSolaQuery(billingKeys.subscription(), (c, { signal }) => billing.getSubscription(c, { signal }), {
+  const q = useOwletlyQuery(billingKeys.subscription(), (c, { signal }) => billing.getSubscription(c, { signal }), {
     enabled: allowed,
     staleTime: 5 * 60_000,
     refetchInterval: 15 * 60_000,

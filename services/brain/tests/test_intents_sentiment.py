@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from sola_brain.intents import INTENTS, calibrate
-from sola_brain.nlu import understand
-from sola_brain.normalize import normalize
-from sola_brain.sentiment import analyze_sentiment
+from owletly_brain.intents import INTENTS, calibrate
+from owletly_brain.nlu import understand
+from owletly_brain.normalize import normalize
+from owletly_brain.sentiment import analyze_sentiment
 
 
 def intent(text: str, **context: str) -> str:

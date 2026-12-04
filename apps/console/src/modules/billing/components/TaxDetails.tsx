@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { CircleAlert, CircleCheck, Pencil } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { billing, billingKeys, type BusinessStatus, type TaxProfileInput, type TaxProfileView } from '@sola/sdk/modules/billing'
-import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Dialog, Field, Input, Select, Skeleton, Textarea, useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { billing, billingKeys, type BusinessStatus, type TaxProfileInput, type TaxProfileView } from '@owletly/sdk/modules/billing'
+import { Badge, Button, Card, CardBody, CardHeader, Checkbox, Dialog, Field, Input, Select, Skeleton, Textarea, useToast } from '@owletly/ui'
 import { OwnerGate } from './PayButton'
 import { missingText } from '../lib/tax'
 import { ProblemNotice } from '../../payments/lib/problem'
@@ -15,7 +15,7 @@ const STATUS_TEXT: Record<BusinessStatus, string> = { unknown: 'Not declared', b
  * address on the Mushak-6.3; Australia: ABN). What is asked follows the workspace's country (`asks`).
  */
 export function TaxDetails({ owner }: { owner: boolean }) {
-  const q = useSolaQuery(billingKeys.taxProfile(), (c, { signal }) => billing.getTaxProfile(c, { signal }), { staleTime: 60_000 })
+  const q = useOwletlyQuery(billingKeys.taxProfile(), (c, { signal }) => billing.getTaxProfile(c, { signal }), { staleTime: 60_000 })
   const [edit, setEdit] = useState(false)
   const p = q.data
   return (
@@ -94,7 +94,7 @@ function TaxDetailsDialog({ profile: p, onClose }: { profile: TaxProfileView; on
     australian_establishment: p.australian_establishment,
   })
   const set = <K extends keyof TaxProfileInput>(k: K, v: Required<TaxProfileInput>[K]) => setF((x) => ({ ...x, [k]: v }))
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c) => {
       const body: TaxProfileInput = { legal_name: f.legal_name.trim(), address: f.address.trim(), tax_id: f.tax_id.trim() }
       if (p.asks.includes('business_status')) body.business_status = f.business_status

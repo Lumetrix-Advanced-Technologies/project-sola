@@ -10,7 +10,7 @@ import {
   Undo2,
   type LucideIcon,
 } from 'lucide-react'
-import type { Tone } from '@sola/ui'
+import type { Tone } from '@owletly/ui'
 import type {
   DisputeStatus,
   PaymentMode,
@@ -20,7 +20,7 @@ import type {
   ProviderAccountStatus,
   ProviderReason,
   RefundStatus,
-} from '@sola/sdk/modules/payments'
+} from '@owletly/sdk/modules/payments'
 
 /** Every status carries a tone, an icon and a word (brand §4.6: never colour alone). */
 export interface StatusLook {

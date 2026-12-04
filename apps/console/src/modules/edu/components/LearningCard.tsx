@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
 import { ArrowRight, Flame } from 'lucide-react'
-import { ProductMark, Skeleton, cn } from '@sola/ui'
+import { ProductMark, Skeleton, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { minutesLabel, useEduLanguage, pick } from '../lib/lang'
 import { percentOf } from '../lib/progress'

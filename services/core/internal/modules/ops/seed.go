@@ -7,14 +7,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/incidents"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/incidents"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // seedNamespace derives deterministic ids for ops demo data (UUIDv5), so a
-// second `sola seed` finds and skips what the first one inserted.
+// second `owletly seed` finds and skips what the first one inserted.
 var seedNamespace = uuid.MustParse("6f0c1b9e-3a51-5c1e-9f4e-0b5d0e7a0001")
 
 func seedID(key string) uuid.UUID { return uuid.NewSHA1(seedNamespace, []byte("ops:"+key)) }
@@ -72,7 +72,7 @@ var demoMetadata = map[string]any{
 	"segment":         "fashion f-commerce",
 	"account_manager": "Owletly Ops",
 	"channels":        []any{"facebook", "instagram", "whatsapp"},
-	"onboarded_via":   "sola seed",
+	"onboarded_via":   "owletly seed",
 }
 
 // Seed implements module.Seeder: demo incidents (one tenant-scoped to the demo

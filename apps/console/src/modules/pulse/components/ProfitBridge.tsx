@@ -1,5 +1,5 @@
 import { Info } from 'lucide-react'
-import { Money, Tooltip, cn } from '@sola/ui'
+import { Money, Tooltip, cn } from '@owletly/ui'
 import { bpPct, type BridgeStep } from '../lib/labels'
 
 /**

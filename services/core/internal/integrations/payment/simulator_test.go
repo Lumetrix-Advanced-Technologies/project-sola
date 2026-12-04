@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 const testSecret = "dev-only-insecure-link-secret-change-me-000"
@@ -62,7 +62,7 @@ func newSim(t *testing.T, name string) (*Simulator, *hook, *clock.Fixed) {
 	t.Helper()
 	clk := clock.NewFixed(time.Date(2026, 12, 1, 4, 0, 0, 0, time.UTC))
 	h := &hook{}
-	s := NewSimulator(ikit.Config{Name: name, Clock: clk, WebhookSecret: testSecret}, SimOptions{PublicBaseURL: "https://pay.sola.test/", Deliver: h.deliver})
+	s := NewSimulator(ikit.Config{Name: name, Clock: clk, WebhookSecret: testSecret}, SimOptions{PublicBaseURL: "https://pay.owletly.test/", Deliver: h.deliver})
 	h.sim = s
 	return s, h, clk
 }
@@ -92,7 +92,7 @@ func TestSimulatorPaymentApprove(t *testing.T) {
 		t.Fatal(err)
 	}
 	if a.Status != StatusRequiresAction || a.Amount != money.New(125000, "USD") || a.Mode != ModeSimulator || a.Reference != "order-1" ||
-		!strings.HasPrefix(a.NextAction.URL, "https://pay.sola.test/pay/sim/sim_") || a.Metadata[MetaTenant] != tenantA.String() || a.ExpiresAt == nil {
+		!strings.HasPrefix(a.NextAction.URL, "https://pay.owletly.test/pay/sim/sim_") || a.Metadata[MetaTenant] != tenantA.String() || a.ExpiresAt == nil {
 		t.Fatalf("attempt %+v", a)
 	}
 	// idempotent create; a different request under the same key is a conflict
@@ -387,7 +387,7 @@ func TestSimulatorNagadMimicsNagad(t *testing.T) {
 	if g.PaymentMethod == nil || g.PaymentMethod.Type != "nagad" || g.PaymentMethod.Last4 != "5678" || g.Fee == nil || g.Fee.Minor != 180 {
 		t.Fatalf("captured nagad payment %+v", g)
 	}
-	// no refund API: the merchant refunds from the Nagad panel and records it in Sola
+	// no refund API: the merchant refunds from the Nagad panel and records it in Owletly
 	if _, err := s.Refund(ctx, RefundRequest{PaymentID: a.ID, Amount: money.New(12000, "BDT"), IdempotencyKey: key(t, PurposeOrderPrepayment, "n1", 1, "refund-1")}); !errors.Is(err, ErrNotSupported) {
 		t.Fatalf("nagad refund: %v", err)
 	}

@@ -43,7 +43,7 @@ export interface JSONSchema {
   readOnly?: boolean
   writeOnly?: boolean
   deprecated?: boolean
-  /** Sola extensions */
+  /** Owletly extensions */
   'x-order'?: number
   'x-secret'?: boolean
   'x-unit'?: string

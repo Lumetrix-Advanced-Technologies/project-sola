@@ -2,10 +2,10 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, Minus, Plus, Ticket, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { newIdempotencyKey, ProblemError } from '@sola/sdk'
-import { crm, crmKeys, type Contact } from '@sola/sdk/modules/crm'
-import { sales, salesKeys, type CreateOrderInput, type Order, type SalesChannel } from '@sola/sdk/modules/sales'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { newIdempotencyKey, ProblemError } from '@owletly/sdk'
+import { crm, crmKeys, type Contact } from '@owletly/sdk/modules/crm'
+import { sales, salesKeys, type CreateOrderInput, type Order, type SalesChannel } from '@owletly/sdk/modules/sales'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -26,7 +26,7 @@ import {
   buttonClass,
   cn,
   useToast,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { AddressFields, EMPTY_ADDRESS, addressLine, cleanAddress, type AddressValue } from '../../crm/shared/AddressFields'
 import { ContactPicker } from '../../crm/shared/ContactPicker'
@@ -103,7 +103,7 @@ export function Component() {
 
   // ?contact=<id> (from the contact page) preloads the customer.
   const preId = search.get('contact')
-  const pre = useSolaQuery(crmKeys.contact(preId ?? ''), (c, { signal }) => crm.getContact(c, preId!, { signal }), { enabled: Boolean(preId) })
+  const pre = useOwletlyQuery(crmKeys.contact(preId ?? ''), (c, { signal }) => crm.getContact(c, preId!, { signal }), { enabled: Boolean(preId) })
   const [preApplied, setPreApplied] = useState(false)
   if (pre.data && !preApplied) {
     setPreApplied(true)
@@ -148,7 +148,7 @@ export function Component() {
   // Live quote: the same pricing as create, nothing saved. Debounced so typing does not flood it.
   const quoteInput = useDebounced(input, 350)
   const quoteKey = JSON.stringify(quoteInput)
-  const quote = useSolaQuery(['sales', 'quote', quoteKey], (c, { signal }) => sales.quote(c, quoteInput, { signal }), {
+  const quote = useOwletlyQuery(['sales', 'quote', quoteKey], (c, { signal }) => sales.quote(c, quoteInput, { signal }), {
     enabled: quoteInput.lines.length > 0 && perms.can(PERM.orderManage),
     staleTime: 20_000,
     retry: false,
@@ -165,7 +165,7 @@ export function Component() {
 
   // In full payment, the prepaid amount is the quote's total.
   const fullTotal = q?.total_minor
-  const create = useSolaMutation(
+  const create = useOwletlyMutation(
     (c, submit: boolean) => {
       const quoted = q?.lines.filter((l) => l.price_rule !== 'voucher_gift') ?? []
       const body: CreateOrderInput = {

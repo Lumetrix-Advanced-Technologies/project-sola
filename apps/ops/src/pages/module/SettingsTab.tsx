@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { KeyRound, RotateCcw } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { ops, opsKeys, type LayerMeta, type SettingsView } from '@sola/sdk/modules/ops'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Skeleton, Textarea, splitPointer, useToast, type Change, type JSONSchema } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { ops, opsKeys, type LayerMeta, type SettingsView } from '@owletly/sdk/modules/ops'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Skeleton, Textarea, splitPointer, useToast, type Change, type JSONSchema } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ProblemNotice } from '../../components/QueryState'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
@@ -66,7 +66,7 @@ export function SettingsTab({ module: m, tenantId, setTenantId }: ModuleTabProps
   const [resetOpen, setResetOpen] = useState(false)
   const [resetReason, setResetReason] = useState('')
 
-  const q = useSolaQuery(opsKeys.settings(id, scope), (c, { signal }) => ops.getSettings(c, id, scope, { signal, reason: scope ? accessReason || undefined : undefined }))
+  const q = useOwletlyQuery(opsKeys.settings(id, scope), (c, { signal }) => ops.getSettings(c, id, scope, { signal, reason: scope ? accessReason || undefined : undefined }))
   const v = q.data
   const schema = useMemo(() => markSecrets((v?.schema ?? m.manifest.settings.schema) as JSONSchema), [v?.schema, m.manifest.settings.schema])
   const layerMeta = scope ? v?.tenant_meta : v?.global_meta
@@ -74,10 +74,10 @@ export function SettingsTab({ module: m, tenantId, setTenantId }: ModuleTabProps
   const formValue = v?.effective
   const version = `${scope ?? 'global'}:${layerMeta?.version ?? 0}:${v ? 'ready' : 'loading'}`
 
-  const save = useSolaMutation((c, input: { values: Record<string, unknown>; reason: string; expected: number }) =>
+  const save = useOwletlyMutation((c, input: { values: Record<string, unknown>; reason: string; expected: number }) =>
     ops.patchSettings(c, id, { values: input.values, reason: input.reason || undefined, tenant_id: scope, expected_version: input.expected }),
   )
-  const reset = useSolaMutation((c, reason: string) => ops.resetSettings(c, id, scope, reason || undefined))
+  const reset = useOwletlyMutation((c, reason: string) => ops.resetSettings(c, id, scope, reason || undefined))
 
   const afterWrite = (next: SettingsView) => {
     qc.setQueryData(opsKeys.settings(id, scope), next)

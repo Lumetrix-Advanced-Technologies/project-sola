@@ -42,7 +42,7 @@ describe('billing: the payer chooses bKash or Nagad (2026-12-02)', () => {
 
   it('shows a pay button per usable provider, default first', () => {
     const p = (name: PayProvider['name'], usable: boolean, def = false): PayProvider => ({
-      name, label: name, label_bn: name, account_label: name, holder: 'patihash', holder_entity: 'patiHash · SOLA team',
+      name, label: name, label_bn: name, account_label: name, holder: 'patihash', holder_entity: 'patiHash · OWLETLY team',
       default: def, enabled: usable, ready: true, usable, mode: 'simulator',
     })
     expect(usablePayProviders({ pay_providers: [p('nagad', true), p('bkash', true, true)] }).map((x) => x.name)).toEqual(['bkash', 'nagad'])
@@ -79,14 +79,14 @@ describe('the Bangladesh card contingency, subscription side (dormant; 2026-12-0
   it('offers the card only while the server says so', () => {
     const cc: CardContingency = {
       offered: true, active: false, provider: 'stripe', label: 'Card (Visa / Mastercard)', label_bn: 'কার্ড', currency: 'USD',
-      issuer: 'Lumetrix · SOLA team', holder: 'lumetrix', ready: true, mode: 'simulator', notice: 'n', notice_bn: 'n',
+      issuer: 'Lumetrix · OWLETLY team', holder: 'lumetrix', ready: true, mode: 'simulator', notice: 'n', notice_bn: 'n',
     }
     expect(cardOffered({ card_contingency: cc })).toBe(true)
     expect(cardOffered({ card_contingency: { ...cc, ready: false, reason: 'credentials_missing' } })).toBe(false)
     expect(cardOffered({ card_contingency: { ...cc, offered: false, active: true, reason: 'contingency_off' } })).toBe(false)
     expect(cardOffered({})).toBe(false) // dormant: the field is absent
     const plan = { code: 'growth', card: { provider: 'stripe', amount: { minor: 3900, currency: 'USD' }, interval: 'month', placeholder: true,
-      tax_inclusive: false, issuer: 'Lumetrix · SOLA team', tax_review_required: true } } as unknown as Plan
+      tax_inclusive: false, issuer: 'Lumetrix · OWLETLY team', tax_review_required: true } } as unknown as Plan
     expect(plan.card?.amount.currency).toBe('USD')
   })
 

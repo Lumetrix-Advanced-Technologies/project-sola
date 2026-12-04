@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Timer } from 'lucide-react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 import { formatCountdown } from '../lib/dates'
 import { formatQty } from '../lib/qty'
 

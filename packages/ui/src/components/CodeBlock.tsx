@@ -56,7 +56,7 @@ export function CodeBlock({ code, language, lineNumbers, maxHeight = 480, classN
         <span className="text-xs text-fg-subtle">{language ?? 'text'}</span>
         <CopyButton text={code} />
       </div>
-      <pre className="sola-scroll overflow-auto px-4 py-3 font-mono text-xs leading-5 text-fg" style={{ maxHeight }}>
+      <pre className="owletly-scroll overflow-auto px-4 py-3 font-mono text-xs leading-5 text-fg" style={{ maxHeight }}>
         {lineNumbers ? (
           <code className="grid grid-cols-[auto_1fr] gap-x-4">
             {lines.map((l, i) => (

@@ -6,12 +6,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
-// The tax summary supports filing (BD Mushak-9.1, AU BAS) for Sola's own subscription invoices: per holder entity
+// The tax summary supports filing (BD Mushak-9.1, AU BAS) for Owletly's own subscription invoices: per holder entity
 // (the issuing entity: patiHash for bKash and Nagad, Lumetrix for Stripe — tax is never split by account), regime country, regime, rate code and rate, currency and month in the issuer's time zone. It
 // is never netted across regimes (C-REV-2). Invoice basis (output tax on invoices issued in the month), payment
 // basis (tax on invoices paid in the month, VAT withheld at source and certificates still pending), and credit

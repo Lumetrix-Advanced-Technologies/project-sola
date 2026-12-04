@@ -261,7 +261,7 @@ export interface OwlDotProps extends Omit<SVGProps<SVGSVGElement>, 'children' | 
 
 /**
  * The owl face on its own — the product "dot" of the family (owlERP's green owl, owlKEEPER's teal owl, …).
- * Replaces the Sola dot: favicon-sized markers, the AI badge in the inbox, product bullets.
+ * Replaces the Owletly dot: favicon-sized markers, the AI badge in the inbox, product bullets.
  */
 export function OwlDot({ color, product, size = 10, pulse = false, blink = false, title, className, style, ...rest }: OwlDotProps) {
   const uid = `owd${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`

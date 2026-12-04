@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
-import { useSession } from '@sola/sdk/react'
+import { useSession } from '@owletly/sdk/react'
 
 /** Platform admins only (JWT claim `pa`, contract §10). Anyone else goes back to sign-in. */
 export function RequireAdmin({ children }: { children: ReactNode }) {

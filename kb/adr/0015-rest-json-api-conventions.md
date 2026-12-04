@@ -11,7 +11,7 @@ tags: [api, http, conventions]
 
 ## Context and Problem Statement
 
-sola-core exposes APIs to three SPAs (console, ops, checkout), to `@sola/sdk`, to merchants' own
+owletly-core exposes APIs to three SPAs (console, ops, checkout), to `@owletly/sdk`, to merchants' own
 integrations (API keys) and to providers (webhooks). With 13 modules built in parallel, inconsistent
 error shapes, pagination styles and retry semantics would make the SDK and UIs brittle. Mobile clients
 on Bangladeshi networks retry aggressively; a retried "create order" or "pay advance fee" must not
@@ -58,7 +58,7 @@ Conventions (contract §10 is binding; this ADR explains them):
   ≤ 255 chars). Stored in `platform.idempotency_keys` for 24 h with a request hash and the response; a
   replay with the same key and same body returns the stored response; same key with a different body →
   `409 idempotency_conflict`; a concurrent in-flight duplicate → `409` with `Retry-After`.
-* **Auth**: `Authorization: Bearer <jwt>` (claims `sub`, `tid`, `roles`, `pa`) or `Bearer sola_sk_…`
+* **Auth**: `Authorization: Bearer <jwt>` (claims `sub`, `tid`, `roles`, `pa`) or `Bearer owletly_sk_…`
   API keys. **Tenant comes from the credential only**, never from path/body/query (except `/ops/v1`
   where `tenant_id` query parameters address other tenants explicitly and are audited).
 * **RBAC**: `httpx.Require("<module>.<resource>.<action>")`; permission keys declared in manifests.
@@ -66,7 +66,7 @@ Conventions (contract §10 is binding; this ADR explains them):
 
 ### Consequences
 
-* Good, because one error handler, one paginator and one retry policy in `@sola/sdk` serve all modules.
+* Good, because one error handler, one paginator and one retry policy in `@owletly/sdk` serve all modules.
 * Good, because retries are safe end-to-end (HTTP idempotency + event inbox + job unique keys).
 * Bad, because clients that need deeply nested data make several requests (acceptable; BFF endpoints
   may be added per app if measured necessary).
@@ -77,7 +77,7 @@ Conventions (contract §10 is binding; this ADR explains them):
 * `httpx` unit tests: problem+json shape and content type; pagination limit bounds (0 → default, 500 →
   400 or clamped per implementation, documented); idempotency replay/conflict behaviours.
 * Router test asserts every mounted module route sits under `/v1/{id}`, `/public/v1/{id}`, `/hooks/{id}` or `/ops/v1`.
-* `@sola/sdk` type tests compile against representative responses; reviewers reject camelCase JSON.
+* `@owletly/sdk` type tests compile against representative responses; reviewers reject camelCase JSON.
 * Security test: a tenant-A token with a tenant-B id in the body cannot touch tenant B (RLS + handler ignores body tenant).
 
 ## Pros and Cons of the Options
@@ -85,7 +85,7 @@ Conventions (contract §10 is binding; this ADR explains them):
 ### REST/JSON + conventions
 
 * Good, because universal tooling, cacheable, webhook-friendly, easy to debug.
-* Bad, because no built-in schema/typing (mitigated by `@sola/sdk` types and JSON Schema for settings).
+* Bad, because no built-in schema/typing (mitigated by `@owletly/sdk` types and JSON Schema for settings).
 
 ### GraphQL
 

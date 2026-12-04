@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { ProblemError, type FieldError } from '@sola/sdk'
-import type { JsonSchema } from '@sola/sdk/modules/ops'
-import { Card, CardBody, CardHeader, ConfirmDialog, DiffPreview, Field, SchemaForm, Textarea, type Change, type JSONSchema } from '@sola/ui'
+import { ProblemError, type FieldError } from '@owletly/sdk'
+import type { JsonSchema } from '@owletly/sdk/modules/ops'
+import { Card, CardBody, CardHeader, ConfirmDialog, DiffPreview, Field, SchemaForm, Textarea, type Change, type JSONSchema } from '@owletly/ui'
 
 export interface SaveSettingsInput {
   /** The full override document for this layer. */

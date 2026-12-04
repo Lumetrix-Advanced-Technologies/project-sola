@@ -1,5 +1,5 @@
 import { Navigate, createBrowserRouter, type RouteObject } from 'react-router'
-import { OwlLoader } from '@sola/ui'
+import { OwlLoader } from '@owletly/ui'
 import { OpsLayout } from '../shell/OpsLayout'
 import { RouteError } from '../shell/RouteError'
 import { LoginPage } from '../pages/LoginPage'

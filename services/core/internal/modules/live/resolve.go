@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Pure helpers that turn a parsed comment plus catalog facts into a concrete variant and quantity, and render

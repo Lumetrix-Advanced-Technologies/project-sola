@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ChevronLeft, Eye, EyeOff, Link2, Pencil, Plus, RefreshCw, Smartphone, Trash2 } from 'lucide-react'
-import { ProblemError, describeError } from '@sola/sdk'
-import { useSolaMutation } from '@sola/sdk/react'
-import { tryOn, tryKeys, type ShareLink, type TryAsset, type TryMeta } from '@sola/sdk/modules/try'
-import { Badge, Button, ConfirmDialog, CopyButton, DateTime, EmptyState, Money, Skeleton, cn, useToast } from '@sola/ui'
+import { ProblemError, describeError } from '@owletly/sdk'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { tryOn, tryKeys, type ShareLink, type TryAsset, type TryMeta } from '@owletly/sdk/modules/try'
+import { Badge, Button, ConfirmDialog, CopyButton, DateTime, EmptyState, Money, Skeleton, cn, useToast } from '@owletly/ui'
 import { TryPage } from '../components/TryPage'
 import { Section } from '../../pulse/components/AreaFrame'
 import { AssetForm } from '../components/AssetForm'
@@ -166,7 +166,7 @@ function AssetCard({
   const { toast } = useToast()
   const invalidate = useInvalidateTry()
   const qc = useQueryClient()
-  const check = useSolaMutation((c) => tryOn.validateAsset(c, a.id), {
+  const check = useOwletlyMutation((c) => tryOn.validateAsset(c, a.id), {
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: tryKeys.all })
       toast(
@@ -177,7 +177,7 @@ function AssetCard({
     },
     onError: (e) => toast({ tone: 'down', title: 'The check did not run', description: describeError(e) }),
   })
-  const remove = useSolaMutation((c) => tryOn.deleteAsset(c, a.id), {
+  const remove = useOwletlyMutation((c) => tryOn.deleteAsset(c, a.id), {
     onSuccess: () => {
       void invalidate()
       toast({ tone: 'ok', title: 'Asset deleted', description: 'Customers no longer see it. The audit log keeps a record.' })
@@ -374,7 +374,7 @@ function RecentVisits({ productId }: { productId: string }) {
       {q.isError ? (
         <ProblemNotice error={q.error} compact onRetry={() => q.refetch()} />
       ) : (
-        <div className="sola-scroll -mx-4 overflow-x-auto border-t border-line sm:-mx-5">
+        <div className="owletly-scroll -mx-4 overflow-x-auto border-t border-line sm:-mx-5">
           <table className="w-full min-w-[640px] border-collapse text-sm">
             <caption className="sr-only">The 20 most recent visits of this product’s try-on page</caption>
             <thead>

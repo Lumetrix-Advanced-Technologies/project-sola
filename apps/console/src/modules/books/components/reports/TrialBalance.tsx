@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { books, booksKeys, type AccountType, type TrialBalanceRow } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Money, SkeletonText, Switch } from '@sola/ui'
+import { books, booksKeys, type AccountType, type TrialBalanceRow } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Money, SkeletonText, Switch } from '@owletly/ui'
 import { minorToCsv } from '../../lib/csv'
 import { ACCOUNT_TYPE, ACCOUNT_TYPES } from '../../lib/labels'
 import { ProblemNotice } from '../../lib/problem'
@@ -14,7 +14,7 @@ export function TrialBalanceReport() {
   const [zero, setZero] = useState(false)
   const range = validRange(r.from, r.to)
   const params = range ? { ...range, include_zero: zero || undefined } : undefined
-  const q = useSolaQuery(booksKeys.reports('trial-balance', params), (c, { signal }) => books.trialBalance(c, params, { signal }), {
+  const q = useOwletlyQuery(booksKeys.reports('trial-balance', params), (c, { signal }) => books.trialBalance(c, params, { signal }), {
     enabled: Boolean(range) && r.ready,
   })
   const tb = q.data
@@ -85,7 +85,7 @@ export function TrialBalanceReport() {
             </p>
             <CheckMark ok={tb.balanced} okLabel="Debits equal credits" offBy={tb.totals.closing_debit_minor - tb.totals.closing_credit_minor} />
           </div>
-          <div className="sola-scroll overflow-x-auto">
+          <div className="owletly-scroll overflow-x-auto">
             <table className="w-full min-w-[720px] border-collapse text-sm">
               <caption className="sr-only">Trial balance</caption>
               <thead>

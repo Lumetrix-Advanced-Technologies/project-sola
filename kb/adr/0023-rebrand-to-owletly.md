@@ -7,6 +7,7 @@ consulted: ["Brand/design", "Frontend lead", "Backend lead (owlEDU, rename depth
 informed: ["All engineers", "Product", "Marketing", "Finance (invoice numbering)"]
 supersedes: ["ADR-0017"]
 superseded-by: ""
+amended-by: ["ADR-0024 (§6 rename depth: internal identifiers renamed too, D-738)"]
 tags: [brand, naming, design-system, motion, owlEDU, product-family, shopper-pages, rename]
 ---
 

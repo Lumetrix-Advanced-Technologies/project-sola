@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Info } from 'lucide-react'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { sales, salesKeys } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys, type BlacklistReasonCode, type ReportInput } from '@sola/sdk/modules/shield'
-import { Button, Dialog, Field, Input, Select, Textarea, cn, useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { sales, salesKeys } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys, type BlacklistReasonCode, type ReportInput } from '@owletly/sdk/modules/shield'
+import { Button, Dialog, Field, Input, Select, Textarea, cn, useToast } from '@owletly/ui'
 import { REPORT_REASON, REPORT_REASONS } from '../lib/labels'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { useShieldSettings } from '../lib/queries'
@@ -27,7 +27,7 @@ export function ReportDialog({ onClose, preset }: { onClose: () => void; preset?
   const { toast } = useToast()
   const ttl = useShieldSettings().data?.settings.blacklist_report_ttl_days ?? 365
 
-  const refused = useSolaQuery(
+  const refused = useOwletlyQuery(
     salesKeys.orders({ status: 'refused,returned', limit: 100 }),
     (c, { signal }) => sales.listOrders(c, { status: 'refused,returned', limit: 100 }, { signal }),
     {
@@ -36,7 +36,7 @@ export function ReportDialog({ onClose, preset }: { onClose: () => void; preset?
     },
   )
 
-  const save = useSolaMutation((c, v: ReportInput) => shield.report(c, v), {
+  const save = useOwletlyMutation((c, v: ReportInput) => shield.report(c, v), {
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       toast({

@@ -6,7 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
 // Adversarial review 2026-12-02 (country lock, order invoices). The delivery charge's tax rate is the books setting

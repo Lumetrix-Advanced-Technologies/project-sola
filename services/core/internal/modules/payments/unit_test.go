@@ -10,10 +10,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 func TestCardDetection(t *testing.T) {
@@ -29,7 +29,7 @@ func TestCardDetection(t *testing.T) {
 	}
 	notCards := []string{"4111111111111112", "123456789012", "01a2319e-1907-7691-9c67-7d4be1007f1c", "SO-2026-000123",
 		"12345678-1234-1234-1234-123456789012", "simpay_e3ffbf7319613cf641e501f3", "৳1,23,456.78", "41111111111111111111111",
-		"1234 5678", "sola:5e1d0000-0000-5000-8000-00000000c0de:order_prepayment:x:1"}
+		"1234 5678", "owletly:5e1d0000-0000-5000-8000-00000000c0de:order_prepayment:x:1"}
 	for _, c := range notCards {
 		if containsCardNumber(c) {
 			t.Errorf("false positive: %q", c)
@@ -138,7 +138,7 @@ func TestSettingsSchemaAndDefaults(t *testing.T) {
 		{"providers_enabled": []any{"paypal"}},
 		{"attempt_ttl_minutes": 1},
 		{"platform_fee_bps": 5000},
-		{"platform_fee_bps": 1}, // capped at 0 (D-587): Sola takes no cut of buyer payments
+		{"platform_fee_bps": 1}, // capped at 0 (D-587): Owletly takes no cut of buyer payments
 		{"statement_descriptor": "4111111111111111"},
 		{"credentials": map[string]any{"bkash": map[string]any{"base_url": "http://plain-http"}}},
 		{"stripe": map[string]any{"mode": "prod"}},

@@ -1,4 +1,4 @@
-import { segmentAngle } from '@sola/sdk/modules/play'
+import { segmentAngle } from '@owletly/sdk/modules/play'
 
 /**
  * Wheel geometry. Segment i spans [i, i+1) × 360/n degrees clockwise from 12 o'clock, which is what

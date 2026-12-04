@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CardContingency } from '@sola/sdk/modules/billing'
+import type { CardContingency } from '@owletly/sdk/modules/billing'
 import { cardFacts, cardOffered, cardPriceText, cardProblemText, cardUnavailableText, firstCharge, planCardPrice } from './card'
 
 const base: CardContingency = {
@@ -9,7 +9,7 @@ const base: CardContingency = {
   label: 'Card (Visa / Mastercard)',
   label_bn: 'কার্ড (ভিসা / মাস্টারকার্ড)',
   currency: 'USD',
-  issuer: 'Lumetrix · SOLA team',
+  issuer: 'Lumetrix · OWLETLY team',
   holder: 'lumetrix',
   ready: true,
   mode: 'simulator',
@@ -30,7 +30,7 @@ describe('the card option', () => {
   })
 
   it('prices plans in the card currency and skips free ones', () => {
-    const card = { provider: 'stripe' as const, amount: { minor: 2900, currency: 'USD' }, interval: 'month' as const, placeholder: false, tax_inclusive: false, issuer: 'Lumetrix · SOLA team' }
+    const card = { provider: 'stripe' as const, amount: { minor: 2900, currency: 'USD' }, interval: 'month' as const, placeholder: false, tax_inclusive: false, issuer: 'Lumetrix · OWLETLY team' }
     expect(planCardPrice({ card })).toBe(card)
     expect(planCardPrice({ card: { ...card, amount: { minor: 0, currency: 'USD' } } })).toBeUndefined()
     expect(planCardPrice({})).toBeUndefined()
@@ -46,8 +46,8 @@ describe('the card option', () => {
   })
 
   it('names who bills instead of patiHash, the currency and the renewal', () => {
-    expect(cardFacts(base, 'patiHash · SOLA team')[0]).toEqual({ label: 'Billed by', value: 'Lumetrix · SOLA team, instead of patiHash · SOLA team' })
-    expect(cardFacts(base).map((f) => f.value)).toEqual(['Lumetrix · SOLA team', 'USD', 'Automatic, on your card', 'Stay with Stripe, never reach owletly'])
+    expect(cardFacts(base, 'patiHash · OWLETLY team')[0]).toEqual({ label: 'Billed by', value: 'Lumetrix · OWLETLY team, instead of patiHash · OWLETLY team' })
+    expect(cardFacts(base).map((f) => f.value)).toEqual(['Lumetrix · OWLETLY team', 'USD', 'Automatic, on your card', 'Stay with Stripe, never reach owletly'])
   })
 })
 
@@ -62,9 +62,9 @@ describe('when the card is first charged (mirrors billing’s card checkout)', (
     })
   })
   it('an overdue invoice is replaced and the card is charged now', () => {
-    const r = firstCharge({ status: 'past_due', amount: amount(499000), current_period_end: '2026-12-20T18:00:00Z', open_invoice: { kind: 'renewal', number: 'SOLA-BD-2026-000004' } as never }, fmt)
+    const r = firstCharge({ status: 'past_due', amount: amount(499000), current_period_end: '2026-12-20T18:00:00Z', open_invoice: { kind: 'renewal', number: 'OWL-BD-2026-000004' } as never }, fmt)
     expect(r.when).toBe('now')
-    expect(r.text).toMatch(/SOLA-BD-2026-000004 is replaced by the card subscription/)
+    expect(r.text).toMatch(/OWL-BD-2026-000004 is replaced by the card subscription/)
     // an open renewal on an active subscription is charged now too (billing: openRenewal)
     expect(firstCharge({ status: 'active', amount: amount(499000), current_period_end: '2026-12-20T18:00:00Z', open_invoice: { kind: 'renewal', number: 'X' } as never }, fmt).when).toBe('now')
   })

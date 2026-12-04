@@ -15,7 +15,7 @@ import {
   type Pointer,
 } from './schema'
 
-/** A field-error entry as returned by sola-core in RFC 9457 `errors[]` ({field: "courier.retries", message}). */
+/** A field-error entry as returned by owletly-core in RFC 9457 `errors[]` ({field: "courier.retries", message}). */
 export interface FieldErrorLike {
   field: string
   message: string
@@ -24,7 +24,7 @@ export interface FieldErrorLike {
 
 /**
  * Convert API field errors ("courier.retries", "tags.2", "$" = root) or JSON pointers into a pointer map.
- * sola-core's jsonschemax flattens instance locations with dots; RFC 6901 pointers pass through.
+ * owletly-core's jsonschemax flattens instance locations with dots; RFC 6901 pointers pass through.
  */
 export function fieldErrorsToPointers(fields: readonly FieldErrorLike[] | undefined): Errors {
   const out: Errors = {}

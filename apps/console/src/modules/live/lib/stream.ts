@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef } from 'react'
-import { live, type LiveClaim, type LiveComment, type LiveFeed, type LiveSession, type LiveStats, type LiveStreamEvent } from '@sola/sdk/modules/live'
-import { useAuthStore, useSolaClient } from '@sola/sdk/react'
+import { live, type LiveClaim, type LiveComment, type LiveFeed, type LiveSession, type LiveStats, type LiveStreamEvent } from '@owletly/sdk/modules/live'
+import { useAuthStore, useOwletlyClient } from '@owletly/sdk/react'
 
 /** Drop and reopen the stream when nothing, not even a keep-alive (every 15 s), arrived for this long. */
 export const IDLE_TIMEOUT_MS = 22_000
@@ -152,7 +152,7 @@ function httpStatusOf(err: unknown): number | null {
  * `reconnectKey`: change it to drop the connection and start over (the "Reconnect" button after a refusal).
  */
 export function useLiveRoom(sessionId: string | undefined, enabled = true, reconnectKey = 0) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const auth = useAuthStore()
   const [state, dispatch] = useReducer(roomReducer, INITIAL_ROOM)
   const statusRef = useRef<StreamStatus>('connecting')
@@ -166,7 +166,7 @@ export function useLiveRoom(sessionId: string | undefined, enabled = true, recon
       .stream(client, sessionId, {
         getToken: () => auth.getToken(),
         signal: ctl.signal,
-        // keep-alives arrive every 15 s; a connection silent for longer died somewhere on the way (sola-core closes
+        // keep-alives arrive every 15 s; a connection silent for longer died somewhere on the way (owletly-core closes
         // SSE at its 60 s write timeout, and a proxy may keep the browser side open): replace it
         idleTimeoutMs: IDLE_TIMEOUT_MS,
         onActivity: () => {

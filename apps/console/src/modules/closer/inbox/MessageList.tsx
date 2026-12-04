@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowDown } from 'lucide-react'
-import type { Message } from '@sola/sdk/modules/closer'
-import { Button, Skeleton, cn, formatDateTime } from '@sola/ui'
+import type { Message } from '@owletly/sdk/modules/closer'
+import { Button, Skeleton, cn, formatDateTime } from '@owletly/ui'
 import { ProblemNotice } from '../components/ProblemNotice'
 import { useMessages } from './hooks'
 import { MessageBubble } from './MessageBubble'
@@ -82,7 +82,7 @@ export function MessageList({ conversationId, teamName, header }: { conversation
         pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
         if (away === pinned.current) setAway(!pinned.current)
       }}
-      className="sola-scroll relative min-h-0 flex-1 overflow-y-auto bg-bg"
+      className="owletly-scroll relative min-h-0 flex-1 overflow-y-auto bg-bg"
       aria-busy={q.isPending || undefined}
     >
       {header}

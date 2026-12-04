@@ -9,9 +9,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
 // Applying the tax decision (tax.go) to invoices, provider-managed checkouts and the plan list.
@@ -176,7 +176,7 @@ func taxLabel(dec taxDecision) string {
 	return fmt.Sprintf("plus %s %s", dec.Snap.TaxName, taxpack.PercentLabel(dec.Snap.RateBps))
 }
 
-// providerTaxRateKey is Sola's identity of a provider tax rate.
+// providerTaxRateKey is Owletly's identity of a provider tax rate.
 func providerTaxRateKey(dec taxDecision) string {
 	basis := BasisExclusive
 	if dec.Snap.Inclusive {

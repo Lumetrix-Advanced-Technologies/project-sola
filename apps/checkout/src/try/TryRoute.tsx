@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShoppingBag, TriangleAlert } from 'lucide-react'
-import { Button, Skeleton, cn } from '@sola/ui'
+import { Button, Skeleton, cn } from '@owletly/ui'
 import { Empty } from '../components/Empty'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
-import { arAssetFor, arPlatform, canOrder, createVisitTracker, discountPercent, tryKeys, tryOn, type Experience, type ViewerMode } from '@sola/sdk/modules/try'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
+import { arAssetFor, arPlatform, canOrder, createVisitTracker, discountPercent, tryKeys, tryOn, type Experience, type ViewerMode } from '@owletly/sdk/modules/try'
 import { Amount } from '../components/Amount'
 import { Shell } from '../components/Shell'
 import { ShopperFace } from '../components/ShopperFace'
@@ -20,7 +20,7 @@ const HEARTBEAT_MS = 30_000
 
 /** `/try/<token>`: a product in 3D / 360° / AR with its live price and an order button backed by checkout. */
 export default function TryRoute({ token, lang, onLang }: { token: string; lang: Lang; onLang: (l: Lang) => void }) {
-  const q = useSolaQuery(tryKeys.experience(token), (c, { signal }) => tryOn.experience(c, token, { signal }), {
+  const q = useOwletlyQuery(tryKeys.experience(token), (c, { signal }) => tryOn.experience(c, token, { signal }), {
     staleTime: 5 * 60_000,
     retry: (n, e) => !(e.status >= 400 && e.status < 500) && n < 2,
   })
@@ -55,7 +55,7 @@ export default function TryRoute({ token, lang, onLang }: { token: string; lang:
 function Experiencer({ token, exp, lang, onLang }: { token: string; exp: Experience; lang: Lang; onLang: (l: Lang) => void }) {
   const t = TRY_COPY[lang]
   const f = fmtFor(lang)
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const tracker = useMemo(() => createVisitTracker(client, token), [client, token])
   const theme = exp.viewer.theme
   // The shop's primary is the page accent (Shell → merchantVars picks the label colour, or ink for the button when

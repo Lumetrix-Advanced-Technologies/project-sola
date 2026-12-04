@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/contracts"
 )
 
 // Demo catalog of "Dhaka Threads Ltd." (seed.go). Coordination keys for other modules' seeders

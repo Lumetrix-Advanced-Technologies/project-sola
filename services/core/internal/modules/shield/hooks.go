@@ -11,9 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/integrations/courier"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
 // Provider webhooks (/hooks/shield/...). Providers post without our tenant: the tenant is resolved

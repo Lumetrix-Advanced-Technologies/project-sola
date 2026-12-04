@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { RevenueReport, RevenueRow } from '@sola/sdk/modules/ops'
+import type { RevenueReport, RevenueRow } from '@owletly/sdk/modules/ops'
 import {
   addFigures,
   csvFilename,

@@ -1,20 +1,26 @@
 import { useMemo, type CSSProperties } from 'react'
 
+/** A fixed pseudo-random value in [0, 1) per piece and channel: renders stay pure and the burst still looks random. */
+function scatter(i: number, channel: number): number {
+  const x = Math.sin(i * 12.9898 + channel * 78.233) * 43758.5453
+  return x - Math.floor(x)
+}
+
 /** One burst of paper in the prize colours, from the middle of the game. Decorative; skipped for reduced motion. */
 export function Confetti({ colors, pieces = 36 }: { colors: string[]; pieces?: number }) {
   const bits = useMemo(
     () =>
       Array.from({ length: pieces }, (_, i) => {
-        const angle = (i / pieces) * Math.PI * 2 + Math.random() * 0.4
-        const dist = 110 + Math.random() * 150
+        const angle = (i / pieces) * Math.PI * 2 + scatter(i, 1) * 0.4
+        const dist = 110 + scatter(i, 2) * 150
         return {
           dx: Math.cos(angle) * dist,
           dy: Math.sin(angle) * dist * 0.8 + 120,
-          r: Math.round(Math.random() * 720 - 360),
+          r: Math.round(scatter(i, 3) * 720 - 360),
           c: colors[i % Math.max(1, colors.length)] ?? 'var(--color-product)',
-          w: 6 + Math.round(Math.random() * 4),
+          w: 6 + Math.round(scatter(i, 4) * 4),
           round: i % 3 === 0,
-          delay: Math.round(Math.random() * 120),
+          delay: Math.round(scatter(i, 5) * 120),
         }
       }),
     [colors, pieces],
@@ -24,7 +30,7 @@ export function Confetti({ colors, pieces = 36 }: { colors: string[]; pieces?: n
       {bits.map((b, i) => (
         <span
           key={i}
-          className="sola-confetti absolute block"
+          className="owletly-confetti absolute block"
           style={
             {
               '--dx': `${b.dx}px`,

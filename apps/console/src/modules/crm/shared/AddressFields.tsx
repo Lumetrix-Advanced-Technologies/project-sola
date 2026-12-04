@@ -1,4 +1,4 @@
-import { Field, Input, Money, Select } from '@sola/ui'
+import { Field, Input, Money, Select } from '@owletly/ui'
 import { fieldError } from './problem'
 import { BD_DISTRICTS, DISTRICT_DIVISION, isInsideDhaka } from './format'
 import { Bn } from './ui'

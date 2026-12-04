@@ -1,10 +1,10 @@
--- sola checkout: signed public links and customer submissions.
+-- owletly checkout: signed public links and customer submissions.
 -- Conventions: kb/architecture/data-model.md §3 (tenant_id first after id, forced RLS, tenant-leading
 -- indexes, money = bigint minor units + currency, enums as text + CHECK, no FKs to other modules'
 -- schemas — D-048). Forward-only: add 0003_*.sql, never edit this file.
 
 -- A link is one signed, expiring, revocable public URL. The token itself is a pure function of
--- (link id, tenant id, expires_at) and SOLA_LINK_SECRET (internal/modules/checkout/token.go) and is
+-- (link id, tenant id, expires_at) and OWLETLY_LINK_SECRET (internal/modules/checkout/token.go) and is
 -- never stored: token_hash (sha256 hex) is a defence-in-depth check that the presented token is the one issued.
 CREATE TABLE checkout.links (
   id               uuid PRIMARY KEY,                       -- UUIDv7 = the link's "jti" in events
@@ -62,7 +62,7 @@ CREATE TABLE checkout.submissions (
   reject_code     text,
   order_id        uuid,
   order_number    text,
-  phone_hmac      text,                                    -- HMAC-SHA256(SOLA_PII_PEPPER, E.164): same link + same phone = replay
+  phone_hmac      text,                                    -- HMAC-SHA256(OWLETLY_PII_PEPPER, E.164): same link + same phone = replay
   payment_method  text,
   ip              text,
   user_agent      text,

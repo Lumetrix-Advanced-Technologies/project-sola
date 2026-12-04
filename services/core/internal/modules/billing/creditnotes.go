@@ -11,15 +11,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
-// Refunds of Sola's own subscription invoices are recorded as CREDIT NOTES (BD: Mushak-6.7, VAT & SD Act s.52;
+// Refunds of Owletly's own subscription invoices are recorded as CREDIT NOTES (BD: Mushak-6.7, VAT & SD Act s.52;
 // AU: adjustment note): a gapless number on the rail's "-CN" sequence, the original invoice's number and date, the
 // nature of the adjustment and its tax effect (pro rata to the invoice's tax), and — when the tax effect exceeds
 // the rule's threshold — the recipient's name, address and registration id. The money moves on the provider

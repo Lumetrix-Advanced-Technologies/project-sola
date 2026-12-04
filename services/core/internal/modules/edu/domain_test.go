@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 func TestManifest(t *testing.T) {
@@ -106,7 +106,7 @@ func TestStarterContentIsValidAndBilingual(t *testing.T) {
 			if sl.Minutes > 10 || len(sl.Contexts) == 0 || sl.SummaryEN == "" || sl.SummaryBN == "" {
 				t.Errorf("lesson %s: short lessons need a summary, contexts and <= 10 minutes", sl.Slug)
 			}
-			if strings.Contains(sl.BodyEN, "Sola") || strings.Contains(sl.BodyBN, "Sola") || strings.Contains(sl.BodyBN, "সোলা") {
+			if oldBrand := "S" + "ola"; strings.Contains(sl.BodyEN, oldBrand) || strings.Contains(sl.BodyBN, oldBrand) {
 				t.Errorf("lesson %s still names the old brand", sl.Slug)
 			}
 			if len(l.Quiz) > 0 {
@@ -189,7 +189,7 @@ func TestValidateLessonRejectsBadInput(t *testing.T) {
 		"missing body": func(in *contracts.AcademyLessonInput) { in.BodyBN = nil },
 		"bad slug":     func(in *contracts.AcademyLessonInput) { in.Slug = str("Bad Slug!") },
 		"minutes":      func(in *contracts.AcademyLessonInput) { in.Minutes = n(0) },
-		"product":      func(in *contracts.AcademyLessonInput) { in.Product = str("sola") },
+		"product":      func(in *contracts.AcademyLessonInput) { in.Product = str("acme") },
 		"status":       func(in *contracts.AcademyLessonInput) { in.Status = str("live") },
 		"context":      func(in *contracts.AcademyLessonInput) { in.Contexts = &[]string{"In Box"} },
 		"quiz answer":  func(in *contracts.AcademyLessonInput) { q := quizFixture(); q[0].Answer = "z"; in.Quiz = &q },

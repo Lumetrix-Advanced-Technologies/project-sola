@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { BellRing, CircleCheck, MoreHorizontal, Pencil, Plus, Play, Trash2 } from 'lucide-react'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type ReorderResult, type ReorderRule, type ReorderRuleInput, type ReorderRulePatch } from '@sola/sdk/modules/stock'
-import { Badge, Button, Card, ConfirmDialog, DataTable, DateTime, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Switch, formatDateTime, useToast, type Column } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type ReorderResult, type ReorderRule, type ReorderRuleInput, type ReorderRulePatch } from '@owletly/sdk/modules/stock'
+import { Badge, Button, Card, ConfirmDialog, DataTable, DateTime, Dialog, EmptyState, Field, IconButton, Input, Menu, Select, Switch, formatDateTime, useToast, type Column } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Gate, ProductThumb } from '../components/bits'
 import { ProductPicker } from '../components/ProductPicker'
@@ -27,7 +27,7 @@ function RuleDialog({ rule, onClose }: { rule?: ReorderRule; onClose: () => void
   const [vendor, setVendor] = useState<VendorValue>({ contact_id: rule?.vendor_contact_id ?? null, name: rule?.vendor_name ?? '' })
   const [local, setLocal] = useState<Record<string, string>>({})
 
-  const save = useSolaMutation<ReorderRule, ReorderRuleInput | ReorderRulePatch>(
+  const save = useOwletlyMutation<ReorderRule, ReorderRuleInput | ReorderRulePatch>(
     (c, body) => (rule ? stock.updateReorderRule(c, rule.id, body as ReorderRulePatch) : stock.createReorderRule(c, body as ReorderRuleInput)),
     {
       onSuccess: () => {
@@ -160,10 +160,10 @@ export function Component() {
   const [result, setResult] = useState<ReorderResult | null>(null)
   const warehouses = useWarehouses()
   const { index } = useCatalogIndex()
-  const rules = useSolaQuery(stockKeys.reorderRules(), (c, { signal }) => stock.listReorderRules(c, undefined, { signal }))
+  const rules = useOwletlyQuery(stockKeys.reorderRules(), (c, { signal }) => stock.listReorderRules(c, undefined, { signal }))
   const list = useMemo(() => rules.data?.data ?? [], [rules.data])
   const ids = useMemo(() => [...new Set(list.map((r) => r.product_id))].sort(), [list])
-  const levels = useSolaQuery(stockKeys.stockLevels(ids), (c, { signal }) => stock.stockLevels(c, ids, { signal }), { enabled: ids.length > 0 })
+  const levels = useOwletlyQuery(stockKeys.stockLevels(ids), (c, { signal }) => stock.stockLevels(c, ids, { signal }), { enabled: ids.length > 0 })
 
   function forecast(r: ReorderRule): number | null {
     if (!levels.data) return null
@@ -172,20 +172,20 @@ export function Component() {
     return t.available + t.incoming
   }
 
-  const run = useSolaMutation((c) => stock.runReorder(c), {
+  const run = useOwletlyMutation((c) => stock.runReorder(c), {
     onSuccess: (res) => {
       setResult(res)
       void qc.invalidateQueries({ queryKey: stockKeys.reorderRules() })
       void qc.invalidateQueries({ queryKey: ['stock', 'purchase-orders'] })
     },
   })
-  const toggle = useSolaMutation((c, v: { id: string; active: boolean }) => stock.updateReorderRule(c, v.id, { active: v.active }), {
+  const toggle = useOwletlyMutation((c, v: { id: string; active: boolean }) => stock.updateReorderRule(c, v.id, { active: v.active }), {
     onSuccess: (r) => {
       toast.toast({ title: r.active ? 'Rule turned on' : 'Rule paused', tone: 'neutral' })
       void qc.invalidateQueries({ queryKey: stockKeys.reorderRules() })
     },
   })
-  const del = useSolaMutation((c, id: string) => stock.deleteReorderRule(c, id), {
+  const del = useOwletlyMutation((c, id: string) => stock.deleteReorderRule(c, id), {
     onSuccess: () => {
       toast.toast({ title: 'Rule deleted', tone: 'neutral' })
       void qc.invalidateQueries({ queryKey: stockKeys.reorderRules() })

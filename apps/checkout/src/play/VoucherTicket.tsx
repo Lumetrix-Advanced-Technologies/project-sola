@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
-import { copyText, cn } from '@sola/ui'
-import { formatVoucherCode, type PublicPrize, type PublicVoucher } from '@sola/sdk/modules/play'
+import { copyText, cn } from '@owletly/ui'
+import { formatVoucherCode, type PublicPrize, type PublicVoucher } from '@owletly/sdk/modules/play'
 import { fmtFor, type Lang } from '../lib/lang'
 import { PLAY_COPY } from './copy'
 

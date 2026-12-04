@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/settings"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/settings"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Regression (E2E suite 2026-12-02): a read of a settings layer that overlapped a write (it read the old row, the

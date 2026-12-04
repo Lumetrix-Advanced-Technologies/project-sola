@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { ExternalLink, FlaskConical, LockKeyhole, TriangleAlert } from 'lucide-react'
-import { Button, cn } from '@sola/ui'
-import { ProblemError } from '@sola/sdk'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { shield, shieldKeys, type AdvanceProvider, type WalletProvider } from '@sola/sdk/modules/shield'
+import { Button, cn } from '@owletly/ui'
+import { ProblemError } from '@owletly/sdk'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { shield, shieldKeys, type AdvanceProvider, type WalletProvider } from '@owletly/sdk/modules/shield'
 import { Amount } from '../components/Amount'
 import { fmtFor, type Lang } from '../lib/lang'
 import { navigate } from '../lib/navigate'
@@ -41,10 +41,10 @@ export function AdvancePay({
   const f = fmtFor(lang)
   const [failed, setFailed] = useState(false)
   // shield's own view: which wallets this store takes, an open attempt to resume, the statements to show
-  const view = useSolaQuery(shieldKeys.advance(token), (c, { signal }) => shield.getAdvance(c, token, { signal }), { staleTime: 30_000, retry: false })
+  const view = useOwletlyQuery(shieldKeys.advance(token), (c, { signal }) => shield.getAdvance(c, token, { signal }), { staleTime: 30_000, retry: false })
   const choices = advanceChoices(view.data, fallbackProviders)
   const closed = view.data && (view.data.status === 'expired' || view.data.status === 'closed')
-  const pay = useSolaMutation(
+  const pay = useOwletlyMutation(
     async (c, provider: AdvanceProvider) => {
       const back = new URL(window.location.href)
       back.searchParams.delete('payment')

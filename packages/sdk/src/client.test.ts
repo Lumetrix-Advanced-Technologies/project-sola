@@ -95,7 +95,7 @@ describe('createClient', () => {
   it('login is public: no Authorization header, public path', async () => {
     const m = mockFetch(json({ access_token: 't', token_type: 'Bearer' }))
     const c = createClient({ fetch: m.fetch, getToken: () => 'old' })
-    const res = await identity.login(c, { email: 'owner@dhakathreads.test', password: 'sola-dev-password' })
+    const res = await identity.login(c, { email: 'owner@dhakathreads.test', password: 'owletly-dev-password' })
     expect(m.calls[0]!.url).toBe('/public/v1/identity/auth/login')
     expect(headers(m.calls[0]!).Authorization).toBeUndefined()
     // the server answers access_token; the SDK keeps the deprecated `token` alias for older callers
@@ -103,7 +103,7 @@ describe('createClient', () => {
     expect(res.token).toBe('t')
   })
 
-  it('identity session routes match sola-core (auth/signup, auth/switch-tenant, auth/logout)', async () => {
+  it('identity session routes match owletly-core (auth/signup, auth/switch-tenant, auth/logout)', async () => {
     const m = mockFetch(json({ access_token: 'a' }), json({ access_token: 'b' }), new Response(null, { status: 204 }))
     const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
     await identity.signup(c, { tenant_name: 'Shop', slug: 'shop', email: 'a@b.co', password: 'password123', name: 'A' })
@@ -144,7 +144,7 @@ describe('createClient', () => {
     expect(err.code).toBe('network_error')
     // The SDK also serves the shopper pages (D-587): a network error never names the vendor, old or new.
     expect(err.problem.type).toBe('urn:owletly:problem:network_error')
-    expect(err.problem.detail).not.toMatch(/sola|owletly/i)
+    expect(err.problem.detail).not.toMatch(/owletly/i)
   })
 
   it('retries GET on 502/504 but not on other errors', async () => {

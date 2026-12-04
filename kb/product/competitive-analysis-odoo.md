@@ -1,6 +1,6 @@
 # Competitive analysis: Odoo and the field
 
-> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This analysis was written in November 2026 under the code name Sola. The product is named **owletly** throughout below and its modules by their current product and feature names (owlERP, owlKEEPER, owlLIVE, owlXR; future modules by feature name); competitor facts, dates and sources are unchanged and were last verified on 2026-11-17.
+> **Renamed to owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This analysis was written in November 2026 under the product's former code name. The product is named **owletly** throughout below and its modules by their current product and feature names (owlERP, owlKEEPER, owlLIVE, owlXR; future modules by feature name); competitor facts, dates and sources are unchanged and were last verified on 2026-11-17.
 
 > **Status:** Living document · **Owner:** Product strategy · **Date:** 2026-11-17 · Next review: Q1 2027, or at the next Odoo major release
 > **Related:** [PRD v2](prd-v2.md) · [evaluation](evaluation-v1.md) · [roadmap](roadmap.md)
@@ -168,7 +168,7 @@ reconciliations happen in owletly anyway, moving the books becomes the easy step
 
 | Path | When | Notes |
 |---|---|---|
-| **API importer** (`sola import odoo`, an ops action) | Odoo Enterprise on the Custom plan, Odoo.sh, on-premise, or Community | Uses Odoo's external XML-RPC / JSON-RPC API with an API key. **On Odoo Online the external API requires the Custom plan** ([odoo.com/pricing-plan](https://www.odoo.com/pricing-plan)). |
+| **API importer** (`owletly import odoo`, an ops action) | Odoo Enterprise on the Custom plan, Odoo.sh, on-premise, or Community | Uses Odoo's external XML-RPC / JSON-RPC API with an API key. **On Odoo Online the external API requires the Custom plan** ([odoo.com/pricing-plan](https://www.odoo.com/pricing-plan)). |
 | **File importer** (CSV or XLSX) | Odoo Online Standard, or any version | Uses Odoo's own export of list views. We ship export templates per object. |
 | **Coexistence bridge** (H1–H2) | Merchants not ready to move their books | owletly runs owlKEEPER, owlLIVE and owlERP's order risk and stock, and posts summarised journals and invoices to Odoo through its API. Customers and products sync both ways. |
 

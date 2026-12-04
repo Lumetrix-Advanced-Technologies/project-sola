@@ -2,11 +2,11 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { ChevronDown, Clock, ExternalLink, Hash, Keyboard, MapPin } from 'lucide-react'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { payments, paymentsKeys, type AttemptDetail } from '@sola/sdk/modules/payments'
-import { salesKeys } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys, type AdvancePayment, type Shipment, type VoiceCall } from '@sola/sdk/modules/shield'
-import { Button, CopyButton, DateTime, Dialog, Field, Input, Money, Textarea, cn, formatMoney, parseMoneyInput, useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type AttemptDetail } from '@owletly/sdk/modules/payments'
+import { salesKeys } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys, type AdvancePayment, type Shipment, type VoiceCall } from '@owletly/sdk/modules/shield'
+import { Button, CopyButton, DateTime, Dialog, Field, Input, Money, Textarea, cn, formatMoney, parseMoneyInput, useToast } from '@owletly/ui'
 import { ADVANCE_STATUS, CALL_STATUS, SHIPMENT_STATUS, VOICE_OUTCOME, WALLET, courierLabel, courierStatusLabel } from '../lib/labels'
 import { duration } from '../lib/format'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -123,7 +123,7 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
   const link = open ? (payment.link_url ?? payment.payment_url) : null
   const expired = open && new Date(payment.expires_at).getTime() < now
   const viaPayments = payment.rail === 'payments'
-  const attempt = useSolaQuery(
+  const attempt = useOwletlyQuery(
     paymentsKeys.attempt(payment.payment_attempt_id ?? ''),
     (c, { signal }) => payments.getAttempt(c, payment.payment_attempt_id!, { signal }),
     { enabled: viaPayments && Boolean(payment.payment_attempt_id), retry: false, staleTime: 15_000 },
@@ -279,7 +279,7 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
   const amountBad = amount.trim() !== '' && (minor === null || minor <= 0n || Number(minor) > left)
   const reasonBad = reason.trim().length < 3
   const manual = advanceRefundsManually(payment)
-  const refund = useSolaMutation((c, v: { reason: string; amount_minor?: number }) => shield.refundAdvance(c, payment.id, v), {
+  const refund = useOwletlyMutation((c, v: { reason: string; amount_minor?: number }) => shield.refundAdvance(c, payment.id, v), {
     onSuccess: (res) => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       void qc.invalidateQueries({ queryKey: salesKeys.all })

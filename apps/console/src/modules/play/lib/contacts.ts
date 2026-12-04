@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query'
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { useSolaClient } from '@sola/sdk/react'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { useOwletlyClient } from '@owletly/sdk/react'
 
 /**
  * Customer names for the ids on screen. Plays and vouchers carry only `contact_id` and crm has no batch lookup,
@@ -8,7 +8,7 @@ import { useSolaClient } from '@sola/sdk/react'
  * the fan-out at the first 60 distinct ids. Missing names fall back to the short id.
  */
 export function useContactNames(ids: Array<string | undefined | null>): Map<string, string> {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const unique = [...new Set(ids.filter((x): x is string => Boolean(x)))].slice(0, 60)
   const results = useQueries({
     queries: unique.map((id) => ({

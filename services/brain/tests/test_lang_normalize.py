@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from sola_brain.lang import detect_language
-from sola_brain.lexicon import BANGLISH_LEXICON, lexicon_sizes
-from sola_brain.normalize import (
+from owletly_brain.lang import detect_language
+from owletly_brain.lexicon import BANGLISH_LEXICON, lexicon_sizes
+from owletly_brain.normalize import (
     ascii_digits_to_bn,
     bn_digits_to_ascii,
     canonical_token,

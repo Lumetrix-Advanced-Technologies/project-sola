@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Flow A on Stripe Billing (the team's own Stripe account: no Stripe-Account header). Customers, subscription
@@ -80,7 +80,7 @@ func fromStripeSub(ss *stSubscription) Subscription {
 		Metadata: maps.Clone(ss.Metadata)}
 	if len(ss.Items.Data) > 0 {
 		p := ss.Items.Data[0].Price
-		price := Price{Code: orStr(p.Metadata["sola_plan"], p.LookupKey), Name: p.Nickname,
+		price := Price{Code: orStr(p.Metadata["owletly_plan"], p.LookupKey), Name: p.Nickname,
 			Amount: money.New(p.UnitAmount, cur(p.Currency)), ProviderPriceID: p.ID}
 		if p.Recurring != nil {
 			price.Interval, price.IntervalCount = p.Recurring.Interval, p.Recurring.IntervalCount
@@ -138,7 +138,7 @@ func (s *stripeProvider) CreateSubscriptionCheckout(ctx context.Context, req Sub
 		f.Set("line_items[0][price_data][recurring][interval_count]", strconv.Itoa(n))
 		f.Set("line_items[0][price_data][product_data][name]", req.Price.Name)
 		if req.Price.Code != "" {
-			f.Set("line_items[0][price_data][product_data][metadata][sola_plan]", req.Price.Code)
+			f.Set("line_items[0][price_data][product_data][metadata][owletly_plan]", req.Price.Code)
 		}
 	}
 	for i, id := range req.TaxRateIDs {
@@ -152,7 +152,7 @@ func (s *stripeProvider) CreateSubscriptionCheckout(ctx context.Context, req Sub
 	}
 	meta := simMeta(req.TenantID, orStr(req.Owner, OwnerBilling), PurposeSubscription, req.Reference, req.Metadata)
 	if req.Price.Code != "" {
-		meta["sola_plan"] = req.Price.Code
+		meta["owletly_plan"] = req.Price.Code
 	}
 	setMeta(f, "metadata", meta)
 	setMeta(f, "subscription_data[metadata]", meta)

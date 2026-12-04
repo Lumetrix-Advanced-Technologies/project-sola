@@ -1,4 +1,4 @@
--- sola books: country-locked tax (founders' request 2026-12-02; kb/legal/tax-per-market.md; taxpack). Forward-only.
+-- owletly books: country-locked tax (founders' request 2026-12-02; kb/legal/tax-per-market.md; taxpack). Forward-only.
 --
 -- A workspace's tax regime is chosen by its country alone. This migration:
 --   1. snapshots the regime on every invoice (tax_regime, tax_country) before anything moves;

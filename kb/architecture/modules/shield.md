@@ -1,11 +1,11 @@
-# shield — sola shield module
+# shield — owletly shield module
 
 > Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-02 (advance fee on online payments, §3.1)
 > Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.3.0 · Tier: suite
 
 ## 1. Purpose
 
-sola shield protects cash-on-delivery merchants from refused parcels. It scores every order that sales moves to
+owletly shield protects cash-on-delivery merchants from refused parcels. It scores every order that sales moves to
 `pending_verification` with **Shield Risk Score v2** ([fraud-scoring.md](../fraud-scoring.md), binding), then
 drives the verification state machine of fraud-scoring §10: auto-approve, a Bengali voice confirmation call, or an
 advance fee collected **through the payments integration** (`contracts.Payments`, ADR-0021 step 4, since 2026-12-02:
@@ -22,7 +22,7 @@ it; shield serves the payment step), accounting (books consumes shield's money e
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `shield` / `shield` / `sola shield` |
+| ID / Product / Name | `shield` / `shield` / `owletly shield` |
 | Colour | `#2563EB` |
 | DependsOn | `sales` (orders to verify and move), `crm` (contacts for reports / seed). closer (`Messenger`) and checkout (`Links`) are resolved lazily — shield works without them. |
 | Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via the `shield.dispatch.*` grant, which expands to `shield.dispatch.manage`; `/v1/identity/me` lists it with the viewer's `shield.read`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
@@ -40,7 +40,7 @@ it; shield serves the payment step), accounting (books consumes shield's money e
 base rate over network (recency-weighted, k-threshold), courier and merchant-local (×1.5) evidence; reason-coded
 adjustments in fixed order; prepaid short-circuit → score bands → new-customer policy floor → blacklist hard rule.
 `AdvanceFeeMinor` is §11 in integer arithmetic. Input gathering (`service.evaluate`): courier `CustomerHistory`
-in parallel with per-provider timeout and a per-tenant cache; `bd-v1` address parser (`address.go`, sola-brain
+in parallel with per-provider timeout and a per-tenant cache; `bd-v1` address parser (`address.go`, owletly-brain
 district fallback); local counts, own velocity and `shield.net_signals()` in one read transaction.
 
 **Verification** (one row per order, `shield.verifications`):
@@ -134,7 +134,7 @@ first) is money held for a cancelled order and, with `advance_refund_on_cancel`,
 advance paid just before the cancellation (`refund_due` with `automatic: true`; adversarial review 2026-12-02,
 `TestReviewCaptureAfterCancellationIsRefundedAutomatically`). At the deadline money still held raises
 `shield.advance_fee.refund_overdue`. bKash refunds only within 60 days of the payment (`refund_window_closed` after
-`advance_refund_window_days`); Nagad has no refund API (`refund_outside_sola`); a failed refund (e.g. bKash
+`advance_refund_window_days`); Nagad has no refund API (`refund_outside_owletly`); a failed refund (e.g. bKash
 collection balance too low) is `refund_failed`. A refused delivery's advance is never refunded automatically: whether
 the merchant may keep it is counsel question Q8d.
 
@@ -185,7 +185,7 @@ merchant panel and confirms it in Owletly (payments `POST /v1/payments/refunds/{
 |---|---|---|
 | `shield.assessments` | one row per SRS-2 assessment (order, port, re-assessment, seed) with reasons, inputs snapshot, override fields | RLS forced; `(tenant, order_id, created_at)`, `(tenant, phone_hmac, placed_at)` for own velocity |
 | `shield.verifications` | verification state machine per order | RLS; `UNIQUE (tenant, order_id)` |
-| `shield.voice_calls` | call attempts: provider call id, status, script (sola-brain VoiceScript), DTMF, transcript, corrected address | RLS; `UNIQUE (tenant, order_id, attempt)`, `(tenant, provider, provider_call_id)` |
+| `shield.voice_calls` | call attempts: provider call id, status, script (owletly-brain VoiceScript), DTMF, transcript, corrected address | RLS; `UNIQUE (tenant, order_id, attempt)`, `(tenant, provider, provider_call_id)` |
 | `shield.advance_payments` | advance attempts: `rail` (payments · wallet, deprecated), provider, amount, `payment_attempt_id`, payment URL, link, status, trx id, refunds (`refund_started_at` claim, `refunded_amount_minor`), unallocated flag, refund clock (`refund_due_at`, `refund_due_reason`) | RLS; one allocated paid row per order; `payment_attempt_id` unique |
 | `shield.advance_payment_attempts` | every `contracts.Payments` attempt created for an advance attempt (`seq` 1, 2, …): a capture of any of them is found and applied | RLS; unique (tenant, payment_attempt_id), (tenant, advance_id, seq) |
 | `shield.wallet_payments` | every wallet payment created for an advance attempt (a customer switching bKash ↔ Nagad keeps the earlier payment findable for callbacks and the expiry pull) | RLS; `UNIQUE (tenant, provider, provider_payment_id)` |
@@ -196,7 +196,7 @@ merchant panel and confirms it in Owletly (payments `POST /v1/payments/refunds/{
 | `shield.network_outcomes`, `network_orders`, `network_blacklist` | **network tables** (D-049): `phone_hmac`, `contributor_hmac = HMAC(pepper, 'tenant:'+id)`, `order_key = HMAC(pepper, 'order:'+id)`; no PII, no tenant ids | RLS **enabled, not forced, no policies** — the runtime role sees nothing; only `SECURITY DEFINER` functions (owner) read/write |
 | `shield.hook_routes` | provider reference → tenant for webhooks (same fence) | purged with network retention |
 
-Functions (`0002_core.sql`, `SECURITY DEFINER`, `search_path` pinned, `EXECUTE` granted to `sola_app` by the
+Functions (`0002_core.sql`, `SECURITY DEFINER`, `search_path` pinned, `EXECUTE` granted to `owletly_app` by the
 runner): `net_signals` (aggregates of §3.1/§3.4/§3.5 with exclusion, k-threshold, recency, participation),
 `net_record_outcome`, `net_record_order`, `net_blacklist_add`, `net_blacklist_update`, `net_erase_contribution`,
 `net_erase_phone`, `net_purge`, `net_stats`, `route_put`, `route_get`. Go never SELECTs a network table.
@@ -252,11 +252,11 @@ Public (`/public/v1/shield`, no auth, rate-limited): `GET /advance/{token}` (amo
 `provider` defaults to the pack default; `return_url` must be on Owletly's public origin or the payment link's origin —
 never an open redirect) and `GET /advance/{token}/return?payment_attempt=` (where payments' return page sends the
 payer: the verified attempt is applied, then a redirect with `?payment=paid|unallocated|failed|pending`). The token is a checkout `advance_fee` link
-(`Links.ResolveLink`) or shield's own `sa1.` token (HMAC with `SOLA_LINK_SECRET`) when checkout is absent.
+(`Links.ResolveLink`) or shield's own `sa1.` token (HMAC with `OWLETLY_LINK_SECRET`) when checkout is absent.
 
 Hooks (`/hooks/shield`, tenant resolved by `route_get`, then verified with that tenant's credentials):
 `POST /courier/{steadfast|pathao|redx}` (Steadfast Bearer token, Pathao `X-PATHAO-Signature`, RedX `?token=`;
-unsigned → pull `Track` before acting, D-057), `POST /telephony` (HMAC `X-Sola-Signature`, required),
+unsigned → pull `Track` before acting, D-057), `POST /telephony` (HMAC `X-Owletly-Signature`, required),
 `POST /bkash`, `POST /nagad` (IPN hints → `Verify`), `GET /bkash/callback`, `GET /nagad/callback` (customer
 return → server-side execute/verify → redirect to the payment page with `?payment=paid|failed|pending|unallocated`).
 
@@ -264,7 +264,7 @@ Error codes: `phone_required`, `order_not_assessable`, `not_in_verification`, `n
 `not_retryable`, `call_already_scheduled`, `voice_disabled`, `payment_closed`, `wallet_unavailable`,
 `not_refundable`, `refund_failed`, `not_ready_for_dispatch`, `parcel_not_cancellable`, `report_closed`,
 `network_participation_off`, `invalid_settings`, `link_expired`, `refund_in_progress`, `setting_operator_only`,
-`advance_provider_not_ready`, `payments_unavailable`, `refund_window_closed`, `refund_outside_sola`,
+`advance_provider_not_ready`, `payments_unavailable`, `refund_window_closed`, `refund_outside_owletly`,
 `out_of_legal_range` (field code), `exceeds_total` (field code); payments' own codes pass through.
 
 ## 6. Ports and integrations
@@ -323,7 +323,7 @@ SRS-2 keys and defaults are exactly fraud-scoring §4 (the module spec's shorter
 | `send_advance_link`, `advance_message` | `true`, `""` | message the link through closer; custom text (`{amount} {order} {link}`) |
 | `voice_result_poll_seconds`, `voice_result_max_polls`, `voice_max_duration_seconds` | 90, 5, 120 | polling fallback when no result webhook arrives |
 | `telephony_provider`, `merchant_name`, `timezone` | `gateway`, `""`, `Asia/Dhaka` | call disclosure name, quiet-hours zone; the public advance page and its seller disclosure show the workspace's name when `merchant_name` is empty (the business owner is the seller, D-587; since 2026-12-03) — the call script still says "your shop" |
-| `address_brain_fallback` | `true` | ask sola-brain for the district when the gazetteer fails |
+| `address_brain_fallback` | `true` | ask owletly-brain for the district when the gazetteer fails |
 | `default_courier`, `enabled_couriers`, `dispatch_on` | `steadfast`, all three, `booking` | auto-dispatch courier; `pickup` keeps parcels cancellable until collected |
 | `default_parcel_weight_grams`, `tracking_poll_minutes`, `tracking_max_days`, `tracking_max_failures` | 500, 60, 14, 6 | parcel tracking |
 | `courier_return_status` | `refused` | order status for a courier return without a reason |
@@ -369,7 +369,7 @@ access but never widen it (a non-participating workspace reads nothing, whatever
 ## 11. Testing
 
 `go test -p 2 ./internal/modules/shield/... ./internal/integrations/{courier,wallet,telephony}/...`
-(integration tests need `SOLA_TEST_DATABASE_URL`).
+(integration tests need `OWLETLY_TEST_DATABASE_URL`).
 
 - Unit: `scoring_test.go` (T01–T33, PRD-v1 arithmetic, recency table, rounding, 5 000-case property test, reason
   order/details, §11 table, settings schema/defaults/cross-field), `address_test.go` (bd-v1 parser).
@@ -402,7 +402,7 @@ regression test that failed before it: `review_integration_test.go` (R1–R9), `
 | R2 | high | A merchant retry while a call was in flight discarded that call's conclusive answer (customer confirmed, order stayed in verification, customer called again) | a confirmed/declined result applies whenever the verification still waits for voice | `TestReviewAnswerOfInFlightCallSurvivesRetry` |
 | R3 | high | Concurrent refund requests (double click) both reached the wallet | refund claim (`refund_started_at`) taken under `FOR UPDATE` before the wallet call; stable wallet idempotency key | `TestReviewConcurrentRefundsReachTheWalletOnce` |
 | R4 | high | Switching wallets replaced the advance's payment id: a completed payment on the first wallet was captured and then 404'd (money taken, nothing recorded); a Nagad payment completed without callback was never pulled at expiry | `shield.wallet_payments` keeps every payment of an attempt; callbacks and the expiry pull find them; a second payment is kept unallocated | `TestReviewSwitchingWalletsNeverDropsAPayment` |
-| R5 | medium | Open redirect: the public pay step stored any `https://` (or `http://localhost…`) `return_url` and the wallet callback redirected there | `return_url` restricted to Owletly's public origin or the payment link's origin, re-checked at redirect | `TestReviewReturnURLIsRestrictedToSolaOrigins` |
+| R5 | medium | Open redirect: the public pay step stored any `https://` (or `http://localhost…`) `return_url` and the wallet callback redirected there | `return_url` restricted to Owletly's public origin or the payment link's origin, re-checked at redirect | `TestReviewReturnURLIsRestrictedToOwletlyOrigins` |
 | R6 | high | Courier webhooks were routed by any body reference in map order, including the merchant ref (order numbers are identical across tenants): tenant B's webhook moved tenant A's parcel; the simulator deduplicated bookings across tenants | only courier-issued ids are registered/looked up, in fixed key order; simulator dedupe per tenant ref | `TestReviewCourierWebhookReachesTheOwningTenant` |
 | R7 | medium | After a refunded advance the courier still collected total − advance | COD uses the advance net of refunds | `TestReviewRefundedAdvanceIsCollectedOnDelivery` |
 | R8 | high (privacy) | `shield.net_signals` trusted the caller's `p_min_merchants`: any EXECUTE holder could read a single competitor's outcomes | the SECURITY DEFINER function enforces `greatest(2, p_min_merchants)` (0003) | `TestReviewNetSignalsEnforcesThePrivacyFloor` |

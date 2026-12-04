@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 import { ring } from '../lib/progress'
 
 export interface ProgressRingProps {

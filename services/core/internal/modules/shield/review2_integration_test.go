@@ -12,10 +12,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/shield"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/shield"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // publishOutcome publishes sales.order.<delivered|refused> for a fresh order of tenant.
@@ -76,7 +76,7 @@ func TestReview2SimulateCannotWidenNetworkAccess(t *testing.T) {
 	}
 }
 
-// R11: PUT /v1/shield/settings let a merchant point sola-core at any host — credentials.*.base_url
+// R11: PUT /v1/shield/settings let a merchant point owletly-core at any host — credentials.*.base_url
 // (the telephony gateway even over plain http, e.g. the cloud metadata endpoint or an internal
 // service) and webhook_base_url — so the server made requests (with credentials) to tenant-chosen
 // URLs: SSRF (security.md §4 "base URLs from configuration, never from request data"; pulse D-194).
@@ -103,12 +103,12 @@ func TestReview2ProviderURLsAreOperatorOnly(t *testing.T) {
 	testkit.Status(t, rec, 200)
 	// the operator (global layer, ops console) still configures provider endpoints
 	if _, err := h.env.Deps.Settings.Set(h.ctx, nil, "shield", map[string]any{
-		"credentials": map[string]any{"gateway": map[string]any{"base_url": "https://voice.sola.example"}}}, "ops"); err != nil {
+		"credentials": map[string]any{"gateway": map[string]any{"base_url": "https://voice.owletly.example"}}}, "ops"); err != nil {
 		t.Fatal(err)
 	}
 	v := testkit.JSON[map[string]any](t, h.do(t, "GET", "/v1/shield/settings", nil))
 	gw := v["credentials"].(map[string]any)["gateway"].(map[string]any)
-	if gw["base_url"] != "https://voice.sola.example" || gw["api_key"] == "gw-key-0123456789" {
+	if gw["base_url"] != "https://voice.owletly.example" || gw["api_key"] == "gw-key-0123456789" {
 		t.Fatalf("effective gateway credentials %+v", gw)
 	}
 }

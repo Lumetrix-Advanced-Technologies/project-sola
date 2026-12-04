@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, ExternalLink, RotateCcw } from 'lucide-react'
-import { books, booksKeys, type EntryLine, type JournalEntry } from '@sola/sdk/modules/books'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, DateTime, Dialog, Field, Input, KeyValue, Money, Skeleton, SkeletonText, Textarea, useToast } from '@sola/ui'
+import { books, booksKeys, type EntryLine, type JournalEntry } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, DateTime, Dialog, Field, Input, KeyValue, Money, Skeleton, SkeletonText, Textarea, useToast } from '@owletly/ui'
 import { AccountName, BackLink, BooksPage, CheckMark, EntryStateBadge, GatedButton, Panel, SectionTitle, SideAmount, TOTAL_ROW } from '../components/ui'
 import { formatBizDate, todayDhaka } from '../lib/dates'
 import { DOCUMENT_SOURCE_TYPES, JOURNAL_TYPE, createdByLabel, sourceLink, sourceTypeLabel } from '../lib/labels'
@@ -13,7 +13,7 @@ import { useAccountIndex, useBooksWritten, useCompany, useJournals } from '../li
 
 export function Component() {
   const { id = '' } = useParams()
-  const q = useSolaQuery(booksKeys.entry(id), (c, { signal }) => books.getEntry(c, id, { signal }), { enabled: Boolean(id) })
+  const q = useOwletlyQuery(booksKeys.entry(id), (c, { signal }) => books.getEntry(c, id, { signal }), { enabled: Boolean(id) })
   const e = q.data
   return (
     <BooksPage
@@ -59,7 +59,7 @@ function EntryBody({ entry: e }: { entry: JournalEntry }) {
           Lines
         </SectionTitle>
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
-          <div className="sola-scroll overflow-x-auto">
+          <div className="owletly-scroll overflow-x-auto">
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Debit and credit lines of {e.number}</caption>
               <thead>
@@ -236,7 +236,7 @@ function ReverseDialog({ entry: e, onClose }: { entry: JournalEntry; onClose: ()
   const lock = company.data?.lock_date ?? null
   const [date, setDate] = useState(e.date)
   const [why, setWhy] = useState('')
-  const reverse = useSolaMutation(
+  const reverse = useOwletlyMutation(
     (c) =>
       books.reverseEntry(c, e.id, {
         date: date && date !== e.date ? date : undefined,

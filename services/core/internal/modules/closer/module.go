@@ -1,4 +1,4 @@
-// Package closer is the "sola closer" module: the AI sales agent and the
+// Package closer is the "owletly closer" module: the AI sales agent and the
 // omnichannel inbox (Messenger, Instagram, WhatsApp). It provides
 // contracts.Messenger and owns the channel and brain integration kinds.
 //
@@ -24,11 +24,11 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql
@@ -103,14 +103,14 @@ func (m *Module) Manifest() module.Manifest {
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{
 			{Key: FlagAutopilot, Description: "The AI agent may answer customers (off: every conversation is human-only; messages are still stored)", Default: true},
-			{Key: FlagVoiceNotes, Description: "Transcribe customer voice notes with sola-brain speech-to-text (off or unconfigured: ask the customer to type)", Default: true},
-			{Key: FlagImageMatch, Description: "Match customer photos to catalog products (needs an image matcher in sola-brain; off: ask for the product code)", Default: false},
+			{Key: FlagVoiceNotes, Description: "Transcribe customer voice notes with owletly-brain speech-to-text (off or unconfigured: ask the customer to type)", Default: true},
+			{Key: FlagImageMatch, Description: "Match customer photos to catalog products (needs an image matcher in owletly-brain; off: ask for the product code)", Default: false},
 			{Key: FlagBroadcasts, Description: "Allow broadcasts and automatic re-engagement drafts", Default: true},
 		},
 		Actions:      actionSpecs(),
 		Publishes:    publishedEvents(),
 		Consumes:     consumedEvents(),
-		Integrations: []string{"channel.messenger", "channel.instagram", "channel.whatsapp", "brain.sola-brain"},
+		Integrations: []string{"channel.messenger", "channel.instagram", "channel.whatsapp", "brain.owletly-brain"},
 		Metrics: []string{"closer_messages_total", "closer_agent_turns_total", "closer_handoffs_total", "closer_webhooks_total",
 			"closer_brain_fallback_total", "closer_guardrail_rejections_total", "closer_broadcast_messages_total", "closer_orders_total",
 			"closer_agent_turn_seconds"},

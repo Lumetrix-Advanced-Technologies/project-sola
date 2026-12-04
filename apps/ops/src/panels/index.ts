@@ -1,6 +1,6 @@
 /**
  * Reusable control-plane panels. Presentational: data in, async callbacks out — pages wire them to
- * `ops.*` from @sola/sdk with useSolaQuery/useSolaMutation, so the same panels serve the global layer
+ * `ops.*` from @owletly/sdk with useOwletlyQuery/useOwletlyMutation, so the same panels serve the global layer
  * and a single tenant's layer.
  */
 export { ModuleCard } from './ModuleCard'

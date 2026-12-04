@@ -50,7 +50,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
 // Pack codes.
@@ -69,10 +69,10 @@ const (
 	// ProviderNagad is the Nagad wallet (the merchant's own Nagad merchant account). Founders' decision of
 	// 2026-12-02: bKash and Nagad are BOTH first-class Bangladesh providers for Flow B (checkout pay-first, shield's
 	// advance fee), available and enabled by default. Nagad has no refund API: refunds are made in the Nagad
-	// merchant panel and recorded in Sola (payments' manual refunds).
+	// merchant panel and recorded in Owletly (payments' manual refunds).
 	ProviderNagad = "nagad"
 	// ProviderSSLCommerz is SSLCommerz, a Bangladeshi card gateway, on the MERCHANT's own store (the merchant's own
-	// agreement with SSLCommerz; Sola never holds the money). The Bangladesh card contingency of D-585 / D-586
+	// agreement with SSLCommerz; Owletly never holds the money). The Bangladesh card contingency of D-585 / D-586
 	// (founders 2026-12-03): a GATED provider of the BD pack, offered only while the contingency switch is on. Added
 	// 2026-12-03.
 	ProviderSSLCommerz = "sslcommerz"
@@ -86,9 +86,9 @@ const (
 	MethodNagad = "nagad" // Nagad wallet, merchant's own Nagad merchant account (served by ProviderNagad; 2026-12-02)
 )
 
-// Billing rails for Flow A (merchant pays Sola).
+// Billing rails for Flow A (merchant pays Owletly).
 const (
-	RailBkash  = "bkash"  // BDT invoice + bKash pay link, Sola-run dunning (sola_managed)
+	RailBkash  = "bkash"  // BDT invoice + bKash pay link, Owletly-run dunning (owletly_managed)
 	RailStripe = "stripe" // Stripe Billing on the team's Stripe account (provider_managed)
 )
 
@@ -129,11 +129,11 @@ type Pack struct {
 	// mode). INTL = none (Stripe is enabled when the merchant connects its own Stripe account). Added 2026-12-02.
 	ProvidersEnabledByDefault []string `json:"providers_enabled_by_default"`
 
-	// BillingRail is how Sola collects its subscription from tenants of this pack (Flow A).
+	// BillingRail is how Owletly collects its subscription from tenants of this pack (Flow A).
 	BillingRail string `json:"billing_rail"`
-	// BillingCurrency is the currency Sola bills tenants of this pack in.
+	// BillingCurrency is the currency Owletly bills tenants of this pack in.
 	BillingCurrency string `json:"billing_currency"`
-	// BillingProviders are the payment-kind adapters that collect Sola's own invoices on BillingRail (Flow A, the
+	// BillingProviders are the payment-kind adapters that collect Owletly's own invoices on BillingRail (Flow A, the
 	// team's own merchant accounts), default first; each provider IS a settlement account of the rail's holder:
 	// BD = bKash and Nagad (both held by patiHash; the payer chooses at pay time), INTL = Stripe (held by Lumetrix).
 	BillingProviders []string `json:"billing_providers"`

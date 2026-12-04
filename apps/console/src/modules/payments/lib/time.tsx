@@ -1,4 +1,4 @@
-import { formatDateTime, formatRelative, toDate } from '@sola/ui'
+import { formatDateTime, formatRelative, toDate } from '@owletly/ui'
 
 export type WhenStyle = 'date' | 'datetime' | 'time' | 'relative'
 

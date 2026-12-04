@@ -1,6 +1,6 @@
 import { Hand } from 'lucide-react'
-import type { ConversationStage } from '@sola/sdk/modules/closer'
-import { cn } from '@sola/ui'
+import type { ConversationStage } from '@owletly/sdk/modules/closer'
+import { cn } from '@owletly/ui'
 
 const STEPS = [
   { stage: 'browsing', label: 'Browsing' },

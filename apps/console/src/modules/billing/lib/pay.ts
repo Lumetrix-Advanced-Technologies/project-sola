@@ -1,4 +1,4 @@
-import type { BillingProvider, Invoice, PayProvider, Subscription } from '@sola/sdk/modules/billing'
+import type { BillingProvider, Invoice, PayProvider, Subscription } from '@owletly/sdk/modules/billing'
 
 /**
  * How a subscription invoice can be paid (founders, 2026-12-02): Bangladeshi workspaces pay by bKash OR Nagad — both

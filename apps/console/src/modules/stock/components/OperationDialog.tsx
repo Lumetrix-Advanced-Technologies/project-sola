@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import { ArrowRight, Plus, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type Location, type Operation, type OperationInput, type OperationLineInput } from '@sola/sdk/modules/stock'
-import { Button, Dialog, Field, IconButton, Input, Select, Textarea, cn, useToast } from '@sola/ui'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type Location, type Operation, type OperationInput, type OperationLineInput } from '@owletly/sdk/modules/stock'
+import { Button, Dialog, Field, IconButton, Input, Select, Textarea, cn, useToast } from '@owletly/ui'
 import { ProductPicker } from './ProductPicker'
 import { Segmented } from './bits'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -76,7 +76,7 @@ function LocationSelect({ value, onChange, locations, warehouses, placeholder, i
 
 /** On hand / available of one product at one location, for the line preview. */
 function useLevel(productId: string | null, locationId: string) {
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     stockKeys.quants({ product_id: productId ?? '', location_id: locationId, nonzero: false }),
     (c, { signal }) => stock.listQuants(c, { product_id: productId!, location_id: locationId, nonzero: false }, { signal }),
     { enabled: Boolean(productId && locationId), staleTime: 10_000 },
@@ -172,7 +172,7 @@ export function OperationDialog({ kind: initialKind = 'adjustment', productId = 
     return { kind, ref: ref.trim() || undefined, note: note.trim() || undefined, lines: out }
   }
 
-  const save = useSolaMutation((c, body: OperationInput) => stock.createOperation(c, body), {
+  const save = useOwletlyMutation((c, body: OperationInput) => stock.createOperation(c, body), {
     onSuccess: (op) => {
       toast.toast({ title: copy.done, description: `${op.moves.length} ${op.moves.length === 1 ? 'move' : 'moves'}${op.ref ? `, ref ${op.ref}` : ''}`, tone: 'ok' })
       void qc.invalidateQueries({ queryKey: stockKeys.all })

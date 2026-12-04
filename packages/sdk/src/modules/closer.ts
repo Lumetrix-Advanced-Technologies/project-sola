@@ -1,5 +1,5 @@
 /**
- * closer — AI sales agent + omnichannel inbox (/v1/closer/…, sola closer).
+ * closer — AI sales agent + omnichannel inbox (/v1/closer/…, owletly closer).
  * Server: services/core/internal/modules/closer; docs: kb/architecture/modules/closer.md.
  *
  * Permissions: reads need `closer.read` (every role incl. viewer); replying, assigning, autopilot, closing,
@@ -7,7 +7,7 @@
  * channel accounts `closer.settings.manage` (sales holds closer.*; admin/owner everything).
  * Money is `<name>_minor` (integer paisa) + `currency`. Phones are E.164 (`+8801…`).
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, List, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -314,7 +314,7 @@ export interface Overview {
   channel_accounts: ChannelAccount[]
   integrations_mode: 'simulator' | 'live' | (string & {})
   autopilot_flag: boolean
-  /** sola-brain | core-heuristic */
+  /** owletly-brain | core-heuristic */
   brain: string
 }
 
@@ -487,75 +487,75 @@ const base = '/v1/closer'
 const conv = (id: ID) => `${base}/conversations/${enc(id)}`
 
 export const closer = {
-  meta: (c: SolaClient, opts?: Opts) => c.get<CloserMeta>(`${base}/meta`, opts),
-  overview: (c: SolaClient, opts?: Opts) => c.get<Overview>(`${base}/overview`, opts),
+  meta: (c: OwletlyClient, opts?: Opts) => c.get<CloserMeta>(`${base}/meta`, opts),
+  overview: (c: OwletlyClient, opts?: Opts) => c.get<Overview>(`${base}/overview`, opts),
 
   // ── inbox ──
-  listConversations: (c: SolaClient, params?: ConversationListParams, opts?: Opts) =>
+  listConversations: (c: OwletlyClient, params?: ConversationListParams, opts?: Opts) =>
     c.page<Conversation>(`${base}/conversations`, params, opts),
-  getConversation: (c: SolaClient, id: ID, opts?: Opts) => c.get<Conversation>(conv(id), opts),
+  getConversation: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Conversation>(conv(id), opts),
   /** Newest first; pass next_cursor to load older messages. */
-  listMessages: (c: SolaClient, id: ID, params?: CursorParams, opts?: Opts) => c.page<Message>(`${conv(id)}/messages`, params, opts),
+  listMessages: (c: OwletlyClient, id: ID, params?: CursorParams, opts?: Opts) => c.page<Message>(`${conv(id)}/messages`, params, opts),
   /** Human reply. 422 outside_messaging_window (WhatsApp > 24 h without a template); 502 with {message, code} when the provider refused. */
-  sendMessage: (c: SolaClient, id: ID, input: SendMessageInput, opts?: Opts) =>
+  sendMessage: (c: OwletlyClient, id: ID, input: SendMessageInput, opts?: Opts) =>
     c.post<Message>(`${conv(id)}/messages`, input, { idempotencyKey: true, ...opts }),
-  markRead: (c: SolaClient, id: ID, opts?: Opts) => c.post<Conversation>(`${conv(id)}/read`, undefined, opts),
-  assign: (c: SolaClient, id: ID, input: { user_id?: ID | null; me?: boolean }, opts?: Opts) =>
+  markRead: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Conversation>(`${conv(id)}/read`, undefined, opts),
+  assign: (c: OwletlyClient, id: ID, input: { user_id?: ID | null; me?: boolean }, opts?: Opts) =>
     c.post<Conversation>(`${conv(id)}/assign`, input, opts),
   /** Turning autopilot on releases a handed-off conversation back to the agent. */
-  setAutopilot: (c: SolaClient, id: ID, enabled: boolean, opts?: Opts) =>
+  setAutopilot: (c: OwletlyClient, id: ID, enabled: boolean, opts?: Opts) =>
     c.post<Conversation>(`${conv(id)}/autopilot`, { enabled }, opts),
   /** Assign to me, stop the AI, stage handoff. */
-  takeOver: (c: SolaClient, id: ID, opts?: Opts) => c.post<Conversation>(`${conv(id)}/takeover`, undefined, opts),
-  setStatus: (c: SolaClient, id: ID, status: Exclude<ConversationStatus, 'closed'>, opts?: Opts) =>
+  takeOver: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Conversation>(`${conv(id)}/takeover`, undefined, opts),
+  setStatus: (c: OwletlyClient, id: ID, status: Exclude<ConversationStatus, 'closed'>, opts?: Opts) =>
     c.post<Conversation>(`${conv(id)}/status`, { status }, opts),
   /** Outcome defaults from the stage (ordered / handed_off / resolved). */
-  close: (c: SolaClient, id: ID, outcome?: ConversationOutcome, opts?: Opts) =>
+  close: (c: OwletlyClient, id: ID, outcome?: ConversationOutcome, opts?: Opts) =>
     c.post<Conversation>(`${conv(id)}/close`, outcome ? { outcome } : undefined, opts),
-  reopen: (c: SolaClient, id: ID, opts?: Opts) => c.post<Conversation>(`${conv(id)}/reopen`, undefined, opts),
+  reopen: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Conversation>(`${conv(id)}/reopen`, undefined, opts),
 
   // ── quick replies ──
-  listQuickReplies: (c: SolaClient, q?: string, opts?: Opts) =>
+  listQuickReplies: (c: OwletlyClient, q?: string, opts?: Opts) =>
     c.get<List<QuickReply>>(`${base}/quick-replies`, { ...opts, query: q ? { q } : undefined }),
-  createQuickReply: (c: SolaClient, input: QuickReplyInput, opts?: Opts) =>
+  createQuickReply: (c: OwletlyClient, input: QuickReplyInput, opts?: Opts) =>
     c.post<QuickReply>(`${base}/quick-replies`, input, { idempotencyKey: true, ...opts }),
-  updateQuickReply: (c: SolaClient, id: ID, input: QuickReplyInput, opts?: Opts) =>
+  updateQuickReply: (c: OwletlyClient, id: ID, input: QuickReplyInput, opts?: Opts) =>
     c.patch<QuickReply>(`${base}/quick-replies/${enc(id)}`, input, opts),
-  deleteQuickReply: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${base}/quick-replies/${enc(id)}`, opts),
+  deleteQuickReply: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${base}/quick-replies/${enc(id)}`, opts),
 
   // ── broadcasts ──
-  listBroadcasts: (c: SolaClient, params?: CursorParams & { status?: BroadcastStatus }, opts?: Opts) =>
+  listBroadcasts: (c: OwletlyClient, params?: CursorParams & { status?: BroadcastStatus }, opts?: Opts) =>
     c.page<Broadcast>(`${base}/broadcasts`, params, opts),
-  getBroadcast: (c: SolaClient, id: ID, opts?: Opts) => c.get<Broadcast>(`${base}/broadcasts/${enc(id)}`, opts),
-  createBroadcast: (c: SolaClient, input: BroadcastInput, opts?: Opts) =>
+  getBroadcast: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Broadcast>(`${base}/broadcasts/${enc(id)}`, opts),
+  createBroadcast: (c: OwletlyClient, input: BroadcastInput, opts?: Opts) =>
     c.post<Broadcast>(`${base}/broadcasts`, input, { idempotencyKey: true, ...opts }),
-  updateBroadcast: (c: SolaClient, id: ID, input: BroadcastInput, opts?: Opts) =>
+  updateBroadcast: (c: OwletlyClient, id: ID, input: BroadcastInput, opts?: Opts) =>
     c.patch<Broadcast>(`${base}/broadcasts/${enc(id)}`, input, opts),
-  previewAudience: (c: SolaClient, audience: Audience, opts?: Opts) =>
+  previewAudience: (c: OwletlyClient, audience: Audience, opts?: Opts) =>
     c.post<AudiencePreview>(`${base}/broadcasts/audience-preview`, audience, opts),
   /** 202: sending (or scheduled when scheduled_at is in the future). 403 broadcasts_disabled, 409 broadcast_not_sendable. */
-  sendBroadcast: (c: SolaClient, id: ID, scheduledAt?: Timestamp, opts?: Opts) =>
+  sendBroadcast: (c: OwletlyClient, id: ID, scheduledAt?: Timestamp, opts?: Opts) =>
     c.post<Broadcast>(`${base}/broadcasts/${enc(id)}/send`, scheduledAt ? { scheduled_at: scheduledAt } : undefined, {
       idempotencyKey: true,
       ...opts,
     }),
   /** Drafts and cancelled broadcasts that reached nobody (409 broadcast_not_deletable otherwise). */
-  deleteBroadcast: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`${base}/broadcasts/${enc(id)}`, opts),
-  cancelBroadcast: (c: SolaClient, id: ID, opts?: Opts) => c.post<Broadcast>(`${base}/broadcasts/${enc(id)}/cancel`, undefined, opts),
-  listRecipients: (c: SolaClient, id: ID, params?: CursorParams & { status?: RecipientStatus }, opts?: Opts) =>
+  deleteBroadcast: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`${base}/broadcasts/${enc(id)}`, opts),
+  cancelBroadcast: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<Broadcast>(`${base}/broadcasts/${enc(id)}/cancel`, undefined, opts),
+  listRecipients: (c: OwletlyClient, id: ID, params?: CursorParams & { status?: RecipientStatus }, opts?: Opts) =>
     c.page<Recipient>(`${base}/broadcasts/${enc(id)}/recipients`, params, opts),
 
   // ── channel accounts ──
-  listChannelAccounts: (c: SolaClient, opts?: Opts) => c.get<List<ChannelAccount>>(`${base}/channel-accounts`, opts),
+  listChannelAccounts: (c: OwletlyClient, opts?: Opts) => c.get<List<ChannelAccount>>(`${base}/channel-accounts`, opts),
   /** 409 account_taken when another workspace owns the page / number. */
-  connectChannelAccount: (c: SolaClient, input: ConnectAccountInput, opts?: Opts) =>
+  connectChannelAccount: (c: OwletlyClient, input: ConnectAccountInput, opts?: Opts) =>
     c.post<ChannelAccount>(`${base}/channel-accounts`, input, { idempotencyKey: true, ...opts }),
-  disconnectChannelAccount: (c: SolaClient, id: ID, opts?: Opts) => c.delete<ChannelAccount>(`${base}/channel-accounts/${enc(id)}`, opts),
+  disconnectChannelAccount: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<ChannelAccount>(`${base}/channel-accounts/${enc(id)}`, opts),
 
   // ── sandbox ("Try the agent") ──
   /** Injects a synthetic inbound exactly like a webhook and returns the agent's reply synchronously. */
-  trySandbox: (c: SolaClient, input: SandboxInput, opts?: Opts) => c.post<TurnResult>(`${base}/sandbox/messages`, input, opts),
-  resetSandbox: (c: SolaClient, input: { channel: CloserChannel; external_user_id: string }, opts?: Opts) =>
+  trySandbox: (c: OwletlyClient, input: SandboxInput, opts?: Opts) => c.post<TurnResult>(`${base}/sandbox/messages`, input, opts),
+  resetSandbox: (c: OwletlyClient, input: { channel: CloserChannel; external_user_id: string }, opts?: Opts) =>
     c.post<Conversation>(`${base}/sandbox/reset`, input, opts),
 }
 

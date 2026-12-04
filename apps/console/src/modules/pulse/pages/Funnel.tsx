@@ -1,5 +1,5 @@
-import type { Funnel as FunnelData } from '@sola/sdk/modules/pulse'
-import { EmptyState, Skeleton, cn } from '@sola/ui'
+import type { Funnel as FunnelData } from '@owletly/sdk/modules/pulse'
+import { EmptyState, Skeleton, cn } from '@owletly/ui'
 import { PulsePage } from '../components/PulsePage'
 import { Section } from '../components/AreaFrame'
 import { biggestDrop, bpPct, count } from '../lib/labels'

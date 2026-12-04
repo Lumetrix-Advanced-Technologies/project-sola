@@ -14,7 +14,7 @@ tags: [data, money, books]
 PRD v1 stores every amount as `NUMERIC(10,2)` with no currency (`products.base_price`,
 `orders.total_amount`, `advance_fee_amount` …) — BUG-0007. That caps values at 99,999,999.99, makes
 "multi-currency ledger" (PRD Module A) impossible to express, and invites float conversions in
-application code (JSON numbers → `float64` in Go/JS). Sola posts money to an immutable ledger
+application code (JSON numbers → `float64` in Go/JS). Owletly posts money to an immutable ledger
 (ADR-0008), computes VAT, splits courier settlements and converts FX. How do we represent money in the
 database, in Go, in JSON and in TypeScript?
 
@@ -48,7 +48,7 @@ Rules (contract §5):
   named rounding mode (default **half away from zero** at the minor unit; "round up to step" helpers
   for fees, e.g. Shield's advance fee rounds up to ৳10 = 1000 paisa).
 * API JSON: `"total_minor": 240000, "currency": "BDT"` (integers). Display formatting
-  (`৳2,400.00`, Bengali digits optional) happens only in the UI (`@sola/ui`).
+  (`৳2,400.00`, Bengali digits optional) happens only in the UI (`@owletly/ui`).
 * Minor-unit exponent comes from ISO-4217 (BDT 2, USD 2, JPY 0, KWD 3) via a table in `platform/money`.
 * FX rates `numeric(18,8)`; conversions produce a new `Amount` with explicit rounding and are posted
   with both amounts in the ledger (books).
@@ -59,7 +59,7 @@ Rules (contract §5):
 * Good, because sums and balances are exact; ledger balance checks are integer equality (ADR-0008).
 * Good, because ranges are ample: int64 paisa covers ±92 quadrillion taka; JSON-safe up to ±90 trillion taka.
 * Good, because currency mismatches fail loudly.
-* Bad, because developers must remember `_minor` scaling in UI and imports (helpers in `@sola/sdk`).
+* Bad, because developers must remember `_minor` scaling in UI and imports (helpers in `@owletly/sdk`).
 * Bad, because percentage/VAT allocation across lines needs a deterministic remainder rule
   (largest-remainder allocation — books module documents it).
 
@@ -69,7 +69,7 @@ Rules (contract §5):
   columns for monetary values; every `_minor` column has a currency on the row.
 * Go vet/review: no `float64` in `money` paths; `money` package unit tests for add/sub/mul-by-rate/
   allocate/round-up-to-step, including negative values and currency mismatch errors.
-* API contract tests in `@sola/sdk`: monetary fields are integers with `_minor` suffix.
+* API contract tests in `@owletly/sdk`: monetary fields are integers with `_minor` suffix.
 
 ## Pros and Cons of the Options
 

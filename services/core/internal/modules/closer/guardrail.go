@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
 )
 
-// Core-side reply guardrail (ai.md §4.3 point 4, defence in depth): sola-brain
+// Core-side reply guardrail (ai.md §4.3 point 4, defence in depth): owletly-brain
 // already validates LLM output against the facts; closer re-checks the text it
 // is about to send. Every URL must be one closer issued (facts.checkout_url /
 // persona links), every currency amount must equal a *_minor value in the

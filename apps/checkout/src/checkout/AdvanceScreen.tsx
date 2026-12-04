@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Wallet } from 'lucide-react'
-import { cn } from '@sola/ui'
-import { useSolaQuery } from '@sola/sdk/react'
-import { checkout, checkoutKeys, type PublicLink } from '@sola/sdk/modules/checkout'
+import { cn } from '@owletly/ui'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { checkout, checkoutKeys, type PublicLink } from '@owletly/sdk/modules/checkout'
 import { Amount } from '../components/Amount'
 import { ShopperFace } from '../components/ShopperFace'
 import { Shell, type Merchant } from '../components/Shell'
@@ -23,7 +23,7 @@ export function AdvanceScreen({ token, link, merchant, lang, onLang }: { token: 
     history.replaceState(history.state, '', u.pathname + u.search + u.hash)
   }, [marker])
   // Back from the wallet while shield is still confirming: watch the link until it reports paid.
-  useSolaQuery(checkoutKeys.page(token), (c, { signal }) => checkout.getLink(c, token, { signal }), {
+  useOwletlyQuery(checkoutKeys.page(token), (c, { signal }) => checkout.getLink(c, token, { signal }), {
     enabled: marker === 'pending' || marker === 'paid',
     refetchInterval: 5_000,
   })

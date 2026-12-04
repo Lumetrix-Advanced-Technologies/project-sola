@@ -93,7 +93,7 @@ const storage = {
 }
 
 export function createAuthStore(opts: AuthStoreOptions = {}): AuthStore {
-  const key = opts.storageKey ?? 'sola.session'
+  const key = opts.storageKey ?? 'owletly.session'
   const persist = opts.persist ?? true
   const skew = opts.skewMs ?? 30_000
   const now = opts.now ?? (() => Date.now())

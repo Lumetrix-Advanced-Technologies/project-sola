@@ -2,10 +2,10 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { ArrowDownToLine, ArrowLeftRight, ArrowRight, ChevronDown, ClipboardCheck, Trash2 } from 'lucide-react'
-import type { ProblemError } from '@sola/sdk'
-import { useSolaClient } from '@sola/sdk/react'
-import { stock, stockKeys, type Move, type MoveListParams, type OperationKind } from '@sola/sdk/modules/stock'
-import { Button, DataTable, DateTime, EmptyState, Menu, Money, Select, cn, type Column } from '@sola/ui'
+import type { ProblemError } from '@owletly/sdk'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { stock, stockKeys, type Move, type MoveListParams, type OperationKind } from '@owletly/sdk/modules/stock'
+import { Button, DataTable, DateTime, EmptyState, Menu, Money, Select, cn, type Column } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Gate, StateBadge } from '../components/bits'
 import { ProductPicker } from '../components/ProductPicker'
@@ -19,7 +19,7 @@ import { formatQty, qtyNumber } from '../lib/qty'
 const STOCK_KINDS = new Set(['internal', 'transit'])
 
 export function Component() {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const perms = usePermissions()
   const canMove = perms.can(PERM.move)
   const [params, setParams] = useSearchParams()

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
-import { books, booksKeys, type BalanceSheet, type ReportSection } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Money, SkeletonText, cn } from '@sola/ui'
+import { books, booksKeys, type BalanceSheet, type ReportSection } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Money, SkeletonText, cn } from '@owletly/ui'
 import { minorToCsv, type CsvRow } from '../../lib/csv'
 import { formatBizDate } from '../../lib/dates'
 import { subtypeLabel } from '../../lib/labels'
@@ -13,7 +13,7 @@ import { ReportToolbar, useAsOfParam } from './shared'
 export function BalanceSheetReport() {
   const [asOf, setAsOf] = useAsOfParam()
   const params = { as_of: asOf }
-  const q = useSolaQuery(booksKeys.reports('balance-sheet', params), (c, { signal }) => books.balanceSheet(c, params, { signal }))
+  const q = useOwletlyQuery(booksKeys.reports('balance-sheet', params), (c, { signal }) => books.balanceSheet(c, params, { signal }))
   const bs = q.data
   return (
     <>

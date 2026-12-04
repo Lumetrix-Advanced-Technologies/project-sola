@@ -66,7 +66,7 @@ export function kbLabel(path: string, title: string): string {
   let t = title.replace(/`/g, '').trim()
   const adr = /^ADR-(\d+):\s*(.*)$/.exec(t)
   if (adr) t = `${adr[1]} ${adr[2]}`
-  t = t.replace(/^Runbook\s+—\s+/, '').replace(/^(?:Sola|owletly)\s+—\s+/i, '')
+  t = t.replace(/^Runbook\s+—\s+/, '').replace(/^(?:Owletly|owletly)\s+—\s+/i, '')
   if (!t || /^MADR|copy this file/i.test(t)) t = name.replace(/\.md$/i, '').replace(/[-_]/g, ' ')
   return t
 }

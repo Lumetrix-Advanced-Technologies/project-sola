@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import { ExternalLink } from 'lucide-react'
-import type { BillingProvider, Invoice, Subscription } from '@sola/sdk/modules/billing'
-import { Button, Tooltip, buttonClass, cn } from '@sola/ui'
+import type { BillingProvider, Invoice, Subscription } from '@owletly/sdk/modules/billing'
+import { Button, Tooltip, buttonClass, cn } from '@owletly/ui'
 import { payChoice } from '../lib/pay'
 
 export const OWNER_ONLY = 'Only the workspace owner can change the plan or pay. Ask them, or share the invoice pay link.'

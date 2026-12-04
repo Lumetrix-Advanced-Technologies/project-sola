@@ -2,10 +2,10 @@ import { useMemo } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { FilePlus } from 'lucide-react'
-import type { ProblemError } from '@sola/sdk'
-import { useSolaClient } from '@sola/sdk/react'
-import { stock, stockKeys, type POListParams, type PurchaseOrder, type PurchaseOrderState } from '@sola/sdk/modules/stock'
-import { Button, DataTable, DateTime, EmptyState, Money, cn, formatDateTime, type Column } from '@sola/ui'
+import type { ProblemError } from '@owletly/sdk'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { stock, stockKeys, type POListParams, type PurchaseOrder, type PurchaseOrderState } from '@owletly/sdk/modules/stock'
+import { Button, DataTable, DateTime, EmptyState, Money, cn, formatDateTime, type Column } from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Gate, Segmented, StateBadge } from '../components/bits'
 import { ProblemNotice } from '../lib/problem'
@@ -17,7 +17,7 @@ import { dhakaDate, dhakaDayStart } from '../lib/dates'
 type StateFilter = PurchaseOrderState | 'open' | 'all'
 
 export function Component() {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const navigate = useNavigate()
   const perms = usePermissions()
   const canBuy = perms.can(PERM.purchase)

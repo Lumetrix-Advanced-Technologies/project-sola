@@ -7,9 +7,9 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 )
 
 // PermissionKeys returns every permission declared by every module (sorted,

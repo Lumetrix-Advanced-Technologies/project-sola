@@ -1,10 +1,10 @@
 import { useMemo, useState, type ChangeEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { FileUp } from 'lucide-react'
-import { ProblemError, newIdempotencyKey } from '@sola/sdk'
-import { books, type StatementImportInput } from '@sola/sdk/modules/books'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Checkbox, Dialog, Field, Input, Money, Textarea, cn, useToast } from '@sola/ui'
+import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
+import { books, type StatementImportInput } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Checkbox, Dialog, Field, Input, Money, Textarea, cn, useToast } from '@owletly/ui'
 import { signedAmountToMinor } from '../lib/amounts'
 import { formatBizDate, todayDhaka } from '../lib/dates'
 import { ProblemNotice, fieldError } from '../lib/problem'
@@ -53,7 +53,7 @@ export function ImportStatementDialog({ onClose, defaultAccount = '' }: { onClos
     (ending.trim() === '' || endMinor !== null),
   )
 
-  const run = useSolaMutation(
+  const run = useOwletlyMutation(
     (c) => {
       const input: StatementImportInput = {
         account_code: account,
@@ -212,7 +212,7 @@ export function ImportStatementDialog({ onClose, defaultAccount = '' }: { onClos
             {future ? <p className="text-sm font-medium text-down">Some lines are dated in the future; statements only take past transactions.</p> : null}
             {parsed.lines.length ? (
               <div className="overflow-hidden rounded-md border border-line">
-                <div className="sola-scroll max-h-64 overflow-auto">
+                <div className="owletly-scroll max-h-64 overflow-auto">
                   <table className="w-full border-collapse text-sm">
                     <caption className="sr-only">Preview of the lines to import</caption>
                     <thead className="sticky top-0 bg-surface-2">

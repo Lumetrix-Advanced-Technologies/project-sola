@@ -1,4 +1,4 @@
--- sola shield: fixes from the second independent review (2026-11-27). Applied migrations are never
+-- owletly shield: fixes from the second independent review (2026-11-27). Applied migrations are never
 -- edited; changes go here.
 
 -- ---------------------------------------------------------------------------------------------

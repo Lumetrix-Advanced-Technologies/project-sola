@@ -1,8 +1,8 @@
 package ops
 
 // The Bangladesh contingency panel (founders 2026-12-03, D-585 / D-586): bKash and Nagad stay the Bangladesh rails; if
-// either rejects Sola, operators switch it off and turn on the DORMANT card contingency — shoppers pay the merchant by
-// card through the merchant's own SSLCommerz store (payments, Flow B) and merchants may pay their Sola subscription by
+// either rejects Owletly, operators switch it off and turn on the DORMANT card contingency — shoppers pay the merchant by
+// card through the merchant's own SSLCommerz store (payments, Flow B) and merchants may pay their Owletly subscription by
 // card through Stripe on Lumetrix's account (billing, Flow A).
 //
 // GET /ops/v1/payments/contingency shows every switch involved, globally and (with ?tenant_id=) for one workspace, the
@@ -15,8 +15,8 @@ package ops
 //     audit record carries the counsel warning;
 //   - billing's setting bd_card_contingency_counsel_cleared can only be turned on with a reason (audited with it).
 //
-// Sola's role does not change under the contingency (founders 2026-12-03, binding): shoppers always pay the business
-// owner's own provider account; only the business owners' own Sola subscription is Sola's revenue.
+// Owletly's role does not change under the contingency (founders 2026-12-03, binding): shoppers always pay the business
+// owner's own provider account; only the business owners' own Owletly subscription is Owletly's revenue.
 
 import (
 	"context"
@@ -28,13 +28,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/flags"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/flags"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Keys owned by payments and billing that the panel reads (ops never imports another module).
@@ -48,7 +48,7 @@ const (
 // Contingency switch sides and kinds.
 const (
 	SideShopper      = "shopper"      // Flow B: shoppers pay the merchant (payments)
-	SideSubscription = "subscription" // Flow A: merchants pay Sola (billing)
+	SideSubscription = "subscription" // Flow A: merchants pay Owletly (billing)
 
 	SwitchKill        = "kill"        // a provider's kill flag (default on)
 	SwitchContingency = "contingency" // a contingency switch (default off)
@@ -120,7 +120,7 @@ type ContingencyTenant struct {
 	Name       string    `json:"name"`
 	Country    string    `json:"country"`
 	Bangladesh bool      `json:"bangladesh"` // the contingency exists only for Bangladeshi workspaces
-	// Subscription is the workspace's Sola subscription (contracts.Billing) and OnCardRail whether it moved to the card
+	// Subscription is the workspace's Owletly subscription (contracts.Billing) and OnCardRail whether it moved to the card
 	// rail through the contingency (a Bangladeshi workspace on the stripe rail).
 	Subscription *contracts.SubscriptionSummary `json:"subscription,omitempty"`
 	OnCardRail   bool                           `json:"on_card_rail"`

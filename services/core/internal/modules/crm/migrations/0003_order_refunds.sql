@@ -1,4 +1,4 @@
--- sola crm: customer refunds (UI review 2026-12-01). crm ignored sales.return.*, so a refunded return left
+-- owletly crm: customer refunds (UI review 2026-12-01). crm ignored sales.return.*, so a refunded return left
 -- the contact's lifetime value unchanged and the timeline silent. One row per refunded return (the sales
 -- return id), so a replayed event never subtracts twice; LTV = delivered totals − refunds of those orders.
 CREATE TABLE crm.order_refunds (

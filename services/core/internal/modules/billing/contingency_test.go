@@ -5,10 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
 // The card contingency relaxes exactly one row of the country lock (international issuer → Bangladeshi customer) and
@@ -104,7 +104,7 @@ func TestCardContingencySettingsAndChoice(t *testing.T) {
 	}
 	// the adoption check: a contingency subscription of the workspace's own customer, pulled from the provider — any of
 	// its card checkouts (an older one paid after a newer one was opened is still the merchant's money)
-	prev := Subscription{Rail: countrypack.RailBkash, Collection: "sola_managed", ProviderCustomerID: "cus_1", CheckoutRef: "chk_1"}
+	prev := Subscription{Rail: countrypack.RailBkash, Collection: "owletly_managed", ProviderCustomerID: "cus_1", CheckoutRef: "chk_1"}
 	marker := func(ref string) payment.Subscription {
 		return payment.Subscription{ID: "sub_1", CustomerID: "cus_1", Metadata: map[string]string{payment.MetaReference: ref, metaContingency: ContingencyBDCard}}
 	}

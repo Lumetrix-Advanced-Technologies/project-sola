@@ -1,12 +1,12 @@
 /**
- * @sola/sdk — typed client for sola-core (contract §10).
+ * @owletly/sdk — typed client for owletly-core (contract §10).
  *
- *   import { createClient, createAuthStore, identity } from '@sola/sdk'
- *   import { SolaProvider, useSolaQuery } from '@sola/sdk/react'
- *   import { ops } from '@sola/sdk/modules/ops'
+ *   import { createClient, createAuthStore, identity } from '@owletly/sdk'
+ *   import { OwletlyProvider, useOwletlyQuery } from '@owletly/sdk/react'
+ *   import { ops } from '@owletly/sdk/modules/ops'
  */
 export { createClient, paginate, buildQuery, newIdempotencyKey } from './client'
-export type { SolaClient, ClientOptions, RequestOptions, Query, QueryValue, PageParams } from './client'
+export type { OwletlyClient, ClientOptions, RequestOptions, Query, QueryValue, PageParams } from './client'
 export { ProblemError, toProblem, describeError } from './problem'
 export type { Problem, FieldError } from './problem'
 export { createAuthStore, decodeJwt, hasRole } from './auth'

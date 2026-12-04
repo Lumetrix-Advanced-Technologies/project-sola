@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { BadgeCheck, CircleAlert, ExternalLink, Lock, Pencil, Plus } from 'lucide-react'
-import { books, type CompanyTaxPatch, type Tax, type TaxScope, type WorkspaceTaxView } from '@sola/sdk/modules/books'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Select, Skeleton, Switch, Textarea, Tooltip, cn, useToast } from '@sola/ui'
+import { books, type CompanyTaxPatch, type Tax, type TaxScope, type WorkspaceTaxView } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Badge, Button, Checkbox, Dialog, Field, IconButton, Input, Select, Skeleton, Switch, Textarea, Tooltip, cn, useToast } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BooksPage, Bn, Note, Panel, SectionTitle } from '../components/ui'
 import { PERM, usePermissions } from '../lib/permissions'
@@ -96,7 +96,7 @@ export function Component() {
                   {s.title}
                 </SectionTitle>
                 <Panel className="overflow-hidden">
-                  <div className="sola-scroll overflow-x-auto">
+                  <div className="owletly-scroll overflow-x-auto">
                     <table className="w-full border-collapse text-sm">
                       <thead>
                         <tr className="border-b border-line bg-surface-2/60 text-xs text-fg-subtle">
@@ -334,7 +334,7 @@ function AddCodeDialog({ view, existing, onClose }: { view: WorkspaceTaxView; ex
   const [code, setCode] = useState(options[0]?.code ?? '')
   const rate = options.find((r) => r.code === code)
   const [inclusive, setInclusive] = useState(view.prices_inclusive)
-  const save = useSolaMutation((c) => books.createTax(c, { code, inclusive }), {
+  const save = useOwletlyMutation((c) => books.createTax(c, { code, inclusive }), {
     onSuccess: (t) => {
       written()
       toast.toast({ tone: 'ok', title: `Added ${t.code}` })
@@ -444,7 +444,7 @@ function RegistrationDialog({ view, onClose }: { view: WorkspaceTaxView; onClose
   const [address, setAddress] = useState(c?.address ?? '')
   const idLabel = view.regime.registration?.id_label || 'Tax ID'
   const chosen = options.find((o) => o.value === status)
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (cl) => {
       const patch: CompanyTaxPatch = { legal_name: legalName.trim(), tax_id: taxId.trim(), tax_status: status as CompanyTaxPatch['tax_status'], address: address.trim() }
       return books.updateCompanyTax(cl, patch)
@@ -516,7 +516,7 @@ function TaxDialog({ tax, taxName, country, onClose }: { tax: Tax; taxName: stri
   const [account, setAccount] = useState((tax.account_id && index.byId.get(tax.account_id)?.code) || '')
   const [mushak, setMushak] = useState(tax.mushak_code ?? '')
   const [archived, setArchived] = useState(Boolean(tax.archived_at))
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     (c) =>
       books.updateTax(c, tax.id, {
         name: name.trim(),

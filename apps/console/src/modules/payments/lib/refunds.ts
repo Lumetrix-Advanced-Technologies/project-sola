@@ -1,4 +1,4 @@
-import type { PaymentRefund } from '@sola/sdk/modules/payments'
+import type { PaymentRefund } from '@owletly/sdk/modules/payments'
 
 /**
  * The provider's reference of a confirmed manual refund (Nagad): `external_ref` per the SDK, which servers so far send

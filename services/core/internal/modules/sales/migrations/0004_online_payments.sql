@@ -1,4 +1,4 @@
--- sola sales: online payments (ADR-0021). Money captured and refunded through the payments module is recorded in
+-- owletly sales: online payments (ADR-0021). Money captured and refunded through the payments module is recorded in
 -- sales.order_payments under "payments:*" dedupe keys (no schema change); this table tracks the refunds sales asks
 -- payments for when a return of an order paid online is refunded (job sales.refund_online_payment).
 

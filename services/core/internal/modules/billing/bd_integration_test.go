@@ -10,13 +10,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
@@ -24,7 +24,7 @@ func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
 	now := h.env.Clock.Now()
 
 	bd := h.view(h.env.Tenant)
-	if bd.Rail != countrypack.RailBkash || bd.Collection != contracts.CollectionSolaManaged || bd.Currency != "BDT" ||
+	if bd.Rail != countrypack.RailBkash || bd.Collection != contracts.CollectionOwletlyManaged || bd.Currency != "BDT" ||
 		bd.Status != StatusTrialing || bd.Plan != "growth" || bd.LegalIssuer != "patiHash · Owletly team" ||
 		bd.TrialEnd == nil || !bd.TrialEnd.Equal(now.AddDate(0, 0, 14)) || bd.Banner.State != BannerTrial || bd.ProviderMode != payment.ModeSimulator {
 		t.Fatalf("BD view %+v", bd)

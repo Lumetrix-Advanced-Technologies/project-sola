@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, Check, FlaskConical, Undo2, X } from 'lucide-react'
-import { Button, Skeleton, cn } from '@sola/ui'
-import { ProblemError } from '@sola/sdk'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { payments, paymentsKeys, type SimOutcome, type SimPage } from '@sola/sdk/modules/payments'
+import { Button, Skeleton, cn } from '@owletly/ui'
+import { ProblemError } from '@owletly/sdk'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type SimOutcome, type SimPage } from '@owletly/sdk/modules/payments'
 import { Amount } from '../components/Amount'
 import { LangToggle } from '../components/Shell'
 import { ShopperFace } from '../components/ShopperFace'
@@ -26,12 +26,12 @@ const RETURN_AFTER_MS = 1600
 export default function SimRoute({ token, lang, onLang }: { token: string; lang: Lang; onLang: (l: Lang) => void }) {
   const t = SIM_COPY[lang]
   useDocTitle(t.docTitle)
-  const q = useSolaQuery(paymentsKeys.simSession(token), (c, { signal }) => payments.simSession(c, token, { signal }), {
+  const q = useOwletlyQuery(paymentsKeys.simSession(token), (c, { signal }) => payments.simSession(c, token, { signal }), {
     retry: (n, e) => !(e.status >= 400 && e.status < 500) && n < 2,
     staleTime: Infinity,
   })
   const [chosen, setChosen] = useState<SimOutcome | null>(null)
-  const done = useSolaMutation((c, outcome: SimOutcome) => payments.simComplete(c, token, outcome))
+  const done = useOwletlyMutation((c, outcome: SimOutcome) => payments.simComplete(c, token, outcome))
   const page = done.data ?? q.data
 
   return (

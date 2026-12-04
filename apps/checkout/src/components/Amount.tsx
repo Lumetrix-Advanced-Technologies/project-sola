@@ -1,4 +1,4 @@
-import { Money, cn } from '@sola/ui'
+import { Money, cn } from '@owletly/ui'
 import type { Lang } from '../lib/lang'
 
 /** Money in the shopper's numerals: ৳1,450 / ৳১,৪৫০ (lakh grouping, paisa only when non-zero). */

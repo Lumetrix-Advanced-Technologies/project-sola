@@ -1,4 +1,4 @@
-import type { AttemptFilter, PaymentProviderName, PaymentPurpose } from '@sola/sdk/modules/payments'
+import type { AttemptFilter, PaymentProviderName, PaymentPurpose } from '@owletly/sdk/modules/payments'
 import { STATUS_GROUPS, statusesForGroup } from './labels'
 import { zonedDayEnd, zonedDayStart } from './time'
 

@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
-import { sales, salesKeys, type ReturnListParams, type ReturnState, type SalesReturn } from '@sola/sdk/modules/sales'
-import { DataTable, DateTime, EmptyState, Money, PageContainer, PageHeader, TabList, Tabs, type Column } from '@sola/ui'
+import { sales, salesKeys, type ReturnListParams, type ReturnState, type SalesReturn } from '@owletly/sdk/modules/sales'
+import { DataTable, DateTime, EmptyState, Money, PageContainer, PageHeader, TabList, Tabs, type Column } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { formatQty } from '../../crm/shared/format'
 import { useParamState } from '../../crm/shared/hooks'

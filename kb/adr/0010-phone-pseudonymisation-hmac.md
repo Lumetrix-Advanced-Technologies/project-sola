@@ -35,7 +35,7 @@ not reveal phone numbers and merchants cannot infer each other's customer histor
 
 ## Considered Options
 
-* `phone_hmac = HMAC-SHA256(SOLA_PII_PEPPER, E.164)` with the pepper outside the DB, + min-merchant (k-threshold) rule for network aggregates
+* `phone_hmac = HMAC-SHA256(OWLETLY_PII_PEPPER, E.164)` with the pepper outside the DB, + min-merchant (k-threshold) rule for network aggregates
 * Salted SHA-256 (PRD v1)
 * Slow password hashes (argon2id/scrypt) with a global salt
 * Format-preserving or deterministic encryption (AES-SIV) of the phone
@@ -52,7 +52,7 @@ Rules:
 
 1. Phones are normalised to E.164 (`+8801XXXXXXXXX`) by `contracts.NormalizePhone` **before** hashing;
    unparsable numbers are rejected, never hashed raw.
-2. `phone_hmac = hex(HMAC-SHA256(key = SOLA_PII_PEPPER, msg = E.164 string))`. The pepper is ≥ 32
+2. `phone_hmac = hex(HMAC-SHA256(key = OWLETLY_PII_PEPPER, msg = E.164 string))`. The pepper is ≥ 32
    random bytes, provided by the secret manager/env, **never stored in the database**, never logged,
    and different per environment.
 3. Raw phones exist only in tenant-scoped, RLS-protected tables (crm contacts, sales orders). All
@@ -87,7 +87,7 @@ Rules:
 * Shield tests: threshold behaviour (1 other merchant → network ignored; 2 → used; requester's own
   outcomes always used) — test vectors T21 (K = 2, used), T22 (K = 1, suppressed) and T23 (decayed
   evidence) in fraud-scoring.md §7.2.
-* Startup check: in `prod`, sola-core refuses to start if `SOLA_PII_PEPPER` is empty, shorter than
+* Startup check: in `prod`, owletly-core refuses to start if `OWLETLY_PII_PEPPER` is empty, shorter than
   32 bytes, or equals the documented dev value.
 
 ## Pros and Cons of the Options

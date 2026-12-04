@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import type { Invoice } from '@sola/sdk/modules/billing'
+import type { Invoice } from '@owletly/sdk/modules/billing'
 import { invoiceTax, lineTax, missingText, pct } from './tax'
 
 const base: Invoice = {
   id: 'i',
   subscription_id: 's',
-  number: 'SOLA-BD-2026-000010',
+  number: 'OWL-BD-2026-000010',
   rail: 'bkash',
   kind: 'subscribe',
   plan_code: 'growth',
@@ -17,7 +17,7 @@ const base: Invoice = {
   status: 'open',
   issued_at: '2026-12-01T00:00:00Z',
   due_at: '2026-12-01T00:00:00Z',
-  legal_issuer: { name: 'patiHash · SOLA team', country: 'BD', registration_id: '000123456-0101' },
+  legal_issuer: { name: 'patiHash · OWLETLY team', country: 'BD', registration_id: '000123456-0101' },
   provider: 'bkash',
   payment_attempts: 0,
   created_at: '',

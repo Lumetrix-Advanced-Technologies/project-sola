@@ -10,12 +10,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // Experience states: what the page should render.
@@ -60,7 +60,7 @@ type PublicAsset struct {
 	Metadata    AssetMetadata `json:"metadata"`
 }
 
-// PublicPrice is the live price quote of the product (seasonal / event / off-season logic of sola stock).
+// PublicPrice is the live price quote of the product (seasonal / event / off-season logic of owletly stock).
 type PublicPrice struct {
 	AmountMinor int64      `json:"amount_minor"`
 	ListMinor   int64      `json:"list_minor"`
@@ -404,7 +404,7 @@ func (s *service) prefetchedCartLink(ctx context.Context, tenantID uuid.UUID, li
 	return url, nil
 }
 
-// issueCartLink asks sola checkout for a single-use cart link of the viewed product. The link carries a
+// issueCartLink asks owletly checkout for a single-use cart link of the viewed product. The link carries a
 // "try:<link>[:<session>]" conversation id, which checkout echoes on checkout.link.completed, so the order can
 // be attributed to the visit (onLinkCompleted).
 func (s *service) issueCartLink(ctx context.Context, tenantID uuid.UUID, link ShareLink, sessionID *uuid.UUID, cfg Settings) (string, error) {

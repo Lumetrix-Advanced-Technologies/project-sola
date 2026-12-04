@@ -10,17 +10,17 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
-// Tax on Sola's own subscription invoices (Flow A), per market and COUNTRY-LOCKED (founders' request of
+// Tax on Owletly's own subscription invoices (Flow A), per market and COUNTRY-LOCKED (founders' request of
 // 2026-12-02; research kb/legal/tax-per-market.md, kb/legal/tax-regimes.proposed.json; NOT tax advice).
 //
-//   - The regime is the ISSUER's (the SOLA-team entity holding the rail's account): patiHash → BD VAT on the
+//   - The regime is the ISSUER's (the OWLETLY-team entity holding the rail's account): patiHash → BD VAT on the
 //     bKash rail, Lumetrix → AU GST on the Stripe rail. The issuer's country comes from settings and is locked to
 //     its rail (issuer_bd is always BD; the international issuer is never BD).
 //   - The customer workspace's country (platform.tenants.country via its pack) picks the rule: domestic (same
@@ -38,7 +38,7 @@ import (
 // Invoice tax statuses (billing.invoices.tax_status).
 const (
 	TaxLegacy        = "legacy"         // issued before tax was computed (net = total, tax 0)
-	TaxComputed      = "computed"       // billing computed the tax (bKash rail, Sola-collected invoices)
+	TaxComputed      = "computed"       // billing computed the tax (bKash rail, Owletly-collected invoices)
 	TaxNotRegistered = "not_registered" // the issuer is not registered for VAT / GST: no tax charged
 	TaxUnconfigured  = "unconfigured"   // the issuer's country has no configured regime: no tax computed
 	TaxProvider      = "provider"       // mirrored from the provider's invoice (Stripe Billing applied the rate)
@@ -74,7 +74,7 @@ type TaxSettings struct {
 	Rules map[string]TaxRule `json:"rules"`
 }
 
-// TaxRule is how one issuer country taxes Sola's subscription (kb/legal platform_billing_rules).
+// TaxRule is how one issuer country taxes Owletly's subscription (kb/legal platform_billing_rules).
 type TaxRule struct {
 	// DomesticCode applies to customers in the issuer's country (BD: VAT15 | VAT5 | VATEX — C-BD-6).
 	DomesticCode string `json:"domestic_code"`
@@ -515,7 +515,7 @@ func inclusiveTax(gross int64, bps int) int64 {
 	return tax
 }
 
-// taxSetupWarnings lists what an operator still has to confirm before tax on Sola's invoices can be relied on
+// taxSetupWarnings lists what an operator still has to confirm before tax on Owletly's invoices can be relied on
 // (health details and the ops console; informational).
 func taxSetupWarnings(cfg Settings) []string {
 	out := []string{}

@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { CircleStop, Ellipsis, ListRestart, Play, Settings2, Trash2, Wifi, WifiOff } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { live, liveKeys, type LiveClaim, type LiveComment, type LiveSession } from '@sola/sdk/modules/live'
-import { useSolaClient, useSolaMutation } from '@sola/sdk/react'
-import { Button, Checkbox, ConfirmDialog, DateTime, IconButton, Menu, Skeleton, Spinner, Tooltip, buttonClass, cn, useToast } from '@sola/ui'
+import { live, liveKeys, type LiveClaim, type LiveComment, type LiveSession } from '@owletly/sdk/modules/live'
+import { useOwletlyClient, useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Checkbox, ConfirmDialog, DateTime, IconButton, Menu, Skeleton, Spinner, Tooltip, buttonClass, cn, useToast } from '@owletly/ui'
 import { LIVE_BUTTON, LivePage, SessionsCrumb } from '../components/LivePage'
 import { Counters, perMinute } from '../components/Counters'
 import { FeedList } from '../components/Feed'
@@ -87,14 +87,14 @@ function useSessionActions(session: LiveSession | null, onSession: (s: LiveSessi
     onSession(s)
     invalidate(s.id)
   }
-  const start = useSolaMutation((c) => live.startSession(c, session!.id), {
+  const start = useOwletlyMutation((c) => live.startSession(c, session!.id), {
     onSuccess: (s) => {
       after(s)
       toast({ title: 'You are live', description: 'Comments are read and stock is held as they arrive.', tone: 'ok' })
     },
     onError: (e) => toast({ title: 'Could not go live', description: problemMessage(e), tone: 'down' }),
   })
-  const end = useSolaMutation((c, release: boolean) => live.endSession(c, session!.id, { release_locked: release }), {
+  const end = useOwletlyMutation((c, release: boolean) => live.endSession(c, session!.id, { release_locked: release }), {
     onSuccess: (r) => {
       after(r.session)
       toast({
@@ -104,11 +104,11 @@ function useSessionActions(session: LiveSession | null, onSession: (s: LiveSessi
       })
     },
   })
-  const setCode = useSolaMutation((c, code: string) => live.updateSession(c, session!.id, { current_code: code }), {
+  const setCode = useOwletlyMutation((c, code: string) => live.updateSession(c, session!.id, { current_code: code }), {
     onSuccess: after,
     onError: (e) => toast({ title: 'Could not switch the product', description: problemMessage(e), tone: 'down' }),
   })
-  const replay = useSolaMutation((c) => live.replayComments(c, session!.id, {}), {
+  const replay = useOwletlyMutation((c) => live.replayComments(c, session!.id, {}), {
     onSuccess: (r) =>
       toast({
         title: r.processed ? `${r.processed} comments read again` : 'Nothing to read again',
@@ -117,14 +117,14 @@ function useSessionActions(session: LiveSession | null, onSession: (s: LiveSessi
       }),
     onError: (e) => toast({ title: 'Could not read comments again', description: problemMessage(e), tone: 'down' }),
   })
-  const remove = useSolaMutation((c) => live.deleteSession(c, session!.id))
+  const remove = useOwletlyMutation((c) => live.deleteSession(c, session!.id))
   return { start, end, setCode, replay, remove }
 }
 
 export function Component() {
   const { sessionId } = useParams()
   const navigate = useNavigate()
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const { toast } = useToast()
   const perms = usePermissions()
@@ -400,7 +400,7 @@ export function Component() {
           className={cn(panelClass('products'), 'max-h-[78dvh] rounded-lg border border-line bg-surface lg:h-[calc((var(--room-h)-1rem)/2)] lg:max-h-none xl:h-[var(--room-h)]')}
         >
           <PanelHead title="Products" count={featured.length} hint={canStock && isLive ? 'Stock refreshes on every hold' : ended ? 'What sold in this session' : undefined} />
-          <div className="sola-scroll min-h-0 flex-1 overflow-y-auto">
+          <div className="owletly-scroll min-h-0 flex-1 overflow-y-auto">
             <ProductsBoard
               featured={featured}
               currentCode={session.current_code}

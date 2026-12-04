@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 )
 
 // Background work is PER TENANT and self-scheduling (business modules cannot enumerate tenants, and
@@ -19,7 +19,7 @@ import (
 //     (belt and braces), runs reorder rules / low-stock checks and season-start alerts, then reschedules itself.
 //     Started by tenant provisioning, warehouse/product creation and the seeder; unique per tenant and slot;
 //   - stock.reorder_check      — debounced (1 min) per tenant after stock-decreasing operations;
-//   - stock.embed_product      — (re)computes one product embedding through sola-brain.
+//   - stock.embed_product      — (re)computes one product embedding through owletly-brain.
 
 func (s *service) tickInterval(ctx context.Context, tenantID uuid.UUID) time.Duration {
 	if cfg, err := s.settings(ctx, tenantID); err == nil && cfg.TickIntervalMinutes > 0 {

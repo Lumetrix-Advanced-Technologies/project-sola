@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { AttemptDetail, PaymentProvider, PaymentSettings } from '@sola/sdk/modules/payments'
+import type { AttemptDetail, PaymentProvider, PaymentSettings } from '@owletly/sdk/modules/payments'
 import { fakeApi, me, renderAt, type Handler } from '../test/harness'
 import { Component as Providers } from './Providers'
 import { Component as TransactionDetail } from './TransactionDetail'
@@ -293,7 +293,7 @@ describe('Transaction detail and refunds', () => {
       providers: [bkash],
       extra: handlers(({ path, method, body }) =>
         path === '/v1/payments/attempts/a1/refund' && method === 'POST'
-          ? { status: 201, body: { id: 'r1', attempt_id: 'a1', seq: 1, amount: (body as { amount: unknown }).amount, status: 'succeeded', origin: 'sola', reason: 'x', created_at: '', updated_at: '' } }
+          ? { status: 201, body: { id: 'r1', attempt_id: 'a1', seq: 1, amount: (body as { amount: unknown }).amount, status: 'succeeded', origin: 'owletly', reason: 'x', created_at: '', updated_at: '' } }
           : undefined,
       ),
     })

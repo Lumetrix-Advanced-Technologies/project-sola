@@ -7,11 +7,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/incidents"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
-	"github.com/patihash/sola/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/incidents"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/module"
 )
 
 func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
@@ -182,7 +182,7 @@ func TestValidateKill(t *testing.T) {
 		{"ok global", "closer", KillSwitchInput{Reason: "loops on a customer"}, st, ""},
 		{"strict global needs approval", "closer", KillSwitchInput{Reason: "loops"}, strict, "global_kill_needs_approval"},
 		{"strict self approval refused", "closer", KillSwitchInput{Reason: "loops", ApprovedBy: "me"}, strict, "global_kill_needs_approval"},
-		{"strict with approver", "closer", KillSwitchInput{Reason: "loops", ApprovedBy: "rafiq@sola"}, strict, ""},
+		{"strict with approver", "closer", KillSwitchInput{Reason: "loops", ApprovedBy: "rafiq@owletly"}, strict, ""},
 		{"strict with code in reason", "closer", KillSwitchInput{Reason: "INC-0007: loops"}, strict, ""},
 		{"strict tenant scope ok", "closer", KillSwitchInput{Reason: "loops", TenantID: &tid}, strict, ""},
 	}
@@ -349,8 +349,8 @@ func TestMaintenanceBlocks(t *testing.T) {
 func TestReadOnlyOperator(t *testing.T) {
 	uid := uuid.New()
 	st := defaultSettings()
-	st.ReadOnlyOperators = []string{"Support@Sola.local", uid.String()}
-	if !readOnlyOperator(st, "support@sola.local", uuid.Nil) || !readOnlyOperator(st, "", uid) || readOnlyOperator(st, "ops@sola.local", uuid.New()) {
+	st.ReadOnlyOperators = []string{"Support@Owletly.local", uid.String()}
+	if !readOnlyOperator(st, "support@owletly.local", uuid.Nil) || !readOnlyOperator(st, "", uid) || readOnlyOperator(st, "ops@owletly.local", uuid.New()) {
 		t.Fatal("read-only operator matching")
 	}
 }

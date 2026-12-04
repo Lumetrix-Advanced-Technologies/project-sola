@@ -51,7 +51,7 @@ export interface AppShellProps {
  * Application frame: collapsible sidebar (lg+), sticky topbar, content area.
  * Below lg the sidebar becomes a modal drawer opened from the topbar.
  */
-export function AppShell({ sidebar, topbar, children, storageKey = 'sola.sidebar', className }: AppShellProps) {
+export function AppShell({ sidebar, topbar, children, storageKey = 'owletly.sidebar', className }: AppShellProps) {
   const [collapsed, setCollapsedState] = useState(() => safeStorage.get(storageKey) === 'collapsed')
   const [mobileOpen, setMobileOpen] = useState(false)
   const setCollapsed = useCallback(
@@ -119,7 +119,7 @@ function MobileNav({ open, onClose, children }: { open: boolean; onClose: () => 
       ref={ref}
       aria-label="Navigation"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
-      className="sola-drawer-left m-0 mr-auto h-dvh max-h-none w-[min(300px,88vw)] max-w-none border-r border-line bg-bg p-0 text-fg shadow-dialog"
+      className="owletly-drawer-left m-0 mr-auto h-dvh max-h-none w-[min(300px,88vw)] max-w-none border-r border-line bg-bg p-0 text-fg shadow-dialog"
     >
       <div className="relative flex h-full flex-col">
         <IconButton aria-label="Close navigation" size="sm" onClick={onClose} className="absolute right-3 top-3.5 z-10">
@@ -174,7 +174,7 @@ export function SidebarBrand<E extends ElementType = 'a'>({
 
 export function SidebarNav({ children, className, label = 'Main' }: { children: ReactNode; className?: string; label?: string }) {
   return (
-    <nav aria-label={label} className={cn('sola-scroll flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden px-3 py-3', className)}>
+    <nav aria-label={label} className={cn('owletly-scroll flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden px-3 py-3', className)}>
       {children}
     </nav>
   )

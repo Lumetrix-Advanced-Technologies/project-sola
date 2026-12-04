@@ -3,7 +3,7 @@ package countrypack
 import (
 	"strings"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // version is bumped whenever pack data changes (ops shows it next to each pack).
@@ -39,7 +39,7 @@ var packs = map[string]Pack{
 		BillingCurrency:  "BDT",
 		BillingProviders: []string{ProviderBkash, ProviderNagad},
 		// The subscription side of the card contingency (D-585 / D-586, founders 2026-12-03), DORMANT: Bangladeshi
-		// merchants may pay Sola by Visa / Mastercard through Stripe Billing on the team's Stripe account (held by
+		// merchants may pay Owletly by Visa / Mastercard through Stripe Billing on the team's Stripe account (held by
 		// Lumetrix) only while billing's operator switch billing.bd_card_contingency is on. Stripe is not a provider of
 		// the Bangladesh rail: the subscription MOVES to the card rail (issuer and holder Lumetrix, USD) — see billing's
 		// contingency.go.

@@ -38,7 +38,7 @@ flowchart LR
         store["Owner's own SSLCommerz store<br/>hosted page, SAQ A"]
         bank["Owner's own bank account"]
     end
-    subgraph solaside["Flow A: owner pays owletly"]
+    subgraph owletlyside["Flow A: owner pays owletly"]
         stripe["Stripe Billing on the team account<br/>held by Lumetrix"]
     end
     payments["payments module<br/>sessions, verification, records"]
@@ -59,7 +59,7 @@ flowchart LR
 |---|---|---|
 | Who pays whom | the shopper pays the **business owner**, on SSLCommerz's page, under the owner's store and Merchant Enrollment Form; SSLCommerz settles to the owner's bank account | the business owner pays **owletly's subscription** by Visa / Mastercard through Stripe Billing on the team's Stripe account (held by **Lumetrix**) |
 | Switch (default off) | `payments.bd_card_contingency` (global or per workspace) | `billing.bd_card_contingency` (global or per workspace) |
-| What it changes | SSLCommerz is offered to Bangladeshi workspaces (checkout "Pay now by card (Visa / Mastercard)", shield's advance page, console Providers); `channels: auto` adds the wallets SSLCommerz carries once owletly's direct bKash and Nagad are off | a Bangladeshi workspace may move its **whole** subscription to the card rail (issuer and holder Lumetrix, USD, `OWL-INT` numbering (`SOLA-INT` before the v0.5 rebrand), Australian GST treated as an export only on documented evidence, else held); it supersedes D-508's "never offered the Stripe rail" **only while the switch is on** |
+| What it changes | SSLCommerz is offered to Bangladeshi workspaces (checkout "Pay now by card (Visa / Mastercard)", shield's advance page, console Providers); `channels: auto` adds the wallets SSLCommerz carries once owletly's direct bKash and Nagad are off | a Bangladeshi workspace may move its **whole** subscription to the card rail (issuer and holder Lumetrix, USD, `OWL-INT` numbering (`OWL-INT` before the v0.5 rebrand), Australian GST treated as an export only on documented evidence, else held); it supersedes D-508's "never offered the Stripe rail" **only while the switch is on** |
 | Live money | needs `payments.live_mode`, the merchant's own SSLCommerz store and counsel's answers | needs `billing.live_mode` **and** counsel's written clearance recorded as `bd_card_contingency_counsel_cleared` (ops refuses the switch in live mode without it) |
 | Where it is documented | [`sslcommerz.md`](sslcommerz.md); [`modules/payments.md`](../modules/payments.md) §14; runbook [§3.2](../../runbooks/payments.md) | [`stripe-bd-cardholders.md`](stripe-bd-cardholders.md); [`modules/billing.md`](../modules/billing.md) §3.10; runbook [§10.5](../../runbooks/payments.md) |
 

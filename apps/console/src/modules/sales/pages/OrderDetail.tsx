@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, Calculator, ChevronDown, CircleX, ExternalLink, MapPin, MoreHorizontal, PackageSearch, Pencil, Phone, Undo2, User } from 'lucide-react'
-import type { OrderStatus } from '@sola/sdk'
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { sales, salesKeys, type Order, type StatusChange } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys } from '@sola/sdk/modules/shield'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import type { OrderStatus } from '@owletly/sdk'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { sales, salesKeys, type Order, type StatusChange } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys } from '@owletly/sdk/modules/shield'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Avatar,
   Badge,
@@ -30,7 +30,7 @@ import {
   productOf,
   useToast,
   type MenuEntry,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { addressLine } from '../../crm/shared/AddressFields'
 import { bpPercent, formatPhone, formatQty, shortStamp } from '../../crm/shared/format'
@@ -117,9 +117,9 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
   const returnsEnabled = meta.data?.features.returns !== false
 
   const returnParams = { order_id: o.id, limit: 20 }
-  const returns = useSolaQuery(salesKeys.returns(returnParams), (c, { signal }) => sales.listReturns(c, returnParams, { signal }), { enabled: o.status === 'delivered' || o.status === 'returned' })
+  const returns = useOwletlyQuery(salesKeys.returns(returnParams), (c, { signal }) => sales.listReturns(c, returnParams, { signal }), { enabled: o.status === 'delivered' || o.status === 'returned' })
 
-  const recalc = useSolaMutation((c) => sales.recalculate(c, o.id), {
+  const recalc = useOwletlyMutation((c) => sales.recalculate(c, o.id), {
     onSuccess: (n) => {
       written(n)
       const same = o.status === 'draft' ? 'Prices, delivery and VAT already match the catalog and settings.' : 'Delivery and VAT match the current settings.'
@@ -332,7 +332,7 @@ function LinesCard({ order: o }: { order: Order }) {
   return (
     <Card>
       <CardHeader title="Items" description={`${o.lines.length} ${o.lines.length === 1 ? 'line' : 'lines'}, prices from the catalog${o.vat_inclusive ? ', VAT included' : ''}.`} />
-      <div className="sola-scroll overflow-x-auto border-t border-line">
+      <div className="owletly-scroll overflow-x-auto border-t border-line">
         <table className="w-full text-sm">
           <caption className="sr-only">Order lines</caption>
           <thead>
@@ -472,7 +472,7 @@ function HistoryCard({ history }: { history: StatusChange[] | undefined }) {
 }
 
 function CustomerCard({ order: o }: { order: Order }) {
-  const contact = useSolaQuery(crmKeys.contact(o.contact_id ?? ''), (c, { signal }) => crm.getContact(c, o.contact_id!, { signal }), { enabled: Boolean(o.contact_id), retry: false })
+  const contact = useOwletlyQuery(crmKeys.contact(o.contact_id ?? ''), (c, { signal }) => crm.getContact(c, o.contact_id!, { signal }), { enabled: Boolean(o.contact_id), retry: false })
   const st = contact.data?.stats
   const name = o.pii_erased_at ? 'Erased customer' : o.customer.name || 'No name'
   return (
@@ -635,7 +635,7 @@ function PaymentCard({ order: o }: { order: Order }) {
 function RiskCard({ order: o }: { order: Order }) {
   const perms = usePermissions()
   const canShield = perms.can('shield.read')
-  const a = useSolaQuery(shieldKeys.assessment(o.risk_assessment_id ?? ''), (c, { signal }) => shield.getAssessment(c, o.risk_assessment_id!, { signal }), {
+  const a = useOwletlyQuery(shieldKeys.assessment(o.risk_assessment_id ?? ''), (c, { signal }) => shield.getAssessment(c, o.risk_assessment_id!, { signal }), {
     enabled: Boolean(o.risk_assessment_id) && canShield,
     retry: false,
     staleTime: 5 * 60_000,

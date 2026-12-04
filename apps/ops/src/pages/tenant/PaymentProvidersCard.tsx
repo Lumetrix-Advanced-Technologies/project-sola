@@ -1,8 +1,8 @@
 import { Link } from 'react-router'
 import { KeyRound } from 'lucide-react'
-import { ops, opsKeys, type OpsPaymentProvider, type TenantDetail } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, Card, CardBody, CardHeader, Skeleton } from '@sola/ui'
+import { ops, opsKeys, type OpsPaymentProvider, type TenantDetail } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Card, CardBody, CardHeader, Skeleton } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { useAccessReason } from '../../lib/access'
 import { merchantCredentials, providerState, railLabel } from '../../lib/billing'
@@ -11,11 +11,11 @@ import { humanPath } from '../../lib/format'
 /**
  * How this tenant's shoppers can pay online (ADR-0021 Flow B): per provider, whether the country pack offers it,
  * whether it is enabled, whether it can take a payment now, its mode, and which credentials the payments module
- * stores for it (presence only, masked: values never leave the API (sola-core)).
+ * stores for it (presence only, masked: values never leave the API (owletly-core)).
  */
 export function PaymentProvidersCard({ t }: { t: TenantDetail }) {
   const { reason } = useAccessReason()
-  const q = useSolaQuery([...opsKeys.integrations(t.id), reason], (c, { signal }) => ops.integrations(c, { tenant_id: t.id, reason: reason || undefined }, { signal }), {
+  const q = useOwletlyQuery([...opsKeys.integrations(t.id), reason], (c, { signal }) => ops.integrations(c, { tenant_id: t.id, reason: reason || undefined }, { signal }), {
     staleTime: 30_000,
     enabled: t.modules.payments !== undefined,
   })

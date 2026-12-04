@@ -29,7 +29,7 @@ type Settings struct {
 	AssumedOrderValueMinor int64 `json:"assumed_order_value_minor"`
 	// AssumedDeliveryCostMinor prices free_delivery prizes for budget accounting.
 	AssumedDeliveryCostMinor int64 `json:"assumed_delivery_cost_minor"`
-	// PublicBaseURL overrides SOLA_PUBLIC_BASE_URL for play links ("" = platform default).
+	// PublicBaseURL overrides OWLETLY_PUBLIC_BASE_URL for play links ("" = platform default).
 	PublicBaseURL string `json:"public_base_url"`
 	// LinkPathPrefix is the route of the game page under the public origin: <origin><prefix>/<token>.
 	LinkPathPrefix string `json:"link_path_prefix"`
@@ -64,7 +64,7 @@ var settingsSchema = map[string]any{
 		"assumed_delivery_cost_minor": map[string]any{"type": "integer", "minimum": 0,
 			"description": "Typical delivery cost used to cost free_delivery prizes in budget accounting, minor units."},
 		"public_base_url": map[string]any{"type": "string", "pattern": "^(https?://.+)?$", "maxLength": 200,
-			"description": "Origin for play links (empty = SOLA_PUBLIC_BASE_URL)."},
+			"description": "Origin for play links (empty = OWLETLY_PUBLIC_BASE_URL)."},
 		"link_path_prefix": map[string]any{"type": "string", "pattern": "^(/[A-Za-z0-9_-]+)*$", "maxLength": 40,
 			"description": "Route of the game page under the public origin: <origin><prefix>/<token>. Must match the route apps/checkout serves."},
 	},

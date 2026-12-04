@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 import { Link2Off, RotateCw, WifiOff } from 'lucide-react'
-import { Button } from '@sola/ui'
+import { Button } from '@owletly/ui'
 import { Empty } from './Empty'
-import { ProblemError } from '@sola/sdk'
+import { ProblemError } from '@owletly/sdk'
 import type { Lang } from '../lib/lang'
 
 /**

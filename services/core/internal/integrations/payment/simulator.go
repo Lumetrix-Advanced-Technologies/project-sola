@@ -21,15 +21,15 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Simulator is the deterministic, in-process, inspectable payment provider used in dev and test
-// (SOLA_INTEGRATIONS_MODE=simulator resolves every name to it; the Hub keeps one instance per name). It moves
+// (OWLETLY_INTEGRATIONS_MODE=simulator resolves every name to it; the Hub keeps one instance per name). It moves
 // no money and calls nothing outside the process.
 //
 // It mimics the provider it stands in for: an instance named "bkash" has bKash's capabilities (no auth/capture,
@@ -41,11 +41,11 @@ import (
 // Flow:
 //
 //  1. CreatePayment / CreateSubscriptionCheckout / AccountLink return a NextAction URL
-//     <SOLA_PUBLIC_BASE_URL>/pay/sim/<token>: the checkout app renders a clearly-labelled TEST page for it,
+//     <OWLETLY_PUBLIC_BASE_URL>/pay/sim/<token>: the checkout app renders a clearly-labelled TEST page for it,
 //     reading the session through the owner's public API (Session).
 //  2. The TEST page's buttons call the owner's public API, which calls Complete(token, approve|decline|cancel).
-//  3. Complete changes state and DELIVERS signed webhooks (X-Sola-Signature: t=…,v1=…, key derived from
-//     SOLA_LINK_SECRET) to POST /hooks/<owner>/simulator through the Deliverer (the Hub posts to sola-core
+//  3. Complete changes state and DELIVERS signed webhooks (X-Owletly-Signature: t=…,v1=…, key derived from
+//     OWLETLY_LINK_SECRET) to POST /hooks/<owner>/simulator through the Deliverer (the Hub posts to owletly-core
 //     itself), so owners exercise the same verify → dedupe → pull path as for real providers. Without a
 //     Deliverer, deliveries are recorded (Deliveries) for tests to replay.
 //
@@ -87,7 +87,7 @@ type Simulator struct {
 
 // SimOptions configure a simulator.
 type SimOptions struct {
-	// PublicBaseURL is where the checkout app serves the TEST page (SOLA_PUBLIC_BASE_URL); default the dev URL.
+	// PublicBaseURL is where the checkout app serves the TEST page (OWLETLY_PUBLIC_BASE_URL); default the dev URL.
 	PublicBaseURL string
 	// Deliver posts webhooks to the owner (nil: deliveries are only recorded).
 	Deliver Deliverer
@@ -130,9 +130,9 @@ const (
 
 // Simulator webhook headers.
 const (
-	SimSignatureHeader = ikit.SignatureHeader // "X-Sola-Signature": t=<unix>,v1=<hex HMAC-SHA256(key, t.body)>
-	SimProviderHeader  = "X-Sola-Simulator"   // the simulated provider name (routing hint; verified via the body)
-	SimEventIDHeader   = "X-Sola-Event-Id"
+	SimSignatureHeader = ikit.SignatureHeader  // "X-Owletly-Signature": t=<unix>,v1=<hex HMAC-SHA256(key, t.body)>
+	SimProviderHeader  = "X-Owletly-Simulator" // the simulated provider name (routing hint; verified via the body)
+	SimEventIDHeader   = "X-Owletly-Event-Id"
 )
 
 // SimPagePath is the checkout app's TEST page route prefix.
@@ -141,14 +141,14 @@ const SimPagePath = "/pay/sim/"
 // simDefaultTTL is how long a hosted session stays open when the request sets no expiry (Stripe: 24 h).
 const simDefaultTTL = 24 * time.Hour
 
-// SimulatorWebhookKey derives the simulators' webhook signing key from the hub secret (SOLA_LINK_SECRET), so
+// SimulatorWebhookKey derives the simulators' webhook signing key from the hub secret (OWLETLY_LINK_SECRET), so
 // the link secret itself never signs webhook bodies.
 func SimulatorWebhookKey(secret string) string {
-	return ikit.SignHex(secret, []byte("sola/payment-simulator/webhook/v1"))
+	return ikit.SignHex(secret, []byte("owletly/payment-simulator/webhook/v1"))
 }
 
 func simTokenKey(secret string) string {
-	return ikit.SignHex(secret, []byte("sola/payment-simulator/token/v1"))
+	return ikit.SignHex(secret, []byte("owletly/payment-simulator/token/v1"))
 }
 
 // Delivery is one simulator webhook.
@@ -400,7 +400,7 @@ type SimTokenInfo struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// ParseSimToken verifies a TEST page token with the hub secret (SOLA_LINK_SECRET) and says which simulator
+// ParseSimToken verifies a TEST page token with the hub secret (OWLETLY_LINK_SECRET) and says which simulator
 // instance and tenant it belongs to. Forged or unknown tokens are a 404.
 func ParseSimToken(secret, token string) (SimTokenInfo, error) {
 	c, err := parseToken(simTokenKey(secret), token)
@@ -1086,7 +1086,7 @@ func (s *Simulator) Void(ctx context.Context, req VoidRequest) (Attempt, error) 
 }
 
 // Refund implements Provider (idempotent by key). The nagad simulator refuses like the live adapter (ManualRefunds:
-// refunds are made from the Nagad merchant panel and recorded in Sola).
+// refunds are made from the Nagad merchant panel and recorded in Owletly).
 func (s *Simulator) Refund(ctx context.Context, req RefundRequest) (Refund, error) {
 	if err := requireKey(req.IdempotencyKey); err != nil {
 		return Refund{}, err
@@ -1357,7 +1357,7 @@ func (s *Simulator) ListSettlements(_ context.Context, q SettlementQuery) ([]Set
 	return out, nil
 }
 
-// ParseWebhook implements Provider: verifies X-Sola-Signature (timestamped, tolerance 300 s) BEFORE parsing.
+// ParseWebhook implements Provider: verifies X-Owletly-Signature (timestamped, tolerance 300 s) BEFORE parsing.
 // Instances that mimic an unsigned provider (bkash) return the event as a hint (Verified false, NextStep set),
 // and also accept bKash-style redirect callbacks (?paymentID=&status=) as hints.
 func (s *Simulator) ParseWebhook(in WebhookInput) (Event, error) {

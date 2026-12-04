@@ -10,13 +10,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/integrations/ads"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/settings"
+	"github.com/patihash/owletly/core/internal/integrations/ads"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/settings"
 )
 
 // Sync triggers (sync_runs.trigger).
@@ -78,7 +78,7 @@ func (s *service) adsEnabled(ctx context.Context, tenantID uuid.UUID) bool {
 	return s.d.Flags.Enabled(ctx, tenantID, FlagAdsSync)
 }
 
-// provider resolves the Meta adapter (simulator unless SOLA_INTEGRATIONS_MODE=live).
+// provider resolves the Meta adapter (simulator unless OWLETLY_INTEGRATIONS_MODE=live).
 func (s *service) provider(cfg Settings) (ads.Provider, error) {
 	return s.d.Integr.Ads(ads.MetaName, cfg.adCredentials())
 }

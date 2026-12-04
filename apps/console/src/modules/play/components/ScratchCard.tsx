@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 
 /**
  * A scratch card preview: the prize sits under a foil the viewer rubs off with a finger or the mouse. Past 45%

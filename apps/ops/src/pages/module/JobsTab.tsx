@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { ops, opsKeys, type JobKindStats, type JobStatus, type ModuleJobs } from '@sola/sdk/modules/ops'
-import { Card, CardHeader, DataTable, Select, type Column } from '@sola/ui'
+import { ops, opsKeys, type JobKindStats, type JobStatus, type ModuleJobs } from '@owletly/sdk/modules/ops'
+import { Card, CardHeader, DataTable, Select, type Column } from '@owletly/ui'
 import { JobsTable } from '../../components/JobsTable'
 import { ProblemNotice } from '../../components/QueryState'
 import { ScopePicker } from '../../components/ScopePicker'

@@ -20,7 +20,7 @@ func TestBillingBkash(t *testing.T) {
 	s := e.Subscription(t, w.Owner)
 	Eq(t, s, "new workspace status", s.J.Get("status").Str(), "trialing")
 	Eq(t, s, "BD rail", s.J.Get("rail").Str(), "bkash")
-	Eq(t, s, "BD collection", s.J.Get("collection").Str(), "sola_managed")
+	Eq(t, s, "BD collection", s.J.Get("collection").Str(), "owletly_managed")
 	Eq(t, s, "BD billing currency", s.J.Get("currency").Str(), "BDT")
 	Check(t, s, strings.Contains(s.J.Get("legal_issuer").Str(), "Owletly team"), "legal issuer %q should present the one Owletly team", s.J.Get("legal_issuer").Str())
 	plans := w.Owner.Get(t, "/v1/billing/plans").Expect(t, 200)

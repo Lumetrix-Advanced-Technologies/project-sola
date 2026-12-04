@@ -15,11 +15,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/migrate"
-	"github.com/patihash/sola/core/internal/platform/migrations"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/migrate"
+	"github.com/patihash/owletly/core/internal/platform/migrations"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // Migration 0005 backfills tax countries from the workspace country, aligns the company country, archives the BD VAT
@@ -29,7 +29,7 @@ func TestTaxCountryMigrationBackfill(t *testing.T) {
 	admin := testkit.AdminURL(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	name := "sola_t_taxmig_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	name := "owletly_t_taxmig_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
 	exec := func(sql string) {
 		ctx := context.Background() // also runs in t.Cleanup, after ctx is cancelled
 		conn, err := pgx.Connect(ctx, admin)

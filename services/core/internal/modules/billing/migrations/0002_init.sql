@@ -1,6 +1,6 @@
--- sola billing (ADR-0021 Flow A: a merchant pays SOLA for its subscription). Tables:
+-- owletly billing (ADR-0021 Flow A: a merchant pays OWLETLY for its subscription). Tables:
 --   subscriptions   one CURRENT subscription per tenant (rail + collection follow the country pack)
---   invoices        platform invoices, numbered gaplessly per rail sequence (SOLA-BD-2026-000001, SOLA-INT-…)
+--   invoices        platform invoices, numbered gaplessly per rail sequence (OWL-BD-2026-000001, OWL-INT-…)
 --   dunning_events  what the dunning sweep did (reminders, grace, suspension, reactivation); unique per step
 --   notifications   owner-facing notices the console shows (no email infrastructure exists yet)
 --   webhook_events  verified provider events already processed (dedupe on the provider's event id)
@@ -13,7 +13,7 @@ CREATE TABLE billing.subscriptions (
   plan_code                text NOT NULL CHECK (plan_code ~ '^[a-z][a-z0-9_]{1,30}$'),
   pending_plan_code        text CHECK (pending_plan_code IS NULL OR pending_plan_code ~ '^[a-z][a-z0-9_]{1,30}$'),
   rail                     text NOT NULL CHECK (rail IN ('bkash', 'stripe', 'simulator')),
-  collection               text NOT NULL CHECK (collection IN ('sola_managed', 'provider_managed')),
+  collection               text NOT NULL CHECK (collection IN ('owletly_managed', 'provider_managed')),
   status                   text NOT NULL CHECK (status IN ('trialing', 'active', 'past_due', 'grace', 'suspended', 'cancelled')),
   currency                 char(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
   amount_minor             bigint NOT NULL CHECK (amount_minor >= 0),

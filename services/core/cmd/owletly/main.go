@@ -1,15 +1,15 @@
-// Command sola is the Sola operator CLI.
+// Command owletly is the Owletly operator CLI.
 //
-//	sola migrate up                 apply pending migrations (platform, then modules in dependency order)
-//	sola migrate status [--json]    list every migration file and its state
-//	sola seed                       idempotent demo data (tenant "dhaka-threads", demo users, module seeders)
-//	sola modules [--json]           print module manifests
-//	sola outbox status [--json]     outbox lag, failures, consumers
-//	sola jobs list [--status=s] [--kind=k] [--limit=n] [--json]
-//	sola version
+//	owletly migrate up                 apply pending migrations (platform, then modules in dependency order)
+//	owletly migrate status [--json]    list every migration file and its state
+//	owletly seed                       idempotent demo data (tenant "dhaka-threads", demo users, module seeders)
+//	owletly modules [--json]           print module manifests
+//	owletly outbox status [--json]     outbox lag, failures, consumers
+//	owletly jobs list [--status=s] [--kind=k] [--limit=n] [--json]
+//	owletly version
 //
-// Configuration comes from SOLA_* environment variables (see .env.example);
-// the database defaults to postgres://sola:sola@localhost:55432/sola.
+// Configuration comes from OWLETLY_* environment variables (see .env.example);
+// the database defaults to postgres://owletly:owletly@localhost:55432/owletly.
 package main
 
 import (
@@ -25,18 +25,18 @@ import (
 	"syscall"
 	"text/tabwriter"
 
-	"github.com/patihash/sola/core/internal/modules/all"
-	"github.com/patihash/sola/core/internal/platform/app"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/migrate"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/seed"
+	"github.com/patihash/owletly/core/internal/modules/all"
+	"github.com/patihash/owletly/core/internal/platform/app"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/migrate"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 var version = "dev"
 
-const usage = `usage: sola <command> [args]
+const usage = `usage: owletly <command> [args]
 
 commands:
   migrate up                      apply pending migrations
@@ -50,7 +50,7 @@ commands:
 
 func main() {
 	if err := run(os.Args[1:], os.Stdout); err != nil {
-		fmt.Fprintln(os.Stderr, "sola:", err)
+		fmt.Fprintln(os.Stderr, "owletly:", err)
 		os.Exit(1)
 	}
 }
@@ -65,7 +65,7 @@ func run(args []string, out io.Writer) error {
 	cmd, rest := args[0], args[1:]
 	switch cmd {
 	case "version":
-		fmt.Fprintln(out, "sola", version)
+		fmt.Fprintln(out, "owletly", version)
 		return nil
 	case "modules":
 		return cmdModules(rest, out)
@@ -75,7 +75,7 @@ func run(args []string, out io.Writer) error {
 		return err
 	}
 	cfg.Version = version
-	if cfg.LogFormat == "json" && os.Getenv("SOLA_LOG_FORMAT") == "" {
+	if cfg.LogFormat == "json" && os.Getenv("OWLETLY_LOG_FORMAT") == "" {
 		cfg.LogFormat = "text" // friendlier default for a CLI
 	}
 	log := app.NewLogger(cfg)
@@ -160,7 +160,7 @@ func newApp(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.App,
 
 func cmdSeed(ctx context.Context, cfg config.Config, log *slog.Logger, out io.Writer) error {
 	if cfg.IsProd() {
-		return fmt.Errorf("seed: refusing to load demo data with SOLA_ENV=prod")
+		return fmt.Errorf("seed: refusing to load demo data with OWLETLY_ENV=prod")
 	}
 	a, err := newApp(ctx, cfg, log)
 	if err != nil {
@@ -182,7 +182,7 @@ func cmdSeed(ctx context.Context, cfg config.Config, log *slog.Logger, out io.Wr
 		state = "created"
 	}
 	fmt.Fprintf(out, "seed: demo tenant %q (%s, %s); seeders: %s\n", seed.DemoTenantSlug, res.TenantID, state, strings.Join(res.Seeded, ", "))
-	fmt.Fprintf(out, "      log in as owner@dhakathreads.test or ops@owletly.local with SOLA_SEED_PASSWORD (DEV ONLY)\n")
+	fmt.Fprintf(out, "      log in as owner@dhakathreads.test or ops@owletly.local with OWLETLY_SEED_PASSWORD (DEV ONLY)\n")
 	return nil
 }
 

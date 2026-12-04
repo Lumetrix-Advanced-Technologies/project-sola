@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import { ProblemError } from '@sola/sdk'
-import { useSolaMutation } from '@sola/sdk/react'
-import { tryOn, type AssetKind, type AssetMetadata, type TryAsset, type TryMeta, type Vec3 } from '@sola/sdk/modules/try'
-import { Button, Drawer, Field, Input, Select, Textarea, cn, useToast } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { tryOn, type AssetKind, type AssetMetadata, type TryAsset, type TryMeta, type Vec3 } from '@owletly/sdk/modules/try'
+import { Button, Drawer, Field, Input, Select, Textarea, cn, useToast } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../../pulse/lib/problem'
 import { KIND, KIND_ORDER, anchorLabel, extensionFits, isOverlay, urlProblem } from '../lib/labels'
 import { useInvalidateTry } from '../lib/queries'
@@ -130,7 +130,7 @@ export function AssetForm({
   const anchors = meta?.anchors[d.kind] ?? []
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }))
 
-  const save = useSolaMutation(
+  const save = useOwletlyMutation(
     async (c, input: { metadata: AssetMetadata }) => {
       const poster = d.poster_url.trim()
       if (asset) {

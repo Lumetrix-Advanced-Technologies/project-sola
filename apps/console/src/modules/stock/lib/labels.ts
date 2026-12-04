@@ -16,7 +16,7 @@ import {
   Unlock,
   type LucideIcon,
 } from 'lucide-react'
-import type { Tone } from '@sola/ui'
+import type { Tone } from '@owletly/ui'
 import type {
   LocationKind,
   MoveState,
@@ -28,7 +28,7 @@ import type {
   PurchaseOrderState,
   ReservationState,
   Tracking,
-} from '@sola/sdk/modules/stock'
+} from '@owletly/sdk/modules/stock'
 
 export interface StateMeta {
   label: string

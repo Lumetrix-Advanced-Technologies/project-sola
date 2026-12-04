@@ -11,9 +11,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/incidents"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/incidents"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // store holds ops SQL. ops is platform tier: every statement runs inside
@@ -960,7 +960,7 @@ func (store) auditOlderThan(ctx context.Context, tx pgx.Tx, cutoff time.Time) (i
 
 // auditPruneFunction reports whether Platform installed the retention
 // function platform.prune_audit_log(timestamptz) (audit_log is append-only for
-// sola_app: its triggers reject DELETE, so ops cannot prune by itself).
+// owletly_app: its triggers reject DELETE, so ops cannot prune by itself).
 func (store) auditPruneFunction(ctx context.Context, tx pgx.Tx) (bool, error) {
 	var ok bool
 	err := tx.QueryRow(ctx, `SELECT to_regprocedure('platform.prune_audit_log(timestamptz)') IS NOT NULL`).Scan(&ok)

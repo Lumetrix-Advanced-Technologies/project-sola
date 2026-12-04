@@ -1,18 +1,18 @@
 /**
- * billing — the workspace's Sola plan, subscription and invoices (ADR-0021 Flow A: the merchant pays Sola).
+ * billing — the workspace's Owletly plan, subscription and invoices (ADR-0021 Flow A: the merchant pays Owletly).
  * Server: services/core/internal/modules/billing · port: services/core/internal/contracts/billing.go ·
  * docs: kb/architecture/modules/billing.md.
  *
  * The rail follows the workspace's country pack: Bangladesh pays a BDT invoice by bKash (a pay link per cycle,
- * Sola-run reminders and suspension), every other country pays by card through Stripe Billing (Stripe-hosted
- * checkout and customer portal; card data never reaches Sola). One subscription view hides both.
+ * Owletly-run reminders and suspension), every other country pays by card through Stripe Billing (Stripe-hosted
+ * checkout and customer portal; card data never reaches Owletly). One subscription view hides both.
  *
  * Access: reads need `billing.read` and the owner, admin or accountant role; every change (`checkout`,
  * `changePlan`, `cancel`, `resume`, `portal`, `payInvoice`) needs `billing.manage`, held by the OWNER only.
  *
  * Payments never complete in the console: a call that needs the payer returns `next_action` `{type:
  * 'redirect', url}` — send the browser there (bKash page, Stripe Checkout, or the simulator's TEST page in
- * development). The provider sends the payer back to Sola, which verifies the payment with the provider and
+ * development). The provider sends the payer back to Owletly, which verifies the payment with the provider and
  * redirects to the console billing page with `?result=paid|active|pending|failed|cancelled|closed` (and
  * `invoice=<id>`). Refetch the subscription then; the query string is a hint, not proof.
  *
@@ -28,7 +28,7 @@
  * carries a public `pay_url` that keeps working while suspended — paying it reactivates the workspace.
  * Money is `{minor, currency}` (or `<name>_minor` + `currency`), never floats.
  */
-import type { PageParams, RequestOptions, SolaClient } from '../client'
+import type { PageParams, RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, MoneyValue, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -42,8 +42,8 @@ const API = '/v1/billing'
 export type SubscriptionStatus = 'trialing' | 'active' | 'past_due' | 'grace' | 'suspended' | 'cancelled'
 /** `bkash` in Bangladesh, `stripe` elsewhere (country pack). */
 export type BillingRail = 'bkash' | 'stripe'
-/** `sola_managed`: Sola issues invoices + pay links and runs dunning. `provider_managed`: Stripe renews and retries. */
-export type Collection = 'sola_managed' | 'provider_managed'
+/** `owletly_managed`: Owletly issues invoices + pay links and runs dunning. `provider_managed`: Stripe renews and retries. */
+export type Collection = 'owletly_managed' | 'provider_managed'
 export type BillingInterval = 'month' | 'year'
 export type InvoiceStatus = 'draft' | 'open' | 'paid' | 'void' | 'uncollectible'
 /** `subscribe`: a plan purchase; `renewal`: the next period (dunning applies); `provider`: mirrored Stripe invoice. */
@@ -66,14 +66,14 @@ export type ReturnResult = 'paid' | 'active' | 'pending' | 'failed' | 'mismatch'
 /**
  * `ReturnResult` plus `unapplied` (2026-12-02): money captured on another attempt of an invoice that was already
  * paid or void — e.g. the payer started on Nagad, paid with bKash, then finished the Nagad page too. It is recorded
- * and the owner gets a `payment_unapplied` notice (Sola support refunds or credits it). A separate type so
+ * and the owner gets a `payment_unapplied` notice (Owletly support refunds or credits it). A separate type so
  * exhaustive `Record<ReturnResult, …>` maps keep compiling; handle it where you read `?result=`.
  */
 export type BillingReturnResult = ReturnResult | 'unapplied'
 export type LimitKey = 'seats' | 'orders_per_month' | 'ai_conversations' | 'shield_checks'
 
 /**
- * Settlement accounts that collect Sola's own invoices (founders, 2026-12-02): Bangladeshi invoices are paid by
+ * Settlement accounts that collect Owletly's own invoices (founders, 2026-12-02): Bangladeshi invoices are paid by
  * `bkash` or `nagad` (the payer's choice at pay time; both merchant accounts held by patiHash), other invoices by
  * `stripe` (held by Lumetrix).
  */
@@ -89,7 +89,7 @@ export interface PayProvider {
   /** "Nagad merchant account" */
   account_label: string
   holder: BillingHolder
-  /** "patiHash · SOLA team" */
+  /** "patiHash · OWLETLY team" */
   holder_entity: string
   default: boolean
   /** Kill flag `billing.provider.<name>.enabled` (per workspace or global). */
@@ -127,7 +127,7 @@ export type BillingProblemCode =
   | 'tenant_suspended'
   /** 422: the purchase's tax invoice needs buyer details (`missing`: legal_name, address, tax_id) — PUT the tax profile. */
   | 'tax_profile_required'
-  /** 422: a consumer outside the issuer's country: held until Sola support reviews the declarations. */
+  /** 422: a consumer outside the issuer's country: held until Owletly support reviews the declarations. */
   | 'tax_review_required'
   /** 422: the workspace's country cannot be billed by that rail (country lock). */
   | 'billing_country_locked'
@@ -173,7 +173,7 @@ export interface Issuer {
   fiscal_year_start_month?: number
 }
 
-/** `legacy`: issued before 0.2 (tax 0); `computed`: Sola computed it; `provider`: mirrored from Stripe Billing. */
+/** `legacy`: issued before 0.2 (tax 0); `computed`: Owletly computed it; `provider`: mirrored from Stripe Billing. */
 export type TaxStatus = 'legacy' | 'computed' | 'not_registered' | 'unconfigured' | 'provider'
 export type VDSStatus = 'none' | 'pending' | 'received'
 export type BusinessStatus = 'unknown' | 'business' | 'consumer'
@@ -293,7 +293,7 @@ export type TaxProfileInput = Partial<
 
 /** How the Bangladesh rail collects: every payment is authorised by the customer (no automatic debit). */
 export interface CollectionNotice {
-  /** A Sola pay link per invoice on the Bangladesh rail (bKash or Nagad, the payer's choice). */
+  /** A Owletly pay link per invoice on the Bangladesh rail (bKash or Nagad, the payer's choice). */
   method: 'bkash_pay_link'
   /** The wallets the payer can choose now (usable providers, default first). From 2026-12-02. */
   providers?: BillingProvider[]
@@ -349,7 +349,7 @@ export interface InvoiceLine {
 export interface Invoice {
   id: ID
   subscription_id: ID
-  /** `SOLA-BD-2026-000001` / `SOLA-INT-2026-000001`: gapless per rail and year. */
+  /** `OWL-BD-2026-000001` / `OWL-INT-2026-000001`: gapless per rail and year. */
   number: string
   rail: BillingRail
   kind: InvoiceKind
@@ -378,7 +378,7 @@ export interface Invoice {
   payment_attempts: number
   /** Provider payment / charge id, or `manual:<reference>` for an ops reconciliation. */
   payment_ref?: string
-  /** Stable public pay link (open Sola-collected invoices only): the invoice's last provider, else the default. */
+  /** Stable public pay link (open Owletly-collected invoices only): the invoice's last provider, else the default. */
   pay_url?: string
   /** Bangladesh: one pay link per wallet (`pay_url?provider=…`), the payer's choice. From 2026-12-02. */
   pay_urls?: Partial<Record<'bkash' | 'nagad', string>>
@@ -467,7 +467,7 @@ export interface Subscription {
   /** Tax details the workspace should add (Billing → Tax details). Present from billing 0.2. */
   tax_profile_missing?: string[]
   /**
-   * Paying Sola by card under the Bangladesh card contingency (D-586, from 2026-12-03): present only for a Bangladeshi
+   * Paying Owletly by card under the Bangladesh card contingency (D-586, from 2026-12-03): present only for a Bangladeshi
    * workspace while the card is offered, or while its subscription is on the card rail. Absent otherwise — Bangladeshi
    * workspaces never see the card while the contingency is off.
    */
@@ -477,7 +477,7 @@ export interface Subscription {
 /**
  * The Bangladesh card contingency on the subscription side (D-585 / D-586, dormant until ops switches
  * `billing.bd_card_contingency` on). Buying a plan with `provider: 'stripe'` MOVES the subscription to the card rail:
- * Stripe Billing on the team's Stripe account, invoices issued by `issuer` (Lumetrix · SOLA team) in `currency` (USD),
+ * Stripe Billing on the team's Stripe account, invoices issued by `issuer` (Lumetrix · OWLETLY team) in `currency` (USD),
  * renewed automatically on the card. It is never a way to pay a BDT invoice (those stay bKash / Nagad). When the card
  * subscription ends, the workspace returns to bKash / Nagad.
  */
@@ -490,7 +490,7 @@ export interface CardContingency {
   label: string
   label_bn: string
   currency: Currency
-  /** Legal issuer of card invoices ("Lumetrix · SOLA team"). */
+  /** Legal issuer of card invoices ("Lumetrix · OWLETLY team"). */
   issuer: string
   holder: BillingHolder
   /** The team's Stripe account is configured (or simulator mode). */
@@ -578,19 +578,19 @@ export interface DunningEvent {
 
 export const billing = {
   /** The subscription with banner, open invoice, entitlements and notices. Needs `billing.read`. */
-  getSubscription: (c: SolaClient, opts?: Opts) => c.get<Subscription>(`${API}/subscription`, opts),
+  getSubscription: (c: OwletlyClient, opts?: Opts) => c.get<Subscription>(`${API}/subscription`, opts),
   /** The catalog priced in the workspace's billing currency. */
-  listPlans: (c: SolaClient, opts?: Opts) => c.get<{ data: Plan[] }>(`${API}/plans`, opts).then((r) => r.data),
+  listPlans: (c: OwletlyClient, opts?: Opts) => c.get<{ data: Plan[] }>(`${API}/plans`, opts).then((r) => r.data),
   /**
    * Buy a plan (owner). Bangladesh: a trialing / free workspace gets an invoice and a bKash `next_action`; a paying
    * one gets the change scheduled for the next cycle (`scheduled: true`). Elsewhere: a Stripe Checkout `next_action`.
    */
-  checkout: (c: SolaClient, planCode: string, opts?: PayOpts) => {
+  checkout: (c: OwletlyClient, planCode: string, opts?: PayOpts) => {
     const { provider, ...o } = opts ?? {}
     return c.post<CheckoutResult>(`${API}/subscription/checkout`, withProvider({ plan_code: planCode }, provider), { idempotencyKey: true, ...o })
   },
   /** `checkout` that first saves the buyer details / declarations the purchase's tax invoice needs. */
-  checkoutWithTaxProfile: (c: SolaClient, planCode: string, taxProfile: TaxProfileInput, opts?: PayOpts) => {
+  checkoutWithTaxProfile: (c: OwletlyClient, planCode: string, taxProfile: TaxProfileInput, opts?: PayOpts) => {
     const { provider, ...o } = opts ?? {}
     return c.post<CheckoutResult>(`${API}/subscription/checkout`, withProvider({ plan_code: planCode, tax_profile: taxProfile }, provider),
       { idempotencyKey: true, ...o })
@@ -600,45 +600,45 @@ export const billing = {
    * `subscription.card_contingency.offered`; the subscription moves to the card rail once Stripe confirms (verified, never
    * from the redirect). 422 `tax_review_required` / `tax_profile_required`: the business details (BIN) come first.
    */
-  checkoutByCard: (c: SolaClient, planCode: string, opts?: Opts) =>
+  checkoutByCard: (c: OwletlyClient, planCode: string, opts?: Opts) =>
     c.post<CheckoutResult>(`${API}/subscription/checkout`, { plan_code: planCode, provider: 'stripe' }, { idempotencyKey: true, ...opts }),
   /** Change plan (owner): same rules as `checkout`; choosing the current plan clears a scheduled change. */
-  changePlan: (c: SolaClient, planCode: string, opts?: PayOpts) => {
+  changePlan: (c: OwletlyClient, planCode: string, opts?: PayOpts) => {
     const { provider, ...o } = opts ?? {}
     return c.post<CheckoutResult>(`${API}/subscription/change-plan`, withProvider({ plan_code: planCode }, provider), { idempotencyKey: true, ...o })
   },
   /** End the paid plan (or trial) at the period end; the workspace then moves to the free plan. */
-  cancel: (c: SolaClient, opts?: Opts) => c.post<CheckoutResult>(`${API}/subscription/cancel`, undefined, { idempotencyKey: true, ...opts }),
+  cancel: (c: OwletlyClient, opts?: Opts) => c.post<CheckoutResult>(`${API}/subscription/cancel`, undefined, { idempotencyKey: true, ...opts }),
   /** Undo a scheduled cancellation (card subscriptions: `next_action` opens the Stripe portal). */
-  resume: (c: SolaClient, opts?: Opts) => c.post<CheckoutResult>(`${API}/subscription/resume`, undefined, { idempotencyKey: true, ...opts }),
+  resume: (c: OwletlyClient, opts?: Opts) => c.post<CheckoutResult>(`${API}/subscription/resume`, undefined, { idempotencyKey: true, ...opts }),
   /** Stripe customer portal (card, invoices). 422 `portal_not_available` on the bKash rail. */
-  portal: (c: SolaClient, opts?: Opts) =>
+  portal: (c: OwletlyClient, opts?: Opts) =>
     c.post<{ next_action: NextAction }>(`${API}/portal`, undefined, { idempotencyKey: true, ...opts }).then((r) => r.next_action),
   /** Newest first. */
-  listInvoices: (c: SolaClient, params?: PageParams, opts?: Opts) => c.page<Invoice>(`${API}/invoices`, params, opts),
-  getInvoice: (c: SolaClient, id: ID, opts?: Opts) => c.get<Invoice>(`${API}/invoices/${enc(id)}`, opts),
+  listInvoices: (c: OwletlyClient, params?: PageParams, opts?: Opts) => c.page<Invoice>(`${API}/invoices`, params, opts),
+  getInvoice: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Invoice>(`${API}/invoices/${enc(id)}`, opts),
   /**
    * Open (or reuse) a payment for an open invoice (owner) and follow `next_action`. `opts.provider` is the payer's
    * choice (Bangladesh: bkash | nagad; default: the invoice's last provider, else the rail's default); the open
    * attempt is reused only on the same provider. 503 `provider_disabled` / `provider_not_ready`: offer the other.
    */
-  payInvoice: (c: SolaClient, id: ID, opts?: PayOpts) => {
+  payInvoice: (c: OwletlyClient, id: ID, opts?: PayOpts) => {
     const { provider, ...o } = opts ?? {}
     return c.post<PayResult>(`${API}/invoices/${enc(id)}/pay`, provider ? { provider } : undefined, { idempotencyKey: true, ...o })
   },
   /** Billing notices (undismissed unless `all`). */
-  listNotifications: (c: SolaClient, all = false, opts?: Opts) =>
+  listNotifications: (c: OwletlyClient, all = false, opts?: Opts) =>
     c.get<{ data: Notification[] }>(`${API}/notifications`, { ...opts, query: all ? { all: true } : {} }).then((r) => r.data),
-  dismissNotification: (c: SolaClient, id: ID, opts?: Opts) => c.post<void>(`${API}/notifications/${enc(id)}/dismiss`, undefined, opts),
+  dismissNotification: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<void>(`${API}/notifications/${enc(id)}/dismiss`, undefined, opts),
   /** What dunning did (reminders, grace, suspension, reactivation), newest first. */
-  listDunning: (c: SolaClient, opts?: Opts) => c.get<{ data: DunningEvent[] }>(`${API}/dunning`, opts).then((r) => r.data),
+  listDunning: (c: OwletlyClient, opts?: Opts) => c.get<{ data: DunningEvent[] }>(`${API}/dunning`, opts).then((r) => r.data),
   /** Buyer details and declarations, with what this market asks for. Needs `billing.read`. */
-  getTaxProfile: (c: SolaClient, opts?: Opts) => c.get<TaxProfileView>(`${API}/tax-profile`, opts),
+  getTaxProfile: (c: OwletlyClient, opts?: Opts) => c.get<TaxProfileView>(`${API}/tax-profile`, opts),
   /** Update buyer details / declarations (owner). Applies to invoices issued afterwards. */
-  putTaxProfile: (c: SolaClient, input: TaxProfileInput, opts?: Opts) =>
+  putTaxProfile: (c: OwletlyClient, input: TaxProfileInput, opts?: Opts) =>
     c.put<TaxProfileView>(`${API}/tax-profile`, input, { idempotencyKey: true, ...opts }),
   /** Record the Mushak-6.6 certificate of an invoice paid net of VAT withheld at source (owner). */
-  recordVDSCertificate: (c: SolaClient, invoiceId: ID, certificateNumber: string, certificateDate: string, opts?: Opts) =>
+  recordVDSCertificate: (c: OwletlyClient, invoiceId: ID, certificateNumber: string, certificateDate: string, opts?: Opts) =>
     c.post<Invoice>(`${API}/invoices/${enc(invoiceId)}/vds-certificate`, { certificate_number: certificateNumber, certificate_date: certificateDate },
       { idempotencyKey: true, ...opts }),
 }

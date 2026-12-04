@@ -1,6 +1,6 @@
 # owletly — Security architecture and threat model
 
-> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Credentials, signatures and stored identifiers keep the old code name on purpose, so no secret, key, token or signature was invalidated by the rename: the `sola_sk_` API-key prefix, the JWT issuer `sola`, the `X-Sola-*` webhook headers, the `SOLA_` settings, event subjects and stream names, provider metadata keys. Secret-scanning rules written for `sola_sk_` therefore still apply.
+> **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The full rename of 2026-12-04 (D-738) changed credential and signature identifiers before launch: API keys start `owletly_sk_`, the JWT issuer is `owletly`, webhook headers are `X-Owletly-*`, settings are `OWLETLY_*`, events use stream `OWLETLY`. Development keys, sessions and signatures made before the rename stopped working; no merchant credential existed yet. Secret-scanning rules match `owletly_sk_`.
 
 > Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18 · Payment rails added 2026-12-02 (§4.2, §6.1, §7, §12, §13; ADR-0021) · Rebrand notes 2026-12-04 (§3.3, §8, §12; ADR-0023)
 > Binding rules are in the contract (§5 PII, §10 auth, §13 security bar) and ADR-0003, 0010, 0013, 0018;
@@ -20,7 +20,7 @@ isolation · 4 Inbound authenticity (webhooks, signed links) · 5 Phone pseudony
 2. **Every inbound request is authenticated by something we can verify**: a JWT/API key, a provider
    signature, a signed link token — or it is treated as a hint and re-verified with the provider (§4.2).
 3. **Customer content is data, never instructions** — for SQL, HTML and LLM prompts alike (§8).
-4. **Security controls live in sola-core and run in every environment** (ADR-0018); the edge only adds
+4. **Security controls live in owletly-core and run in every environment** (ADR-0018); the edge only adds
    TLS and coarse limits.
 5. **Least privilege**: runtime DB role without bypass (§3.4), platform-admin APIs separated (`/ops/v1`),
    provider credentials per tenant and masked.
@@ -40,9 +40,9 @@ flowchart LR
         lb["LB / CDN"]
     end
     subgraph app["Trusted compute"]
-        api["sola-core api"]
-        worker["sola-core worker"]
-        brain["sola-brain"]
+        api["owletly-core api"]
+        worker["owletly-core worker"]
+        brain["owletly-brain"]
     end
     subgraph data["Data plane (private network)"]
         pg[("Postgres")]
@@ -108,7 +108,7 @@ Legend — **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclos
 | D | Order-spam bots exhaust stock locks | Per-link and per-IP submit limits, reservation TTLs, Shield velocity signal |
 | E | Checkout calls authenticated APIs | Checkout only reaches `/public/v1/checkout/*`; it ships no admin code (ADR-0016) |
 
-### 2.4 sola-core `api` role
+### 2.4 owletly-core `api` role
 
 | | Threat | Mitigation |
 |---|---|---|
@@ -122,7 +122,7 @@ Legend — **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclos
 | D | Request floods, large bodies, slowloris | Edge caps + per-route body limits (1 MB webhooks), server timeouts, Redis token buckets (§9) |
 | E | IDOR: guessing another resource id within the same tenant but beyond the user's role | RBAC per permission key; ownership checks where roles are scoped (e.g. sales agent to own conversations, when introduced) |
 
-### 2.5 sola-core `worker` role
+### 2.5 owletly-core `worker` role
 
 | | Threat | Mitigation |
 |---|---|---|
@@ -133,14 +133,14 @@ Legend — **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclos
 | D | One module's backlog starves others | Per-kind concurrency, kill switch per module, separate worker pools if needed |
 | E | Worker uses `InPlatformTx` broadly | Bypass limited to platform packages, ops and the allow-listed shield network store (ADR-0003 lint) |
 
-### 2.6 sola-brain
+### 2.6 owletly-brain
 
 | | Threat | Mitigation |
 |---|---|---|
-| S | Anyone on the network calls brain and burns LLM budget | Private network only; shared secret `SOLA_BRAIN_API_KEY` required in prod; core is the only client |
+| S | Anyone on the network calls brain and burns LLM budget | Private network only; shared secret `OWLETLY_BRAIN_API_KEY` required in prod; core is the only client |
 | T | Prompt injection changes behaviour | §8 controls (facts-only, no tools, output validation) |
 | I | Customer PII sent to the external LLM | Data minimisation and tenant opt-in (§8, D-058); provider with no-training/zero-retention terms |
-| D | Huge inputs / audio | `SOLA_BRAIN_MAX_TEXT_CHARS`, body caps, timeouts; fallback path |
+| D | Huge inputs / audio | `OWLETLY_BRAIN_MAX_TEXT_CHARS`, body caps, timeouts; fallback path |
 | E | Brain decides something it should not | Brain returns proposals only; core validates and acts (ADR-0011 rule 4) |
 
 ### 2.7 PostgreSQL (+ pgvector)
@@ -158,7 +158,7 @@ Legend — **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclos
 
 | | Threat | Mitigation |
 |---|---|---|
-| S/T | Rogue publisher injects events | Private network; NATS accounts/users with publish permission on `sola.>` only for core credentials; TLS in prod |
+| S/T | Rogue publisher injects events | Private network; NATS accounts/users with publish permission on `owletly.>` only for core credentials; TLS in prod |
 | I | Event payloads contain PII readable by anyone with NATS access | Payloads carry ids and amounts, minimal PII (event-catalog conventions); NATS credentials treated as secrets |
 | D | Stream fills disk | Stream limits (max age/bytes), monitoring on 58222, alerts |
 
@@ -184,10 +184,10 @@ Legend — **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclos
 
 | Credential | Format and rules |
 |---|---|
-| **User session (console)** | JWT HS256 signed with `SOLA_JWT_SECRET` (≥ 32 bytes; `kid` header for rotation). Claims `sub`, `tid`, `roles`, `pa=false`, `iat`, `exp`, `aud=console`. Verification pins `alg=HS256` (reject `none` and asymmetric algs), checks `exp`/`nbf` with ≤ 60 s skew and `aud`. Recommended: access token ≤ 15 min held in memory; refresh token (opaque, rotated on use, stored hashed) in an `HttpOnly; Secure; SameSite=Strict` cookie scoped to the refresh endpoint. Identity confirms exact TTLs in `modules/identity.md`. |
+| **User session (console)** | JWT HS256 signed with `OWLETLY_JWT_SECRET` (≥ 32 bytes; `kid` header for rotation). Claims `sub`, `tid`, `roles`, `pa=false`, `iat`, `exp`, `aud=console`. Verification pins `alg=HS256` (reject `none` and asymmetric algs), checks `exp`/`nbf` with ≤ 60 s skew and `aud`. Recommended: access token ≤ 15 min held in memory; refresh token (opaque, rotated on use, stored hashed) in an `HttpOnly; Secure; SameSite=Strict` cookie scoped to the refresh endpoint. Identity confirms exact TTLs in `modules/identity.md`. |
 | **Platform admin (ops)** | Same JWT format with `pa=true`, `aud=ops`, shorter TTL (≤ 10 min access), issued only after MFA; reachable only on the `ops.` host. |
 | **Passwords** | argon2id with at least OWASP minimum parameters (m = 19 MiB, t = 2, p = 1), parameters encoded in the hash for rehash-on-login; generic login errors; per-account and per-IP throttling with exponential backoff (§9); breached-password check optional (H1). |
-| **API keys** | `sola_sk_` + ≥ 32 random bytes (base62). Stored as SHA-256 hash (high-entropy secret, so a fast hash is appropriate) plus a display prefix; bound to one tenant and a role set; revocable; `last_used_at` recorded; shown once at creation. |
+| **API keys** | `owletly_sk_` + ≥ 32 random bytes (base62). Stored as SHA-256 hash (high-entropy secret, so a fast hash is appropriate) plus a display prefix; bound to one tenant and a role set; revocable; `last_used_at` recorded; shown once at creation. |
 | **MFA** | TOTP for owners and platform operators (H1, PRD v2 §8.3); WebAuthn later. |
 
 ### 3.2 Authorisation
@@ -213,7 +213,7 @@ Mechanics are binding in ADR-0003 and implemented in `platform/migrations/0001_p
   `app.bypass_rls=on` and is restricted to platform/ops code and the shield network store.
 * **Residual risk:** `app.bypass_rls` is an ordinary GUC; any SQL executed by the runtime role could set
   it. Isolation from *malicious SQL* therefore rests on parameterised queries and on the role model below.
-  Hardening path (future ADR): a separate `sola_platform` role with `BYPASSRLS` for platform pools and
+  Hardening path (future ADR): a separate `owletly_platform` role with `BYPASSRLS` for platform pools and
   removal of the GUC clause from tenant policies.
 * Cache keys, object-storage paths and NATS payloads are tenant-prefixed so isolation does not end at the database.
 * **Global content tables (owlEDU, ADR-0023).** `edu.courses`, `edu.lessons` and `edu.content_state` carry no `tenant_id` because the academy is shared by every workspace. They are still `ENABLE` + `FORCE` RLS, with two policies in place of `tenant_isolation`: `read_published` (SELECT only, published rows) and `platform_all` (every command, only when `app.bypass_rls = 'on'`). A workspace transaction can therefore read published lessons and cannot write or read drafts; quiz answer keys are stripped by the module before any workspace response. Per-person progress tables are ordinary tenant tables. This is the same residual risk as above for `app.bypass_rls`; authoring is reachable only from `/ops/v1/edu/*` for platform administrators with `ops.edu.manage` ([`modules/edu.md`](modules/edu.md) §4).
@@ -222,24 +222,24 @@ Mechanics are binding in ADR-0003 and implemented in `platform/migrations/0001_p
 
 | Role | Purpose | Attributes | Used by |
 |---|---|---|---|
-| owner / migrator (`sola` in dev compose; `sola_owner` in prod) | Owns schemas, runs migrations, grants | Dev: superuser (compose default). Prod: **not** superuser; owns module schemas | `sola migrate`, migration job before rollout |
-| `sola_app` | Runtime DML on tenant and platform tables | `NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`; owns nothing; no UPDATE/DELETE on ledger lines and audit log | sola-core api and worker |
-| `sola_app_login` (prod) | Login identity for the runtime pool | `LOGIN`, member of `sola_app` (or `sola_app` itself with `LOGIN`), owns nothing | `SOLA_DATABASE_URL` in prod |
-| `sola_ro` (planned) | Read-only analytics on the replica | `NOBYPASSRLS`; tenant context still required | pulse reports, BI |
+| owner / migrator (`owletly` in dev compose; `owletly_owner` in prod) | Owns schemas, runs migrations, grants | Dev: superuser (compose default). Prod: **not** superuser; owns module schemas | `owletly migrate`, migration job before rollout |
+| `owletly_app` | Runtime DML on tenant and platform tables | `NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`; owns nothing; no UPDATE/DELETE on ledger lines and audit log | owletly-core api and worker |
+| `owletly_app_login` (prod) | Login identity for the runtime pool | `LOGIN`, member of `owletly_app` (or `owletly_app` itself with `LOGIN`), owns nothing | `OWLETLY_DATABASE_URL` in prod |
+| `owletly_ro` (planned) | Read-only analytics on the replica | `NOBYPASSRLS`; tenant context still required | pulse reports, BI |
 | break-glass human | Incident diagnosis | Named accounts via bastion, session logging, time-boxed | on-call only |
 
-**Dev/test vs prod (D-055).** The current platform `db.Open` connects with `SOLA_DATABASE_URL` (the dev
-superuser `sola`) and runs `SET ROLE sola_app` on every new connection, so RLS genuinely applies in dev and
+**Dev/test vs prod (D-055).** The current platform `db.Open` connects with `OWLETLY_DATABASE_URL` (the dev
+superuser `owletly`) and runs `SET ROLE owletly_app` on every new connection, so RLS genuinely applies in dev and
 tests. In production this is not sufficient: `RESET ROLE` — reachable through any SQL injection — returns the
 session to the login user, and a superuser or table owner can bypass or disable RLS. Production therefore
-logs in as `sola_app_login`, and the startup check must verify both `current_user` and `session_user` are
+logs in as `owletly_app_login`, and the startup check must verify both `current_user` and `session_user` are
 non-superuser, non-`BYPASSRLS`, and own no tables in module schemas (ADR-0003 Confirmation, BUG-0015).
 
 ### 3.5 Ops console hardening
 
 * Separate host, network restriction at the edge, `pa=true` + `aud=ops` tokens, MFA (ADR-0014, ADR-0018).
 * `GET /ops/v1/kb/*path`: path cleaned, `..` rejected, symlinks resolved and required to stay under
-  `SOLA_KB_DIR`, only `.md` and image files served (ADR-0020).
+  `OWLETLY_KB_DIR`, only `.md` and image files served (ADR-0020).
 * Two-person rule (procedural) for global kill switches outside an incident and for pepper rotation.
 
 ## 4. Inbound authenticity
@@ -249,7 +249,7 @@ non-superuser, non-`BYPASSRLS`, and own no tables in module schemas (ADR-0003 Co
 Binding in ADR-0013: read the raw body once (size-limited, 1 MB), compute
 `HMAC-SHA256(app_secret, raw_body)`, compare hex with the `sha256=` value of `X-Hub-Signature-256` using
 `hmac.Equal` (constant time) **before** JSON parsing; mismatch → `401`, metric
-`sola_webhook_signature_failures_total{module,channel}`, nothing parsed. The subscription handshake answers
+`owletly_webhook_signature_failures_total{module,channel}`, nothing parsed. The subscription handshake answers
 `hub.challenge` only when `hub.verify_token` matches (constant time). After verification: dedupe by
 message/comment id, persist, enqueue, `200` (target p99 ≤ 500 ms).
 
@@ -259,12 +259,12 @@ message/comment id, persist, enqueue, `200` (target p99 ≤ 500 ms).
 |---|---|---|
 | Wallets (bKash tokenized checkout, Nagad) | Callback/redirect parameters are **not** trusted | **Pull-to-verify**: on callback, call the provider's execute/query API server-side; accept only if status is completed **and** amount, currency and our merchant reference match; record the wallet `trxID` with a unique constraint so one transaction can never pay two orders. Never act on the client redirect alone (fraud-scoring.md §10, wallet package doc). |
 | Couriers (Steadfast, Pathao, RedX) | Provider's documented mechanism (shared secret/token or signature) where offered, verified in constant time | Status changes that move money or stock (`delivered`, `returned`, settlement) are confirmed with `Track`/settlement APIs before posting if the webhook is not cryptographically signed (D-057). |
-| Telephony gateway (generic HTTP) | `X-Sola-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` required from gateways we integrate; reject if `abs(now − t) > 300 s` | Call outcomes only advance the verification state machine; replays are de-duplicated by call id. |
-| Simulators (dev/test) | `X-Sola-Signature` = HMAC-SHA256 hex of the raw body (optional `sha256=` prefix) with the dev webhook secret (`ikit.SignHex` / `ikit.VerifyHex`) | Exercises the same verification path in every E2E test (ADR-0012 rule 4). |
+| Telephony gateway (generic HTTP) | `X-Owletly-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` required from gateways we integrate; reject if `abs(now − t) > 300 s` | Call outcomes only advance the verification state machine; replays are de-duplicated by call id. |
+| Simulators (dev/test) | `X-Owletly-Signature` = HMAC-SHA256 hex of the raw body (optional `sha256=` prefix) with the dev webhook secret (`ikit.SignHex` / `ikit.VerifyHex`) | Exercises the same verification path in every E2E test (ADR-0012 rule 4). |
 | Payment processors, `payment` kind (Stripe) — `/hooks/payments/stripe`, `/hooks/billing/stripe` (Stripe's hosted invoice links shown to an owner after a renewal needs 3-D Secure are pulled from Stripe first and must be https on `stripe.com` in live mode) | `Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` verified on the **raw body before any parsing** (constant time, any `v1` may match, comma-separated secrets for rotation, `abs(now − t) ≤ 300 s`) | Forged, tampered, unsigned and expired bodies → 401 and no state change; the provider's event id is stored under a **global unique** `(provider, event_id)` so a replay inside the window is acknowledged and dropped; the tenant is resolved from the event's connected `account` through a `SECURITY DEFINER` function, never from metadata a merchant can edit; the object is then **pulled** from the provider and amount, currency and reference must match. |
 | Payment processors (bKash and Nagad, `payment` kind) — `/hooks/payments/bkash`, `/hooks/billing/bkash`, `/hooks/billing/nagad?t=…` (v0.3; Nagad's shopper return for Flow B goes through the payments return page) | none offered by bKash or Nagad | Same as wallets: the body is a **hint** that routes by `paymentID`; owletly executes and queries and accepts only a matching, completed payment (D-057). A client redirect never changes payment state. |
 | Payment processor SSLCommerz (`payment` kind; the dormant Bangladesh card contingency, 2026-12-03) — `POST /hooks/payments/sslcommerz` (IPN, form POST) and the shopper's browser return `POST /public/v1/payments/return/{token}` | `verify_sign` is an **MD5** over the posted fields and `md5(store_passwd)` with no timestamp or nonce, so it is only a **filter**: missing, wrong or another store's `store_id` → 401, and a valid one still proves nothing | The notification is a **hint** that routes by `tran_id`; owletly then queries SSLCommerz by `tran_id` and calls its **Order Validation API** with the **merchant's own** credentials, and applies the payment only when `tran_id`, BDT, the stored attempt amount (never the posted one) and a not-yet-used `val_id` match exactly (D-057, D-588, D-589, D-601); a mismatch changes nothing and increments `payments_amount_mismatch_total`. The browser return body is never read. The merchant's `store_passwd` travels in SSLCommerz's query strings, so the adapter never logs a URL and strips it from transport errors; the hosted page URL must be https on the configured host (no open redirect); `base_url` is operator-only and the sandbox host is refused in live mode. |
-| Payment simulators (dev, test, staging) | `X-Sola-Signature` with a key derived from `SOLA_LINK_SECRET` | Endpoints answer 404 outside simulator mode. |
+| Payment simulators (dev, test, staging) | `X-Owletly-Signature` with a key derived from `OWLETLY_LINK_SECRET` | Endpoints answer 404 outside simulator mode. |
 
 General rules: per-tenant secrets where the provider supports them; base URLs from configuration only
 (prevents SSRF); provider event ids recorded with a unique constraint (idempotency); handlers tolerate
@@ -272,12 +272,12 @@ duplicates and out-of-order delivery (state machines reject backwards moves).
 
 ### 4.3 Signed, expiring public links (checkout, advance fee, live locks)
 
-`contracts.Links.IssueOrderLink` returns `SOLA_PUBLIC_BASE_URL + "/c/" + token` (D-056):
+`contracts.Links.IssueOrderLink` returns `OWLETLY_PUBLIC_BASE_URL + "/c/" + token` (D-056):
 
 ```text
 payload = base64url(JSON{ "v":1, "kid":"k1", "tid":"<tenant uuid>", "purpose":"checkout|advance_fee|order_status|live_lock",
                           "ref":"<order/reservation/payment id>", "exp":<unix seconds>, "jti":"<128-bit random, base64url>" })
-token   = payload + "." + base64url( HMAC-SHA256( SOLA_LINK_SECRET[kid], payload ) )
+token   = payload + "." + base64url( HMAC-SHA256( OWLETLY_LINK_SECRET[kid], payload ) )
 ```
 
 * Verification: split, recompute the MAC with the key named by `kid`, compare with `hmac.Equal`, then check
@@ -296,13 +296,13 @@ token   = payload + "." + base64url( HMAC-SHA256( SOLA_LINK_SECRET[kid], payload
 
 Binding in ADR-0010 and contract §5:
 
-* `phone_hmac = hex(HMAC-SHA256(SOLA_PII_PEPPER, E.164))` after `contracts.NormalizePhone`; unparsable
+* `phone_hmac = hex(HMAC-SHA256(OWLETLY_PII_PEPPER, E.164))` after `contracts.NormalizePhone`; unparsable
   phones are rejected, never hashed raw.
 * Raw phones exist only in tenant tables under RLS (crm contacts, sales orders, shield local projections
   keyed by `phone_hmac` + tenant). Network tables (`shield.network_*`, `shield.blacklist_reports`) hold only
   `phone_hmac`, `pepper_version`, outcome, timestamps and contributor tenant id.
 * The pepper: ≥ 32 random bytes, secret manager only, never in the DB or logs, different per environment;
-  sola-core refuses to start in `prod` with a dev value or one shorter than 32 bytes (implemented in
+  owletly-core refuses to start in `prod` with a dev value or one shorter than 32 bytes (implemented in
   `platform/config`).
 * k-threshold: other merchants' data only from ≥ `min_merchants` distinct other merchants (D-042,
   fraud-scoring.md §3.1, §3.5). Network data leaves the database only as aggregates inside an assessment.
@@ -368,22 +368,22 @@ never cross a country pack's border without that pack's rules.
 
 | Secret | Holder | Rotation |
 |---|---|---|
-| `SOLA_JWT_SECRET` | secret manager → env | `kid`-based dual validation, 90 days |
-| `SOLA_PII_PEPPER` | secret manager → env | on compromise or yearly, via `pepper_version` (ADR-0010) |
-| `SOLA_LINK_SECRET` | secret manager → env | `kid`-based, 90 days (designed; **payments and billing links** — payment return links, invoice pay and return links, simulator tokens — derive their keys from this one secret with no `kid` overlap yet, so changing it invalidates them: rotate as a planned change, [`payments.md`](../runbooks/payments.md) §6) |
-| `SOLA_BRAIN_API_KEY`, `ANTHROPIC_API_KEY` | secret manager → env (brain) | 90 days / provider policy |
+| `OWLETLY_JWT_SECRET` | secret manager → env | `kid`-based dual validation, 90 days |
+| `OWLETLY_PII_PEPPER` | secret manager → env | on compromise or yearly, via `pepper_version` (ADR-0010) |
+| `OWLETLY_LINK_SECRET` | secret manager → env | `kid`-based, 90 days (designed; **payments and billing links** — payment return links, invoice pay and return links, simulator tokens — derive their keys from this one secret with no `kid` overlap yet, so changing it invalidates them: rotate as a planned change, [`payments.md`](../runbooks/payments.md) §6) |
+| `OWLETLY_BRAIN_API_KEY`, `ANTHROPIC_API_KEY` | secret manager → env (brain) | 90 days / provider policy |
 | Provider credentials (Meta app secret, courier/wallet keys, merchants' own bKash credentials) | per-tenant module settings marked secret, encrypted at rest by the settings store | on merchant request or compromise |
 | **The team's platform payment credentials** (Stripe secret key and webhook secrets on the Lumetrix account; the bKash and Nagad merchant accounts on the patiHash account; **merchants' own SSLCommerz store passwords are tenant settings, masked on every read, never the team's**) | **global** module settings of `payments` and `billing`, secret, ops-managed, masked, never visible to a merchant (`payments` ignores a tenant override of `stripe.*`) | Stripe: roll the endpoint secret with an overlap window and write `whsec_new,whsec_old`; roll the API key; every change is audited; a compromise is an incident, SEV2 at least (revoke at Stripe first; [`payments.md`](../runbooks/payments.md) §6) |
 | DB, NATS, Redis credentials | secret manager | 90 days |
 
 Rules: never in Git (secret scanning covers the repo and `kb/`), never in logs, never in events or job
 payloads, masked in ops; dev values are obviously fake (`dev-only-insecure-…`) and **refused** by
-`config.Validate()` when `SOLA_ENV=prod`; `.env.example` documents every variable.
+`config.Validate()` when `OWLETLY_ENV=prod`; `.env.example` documents every variable.
 
 ## 8. LLM and prompt-injection risks
 
 Customer messages, voice transcripts, comment text, product descriptions and FAQ snippets authored by
-merchants all reach sola-brain. All of it is untrusted.
+merchants all reach owletly-brain. All of it is untrusted.
 
 ### 8.1 Threats
 
@@ -426,7 +426,7 @@ runs use synthetic or consented data only.
 
 ## 9. Rate limiting and abuse
 
-Implemented in sola-core (ADR-0018) with Redis token buckets (in-memory fallback). Defaults are platform
+Implemented in owletly-core (ADR-0018) with Redis token buckets (in-memory fallback). Defaults are platform
 settings, tunable in ops; responses `429` with `Retry-After`.
 
 | Surface | Key | Default limit |
@@ -438,7 +438,7 @@ settings, tunable in ops; responses `429` with `Retry-After`.
 | `/v1/*` | tenant | 3 000 req/min |
 | `/ops/v1/*` | operator | 300 req/min |
 | `/hooks/*` | none (verified providers; body cap 1 MB) | edge coarse IP limit only — never drop verified webhooks |
-| sola-brain LLM calls | contact / tenant | 20 messages/min per contact; daily token budget per tenant (ai.md §7) |
+| owletly-brain LLM calls | contact / tenant | 20 messages/min per contact; daily token budget per tenant (ai.md §7) |
 | Outbound messages (closer) | contact / page | Meta policy limits (24-hour window, templates) modelled as settings |
 
 Abuse signals feed Shield (velocity) and ops metrics; repeated signature failures alert (ADR-0013).
@@ -446,7 +446,7 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 ## 10. Audit
 
 * `platform.audit_log` is append-only: triggers reject `UPDATE`, `DELETE` and `TRUNCATE` for everyone;
-  `sola_app` has `INSERT`/`SELECT` only (implemented in `0001_platform.sql`).
+  `owletly_app` has `INSERT`/`SELECT` only (implemented in `0001_platform.sql`).
 * Written with `Audit.Record(ctx, tx, entry)` **inside the business transaction**, so the change and its audit
   row commit together. Fields: tenant, actor type (`user`, `api_key`, `system`, `platform_admin`), actor id
   and name, action, resource and id, before/after JSON, IP, request id, timestamp.
@@ -483,8 +483,8 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | problem+json without internals; tenant from credential only | httpx tests | Platform |
 | Rate limits return 429 + Retry-After; proxy headers trusted only from LB CIDR | httpx tests | Platform |
 | Facts-only validator rejects unsupported numbers/URLs (bn + en digits) | brain pytest | AI |
-| The agent never names the vendor (owletly, the owl products, Sola) to a shopper (`vendor_named`) | `test_guardrail_rejects_vendor_name` (brain), `TestPersonaNameSpeaksForTheShop` (closer) | AI, Closer |
-| Shopper pages carry no owletly mascot, colour or name beyond the optional footer, and never say Sola | `apps/checkout/src/lib/merchant.test.ts` | Checkout |
+| The agent never names the vendor (owletly, the owl products, Owletly) to a shopper (`vendor_named`) | `test_guardrail_rejects_vendor_name` (brain), `TestPersonaNameSpeaksForTheShop` (closer) | AI, Closer |
+| Shopper pages carry no owletly mascot, colour or name beyond the optional footer, and never say Owletly | `apps/checkout/src/lib/merchant.test.ts` | Checkout |
 | Content tables are read-only and drafts invisible to workspaces; quiz keys never leave the server | edu `TestContentRLSAndDrafts`, `TestPublicQuizHidesAnswers` | Edu |
 | Prompt-injection red-team set passes | brain evaluation harness | AI |
 | Audit log immutability | platform migration test | Platform |

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Megaphone, Search, UserRound, X } from 'lucide-react'
-import type { CloserChannel, Conversation, ConversationListParams } from '@sola/sdk/modules/closer'
-import { Avatar, Button, EmptyState, IconButton, Input, Select, Skeleton, OwlDot, Tooltip, cn, formatRelative } from '@sola/ui'
+import type { CloserChannel, Conversation, ConversationListParams } from '@owletly/sdk/modules/closer'
+import { Avatar, Button, EmptyState, IconButton, Input, Select, Skeleton, OwlDot, Tooltip, cn, formatRelative } from '@owletly/ui'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { ProblemNotice } from '../components/ProblemNotice'
 import { CHANNEL_LABEL, STAGE_LABEL } from '../lib/labels'
@@ -220,7 +220,7 @@ export function ConversationList({ view, channel, q, onChange, selectedId, teamN
         </div>
       </div>
 
-      <div className="sola-scroll min-h-0 flex-1 overflow-y-auto" aria-busy={list.isPending || undefined}>
+      <div className="owletly-scroll min-h-0 flex-1 overflow-y-auto" aria-busy={list.isPending || undefined}>
         {list.isPending ? (
           Array.from({ length: 7 }, (_, i) => <RowSkeleton key={i} />)
         ) : list.isError ? (

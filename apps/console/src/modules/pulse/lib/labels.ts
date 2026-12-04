@@ -1,5 +1,5 @@
-import type { AlertKind, CogsSource, FunnelStep, ProfitTiles, ShippingSource, Tiles } from '@sola/sdk/modules/pulse'
-import { formatMoney, formatMoneyCompact } from '@sola/ui'
+import type { AlertKind, CogsSource, FunnelStep, ProfitTiles, ShippingSource, Tiles } from '@owletly/sdk/modules/pulse'
+import { formatMoney, formatMoneyCompact } from '@owletly/ui'
 
 /** Basis points → "30.2%" (10000 = 100 %). */
 export function bpPct(bp: number | null | undefined, digits = 1): string {

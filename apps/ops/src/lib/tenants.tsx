@@ -1,8 +1,8 @@
 import { useMemo } from 'react'
 import { Link } from 'react-router'
-import type { ID } from '@sola/sdk'
-import { ops, opsKeys, type TenantRow } from '@sola/sdk/modules/ops'
-import { useSolaQuery } from '@sola/sdk/react'
+import type { ID } from '@owletly/sdk'
+import { ops, opsKeys, type TenantRow } from '@owletly/sdk/modules/ops'
+import { useOwletlyQuery } from '@owletly/sdk/react'
 import { shortId } from './format'
 
 const LOOKUP = { limit: 200 } as const
@@ -12,7 +12,7 @@ const LOOKUP = { limit: 200 } as const
  * GET /ops/v1/tenants is not a tenant-data read, so this is not audited.
  */
 export function useTenantLookup() {
-  const q = useSolaQuery(opsKeys.tenants(LOOKUP), (c, { signal }) => ops.listTenants(c, LOOKUP, { signal }), { staleTime: 60_000 })
+  const q = useOwletlyQuery(opsKeys.tenants(LOOKUP), (c, { signal }) => ops.listTenants(c, LOOKUP, { signal }), { staleTime: 60_000 })
   const byId = useMemo(() => new Map<ID, TenantRow>((q.data?.data ?? []).map((t) => [t.id, t])), [q.data])
   return { ...q, tenants: q.data?.data ?? [], byId, truncated: Boolean(q.data?.next_cursor) }
 }

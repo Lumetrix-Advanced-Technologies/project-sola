@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, PenLine, PhoneCall, RotateCw } from 'lucide-react'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import type { Order } from '@sola/sdk/modules/sales'
-import { shield, shieldKeys, type AdvancePayment, type AdvanceStatus, type CallStatus, type Verification, type VoiceCall } from '@sola/sdk/modules/shield'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import type { Order } from '@owletly/sdk/modules/sales'
+import { shield, shieldKeys, type AdvancePayment, type AdvanceStatus, type CallStatus, type Verification, type VoiceCall } from '@owletly/sdk/modules/shield'
 import {
   Button,
   CopyButton,
@@ -22,7 +22,7 @@ import {
   buttonClass,
   useToast,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { DecisionBadge, FilterBar, Gate, LabelPill, OrderCell } from '../components/bits'
 import { AdvanceCard, CallAttempt, advanceWallet } from '../components/Panels'
@@ -41,7 +41,7 @@ const OPEN_STATES = [...VOICE_STATES, 'manual_review', 'advance_pending', 'await
 export function Component() {
   const [params, setParams] = useSearchParams()
   const tab = (['voice', 'advance', 'review'].includes(params.get('tab') ?? '') ? params.get('tab') : 'voice') as Tab
-  const open = useSolaQuery(
+  const open = useOwletlyQuery(
     shieldKeys.verifications([...OPEN_STATES]),
     (c, { signal }) => shield.listVerifications(c, { state: [...OPEN_STATES], limit: 200 }, { signal }),
     { refetchInterval: 30_000 },
@@ -95,7 +95,7 @@ export function Component() {
 function useRetryOrderCall() {
   const qc = useQueryClient()
   const { toast } = useToast()
-  return useSolaMutation((c, orderId: string) => shield.retryOrderCall(c, orderId), {
+  return useOwletlyMutation((c, orderId: string) => shield.retryOrderCall(c, orderId), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       toast({ tone: 'ok', title: 'Calling again now', description: 'The result appears here within a few minutes.' })
@@ -264,14 +264,14 @@ function CallDrawer({ call, order, onClose, max }: { call: VoiceCall | null; ord
   const perms = usePermissions()
   const qc = useQueryClient()
   const { toast } = useToast()
-  const all = useSolaQuery(
+  const all = useOwletlyQuery(
     shieldKeys.voiceCalls({ order_id: call?.order_id }),
     (c, { signal }) => shield.listVoiceCalls(c, { order_id: call!.order_id, limit: 20 }, { signal }),
     {
       enabled: Boolean(call),
     },
   )
-  const retry = useSolaMutation((c, id: string) => shield.retryVoiceCall(c, id), {
+  const retry = useOwletlyMutation((c, id: string) => shield.retryVoiceCall(c, id), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: shieldKeys.all })
       toast({ tone: 'ok', title: 'Calling again now', description: 'The new attempt appears in the log within a few minutes.' })

@@ -6,10 +6,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Permissions.
@@ -86,12 +86,12 @@ const (
 	reasonDisconnected = "disconnected"
 	reasonContingency  = contracts.PaymentReasonContingencyOff // a gated provider while its contingency switch is off
 	// reasonReconnect: the Stripe connected account is not the merchant's own full Stripe account (a legacy Express
-	// test account, whose losses the platform would carry): Sola never charges on it; connecting again creates the
+	// test account, whose losses the platform would carry): Owletly never charges on it; connecting again creates the
 	// merchant's own account (D-587, BUG-0565). Added 2026-12-03.
 	reasonReconnect = "reconnect_required"
 )
 
-// errNotMerchantOwned is the last_error of a connected account Sola refuses to charge on (reasonReconnect).
+// errNotMerchantOwned is the last_error of a connected account Owletly refuses to charge on (reasonReconnect).
 const errNotMerchantOwned = "account_not_merchant_owned"
 
 var (
@@ -183,7 +183,7 @@ type Refund struct {
 	ProviderRefundID string       `json:"provider_refund_id,omitempty"`
 	Amount           money.Amount `json:"amount"`
 	Status           string       `json:"status"`
-	Origin           string       `json:"origin"` // sola | provider (made in the provider's dashboard) | manual (no refund API)
+	Origin           string       `json:"origin"` // owletly | provider (made in the provider's dashboard) | manual (no refund API)
 	Reason           string       `json:"reason"`
 	FailureCode      string       `json:"failure_code,omitempty"`
 	RequestedBy      string       `json:"requested_by,omitempty"`
@@ -194,7 +194,7 @@ type Refund struct {
 
 // Refund origins (contracts.PaymentRefundOrigin*).
 const (
-	originSola     = contracts.PaymentRefundOriginSola
+	originOwletly  = contracts.PaymentRefundOriginOwletly
 	originProvider = contracts.PaymentRefundOriginProvider
 	originManual   = contracts.PaymentRefundOriginManual
 )
@@ -315,14 +315,14 @@ type ProviderView struct {
 	Relationship Relationship `json:"relationship"`
 }
 
-// Relationship is the merchant-facing statement of Sola's role on a rail (founders' rule D-587, 2026-12-03): the
+// Relationship is the merchant-facing statement of Owletly's role on a rail (founders' rule D-587, 2026-12-03): the
 // business owner holds its own provider account under its own agreement with the provider, is the seller and
-// merchant of record, and receives every shopper's payment directly; Sola provides the software only and takes no
+// merchant of record, and receives every shopper's payment directly; Owletly provides the software only and takes no
 // cut. The console shows Notice as is.
 type Relationship struct {
-	AccountHolder string `json:"account_holder"` // always "merchant": the business owner's own account
-	Seller        string `json:"seller"`         // always "merchant": shoppers buy from, and pay, the business owner
-	SolaTakesCut  bool   `json:"sola_takes_cut"` // always false (no application fee, no split, no commission)
+	AccountHolder   string `json:"account_holder"`    // always "merchant": the business owner's own account
+	Seller          string `json:"seller"`            // always "merchant": shoppers buy from, and pay, the business owner
+	OwletlyTakesCut bool   `json:"owletly_takes_cut"` // always false (no application fee, no split, no commission)
 	// Dashboard is where the merchant manages payments, refunds and disputes: "stripe_full" (its own full Stripe
 	// Dashboard), or "provider_panel" (the provider's merchant panel: bKash, Nagad, SSLCommerz).
 	Dashboard    string `json:"dashboard"`

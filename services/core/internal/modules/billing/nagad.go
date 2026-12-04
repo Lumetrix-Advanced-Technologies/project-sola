@@ -4,21 +4,21 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
-// Nagad collection of Sola's own Bangladeshi invoices (founders confirmed patiHash's Nagad merchant account on
-// 2026-12-02). Nagad is the second provider of the Bangladesh rail next to bKash: same issuer (patiHash · SOLA team),
+// Nagad collection of Owletly's own Bangladeshi invoices (founders confirmed patiHash's Nagad merchant account on
+// 2026-12-02). Nagad is the second provider of the Bangladesh rail next to bKash: same issuer (patiHash · OWLETLY team),
 // same invoice sequence and BD VAT rules — only the settlement account differs. NOT legal advice: Nagad's merchant
 // terms, fees, limits and refund rules were NOT researched yet (kb/legal/bangladesh-payments-and-bkash.md §10); every
 // value below is configuration with its source and verified_by_adviser false until counsel signs it off.
 //
 //   - Collection is a pay link per cycle (Nagad check-out: the customer confirms on Nagad's page with wallet number,
-//     OTP and PIN). Nothing is debited automatically; Sola makes no charge attempts of its own.
+//     OTP and PIN). Nothing is debited automatically; Owletly makes no charge attempts of its own.
 //   - Limits: Nagad's own limit errors are shown as they come; an operator may set a cap (max_payment_minor).
-//   - Refunds: the check-out API Sola implements has no refund call. A refund is made in the Nagad merchant panel and
+//   - Refunds: the check-out API Owletly implements has no refund call. A refund is made in the Nagad merchant panel and
 //     recorded with billing.record_refund (credit note, Mushak-6.7) like any refund; no refund window is enforced
 //     (refund_window_days 0 = unknown) until Nagad's rules are confirmed.
 
@@ -95,5 +95,5 @@ func walletList(names []string, bn bool) string {
 	return strings.Join(labels, sep)
 }
 
-// isWalletRail reports whether rail is collected by Sola-run pay links (the Bangladesh rail).
+// isWalletRail reports whether rail is collected by Owletly-run pay links (the Bangladesh rail).
 func isWalletRail(rail string) bool { return rail == countrypack.RailBkash }

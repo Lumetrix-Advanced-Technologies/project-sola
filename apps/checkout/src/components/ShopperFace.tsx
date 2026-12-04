@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 
 /**
  * The shopper pages' small companion: a round face in the SHOP's colour (currentColor) with two eye holes, like the

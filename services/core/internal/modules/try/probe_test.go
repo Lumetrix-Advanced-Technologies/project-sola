@@ -356,10 +356,10 @@ func TestTotalFromContentRange(t *testing.T) {
 }
 
 // TestProbeRealNetwork runs the production prober against the public sample models the seeder uses. It needs
-// internet access, so it is opt-in: SOLA_TRY_NETWORK_TESTS=1 go test ./internal/modules/try -run RealNetwork -v
+// internet access, so it is opt-in: OWLETLY_TRY_NETWORK_TESTS=1 go test ./internal/modules/try -run RealNetwork -v
 func TestProbeRealNetwork(t *testing.T) {
-	if os.Getenv("SOLA_TRY_NETWORK_TESTS") != "1" {
-		t.Skip("set SOLA_TRY_NETWORK_TESTS=1 to probe the public sample models")
+	if os.Getenv("OWLETLY_TRY_NETWORK_TESTS") != "1" {
+		t.Skip("set OWLETLY_TRY_NETWORK_TESTS=1 to probe the public sample models")
 	}
 	p := newHTTPProber()
 	for _, e := range seedEntries {

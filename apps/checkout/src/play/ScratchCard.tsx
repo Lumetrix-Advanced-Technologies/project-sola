@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 import { prefersReducedMotion } from '../lib/hooks'
 
 const BRUSH = 46 // CSS px
@@ -178,7 +178,7 @@ export function ScratchCard({ face, ready, autoReveal, disabled, label, onFirstS
     }, 70)
     return () => clearInterval(id)
     // scratchTo is stable enough for this one-shot sweep
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+     
   }, [autoReveal, ready, finish])
 
   return (

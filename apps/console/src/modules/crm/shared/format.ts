@@ -1,6 +1,6 @@
 /**
  * Small pure helpers shared by the sales and CRM screens (phones, districts, Bengali text, rates).
- * Money and dates go through @sola/ui (<Money>, <DateTime>), never through these.
+ * Money and dates go through @owletly/ui (<Money>, <DateTime>), never through these.
  */
 
 const BENGALI = /[ঀ-৿]/

@@ -1,5 +1,5 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
-import { OwlLoader } from '@sola/ui'
+import { OwlLoader } from '@owletly/ui'
 import { MODULES } from '../modules'
 import { ConsoleLayout } from '../shell/ConsoleLayout'
 import { RouteError } from '../shell/RouteError'

@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { Search } from 'lucide-react'
 import { keepPreviousData } from '@tanstack/react-query'
-import { stock, type Product } from '@sola/sdk/modules/stock'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Money, cn } from '@sola/ui'
+import { stock, type Product } from '@owletly/sdk/modules/stock'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Money, cn } from '@owletly/ui'
 import { Bn } from './bits'
 
 function useDebounced<T>(value: T, ms: number): T {
@@ -38,7 +38,7 @@ export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const q = useDebounced(query.trim(), 250)
-  const results = useSolaQuery(
+  const results = useOwletlyQuery(
     ['live', 'product-search', q],
     (c, { signal }) => stock.listProducts(c, { q: q || undefined, limit: 12 }, { signal }),
     { enabled: open, staleTime: 30_000, placeholderData: keepPreviousData },
@@ -110,7 +110,7 @@ export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU
           id={listId}
           role="listbox"
           aria-label="Products"
-          className="sola-scroll absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
+          className="owletly-scroll absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
         >
           {forbidden ? (
             <li className="px-3 py-2.5 text-sm text-fg-subtle">Your role cannot read the Stock catalog.</li>

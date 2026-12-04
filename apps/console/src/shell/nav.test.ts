@@ -12,7 +12,7 @@ describe('console module registry', () => {
     }
   })
 
-  // owletly product map (D-662), from @sola/ui MODULE_PRODUCT / PRODUCT_ORDER. Order inside a product follows the
+  // owletly product map (D-662), from @owletly/ui MODULE_PRODUCT / PRODUCT_ORDER. Order inside a product follows the
   // modules' `order` field.
   it('groups nav by owletly product in family order, owlKEEPER opening on the inbox', () => {
     const groups = buildNavGroups(MODULES)
@@ -42,7 +42,7 @@ describe('console module registry', () => {
   })
 
   it('never shows the retired name in a nav label', () => {
-    for (const e of allNavEntries(MODULES)) expect(e.label, e.to).not.toMatch(/sola/i)
+    for (const e of allNavEntries(MODULES)) expect(e.label, e.to).not.toMatch(/s[o]la/i)
   })
 
   it('lists every nav entry for the palette', () => {

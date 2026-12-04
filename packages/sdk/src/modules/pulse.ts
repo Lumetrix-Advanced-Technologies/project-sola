@@ -22,7 +22,7 @@
  * fx_rate_missing / fx_rate_invalid (an ad account or order in a foreign currency needs `fx_rates`), plus the
  * platform codes (validation errors carry `errors[]`).
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, List, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -496,32 +496,32 @@ export type SettingsPatch = { [K in keyof PulseSettings]?: PulseSettings[K] | nu
 
 export const pulse = {
   // ── reports (pulse.read) ──
-  overview: (c: SolaClient, params?: RangeParams, opts?: Opts) => c.get<Overview>(`${API}/overview`, { ...opts, query: params }),
-  campaigns: (c: SolaClient, params?: RangeParams, opts?: Opts) => c.get<Campaigns>(`${API}/campaigns`, { ...opts, query: params }),
-  campaign: (c: SolaClient, id: ID, params?: RangeParams, opts?: Opts) =>
+  overview: (c: OwletlyClient, params?: RangeParams, opts?: Opts) => c.get<Overview>(`${API}/overview`, { ...opts, query: params }),
+  campaigns: (c: OwletlyClient, params?: RangeParams, opts?: Opts) => c.get<Campaigns>(`${API}/campaigns`, { ...opts, query: params }),
+  campaign: (c: OwletlyClient, id: ID, params?: RangeParams, opts?: Opts) =>
     c.get<CampaignDetail>(`${API}/campaigns/${enc(id)}`, { ...opts, query: params }),
-  funnel: (c: SolaClient, params?: RangeParams, opts?: Opts) => c.get<Funnel>(`${API}/funnel`, { ...opts, query: params }),
-  channels: (c: SolaClient, params?: RangeParams, opts?: Opts) => c.get<Channels>(`${API}/channels`, { ...opts, query: params }),
+  funnel: (c: OwletlyClient, params?: RangeParams, opts?: Opts) => c.get<Funnel>(`${API}/funnel`, { ...opts, query: params }),
+  channels: (c: OwletlyClient, params?: RangeParams, opts?: Opts) => c.get<Channels>(`${API}/channels`, { ...opts, query: params }),
   /** Order economics list, newest first (needs the profit flag). */
-  orders: (c: SolaClient, params?: OrderListParams, opts?: Opts) => c.page<OrderRow>(`${API}/orders`, params, opts),
-  orderEconomics: (c: SolaClient, orderId: ID, opts?: Opts) => c.get<OrderEconomics>(`${API}/orders/${enc(orderId)}/economics`, opts),
-  alerts: (c: SolaClient, params?: { limit?: number }, opts?: Opts) => c.get<List<Alert>>(`${API}/alerts`, { ...opts, query: params }),
+  orders: (c: OwletlyClient, params?: OrderListParams, opts?: Opts) => c.page<OrderRow>(`${API}/orders`, params, opts),
+  orderEconomics: (c: OwletlyClient, orderId: ID, opts?: Opts) => c.get<OrderEconomics>(`${API}/orders/${enc(orderId)}/economics`, opts),
+  alerts: (c: OwletlyClient, params?: { limit?: number }, opts?: Opts) => c.get<List<Alert>>(`${API}/alerts`, { ...opts, query: params }),
 
   // ── ad accounts (read: pulse.read · write: pulse.settings.manage) ──
-  adAccounts: (c: SolaClient, opts?: Opts) => c.get<List<AdAccount>>(`${API}/ad-accounts`, opts),
+  adAccounts: (c: OwletlyClient, opts?: Opts) => c.get<List<AdAccount>>(`${API}/ad-accounts`, opts),
   /** Stores the account id (and token) in the workspace settings and queues the first sync. Idempotent. */
-  connectAdAccount: (c: SolaClient, input: ConnectAdAccountInput, opts?: Opts) =>
+  connectAdAccount: (c: OwletlyClient, input: ConnectAdAccountInput, opts?: Opts) =>
     c.post<AdAccount>(`${API}/ad-accounts`, input, { idempotencyKey: true, ...opts }),
   /** Syncs one account now (synchronous); `days` re-reads that many days (1–365). 422 feature_disabled when pulse.ads_sync is off. */
-  syncAdAccount: (c: SolaClient, id: ID, params?: { days?: number }, opts?: Opts) =>
+  syncAdAccount: (c: OwletlyClient, id: ID, params?: { days?: number }, opts?: Opts) =>
     c.post<SyncResult>(`${API}/ad-accounts/${enc(id)}/sync`, undefined, { ...opts, query: params }),
   /** Stops syncing the account; its history stays. */
-  disconnectAdAccount: (c: SolaClient, id: ID, opts?: Opts) => c.delete<AdAccount>(`${API}/ad-accounts/${enc(id)}`, opts),
-  syncRuns: (c: SolaClient, opts?: Opts) => c.get<List<SyncRun>>(`${API}/sync-runs`, opts),
+  disconnectAdAccount: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<AdAccount>(`${API}/ad-accounts/${enc(id)}`, opts),
+  syncRuns: (c: OwletlyClient, opts?: Opts) => c.get<List<SyncRun>>(`${API}/sync-runs`, opts),
 
   // ── settings ──
-  settings: (c: SolaClient, opts?: Opts) => c.get<SettingsView>(`${API}/settings`, opts),
-  updateSettings: (c: SolaClient, patch: SettingsPatch, opts?: Opts) => c.put<SettingsView>(`${API}/settings`, patch, opts),
+  settings: (c: OwletlyClient, opts?: Opts) => c.get<SettingsView>(`${API}/settings`, opts),
+  updateSettings: (c: OwletlyClient, patch: SettingsPatch, opts?: Opts) => c.put<SettingsView>(`${API}/settings`, patch, opts),
 }
 
 export type PulseApi = typeof pulse

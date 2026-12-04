@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router'
-import { books, booksKeys } from '@sola/sdk/modules/books'
-import { useSolaQuery } from '@sola/sdk/react'
-import { EmptyState, Money, SkeletonText } from '@sola/ui'
+import { books, booksKeys } from '@owletly/sdk/modules/books'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { EmptyState, Money, SkeletonText } from '@owletly/ui'
 import { minorToCsv } from '../../lib/csv'
 import { formatBizDate } from '../../lib/dates'
 import { useParamState } from '../../lib/hooks'
@@ -21,7 +21,7 @@ export function GeneralLedgerReport() {
   const r = useRangeParams()
   const range = validRange(r.from, r.to)
   const params = range && code ? { ...range, account_code: code, limit: LIMIT } : undefined
-  const q = useSolaQuery(booksKeys.reports('general-ledger', params), (c, { signal }) => books.generalLedger(c, params!, { signal }), {
+  const q = useOwletlyQuery(booksKeys.reports('general-ledger', params), (c, { signal }) => books.generalLedger(c, params!, { signal }), {
     enabled: Boolean(params) && r.ready,
   })
   const gl = q.data
@@ -91,7 +91,7 @@ export function GeneralLedgerReport() {
               {rangeLabel(gl.from, gl.to)}, {ACCOUNT_TYPE[gl.account.type].label.toLowerCase()} account, {ACCOUNT_TYPE[gl.account.type].normal} balance
             </p>
           </div>
-          <div className="sola-scroll overflow-x-auto">
+          <div className="owletly-scroll overflow-x-auto">
             <table className="w-full min-w-[760px] border-collapse text-sm">
               <caption className="sr-only">General ledger lines</caption>
               <thead>

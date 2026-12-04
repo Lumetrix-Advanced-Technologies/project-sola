@@ -1,5 +1,5 @@
-import { formatMoney } from '@sola/ui'
-import type { PrizeType } from '@sola/sdk/modules/play'
+import { formatMoney } from '@owletly/ui'
+import type { PrizeType } from '@owletly/sdk/modules/play'
 
 /** Basis points → "12.5%" (trailing zeros dropped). */
 export function bp(v: number | null | undefined, digits = 1): string {

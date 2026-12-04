@@ -1,4 +1,4 @@
-import type { AccountType, AccountView } from '@sola/sdk/modules/books'
+import type { AccountType, AccountView } from '@owletly/sdk/modules/books'
 import { ACCOUNT_TYPES } from './labels'
 
 export interface AccountNode {

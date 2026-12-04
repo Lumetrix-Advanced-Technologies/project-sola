@@ -1,6 +1,6 @@
--- sola ops 0003: ops.incident_meta is platform-only.
+-- owletly ops 0003: ops.incident_meta is platform-only.
 --
--- The runner grants sola_app DML on every module schema, so without row-level
+-- The runner grants owletly_app DML on every module schema, so without row-level
 -- security any module code running inside db.InTenantTx could read or rewrite
 -- every incident's draft flag, kill-switch link and target tenant. The table
 -- has no tenant_id (incidents may be platform-wide), so platform.enable_tenant_rls

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { CalendarRange } from 'lucide-react'
-import { Button, Input, cn } from '@sola/ui'
+import { Button, Input, cn } from '@owletly/ui'
 import { MAX_RANGE_DAYS, PRESETS, isDay, rangeDays, rangeLabel, type RangeState } from '../lib/range'
 
 /**

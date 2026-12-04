@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { KeyRound } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation } from '@sola/sdk/react'
-import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, type PaymentSettingsPatch } from '@sola/sdk/modules/payments'
-import { Badge, Button, Dialog, Field, Input, Select, Skeleton, Tooltip, useToast } from '@sola/ui'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, type PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
+import { Badge, Button, Dialog, Field, Input, Select, Skeleton, Tooltip, useToast } from '@owletly/ui'
 import { Mono } from './bits'
 import { Capabilities, EnableRow, ProviderShell, credentialSummary } from './ProviderCards'
 import { NO_PERMISSION } from '../lib/access'
@@ -113,7 +113,7 @@ function SSLCommerzDialog({ settings, onClose }: { settings: PaymentSettings; on
   const [channels, setChannels] = useState<SSLCommerzChannels>((stored?.channels ?? 'auto') as SSLCommerzChannels)
   const patch = sslcommerzPatch(draft, mode, channels, stored)
 
-  const save = useSolaMutation((c, body: PaymentSettingsPatch) => payments.updateSettings(c, body), {
+  const save = useOwletlyMutation((c, body: PaymentSettingsPatch) => payments.updateSettings(c, body), {
     onSuccess: (next) => {
       qc.setQueryData(paymentsKeys.settings(), next)
       void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })

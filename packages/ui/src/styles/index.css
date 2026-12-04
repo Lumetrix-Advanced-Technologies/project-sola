@@ -1,6 +1,6 @@
 /*
- * @sola/ui stylesheet — the owletly design system. Apps import this once from their own CSS entry:
- *   @import "@sola/ui/styles.css";
+ * @owletly/ui stylesheet — the owletly design system. Apps import this once from their own CSS entry:
+ *   @import "@owletly/ui/styles.css";
  * and add `@source` for their own sources is automatic (Vite root).
  */
 @import "tailwindcss";
@@ -63,62 +63,62 @@
 
 @layer components {
   /* Native <dialog> entrance; @starting-style degrades gracefully to no animation */
-  .sola-dialog[open] {
-    animation: sola-dialog-in var(--dur-slow) var(--ease-enter);
+  .owletly-dialog[open] {
+    animation: owletly-dialog-in var(--dur-slow) var(--ease-enter);
   }
-  .sola-dialog[open]::backdrop {
-    animation: sola-fade-in var(--dur-base) var(--ease-standard);
+  .owletly-dialog[open]::backdrop {
+    animation: owletly-fade-in var(--dur-base) var(--ease-standard);
   }
-  .sola-drawer-right[open] {
-    animation: sola-drawer-in-right var(--dur-slow) var(--ease-drawer);
+  .owletly-drawer-right[open] {
+    animation: owletly-drawer-in-right var(--dur-slow) var(--ease-drawer);
   }
-  .sola-drawer-left[open] {
-    animation: sola-drawer-in-left var(--dur-slow) var(--ease-drawer);
+  .owletly-drawer-left[open] {
+    animation: owletly-drawer-in-left var(--dur-slow) var(--ease-drawer);
   }
-  /* Sola-era class kept for callers that still use it; <ToastProvider/> uses .owl-toast (motion.css). */
-  .sola-toast {
-    animation: sola-toast-in var(--dur-slow) var(--ease-enter);
+  /* pre-rebrand class kept for callers that still use it; <ToastProvider/> uses .owl-toast (motion.css). */
+  .owletly-toast {
+    animation: owletly-toast-in var(--dur-slow) var(--ease-enter);
   }
-  .sola-pop {
-    animation: sola-pop-in var(--dur-fast) var(--ease-enter);
+  .owletly-pop {
+    animation: owletly-pop-in var(--dur-fast) var(--ease-enter);
     transform-origin: var(--pop-origin, top left);
   }
-  .sola-scroll {
+  .owletly-scroll {
     scrollbar-width: thin;
     scrollbar-color: var(--color-line-strong) transparent;
   }
 }
 
-@keyframes sola-fade-in {
+@keyframes owletly-fade-in {
   from {
     opacity: 0;
   }
 }
-@keyframes sola-dialog-in {
+@keyframes owletly-dialog-in {
   from {
     opacity: 0;
     transform: translateY(8px) scale(0.98);
   }
 }
-@keyframes sola-drawer-in-right {
+@keyframes owletly-drawer-in-right {
   from {
     transform: translateX(24px);
     opacity: 0;
   }
 }
-@keyframes sola-drawer-in-left {
+@keyframes owletly-drawer-in-left {
   from {
     transform: translateX(-24px);
     opacity: 0;
   }
 }
-@keyframes sola-toast-in {
+@keyframes owletly-toast-in {
   from {
     opacity: 0;
     transform: translateY(12px) scale(0.98);
   }
 }
-@keyframes sola-pop-in {
+@keyframes owletly-pop-in {
   from {
     opacity: 0;
     transform: scale(0.97);

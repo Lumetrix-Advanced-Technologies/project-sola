@@ -1,7 +1,7 @@
-// Package app assembles sola-core: it builds the platform services
+// Package app assembles owletly-core: it builds the platform services
 // (module.Deps), initialises modules in topological order, registers their
 // event subscriptions, builds the HTTP router and runs the api / worker
-// roles. cmd/sola-core, cmd/sola and testkit all go through this package so
+// roles. cmd/owletly-core, cmd/owletly and testkit all go through this package so
 // production, the CLI and tests wire modules identically.
 package app
 
@@ -14,25 +14,25 @@ import (
 
 	"github.com/nats-io/nats.go"
 
-	"github.com/patihash/sola/core/internal/integrations"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/auth"
-	"github.com/patihash/sola/core/internal/platform/cache"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/flags"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/incidents"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/rbac"
-	"github.com/patihash/sola/core/internal/platform/settings"
-	"github.com/patihash/sola/core/internal/platform/sysinfo"
-	"github.com/patihash/sola/core/internal/platform/telemetry"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/integrations"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/flags"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/incidents"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/settings"
+	"github.com/patihash/owletly/core/internal/platform/sysinfo"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // DepsOptions configure BuildDeps. Zero values get sensible defaults.

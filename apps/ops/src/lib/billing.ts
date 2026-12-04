@@ -1,5 +1,5 @@
-import type { BillingOverview, EventRecord, IntegrationsView, MaskedSecret, OpsPaymentProvider, TenantBilling } from '@sola/sdk/modules/ops'
-import type { Tone } from '@sola/ui'
+import type { BillingOverview, EventRecord, IntegrationsView, MaskedSecret, OpsPaymentProvider, TenantBilling } from '@owletly/sdk/modules/ops'
+import type { Tone } from '@owletly/ui'
 
 /**
  * Platform billing (ADR-0021 Flow A: a workspace pays owletly) and payment providers (Flow B: shoppers pay the
@@ -32,7 +32,7 @@ export function railLabel(rail: string): string {
 }
 
 export function collectionLabel(c: string): string {
-  if (c === 'sola_managed') return 'owletly invoices with a pay link, owletly runs reminders'
+  if (c === 'owletly_managed') return 'owletly invoices with a pay link, owletly runs reminders'
   if (c === 'provider_managed') return 'Stripe Billing renews and retries'
   return c || '—'
 }

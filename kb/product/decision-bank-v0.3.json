@@ -5,9 +5,9 @@
    "priority": 1,
    "topic": "Company registrations (BIN, ABN, GST)",
    "question": "Are patiHash (VAT registration number, BIN) and Lumetrix (ABN, and GST registration) registered today, and what are the numbers?",
-   "context": "Every Sola invoice currently warns 'registration not configured'. A Bangladeshi tax invoice (Mushak-6.3) is not valid without patiHash's BIN, and limited-company customers may refuse to pay a supplier that is not VAT-registered. Our research also reads the July 2026 Finance Act as requiring a BIN or VAT enlistment certificate to open a bKash or Nagad merchant account, which matters for patiHash's new Nagad account.",
+   "context": "Every Owletly invoice currently warns 'registration not configured'. A Bangladeshi tax invoice (Mushak-6.3) is not valid without patiHash's BIN, and limited-company customers may refuse to pay a supplier that is not VAT-registered. Our research also reads the July 2026 Finance Act as requiring a BIN or VAT enlistment certificate to open a bKash or Nagad merchant account, which matters for patiHash's new Nagad account.",
    "options": "Both registered: send the numbers | patiHash not yet VAT-registered: register now, plain invoices without VAT until then | Lumetrix not GST-registered: plain invoices without GST until it registers (required within 21 days of reaching A$75,000 turnover) | Neither registered yet",
-   "recommendation": "Send both numbers before go-live; ops enters them in billing's issuer settings. Today Sola charges VAT/GST by default and warns until the numbers are entered; an entity that is not registered is switched to plain 'Invoice' documents with no tax. If Lumetrix is GST-registered, Australian customers are billed in AUD with 10% GST (the current default). The thresholds and the wallet-account BIN rule are research, pending the advisers.",
+   "recommendation": "Send both numbers before go-live; ops enters them in billing's issuer settings. Today Owletly charges VAT/GST by default and warns until the numbers are entered; an entity that is not registered is switched to plain 'Invoice' documents with no tax. If Lumetrix is GST-registered, Australian customers are billed in AUD with 10% GST (the current default). The thresholds and the wallet-account BIN rule are research, pending the advisers.",
    "owner": "Founders",
    "blocks": "Live tax invoices on both rails; opening patiHash's Nagad merchant account if a BIN is required",
    "sources": "kb/product/founder-questions-v0.3.md Q2, Q3, Q14, Q48, Q53, Q58, Q59; kb/legal/tax-per-market.md §3.2, §4.1, §9 Q2-Q3; kb/legal/bangladesh-payments-and-bkash.md §3.1, §4.6; kb/adr/0022-tax-per-market-country-locked.md G2, G3; kb/runbooks/tax.md §5, §10 item 2"
@@ -17,9 +17,9 @@
    "priority": 1,
    "topic": "Registered startup status",
    "question": "Is patiHash a registered startup under Bangladesh's Income Tax Act 2023, or will it apply?",
-   "context": "If it is, our research reads SRO 147/2026 as making Sola's Bangladeshi subscriptions VAT-exempt until 30 June 2035, and customers would not withhold VAT. The exemption reportedly requires records kept in ERP or NBR-approved VAT software, and patiHash could then not reclaim VAT on its own purchases.",
+   "context": "If it is, our research reads SRO 147/2026 as making Owletly's Bangladeshi subscriptions VAT-exempt until 30 June 2035, and customers would not withhold VAT. The exemption reportedly requires records kept in ERP or NBR-approved VAT software, and patiHash could then not reclaim VAT on its own purchases.",
    "options": "Already registered | Eligible: apply now | Not eligible or not wanted",
-   "recommendation": "Tell us the status. Pending the Bangladeshi tax adviser: check eligibility (reported as a company with turnover up to Tk 100 crore, innovative or deep-tech) and the record-keeping conditions. Until confirmed, Sola charges 15% VAT.",
+   "recommendation": "Tell us the status. Pending the Bangladeshi tax adviser: check eligibility (reported as a company with turnover up to Tk 100 crore, innovative or deep-tech) and the record-keeping conditions. Until confirmed, Owletly charges 15% VAT.",
    "owner": "Founders + Bangladeshi tax adviser",
    "blocks": "The VAT rate choice (P1-03); whether limited-company customers withhold VAT",
    "sources": "kb/product/founder-questions-v0.3.md Q1, Q10, Q13, Q58; kb/legal/tax-per-market.md §3.3, §8 U2, §9 Q1; kb/legal/bangladesh-payments-and-bkash.md §4.6, §8 Q11; kb/adr/0022-tax-per-market-country-locked.md G1"
@@ -27,9 +27,9 @@
   {
    "id": "P1-03",
    "priority": 1,
-   "topic": "VAT rate on Sola's Bangladesh subscription",
-   "question": "Which VAT rate should patiHash charge Bangladeshi customers for Sola: 15% standard, 5% for IT-enabled services, or exempt?",
-   "context": "Sola charges 15% by default. A VAT-registered business may always charge 15% instead of a reduced rate, so this default cannot under-collect. 5% needs an adviser to confirm that Sola counts as an IT-enabled service (service code S099.10); sources disagree on whether software subscriptions qualify. Exempt needs startup registration (P1-02). Limited-company customers may also have to withhold the VAT and pay patiHash only the net price.",
+   "topic": "VAT rate on Owletly's Bangladesh subscription",
+   "question": "Which VAT rate should patiHash charge Bangladeshi customers for Owletly: 15% standard, 5% for IT-enabled services, or exempt?",
+   "context": "Owletly charges 15% by default. A VAT-registered business may always charge 15% instead of a reduced rate, so this default cannot under-collect. 5% needs an adviser to confirm that Owletly counts as an IT-enabled service (service code S099.10); sources disagree on whether software subscriptions qualify. Exempt needs startup registration (P1-02). Limited-company customers may also have to withhold the VAT and pay patiHash only the net price.",
    "options": "15% standard (current default) | 5% for IT-enabled services, if the adviser confirms | Exempt, while patiHash is a registered startup",
    "recommendation": "Pending the Bangladeshi tax adviser: keep 15% until the adviser confirms the service code, the rate and whether limited-company customers must withhold the VAT. Record the adviser's name and date in the setting.",
    "owner": "Bangladeshi tax adviser + Founders",
@@ -41,7 +41,7 @@
    "priority": 1,
    "topic": "Electronic Bangladeshi tax invoices",
    "question": "May patiHash issue its Bangladeshi tax invoices (Mushak-6.3) electronically from Sola, and do they carry every required detail?",
-   "context": "Our research reads the Finance Act 2026 as allowing electronic Mushak-6.3 from ERP systems, possibly only from NBR-approved software. Sola's invoices carry every detail our research lists, but the current invoice rules (Rule 40) were not read in the original, the October 2026 amendment may have changed things, and there is no printable Mushak-6.3 yet.",
+   "context": "Our research reads the Finance Act 2026 as allowing electronic Mushak-6.3 from ERP systems, possibly only from NBR-approved software. Owletly's invoices carry every detail our research lists, but the current invoice rules (Rule 40) were not read in the original, the October 2026 amendment may have changed things, and there is no printable Mushak-6.3 yet.",
    "options": "Yes, electronic invoices from Sola | Only after NBR approves the software (P3-11) | Issue manual invoices for now",
    "recommendation": "Pending the Bangladeshi tax adviser: confirm the conditions and the required details, and have the adviser check one real invoice before go-live.",
    "owner": "Bangladeshi tax adviser",
@@ -64,9 +64,9 @@
    "id": "P1-06",
    "priority": 1,
    "topic": "Go-live without adviser sign-off",
-   "question": "May Sola issue real tax invoices before an adviser has signed off the tax settings?",
+   "question": "May Owletly issue real tax invoices before an adviser has signed off the tax settings?",
    "context": "ADR-0022's gate lets the founders go live on the documented defaults at their own risk, recorded in the logbook; the roadmap's live gate instead asks for the rate code to be confirmed by an adviser. Today the gate is a checklist plus visible 'not verified' warnings, not a code block, because blocking invoices on unverified rates would stop billing for every customer.",
-   "options": "No: written adviser sign-off first | Yes, on documented defaults at the founders' risk, recorded in the logbook | Make it automatic: Sola refuses live tax invoices while anything they use is unverified",
+   "options": "No: written adviser sign-off first | Yes, on documented defaults at the founders' risk, recorded in the logbook | Make it automatic: Owletly refuses live tax invoices while anything they use is unverified",
    "recommendation": "Require written sign-off for what live invoices actually use (the rate codes and the registrations) and keep the checklist gate. Record any exception in the logbook, naming who accepted the risk.",
    "owner": "Founders",
    "blocks": "Live tax invoices on both rails",
@@ -77,7 +77,7 @@
    "priority": 1,
    "topic": "Lumetrix GST for overseas business customers",
    "question": "Is it right that Lumetrix charges 0% GST to overseas business customers, and what proof must it keep?",
-   "context": "Sola charges 0% only when the customer declares a business outside Australia, gives its tax ID and has no Australian establishment, or an operator has reviewed it; otherwise 10%. This rests on our reading of GST Act s.38-190 (export of services), which no tax agent has confirmed; we read draft wording, not the enacted text, of the exception for customers whose staff are in Australia.",
+   "context": "Owletly charges 0% only when the customer declares a business outside Australia, gives its tax ID and has no Australian establishment, or an operator has reviewed it; otherwise 10%. This rests on our reading of GST Act s.38-190 (export of services), which no tax agent has confirmed; we read draft wording, not the enacted text, of the exception for customers whose staff are in Australia.",
    "options": "Confirm the rule as built | Charge 10% to everyone until confirmed | Confirm with extra evidence rules",
    "recommendation": "Pending the Australian tax agent: keep the cautious rule as built. Ask the agent to confirm the treatment and the evidence to keep, and whether invoices to EU, UK, Japanese and Indian businesses need reverse-charge wording.",
    "owner": "Australian tax agent",
@@ -88,7 +88,7 @@
    "id": "P1-08",
    "priority": 1,
    "topic": "Consumers outside Bangladesh and Australia",
-   "question": "Will Sola sell paid plans to consumers or sole traders without a tax ID outside Bangladesh and Australia?",
+   "question": "Will Owletly sell paid plans to consumers or sole traders without a tax ID outside Bangladesh and Australia?",
    "context": "Foreign sellers of digital services to consumers often have to register for tax in the customer's country, sometimes from the first sale (not researched country by country). Today businesses abroad must give a tax ID to buy, and consumers abroad are held until an operator reviews them.",
    "options": "Businesses only: refuse consumers at paid sign-up | Accept consumers after manual review (current) | Accept consumers freely and register where needed",
    "recommendation": "Businesses only, so the international rail stays business-to-business. Pending the Australian tax agent's view on consumer sales in target markets.",
@@ -101,9 +101,9 @@
    "priority": 1,
    "topic": "Keeping the advance when a buyer refuses delivery",
    "question": "Is keeping the advance when a shopper refuses a correct delivery core to the advance-fee model, and do you accept the interim rule until the lawyer answers?",
-   "context": "Bangladesh's Digital Commerce Guidelines do not address it: they only relax the refund deadline when the buyer fails to take delivery. It is the first question for the lawyer (§8 Q8d). Today Sola never refunds or keeps a refused order's advance automatically; it stays in the merchant's books as owed to the shopper until the merchant decides.",
+   "context": "Bangladesh's Digital Commerce Guidelines do not address it: they only relax the refund deadline when the buyer fails to take delivery. It is the first question for the lawyer (§8 Q8d). Today Owletly never refunds or keeps a refused order's advance automatically; it stays in the merchant's books as owed to the shopper until the merchant decides.",
    "options": "Accept the interim rule until the lawyer answers | Always refund on refusal until the lawyer answers | Pause real-money advance fees in Bangladesh until the lawyer answers",
-   "recommendation": "Accept the interim rule: the advance page states the refusal policy in Bangla before payment, the merchant keeps at most the disclosed delivery/return cost, and the merchant decides each case; Sola never keeps it automatically. Pending the Bangladeshi lawyer (§8 Q8d).",
+   "recommendation": "Accept the interim rule: the advance page states the refusal policy in Bangla before payment, the merchant keeps at most the disclosed delivery/return cost, and the merchant decides each case; Owletly never keeps it automatically. Pending the Bangladeshi lawyer (§8 Q8d).",
    "owner": "Founders + Bangladeshi lawyer",
    "blocks": "Real-money advance fees in Bangladesh; the advance fee's main value",
    "sources": "kb/product/founder-questions-v0.3.md Q7, Q32; kb/legal/bangladesh-payments-and-bkash.md §5 A12-A13, A19, §8 Q8(d); kb/decisions/decision-log.md D-504, D-539; kb/runbooks/payments.md §7.1"
@@ -112,8 +112,8 @@
    "id": "P1-10",
    "priority": 1,
    "topic": "Scope of Bangladesh's advance-payment rules",
-   "question": "Until the lawyer answers, should Sola keep applying the stricter reading of Bangladesh's advance-payment rules to its small delivery-charge advance?",
-   "context": "The gazetted Guidelines (4 July 2021) cap an advance at 10% of the goods' price when goods cannot be handed to a courier within 48 hours of full payment; several news reports say 72 hours, and we found no gazetted amendment. Open questions: whether a delivery-charge advance on a cash-on-delivery order counts as an advance of the price, whether a bKash hold (taken at dispatch) is an advance at all, and whether the rules bind a Facebook seller and Sola. Sola applies 48 hours and the 10% cap today.",
+   "question": "Until the lawyer answers, should Owletly keep applying the stricter reading of Bangladesh's advance-payment rules to its small delivery-charge advance?",
+   "context": "The gazetted Guidelines (4 July 2021) cap an advance at 10% of the goods' price when goods cannot be handed to a courier within 48 hours of full payment; several news reports say 72 hours, and we found no gazetted amendment. Open questions: whether a delivery-charge advance on a cash-on-delivery order counts as an advance of the price, whether a bKash hold (taken at dispatch) is an advance at all, and whether the rules bind a Facebook seller and Owletly. Owletly applies 48 hours and the 10% cap today.",
    "options": "Keep the stricter reading (current) | Relax once the lawyer confirms | Treat delivery-charge advances as outside the rules now",
    "recommendation": "Keep the stricter defaults, pending the Bangladeshi lawyer (§8 Q8a-c, f, g).",
    "owner": "Founders + Bangladeshi lawyer",
@@ -124,8 +124,8 @@
    "id": "P1-11",
    "priority": 1,
    "topic": "Escrow and the refund deadline",
-   "question": "Until the lawyer and the wallets confirm how Bangladesh Bank's escrow rule applies, should Sola keep the 3-day refund deadline for cancelled advance-paid orders?",
-   "context": "Bangladesh Bank's 2023 escrow guideline (Bangla only, read through press reports) reportedly holds e-commerce payments until delivery and requires refunds within 3 days when a customer cancels after paying digitally. The gazetted Guidelines set a 10-day maximum. Sola's default is 3 days and merchants may set 1-10. If escrow applies, merchants may be paid only after delivery (reportedly up to two weeks).",
+   "question": "Until the lawyer and the wallets confirm how Bangladesh Bank's escrow rule applies, should Owletly keep the 3-day refund deadline for cancelled advance-paid orders?",
+   "context": "Bangladesh Bank's 2023 escrow guideline (Bangla only, read through press reports) reportedly holds e-commerce payments until delivery and requires refunds within 3 days when a customer cancels after paying digitally. The gazetted Guidelines set a 10-day maximum. Owletly's default is 3 days and merchants may set 1-10. If escrow applies, merchants may be paid only after delivery (reportedly up to two weeks).",
    "options": "Keep 3 days (current, stricter) | Move to 10 days if the lawyer confirms | Leave it to each merchant within 1-10 days (already possible)",
    "recommendation": "Keep 3 days, pending the Bangladeshi lawyer (§8 Q5, Q8e). Ask bKash and Nagad whether escrow applies to our merchants and how delivery is confirmed.",
    "owner": "Bangladeshi lawyer + bKash + Nagad",
@@ -136,10 +136,10 @@
    "id": "P1-12",
    "priority": 1,
    "topic": "Payment-services licence",
-   "question": "Does Sola need a Bangladesh Bank licence or approval to run payments on merchants' own bKash and Nagad accounts?",
-   "context": "The Payment and Settlement Systems Act 2024 is reported to make providing payment services without a Bangladesh Bank licence an offence (we have not read the Act itself); Bangladesh Bank named 22 unlicensed payment platforms on 28 September 2026. Sola never holds, pools or pays out merchants' money: it starts and checks payments on each merchant's own account.",
+   "question": "Does Owletly need a Bangladesh Bank licence or approval to run payments on merchants' own bKash and Nagad accounts?",
+   "context": "The Payment and Settlement Systems Act 2024 is reported to make providing payment services without a Bangladesh Bank licence an offence (we have not read the Act itself); Bangladesh Bank named 22 unlicensed payment platforms on 28 September 2026. Owletly never holds, pools or pays out merchants' money: it starts and checks payments on each merchant's own account.",
    "options": "Get a written legal opinion before launch | Launch on the current design, opinion in parallel | Work through a licensed partner",
-   "recommendation": "Pending the Bangladeshi lawyer: get a written opinion before launch (§8 Q1-Q3). Meanwhile keep the red lines: no pooled collection, no payouts to merchants, no Sola wallet or store credit, no Sola fees taken out of shopper money.",
+   "recommendation": "Pending the Bangladeshi lawyer: get a written opinion before launch (§8 Q1-Q3). Meanwhile keep the red lines: no pooled collection, no payouts to merchants, no Owletly wallet or store credit, no Owletly fees taken out of shopper money.",
    "owner": "Founders + Bangladeshi lawyer",
    "blocks": "Bangladesh live gate for shopper payments; any new money feature",
    "sources": "kb/product/founder-questions-v0.3.md Q8; kb/legal/bangladesh-payments-and-bkash.md §1 item 1, §2, §4.1, §6 R19, §8 Q1-Q3; kb/adr/0021-payment-providers.md counsel item 4; kb/decisions/decision-log.md D-500"
@@ -148,8 +148,8 @@
    "id": "P1-13",
    "priority": 1,
    "topic": "Using merchants' bKash and Nagad credentials",
-   "question": "Will bKash and Nagad allow Sola to hold and use merchants' payment credentials as a technology partner?",
-   "context": "Each merchant signs its own agreement with bKash or Nagad, gets its own keys and enters them in Sola. bKash's merchant terms could not be read (its site blocked automated reading), so we do not know whether a merchant may give its keys to a technology partner, or whether bKash or Nagad require a partner agreement with Sola.",
+   "question": "Will bKash and Nagad allow Owletly to hold and use merchants' payment credentials as a technology partner?",
+   "context": "Each merchant signs its own agreement with bKash or Nagad, gets its own keys and enters them in Owletly. bKash's merchant terms could not be read (its site blocked automated reading), so we do not know whether a merchant may give its keys to a technology partner, or whether bKash or Nagad require a partner agreement with Owletly.",
    "options": "Ask both in writing now | Sign a partner or integrator agreement if required | Let merchants proceed under their own agreements, ask later",
    "recommendation": "Ask both in writing now through the bKash and Nagad packets, and sign a partner agreement if either requires one. Pending bKash, Nagad and the lawyer (§8 Q4).",
    "owner": "Founders + bKash + Nagad + Bangladeshi lawyer",
@@ -160,12 +160,12 @@
    "id": "P1-14",
    "priority": 1,
    "topic": "bKash terms for patiHash's account",
-   "question": "Who will ask patiHash's bKash account manager, in writing, for the terms Sola needs, and when?",
-   "context": "Unknown today: merchant fees, payment limits, settlement timing, the automatic-debit products (Subscription Payment, Direct Charge), how long a hold lasts, whether payment notices are signed, branding rules, and when the old bKash interface Sola uses (v1.2.0-beta) will be retired. Sola keeps these as empty, unverified settings until bKash answers.",
+   "question": "Who will ask patiHash's bKash account manager, in writing, for the terms Owletly needs, and when?",
+   "context": "Unknown today: merchant fees, payment limits, settlement timing, the automatic-debit products (Subscription Payment, Direct Charge), how long a hold lasts, whether payment notices are signed, branding rules, and when the old bKash interface Owletly uses (v1.2.0-beta) will be retired. Owletly keeps these as empty, unverified settings until bKash answers.",
    "options": "Founders send the bKash packet now | The lawyer sends it with the legal questions | Engineering asks bKash developer support",
    "recommendation": "Founders (patiHash) send the bKash packet in this report now. bKash set-up for platform subscriptions is estimated at 2-8 weeks.",
    "owner": "Founders + bKash",
-   "blocks": "bKash going live for Sola subscriptions and merchants; the bKash sandbox run",
+   "blocks": "bKash going live for Owletly subscriptions and merchants; the bKash sandbox run",
    "sources": "kb/product/founder-questions-v0.3.md Q9; kb/legal/bangladesh-payments-and-bkash.md §3, §6 R5, R10, R11, R20, §8 Q6-Q7; kb/adr/0021-payment-providers.md counsel item 3; kb/adr/0022-tax-per-market-country-locked.md G7; kb/product/roadmap.md §3.4"
   },
   {
@@ -173,7 +173,7 @@
    "priority": 1,
    "topic": "Nagad account and terms",
    "question": "Does patiHash's Nagad merchant account exist yet, and who will get Nagad's terms in writing?",
-   "context": "The founders decided on 2 December 2026 that patiHash will hold a Nagad account and that Nagad is on by default for Bangladeshi workspaces. Nagad's fees, limits, settlement timing, refund window and whether it returns its fee on a refund were not researched. Sola's Nagad integration has no refund function (we have asked whether Nagad offers one), so every Nagad refund is made by hand in the Nagad merchant panel.",
+   "context": "The founders decided on 2 December 2026 that patiHash will hold a Nagad account and that Nagad is on by default for Bangladeshi workspaces. Nagad's fees, limits, settlement timing, refund window and whether it returns its fee on a refund were not researched. Owletly's Nagad integration has no refund function (we have asked whether Nagad offers one), so every Nagad refund is made by hand in the Nagad merchant panel.",
    "options": "Account exists: request terms now | Open the account now (est. 4-12 weeks; may need patiHash's BIN, P1-01) | Switch Nagad off until its terms arrive",
    "recommendation": "Confirm or open the account and send the Nagad packet now. No live Nagad payments until its terms are entered and its sandbox run is recorded.",
    "owner": "Founders + Nagad",
@@ -184,9 +184,9 @@
    "id": "P1-16",
    "priority": 1,
    "topic": "patiHash-Lumetrix arrangement",
-   "question": "Which entity owns the Sola software, and what written agreement will govern revenue and costs between patiHash and Lumetrix?",
-   "context": "bKash and Nagad money is patiHash's Bangladeshi revenue; Stripe money is Lumetrix's Australian revenue. Any value moving between them is a cross-border payment with foreign-exchange, withholding-tax and VAT consequences, and prices between the two must be at arm's length. Sola's reports already keep the two apart and call the combined total a 'management view'. Please also tell us whether Lumetrix or a founder holds shares in patiHash (needed for the dividend route, P2-01).",
-   "options": "Lumetrix owns Sola and licenses it to patiHash for an arm's-length fee | patiHash owns Sola and licenses it to Lumetrix | Each entity keeps its own market's revenue, no intercompany fees | Decide after the advisers answer",
+   "question": "Which entity owns the Owletly software, and what written agreement will govern revenue and costs between patiHash and Lumetrix?",
+   "context": "bKash and Nagad money is patiHash's Bangladeshi revenue; Stripe money is Lumetrix's Australian revenue. Any value moving between them is a cross-border payment with foreign-exchange, withholding-tax and VAT consequences, and prices between the two must be at arm's length. Owletly's reports already keep the two apart and call the combined total a 'management view'. Please also tell us whether Lumetrix or a founder holds shares in patiHash (needed for the dividend route, P2-01).",
+   "options": "Lumetrix owns Owletly and licenses it to patiHash for an arm's-length fee | patiHash owns Owletly and licenses it to Lumetrix | Each entity keeps its own market's revenue, no intercompany fees | Decide after the advisers answer",
    "recommendation": "Pending the lawyers, both tax advisers and the bank: sign a written intercompany agreement before any money moves between the entities, and ask counsel what the combined total may be called.",
    "owner": "Founders + Bangladeshi lawyer + Bangladeshi tax adviser + Australian tax agent",
    "blocks": "Any transfer between the entities; ADR-0021 counsel item 2; ADR-0022 gate G4",
@@ -208,10 +208,10 @@
    "id": "P1-18",
    "priority": 1,
    "topic": "Data protection and record keeping",
-   "question": "Will the Bangladeshi law firm also confirm what the data protection law requires of Sola before launch?",
+   "question": "Will the Bangladeshi law firm also confirm what the data protection law requires of Owletly before launch?",
    "context": "The Personal Data Protection Ordinance 2025 (amended 2026) has a compliance window reported to end around May 2027, and its current status must be confirmed. Counsel review of privacy controls is a hard launch gate (H1-10). The roadmap also needs counsel for the merchant data-sharing agreement and shopper notice behind shield's shared fraud ledger.",
    "options": "Same law firm covers it now | Separate privacy counsel | After the pilot (not recommended)",
-   "recommendation": "Same firm, now, pending its answers on: the law's current status; whether wallet and phone numbers need a copy kept in Bangladesh; Sola's role and hosting abroad; the shared-ledger data-sharing agreement; and record retention (Sola keeps Bangladeshi financial records 12 years by default).",
+   "recommendation": "Same firm, now, pending its answers on: the law's current status; whether wallet and phone numbers need a copy kept in Bangladesh; Owletly's role and hosting abroad; the shared-ledger data-sharing agreement; and record retention (Owletly keeps Bangladeshi financial records 12 years by default).",
    "owner": "Founders + Bangladeshi lawyer",
    "blocks": "Horizon 1 hard gate H1-10; the hosting choice; the shared fraud ledger going live",
    "sources": "kb/legal/bangladesh-payments-and-bkash.md §1 item 9, §4.9, §4.10, §6 R16, R24, §8 Q15, Q17; kb/adr/0021-payment-providers.md counsel item 5; kb/product/roadmap.md §3.2 (Trust, shield), §3.3 H1-10, §3.4"
@@ -219,9 +219,9 @@
   {
    "id": "P1-19",
    "priority": 1,
-   "topic": "Sola's legal role toward shoppers",
-   "question": "What must Sola's merchant terms and page footers say so that the merchant, not Sola, is clearly the seller?",
-   "context": "Sola hosts merchants' checkout and advance-fee pages. The lawyer must say whether Sola could be treated as a marketplace, or be liable under consumer law if a merchant fails to deliver or refund. Merchants, and maybe patiHash, may need to display a Digital Business ID.",
+   "topic": "Owletly's legal role toward shoppers",
+   "question": "What must Owletly's merchant terms and page footers say so that the merchant, not Owletly, is clearly the seller?",
+   "context": "Owletly hosts merchants' checkout and advance-fee pages. The lawyer must say whether Owletly could be treated as a marketplace, or be liable under consumer law if a merchant fails to deliver or refund. Merchants, and maybe patiHash, may need to display a Digital Business ID.",
    "options": "Lawyer drafts merchant terms and footers before launch | Use a template now, lawyer reviews later",
    "recommendation": "Pending the Bangladeshi lawyer (§8 Q16, Q18): the lawyer drafts merchant terms and page footers before the first paying merchant. The advance-fee page already names the merchant as seller and shows its identity number once the merchant enters it.",
    "owner": "Bangladeshi lawyer + Founders",
@@ -232,8 +232,8 @@
    "id": "P1-20",
    "priority": 1,
    "topic": "Card security and chargebacks",
-   "question": "Before card payments go live, how will Lumetrix confirm Sola's card-security position, and who bears chargebacks?",
-   "context": "Card numbers are entered only on Stripe's pages, so Sola targets the lightest card-security level (PCI SAQ A); ADR-0021 lists confirming this with a card-security assessor (QSA) as an open item. Merchants' card sales are charged on their own Stripe accounts (they are the seller and pay Stripe's fee), but who bears chargebacks between Sola, the merchant and Stripe is not yet in Sola's terms.",
+   "question": "Before card payments go live, how will Lumetrix confirm Owletly's card-security position, and who bears chargebacks?",
+   "context": "Card numbers are entered only on Stripe's pages, so Owletly targets the lightest card-security level (PCI SAQ A); ADR-0021 lists confirming this with a card-security assessor (QSA) as an open item. Merchants' card sales are charged on their own Stripe accounts (they are the seller and pay Stripe's fee), but who bears chargebacks between Owletly, the merchant and Stripe is not yet in Owletly's terms.",
    "options": "Hire a QSA to confirm SAQ A, as ADR-0021 says | Lumetrix completes the SAQ A self-assessment with Stripe; a QSA only if Stripe or a bank asks | Delay international card payments",
    "recommendation": "Ask Stripe what Lumetrix must file. If a self-assessment is enough, record that decision against ADR-0021 counsel item 5; otherwise hire a QSA. Pending Lumetrix's lawyer: merchant terms put chargebacks on the merchant for its own sales.",
    "owner": "Founders + Australian lawyer (Lumetrix) + Stripe",
@@ -256,7 +256,7 @@
    "id": "P2-02",
    "priority": 2,
    "topic": "Automatic bKash renewals",
-   "question": "Should patiHash ask bKash to enable automatic debit for Sola subscription renewals?",
+   "question": "Should patiHash ask bKash to enable automatic debit for Owletly subscription renewals?",
    "context": "Today each renewal is a new invoice with a pay link; the merchant approves each payment on bKash's page with wallet number, one-time code and PIN. Automatic debit exists only as separate bKash products (Subscription Payment or Direct Charge) that bKash must enable on patiHash's account; they charge a fixed amount per cycle, so every plan, price or VAT change means cancelling and re-creating the subscription.",
    "options": "Request it now | Keep a pay link per cycle (current) | Revisit after launch",
    "recommendation": "Keep pay links at launch. Ask bKash about eligibility, fees and rules in the same letter (P1-14), and the lawyer whether auto-debit raises any payment-licence issue (§8 Q2); then decide.",
@@ -280,7 +280,7 @@
    "id": "P2-04",
    "priority": 2,
    "topic": "Plan prices including tax",
-   "question": "Should Sola's listed taka and Australian-dollar plan prices include VAT and GST?",
+   "question": "Should Owletly's listed taka and Australian-dollar plan prices include VAT and GST?",
    "context": "Today BDT and AUD prices include tax: a Tk 4,990 plan costs the customer Tk 4,990 and patiHash keeps Tk 4,339.13 after VAT. Adding 15% VAT on top would make it Tk 5,738.50. USD prices exclude tax (exports are 0%).",
    "options": "Tax included (current) | Tax added on top | Included in AUD, added on top in BDT",
    "recommendation": "Keep tax included: it matches local practice and Australia's single-price rule for consumers. Pending the Bangladeshi tax adviser on whether prices to businesses must be shown including VAT (§8 Q9).",
@@ -292,7 +292,7 @@
    "id": "P2-05",
    "priority": 2,
    "topic": "International plan prices",
-   "question": "What should Sola's USD and AUD plan prices be?",
+   "question": "What should Owletly's USD and AUD plan prices be?",
    "context": "The international prices in the plan catalog are placeholders (for example Closer USD 12 / AUD 19, Growth USD 39 / AUD 59, Scale USD 119 / AUD 179); only the taka prices are set. USD prices exclude tax and AUD prices include GST.",
    "options": "Keep the placeholders as launch prices | Set final prices before the Stripe rail goes live | Price per market later",
    "recommendation": "Set final USD and AUD prices before the Stripe rail goes live.",
@@ -303,13 +303,13 @@
   {
    "id": "P2-06",
    "priority": 2,
-   "topic": "Sola's fee on merchants' payments",
-   "question": "Will Sola take a per-transaction fee on merchants' shopper payments, or charge subscriptions only?",
-   "context": "Sola's fee on international merchants' card payments through Stripe is a setting, 0% today (allowed 0-10%), described as a commercial decision. In Bangladesh a per-payment Sola fee could only be split through bKash's 'Dynamic Charging', and whether that, or deducting a fee from a merchant's settlement, counts as a payment service is a question for the lawyer (§8 Q3).",
+   "topic": "Owletly's fee on merchants' payments",
+   "question": "Will Owletly take a per-transaction fee on merchants' shopper payments, or charge subscriptions only?",
+   "context": "Owletly's fee on international merchants' card payments through Stripe is a setting, 0% today (allowed 0-10%), described as a commercial decision. In Bangladesh a per-payment Owletly fee could only be split through bKash's 'Dynamic Charging', and whether that, or deducting a fee from a merchant's settlement, counts as a payment service is a question for the lawyer (§8 Q3).",
    "options": "Subscriptions only, no transaction fee (current) | A fee on international card payments only | A fee on both rails, after the lawyer answers",
    "recommendation": "Subscriptions only at launch. Revisit an international card fee once Stripe's terms and chargeback liability are settled (P1-20); no Bangladeshi transaction fee until the lawyer answers §8 Q3.",
    "owner": "Founders",
-   "blocks": "Sola's pricing model on the international rail",
+   "blocks": "Owletly's pricing model on the international rail",
    "sources": "kb/runbooks/payments.md §4 (platform_fee_bps); kb/legal/bangladesh-payments-and-bkash.md §2, §3.2 (Dynamic Charging), §8 Q3(c)-(d)"
   },
   {
@@ -319,7 +319,7 @@
    "question": "What checks should apply before a Bangladeshi customer pays without the VAT, and who chases the certificates?",
    "context": "Limited companies (and businesses with turnover of Tk 10 crore or more) may withhold the VAT and send a certificate (Mushak-6.6) later; patiHash needs the certificate to recover that VAT. Today any Bangladeshi workspace can declare itself a withholding entity and pay about 13% less, and patiHash carries the VAT until the certificate arrives.",
    "options": "Require a BIN and an operator review | Require a BIN only | Keep self-declaration, add a certificate deadline and reminders",
-   "recommendation": "Require a BIN plus an operator review, and add a certificate deadline (for example 30 days) with alerts. Name a patiHash person to chase certificates monthly. Pending the Bangladeshi tax adviser on whether withholding applies to Sola's service at all.",
+   "recommendation": "Require a BIN plus an operator review, and add a certificate deadline (for example 30 days) with alerts. Name a patiHash person to chase certificates monthly. Pending the Bangladeshi tax adviser on whether withholding applies to Owletly's service at all.",
    "owner": "Founders + Bangladeshi tax adviser",
    "blocks": "Collecting VAT correctly from limited-company customers",
    "sources": "kb/product/founder-questions-v0.3.md Q18, Q42; kb/legal/tax-per-market.md §3.3 (VDS), §6 C-BD-3; kb/decisions/decision-log.md D-526; kb/runbooks/tax.md §8 item 3, §9"
@@ -339,23 +339,23 @@
   {
    "id": "P2-09",
    "priority": 2,
-   "topic": "Double payment of a Sola invoice",
-   "question": "When a merchant pays one Sola invoice twice, should we refund the extra or credit it to the next invoice?",
+   "topic": "Double payment of a Owletly invoice",
+   "question": "When a merchant pays one Owletly invoice twice, should we refund the extra or credit it to the next invoice?",
    "context": "This happens when a merchant starts paying on Nagad, pays with bKash, then also completes the Nagad page. Today the second payment is recorded, the owner is notified and ops handles it by hand.",
    "options": "Refund from the wallet that received it | Credit against the next invoice | Ask the merchant each time",
    "recommendation": "Refund from the receiving wallet by default; credit only if the merchant asks in writing. This avoids anything that looks like stored value in Bangladesh (pending the lawyer, §8 Q3).",
    "owner": "Founders",
-   "blocks": "Refund procedure for Sola's own invoices",
+   "blocks": "Refund procedure for Owletly's own invoices",
    "sources": "kb/product/founder-questions-v0.3.md Q38; kb/runbooks/payments.md §10; kb/decisions/decision-log.md D-550; kb/legal/bangladesh-payments-and-bkash.md §6 R18"
   },
   {
    "id": "P2-10",
    "priority": 2,
    "topic": "Automatic advance refunds on cancellation",
-   "question": "When an advance-paid order is cancelled, should Sola refund the advance automatically?",
-   "context": "Sola now refunds a cancelled order's advance automatically, in full, to the original payment (a setting, on by default). This reverses the earlier rule that refunds are started by the merchant. Our reading of Bangladesh's rules: full refund through the same channel within 10 days, or 3 days under a reported Bangladesh Bank rule. If the merchant's bKash balance is too low the refund fails and must be retried.",
+   "question": "When an advance-paid order is cancelled, should Owletly refund the advance automatically?",
+   "context": "Owletly now refunds a cancelled order's advance automatically, in full, to the original payment (a setting, on by default). This reverses the earlier rule that refunds are started by the merchant. Our reading of Bangladesh's rules: full refund through the same channel within 10 days, or 3 days under a reported Bangladesh Bank rule. If the merchant's bKash balance is too low the refund fails and must be retried.",
    "options": "Automatic refund (current default) | One-click refund the merchant confirms, with deadline alerts | Fully manual, alerts only",
-   "recommendation": "Keep automatic: it keeps merchants inside the deadline our research reads (pending the lawyer). Nagad refunds stay manual because Sola's Nagad integration has no refund function.",
+   "recommendation": "Keep automatic: it keeps merchants inside the deadline our research reads (pending the lawyer). Nagad refunds stay manual because Owletly's Nagad integration has no refund function.",
    "owner": "Founders",
    "blocks": "Default behaviour for real advance fees",
    "sources": "kb/product/founder-questions-v0.3.md Q12, Q30; kb/legal/bangladesh-payments-and-bkash.md §5 A7-A11; kb/decisions/decision-log.md D-503, D-539, D-567; kb/runbooks/payments.md §7.1; kb/architecture/modules/shield.md §3.1"
@@ -364,8 +364,8 @@
    "id": "P2-11",
    "priority": 2,
    "topic": "Handling tax rate changes",
-   "question": "When a statutory tax rate changes, should Sola update merchants' stored tax codes and product rates automatically?",
-   "context": "Today a rate change moves Sola's billing and sales, but not the tax codes stored in merchants' books, and products carrying the old rate stop being orderable until the merchant edits them. Existing Stripe subscriptions also keep their old tax rate. Bangladesh's next Finance Act is due in June 2027.",
+   "question": "When a statutory tax rate changes, should Owletly update merchants' stored tax codes and product rates automatically?",
+   "context": "Today a rate change moves Owletly's billing and sales, but not the tax codes stored in merchants' books, and products carrying the old rate stop being orderable until the merchant edits them. Existing Stripe subscriptions also keep their old tax rate. Bangladesh's next Finance Act is due in June 2027.",
    "options": "Automatic update on the effective date, with advance notice | Review each workspace | Refuse orders until merchants update (current)",
    "recommendation": "Build the stored-code update and an automatic product-rate update before June 2027, and give merchants advance notice.",
    "owner": "Founders",
@@ -377,7 +377,7 @@
    "priority": 2,
    "topic": "Suspended merchants paying",
    "question": "Should we build a billing-only sign-in and an email or SMS service so that a suspended merchant can find its invoice and pay?",
-   "context": "A workspace suspended for non-payment cannot sign in. Sola has no email or SMS system: payment reminders are stored only as notices inside the console, which a suspended owner cannot open, so in practice ops must send the pay link by hand (it stays valid 120 days after the due date). On the card rail Stripe sends its own reminders.",
+   "context": "A workspace suspended for non-payment cannot sign in. Owletly has no email or SMS system: payment reminders are stored only as notices inside the console, which a suspended owner cannot open, so in practice ops must send the pay link by hand (it stays valid 120 days after the due date). On the card rail Stripe sends its own reminders.",
    "options": "Billing-only sign-in plus email or SMS reminders before launch | Email or SMS reminders only | Ops sends pay links by hand",
    "recommendation": "Build both before charging real money: a billing-only sign-in for owners, and an email (or SMS) service for reminders.",
    "owner": "Founders",
@@ -388,8 +388,8 @@
    "id": "P2-13",
    "priority": 2,
    "topic": "Payment notices for suspended workspaces",
-   "question": "Should Sola always accept and record payment notices from bKash or Stripe for suspended workspaces or workspaces with payments switched off?",
-   "context": "Today these notices are refused. Payments are recovered by a reconciliation job, but refunds and disputes made outside Sola can be lost once the provider stops retrying (about 3 days for Stripe), even though the money has already moved.",
+   "question": "Should Owletly always accept and record payment notices from bKash or Stripe for suspended workspaces or workspaces with payments switched off?",
+   "context": "Today these notices are refused. Payments are recovered by a reconciliation job, but refunds and disputes made outside Owletly can be lost once the provider stops retrying (about 3 days for Stripe), even though the money has already moved.",
    "options": "Always accept and record (recommended) | Keep refusing and rely on reconciliation",
    "recommendation": "Always accept and record them. Refuse only when the payments module is switched off in an emergency (the provider then retries).",
    "owner": "Founders",
@@ -400,7 +400,7 @@
    "id": "P2-14",
    "priority": 2,
    "topic": "Enforcing plan limits",
-   "question": "When should Sola start enforcing plan limits on modules, seats, orders, AI conversations and shield checks?",
+   "question": "When should Owletly start enforcing plan limits on modules, seats, orders, AI conversations and shield checks?",
    "context": "Limits are published in the plans but nothing enforces them, and switching modules on and off by plan is turned off; usage counting is not built. Without them, a cheaper plan gets everything.",
    "options": "Enforce from the first paying customer | Warn first, enforce after the pilot | Enforce modules now, usage limits later",
    "recommendation": "Turn on module limits with the first paid plans. Build usage counting, warn on usage limits during the pilot and enforce after it.",
@@ -413,7 +413,7 @@
    "priority": 3,
    "topic": "Merchant VAT/GST status at onboarding",
    "question": "Should onboarding ask every merchant for its VAT or GST registration status?",
-   "context": "The status decides whether Sola issues tax invoices and which default rate applies. Until a merchant declares it, Sola keeps today's defaults and issues plain 'Invoice' documents.",
+   "context": "The status decides whether Owletly issues tax invoices and which default rate applies. Until a merchant declares it, Owletly keeps today's defaults and issues plain 'Invoice' documents.",
    "options": "Ask at onboarding, required | Ask at onboarding, skippable with reminders | Ask only at the first invoice",
    "recommendation": "Ask at onboarding, skippable with reminders. In Bangladesh also ask whether the merchant makes or resells its goods (research suggests 7.5% for resellers versus 15%, pending the Bangladeshi tax adviser).",
    "owner": "Founders",
@@ -424,8 +424,8 @@
    "id": "P3-02",
    "priority": 3,
    "topic": "Countries with no tax set-up",
-   "question": "For merchants in countries where Sola has no tax rules yet, should paid sign-ups be held for review, or allowed with a clear warning before they start?",
-   "context": "Sola computes no tax there and titles documents 'Invoice' with a warning footer; it never borrows Bangladesh's or Australia's tax. Today the warning appears in the console only after sign-up.",
+   "question": "For merchants in countries where Owletly has no tax rules yet, should paid sign-ups be held for review, or allowed with a clear warning before they start?",
+   "context": "Owletly computes no tax there and titles documents 'Invoice' with a warning footer; it never borrows Bangladesh's or Australia's tax. Today the warning appears in the console only after sign-up.",
    "options": "Allow, with a clear warning before sign-up | Hold paid sign-ups for review | Block those countries",
    "recommendation": "Allow, and show the warning before sign-up. The merchant remains responsible for its own tax.",
    "owner": "Founders",
@@ -449,7 +449,7 @@
    "priority": 3,
    "topic": "Next tax market",
    "question": "Which market after Bangladesh and Australia should get tax rules first?",
-   "context": "Each new tax market needs research, a local adviser and an engineering change; until then its merchants see 'tax not configured' and Sola computes no tax for them. The roadmap's second country pack is Pakistan or Egypt, to be chosen in Q3 2027 by scoring.",
+   "context": "Each new tax market needs research, a local adviser and an engineering change; until then its merchants see 'tax not configured' and Owletly computes no tax for them. The roadmap's second country pack is Pakistan or Egypt, to be chosen in Q3 2027 by scoring.",
    "options": "India | UAE | United Kingdom | Pakistan or Egypt (roadmap candidates) | Wait for merchant demand",
    "recommendation": "Pick the market with the most merchant demand after the Bangladesh launch, aligned with the roadmap's second-country choice.",
    "owner": "Founders",
@@ -472,7 +472,7 @@
    "id": "P3-06",
    "priority": 3,
    "topic": "Tax rates that do not match the country",
-   "question": "If a product's or a delivery charge's tax rate does not match the country's rates, should Sola refuse it or apply the standard rate with a warning?",
+   "question": "If a product's or a delivery charge's tax rate does not match the country's rates, should Owletly refuse it or apply the standard rate with a warning?",
    "context": "Today an order with an off-rate product is refused; an off-rate delivery charge is treated as untaxed with a logged warning. How delivery charges are taxed in Bangladesh was not researched.",
    "options": "Refuse (current for products) | Use the default rate with a warning | Tax delivery at the standard rate (15% VAT or 10% GST) for registered merchants",
    "recommendation": "Keep refusing off-rate products. Change delivery only after the Bangladeshi tax adviser says how delivery charges are taxed.",
@@ -484,10 +484,10 @@
    "id": "P3-07",
    "priority": 3,
    "topic": "Ready-to-ship check for advances",
-   "question": "Should Sola assume a merchant's goods are ready to ship unless told otherwise?",
+   "question": "Should Owletly assume a merchant's goods are ready to ship unless told otherwise?",
    "context": "Our research reads the Guidelines as allowing a full advance only for goods in Bangladesh that are ready to ship. Today the merchant's attestation defaults to 'yes'; the research calls for a stock check per order.",
-   "options": "Keep the default 'yes' (merchant attests) | Check stock per order where Sola has stock data | Ask the merchant per order",
-   "recommendation": "Check stock per order where Sola has stock data, and keep the merchant's attestation as the fallback.",
+   "options": "Keep the default 'yes' (merchant attests) | Check stock per order where Owletly has stock data | Ask the merchant per order",
+   "recommendation": "Check stock per order where Owletly has stock data, and keep the merchant's attestation as the fallback.",
    "owner": "Founders",
    "blocks": "Advance-fee compliance in Bangladesh",
    "sources": "kb/product/founder-questions-v0.3.md Q47; kb/legal/bangladesh-payments-and-bkash.md §5 A2-A3; kb/architecture/modules/shield.md §3.1; kb/decisions/decision-log.md D-501"
@@ -497,7 +497,7 @@
    "priority": 3,
    "topic": "Expired unpaid advances",
    "question": "When an advance fee expires unpaid, should the order go to manual review or be cancelled automatically?",
-   "context": "By default Sola never cancels on its own; the merchant decides. Merchants can already opt in to automatic cancellation.",
+   "context": "By default Owletly never cancels on its own; the merchant decides. Merchants can already opt in to automatic cancellation.",
    "options": "Manual review (current) | Nudge Bangladeshi merchants to opt in to auto-cancel | Auto-cancel by default",
    "recommendation": "Keep manual review, and suggest auto-cancel to merchants who see many expiries.",
    "owner": "Founders",
@@ -532,8 +532,8 @@
    "id": "P3-11",
    "priority": 3,
    "topic": "NBR approval as VAT software",
-   "question": "Should Sola seek NBR approval as VAT software?",
-   "context": "Approval is reported as a condition of the startup VAT exemption for Sola's own startup customers (and possibly for patiHash's, P1-02) and could help sales in Bangladesh. Sola has no printable Mushak-6.3 or VAT-return export yet.",
+   "question": "Should Owletly seek NBR approval as VAT software?",
+   "context": "Approval is reported as a condition of the startup VAT exemption for Owletly's own startup customers (and possibly for patiHash's, P1-02) and could help sales in Bangladesh. Owletly has no printable Mushak-6.3 or VAT-return export yet.",
    "options": "Pursue now | Pursue after launch | Not now",
    "recommendation": "After launch, unless patiHash's own exemption needs it. Ask the Bangladeshi tax adviser what approval requires, then plan it with the invoice and return exports.",
    "owner": "Founders + Bangladeshi tax adviser",
@@ -545,7 +545,7 @@
    "priority": 3,
    "topic": "Hold-then-capture with bKash",
    "question": "Should engineering prioritise moving to bKash's newer interface, which can hold an advance and take it only at dispatch?",
-   "context": "Sola uses bKash's older interface (v1.2.0-beta). The newer v2 can hold money and release it on cancellation instead of refunding it; how long a hold lasts is not published.",
+   "context": "Owletly uses bKash's older interface (v1.2.0-beta). The newer v2 can hold money and release it on cancellation instead of refunding it; how long a hold lasts is not published.",
    "options": "Prioritise now | After launch | Only after the lawyer confirms a hold is allowed (§8 Q8g)",
    "recommendation": "After launch, once bKash gives the old interface's end date and the lawyer confirms a hold is not itself an 'advance payment' (pending §8 Q8g).",
    "owner": "Founders",
@@ -569,14 +569,14 @@
   {
    "item": "patiHash VAT registration (BIN)",
    "who_holds": "patiHash",
-   "needed_for": "Bangladeshi tax invoices (Mushak-6.3) on Sola subscriptions; per our research also required since the July 2026 Finance Act to open bKash or Nagad merchant accounts",
-   "status_today": "Not entered in Sola (issuer BIN empty, every invoice warns); registration status unknown (P1-01)",
+   "needed_for": "Bangladeshi tax invoices (Mushak-6.3) on Owletly subscriptions; per our research also required since the July 2026 Finance Act to open bKash or Nagad merchant accounts",
+   "status_today": "Not entered in Owletly (issuer BIN empty, every invoice warns); registration status unknown (P1-01)",
    "lead_time": "Not given in the KB"
   },
   {
    "item": "patiHash registered-startup certificate (optional)",
    "who_holds": "patiHash",
-   "needed_for": "Possible VAT exemption on Sola's Bangladeshi subscriptions to 30 June 2035",
+   "needed_for": "Possible VAT exemption on Owletly's Bangladeshi subscriptions to 30 June 2035",
    "status_today": "Unknown (P1-02)",
    "lead_time": "Not given in the KB"
   },
@@ -584,27 +584,27 @@
    "item": "Lumetrix ABN and GST registration",
    "who_holds": "Lumetrix",
    "needed_for": "Australian tax invoices and 10% GST on Australian customers (Stripe rail)",
-   "status_today": "Not entered in Sola (issuer ABN empty, invoices warn); GST status unknown (P1-01)",
+   "status_today": "Not entered in Owletly (issuer ABN empty, invoices warn); GST status unknown (P1-01)",
    "lead_time": "Not given; GST registration is due within 21 days of reaching A$75,000 turnover (research)"
   },
   {
-   "item": "bKash merchant account (tokenized checkout) for Sola subscriptions",
+   "item": "bKash merchant account (tokenized checkout) for Owletly subscriptions",
    "who_holds": "patiHash",
-   "needed_for": "Bangladeshi merchants paying Sola (Flow A)",
-   "status_today": "Held by patiHash per the founders (ADR-0021); no platform credentials in Sola; simulator only; no sandbox run; terms not obtained (P1-14)",
+   "needed_for": "Bangladeshi merchants paying Owletly (Flow A)",
+   "status_today": "Held by patiHash per the founders (ADR-0021); no platform credentials in Owletly; simulator only; no sandbox run; terms not obtained (P1-14)",
    "lead_time": "2-8 weeks (roadmap §3.4)"
   },
   {
    "item": "bKash Subscription Payment or Direct Charge (automatic debit) enablement",
    "who_holds": "patiHash",
    "needed_for": "Automatic subscription renewals (optional)",
-   "status_today": "Not requested; Sola uses a pay link per cycle (P2-02)",
+   "status_today": "Not requested; Owletly uses a pay link per cycle (P2-02)",
    "lead_time": "Part of the 2-8 week bKash set-up for platform subscriptions (roadmap §3.4)"
   },
   {
-   "item": "Nagad merchant account for Sola subscriptions",
+   "item": "Nagad merchant account for Owletly subscriptions",
    "who_holds": "patiHash",
-   "needed_for": "Bangladeshi merchants paying Sola by Nagad (Flow A)",
+   "needed_for": "Bangladeshi merchants paying Owletly by Nagad (Flow A)",
    "status_today": "Founders decided patiHash will hold one (2026-12-02); existence unconfirmed; no credentials; simulator only; terms not researched (P1-15)",
    "lead_time": "4-12 weeks (roadmap §3.4)"
   },
@@ -617,8 +617,8 @@
   },
   {
    "item": "bKash or Nagad partner / integrator agreement (if required)",
-   "who_holds": "patiHash (SOLA team)",
-   "needed_for": "Sola using merchants' own wallet credentials",
+   "who_holds": "patiHash (OWLETLY team)",
+   "needed_for": "Owletly using merchants' own wallet credentials",
    "status_today": "Not requested (P1-13)",
    "lead_time": "Not given in the KB"
   },
@@ -654,7 +654,7 @@
    "item": "Settlement bank accounts (patiHash BDT account for wallet transfers; Lumetrix account for Stripe payouts)",
    "who_holds": "patiHash; Lumetrix",
    "needed_for": "Wallet transfers, Stripe payouts, refunds float, any cross-border transfer",
-   "status_today": "Not recorded in Sola; required by the live gate (payments runbook §5)",
+   "status_today": "Not recorded in Owletly; required by the live gate (payments runbook §5)",
    "lead_time": "Not given in the KB"
   },
   {
@@ -666,14 +666,14 @@
   },
   {
    "item": "Bangladesh Bank licence or no-objection (only if the lawyer says one is needed)",
-   "who_holds": "patiHash / SOLA team",
+   "who_holds": "patiHash / OWLETLY team",
    "needed_for": "Running payments on merchants' own wallet accounts (P1-12)",
    "status_today": "Not requested; the design aims to need none (no pooling, payouts or stored value)",
    "lead_time": "Not given in the KB"
   },
   {
    "item": "Meta Business verification, app review (Messenger, Instagram), WhatsApp Business Account, Marketing API; Meta Business Partner application",
-   "who_holds": "SOLA team (holding entity not stated in the KB)",
+   "who_holds": "OWLETLY team (holding entity not stated in the KB)",
    "needed_for": "closer, live and pulse on real channels",
    "status_today": "Simulator only",
    "lead_time": "2-8 weeks, repeated per new permission (roadmap §3.4)"
@@ -687,42 +687,42 @@
   },
   {
    "item": "Courier customer-history data terms",
-   "who_holds": "SOLA team",
+   "who_holds": "OWLETLY team",
    "needed_for": "Courier history in shield's fraud score",
-   "status_today": "Not started; fallback is Sola's own network data",
+   "status_today": "Not started; fallback is Owletly's own network data",
    "lead_time": "Months, and may never be granted (roadmap §3.4)"
   },
   {
    "item": "Telephony partner (licensed gateway, Bengali text-to-speech, calling rules)",
-   "who_holds": "SOLA team",
+   "who_holds": "OWLETLY team",
    "needed_for": "shield voice confirmation calls",
    "status_today": "Simulator only",
    "lead_time": "4-12 weeks (roadmap §3.4)"
   },
   {
    "item": "Anthropic API key (Claude) for the AI agent",
-   "who_holds": "SOLA team",
-   "needed_for": "Claude-phrased AI replies in sola-brain (optional; the offline fallback works without it)",
+   "who_holds": "OWLETLY team",
+   "needed_for": "Claude-phrased AI replies in owletly-brain (optional; the offline fallback works without it)",
    "status_today": "Optional; the KB does not record a production key",
    "lead_time": "Not given in the roadmap"
   },
   {
    "item": "Transactional email and/or SMS service",
-   "who_holds": "SOLA team",
+   "who_holds": "OWLETLY team",
    "needed_for": "Dunning reminders and pay links reaching owners, including suspended merchants (P2-12)",
-   "status_today": "Missing: Sola has no email system; reminders are console notices only",
+   "status_today": "Missing: Owletly has no email system; reminders are console notices only",
    "lead_time": "Not in the roadmap"
   },
   {
    "item": "Production hosting; Bangladesh hosting partner (residency option)",
-   "who_holds": "SOLA team",
+   "who_holds": "OWLETLY team",
    "needed_for": "Production deployment, live payment notification endpoints, data-residency option (P1-18)",
    "status_today": "No production deployment; blocked by BUG-0015 (database role); Bangladesh hosting partner not chosen",
    "lead_time": "8-16 weeks for a Bangladesh hosting partner; nearest-region cloud as fallback (roadmap §3.4)"
   },
   {
    "item": "Trademark search (DPDT Bangladesh and target markets)",
-   "who_holds": "SOLA team",
+   "who_holds": "OWLETLY team",
    "needed_for": "Brand at general availability",
    "status_today": "Not started",
    "lead_time": "4-12 weeks (roadmap §3.4)"
@@ -730,7 +730,7 @@
   {
    "item": "patiHash Digital Business ID (DBID) and trade licence for display",
    "who_holds": "patiHash",
-   "needed_for": "Possibly required display on Sola-hosted pages (lawyer, §8 Q18; P1-19)",
+   "needed_for": "Possibly required display on Owletly-hosted pages (lawyer, §8 Q18; P1-19)",
    "status_today": "Unknown",
    "lead_time": "Not given in the KB"
   }
@@ -754,23 +754,23 @@
    ],
    "extra_questions": [
     "PSS Act 2024: does a software provider that stores a merchant's own wallet credentials and creates, checks, captures, voids and refunds payments on the merchant's own account, without ever holding funds, need any Bangladesh Bank licence, registration or no-objection? Does the draft PSO Regulation 2025 or any 'technical service provider' category apply? Does the answer differ for patiHash (Bangladeshi) versus a foreign company? (§8 Q1)",
-    "Does patiHash collecting Sola's own subscriptions into its own bKash and Nagad merchant accounts, including by bKash automatic debit or with usage-based charges, raise any PSS Act or mobile-money issue? (§8 Q2)",
-    "Would any of these count as a payment service or stored value: a combined 'money received' view for a merchant; refunds Sola starts on the merchant's instruction; a Sola fee via bKash Dynamic Charging; deducting Sola's fee from a merchant's settlement; store credit or vouchers? (§8 Q3)",
+    "Does patiHash collecting Owletly's own subscriptions into its own bKash and Nagad merchant accounts, including by bKash automatic debit or with usage-based charges, raise any PSS Act or mobile-money issue? (§8 Q2)",
+    "Would any of these count as a payment service or stored value: a combined 'money received' view for a merchant; refunds Owletly starts on the merchant's instruction; a Owletly fee via bKash Dynamic Charging; deducting Owletly's fee from a merchant's settlement; store credit or vouchers? (§8 Q3)",
     "Escrow (Bangladesh Bank PSD Circular 10/2023): which merchants and payments are covered, including social-commerce merchants and partial advances on cash-on-delivery orders? How is delivery confirmed, what is the exact text and clock of the 3-day refund rule, and who bears it? (§8 Q5)",
     "Is a small advance equal to the delivery charge, taken on a cash-on-delivery order, an 'advance of the product price' under clause 3.2.10? (§8 Q8a)",
     "Digital Commerce Guidelines clause 3.2.10: is the hand-over threshold 48 hours (gazette of 4 July 2021) or 72 hours as widely reported; was it amended, and where is the amendment gazetted? (§8 Q8b)",
     "Do the 48-hour hand-over and 5/10-day delivery duties apply when only a partial advance is paid? (§8 Q8c)",
     "May the merchant keep the advance when the buyer refuses a conforming delivery, if disclosed in Bangla before payment, and up to what amount? (§8 Q8d)",
     "Does the 10-day refund run from the missed delivery deadline or from the cancellation, and does Bangladesh Bank's 3-day rule replace it? (§8 Q8e)",
-    "Are the Guidelines enforceable against a merchant selling through its own Facebook page with a Sola-hosted checkout, and against Sola? (§8 Q8f)",
+    "Are the Guidelines enforceable against a merchant selling through its own Facebook page with a Owletly-hosted checkout, and against Owletly? (§8 Q8f)",
     "Is a bKash pre-authorisation hold, captured at dispatch, an 'advance payment' under these rules? (§8 Q8g)",
-    "Does Lumetrix acquire Bangladeshi obligations (digital permanent establishment at 100,000 subscribers; DBID under the draft Cross-Border Digital Trade Policy 2026) if Bangladeshi businesses subscribe on Stripe with overseas cards? Should Sola refuse them? (§8 Q14)",
+    "Does Lumetrix acquire Bangladeshi obligations (digital permanent establishment at 100,000 subscribers; DBID under the draft Cross-Border Digital Trade Policy 2026) if Bangladeshi businesses subscribe on Stripe with overseas cards? Should Owletly refuse them? (§8 Q14)",
     "Would collecting in Bangladesh and forwarding to Lumetrix count as an unlicensed cross-border payment service, or make Lumetrix the seller in Bangladesh? Which agreement structure avoids that, and does it need Bangladesh Bank approval? (cross-border; §8 Q13)",
-    "Personal Data Protection Ordinance 2025 as amended 2026: is it now an Act, and from when? Are wallet numbers, payer references, agreement ids and shoppers' phone numbers 'restricted' data needing an in-country copy? Is Sola custodian or processor, and may it host abroad? (§8 Q15)",
+    "Personal Data Protection Ordinance 2025 as amended 2026: is it now an Act, and from when? Are wallet numbers, payer references, agreement ids and shoppers' phone numbers 'restricted' data needing an in-country copy? Is Owletly custodian or processor, and may it host abroad? (§8 Q15)",
     "Draft the merchant data-sharing agreement and shopper notice for shield's shared fraud ledger (give-to-get). (roadmap §3.2, §3.4)",
     "Confirm retention: 12 years (Income Tax Act, companies) versus 6 (Guidelines) versus 5 (VAT), and how to reconcile it with data minimisation. (§8 Q17)",
-    "Must patiHash hold and display a DBID, and must merchants display theirs on Sola-hosted pages? (§8 Q18)",
-    "Could Sola be treated as a 'marketplace', or be liable under the Consumer Rights Protection Act s.44/45, for a merchant's failure to deliver or refund? What must merchant terms and page footers say? (§8 Q16)"
+    "Must patiHash hold and display a DBID, and must merchants display theirs on Owletly-hosted pages? (§8 Q18)",
+    "Could Owletly be treated as a 'marketplace', or be liable under the Consumer Rights Protection Act s.44/45, for a merchant's failure to deliver or refund? What must merchant terms and page footers say? (§8 Q16)"
    ],
    "documents_to_send": [
     "kb/legal/bangladesh-payments-and-bkash.md (whole document; focus §2, §4, §5, §6, §8)",
@@ -810,12 +810,12 @@
     "What is the VAT treatment of an advance a merchant keeps on a refused delivery? (§8 Q9)",
     "Can a merchant's buyer claim credit for VAT charged at the 7.5% trading-stage rate or at 5%? (tax §9 Q10; ADR-0022 G5)",
     "Are delivery charges billed by social-commerce merchants a separate supply, and at what rate? (tax §9 Q11; ADR-0022 G5)",
-    "Confirm monthly Mushak-9.1 returns due 15 days after the month (restored 14 Oct 2026), and Sola's mapping of tax codes to return lines. (ADR-0022 G5)",
+    "Confirm monthly Mushak-9.1 returns due 15 days after the month (restored 14 Oct 2026), and Owletly's mapping of tax codes to return lines. (ADR-0022 G5)",
     "How should patiHash refund an invoice the customer paid net of withheld VAT? (tax runbook §9)",
     "IT-enabled services income-tax exemption: does wallet income moved promptly to patiHash's bank count as 'received through bank transfer'? (§8 Q12)",
     "If patiHash pays Lumetrix a licence or service fee: VAT on imported services, the income-tax withholding rate and the transfer-pricing records needed. (§8 Q13)",
     "Is patiHash an e-commerce 'specified person' above Tk 1 crore turnover that must deduct tax from supplier payments? (legal §6 R27)",
-    "Do patiHash or Sola's merchants need electronic fiscal devices (EFD/SDC)? (legal §10, not researched)",
+    "Do patiHash or Owletly's merchants need electronic fiscal devices (EFD/SDC)? (legal §10, not researched)",
     "The BIN format for input checks, and the turnover-tax invoice (Mushak-6.9) for enlisted merchants. (tax §8 U10; §3.2)"
    ],
    "documents_to_send": [
@@ -824,7 +824,7 @@
     "kb/legal/bangladesh-payments-and-bkash.md (§4.6, §4.7, §7)",
     "kb/adr/0022-tax-per-market-country-locked.md",
     "kb/runbooks/tax.md (§5, §8, §9, §10)",
-    "One sample Sola Bangladeshi invoice from the test system"
+    "One sample Owletly Bangladeshi invoice from the test system"
    ]
   },
   {
@@ -890,7 +890,7 @@
     "P3-12"
    ],
    "extra_questions": [
-    "Customer-to-merchant payment limits per payment and per month, for patiHash's category and for typical Sola merchants. (§8 Q6)",
+    "Customer-to-merchant payment limits per payment and per month, for patiHash's category and for typical Owletly merchants. (§8 Q6)",
     "Subscription Payment and Direct Charge: eligibility, fees, maximum amount, allowed cycles, whether the amount can vary, the retry timeline, and our notification and cancellation duties. (§8 Q6)",
     "Auth & Capture: how long does a hold last before it expires? (§8 Q6)",
     "Settlement timing to the merchant's bank, and whether escrow applies to our merchants' collections. (§8 Q5, Q6)",
@@ -898,8 +898,8 @@
     "Is there a signature scheme for payment notifications, and must our callback address be allow-listed? (§8 Q6; payments runbook §3)",
     "When will tokenized checkout v1.2.0-beta be retired? (§8 Q6)",
     "Branding rules: logo, button text, placement and any mandatory customer wording. (§8 Q7)",
-    "Does the merchant agreement let a technology partner hold a merchant's credentials? Do you require a partner or integrator agreement with Sola? (§8 Q4)",
-    "May a merchant pay its Sola subscription from its own merchant wallet (merchant-to-merchant), and are both categories allowed? (legal §3.2)",
+    "Does the merchant agreement let a technology partner hold a merchant's credentials? Do you require a partner or integrator agreement with Owletly? (§8 Q4)",
+    "May a merchant pay its Owletly subscription from its own merchant wallet (merchant-to-merchant), and are both categories allowed? (legal §3.2)",
     "Which off-platform refund method is approved after 60 days, or when the collection balance is too low? (payments runbook §7.1)",
     "Sandbox credentials for patiHash's account and one test merchant."
    ],
@@ -940,7 +940,7 @@
     "P2-06"
    ],
    "extra_questions": [
-    "Does Stripe's acceptable-use review accept Sola's business (software for social-commerce merchants), with Lumetrix as seller of record for Sola's own subscriptions to customers in many countries? (ADR-0021 counsel item 2)",
+    "Does Stripe's acceptable-use review accept Owletly's business (software for social-commerce merchants), with Lumetrix as seller of record for Owletly's own subscriptions to customers in many countries? (ADR-0021 counsel item 2)",
     "What PCI DSS validation must Lumetrix file as a platform that uses only Stripe-hosted pages: an SAQ A self-assessment, or a card-security assessor? (ADR-0021 counsel item 5)",
     "With Connect Express accounts and direct charges, who bears refunds, chargebacks and negative balances of a connected merchant: the merchant, Lumetrix as platform, or Stripe? (ADR-0021 counsel item 6)",
     "Which merchant countries can onboard through Connect Express on Lumetrix's Australian platform account?",
@@ -957,9 +957,9 @@
     "P1-20"
    ],
    "extra_questions": [
-    "Draft Lumetrix's terms for international merchants: the merchant as seller of record, chargeback and dispute liability, and Sola's role as technology provider. (ADR-0021 counsel item 6)",
-    "Terms of service for Sola subscriptions sold by Lumetrix to customers outside Australia.",
-    "The intercompany agreement between Lumetrix and patiHash (ownership and licensing of the Sola software), with the Bangladeshi lawyer. (P1-16)"
+    "Draft Lumetrix's terms for international merchants: the merchant as seller of record, chargeback and dispute liability, and Owletly's role as technology provider. (ADR-0021 counsel item 6)",
+    "Terms of service for Owletly subscriptions sold by Lumetrix to customers outside Australia.",
+    "The intercompany agreement between Lumetrix and patiHash (ownership and licensing of the Owletly software), with the Bangladeshi lawyer. (P1-16)"
    ],
    "documents_to_send": [
     "kb/adr/0021-payment-providers.md (decision, counsel items, v0.3 note)",
@@ -971,7 +971,7 @@
  "decisions_made": [
   {
    "date": "2026-12-01",
-   "decision": "Both money flows are required: merchants pay Sola (Flow A) and shoppers pay merchants (Flow B); the merchant is the seller of record and Sola never holds shopper money.",
+   "decision": "Both money flows are required: merchants pay Owletly (Flow A) and shoppers pay merchants (Flow B); the merchant is the seller of record and Owletly never holds shopper money.",
    "ref": "ADR-0021 (More Information: settled by the founders)"
   },
   {
@@ -986,12 +986,12 @@
   },
   {
    "date": "2026-12-01",
-   "decision": "One SOLA team: the bKash merchant account is held by patiHash (Bangladesh) and the Stripe account by Lumetrix (Australia); entity names appear only for settlement, invoicing and tax.",
+   "decision": "One OWLETLY team: the bKash merchant account is held by patiHash (Bangladesh) and the Stripe account by Lumetrix (Australia); entity names appear only for settlement, invoicing and tax.",
    "ref": "D-397; ADR-0021"
   },
   {
    "date": "2026-12-01",
-   "decision": "Cards only through provider-hosted pages (PCI SAQ A target): Sola never receives or stores a card number.",
+   "decision": "Cards only through provider-hosted pages (PCI SAQ A target): Owletly never receives or stores a card number.",
    "ref": "ADR-0021 decision item 8 (accepted, D-398)"
   },
   {
@@ -1006,7 +1006,7 @@
   },
   {
    "date": "2026-12-02",
-   "decision": "ADR-0022 accepted: Sola's own invoices are taxed by the issuing entity's country (patiHash: Bangladesh VAT; Lumetrix: Australian GST); every rate stays 'not adviser-verified' until signed off.",
+   "decision": "ADR-0022 accepted: Owletly's own invoices are taxed by the issuing entity's country (patiHash: Bangladesh VAT; Lumetrix: Australian GST); every rate stays 'not adviser-verified' until signed off.",
    "ref": "ADR-0022; D-570, D-573"
   },
   {
@@ -1026,7 +1026,7 @@
   },
   {
    "date": "2026-12-02",
-   "decision": "patiHash will hold a Nagad merchant account as well as the bKash one; Bangladeshi merchants pay Sola's subscription by bKash or Nagad, their choice.",
+   "decision": "patiHash will hold a Nagad merchant account as well as the bKash one; Bangladeshi merchants pay Owletly's subscription by bKash or Nagad, their choice.",
    "ref": "D-571; ADR-0021 v0.3 note"
   },
   {
@@ -1561,5 +1561,5 @@
    "mapped_to": "P2-01 (+ P1-16); Bangladeshi lawyer, Bank (FX desk), Bangladeshi tax adviser and Australian tax agent packet extras"
   }
  ],
- "notes": "Count: 47 questions (20 P1, 14 P2, 13 P3), 8 adviser packets, 24 accounts. Every founder question Q1-Q65, legal §8 Q1-Q18 (Q8 split into a-g), tax §9 Q1-Q14, ADR-0021 counsel items 1-6, ADR-0022 gates G1-G7, payments-phase items (a)-(d) and the cross-border question appear in 'coverage'. Coverage also maps the legal §6 'needs counsel' rows, tax §8 U1-U11, the roadmap §3.4/§3.6 gates, the payments runbook §5 gate and the tax runbook §10 checklist.\n\nWHAT THE VERIFIER CHANGED\n1. IDs and priorities. The cross-border question is now P2-01, not P1-17: it does not block launch (the money can stay in Bangladesh) but it is a money flow. The old P1-18..P1-21 are now P1-17..P1-20. P2 items were renumbered. The old P3-03 was split into P3-03 (international checkout localisation, payments-phase (a)) and P3-04 (next tax market, Q63), and the later P3 ids moved up by one.\n2. Two founder decisions added that are pending in the KB but were not raised as questions. P2-05: international USD/AUD plan prices are placeholders (billing.md §3.1; payments runbook §10). P2-06: Sola's per-transaction fee. platform_fee_bps defaults to 0 and is described as 'a commercial decision' (payments runbook §4). A Bangladeshi fee via Dynamic Charging is legal §8 Q3(c)-(d).\n3. Packets. Added 'Stripe' and 'Australian lawyer (Lumetrix)' so that P1-20 and ADR-0021 items 2, 5 and 6 have recipients. Renamed 'BD VAT adviser' to 'Bangladeshi tax adviser (VAT and income tax)': it also covers the IT-enabled-services income-tax exemption and withholding. Added to the lawyer packet the counsel items that were only implied (§8 Q8a, Q8d) and the shared fraud-ledger data-sharing agreement (roadmap §3.4). Added three items to the BD tax packet: did the 14 Oct 2026 ordinance change other FA 2026 provisions (legal §4.6); EFD/SDC (legal §10 gap); refunds of invoices paid net of withheld VAT (tax runbook §9).\n4. Accuracy fixes:\n   - P1-07: 0% GST also needs the customer's tax ID or an operator review (D-524).\n   - P1-08: businesses abroad already must give a tax ID, so the open choice is only about consumers.\n   - P1-09: rewritten so founders answer what they can (is it core; accept the interim rule) and the lawyer answers the legal point. Today a refused order's advance stays a liability until the merchant decides.\n   - P1-10 and P1-11: rewritten as interim decisions. 'Many reports' became 'several'. The escrow circular is Bangla-only and known only through the press.\n   - P1-12: the PSS Act text itself was not read.\n   - P1-04: Rule 40 was not read in the original, so 'carries every required field' is softened.\n   - P1-06: added the conflict between ADR-0022 (founders may go live on documented defaults at their own risk) and roadmap §3.6 gate (2) (rate code confirmed by an adviser).\n   - P1-15: 'Nagad has no refund API' reworded. Sola's integration has none; Q35 asks Nagad whether one exists.\n   - P1-20: the old recommendation (self-assess, assessor only if asked) contradicted ADR-0021 counsel item 5 ('confirm SAQ A applicability with a QSA'). Both are now options, and choosing self-assessment must be recorded against item 5.\n   - P2-10: the 3/10-day deadlines are now framed as our reading, not settled law.\n   - P2-12: reminders are console notices only (billing.md §1: no email delivery), so a suspended owner cannot see them, and Stripe sends its own reminders.\n   - P3-09: a duplicate advance payment is owed back on the refund clock. It is refunded automatically only when the order was cancelled (shield.md §3.1). Founders' Q51 says 'refunded automatically'.\n   - P2-14: usage counting is not built; no module enforces seats, orders or AI limits (checked in code).\n5. Every legal or tax recommendation now says 'pending' and names the adviser. Statements from research are marked 'our research reads' or 'reportedly'.\n6. decisions_made. Removed D-560 (equal wallet buttons): it is an engineering UI choice that P3-09 asks the founders to confirm. Added the SAQ A / hosted-pages-only rule (ADR-0021 decision item 8, accepted with D-398). Decisions made by the founders: D-397, D-398, ADR-0021 'settled by the founders', the 2026-12-02 request items 1-4 (ADR-0022) and D-555/D-571 (Nagad). The other rows from D-495 onward are engineering decisions.\n7. Accounts. Added patiHash's authorised-dealer bank (FX desk) and a conditional Bangladesh Bank licence or no-objection. The Anthropic key status is reworded because the KB does not record it. BIN lead time: 'not given in the KB'.\n\nCONFLICTS AND STALE TEXT (each one checked)\n1. Founder Q29 (Nagad off by default) is superseded by D-555, which supersedes D-538. Only 'who checks Nagad's terms' stays open (P1-15).\n2. D-503 (refunds merchant-initiated) and the older 'refunds operator-initiated only' rule (legal §5 intro) conflict with D-539/D-567 (automatic by default). The code and runbook follow D-539. Q12 and Q30 are the same question (P2-10).\n3. tax-per-market.md §8 U5 says the legal doc still says 'quarterly'. Legal §1 item 6 now says monthly returns were restored on 14 Oct 2026, so U5 is stale. ADR-0022 G5 still lists return periodicity for adviser confirmation.\n4. tax-regimes.proposed.json contains no verified_by_adviser keys (grep count 0); tax-per-market.md §10 says every entry is false 'by implication'. Spelling varies: 'verified_by_advisor' (legal doc, shield) and 'verified_by_adviser' (tax, billing) are the same flag.\n5. ADR-0021's accepted text says the bKash adapter has auth_capture = false and that 'ops can override per tenant'. The research says bKash v2 offers Auth & Capture, and the per-tenant override was never built (ADR-0021 implementation status). roadmap.md §2.7 G11 still calls ADR-0021 'proposed', but it was accepted on 2026-12-01.\n6. Founder Q8 names the PSS Act position, the escrow circular, the ITES exemption and the subscription VAT code as blockers of the Bangladesh live gate, hence P1-12, P1-11, P1-17 and P1-03.\n7. ADR-0022's go-live gate allows a recorded founders' risk exception; roadmap §3.6 gate (2) requires an adviser-confirmed rate code (P1-06).\n8. Founder Q51 vs shield.md §3.1 / payments runbook §7.1 on duplicate advance payments (see 4, P3-09).\n9. D-583: several AU codes have no cited source in the research data. This is in the AU tax agent packet.\n\nNOT YET IN ANY KB FILE\nPayments-phase items (a)-(d) and the cross-border answer. Item (c) is the open bug BUG-0472. The cross-border answer (P2-01) is our research reading, not a legal conclusion. Record it in the decision log only after the lawyer and the bank's FX desk confirm it.\n\nGAPS LEFT FOR THE WRITER (deliberately not added as questions)\n(a) Dunning defaults were never put to the founders: reminders on days 0/3/7, suspension on day 14, a 14-day Growth trial, suspend_on_nonpayment on. Add a P3 'confirm defaults' item if wanted.\n(b) The KB does not say which entity holds the Meta, courier and telephony accounts.\n(c) Engineering-only live-gate items need no founder answer: a recorded sandbox run per adapter (none exists), BUG-0015 (production database role), the four live switches, and the checkout app's hard-coded 'Prices include VAT.' shown to Australian shoppers.\n(d) P2-03, P2-07 and P2-08 each ask for a named patiHash finance person; one owner could cover all three.\n\nFACT CHECKS\nTk 4,339.13 = Tk 4,990 / 1.15. Tk 5,738.50 = Tk 4,990 x 1.15. 'About 13% less' (P2-07) is the VAT share of a 15%-inclusive price (15/115 = 13.04%). Lead times are roadmap §3.4 estimates. BUG-0472 gives Stripe's retry window as about 3 days. The pay link stays valid 120 days after the due date (payments runbook §10).\n\nSHARING\nbKash, Nagad, Stripe and the bank get question lists or summaries, not the internal research files.\n\nPROCESS\nRecord each answer as a row in kb/decisions/decision-log.md and tick it in kb/product/founder-questions-v0.3.md (that file's own instruction). Record adviser reviews in the Counsel status tables (legal doc §11, tax doc §10) and set verified_by_adviser per value (tax runbook §10)."
+ "notes": "Count: 47 questions (20 P1, 14 P2, 13 P3), 8 adviser packets, 24 accounts. Every founder question Q1-Q65, legal §8 Q1-Q18 (Q8 split into a-g), tax §9 Q1-Q14, ADR-0021 counsel items 1-6, ADR-0022 gates G1-G7, payments-phase items (a)-(d) and the cross-border question appear in 'coverage'. Coverage also maps the legal §6 'needs counsel' rows, tax §8 U1-U11, the roadmap §3.4/§3.6 gates, the payments runbook §5 gate and the tax runbook §10 checklist.\n\nWHAT THE VERIFIER CHANGED\n1. IDs and priorities. The cross-border question is now P2-01, not P1-17: it does not block launch (the money can stay in Bangladesh) but it is a money flow. The old P1-18..P1-21 are now P1-17..P1-20. P2 items were renumbered. The old P3-03 was split into P3-03 (international checkout localisation, payments-phase (a)) and P3-04 (next tax market, Q63), and the later P3 ids moved up by one.\n2. Two founder decisions added that are pending in the KB but were not raised as questions. P2-05: international USD/AUD plan prices are placeholders (billing.md §3.1; payments runbook §10). P2-06: Owletly's per-transaction fee. platform_fee_bps defaults to 0 and is described as 'a commercial decision' (payments runbook §4). A Bangladeshi fee via Dynamic Charging is legal §8 Q3(c)-(d).\n3. Packets. Added 'Stripe' and 'Australian lawyer (Lumetrix)' so that P1-20 and ADR-0021 items 2, 5 and 6 have recipients. Renamed 'BD VAT adviser' to 'Bangladeshi tax adviser (VAT and income tax)': it also covers the IT-enabled-services income-tax exemption and withholding. Added to the lawyer packet the counsel items that were only implied (§8 Q8a, Q8d) and the shared fraud-ledger data-sharing agreement (roadmap §3.4). Added three items to the BD tax packet: did the 14 Oct 2026 ordinance change other FA 2026 provisions (legal §4.6); EFD/SDC (legal §10 gap); refunds of invoices paid net of withheld VAT (tax runbook §9).\n4. Accuracy fixes:\n   - P1-07: 0% GST also needs the customer's tax ID or an operator review (D-524).\n   - P1-08: businesses abroad already must give a tax ID, so the open choice is only about consumers.\n   - P1-09: rewritten so founders answer what they can (is it core; accept the interim rule) and the lawyer answers the legal point. Today a refused order's advance stays a liability until the merchant decides.\n   - P1-10 and P1-11: rewritten as interim decisions. 'Many reports' became 'several'. The escrow circular is Bangla-only and known only through the press.\n   - P1-12: the PSS Act text itself was not read.\n   - P1-04: Rule 40 was not read in the original, so 'carries every required field' is softened.\n   - P1-06: added the conflict between ADR-0022 (founders may go live on documented defaults at their own risk) and roadmap §3.6 gate (2) (rate code confirmed by an adviser).\n   - P1-15: 'Nagad has no refund API' reworded. Owletly's integration has none; Q35 asks Nagad whether one exists.\n   - P1-20: the old recommendation (self-assess, assessor only if asked) contradicted ADR-0021 counsel item 5 ('confirm SAQ A applicability with a QSA'). Both are now options, and choosing self-assessment must be recorded against item 5.\n   - P2-10: the 3/10-day deadlines are now framed as our reading, not settled law.\n   - P2-12: reminders are console notices only (billing.md §1: no email delivery), so a suspended owner cannot see them, and Stripe sends its own reminders.\n   - P3-09: a duplicate advance payment is owed back on the refund clock. It is refunded automatically only when the order was cancelled (shield.md §3.1). Founders' Q51 says 'refunded automatically'.\n   - P2-14: usage counting is not built; no module enforces seats, orders or AI limits (checked in code).\n5. Every legal or tax recommendation now says 'pending' and names the adviser. Statements from research are marked 'our research reads' or 'reportedly'.\n6. decisions_made. Removed D-560 (equal wallet buttons): it is an engineering UI choice that P3-09 asks the founders to confirm. Added the SAQ A / hosted-pages-only rule (ADR-0021 decision item 8, accepted with D-398). Decisions made by the founders: D-397, D-398, ADR-0021 'settled by the founders', the 2026-12-02 request items 1-4 (ADR-0022) and D-555/D-571 (Nagad). The other rows from D-495 onward are engineering decisions.\n7. Accounts. Added patiHash's authorised-dealer bank (FX desk) and a conditional Bangladesh Bank licence or no-objection. The Anthropic key status is reworded because the KB does not record it. BIN lead time: 'not given in the KB'.\n\nCONFLICTS AND STALE TEXT (each one checked)\n1. Founder Q29 (Nagad off by default) is superseded by D-555, which supersedes D-538. Only 'who checks Nagad's terms' stays open (P1-15).\n2. D-503 (refunds merchant-initiated) and the older 'refunds operator-initiated only' rule (legal §5 intro) conflict with D-539/D-567 (automatic by default). The code and runbook follow D-539. Q12 and Q30 are the same question (P2-10).\n3. tax-per-market.md §8 U5 says the legal doc still says 'quarterly'. Legal §1 item 6 now says monthly returns were restored on 14 Oct 2026, so U5 is stale. ADR-0022 G5 still lists return periodicity for adviser confirmation.\n4. tax-regimes.proposed.json contains no verified_by_adviser keys (grep count 0); tax-per-market.md §10 says every entry is false 'by implication'. Spelling varies: 'verified_by_advisor' (legal doc, shield) and 'verified_by_adviser' (tax, billing) are the same flag.\n5. ADR-0021's accepted text says the bKash adapter has auth_capture = false and that 'ops can override per tenant'. The research says bKash v2 offers Auth & Capture, and the per-tenant override was never built (ADR-0021 implementation status). roadmap.md §2.7 G11 still calls ADR-0021 'proposed', but it was accepted on 2026-12-01.\n6. Founder Q8 names the PSS Act position, the escrow circular, the ITES exemption and the subscription VAT code as blockers of the Bangladesh live gate, hence P1-12, P1-11, P1-17 and P1-03.\n7. ADR-0022's go-live gate allows a recorded founders' risk exception; roadmap §3.6 gate (2) requires an adviser-confirmed rate code (P1-06).\n8. Founder Q51 vs shield.md §3.1 / payments runbook §7.1 on duplicate advance payments (see 4, P3-09).\n9. D-583: several AU codes have no cited source in the research data. This is in the AU tax agent packet.\n\nNOT YET IN ANY KB FILE\nPayments-phase items (a)-(d) and the cross-border answer. Item (c) is the open bug BUG-0472. The cross-border answer (P2-01) is our research reading, not a legal conclusion. Record it in the decision log only after the lawyer and the bank's FX desk confirm it.\n\nGAPS LEFT FOR THE WRITER (deliberately not added as questions)\n(a) Dunning defaults were never put to the founders: reminders on days 0/3/7, suspension on day 14, a 14-day Growth trial, suspend_on_nonpayment on. Add a P3 'confirm defaults' item if wanted.\n(b) The KB does not say which entity holds the Meta, courier and telephony accounts.\n(c) Engineering-only live-gate items need no founder answer: a recorded sandbox run per adapter (none exists), BUG-0015 (production database role), the four live switches, and the checkout app's hard-coded 'Prices include VAT.' shown to Australian shoppers.\n(d) P2-03, P2-07 and P2-08 each ask for a named patiHash finance person; one owner could cover all three.\n\nFACT CHECKS\nTk 4,339.13 = Tk 4,990 / 1.15. Tk 5,738.50 = Tk 4,990 x 1.15. 'About 13% less' (P2-07) is the VAT share of a 15%-inclusive price (15/115 = 13.04%). Lead times are roadmap §3.4 estimates. BUG-0472 gives Stripe's retry window as about 3 days. The pay link stays valid 120 days after the due date (payments runbook §10).\n\nSHARING\nbKash, Nagad, Stripe and the bank get question lists or summaries, not the internal research files.\n\nPROCESS\nRecord each answer as a row in kb/decisions/decision-log.md and tick it in kb/product/founder-questions-v0.3.md (that file's own instruction). Record adviser reviews in the Counsel status tables (legal doc §11, tax doc §10) and set verified_by_adviser per value (tax runbook §10)."
 }

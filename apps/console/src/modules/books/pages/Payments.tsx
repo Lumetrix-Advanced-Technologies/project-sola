@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { ArrowDownLeft, ArrowUpRight, Ban, Link2, Plus, Search, Undo2, X } from 'lucide-react'
-import { ProblemError, newIdempotencyKey } from '@sola/sdk'
-import { books, booksKeys, type Invoice, type Payment, type PaymentDirection, type PaymentListParams, type PaymentMethod } from '@sola/sdk/modules/books'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
+import { books, booksKeys, type Invoice, type Payment, type PaymentDirection, type PaymentListParams, type PaymentMethod } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Button,
   DataTable,
@@ -22,7 +22,7 @@ import {
   productOf,
   useToast,
   type Column,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { DateRange } from '../components/controls'
 import { BooksPage, DocNumber, GatedButton, Note, SectionTitle } from '../components/ui'
 import { amountToMinor, minorToInput } from '../lib/amounts'
@@ -245,7 +245,7 @@ export function Component() {
 function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const perms = usePermissions()
   const index = useAccountIndex()
-  const q = useSolaQuery(booksKeys.payment(id), (c, { signal }) => books.getPayment(c, id, { signal }))
+  const q = useOwletlyQuery(booksKeys.payment(id), (c, { signal }) => books.getPayment(c, id, { signal }))
   const [modal, setModal] = useState<'apply' | 'refund' | 'cancel' | null>(null)
   const p = q.data
   const acct = (aid: string | undefined) => {
@@ -397,7 +397,7 @@ function ApplyDialog({ payment: p, onClose }: { payment: Payment; onClose: () =>
   const [picked, setPicked] = useState<Invoice | null>(null)
   const [amount, setAmount] = useState('')
   const dq = useDebounced(q.trim(), 250)
-  const open = useSolaQuery(
+  const open = useOwletlyQuery(
     booksKeys.invoices({ kind, open: true, q: dq, limit: 20 }),
     (c, { signal }) => books.listInvoices(c, { kind, open: true, q: dq || undefined, limit: 20 }, { signal }),
     {
@@ -406,7 +406,7 @@ function ApplyDialog({ payment: p, onClose }: { payment: Payment; onClose: () =>
   )
   const max = picked ? Math.min(picked.amount_due_minor, p.amount_unapplied_minor) : 0
   const minor = amount.trim() ? amountToMinor(amount) : max
-  const apply = useSolaMutation(
+  const apply = useOwletlyMutation(
     (c) =>
       books.allocatePayment(c, p.id, {
         invoice_id: picked!.id,
@@ -513,7 +513,7 @@ function RefundDialog({ payment: p, onClose }: { payment: Payment; onClose: () =
   const [ref, setRef] = useState('')
   const [idemKey] = useState(newIdempotencyKey)
   const minor = amountToMinor(amount)
-  const refund = useSolaMutation(
+  const refund = useOwletlyMutation(
     (c) =>
       books.refundPayment(
         c,
@@ -571,7 +571,7 @@ function CancelPaymentDialog({ payment: p, onClose }: { payment: Payment; onClos
   const toast = useToast()
   const written = useBooksWritten()
   const [reason, setReason] = useState('')
-  const cancel = useSolaMutation((c) => books.cancelPayment(c, p.id, reason.trim()), {
+  const cancel = useOwletlyMutation((c) => books.cancelPayment(c, p.id, reason.trim()), {
     onSuccess: () => {
       written()
       toast.toast({ tone: 'ok', title: `${p.number} cancelled` })
@@ -618,7 +618,7 @@ function RecordPaymentDialog({ onClose, onRecorded }: { onClose: () => void; onR
   const [memo, setMemo] = useState('')
   const [idemKey, setIdemKey] = useState(newIdempotencyKey)
   const minor = amountToMinor(amount)
-  const rec = useSolaMutation(
+  const rec = useOwletlyMutation(
     (c) =>
       books.recordPayment(
         c,

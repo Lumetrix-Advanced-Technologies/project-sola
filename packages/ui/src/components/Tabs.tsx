@@ -100,7 +100,7 @@ export function TabList({ items, className, ...rest }: TabListProps) {
       role="tablist"
       aria-label={rest['aria-label']}
       onKeyDown={onKeyDown}
-      className={cn('sola-scroll relative flex gap-5 overflow-x-auto overflow-y-hidden border-b border-line', className)}
+      className={cn('owletly-scroll relative flex gap-5 overflow-x-auto overflow-y-hidden border-b border-line', className)}
     >
       <span ref={indicatorRef} aria-hidden="true" className="owl-tab-indicator" style={{ opacity: 0 }} />
       {items.map((item) => {

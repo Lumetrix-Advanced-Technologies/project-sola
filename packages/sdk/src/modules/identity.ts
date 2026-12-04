@@ -5,7 +5,7 @@
  * public endpoints at /public/v1/identity/auth/* (no auth), the rest at /v1/identity/* (tenant from the
  * credential, never from the URL). Keep function names stable — apps call these, not raw paths.
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, List, Page, Role, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -67,13 +67,13 @@ export interface CountryPackSummary {
   /** Checkout methods the market offers, default first: BD `cod`, `bkash`; elsewhere `card`. */
   checkout_methods: string[]
   default_checkout_method: string
-  /** Payment providers merchants may enable (sola payments), default first: BD `bkash`; elsewhere `stripe`. */
+  /** Payment providers merchants may enable (owletly payments), default first: BD `bkash`; elsewhere `stripe`. */
   checkout_payment_providers: string[]
   default_checkout_provider: string
   cash_on_delivery: boolean
   /** Shoppers can pay by card (never in Bangladesh at launch, ADR-0021 §7). */
   cards_at_checkout: boolean
-  /** How the workspace pays Sola (Flow A): `bkash` (invoice + pay link) | `stripe` (Stripe Billing). */
+  /** How the workspace pays Owletly (Flow A): `bkash` (invoice + pay link) | `stripe` (Stripe Billing). */
   billing_rail: string
   billing_currency: string
 }
@@ -168,7 +168,7 @@ export interface UpdateUserInput {
 export interface ApiKey {
   id: ID
   name: string
-  /** Display prefix, e.g. "sola_sk_3fZk9Q" — the secret is never returned again. */
+  /** Display prefix, e.g. "owletly_sk_3fZk9Q" — the secret is never returned again. */
   prefix: string
   roles: Role[]
   created_by: ID | null
@@ -179,7 +179,7 @@ export interface ApiKey {
 
 export interface CreatedApiKey {
   api_key: ApiKey
-  /** sola_sk_… — shown once. */
+  /** owletly_sk_… — shown once. */
   secret: string
 }
 
@@ -238,40 +238,40 @@ function session(p: Promise<Omit<AuthResult, 'token'> & { token?: string }>): Pr
 
 export const identity = {
   // ── public ──
-  login: (c: SolaClient, input: LoginInput, opts?: Opts) =>
+  login: (c: OwletlyClient, input: LoginInput, opts?: Opts) =>
     session(c.post('/public/v1/identity/auth/login', input, { ...opts, auth: false })),
-  signup: (c: SolaClient, input: SignupInput, opts?: Opts) =>
+  signup: (c: OwletlyClient, input: SignupInput, opts?: Opts) =>
     session(c.post('/public/v1/identity/auth/signup', input, { ...opts, auth: false, idempotencyKey: true })),
 
   // ── session ──
-  me: (c: SolaClient, opts?: Opts) => c.get<Me>('/v1/identity/me', opts),
+  me: (c: OwletlyClient, opts?: Opts) => c.get<Me>('/v1/identity/me', opts),
   /** Re-issues the token for another workspace (by id, or pass `{tenant_slug}`). */
-  switchTenant: (c: SolaClient, tenant: ID | SwitchTenantInput, opts?: Opts) =>
+  switchTenant: (c: OwletlyClient, tenant: ID | SwitchTenantInput, opts?: Opts) =>
     session(c.post('/v1/identity/auth/switch-tenant', typeof tenant === 'string' ? { tenant_id: tenant } : tenant, opts)),
   /**
    * Ends the session. Tokens are stateless JWTs that expire on their own (session_ttl_hours), so the
    * server only acknowledges (204); always clear the local session too.
    */
-  logout: (c: SolaClient, opts?: Opts) => c.post<void>('/v1/identity/auth/logout', undefined, opts),
+  logout: (c: OwletlyClient, opts?: Opts) => c.post<void>('/v1/identity/auth/logout', undefined, opts),
 
   // ── users (workspace members) ──
-  listUsers: (c: SolaClient, params?: ListParams, opts?: Opts) => c.page<Member>('/v1/identity/users', params, opts),
-  inviteUser: (c: SolaClient, input: InviteUserInput, opts?: Opts) => c.post<InviteResult>('/v1/identity/users', input, { idempotencyKey: true, ...opts }),
-  updateUser: (c: SolaClient, userId: ID, input: UpdateUserInput, opts?: Opts) =>
+  listUsers: (c: OwletlyClient, params?: ListParams, opts?: Opts) => c.page<Member>('/v1/identity/users', params, opts),
+  inviteUser: (c: OwletlyClient, input: InviteUserInput, opts?: Opts) => c.post<InviteResult>('/v1/identity/users', input, { idempotencyKey: true, ...opts }),
+  updateUser: (c: OwletlyClient, userId: ID, input: UpdateUserInput, opts?: Opts) =>
     c.patch<Member>(`/v1/identity/users/${encodeURIComponent(userId)}`, input, opts),
 
   // ── roles ──
-  listRoles: (c: SolaClient, opts?: Opts) => c.get<List<RoleInfo>>('/v1/identity/roles', opts),
+  listRoles: (c: OwletlyClient, opts?: Opts) => c.get<List<RoleInfo>>('/v1/identity/roles', opts),
 
   // ── API keys ──
-  listApiKeys: (c: SolaClient, opts?: Opts) => c.get<Page<ApiKey>>('/v1/identity/api-keys', opts),
-  createApiKey: (c: SolaClient, input: CreateApiKeyInput, opts?: Opts) =>
+  listApiKeys: (c: OwletlyClient, opts?: Opts) => c.get<Page<ApiKey>>('/v1/identity/api-keys', opts),
+  createApiKey: (c: OwletlyClient, input: CreateApiKeyInput, opts?: Opts) =>
     c.post<CreatedApiKey>('/v1/identity/api-keys', input, { idempotencyKey: true, ...opts }),
-  revokeApiKey: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/identity/api-keys/${encodeURIComponent(id)}`, opts),
+  revokeApiKey: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/identity/api-keys/${encodeURIComponent(id)}`, opts),
 
   // ── company (the workspace's legal entity) ──
-  getCompany: (c: SolaClient, opts?: Opts) => c.get<Company>('/v1/identity/company', opts),
-  updateCompany: (c: SolaClient, input: CompanyPatch, opts?: Opts) => c.patch<Company>('/v1/identity/company', input, opts),
+  getCompany: (c: OwletlyClient, opts?: Opts) => c.get<Company>('/v1/identity/company', opts),
+  updateCompany: (c: OwletlyClient, input: CompanyPatch, opts?: Opts) => c.patch<Company>('/v1/identity/company', input, opts),
 }
 
 export type IdentityApi = typeof identity

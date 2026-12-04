@@ -1,7 +1,7 @@
-import type { SandboxInput } from '@sola/sdk/modules/closer'
-import { stock, stockKeys, type Product } from '@sola/sdk/modules/stock'
-import { useSolaQuery } from '@sola/sdk/react'
-import { DHAKA_TZ } from '@sola/ui'
+import type { SandboxInput } from '@owletly/sdk/modules/closer'
+import { stock, stockKeys, type Product } from '@owletly/sdk/modules/stock'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { DHAKA_TZ } from '@owletly/ui'
 
 export interface Prompt {
   id: string
@@ -33,9 +33,9 @@ const code = (p: Pick<Product, 'codes'>) => p.codes[0]
  * merchant sees their real products quoted: one at an event price, one in season, one out of season.
  */
 export function useCatalogPrompts() {
-  const products = useSolaQuery(stockKeys.products({ limit: 100 }), (c, { signal }) => stock.listProducts(c, { limit: 100 }, { signal }), { staleTime: 5 * 60_000 })
+  const products = useOwletlyQuery(stockKeys.products({ limit: 100 }), (c, { signal }) => stock.listProducts(c, { limit: 100 }, { signal }), { staleTime: 5 * 60_000 })
   const today = dhakaToday()
-  const events = useSolaQuery(
+  const events = useOwletlyQuery(
     stockKeys.priceEvents({ active_at: today }),
     (c, { signal }) => stock.listPriceEvents(c, { active_at: today }, { signal }),
     { staleTime: 5 * 60_000 },
@@ -48,7 +48,7 @@ export function useCatalogPrompts() {
   const onEvent = list.find((p) => eventIds.has(p.id))
   const saleProduct = inSeason.find((p) => p.variant_count > 0) ?? list.find((p) => p.variant_count > 0)
 
-  const variants = useSolaQuery(
+  const variants = useOwletlyQuery(
     stockKeys.variants(saleProduct?.id ?? ''),
     (c, { signal }) => stock.listVariants(c, saleProduct!.id, undefined, { signal }),
     { enabled: Boolean(saleProduct), staleTime: 5 * 60_000 },

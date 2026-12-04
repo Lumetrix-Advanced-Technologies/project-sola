@@ -4,7 +4,7 @@ import { STATUS_COPY } from './statusCopy'
 import copyEn from './copy.en'
 import copyBn from './copy.bn'
 
-describe('advance fee through sola payments', () => {
+describe('advance fee through owletly payments', () => {
   it('offers bKash and Nagad, default first; an open attempt is resumed on its own wallet, first', () => {
     expect(advanceChoices({ providers: ['bkash', 'nagad'], provider: 'bkash' }, [])).toEqual([
       { provider: 'bkash', primary: true },
@@ -100,7 +100,7 @@ describe('the card contingency on the advance page (SSLCommerz, the shop’s own
       expect(t.advCardContinue).toBeTruthy()
       expect(t.advCardStarted).toBeTruthy()
       expect(t.advCardNote).toMatch(/SSLCommerz/)
-      expect(t.advCardNote).not.toMatch(/sola|owletly/i)
+      expect(t.advCardNote).not.toMatch(/owletly/i)
       expect(t.wallet.card).toBeTruthy()
     }
     expect(STATUS_COPY.en.advCard).toBe('Pay by card (Visa / Mastercard)')

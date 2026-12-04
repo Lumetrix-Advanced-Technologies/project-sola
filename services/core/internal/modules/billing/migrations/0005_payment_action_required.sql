@@ -1,4 +1,4 @@
--- sola billing 0005: provider-collected renewals that wait for the customer (BUG-0567, 2026-12-03).
+-- owletly billing 0005: provider-collected renewals that wait for the customer (BUG-0567, 2026-12-03).
 --
 -- When a card renewal on Stripe Billing needs the cardholder to authenticate (3-D Secure: the issuer asks, the
 -- PaymentIntent is requires_action), Stripe sends invoice.payment_action_required (with invoice.payment_failed).

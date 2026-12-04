@@ -12,7 +12,7 @@ tags: [ops, control-plane, operability]
 ## Context and Problem Statement
 
 The founders require "an operations dashboard which can be used to control every aspect of the end
-product module by module". Sola has 13 modules, each with tunables (Shield thresholds, voice retry
+product module by module". Owletly has 13 modules, each with tunables (Shield thresholds, voice retry
 policy, live lock TTL, reorder rules, AI provider routing…), feature flags, operator actions (re-sync
 courier statuses, replay events, rebuild embeddings, recompute profit), and failure modes that may need
 an emergency stop (a misbehaving AI agent messaging customers, a courier API double-booking). A
@@ -54,7 +54,7 @@ Capabilities (endpoints in contract §11, under `/ops/v1`, platform admins only 
 | Observability | `Metrics[]`, `Publishes`, `Consumes` | Prometheus, outbox | Rendered per module; `GET metrics/summary`, `GET events/recent` |
 | Jobs / outbox | platform | `platform.jobs`, `platform.outbox` | List, retry, replay |
 | Incidents | platform | `platform.incidents` | Open/update/resolve; linked to `kb/logbook/incidents/` |
-| Knowledge base | `kb/` | files (`SOLA_KB_DIR`) | Read-only markdown (ADR-0020) |
+| Knowledge base | `kb/` | files (`OWLETLY_KB_DIR`) | Read-only markdown (ADR-0020) |
 
 Kill-switch semantics: engaging is near-immediate (the guard may cache kill-switch state briefly;
 propagation target ≤ 5 s across replicas — the ops implementation documents its actual bound),

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react'
-import { prefersReducedMotion } from '@sola/ui'
+import { prefersReducedMotion } from '@owletly/ui'
 
 /**
  * FLIP for a reordered list (motion.md: spatial consistency, transform only): call `capture()` right before the

@@ -8,13 +8,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
-// Demo data for "Dhaka Threads Ltd." (`sola seed`).
+// Demo data for "Dhaka Threads Ltd." (`owletly seed`).
 //
 // Four campaigns tell a believable story:
 //
@@ -28,7 +28,7 @@ import (
 // Players are crm's demo contacts, found through contracts.Contacts.FindByPhone with crm's documented
 // coordination phones (crm.md §4.1: "+880" + op + "115000" + NN, op cycling 17, 18, 19, 15, 16, 13). A
 // redeemed demo voucher points at that contact's most recent order (contracts.Orders.ListOrdersByContact)
-// when sola sales is installed; without orders it stays active. Everything has a deterministic id (UUIDv5 of
+// when owletly sales is installed; without orders it stays active. Everything has a deterministic id (UUIDv5 of
 // tenant + key), so re-running the seed skips campaigns that exist. Seeding publishes NO events (closer
 // would otherwise message demo customers) and marks seeded expired vouchers as already announced.
 
@@ -150,7 +150,7 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	}
 	cp, err := ports.Get[contracts.Contacts](s.d.Ports)
 	if err != nil {
-		s.d.Log.Warn("play: seed skipped: the contacts port (owlKEEPER CRM) is not available; re-run `sola seed` later")
+		s.d.Log.Warn("play: seed skipped: the contacts port (owlKEEPER CRM) is not available; re-run `owletly seed` later")
 		return nil
 	}
 	orders, _ := ports.Get[contracts.Orders](s.d.Ports) // optional: redeemed demo vouchers need real orders

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AccountView } from '@sola/sdk/modules/books'
+import type { AccountView } from '@owletly/sdk/modules/books'
 import { addDays, addMonths, daysBetween, endOfMonth, formatBizDate, isDateString, rangePresets, startOfMonth, todayDhaka } from './dates'
 import { minorToCsv, toCsv } from './csv'
 import { buildAccountTree, flattenTree, parentIds } from './tree'

@@ -1,6 +1,6 @@
 import { CalendarClock, EyeOff, Leaf, Snowflake, Tag, type LucideIcon } from 'lucide-react'
-import { Badge, Money, Skeleton, cn, type Tone } from '@sola/ui'
-import type { Quote } from '@sola/sdk/modules/stock'
+import { Badge, Money, Skeleton, cn, type Tone } from '@owletly/ui'
+import type { Quote } from '@owletly/sdk/modules/stock'
 import { useQuote } from '../lib/hooks'
 
 export interface RuleMeta {

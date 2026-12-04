@@ -2,7 +2,7 @@
 status: "accepted"
 date: 2026-12-02
 accepted: 2026-12-02
-decision-makers: ["Founders (the SOLA team)", "Platform architect"]
+decision-makers: ["Founders (the OWLETLY team)", "Platform architect"]
 consulted: ["Books lead", "Billing lead", "Sales lead", "Checkout lead", "Ops lead", "Legal and tax research (kb/legal)", "Counsel (gating items in More Information)"]
 informed: ["All engineers", "Product", "Finance"]
 supersedes: []
@@ -12,7 +12,7 @@ tags: [tax, vat, gst, country-packs, books, sales, billing, ops, revenue, compli
 
 # ADR-0022: Tax per market, country-locked — Bangladesh VAT, Australian GST and an explicit "unconfigured" regime, with rates as sourced, operator-editable configuration
 
-> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. ADR bodies are immutable once accepted (KB README §4.1), so nothing below was edited for the rename. New platform invoices are numbered `OWL-BD-…` and `OWL-INT-…` (D-666); issued `SOLA-…` numbers never change.
+> **Naming note (2026-12-04).** Written before the product was named owletly ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). Names and identifiers in this record were updated mechanically by the full rename ([ADR-0024](0024-full-rename-to-owletly.md), D-738); nothing else was edited. Older product names such as "owletly books" or "owletly closer" map to owlERP, owlKEEPER and the rest (glossary).
 
 > **Not tax or legal advice.** This ADR records an engineering design. Every rate, rule and classification it mentions comes from
 > [`kb/legal/`](../legal/README.md), which was researched by engineers and an AI assistant, not by a tax adviser, and has **not been reviewed by one**.
@@ -23,7 +23,7 @@ tags: [tax, vat, gst, country-packs, books, sales, billing, ops, revenue, compli
 On 2026-12-02, the day after [ADR-0021](0021-payment-providers.md) was accepted, the founders asked for four things in one request:
 
 1. **Tax per market, country-locked.** A workspace's tax regime is fixed by its country; it can never apply another country's tax.
-2. **Revenue shown as a total and categorised by holder account.** Sola's own subscription revenue, per holder entity and settlement account
+2. **Revenue shown as a total and categorised by holder account.** Owletly's own subscription revenue, per holder entity and settlement account
    (bKash and Nagad into patiHash, Stripe into Lumetrix), by currency, with a total in a reporting currency.
 3. **The bKash subscription terms and the Bangladesh local laws that apply**, researched, cited and turned into product constraints.
 4. **Move shield's advance fee onto the new payments integration** (ADR-0021 staged plan step 4; recorded in the dated note of that ADR).
@@ -38,9 +38,9 @@ What existed before this ADR (Genesis v0.1 and v0.2):
 * `sales` priced with banker's rounding and a tenant-level `default_tax_bps`, and labelled every tax `VAT<n>` (BUG-0511, BUG-0512).
 * `billing` computed **no tax at all**: invoice lines were net prices and the issuer's `tax_id` was a setting (ADR-0021 counsel item 1, open).
 * [ADR-0019](0019-country-packs.md) listed tax as pack data ("`pack.Tax().RulesAt(date)`") but nothing was built; its implementation note said tax rules were still in module code.
-* Sola's own revenue could be read only invoice by invoice; nothing answered "how much did each legal entity and each settlement account collect, net of tax".
+* Owletly's own revenue could be read only invoice by invoice; nothing answered "how much did each legal entity and each settlement account collect, net of tax".
 
-How do we make every tax computation, code, document title and report follow the workspace's country (and, for Sola's own invoices, the **issuing entity's** country),
+How do we make every tax computation, code, document title and report follow the workspace's country (and, for Owletly's own invoices, the **issuing entity's** country),
 without encoding a legal conclusion nobody has checked, with rates that change every budget, and without ever rewriting an issued document?
 
 ## Decision Drivers
@@ -50,7 +50,7 @@ without encoding a legal conclusion nobody has checked, with rates that change e
   a low-confidence value never drives a hard block (`kb/legal/README.md`).
 * **Tax changes.** Bangladesh changed VAT rules twice in 2025–2026 (online sales 5 % → 15 %; quarterly returns introduced and reversed on 14 Oct 2026). Rates must be effective-dated data an operator can correct without a deploy.
 * **Issued documents are immutable** ([ADR-0008](0008-immutable-double-entry-ledger.md); a Mushak-6.3 has a serial per fiscal year): a rate change never rewrites a posted entry or an issued invoice.
-* **Two different taxpayers.** A merchant's VAT/GST on its own sales follows the *merchant's* country; the VAT/GST on Sola's subscription follows the *issuing entity* (patiHash or Lumetrix) with the customer's country choosing the rule.
+* **Two different taxpayers.** A merchant's VAT/GST on its own sales follows the *merchant's* country; the VAT/GST on Owletly's subscription follows the *issuing entity* (patiHash or Lumetrix) with the customer's country choosing the rule.
 * **Platform-tier billing** must not read a tenant's pack to find its own issuer's regime, and no module may read another module's tables.
 * **One deployment, many countries,** and AI-assisted or hurried code will forget a check: the database must refuse what the code forgets ([ADR-0003](0003-postgres-schema-per-module-forced-rls.md) spirit).
 * **Reuse before rebuild:** books' tax table and `tax_rate_bps`, sales' `tax_rate_bp`, settings with JSON Schema validation and audit in ops, country packs, integer minor units ([ADR-0007](0007-money-integer-minor-units.md)).
@@ -82,7 +82,7 @@ without encoding a legal conclusion nobody has checked, with rates that change e
 * **U2.** Refuse sign-up from such countries.
 * **U3.** An explicit **`UNCONFIGURED` regime**: no tax computed, loud warnings, nothing borrowed.
 
-*Whose tax is on Sola's own invoice (Flow A)*
+*Whose tax is on Owletly's own invoice (Flow A)*
 
 * **F1.** The customer's country (destination).
 * **F2.** The **issuing entity's** country; the customer's country only chooses the domestic or the foreign rule.
@@ -107,7 +107,7 @@ flowchart LR
     books["books<br/>codes, documents, seeds"]
     sales["sales<br/>pricing, rate codes"]
     checkout["checkout<br/>tax label"]
-    billing["billing<br/>Sola invoices by issuer"]
+    billing["billing<br/>Owletly invoices by issuer"]
     ops["ops<br/>revenue and tax reports"]
     country --> pack
     pack --> taxpack
@@ -159,7 +159,7 @@ flowchart LR
    a changed rate is `verified_by_adviser: false` until the operator states otherwise. Merchants choose among their regime's codes and may archive codes they do not use; they cannot edit a statutory rate or add a foreign code.
    Documents snapshot the regime, version, code and rate they were issued under, so a rate change never rewrites an issued invoice or a posted entry (C-LOCK-3).
 
-6. **Sola's own invoices (Flow A) are taxed by the issuing entity's country** (F2). The rail fixes the issuer — patiHash on the bKash and Nagad rail (`issuer_bd`, country `BD`, schema-locked), Lumetrix on the Stripe rail
+6. **Owletly's own invoices (Flow A) are taxed by the issuing entity's country** (F2). The rail fixes the issuer — patiHash on the bKash and Nagad rail (`issuer_bd`, country `BD`, schema-locked), Lumetrix on the Stripe rail
    (`issuer_intl`, country `AU`) — and the issuer's country fixes the regime; the customer workspace's country only chooses *domestic* or *foreign*:
 
    | Issuer (holder) | Customer | Code (operator setting) | Default |
@@ -226,7 +226,7 @@ flowchart BT
 ```
 
 8. **`UNCONFIGURED` is explicit and loud.** A workspace in a country without a regime computes **no tax** (rate 0), cannot create tax codes, titles its documents "Invoice" with the footer
-   "No tax has been calculated on this document. Tax rules for {country} are not configured in Sola.", shows the console banner and logs an ops alert; the regime of another country is never borrowed. This is a product-safety default,
+   "No tax has been calculated on this document. Tax rules for {country} are not configured in Owletly.", shows the console banner and logs an ops alert; the regime of another country is never borrowed. This is a product-safety default,
    **not a legal conclusion** that no tax is due. Adding a country is a code change plus an ADR amendment ([`runbooks/tax.md`](../runbooks/tax.md) §7); operators cannot add regimes through settings.
 
 9. **The same pattern holds Bangladeshi law that is not tax.** Shield's advance-fee rules (cap when goods are not ready to ship, refund clock, hand-over hours, Bangla disclosures) are **country-locked, operator-editable settings with source,
@@ -238,7 +238,7 @@ flowchart BT
 * Good, because the founders' lock holds in four layers: an AI-written or hurried change cannot put a Bangladeshi code into an Australian workspace without the database refusing it.
 * Good, because every number the product uses names its source and whether an adviser verified it, so nothing reads as settled that is not.
 * Good, because a statutory change is a sourced settings edit with an effective date, not a deploy, and cannot rewrite what was already issued.
-* Good, because Sola's own VAT/GST follows the legal issuer, which lets patiHash's Bangladeshi VAT and Lumetrix's Australian GST be reported separately and never netted.
+* Good, because Owletly's own VAT/GST follows the legal issuer, which lets patiHash's Bangladeshi VAT and Lumetrix's Australian GST be reported separately and never netted.
 * Good, because the second and third countries are a data file, a pack entry, a migration list and tests (§7 of the runbook), not changes across fifteen modules.
 * Bad, because **there is no operator tool yet to migrate stored company tax codes after a rate change**: books codes keep the rate they were created with (`drift` is reported by `GET /v1/books/tax-regime`), while billing and
   sales follow the regime's rate in force. Until the migration action exists a rate change needs a books-team migration (C-LOCK-3, [`books.md`](../architecture/modules/books.md) §12).
@@ -254,7 +254,7 @@ flowchart BT
 
 ### Confirmation
 
-Tests (`services/core/internal/...`; `SOLA_TEST_DATABASE_URL` for the database ones), by behaviour:
+Tests (`services/core/internal/...`; `OWLETLY_TEST_DATABASE_URL` for the database ones), by behaviour:
 
 | Behaviour | Test |
 |---|---|
@@ -300,7 +300,7 @@ Review checklist items (not yet automated; a lint is proposed in [`kb/README.md`
 ### T4. An external tax engine
 
 * Good, because a provider could cover many countries and keep rates current.
-* Bad, because it was **not evaluated for Bangladesh** (no research done; nothing here asserts what any provider supports), it adds a vendor, cost and a data flow to Sola's own invoices, and it hides the sourcing the
+* Bad, because it was **not evaluated for Bangladesh** (no research done; nothing here asserts what any provider supports), it adds a vendor, cost and a data flow to Owletly's own invoices, and it hides the sourcing the
   founders asked to see. Not rejected for good: US-style sales-tax nexus may need one later, as an adapter behind the same regime port.
 
 ### L1. Application checks only
@@ -336,7 +336,7 @@ Review checklist items (not yet automated; a lint is proposed in [`kb/README.md`
 ### U2. Refuse sign-up
 
 * Good, because it avoids the question.
-* Bad, because it contradicts ADR-0019's goal (any country is a pack away) and Sola can still serve a merchant who files its own tax. Rejected.
+* Bad, because it contradicts ADR-0019's goal (any country is a pack away) and Owletly can still serve a merchant who files its own tax. Rejected.
 
 ### U3. `UNCONFIGURED` (chosen)
 
@@ -346,7 +346,7 @@ Review checklist items (not yet automated; a lint is proposed in [`kb/README.md`
 ### F1. Tax by the customer's country
 
 * Good, because it matches destination-based consumption taxes.
-* Bad, because Sola cannot compute 100+ customer-country regimes, and the *supplier's* registration decides whether it may charge tax at all. Reverse charge by the customer is left to the customer.
+* Bad, because Owletly cannot compute 100+ customer-country regimes, and the *supplier's* registration decides whether it may charge tax at all. Reverse charge by the customer is left to the customer.
 
 ### F2. Tax by the issuing entity (chosen)
 
@@ -367,14 +367,14 @@ Review checklist items (not yet automated; a lint is proposed in [`kb/README.md`
 
 *A dated note. It records what the code does after the founders' decisions D-585 and D-586 and changes no option above. Design: [`modules/billing.md`](../architecture/modules/billing.md) §3.10; ADR-0021's [v0.4 note](0021-payment-providers.md); research [`integrations/stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md). Not tax advice: nothing here is verified by an adviser.*
 
-* **The lock stays, with one built-in exception, dormant.** Decision 6 (F2) says Sola's own invoices are taxed by the **issuing entity's country**, and the rail fixes the issuer; a Bangladeshi workspace is issued by patiHash, so a Bangladeshi invoice never carried Australian GST. While the operator flag `billing.bd_card_contingency` is on, a Bangladeshi workspace
-  may pay its Sola subscription by card; its subscription then **moves to the Stripe rail** and Lumetrix issues it (D-609). The tax decision (`decideTax` with `CardContingency`) relaxes the lock for **exactly one pair: an international issuer with a Bangladeshi customer**, and only for a checkout started under the switch or a subscription already marked `bd_card`. Never the reverse (a Bangladeshi issuer with a customer elsewhere stays refused), never another country.
+* **The lock stays, with one built-in exception, dormant.** Decision 6 (F2) says Owletly's own invoices are taxed by the **issuing entity's country**, and the rail fixes the issuer; a Bangladeshi workspace is issued by patiHash, so a Bangladeshi invoice never carried Australian GST. While the operator flag `billing.bd_card_contingency` is on, a Bangladeshi workspace
+  may pay its Owletly subscription by card; its subscription then **moves to the Stripe rail** and Lumetrix issues it (D-609). The tax decision (`decideTax` with `CardContingency`) relaxes the lock for **exactly one pair: an international issuer with a Bangladeshi customer**, and only for a checkout started under the switch or a subscription already marked `bd_card`. Never the reverse (a Bangladeshi issuer with a customer elsewhere stays refused), never another country.
   The books lock (`BK006` triggers, `taxes.country`) is untouched: the merchant's own books stay Bangladeshi VAT.
 * **Gate G3 applies in its strict form.** The contingency invoice is `GST_EXPORT` (0 %) **only** with documented evidence: a declared business, its tax id (the BIN; buyer details required on the invoice) and no Australian establishment, or an operator review (`billing.review_tax_profile`). **Without the evidence the purchase is held for review (422 `tax_review_required`), never taxed with the domestic `GST10` fallback** (D-610).
   Every contingency invoice's frozen tax snapshot carries the warning that the treatment awaits counsel and the adviser. Gate G3 now also depends on [legal §8 Q14](../legal/bangladesh-payments-and-bkash.md) (does Lumetrix acquire a Bangladeshi obligation) and on the VAT on imported services the buyer's bank may deduct (legal §4.8); a card payment is also a cross-border payment whose Bangladesh Bank limits are counsel's.
 * **Why the subscription moves rather than a BDT invoice being paid by card (D-609, D-611).** A patiHash BDT invoice collected into Lumetrix's Stripe account would break the rule that an invoice's holder is its rail's issuer (an intercompany receivable, BD VAT on money received offshore by another entity). Moving the whole subscription keeps one entity per invoice, so tax, issuer and revenue-holder attribution (decision 7) stay correct by construction.
 * **Revenue report unchanged.** A card-contingency subscription reports under settlement account `stripe` and holder `lumetrix`, in USD, net of GST, and the levels still reconcile. Merchants on the card rail are counted in ops' contingency panel (`billing.card_rail_workspaces`).
-* **Not changed:** the Bangladeshi and Australian regimes and codes, the `UNCONFIGURED` regime, rate overrides, the Bangladeshi invoice sequence (`SOLA-BD-…`; card invoices use `SOLA-INT-…`), and the counsel gates G1 to G7. Nothing moves real money: live use needs `billing.live_mode` **and** counsel's recorded clearance.
+* **Not changed:** the Bangladeshi and Australian regimes and codes, the `UNCONFIGURED` regime, rate overrides, the Bangladeshi invoice sequence (`OWL-BD-…`; card invoices use `OWL-INT-…`), and the counsel gates G1 to G7. Nothing moves real money: live use needs `billing.live_mode` **and** counsel's recorded clearance.
 
 ## More Information
 
@@ -383,10 +383,10 @@ and [`bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.
 
 | # | Open question | Default until answered | Where it is encoded | Research |
 |---|---|---|---|---|
-| G1 | The service code and rate for Sola's subscription supplied by patiHash to Bangladeshi businesses (standard 15 %, ITES 5 %, or exempt as a registered startup) and whether the customer must withhold at source | `VAT15`, which cannot under-collect; `VAT5` and `VATEX` selectable by operators only | billing `tax.rules.BD.domestic_code` | tax-per-market U1, U2, U3; BD Q9, Q11 |
+| G1 | The service code and rate for Owletly's subscription supplied by patiHash to Bangladeshi businesses (standard 15 %, ITES 5 %, or exempt as a registered startup) and whether the customer must withhold at source | `VAT15`, which cannot under-collect; `VAT5` and `VATEX` selectable by operators only | billing `tax.rules.BD.domestic_code` | tax-per-market U1, U2, U3; BD Q9, Q11 |
 | G2 | Whether patiHash is VAT-registered (BIN) and may issue Mushak-6.3 electronically from billing; what happens to limited-company customers while it is not | issuer warns until `registration_id` is set; `tax_registered = false` gives a plain "Invoice" | billing `issuer_bd.*` | BD Q10; tax-per-market §9.2 |
 | G3 | Lumetrix's GST registration, the export treatment for businesses abroad and the evidence to keep; obligations toward overseas consumers | `GST_EXPORT` only with a declared business, a tax ID and no Australian establishment; consumers abroad held for review | billing `tax.rules.AU.*`, `tax_profiles` | tax-per-market U7–U9, §9.12–§9.14 |
-| G4 | How revenue is attributed, shared and reported between patiHash (Bangladesh) and Lumetrix (Australia), and what a combined "SOLA total" may be called | per-holder, per-account, never netted; the converted total is a management view | billing revenue report | BD Q13; ADR-0021 counsel items 1–2 |
+| G4 | How revenue is attributed, shared and reported between patiHash (Bangladesh) and Lumetrix (Australia), and what a combined "OWLETLY total" may be called | per-holder, per-account, never netted; the converted total is a management view | billing revenue report | BD Q13; ADR-0021 counsel items 1–2 |
 | G5 | Merchant-side defaults: 7.5 % trading stage versus 15 %, delivery-charge treatment, buyer credit on truncated rates, return periodicity | merchants choose their code; delivery untaxed unless a regime sales rate and a charging status; `VAT7_5P` / `VAT5P` low confidence | books and sales defaults | tax-per-market U4–U6, U10 |
 | G6 | Every rate and rule still has `verified_by_adviser = false` | visible on invoice snapshots, ops Tax page and billing health (`tax_setup_warnings`) | taxpack `Provenance` | both documents' *Counsel status* tables (empty) |
 | G7 | bKash and Nagad merchant terms for subscription collection and for platforms; **Nagad's terms were not researched** | pay link per cycle; Nagad limits, refund window and fees are unset configuration with `verified_by_adviser: false` | billing settings `bkash`, `nagad` | BD §3, Q4, Q6; founders' question |
@@ -402,4 +402,4 @@ workspaces in `UNCONFIGURED` countries, a randomised property test for rounding.
 [`sales.md`](../architecture/modules/sales.md) §3.2.1, [`billing.md`](../architecture/modules/billing.md) §3.5–§3.9, [`checkout.md`](../architecture/modules/checkout.md), [`ops.md`](../architecture/modules/ops.md).
 
 **Revisit when:** an adviser verifies or corrects a rate (flip `verified_by_adviser`, record the reviewer in the research's Counsel status); a third country is added (reconsider R3 and the one-override-per-code limit); Bangladesh's
-Finance Act 2027 (June 2027) changes rates or returns; a US or EU market needs sales-tax nexus or one-stop-shop logic (reconsider T4); the founders decide Sola's own invoices may be issued by a different entity.
+Finance Act 2027 (June 2027) changes rates or returns; a US or EU market needs sales-tax nexus or one-stop-shop logic (reconsider T4); the founders decide Owletly's own invoices may be issued by a different entity.

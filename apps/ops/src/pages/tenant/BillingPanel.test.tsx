@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createClient } from '@sola/sdk'
-import { SolaProvider } from '@sola/sdk/react'
-import type { ActionView, TenantBilling, TenantDetail } from '@sola/sdk/modules/ops'
-import { ToastProvider } from '@sola/ui'
+import { createClient } from '@owletly/sdk'
+import { OwletlyProvider } from '@owletly/sdk/react'
+import type { ActionView, TenantBilling, TenantDetail } from '@owletly/sdk/modules/ops'
+import { ToastProvider } from '@owletly/ui'
 import { BillingPanel } from './BillingPanel'
 
 const TID = '01a21b99-f650-7e9f-bb2e-963f84cd79f2'
@@ -34,7 +34,7 @@ const billing: TenantBilling = {
     plan: 'growth',
     status: 'suspended',
     rail: 'bkash',
-    collection: 'sola_managed',
+    collection: 'owletly_managed',
     currency: 'BDT',
     amount: { minor: 499000, currency: 'BDT' },
     interval: 'month',
@@ -90,7 +90,7 @@ function fakeApi() {
             version: 1,
             correlation_id: '',
             causation_id: '',
-            data: { invoice_id: INV, number: 'SOLA-BD-2026-000042', kind: 'renewal', plan: 'growth', rail: 'bkash', status: 'open', currency: 'BDT', amount_minor: 499000, period_start: '2026-11-20T18:00:00Z', period_end: '2026-12-20T18:00:00Z', due_at: '2026-11-20T18:00:00Z' },
+            data: { invoice_id: INV, number: 'OWL-BD-2026-000042', kind: 'renewal', plan: 'growth', rail: 'bkash', status: 'open', currency: 'BDT', amount_minor: 499000, period_start: '2026-11-20T18:00:00Z', period_end: '2026-12-20T18:00:00Z', due_at: '2026-11-20T18:00:00Z' },
             occurred_at: '2026-11-20T18:00:00Z',
             created_at: '2026-11-20T18:00:00Z',
             attempts: 0,
@@ -109,11 +109,11 @@ function renderPanel() {
   const api = fakeApi()
   render(
     <MemoryRouter>
-      <SolaProvider client={api.client}>
+      <OwletlyProvider client={api.client}>
         <ToastProvider>
           <BillingPanel t={tenant} />
         </ToastProvider>
-      </SolaProvider>
+      </OwletlyProvider>
     </MemoryRouter>,
   )
   return api
@@ -127,7 +127,7 @@ describe('<BillingPanel>', () => {
     expect(screen.getByText('patiHash · Owletly team')).toBeInTheDocument()
     // suspended subscriptions add nothing to MRR
     expect(screen.getByText('adds nothing to MRR')).toBeInTheDocument()
-    expect(await screen.findByText('SOLA-BD-2026-000042')).toBeInTheDocument()
+    expect(await screen.findByText('OWL-BD-2026-000042')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Lift billing suspension' })).toBeEnabled()
     // not a trial, not the Stripe rail
     expect(screen.queryByRole('button', { name: 'Extend trial' })).toBeNull()
@@ -137,7 +137,7 @@ describe('<BillingPanel>', () => {
   it('marks an invoice paid through the action runner, with typed confirmation and a reason', async () => {
     const user = userEvent.setup()
     const api = renderPanel()
-    const row = (await screen.findByText('SOLA-BD-2026-000042')).closest('tr')!
+    const row = (await screen.findByText('OWL-BD-2026-000042')).closest('tr')!
     await user.click(within(row).getByRole('button', { name: 'Mark paid' }))
     const dialog = await screen.findByRole('dialog')
     const confirm = within(dialog).getByRole('button', { name: 'Mark invoice paid' })
@@ -145,7 +145,7 @@ describe('<BillingPanel>', () => {
     await user.type(within(dialog).getByLabelText(/Payment reference/), 'TRX9K2M4QP')
     await user.type(within(dialog).getByLabelText(/^Reason/), 'Paid by bKash to the team account, checked in the portal')
     const typed = within(dialog).getAllByRole('textbox').at(-1)!
-    await user.type(typed, 'SOLA-BD-2026-000042')
+    await user.type(typed, 'OWL-BD-2026-000042')
     expect(confirm).toBeEnabled()
     await user.click(confirm)
     await waitFor(() => expect(api.calls.some((c) => c.method === 'POST')).toBe(true))

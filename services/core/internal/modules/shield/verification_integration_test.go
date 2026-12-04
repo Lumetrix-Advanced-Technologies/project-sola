@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/courier"
-	"github.com/patihash/sola/core/internal/modules/shield"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/modules/shield"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // TestVerificationFlows drives the §10 state machine end to end against the simulators:
@@ -74,7 +74,7 @@ func TestVerificationFlows(t *testing.T) {
 		t.Fatalf("confirmed: %+v / %s", v.Calls[0], v.Verification.State)
 	}
 	// a tampered webhook is rejected
-	rec = testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/telephony", "", jsonRaw(body), "X-Sola-Signature", "sha256=00")
+	rec = testkit.Do(t, h.env.Handler, "POST", "/hooks/shield/telephony", "", jsonRaw(body), "X-Owletly-Signature", "sha256=00")
 	if rec.Code != 401 {
 		t.Fatalf("unsigned telephony webhook accepted: %d", rec.Code)
 	}

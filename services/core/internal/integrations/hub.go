@@ -6,7 +6,7 @@
 //	sim, _ := courier.AsSimulator(p)                // tests: inspect the simulator
 //	pay, err := d.Integr.Payment(pack.DefaultCheckoutProvider(), creds) // kind payment (ADR-0021)
 //
-// Mode (SOLA_INTEGRATIONS_MODE):
+// Mode (OWLETLY_INTEGRATIONS_MODE):
 //   - "simulator" (default): every name resolves to that kind's simulator
 //     (one instance per kind+name, cached, so tests can inspect it). Live
 //     adapters are never constructed — no real call can happen.
@@ -17,7 +17,7 @@
 //
 // Payment simulators (kind payment, ADR-0021) additionally render their hosted page at
 // <PublicBaseURL>/pay/sim/<token> (the checkout app's TEST page) and deliver signed webhooks to
-// POST <SelfURL>/hooks/<owner>/simulator (sola-core itself), or to the deliverer set with SetPaymentDeliverer
+// POST <SelfURL>/hooks/<owner>/simulator (owletly-core itself), or to the deliverer set with SetPaymentDeliverer
 // (tests: in-process). Without either, deliveries are only recorded (payment.Simulator.Deliveries).
 //
 // Credentials are never logged; use ikit.Config.Masked for display.
@@ -37,16 +37,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ads"
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/integrations/channel"
-	"github.com/patihash/sola/core/internal/integrations/courier"
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/integrations/telephony"
-	"github.com/patihash/sola/core/internal/integrations/wallet"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/integrations/ads"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/integrations/channel"
+	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/integrations/telephony"
+	"github.com/patihash/owletly/core/internal/integrations/wallet"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
 )
 
 // Kinds.
@@ -69,9 +69,9 @@ type Options struct {
 	BrainURL      string // "" = local heuristics only
 	BrainTimeout  time.Duration
 	WebhookSecret string // signs simulator webhooks (dev); defaults to the link secret
-	// PublicBaseURL is SOLA_PUBLIC_BASE_URL: payment simulators' hosted TEST pages live under it.
+	// PublicBaseURL is OWLETLY_PUBLIC_BASE_URL: payment simulators' hosted TEST pages live under it.
 	PublicBaseURL string
-	// SelfURL is sola-core's own base URL (e.g. http://127.0.0.1:8080): payment simulators POST their signed
+	// SelfURL is owletly-core's own base URL (e.g. http://127.0.0.1:8080): payment simulators POST their signed
 	// webhooks to <SelfURL>/hooks/<owner>/simulator. "" = record only (unless SetPaymentDeliverer is used).
 	SelfURL string
 	Clock   clock.Clock
@@ -106,14 +106,14 @@ func NewHub(opts Options) *Hub {
 	return &Hub{opts: opts, brain: brain.New(opts.BrainURL, opts.BrainTimeout, opts.Log), sims: map[string]any{}}
 }
 
-// FromConfig builds a hub from sola-core configuration.
+// FromConfig builds a hub from owletly-core configuration.
 func FromConfig(cfg config.Config, clk clock.Clock, log *slog.Logger) *Hub {
 	return NewHub(Options{Mode: cfg.IntegrationsMode, BrainURL: cfg.BrainURL, WebhookSecret: cfg.LinkSecret,
 		PublicBaseURL: cfg.PublicBaseURL, SelfURL: SelfURL(cfg.HTTPAddr), Clock: clk, Log: log})
 }
 
-// SelfURL turns a listen address (SOLA_HTTP_ADDR: ":8080", "0.0.0.0:8080", "[::]:8080", "core:8080") into the
-// loopback base URL sola-core reaches itself on ("" when addr is empty or malformed).
+// SelfURL turns a listen address (OWLETLY_HTTP_ADDR: ":8080", "0.0.0.0:8080", "[::]:8080", "core:8080") into the
+// loopback base URL owletly-core reaches itself on ("" when addr is empty or malformed).
 func SelfURL(addr string) string {
 	host, port, err := net.SplitHostPort(strings.TrimSpace(addr))
 	if err != nil || port == "" {
@@ -295,7 +295,7 @@ func httpDeliverer(client *http.Client, base string) payment.Deliverer {
 	}
 }
 
-// Brain returns the sola-brain client (HTTP with local heuristic fallback).
+// Brain returns the owletly-brain client (HTTP with local heuristic fallback).
 func (h *Hub) Brain() brain.Client { return h.brain }
 
 // SetBrain replaces the brain client (tests).

@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 func build(t *testing.T, name string, creds map[string]string) Provider {
@@ -145,7 +145,7 @@ func TestNagadAdapter(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"status":"Success","callBackUrl":"https://sandbox.mynagad.com/check-out/MTEyMDE0MDYxMjQ"}`))
 		case r.URL.Path == "/api/dfs/verify/payment/MTEyMDE0MDYxMjQ":
-			_, _ = w.Write([]byte(`{"merchantId":"683002007104225","orderId":"SOLA1","paymentRefId":"MTEyMDE0MDYxMjQ","amount":"120","clientMobileNo":"017****0003","issuerPaymentRefNo":"000NGD1","status":"Success","statusCode":"000"}`))
+			_, _ = w.Write([]byte(`{"merchantId":"683002007104225","orderId":"OWLETLY1","paymentRefId":"MTEyMDE0MDYxMjQ","amount":"120","clientMobileNo":"017****0003","issuerPaymentRefNo":"000NGD1","status":"Success","statusCode":"000"}`))
 		default:
 			w.WriteHeader(404)
 		}
@@ -170,7 +170,7 @@ func TestNagadAdapter(t *testing.T) {
 	if _, err := p.Refund(ctx, RefundRequest{PaymentID: pay.ID, AmountMinor: 100}); !apperr.HasCode(err, "refund_unsupported") {
 		t.Fatalf("refund: %v", err)
 	}
-	ev, err := p.ParseWebhook([]byte("merchant=683002007104225&order_id=SOLA1&payment_ref_id=MTEyMDE0MDYxMjQ&status=Success"), nil)
+	ev, err := p.ParseWebhook([]byte("merchant=683002007104225&order_id=OWLETLY1&payment_ref_id=MTEyMDE0MDYxMjQ&status=Success"), nil)
 	if err != nil || ev.PaymentID != "MTEyMDE0MDYxMjQ" || ev.Status != StatusCompleted {
 		t.Fatalf("webhook %+v %v", ev, err)
 	}

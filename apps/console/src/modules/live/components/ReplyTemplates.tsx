@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { Info } from 'lucide-react'
-import { Card, CardBody, CardHeader, TabList, Tabs, formatMoney, toBengaliDigits } from '@sola/ui'
-import type { LiveFeatured } from '@sola/sdk/modules/live'
+import { Card, CardBody, CardHeader, TabList, Tabs, formatMoney, toBengaliDigits } from '@owletly/ui'
+import type { LiveFeatured } from '@owletly/sdk/modules/live'
 
 /**
  * The module's default reply wording (services/core/internal/modules/live/settings.go, settingsDefaults).
- * sola-core has no tenant endpoint to read or change the live settings (only owletly ops can), so the console shows
+ * owletly-core has no tenant endpoint to read or change the live settings (only owletly ops can), so the console shows
  * the defaults as a reference and says so. Workspaces with custom wording see their own text in Messenger.
  */
 const DEFAULT_TEMPLATES: Array<{ kind: string; label: string; when: string; bn: string; en: string }> = [

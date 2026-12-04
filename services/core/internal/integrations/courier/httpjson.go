@@ -14,13 +14,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // HookTokenHeader carries a webhook token that a provider puts in the callback URL query
 // (?token=...); shield's hook handler copies it here so adapters can verify it.
-const HookTokenHeader = "X-Sola-Hook-Token"
+const HookTokenHeader = "X-Owletly-Hook-Token"
 
 // call performs a JSON request. 5xx / transport errors are ikit.ErrUnavailable (retryable);
 // 4xx are returned as apperr with the provider message (never the credentials).

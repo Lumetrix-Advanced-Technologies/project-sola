@@ -1,4 +1,4 @@
--- sola stock: catalog, pricing, double-entry inventory, reservations, purchasing.
+-- owletly stock: catalog, pricing, double-entry inventory, reservations, purchasing.
 -- Owned by the stock team. Forward-only (0001_schema.sql created the schema).
 --
 -- Conventions (kb/architecture/data-model.md §3):

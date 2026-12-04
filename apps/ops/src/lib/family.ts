@@ -1,4 +1,4 @@
-import { MODULE_PRODUCT, PRODUCTS, isFamilyProduct, type ProductInfo } from '@sola/ui'
+import { MODULE_PRODUCT, PRODUCTS, isFamilyProduct, type ProductInfo } from '@owletly/ui'
 
 /**
  * The owletly family as ops groups modules (D-662): the parent first (identity, payments, billing and ops itself),

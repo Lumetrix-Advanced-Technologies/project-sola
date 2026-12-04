@@ -1,4 +1,4 @@
-import type { Invoice, InvoiceLine, InvoiceTax } from '@sola/sdk/modules/billing'
+import type { Invoice, InvoiceLine, InvoiceTax } from '@owletly/sdk/modules/billing'
 
 /**
  * Tax on owletly's own invoices (billing 0.2, country-locked to the issuing entity): patiHash issues Bangladeshi VAT

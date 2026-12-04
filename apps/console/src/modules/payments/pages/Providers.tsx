@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Banknote, Info } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaMutation } from '@sola/sdk/react'
-import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@sola/sdk/modules/payments'
-import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, useToast } from '@sola/ui'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
+import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, useToast } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { BkashCard, NagadCard, StripeCard, stripeStatusLine } from '../components/ProviderCards'
 import { SSLCommerzCard } from '../components/SSLCommerzCard'
@@ -101,14 +101,14 @@ function useStripeReturn() {
   const handled = useRef(false)
   // the refresh_url means the onboarding link expired: offer a fresh one (read once on arrival)
   const [expired] = useState(() => marker === 'refresh')
-  const status = useSolaMutation((c) => payments.stripeStatus(c), {
+  const status = useOwletlyMutation((c) => payments.stripeStatus(c), {
     onSuccess: (acc) => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
       toast({ tone: acc.charges_enabled ? 'ok' : 'info', title: 'Back from Stripe', description: stripeStatusLine(acc) })
     },
     onError: (e) => toast({ tone: 'down', title: 'Could not check your Stripe account', description: problemMessage(e) }),
   })
-  const connect = useSolaMutation((c) => payments.connectStripe(c), {
+  const connect = useOwletlyMutation((c) => payments.connectStripe(c), {
     onSuccess: (r) => window.location.assign(r.onboarding_url),
     onError: (e) => toast({ tone: 'down', title: 'Could not open Stripe', description: problemMessage(e) }),
   })
@@ -143,7 +143,7 @@ function CheckoutSettings({ settings, canManage, businessName }: { settings: Pay
   const descError = descriptor.length > 22 ? 'At most 22 characters.' : descriptor && !/[A-Za-z]/.test(descriptor) ? 'Include at least one letter.' : undefined
   const dirty = descriptor !== settings.statement_descriptor || ttl !== String(settings.attempt_ttl_minutes)
 
-  const save = useSolaMutation((c, p: PaymentSettingsPatch) => payments.updateSettings(c, p), {
+  const save = useOwletlyMutation((c, p: PaymentSettingsPatch) => payments.updateSettings(c, p), {
     onSuccess: (next) => {
       qc.setQueryData(paymentsKeys.settings(), next)
       setDescriptor(next.statement_descriptor)

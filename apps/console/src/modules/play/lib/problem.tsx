@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { CircleX, RotateCw, WifiOff } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { Button, cn } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { Button, cn } from '@owletly/ui'
 
 /** Plain sentences for the play problem codes (kb/architecture/modules/play.md §5). */
 const PLAY_PROBLEM: Record<string, string> = {

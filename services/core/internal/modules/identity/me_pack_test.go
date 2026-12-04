@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/modules/identity"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/modules/identity"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // GET /v1/identity/me carries the workspace's country pack so the console shows the right payment screens

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { TaxRegime, TaxRegimeRate } from '@sola/sdk/modules/books'
+import type { TaxRegime, TaxRegimeRate } from '@owletly/sdk/modules/books'
 import { addableRates, codeState, codesOf, rateLabel, regimeTitle, registrationLabel, registrationOptions, returnLabel, returnLabelTitle, taxNameFor } from './tax'
 
 const rate = (code: string, scope: 'sales' | 'purchase', rate_bps: number): TaxRegimeRate => ({

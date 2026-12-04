@@ -1,12 +1,12 @@
-// Package db wraps a pgxpool with Sola's tenant-isolation rules (contract §5).
+// Package db wraps a pgxpool with Owletly's tenant-isolation rules (contract §5).
 //
 // # Why SET ROLE
 //
-// The docker "sola" user is a SUPERUSER, and superusers always bypass
+// The docker "owletly" user is a SUPERUSER, and superusers always bypass
 // row-level security (even FORCE ROW LEVEL SECURITY). The migration runner
-// therefore connects as the owner and creates a NOLOGIN role "sola_app"
+// therefore connects as the owner and creates a NOLOGIN role "owletly_app"
 // (NOSUPERUSER NOBYPASSRLS). Every runtime connection opened by Open runs
-// `SET ROLE sola_app` in AfterConnect, so RLS policies really apply.
+// `SET ROLE owletly_app` in AfterConnect, so RLS policies really apply.
 //
 // # How modules touch data
 //
@@ -31,7 +31,7 @@ import (
 )
 
 // AppRole is the runtime role (RLS-enforced) every pool connection assumes.
-const AppRole = "sola_app"
+const AppRole = "owletly_app"
 
 // DB is the runtime database handle.
 type DB struct {
@@ -55,7 +55,7 @@ type Options struct {
 	Log     *slog.Logger
 }
 
-// Open connects a runtime pool whose connections run `SET ROLE sola_app`.
+// Open connects a runtime pool whose connections run `SET ROLE owletly_app`.
 func Open(ctx context.Context, url string, opts Options) (*DB, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -76,7 +76,7 @@ func Open(ctx context.Context, url string, opts Options) (*DB, error) {
 	}
 	app := opts.AppName
 	if app == "" {
-		app = "sola-core"
+		app = "owletly-core"
 	}
 	cfg.ConnConfig.RuntimeParams["application_name"] = app
 	cfg.ConnConfig.RuntimeParams["timezone"] = "UTC"

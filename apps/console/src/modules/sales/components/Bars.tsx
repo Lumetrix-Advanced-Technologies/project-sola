@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 
 export interface BarRow {
   key: string

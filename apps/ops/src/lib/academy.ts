@@ -1,5 +1,5 @@
-import type { AcademyCourse, AcademyLesson, AcademyLessonInput, AcademyQuizQuestion, Difficulty, EduProduct } from '@sola/sdk/modules/edu'
-import type { BrandProductId } from '@sola/ui'
+import type { AcademyCourse, AcademyLesson, AcademyLessonInput, AcademyQuizQuestion, Difficulty, EduProduct } from '@owletly/sdk/modules/edu'
+import type { BrandProductId } from '@owletly/ui'
 
 /**
  * owlEDU authoring helpers (pure): labels, the client-side mirror of the server's validation

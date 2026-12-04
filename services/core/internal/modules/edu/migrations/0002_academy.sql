@@ -3,13 +3,13 @@
 --
 -- Access pattern of the global content tables (documented in kb/architecture/modules/edu.md §4):
 --   * no tenant_id: one academy for every workspace;
---   * RLS ENABLED and FORCED, so the runtime role sola_app is always subject to the policies below;
+--   * RLS ENABLED and FORCED, so the runtime role owletly_app is always subject to the policies below;
 --   * read_published: any transaction may SELECT published rows (a lesson only while its course is published);
 --     workspace requests run in InTenantTx and therefore never see drafts;
 --   * platform_all: every command (SELECT drafts, INSERT, UPDATE, DELETE) only with app.bypass_rls = 'on', i.e.
 --     inside db.InPlatformTx, which edu uses only behind the ops control plane (platform administrators, the
 --     contracts.Academy port) and in the starter installer. A workspace transaction cannot write content even
---     though the migration runner grants sola_app DML on the schema.
+--     though the migration runner grants owletly_app DML on the schema.
 
 CREATE TABLE edu.courses (
   id           uuid PRIMARY KEY,

@@ -3,7 +3,7 @@
 // Owned by module shield. Consumers must not edit; request changes from the owner.
 // Live adapters (steadfast, pathao, redx) live in this package as one file per
 // provider and call Register in init(). The simulator is the default in
-// dev/test (SOLA_INTEGRATIONS_MODE=simulator) and is deterministic.
+// dev/test (OWLETLY_INTEGRATIONS_MODE=simulator) and is deterministic.
 package courier
 
 import (
@@ -12,7 +12,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
 )
 
 // Parcel statuses (normalised across couriers).

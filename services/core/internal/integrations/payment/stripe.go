@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Stripe, called over raw HTTPS (no SDK; ADR-0021 and the contract's dependency rule): form-encoded bodies,
@@ -461,7 +461,7 @@ func (s *stripeProvider) account() string { return s.creds.AccountID }
 
 // CreatePayment implements Provider: a Stripe Checkout Session in payment mode. With a connected account it is a
 // DIRECT charge on the merchant's own Stripe account (Stripe-Account header) and never carries an application fee
-// (D-587: Sola takes no cut of buyer payments; payment_intent_data[application_fee_amount] is never sent).
+// (D-587: Owletly takes no cut of buyer payments; payment_intent_data[application_fee_amount] is never sent).
 func (s *stripeProvider) CreatePayment(ctx context.Context, req PaymentRequest) (Attempt, error) {
 	if err := validatePayment(req, stripeCapabilities()); err != nil {
 		return Attempt{}, err
@@ -671,7 +671,7 @@ func (s *stripeProvider) Refund(ctx context.Context, req RefundRequest) (Refund,
 		if meta == nil {
 			meta = map[string]string{}
 		}
-		meta["sola_reason"] = truncate(req.Reason, 500)
+		meta["owletly_reason"] = truncate(req.Reason, 500)
 	}
 	setMeta(f, "metadata", meta)
 	var r stRefund

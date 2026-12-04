@@ -1,7 +1,7 @@
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { useSolaQuery } from '@sola/sdk/react'
-import { payments, paymentsKeys, type DisputeStatus, type PaymentDispute } from '@sola/sdk/modules/payments'
-import { DataTable, EmptyState, Money, TabList, Tabs, type Column } from '@sola/ui'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type DisputeStatus, type PaymentDispute } from '@owletly/sdk/modules/payments'
+import { DataTable, EmptyState, Money, TabList, Tabs, type Column } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { DisputeStatusPill } from '../components/bits'
 import { useWorkspace } from '../lib/access'
@@ -28,7 +28,7 @@ export function Component() {
   const providers = useProviders()
   const cardRail = availableProviders(providers.data?.data).some((p) => p.methods.includes('card'))
 
-  const q = useSolaQuery(paymentsKeys.disputes(status || undefined), (c, { signal }) =>
+  const q = useOwletlyQuery(paymentsKeys.disputes(status || undefined), (c, { signal }) =>
     payments.listDisputes(c, { limit: 100, ...(status ? { status } : {}) }, { signal }),
   )
 

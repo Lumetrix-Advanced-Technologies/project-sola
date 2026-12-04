@@ -1,9 +1,9 @@
 import { Link } from 'react-router'
 import { useQueries } from '@tanstack/react-query'
 import { OctagonX } from 'lucide-react'
-import { ops, type TenantModule, type TenantRow } from '@sola/sdk/modules/ops'
-import { useSolaClient } from '@sola/sdk/react'
-import { Badge, DataTable, Tooltip, type Column } from '@sola/ui'
+import { ops, type TenantModule, type TenantRow } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { Badge, DataTable, Tooltip, type Column } from '@owletly/ui'
 import { EnablementSwitch } from '../../components/EnablementSwitch'
 import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
@@ -20,7 +20,7 @@ interface Row extends TenantRow {
 /** This module for every tenant: on or off, killed or not, with the switch to change it. */
 export function TenantsTab({ module: m }: ModuleTabProps) {
   const id = m.manifest.id
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const can = useCan()
   const manage = can('ops.tenant.manage')
   const { tenants, isPending, isError, error, refetch, truncated } = useTenantLookup()

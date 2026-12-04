@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Off-season behaviours (PRD seasonal catalog).
@@ -60,7 +60,7 @@ type Product struct {
 	// SeasonMonths are the active months (1–12); empty = all year.
 	SeasonMonths      []int  `json:"season_months,omitempty"`
 	OffSeasonBehavior string `json:"off_season_behavior,omitempty"`
-	TryOnURL          string `json:"try_on_url,omitempty"` // sola try asset, if any
+	TryOnURL          string `json:"try_on_url,omitempty"` // owletly try asset, if any
 
 	// Added by stock (additive; zero values are safe for older consumers).
 	NameBN         string        `json:"name_bn,omitempty"`     // Bangla display name

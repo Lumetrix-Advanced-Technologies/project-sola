@@ -3,9 +3,9 @@ package shield_test
 import (
 	"testing"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/modules/shield"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/modules/shield"
 )
 
 // Adversarial review 2026-12-02 (refund on cancel under a webhook race). The shopper is on the Nagad page when the
@@ -13,7 +13,7 @@ import (
 // to refund), then the capture lands (Nagad captures on its own page: payments records a late capture). The money
 // is held for a cancelled order: with advance_refund_on_cancel (default on) its refund must start automatically,
 // exactly like an advance paid a moment before the cancellation (TestAdvanceRefundsOnCancellation). It used to stay
-// unallocated with only the overdue alert at the deadline. (bKash cannot capture late: Sola executes its payments.)
+// unallocated with only the overdue alert at the deadline. (bKash cannot capture late: Owletly executes its payments.)
 func TestReviewCaptureAfterCancellationIsRefundedAutomatically(t *testing.T) {
 	h := newPayHarness(t)
 	o, token := h.advanceOrder(t, "+8801711000953", 150000, 12000)

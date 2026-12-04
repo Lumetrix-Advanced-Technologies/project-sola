@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { Pencil, Plus } from 'lucide-react'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { crm, crmKeys, type Activity, type ActivityListParams, type ActivityType, type MyTasksParams, type TaskScope } from '@sola/sdk/modules/crm'
-import type { Page } from '@sola/sdk'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Card, Checkbox, DateTime, EmptyState, IconButton, PageContainer, PageHeader, Select, Skeleton, TabList, Tabs, cn, useToast } from '@sola/ui'
+import { crm, crmKeys, type Activity, type ActivityListParams, type ActivityType, type MyTasksParams, type TaskScope } from '@owletly/sdk/modules/crm'
+import type { Page } from '@owletly/sdk'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Card, Checkbox, DateTime, EmptyState, IconButton, PageContainer, PageHeader, Select, Skeleton, TabList, Tabs, cn, useToast } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { ACTIVITY_TYPE, ActivityDialog } from '../components/ActivityDialog'
 import { CrmNav } from '../components/CrmNav'
@@ -43,7 +43,7 @@ const BUCKET_ORDER = ['Overdue', 'Today', 'Tomorrow', 'This week', 'Later', 'No 
 
 /** A contact's name for a row (cached per contact; activities carry only the id). */
 function ContactRef({ id }: { id: string }) {
-  const q = useSolaQuery(crmKeys.contact(id), (c, { signal }) => crm.getContact(c, id, { signal }), { staleTime: 5 * 60_000, retry: false })
+  const q = useOwletlyQuery(crmKeys.contact(id), (c, { signal }) => crm.getContact(c, id, { signal }), { staleTime: 5 * 60_000, retry: false })
   return (
     <Link to={`/crm/contacts/${id}`} className="truncate text-fg-muted underline-offset-4 hover:text-fg hover:underline">
       {q.data ? <Bn>{q.data.name || formatPhone(q.data.phone) || 'Contact'}</Bn> : q.isError ? 'Contact' : <Skeleton className="inline-block h-3 w-20 align-middle" />}
@@ -162,7 +162,7 @@ function TaskRow({ a, canAct, onEdit, listKey }: { a: Activity; canAct: boolean;
   const userName = useUserName()
   const Icon = ACTIVITY_TYPE[a.type]?.icon
   const isTask = a.type === 'task' || a.type === 'meeting'
-  const toggle = useSolaMutation((c, done: boolean) => crm.completeTask(c, a.id, done), {
+  const toggle = useOwletlyMutation((c, done: boolean) => crm.completeTask(c, a.id, done), {
     onMutate: (done) => {
       // Tick at once; the list refetches after the server answers.
       qc.setQueryData<InfiniteData<Page<Activity>>>([...listKey, 'pages'], (d) =>

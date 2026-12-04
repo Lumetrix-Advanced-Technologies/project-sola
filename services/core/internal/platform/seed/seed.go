@@ -1,4 +1,4 @@
-// Package seed loads idempotent demo data (`sola seed`): it ensures the demo
+// Package seed loads idempotent demo data (`owletly seed`): it ensures the demo
 // tenant "dhaka-threads" exists (all modules enabled) and runs every module
 // implementing module.Seeder for it in topological order — identity first
 // (platform admin ops@owletly.local, company, demo users), then each business
@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // Demo tenant.

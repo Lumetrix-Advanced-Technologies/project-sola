@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react'
 import { CircleCheck, CircleX, Hand, MessageSquareReply } from 'lucide-react'
-import type { LiveComment } from '@sola/sdk/modules/live'
-import { Button, EmptyState, OwlLoader, cn } from '@sola/ui'
+import type { LiveComment } from '@owletly/sdk/modules/live'
+import { Button, EmptyState, OwlLoader, cn } from '@owletly/ui'
 import { COMMENT_ACTION, REPLY_STATUS, reasonLabel } from '../lib/labels'
 import { dhakaTime } from '../lib/format'
 import { CommentText, ParsedChips } from './CommentText'
@@ -155,7 +155,7 @@ export function FeedList({
           </button>
         ))}
       </div>
-      <div className="sola-scroll min-h-0 flex-1 overflow-y-auto" aria-live="polite" aria-relevant="additions" aria-busy={loading || undefined}>
+      <div className="owletly-scroll min-h-0 flex-1 overflow-y-auto" aria-live="polite" aria-relevant="additions" aria-busy={loading || undefined}>
         {loading && comments.length === 0 ? (
           <OwlLoader product="live" label="Connecting to the live feed…" />
         ) : shown.length === 0 ? (

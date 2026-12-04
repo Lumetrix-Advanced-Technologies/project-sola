@@ -14,17 +14,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/auth"
-	"github.com/patihash/sola/core/internal/platform/cache"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/rbac"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // service implements identity's use-cases.
@@ -373,7 +373,7 @@ type TenantInfo struct {
 	Timezone string    `json:"timezone"`
 	Locale   string    `json:"locale"`
 	// Pack is the workspace's country pack (ADR-0019) as the console needs it to show the right payment screens
-	// (ADR-0021): what checkout offers and how Sola bills the workspace. Added 2026-12-01.
+	// (ADR-0021): what checkout offers and how Owletly bills the workspace. Added 2026-12-01.
 	Pack PackSummary `json:"pack"`
 }
 
@@ -389,7 +389,7 @@ type PackSummary struct {
 	DefaultCheckoutProvider  string   `json:"default_checkout_provider"`
 	CashOnDelivery           bool     `json:"cash_on_delivery"`  // checkout offers cash on delivery
 	CardsAtCheckout          bool     `json:"cards_at_checkout"` // shoppers can pay by card (never in Bangladesh at launch)
-	BillingRail              string   `json:"billing_rail"`      // bkash | stripe: how the workspace pays Sola (Flow A)
+	BillingRail              string   `json:"billing_rail"`      // bkash | stripe: how the workspace pays Owletly (Flow A)
 	BillingCurrency          string   `json:"billing_currency"`
 }
 

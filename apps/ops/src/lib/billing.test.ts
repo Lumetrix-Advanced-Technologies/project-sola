@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { EventRecord, IntegrationsView } from '@sola/sdk/modules/ops'
+import type { EventRecord, IntegrationsView } from '@owletly/sdk/modules/ops'
 import { billingTiles, catalogPlans, foldInvoiceEvents, merchantCredentials, monthlyRevenueMinor, paymentCell, providerState, railLabel, subscriptionStatus } from './billing'
 
 const ev = (type: string, at: string, data: Record<string, unknown>): EventRecord => ({
@@ -59,16 +59,16 @@ describe('overview tiles', () => {
 
 describe('invoices folded from billing events', () => {
   it('keeps one row per invoice with the latest state, whatever order events arrive in', () => {
-    const issued = { invoice_id: 'i1', number: 'SOLA-BD-2026-000007', kind: 'renewal', plan: 'growth', rail: 'bkash', status: 'open', currency: 'BDT', amount_minor: 499000, period_start: '2026-11-20T18:00:00Z', period_end: '2026-12-20T18:00:00Z', due_at: '2026-11-20T18:00:00Z' }
+    const issued = { invoice_id: 'i1', number: 'OWL-BD-2026-000007', kind: 'renewal', plan: 'growth', rail: 'bkash', status: 'open', currency: 'BDT', amount_minor: 499000, period_start: '2026-11-20T18:00:00Z', period_end: '2026-12-20T18:00:00Z', due_at: '2026-11-20T18:00:00Z' }
     const rows = foldInvoiceEvents([
       ev('billing.invoice.paid', '2026-11-25T10:00:00Z', { ...issued, status: 'paid', paid_at: '2026-11-25T10:00:00Z' }),
       ev('billing.invoice.issued', '2026-11-20T18:00:00Z', issued),
-      ev('billing.invoice.issued', '2026-12-01T09:00:00Z', { ...issued, invoice_id: 'i2', number: 'SOLA-BD-2026-000009', kind: 'subscribe', period_start: '2026-12-01T09:00:00Z' }),
+      ev('billing.invoice.issued', '2026-12-01T09:00:00Z', { ...issued, invoice_id: 'i2', number: 'OWL-BD-2026-000009', kind: 'subscribe', period_start: '2026-12-01T09:00:00Z' }),
       ev('billing.subscription.updated', '2026-12-01T09:00:00Z', { plan: 'scale' }),
     ])
     expect(rows.map((r) => [r.number, r.status])).toEqual([
-      ['SOLA-BD-2026-000009', 'open'],
-      ['SOLA-BD-2026-000007', 'paid'],
+      ['OWL-BD-2026-000009', 'open'],
+      ['OWL-BD-2026-000007', 'paid'],
     ])
     expect(rows[1]?.paid_at).toBe('2026-11-25T10:00:00Z')
   })

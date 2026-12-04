@@ -1,6 +1,6 @@
-// Package events implements Sola's domain events (contract §6): the Event
+// Package events implements Owletly's domain events (contract §6): the Event
 // envelope, the transactional outbox Bus, and the Relay that ships outbox
-// rows to NATS JetStream (or dispatches in-process when SOLA_NATS_URL is
+// rows to NATS JetStream (or dispatches in-process when OWLETLY_NATS_URL is
 // empty) and runs subscriptions with inbox idempotency, retries and
 // dead-lettering.
 //
@@ -31,8 +31,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // Event is the envelope for every domain event.
@@ -57,11 +57,11 @@ func (e Event) Decode(dst any) error {
 	return json.Unmarshal(e.Data, dst)
 }
 
-// Subject returns the NATS subject for the event: "sola.<type>".
+// Subject returns the NATS subject for the event: "owletly.<type>".
 func (e Event) NATSSubject() string { return SubjectPrefix + e.Type }
 
 // SubjectPrefix prefixes every NATS subject.
-const SubjectPrefix = "sola."
+const SubjectPrefix = "owletly."
 
 var typeRe = regexp.MustCompile(`^[a-z][a-z0-9]*(\.[a-z][a-z0-9_]*){2,}$`)
 
@@ -214,6 +214,6 @@ func (b *OutboxBus) PublishTx(ctx context.Context, tx pgx.Tx, e Event) error {
 		return fmt.Errorf("events: outbox insert: %w", err)
 	}
 	// Wake the relay at commit (best effort; it also polls).
-	_, _ = tx.Exec(ctx, `SELECT pg_notify('sola_outbox', '')`)
+	_, _ = tx.Exec(ctx, `SELECT pg_notify('owletly_outbox', '')`)
 	return nil
 }

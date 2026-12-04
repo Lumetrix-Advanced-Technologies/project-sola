@@ -14,7 +14,7 @@ func (f fake) Migrations() fs.FS                 { return nil }
 func (f fake) Init(context.Context, *Deps) error { return nil }
 
 func mod(id string, deps ...string) Module {
-	return fake{Manifest{ID: id, Product: id, Name: "sola " + id, Version: "0.1.0", Tier: TierCore, DependsOn: deps}}
+	return fake{Manifest{ID: id, Product: id, Name: "owletly " + id, Version: "0.1.0", Tier: TierCore, DependsOn: deps}}
 }
 
 func TestRegistryTopologicalOrder(t *testing.T) {

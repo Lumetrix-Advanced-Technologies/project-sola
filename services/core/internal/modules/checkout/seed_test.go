@@ -10,12 +10,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/modules/checkout"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/qty"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // crmDemoPhone re-derives crm's demo phones (kb/architecture/modules/crm.md): +880 + operator cycling
@@ -168,7 +168,7 @@ func TestSeedIsIdempotentAndSurvivesUse(t *testing.T) {
 		t.Errorf("re-seeding re-announced links: %d -> %d", issued, n)
 	}
 
-	// somebody orders through a demo link: the next `sola seed` must not fail, and a fresh demo link takes its place
+	// somebody orders through a demo link: the next `owletly seed` must not fail, and a fresh demo link takes its place
 	id := checkout.SeedLinkID(h.tenant, "cart-instagram-new")
 	d := h.detail(t, id)
 	token := d.URL[strings.LastIndex(d.URL, "/")+1:]

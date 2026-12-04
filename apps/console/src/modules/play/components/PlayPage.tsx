@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Dices, Gift, Ticket, type LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 
 /**

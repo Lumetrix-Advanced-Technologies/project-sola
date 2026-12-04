@@ -1,6 +1,6 @@
 // Package payments is Flow B of ADR-0021: a shopper pays the MERCHANT at checkout (prepaid orders, advance
 // fees). The merchant is the merchant of record and the money goes straight to the merchant's own account (its
-// bKash merchant account in Bangladesh, its Stripe Connect connected account elsewhere); Sola never holds it.
+// bKash merchant account in Bangladesh, its Stripe Connect connected account elsewhere); Owletly never holds it.
 // Rails follow the tenant's country pack (internal/platform/countrypack via contracts.Workspace).
 //
 // payments owns:
@@ -23,12 +23,12 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 //go:embed migrations/*.sql
@@ -62,7 +62,7 @@ func publishedEvents() []string {
 		contracts.EventProviderConnected, contracts.EventProviderDisconnect}
 }
 
-// Manifest implements module.Module. Product "platform": payments belongs to the parent sola family (ink word,
+// Manifest implements module.Module. Product "platform": payments belongs to the parent owletly family (ink word,
 // orange dot); the display name is functional, never a payments-led brand (kb/brand §2.4, §3.2).
 func (m *Module) Manifest() module.Manifest {
 	flags := []module.FlagSpec{

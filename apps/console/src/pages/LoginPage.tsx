@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { Eye, EyeOff, TriangleAlert } from 'lucide-react'
-import { ProblemError, describeError, identity } from '@sola/sdk'
-import { useAuthStore, useSession, useSolaMutation } from '@sola/sdk/react'
-import { AuthLayout, Button, Field, IconButton, Input } from '@sola/ui'
+import { ProblemError, describeError, identity } from '@owletly/sdk'
+import { useAuthStore, useSession, useOwletlyMutation } from '@owletly/sdk/react'
+import { AuthLayout, Button, Field, IconButton, Input } from '@owletly/ui'
 
 /**
- * Seeded dev account (services/core seed; the password is SOLA_SEED_PASSWORD in .env.example). Rendered only in
+ * Seeded dev account (services/core seed; the password is OWLETLY_SEED_PASSWORD in .env.example). Rendered only in
  * `vite dev`, never in a build.
  */
-const DEMO = { email: 'owner@dhakathreads.test', password: 'sola-dev-password' }
+const DEMO = { email: 'owner@dhakathreads.test', password: 'owletly-dev-password' }
 
 function safeFrom(state: unknown): string {
   const from = (state as { from?: unknown } | null)?.from
@@ -27,7 +27,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [reveal, setReveal] = useState(false)
 
-  const login = useSolaMutation((c, input: { email: string; password: string }) => identity.login(c, input), {
+  const login = useOwletlyMutation((c, input: { email: string; password: string }) => identity.login(c, input), {
     onSuccess: (res) => {
       auth.setToken(res.token)
       navigate(from, { replace: true })

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { CheckoutStats, FunnelRow } from '@sola/sdk/modules/checkout'
-import { cn } from '@sola/ui'
+import type { CheckoutStats, FunnelRow } from '@owletly/sdk/modules/checkout'
+import { cn } from '@owletly/ui'
 import { pct } from '../lib/labels'
 
 /** "2026-11-27" (a Dhaka date) → "27 Nov". */
@@ -104,7 +104,7 @@ export function DailyChart({ rows }: { rows: FunnelRow[] }) {
         </button>
       </div>
       {table ? (
-        <div className="sola-scroll max-h-72 overflow-auto rounded-md border border-line">
+        <div className="owletly-scroll max-h-72 overflow-auto rounded-md border border-line">
           <table className="w-full text-sm">
             <caption className="sr-only">Checkout links per day</caption>
             <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">

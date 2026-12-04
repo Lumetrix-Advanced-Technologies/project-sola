@@ -14,8 +14,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Hybrid search (kb/architecture/modules/stock.md §5):
@@ -25,7 +25,7 @@ import (
 //	      | hybrid                       → (1 − w)·trgm + w·max(cosine, 0),  w = search_vector_weight
 //
 // trgm = greatest(similarity / word_similarity over name, name_bn, sku; 0.6 for a substring hit; 0.7 for a SKU
-// prefix). The query vector comes from sola-brain /v1/embed (offline fallback: the core hashed embedder) and is
+// prefix). The query vector comes from owletly-brain /v1/embed (offline fallback: the core hashed embedder) and is
 // compared only with embeddings of the same model (D-038). Vector search is skipped when the flag
 // stock.vector_search is off or embedding the query fails — search never fails because the AI service is down.
 

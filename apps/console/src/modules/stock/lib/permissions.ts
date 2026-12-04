@@ -1,5 +1,5 @@
-import { identity, identityKeys } from '@sola/sdk'
-import { useSession, useSolaQuery } from '@sola/sdk/react'
+import { identity, identityKeys } from '@owletly/sdk'
+import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 
 /**
  * Permission check against the effective list from /v1/identity/me. Owners carry `*`; the warehouse role holds
@@ -35,7 +35,7 @@ export interface Permissions {
 /** The signed-in user's permissions (the console shell already fetches /me, so this is a cache hit). */
 export function usePermissions(): Permissions {
   const session = useSession()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
+  const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), {
     enabled: Boolean(session),
     staleTime: 5 * 60_000,
   })

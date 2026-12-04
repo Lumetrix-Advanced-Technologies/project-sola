@@ -13,15 +13,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/db"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/qty"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
 )
 
 // Sample districts used to price the two delivery zones for the page (sales decides the real zone at
@@ -141,7 +141,7 @@ type PublicDelivery struct {
 // PaymentOption is one choice in the payment picker.
 type PaymentOption struct {
 	Method  string `json:"method"` // what the submit body sends: cod | online:<provider> | bkash | nagad (legacy)
-	Kind    string `json:"kind"`   // cod | online (pay now through sola payments) | advance (legacy shield advance flow)
+	Kind    string `json:"kind"`   // cod | online (pay now through owletly payments) | advance (legacy shield advance flow)
 	Label   string `json:"label"`
 	LabelBN string `json:"label_bn"`
 	// Online choices only.

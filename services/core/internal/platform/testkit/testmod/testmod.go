@@ -19,15 +19,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Keys.
@@ -83,7 +83,7 @@ func New() *Module { return &Module{} }
 // Manifest implements module.Module.
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
-		ID: ID, Product: ID, Name: "sola testmod", Tagline: "reference module", Color: "#123456",
+		ID: ID, Product: ID, Name: "owletly testmod", Tagline: "reference module", Color: "#123456",
 		Version: "0.1.0", Tier: module.TierCore,
 		Permissions: []module.Permission{
 			{Key: PermRead, Description: "List items"},

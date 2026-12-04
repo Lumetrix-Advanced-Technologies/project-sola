@@ -1,5 +1,5 @@
 /**
- * live — Facebook / Instagram live selling (/v1/live/…, sola live).
+ * live — Facebook / Instagram live selling (/v1/live/…, owletly live).
  * Server: services/core/internal/modules/live; docs: kb/architecture/modules/live.md.
  *
  * Permissions: reads need `live.read` (every role incl. viewer); creating/starting/ending sessions, featuring
@@ -10,7 +10,7 @@
  * The live console follows a session with `live.stream(...)` (Server-Sent Events over fetch, so the bearer
  * token is sent as a header; EventSource cannot) or polls `live.feed(...)` with the returned cursor.
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, List, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -412,7 +412,7 @@ export function parseSseFrame(frame: string): { id?: string; event?: string; dat
  * Follows a session: GET /v1/live/sessions/{id}/stream. Resolves when the stream ends for good (session ended,
  * aborted, or reconnect=false). Reconnects with Last-Event-ID so no change is lost.
  */
-export async function streamLiveSession(c: SolaClient, sessionId: ID, o: LiveStreamOptions): Promise<void> {
+export async function streamLiveSession(c: OwletlyClient, sessionId: ID, o: LiveStreamOptions): Promise<void> {
   const doFetch = o.fetch ?? ((...a: Parameters<typeof fetch>) => globalThis.fetch(...a))
   let last = o.lastEventId
   let delay = 1000
@@ -486,56 +486,56 @@ const s = (id: ID) => `/v1/live/sessions/${enc(id)}`
 
 export const live = {
   // ── sessions ──
-  listSessions: (c: SolaClient, params?: LiveSessionListParams, opts?: Opts) => c.page<LiveSession>('/v1/live/sessions', params, opts),
-  getSession: (c: SolaClient, id: ID, opts?: Opts) => c.get<LiveSession>(s(id), opts),
-  createSession: (c: SolaClient, input: LiveSessionInput, opts?: Opts) =>
+  listSessions: (c: OwletlyClient, params?: LiveSessionListParams, opts?: Opts) => c.page<LiveSession>('/v1/live/sessions', params, opts),
+  getSession: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<LiveSession>(s(id), opts),
+  createSession: (c: OwletlyClient, input: LiveSessionInput, opts?: Opts) =>
     c.post<LiveSession>('/v1/live/sessions', input, { idempotencyKey: true, ...opts }),
-  updateSession: (c: SolaClient, id: ID, patch: LiveSessionPatch, opts?: Opts) => c.patch<LiveSession>(s(id), patch, opts),
+  updateSession: (c: OwletlyClient, id: ID, patch: LiveSessionPatch, opts?: Opts) => c.patch<LiveSession>(s(id), patch, opts),
   /** Only a scheduled session without comments; end it otherwise. */
-  deleteSession: (c: SolaClient, id: ID, opts?: Opts) => c.delete<void>(s(id), opts),
-  startSession: (c: SolaClient, id: ID, opts?: Opts) => c.post<LiveSession>(`${s(id)}/start`, undefined, opts),
+  deleteSession: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(s(id), opts),
+  startSession: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<LiveSession>(`${s(id)}/start`, undefined, opts),
   /** release_locked: also release claims still holding stock (default: the release_on_end setting). */
-  endSession: (c: SolaClient, id: ID, input?: { release_locked?: boolean }, opts?: Opts) =>
+  endSession: (c: OwletlyClient, id: ID, input?: { release_locked?: boolean }, opts?: Opts) =>
     c.post<LiveEndResult>(`${s(id)}/end`, input ?? {}, opts),
 
   // ── featured products ──
-  getFeatured: (c: SolaClient, id: ID, opts?: Opts) => c.get<List<LiveFeatured> & { current_code: string }>(`${s(id)}/featured`, opts),
-  setFeatured: (c: SolaClient, id: ID, featured: LiveFeaturedInput[], opts?: Opts) =>
+  getFeatured: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<List<LiveFeatured> & { current_code: string }>(`${s(id)}/featured`, opts),
+  setFeatured: (c: OwletlyClient, id: ID, featured: LiveFeaturedInput[], opts?: Opts) =>
     c.put<LiveSession>(`${s(id)}/featured`, { featured }, opts),
-  addFeatured: (c: SolaClient, id: ID, input: LiveFeaturedInput, opts?: Opts) => c.post<LiveSession>(`${s(id)}/featured`, input, opts),
-  removeFeatured: (c: SolaClient, id: ID, code: string, opts?: Opts) => c.delete<LiveSession>(`${s(id)}/featured/${enc(code)}`, opts),
+  addFeatured: (c: OwletlyClient, id: ID, input: LiveFeaturedInput, opts?: Opts) => c.post<LiveSession>(`${s(id)}/featured`, input, opts),
+  removeFeatured: (c: OwletlyClient, id: ID, code: string, opts?: Opts) => c.delete<LiveSession>(`${s(id)}/featured/${enc(code)}`, opts),
 
   // ── comments ──
-  listComments: (c: SolaClient, id: ID, params?: LiveCommentListParams, opts?: Opts) =>
+  listComments: (c: OwletlyClient, id: ID, params?: LiveCommentListParams, opts?: Opts) =>
     c.page<LiveComment>(`${s(id)}/comments`, params, opts),
-  getComment: (c: SolaClient, commentId: ID, opts?: Opts) => c.get<LiveProcessResult>(`/v1/live/comments/${enc(commentId)}`, opts),
+  getComment: (c: OwletlyClient, commentId: ID, opts?: Opts) => c.get<LiveProcessResult>(`/v1/live/comments/${enc(commentId)}`, opts),
   /** Stores a comment as if Meta sent it and processes it now (console demo / rehearsal). */
-  simulateComment: (c: SolaClient, id: ID, input: LiveSimulateInput, opts?: Opts) =>
+  simulateComment: (c: OwletlyClient, id: ID, input: LiveSimulateInput, opts?: Opts) =>
     c.post<LiveProcessResult>(`${s(id)}/simulate-comment`, input, { idempotencyKey: true, ...opts }),
   /** 422 claim_not_possible (with meta.comment) when no stock could be locked. */
-  claimComment: (c: SolaClient, commentId: ID, input: LiveManualClaimInput, opts?: Opts) =>
+  claimComment: (c: OwletlyClient, commentId: ID, input: LiveManualClaimInput, opts?: Opts) =>
     c.post<LiveProcessResult>(`/v1/live/comments/${enc(commentId)}/claim`, input, { idempotencyKey: true, ...opts }),
   /** Re-parse comments that produced no claim (after fixing the code pattern or featured list). */
-  replayComments: (c: SolaClient, id: ID, input?: { limit?: number }, opts?: Opts) =>
+  replayComments: (c: OwletlyClient, id: ID, input?: { limit?: number }, opts?: Opts) =>
     c.post<LiveReplayResult>(`${s(id)}/replay`, input ?? {}, opts),
   /** Parser preview: what would this comment do? */
-  parse: (c: SolaClient, input: { text: string; code_pattern?: string; session_id?: ID }, opts?: Opts) =>
+  parse: (c: OwletlyClient, input: { text: string; code_pattern?: string; session_id?: ID }, opts?: Opts) =>
     c.post<{ parsed: LiveParsed; pattern_error?: string }>('/v1/live/parse', input, opts),
 
   // ── claims ──
-  listClaims: (c: SolaClient, params?: LiveClaimListParams, opts?: Opts) => c.page<LiveClaim>('/v1/live/claims', params, opts),
-  listSessionClaims: (c: SolaClient, id: ID, params?: Omit<LiveClaimListParams, 'session_id'>, opts?: Opts) =>
+  listClaims: (c: OwletlyClient, params?: LiveClaimListParams, opts?: Opts) => c.page<LiveClaim>('/v1/live/claims', params, opts),
+  listSessionClaims: (c: OwletlyClient, id: ID, params?: Omit<LiveClaimListParams, 'session_id'>, opts?: Opts) =>
     c.page<LiveClaim>(`${s(id)}/claims`, params, opts),
-  getClaim: (c: SolaClient, claimId: ID, opts?: Opts) => c.get<LiveClaim>(`/v1/live/claims/${enc(claimId)}`, opts),
+  getClaim: (c: OwletlyClient, claimId: ID, opts?: Opts) => c.get<LiveClaim>(`/v1/live/claims/${enc(claimId)}`, opts),
   /** 409 claim_not_locked once it converted, expired or was released. */
-  releaseClaim: (c: SolaClient, claimId: ID, input?: { reason?: string }, opts?: Opts) =>
+  releaseClaim: (c: OwletlyClient, claimId: ID, input?: { reason?: string }, opts?: Opts) =>
     c.post<LiveClaim>(`/v1/live/claims/${enc(claimId)}/release`, input ?? {}, opts),
 
   // ── numbers & realtime ──
-  stats: (c: SolaClient, id: ID, opts?: Opts) => c.get<LiveStats>(`${s(id)}/stats`, opts),
-  overview: (c: SolaClient, params?: LiveOverviewParams, opts?: Opts) => c.get<LiveOverview>('/v1/live/stats', { ...opts, query: params }),
+  stats: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<LiveStats>(`${s(id)}/stats`, opts),
+  overview: (c: OwletlyClient, params?: LiveOverviewParams, opts?: Opts) => c.get<LiveOverview>('/v1/live/stats', { ...opts, query: params }),
   /** JSON polling alternative to the stream: changes after `cursor` (omit for a snapshot). */
-  feed: (c: SolaClient, id: ID, cursor?: string, opts?: Opts) =>
+  feed: (c: OwletlyClient, id: ID, cursor?: string, opts?: Opts) =>
     c.get<LiveFeed>(`${s(id)}/feed`, { ...opts, query: cursor ? { cursor } : undefined }),
   /** Server-Sent Events (see streamLiveSession). */
   stream: streamLiveSession,

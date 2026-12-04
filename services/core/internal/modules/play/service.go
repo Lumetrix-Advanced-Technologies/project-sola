@@ -11,13 +11,13 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 type service struct {
@@ -73,7 +73,7 @@ func (s *service) contacts() (contracts.Contacts, error) {
 	return c, nil
 }
 
-// checkGift verifies a gift product exists when sola stock is installed (the check is skipped without it).
+// checkGift verifies a gift product exists when owletly stock is installed (the check is skipped without it).
 func (s *service) checkGift(ctx context.Context, tenantID uuid.UUID, prefix string, id *uuid.UUID) error {
 	if id == nil {
 		return nil

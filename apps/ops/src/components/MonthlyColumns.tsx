@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { cn, formatMoney, formatMoneyCompact } from '@sola/ui'
+import { cn, formatMoney, formatMoneyCompact } from '@owletly/ui'
 import { monthLabel } from '../lib/revenue'
 
 export interface ColumnSeries {
@@ -127,7 +127,7 @@ export function MonthlyColumns({ points, series, currency, measure, details, hei
         </button>
       </div>
       {table ? (
-        <div className="sola-scroll max-h-64 overflow-auto rounded-md border border-line">
+        <div className="owletly-scroll max-h-64 overflow-auto rounded-md border border-line">
           <table className="w-full text-sm">
             <caption className="sr-only">
               {measure} per month in {currency}

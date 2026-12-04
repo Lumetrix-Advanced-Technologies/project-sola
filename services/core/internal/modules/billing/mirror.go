@@ -8,20 +8,20 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/ids"
 )
 
 // Mirroring (provider_managed): the provider (Stripe Billing) renews, retries and prorates; billing copies the
 // provider's authoritative subscription — pulled with RetrieveSubscription after a VERIFIED webhook, never taken
 // from a client redirect — onto its own row. Grace and suspension still follow billing's settings: a provider
-// past_due starts the same clock as a sola_managed unpaid invoice.
+// past_due starts the same clock as a owletly_managed unpaid invoice.
 
-// planOf returns the Sola plan code of a provider subscription (subscription metadata sola_plan, else the
+// planOf returns the Owletly plan code of a provider subscription (subscription metadata owletly_plan, else the
 // price's code).
 func planOf(ps payment.Subscription) string {
-	if c := ps.Metadata["sola_plan"]; c != "" {
+	if c := ps.Metadata["owletly_plan"]; c != "" {
 		return c
 	}
 	if ps.Price != nil {
@@ -137,7 +137,7 @@ func (s *service) mirror(ctx context.Context, cfg Settings, tenantID uuid.UUID, 
 }
 
 // adoptable reports whether a live provider subscription that is not the current one may become current: the
-// workspace has none (or it ended), it comes from the LATEST checkout billing started (sola_ref = checkout_ref),
+// workspace has none (or it ended), it comes from the LATEST checkout billing started (owletly_ref = checkout_ref),
 // or it declares that it replaces the current one (plan change). A subscription that was itself replaced keeps
 // failing all three, so a late event for it (or a failed cancellation) never flips the workspace back.
 func adoptable(cur Subscription, ps payment.Subscription) bool {
@@ -147,7 +147,7 @@ func adoptable(cur Subscription, ps payment.Subscription) bool {
 	case cur.CheckoutRef != "" && ps.Metadata[payment.MetaReference] == cur.CheckoutRef:
 		return true
 	}
-	return ps.Metadata["sola_replaces"] != "" && ps.Metadata["sola_replaces"] == cur.ProviderSubscriptionID
+	return ps.Metadata["owletly_replaces"] != "" && ps.Metadata["owletly_replaces"] == cur.ProviderSubscriptionID
 }
 
 // cancelReplaced cancels a provider subscription replaced by a plan change (best effort: logged; the sync
@@ -168,7 +168,7 @@ func (s *service) cancelReplaced(ctx context.Context, cfg Settings, tenantID uui
 	}
 }
 
-// mirrorInvoice records a provider-managed invoice (paid or failed) as a Sola invoice with the next number of
+// mirrorInvoice records a provider-managed invoice (paid or failed) as a Owletly invoice with the next number of
 // the rail's sequence, so every rail's invoices are numbered and listed the same way. A paid invoice also ends
 // dunning (the subscription webhook usually does too); a failed one starts it.
 func (s *service) mirrorInvoice(ctx context.Context, cfg Settings, tenantID uuid.UUID, provider string, ev payment.Event) (string, error) {
@@ -271,7 +271,7 @@ func ownsProviderInvoice(prev Subscription, ev payment.Event) bool {
 	return prev.providerManaged() && prev.ProviderCustomerID != "" && (ev.CustomerID == "" || ev.CustomerID == prev.ProviderCustomerID)
 }
 
-// mirroredInvoice returns the Sola invoice mirroring a provider invoice, issuing it (kind provider, on the rail's
+// mirroredInvoice returns the Owletly invoice mirroring a provider invoice, issuing it (kind provider, on the rail's
 // sequence, with the tax the provider reported) the first time the provider names it.
 func (s *service) mirroredInvoice(t *txn, cfg Settings, prev Subscription, provider string, ev payment.Event) (Invoice, error) {
 	inv, err := s.st.invoiceByProviderID(t.ctx, t.tx, t.tid, provider, ev.InvoiceID)

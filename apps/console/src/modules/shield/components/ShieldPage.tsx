@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { FlaskConical, Gauge, ListChecks, PhoneCall, ShieldAlert, Truck, type LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 
 /**
@@ -93,7 +93,7 @@ export interface ShieldPageProps {
  */
 export function ShieldPage({ title, description, actions, crumbs, meta, nav = true, width = 'wide', children }: ShieldPageProps) {
   return (
-    <div style={SHIELD_STYLE} className="min-h-full [&_.sola-scroll]:relative">
+    <div style={SHIELD_STYLE} className="min-h-full [&_.owletly-scroll]:relative">
       <PageContainer width={width}>
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
           {nav ? <ShieldNav /> : null}

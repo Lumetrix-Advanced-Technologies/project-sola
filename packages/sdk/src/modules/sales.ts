@@ -13,7 +13,7 @@
  * returns_disabled, order_not_delivered, nothing_to_return, invalid_return_transition, return_not_editable,
  * tracking_not_allowed, variant_required (a template product was ordered: pick one of its variants).
  */
-import type { RequestOptions, SolaClient } from '../client'
+import type { RequestOptions, OwletlyClient } from '../client'
 import type { Currency, ID, OrderStatus, Page, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -168,7 +168,7 @@ export interface Order {
   notes: string
   has_pre_order: boolean
   cancel_reason: string
-  /** Demo data created by `sola seed`. */
+  /** Demo data created by `owletly seed`. */
   seeded: boolean
   /**
    * Set when the customer's personal data was erased (crm data-subject request): customer, street address and notes
@@ -409,46 +409,46 @@ const ret = (id: ID) => `/v1/sales/returns/${encodeURIComponent(id)}`
 
 export const sales = {
   // ── orders ──
-  listOrders: (c: SolaClient, params?: OrderListParams, opts?: Opts) => c.page<Order>('/v1/sales/orders', params, opts),
-  getOrder: (c: SolaClient, id: ID, opts?: Opts) => c.get<Order>(order(id), opts),
-  getOrderByNumber: (c: SolaClient, number: string, opts?: Opts) =>
+  listOrders: (c: OwletlyClient, params?: OrderListParams, opts?: Opts) => c.page<Order>('/v1/sales/orders', params, opts),
+  getOrder: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<Order>(order(id), opts),
+  getOrderByNumber: (c: OwletlyClient, number: string, opts?: Opts) =>
     c.get<Order>(`/v1/sales/orders/by-number/${encodeURIComponent(number)}`, opts),
   /** Prices an order exactly like createOrder without saving or reserving anything. */
-  quote: (c: SolaClient, input: CreateOrderInput, opts?: PostOpts) => c.post<Order>('/v1/sales/quote', input, opts),
-  createOrder: (c: SolaClient, input: CreateOrderInput, opts?: PostOpts) =>
+  quote: (c: OwletlyClient, input: CreateOrderInput, opts?: PostOpts) => c.post<Order>('/v1/sales/quote', input, opts),
+  createOrder: (c: OwletlyClient, input: CreateOrderInput, opts?: PostOpts) =>
     c.post<Order>('/v1/sales/orders', input, { idempotencyKey: true, ...opts }),
-  updateOrder: (c: SolaClient, id: ID, input: UpdateOrderInput, opts?: PostOpts) => c.patch<Order>(order(id), input, opts),
+  updateOrder: (c: OwletlyClient, id: ID, input: UpdateOrderInput, opts?: PostOpts) => c.patch<Order>(order(id), input, opts),
   /**
    * Replaces the lines (re-quoted from the catalog); confirmed orders are re-reserved and emit sales.order.amended.
    * Do not send the voucher gift line (price_rule "voucher_gift"): sales re-adds it. A redeemed voucher keeps its terms.
    */
-  replaceLines: (c: SolaClient, id: ID, lines: LineInput[], version?: number, opts?: PostOpts) =>
+  replaceLines: (c: OwletlyClient, id: ID, lines: LineInput[], version?: number, opts?: PostOpts) =>
     c.put<Order>(`${order(id)}/lines`, { lines, version }, opts),
   /** draft → pending_verification: re-prices, redeems the voucher, reserves stock. */
-  confirmOrder: (c: SolaClient, id: ID, input?: ReasonInput, opts?: PostOpts) => c.post<Order>(`${order(id)}/confirm`, input ?? {}, opts),
-  cancelOrder: (c: SolaClient, id: ID, input?: ReasonInput, opts?: PostOpts) => c.post<Order>(`${order(id)}/cancel`, input ?? {}, opts),
+  confirmOrder: (c: OwletlyClient, id: ID, input?: ReasonInput, opts?: PostOpts) => c.post<Order>(`${order(id)}/confirm`, input ?? {}, opts),
+  cancelOrder: (c: OwletlyClient, id: ID, input?: ReasonInput, opts?: PostOpts) => c.post<Order>(`${order(id)}/cancel`, input ?? {}, opts),
   /** Needs sales.order.transition. */
-  transition: (c: SolaClient, id: ID, input: TransitionInput, opts?: PostOpts) => c.post<Order>(`${order(id)}/transition`, input, opts),
-  attachTracking: (c: SolaClient, id: ID, courier: string, trackingId: string, opts?: PostOpts) =>
+  transition: (c: OwletlyClient, id: ID, input: TransitionInput, opts?: PostOpts) => c.post<Order>(`${order(id)}/transition`, input, opts),
+  attachTracking: (c: OwletlyClient, id: ID, courier: string, trackingId: string, opts?: PostOpts) =>
     c.post<Order>(`${order(id)}/tracking`, { courier, tracking_id: trackingId }, opts),
-  recalculate: (c: SolaClient, id: ID, opts?: PostOpts) => c.post<Order>(`${order(id)}/recalculate`, {}, opts),
+  recalculate: (c: OwletlyClient, id: ID, opts?: PostOpts) => c.post<Order>(`${order(id)}/recalculate`, {}, opts),
 
   // ── returns ──
-  listReturns: (c: SolaClient, params?: ReturnListParams, opts?: Opts) => c.page<SalesReturn>('/v1/sales/returns', params, opts),
-  getReturn: (c: SolaClient, id: ID, opts?: Opts) => c.get<SalesReturn>(ret(id), opts),
-  createReturn: (c: SolaClient, input: CreateReturnInput, opts?: PostOpts) =>
+  listReturns: (c: OwletlyClient, params?: ReturnListParams, opts?: Opts) => c.page<SalesReturn>('/v1/sales/returns', params, opts),
+  getReturn: (c: OwletlyClient, id: ID, opts?: Opts) => c.get<SalesReturn>(ret(id), opts),
+  createReturn: (c: OwletlyClient, input: CreateReturnInput, opts?: PostOpts) =>
     c.post<SalesReturn>('/v1/sales/returns', input, { idempotencyKey: true, ...opts }),
-  updateReturn: (c: SolaClient, id: ID, input: UpdateReturnInput, opts?: PostOpts) => c.patch<SalesReturn>(ret(id), input, opts),
-  receiveReturn: (c: SolaClient, id: ID, input?: { restock?: boolean; version?: number }, opts?: PostOpts) =>
+  updateReturn: (c: OwletlyClient, id: ID, input: UpdateReturnInput, opts?: PostOpts) => c.patch<SalesReturn>(ret(id), input, opts),
+  receiveReturn: (c: OwletlyClient, id: ID, input?: { restock?: boolean; version?: number }, opts?: PostOpts) =>
     c.post<SalesReturn>(`${ret(id)}/receive`, input ?? {}, opts),
-  refundReturn: (c: SolaClient, id: ID, input?: { refund_minor?: number; version?: number }, opts?: PostOpts) =>
+  refundReturn: (c: OwletlyClient, id: ID, input?: { refund_minor?: number; version?: number }, opts?: PostOpts) =>
     c.post<SalesReturn>(`${ret(id)}/refund`, input ?? {}, opts),
-  rejectReturn: (c: SolaClient, id: ID, input?: { reason?: string; version?: number }, opts?: PostOpts) =>
+  rejectReturn: (c: OwletlyClient, id: ID, input?: { reason?: string; version?: number }, opts?: PostOpts) =>
     c.post<SalesReturn>(`${ret(id)}/reject`, input ?? {}, opts),
 
   // ── dashboard ──
-  stats: (c: SolaClient, opts?: Opts) => c.get<SalesStats>('/v1/sales/stats', opts),
-  meta: (c: SolaClient, opts?: Opts) => c.get<SalesMeta>('/v1/sales/meta', opts),
+  stats: (c: OwletlyClient, opts?: Opts) => c.get<SalesStats>('/v1/sales/stats', opts),
+  meta: (c: OwletlyClient, opts?: Opts) => c.get<SalesMeta>('/v1/sales/meta', opts),
 }
 
 export type SalesApi = typeof sales

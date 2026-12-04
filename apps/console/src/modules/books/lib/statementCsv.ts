@@ -11,7 +11,7 @@
  *   partner     partner, name, counterparty, payee, sender
  *   external_id external id, id, unique id, transaction id (also used as ref when there is no ref column)
  */
-import type { StatementLineInput } from '@sola/sdk/modules/books'
+import type { StatementLineInput } from '@owletly/sdk/modules/books'
 import { signedAmountToMinor } from './amounts'
 import { isDateString } from './dates'
 

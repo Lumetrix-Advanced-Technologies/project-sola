@@ -1,4 +1,4 @@
-module github.com/patihash/sola/core
+module github.com/patihash/owletly/core
 
 go 1.27
 

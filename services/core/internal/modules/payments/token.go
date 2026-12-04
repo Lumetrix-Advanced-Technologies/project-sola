@@ -7,13 +7,13 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
 // Return tokens: the shopper comes back from the provider page to GET /public/v1/payments/return/{token}.
 // A public request has no credential and every table is under forced RLS, so the token carries the tenant —
 // masked with a per-attempt keystream (neither the tenant nor the attempt is guessable or forgeable) and MACed
-// with a key derived from SOLA_LINK_SECRET (domain-separated from checkout's link tokens). The token is a pure
+// with a key derived from OWLETLY_LINK_SECRET (domain-separated from checkout's link tokens). The token is a pure
 // function of (attempt, tenant), so it is never stored.
 //
 //	byte 0      version (1)
@@ -36,7 +36,7 @@ func newTokenSigner(secret string) tokenSigner {
 		m.Write([]byte(label))
 		return m.Sum(nil)
 	}
-	return tokenSigner{macKey: derive("sola/payments/return/mac/v1"), maskKey: derive("sola/payments/return/tenant-mask/v1")}
+	return tokenSigner{macKey: derive("owletly/payments/return/mac/v1"), maskKey: derive("owletly/payments/return/tenant-mask/v1")}
 }
 
 func (s tokenSigner) mask(attempt uuid.UUID) []byte {

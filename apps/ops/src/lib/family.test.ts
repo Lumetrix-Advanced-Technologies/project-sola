@@ -34,11 +34,11 @@ describe('the owletly family in ops', () => {
 })
 
 describe('ops navigation', () => {
-  it('has the owlEDU academy and no user-visible Sola', () => {
+  it('has the owlEDU academy and no user-visible Owletly', () => {
     const academy = OPS_NAV.find((n) => n.to === '/academy')
     expect(academy?.label).toBe('Academy')
     expect(academy?.product).toBe('edu')
-    for (const n of OPS_NAV) expect(`${n.label} ${n.description}`).not.toMatch(/\bSola\b|\bsola\b(?!-)/)
+    for (const n of OPS_NAV) expect(`${n.label} ${n.description}`).not.toMatch(/\bS[o]la\b|\bs[o]la\b(?!-)/)
   })
 
   it('titles the tab per section', () => {

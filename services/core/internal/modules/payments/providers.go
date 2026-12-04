@@ -8,11 +8,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Rails (ADR-0021 §3): the tenant's country pack decides which providers exist for it; a provider can take a
@@ -287,7 +287,7 @@ func (s *service) client(ctx context.Context, tenantID uuid.UUID, name string, c
 }
 
 // sslChannels is the multi_card_name the merchant's SSLCommerz page is limited to: cards only, every channel of the
-// store (""), or — auto, the default — cards only while Sola's direct bKash or Nagad can take payments for the
+// store (""), or — auto, the default — cards only while Owletly's direct bKash or Nagad can take payments for the
 // workspace, every channel once both are off (the contingency keeps wallets reachable through SSLCommerz, D-585).
 func (s *service) sslChannels(ctx context.Context, tenantID uuid.UUID, cfg Settings) string {
 	switch strings.ToLower(strings.TrimSpace(cfg.Credentials.SSLCommerz.Channels)) {

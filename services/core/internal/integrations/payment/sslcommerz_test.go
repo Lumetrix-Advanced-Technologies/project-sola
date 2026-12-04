@@ -14,10 +14,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/clock"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // The SSLCommerz adapter (Bangladesh card contingency, D-585 / D-586) against a fake SSLCommerz server: request
@@ -26,8 +26,8 @@ import (
 // that credentials never leak through errors.
 
 const (
-	sslStore  = "solat01"
-	sslPasswd = "solat01@ssl"
+	sslStore  = "owlt01"
+	sslPasswd = "owlt01@ssl"
 )
 
 type sslReq struct {
@@ -393,7 +393,7 @@ func TestSSLCommerzRetrieveVerifiesBeforeTrusting(t *testing.T) {
 		t.Fatalf("inactive store: %v", err)
 	}
 	f.connect = ""
-	// an id that is not a Sola tran_id is unknown
+	// an id that is not a Owletly tran_id is unknown
 	if _, err := p.Retrieve(ctx, "cs_test_1"); !apperr.IsNotFound(err) {
 		t.Fatalf("foreign id: %v", err)
 	}
@@ -419,7 +419,7 @@ func TestSSLCommerzRefunds(t *testing.T) {
 	f.paid(tr, "V9", 125000, 3125)
 	f.refund = map[string]any{"APIConnect": "DONE", "bank_tran_id": "BTXV9", "trans_id": tr, "refund_ref_id": "59bd63fea5455", "status": "success", "errorReason": ""}
 	r, err := p.Refund(ctx, RefundRequest{PaymentID: tr, Amount: money.New(550, "BDT"), Reason: "Out of stock", IdempotencyKey: k,
-		Metadata: map[string]string{"sola_refund": "8b0d3c1e-1111-4222-8333-944455556666"}})
+		Metadata: map[string]string{"owletly_refund": "8b0d3c1e-1111-4222-8333-944455556666"}})
 	if err != nil || r.Status != RefundPending || r.ID != "59bd63fea5455" || r.Amount.Minor != 550 {
 		t.Fatalf("refund %+v %v", r, err)
 	}
@@ -507,7 +507,7 @@ func TestSSLCommerzIPNIsAFilteredHint(t *testing.T) {
 			t.Fatalf("%s IPN: %v", name, err)
 		}
 	}
-	// a correctly signed IPN for something that is not a Sola tran_id is refused
+	// a correctly signed IPN for something that is not a Owletly tran_id is refused
 	notOurs := map[string]string{"tran_id": "5a16c68b23783", "status": "VALID", "store_id": sslStore}
 	if _, err := p.ParseWebhook(WebhookInput{Body: []byte(signedIPN(notOurs, sslPasswd).Encode())}); err == nil {
 		t.Fatal("a foreign tran_id must be refused")

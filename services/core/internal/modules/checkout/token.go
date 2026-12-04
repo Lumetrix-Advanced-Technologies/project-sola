@@ -28,7 +28,7 @@ import (
 // per-link keystream, so neither the tenant id nor the order id is readable from the link (the order id is
 // never in the token at all); only the server can recover it, and only after the MAC verified.
 //
-// The token is a pure function of (link id, tenant id, expiry) and SOLA_LINK_SECRET, so it is never stored
+// The token is a pure function of (link id, tenant id, expiry) and OWLETLY_LINK_SECRET, so it is never stored
 // (only its sha256 for a defence-in-depth check) and can be re-derived when the same link must be shown
 // again (idempotent issue, status polling). The two sub-keys are derived with domain separation.
 //
@@ -48,7 +48,7 @@ var errBadToken = errors.New("checkout: invalid link token")
 // errTokenExpired is returned only for a correctly signed token whose expiry has passed.
 var errTokenExpired = errors.New("checkout: link token expired")
 
-// signer derives and verifies tokens for one SOLA_LINK_SECRET.
+// signer derives and verifies tokens for one OWLETLY_LINK_SECRET.
 type signer struct {
 	macKey  []byte
 	maskKey []byte
@@ -60,7 +60,7 @@ func newSigner(secret string) *signer {
 		m.Write([]byte(label))
 		return m.Sum(nil)
 	}
-	return &signer{macKey: derive("sola/checkout/link/mac/v1"), maskKey: derive("sola/checkout/link/tenant-mask/v1")}
+	return &signer{macKey: derive("owletly/checkout/link/mac/v1"), maskKey: derive("owletly/checkout/link/tenant-mask/v1")}
 }
 
 func (s *signer) mask(linkID uuid.UUID) [16]byte {

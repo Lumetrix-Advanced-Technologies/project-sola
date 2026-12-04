@@ -67,7 +67,7 @@ func New(info Info) *Checker {
 		info.GoVersion = runtime.Version()
 	}
 	if info.Service == "" {
-		info.Service = "sola-core"
+		info.Service = "owletly-core"
 	}
 	return &Checker{info: info}
 }

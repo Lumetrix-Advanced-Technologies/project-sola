@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { describeError } from '@sola/sdk'
-import type { FlagState } from '@sola/sdk/modules/ops'
-import { Badge, Button, Card, CardHeader, EmptyState, Spinner, Switch, useToast } from '@sola/ui'
+import { describeError } from '@owletly/sdk'
+import type { FlagState } from '@owletly/sdk/modules/ops'
+import { Badge, Button, Card, CardHeader, EmptyState, Spinner, Switch, useToast } from '@owletly/ui'
 
 export interface FlagsPanelProps {
   flags: FlagState[]

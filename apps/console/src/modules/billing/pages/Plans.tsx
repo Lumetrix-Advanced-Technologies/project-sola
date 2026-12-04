@@ -2,10 +2,10 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, Check, ExternalLink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { newIdempotencyKey } from '@sola/sdk'
-import { useSolaMutation } from '@sola/sdk/react'
-import { billing, billingKeys, type BillingProvider, type CheckoutResult, type Plan, type Subscription } from '@sola/sdk/modules/billing'
-import { Badge, Button, Dialog, EmptyState, Money, Skeleton, cn, useToast } from '@sola/ui'
+import { newIdempotencyKey } from '@owletly/sdk'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { billing, billingKeys, type BillingProvider, type CheckoutResult, type Plan, type Subscription } from '@owletly/sdk/modules/billing'
+import { Badge, Button, Dialog, EmptyState, Money, Skeleton, cn, useToast } from '@owletly/ui'
 import { BillingPage, IncludedProducts, PlanName } from '../components/bits'
 import { OWNER_ONLY, OwnerGate } from '../components/PayButton'
 import { intervalText, limitRows } from '../lib/labels'
@@ -204,7 +204,7 @@ function ChooseDialog({
   const chosen = wallets?.options.find((o) => o.provider === provider)
   const action = chosen && effect.kind === 'pay_now' ? effect.action.replace(/with bKash$/, `with ${chosen.name}`) : effect.action
   const buyByCard = useCardCheckout(plan, onClose)
-  const choose = useSolaMutation(
+  const choose = useOwletlyMutation(
     (c) =>
       settled
         ? billing.changePlan(c, plan.code, { idempotencyKey: key, provider })

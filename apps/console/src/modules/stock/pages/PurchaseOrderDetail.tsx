@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Ban, ChevronRight, PackageCheck, Pencil, Plus, Save, Send, Trash2 } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type POInput, type POLineInput, type POPatch, type PurchaseOrder } from '@sola/sdk/modules/stock'
+import { ProblemError } from '@owletly/sdk'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type POInput, type POLineInput, type POPatch, type PurchaseOrder } from '@owletly/sdk/modules/stock'
 import {
   Button,
   Card,
@@ -27,7 +27,7 @@ import {
   formatMoney,
   parseMoneyInput,
   useToast,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { StockPage } from '../components/StockPage'
 import { Gate, ProductThumb, StateBadge } from '../components/bits'
 import { ProductPicker } from '../components/ProductPicker'
@@ -75,7 +75,7 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
     return s + Math.round(q * c)
   }, 0)
 
-  const save = useSolaMutation<PurchaseOrder, POInput | POPatch>((c, body) => (po ? stock.updatePurchaseOrder(c, po.id, body as POPatch) : stock.createPurchaseOrder(c, body as POInput)), {
+  const save = useOwletlyMutation<PurchaseOrder, POInput | POPatch>((c, body) => (po ? stock.updatePurchaseOrder(c, po.id, body as POPatch) : stock.createPurchaseOrder(c, body as POInput)), {
     onSuccess: (saved) => {
       toast.toast({ title: po ? 'Purchase order saved' : 'Draft purchase order created', description: saved.number, tone: 'ok' })
       qc.setQueryData(stockKeys.purchaseOrder(saved.id), saved)
@@ -214,7 +214,7 @@ function ReceiveDialog({ po, onClose }: { po: PurchaseOrder; onClose: () => void
   const [qty, setQty] = useState<Record<string, string>>(() => Object.fromEntries(lines.map((l) => [l.id, String(scaledToNumber(qtyToScaled(l.qty) - qtyToScaled(l.qty_received)))])))
   const [lot, setLot] = useState<Record<string, string>>({})
   const [local, setLocal] = useState<string | null>(null)
-  const receive = useSolaMutation((c, body: Parameters<typeof stock.receivePurchaseOrder>[2]) => stock.receivePurchaseOrder(c, po.id, body), {
+  const receive = useOwletlyMutation((c, body: Parameters<typeof stock.receivePurchaseOrder>[2]) => stock.receivePurchaseOrder(c, po.id, body), {
     onSuccess: (r) => {
       toast.toast({ title: r.state === 'received' ? 'Purchase order received' : 'Partial receipt booked', description: `${r.number}: stock is on the shelf.`, tone: 'ok' })
       qc.setQueryData(stockKeys.purchaseOrder(r.id), r)
@@ -322,8 +322,8 @@ function PODetail({ po }: { po: PurchaseOrder }) {
     void qc.invalidateQueries({ queryKey: ['stock', 'purchase-orders'] })
     void qc.invalidateQueries({ queryKey: ['stock', 'stock-levels'] })
   }
-  const send = useSolaMutation((c) => stock.sendPurchaseOrder(c, po.id), { onSuccess: (r) => onSaved(r, 'Purchase order sent') })
-  const cancel = useSolaMutation((c) => stock.cancelPurchaseOrder(c, po.id), { onSuccess: (r) => onSaved(r, 'Purchase order cancelled') })
+  const send = useOwletlyMutation((c) => stock.sendPurchaseOrder(c, po.id), { onSuccess: (r) => onSaved(r, 'Purchase order sent') })
+  const cancel = useOwletlyMutation((c) => stock.cancelPurchaseOrder(c, po.id), { onSuccess: (r) => onSaved(r, 'Purchase order cancelled') })
 
   const lines = po.lines ?? []
   const ordered = lines.reduce((s, l) => s + qtyToScaled(l.qty), 0)
@@ -400,7 +400,7 @@ function PODetail({ po }: { po: PurchaseOrder }) {
               </div>
             </div>
           ) : null}
-          <div className="sola-scroll overflow-x-auto">
+          <div className="owletly-scroll overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-y border-line bg-surface-2/60 text-left text-xs text-fg-subtle">
@@ -520,7 +520,7 @@ export function Component() {
   const { poId } = useParams()
   const navigate = useNavigate()
   const perms = usePermissions()
-  const po = useSolaQuery(stockKeys.purchaseOrder(poId ?? ''), (c, { signal }) => stock.getPurchaseOrder(c, poId!, { signal }), { enabled: Boolean(poId) })
+  const po = useOwletlyQuery(stockKeys.purchaseOrder(poId ?? ''), (c, { signal }) => stock.getPurchaseOrder(c, poId!, { signal }), { enabled: Boolean(poId) })
   const crumbs = useMemo(() => <Crumbs po={po.data} />, [po.data])
 
   if (!poId)

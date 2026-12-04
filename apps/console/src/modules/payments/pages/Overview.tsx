@@ -1,9 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowRight, CircleAlert, Hourglass, PlugZap, Scale } from 'lucide-react'
-import { useSolaQuery } from '@sola/sdk/react'
-import { payments, paymentsKeys, type PaymentAttempt, type ProviderStats } from '@sola/sdk/modules/payments'
-import { Card, CardBody, CardHeader, DataTable, EmptyState, Money, Select, Skeleton, buttonClass, cn, type Column } from '@sola/ui'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { payments, paymentsKeys, type PaymentAttempt, type ProviderStats } from '@owletly/sdk/modules/payments'
+import { Card, CardBody, CardHeader, DataTable, EmptyState, Money, Select, Skeleton, buttonClass, cn, type Column } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { MoneySplit } from '../components/MoneySplit'
 import { ModeBadge, PaymentStatusPill } from '../components/bits'
@@ -30,9 +30,9 @@ export function Component() {
   const [now] = useState(() => Date.now())
   const range = useMemo(() => ({ from: new Date(now - days * 86_400_000).toISOString() }), [now, days])
 
-  const stats = useSolaQuery(paymentsKeys.stats(range), (c, { signal }) => payments.stats(c, range, { signal }))
+  const stats = useOwletlyQuery(paymentsKeys.stats(range), (c, { signal }) => payments.stats(c, range, { signal }))
   const providers = useProviders()
-  const recent = useSolaQuery(paymentsKeys.attempts({ limit: 6 }), (c, { signal }) => payments.listAttempts(c, { limit: 6 }, { signal }))
+  const recent = useOwletlyQuery(paymentsKeys.attempts({ limit: 6 }), (c, { signal }) => payments.listAttempts(c, { limit: 6 }, { signal }))
 
   const offered = availableProviders(providers.data?.data)
   const mode = offered.find((p) => p.default)?.mode ?? offered[0]?.mode

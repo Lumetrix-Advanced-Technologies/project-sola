@@ -1,11 +1,11 @@
 # owletly — Event catalog
 
-> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Event types are named by module id and never changed with the brand; the NATS stream `SOLA` and the subject prefix `sola.` keep the old code name on purpose (ADR-0023 §6). The rebrand added the `edu.*` events of owlEDU (§3.16).
+> **Owletly is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Event types are named by module id and never changed with the brand; the NATS stream `OWLETLY` and the subject prefix `owletly.` keep the old code name on purpose (ADR-0023 §6). The rebrand added the `edu.*` events of owlEDU (§3.16).
 
 > Status: **Living** · Owner: Architecture (conventions) + each module team (its own section) · Created 2026-11-18 · Reconciled with the module manifests 2026-12-01 (Genesis v0.1) and again 2026-12-02 (v0.2 Payments: `payments.*`, `billing.*` and their consumers; v0.3 Tax, revenue & advance fee: `billing.credit_note.issued`, shield's refund clock, advance fee on payments) and 2026-12-03 (v0.4 Bangladesh card contingency: **no new event type**; payload notes in §3.14 and §3.15) and 2026-12-04 (v0.5 owletly rebrand: **two new event types**, `edu.lesson.completed` and `edu.course.completed`, §3.16)
 > Binding rules: contract §6, [ADR-0005](../adr/0005-transactional-outbox-nats-jetstream.md), D-028, D-047, D-054, D-063.
 >
-> **As built (2026-12-04): 149 event types are published by 16 modules, 121 consumed patterns** (147 and 121 at 2026-12-03, unchanged by v0.4; the rebrand's `edu` module added 2 types and no consumer) (`Manifest.Publishes`; `go run ./cmd/sola modules --json`
+> **As built (2026-12-04): 149 event types are published by 16 modules, 121 consumed patterns** (147 and 121 at 2026-12-03, unchanged by v0.4; the rebrand's `edu` module added 2 types and no consumer) (`Manifest.Publishes`; `go run ./cmd/owletly modules --json`
 > from `services/core` prints every manifest; 123 types and 13 modules at Genesis v0.1, plus 11 `payments.*` and 10 `billing.*` from ADR-0021 and, in v0.3, `billing.credit_note.issued`,
 > `shield.advance_fee.refund_due` and `shield.advance_fee.refund_overdue`; in v0.5, 2 `edu.*`). Per D-054 an entry is `implemented` when the producer lists the type in
 > `Manifest.Publishes` **and** a test publishes it — from that moment its payload sketch is **binding** for consumers.
@@ -21,8 +21,8 @@ what is *not* an event · 6 Evolution and versioning · 7 Adding or changing an 
 ## 1. Envelope and delivery
 
 Every event is the envelope below (`internal/platform/events`, as implemented), written to `platform.outbox` in the
-producer's transaction by `Bus.PublishTx` and relayed to NATS JetStream stream `SOLA` on subject `sola.<type>`
-(`Nats-Msg-Id` = event id for broker-side de-duplication), or dispatched in-process when `SOLA_NATS_URL` is empty.
+producer's transaction by `Bus.PublishTx` and relayed to NATS JetStream stream `OWLETLY` on subject `owletly.<type>`
+(`Nats-Msg-Id` = event id for broker-side de-duplication), or dispatched in-process when `OWLETLY_NATS_URL` is empty.
 
 ```json
 {
@@ -350,7 +350,7 @@ Test conversations from the "Try the agent" sandbox carry `sandbox: true` (addit
 | `closer.conversation.handed_off` | bot hands over to a human | `conversation_id, contact_id, channel+, reason ("low_confidence"\|"customer_request"\|"complaint"\|"policy"), detail+, assigned_user_id?, sandbox+` | crm (`conversation_activity`) | implemented |
 | `closer.conversation.closed` | conversation ended | `conversation_id, contact_id+, channel+, outcome ("ordered"\|"abandoned"\|"resolved"\|"handed_off"), order_id?, sandbox+` | pulse (`funnel_conversation`) | implemented |
 | `closer.quote.sent` | the agent quoted a price | `conversation_id, product_ids[], quoted_minor, currency, rule, sandbox+` | — | implemented |
-| `closer.brain.degraded` / `closer.brain.recovered` | sola-brain/LLM unavailable → deterministic fallback, and back | `reason ("llm_error"\|"brain_down"\|"budget_exhausted"), fallback ("deterministic")` | — *planned: ops alert (ai.md §9)* | implemented† |
+| `closer.brain.degraded` / `closer.brain.recovered` | owletly-brain/LLM unavailable → deterministic fallback, and back | `reason ("llm_error"\|"brain_down"\|"budget_exhausted"), fallback ("deterministic")` | — *planned: ops alert (ai.md §9)* | implemented† |
 
 ### 3.10 live (`live.*`)
 
@@ -429,7 +429,7 @@ forgiven invoice) but **no test asserts them yet**, so they are `implemented†`
 
 | Event | Emitted when | Payload | Consumers | Status |
 |---|---|---|---|---|
-| `billing.subscription.started` | trial created; a paid plan starts | `subscription_id, plan, previous_plan, pending_plan, status, previous_status, rail ("bkash"\|"stripe"), collection ("sola_managed"\|"provider_managed"), currency, amount_minor, interval, current_period_end, trial_end, cancel_at_period_end, past_due_since, reason` | — | implemented |
+| `billing.subscription.started` | trial created; a paid plan starts | `subscription_id, plan, previous_plan, pending_plan, status, previous_status, rail ("bkash"\|"stripe"), collection ("owletly_managed"\|"provider_managed"), currency, amount_minor, interval, current_period_end, trial_end, cancel_at_period_end, past_due_since, reason` | — | implemented |
 | `billing.subscription.updated` | plan scheduled / changed, renewal, trial extended, cancel scheduled / resumed, grace, dunning cleared, Stripe mirror | same | — | implemented† |
 | `billing.subscription.past_due` | an invoice is overdue / a card renewal failed | same | — *planned: ops notification* | implemented |
 | `billing.subscription.suspended` | grace ended (flag `billing.suspend_on_nonpayment`); the tenant enters `tenant_suspended` | same (`reason: nonpayment`) | — | implemented |
@@ -438,12 +438,12 @@ forgiven invoice) but **no test asserts them yet**, so they are `implemented†`
 | `billing.invoice.issued` / `.paid` | platform invoice lifecycle | `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at?, reason?`; tax, additive 2026-12-02: `net_minor, tax_minor, tax_status ("legacy"\|"computed"\|"not_registered"\|"unconfigured"\|"provider")?, tax_regime? ("BD_VAT"\|"AU_GST"…), tax_code?, tax_rate_bps?, vat_withheld_minor?` (`net_minor + tax_minor = amount_minor`; the amount stays the total the customer is invoiced) | — | implemented |
 | `billing.invoice.voided` | an open invoice was voided (superseded by a plan change, forgiven by ops, or its checkout expired) | same | — | implemented† |
 | `billing.payment.failed` | a provider attempt failed / mismatched, or a Stripe invoice failed | `invoice_id, subscription_id, rail, provider ("bkash"\|"nagad"\|"stripe"), failure_code, currency, amount_minor` | — | implemented |
-| `billing.credit_note.issued` | a refund was recorded against a paid invoice (action `billing.record_refund`; the refund itself is made on the provider) | `credit_note_id, invoice_id, number ("OWL-BD-CN-2026-000001"; credit notes issued before the v0.5 rebrand read `SOLA-BD-CN-…`), invoice_number, rail, currency, amount_minor, tax_minor, off_platform` | — *planned: ops notification* | implemented (added 2026-12-02; asserted by billing `tax_integration_test.go`) |
+| `billing.credit_note.issued` | a refund was recorded against a paid invoice (action `billing.record_refund`; the refund itself is made on the provider) | `credit_note_id, invoice_id, number ("OWL-BD-CN-2026-000001"; credit notes issued before the v0.5 rebrand read `OWL-BD-CN-…`), invoice_number, rail, currency, amount_minor, tax_minor, off_platform` | — *planned: ops notification* | implemented (added 2026-12-02; asserted by billing `tax_integration_test.go`) |
 
 billing consumes `identity.tenant.created` (starts the trial). owletly's own revenue is never booked in a tenant's books; it is reported by `contracts.Billing.Revenue` and `TaxSummary` (ops `/billing/revenue`, `/billing/tax-summary`: per settlement account and holder entity, net of VAT / GST), not by events.
 
-**v0.4 (2026-12-03), Bangladesh card contingency: no new event type.** A Bangladeshi workspace that pays owletly's subscription by card (dormant flag `billing.bd_card_contingency`, [`modules/billing.md`](modules/billing.md) §3.10) is published exactly like an international one: `billing.subscription.*` carry `rail: "stripe"`, `collection: "provider_managed"` and `currency: "USD"` (a Bangladeshi workspace is otherwise only ever `bkash` and `sola_managed`),
-`billing.invoice.issued` / `.paid` carry an invoice mirrored from Stripe (`OWL-INT-<year>-…` since the v0.5 rebrand, `SOLA-INT-<year>-…` before it; `tax_regime: "AU_GST"`, `tax_code: "GST_EXPORT"`), and adopting the card voids the workspace's open BDT invoices with `billing.invoice.voided` (`reason: "superseded_by_card"`). The `billing.subscription.cancelled` that ends a card subscription is the same transition in which the workspace returns to its own rail, so its payload already carries `rail: "bkash"`, `collection: "sola_managed"` and `currency: "BDT"` (free plan; `previous_plan` and `previous_status` show what ended).
+**v0.4 (2026-12-03), Bangladesh card contingency: no new event type.** A Bangladeshi workspace that pays owletly's subscription by card (dormant flag `billing.bd_card_contingency`, [`modules/billing.md`](modules/billing.md) §3.10) is published exactly like an international one: `billing.subscription.*` carry `rail: "stripe"`, `collection: "provider_managed"` and `currency: "USD"` (a Bangladeshi workspace is otherwise only ever `bkash` and `owletly_managed`),
+`billing.invoice.issued` / `.paid` carry an invoice mirrored from Stripe (`OWL-INT-<year>-…` since the v0.5 rebrand, `OWL-INT-<year>-…` before it; `tax_regime: "AU_GST"`, `tax_code: "GST_EXPORT"`), and adopting the card voids the workspace's open BDT invoices with `billing.invoice.voided` (`reason: "superseded_by_card"`). The `billing.subscription.cancelled` that ends a card subscription is the same transition in which the workspace returns to its own rail, so its payload already carries `rail: "bkash"`, `collection: "owletly_managed"` and `currency: "BDT"` (free plan; `previous_plan` and `previous_status` show what ended).
 **Not events** (audit rows and owner notices, queryable in ops audit): `billing.card_contingency.checkout`, `.adopted` and `.ended`, `billing.invoice.action_required` (a renewal waiting for 3-D Secure, BUG-0567, with the dunning kind `action_required` and the notice `payment_action_required`), `ops.flag.refused` (the counsel gate refused to switch the contingency on in live mode), `payments.refund.manual_required`, `.manual_confirmed` and `.manual_cancelled`, `payments.provider.account_refused` and `.account_replaced` (a Stripe connected account that is not the merchant's own was refused and replaced, D-587).
 
 ### 3.16 edu (`edu.*`) — owlEDU, the merchant academy ([ADR-0023](../adr/0023-rebrand-to-owletly.md))

@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
-import type { AgeBucket } from '@sola/sdk/modules/books'
-import { Money, Tooltip, cn, formatMoney } from '@sola/ui'
+import type { AgeBucket } from '@owletly/sdk/modules/books'
+import { Money, Tooltip, cn, formatMoney } from '@owletly/ui'
 import { AGE_BUCKET, AGE_BUCKETS } from '../lib/labels'
 
 /**

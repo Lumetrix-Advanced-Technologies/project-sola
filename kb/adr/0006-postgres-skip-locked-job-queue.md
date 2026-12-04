@@ -13,7 +13,7 @@ tags: [jobs, reliability, postgres]
 ## Context and Problem Statement
 
 PRD v1 (§Performance B) specifies Asynq on Redis for asynchronous work: voice-call generation,
-courier history queries, ad attribution. Sola has many such jobs (voice calls, courier bookings,
+courier history queries, ad attribution. Owletly has many such jobs (voice calls, courier bookings,
 wallet payment polling, embedding generation, stock-lock expiry, season alerts, ad-spend sync,
 reservation TTLs). Most are created as a consequence of a business transaction ("order confirmed →
 schedule voice call"). With Redis as the queue, enqueueing is a dual write (DB commit + Redis push)
@@ -25,7 +25,7 @@ component although the contract treats it as an optional cache. Where do backgro
 * Enqueue must be atomic with the business transaction (`EnqueueTx`).
 * Jobs must survive restarts and be inspectable/retryable from the ops console (contract §11 `GET jobs`, `POST jobs/{id}/retry`).
 * Scheduled jobs (run at T) and recurring jobs (`Every(kind, interval)`) are required.
-* Redis must remain optional (in-memory fallback when `SOLA_REDIS_URL` is empty).
+* Redis must remain optional (in-memory fallback when `OWLETLY_REDIS_URL` is empty).
 * Throughput need: hundreds to low thousands of jobs/second at most in the foreseeable future.
 * Only pre-approved Go dependencies (contract §3); Asynq is not one.
 
@@ -78,7 +78,7 @@ Mechanics:
 * Platform tests: enqueue in a rolled-back tx leaves no job; two workers never run the same job
   (concurrency test with N goroutines); retry/backoff/dead transitions; reaper re-queues stale jobs.
 * Dependency check: `go.mod` must not contain `github.com/hibiken/asynq` (review + CI grep).
-* Metrics: `sola_jobs_pending`, `sola_jobs_running`, `sola_jobs_dead_total`, job latency histogram per
+* Metrics: `owletly_jobs_pending`, `owletly_jobs_running`, `owletly_jobs_dead_total`, job latency histogram per
   kind; alert on dead jobs > 0 for critical kinds (`shield.*`, `books.*`). Runbook: `kb/runbooks/jobs.md`.
 
 ## Pros and Cons of the Options

@@ -17,18 +17,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/modules/ops"
-	"github.com/patihash/sola/core/internal/platform/app"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/auth"
-	"github.com/patihash/sola/core/internal/platform/config"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/modules/ops"
+	"github.com/patihash/owletly/core/internal/platform/app"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/auth"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 // ---------------------------------------------------------------------------
@@ -52,7 +52,7 @@ func (p *probe) Manifest() module.Manifest {
 		return map[string]any{"type": "string", "maxLength": 200, "writeOnly": true, "format": "password", "description": desc}
 	}
 	return module.Manifest{
-		ID: p.id, Product: "probe", Name: "sola " + p.id, Tagline: "test module", Color: "#123456", Version: "0.1.0",
+		ID: p.id, Product: "probe", Name: "owletly " + p.id, Tagline: "test module", Color: "#123456", Version: "0.1.0",
 		Tier: module.TierCore, DependsOn: p.deps,
 		Permissions: []module.Permission{{Key: p.id + ".thing.read", Description: "read"}},
 		Settings: module.SettingsSpec{
@@ -214,7 +214,7 @@ func newHarness(t *testing.T, extra ...module.Module) *harness {
 	h.Env = testkit.NewWith(t, append([]module.Module{h.identity, h.mod, h.probe, h.dep}, extra...),
 		[]testkit.Option{testkit.WithConfig(func(c *config.Config) { c.KBDir = kbDir })})
 	h.adminID = ids.New()
-	h.admin = h.adminToken(t, h.adminID, "ops@sola.local")
+	h.admin = h.adminToken(t, h.adminID, "ops@owletly.local")
 	// The router as Platform will wire it: Guard = the ops guard hook.
 	d := h.Deps
 	h.guarded = httpx.NewRouter(httpx.RouterConfig{Registry: d.Platform.Registry, Authn: app.Authenticator(d),

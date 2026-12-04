@@ -9,11 +9,11 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // Demo data for "Dhaka Threads Ltd." (closer runs after crm, stock, sales and
@@ -576,7 +576,7 @@ func (sd *seeder) conversation(ctx context.Context, sc seedConv) error {
 				intent, lang, conf := l.intent, sc.lang, l.conf
 				m.Intent, m.Language, m.Confidence = &intent, &lang, &conf
 				sent := firstNonEmpty(l.sentiment, "neutral")
-				m.Entities = map[string]any{"sentiment": sent, "provider": "sola-brain"}
+				m.Entities = map[string]any{"sentiment": sent, "provider": "owletly-brain"}
 				cx.LastIntent = intent
 			}
 			id := m.ID
@@ -590,7 +590,7 @@ func (sd *seeder) conversation(ctx context.Context, sc seedConv) error {
 			pid := fmt.Sprintf("seed-out:%s:%d", sc.key, i)
 			m.ProviderMessageID = &pid
 			if l.from == "a" {
-				m.Sender, m.Provider, m.ReplyToMessageID = SenderAI, strPtr("sola-brain"), lastIn
+				m.Sender, m.Provider, m.ReplyToMessageID = SenderAI, strPtr("owletly-brain"), lastIn
 				lang := sc.lang
 				m.Language = &lang
 				lastIn = nil // one AI reply per inbound

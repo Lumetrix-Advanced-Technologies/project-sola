@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowRight, Check, CircleDashed, Lock, Minus, X } from 'lucide-react'
-import type { ContingencyPanel } from '@sola/sdk/modules/ops'
-import { useSolaClient } from '@sola/sdk/react'
-import { Badge, Button, Checkbox, Dialog, Field, Input, Textarea, cn, useToast } from '@sola/ui'
+import type { ContingencyPanel } from '@owletly/sdk/modules/ops'
+import { useOwletlyClient } from '@owletly/sdk/react'
+import { Badge, Button, Checkbox, Dialog, Field, Input, Textarea, cn, useToast } from '@owletly/ui'
 import {
   WALLETS,
   WALLET_NAME,
@@ -38,7 +38,7 @@ type Outcome = { state: 'pending' | 'sending' | 'done' | 'failed' | 'skipped'; e
  * exactly which switches moved.
  */
 export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: ProcedureKind; panel: ContingencyPanel; tenant: Scope | null; onClose: () => void }) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   const qc = useQueryClient()
   const { toast } = useToast()
   const atTenant = tenant !== null

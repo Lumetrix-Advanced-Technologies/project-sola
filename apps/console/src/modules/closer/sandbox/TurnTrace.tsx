@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import type { Message, TurnResult } from '@sola/sdk/modules/closer'
-import { Badge, cn } from '@sola/ui'
+import type { Message, TurnResult } from '@owletly/sdk/modules/closer'
+import { Badge, cn } from '@owletly/ui'
 import { HANDOFF_LABEL, flagLabel, intentLabel, languageLabel, skippedLabel } from '../lib/labels'
 import { formatBdPhone, langOf } from '../lib/text'
 
@@ -104,7 +104,7 @@ export function TurnTrace({ messages, last }: { messages: Message[]; last: TurnR
               </span>
             </Line>
           ) : null}
-          {engine ? <Line label="Engine">{engine === 'sola-brain' ? 'owletly AI' : engine === 'core-heuristic' ? 'Built-in fallback' : engine}</Line> : null}
+          {engine ? <Line label="Engine">{engine === 'owletly-brain' ? 'owletly AI' : engine === 'core-heuristic' ? 'Built-in fallback' : engine}</Line> : null}
         </dl>
         {isLastTurn && (last?.skipped || last?.handoff_reason) ? (
           <p className="border-t border-line bg-degraded/8 px-4 py-2.5 text-sm text-fg">

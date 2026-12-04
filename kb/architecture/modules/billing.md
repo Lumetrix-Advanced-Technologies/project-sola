@@ -1,4 +1,4 @@
-# billing — sola (platform) · Billing module
+# billing — owletly (platform) · Billing module
 
 > Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-03 (Bangladesh card contingency, dormant; renewals waiting for 3-D Secure, BUG-0567)
 > Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.2.0 · Tier: platform
@@ -9,7 +9,7 @@
 
 ## 1. Purpose
 
-billing is **Flow A** of ADR-0021: a merchant (tenant) pays **SOLA** for its Owletly subscription. It owns the plan
+billing is **Flow A** of ADR-0021: a merchant (tenant) pays **OWLETLY** for its Owletly subscription. It owns the plan
 catalog, the one current subscription per workspace, the platform invoices, dunning, owner notices and
 entitlements, and maps subscription state onto `platform.tenants` (plan label, `tenant_suspended`).
 
@@ -17,13 +17,13 @@ The **rail follows the workspace's country pack** (via `contracts.Workspace`, ne
 
 | Pack | Rail | Collection | Currency | Legal issuer (settings) | Who renews and retries |
 |---|---|---|---|---|---|
-| BD | `bkash` (the Bangladesh rail) | `sola_managed` | BDT | `issuer_bd`: "patiHash · SOLA team" | billing: an invoice and a pay link each cycle, paid by **bKash or Nagad** (the payer's choice; both patiHash merchant accounts, founders 2026-12-02), Owletly-run dunning |
-| every other country (INTL) | `stripe` | `provider_managed` | USD (AUD for Australia) | `issuer_intl`: "Lumetrix · SOLA team" | Stripe Billing on the team's Stripe account; billing mirrors verified webhooks |
-| BD, **card contingency** (dormant; only while `billing.bd_card_contingency` is on, §3.10) | the subscription **moves** to `stripe` | `provider_managed` | USD (`bd_card_contingency_currency`) | `issuer_intl`: "Lumetrix · SOLA team" | Stripe Billing, exactly as INTL; back to `bkash` when the card subscription ends |
+| BD | `bkash` (the Bangladesh rail) | `owletly_managed` | BDT | `issuer_bd`: "patiHash · OWLETLY team" | billing: an invoice and a pay link each cycle, paid by **bKash or Nagad** (the payer's choice; both patiHash merchant accounts, founders 2026-12-02), Owletly-run dunning |
+| every other country (INTL) | `stripe` | `provider_managed` | USD (AUD for Australia) | `issuer_intl`: "Lumetrix · OWLETLY team" | Stripe Billing on the team's Stripe account; billing mirrors verified webhooks |
+| BD, **card contingency** (dormant; only while `billing.bd_card_contingency` is on, §3.10) | the subscription **moves** to `stripe` | `provider_managed` | USD (`bd_card_contingency_currency`) | `issuer_intl`: "Lumetrix · OWLETLY team" | Stripe Billing, exactly as INTL; back to `bkash` when the card subscription ends |
 
 The collection is chosen by **capability** (`payment.Capabilities.Recurring`), not by provider name: a provider
-that runs subscriptions itself is `provider_managed`, any other is paid by link per cycle (`sola_managed`). Owletly is
-presented as one SOLA team; entity names appear only as the legal issuer on invoices and the subscription summary
+that runs subscriptions itself is `provider_managed`, any other is paid by link per cycle (`owletly_managed`). Owletly is
+presented as one OWLETLY team; entity names appear only as the legal issuer on invoices and the subscription summary
 (`legal_issuer`) — counsel item 1 of ADR-0021 decides the final wording, which is a setting.
 
 Since 0.2 billing also computes **VAT / GST on Owletly's own invoices, country-locked to the issuing entity** (§3.5),
@@ -41,7 +41,7 @@ tenant's books), usage metering (limits are published; enforcement of quotas bel
 email delivery (none exists: notices are stored for the console), the tax rates themselves (the platform tax engine
 owns them; billing only chooses which of the issuer regime's codes applies), filing returns (the adviser files).
 
-Nothing moves real money: in `SOLA_INTEGRATIONS_MODE=simulator` (dev, test) every provider is the `payment`
+Nothing moves real money: in `OWLETLY_INTEGRATIONS_MODE=simulator` (dev, test) every provider is the `payment`
 kind's simulator; live credentials additionally need settings `mode=live` **and** flag `billing.live_mode`
 (ADR-0021 gate: counsel items and a sandbox run per rail first).
 
@@ -93,7 +93,7 @@ and degrades health instead of charging a wrong price.
    (subscribe invoice paid / │            downgrade_to_free → active on free
     Stripe checkout verified)│            require_payment  → active + renewal invoice
                              ▼
-                          active ── period end (sola_managed) → renewal invoice (+ pay link)
+                          active ── period end (owletly_managed) → renewal invoice (+ pay link)
                              │                 cancel_at_period_end → cancelled (free plan)
           invoice unpaid one day after the due date
                              ▼
@@ -125,8 +125,8 @@ and degrades health instead of charging a wrong price.
 
 ### 3.3 Invoices
 
-* Numbers issued before the owletly rename (D-664) keep their `SOLA-BD-…` / `SOLA-INT-…` numbers; the defaults moved to
-  `OWL-BD` / `OWL-INT`, which start their own gapless series for new invoices (`invoice_prefixes`).
+* The prefixes are `OWL-BD` / `OWL-INT` (D-736: starting the series mid-year is acceptable). Changing a prefix in
+  `invoice_prefixes` starts its own gapless series for new invoices; issued numbers never change.
 * Numbers are `<prefix>-<year>-<seq ≥6 digits>` — `OWL-BD-2026-000001`, `OWL-INT-2026-000001` — **gapless per
   rail and year**: the counter row (`billing.invoice_sequences`) is incremented with `UPDATE … RETURNING` inside the
   transaction that inserts the invoice, so a rollback releases the number and concurrent issues serialise. A voided
@@ -140,7 +140,7 @@ and degrades health instead of charging a wrong price.
   shows `action_required: true` and the link while it is open, and clears both when the invoice is paid or voided.
 * Every open Owletly-collected invoice has a **stable public pay link** `GET /public/v1/billing/pay/{token}`: each
   click reuses the open provider attempt while its hosted page is valid, otherwise opens a new attempt (attempt
-  number in the idempotency key `sola:<tenant>:invoice:<invoice id>:<n>`). It works while the workspace is
+  number in the idempotency key `owletly:<tenant>:invoice:<invoice id>:<n>`). It works while the workspace is
   suspended (see §10).
 
 ### 3.4 Entitlements
@@ -197,7 +197,7 @@ platform-tier modules (identity, ops, billing) are never touched.
   `billing.record_vds_certificate`) → `received`. Not applied to exempt / zero-rated codes.
 * **Stripe rail**: before a subscription Checkout Session billing ensures one provider **tax rate** per
   (regime, code, rate, inclusive) (`payment.TaxRates.EnsureTaxRate` → `POST /v1/tax_rates` with `display_name`, `percentage`,
-  `inclusive`, `country`, `tax_type`, metadata `sola_tax_key`), reuses it from `billing.provider_tax_rates` (simulator rates are
+  `inclusive`, `country`, `tax_type`, metadata `owletly_tax_key`), reuses it from `billing.provider_tax_rates` (simulator rates are
   never cached), and attaches it as `line_items[0][tax_rates][0]`. Stripe charges it on every renewal; the verified
   `invoice.paid` / `invoice.payment_failed` events carry `total_excluding_tax`, `tax`, `total_tax_amounts`, which billing mirrors
   (`tax_status provider`) and compares with the expected tax (a difference > 1 minor unit is a warning on the invoice).
@@ -225,9 +225,9 @@ CSV with `?format=csv`) reads every tenant's invoices and credit notes in one pl
 
 | Settlement account (`account`) | Holder entity (`holder`) | Rail |
 |---|---|---|
-| `bkash` — bKash merchant account | `patihash` — patiHash · SOLA team (BD) | Bangladesh (`bkash`) |
+| `bkash` — bKash merchant account | `patihash` — patiHash · OWLETLY team (BD) | Bangladesh (`bkash`) |
 | `nagad` — Nagad merchant account | `patihash` | Bangladesh (`bkash`) |
-| `stripe` — Stripe account | `lumetrix` — Lumetrix · SOLA team (AU) | international (`stripe`) |
+| `stripe` — Stripe account | `lumetrix` — Lumetrix · OWLETLY team (AU) | international (`stripe`) |
 
 * An invoice's **account** is the provider that collected it (`invoices.provider`, set on payment, or by the operator's
   `mark_invoice_paid {account}`); an unpaid invoice is shown under the account it was last offered on, else the rail's default —
@@ -301,7 +301,7 @@ subscription** by Visa / Mastercard. Research: [`stripe-bd-cardholders.md`](../i
 **The model — the subscription moves to the card rail (chosen).** While the switch is on, a Bangladeshi workspace may buy a plan by
 card; once Stripe confirms, its subscription **becomes a Lumetrix subscription**, exactly like an international workspace's: rail
 `stripe`, `provider_managed` (Stripe Billing renews and retries), currency `bd_card_contingency_currency` (USD), legal issuer **and**
-holder Lumetrix · SOLA team, settlement account `stripe`, invoices mirrored from Stripe's verified invoices on the **international
+holder Lumetrix · OWLETLY team, settlement account `stripe`, invoices mirrored from Stripe's verified invoices on the **international
 sequence** (`OWL-INT-<calendar year>-…`), tax under Lumetrix's regime (AU GST). The subscription carries `contingency = 'bd_card'`.
 
 | | A. patiHash BDT invoice paid by a Stripe one-off payment | **B. The subscription moves to the Lumetrix / Stripe rail (chosen)** |
@@ -330,9 +330,9 @@ Nagad): **the card never pays a BDT invoice** — it replaces the patiHash subsc
 1. **Checkout** (`contingency.go` `cardChoose`), only while offered (pack lists `stripe` in `BillingProvidersGated` — Bangladesh only —,
    the switch is on for the workspace, and the counsel gate passes). Allowed **also while an invoice is unpaid** (that is what the
    contingency is for: merchants who cannot pay by wallet). The tax decision must pass first (below). A Stripe customer on the **team's**
-   account (no `Stripe-Account` header: Owletly sells its own subscription; customer metadata `sola_contingency=bd_card`, `sola_country=BD`),
+   account (no `Stripe-Account` header: Owletly sells its own subscription; customer metadata `owletly_contingency=bd_card`, `owletly_country=BD`),
    then a Checkout Session in subscription mode with `billing_address_collection=required` (country evidence), the export tax rate, and
-   subscription metadata `sola_plan`, `sola_ref`, `sola_contingency`, `sola_country`. Trial: a Owletly trial keeps its remaining days; a
+   subscription metadata `owletly_plan`, `owletly_ref`, `owletly_contingency`, `owletly_country`. Trial: a Owletly trial keeps its remaining days; a
    paid-up bKash / Nagad period runs out first (the card starts billing at its end); otherwise (free plan, cancelled, an open or overdue
    BDT renewal invoice) the card is charged at once. Audited (`billing.card_contingency.checkout`, with the counsel state). The
    workspace stays on its own rail until Stripe confirms.
@@ -349,7 +349,7 @@ Nagad): **the card never pays a BDT invoice** — it replaces the patiHash subsc
 4. **Switch off** (or the counsel gate closes): new card purchases and card plan changes stop at once (503 `card_contingency_off`, `meta.reason`);
    **running card subscriptions continue** (founders' question Q-F2) and can be cancelled; the view says so.
 5. **Return**: when the card subscription ends (Stripe `customer.subscription.deleted`), the workspace returns to its own rail — `bkash`,
-   `sola_managed`, BDT, free plan, cancelled, `contingency` cleared (the Stripe customer id is kept for a later card stint); owner notice
+   `owletly_managed`, BDT, free plan, cancelled, `contingency` cleared (the Stripe customer id is kept for a later card stint); owner notice
    `card_contingency_ended`; audit `billing.card_contingency.ended`. Its next purchase is a patiHash BDT invoice again.
 
 **Tax** (`decideTax` with `CardContingency`; not tax advice). The ADR-0022 country lock is relaxed for **exactly one row** — international
@@ -434,7 +434,7 @@ callback → pull on Nagad, D-057; 2026-12-02), `POST /simulator` (payment simul
 
 ## 6. Ports and integrations
 
-### 6.1 Bangladesh rail (sola_managed): bKash or Nagad
+### 6.1 Bangladesh rail (owletly_managed): bKash or Nagad
 
 Nagad (2026-12-02, §3.9): `CreatePayment` on the team's Nagad merchant account (`credentials.nagad.*`); no execute step, the
 callback (`?payment_ref_id=&status=`) is only a hint — the payment is verified by a pull; no refund API (refunds in the Nagad
@@ -460,9 +460,9 @@ server).
 
 * `CreateCustomer` once per workspace on the team's account (receipts to the oldest owner's email), then
   `CreateSubscriptionCheckout` (mode=subscription, inline `price_data`, `trial_period_days` = the rest of the Owletly
-  trial, metadata `sola_tenant`, `sola_plan`; success URL carries `{CHECKOUT_SESSION_ID}`).
+  trial, metadata `owletly_tenant`, `owletly_plan`; success URL carries `{CHECKOUT_SESSION_ID}`).
 * State is **mirrored from verified webhooks**: the event only routes; the subscription is pulled
-  (`RetrieveSubscription`) and copied (status, plan from `sola_plan`, price, period, cancel flag). A subscription of
+  (`RetrieveSubscription`) and copied (status, plan from `owletly_plan`, price, period, cancel flag). A subscription of
   another customer, a Connect event (`account` set) or another owner's event is ignored. `invoice.paid` /
   `invoice.payment_failed` are mirrored as Owletly invoices; a failure starts the same grace / suspension clock as the
   bKash rail (Stripe sends its own reminders).
@@ -575,7 +575,7 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
 * Webhooks are verified before parsing; forged, tampered, unsigned and expired bodies are 401 and change nothing;
   replays are acknowledged as duplicates. Unsigned bKash hints and client redirects are never trusted: the attempt is
   pulled, its reference and tenant checked, amount and currency matched (D-057).
-* Public links are HMAC-signed with a key derived from `SOLA_LINK_SECRET` (label `sola/billing/link/v1`), carry the
+* Public links are HMAC-signed with a key derived from `OWLETLY_LINK_SECRET` (label `owletly/billing/link/v1`), carry the
   tenant (needed under forced RLS) and expire (pay links 120 days after the due date, return links 7 days).
 * **Suspended workspaces can still pay.** The platform guard returns 403 `tenant_suspended` on every `/v1` route
   (billing included) and identity refuses sessions for suspended workspaces, so the public pay link deliberately

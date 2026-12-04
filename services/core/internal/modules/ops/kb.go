@@ -16,10 +16,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
 )
 
-// Knowledge base (ADR-0020): kb/ served read-only from SOLA_KB_DIR. Only
+// Knowledge base (ADR-0020): kb/ served read-only from OWLETLY_KB_DIR. Only
 // Markdown and images are served; every path is checked lexically
 // (kbCleanPath) and then opened through an os.Root, which refuses anything
 // that escapes the directory — including via symlinks — at the OS level.
@@ -124,7 +124,7 @@ func kbMediaType(p string) (string, bool) {
 
 // kb is the knowledge-base reader with a cached index.
 type kb struct {
-	dir func() string // SOLA_KB_DIR (resolved per call: config may be relative)
+	dir func() string // OWLETLY_KB_DIR (resolved per call: config may be relative)
 
 	mu      sync.Mutex
 	builtAt time.Time
@@ -135,9 +135,9 @@ type kb struct {
 }
 
 // errKBUnavailable is 503 kb_unavailable.
-var errKBUnavailable = apperr.Unavailable("kb_unavailable", "the knowledge base directory (SOLA_KB_DIR) is not available")
+var errKBUnavailable = apperr.Unavailable("kb_unavailable", "the knowledge base directory (OWLETLY_KB_DIR) is not available")
 
-// rootDir resolves SOLA_KB_DIR to an absolute, symlink-free directory.
+// rootDir resolves OWLETLY_KB_DIR to an absolute, symlink-free directory.
 func (k *kb) rootDir() (string, error) {
 	d := strings.TrimSpace(k.dir())
 	if d == "" {

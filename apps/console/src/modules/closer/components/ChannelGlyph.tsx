@@ -1,6 +1,6 @@
 import type { SVGProps } from 'react'
-import type { CloserChannel } from '@sola/sdk/modules/closer'
-import { cn } from '@sola/ui'
+import type { CloserChannel } from '@owletly/sdk/modules/closer'
+import { cn } from '@owletly/ui'
 import { CHANNEL_LABEL } from '../lib/labels'
 
 /**

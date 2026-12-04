@@ -1,4 +1,4 @@
-import type { Contact } from '@sola/sdk/modules/crm'
+import type { Contact } from '@owletly/sdk/modules/crm'
 
 /**
  * Name as a comparison key: case-folded, parenthetical notes dropped ("Shuvo (prank orders)"), punctuation

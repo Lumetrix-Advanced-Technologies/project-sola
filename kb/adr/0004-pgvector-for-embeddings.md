@@ -13,7 +13,7 @@ tags: [data, ai, postgres]
 ## Context and Problem Statement
 
 PRD v1 lists a separate "Vector DB (Embeddings)" for the RAG catalog engine (SKU text and image
-similarity). Sola's retrieval needs are tenant-scoped (a merchant's catalog, policies, FAQs and
+similarity). Owletly's retrieval needs are tenant-scoped (a merchant's catalog, policies, FAQs and
 conversation snippets), modest in size (typically 10²–10⁵ vectors per tenant), and must respect the
 same tenant isolation and transactional updates as the catalog rows they describe. Where do we store
 and query embeddings?
@@ -43,13 +43,13 @@ Conventions:
 
 * Embedding tables are owned by the module that owns the source data (e.g. `stock.product_embeddings`,
   `closer.knowledge_chunks`) and are tenant tables enrolled in RLS.
-* Columns: `embedding vector(384)` (sola-brain `/v1/embed` returns `dim: 384`), plus
+* Columns: `embedding vector(384)` (owletly-brain `/v1/embed` returns `dim: 384`), plus
   `embedding_model text not null` and `content_hash text` so stale or cross-model vectors are detectable.
   Vectors from different models are never compared; a model change triggers a re-embed job.
 * Index: HNSW with cosine distance (`vector_cosine_ops`) once a table exceeds ~10k rows; exact scan below.
   Queries always filter by tenant (RLS) — for large multi-tenant tables, prefer partial or partitioned
   indexes or post-filter with an increased `ef_search`; measured before GA.
-* Embedding generation is asynchronous (job `stock.embed_product`, etc.) calling sola-brain; the
+* Embedding generation is asynchronous (job `stock.embed_product`, etc.) calling owletly-brain; the
   deterministic offline fallback embedder (ADR-0011) keeps dev/test working without network.
 
 ### Consequences

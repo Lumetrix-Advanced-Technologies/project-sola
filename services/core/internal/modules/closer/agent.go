@@ -12,13 +12,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/integrations/channel"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/jobs"
-	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/integrations/channel"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/qty"
 )
 
 // TurnResult is the outcome of one agent turn (also the sandbox response).
@@ -804,7 +804,7 @@ func productCode(p contracts.Product) string {
 	return p.SKU
 }
 
-// productFacts writes the focus product in sola-brain's flat facts schema.
+// productFacts writes the focus product in owletly-brain's flat facts schema.
 func (t *turn) productFacts(v productView) {
 	f := t.facts
 	f["product_name"] = t.displayName(v.product)
@@ -1594,7 +1594,7 @@ func (t *turn) send(ctx context.Context) (Message, error) {
 	return m, err
 }
 
-// trackBrain publishes closer.brain.degraded / recovered when sola-brain (configured) stops / starts answering.
+// trackBrain publishes closer.brain.degraded / recovered when owletly-brain (configured) stops / starts answering.
 func (s *service) trackBrain(ctx context.Context, t *turn) {
 	if s.d.Config.BrainURL == "" || t.u.Provider == "" {
 		return

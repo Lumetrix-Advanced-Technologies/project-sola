@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ComponentType } from 'react'
-import { Skeleton } from '@sola/ui'
-import { ProblemError } from '@sola/sdk'
+import { Skeleton } from '@owletly/ui'
+import { ProblemError } from '@owletly/sdk'
 import { SHARED } from '../lib/copy'
 import type { Lang } from '../lib/lang'
 

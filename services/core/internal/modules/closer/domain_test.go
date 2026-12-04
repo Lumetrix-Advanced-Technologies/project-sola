@@ -10,9 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 )
 
 func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
@@ -447,7 +447,7 @@ func TestPersonaNameSpeaksForTheShop(t *testing.T) {
 	for _, c := range []struct{ configured, shop, want string }{
 		{"", "Dhaka Threads", "Dhaka Threads assistant"},
 		{"  ", "Dhaka Threads", "Dhaka Threads assistant"},
-		{"Sola", "Dhaka Threads", "Dhaka Threads assistant"},
+		{"Owletly", "Dhaka Threads", "Dhaka Threads assistant"},
 		{"owletly", "Dhaka Threads", "Dhaka Threads assistant"},
 		{"Nodi", "Dhaka Threads", "Nodi"},
 		{"", "", "Shop assistant"},

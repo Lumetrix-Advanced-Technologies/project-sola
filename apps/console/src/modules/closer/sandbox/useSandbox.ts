@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { ProblemError } from '@sola/sdk'
-import { closer, closerKeys, type CloserChannel, type Message, type SandboxInput, type TurnResult } from '@sola/sdk/modules/closer'
-import { useSolaMutation } from '@sola/sdk/react'
-import { safeStorage } from '@sola/ui'
+import { ProblemError } from '@owletly/sdk'
+import { closer, closerKeys, type CloserChannel, type Message, type SandboxInput, type TurnResult } from '@owletly/sdk/modules/closer'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { safeStorage } from '@owletly/ui'
 import { newSandboxUserId } from '../lib/text'
 import { useConversation, useMessages } from '../inbox/hooks'
 
@@ -16,7 +16,7 @@ export interface SandboxSession {
   since?: string
 }
 
-const KEY = 'sola.closer.sandbox.v1'
+const KEY = 'owletly.closer.sandbox.v1'
 
 const NAMES = ['Rumana Akter', 'Tanvir Hasan', 'Sadia Islam', 'Arif Chowdhury', 'Farhana Yasmin', 'Mahin Rahman']
 
@@ -93,7 +93,7 @@ export function useSandbox(channel: CloserChannel) {
     return out.reverse()
   }, [messagesQ.data, sinceIso])
 
-  const send = useSolaMutation(
+  const send = useOwletlyMutation(
     (c, input: Omit<SandboxInput, 'channel' | 'external_user_id'>) => {
       if (!session) throw new Error('The sandbox is still starting. Try again in a moment.')
       return closer.trySandbox(c, { channel, external_user_id: session.externalUserId, name: session.name, ...input })
@@ -110,7 +110,7 @@ export function useSandbox(channel: CloserChannel) {
     },
   )
 
-  const reset = useSolaMutation(
+  const reset = useOwletlyMutation(
     async (c) => {
       if (!session) return null
       try {
@@ -133,7 +133,7 @@ export function useSandbox(channel: CloserChannel) {
     },
   )
 
-  const resumeAi = useSolaMutation((c) => closer.setAutopilot(c, session!.conversationId!, true), {
+  const resumeAi = useOwletlyMutation((c) => closer.setAutopilot(c, session!.conversationId!, true), {
     onSuccess: (conv) => {
       qc.setQueryData(closerKeys.conversation(conv.id), conv)
       void qc.invalidateQueries({ queryKey: closerKeys.messages(conv.id) })

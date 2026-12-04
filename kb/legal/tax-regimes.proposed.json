@@ -2,7 +2,7 @@
   "schema_version": "1.0.0",
   "status": "proposed",
   "prepared": "2026-12-02",
-  "prepared_by": "Sola engineering, tax research role. Not a tax adviser; nothing here is tax or legal advice.",
+  "prepared_by": "Owletly engineering, tax research role. Not a tax adviser; nothing here is tax or legal advice.",
   "companion_doc": "kb/legal/tax-per-market.md",
   "disclaimer": "Research notes to seed operator-editable configuration. Every rate, rule and classification below must be confirmed by a qualified tax adviser in the relevant country before live money moves (ADR-0021 counsel item 1). Confidence and verified_at are per entry; treat 'low' entries as placeholders.",
   "conventions": {
@@ -71,7 +71,7 @@
         ]
       },
       "default_inclusive": true,
-      "default_inclusive_note": "Consumer-facing prices (f-commerce, checkout, MRP) are conventionally VAT-inclusive in Bangladesh and sales.vat_inclusive already defaults to true. B2B tax invoices (including Sola's own subscription invoices) should show the value excluding VAT, the VAT rate and the VAT amount per Mushak-6.3, so books' manual documents keep vat_inclusive_prices=false. No statutory rule requiring inclusive display was located in this research.",
+      "default_inclusive_note": "Consumer-facing prices (f-commerce, checkout, MRP) are conventionally VAT-inclusive in Bangladesh and sales.vat_inclusive already defaults to true. B2B tax invoices (including Owletly's own subscription invoices) should show the value excluding VAT, the VAT rate and the VAT amount per Mushak-6.3, so books' manual documents keep vat_inclusive_prices=false. No statutory rule requiring inclusive display was located in this research.",
       "default_inclusive_confidence": "low",
       "rounding": {
         "mode": "half_up",
@@ -234,7 +234,7 @@
           "value of supply excluding VAT (per line)",
           "VAT rate applicable (per line)",
           "VAT amount payable (per line)",
-          "supplementary duty, if any (not applicable to Sola subscriptions)",
+          "supplementary duty, if any (not applicable to Owletly subscriptions)",
           "total: value plus VAT",
           "authorised signature, or electronic issue (Finance Act 2026 permits electronic Mushak-6.3)"
         ],
@@ -297,7 +297,7 @@
           "rate_code": "VAT15",
           "alternative_rate_codes": ["VAT5", "VATEX"],
           "decision_required": true,
-          "note": "Sola subscription supplied by a Bangladesh company to Bangladesh merchants is a local taxable supply of a service. Default VAT15 because a registered person may always pay 15% instead of a truncated rate (s.15(3) second proviso), so it cannot under-collect. VAT5 applies only if an adviser confirms the subscription falls under ITES S099.10. VATEX applies only while patiHash holds startup registration under SRO 147/2026 (to 30 June 2035, records kept in ERP / NBR-approved VAT software). Customers that are withholding entities (any limited company; turnover Tk 10 crore or more) will usually deduct the VAT at source (VDS) and pay the net price; billing must accept a Mushak-6.6 certificate as settlement of the VAT part. Capture the merchant's BIN for every B2B invoice."
+          "note": "Owletly subscription supplied by a Bangladesh company to Bangladesh merchants is a local taxable supply of a service. Default VAT15 because a registered person may always pay 15% instead of a truncated rate (s.15(3) second proviso), so it cannot under-collect. VAT5 applies only if an adviser confirms the subscription falls under ITES S099.10. VATEX applies only while patiHash holds startup registration under SRO 147/2026 (to 30 June 2035, records kept in ERP / NBR-approved VAT software). Customers that are withholding entities (any limited company; turnover Tk 10 crore or more) will usually deduct the VAT at source (VDS) and pay the net price; billing must accept a Mushak-6.6 certificate as settlement of the VAT part. Capture the merchant's BIN for every B2B invoice."
         },
         {
           "issuer_country": "BD",
@@ -320,9 +320,9 @@
         "mushak_return_mapping_note": "The existing books mapping of codes to Mushak-9.1 notes is illustrative and must be confirmed against the current Mushak-9.1 form."
       },
       "notes": [
-        "Imported services: from 1 July 2026 all imported services (except First Schedule exemptions) are taxable at 15%, with the remitting bank deducting VAT; relevant to Bangladesh merchants paying foreign SaaS, not to Sola's BD billing (patiHash is local). Medium confidence.",
+        "Imported services: from 1 July 2026 all imported services (except First Schedule exemptions) are taxable at 15%, with the remitting bank deducting VAT; relevant to Bangladesh merchants paying foreign SaaS, not to Owletly's BD billing (patiHash is local). Medium confidence.",
         "Income tax (not VAT, for awareness): Finance Act 2026 treats a non-resident with 100,000 or more digital customers in Bangladesh as having a permanent establishment. Lumetrix does not bill Bangladesh workspaces under the country lock. Medium confidence.",
-        "Online marketplaces pay 15% VAT on their commission or fee only (Finance Act 2026 general order). Sola is not a marketplace; merchants are merchant of record (ADR-0021). Medium confidence."
+        "Online marketplaces pay 15% VAT on their commission or fee only (Finance Act 2026 general order). Owletly is not a marketplace; merchants are merchant of record (ADR-0021). Medium confidence."
       ]
     },
     {
@@ -360,7 +360,7 @@
         "note": "ATO pages returned HTTP 403 to the research fetcher; values were taken from ATO page extracts in search results. Non-profit threshold from the researcher's knowledge (not re-verified)."
       },
       "default_inclusive": true,
-      "default_inclusive_note": "Prices shown to consumers must be a single total price including GST (Australian Consumer Law s.48, single price rule; ACCC). Prices shown only to businesses need not include GST. Sola's own subscription prices to AU businesses may be shown ex-GST with GST added on the tax invoice.",
+      "default_inclusive_note": "Prices shown to consumers must be a single total price including GST (Australian Consumer Law s.48, single price rule; ACCC). Prices shown only to businesses need not include GST. Owletly's own subscription prices to AU businesses may be shown ex-GST with GST added on the tax invoice.",
       "default_inclusive_confidence": "medium",
       "rounding": {
         "mode": "half_up",
@@ -502,7 +502,7 @@
           "buyer identity or buyer ABN, where the total price is A$1,000 or more"
         ],
         "buyer_details_threshold_minor": 100000,
-        "numbering": "no statutory numbering format; use a unique sequential number so adjustment notes can reference it (Sola billing's gapless SOLA-INT sequence satisfies this)",
+        "numbering": "no statutory numbering format; use a unique sequential number so adjustment notes can reference it (Owletly billing's gapless OWL-INT sequence satisfies this)",
         "adjustment_notes": "A decreasing or increasing adjustment (refund, credit, price change) needs an adjustment note with similar identifying details referencing the original invoice. Not researched in depth; low confidence.",
         "source_url": "https://www.ato.gov.au/businesses-and-organisations/gst-excise-and-indirect-taxes/gst/tax-invoices",
         "verified_at": "2026-12-02",
@@ -523,7 +523,7 @@
           "customer_country": "ANY_OTHER",
           "rate_code": "GST_EXPORT",
           "decision_required": true,
-          "note": "Subscription to a non-resident business that is not in Australia when the service is supplied: GST-free under s.38-190(1) item 2 (not work on goods in Australia, not connected with Australian real property). Not GST-free under s.38-190(3) if the supply is provided, or the agreement requires it to be provided, to another entity in Australia (for example the customer's Australian branch or staff), unless a s.38-190(3A) carve-out applies (that entity is GST-registered, or is an employee or officer as described). A non-resident with a branch or fixed place of business in Australia may itself be 'in Australia'. Billing must record the customer's country, business status and tax ID as documentary evidence. Customer-side VAT or GST in the customer's country (usually reverse charge for business customers) is the customer's obligation but is NOT computed by Sola; see unconfigured_default."
+          "note": "Subscription to a non-resident business that is not in Australia when the service is supplied: GST-free under s.38-190(1) item 2 (not work on goods in Australia, not connected with Australian real property). Not GST-free under s.38-190(3) if the supply is provided, or the agreement requires it to be provided, to another entity in Australia (for example the customer's Australian branch or staff), unless a s.38-190(3A) carve-out applies (that entity is GST-registered, or is an employee or officer as described). A non-resident with a branch or fixed place of business in Australia may itself be 'in Australia'. Billing must record the customer's country, business status and tax ID as documentary evidence. Customer-side VAT or GST in the customer's country (usually reverse charge for business customers) is the customer's obligation but is NOT computed by Owletly; see unconfigured_default."
         },
         {
           "issuer_country": "AU",
@@ -534,7 +534,7 @@
         }
       ],
       "reverse_charge_notes": [
-        "Australian GST-registered businesses that buy services or other intangibles from offshore suppliers, for a purpose that is not fully creditable, account for GST themselves under the Division 84 reverse charge (s.84-5). Not relevant to Sola's AU billing (Lumetrix is Australian) but relevant to AU merchants' purchases in books.",
+        "Australian GST-registered businesses that buy services or other intangibles from offshore suppliers, for a purpose that is not fully creditable, account for GST themselves under the Division 84 reverse charge (s.84-5). Not relevant to Owletly's AU billing (Lumetrix is Australian) but relevant to AU merchants' purchases in books.",
         "Overseas business customers of Lumetrix generally self-assess local VAT or GST under their own country's reverse charge (for example EU, UK, India for business recipients). Some jurisdictions put duties on the foreign supplier (for example a reverse-charge notice on the invoice, or registration where the customer is a consumer). Not researched per country; see the companion doc, section 5."
       ],
       "merchant_defaults": {
@@ -565,8 +565,8 @@
       "effective_rate_bps": 0,
       "merchant_may_create_tax_codes": false,
       "invoice_title": "Invoice",
-      "invoice_footer": "No tax has been calculated on this document. Tax rules for {country} are not configured in Sola.",
-      "console_warning": "Tax is not configured for {country_name}. Sola is not calculating VAT, GST or sales tax on your sales or invoices. Check your obligations with a local tax adviser. Sola support has been notified.",
+      "invoice_footer": "No tax has been calculated on this document. Tax rules for {country} are not configured in Owletly.",
+      "console_warning": "Tax is not configured for {country_name}. Owletly is not calculating VAT, GST or sales tax on your sales or invoices. Check your obligations with a local tax adviser. Owletly support has been notified.",
       "ops_alert": "A workspace in a country without a configured tax regime is active (country, workspace, first-seen time); an operator must configure the regime or confirm 'no tax' for that country.",
       "operator_must_configure": true,
       "never": [

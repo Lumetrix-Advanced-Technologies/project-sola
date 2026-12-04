@@ -1,4 +1,4 @@
-import type { District, PaymentChoice, PaymentOption, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@sola/sdk/modules/checkout'
+import type { District, PaymentChoice, PaymentOption, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@owletly/sdk/modules/checkout'
 
 /**
  * The checkout form as plain data: what the customer has typed and chosen, how it is checked before it goes to

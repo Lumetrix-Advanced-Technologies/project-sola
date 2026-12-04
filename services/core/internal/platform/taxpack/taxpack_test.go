@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
 )
 
 func ip(v int) *int { return &v }

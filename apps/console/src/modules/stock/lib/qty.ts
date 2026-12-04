@@ -1,4 +1,4 @@
-import { groupDigits } from '@sola/ui'
+import { groupDigits } from '@owletly/ui'
 
 /**
  * Quantities arrive as decimal strings ("12", "0.5", "-3", at most 4 decimals). Maths runs on scaled integers

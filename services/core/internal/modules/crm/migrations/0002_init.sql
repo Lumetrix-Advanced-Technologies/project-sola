@@ -1,4 +1,4 @@
--- sola crm: contacts, channel identities, pipeline, activities, timeline,
+-- owletly crm: contacts, channel identities, pipeline, activities, timeline,
 -- order-fact projection (stats) and segments.
 -- Conventions: kb/architecture/data-model.md §3. Every table is a tenant
 -- table (tenant_id first after id, forced RLS). Ids are generated in Go.
@@ -50,7 +50,7 @@ CREATE TABLE crm.contacts (
   CONSTRAINT contacts_opt_in_time CHECK (NOT marketing_opt_in OR opted_in_at IS NOT NULL)
 );
 COMMENT ON TABLE crm.contacts IS 'CRM contacts (people and companies). Merged duplicates stay as tombstones (merged_into_id, archived_at, no phone).';
-COMMENT ON COLUMN crm.contacts.phone_hmac IS 'HMAC-SHA256(SOLA_PII_PEPPER, phone_e164) — kept after erasure (ADR-0010)';
+COMMENT ON COLUMN crm.contacts.phone_hmac IS 'HMAC-SHA256(OWLETLY_PII_PEPPER, phone_e164) — kept after erasure (ADR-0010)';
 COMMENT ON COLUMN crm.contacts.ltv_minor IS 'Σ total_minor of delivered orders in currency (minor units)';
 CREATE UNIQUE INDEX contacts_tenant_phone_uq ON crm.contacts (tenant_id, phone_e164) WHERE phone_e164 IS NOT NULL;
 CREATE INDEX contacts_tenant_created_idx ON crm.contacts (tenant_id, created_at DESC, id DESC);

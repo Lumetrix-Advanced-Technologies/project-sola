@@ -18,7 +18,7 @@ export type FamilyProductId = 'erp' | 'keeper' | 'live' | 'edu' | 'xr'
 export type BrandProductId = 'platform' | FamilyProductId | 'ops'
 
 /**
- * Sola-era product ids. Kept as aliases so existing code keeps compiling while the apps move to the family ids:
+ * pre-rebrand product ids. Kept as aliases so existing code keeps compiling while the apps move to the family ids:
  * each resolves to the family product that now owns that module (books, stock, shield, pulse → owlERP; closer and
  * play → owlKEEPER; try → owlXR). Prefer the family ids in new code.
  */

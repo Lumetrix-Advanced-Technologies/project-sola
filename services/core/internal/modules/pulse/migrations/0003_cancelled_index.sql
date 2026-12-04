@@ -1,4 +1,4 @@
--- sola pulse: index for the daily KPI aggregation.
+-- owletly pulse: index for the daily KPI aggregation.
 -- computeKPI filters order_economics with
 --   placed_on = d OR delivered_on = d OR failed_on = d OR cancelled_on = d OR dispatched_on = d
 -- Postgres can only answer an OR through a bitmap scan when every arm has an index; cancelled_on was the one

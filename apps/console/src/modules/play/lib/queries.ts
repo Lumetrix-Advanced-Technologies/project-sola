@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import type { Page, ProblemError } from '@sola/sdk'
+import type { Page, ProblemError } from '@owletly/sdk'
 import {
   play,
   playKeys,
@@ -9,11 +9,11 @@ import {
   type ListVouchersParams,
   type Play,
   type Voucher,
-} from '@sola/sdk/modules/play'
-import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
+} from '@owletly/sdk/modules/play'
+import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 
 export function useCampaigns(params: ListCampaignsParams) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   return useInfiniteQuery<Page<Campaign>, ProblemError, InfiniteData<Page<Campaign>>, ReturnType<typeof playKeys.campaigns>, string | null>({
     queryKey: playKeys.campaigns(params),
     queryFn: ({ pageParam, signal }) => play.listCampaigns(client, { limit: 50, ...params, cursor: pageParam }, { signal }),
@@ -24,26 +24,26 @@ export function useCampaigns(params: ListCampaignsParams) {
 }
 
 export function useCampaign(id: string | undefined) {
-  return useSolaQuery(playKeys.campaign(id ?? ''), (c, { signal }) => play.getCampaign(c, id!, { signal }), { enabled: Boolean(id) })
+  return useOwletlyQuery(playKeys.campaign(id ?? ''), (c, { signal }) => play.getCampaign(c, id!, { signal }), { enabled: Boolean(id) })
 }
 
 export function useCampaignStats(id: string | undefined, enabled = true) {
-  return useSolaQuery(playKeys.stats(id ?? ''), (c, { signal }) => play.campaignStats(c, id!, { signal }), {
+  return useOwletlyQuery(playKeys.stats(id ?? ''), (c, { signal }) => play.campaignStats(c, id!, { signal }), {
     enabled: Boolean(id) && enabled,
     staleTime: 15_000,
   })
 }
 
 export function useOverview() {
-  return useSolaQuery(playKeys.overview(), (c, { signal }) => play.overview(c, { signal }), { staleTime: 30_000 })
+  return useOwletlyQuery(playKeys.overview(), (c, { signal }) => play.overview(c, { signal }), { staleTime: 30_000 })
 }
 
 export function useMeta() {
-  return useSolaQuery(playKeys.meta(), (c, { signal }) => play.meta(c, { signal }), { staleTime: 5 * 60_000 })
+  return useOwletlyQuery(playKeys.meta(), (c, { signal }) => play.meta(c, { signal }), { staleTime: 5 * 60_000 })
 }
 
 export function usePlays(params: ListPlaysParams) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   return useInfiniteQuery<Page<Play>, ProblemError, InfiniteData<Page<Play>>, ReturnType<typeof playKeys.plays>, string | null>({
     queryKey: playKeys.plays(params),
     queryFn: ({ pageParam, signal }) => play.listPlays(client, { limit: 50, ...params, cursor: pageParam }, { signal }),
@@ -54,7 +54,7 @@ export function usePlays(params: ListPlaysParams) {
 }
 
 export function useVouchers(params: ListVouchersParams, enabled = true) {
-  const client = useSolaClient()
+  const client = useOwletlyClient()
   return useInfiniteQuery<Page<Voucher>, ProblemError, InfiniteData<Page<Voucher>>, ReturnType<typeof playKeys.vouchers>, string | null>({
     queryKey: playKeys.vouchers(params),
     queryFn: ({ pageParam, signal }) => play.listVouchers(client, { limit: 50, ...params, cursor: pageParam }, { signal }),

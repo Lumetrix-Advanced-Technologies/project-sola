@@ -5,12 +5,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/patihash/sola/core/internal/integrations/brain"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/brain"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Closer-rendered texts for procedural turns that have no intent template in
-// sola-brain (voice / image fallbacks, cancel confirmation, picks line, order
+// owletly-brain (voice / image fallbacks, cancel confirmation, picks line, order
 // notifications, broadcast drafts). They contain only values closer took from
 // ports (prices from Catalog.QuotePrice, order facts from Orders) — the same
 // guardrail as brain replies (contract §9).
@@ -182,7 +182,7 @@ func testMessage(persona string) string {
 
 // legacyPersonaNames are old platform defaults that a saved settings form may have persisted. They name the
 // software vendor, so they are treated as unset (D-587: the agent speaks for the shop, never as Owletly).
-var legacyPersonaNames = []string{"sola", "owletly"}
+var legacyPersonaNames = []string{"owletly"}
 
 // personaName is the agent's name in replies: the merchant's persona_name, or "<shop name> assistant" when it is
 // empty (the default) or a legacy vendor name, or "Shop assistant" when the shop's name is unknown.

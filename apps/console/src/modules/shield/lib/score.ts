@@ -1,4 +1,4 @@
-import type { AssessmentInputs, Decision, DecisionBasis, Reason } from '@sola/sdk/modules/shield'
+import type { AssessmentInputs, Decision, DecisionBasis, Reason } from '@owletly/sdk/modules/shield'
 
 /**
  * Pure helpers that turn an SRS-2 assessment into an explanation (kb/architecture/fraud-scoring.md §5):

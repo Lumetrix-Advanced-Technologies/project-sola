@@ -11,10 +11,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/countrypack"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Settings are billing's settings. They are PLATFORM settings: billing always reads the GLOBAL layer
@@ -47,14 +47,13 @@ type Settings struct {
 	// never triggers dunning: the workspace had not committed to the plan yet.
 	CheckoutInvoiceTTLDays int `json:"checkout_invoice_ttl_days"`
 	// InvoicePrefixes are the invoice number prefixes per rail ("OWL-BD-2026-000001"). Changing a prefix starts a
-	// new gapless series for NEW invoices; issued numbers never change (the Owletly rename moved SOLA-BD / SOLA-INT
-	// to OWL-BD / OWL-INT, D-664).
+	// new gapless series for NEW invoices; issued numbers never change (D-736).
 	InvoicePrefixes map[string]string `json:"invoice_prefixes"`
 	// IssuerBD / IssuerIntl are the legal issuers of the tax invoice per rail (ADR-0021: entity names appear
 	// only here and on invoices / settlement accounts; counsel item 1 decides the final wording).
 	IssuerBD   Issuer `json:"issuer_bd"`
 	IssuerIntl Issuer `json:"issuer_intl"`
-	// PublicAPIBaseURL is sola-core's public origin (pay links, provider return URLs, bKash callbacks).
+	// PublicAPIBaseURL is owletly-core's public origin (pay links, provider return URLs, bKash callbacks).
 	PublicAPIBaseURL string `json:"public_api_base_url"`
 	// ConsoleBillingURL is the console's billing page (where payers land after paying).
 	ConsoleBillingURL string `json:"console_billing_url"`
@@ -64,7 +63,7 @@ type Settings struct {
 	Stripe StripeSettings `json:"stripe"`
 	// Mode is test (provider sandboxes) or live. Live also needs the flag billing.live_mode (ADR-0021 gate).
 	Mode string `json:"mode"`
-	// Tax is VAT / GST on Sola's own subscription invoices (country-locked; tax.go).
+	// Tax is VAT / GST on Owletly's own subscription invoices (country-locked; tax.go).
 	Tax TaxSettings `json:"tax"`
 	// Reporting configures the revenue report (revenue.go).
 	Reporting ReportingSettings `json:"reporting"`
@@ -72,7 +71,7 @@ type Settings struct {
 	Bkash BkashRules `json:"bkash"`
 	// Nagad holds the Nagad-specific collection rules (nagad.go; patiHash's Nagad merchant account, 2026-12-02).
 	Nagad NagadRules `json:"nagad"`
-	// BDCardContingencyCounselCleared records that counsel cleared the Bangladesh card contingency of Sola's own
+	// BDCardContingencyCounselCleared records that counsel cleared the Bangladesh card contingency of Owletly's own
 	// subscription (D-586: Bangladesh Bank card limits for a business paying a foreign SaaS, Lumetrix's possible
 	// Bangladeshi tax exposure — legal §8 Q14, decision report P1-16). Without it the contingency is refused in live
 	// mode (contingency.go). Set by an operator with a reason (the settings write is audited). Added 2026-12-03.
@@ -115,7 +114,7 @@ type PlanEntitlements struct {
 	Limits map[string]int64 `json:"limits"`
 }
 
-// Issuer is a legal invoice issuer: the SOLA-team entity that holds a rail's settlement account (the holder
+// Issuer is a legal invoice issuer: the OWLETLY-team entity that holds a rail's settlement account (the holder
 // account of the revenue report) and issues that rail's tax invoices.
 type Issuer struct {
 	Name    string `json:"name"`
@@ -535,7 +534,7 @@ var settingsSchema = map[string]any{
 			}, "description": "Invoice number prefix per rail; each rail has its own gapless yearly sequence."},
 		"issuer_bd":           issuerSchema("Legal issuer of Bangladesh (bKash rail) invoices; holder of the bKash and Nagad merchant accounts.", []any{"BD"}),
 		"issuer_intl":         issuerSchema("Legal issuer of international (Stripe rail) invoices; holder of the Stripe account.", nil),
-		"public_api_base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Public origin of sola-core (pay links, provider return URLs, bKash callbacks). Operator only."},
+		"public_api_base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Operator only."},
 		"console_billing_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Console billing page payers return to."},
 		"credentials": map[string]any{"type": "object", "additionalProperties": false,
 			"description": "The team's PLATFORM payment credentials (write-only; masked in responses).",

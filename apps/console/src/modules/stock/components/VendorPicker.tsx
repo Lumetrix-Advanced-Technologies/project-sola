@@ -1,8 +1,8 @@
 import { useEffect, useId, useState, type KeyboardEvent } from 'react'
 import { Building2, Search, X } from 'lucide-react'
-import { useSolaQuery } from '@sola/sdk/react'
-import { crm, crmKeys } from '@sola/sdk/modules/crm'
-import { cn, useFieldControl } from '@sola/ui'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { crm, crmKeys } from '@owletly/sdk/modules/crm'
+import { cn, useFieldControl } from '@owletly/ui'
 import { PERM, usePermissions } from '../lib/permissions'
 
 export interface VendorValue {
@@ -30,7 +30,7 @@ export function VendorPicker({ value, onChange, disabled, id, ...rest }: { value
   }, [text])
 
   const params = { q: q || undefined, tags: q ? undefined : 'supplier', limit: 8 }
-  const results = useSolaQuery(crmKeys.contacts(params), (c, { signal }) => crm.listContacts(c, params, { signal }), {
+  const results = useOwletlyQuery(crmKeys.contacts(params), (c, { signal }) => crm.listContacts(c, params, { signal }), {
     enabled: open && canSearch,
     staleTime: 60_000,
   })
@@ -110,7 +110,7 @@ export function VendorPicker({ value, onChange, disabled, id, ...rest }: { value
         </button>
       ) : null}
       {open && canSearch ? (
-        <ul id={listId} role="listbox" aria-label="Suppliers" className="sola-scroll absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover">
+        <ul id={listId} role="listbox" aria-label="Suppliers" className="owletly-scroll absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover">
           {results.isPending ? (
             <li className="px-3 py-2 text-sm text-fg-subtle">Searching…</li>
           ) : results.error ? (

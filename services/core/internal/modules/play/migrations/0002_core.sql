@@ -1,4 +1,4 @@
--- sola play: campaigns, prizes, play links, plays and vouchers.
+-- owletly play: campaigns, prizes, play links, plays and vouchers.
 -- Forward-only. Money is bigint minor units + currency. No DB-side now(): every timestamp comes from the
 -- application clock so tests (and replays) are deterministic. Cross-module ids (contact_id, order_id,
 -- gift_product_id) are soft references: no foreign keys outside schema play.
@@ -75,7 +75,7 @@ SELECT platform.enable_tenant_rls('play.prizes');
 
 -- ---------------------------------------------------------------------------------------------------
 -- play_links: the signed public link a customer opens. The token itself is a pure function of
--- (id, tenant, expiry) and SOLA_LINK_SECRET and is never stored; only its sha256.
+-- (id, tenant, expiry) and OWLETLY_LINK_SECRET and is never stored; only its sha256.
 -- ---------------------------------------------------------------------------------------------------
 CREATE TABLE play.play_links (
   id             uuid        PRIMARY KEY,

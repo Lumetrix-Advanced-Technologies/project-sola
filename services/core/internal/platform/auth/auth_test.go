@@ -9,7 +9,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/clock"
 )
 
 const secret = "test-secret-test-secret-test-secret-00"
@@ -65,20 +65,20 @@ func TestJWTRejectsTampering(t *testing.T) {
 }
 
 func TestArgon2(t *testing.T) {
-	h, err := HashPassword("sola-dev-password")
+	h, err := HashPassword("owletly-dev-password")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.HasPrefix(h, "$argon2id$") {
 		t.Fatalf("hash format %q", h)
 	}
-	if err := VerifyPassword("sola-dev-password", h); err != nil {
+	if err := VerifyPassword("owletly-dev-password", h); err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifyPassword("wrong", h); !errors.Is(err, ErrMismatch) {
 		t.Fatalf("mismatch err = %v", err)
 	}
-	h2, _ := HashPassword("sola-dev-password")
+	h2, _ := HashPassword("owletly-dev-password")
 	if h == h2 {
 		t.Fatal("salt not random")
 	}
@@ -109,7 +109,7 @@ func TestAPIKeys(t *testing.T) {
 	if k.Secret == k2.Secret {
 		t.Fatal("keys not random")
 	}
-	for _, bad := range []string{"sola_sk_short", "sk_" + k.Secret, k.Secret + "x", "sola_sk_" + strings.Repeat("!", 43)} {
+	for _, bad := range []string{"owletly_sk_short", "sk_" + k.Secret, k.Secret + "x", "owletly_sk_" + strings.Repeat("!", 43)} {
 		if ValidateAPIKeyFormat(bad) == nil {
 			t.Errorf("accepted %q", bad)
 		}

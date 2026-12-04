@@ -1,5 +1,5 @@
-import type { LiveParsed } from '@sola/sdk/modules/live'
-import { cn } from '@sola/ui'
+import type { LiveParsed } from '@owletly/sdk/modules/live'
+import { cn } from '@owletly/ui'
 import { hasBengali } from '../lib/format'
 import { highlightComment, parsedChips, type TokenKind } from '../lib/parse'
 

@@ -1,5 +1,5 @@
 import { Ban, CircleCheck, CircleDashed, CircleDot, CircleSlash, FilePen, FileCheck2, Link2, RotateCcw, Undo2, type LucideIcon } from 'lucide-react'
-import type { Tone } from '@sola/ui'
+import type { Tone } from '@owletly/ui'
 import type {
   AccountType,
   AgeBucket,
@@ -10,7 +10,7 @@ import type {
   PaymentDirection,
   PaymentMethod,
   StatementLineState,
-} from '@sola/sdk/modules/books'
+} from '@owletly/sdk/modules/books'
 
 export const ACCOUNT_TYPES: AccountType[] = ['asset', 'liability', 'equity', 'income', 'expense']
 

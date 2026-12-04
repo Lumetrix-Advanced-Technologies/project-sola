@@ -6,8 +6,8 @@ from collections import Counter
 
 import pytest
 
-from sola_brain.evaluation import evaluate, load_rows
-from sola_brain.intents import INTENTS
+from owletly_brain.evaluation import evaluate, load_rows
+from owletly_brain.intents import INTENTS
 
 from .conftest import DATA, EVAL_SUMMARIES
 

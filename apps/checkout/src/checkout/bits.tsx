@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { TriangleAlert } from 'lucide-react'
-import { cn } from '@sola/ui'
+import { cn } from '@owletly/ui'
 import type { fmtFor } from '../lib/lang'
 import type { CheckoutCopy } from './copy'
 

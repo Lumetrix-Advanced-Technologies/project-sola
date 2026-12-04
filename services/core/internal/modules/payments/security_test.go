@@ -12,12 +12,12 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/modules/payments"
-	"github.com/patihash/sola/core/internal/platform/app"
-	"github.com/patihash/sola/core/internal/platform/money"
-	"github.com/patihash/sola/core/internal/platform/testkit"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/modules/payments"
+	"github.com/patihash/owletly/core/internal/platform/app"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
 func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
@@ -69,7 +69,7 @@ func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
 		t.Fatalf("audit %q", after)
 	}
 
-	// operator-only and global-only keys: a merchant cannot point Sola at another host, set Sola's fee or touch the
+	// operator-only and global-only keys: a merchant cannot point Owletly at another host, set Owletly's fee or touch the
 	// platform Stripe account
 	cases := []struct {
 		body map[string]any

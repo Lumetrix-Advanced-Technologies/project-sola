@@ -1,13 +1,13 @@
 import { useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSolaQuery } from '@sola/sdk/react'
-import { stock, stockKeys, type Category, type Location, type Product, type Warehouse } from '@sola/sdk/modules/stock'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { stock, stockKeys, type Category, type Location, type Product, type Warehouse } from '@owletly/sdk/modules/stock'
 
 /** Catalog snapshot cap for lookups and pickers (the demo tenant has 78 rows; v0.1 catalogs are 10²–10⁴). */
 export const CATALOG_INDEX_CAP = 1000
 
 export function useWarehouses(opts: { includeArchived?: boolean } = {}) {
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     [...stockKeys.warehouses(), opts.includeArchived ? 'all' : 'live'],
     (c, { signal }) => stock.listWarehouses(c, opts.includeArchived ? { include_archived: true } : undefined, { signal }),
     { staleTime: 60_000 },
@@ -19,14 +19,14 @@ export function useWarehouses(opts: { includeArchived?: boolean } = {}) {
 }
 
 export function useLocations() {
-  const q = useSolaQuery(stockKeys.locations(), (c, { signal }) => stock.listLocations(c, undefined, { signal }), { staleTime: 60_000 })
+  const q = useOwletlyQuery(stockKeys.locations(), (c, { signal }) => stock.listLocations(c, undefined, { signal }), { staleTime: 60_000 })
   const list = useMemo(() => q.data?.data ?? [], [q.data])
   const byId = useMemo(() => new Map(list.map((l) => [l.id, l])), [list])
   return { ...q, list, byId }
 }
 
 export function useCategories() {
-  const q = useSolaQuery(stockKeys.categories(), (c, { signal }) => stock.listCategories(c, undefined, { signal }), { staleTime: 60_000 })
+  const q = useOwletlyQuery(stockKeys.categories(), (c, { signal }) => stock.listCategories(c, undefined, { signal }), { staleTime: 60_000 })
   const list = useMemo(() => q.data?.data ?? [], [q.data])
   const byId = useMemo(() => new Map(list.map((x) => [x.id, x])), [list])
   return { ...q, list, byId }
@@ -47,7 +47,7 @@ export interface CatalogIndex {
  * the product pickers. Archived products are included so history rows still resolve.
  */
 export function useCatalogIndex() {
-  const q = useSolaQuery(
+  const q = useOwletlyQuery(
     ['stock', 'catalog-index'],
     async (c, { signal }) => {
       const out: Product[] = []

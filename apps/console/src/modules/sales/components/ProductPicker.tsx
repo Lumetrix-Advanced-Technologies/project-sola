@@ -1,8 +1,8 @@
 import { useId, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { ArrowLeft, PackagePlus, Search } from 'lucide-react'
-import { stock, stockKeys, type Product, type SearchResult } from '@sola/sdk/modules/stock'
-import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, Money, Spinner, cn } from '@sola/ui'
+import { stock, stockKeys, type Product, type SearchResult } from '@owletly/sdk/modules/stock'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { Badge, Money, Spinner, cn } from '@owletly/ui'
 import { useDebounced } from '../../crm/shared/hooks'
 import { Bn } from '../../crm/shared/ui'
 import { priceRuleLabel } from '../lib/labels'
@@ -31,9 +31,9 @@ export function ProductPicker({ onPick, disabled }: { onPick: (p: PickedProduct)
   const listId = useId()
   const dq = useDebounced(q.trim(), 200)
 
-  const search = useSolaQuery(stockKeys.search(dq), (c, { signal }) => stock.search(c, dq, { limit: 8 }, { signal }), { enabled: open && dq.length >= 1 && !template, staleTime: 30_000 })
+  const search = useOwletlyQuery(stockKeys.search(dq), (c, { signal }) => stock.search(c, dq, { limit: 8 }, { signal }), { enabled: open && dq.length >= 1 && !template, staleTime: 30_000 })
   const vparams = { parent_id: template?.id ?? '', limit: 50 }
-  const variants = useSolaQuery(stockKeys.products(vparams), (c, { signal }) => stock.listProducts(c, vparams, { signal }), { enabled: Boolean(template), staleTime: 30_000 })
+  const variants = useOwletlyQuery(stockKeys.products(vparams), (c, { signal }) => stock.listProducts(c, vparams, { signal }), { enabled: Boolean(template), staleTime: 30_000 })
 
   const options: Option[] = template
     ? [{ kind: 'back' }, ...(variants.data?.data ?? []).filter((v) => !v.archived_at).map((p) => ({ kind: 'variant' as const, p }))]
@@ -126,7 +126,7 @@ export function ProductPicker({ onPick, disabled }: { onPick: (p: PickedProduct)
         {loading && expanded ? <Spinner className="absolute right-3 size-4 text-fg-subtle" /> : null}
       </div>
       {expanded ? (
-        <ul id={listId} role="listbox" aria-label={template ? `Variants of ${template.name}` : 'Products'} className="sola-pop absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover">
+        <ul id={listId} role="listbox" aria-label={template ? `Variants of ${template.name}` : 'Products'} className="owletly-pop absolute inset-x-0 top-full z-30 mt-1 max-h-96 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover">
           {(template ? variants.isError : search.isError) ? <li className="px-3 py-2 text-sm text-down">The catalog is not answering. Try again in a moment.</li> : null}
           {!template && !search.isPending && !search.isError && options.length === 0 ? <li className="px-3 py-2 text-sm text-fg-subtle">Nothing in the catalog matches “{dq}”.</li> : null}
           {options.map((o, i) => {

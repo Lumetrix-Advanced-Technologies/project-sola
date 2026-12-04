@@ -1,4 +1,4 @@
-# try — sola try · WebAR try-on and 3D module
+# try — owletly try · WebAR try-on and 3D module
 
 > Status: Living · Owner: try team · Created 2026-11-21 · Last reviewed 2026-11-21
 > Manifest: `services/core/internal/modules/try/module.go` · Version: 0.2.0 · Tier: extension
@@ -8,8 +8,8 @@
 try lets a merchant show a product in 3D, 360° or augmented reality and measure whether that helps sell it. The
 merchant registers **assets by URL** (a `.glb` / `.usdz` model, a 360° image, a face / ear / wrist overlay) per
 product, then issues a **signed, expiring share link** to a customer in chat. The customer opens it on a mobile page
-and sees the product, its **live price from sola stock**, the viewers its assets allow, and an **order button backed
-by sola checkout**. Every visit is recorded without personal data (views, AR launches, rotations, button taps,
+and sees the product, its **live price from owletly stock**, the viewers its assets allow, and an **order button backed
+by owletly checkout**. Every visit is recorded without personal data (views, AR launches, rotations, button taps,
 orders), so the console can show which products win with try-on (PRD §5.8).
 
 Out of scope: the customer page itself (a public SPA route `/try/<token>` in `apps/checkout`, see §12), file upload and
@@ -21,7 +21,7 @@ them), pricing (stock) and creating orders (checkout / sales).
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `try` / `try` / `sola try` |
+| ID / Product / Name | `try` / `try` / `owletly try` |
 | Colour | `#6E56CF` |
 | DependsOn | `stock` (D-027: the page shows a catalog product and its price). `checkout` (cart links) and `crm` (contacts) are used through ports resolved at call time; the module works without them (the order button turns off, links lose their contact) |
 | Permissions | `try.read` (every role incl. viewer) · `try.asset.manage` (marketer, admin, owner) · `try.link.manage` (marketer, admin, owner; **not** sales, see §12) |
@@ -66,7 +66,7 @@ stateDiagram-v2
 | The server never connects to a non-public address while checking a URL (checked on the socket address after DNS, for every hop) | `httpProber` dial hook | `TestProbeRefusesPrivateAddresses`, `TestIsPublicIP`, `TestProbeRedirects` |
 | A probe verdict about an old URL never marks the new URL ready; an asset edited during a probe is re-checked at once | version guard + re-probe in `validateAsset` | `TestAssetEditedWhileProbing` |
 | One product has at most one asset per (kind, URL) | unique index `assets_url_uq` (409 `asset_exists`) | `TestAssetUniquenessLimitsAndKinds` |
-| A link token is a pure function of (link id, tenant, expiry) and `SOLA_LINK_SECRET`; any single flipped bit invalidates it; a token of another module's key domain is rejected | `signer` | `TestTokenRejectsTampering`, `TestTokenWrongSecretAndDomain` |
+| A link token is a pure function of (link id, tenant, expiry) and `OWLETLY_LINK_SECRET`; any single flipped bit invalidates it; a token of another module's key domain is rejected | `signer` | `TestTokenRejectsTampering`, `TestTokenWrongSecretAndDomain` |
 | The row decides: a revoked, shortened or deleted link stops working even though its token still verifies | `loadActiveLink` | `TestExperienceTheRowWinsOverTheToken`, `TestExperienceBadTokens` |
 | A visit's duration never shrinks and never exceeds wall-clock time since the visit started (+5 s slack) nor `max_session_minutes`; counters only grow; a repeated `view` changes nothing | `applyEvent`, `clampDuration` | `TestApplyEvent`, `TestClampDuration`, `TestVisitLifecycle` |
 | A visit converts at most once; only a cart link issued from a try page can convert one; advance-fee payments never convert | `onLinkCompleted`, `conversionCandidate` | `TestConversionAttributionRules` |
@@ -165,7 +165,7 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 | `events_per_link_per_hour` / `sessions_per_link_per_hour` | setting | 600 / 120 | abuse caps per share link (fixed window, fails open when the cache is down); 429 `rate_limited` | 0 = off |
 | `session_window_minutes` / `max_session_minutes` | setting | 30 / 120 | when an event without a session id joins the latest visit; cap of a recorded visit | |
 | `expired_link_retention_days` / `session_retention_days` | setting | 30 / 365 | the nightly clean-up deletes links dead for longer / visits older | visits ≥ 7 days |
-| `public_base_url` / `link_path_prefix` | setting | "" (= `SOLA_PUBLIC_BASE_URL`) / `/try` | share URL = origin + prefix + `/` + token; the prefix must match the route the page app serves | |
+| `public_base_url` / `link_path_prefix` | setting | "" (= `OWLETLY_PUBLIC_BASE_URL`) / `/try` | share URL = origin + prefix + `/` + token; the prefix must match the route the page app serves | |
 | `try.viewer_3d` | flag | on | off: glb / usdz / 360 are hidden (the page keeps product, price and order button) | the spec calls it `try.3d_viewer`; platform flag keys cannot start a segment with a digit |
 | `try.face_ar` | flag | **off** | on: face / ear / wrist overlays are served | horizon feature |
 | `try.purge_expired_links` | action | — | deletes links dead for more than N days; visits are kept; always `dry_run` first | **dangerous** (needs `confirm`) |
@@ -176,7 +176,7 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 | Question | Answer |
 |---|---|
 | How do I know it is healthy? | `Health()`: database ping, `catalog_port` (needed: degraded without), `links_port` and `contacts_port` (optional). Metrics: `try_assets_probed_total{result="failed"}` rising = a CDN problem; `try_cta_links_total{result="error"}` = checkout trouble |
-| Assets stay `processing` | jobs are not running (worker role down: `sola jobs list`, kind `try.validate_asset`), or `probe_assets` was switched off (queued jobs then promote them). Transient failures retry with backoff (4 attempts); the last attempt fails the asset with `timeout` / `http_5xx` so nothing stays processing forever |
+| Assets stay `processing` | jobs are not running (worker role down: `owletly jobs list`, kind `try.validate_asset`), or `probe_assets` was switched off (queued jobs then promote them). Transient failures retry with backoff (4 attempts); the last attempt fails the asset with `timeout` / `http_5xx` so nothing stays processing forever |
 | Customer says "link is not valid" | 404 `link_expired` (TTL), `link_revoked` (staff, product archived, contact erased) or `link_not_found` (tampered, mistyped, purged). Issue a new link; a contact's live link is reused when it has more than half its life left |
 | The page shows no 3D | `state = no_assets`: no `ready` asset, kind disabled, or `try.viewer_3d` off. Check `GET /v1/try/assets?product_id=…&status=failed` for `status_reason` |
 | What does the kill switch do? | public and tenant routes answer 503 `module_killed`; consumers and jobs pause until it is revived (D-059). Nothing is lost: rows stay, queued events and jobs are processed after the release |
@@ -187,7 +187,7 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 ## 10. Security and privacy
 
 * **Bearer links.** A token is 71 URL-safe characters: `version | link id | tenant id XOR per-link mask | expiry | 16-byte MAC`
-  (the checkout / play scheme, D-056 / D-112, with its own key labels `sola/try/link/*`). The tenant must be known before the first
+  (the checkout / play scheme, D-056 / D-112, with its own key labels `owletly/try/link/*`). The tenant must be known before the first
   query (forced RLS) yet must not be readable. The token is never stored (only its sha256, as a second check) and no
   PII or product id is inside. Constant-time verification. The share URL is a secret: it is returned only to
   `try.link.manage`, never put in events, audit records or logs, and pages send `Referrer-Policy: no-referrer`.
@@ -204,7 +204,7 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 
 ## 11. Testing
 
-`go test -p 2 ./internal/modules/try/...` (integration tests need `SOLA_TEST_DATABASE_URL`; they skip without it):
+`go test -p 2 ./internal/modules/try/...` (integration tests need `OWLETLY_TEST_DATABASE_URL`; they skip without it):
 104 tests, 91% statement coverage.
 
 * Domain table tests: URL rules (40 cases), metadata, content types, event validation, duration clamping, session
@@ -214,7 +214,7 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
   expiry, nil ids.
 * Probe tests against a local TLS server (redirect policy, HEAD → ranged GET, status classes, size and type limits,
   timeouts, untrusted certificates) and the production prober's refusal of loopback servers.
-  `SOLA_TRY_NETWORK_TESTS=1 go test ./internal/modules/try -run RealNetwork` probes the seeder's real sample URLs.
+  `OWLETLY_TRY_NETWORK_TESTS=1 go test ./internal/modules/try -run RealNetwork` probes the seeder's real sample URLs.
 * Integration tests (`testkit`, fake stock / checkout / crm ports, scripted checker): asset lifecycle and races, share
   links, the public page with flags, prices and every dead-link state, visits and rate limits, checkout and conversion
   attribution, consumers, analytics, actions, maintenance chain, seeder (idempotent, renews lapsed demo links),

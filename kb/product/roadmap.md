@@ -1,6 +1,6 @@
 # owletly roadmap: Genesis v0.1 and the Horizons
 
-> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This roadmap was written under the code name Sola; product names in the tables and headings below are the current ones (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR, owletly ops). Dates, scope and delivery statements keep their original wording. The rebrand's own status is §3.7.
+> **Renamed to owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This roadmap was written under the product's former code name; product names in the tables and headings below are the current ones (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR, owletly ops). Dates, scope and delivery statements keep their original wording. The rebrand's own status is §3.7.
 
 > **Status:** Accepted · **Owner:** Product strategy · **Date:** 2026-11-18 · **Updated:** 2026-12-04 (v0.5 owletly rebrand and owlEDU, status in §3.7); 2026-12-03 (v0.4 Bangladesh card contingency built dormant: SSLCommerz for shoppers, Stripe for Bangladeshi subscriptions while an operator switch is on, status in §3.6; earlier 2026-12-02: v0.3 Tax, revenue & advance fee built in simulator mode: country-locked tax, revenue per holder and settlement account, shield's advance fee on payments, Nagad first-class, status in §3.6; earlier 2026-12-02: Payments track built in simulator mode; earlier 2026-12-01: Genesis v0.1 built, honest delivery status in §2.7, §3.5, §4.4, §5.3, Payments added to Horizon 1) · **Review:** monthly, and at every horizon gate
 > **Related:** [PRD v2](prd-v2.md) · [evaluation of v1](evaluation-v1.md) · [competitive analysis](competitive-analysis-odoo.md) ·
@@ -60,7 +60,7 @@ gantt
 
 ## 2. Genesis v0.1: the spine (built, gate review pending)
 
-**Status on 2026-12-01:** the build target below was delivered in the Genesis v0.1 commit (13 modules, three apps, sola-brain, the ops
+**Status on 2026-12-01:** the build target below was delivered in the Genesis v0.1 commit (13 modules, three apps, owletly-brain, the ops
 control plane and this KB; see [changelog](../changelog.md)). It is **not yet gate-reviewed**: §2.7 states honestly which exit
 criteria are evidenced and which are open. The original wording follows.
 
@@ -109,14 +109,14 @@ flowchart LR
   end
 ```
 
-The waves follow the module dependency graph in [architecture overview §4](../architecture/overview.md). `sola-brain` and the
+The waves follow the module dependency graph in [architecture overview §4](../architecture/overview.md). `owletly-brain` and the
 three front-end apps (console, ops, checkout) are built in parallel from Wave 0, against simulators and the SDK.
 
 ### 2.2 Genesis scope by product
 
 | Product (modules) | In Genesis v0.1 | Explicitly *not* in Genesis |
 |---|---|---|
-| **owletly** parent (`identity`) | Tenants → companies → users; seven roles; JWT and `sola_sk_` API keys; per-tenant module enablement; settings and flags; audit log; RLS on every tenant table | SSO/SAML, MFA (H1), custom roles (H2) |
+| **owletly** parent (`identity`) | Tenants → companies → users; seven roles; JWT and `owletly_sk_` API keys; per-tenant module enablement; settings and flags; audit log; RLS on every tenant table | SSO/SAML, MFA (H1), custom roles (H2) |
 | **owletly ops** (`ops`, `apps/ops`) | Manifest-driven module list, health, settings (JSON-Schema validated, audited), flags, actions with confirmation, **kill switches**, tenants and their modules, jobs and retry, outbox lag and replay, recent events, audit, incidents, read-only KB, system status, metrics summary (contract §11) | Paging or alerting integrations; on-call rotation (H1 runbooks) |
 | **owlERP · Books** (`books`) | Chart of accounts (BD template); journals; **immutable, balanced** double-entry ledger; multi-company; currencies and FX rates; VAT codes (15% standard, exempt, reduced, SD slots); invoices from orders; credit notes; payments; automatic journals from sales, stock and shield events; trial balance, P&L, balance sheet | Mushak 6.3 printout and BIN capture, remittance auto-match, bank import, period close (H1); 9.1 return (H2) |
 | **owlERP · Stock** (`stock`) | Catalog with variants; seasonal months **with wrap-around**; in-season and off-season prices; off-season behaviour (hide, show off-season price, pre-order); festival **event overlays** with overlap rejection; `QuotePrice` in Asia/Dhaka; warehouses, locations, stock moves; **reservations with TTL**; lots and serials; reorder rules; basic purchase orders | Barcode and QR pick and pack (H1); landed cost, transfers, forecasting (H2) |
@@ -126,7 +126,7 @@ three front-end apps (console, ops, checkout) are built in parallel from Wave 0,
 | **owlERP · Profit** (`pulse`) | Ad-spend import (simulator); ad → chat → order → outcome attribution; **net realised profit read from the ledger**; KPI tiles and trends | Live Marketing API and delivered ROAS by campaign (H1); Conversions API feedback (H2) |
 | **owlXR** (`try`) | 3D/360 asset registry per SKU; shareable viewer links in chat; usage events | Browser WebAR try-on (H2, gated on H1 data) |
 | **owlKEEPER · Games and vouchers** (`play`) | Voucher engine with budgets and odds; spin-the-wheel and scratch-card links; single-use codes redeemable in closer and checkout; one play per contact per campaign | Festival templates (H1); loyalty tiers and referral games (H2) |
-| **sola-brain** | `understand`, `reply`, `embed`, `voice/script`; offline deterministic fallback; Claude when `ANTHROPIC_API_KEY` is set | Speech-to-text and text-to-speech providers (H1); image embeddings (H2) |
+| **owletly-brain** | `understand`, `reply`, `embed`, `voice/script`; offline deterministic fallback; Claude when `ANTHROPIC_API_KEY` is set | Speech-to-text and text-to-speech providers (H1); image embeddings (H2) |
 | **Surfaces** | `apps/console` (all products, bn and en), `apps/ops`, `apps/checkout` (mobile, light JavaScript); `packages/ui` on brand tokens; `packages/sdk` | PWA push (H1); native shells (H2) |
 
 ### 2.3 The Genesis golden path (the demo that defines "done")
@@ -157,7 +157,7 @@ Every step below runs end to end against simulators, in one tenant, from a seede
 |---|---|---|
 | Parallel module builds drift from the contract | Port signatures or event names differ between modules | Contract §7 names are binding; `internal/contracts` compiles first; module docs and the event catalog are reviewed per change ([ADR-0020](../adr/0020-knowledge-base-as-code.md)) |
 | Ledger and stock invariants break under concurrent events | Unbalanced trial balance; negative availability | Property tests; idempotent consumers (`platform.inbox`); optimistic locking |
-| AI quality on Banglish is below the bar | Intent accuracy below target on the seed test set | The deterministic fast path ships regardless; the LLM is an enhancement ([ADR-0011](../adr/0011-sola-brain-ai-service.md)) |
+| AI quality on Banglish is below the bar | Intent accuracy below target on the seed test set | The deterministic fast path ships regardless; the LLM is an enhancement ([ADR-0011](../adr/0011-owletly-brain-ai-service.md)) |
 | Scope creep in try and play | Work beyond the foundations listed in §2.2 | They are scope valves (§7): cut first |
 
 ### 2.5 Genesis exit criteria (all required)
@@ -192,7 +192,7 @@ These are *expected* at Genesis and are not defects. They must be stated in ever
 
 | Product (modules) | Delivered | Still open (carried into H1 unless noted) |
 |---|---|---|
-| **owletly** parent (`identity`) | Tenants, companies, users, roles, JWT and `sola_sk_` API keys, per-tenant module enablement, settings and flags, audit log, forced RLS on every tenant table (108 of 127 tables forced, 6 fenced, 13 global or platform) | MFA, SSO, custom roles (as planned); `identity.md` module document; events carry a PII exception ([event catalog §3.2](../architecture/event-catalog.md)) |
+| **owletly** parent (`identity`) | Tenants, companies, users, roles, JWT and `owletly_sk_` API keys, per-tenant module enablement, settings and flags, audit log, forced RLS on every tenant table (108 of 127 tables forced, 6 fenced, 13 global or platform) | MFA, SSO, custom roles (as planned); `identity.md` module document; events carry a PII exception ([event catalog §3.2](../architecture/event-catalog.md)) |
 | **owletly ops** (`ops`, `apps/ops`) | Everything in §2.2 and more: manifest-driven modules, settings, flags, actions, kill switches with per-port refusal, tenants and enablement, jobs, outbox replay, audit, incidents, maintenance mode, KB viewer, system status ([overview §10.5](../architecture/overview.md)) | Retention job needs Platform's `prune_audit_log`; BUG-0131 and BUG-0133 |
 | **owlERP · Books** (`books`) | BD chart, journals, immutable balanced ledger, multi-currency with fixed document rates, VAT, invoices, credit notes, vendor bills, payments and allocations, bank statement import and reconciliation, period locks, automatic postings from sales, stock and shield events, reports | Mushak 6.3 print format and BIN capture beyond the `mushak_code` field; courier remittance auto-matching rules; realised FX gain / loss review |
 | **owlERP · Stock** (`stock`) | Catalog with variants, seasonal wrap-around pricing and event overlays (EXCLUDE constraint), reservations with TTL, double-entry stock moves, lots, reorder rules and draft POs, purchasing and receipts, season-starting alerts, hybrid search (pgvector, hash embeddings) | Barcode / QR pick and pack, HNSW index, e5 embeddings by default |
@@ -201,7 +201,7 @@ These are *expected* at Genesis and are not defects. They must be stated in ever
 | **owlLIVE** (`live`) | Sessions, code parser (Bengali and Latin digits), timed locks, one checkout link per comment, auto-release, SSE control room | Meta live webhooks against a real page, host overlay |
 | **owlERP · Profit** (`pulse`) | Ad hierarchy and spend sync (simulator and Meta adapter), attribution, order economics, daily KPIs, alerts | Delivered-ROAS by campaign on live data; profit is read from source events plus costs, not from `books.journal_entry.posted` |
 | **owlXR** (`try`) · **owlKEEPER · Games and vouchers** (`play`) | try: assets, share links, viewer pages, analytics. play: campaigns, odds, spin and scratch pages, vouchers redeemed in checkout and closer | try WebAR (H2); play festival templates (H1) |
-| **sola-brain** | `understand`, `reply`, `embed`, `voice/script`; offline deterministic path; guardrail; Claude optional | STT / TTS providers, image embeddings |
+| **owletly-brain** | `understand`, `reply`, `embed`, `voice/script`; offline deterministic path; guardrail; Claude optional | STT / TTS providers, image embeddings |
 | **Surfaces** | `apps/console`, `apps/ops`, `apps/checkout`, `packages/ui`, `packages/sdk` | Accessibility findings BUG-0271 and BUG-0373; PWA push (H1) |
 
 **Exit criteria status (§2.5).**
@@ -335,7 +335,7 @@ Evidence and the per-item Confirmation status: [ADR-0021 implementation status](
 | **owletly's role as software, not a payment party** (D-587): Standard-equivalent Stripe accounts, no application fee, shopper copy naming the owner as seller, a per-transaction fee refused (decision report P2-06) | **Built (Stripe side fake-tested only)** | [ADR-0021 v0.4 note](../adr/0021-payment-providers.md) |
 | Open on the contingency | **Open (gating live use)** | counsel Q14, Q19 to Q22 and P1-16; SSLCommerz Q-S1 to Q-S7; the sandbox run (runbook §9); founders' questions in [integrations README §4](../architecture/integrations/README.md); the owletly checkout page lacks the merchant's terms, refund policy, delivery times and consent checkbox that SSLCommerz's website review lists (research §3.3); `risk_level = 1` payments are not held for review; no dispute or settlement feed from SSLCommerz |
 | Further international processors per country pack; a **second** Bangladesh card gateway (ShurjoPay, aamarPay, a bank acquirer) | **Not started / not chosen** | one adapter and one gated pack entry each; T4 itself is built as above |
-| Backlog found while building | **Open** | `UpdateSubscription` for Stripe plan changes; bKash agreement-based renewals (needs bKash terms); `payments.webhook_events` retention job; dispute evidence in the console; a console for suspended workspaces; `kid`-based rotation of `SOLA_LINK_SECRET` for payment links; moving payment amounts in events to `_minor` pairs or declaring the exception in the contract |
+| Backlog found while building | **Open** | `UpdateSubscription` for Stripe plan changes; bKash agreement-based renewals (needs bKash terms); `payments.webhook_events` retention job; dispute evidence in the console; a console for suspended workspaces; `kid`-based rotation of `OWLETLY_LINK_SECRET` for payment links; moving payment amounts in events to `_minor` pairs or declaring the exception in the contract |
 
 **Gate to enable a rail for real money** (all required, per rail): (1) the counsel items for that rail are closed; (2) the sandbox run for its adapter is recorded in the logbook with no open S1 or S2; for a rail that issues tax invoices, the go-live checklist of [`runbooks/tax.md`](../runbooks/tax.md) §10 (registrations entered, the rate code confirmed by an adviser) is complete;
 (3) the team's accounts are set up (bKash merchant account held by patiHash; Stripe account held by Lumetrix, with Billing and Connect, acceptable-use review and tax set-up, §3.4);
@@ -352,12 +352,12 @@ The founders renamed the product on 2026-12-03 (D-661 to D-664, [ADR-0023](../ad
 | The five-product family on the 16 modules, in manifests, ops and the console | **Built** | [contract §1](../architecture/00-architecture-contract.md); module ids unchanged |
 | Design system: brand marks and the owl motion language (CSS and SVG only) | **Built** | [motion](../brand/motion.md); checkout critical path 98.1 KB gzipped JS against the 100 KB budget (measured 2026-12-03) |
 | Merchant console, owletly ops and checkout apps rebranded | **Built** | Shopper pages present the merchant; optional "Powered by owletly" footer, a merchant setting, default on |
-| The AI agent speaks as the shop | **Built** | `persona_name` empty means "<shop name> assistant"; sola-brain guardrail `vendor_named` |
+| The AI agent speaks as the shop | **Built** | `persona_name` empty means "<shop name> assistant"; owletly-brain guardrail `vendor_named` |
 | **owlEDU** academy: the `edu` module, ops authoring, console academy and contextual tips, starter content in Bangla and English | **Built** | [`modules/edu.md`](../architecture/modules/edu.md). Open: an owner's team progress view, images in lessons, a native-speaker review of the Bangla starter text |
-| Docs: KB, README, runbooks, event catalog, data model | **Built** | Dated records keep "Sola" with a note |
-| Internal identifiers (Go module path, schemas, `SOLA_*`, `@sola/*`, subjects, headers, service names) | **Kept on purpose** | [ADR-0023 §6](../adr/0023-rebrand-to-owletly.md); a mechanical rename is a separate future job |
+| Docs: KB, README, runbooks, event catalog, data model | **Built** | Dated records keep "Owletly" with a note |
+| Internal identifiers (Go module path, schemas, `OWLETLY_*`, `@owletly/*`, subjects, headers, service names) | **Renamed** 2026-12-04 | [ADR-0024](../adr/0024-full-rename-to-owletly.md) (D-738); dated records keep the old name |
 | Trademark clearance for "owletly" and the five product names (Bangladesh classes 9, 35, 42), domains and handles | **Open** | Founders and counsel; see the founders' questions Q76 onward |
-| The two Word files at the repository root (`Project SOLA Draft.docx`, `Project SOLA PRD v2.docx`) | **Not updated** | Dated copies; the PRD v2 Markdown carries the rename |
+| The two Word files at the repository root (`Project OWLETLY Draft.docx`, `Project OWLETLY PRD v2.docx`) | **Not updated** | Dated copies; the PRD v2 Markdown carries the rename |
 | Mono-ink logo variants for thermal receipts and labels; a custom-drawn wordmark | **Open** | [brand guidelines §12](../brand/brand-guidelines.md) |
 
 ---
@@ -431,7 +431,7 @@ catalog (123 types) that **flow** will need, an SDK and manifest-driven ops (the
 | Courier history and fraud scoring (Phase 1) | shield, SRS-2 | **Genesis** (simulated) → H1 (live) |
 | Bengali AI voice confirmation (Phase 1) | shield verification | Genesis script and simulator → H1 telephony |
 | bKash and Nagad advance delivery fee (Phase 1) | shield advance-fee gateway, posted to books | Genesis simulator → H1 live |
-| Omnichannel NLP agent (Phase 2) | closer and sola-brain | Genesis (simulated channels) → H1 live; voice notes H1; images H2 |
+| Omnichannel NLP agent (Phase 2) | closer and owletly-brain | Genesis (simulated channels) → H1 live; voice notes H1; images H2 |
 | Seasonal catalog and dual pricing (Phase 2) | stock pricing | **Genesis** |
 | Mobile order landing page and courier booking sync (Phase 2) | checkout; shield courier booking | **Genesis** |
 | Live stream code parser and stock reservation (Phase 3) | live and stock reservations | **Genesis** (simulated) → H1 live |

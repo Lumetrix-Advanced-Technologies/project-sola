@@ -11,7 +11,7 @@ tags: [data, security, multi-tenancy, postgres]
 
 ## Context and Problem Statement
 
-Sola is multi-tenant SaaS: thousands of merchants (tenants) share one database cluster. PRD v1's
+Owletly is multi-tenant SaaS: thousands of merchants (tenants) share one database cluster. PRD v1's
 schema had no consistent tenant column (e.g. `customers.phone_number` was globally `UNIQUE`, so two
 merchants' customers collided and leaked into each other — BUG-0005) and relied on application code
 alone for isolation. A single missing `WHERE tenant_id = …` would expose one merchant's customers,
@@ -58,13 +58,13 @@ Binding mechanics (contract §5):
 4. `db.InPlatformTx(ctx, fn)` sets `app.bypass_rls = on` (transaction-local) and is reserved for
    platform and `ops` code (migrations bookkeeping, outbox relay, job claiming, cross-tenant ops views,
    Shield's network-ledger aggregation functions — see `kb/architecture/fraud-scoring.md` §3).
-5. **Roles.** Migrations run as the schema-owner role. The runtime uses a dedicated role `sola_app`
+5. **Roles.** Migrations run as the schema-owner role. The runtime uses a dedicated role `owletly_app`
    created `NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB`, with `USAGE` on module schemas and DML
    grants on tables. Because RLS is **forced**, even the owner role is subject to policies — but an owner
    can `ALTER TABLE … NO FORCE ROW LEVEL SECURITY` or drop policies, and a superuser bypasses RLS entirely.
-   Therefore: in **dev/test** the pool may connect as the compose superuser `sola` and run
-   `SET ROLE sola_app` on every connection (current platform `db.Open` behaviour); in **production** the
-   runtime pool must **log in** as a role that is neither superuser nor table owner (e.g. `sola_app` with
+   Therefore: in **dev/test** the pool may connect as the compose superuser `owletly` and run
+   `SET ROLE owletly_app` on every connection (current platform `db.Open` behaviour); in **production** the
+   runtime pool must **log in** as a role that is neither superuser nor table owner (e.g. `owletly_app` with
    `LOGIN`, or a login role that is a member of it), because `RESET ROLE` — reachable through any SQL
    injection — would otherwise restore the session user's privileges (BUG-0015).
 6. Missing `app.tenant_id` → `nullif(current_setting(..., true), '')` is NULL → the predicate is NULL →
@@ -78,7 +78,7 @@ Binding mechanics (contract §5):
 * Good, because one cluster supports cross-module transactions and simple backups/PITR.
 * Bad, because `app.bypass_rls` is a GUC any SQL session can set: isolation from *malicious SQL* relies
   on parameterised queries (no SQL injection) and on restricting `InPlatformTx` to platform/ops code.
-  Hardening path (future ADR): a separate `sola_platform` role with `BYPASSRLS` used only by the
+  Hardening path (future ADR): a separate `owletly_platform` role with `BYPASSRLS` used only by the
   worker/ops pool, removing the GUC clause from policies.
 * Bad, because RLS predicates add planner work; every tenant table needs an index leading with
   `tenant_id` (convention, data-model.md).
@@ -88,13 +88,13 @@ Binding mechanics (contract §5):
 
 ### Confirmation
 
-* **RLS coverage test** (platform integration test, runs with `SOLA_TEST_DATABASE_URL`): query
+* **RLS coverage test** (platform integration test, runs with `OWLETLY_TEST_DATABASE_URL`): query
   `pg_class` for every table in module schemas that has a `tenant_id` column and assert
   `relrowsecurity AND relforcerowsecurity` and that a policy exists. Fails CI on any unenrolled table.
 * **Cross-tenant leak test** (`testkit`): create tenants A and B, insert via `InTenantTx(A)`, assert
   `InTenantTx(B)` sees zero rows and cannot update/insert A's rows, for every module's main tables.
 * **No-tenant fail-closed test**: a query outside `InTenantTx` returns zero rows.
-* **Role test**: at startup in `prod`, sola-core checks **both** `current_user` and `session_user`
+* **Role test**: at startup in `prod`, owletly-core checks **both** `current_user` and `session_user`
   (`select rolname, rolsuper, rolbypassrls from pg_roles where rolname in (current_user, session_user)`)
   and that `session_user` owns no table in module schemas; it refuses to start if any check fails (logged
   + `/readyz` fails). Checking only `current_user` is defeated by `SET ROLE` from a superuser or owner

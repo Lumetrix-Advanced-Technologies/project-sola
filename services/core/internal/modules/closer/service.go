@@ -11,16 +11,16 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/channel"
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/events"
-	"github.com/patihash/sola/core/internal/platform/httpx"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/channel"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/events"
+	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 type metrics struct {
@@ -179,7 +179,7 @@ func (s *service) sandboxSim(ch string) *channel.Simulator {
 }
 
 // provider resolves the adapter for a conversation: the sandbox simulator,
-// the hub simulator (SOLA_INTEGRATIONS_MODE=simulator) or the live Graph
+// the hub simulator (OWLETLY_INTEGRATIONS_MODE=simulator) or the live Graph
 // adapter built from the tenant's secret settings (never logged).
 func (s *service) provider(cfg Settings, ch string, sandbox bool) (channel.Provider, string, error) {
 	if sandbox {
@@ -270,7 +270,7 @@ func (s *service) Overview(ctx context.Context, tenantID uuid.UUID) (Overview, e
 	out := Overview{Accounts: []ChannelAccount{}, IntegrationMode: "simulator", Autopilot: s.d.Flags.Enabled(ctx, tenantID, FlagAutopilot)}
 	if s.d.Integr != nil {
 		out.IntegrationMode = s.d.Integr.Mode()
-		out.BrainProvider = "sola-brain"
+		out.BrainProvider = "owletly-brain"
 		if err := s.d.Integr.Brain().Health(ctx); err != nil {
 			out.BrainProvider = "core-heuristic"
 		}

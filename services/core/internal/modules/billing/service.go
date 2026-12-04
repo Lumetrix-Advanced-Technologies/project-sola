@@ -13,19 +13,19 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/prometheus/client_golang/prometheus"
 
-	"github.com/patihash/sola/core/internal/contracts"
-	"github.com/patihash/sola/core/internal/integrations/payment"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/audit"
-	"github.com/patihash/sola/core/internal/platform/ids"
-	"github.com/patihash/sola/core/internal/platform/module"
-	"github.com/patihash/sola/core/internal/platform/ports"
-	"github.com/patihash/sola/core/internal/platform/taxpack"
-	"github.com/patihash/sola/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // resolver builds a payment provider from a name and the PLATFORM credentials (default: the integration hub,
-// which returns the provider's simulator unless SOLA_INTEGRATIONS_MODE=live). Tests replace it to exercise the
+// which returns the provider's simulator unless OWLETLY_INTEGRATIONS_MODE=live). Tests replace it to exercise the
 // real Stripe adapter against an httptest fake.
 type resolver func(name string, creds map[string]string) (payment.Provider, error)
 
@@ -34,7 +34,7 @@ type service struct {
 	st      store
 	resolve resolver
 	met     metrics
-	// integrationsLive reports live integrations (SOLA_INTEGRATIONS_MODE=live): one of the three conditions of the
+	// integrationsLive reports live integrations (OWLETLY_INTEGRATIONS_MODE=live): one of the three conditions of the
 	// card contingency's counsel gate (contingency.go). Tests replace it to exercise the live-mode refusal.
 	integrationsLive func() bool
 

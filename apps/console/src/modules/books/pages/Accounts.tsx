@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Archive, ArchiveRestore, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Pencil, Plus, ScrollText, Search, X } from 'lucide-react'
-import { books, type AccountType, type AccountView } from '@sola/sdk/modules/books'
-import { useSolaMutation } from '@sola/sdk/react'
+import { books, type AccountType, type AccountView } from '@owletly/sdk/modules/books'
+import { useOwletlyMutation } from '@owletly/sdk/react'
 import {
   Badge,
   Button,
@@ -19,7 +19,7 @@ import {
   buttonClass,
   cn,
   useToast,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { AccountDialog } from '../components/AccountDialog'
 import { BooksPage, Bn, CheckMark, GatedButton, Note } from '../components/ui'
 import { formatBizDate } from '../lib/dates'
@@ -148,7 +148,7 @@ export function Component() {
         <ProblemNotice error={accounts.error} title="The chart of accounts could not be loaded" onRetry={() => void accounts.refetch()} />
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
-          <div className="sola-scroll overflow-x-auto">
+          <div className="owletly-scroll overflow-x-auto">
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Chart of accounts with current balances</caption>
               <thead>
@@ -337,7 +337,7 @@ function AccountDrawer({
   const toast = useToast()
   const written = useBooksWritten()
   const [confirm, setConfirm] = useState(false)
-  const archive = useSolaMutation((c, v: { id: string; archive: boolean }) => (v.archive ? books.archiveAccount(c, v.id) : books.restoreAccount(c, v.id)), {
+  const archive = useOwletlyMutation((c, v: { id: string; archive: boolean }) => (v.archive ? books.archiveAccount(c, v.id) : books.restoreAccount(c, v.id)), {
     onSuccess: (acc) => {
       written()
       toast.toast({

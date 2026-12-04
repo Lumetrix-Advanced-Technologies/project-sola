@@ -362,8 +362,8 @@ func TestPaymentsWebhooks(t *testing.T) {
 		e.SimHook(t, "payments", "not-the-simulator-key", forged).Expect(t, 401)
 		// a genuine signature outside the 5-minute window is a replay: refused too
 		raw := []byte(`{"id":"` + forged.ID + `","type":"payment.succeeded","provider":"bkash","tenant_id":"` + e.TenantID + `","attempt_id":"` + oref + `"}`)
-		e.Public.Do(t, http.MethodPost, "/hooks/payments/simulator", raw, Header("X-Sola-Simulator", "bkash"),
-			Header("X-Sola-Signature", signTimestamped(e.simWebhookKey(), time.Now().Add(-10*time.Minute), raw))).Expect(t, 401)
+		e.Public.Do(t, http.MethodPost, "/hooks/payments/simulator", raw, Header("X-Owletly-Simulator", "bkash"),
+			Header("X-Owletly-Signature", signTimestamped(e.simWebhookKey(), time.Now().Add(-10*time.Minute), raw))).Expect(t, 401)
 		// a forged Stripe-Signature: the Connect endpoint does not exist on a simulated deployment (404), billing's
 		// verifies before parsing (401)
 		stripeBody := []byte(`{"id":"evt_forged","type":"checkout.session.completed","account":"acct_forged","data":{"object":{"id":"cs_forged","payment_intent":"` + oref + `"}}}`)

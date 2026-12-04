@@ -1,4 +1,4 @@
-import { Money, cn, formatMoney } from '@sola/ui'
+import { Money, cn, formatMoney } from '@owletly/ui'
 import { moneySplit, pctText, type SplitPart } from '../lib/money'
 
 const SWATCH: Record<SplitPart['key'], string> = {

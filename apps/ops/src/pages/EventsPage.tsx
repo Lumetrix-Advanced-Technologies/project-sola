@@ -1,9 +1,9 @@
 import { useDeferredValue, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { RotateCcw, Search } from 'lucide-react'
-import { ops, opsKeys, type DeadLetter, type OutboxError, type ReplayInput } from '@sola/sdk/modules/ops'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Checkbox, ConfirmDialog, DataTable, DateTime, Field, Input, PageContainer, PageHeader, Select, StatTile, Textarea, Tooltip, useToast, type Column } from '@sola/ui'
+import { ops, opsKeys, type DeadLetter, type OutboxError, type ReplayInput } from '@owletly/sdk/modules/ops'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { Button, Checkbox, ConfirmDialog, DataTable, DateTime, Field, Input, PageContainer, PageHeader, Select, StatTile, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
 import { EventsTable } from '../components/EventsTable'
 import { ModuleName } from '../components/ModuleName'
 import { ProblemNotice, SectionTitle } from '../components/QueryState'
@@ -22,15 +22,15 @@ export function EventsPage() {
   const canReplay = can('ops.event.replay')
   const { toast } = useToast()
   const { byId } = useTenantLookup()
-  const outbox = useSolaQuery(opsKeys.outbox(), (c, { signal }) => ops.getOutbox(c, { signal }), { refetchInterval: 10_000 })
-  const modules = useSolaQuery(opsKeys.modules(), (c, { signal }) => ops.listModules(c, { signal }), { staleTime: 60_000 })
+  const outbox = useOwletlyQuery(opsKeys.outbox(), (c, { signal }) => ops.getOutbox(c, { signal }), { refetchInterval: 10_000 })
+  const modules = useOwletlyQuery(opsKeys.modules(), (c, { signal }) => ops.listModules(c, { signal }), { staleTime: 60_000 })
   const [consumer, setConsumer] = useState('')
-  const dead = useSolaQuery(opsKeys.deadLetters(consumer || undefined), (c, { signal }) => ops.deadLetters(c, { consumer: consumer || undefined, limit: 200 }, { signal }), { refetchInterval: 15_000 })
+  const dead = useOwletlyQuery(opsKeys.deadLetters(consumer || undefined), (c, { signal }) => ops.deadLetters(c, { consumer: consumer || undefined, limit: 200 }, { signal }), { refetchInterval: 15_000 })
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [ask, setAsk] = useState<ReplayAsk>(null)
   const [reason, setReason] = useState('')
 
-  const replay = useSolaMutation((c, input: ReplayInput) => ops.replayOutbox(c, input))
+  const replay = useOwletlyMutation((c, input: ReplayInput) => ops.replayOutbox(c, input))
   const o = outbox.data
 
   const dlKey = (d: DeadLetter) => `${d.consumer}:${d.event_id}`
@@ -129,7 +129,7 @@ export function EventsPage() {
           <SectionTitle id="cons-h" description={`${plural(consumers.length, 'consumer')} subscribed. Each retries up to its limit, then dead-letters.`}>
             Consumers
           </SectionTitle>
-          <div className="max-h-[340px] overflow-auto rounded-lg border border-line bg-surface sola-scroll">
+          <div className="max-h-[340px] overflow-auto rounded-lg border border-line bg-surface owletly-scroll">
             <ul className="divide-y divide-line">
               {consumers.map((c) => (
                 <li key={c.name} className="flex items-start justify-between gap-3 px-4 py-2">

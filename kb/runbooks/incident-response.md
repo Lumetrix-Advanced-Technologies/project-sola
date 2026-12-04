@@ -116,7 +116,7 @@ Rules: no blame, no speculation, no internal jargon, no customer data; commit on
 | Metrics | Ops → Metrics (`GET /ops/v1/metrics/summary`), Prometheus/Grafana | error rate, latency, lag, queues |
 
 If the ops console itself is down, use the break-glass CLI/SQL in [`kill-switch.md`](kill-switch.md) §7 and
-`sola outbox` / `sola jobs` subcommands (confirm with `--help`).
+`owletly outbox` / `owletly jobs` subcommands (confirm with `--help`).
 
 ## 8. Special cases
 

@@ -1,5 +1,5 @@
-import type { ProductId } from '@sola/ui'
-import type { Course, CourseDetail, EduLanguage, EduProduct, LessonSummary, Streak } from '@sola/sdk/modules/edu'
+import type { ProductId } from '@owletly/ui'
+import type { Course, CourseDetail, EduLanguage, EduProduct, LessonSummary, Streak } from '@owletly/sdk/modules/edu'
 import { bnDigits } from './lang'
 
 /** Academy product → owletly brand product (the parent and its payment rails both wear the owl teal). */

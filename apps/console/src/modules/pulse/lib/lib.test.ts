@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { FunnelStep, ProfitTiles } from '@sola/sdk/modules/pulse'
+import type { FunnelStep, ProfitTiles } from '@owletly/sdk/modules/pulse'
 import { biggestDrop, bpPct, buildBridge, change, channelLabel, ratio } from './labels'
 import { addDays, dhakaToday, isDay, parseRange, presetRange, rangeDays, rangeLabel, rangeSearch } from './range'
 import { hasPermission as hasPermissionForTest } from './permissions'

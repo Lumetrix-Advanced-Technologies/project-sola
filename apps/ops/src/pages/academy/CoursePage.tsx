@@ -2,9 +2,9 @@ import { useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, ChevronRight, Clock, ListChecks, Plus, Trash2 } from 'lucide-react'
-import { ProblemError } from '@sola/sdk'
-import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyCourseInput, type AcademyLesson, type AcademyLessonStats, type Difficulty, type EduProduct } from '@sola/sdk/modules/edu'
-import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
+import { ProblemError } from '@owletly/sdk'
+import { eduOps, eduOpsKeys, type AcademyCourse, type AcademyCourseInput, type AcademyLesson, type AcademyLessonStats, type Difficulty, type EduProduct } from '@owletly/sdk/modules/edu'
+import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Button,
   Card,
@@ -27,7 +27,7 @@ import {
   buttonClass,
   cn,
   useToast,
-} from '@sola/ui'
+} from '@owletly/ui'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { DIFFICULTIES, EDU_PRODUCTS, LIMITS, SLUG_RE, moveItem } from '../../lib/academy'
@@ -38,8 +38,8 @@ import { AcademyCrumbs, Bn, EDU_STYLE, NewLessonDialog, ProductTag, StatusBadge,
 /** One course: its lessons in order (publish, reorder, open the editor) and the course's own details. */
 export function CoursePage() {
   const { cid = '' } = useParams()
-  const q = useSolaQuery(eduOpsKeys.course(cid), (c, { signal }) => eduOps.getCourse(c, cid, { signal }))
-  const stats = useSolaQuery(eduOpsKeys.stats(), (c, { signal }) => eduOps.stats(c, { signal }), { staleTime: 30_000 })
+  const q = useOwletlyQuery(eduOpsKeys.course(cid), (c, { signal }) => eduOps.getCourse(c, cid, { signal }))
+  const stats = useOwletlyQuery(eduOpsKeys.stats(), (c, { signal }) => eduOps.stats(c, { signal }), { staleTime: 30_000 })
 
   if (q.isError && q.error instanceof ProblemError && (q.error.status === 404 || q.error.status === 400)) {
     return (
@@ -86,7 +86,7 @@ function CourseBody({ course, lessons, perLesson }: { course: AcademyCourse; les
   const [adding, setAdding] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [burst, setBurst] = useState(0)
-  const publish = useSolaMutation((c, status: 'draft' | 'published') => eduOps.updateCourse(c, course.id, { status }), {
+  const publish = useOwletlyMutation((c, status: 'draft' | 'published') => eduOps.updateCourse(c, course.id, { status }), {
     onSuccess: (c) => {
       refresh()
       if (c.status === 'published') {
@@ -98,7 +98,7 @@ function CourseBody({ course, lessons, perLesson }: { course: AcademyCourse; les
     },
     onError: (e) => toast({ tone: 'down', title: 'The course was not changed', description: e.detail || e.title }),
   })
-  const remove = useSolaMutation((c) => eduOps.deleteCourse(c, course.id))
+  const remove = useOwletlyMutation((c) => eduOps.deleteCourse(c, course.id))
 
   return (
     <>
@@ -217,7 +217,7 @@ function LessonList({ course, lessons, perLesson, canWrite }: { course: AcademyC
   const shown = (order ?? lessons.map((l) => l.id)).map((id) => byId.get(id)).filter((l): l is AcademyLesson => Boolean(l))
   const capture = useFlip(listRef, shown.map((l) => l.id))
   const stat = new Map(perLesson.map((s) => [s.lesson_id, s]))
-  const save = useSolaMutation((c, ids: string[]) => eduOps.reorderLessons(c, course.id, ids), {
+  const save = useOwletlyMutation((c, ids: string[]) => eduOps.reorderLessons(c, course.id, ids), {
     onSuccess: () => {
       refresh()
       setOrder(null)
@@ -227,7 +227,7 @@ function LessonList({ course, lessons, perLesson, canWrite }: { course: AcademyC
       toast({ tone: 'down', title: 'The new order was not saved', description: e.detail || e.title })
     },
   })
-  const status = useSolaMutation((c, v: { id: string; status: 'draft' | 'published' }) => eduOps.updateLesson(c, v.id, { status: v.status }), {
+  const status = useOwletlyMutation((c, v: { id: string; status: 'draft' | 'published' }) => eduOps.updateLesson(c, v.id, { status: v.status }), {
     onSuccess: (l) => {
       refresh()
       toast({
@@ -346,7 +346,7 @@ function CourseDetails({ course, canWrite }: { course: AcademyCourse; canWrite: 
     setSeen(course.updated_at)
     if (!changed.length) setForm(formOf(course))
   }
-  const save = useSolaMutation((c, input: AcademyCourseInput) => eduOps.updateCourse(c, course.id, input), {
+  const save = useOwletlyMutation((c, input: AcademyCourseInput) => eduOps.updateCourse(c, course.id, input), {
     onSuccess: (c) => {
       setForm(formOf(c))
       refresh()

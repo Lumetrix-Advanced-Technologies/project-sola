@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { Skeleton } from '@sola/ui'
+import { Skeleton } from '@owletly/ui'
 import { CheckoutRoute } from './checkout/CheckoutRoute'
 import { Shell } from './components/Shell'
 import { NoLink, PageSkeleton } from './components/States'

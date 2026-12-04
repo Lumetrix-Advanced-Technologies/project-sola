@@ -1,16 +1,16 @@
 import { useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { Eye, EyeOff, TriangleAlert } from 'lucide-react'
-import { ProblemError, decodeJwt, describeError } from '@sola/sdk'
-import { useAuthStore, useSession, useSolaMutation } from '@sola/sdk/react'
-import { AuthLayout, Button, Field, IconButton, Input } from '@sola/ui'
+import { ProblemError, decodeJwt, describeError } from '@owletly/sdk'
+import { useAuthStore, useSession, useOwletlyMutation } from '@owletly/sdk/react'
+import { AuthLayout, Button, Field, IconButton, Input } from '@owletly/ui'
 import { signIn } from '../app/auth'
 
 /**
- * Seeded platform admin (services/core identity seed: PlatformAdminEmail, SOLA_SEED_PASSWORD's dev default).
+ * Seeded platform admin (services/core identity seed: PlatformAdminEmail, OWLETLY_SEED_PASSWORD's dev default).
  * Rendered only in `vite dev`.
  */
-const DEMO = { email: 'ops@owletly.local', password: 'sola-dev-password' }
+const DEMO = { email: 'ops@owletly.local', password: 'owletly-dev-password' }
 
 const NOT_ADMIN = 'This account is not a platform admin. Sign in with an operator account, or use the merchant console.'
 
@@ -30,7 +30,7 @@ export function LoginPage() {
   const [reveal, setReveal] = useState(false)
   const [denied, setDenied] = useState(Boolean((location.state as { denied?: boolean } | null)?.denied))
 
-  const login = useSolaMutation((c, input: { email: string; password: string }) => signIn(c, input), {
+  const login = useOwletlyMutation((c, input: { email: string; password: string }) => signIn(c, input), {
     onSuccess: (res) => {
       // Never store a merchant token in the ops origin: check the platform-admin claim first.
       if (!res.token || !decodeJwt(res.token)?.pa) {
@@ -58,7 +58,7 @@ export function LoginPage() {
       : err instanceof ProblemError && err.status === 0
         ? 'Could not reach the owletly API on this network.'
         : err instanceof ProblemError && err.status >= 500
-          ? 'The owletly API (sola-core) is not answering (5xx). Check the API process and try again.'
+          ? 'The owletly API (owletly-core) is not answering (5xx). Check the API process and try again.'
           : err
             ? describeError(err)
             : null

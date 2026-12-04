@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react'
-import type { OrderStatus } from '@sola/sdk'
-import { sales, type Order } from '@sola/sdk/modules/sales'
-import { useSolaMutation } from '@sola/sdk/react'
-import { Button, Dialog, Field, Input, Money, OrderStatusPill, Select, Textarea, useToast } from '@sola/ui'
+import type { OrderStatus } from '@owletly/sdk'
+import { sales, type Order } from '@owletly/sdk/modules/sales'
+import { useOwletlyMutation } from '@owletly/sdk/react'
+import { Button, Dialog, Field, Input, Money, OrderStatusPill, Select, Textarea, useToast } from '@owletly/ui'
 import { ProblemNotice, fieldError } from '../../crm/shared/problem'
 import { COURIERS, REASON_PRESETS, REASON_REQUIRED, TRANSITION_VERB, statusLabel } from '../lib/labels'
 import { useOrderWritten } from '../lib/queries'
@@ -38,7 +38,7 @@ function TransitionBody({ order, to, onClose, cancelViaManage, onConflict, onDon
   const required = REASON_REQUIRED.includes(to)
   const finalReason = (preset === 'other' || !preset ? reason : preset).trim()
 
-  const run = useSolaMutation(
+  const run = useOwletlyMutation(
     (c) => {
       const base = { reason: finalReason || undefined, version: order.version }
       if (to === 'pending_verification' && order.status === 'draft') return sales.confirmOrder(c, order.id, base)

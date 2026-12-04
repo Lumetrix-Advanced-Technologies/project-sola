@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { TriangleAlert } from 'lucide-react'
-import { Button } from '@sola/ui'
+import { Button } from '@owletly/ui'
 import { Notice } from './bits'
 import type { CheckoutCopy } from './copy'
 

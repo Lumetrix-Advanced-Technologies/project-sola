@@ -1,4 +1,4 @@
--- sola try: assets, share links and viewer sessions.
+-- owletly try: assets, share links and viewer sessions.
 -- Conventions (data-model §3): uuid v7 keys generated in Go, tenant_id right after id, every tenant table
 -- enrolled in forced RLS, timestamps written from Deps.Clock (no DB defaults, so fixed-clock tests are exact).
 -- product_id / contact_id point into stock / crm: no cross-schema foreign keys (contract §4 rule 2).
@@ -36,7 +36,7 @@ SELECT platform.enable_tenant_rls('try.assets');
 
 -- ---------------------------------------------------------------------------------------------------
 -- share_links: the signed public links customers open (/try/<token>). The token is a pure function of
--- (id, tenant, expires_at) and SOLA_LINK_SECRET and is never stored; token_hash is a defence-in-depth check.
+-- (id, tenant, expires_at) and OWLETLY_LINK_SECRET and is never stored; token_hash is a defence-in-depth check.
 -- ---------------------------------------------------------------------------------------------------
 CREATE TABLE try.share_links (
   id             uuid PRIMARY KEY,

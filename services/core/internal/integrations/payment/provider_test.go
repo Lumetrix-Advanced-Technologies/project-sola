@@ -11,9 +11,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/patihash/sola/core/internal/integrations/ikit"
-	"github.com/patihash/sola/core/internal/platform/apperr"
-	"github.com/patihash/sola/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/integrations/ikit"
+	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 var tenantA = uuid.MustParse("0192f0aa-0000-7000-8000-00000000000a")
@@ -29,7 +29,7 @@ func key(t testing.TB, purpose, ref string, attempt int, op string) string {
 
 func TestIdempotencyKeys(t *testing.T) {
 	k := key(t, PurposeOrderPrepayment, "0192f0aa-1111-7000-8000-000000000001", 1, "")
-	if k != "sola:0192f0aa-0000-7000-8000-00000000000a:order_prepayment:0192f0aa-1111-7000-8000-000000000001:1" {
+	if k != "owletly:0192f0aa-0000-7000-8000-00000000000a:order_prepayment:0192f0aa-1111-7000-8000-000000000001:1" {
 		t.Fatalf("key %q", k)
 	}
 	got, err := ParseIdempotencyKey(k)
@@ -58,8 +58,8 @@ func TestIdempotencyKeys(t *testing.T) {
 			t.Errorf("accepted %+v", bad)
 		}
 	}
-	for _, bad := range []string{"", "abc", "sola:x:order_prepayment:r:1", "sola:" + tenantA.String() + ":p:r:01",
-		"sola:" + tenantA.String() + ":p:r:1:", "nope:" + tenantA.String() + ":p:r:1", "sola:" + tenantA.String() + ":p:r:1:a:b",
+	for _, bad := range []string{"", "abc", "owletly:x:order_prepayment:r:1", "owletly:" + tenantA.String() + ":p:r:01",
+		"owletly:" + tenantA.String() + ":p:r:1:", "nope:" + tenantA.String() + ":p:r:1", "owletly:" + tenantA.String() + ":p:r:1:a:b",
 		strings.Repeat("s", 300)} {
 		if _, err := ParseIdempotencyKey(bad); err == nil {
 			t.Errorf("parsed %q", bad)
