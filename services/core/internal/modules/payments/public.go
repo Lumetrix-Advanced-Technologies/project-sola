@@ -22,6 +22,9 @@ import (
 //   - GET  /return/{token}         the payer lands here from the provider page: pull-to-verify, then 303 to the
 //                                  attempt's return URL with ?status=&payment_attempt= (informational only:
 //                                  consumers act on events, never on this redirect)
+//   - POST /return/{token}         the same for providers that return the payer by a browser form POST (SSLCommerz's
+//                                  success / fail / cancel URLs): the posted body is never read — it is a hint at
+//                                  most, and it may carry masked card data — the attempt is pulled instead
 //   - GET  /return/{token}/status  a "waiting for confirmation" page polls this (status and amount, no PII)
 //   - GET  /sim/{token}            the checkout app's TEST page reads a simulator session (simulator mode only)
 //   - POST /sim/{token}/complete   the TEST page's buttons {outcome: approve|decline|cancel} (simulator mode only)
@@ -33,6 +36,7 @@ import (
 func (m *Module) PublicRoutes(r chi.Router) {
 	r.Use(refuseCardPaths)
 	r.Get("/return/{token}", httpx.H(m.publicReturn))
+	r.Post("/return/{token}", httpx.H(m.publicReturn))
 	r.Get("/return/{token}/status", httpx.H(m.publicStatus))
 	r.Get("/sim/{token}", httpx.H(m.simSession))
 	r.Post("/sim/{token}/complete", httpx.H(m.simComplete))
@@ -189,10 +193,14 @@ func (m *Module) simView(ctx context.Context, sim *payment.Simulator, info payme
 	if page.Methods == nil {
 		page.Methods = []string{}
 	}
-	if v.Kind == payment.SimKindOnboarding {
+	switch v.Kind {
+	case payment.SimKindOnboarding:
 		page.Outcomes = []string{payment.OutcomeApprove, payment.OutcomeCancel}
 		page.Finished = v.Status == "enabled"
-	} else {
+	case payment.SimKindInvoice: // a renewal waiting for the customer's 3-D Secure confirmation (billing, 2026-12-03)
+		page.Outcomes = []string{payment.OutcomeApprove, payment.OutcomeCancel}
+		page.Finished = v.Status == "paid"
+	default:
 		page.Finished = v.RedirectURL != ""
 	}
 	if prof, err := m.svc.profile(ctx, info.TenantID); err == nil {

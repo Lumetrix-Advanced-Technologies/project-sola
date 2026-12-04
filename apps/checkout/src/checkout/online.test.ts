@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { NextAction, PublicOnlinePayment } from '@sola/sdk/modules/checkout'
 import { parseRoute, appPathOf } from '../lib/route'
 import { SIM_COPY, outcomeOfStatus, providerName, safeReturnUrl } from '../sim/copy'
-import { failureKeyOf, isOnlineChoice, isTestMode, methodOfProvider, onlineViewOf, paymentReturnOf, withoutPaymentReturn } from './online'
+import { failureKeyOf, isOnlineChoice, isTestMode, methodOfProvider, onlineViewOf, payPageKey, paymentReturnOf, withoutPaymentReturn } from './online'
+import { STATUS_COPY } from './statusCopy'
 
 const pay = (over: Partial<PublicOnlinePayment> = {}): PublicOnlinePayment => ({
   state: 'awaiting_payment',
@@ -129,5 +130,35 @@ describe('the simulator TEST page', () => {
     }
     expect(SIM_COPY.en.tape).toMatch(/TEST/)
     expect(SIM_COPY.en.tape).toMatch(/SIMULATOR/)
+  })
+})
+
+describe('the Bangladesh card contingency (SSLCommerz, the shop’s own store)', () => {
+  it('is a card choice, paid now', () => {
+    expect(isOnlineChoice('online:sslcommerz')).toBe(true)
+    expect(methodOfProvider('sslcommerz')).toBe('card')
+    expect(methodOfProvider('sslcommerz', 'card')).toBe('card')
+  })
+  it('says on the pay button that the shop is paid directly, never Sola', () => {
+    expect(payPageKey('sslcommerz', 'card')).toBe('sslcommerz')
+    expect(payPageKey('stripe', 'card')).toBe('card')
+    expect(payPageKey('bkash', undefined)).toBe('bkash')
+    expect(payPageKey('nagad', 'nagad')).toBe('nagad')
+    expect(payPageKey('somethingnew', undefined)).toBe('other')
+    for (const t of Object.values(STATUS_COPY)) {
+      expect(t.online.leaving.sslcommerz).toMatch(/SSLCommerz/)
+      expect(t.online.leaving.sslcommerz).toMatch(/Sola/)
+      expect(t.online.payWith.sslcommerz?.('৳1,450')).toContain('৳1,450')
+      expect(t.online.failed.amount).toBeTruthy()
+    }
+    expect(STATUS_COPY.en.online.leaving.sslcommerz).toMatch(/pay the shop directly/)
+  })
+  it('explains an amount SSLCommerz does not take (10 – 500,000 BDT)', () => {
+    expect(failureKeyOf('amount_out_of_range')).toBe('amount')
+  })
+  it('names SSLCommerz in plain text on the TEST page', () => {
+    expect(providerName('sslcommerz')).toBe('SSLCommerz')
+    expect(SIM_COPY.en.title.invoice).toMatch(/Test/)
+    expect(SIM_COPY.bn.title.invoice).toMatch(/টেস্ট/)
   })
 })

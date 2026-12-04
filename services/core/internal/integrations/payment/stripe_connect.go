@@ -10,13 +10,18 @@ import (
 	"github.com/patihash/sola/core/internal/platform/apperr"
 )
 
-// Stripe Connect onboarding for Flow B (ADR-0021 §7): each international merchant gets its own Express
-// connected account; Sola charges on it directly (Stripe-Account header), so the merchant is the merchant of
-// record and Sola takes no custody. These calls use the PLATFORM key (the team's Stripe account) and never
-// send Stripe-Account.
+// Stripe Connect onboarding for Flow B (ADR-0021 §7; founders' rule D-587, BUG-0565): each international merchant
+// gets its OWN full Stripe account — the Standard-equivalent controller properties (MerchantOwnedController:
+// losses.payments=stripe, fees.payer=account, requirement_collection=stripe, stripe_dashboard.type=full), never an
+// Express or Custom account, which would make the platform (the team's Stripe account, held by Lumetrix) liable for
+// the merchant's fraud, dispute and negative-balance losses. Sola charges on it directly (Stripe-Account header,
+// direct charges, no application fee): the merchant is the seller and merchant of record, pays Stripe's fees, and
+// handles refunds and disputes in its own Stripe Dashboard; Sola takes no custody and no cut. These calls use the
+// PLATFORM key (the team's Stripe account) and never send Stripe-Account.
 
 type stAccount struct {
 	ID               string `json:"id"`
+	Type             string `json:"type"`
 	Country          string `json:"country"`
 	Email            string `json:"email"`
 	DefaultCurrency  string `json:"default_currency"`
@@ -26,18 +31,49 @@ type stAccount struct {
 	Requirements     *struct {
 		CurrentlyDue []string `json:"currently_due"`
 	} `json:"requirements"`
+	Controller *struct {
+		Type   string `json:"type"`
+		Losses *struct {
+			Payments string `json:"payments"`
+		} `json:"losses"`
+		Fees *struct {
+			Payer string `json:"payer"`
+		} `json:"fees"`
+		RequirementCollection string `json:"requirement_collection"`
+		StripeDashboard       *struct {
+			Type string `json:"type"`
+		} `json:"stripe_dashboard"`
+	} `json:"controller"`
 }
 
 func fromStripeAccount(a *stAccount) Account {
-	out := Account{ID: a.ID, Country: a.Country, Email: a.Email, DefaultCurrency: cur(a.DefaultCurrency),
+	out := Account{ID: a.ID, Type: a.Type, Country: a.Country, Email: a.Email, DefaultCurrency: cur(a.DefaultCurrency),
 		ChargesEnabled: a.ChargesEnabled, PayoutsEnabled: a.PayoutsEnabled, DetailsSubmitted: a.DetailsSubmitted}
 	if a.Requirements != nil {
 		out.CurrentlyDue = append([]string(nil), a.Requirements.CurrentlyDue...)
 	}
+	if c := a.Controller; c != nil {
+		ctl := AccountController{RequirementCollection: c.RequirementCollection}
+		if c.Losses != nil {
+			ctl.LossesPayments = c.Losses.Payments
+		}
+		if c.Fees != nil {
+			ctl.FeesPayer = c.Fees.Payer
+		}
+		if c.StripeDashboard != nil {
+			ctl.DashboardType = c.StripeDashboard.Type
+		}
+		if ctl != (AccountController{}) {
+			out.Controller = &ctl
+		}
+	}
 	return out
 }
 
-// CreateAccount implements Accounts: an Express account with card_payments and transfers requested.
+// CreateAccount implements Accounts: the merchant's own full Stripe account — the Standard controller properties
+// (no `type`: Stripe's Accounts v1 controller properties replace it, and the two cannot be combined), with
+// card_payments requested (direct charges need it; Stripe requires transfers to be requested with it, although Sola
+// never makes transfers: no destination charges, no separate charges and transfers).
 func (s *stripeProvider) CreateAccount(ctx context.Context, req AccountRequest) (Account, error) {
 	if err := requireKey(req.IdempotencyKey); err != nil {
 		return Account{}, err
@@ -47,7 +83,11 @@ func (s *stripeProvider) CreateAccount(ctx context.Context, req AccountRequest) 
 		return Account{}, apperr.Invalid("invalid account request", apperr.Field("country", "invalid", "ISO 3166-1 alpha-2 country code"))
 	}
 	f := url.Values{}
-	f.Set("type", "express")
+	c := MerchantOwnedController
+	f.Set("controller[losses][payments]", c.LossesPayments)
+	f.Set("controller[fees][payer]", c.FeesPayer)
+	f.Set("controller[requirement_collection]", c.RequirementCollection)
+	f.Set("controller[stripe_dashboard][type]", c.DashboardType)
 	f.Set("country", country)
 	if req.Email != "" {
 		f.Set("email", req.Email)
@@ -65,7 +105,9 @@ func (s *stripeProvider) CreateAccount(ctx context.Context, req AccountRequest) 
 	return fromStripeAccount(&a), nil
 }
 
-// AccountLink implements Accounts: a hosted onboarding link (type account_onboarding).
+// AccountLink implements Accounts: a hosted onboarding link (type account_onboarding: Stripe collects the merchant's
+// details and KYC on its own page; Sola never sees them). The link is single-use and short-lived; after onboarding
+// the merchant manages its account in its own Stripe Dashboard.
 func (s *stripeProvider) AccountLink(ctx context.Context, req AccountLinkRequest) (AccountLink, error) {
 	if !strings.HasPrefix(req.AccountID, "acct_") {
 		return AccountLink{}, apperr.NotFound("account", req.AccountID)
@@ -87,7 +129,8 @@ func (s *stripeProvider) AccountLink(ctx context.Context, req AccountLinkRequest
 	return AccountLink{URL: out.URL, ExpiresAt: time.Unix(out.ExpiresAt, 0).UTC()}, nil
 }
 
-// RetrieveAccount implements Accounts (charges_enabled / details_submitted decide readiness).
+// RetrieveAccount implements Accounts (charges_enabled, details_submitted and the controller properties decide
+// readiness: Account.Ready).
 func (s *stripeProvider) RetrieveAccount(ctx context.Context, id string) (Account, error) {
 	if !strings.HasPrefix(id, "acct_") {
 		return Account{}, apperr.NotFound("account", id)

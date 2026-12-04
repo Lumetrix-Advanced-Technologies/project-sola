@@ -1,6 +1,6 @@
 # books — sola books module
 
-> Status: Living · Owner: Books team · Created 2026-11-18 · Last reviewed 2026-11-21 (independent adversarial review)
+> Status: Living · Owner: Books team · Created 2026-11-18 · Last reviewed 2026-12-02 (country-locked tax, §3.9)
 > Manifest: `services/core/internal/modules/books/module.go` · Version: 0.2.0 · Tier: core
 
 ## 1. Purpose
@@ -122,12 +122,70 @@ transaction-currency amounts.
 | `sales.order.refused` / `.returned` | COD collection cancelled, then the credit note (`books.credit_note.issued`) reverses revenue, VAT and AR. COGS is reversed (goods come back). Return fee: Dr RTO losses 6120 / Cr courier receivable (netted from the next payout) or courier payable 2130 (`return_fee_credit`). The advance policy (`advance_on_refusal`) then keeps the advance as a liability until it is refunded, or forfeits it to 4900. |
 | `sales.order.cancelled` | Same unwind; advance policy `advance_on_cancel`. A cancelled, refused or returned order is never invoiced later, because `order_marks` makes the handling commutative. Every unwind (credit note, COGS reversal, COD cancellation, un-applied advances, forfeits) is dated on the refusal/return/cancel day, never on the dispatch day or the processing day. |
 | `sales.return.refunded` (customer RMA of a delivered order) | Credit note for `refund_minor` against the order invoice (`books.credit_note.issued`): onto the returned lines (by product, else SKU) in proportion to their refunds, any rest over what is left on the other lines; each part keeps its line's VAT ratio and a fully credited line takes exactly its remaining VAT. The invoice is usually paid (COD), so the credit note stays due as a customer credit until the refund payment is registered against it. The returned goods are valued by stock (`stock.move.completed` kind `return`, ref `order:<id>:rma:<return>`). |
-| `shield.advance_fee.paid` / `.refunded` | Dr bKash 1150 / Nagad 1151 / Cr Customer advances 2310; the refund mirrors it. |
+| `shield.advance_fee.paid` / `.refunded` | Dr bKash 1150 / Nagad 1151 / Cr Customer advances 2310; the refund mirrors it. **Only for the deprecated wallet-kind advances** (`rail` `wallet`, or no `rail`: events before 2026-12-02). An advance fee shield collects through payments (`rail: "payments"`, with `payment_attempt_id`) is ignored here: it is posted once from `payments.payment.captured` / `.refunded` (see "Advance fees: exactly once" below). |
 | `shield.parcel.returned` | Return fee, sharing its idempotency key with the refusal payload. |
 | `shield.parcel.settled` | Dr Payouts in transit 1135 (net) + Dr Delivery expense 6110 + Dr COD charge 6115 / Cr courier receivable (COD collected). A return fee that was already expensed only clears the netted amount. |
 | `stock.purchase_order.received` | Default `grni_draft_bill`: Dr Inventory / Cr GRNI 2120 plus a **draft** vendor bill for the accountant. `post_bill`: posted bill, Dr Inventory / Cr AP 2110. |
 | `stock.move.completed` | `outgoing` → COGS (it shares its key with the order COGS, so whichever arrives first wins under `cogs_source = auto`). `return` → Dr 1140 / Cr 5100: a courier return (ref `order:<id>`) shares its key with books' own refusal reversal; a customer RMA (ref `order:<id>:rma:<return>`) is one partial return among several and keys per move. `write_off` and loss `adjustment` → Dr 6130 / Cr 1140. Gain → reverse. `receipt` and `transfer` post nothing. |
 | `identity.company.created` | Provisions the company and country pack (or renames the existing company). |
+
+### 3.9 Country-locked tax (2026-12-02)
+
+Founders' request of 2026-12-02: *tax per market, country-locked*. Research input: `kb/legal/tax-per-market.md` and
+`kb/legal/tax-regimes.proposed.json` (not adviser-reviewed: **nothing here is tax advice**). Engine:
+`internal/platform/taxpack` (pure; registry, computation, operator overrides), shared with `billing`.
+
+- **One selector.** The company's regime is chosen by the workspace country only (`books.companies.country`,
+  aligned with `platform.tenants.country`; migration 0005 corrects companies that disagreed): `BD_VAT` (Bangladesh),
+  `AU_GST` (Australia), `UNCONFIGURED` everywhere else. Never by currency, rail or a merchant setting.
+- **Codes carry a country.** `books.taxes.country` is the ISO country of the code's regime and always equals the
+  company's. A code of another country (or of no regime) cannot be created (`POST /taxes` → 422
+  `tax_country_locked`; `tax_regime_unconfigured` where no regime exists; `tax_rate_locked` for a rate other than the
+  regime's) nor used on invoices, bills, manual entries or `Ledger.Post` (422 `tax_country_locked`). The database
+  enforces it too: trigger `taxes_country_guard` (code country = company country), triggers
+  `invoice_lines_tax_country` / `journal_lines_tax_country` (a line can only reference a tax of its company's
+  country) — SQLSTATE `BK006` → 422 `tax_country_locked` — and CHECK `taxes_regime_code_country` (BD codes only in
+  BD, AU codes only in AU).
+- **Seeding.** Provisioning seeds the regime's codes (`taxpack.Regime.SeedRates`): BD `VAT15 VAT7_5 VAT5 VAT0 VATEX
+  VAT15P VAT7_5P VAT5P VATEXP` (VAT7_5 / VAT7_5P new, C-BD-1); AU `GST10 GST_FREE GST_EXPORT INPUT_TAXED GST10P
+  GST10_CAP GST_FREE_P`, with accounts 2210 / 1170 named "GST collected" / "GST paid"; **no codes** for an
+  UNCONFIGURED country (logged). `books.provision_chart_of_accounts` adds missing regime codes to existing companies.
+- **Registration.** The books company holds `legal_name`, `tax_id` (BIN / ABN, validated loosely), `tax_status`
+  (`below_enlistment | enlisted_turnover_tax | registered_vat | registered_startup_exempt` for BD,
+  `not_registered | registered_gst` for AU, `""` = undeclared) and `address`, edited with `PATCH /company`
+  (`books.settings.manage`; a status of another regime → 400). A declared status picks the default code of lines
+  that name none (BD registered → VAT15, AU registered → GST10, non-charging statuses → untaxed); undeclared keeps
+  `default_sales_tax_bps` / `default_purchase_tax_bps` among the company country's codes (BD behaviour unchanged).
+  A declared status that charges no tax refuses taxable sales codes (422 `tax_not_registered`, C-AU-4).
+  UNCONFIGURED: no default tax at all.
+- **Rounding.** Half away from zero (D-035) everywhere. `tax_rounding` defaults to the regime's level when no
+  operator set it: per line in BD, `global` (the ATO total invoice rule) in AU.
+- **Order lines** resolve rates to the regime's codes (`GST10`, `VATEX` / `GST_FREE` for 0 %); a rate outside the
+  regime gets a custom code named after the regime's tax (`GST15`, `VAT10`, `TAX5`), never another country's code —
+  only for orders priced before the lock: sales refuses off-regime rates since the adversarial review of 2026-12-02.
+  An untaxed line of a merchant whose declared status charges no tax (AU `not_registered`, BD `below_enlistment` /
+  `enlisted_turnover_tax`) carries **no code** (never `GST_FREE` / `VATEX`, C-AU-4); a BD registered startup keeps
+  `VATEX`. The **delivery line** extracts `delivery_tax_bps` only when it is a sales rate of the company's regime and
+  the declared status charges tax; otherwise delivery income is untaxed (logged) — an UNCONFIGURED country or a
+  15 % setting in Australia never produces a tax liability or a self-made code (review 2026-12-02).
+- **Documents.** Invoices snapshot `tax_regime` / `tax_country` (frozen once posted, C-LOCK-3) and carry
+  `buyer_tax_id` (credit notes inherit it). Customer documents expose a computed `tax_document` block: title
+  ("Tax Invoice" + "কর চালানপত্র" and form **Mushak-6.3** for a BD VAT-registered issuer, credit notes
+  **Mushak-6.7**; "Tax invoice" for an AU GST-registered issuer; plain "Invoice" otherwise and for UNCONFIGURED,
+  with the footer *"No tax has been calculated on this document…"*), issuer name / legal name / address /
+  BIN-or-ABN, buyer name and tax id with `details_required` (BD above Tk 25,000, AU A$1,000 or more), totals per rate
+  code, the regime's required fields, what is `missing`, warnings and provenance.
+- **Operator rates.** Rates are data: built-in regimes plus the books **global** setting `tax_rate_overrides`
+  (`{"BD": {"VAT15": {"rate_bps": 1600, "effective_from": "2027-07-01", "source_url": "…", "verified_at": "…",
+  "confidence": "high", "verified_by_adviser": false}}}`). Its JSON Schema is generated from the registry, so a code
+  can only be edited under its own country, 0 % codes stay 0, taxable codes stay above 0 and a changed rate must
+  cite `source_url` or `source_ref` (ops write → 400). Tenant-layer values are ignored. Before `effective_from` the
+  built-in rate applies. Existing company codes keep their stored rate: `GET /tax-regime` lists them under `drift`
+  until an operator migrates them (§12).
+- **Port.** `contracts.TaxRegimes` (`internal/contracts/tax.go`): `Workspace(ctx, tenant)` → `WorkspaceTax`
+  (regime with overrides, status, BIN/ABN, default codes and rates, inclusive default, document title, warnings);
+  `Registry(ctx, tenant|uuid.Nil)` → the effective `*taxpack.Registry` (billing). Callers without the port use
+  `taxpack.Builtin()`.
 
 ## 4. Data
 
@@ -166,6 +224,12 @@ Volume: about 3–6 entries per COD order (invoice, COGS, COD collection, settle
 return fee). 10k orders a month is roughly 50k entries and 150k lines a month, well within one table per tenant. Report
 queries read `account_balances` (one row per account and day) instead of the lines. Partition `journal_lines` by year
 once a tenant passes about 10⁸ lines.
+
+Migration `0005_tax_country_lock.sql` (§3.9): `taxes.country` (backfilled: a built-in regime code keeps its regime's
+country, any other code its workspace's; BD VAT codes seeded into non-Bangladeshi workspaces before the lock are
+archived and locked), `companies.legal_name / tax_id / tax_status / address`, `invoices.tax_regime / tax_country /
+buyer_tax_id`, the `BK006` triggers, CHECK `taxes_regime_code_country`, and `invoice_guard` extended to freeze the
+new invoice columns. The code lists in the migration are checked against taxpack by `TestMigrationCodeListsMatchTaxpack`.
 
 ## 5. API
 
@@ -208,6 +272,12 @@ Error codes (`problem+json` `code`):
   `payment_not_allocatable`.
 - 403: `bank_reconciliation_disabled`.
 
+Tax (2026-12-02): `PATCH /company` (tax registration), `GET /tax-regime` (the workspace's regime, registration,
+defaults, warnings, code states and drift), `POST /taxes` takes only the regime's codes (rate / scope / names default
+to the regime's), invoices accept `buyer_tax_id` and return `tax_regime`, `tax_country`, `buyer_tax_id` and
+`tax_document`. New problem codes: 422 `tax_country_locked`, `tax_regime_unconfigured`, `tax_rate_locked`,
+`tax_scope_mismatch`, `tax_not_registered`.
+
 The typed client is `packages/sdk/src/modules/books.ts` (`books`, `booksKeys`).
 
 ## 6. Ports and integrations
@@ -217,6 +287,8 @@ The typed client is `packages/sdk/src/modules/books.ts` (`books`, `booksKeys`).
 | `contracts.Ledger` | provides | `Post` (idempotent on source; `source_ref` ≤ 200 characters; automated, so a locked date moves to the first open day unless `late_posting_policy = reject`; `books` namespace reserved), `AccountByCode` (404 when unknown), `ReverseEntry` (only entries the caller's module posted; idempotent), `EntryBySource`, `BalanceOf`. Joins the caller's transaction when ctx carries one. |
 | `contracts.Invoicing` | provides | `InvoiceFromOrder` (idempotent per order; applies prepayments; `ErrOrderClosed` for refused, returned or cancelled orders), `RecordPayment` (idempotent per method + reference; no invoice means a customer advance), `InvoiceForOrder` |
 | `contracts.Contacts` | consumes (lazy, optional) | Partner display name on order invoices only. Without crm, the order number is used. |
+| `contracts.TaxRegimes` | provides | Country-locked tax (§3.9): `Workspace` (regime + declared registration of a tenant; read-only), `Registry` (built-in regimes + operator overrides, for billing). |
+| `contracts.Workspace` | consumes (lazy) | The workspace country (selects the regime) and currency at provisioning. |
 
 ## 7. Events
 
@@ -234,7 +306,7 @@ documents the payload, the catalog does not list `sales.return.*` yet). Idempote
 - `order:<id>:cogs` / `:cogs_return` / `:cod` / `:credit_note` / `:return_fee`
 - `return:<id>:credit_note` (customer return refunds)
 - `move:<id>:return` (customer RMA stock returns), `allocation:<id>:fx` (exchange differences)
-- `advance:<id>` (source_module `shield`) and `:refund`
+- `advance:<id>` (source_module `shield`) and `:refund` — deprecated wallet-kind advance fees only (2026-12-02)
 - `parcel:<id>:settled`
 - online payments (source_module `payments`, 2026-12-01): `attempt:<id>:captured` (an advance-fee capture ends in
   `:advance`), `refund:<id>` (and `refund:<id>:cn` when the refund paid the order's open credit note),
@@ -261,6 +333,17 @@ whose provider currency is foreign needs `books.multi_currency` and a rate (the 
 differences between capture and payout are not computed yet (§12). Tests: `payments_integration_test.go` (trial
 balance and balance sheet sound after captures, refunds, credit notes, disputes won and lost, payouts).
 
+**Advance fees: exactly once (decision 2026-12-02, ADR-0021 step 4).** Since shield collects its advance fee through
+the payments integration, the same money is announced twice: `payments.payment.captured` (purpose `advance_fee`) by
+payments and `shield.advance_fee.paid` by shield (which drives the order). books keys off the **payments** events —
+the money event of the module that verified the money, carrying the provider fee, the settlement and any dispute on
+the same attempt — and posts the capture as `attempt:<id>:captured:advance` (so the advance policy below applies) and
+its refunds as `refund:<id>`. `shield.advance_fee.paid` / `.refunded` with `rail: "payments"` (or a
+`payment_attempt_id`) are skipped (`advancePaid.viaPayments`); the shield path posts only the deprecated wallet-kind
+advances still in flight. Each advance therefore has one posting path, and every later delivery of either event is a
+no-op (posting keys). Proven end to end in `shield/advance_books_integration_test.go` (both events redelivered twice
+under new event ids; it fails when the shield event is posted too).
+
 Ordering: handlers are commutative. A refusal before the dispatch blocks the late invoice (`order_marks`). An advance
 refund before its payment is retried, and so is a return refund before the order's invoice. COGS from stock moves
 and from order lines share one key. Concurrency: every handler (and port call) that touches an order takes a
@@ -278,10 +361,11 @@ cause. Other errors are retried with backoff.
 |---|---|---|---|
 | `base_currency` | setting | `BDT` | Base currency of new companies when an operator sets it (tenant or global layer); otherwise a new company takes the **workspace's currency and country** (country pack, `contracts.Workspace`) — an AU workspace keeps AUD books (E2E 2026-12-02: its card captures were dead-lettered `multi_currency_disabled` in a BDT company) |
 | `fiscal_year_start_month` | setting | `7` | BD fiscal year Jul–Jun |
-| `default_sales_tax_bps` / `default_purchase_tax_bps` | setting | `1500` | Rate for lines without a tax code |
-| `delivery_tax_bps` | setting | `0` | VAT extracted from order delivery charges |
+| `default_sales_tax_bps` / `default_purchase_tax_bps` | setting | `1500` | Rate for lines without a tax code while the company's registration status is undeclared (a declared status uses the regime's default code, §3.9); only codes of the company's country |
+| `tax_rate_overrides` | setting (global layer only) | `{}` | Operator overrides of statutory rates per country, country-locked by schema (§3.9). Not tax advice: cite the source, verify with an adviser |
+| `tax_rounding` | setting | `per_line` | Defaults to the regime's level when no operator set it (AU: `global`, the ATO total invoice rule) |
+| `delivery_tax_bps` | setting | `0` | VAT extracted from order delivery charges; country-locked (§3.9: only a sales rate of the company's regime, only where the status charges tax, else untaxed) |
 | `vat_inclusive_prices` | setting | `false` | Default for manual sales documents (orders carry their own flag) |
-| `tax_rounding` | setting | `per_line` | `per_line` or `global` |
 | `revenue_recognition` | setting | `on_dispatch` (D-050) | Or `on_delivery` |
 | `auto_invoice_on_delivery` | setting | `true` | Invoice at delivery when the dispatch was missed |
 | `lock_date` | setting | `""` | Soft lock: manual postings on or before it fail |
@@ -377,6 +461,12 @@ and TRUNCATE.
 | Supplier advances (outbound payments without a bill) sit on AP (debit balance), not on 1160 | Shown correctly in aged payables only once a bill is allocated | Books | — |
 | `ScoreMatch` threshold tuning for wallet statements (bKash exports have no partner names) | Fewer auto-matches on wallets | Books | — |
 
+| Tax: an operator rate override changes the regime, new seeds and computations, but existing company codes keep their stored rate (reported as `drift` by `GET /tax-regime`); there is no automated cut-over that archives the old code and creates the new one per tenant (C-LOCK-3) | A rate change needs a manual migration per workspace | Books / ops | tax-per-market §6 |
+| Tax: changing a workspace's country after taxed documents exist is not guarded (C-LOCK-5); the company keeps the old country until migrated, and lines then reject the old codes (BK006) | Ops-only today; needs an audited migration action | Books / identity | tax-per-market §6 |
+| Tax: the issuer BIN / ABN and address are entered on the books company although identity also stores `bin_vat_reg_no`; contracts.Workspace does not expose it | Duplicate entry for merchants | identity (contract change request) | 2026-12-02 |
+| Tax: threshold monitor (Tk 30 / 50 lakh, A$75,000), Mushak-9.1 / BAS export, Mushak-6.3 fiscal-year serial (numbers are per series and fiscal year already; the 1 July start is the company's `fiscal_year_start_month`), turnover-tax invoice (Mushak-6.9) and non-creditable GST (`INPUT_TAXED_P`) are not built | Research constraints C-BD-8, returns | Books | tax-per-market §6 |
+| Tax: the UNCONFIGURED ops alert is a log line; ops shows no list of workspaces in unconfigured countries yet | Ops visibility | ops | tax-per-market §5.1 |
+
 ### 12.1 Changes from the UI review (2026-12-01)
 
 - **Payment memos** default to merchant words: "bKash payment received for INV/2026/000011", "Cash payment made",
@@ -387,6 +477,21 @@ and TRUNCATE.
 - **D-064**: `Ledger.Post`, `ReverseEntry`, `Invoicing.InvoiceFromOrder` and `RecordPayment` refuse with
   `module_killed` while books is killed; the books consumers pause until the release.
 
+### 12.x Card gateway clearing for SSLCommerz (2026-12-03, dormant contingency)
+
+D-585 / D-586: captures of the Bangladesh card contingency (`provider: sslcommerz`) post Dr **1155 "Card & gateway
+clearing (SSLCommerz)"** / Cr customer advances 2310 (or the open invoice), like any provider (setting
+`payment_provider_accounts.sslcommerz = 1155`; 1155 is ensured with the other payments accounts). Because SSLCommerz
+pays out net with no payout report, its own per-payment fee (amount − `store_amount`, from its Order Validation API,
+carried as `PaymentEvent.fee`) is posted **at capture** in the same handler: Dr 6310 gateway fees / Cr 1155, source
+ref `attempt:<id>:captured:fee` (exactly once). The new setting `capture_fee_providers` (default `["sslcommerz"]`)
+lists the providers treated this way; others keep booking fees from payouts (bKash / Nagad: bank reconciliation). A
+provider whose payouts carry their fees (`stripe`) is refused by the setting's schema and ignored at capture (review
+2026-12-03): its fee would otherwise be expensed twice, once at capture and again at the payout
+(`payments_capture_fee_review_test.go`).
+1155 then holds what SSLCommerz owes the merchant and is reconciled against the net bank deposit. Test:
+`payments_sslcommerz_integration_test.go`.
+
 ## 13. Change history
 
 | Date | Change | PR / ADR |
@@ -395,4 +500,7 @@ and TRUNCATE.
 | 2026-11-21 | Independent adversarial review: migration 0004 (lock vs posting serialisation, posted documents never return to draft); `sales.return.refunded` → credit note; per-RMA stock returns; per-order advisory lock; refusal unwinds on the refusal day; credit-the-rest by line; `over_credit`; credit notes in their invoice's currency/rate; `duplicate_reference`; realised FX (4930/6950, settings `accounts.fx_gain/fx_loss`); allocation transfers dated on the later document; historical ageing; parent-cycle check; foreign-currency statement matching; statement entries owned by their line; base currency in `journal_entry.posted`; report cache bumped after commit; payments expose `fx_rate`; COD references qualified by courier; long manual Idempotency-Keys hashed; Ledger port validates `source_ref` length | — |
 | 2026-11-19 | Demo seeder (opening balances, monthly costs, wholesale invoices, VAT-inclusive fair sale, vendor bills, FX, bank statement, July lock). Fixes: unapplied inbound payments now post to customer advances (D-051); credit notes count refunds paid against them; foreign drafts fix their FX rate at creation; statement lines cannot be future-dated; port account lookups return 404. Tests, SDK client. | — |
 | 2026-12-01 | UI review: human payment memos, solvent demo seed, D-064 | §12.1 |
+| 2026-12-02 | Country-locked tax (§3.9): taxpack regimes, `taxes.country` + BK006 triggers + CHECK, regime seeding (VAT7_5 / VAT7_5P; AU GST codes; none for unconfigured), company tax registration (`PATCH /company`), `GET /tax-regime`, invoice `tax_document` / snapshot / `buyer_tax_id`, port `contracts.TaxRegimes`, global setting `tax_rate_overrides`, migration 0005 | founders 2026-12-02 |
 | 2026-12-01 | Online payments (ADR-0021 §9): `payments.*` postings (clearing per provider, refunds against credit notes, chargeback hold, payouts with gateway fees), accounts 1156 / 1157, settings `payment_provider_accounts`, `accounts.gateway_fees` / `disputes_held`, `source_module` in `books.payment.recorded`, online prepayments exempt from the advance-retain policy | §7 |
+| 2026-12-02 | Advance fees exactly once: an advance fee collected through payments is posted from `payments.payment.captured` / `.refunded` only; `shield.advance_fee.paid` / `.refunded` with `rail: "payments"` are skipped (the shield path remains for deprecated wallet-kind advances) | ADR-0021 step 4, §7 |
+| 2026-12-03 | Card contingency (dormant): `payment_provider_accounts.sslcommerz = 1155`, setting `capture_fee_providers` (default sslcommerz) posts the gateway's own fee at capture (Dr 6310 / Cr 1155), 1155 ensured, label "Card (SSLCommerz)" | §12.x, D-585 / D-586 |

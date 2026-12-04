@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/ids"
 	"github.com/patihash/sola/core/internal/platform/module"
 	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 	"github.com/patihash/sola/core/internal/platform/tenancy"
 )
 
@@ -33,6 +34,9 @@ type service struct {
 	st      store
 	resolve resolver
 	met     metrics
+	// integrationsLive reports live integrations (SOLA_INTEGRATIONS_MODE=live): one of the three conditions of the
+	// card contingency's counsel gate (contingency.go). Tests replace it to exercise the live-mode refusal.
+	integrationsLive func() bool
 
 	sweepMu   sync.Mutex
 	lastSweep sweepReport
@@ -53,6 +57,7 @@ func newService(d *module.Deps) *service {
 	s.resolve = func(name string, creds map[string]string) (payment.Provider, error) {
 		return d.Integr.Payment(name, creds)
 	}
+	s.integrationsLive = func() bool { return !d.Integr.Simulated() }
 	if d.Metrics != nil {
 		s.met = metrics{
 			issued:      d.Metrics.Counter(ModuleID, "invoices_issued_total", "Platform invoices issued", "rail", "kind"),
@@ -161,13 +166,21 @@ type txn struct {
 	enforce bool
 	owners  []uuid.UUID
 	after   []func(context.Context)
+	// tax inputs read before the transaction (other connections); their errors surface only when an invoice is
+	// issued, so a transition that issues none never depends on them.
+	customer    contracts.WorkspaceProfile
+	customerErr error
+	taxReg      *taxpack.Registry
+	taxRegErr   error
 }
 
-// transition runs fn in one platform transaction. Flags and owners are read BEFORE the transaction opens
-// (they use other connections).
+// transition runs fn in one platform transaction. Flags, owners, the workspace profile (country) and the tax
+// registry are read BEFORE the transaction opens (they use other connections).
 func (s *service) transition(ctx context.Context, tenantID uuid.UUID, cfg Settings, fn func(t *txn) error) error {
 	t := &txn{s: s, tid: tenantID, now: s.clock(ctx), cfg: cfg,
 		enforce: s.d.Flags.Enabled(ctx, tenantID, FlagEnforceEntitlements), owners: s.ownerIDs(ctx, tenantID)}
+	t.customer, t.customerErr = s.profile(ctx, tenantID)
+	t.taxReg, t.taxRegErr = s.taxRegistry(ctx)
 	err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		t.ctx, t.tx, t.after = ctx, tx, nil
 		return fn(t)

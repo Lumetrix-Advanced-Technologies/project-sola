@@ -118,6 +118,15 @@ npm run dev:ops          # http://localhost:5174
 npm run dev:checkout     # http://localhost:5175
 ```
 
+**Restart the server detached from a built binary** (for example after `migrate up`, so the new code and migrations are live): build **`./cmd/sola-core`**, the server, not `./cmd/sola`, which is the CLI: it prints its usage and exits, so nothing would serve :8080 (BUG-0569).
+
+```bash
+cd services/core && go build -o ./tmp/sola-core ./cmd/sola-core
+# stop the old listener on :8080, then start the new one with the same environment (e.g. .env.example) and a log file
+nohup ./tmp/sola-core --role=all >> ../../.sola-core.log 2>&1 &
+curl -s localhost:8080/readyz ; echo      # wait for it: the first start after a migration can take about a minute
+```
+
 Smoke test:
 
 ```bash

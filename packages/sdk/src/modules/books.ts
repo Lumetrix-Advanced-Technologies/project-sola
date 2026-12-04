@@ -59,6 +59,30 @@ export interface Company {
   lock_date: DateString | null
   is_default: boolean
   created_at: Timestamp
+  /** Tax registration (country-locked to `country`'s regime): legal name and address for tax documents. */
+  legal_name: string
+  /** BIN (Bangladesh) / ABN (Australia) / tax id; "" = not given. */
+  tax_id: string
+  /** Declared status of the country's regime ("" = undeclared), see TaxRegistrationStatus. */
+  tax_status: TaxRegistrationStatus | ''
+  address: string
+}
+
+/** Merchant registration statuses (taxpack): BD VAT and AU GST. Statuses of another country are refused. */
+export type TaxRegistrationStatus =
+  | 'below_enlistment'
+  | 'enlisted_turnover_tax'
+  | 'registered_vat'
+  | 'registered_startup_exempt'
+  | 'not_registered'
+  | 'registered_gst'
+
+/** PATCH /company: the books company's tax registration (books.settings.manage). */
+export interface CompanyTaxPatch {
+  legal_name?: string
+  tax_id?: string
+  tax_status?: TaxRegistrationStatus | ''
+  address?: string
 }
 
 export interface CompanyView extends Company {
@@ -246,7 +270,7 @@ export interface PostingRejection {
 
 export interface Tax {
   id: ID
-  /** VAT15, VAT5, VAT0, VATEX, VAT15P, … */
+  /** The country regime's code: BD VAT15, VAT7_5, VAT5, VAT0, VATEX, VAT15P …; AU GST10, GST_FREE, GST_EXPORT … */
   code: string
   name: string
   name_bn: string
@@ -255,20 +279,117 @@ export interface Tax {
   scope: TaxScope
   inclusive: boolean
   account_id: ID | null
-  /** Mushak-9.1 note the base is reported under. */
+  /** Return label(s) the base is reported under (Mushak-9.1 note, BAS labels; illustrative). */
   mushak_code: string
+  /** ISO country of the code's regime — always the company's (tax is country-locked). */
+  country: string
   archived_at: Timestamp | null
 }
 
+/**
+ * Adds one of the company country's regime codes. Rate, scope, names, account and return label default to the
+ * regime's; a given rate/scope must equal the regime's. Errors: 422 tax_country_locked (another country's code or
+ * no regime code), 422 tax_regime_unconfigured (no regime for the country), 422 tax_rate_locked, 409 tax_code_taken.
+ */
 export interface TaxInput {
   code: string
-  name: string
+  name?: string
   name_bn?: string
-  rate_bps: number
-  scope: TaxScope
+  rate_bps?: number
+  scope?: TaxScope
   inclusive?: boolean
   account_code?: string
   mushak_code?: string
+}
+
+/** Provenance of researched tax data — nothing is settled until verified_by_adviser. */
+export interface TaxProvenance {
+  source_url?: string
+  source_ref?: string
+  verified_at?: DateString
+  confidence: 'high' | 'medium' | 'low'
+  verified_by_adviser: boolean
+  note?: string
+}
+
+export interface TaxRegimeRate extends TaxProvenance {
+  code: string
+  name: string
+  name_local?: string
+  rate_bps: number
+  scope: TaxScope
+  treatment: 'taxable' | 'zero_rated' | 'exempt' | 'gst_free' | 'non_creditable' | 'reverse_charge'
+  account_code?: string
+  return_labels?: string[]
+  seed: boolean
+  effective_from?: DateString
+  previous_rate_bps?: number
+  overridden: boolean
+  applies_to?: string[]
+}
+
+/** A country's tax regime (internal/platform/taxpack): BD_VAT, AU_GST or UNCONFIGURED (no tax computed). */
+export interface TaxRegime extends TaxProvenance {
+  code: 'BD_VAT' | 'AU_GST' | 'UNCONFIGURED' | string
+  country: string
+  status: 'proposed' | 'active' | 'unconfigured'
+  version: string
+  tax_name: string
+  tax_name_local?: string
+  currency?: Currency
+  registration: { id_label: string; id_label_local?: string; id_format?: string; statuses: { code: string; meaning: string; charges_tax: boolean; tax_invoice: boolean; default_sales_code: string; default_purchase_code: string }[] }
+  prices_inclusive: boolean
+  rounding: { mode: 'half_up' | 'half_even'; level: 'per_line' | 'per_document' }
+  rates: TaxRegimeRate[]
+  invoice: { tax_invoice_title: string; tax_invoice_title_local?: string; plain_title: string; form?: string; credit_note_form?: string; buyer_details_threshold_minor?: number; required_fields?: string[]; footer?: string }
+  warnings?: string[]
+  notes?: string[]
+}
+
+/** GET /tax-regime: the workspace's country-locked tax position and the state of its tax codes. */
+export interface WorkspaceTaxView {
+  tenant_id: ID
+  country: string
+  regime: TaxRegime
+  configured: boolean
+  registration_status: TaxRegistrationStatus | ''
+  registration_id: string
+  charges_tax: boolean
+  default_sales_code: string
+  default_sales_rate_bps: number
+  default_purchase_code: string
+  default_purchase_rate_bps: number
+  prices_inclusive: boolean
+  /** "Tax Invoice" (BD Mushak-6.3), "Tax invoice" (AU), "Invoice". */
+  document_title: string
+  tax_invoice: boolean
+  warnings: string[]
+  codes: (Tax & { in_regime: boolean; locked: boolean; regime_rate_bps: number | null; confidence?: string })[]
+  /** Codes whose stored rate differs from the regime's rate in force (an operator changed it). */
+  drift: (Tax & { in_regime: boolean; locked: boolean; regime_rate_bps: number | null })[]
+}
+
+/** The regime's document view of a customer invoice / credit note (Invoice.tax_document). Not tax advice. */
+export interface TaxDocument {
+  regime: string
+  country: string
+  regime_version: string
+  tax_name: string
+  title: string
+  title_local?: string
+  /** "Mushak-6.3" (BD tax invoice), "Mushak-6.7" (BD credit note). */
+  form?: string
+  tax_invoice: boolean
+  issuer: { name: string; legal_name: string; address: string; registration_label: string; registration_id: string; registration_status: string }
+  buyer: { name: string; tax_id: string; details_required: boolean }
+  prices_inclusive: boolean
+  rates: { code: string; rate_bps: number; net_minor: number; tax_minor: number; label: string; treatment?: string }[]
+  required_fields: string[]
+  /** What the document still lacks to satisfy the regime ("issuer BIN", "buyer ABN" …). */
+  missing: string[]
+  footer?: string
+  warnings: string[]
+  provenance: TaxProvenance
 }
 
 export interface TaxPatch {
@@ -396,6 +517,13 @@ export interface Invoice {
   version: number
   lines?: InvoiceLine[]
   allocations?: Allocation[]
+  /** Regime the document was issued under (frozen once posted). */
+  tax_regime: string
+  tax_country: string
+  /** Customer BIN / ABN (B2B tax invoices). */
+  buyer_tax_id: string
+  /** Set on single-document reads of customer invoices and credit notes. */
+  tax_document?: TaxDocument
 }
 
 export interface InvoiceLineInput {
@@ -410,7 +538,10 @@ export interface InvoiceLineInput {
   unit_price_minor: number
   /** Total line discount (same basis as the price). */
   discount_minor?: number
-  /** Tax code ("VAT15"); omit for the default rate (setting default_sales_tax_bps / default_purchase_tax_bps); "" = untaxed. */
+  /**
+   * Tax code of the company country's regime ("VAT15", "GST10"); another country's code → 422 tax_country_locked.
+   * Omit for the default (the declared status's code, else default_sales_tax_bps / default_purchase_tax_bps); "" = untaxed.
+   */
   tax_code?: string | null
   tax_id?: ID | null
   /** Revenue / expense account override. */
@@ -445,6 +576,8 @@ export interface InvoiceInput {
   lines: InvoiceLineInput[]
   /** Post immediately (number + journal entry). */
   post?: boolean
+  /** Customer BIN / ABN (Mushak-6.3 above Tk 25,000; AU A$1,000 or more). Credit notes inherit it. */
+  buyer_tax_id?: string
 }
 
 export type InvoiceListParams = {
@@ -876,6 +1009,10 @@ const B = '/v1/books'
 export const books = {
   // company
   getCompany: (c: SolaClient, opts?: Opts) => c.get<CompanyView>(`${B}/company`, opts),
+  /** Tax registration of the books company (status validated against the country's regime). */
+  updateCompanyTax: (c: SolaClient, input: CompanyTaxPatch, opts?: Opts) => c.patch<CompanyView>(`${B}/company`, input, opts),
+  /** The workspace's country-locked tax regime, registration, warnings and code states. */
+  getTaxRegime: (c: SolaClient, opts?: Opts) => c.get<WorkspaceTaxView>(`${B}/tax-regime`, opts),
 
   // chart of accounts (archive, never delete)
   listAccounts: (c: SolaClient, params?: AccountListParams, opts?: Opts) =>

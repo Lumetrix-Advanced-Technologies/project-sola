@@ -24,16 +24,23 @@ import (
 	"github.com/patihash/sola/core/internal/platform/money"
 )
 
-// Advance-fee collection (fraud-scoring.md §10–11).
+// Advance-fee collection (fraud-scoring.md §10–11). Since 2026-12-02 new advance fees are collected through the
+// payments integration (rail payments, advance_payments.go, ADR-0021 step 4). The wallet-kind path below is
+// DEPRECATED: it only finishes attempts created before the move (rail wallet) — no new attempt uses it.
 //
 //	startAdvance (verification.go)  → advance_payments row "initiated", jobs request/remind/expire
-//	runAdvanceRequest  (job)        → wallet CreatePayment (default wallet), signed link, message → awaiting_payment
-//	public pay page / wallet hooks  → server-side Execute/Verify (never trust a redirect) → applyWalletPayment
+//	runAdvanceRequest  (job)        → rail payments: requestViaPayments; rail wallet (legacy): wallet CreatePayment,
+//	                                  signed link, message → awaiting_payment
+//	public pay page / wallet hooks  → rail payments: startViaPayments / payments events; rail wallet: server-side
+//	                                  Execute/Verify (never trust a redirect) → applyWalletPayment
 //	runAdvanceExpire   (job)        → last pull-to-verify, then advance_fee_expired_action
 //	runDispatchSLA     (job)        → shield.dispatch_sla.breached when an advance-paid order is not dispatched
 
 // --- events ----------------------------------------------------------------------------------
 
+// Event payloads. rail / provider / payment_attempt_id are additive (2026-12-02): rail "payments" means the money
+// is posted and recorded from payments.payment.* (books and sales ignore the shield event's amount for it); rail
+// "wallet" (or absent, before 2026-12-02) is the deprecated wallet kind, posted from the shield event.
 type advanceRequestedEvent struct {
 	AdvanceFeeID   uuid.UUID  `json:"advance_fee_id"`
 	OrderID        uuid.UUID  `json:"order_id"`
@@ -43,18 +50,23 @@ type advanceRequestedEvent struct {
 	Mode           string     `json:"mode"`
 	ExpiresAt      time.Time  `json:"expires_at"`
 	LinkJTI        *uuid.UUID `json:"link_jti"`
-	WalletProvider string     `json:"wallet_provider"`
+	WalletProvider string     `json:"wallet_provider"` // = provider (kept for consumers of the wallet era)
+	Rail           string     `json:"rail"`
+	Provider       string     `json:"provider"`
 }
 
 type advancePaidEvent struct {
-	AdvanceFeeID   uuid.UUID `json:"advance_fee_id"`
-	OrderID        uuid.UUID `json:"order_id"`
-	AmountMinor    int64     `json:"amount_minor"`
-	Currency       string    `json:"currency"`
-	WalletProvider string    `json:"wallet_provider"`
-	TrxID          string    `json:"trx_id"`
-	PaidAt         time.Time `json:"paid_at"`
-	Unallocated    bool      `json:"unallocated"` // late / duplicate payment: customer advance to refund or reinstate
+	AdvanceFeeID     uuid.UUID  `json:"advance_fee_id"`
+	OrderID          uuid.UUID  `json:"order_id"`
+	AmountMinor      int64      `json:"amount_minor"`
+	Currency         string     `json:"currency"`
+	WalletProvider   string     `json:"wallet_provider"`
+	TrxID            string     `json:"trx_id"`
+	PaidAt           time.Time  `json:"paid_at"`
+	Unallocated      bool       `json:"unallocated"` // late / duplicate payment: customer advance to refund or reinstate
+	Rail             string     `json:"rail"`
+	Provider         string     `json:"provider"`
+	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id,omitempty"`
 }
 
 type advanceExpiredEvent struct {
@@ -64,13 +76,17 @@ type advanceExpiredEvent struct {
 }
 
 type advanceRefundedEvent struct {
-	AdvanceFeeID   uuid.UUID `json:"advance_fee_id"`
-	OrderID        uuid.UUID `json:"order_id"`
-	AmountMinor    int64     `json:"amount_minor"`
-	Currency       string    `json:"currency"`
-	WalletProvider string    `json:"wallet_provider"`
-	TrxID          string    `json:"trx_id"`
-	RefundRef      string    `json:"refund_ref"`
+	AdvanceFeeID       uuid.UUID  `json:"advance_fee_id"`
+	OrderID            uuid.UUID  `json:"order_id"`
+	AmountMinor        int64      `json:"amount_minor"` // this refund
+	Currency           string     `json:"currency"`
+	WalletProvider     string     `json:"wallet_provider"`
+	TrxID              string     `json:"trx_id"`
+	RefundRef          string     `json:"refund_ref"`
+	Rail               string     `json:"rail"`
+	Provider           string     `json:"provider"`
+	PaymentAttemptID   *uuid.UUID `json:"payment_attempt_id,omitempty"`
+	RefundedTotalMinor int64      `json:"refunded_total_minor,omitempty"` // everything refunded of the advance so far
 }
 
 type slaBreachedEvent struct {
@@ -187,6 +203,10 @@ func (s *service) runAdvanceRequest(ctx context.Context, j jobs.Job) error {
 			return s.settleMoved(ctx, tx, tenantID, &lv)
 		})
 	}
+	if adv.Rail != RailWallet {
+		return s.requestViaPayments(ctx, tenantID, cfg, adv, o, j.IsLastAttempt())
+	}
+	// DEPRECATED wallet kind (attempts created before 2026-12-02):
 	// 1. wallet payment for the default wallet (idempotent per attempt); a provider outage
 	//    does not block the link: the payment page creates the payment when the customer opens it.
 	if adv.ProviderPaymentID == nil {
@@ -234,7 +254,7 @@ func (s *service) runAdvanceRequest(ctx context.Context, j jobs.Job) error {
 			}
 			if err := s.publish(ctx, tx, tenantID, EvAdvanceRequested, cur.OrderID.String(), advanceRequestedEvent{AdvanceFeeID: cur.ID,
 				OrderID: cur.OrderID, Attempt: cur.Attempt, AmountMinor: cur.AmountMinor, Currency: cur.Currency, Mode: cur.Mode,
-				ExpiresAt: cur.ExpiresAt, LinkJTI: cur.LinkJTI, WalletProvider: cur.Provider}); err != nil {
+				ExpiresAt: cur.ExpiresAt, LinkJTI: cur.LinkJTI, WalletProvider: cur.Provider, Rail: RailWallet, Provider: cur.Provider}); err != nil {
 				return err
 			}
 		}
@@ -391,13 +411,56 @@ type AdvanceView struct {
 	ExpiresAt   time.Time `json:"expires_at"`
 	Merchant    string    `json:"merchant"`
 	Message     string    `json:"message"`
+	// Added 2026-12-02 (advance fee on payments).
+	Rail string `json:"rail"` // payments | wallet (deprecated)
+	// NextAction is the open payments attempt the shopper can resume (the provider's hosted page); nil = POST …/pay.
+	NextAction    *contracts.PaymentNextAction `json:"next_action,omitempty"`
+	AttemptStatus string                       `json:"attempt_status,omitempty"` // the current payments attempt
+	FailureCode   string                       `json:"failure_code,omitempty"`   // why the last attempt failed
+	Country       string                       `json:"country"`
+	// Disclosures are shown before payment, Bangla first (Bangladesh: DCOG 2021, legal research §5 A13).
+	Disclosures []Disclosure `json:"disclosures"`
+	// ProviderOptions are Providers with their button labels and refund mode (Bangladesh: bKash and Nagad, both
+	// first-class; the shopper chooses and the payments attempt records the choice). Added 2026-12-02.
+	ProviderOptions []AdvanceProviderOption `json:"provider_options"`
 }
 
-// PayStart is the answer to "pay with <wallet>": where to send the customer.
+// AdvanceProviderOption is one way to pay an advance fee on the public page.
+type AdvanceProviderOption struct {
+	Name    string `json:"name"`     // bkash | nagad | sslcommerz (Bangladesh card contingency) | stripe
+	Label   string `json:"label"`    // "bKash", "Nagad", "Card (Visa / Mastercard)"
+	LabelBN string `json:"label_bn"` // "বিকাশ", "নগদ", "কার্ড (ভিসা / মাস্টারকার্ড)"
+	// RefundMode is how a refund of this payment is made: api (Sola sends it) or manual (Nagad: the shop refunds from
+	// its Nagad merchant account). "" for the deprecated wallet rail.
+	RefundMode string `json:"refund_mode,omitempty"`
+	// Note says who the shopper pays when the provider's page carries a gateway's brand (SSLCommerz: the shop,
+	// directly; card details never reach Sola). Added 2026-12-03 (card contingency).
+	Note   string `json:"note,omitempty"`
+	NoteBN string `json:"note_bn,omitempty"`
+}
+
+func providerOptions(names []string, modes map[string]string) []AdvanceProviderOption {
+	out := make([]AdvanceProviderOption, 0, len(names))
+	for _, n := range names {
+		en, bn := providerButton(n)
+		o := AdvanceProviderOption{Name: n, Label: en, LabelBN: bn, RefundMode: modes[n]}
+		if note, ok := providerNotes[n]; ok {
+			o.Note, o.NoteBN = note[0], note[1]
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+// PayStart is the answer to "pay with <provider>": where to send the customer.
 type PayStart struct {
 	Provider    string `json:"provider"`
 	RedirectURL string `json:"redirect_url"`
-	PaymentID   string `json:"payment_id"`
+	PaymentID   string `json:"payment_id"` // the payments attempt id (rail payments) or the wallet payment id (legacy)
+	// Added 2026-12-02: the payments attempt and its next action (rail payments).
+	Rail       string                       `json:"rail"`
+	AttemptID  *uuid.UUID                   `json:"attempt_id,omitempty"`
+	NextAction *contracts.PaymentNextAction `json:"next_action,omitempty"`
 }
 
 // resolveAdvanceToken returns (tenant, current advance attempt) for a public token
@@ -462,10 +525,52 @@ func (s *service) advanceView(ctx context.Context, tenantID uuid.UUID, adv Advan
 	case adv.Status == PayCancelled:
 		st = "closed"
 	}
+	// the seller on the shopper's page is the business owner (D-587): the shop's merchant_name, else the workspace's
+	// name — also in the seller disclosure (DCOG 2021 3.1.12) — never an anonymous "this shop" while identity knows it
+	if strings.TrimSpace(cfg.MerchantName) == "" {
+		cfg.MerchantName = s.workspaceName(ctx, tenantID)
+	}
 	merchant := cfg.MerchantName
-	return AdvanceView{OrderNumber: number, AmountMinor: adv.AmountMinor, Currency: adv.Currency, Status: st,
+	v := AdvanceView{OrderNumber: number, AmountMinor: adv.AmountMinor, Currency: adv.Currency, Status: st,
 		Providers: cfg.WalletProvidersOffered, Provider: adv.Provider, ExpiresAt: adv.ExpiresAt, Merchant: merchant,
-		Message: "A small advance is needed to confirm this cash-on-delivery order. It is deducted from the amount due on delivery."}, nil
+		Message: "A small advance is needed to confirm this cash-on-delivery order. It is deducted from the amount due on delivery.",
+		Rail:    RailWallet, Disclosures: []Disclosure{}, ProviderOptions: providerOptions(cfg.WalletProvidersOffered, nil)}
+	if adv.FailureCode != nil && adv.Status == PayInitiated {
+		v.FailureCode = *adv.FailureCode
+	}
+	rules := s.rulesFor(ctx, tenantID, cfg)
+	v.Country = rules.Country
+	if adv.Rail == RailWallet {
+		return v, nil
+	}
+	v.Rail = RailPayments
+	usable, _, err := s.advanceProviders(ctx, tenantID)
+	if err != nil {
+		usable = nil // the page still renders; paying reports the outage
+	}
+	v.Providers = usable
+	if v.Providers == nil {
+		v.Providers = []string{}
+	}
+	v.ProviderOptions = providerOptions(v.Providers, s.refundModes(ctx, tenantID))
+	if v.Provider == "" && len(usable) > 0 {
+		v.Provider = usable[0]
+	}
+	if d := disclosuresFor(rules, cfg, money.New(adv.AmountMinor, adv.Currency), v.Provider); d != nil {
+		v.Disclosures = d
+	}
+	if adv.PaymentAttemptID != nil && st == "awaiting_payment" {
+		if pay, ok := s.payments(); ok {
+			if a, err := pay.GetAttempt(ctx, tenantID, *adv.PaymentAttemptID); err == nil {
+				v.AttemptStatus = a.Status
+				if contracts.PaymentStatusOpen(a.Status) && a.NextAction.Type == contracts.PaymentNextRedirect && a.NextAction.URL != "" {
+					na := a.NextAction
+					v.NextAction = &na
+				}
+			}
+		}
+	}
+	return v, nil
 }
 
 // startPayment creates (or reuses) the wallet payment for the customer's chosen wallet.
@@ -475,15 +580,19 @@ func (s *service) startPayment(ctx context.Context, tenantID uuid.UUID, adv Adva
 	if err != nil {
 		return PayStart{}, err
 	}
+	if returnURL != "" && !allowedReturnURL(returnURL, cfg, adv) {
+		return PayStart{}, apperr.Invalid("invalid return_url", apperr.Field("return_url", "invalid",
+			"return_url must be a page of this shop's payment link or of Sola"))
+	}
+	if adv.Rail != RailWallet {
+		return s.startViaPayments(ctx, tenantID, cfg, adv, provider, returnURL)
+	}
+	// DEPRECATED wallet kind: an attempt created before 2026-12-02 finishes on its own wallet path
 	if provider == "" {
 		provider = adv.Provider
 	}
 	if !contains(cfg.WalletProvidersOffered, provider) {
 		return PayStart{}, apperr.Invalid("invalid wallet", apperr.Field("provider", "invalid", "choose one of "+strings.Join(cfg.WalletProvidersOffered, ", ")))
-	}
-	if returnURL != "" && !allowedReturnURL(returnURL, cfg, adv) {
-		return PayStart{}, apperr.Invalid("invalid return_url", apperr.Field("return_url", "invalid",
-			"return_url must be a page of this shop's payment link or of Sola"))
 	}
 	if adv.Status != PayInitiated || !s.now().Before(adv.ExpiresAt) {
 		return PayStart{}, apperr.Conflict("payment_closed", "this advance payment is no longer open")
@@ -495,7 +604,7 @@ func (s *service) startPayment(ctx context.Context, tenantID uuid.UUID, adv Adva
 				return err
 			})
 		}
-		return PayStart{Provider: provider, RedirectURL: *adv.PaymentURL, PaymentID: *adv.ProviderPaymentID}, nil
+		return PayStart{Provider: provider, RedirectURL: *adv.PaymentURL, PaymentID: *adv.ProviderPaymentID, Rail: RailWallet}, nil
 	}
 	o, err := s.orderOf(ctx, tenantID, adv.OrderID)
 	if err != nil {
@@ -539,7 +648,7 @@ func (s *service) startPayment(ctx context.Context, tenantID uuid.UUID, adv Adva
 	if err != nil {
 		return PayStart{}, err
 	}
-	return PayStart{Provider: provider, RedirectURL: wp.RedirectURL, PaymentID: wp.ID}, nil
+	return PayStart{Provider: provider, RedirectURL: wp.RedirectURL, PaymentID: wp.ID, Rail: RailWallet}, nil
 }
 
 // allowedReturnURL reports whether raw may be where the wallet callback sends the customer: an
@@ -704,7 +813,7 @@ func (s *service) applyWalletPayment(ctx context.Context, tenantID uuid.UUID, cf
 		}
 		if err := s.publish(ctx, tx, tenantID, EvAdvancePaid, adv.OrderID.String(), advancePaidEvent{AdvanceFeeID: adv.ID,
 			OrderID: adv.OrderID, AmountMinor: amt, Currency: adv.Currency, WalletProvider: provider, TrxID: trx, PaidAt: paidAt,
-			Unallocated: adv.Unallocated}); err != nil {
+			Unallocated: adv.Unallocated, Rail: RailWallet, Provider: provider}); err != nil {
 			return err
 		}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "shield.advance_fee.paid", Resource: "shield.advance_payment",
@@ -754,11 +863,19 @@ func (s *service) runAdvanceExpire(ctx context.Context, j jobs.Job) error {
 	if err := j.Decode(&p); err != nil || j.TenantID == nil || p.OrderID == uuid.Nil {
 		return jobs.Permanent(fmt.Errorf("shield: bad expire job payload: %v", err))
 	}
-	tenantID := *j.TenantID
+	_, err := s.expireAdvance(ctx, *j.TenantID, p.OrderID, s.now(), j.IsLastAttempt())
+	return err
+}
+
+// expireAdvance applies advance_fee_expired_action to an order's unpaid advance whose deadline has passed at `at`
+// (now for the job; the dev/test as_of of the ops action shield.expire_advances). last = no retry follows (an
+// unreachable provider no longer delays the expiry). It reports whether the advance expired.
+func (s *service) expireAdvance(ctx context.Context, tenantID, orderID uuid.UUID, at time.Time, last bool) (bool, error) {
+	p := advanceJob{OrderID: orderID}
 	ctx = sysCtx(ctx)
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	var adv AdvancePayment
 	var v Verification
@@ -771,20 +888,25 @@ func (s *service) runAdvanceExpire(ctx context.Context, j jobs.Job) error {
 		return err
 	}); err != nil {
 		if apperr.IsNotFound(err) {
-			return nil
+			return false, nil
 		}
-		return err
+		return false, err
 	}
 	if v.State != StAdvancePending && v.State != StAwaitingPayment {
-		return nil
+		return false, nil
 	}
-	now := s.now()
-	if v.AdvanceDueAt != nil && now.Before(*v.AdvanceDueAt) {
-		return nil // a newer attempt extended the deadline (its own job handles it)
+	if v.AdvanceDueAt != nil && at.Before(*v.AdvanceDueAt) {
+		return false, nil // a newer attempt extended the deadline (its own job handles it)
 	}
-	// last pull-to-verify: the customer may have paid without the callback reaching us — on the
-	// current wallet or on one they switched away from (shield.wallet_payments)
-	if adv.Status == PayInitiated {
+	// last look at the payments attempts: a capture wins; open attempts are cancelled
+	if adv.Status == PayInitiated && adv.Rail != RailWallet {
+		if paid, err := s.expirePaymentsAttempts(ctx, tenantID, adv, last); err != nil || paid {
+			return false, err
+		}
+	}
+	// DEPRECATED wallet kind: last pull-to-verify — the customer may have paid without the callback reaching us,
+	// on the current wallet or on one they switched away from (shield.wallet_payments)
+	if adv.Status == PayInitiated && adv.Rail == RailWallet {
 		pulls := []walletPaymentRef{}
 		if adv.ProviderPaymentID != nil {
 			pulls = append(pulls, walletPaymentRef{Provider: adv.Provider, PaymentID: *adv.ProviderPaymentID})
@@ -794,17 +916,18 @@ func (s *service) runAdvanceExpire(ctx context.Context, j jobs.Job) error {
 			pulls = append(pulls, more...)
 			return err
 		}); err != nil {
-			return err
+			return false, err
 		}
 		for _, wp := range pulls {
 			if out, err := s.confirmWalletPayment(ctx, tenantID, wp.Provider, wp.PaymentID, false); err == nil && (out.Status == "paid" || out.Status == "unallocated") {
-				return nil
-			} else if err != nil && !j.IsLastAttempt() && errors.Is(err, ikit.ErrUnavailable) {
-				return err // wallet down: retry before expiring
+				return false, nil
+			} else if err != nil && !last && errors.Is(err, ikit.ErrUnavailable) {
+				return false, err // wallet down: retry before expiring
 			}
 		}
 	}
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	expired := false
+	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		lv, err := s.st.verification(ctx, tx, p.OrderID, true)
 		if err != nil {
 			return err
@@ -816,8 +939,15 @@ func (s *service) runAdvanceExpire(ctx context.Context, j jobs.Job) error {
 			p.OrderID, s.now()); err != nil {
 			return err
 		}
+		if adv.Rail != RailWallet && adv.Status == PayInitiated && adv.PaymentAttemptID != nil {
+			// a payments attempt the last look could not close (outage): closed by a job so nothing is taken later
+			if err := s.enqueueCloseAttempts(ctx, tx, tenantID, adv.ID, adv.OrderID); err != nil {
+				return err
+			}
+		}
 		inc(s.met.advance, "expired")
 		lv.State = StExpired
+		expired = true
 		action := cfg.AdvanceFeeExpiredAction
 		if err := s.publish(ctx, tx, tenantID, EvAdvanceExpired, p.OrderID.String(), advanceExpiredEvent{AdvanceFeeID: adv.ID,
 			OrderID: p.OrderID, Action: action}); err != nil {
@@ -829,6 +959,53 @@ func (s *service) runAdvanceExpire(ctx context.Context, j jobs.Job) error {
 		return s.manualReview(ctx, tx, tenantID, &lv, fmt.Sprintf("advance fee of %s not paid within %d h: approve, request again or cancel",
 			taka(adv.AmountMinor, adv.Currency), cfg.AdvanceFeeTTLHours))
 	})
+	return expired && err == nil, err
+}
+
+// expireAdvancesNow is the ops action shield.expire_advances: it applies advance_fee_expired_action to the
+// workspace's unpaid advances whose deadline has passed at `at` — now, or the dev/test as_of (refused in
+// production) — like the job shield.advance_expire does at each deadline. orderID (optional) restricts it to one
+// order. A capture found by the last look wins, as in the job.
+func (s *service) expireAdvancesNow(ctx context.Context, tenantID, orderID uuid.UUID, asOf *time.Time) (map[string]any, error) {
+	at := s.now()
+	if asOf != nil {
+		if s.d.Config.IsProd() {
+			return nil, apperr.BadRequest("as_of_not_allowed", "as_of is for development and tests only")
+		}
+		at = asOf.UTC()
+	}
+	var due []uuid.UUID
+	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT order_id FROM shield.verifications
+			WHERE state IN ('advance_pending','awaiting_payment') AND advance_due_at IS NOT NULL AND advance_due_at <= $1
+			  AND ($2::uuid IS NULL OR order_id = $2)
+			ORDER BY advance_due_at LIMIT 200`, at, nullUUID(orderID))
+		if err != nil {
+			return err
+		}
+		due, err = pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	expired := []uuid.UUID{}
+	for _, id := range due {
+		ok, err := s.expireAdvance(ctx, tenantID, id, at, false)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			expired = append(expired, id)
+		}
+	}
+	return map[string]any{"as_of": at, "due": len(due), "expired": len(expired), "order_ids": expired}, nil
+}
+
+func nullUUID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }
 
 // --- dispatch SLA ----------------------------------------------------------------------------
@@ -869,10 +1046,11 @@ func (s *service) runDispatchSLA(ctx context.Context, j jobs.Job) error {
 
 // --- refunds ---------------------------------------------------------------------------------
 
-// RefundInput refunds a paid advance (merchant/ops decision; never automatic in srs-2).
+// RefundInput refunds a paid advance (merchant / ops decision; automatic only when its order is cancelled and
+// advance_refund_on_cancel is on).
 type RefundInput struct {
 	Reason      string `json:"reason"`
-	AmountMinor *int64 `json:"amount_minor,omitempty"` // default: everything paid
+	AmountMinor *int64 `json:"amount_minor,omitempty"` // default: everything still held
 }
 
 // refundClaimTTL is how long a refund claim blocks another refund of the same advance; after
@@ -889,6 +1067,18 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 	if err != nil {
 		return AdvancePayment{}, err
 	}
+	var rail string
+	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		a, err := s.st.advance(ctx, tx, advanceID, false)
+		rail = a.Rail
+		return err
+	}); err != nil {
+		return AdvancePayment{}, err
+	}
+	if rail != RailWallet {
+		return s.refundViaPayments(ctx, tenantID, cfg, advanceID, reason, in.AmountMinor)
+	}
+	// DEPRECATED wallet kind (advances paid before 2026-12-02): refunded through the wallet.
 	// 1. claim the refund in a locked transaction: one refund in flight per advance, so a double
 	//    click (or two operators) never reaches the wallet twice.
 	var adv AdvancePayment
@@ -967,7 +1157,8 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 			trx = *cur.TrxID
 		}
 		if err := s.publish(ctx, tx, tenantID, EvAdvanceRefunded, cur.OrderID.String(), advanceRefundedEvent{AdvanceFeeID: cur.ID,
-			OrderID: cur.OrderID, AmountMinor: amount, Currency: cur.Currency, WalletProvider: cur.Provider, TrxID: trx, RefundRef: ref}); err != nil {
+			OrderID: cur.OrderID, AmountMinor: amount, Currency: cur.Currency, WalletProvider: cur.Provider, TrxID: trx, RefundRef: ref,
+			Rail: RailWallet, Provider: cur.Provider}); err != nil {
 			return err
 		}
 		inc(s.met.advance, "refunded")

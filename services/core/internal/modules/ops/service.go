@@ -258,6 +258,9 @@ func (s *service) putSettings(ctx context.Context, moduleID string, tenantID *uu
 			incoming = settings.DeepMerge(old, incoming)
 		}
 		incoming = restorePlaceholders(incoming, old, paths)
+		if err := contingencySettingsGuard(moduleID, old, incoming, in.Reason); err != nil {
+			return err
+		}
 		if err := s.d.Settings.SetTx(ctx, tx, tenantID, moduleID, incoming, actor); err != nil {
 			return settingsInvalid(err)
 		}
@@ -439,6 +442,11 @@ func (s *service) putFlag(ctx context.Context, in PutFlagInput) (flags.State, er
 	if err := validReason("reason", in.Reason); err != nil {
 		return flags.State{}, err
 	}
+	// the Bangladesh card contingency's counsel gate (contingency.go): refused in live mode without clearance
+	gate, err := s.contingencyFlagGuard(ctx, in)
+	if err != nil {
+		return flags.State{}, err
+	}
 	actor := actorString(ctx)
 	change := "set"
 	if in.Value == nil {
@@ -486,9 +494,13 @@ func (s *service) putFlag(ctx context.Context, in PutFlagInput) (flags.State, er
 				eff = *t
 			}
 		}
+		after := map[string]any{"value": in.Value, "effective": eff, "reason": in.Reason}
+		if gate != nil {
+			after["counsel"] = gate
+		}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{TenantID: in.TenantID, Action: "ops.flag." + change,
 			Resource: "platform.feature_flags", ResourceID: in.Key,
-			Before: map[string]any{"value": before}, After: map[string]any{"value": in.Value, "effective": eff, "reason": in.Reason}}); err != nil {
+			Before: map[string]any{"value": before}, After: after}); err != nil {
 			return err
 		}
 		return s.publish(ctx, tx, tenantOrNil(in.TenantID), EventFlagChanged, in.Key,

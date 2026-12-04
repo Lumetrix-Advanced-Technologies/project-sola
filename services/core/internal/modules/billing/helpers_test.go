@@ -67,6 +67,8 @@ type harness struct {
 		mu    sync.Mutex
 		codes []int
 	}
+	// deliver is the in-process webhook deliverer (tests that drop and re-order deliveries restore it)
+	deliver payment.Deliverer
 }
 
 // newHarness registers billing alone (identity is replaced by fakeWorkspace, so synthetic tokens work) and
@@ -79,7 +81,7 @@ func newHarness(t *testing.T, extra ...module.Module) *harness {
 	h.ws = &fakeWorkspace{ten: env.Deps.Platform.Tenancy, owners: map[uuid.UUID][]contracts.WorkspaceUser{}}
 	ports.Replace[contracts.Workspace](env.Deps.Ports, h.ws)
 	h.ws.owners[env.Tenant] = []contracts.WorkspaceUser{{ID: ids.New(), Name: "Owner", Email: "owner@example.test"}}
-	env.Deps.Integr.SetPaymentDeliverer(func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
+	h.deliver = func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
 		req := httptest.NewRequest(http.MethodPost, "/hooks/"+owner+"/simulator", bytes.NewReader(body)).WithContext(ctx)
 		req.Header = hdr.Clone()
 		rec := httptest.NewRecorder()
@@ -91,7 +93,8 @@ func newHarness(t *testing.T, extra ...module.Module) *harness {
 			return fmt.Errorf("hook %d: %s", rec.Code, rec.Body)
 		}
 		return nil
-	})
+	}
+	env.Deps.Integr.SetPaymentDeliverer(h.deliver)
 	return h
 }
 

@@ -38,23 +38,41 @@ func TestRailsFollowTheCountryPack(t *testing.T) {
 	h := newHarness(t)
 	bd, au := h.tenant(t, "BD"), h.tenant(t, "AU")
 
-	// BD: bKash offered (default), Stripe not offered; nothing enabled yet (cash on delivery needs no provider)
+	// BD: bKash (default) and Nagad offered AND enabled by default (founders' decision 2026-12-02), ready in simulator
+	// mode; Stripe not offered
 	rec := h.do(t, "GET", "/v1/payments/providers", h.owner(t, bd, "viewer"), nil)
 	testkit.Status(t, rec, 200)
 	list := testkit.JSON[providersResp](t, rec)
-	if !list.Simulated || list.Data[0].Name != countrypack.ProviderBkash {
-		t.Fatalf("pack default first: %+v", list)
+	if !list.Simulated || list.Data[0].Name != countrypack.ProviderBkash || list.Data[1].Name != countrypack.ProviderNagad {
+		t.Fatalf("pack default first, then nagad: %+v", list)
 	}
-	bk, st := providerOf(t, list.Data, "bkash"), providerOf(t, list.Data, "stripe")
-	if !bk.Available || !bk.Default || bk.Enabled || !bk.Ready || bk.Reason != contracts.PaymentReasonDisabled || bk.Mode != "simulator" || !bk.Test {
-		t.Fatalf("bkash before enabling: %+v", bk)
+	bk, ng, st := providerOf(t, list.Data, "bkash"), providerOf(t, list.Data, "nagad"), providerOf(t, list.Data, "stripe")
+	if !bk.Available || !bk.Default || !bk.Enabled || !bk.Ready || bk.Reason != "" || bk.Mode != "simulator" || !bk.Test ||
+		bk.RefundMode != contracts.PaymentRefundModeAPI {
+		t.Fatalf("bkash by default: %+v", bk)
+	}
+	if !ng.Available || ng.Default || !ng.Enabled || !ng.Ready || ng.Reason != "" || ng.RefundMode != contracts.PaymentRefundModeManual ||
+		ng.Capabilities == nil || !ng.Capabilities.ManualRefunds {
+		t.Fatalf("nagad by default: %+v", ng)
 	}
 	if st.Available || st.Reason != contracts.PaymentReasonNotInPack {
 		t.Fatalf("stripe in BD: %+v", st)
 	}
-	// a payment before enabling: 503 provider_disabled (ADR-0021 §10)
-	if _, err := h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", "")); !errors.Is(err, contracts.ErrProviderDisabled) {
+	sv := testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", h.owner(t, bd), nil))
+	if strings.Join(sv.ProvidersEnabled, ",") != "bkash,nagad" || !sv.ProvidersEnabledDefault || strings.Join(sv.Pack.EnabledByDefault, ",") != "bkash,nagad" ||
+		strings.Join(sv.Pack.Methods, ",") != "cod,bkash,nagad" {
+		t.Fatalf("settings view by default: %+v", sv)
+	}
+	// the merchant disables bKash: a payment by the default provider → 503 provider_disabled (ADR-0021 §10); Nagad
+	// stays enabled and the list becomes explicit
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/bkash/disable", h.owner(t, bd), nil), 200)
+	if _, err := h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", "")); !errors.Is(err, contracts.ErrProviderDisabled) ||
+		apperr.From(err).Meta["reason"] != contracts.PaymentReasonDisabled {
 		t.Fatalf("disabled provider: %v", err)
+	}
+	sv = testkit.JSON[payments.SettingsView](t, h.do(t, "GET", "/v1/payments/settings", h.owner(t, bd), nil))
+	if strings.Join(sv.ProvidersEnabled, ",") != "nagad" || sv.ProvidersEnabledDefault {
+		t.Fatalf("settings view after disabling bkash: %+v", sv)
 	}
 	// viewers cannot enable; owners can; Stripe cannot be enabled in BD (no cards for BD shoppers at launch)
 	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/bkash/enable", h.owner(t, bd, "viewer"), nil), 403)
@@ -65,8 +83,12 @@ func TestRailsFollowTheCountryPack(t *testing.T) {
 	if bk := providerOf(t, list.Data, "bkash"); !bk.Enabled || !bk.Ready || bk.Reason != "" || bk.Account == nil || bk.Account.Status != "active" {
 		t.Fatalf("bkash enabled: %+v", bk)
 	}
-	if evs := h.events(t, bd, contracts.EventProviderConnected); len(evs) != 1 || evs[0]["provider"] != "bkash" {
-		t.Fatalf("connected event: %+v", evs)
+	connected := map[string]int{}
+	for _, ev := range h.events(t, bd, contracts.EventProviderConnected) {
+		connected[ev["provider"].(string)]++
+	}
+	if len(connected) != 2 || connected["bkash"] != 1 || connected["nagad"] != 1 {
+		t.Fatalf("connected events: %+v", connected)
 	}
 	// a provider the pack does not offer is refused with a reason
 	_, err := h.port.CreatePayment(h.ctx, bd, h.request(50000, "BDT", "stripe"))

@@ -7,7 +7,7 @@
 //   - contracts.Payments (internal/contracts/payments.go): the port checkout, sales and shield call;
 //   - the `payment` integration kind (internal/integrations/payment), shared with billing;
 //   - payment attempts, refunds, settlements, disputes, provider accounts and the provider webhook ingress
-//     /hooks/payments/{stripe,bkash,simulator} (verify before parse, pull-to-verify for unsigned callbacks,
+//     /hooks/payments/{stripe,bkash,nagad,sslcommerz,simulator} (verify before parse, pull-to-verify for unsigned callbacks,
 //     D-057), the payer return endpoint and the simulator TEST page API (/public/v1/payments/...).
 //
 // Module doc: kb/architecture/modules/payments.md.
@@ -68,16 +68,18 @@ func (m *Module) Manifest() module.Manifest {
 	flags := []module.FlagSpec{
 		{Key: FlagRefunds, Description: "Allow refunds of online payments (off: 503 refunds_disabled; captures and webhooks continue)", Default: true},
 		{Key: FlagLiveMode, Description: "Allow LIVE payment credentials (real money). Off until the ADR-0021 counsel items and the sandbox run for the rail are closed", Default: false},
+		{Key: FlagBDCardContingency, Default: false,
+			Description: "Bangladesh card contingency (D-585 / D-586): on = Bangladeshi workspaces may connect their OWN SSLCommerz store and their shoppers may pay by Visa / Mastercard at checkout and on the advance-fee page. Use when bKash or Nagad rejects Sola (switch those off with their own kill flags). Off = dormant: SSLCommerz is unavailable (reason contingency_off); payments already started still finish. Live money also needs payments.live_mode (counsel)."},
 	}
 	for _, p := range knownProviders() {
 		flags = append(flags, module.FlagSpec{Key: providerFlag(p), Default: true,
-			Description: "Kill switch for " + p + ": off makes new payments fail with 503 provider_disabled; started payments still finish through verified webhooks and pulls"})
+			Description: "Kill switch for " + p + ": off makes new payments fail with 503 provider_disabled; started payments still finish through verified webhooks and pulls (and their refunds)"})
 	}
 	return module.Manifest{
 		ID:        ModuleID,
 		Product:   "platform",
 		Name:      "online payments",
-		Tagline:   "Shoppers pay by bKash or card, straight into the merchant's own account",
+		Tagline:   "Shoppers pay by bKash, Nagad or card, straight into the merchant's own account",
 		Color:     "#1C1917",
 		Version:   "0.1.0",
 		Tier:      module.TierCore,
@@ -105,7 +107,7 @@ func (m *Module) Manifest() module.Manifest {
 					"as_of": map[string]any{"type": "string", "format": "date-time", "description": "Dev/test only."},
 				})},
 			{Key: ActionSyncConnect, Title: "Sync the Stripe connected account", Scope: module.ScopeTenant,
-				Description: "Refreshes charges_enabled / details_submitted / requirements of the workspace's Stripe Connect account.",
+				Description: "Refreshes charges_enabled / details_submitted / requirements of the workspace's Stripe Connect account and checks it is the merchant's own full Stripe account (Standard controller properties, D-587); any other account is refused for charges (reason reconnect_required).",
 				InputSchema: objectSchema(nil, map[string]any{})},
 			{Key: ActionSyncSettlements, Title: "Sync settlements", Scope: module.ScopeTenant,
 				Description: "Pulls payouts (with fees) from providers that report them and publishes payments.settlement.recorded for new ones.",
@@ -114,7 +116,7 @@ func (m *Module) Manifest() module.Manifest {
 				})},
 		},
 		Publishes:    publishedEvents(),
-		Integrations: []string{"payment.bkash", "payment.stripe"},
+		Integrations: []string{"payment.bkash", "payment.nagad", "payment.stripe", "payment.sslcommerz"},
 		Metrics: []string{"payments_attempts_created_total", "payments_attempts_finished_total", "payments_webhooks_total",
 			"payments_refunds_total", "payments_provider_errors_total", "payments_amount_mismatch_total", "payments_late_captures_total"},
 	}
@@ -298,6 +300,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		details["platform_stripe_mode"] = p.Mode
 	}
 	details["live_mode_allowed"] = s.d.Flags.Enabled(ctx, uuid.Nil, FlagLiveMode)
+	details["bd_card_contingency"] = s.d.Flags.Enabled(ctx, uuid.Nil, FlagBDCardContingency) // global layer (per-workspace overrides in ops flags)
 	killed := []string{}
 	for _, p := range knownProviders() {
 		if !s.d.Flags.Enabled(ctx, uuid.Nil, providerFlag(p)) {

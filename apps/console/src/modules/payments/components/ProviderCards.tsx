@@ -7,15 +7,29 @@ import { Badge, Button, Card, ConfirmDialog, Skeleton, Switch, Tooltip, cn, useT
 import { ModeBadge, Mono } from './bits'
 import { CredentialsDialog } from './CredentialsDialog'
 import { NO_PERMISSION } from '../lib/access'
-import { credentialRows } from '../lib/credentials'
+import { storedWallet, walletRows, type WalletProvider } from '../lib/credentials'
 import { ACCOUNT_STATUS, humanize, providerLabel, reasonText } from '../lib/labels'
 import { problemMessage } from '../lib/problem'
 import { When } from '../lib/time'
 
+/** Why a provider cannot take payments, naming the provider itself (a missing Nagad key is not a bKash one). */
+export function providerReasonText(p: Pick<PaymentProvider, 'name' | 'reason'>): string | undefined {
+  if (p.reason === 'credentials_missing') {
+    const name = providerLabel(p.name)
+    return (p.name as string) === 'sslcommerz' ? 'Add your SSLCommerz store ID and password to take payments.' : `Add your ${name} merchant credentials to take payments.`
+  }
+  return reasonText(p.reason)
+}
+
 /** "Ready to take payments" or the reason it is not, as a line with an icon (never colour alone). */
 export function Readiness({ p }: { p: PaymentProvider }) {
   const ok = p.enabled && p.ready && !p.killed
-  const why = !p.enabled ? 'Switched off: shoppers do not see it at checkout.' : reasonText(p.reason) ?? 'Not ready yet.'
+  // a provider Sola's operators paused (kill switch, e.g. the Bangladesh contingency) is reported disabled too: say who paused it
+  const why = p.killed
+    ? (reasonText('provider_killed') ?? 'Paused by Sola.')
+    : !p.enabled
+      ? 'Switched off: shoppers do not see it at checkout.'
+      : (providerReasonText(p) ?? 'Not ready yet.')
   return (
     <p className={cn('flex items-start gap-2 text-sm', ok ? 'text-ok' : 'text-fg')}>
       {ok ? <CircleCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" /> : <CircleDashed className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />}
@@ -37,7 +51,7 @@ function useToggle(p: PaymentProvider) {
   })
 }
 
-function ProviderShell({ p, blurb, children, showDefault }: { p: PaymentProvider; blurb: ReactNode; children: ReactNode; showDefault?: boolean }) {
+export function ProviderShell({ p, blurb, children, showDefault, badge }: { p: PaymentProvider; blurb: ReactNode; children: ReactNode; showDefault?: boolean; badge?: ReactNode }) {
   return (
     <Card className="overflow-hidden">
       <div className="flex flex-wrap items-start justify-between gap-3 px-5 pb-4 pt-5">
@@ -47,6 +61,7 @@ function ProviderShell({ p, blurb, children, showDefault }: { p: PaymentProvider
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {p.default && showDefault ? <Badge tone="accent">Default online provider</Badge> : null}
+          {badge}
           <ModeBadge mode={p.mode} withHint />
         </div>
       </div>
@@ -55,7 +70,9 @@ function ProviderShell({ p, blurb, children, showDefault }: { p: PaymentProvider
   )
 }
 
-function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boolean; label: string }) {
+const PAUSED_BY_SOLA = 'Paused by Sola’s operations team; your setting is kept and applies again when they resume it.'
+
+export function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boolean; label: string }) {
   const toggle = useToggle(p)
   const id = `enable-${p.name}`
   return (
@@ -66,42 +83,79 @@ function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boo
         </label>
         <Readiness p={p} />
       </div>
-      <Tooltip content={canManage ? undefined : NO_PERMISSION}>
-        <span tabIndex={canManage ? undefined : 0} className="inline-flex">
-          <Switch id={id} checked={p.enabled} disabled={!canManage || toggle.isPending} onCheckedChange={(on) => toggle.mutate(on)} />
+      <Tooltip content={!canManage ? NO_PERMISSION : p.killed ? PAUSED_BY_SOLA : undefined}>
+        <span tabIndex={canManage && !p.killed ? undefined : 0} className="inline-flex">
+          <Switch id={id} checked={p.enabled} disabled={!canManage || toggle.isPending || p.killed} onCheckedChange={(on) => toggle.mutate(on)} />
         </span>
       </Tooltip>
     </div>
   )
 }
 
-// ── bKash ───────────────────────────────────────────────────────────────────────────────────────
+// ── bKash and Nagad (both first-class in Bangladesh, founders 2026-12-02) ───────────────────────
 
-export function BkashCard({ p, settings, canManage, showDefault }: { p: PaymentProvider; settings: PaymentSettings | undefined; canManage: boolean; showDefault?: boolean }) {
+const WALLET_TEXT: Record<WalletProvider, { blurb: string; enable: string; testEnv: string }> = {
+  bkash: {
+    blurb: 'Shoppers pay in the bKash app on your own bKash merchant account. The money settles to you from bKash; Sola never holds it.',
+    enable: 'Take bKash payments at checkout',
+    testEnv: 'Test (bKash sandbox)',
+  },
+  nagad: {
+    blurb: 'Shoppers pay in the Nagad app on your own Nagad merchant account. The money settles to you from Nagad; Sola never holds it.',
+    enable: 'Take Nagad payments at checkout',
+    testEnv: 'Test (Nagad sandbox)',
+  },
+}
+
+export function BkashCard(props: { p: PaymentProvider; settings: PaymentSettings | undefined; canManage: boolean; showDefault?: boolean }) {
+  return <WalletCard {...props} provider="bkash" />
+}
+
+export function NagadCard(props: { p: PaymentProvider; settings: PaymentSettings | undefined; canManage: boolean; showDefault?: boolean }) {
+  return <WalletCard {...props} provider="nagad" />
+}
+
+function WalletCard({
+  p,
+  settings,
+  canManage,
+  showDefault,
+  provider,
+}: {
+  p: PaymentProvider
+  settings: PaymentSettings | undefined
+  canManage: boolean
+  showDefault?: boolean
+  provider: WalletProvider
+}) {
   const [editing, setEditing] = useState(false)
-  const stored = settings?.credentials.bkash
-  const rows = credentialRows(stored)
+  const stored = storedWallet(settings, provider)
+  const rows = walletRows(provider, stored)
   const simulated = p.mode === 'simulator'
+  const t = WALLET_TEXT[provider]
+  const name = providerLabel(provider)
+  const manualRefunds = p.refund_mode === 'manual' || provider === 'nagad'
   return (
-    <ProviderShell
-      p={p}
-      showDefault={showDefault}
-      blurb="Shoppers pay in the bKash app on your own bKash merchant account. The money settles to you from bKash; Sola never holds it."
-    >
-      <EnableRow p={p} canManage={canManage} label="Take bKash payments at checkout" />
-      <section aria-labelledby="bkash-creds" className="border-t border-line px-5 py-4">
+    <ProviderShell p={p} showDefault={showDefault} blurb={t.blurb}>
+      <EnableRow p={p} canManage={canManage} label={t.enable} />
+      <section aria-labelledby={`${provider}-creds`} className="border-t border-line px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h3 id="bkash-creds" className="text-sm font-medium text-fg">
+            <h3 id={`${provider}-creds`} className="text-sm font-medium text-fg">
               Merchant credentials
             </h3>
-            <p className="text-sm text-fg-muted">
-              {credentialSummary(rows, stored?.complete)}
-            </p>
+            <p className="text-sm text-fg-muted">{credentialSummary(rows, stored?.complete)}</p>
           </div>
           <Tooltip content={canManage ? undefined : NO_PERMISSION}>
             <span tabIndex={canManage ? undefined : 0} className="inline-flex">
-              <Button variant="secondary" size="sm" icon={<KeyRound />} disabled={!canManage || !settings} onClick={() => setEditing(true)}>
+              <Button
+                variant="secondary"
+                size="sm"
+                icon={<KeyRound />}
+                disabled={!canManage || !settings}
+                onClick={() => setEditing(true)}
+                aria-label={`${stored?.complete ? 'Change' : 'Add'} ${name} credentials`}
+              >
                 {stored?.complete ? 'Change credentials' : 'Add credentials'}
               </Button>
             </span>
@@ -112,12 +166,12 @@ export function BkashCard({ p, settings, canManage, showDefault }: { p: PaymentP
             {rows.map((r) => (
               <div key={r.key} className="flex items-baseline justify-between gap-3 border-b border-line/70 pb-2 sm:border-0 sm:pb-0">
                 <dt className="text-fg-subtle">{r.label}</dt>
-                <dd>{r.masked ? <Mono className="text-fg">{r.masked}</Mono> : <span className="text-fg-faint">Not set</span>}</dd>
+                <dd className="min-w-0 truncate">{r.masked ? <Mono className="text-fg">{r.masked}</Mono> : <span className="text-fg-faint">Not set</span>}</dd>
               </div>
             ))}
             <div className="flex items-baseline justify-between gap-3">
               <dt className="text-fg-subtle">Environment</dt>
-              <dd className="text-fg">{stored?.mode === 'live' ? 'Live' : 'Test (bKash sandbox)'}</dd>
+              <dd className="text-fg">{stored?.mode === 'live' ? 'Live' : t.testEnv}</dd>
             </div>
           </dl>
         ) : (
@@ -125,13 +179,19 @@ export function BkashCard({ p, settings, canManage, showDefault }: { p: PaymentP
         )}
         {simulated ? (
           <p className="mt-3 rounded-md bg-sunken px-3 py-2 text-sm text-fg-muted">
-            Payments run on the Sola simulator right now, so bKash works without credentials and no money moves. Add your merchant credentials before
-            going live.
+            Payments run on the Sola simulator right now, so {name} works without credentials and no money moves. Add your merchant credentials before going
+            live.
+          </p>
+        ) : null}
+        {manualRefunds ? (
+          <p className="mt-3 text-sm text-fg-muted">
+            Refunds: {name} has no refund API. You refund in your {name} merchant panel, then confirm the refund in Sola with {name}&rsquo;s transaction
+            reference so your books and the order stay right.
           </p>
         ) : null}
       </section>
       <Capabilities p={p} />
-      {settings ? <CredentialsDialog settings={settings} open={editing} onClose={() => setEditing(false)} /> : null}
+      {settings ? <CredentialsDialog settings={settings} open={editing} onClose={() => setEditing(false)} provider={provider} /> : null}
     </ProviderShell>
   )
 }
@@ -287,10 +347,15 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
   )
 }
 
+const COUNT_WORD = ['none', 'one', 'both', 'all three', 'all four', 'all five']
+
 /** "All four are saved." / "None saved yet." / "2 of 4 still missing." */
 export function credentialSummary(rows: { masked: string | null }[], complete: boolean | undefined): string {
   const missing = rows.filter((r) => !r.masked).length
-  if (complete || missing === 0) return 'All four are saved.'
+  if (complete || missing === 0) {
+    const w = COUNT_WORD[rows.length] ?? `all ${rows.length}`
+    return `${w.charAt(0).toUpperCase()}${w.slice(1)} are saved.`
+  }
   if (missing === rows.length) return 'None saved yet.'
   return `${missing} of ${rows.length} still missing.`
 }
@@ -316,7 +381,7 @@ export function stripeStatusLine(acc: ProviderAccount): string {
   return 'Stripe is reviewing your account. This usually takes a few minutes.'
 }
 
-function Capabilities({ p }: { p: PaymentProvider }) {
+export function Capabilities({ p }: { p: PaymentProvider }) {
   const c = p.capabilities
   if (!c) return null
   const items = [

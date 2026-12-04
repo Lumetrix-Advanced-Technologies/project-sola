@@ -13,8 +13,8 @@ import (
 )
 
 // Billing is Flow A of ADR-0021: a merchant (tenant) pays SOLA for its subscription. The rail follows the
-// tenant's country pack: BD tenants pay a BDT invoice by bKash into the team's bKash merchant account with
-// Sola-run dunning (collection "sola_managed"); other tenants pay through Stripe Billing on the team's Stripe
+// tenant's country pack: BD tenants pay a BDT invoice by bKash or Nagad (the payer's choice; both merchant accounts
+// held by patiHash, founders 2026-12-02) with Sola-run dunning (collection "sola_managed"); other tenants pay through Stripe Billing on the team's Stripe
 // account (collection "provider_managed"). One summary hides both. Non-payment ends in the existing
 // tenant_suspended path (ops), never in an ad-hoc check in another module.
 
@@ -89,4 +89,262 @@ type Billing interface {
 	Subscription(ctx context.Context, tenantID uuid.UUID) (SubscriptionSummary, error)
 	// Entitlements returns the modules and limits the tenant's plan allows.
 	Entitlements(ctx context.Context, tenantID uuid.UUID) (Entitlements, error)
+	// Revenue reports Sola's own subscription revenue (platform-wide, for platform administrators only: callers
+	// must authorise) per settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) and per
+	// holder entity (patiHash, Lumetrix), per currency, plan and month, with a total in a reporting currency
+	// converted at billing's dated FX table; the levels reconcile. 400 validation_failed for an invalid query.
+	Revenue(ctx context.Context, q RevenueQuery) (RevenueReport, error)
+	// TaxSummary reports the VAT / GST on Sola's own subscription invoices per holder account, regime country,
+	// regime, rate code, currency and month (filing support; never netted across regimes). Platform
+	// administrators only: callers must authorise.
+	TaxSummary(ctx context.Context, q TaxSummaryQuery) (TaxSummary, error)
+}
+
+// --- revenue and tax reporting (Sola's own subscription revenue) -----------------------------------------------
+
+// Settlement accounts and their holder entities (ADR-0021; founders' decisions of 2026-12-02). Sola's own
+// subscription money lands in a SETTLEMENT ACCOUNT (the provider that collected it); every account is held by one
+// legal entity of the SOLA team, its HOLDER — a legal fact, not a label: revenue is reported per account, per
+// holder and per currency and never netted across holders.
+//
+//	account bkash   bKash merchant account   holder patihash (patiHash, Bangladesh; the Bangladesh rail's issuer)
+//	account nagad   Nagad merchant account   holder patihash (confirmed by the founders on 2026-12-02)
+//	account stripe  Stripe account           holder lumetrix (Lumetrix, Australia; the international rail's issuer)
+//
+// Changed 2026-12-02: report rows' Holder was the account id (bkash | stripe); it is now the holder entity id, and
+// the account is in Account.
+const (
+	AccountBkash  = "bkash"
+	AccountNagad  = "nagad"
+	AccountStripe = "stripe"
+
+	HolderPatiHash = "patihash"
+	HolderLumetrix = "lumetrix"
+)
+
+// accountHolders maps each settlement account to its holder entity.
+var accountHolders = map[string]string{AccountBkash: HolderPatiHash, AccountNagad: HolderPatiHash, AccountStripe: HolderLumetrix}
+
+// HolderOfAccount returns the holder entity id of a settlement account ("" for an unknown account).
+func HolderOfAccount(account string) string { return accountHolders[account] }
+
+// AccountsOf returns the settlement accounts of a holder entity in a fixed order (bkash, nagad, stripe).
+func AccountsOf(holder string) []string {
+	out := []string{}
+	for _, a := range []string{AccountBkash, AccountNagad, AccountStripe} {
+		if accountHolders[a] == holder {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// RevenueQuery selects a reporting period. Invoiced figures follow the invoice issue date, collected figures the
+// payment date, refunds the refund date (all in [From, To)); outstanding is measured at To.
+type RevenueQuery struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	// ReportingCurrency of the converted total ("" = billing's reporting_currency setting, default USD).
+	ReportingCurrency string `json:"reporting_currency,omitempty"`
+	// Holder restricts the report to one holder entity (HolderPatiHash | HolderLumetrix; "" = all).
+	Holder string `json:"holder,omitempty"`
+	// Account restricts the report to one settlement account (AccountBkash | AccountNagad | AccountStripe; "" = all).
+	// Holder-level figures (MRR) then cover the account's holder.
+	Account string `json:"account,omitempty"`
+	// Currency restricts the report to one invoice currency ("" = all).
+	Currency string `json:"currency,omitempty"`
+}
+
+// RevenueFigures are the money figures of one group, in the group's currency (minor units) — or, in
+// RevenueReport.Total, in the reporting currency.
+type RevenueFigures struct {
+	// Invoiced: invoices issued in the period (void excluded): total, net of tax, tax.
+	InvoicedMinor    int64 `json:"invoiced_minor"`
+	InvoicedNetMinor int64 `json:"invoiced_net_minor"`
+	InvoicedTaxMinor int64 `json:"invoiced_tax_minor"`
+	// Collected: money received into the holder account for invoices paid in the period.
+	CollectedMinor int64 `json:"collected_minor"`
+	// VATWithheldMinor: VAT the customer withheld at source on invoices paid in the period (Bangladesh VDS). It is
+	// paid VAT (settled by a Mushak-6.6 certificate), never a receivable; collected + withheld = paid invoice totals.
+	VATWithheldMinor int64 `json:"vat_withheld_minor"`
+	// TaxCollectedMinor: VAT / GST on invoices paid in the period (withheld VAT included): the issuer's liability.
+	TaxCollectedMinor int64 `json:"tax_collected_minor"`
+	// Refunded: credit notes (refunds) recorded in the period: total and the tax part.
+	RefundedMinor    int64 `json:"refunded_minor"`
+	RefundedTaxMinor int64 `json:"refunded_tax_minor"`
+	// OutstandingMinor: still due from customers at the period end (open invoices; withheld VAT excluded).
+	OutstandingMinor int64 `json:"outstanding_minor"`
+	// NetRevenueMinor: revenue excluding tax = net of paid invoices − net of refunds.
+	NetRevenueMinor int64 `json:"net_revenue_minor"`
+	Invoices        int   `json:"invoices"`      // invoices issued
+	PaidInvoices    int   `json:"paid_invoices"` // invoices paid
+	Refunds         int   `json:"refunds"`       // credit notes
+}
+
+// RevenueRow is one group of a revenue report: a detail row (account × currency × plan × month), an account row
+// (account × currency), a holder row (holder × currency) or a currency row (Holder and Account "").
+type RevenueRow struct {
+	Holder        string `json:"holder"`         // HolderPatiHash | HolderLumetrix ("" on currency rows)
+	HolderEntity  string `json:"holder_entity"`  // the holder's legal name (billing's issuer setting: "patiHash · SOLA team")
+	HolderCountry string `json:"holder_country"` // the holder's country (BD, AU)
+	// Account is the settlement account (AccountBkash | AccountNagad | AccountStripe) on detail and account rows,
+	// "" on holder and currency rows. Added 2026-12-02.
+	Account      string `json:"account,omitempty"`
+	AccountLabel string `json:"account_label,omitempty"` // "Nagad merchant account"
+	Currency     string `json:"currency"`
+	Plan         string `json:"plan,omitempty"`  // rows only
+	Month        string `json:"month,omitempty"` // rows only: YYYY-MM in the holder's time zone
+	RevenueFigures
+}
+
+// RevenueTaxRow is the tax collected of one holder entity per regime and currency (never netted across regimes).
+// Tax is the holder's liability whichever of its accounts collected the money, so it is never split by account.
+type RevenueTaxRow struct {
+	Holder            string `json:"holder"`  // HolderPatiHash | HolderLumetrix
+	Country           string `json:"country"` // the regime's country (the issuer's)
+	Regime            string `json:"regime"`  // BD_VAT | AU_GST | UNCONFIGURED | LEGACY (invoices issued before tax)
+	Currency          string `json:"currency"`
+	TaxCollectedMinor int64  `json:"tax_collected_minor"`
+	VATWithheldMinor  int64  `json:"vat_withheld_minor"`
+	RefundedTaxMinor  int64  `json:"refunded_tax_minor"`
+}
+
+// MRRRow is the current monthly / annual recurring revenue of one holder entity and currency: paid-up and
+// dunning subscriptions, yearly prices / 12; Net excludes VAT / GST (from each subscription's latest invoice).
+// MRR is a holder-level figure only: a Bangladeshi payer chooses bKash or Nagad at every payment, so future
+// revenue has no account yet.
+type MRRRow struct {
+	Holder        string `json:"holder"` // HolderPatiHash | HolderLumetrix
+	HolderEntity  string `json:"holder_entity"`
+	Currency      string `json:"currency"`
+	Subscriptions int    `json:"subscriptions"`
+	MRRMinor      int64  `json:"mrr_minor"`
+	MRRNetMinor   int64  `json:"mrr_net_minor"`
+	ARRMinor      int64  `json:"arr_minor"`
+	ARRNetMinor   int64  `json:"arr_net_minor"`
+}
+
+// FXRateUsed is one rate a converted total used: 1 From = Rate To, as of a date, with its source.
+type FXRateUsed struct {
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Rate     string `json:"rate"` // decimal string
+	AsOf     string `json:"as_of"`
+	Source   string `json:"source"`
+	Inverted bool   `json:"inverted"` // derived from the reverse pair (1 / rate)
+}
+
+// ReportingTotal is the report converted into one reporting currency: a MANAGEMENT VIEW (not statutory —
+// holder accounts belong to different legal entities). Currencies without a rate are left out and listed in
+// Missing (Complete false): currencies are never mixed silently.
+type ReportingTotal struct {
+	Currency string   `json:"currency"`
+	Label    string   `json:"label"`
+	Complete bool     `json:"complete"`
+	Missing  []string `json:"missing_currencies"`
+	RevenueFigures
+	MRRMinor    int64        `json:"mrr_minor"`
+	MRRNetMinor int64        `json:"mrr_net_minor"`
+	ARRMinor    int64        `json:"arr_minor"`
+	ARRNetMinor int64        `json:"arr_net_minor"`
+	Rates       []FXRateUsed `json:"rates"`
+	// ByHolder and ByAccount are the same converted figures per holder entity and per settlement account. Every
+	// level is the sum of the account × currency conversions, so accounts add up to their holder and holders to
+	// the total exactly (no rounding drift between levels). Added 2026-12-02.
+	ByHolder  []ConvertedRow `json:"by_holder"`
+	ByAccount []ConvertedRow `json:"by_account"`
+}
+
+// ConvertedRow is one holder or account in the reporting currency (management view). Complete is false when one
+// of its currencies had no FX rate (that currency is left out and listed in Missing).
+type ConvertedRow struct {
+	Holder       string   `json:"holder"`
+	HolderEntity string   `json:"holder_entity"`
+	Account      string   `json:"account,omitempty"` // "" on holder rows
+	AccountLabel string   `json:"account_label,omitempty"`
+	Complete     bool     `json:"complete"`
+	Missing      []string `json:"missing_currencies"`
+	RevenueFigures
+	// MRR / ARR on holder rows only (see MRRRow).
+	MRRMinor    int64 `json:"mrr_minor"`
+	MRRNetMinor int64 `json:"mrr_net_minor"`
+	ARRMinor    int64 `json:"arr_minor"`
+	ARRNetMinor int64 `json:"arr_net_minor"`
+}
+
+// RevenueReconciliation checks that the report's levels agree, figure by figure: detail rows → their account,
+// accounts → their holder, holders → their currency, and the converted accounts → holders → total. Balanced is
+// false (and Mismatches names each failed comparison) only on a defect: ops should report it, never "fix" a
+// figure by hand.
+type RevenueReconciliation struct {
+	Balanced   bool     `json:"balanced"`
+	Checked    int      `json:"checked"`
+	Mismatches []string `json:"mismatches"`
+}
+
+// RevenueReport answers Billing.Revenue.
+type RevenueReport struct {
+	From              time.Time       `json:"from"`
+	To                time.Time       `json:"to"`
+	ReportingCurrency string          `json:"reporting_currency"`
+	GeneratedAt       time.Time       `json:"generated_at"`
+	ByAccount         []RevenueRow    `json:"by_account"`  // settlement account × currency (added 2026-12-02)
+	ByHolder          []RevenueRow    `json:"by_holder"`   // holder entity × currency (the sum of its accounts)
+	ByCurrency        []RevenueRow    `json:"by_currency"` // currency (Holder and Account "")
+	Rows              []RevenueRow    `json:"rows"`        // account × currency × plan × month
+	TaxByRegime       []RevenueTaxRow `json:"tax_by_regime"`
+	MRR               []MRRRow        `json:"mrr"`
+	Total             ReportingTotal  `json:"total"`
+	// Reconciliation proves the levels add up (added 2026-12-02).
+	Reconciliation RevenueReconciliation `json:"reconciliation"`
+	Notes          []string              `json:"notes"`
+}
+
+// TaxSummaryQuery selects a filing period (invoice issue date in [From, To); payments and credit notes by their
+// own dates).
+type TaxSummaryQuery struct {
+	From    time.Time `json:"from"`
+	To      time.Time `json:"to"`
+	Holder  string    `json:"holder,omitempty"`  // holder entity (HolderPatiHash | HolderLumetrix; "" = all)
+	Country string    `json:"country,omitempty"` // regime country ("" = all)
+}
+
+// TaxSummaryRow is the tax of one holder × regime × code × currency × month (the issuer's time zone). The tax
+// is the holder's (the issuer's) liability whichever of its accounts collected the money.
+type TaxSummaryRow struct {
+	Holder       string `json:"holder"` // HolderPatiHash | HolderLumetrix
+	HolderEntity string `json:"holder_entity"`
+	Country      string `json:"country"`
+	Regime       string `json:"regime"`
+	TaxName      string `json:"tax_name"`
+	Code         string `json:"code"`
+	RateBps      int    `json:"rate_bps"`
+	Currency     string `json:"currency"`
+	Period       string `json:"period"` // YYYY-MM
+	// Invoice basis (tax invoices issued in the period).
+	Invoices     int   `json:"invoices"`
+	TaxableMinor int64 `json:"taxable_minor"` // value excluding tax
+	TaxMinor     int64 `json:"tax_minor"`     // output tax
+	// Payment basis (invoices paid in the period).
+	TaxPaidMinor     int64 `json:"tax_paid_minor"`
+	VATWithheldMinor int64 `json:"vat_withheld_minor"`
+	// CertificatesPending: paid invoices whose withheld VAT still has no Mushak-6.6 recorded.
+	CertificatesPending int `json:"certificates_pending"`
+	// Credit notes recorded in the period (decreasing adjustments).
+	CreditNotes        int   `json:"credit_notes"`
+	CreditNoteTaxMinor int64 `json:"credit_note_tax_minor"`
+	// NetTaxMinor = TaxMinor − CreditNoteTaxMinor (invoice basis).
+	NetTaxMinor       int64 `json:"net_tax_minor"`
+	VerifiedByAdviser bool  `json:"verified_by_adviser"`
+}
+
+// TaxSummary answers Billing.TaxSummary.
+type TaxSummary struct {
+	From        time.Time       `json:"from"`
+	To          time.Time       `json:"to"`
+	GeneratedAt time.Time       `json:"generated_at"`
+	Rows        []TaxSummaryRow `json:"rows"`
+	// LegacyInvoices: invoices issued before tax was computed (tax_status legacy) in the period: not in Rows.
+	LegacyInvoices int      `json:"legacy_invoices"`
+	Notes          []string `json:"notes"`
 }

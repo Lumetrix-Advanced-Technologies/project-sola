@@ -21,6 +21,11 @@
 //   - stripe: raw HTTPS against Stripe's API (form encoding, Bearer secret key, Idempotency-Key, Stripe-Account
 //     for Connect direct charges, pinned Stripe-Version), hosted Checkout only (SAQ A: Sola never sees card data),
 //     Stripe-Signature webhook verification before anything is parsed.
+//   - nagad: Nagad check-out wrapping the wallet kind's client; unsigned callbacks, pull-to-verify, manual refunds.
+//   - sslcommerz: the Bangladesh CARD CONTINGENCY (D-585 / D-586, dormant until the operator switch
+//     payments.bd_card_contingency is on): raw HTTPS form calls on the merchant's own SSLCommerz store, hosted page
+//     only, IPN verify_sign checked as a filter but always pulled (query by tran_id + Order Validation API), refunds
+//     pending until RefundStatus (RefundQuerier) reports them done.
 //
 // Rules every caller follows (security.md §4, ADR-0021):
 //
@@ -151,16 +156,37 @@ type Capabilities struct {
 	Recurring       bool `json:"recurring"`        // customers + subscription checkout + portal (Flow A)
 	ThreeDS         bool `json:"three_ds"`         // 3-D Secure handled on the hosted page
 	RefundPartial   bool `json:"refund_partial"`
-	Settlements     bool `json:"settlements"`        // ListSettlements returns payout reports with fees
-	SignedWebhooks  bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
-	Connect         bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
-	HostedCheckout  bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
+	// ManualRefunds: the provider has no refund API in this adapter — refunds are made by the merchant in the
+	// provider's own merchant panel and recorded in Sola (payments' manual refund record), never sent through Refund
+	// (which answers ErrNotSupported). Nagad (2026-12-02). Zero value = refunds through the API.
+	ManualRefunds  bool `json:"manual_refunds"`
+	Settlements    bool `json:"settlements"`        // ListSettlements returns payout reports with fees
+	SignedWebhooks bool `json:"signed_webhooks"`    // false: webhooks are hints, always pull (D-057)
+	Connect        bool `json:"connected_accounts"` // implements Accounts (merchant onboarding)
+	HostedCheckout bool `json:"hosted_checkout"`    // NextAction is a provider-hosted page (SAQ A)
 	// Methods are the payer methods the provider serves (countrypack.MethodCard, MethodBkash).
 	Methods []string `json:"methods"`
 	// Currencies the provider accepts (ISO 4217); empty = any.
 	Currencies []string `json:"currencies"`
 	// Exponents overrides ISO 4217 minor-unit exponents where the provider differs (empty = money.Exponent).
 	Exponents map[string]int `json:"exponents,omitempty"`
+}
+
+// CapabilitiesOf returns the static capabilities of a registered adapter by name (bkash, nagad, stripe, sslcommerz) without
+// building it (no credentials needed): what the live adapter and its simulator stand-in both declare. ok is false
+// for an unknown name. Added 2026-12-02 (provider listings show the refund mode without a client).
+func CapabilitiesOf(name string) (Capabilities, bool) {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case NameBkash:
+		return bkashCapabilities(), true
+	case NameNagad:
+		return nagadCapabilities(), true
+	case NameStripe:
+		return stripeCapabilities(), true
+	case NameSSLCommerz:
+		return sslcommerzCapabilities(), true
+	}
+	return Capabilities{}, false
 }
 
 // SupportsCurrency reports whether the provider accepts currency.
@@ -208,10 +234,10 @@ type PaymentRequest struct {
 	ReturnURL     string `json:"return_url"`
 	CancelURL     string `json:"cancel_url,omitempty"`
 	CaptureMethod string `json:"capture_method,omitempty"` // CaptureAutomatic (default) | CaptureManual
-	// ApplicationFee is the platform fee on a Stripe Connect direct charge (nil = none; requires an account).
-	ApplicationFee *money.Amount     `json:"application_fee,omitempty"`
-	ExpiresAt      time.Time         `json:"expires_at"` // optional hosted-session expiry (zero = provider default)
-	Metadata       map[string]string `json:"metadata,omitempty"`
+	// There is deliberately no application-fee field (removed 2026-12-03, D-587): Sola takes no cut of a buyer's
+	// payment, so no adapter can ever send one (Stripe: payment_intent_data[application_fee_amount] is never set).
+	ExpiresAt time.Time         `json:"expires_at"` // optional hosted-session expiry (zero = provider default)
+	Metadata  map[string]string `json:"metadata,omitempty"`
 }
 
 // NextAction tells the caller what the payer must do.
@@ -379,6 +405,13 @@ type SubscriptionCheckoutRequest struct {
 	SuccessURL     string            `json:"success_url"`
 	CancelURL      string            `json:"cancel_url"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
+	// TaxRateIDs are provider tax rates (TaxRates.EnsureTaxRate) applied to the subscription's line: the provider
+	// charges them on every renewal and reports them on its invoices (Event.InvoiceTax).
+	TaxRateIDs []string `json:"tax_rate_ids,omitempty"`
+	// BillingAddressRequired asks the hosted page to collect the payer's billing address (Stripe
+	// billing_address_collection=required): the customer-country evidence billing keeps for the Bangladesh card
+	// contingency (D-586, Lumetrix invoicing a Bangladeshi business). Added 2026-12-03 (additive).
+	BillingAddressRequired bool `json:"billing_address_required,omitempty"`
 }
 
 // Subscription is a provider-managed subscription.
@@ -442,11 +475,15 @@ const (
 	EventAccountUpdated       = "account.updated"
 	EventInvoicePaid          = "invoice.paid"
 	EventInvoicePaymentFailed = "invoice.payment_failed"
-	EventSubscriptionCreated  = "subscription.created"
-	EventSubscriptionUpdated  = "subscription.updated"
-	EventSubscriptionDeleted  = "subscription.deleted"
-	EventPayoutPaid           = "payout.paid"
-	EventIgnored              = "ignored" // verified but not mapped: acknowledge and drop
+	// EventInvoiceActionRequired: a provider-collected (off-session) renewal needs the customer to act — the card
+	// issuer asks for authentication (3-D Secure); HostedURL is the provider's page where the customer confirms it
+	// (Stripe: invoice.payment_action_required, sent together with invoice.payment_failed). Added 2026-12-03.
+	EventInvoiceActionRequired = "invoice.payment_action_required"
+	EventSubscriptionCreated   = "subscription.created"
+	EventSubscriptionUpdated   = "subscription.updated"
+	EventSubscriptionDeleted   = "subscription.deleted"
+	EventPayoutPaid            = "payout.paid"
+	EventIgnored               = "ignored" // verified but not mapped: acknowledge and drop
 )
 
 // Event is a parsed, verified (or explicitly unverified) provider webhook.
@@ -478,7 +515,9 @@ type Event struct {
 	Status       string            `json:"status,omitempty"` // the object's normalised status
 	Amount       *money.Amount     `json:"amount,omitempty"`
 	FailureCode  string            `json:"failure_code,omitempty"`
-	PeriodEnd    *time.Time        `json:"period_end,omitempty"` // invoices: the period paid for
+	PeriodEnd    *time.Time        `json:"period_end,omitempty"`  // invoices: the period paid for
+	InvoiceTax   *InvoiceTax       `json:"invoice_tax,omitempty"` // invoices: the tax the provider charged (nil = none reported)
+	HostedURL    string            `json:"hosted_url,omitempty"`  // invoices: the provider's hosted invoice page (pay / confirm)
 	Subscription *Subscription     `json:"subscription,omitempty"`
 	AccountState *Account          `json:"account_state,omitempty"`
 	Metadata     map[string]string `json:"metadata,omitempty"`
@@ -515,7 +554,8 @@ type Provider interface {
 	CustomerPortal(ctx context.Context, req PortalRequest) (PortalSession, error)
 }
 
-// AccountRequest creates a connected account for a merchant (Stripe Connect Express).
+// AccountRequest creates a connected account for a merchant: the merchant's OWN full Stripe account (Standard
+// equivalent, D-587; see MerchantOwnedController).
 type AccountRequest struct {
 	IdempotencyKey string            `json:"idempotency_key"`
 	TenantID       uuid.UUID         `json:"tenant_id"`
@@ -525,6 +565,25 @@ type AccountRequest struct {
 	BusinessName   string            `json:"business_name,omitempty"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
 }
+
+// AccountController is who carries what for a connected account (Stripe's Accounts v1 controller properties).
+type AccountController struct {
+	// LossesPayments: "stripe" = Stripe bears what the account cannot pay back (negative balances, fraud and dispute
+	// losses); "application" = the platform (the team's Stripe account, held by Lumetrix) does.
+	LossesPayments string `json:"losses_payments,omitempty"`
+	// FeesPayer: "account" = the merchant pays Stripe's fees itself; "application…" = the platform does.
+	FeesPayer string `json:"fees_payer,omitempty"`
+	// RequirementCollection: "stripe" = Stripe collects and verifies the merchant's KYC (Sola never sees it).
+	RequirementCollection string `json:"requirement_collection,omitempty"`
+	// DashboardType: "full" = the merchant logs into its own full Stripe Dashboard; "express" | "none" otherwise.
+	DashboardType string `json:"dashboard_type,omitempty"`
+}
+
+// MerchantOwnedController is the only configuration Sola creates or charges on (founders' rule D-587, BUG-0565):
+// the Standard mapping — the merchant holds its own full Stripe account, pays Stripe's fees, is the seller and
+// bears refunds and disputes from its own balance, and Stripe (never the platform) bears what that balance cannot
+// cover.
+var MerchantOwnedController = AccountController{LossesPayments: "stripe", FeesPayer: "account", RequirementCollection: "stripe", DashboardType: "full"}
 
 // Account is a connected account's onboarding state.
 type Account struct {
@@ -536,10 +595,26 @@ type Account struct {
 	PayoutsEnabled   bool     `json:"payouts_enabled"`
 	DetailsSubmitted bool     `json:"details_submitted"`
 	CurrentlyDue     []string `json:"currently_due,omitempty"`
+	// Type is Stripe's derived account type: "standard" (created with the Standard controller values, or a merchant's
+	// existing account connected by OAuth), "express", "custom" or "none" (a configuration matching no legacy type).
+	Type string `json:"type,omitempty"`
+	// Controller is nil when the provider did not report it (an account the platform does not control reports none).
+	Controller *AccountController `json:"controller,omitempty"`
 }
 
-// Ready reports whether the account can take charges.
-func (a Account) Ready() bool { return a.ChargesEnabled }
+// MerchantOwned reports whether the account is the merchant's own full Stripe account with no platform liability
+// (D-587): the Standard controller values, or Stripe's type "standard". Anything else — Express or Custom, a
+// configuration where the platform carries losses or fees, or an account whose configuration is unknown — is
+// refused for charges (fail closed).
+func (a Account) MerchantOwned() bool {
+	if a.Controller != nil && (a.Controller.LossesPayments != "" || a.Controller.DashboardType != "") {
+		return *a.Controller == MerchantOwnedController
+	}
+	return a.Type == "standard"
+}
+
+// Ready reports whether the account can take charges: charges enabled at the provider and merchant-owned.
+func (a Account) Ready() bool { return a.ChargesEnabled && a.MerchantOwned() }
 
 // AccountLinkRequest asks for a hosted onboarding link.
 type AccountLinkRequest struct {
@@ -560,6 +635,34 @@ type Accounts interface {
 	CreateAccount(ctx context.Context, req AccountRequest) (Account, error)
 	AccountLink(ctx context.Context, req AccountLinkRequest) (AccountLink, error)
 	RetrieveAccount(ctx context.Context, id string) (Account, error)
+}
+
+// ProviderInvoice is a provider-managed subscription invoice as the provider reports it (Flow A; pulled to verify a
+// webhook, D-057).
+type ProviderInvoice struct {
+	ID             string        `json:"id"`
+	CustomerID     string        `json:"customer_id,omitempty"`
+	SubscriptionID string        `json:"subscription_id,omitempty"`
+	Status         string        `json:"status"` // draft | open | paid | void | uncollectible
+	AmountDue      *money.Amount `json:"amount_due,omitempty"`
+	// HostedURL is the provider's hosted invoice page: the customer pays there and, when the issuer asks for it,
+	// confirms the payment (3-D Secure). Never card data.
+	HostedURL string `json:"hosted_url,omitempty"`
+	// ActionRequired: the invoice's payment waits for the customer (Stripe: its PaymentIntent is requires_action).
+	ActionRequired bool              `json:"action_required"`
+	Metadata       map[string]string `json:"metadata,omitempty"`
+}
+
+// InvoiceRetriever is implemented by providers that manage subscription invoices themselves (Stripe Billing and
+// its simulator): billing pulls an invoice before acting on an invoice event that carries a link (D-057).
+type InvoiceRetriever interface {
+	RetrieveInvoice(ctx context.Context, id string) (ProviderInvoice, error)
+}
+
+// AsInvoiceRetriever returns p's invoice retrieval when it has it (Recurring providers only).
+func AsInvoiceRetriever(p Provider) (InvoiceRetriever, bool) {
+	r, ok := p.(InvoiceRetriever)
+	return r, ok && p.Capabilities().Recurring
 }
 
 // AsAccounts returns p's connected-account operations when it has them.

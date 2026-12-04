@@ -91,3 +91,9 @@ export function useCursorList<T>(
     refetch: () => void q.refetch(),
   }
 }
+
+/** The workspace's country-locked tax regime, registration and code states (GET /v1/books/tax-regime). */
+export const taxRegimeKey = [...booksKeys.all, 'tax-regime'] as const
+export function useTaxRegime() {
+  return useSolaQuery(taxRegimeKey, (c, { signal }) => books.getTaxRegime(c, { signal }), { staleTime: 5 * 60_000 })
+}

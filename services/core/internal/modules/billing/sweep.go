@@ -373,7 +373,7 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 		if prev.Status == StatusCancelled || prev.Status == StatusSuspended || prev.Status == StatusTrialing {
 			return nil
 		}
-		var inv *Invoice
+		var inv, act *Invoice
 		var due time.Time
 		var sent map[int]bool
 		ref := "provider:" + strconv.FormatInt(unixOr(prev.PastDueSince), 10)
@@ -382,6 +382,26 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 				return nil
 			}
 			due = *prev.PastDueSince
+			// a provider-collected renewal waiting for the owner's 3-D Secure confirmation: the reminders carry its
+			// link instead of sending the owner to change a card that works (BUG-0567)
+			open, err := s.st.openInvoices(t.ctx, t.tx, tenantID, KindProvider)
+			if err != nil {
+				return err
+			}
+			for i := range open {
+				if open[i].needsAction() {
+					act = &open[i]
+					break
+				}
+			}
+			if act != nil {
+				// the provider cannot finish an off-session retry without the cardholder, so Sola reminds the owner on
+				// the dunning schedule (day 0 is the action notice itself)
+				if sent, err = s.st.sentReminders(t.ctx, t.tx, tenantID, act.ID); err != nil {
+					return err
+				}
+				sent[0] = true
+			}
 		} else {
 			open, err := s.st.openInvoices(t.ctx, t.tx, tenantID, KindRenewal)
 			if err != nil {
@@ -407,7 +427,7 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 				return err
 			}
 		}
-		st := evaluateDunning(prev, due, cfg, now, sent, !prev.solaCollected())
+		st := evaluateDunning(prev, due, cfg, now, sent, !prev.solaCollected() && act == nil)
 		if st.empty() {
 			return nil
 		}
@@ -417,6 +437,19 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 		if inv != nil {
 			id := inv.ID
 			invID, pay, number, amount = &id, s.payURL(cfg, *inv), "invoice "+inv.Number, " ("+inv.Amount().Format()+")"
+		}
+		// how to pay: Sola's pay link (Sola-collected rails), the provider's confirmation page (a renewal waiting for
+		// 3-D Secure), or the card portal (a provider-collected renewal that failed)
+		hint, reactivate := "Pay with bKash: "+pay, "Paying it reactivates the workspace at once: "+pay
+		switch {
+		case act != nil:
+			id := act.ID
+			invID, number, amount = &id, "invoice "+act.Number, " ("+act.Amount().Format()+")"
+			hint = "Your bank needs you to confirm the card payment (3-D Secure); your card does not need to change. Confirm it on Stripe's secure page: " + act.ActionURL
+			reactivate = "Confirming the card payment reactivates the workspace at once: " + act.ActionURL
+		case inv == nil:
+			hint = "Update your card in the billing portal (Billing page)."
+			reactivate = "Paying it reactivates the workspace at once: update your card in the billing portal (Billing page)."
 		}
 		next := prev
 		if st.PastDue {
@@ -428,10 +461,13 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 		}
 		for _, day := range st.Reminders {
 			title, sev := "Reminder: "+number+" is overdue", SeverityWarning
-			if day == 0 {
+			switch {
+			case act != nil:
+				title = "Reminder: confirm the card payment for " + number
+			case day == 0:
 				title = "Your Sola " + number + " is due"
 			}
-			body := fmt.Sprintf("%s%s is unpaid (day %d). Pay with bKash: %s", capitalize(number), amount, day, pay)
+			body := fmt.Sprintf("%s%s is unpaid (day %d). %s", capitalize(number), amount, day, hint)
 			isNew, err := t.dunning(prev, invID, DunReminder, day, map[string]any{"day": day}, "reminder:"+ref+":"+strconv.Itoa(day))
 			if err != nil {
 				return err
@@ -453,8 +489,8 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 				return err
 			}
 			if err := t.notify("dunning_final", SeverityCritical, "Final notice before suspension",
-				fmt.Sprintf("%s%s is still unpaid. The workspace will be suspended%s unless it is paid. Pay with bKash: %s",
-					capitalize(number), amount, when, pay), invID, "grace:"+ref); err != nil {
+				fmt.Sprintf("%s%s is still unpaid. The workspace will be suspended%s unless it is paid. %s",
+					capitalize(number), amount, when, hint), invID, "grace:"+ref); err != nil {
 				return err
 			}
 		}
@@ -466,8 +502,8 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 					return err
 				}
 				if err := t.notify("suspended", SeverityCritical, "Workspace suspended for non-payment",
-					fmt.Sprintf("%s%s was not paid, so the workspace is suspended. Paying it reactivates the workspace at once: %s",
-						capitalize(number), amount, pay), invID, "suspended:"+ref); err != nil {
+					fmt.Sprintf("%s%s was not paid, so the workspace is suspended. %s",
+						capitalize(number), amount, reactivate), invID, "suspended:"+ref); err != nil {
 					return err
 				}
 			} else if _, err := t.dunning(prev, invID, DunSuspensionSkipped, cfg.lastDunningDay()+cfg.GraceDays,

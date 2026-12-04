@@ -15,7 +15,10 @@ import (
 )
 
 // Settings are the payments module settings (tenant layer over the global layer over the defaults). The
-// `stripe` block is the team's PLATFORM Stripe account (held by Lumetrix; Stripe Connect platform for Flow B):
+// providers_enabled list has NO default: left unset (no layer sets it) a workspace has its country pack's
+// ProvidersEnabledByDefault enabled (Bangladesh: bKash and Nagad, founders' decision 2026-12-02; elsewhere none —
+// Stripe is enabled on Connect onboarding); once the merchant enables or disables a provider the list is explicit.
+// The `stripe` block is the team's PLATFORM Stripe account (held by Lumetrix; Stripe Connect platform for Flow B):
 // it is read from the GLOBAL layer only and can never be written by a merchant.
 type Settings struct {
 	ProvidersEnabled    []string       `json:"providers_enabled"`
@@ -30,7 +33,52 @@ type Settings struct {
 
 // Credentials are the merchant's own provider credentials (Flow B: the merchant is the merchant of record).
 type Credentials struct {
-	Bkash BkashCredentials `json:"bkash"`
+	Bkash      BkashCredentials      `json:"bkash"`
+	Nagad      NagadCredentials      `json:"nagad"`      // added 2026-12-02 (first-class Bangladesh provider)
+	SSLCommerz SSLCommerzCredentials `json:"sslcommerz"` // added 2026-12-03 (Bangladesh card contingency, dormant)
+}
+
+// SSLCommerz channel choices (credentials.sslcommerz.channels): which channels the hosted page shows.
+const (
+	// ChannelsAuto (default): cards only while Sola's direct bKash or Nagad can take payments for the workspace;
+	// every channel the merchant's store has (cards and wallets) once both direct wallets are off — the contingency
+	// keeps wallets reachable through SSLCommerz's own wallet relationships (D-585).
+	ChannelsAuto  = "auto"
+	ChannelsCards = "cards" // Visa, Mastercard and Amex only
+	ChannelsAll   = "all"   // every channel the merchant's store has enabled at SSLCommerz
+)
+
+// SSLCommerzCredentials are the merchant's own SSLCommerz store (the payment adapter "sslcommerz": the Bangladesh
+// card contingency of D-585 / D-586, offered only while payments.bd_card_contingency is on). The merchant signs its
+// own Merchant Enrollment Form with SSLCommerz; Sola only operates the integration with these credentials.
+type SSLCommerzCredentials struct {
+	StoreID     string `json:"store_id"`
+	StorePasswd string `json:"store_passwd"` // secret
+	Channels    string `json:"channels"`     // ChannelsAuto (default) | ChannelsCards | ChannelsAll
+	BaseURL     string `json:"base_url"`     // operator-only (SSRF, BUG-0190)
+	Mode        string `json:"mode"`         // test (sandbox, default) | live (gated by payments.live_mode)
+}
+
+// Complete reports whether the store credentials are present.
+func (c SSLCommerzCredentials) Complete() bool {
+	return strings.TrimSpace(c.StoreID) != "" && strings.TrimSpace(c.StorePasswd) != ""
+}
+
+// NagadCredentials are the merchant's Nagad check-out credentials (the payment adapter "nagad": a first-class
+// Bangladesh provider since the founders' decision of 2026-12-02, enabled by default, ready once these are complete).
+type NagadCredentials struct {
+	MerchantID         string `json:"merchant_id"`
+	MerchantNumber     string `json:"merchant_number"`
+	MerchantPrivateKey string `json:"merchant_private_key"` // secret (PKCS#8, PEM or base64)
+	PGPublicKey        string `json:"pg_public_key"`
+	BaseURL            string `json:"base_url"` // operator-only (SSRF, BUG-0190)
+	Mode               string `json:"mode"`     // test (sandbox, default) | live (gated by payments.live_mode)
+}
+
+// Complete reports whether every credential Nagad needs is present.
+func (c NagadCredentials) Complete() bool {
+	return strings.TrimSpace(c.MerchantID) != "" && strings.TrimSpace(c.MerchantNumber) != "" &&
+		strings.TrimSpace(c.MerchantPrivateKey) != "" && strings.TrimSpace(c.PGPublicKey) != ""
 }
 
 // BkashCredentials are the merchant's bKash tokenized-checkout credentials.
@@ -65,18 +113,35 @@ func (s StripePlatform) Configured() bool {
 }
 
 // Setting keys a merchant can never change (the operator sets them in the ops console): URLs sola-core calls or
-// sends payers to (SSRF / open redirect, security.md §4, BUG-0190), Sola's own fee, and the platform account.
+// sends payers to (SSRF / open redirect, security.md §4, BUG-0190), the (always zero, D-587) platform fee, and the
+// platform account.
 var (
 	operatorOnlyKeys   = []string{"return_base_url", "connect_return_url", "platform_fee_bps"}
 	operatorOnlyCreds  = []string{"base_url"}
 	globalOnlySections = []string{"stripe"}
 )
 
-// knownProviders are the payment providers Flow B can use (every provider some country pack offers).
+// enabledProviders is the workspace's effective providers_enabled: the explicit list when a layer sets one, else the
+// country pack's ProvidersEnabledByDefault (Bangladesh: bkash, nagad).
+func enabledProviders(list []string, pack countrypack.Pack) []string {
+	if list != nil {
+		return slices.Clone(list)
+	}
+	out := []string{}
+	for _, p := range pack.ProvidersEnabledByDefault {
+		if pack.OffersProvider(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// knownProviders are the payment providers Flow B can use (every provider some country pack offers, regularly or
+// under a contingency).
 func knownProviders() []string {
 	var out []string
 	for _, p := range countrypack.All() {
-		for _, n := range p.CheckoutPaymentProviders {
+		for _, n := range append(slices.Clone(p.CheckoutPaymentProviders), p.CheckoutPaymentProvidersGated...) {
 			if !slices.Contains(out, n) {
 				out = append(out, n)
 			}
@@ -112,11 +177,11 @@ func settingsSchema() map[string]any {
 		"properties": map[string]any{
 			"providers_enabled": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 8,
 				"items":       map[string]any{"type": "string", "enum": anyList(knownProviders())},
-				"description": "Payment providers this workspace takes online payments with. Only providers the workspace's country pack offers can be used (Bangladesh: bkash; elsewhere: stripe). Cash on delivery needs no provider."},
+				"description": "Payment providers this workspace takes online payments with. Only providers the workspace's country pack offers can be used (Bangladesh: bkash and nagad, plus sslcommerz for cards only while the operator's card contingency switch payments.bd_card_contingency is on; elsewhere: stripe). Unset = the country pack's defaults (Bangladesh: bkash and nagad both enabled; elsewhere none until Stripe is connected). A provider also needs its credentials (or simulator mode) to be ready. Cash on delivery needs no provider."},
 			"attempt_ttl_minutes": map[string]any{"type": "integer", "minimum": 5, "maximum": 1440,
 				"description": "Minutes a shopper has to finish paying before the attempt expires (the hosted page is closed where the provider allows it)."},
-			"platform_fee_bps": map[string]any{"type": "integer", "minimum": 0, "maximum": 1000,
-				"description": "Sola's application fee on Stripe Connect direct charges, in basis points (100 = 1 %). Operator-only. 0 = none."},
+			"platform_fee_bps": map[string]any{"type": "integer", "minimum": 0, "maximum": 0,
+				"description": PlatformFeeRule},
 			"statement_descriptor": map[string]any{"type": "string", "maxLength": 22, "pattern": descriptorPattern,
 				"description": "Short merchant name shown on the hosted payment page (≤ 22 characters, at least one letter; never a card-like number)."},
 			"return_base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
@@ -136,6 +201,30 @@ func settingsSchema() map[string]any {
 						"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
 							"description": "test = bKash sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
 					}},
+					"nagad": map[string]any{"type": "object", "additionalProperties": false,
+						"description": "The merchant's own Nagad merchant account (check-out API). Nagad is a first-class Bangladesh provider (enabled by default); it is ready once these are complete. Refunds of Nagad payments are made in the Nagad merchant panel and recorded in Sola (no refund API).",
+						"properties": map[string]any{
+							"merchant_id":          str(40, "Nagad merchant id"),
+							"merchant_number":      str(20, "Nagad merchant wallet number"),
+							"merchant_private_key": secret("Merchant RSA private key (PKCS#8, PEM or base64)"),
+							"pg_public_key":        map[string]any{"type": "string", "maxLength": 4096, "description": "Nagad PG public key (X.509, PEM or base64)"},
+							"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
+								"description": "Nagad endpoint override (operator-only; default: sandbox in test mode, production in live mode)."},
+							"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
+								"description": "test = Nagad sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
+						}},
+					"sslcommerz": map[string]any{"type": "object", "additionalProperties": false,
+						"description": "The merchant's own SSLCommerz store (Visa / Mastercard for Bangladeshi shoppers). Only while the operator has switched the Bangladesh card contingency on (payments.bd_card_contingency). Shoppers pay the merchant on SSLCommerz's hosted page and SSLCommerz settles to the merchant's own bank account under the merchant's own agreement; Sola never holds the money and takes no cut.",
+						"properties": map[string]any{
+							"store_id":     map[string]any{"type": "string", "maxLength": 30, "pattern": "^[A-Za-z0-9_.\\-]*$", "description": "SSLCommerz store id"},
+							"store_passwd": map[string]any{"type": "string", "maxLength": 30, "writeOnly": true, "format": "password", "description": "SSLCommerz store password (write-only; masked in every response)"},
+							"channels": map[string]any{"type": "string", "enum": []any{ChannelsAuto, ChannelsCards, ChannelsAll},
+								"description": "auto (default) = cards only while Sola's direct bKash or Nagad can take payments, every channel of the store (cards and wallets) once both are off; cards = Visa / Mastercard / Amex only; all = every channel the store has at SSLCommerz."},
+							"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
+								"description": "SSLCommerz host override (operator-only; default: sandbox.sslcommerz.com in test mode, securepay.sslcommerz.com in live mode; plain http is refused in live mode)."},
+							"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
+								"description": "test = SSLCommerz sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate; counsel items open)."},
+						}},
 				}},
 			"stripe": map[string]any{"type": "object", "additionalProperties": false,
 				"description": "The team's platform Stripe account (Stripe Connect platform for Flow B). GLOBAL layer only; never per workspace.",
@@ -153,7 +242,6 @@ func settingsSchema() map[string]any {
 
 func settingsDefaults() map[string]any {
 	return map[string]any{
-		"providers_enabled":    []any{},
 		"attempt_ttl_minutes":  30,
 		"platform_fee_bps":     0,
 		"statement_descriptor": "",
@@ -166,9 +254,18 @@ func settingsDefaults() map[string]any {
 
 var hasLetter = regexp.MustCompile(`[A-Za-z]`)
 
+// PlatformFeeRule is why platform_fee_bps is capped at 0 (founders' rule D-587, 2026-12-03). The ops console shows it
+// as the setting's description; the settings store's JSON Schema (maximum 0) refuses any other value on every write
+// path, and validate repeats the rule with this message.
+const PlatformFeeRule = "Must be 0 (D-587): Sola takes no cut of buyer payments. Shoppers pay the business owner's own provider " +
+	"account directly; Sola's only revenue is business owners' subscriptions. Kept for compatibility; no application fee is ever sent."
+
 // validate checks what JSON Schema cannot express.
 func (s Settings) validate() error {
 	var fes []apperr.FieldError
+	if s.PlatformFeeBps != 0 {
+		fes = append(fes, apperr.Field("platform_fee_bps", "d587_no_platform_fee", PlatformFeeRule))
+	}
 	if d := strings.TrimSpace(s.StatementDescriptor); d != "" {
 		if len(d) < 5 || !hasLetter.MatchString(d) {
 			fes = append(fes, apperr.Field("statement_descriptor", "invalid", "5–22 characters with at least one letter"))
@@ -221,16 +318,18 @@ func (s *service) platformStripe(ctx context.Context) (StripePlatform, error) {
 
 // SettingsView is what a merchant sees: secrets masked, the platform account reduced to presence.
 type SettingsView struct {
-	ProvidersEnabled    []string          `json:"providers_enabled"`
-	AttemptTTLMinutes   int               `json:"attempt_ttl_minutes"`
-	PlatformFeeBps      int64             `json:"platform_fee_bps"`
-	StatementDescriptor string            `json:"statement_descriptor"`
-	ReturnBaseURL       string            `json:"return_base_url"`
-	ConnectReturnURL    string            `json:"connect_return_url"`
-	Credentials         map[string]any    `json:"credentials"`
-	Platform            PlatformView      `json:"platform"`
-	OperatorOnly        []string          `json:"operator_only"`
-	Pack                PackProvidersView `json:"pack"`
+	ProvidersEnabled []string `json:"providers_enabled"` // effective (the pack's defaults while unset)
+	// ProvidersEnabledDefault: no layer sets providers_enabled, so the country pack's defaults apply (2026-12-02).
+	ProvidersEnabledDefault bool              `json:"providers_enabled_default"`
+	AttemptTTLMinutes       int               `json:"attempt_ttl_minutes"`
+	PlatformFeeBps          int64             `json:"platform_fee_bps"`
+	StatementDescriptor     string            `json:"statement_descriptor"`
+	ReturnBaseURL           string            `json:"return_base_url"`
+	ConnectReturnURL        string            `json:"connect_return_url"`
+	Credentials             map[string]any    `json:"credentials"`
+	Platform                PlatformView      `json:"platform"`
+	OperatorOnly            []string          `json:"operator_only"`
+	Pack                    PackProvidersView `json:"pack"`
 }
 
 // PlatformView says whether the team's platform Stripe account is configured (never its keys).
@@ -247,6 +346,12 @@ type PackProvidersView struct {
 	Providers       []string `json:"providers"`
 	DefaultProvider string   `json:"default_provider"`
 	Methods         []string `json:"methods"`
+	// EnabledByDefault are the providers enabled while providers_enabled is unset (2026-12-02).
+	EnabledByDefault []string `json:"enabled_by_default"`
+	// Gated are the pack's contingency providers (Bangladesh: sslcommerz) and Contingency whether the operator switch
+	// payments.bd_card_contingency has them offered now (then they are also in Providers). Added 2026-12-03.
+	Gated       []string `json:"gated"`
+	Contingency bool     `json:"contingency"`
 }
 
 // maskSecret hides a secret; only long secrets (≥ 16 characters) keep their last 4 as a hint.
@@ -273,17 +378,26 @@ func (s *service) settingsView(ctx context.Context, tenantID uuid.UUID) (Setting
 	b := cfg.Credentials.Bkash
 	bk := map[string]any{"app_key": maskSecret(b.AppKey), "app_secret": maskSecret(b.AppSecret), "username": b.Username,
 		"password": maskSecret(b.Password), "base_url": b.BaseURL, "mode": orDefault(b.Mode, "test"), "complete": b.Complete()}
-	enabled := cfg.ProvidersEnabled
-	if enabled == nil {
-		enabled = []string{}
+	n := cfg.Credentials.Nagad
+	ng := map[string]any{"merchant_id": n.MerchantID, "merchant_number": n.MerchantNumber, "merchant_private_key": maskSecret(n.MerchantPrivateKey),
+		"pg_public_key": maskSecret(n.PGPublicKey), "base_url": n.BaseURL, "mode": orDefault(n.Mode, "test"), "complete": n.Complete()}
+	creds := map[string]any{"bkash": bk, "nagad": ng}
+	pack := s.effectivePack(ctx, tenantID, prof.Pack)
+	if pack.OffersProvider(countrypack.ProviderSSLCommerz) || pack.GatesProvider(countrypack.ProviderSSLCommerz) {
+		sc := cfg.Credentials.SSLCommerz
+		creds["sslcommerz"] = map[string]any{"store_id": sc.StoreID, "store_passwd": maskSecret(sc.StorePasswd), "channels": orDefault(sc.Channels, ChannelsAuto),
+			"base_url": sc.BaseURL, "mode": orDefault(sc.Mode, "test"), "complete": sc.Complete(), "available": pack.OffersProvider(countrypack.ProviderSSLCommerz)}
 	}
-	v := SettingsView{ProvidersEnabled: enabled, AttemptTTLMinutes: cfg.AttemptTTLMinutes, PlatformFeeBps: cfg.PlatformFeeBps,
+	v := SettingsView{ProvidersEnabled: enabledProviders(cfg.ProvidersEnabled, pack), ProvidersEnabledDefault: cfg.ProvidersEnabled == nil,
+		AttemptTTLMinutes: cfg.AttemptTTLMinutes, PlatformFeeBps: cfg.PlatformFeeBps,
 		StatementDescriptor: cfg.StatementDescriptor, ReturnBaseURL: cfg.ReturnBaseURL, ConnectReturnURL: cfg.ConnectReturnURL,
-		Credentials:  map[string]any{"bkash": bk},
-		Platform:     PlatformView{StripeConfigured: cfg.Stripe.Configured(), StripeMode: cfg.Stripe.Mode, StripePublishableKey: cfg.Stripe.PublishableKey},
-		OperatorOnly: []string{"return_base_url", "connect_return_url", "platform_fee_bps", "credentials.bkash.base_url", "stripe"},
-		Pack: PackProvidersView{Code: prof.Pack.Code, Country: prof.Pack.Country, Providers: prof.Pack.CheckoutPaymentProviders,
-			DefaultProvider: prof.Pack.DefaultCheckoutProvider(), Methods: prof.Pack.CheckoutMethods}}
+		Credentials: creds,
+		Platform:    PlatformView{StripeConfigured: cfg.Stripe.Configured(), StripeMode: cfg.Stripe.Mode, StripePublishableKey: cfg.Stripe.PublishableKey},
+		OperatorOnly: []string{"return_base_url", "connect_return_url", "platform_fee_bps", "credentials.bkash.base_url", "credentials.nagad.base_url",
+			"credentials.sslcommerz.base_url", "stripe"},
+		Pack: PackProvidersView{Code: pack.Code, Country: pack.Country, Providers: pack.CheckoutPaymentProviders,
+			DefaultProvider: pack.DefaultCheckoutProvider(), Methods: pack.CheckoutMethods, EnabledByDefault: pack.ProvidersEnabledByDefault,
+			Gated: pack.CheckoutPaymentProvidersGated, Contingency: pack.CheckoutContingency}}
 	return v, nil
 }
 
@@ -393,15 +507,26 @@ func (s *service) UpdateSettings(ctx context.Context, tenantID uuid.UUID, patch 
 	if err := cfg.validate(); err != nil {
 		return SettingsView{}, err
 	}
-	if _, touched := patch["providers_enabled"]; touched {
+	_, touchedList := patch["providers_enabled"]
+	setsStore := writesCredentials(patch, layer, countrypack.ProviderSSLCommerz)
+	if touchedList || setsStore {
 		prof, err := s.profile(ctx, tenantID)
 		if err != nil {
 			return SettingsView{}, err
 		}
-		for _, p := range cfg.ProvidersEnabled {
-			if !prof.Pack.OffersProvider(p) {
-				return SettingsView{}, providerUnavailable(p, prof.Pack)
+		pack := s.effectivePack(ctx, tenantID, prof.Pack)
+		if touchedList {
+			had, _ := current["providers_enabled"].([]any) // a provider already enabled may stay (a form round trip)
+			for _, p := range cfg.ProvidersEnabled {
+				if !pack.OffersProvider(p) && !(pack.GatesProvider(p) && slices.Contains(had, any(p))) {
+					return SettingsView{}, providerUnavailable(p, pack)
+				}
 			}
+		}
+		// a dormant contingency provider cannot be set up before the operator switches the contingency on (clearing
+		// its credentials stays possible)
+		if setsStore && !pack.OffersProvider(countrypack.ProviderSSLCommerz) {
+			return SettingsView{}, providerUnavailable(countrypack.ProviderSSLCommerz, pack)
 		}
 	}
 	if _, err := s.d.Settings.Set(ctx, &tenantID, ModuleID, next, actor); err != nil {
@@ -423,7 +548,8 @@ func (s *service) UpdateSettings(ctx context.Context, tenantID uuid.UUID, patch 
 }
 
 // SetProviderEnabled enables or disables one provider for the tenant (tenant layer providers_enabled),
-// validated against the country pack.
+// validated against the country pack. It starts from the effective list (the pack's defaults while unset), so
+// disabling Nagad in Bangladesh leaves bKash enabled; a call that changes nothing writes nothing.
 func (s *service) SetProviderEnabled(ctx context.Context, tenantID uuid.UUID, name string, enable bool, actor string) error {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if !slices.Contains(knownProviders(), name) {
@@ -433,14 +559,15 @@ func (s *service) SetProviderEnabled(ctx context.Context, tenantID uuid.UUID, na
 	if err != nil {
 		return err
 	}
-	if enable && !prof.Pack.OffersProvider(name) {
-		return providerUnavailable(name, prof.Pack)
+	pack := s.effectivePack(ctx, tenantID, prof.Pack)
+	if enable && !pack.OffersProvider(name) {
+		return providerUnavailable(name, pack)
 	}
 	cfg, err := s.settings(ctx, tenantID)
 	if err != nil {
 		return err
 	}
-	list := slices.Clone(cfg.ProvidersEnabled)
+	list := enabledProviders(cfg.ProvidersEnabled, pack)
 	has := slices.Contains(list, name)
 	switch {
 	case enable && !has:
@@ -471,9 +598,40 @@ func (s *service) SetProviderEnabled(ctx context.Context, tenantID uuid.UUID, na
 }
 
 func providerUnavailable(name string, pack countrypack.Pack) error {
+	if pack.GatesProvider(name) && !pack.OffersProvider(name) {
+		return apperr.From(errProviderUnavailable).WithMessage("payment provider %s is part of the %s card contingency, which the platform operator has not switched on",
+			name, orDefault(pack.Country, pack.Code)).WithMeta("provider", name).WithMeta("reason", reasonContingency)
+	}
 	return apperr.From(errProviderUnavailable).WithMessage("payment provider %s is not offered in %s (country pack %s offers: %s)",
 		name, orDefault(pack.Country, pack.Code), pack.Code, strings.Join(pack.CheckoutPaymentProviders, ", ")).
 		WithMeta("provider", name).WithMeta("reason", reasonNotInPack)
+}
+
+// storeCredentialKeys are the credential keys that connect a merchant's store (the rest — mode, channels — only tune
+// it): a patch writing one of them sets the provider up.
+var storeCredentialKeys = map[string][]string{countrypack.ProviderSSLCommerz: {"store_id", "store_passwd"}}
+
+// writesCredentials reports whether a settings patch sets (not only clears or round-trips) store credentials of
+// provider: a non-empty value that is neither a masked placeholder nor the value the workspace already stores.
+func writesCredentials(patch, stored map[string]any, provider string) bool {
+	creds, _ := patch["credentials"].(map[string]any)
+	m, ok := creds[provider].(map[string]any)
+	if !ok {
+		return false
+	}
+	oldCreds, _ := stored["credentials"].(map[string]any)
+	old, _ := oldCreds[provider].(map[string]any)
+	for _, k := range storeCredentialKeys[provider] {
+		v, ok := m[k].(string)
+		if !ok || strings.TrimSpace(v) == "" || strings.HasPrefix(v, "•") {
+			continue
+		}
+		if ov, ok := old[k].(string); ok && ov == v {
+			continue
+		}
+		return true
+	}
+	return false
 }
 
 func orDefault(s, d string) string {

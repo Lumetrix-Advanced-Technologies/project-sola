@@ -205,12 +205,13 @@ type harness struct {
 	guarded  http.Handler
 }
 
-func newHarness(t *testing.T) *harness {
+// newHarness registers identity (fake), ops and the probes, plus extra (manifest-only stand-ins of other modules).
+func newHarness(t *testing.T, extra ...module.Module) *harness {
 	t.Helper()
 	kbDir := writeKBTree(t)
 	h := &harness{mod: ops.New().(*ops.Module), probe: &probe{id: "probe"}, dep: &probe{id: "probedep", deps: []string{"probe"}},
 		identity: &fakeIdentity{}, kbDir: kbDir}
-	h.Env = testkit.NewWith(t, []module.Module{h.identity, h.mod, h.probe, h.dep},
+	h.Env = testkit.NewWith(t, append([]module.Module{h.identity, h.mod, h.probe, h.dep}, extra...),
 		[]testkit.Option{testkit.WithConfig(func(c *config.Config) { c.KBDir = kbDir })})
 	h.adminID = ids.New()
 	h.admin = h.adminToken(t, h.adminID, "ops@sola.local")

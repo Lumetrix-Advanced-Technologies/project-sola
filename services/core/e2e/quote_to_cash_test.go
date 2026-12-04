@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -127,7 +126,7 @@ func TestQuoteToCash(t *testing.T) {
 				e.confirmByVoice(t, oid, cust)
 			case "advance_fee":
 				e.WaitOrderStatus(t, oid, path.status)
-				advance = e.payAdvance(t, sub.J.Get("public_status_token").Str(), a.Get("advance_fee_minor").Int())
+				advance = e.payAdvance(t, oid, sub.J.Get("public_status_token").Str(), a.Get("advance_fee_minor").Int())
 			}
 			e.WaitDispatched(t, oid)
 			o = e.WaitRisk(t, oid, path.decision)
@@ -259,32 +258,17 @@ func (e *Env) confirmByVoice(t *testing.T, orderID string, c Customer) {
 	})
 }
 
-// payAdvance pays the advance fee from the public order-status page through the wallet simulator and returns
-// the amount paid.
-func (e *Env) payAdvance(t *testing.T, statusToken string, assessedFee int64) int64 {
+// payAdvance pays the advance fee of an order from its public status page through the payments integration
+// (ADR-0021 step 4: a bKash attempt on the simulator's TEST page, approved; the payer's return reports it paid) and
+// returns the amount paid.
+func (e *Env) payAdvance(t *testing.T, orderID, statusToken string, assessedFee int64) int64 {
 	t.Helper()
-	st := e.Eventually(t, "the order status page to ask for the advance", func() (*Res, bool) {
-		r := e.Public.Get(t, "/public/v1/checkout/orders/"+statusToken+"/status")
-		return r, r.J.Get("next_action.type").Str() == "pay_advance"
-	})
-	amount := st.J.Get("next_action.amount_minor").Int()
-	Check(t, st, amount > 0, "advance amount missing")
+	a := e.advanceOf(t, orderID, statusToken)
 	if assessedFee > 0 {
-		Eq(t, st, "advance asked == assessment's advance fee", amount, assessedFee)
+		Eq(t, nil, "advance asked == assessment's advance fee", a.fee, assessedFee)
 	}
-	payTok := LinkToken(st.J.Get("next_action.payment_url").Str())
-	pg := e.Public.Get(t, "/public/v1/shield/advance/"+payTok).Expect(t, 200)
-	Eq(t, pg, "advance page amount", pg.J.Get("amount_minor").Int(), amount)
-	Eq(t, pg, "advance page status", pg.J.Get("status").Str(), "awaiting_payment")
-	pay := e.Public.Post(t, "/public/v1/shield/advance/"+payTok+"/pay", map[string]any{"provider": "bkash"}).Expect(t, 200)
-	redirect := pay.J.Get("redirect_url").Str()
-	Check(t, pay, redirect != "", "no wallet redirect url")
-	// The customer's browser follows the wallet's redirect back to Sola (an HTML navigation, not an API call).
-	cb := e.Public.Do(t, http.MethodGet, redirect, nil, Header("Accept", "text/html")).Expect(t, http.StatusFound, http.StatusSeeOther)
-	Check(t, cb, strings.Contains(cb.Header.Get("Location"), "payment=paid"), "wallet callback did not report the payment paid")
-	pg = e.Eventually(t, "advance to be paid", func() (*Res, bool) {
-		r := e.Public.Get(t, "/public/v1/shield/advance/"+payTok)
-		return r, r.J.Get("status").Str() == "paid"
-	})
-	return amount
+	_, done := e.payAdvanceOnline(t, a, "bkash", "approve")
+	Check(t, done, strings.Contains(e.followReturn(t, done.J.Get("redirect_url").Str()), "payment=paid"), "the payer's return did not report the advance paid")
+	e.waitAdvancePaid(t, a)
+	return a.fee
 }

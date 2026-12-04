@@ -144,9 +144,6 @@ func (b *bkashProvider) CreatePayment(ctx context.Context, req PaymentRequest) (
 	if err := validatePayment(req, bkashCapabilities()); err != nil {
 		return Attempt{}, err
 	}
-	if req.ApplicationFee != nil {
-		return Attempt{}, notSupported(NameBkash, "application fees")
-	}
 	p, err := b.w.CreatePayment(ctx, wallet.PaymentRequest{IdempotencyKey: req.IdempotencyKey, MerchantRef: req.Reference,
 		AmountMinor: req.Amount.Minor, Currency: "BDT", PayerPhone: req.Payer.Phone, CallbackURL: req.ReturnURL, Intent: "sale"})
 	if err != nil {

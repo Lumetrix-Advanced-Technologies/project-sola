@@ -798,6 +798,303 @@ export interface TenantBilling {
   in_good_standing: boolean
 }
 
+// ── Sola's own revenue and the tax on it (permission ops.billing.read; contracts.Billing) ────────────────────────
+
+/**
+ * @deprecated 2026-12-02: report rows' `holder` is now the holder ENTITY (`RevenueHolder`) and the account is in
+ * `account` (`SettlementAccount`, which adds Nagad). Kept so existing code compiles; the server still reads a
+ * `holder` filter given as an account id as the `account` filter.
+ */
+export type HolderAccount = 'bkash' | 'stripe'
+
+/**
+ * Settlement accounts Sola's own subscription money lands in (founders, 2026-12-02): bKash · patiHash,
+ * Nagad · patiHash, Stripe · Lumetrix.
+ */
+export type SettlementAccount = 'bkash' | 'nagad' | 'stripe'
+/** Holder entities: patiHash (bKash + Nagad, Bangladesh) and Lumetrix (Stripe, Australia). */
+export type RevenueHolder = 'patihash' | 'lumetrix'
+/**
+ * A report row's `holder` as typed: a `RevenueHolder` from 2026-12-02 servers; an account id (`HolderAccount`) from
+ * older ones. Narrow with `isRevenueHolder`.
+ */
+export type ReportHolder = RevenueHolder | HolderAccount
+export function isRevenueHolder(h: string): h is RevenueHolder {
+  return h === 'patihash' || h === 'lumetrix'
+}
+/** The accounts of each holder (fixed display order). */
+export const HOLDER_ACCOUNTS: Record<RevenueHolder, SettlementAccount[]> = { patihash: ['bkash', 'nagad'], lumetrix: ['stripe'] }
+
+/** Period: `from` / `to` as YYYY-MM-DD (UTC) or RFC 3339; `to` exclusive. Default: the current calendar month (UTC). */
+export interface RevenueParams {
+  from?: string
+  to?: string
+  /** Currency of the converted total (default: billing setting reporting.currency, USD). */
+  reporting_currency?: string
+  /** One holder entity (patihash | lumetrix). A legacy account id here is read as `account`. */
+  holder?: RevenueHolder | HolderAccount
+  /** One settlement account (bkash | nagad | stripe); holder-level MRR then covers its holder. */
+  account?: SettlementAccount
+  currency?: string
+}
+
+/** Money figures of one group in its currency (minor units). collected + vat_withheld = paid invoice totals. */
+export interface RevenueFigures {
+  invoiced_minor: number
+  invoiced_net_minor: number
+  invoiced_tax_minor: number
+  collected_minor: number
+  /** VAT withheld at source by Bangladeshi customers (Mushak-6.6): paid VAT, never a receivable. */
+  vat_withheld_minor: number
+  tax_collected_minor: number
+  refunded_minor: number
+  refunded_tax_minor: number
+  outstanding_minor: number
+  /** Excluding VAT / GST: paid nets − refund nets. */
+  net_revenue_minor: number
+  invoices: number
+  paid_invoices: number
+  refunds: number
+}
+
+/**
+ * A detail row (account × currency × plan × month), an account row (`by_account`), a holder row (`by_holder`: the
+ * sum of its accounts, `account` absent) or a currency row (`by_currency`: `holder` "").
+ */
+export interface RevenueRow extends RevenueFigures {
+  /** The holder ENTITY (since 2026-12-02; it was the account id before). */
+  holder: ReportHolder | ''
+  /** "patiHash · SOLA team" */
+  holder_entity: string
+  holder_country: string
+  /** Detail and account rows only. */
+  account?: SettlementAccount
+  /** "Nagad merchant account" */
+  account_label?: string
+  currency: string
+  plan?: string
+  /** YYYY-MM in the holder's time zone. */
+  month?: string
+}
+
+/** Tax is the holder entity's liability, whichever of its accounts collected the money (never split by account). */
+export interface RevenueTaxRow {
+  holder: ReportHolder
+  country: string
+  /** BD_VAT | AU_GST | UNCONFIGURED | LEGACY */
+  regime: string
+  currency: string
+  tax_collected_minor: number
+  vat_withheld_minor: number
+  refunded_tax_minor: number
+}
+
+/** MRR is holder-level: a Bangladeshi payer chooses bKash or Nagad at every payment. */
+export interface MRRRow {
+  holder: ReportHolder
+  holder_entity: string
+  currency: string
+  subscriptions: number
+  mrr_minor: number
+  mrr_net_minor: number
+  arr_minor: number
+  arr_net_minor: number
+}
+
+export interface FXRateUsed {
+  from: string
+  to: string
+  rate: string
+  as_of: string
+  source: string
+  /** Derived from the reverse pair (1 / rate). */
+  inverted: boolean
+}
+
+/** The converted total: a MANAGEMENT VIEW (holders are different legal entities). Never mixes currencies silently. */
+export interface ReportingTotal extends RevenueFigures {
+  currency: string
+  label: string
+  /** False when a currency had no FX rate (left out, listed in missing_currencies). */
+  complete: boolean
+  missing_currencies: string[]
+  mrr_minor: number
+  mrr_net_minor: number
+  arr_minor: number
+  arr_net_minor: number
+  rates: FXRateUsed[]
+  /**
+   * The same converted figures per holder and per account. Every level is the sum of the account × currency
+   * conversions: accounts add up to their holder, holders to the total, exactly. From 2026-12-02.
+   */
+  by_holder?: ConvertedRow[]
+  by_account?: ConvertedRow[]
+}
+
+/** One holder (no `account`) or account in the reporting currency (management view). */
+export interface ConvertedRow extends RevenueFigures {
+  holder: RevenueHolder
+  holder_entity: string
+  account?: SettlementAccount
+  account_label?: string
+  /** False when one of its currencies had no FX rate (left out, listed in missing_currencies). */
+  complete: boolean
+  missing_currencies: string[]
+  /** Holder rows only (0 on account rows). */
+  mrr_minor: number
+  mrr_net_minor: number
+  arr_minor: number
+  arr_net_minor: number
+}
+
+/** Proof that the levels add up; `balanced: false` is a defect to report, never to "fix" by hand. */
+export interface RevenueReconciliation {
+  balanced: boolean
+  checked: number
+  mismatches: string[]
+}
+
+/** GET /ops/v1/billing/revenue. */
+export interface RevenueReport {
+  from: Timestamp
+  to: Timestamp
+  reporting_currency: string
+  generated_at: Timestamp
+  /** Settlement account × currency (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix). From 2026-12-02. */
+  by_account?: RevenueRow[]
+  /** Holder entity × currency: the sum of its accounts. */
+  by_holder: RevenueRow[]
+  by_currency: RevenueRow[]
+  /** Account × currency × plan × month. */
+  rows: RevenueRow[]
+  tax_by_regime: RevenueTaxRow[]
+  mrr: MRRRow[]
+  total: ReportingTotal
+  /** From 2026-12-02. */
+  reconciliation?: RevenueReconciliation
+  notes: string[]
+}
+
+export interface TaxSummaryParams {
+  from?: string
+  to?: string
+  /** One holder entity (a legacy account id is read as its holder). */
+  holder?: RevenueHolder | HolderAccount | 'nagad'
+  /** Regime country (BD, AU). */
+  country?: string
+}
+
+/** One holder × regime × code × currency × month (filing support, not a return). */
+export interface TaxSummaryRow {
+  holder: ReportHolder
+  holder_entity: string
+  country: string
+  regime: string
+  tax_name: string
+  code: string
+  rate_bps: number
+  currency: string
+  period: string
+  invoices: number
+  taxable_minor: number
+  tax_minor: number
+  tax_paid_minor: number
+  vat_withheld_minor: number
+  certificates_pending: number
+  credit_notes: number
+  credit_note_tax_minor: number
+  net_tax_minor: number
+  verified_by_adviser: boolean
+}
+
+/** GET /ops/v1/billing/tax-summary. */
+export interface TaxSummary {
+  from: Timestamp
+  to: Timestamp
+  generated_at: Timestamp
+  rows: TaxSummaryRow[]
+  legacy_invoices: number
+  notes: string[]
+}
+
+/**
+ * GET /ops/v1/payments/contingency (ops.flag.read; from 2026-12-03): ONE panel for the Bangladesh contingency
+ * (D-585 / D-586) — every switch involved globally and, with `tenant_id`, for one workspace; the counsel gate; billing's
+ * side; the workspace's subscription and Flow B providers. It changes nothing: switch with `putFlag` (audited).
+ * Engaging `billing.bd_card_contingency` in live mode answers 422 `counsel_not_cleared` until billing's setting
+ * `bd_card_contingency_counsel_cleared` is true (set with a reason); turning anything off is never blocked.
+ */
+export interface ContingencyPanel {
+  generated_at: Timestamp
+  engaged: ContingencyEngaged
+  switches: ContingencySwitch[]
+  counsel: ContingencyCounsel
+  /** Billing's side: card currency, issuer, holder, account, platform credential readiness, workspaces on the card rail. */
+  billing: Record<string, unknown> | null
+  tenant?: ContingencyTenant
+  /** The operator procedure (kb path). */
+  runbook: string
+}
+
+export type ContingencySide = 'shopper' | 'subscription'
+export type ContingencySwitchKind = 'kill' | 'contingency' | 'live_mode' | 'dunning'
+
+export interface ContingencySwitch {
+  key: string
+  module: string
+  side: ContingencySide
+  provider?: 'bkash' | 'nagad' | 'sslcommerz' | 'stripe'
+  kind: ContingencySwitchKind
+  purpose: string
+  /** Declared by a deployed module (false: that module is not registered). */
+  registered: boolean
+  default: boolean
+  global: boolean | null
+  global_effective: boolean
+  /** With tenant_id only. */
+  tenant?: boolean | null
+  tenant_effective?: boolean
+  /** Per-workspace overrides (pilots). */
+  overrides: FlagOverride[]
+}
+
+export interface ContingencyEngaged {
+  /** payments.bd_card_contingency, globally. */
+  shopper: boolean
+  /** billing.bd_card_contingency, globally. */
+  subscription: boolean
+  /** Kill flags switched off globally. */
+  killed_global: string[]
+  shopper_tenants: number
+  subscription_tenants: number
+}
+
+export interface ContingencyCounsel {
+  /** Billing offers the gate. */
+  available: boolean
+  /** Billing takes real money now (live integrations, settings mode live, flag billing.live_mode). */
+  live: boolean
+  counsel_cleared: boolean
+  /** Live and not cleared: engaging the subscription contingency is refused. */
+  blocked: boolean
+  /** "billing.bd_card_contingency_counsel_cleared" */
+  setting: string
+  /** Show it next to the switch, always. */
+  warning?: string
+}
+
+export interface ContingencyTenant {
+  tenant_id: ID
+  name: string
+  country: string
+  bangladesh: boolean
+  subscription?: TenantBilling['subscription']
+  /** The workspace's Sola subscription moved to the card rail (Stripe, Lumetrix). */
+  on_card_rail: boolean
+  /** Flow B providers with the readiness of the merchant's own credentials (SSLCommerz store, wallets). */
+  payment_providers: Omit<OpsPaymentProvider, 'credentials' | 'credentials_configured'>[]
+}
+
 /** A payment provider of a tenant in GET /ops/v1/integrations?tenant_id= (ADR-0021 §10). */
 export interface OpsPaymentProvider {
   name: string
@@ -948,6 +1245,29 @@ export const ops = {
     const { reason, ...rest } = opts ?? {}
     return c.get<TenantBilling>(`/ops/v1/tenants/${enc(id)}/billing`, { ...rest, query: { reason } })
   },
+  /**
+   * Sola's own revenue per settlement account and holder entity, currency, plan and month, with a reporting-currency
+   * total and a reconciliation of the levels (ops.billing.read).
+   */
+  billingRevenue: (c: SolaClient, params?: RevenueParams, opts?: Opts) =>
+    c.get<RevenueReport>('/ops/v1/billing/revenue', { ...opts, query: { ...params } }),
+  /**
+   * The same report as CSV text (row_type: detail | account_total | holder_total | currency_total | fx_rate |
+   * reporting_account | reporting_holder | reporting_total | reconciliation).
+   */
+  billingRevenueCSV: (c: SolaClient, params?: RevenueParams, opts?: Opts) =>
+    c.get<string>('/ops/v1/billing/revenue', { ...opts, query: { ...params, format: 'csv' } }),
+  /** VAT / GST on Sola's invoices per holder, regime, code and month (filing support; ops.billing.read). */
+  billingTaxSummary: (c: SolaClient, params?: TaxSummaryParams, opts?: Opts) =>
+    c.get<TaxSummary>('/ops/v1/billing/tax-summary', { ...opts, query: { ...params } }),
+  billingTaxSummaryCSV: (c: SolaClient, params?: TaxSummaryParams, opts?: Opts) =>
+    c.get<string>('/ops/v1/billing/tax-summary', { ...opts, query: { ...params, format: 'csv' } }),
+  /**
+   * The Bangladesh contingency panel (ops.flag.read). With `tenant_id` the read of that workspace is audited (pass a
+   * `reason`). Switch with `putFlag`; record counsel's clearance with `patchSettings('billing', …)` and a reason.
+   */
+  paymentsContingency: (c: SolaClient, params?: { tenant_id?: ID } & ReadReason, opts?: Opts) =>
+    c.get<ContingencyPanel>('/ops/v1/payments/contingency', { ...opts, query: params }),
   setTenantModule: (c: SolaClient, tenantId: ID, moduleId: string, enabled: boolean, opts?: Opts & { force?: boolean; reason?: string }) => {
     const { force, reason, ...rest } = opts ?? {}
     return c.put<SetModuleResult>(`/ops/v1/tenants/${enc(tenantId)}/modules/${enc(moduleId)}`, { enabled, force, reason }, rest)
@@ -1050,4 +1370,7 @@ export const opsKeys = {
   system: () => ['ops', 'system'] as const,
   metrics: (prefixes?: string[]) => ['ops', 'metrics', prefixes ?? []] as const,
   integrations: (tenantId?: ID | null) => ['ops', 'integrations', tenantId ?? 'all'] as const,
+  billingRevenue: (params?: object) => ['ops', 'billing', 'revenue', params ?? {}] as const,
+  billingTaxSummary: (params?: object) => ['ops', 'billing', 'tax-summary', params ?? {}] as const,
+  paymentsContingency: (tenantId?: ID | null) => ['ops', 'payments', 'contingency', tenantId ?? 'all'] as const,
 }

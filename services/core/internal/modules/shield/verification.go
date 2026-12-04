@@ -258,8 +258,27 @@ func (s *service) startAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 	if cur == "" {
 		cur = "BDT"
 	}
+	// goods not ready to ship: at most advance_fee_cap_percent_not_ready % of the goods value (Bangladesh, DCOG ৩.২.১০)
+	rules := s.rulesFor(ctx, tenantID, cfg)
+	if capped := rules.capFee(feeMinor, o); capped < feeMinor {
+		if mode == FeeModePrepayment || capped <= 0 {
+			if err := s.cancelOpenAdvances(ctx, tx, v.OrderID, "superseded"); err != nil {
+				return err
+			}
+			return s.manualReview(ctx, tx, tenantID, v, fmt.Sprintf("the goods are not ready to ship, so at most %d%% of the goods value may be "+
+				"taken in advance (Digital Commerce Operation Guidelines 2021 ৩.২.১০): confirm the order with the customer, or ship it and approve",
+				rules.CapPercentNotReady))
+		}
+		feeMinor = capped
+	}
 	expires := now.Add(time.Duration(cfg.AdvanceFeeTTLHours) * time.Hour)
-	p := AdvancePayment{ID: ids.New(), VerificationID: v.ID, OrderID: v.OrderID, Attempt: n + 1, Provider: cfg.WalletProvider,
+	// new attempts are collected through online payments (ADR-0021 step 4); the provider is chosen when the request
+	// is sent (the workspace's country pack: BD → bKash) or by the shopper on the payment page
+	rail, provider := s.railFor(tenantID), ""
+	if rail == RailWallet {
+		provider = cfg.WalletProvider
+	}
+	p := AdvancePayment{ID: ids.New(), VerificationID: v.ID, OrderID: v.OrderID, Attempt: n + 1, Rail: rail, Provider: provider,
 		AmountMinor: feeMinor, Currency: cur, Mode: mode, Status: PayInitiated, ExpiresAt: expires, CreatedAt: now}
 	if err := s.cancelOpenAdvances(ctx, tx, v.OrderID, "superseded"); err != nil {
 		return err
@@ -291,10 +310,47 @@ func (s *service) startAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 	return nil
 }
 
-// cancelOpenAdvances marks initiated attempts of the order cancelled (superseded / aborted).
+// cancelOpenAdvances marks initiated attempts of the order cancelled (superseded / aborted). Their open payments
+// attempts are closed by a job (an external call never runs inside the transaction).
 func (s *service) cancelOpenAdvances(ctx context.Context, tx pgx.Tx, orderID uuid.UUID, why string) error {
-	_, err := tx.Exec(ctx, `UPDATE shield.advance_payments SET status='cancelled', failure_code=$2, updated_at=$3
-		WHERE order_id=$1 AND status='initiated'`, orderID, why, s.now())
+	rows, err := tx.Query(ctx, `UPDATE shield.advance_payments SET status='cancelled', failure_code=$2, updated_at=$3
+		WHERE order_id=$1 AND status='initiated' RETURNING id, tenant_id, rail, payment_attempt_id`, orderID, why, s.now())
+	if err != nil {
+		return err
+	}
+	type closed struct {
+		id, tenant uuid.UUID
+	}
+	var toClose []closed
+	for rows.Next() {
+		var id, tenant uuid.UUID
+		var rail string
+		var att *uuid.UUID
+		if err := rows.Scan(&id, &tenant, &rail, &att); err != nil {
+			rows.Close()
+			return err
+		}
+		if rail != RailWallet && att != nil {
+			toClose = append(toClose, closed{id, tenant})
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, c := range toClose {
+		if err := s.enqueueCloseAttempts(ctx, tx, c.tenant, c.id, orderID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// enqueueCloseAttempts schedules the closing of an advance's open payments attempts (job shield.advance_close_attempts).
+func (s *service) enqueueCloseAttempts(ctx context.Context, tx pgx.Tx, tenantID, advanceID, orderID uuid.UUID) error {
+	tid := tenantID
+	_, err := s.d.Jobs.EnqueueTx(ctx, tx, jobs.Job{Kind: JobAdvanceCloseAttempts, TenantID: &tid, RunAt: s.now(),
+		Payload: jobs.MustJSON(advanceJob{AdvanceID: advanceID, OrderID: orderID}), UniqueKey: "shield:advclose:" + advanceID.String()})
 	return err
 }
 
@@ -393,6 +449,11 @@ func (s *service) override(ctx context.Context, tenantID, orderID uuid.UUID, in 
 	case contracts.StatusPendingVerification, contracts.StatusVoiceConfirming, contracts.StatusAdvanceRequired:
 	default:
 		return Verification{}, apperr.Conflict("not_in_verification", fmt.Sprintf("the order is %s; only orders in verification can be overridden", snap.Status))
+	}
+	if in.AmountMinor != nil && snap.Totals.Total.Minor > 0 && *in.AmountMinor > snap.Totals.Total.Minor {
+		// never more than the order total (fraud-scoring §11; Bangladesh: DCOG 2021 ৩.১.১৯)
+		return Verification{}, apperr.Invalid("invalid override", apperr.Field("amount_minor", "exceeds_total",
+			"the advance cannot exceed the order total ("+taka(snap.Totals.Total.Minor, snap.Currency)+")"))
 	}
 	// an order never assessed (e.g. shield was off) gets an assessment first
 	var ev *evaluation
@@ -515,6 +576,7 @@ func (s *service) allocateLateAdvance(ctx context.Context, tx pgx.Tx, tenantID u
 	}
 	now := s.now()
 	late.Unallocated = false
+	late.RefundDueAt, late.RefundDueReason = nil, nil // applied to the order: no longer owed back
 	if err := s.st.updateAdvance(ctx, tx, late, now); err != nil {
 		return err
 	}
@@ -577,11 +639,20 @@ func (s *service) assessOrder(ctx context.Context, tenantID, orderID uuid.UUID) 
 	})
 }
 
-// abortOnCancel closes the verification of an order cancelled elsewhere.
+// abortOnCancel closes the verification of an order cancelled elsewhere and starts the refund of any advance the
+// order holds (refund clock, shield.advance_fee.refund_due, automatic refund with advance_refund_on_cancel).
 func (s *service) abortOnCancel(ctx context.Context, tenantID, orderID uuid.UUID, reason string) error {
+	cfg, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	rules := s.rulesFor(ctx, tenantID, cfg)
 	var cancelParcel *Shipment
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if err := s.cancelOpenAdvances(ctx, tx, orderID, "order cancelled"); err != nil {
+			return err
+		}
+		if err := s.refundOnCancel(ctx, tx, tenantID, cfg, rules, orderID, reason); err != nil {
 			return err
 		}
 		if sh, err := s.st.activeShipment(ctx, tx, orderID); err != nil {

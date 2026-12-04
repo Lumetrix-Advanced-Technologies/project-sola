@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { Invoice, Plan, Subscription } from '@sola/sdk/modules/billing'
@@ -7,6 +7,11 @@ import { BillingBanner } from '../components/BillingBanner'
 import { Component as Billing } from './Billing'
 import { Component as Plans } from './Plans'
 import { Component as InvoiceDetail } from './InvoiceDetail'
+import { goTo } from '../lib/queries'
+import type * as Queries from '../lib/queries'
+
+// provider pages are left by a full navigation: record where the page would go instead
+vi.mock('../lib/queries', async (orig) => ({ ...(await orig<typeof Queries>()), goTo: vi.fn() }))
 
 const invoice: Invoice = {
   id: 'inv1',
@@ -213,5 +218,178 @@ describe('Invoice', () => {
     expect(within(doc).getByText('৳4,990.00')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Pay with bKash' })).toBeEnabled()
     expect(screen.getByRole('button', { name: 'Copy pay link' })).toBeInTheDocument()
+  })
+})
+
+describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
+  const wallets: Subscription['pay_providers'] = [
+    { name: 'bkash', label: 'bKash', label_bn: 'বিকাশ', account_label: 'bKash merchant account', holder: 'patihash', holder_entity: 'patiHash · SOLA team', default: true, enabled: true, ready: true, usable: true, mode: 'simulator' },
+    { name: 'nagad', label: 'Nagad', label_bn: 'নগদ', account_label: 'Nagad merchant account', holder: 'patihash', holder_entity: 'patiHash · SOLA team', default: false, enabled: true, ready: true, usable: true, mode: 'simulator' },
+  ]
+
+  it('the owner pays an overdue invoice with Nagad: the chosen provider is sent', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = api(OWNER, { ...pastDue, pay_providers: wallets }, [
+      ({ path, method }) => (path === '/v1/billing/invoices/inv1/pay' && method === 'POST' ? { body: { invoice, next_action: { type: 'none' } } } : undefined),
+    ])
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    expect((await screen.findAllByRole('button', { name: 'Pay with bKash' })).length).toBeGreaterThan(0)
+    expect(screen.getByText('Paid by bKash or Nagad')).toBeInTheDocument()
+    await user.click(screen.getAllByRole('button', { name: 'Pay with Nagad' })[0]!)
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/v1/billing/invoices/inv1/pay')?.body).toEqual({ provider: 'nagad' }))
+  })
+
+  it('a trial workspace picks the wallet before buying a plan', async () => {
+    const user = userEvent.setup()
+    const trial = sub({ status: 'trialing', trial_end: '2026-12-10T00:00:00Z', pay_providers: wallets })
+    const { client, calls } = api(OWNER, trial, [
+      ({ path, method }) => (path === '/v1/billing/subscription/checkout' && method === 'POST' ? { body: { subscription: trial, next_action: { type: 'none' }, scheduled: false } } : undefined),
+    ])
+    renderAt(<Plans />, { path: '/billing/plans', client, roles: OWNER.roles })
+    await user.click(await screen.findByRole('button', { name: 'Choose sola suite: Scale' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('radio', { name: 'Nagad' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Pay ৳14,990 with Nagad' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/billing/subscription/checkout')?.body).toEqual({ plan_code: 'scale', provider: 'nagad' }))
+  })
+
+  it('a tax invoice shows its title, the issuer BIN, VAT per line and the pay choice', async () => {
+    const taxed: Invoice = {
+      ...invoice,
+      id: 'inv2',
+      legal_issuer: { name: 'patiHash · SOLA team', address: 'Dhaka, Bangladesh', country: 'BD', registration_id: '000123456-0101' },
+      lines: [{ ...invoice.lines[0]!, tax_code: 'VAT15', tax_rate_bps: 1500, net_minor: 433913, tax_minor: 65087, gross_minor: 499000 }],
+      net_minor: 433913,
+      tax_minor: 65087,
+      tax_status: 'computed',
+      tax: {
+        status: 'computed',
+        regime: 'BD_VAT',
+        country: 'BD',
+        tax_name: 'VAT',
+        title: 'Tax Invoice',
+        form: 'Mushak-6.3',
+        tax_invoice: true,
+        code: 'VAT15',
+        rate_bps: 1500,
+        inclusive: true,
+        decision_required: true,
+        issuer: { name: 'patiHash · SOLA team', id_label: 'BIN', id: '000123456-0101' },
+        buyer: { name: 'Dhaka Threads Ltd.', business_status: 'business', id_label: 'BIN' },
+        buyer_details_required: false,
+        buyer_details_missing: ['tax_id'],
+        verified_by_adviser: false,
+      },
+    }
+    const { client } = api(OWNER, sub({ pay_providers: wallets }), [({ path }) => (path === '/v1/billing/invoices/inv2' ? { body: taxed } : undefined)])
+    renderAt(<InvoiceDetail />, { path: '/billing/invoices/inv2', route: '/billing/invoices/:invoiceId', client, roles: OWNER.roles })
+    const doc = await screen.findByRole('article', { name: 'Tax Invoice SOLA-BD-2026-000004' })
+    expect(within(doc).getByRole('heading', { name: 'Tax Invoice' })).toBeInTheDocument()
+    expect(within(doc).getByText('Mushak-6.3')).toBeInTheDocument()
+    expect(within(doc).getByText('000123456-0101')).toBeInTheDocument()
+    expect(within(doc).getByText('VAT 15%')).toBeInTheDocument()
+    expect(within(doc).getAllByText('৳650.87').length).toBeGreaterThan(0)
+    expect(within(doc).getByText(/not yet confirmed by a tax adviser/)).toBeInTheDocument()
+    expect(within(doc).getByText(/This tax invoice needs|Not on record/)).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'Pay with Nagad' })).toBeEnabled()
+  })
+})
+
+describe('Bangladesh card contingency: paying Sola by card (D-586)', () => {
+  const card: NonNullable<Subscription['card_contingency']> = {
+    offered: true,
+    active: false,
+    provider: 'stripe',
+    label: 'Card (Visa / Mastercard)',
+    label_bn: 'কার্ড (ভিসা / মাস্টারকার্ড)',
+    currency: 'USD',
+    issuer: 'Lumetrix · SOLA team',
+    holder: 'lumetrix',
+    ready: true,
+    mode: 'simulator',
+    notice: 'You can also pay Sola by card (Visa / Mastercard) on Stripe’s secure page.',
+    notice_bn: 'আপনি চাইলে Stripe-এর নিরাপদ পেজে কার্ডেও সোলার মূল্য পরিশোধ করতে পারেন।',
+  }
+  const usd = (minor: number) => ({ provider: 'stripe' as const, amount: { minor, currency: 'USD' }, interval: 'month' as const, placeholder: false, tax_inclusive: false, issuer: 'Lumetrix · SOLA team' })
+  const cardPlans: Plan[] = plans.map((p) => (p.amount.minor > 0 ? { ...p, card: usd(p.code === 'growth' ? 2900 : 7900) } : p))
+
+  function cardApi(s: Subscription, planList: Plan[], extra: Handler[] = []) {
+    return fakeApi([
+      ({ path }) => (path === '/v1/identity/me' ? { body: me({ ...OWNER, pack: 'BD' }) } : undefined),
+      ({ path }) => (path === '/v1/billing/subscription' ? { body: s } : undefined),
+      ({ path }) => (path === '/v1/billing/plans' ? { body: { data: planList } } : undefined),
+      ({ path }) => (path === '/v1/billing/invoices' ? { body: { data: [invoice], next_cursor: null } } : undefined),
+      ({ path }) => (path === '/v1/billing/dunning' ? { body: { data: [] } } : undefined),
+      ...extra,
+    ])
+  }
+  const redirect = { subscription: pastDue, next_action: { type: 'redirect', url: 'http://localhost:5175/pay/sim/tok' }, scheduled: false }
+
+  it('stays out of sight while the card is not offered', async () => {
+    const { client } = cardApi(sub(), plans)
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    expect(await screen.findByText(/^Paid by bKash/)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Pay by card' })).toBeNull()
+  })
+
+  it('says who bills and in which currency, in English and Bengali, before the owner leaves for Stripe', async () => {
+    const user = userEvent.setup()
+    const { client, calls } = cardApi({ ...pastDue, card_contingency: card }, cardPlans, [
+      ({ path, method }) => (path === '/v1/billing/subscription/checkout' && method === 'POST' ? { body: redirect } : undefined),
+    ])
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    const section = (await screen.findByRole('heading', { name: 'Pay by card' })).closest('section')!
+    expect(within(section).getByText('Lumetrix · SOLA team, instead of patiHash · SOLA team')).toBeInTheDocument()
+    expect(within(section).getByText('USD')).toBeInTheDocument()
+    expect(within(section).getByText('কার্ড (ভিসা / মাস্টারকার্ড)')).toHaveAttribute('lang', 'bn')
+    expect(within(section).getByText(card.notice_bn)).toHaveAttribute('lang', 'bn')
+    expect(screen.getByRole('link', { name: 'Or pay by card (Visa / Mastercard)' })).toHaveAttribute('href', '#card-pay')
+
+    // the plan's card price arrives with the plans query
+    await user.click(await within(section).findByRole('button', { name: 'Pay by card instead, US$29 a month' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Pay sola suite: Growth by card?' })
+    expect(within(dialog).getByText(/Invoice SOLA-BD-2026-000004 is replaced by the card subscription/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Continue to Stripe' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/billing/subscription/checkout')?.body).toEqual({ plan_code: 'growth', provider: 'stripe' }))
+    await waitFor(() => expect(goTo).toHaveBeenCalledWith('http://localhost:5175/pay/sim/tok'))
+  })
+
+  it('asks for the business details first when card invoices need them', async () => {
+    const user = userEvent.setup()
+    const review = cardPlans.map((p) => (p.card ? { ...p, card: { ...p.card, tax_review_required: true } } : p))
+    const { client, calls } = cardApi({ ...sub(), card_contingency: card }, review)
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    await user.click(await screen.findByRole('button', { name: 'Pay sola suite: Growth by card, US$29 a month' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/Add your business details first/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/the card is first charged on/)).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: 'Continue to Stripe' })).toBeDisabled()
+    expect(calls.some((c) => c.path === '/v1/billing/subscription/checkout')).toBe(false)
+  })
+
+  it('Plans: shows the card price next to the wallet price and lets the owner choose the card', async () => {
+    const user = userEvent.setup()
+    const trial = sub({ status: 'trialing', trial_end: '2026-12-10T00:00:00Z', card_contingency: card })
+    const { client, calls } = cardApi(trial, cardPlans, [
+      ({ path, method }) => (path === '/v1/billing/subscription/checkout' && method === 'POST' ? { body: redirect } : undefined),
+    ])
+    renderAt(<Plans />, { path: '/billing/plans', client, roles: OWNER.roles })
+    expect(await screen.findByText('US$79 a month')).toBeInTheDocument()
+    expect(screen.getByText(/You can also pay by card in USD, billed by Lumetrix · SOLA team/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Choose sola suite: Scale' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.click(within(dialog).getByRole('radio', { name: /Card \(Visa \/ Mastercard\)/ }))
+    expect(within(dialog).getByText(/Your trial keeps its remaining days/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Continue to Stripe' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/billing/subscription/checkout')?.body).toEqual({ plan_code: 'scale', provider: 'stripe' }))
+  })
+
+  it('a workspace already on the card rail sees how it pays and how to return to the wallets', async () => {
+    const onCard = sub({ rail: 'stripe', collection: 'provider_managed', currency: 'USD', amount: { minor: 2900, currency: 'USD' }, legal_issuer: 'Lumetrix · SOLA team', card_contingency: { ...card, offered: false, active: true, reason: 'contingency_off', notice: 'Your Sola subscription is paid by card (Visa / Mastercard) through Stripe.' } })
+    const { client } = cardApi(onCard, plans)
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    const section = (await screen.findByRole('heading', { name: 'Paid by card' })).closest('section')!
+    expect(within(section).getByText('Lumetrix · SOLA team')).toBeInTheDocument()
+    expect(within(section).queryByRole('button', { name: /Pay .* by card/ })).toBeNull()
   })
 })

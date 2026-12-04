@@ -17,7 +17,7 @@ const invoiceCols = `i.id, i.company_id, i.kind, i.number, i.state, i.contact_id
 	i.order_number, i.origin_invoice_id, i.issue_date, i.due_date, i.currency, i.fx_rate::text, i.tax_inclusive, i.subtotal_minor,
 	i.discount_minor, i.tax_minor, i.total_minor, i.amount_paid_minor, i.ref, i.notes, i.source_module, i.source_ref, i.entry_id,
 	coalesce(e.number, ''), i.receivable_account_id, i.posted_at, i.cancelled_at, i.cancel_reason, i.created_by, i.created_at,
-	i.updated_at, i.version`
+	i.updated_at, i.version, i.tax_regime, coalesce(i.tax_country, ''), i.buyer_tax_id`
 
 const invoiceFrom = ` FROM books.invoices i LEFT JOIN books.journal_entries e ON e.id = i.entry_id `
 
@@ -27,7 +27,7 @@ func scanInvoice(row pgx.Row) (Invoice, error) {
 		&v.OrderNumber, &v.OriginInvoiceID, &v.IssueDate, &v.DueDate, &v.Currency, &v.FXRate, &v.TaxInclusive, &v.SubtotalMinor,
 		&v.DiscountMinor, &v.TaxMinor, &v.TotalMinor, &v.AmountPaidMinor, &v.Ref, &v.Notes, &v.SourceModule, &v.SourceRef, &v.EntryID,
 		&v.EntryNumber, &v.ReceivableAccID, &v.PostedAt, &v.CancelledAt, &v.CancelReason, &v.CreatedBy, &v.CreatedAt, &v.UpdatedAt,
-		&v.Version)
+		&v.Version, &v.TaxRegime, &v.TaxCountry, &v.BuyerTaxID)
 	if err == nil {
 		v.AmountDueMinor = v.amountDue()
 	}
@@ -98,11 +98,13 @@ func invoiceLines(ctx context.Context, tx pgx.Tx, invoiceID uuid.UUID) ([]Invoic
 func insertInvoice(ctx context.Context, tx pgx.Tx, tid uuid.UUID, v Invoice, now time.Time) error {
 	_, err := tx.Exec(ctx, `INSERT INTO books.invoices (id, tenant_id, company_id, kind, state, contact_id, supplier_id, partner_name,
 		order_id, order_number, origin_invoice_id, issue_date, due_date, currency, fx_rate, tax_inclusive, subtotal_minor, discount_minor,
-		tax_minor, total_minor, ref, notes, source_module, source_ref, created_by, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::text::numeric,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$25)`,
+		tax_minor, total_minor, ref, notes, source_module, source_ref, created_by, created_at, updated_at, tax_regime, tax_country,
+		buyer_tax_id)
+		VALUES ($1,$2,$3,$4,'draft',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::text::numeric,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$25,
+		$26,nullif($27,''),$28)`,
 		v.ID, tid, v.CompanyID, v.Kind, v.ContactID, v.SupplierID, v.PartnerName, v.OrderID, v.OrderNumber, v.OriginInvoiceID,
 		v.IssueDate, v.DueDate, v.Currency, v.FXRate.String(), v.TaxInclusive, v.SubtotalMinor, v.DiscountMinor, v.TaxMinor, v.TotalMinor,
-		v.Ref, v.Notes, v.SourceModule, v.SourceRef, v.CreatedBy, now)
+		v.Ref, v.Notes, v.SourceModule, v.SourceRef, v.CreatedBy, now, v.TaxRegime, v.TaxCountry, v.BuyerTaxID)
 	return mapPgErr(err)
 }
 

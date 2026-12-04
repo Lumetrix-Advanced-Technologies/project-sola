@@ -213,7 +213,7 @@ func (s *service) buildOrderEvent(o *Order, from *contracts.OrderStatus, reason 
 		ev.Lines = append(ev.Lines, EventLine{LineID: l.ID, ProductID: l.ProductID, VariantID: variant, ParentProductID: l.ParentProductID,
 			SKU: l.SKU, Name: l.Name, Qty: l.Qty,
 			UnitPriceMinor: l.UnitPriceMinor, UnitCostMinor: l.UnitCostMinor, DiscountMinor: l.DiscountMinor,
-			OrderDiscountMinor: l.OrderDiscountMinor, TaxRuleCode: taxCode(l.TaxRateBP), TaxRateBP: l.TaxRateBP, TaxMinor: l.TaxMinor,
+			OrderDiscountMinor: l.OrderDiscountMinor, TaxRuleCode: lineTaxCode(l), TaxRateBP: l.TaxRateBP, TaxMinor: l.TaxMinor,
 			LineTotalMinor: l.LineTotalMinor, PriceRule: l.PriceRule, PreOrder: l.PreOrder, Tracked: l.Tracked, WarehouseID: l.WarehouseID})
 	}
 	if extra != nil {
@@ -393,9 +393,17 @@ func (s *service) onPayment(ctx context.Context, e events.Event) error {
 		Direction      string     `json:"direction"` // books: inbound (default) | outbound (refunds)
 		RefundOf       *uuid.UUID `json:"refund_of"` // books: the payment an outbound payment refunds
 		SourceModule   string     `json:"source_module"`
+		// shield: rail "payments" (with payment_attempt_id) = collected through the payments integration
+		Rail             string     `json:"rail"`
+		PaymentAttemptID *uuid.UUID `json:"payment_attempt_id"`
 	}
 	if err := decodeOrPermanent(e, &p); err != nil || p.OrderID == nil || p.AmountMinor <= 0 {
 		return err
+	}
+	if e.Type == EvShieldAdvancePaid && (p.Rail == "payments" || p.PaymentAttemptID != nil) {
+		// an advance fee shield collected through payments (ADR-0021 step 4): sales records it once, from
+		// payments.payment.captured ("payments:<attempt>", payments.go) — never also from shield's event
+		return nil
 	}
 	if e.Type == EvBooksPaymentRecorded && strings.EqualFold(p.SourceModule, srcPayments) {
 		// books' echo of an online payment (or its refund) that sales records from payments.* itself

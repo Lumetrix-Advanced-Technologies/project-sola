@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/integrations/payment"
 	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/audit"
 	"github.com/patihash/sola/core/internal/platform/httpx"
@@ -38,6 +39,8 @@ func (m *Module) Routes(r chi.Router) {
 	r.With(manage).Post("/attempts/{id}/cancel", httpx.H(m.cancelAttempt))
 	r.With(manage).Post("/attempts/{id}/sync", httpx.H(m.syncAttempt))
 	r.With(refund).Post("/attempts/{id}/refund", httpx.H(m.refundAttempt))
+	r.With(refund).Post("/refunds/{id}/confirm", httpx.H(m.confirmManualRefund))
+	r.With(refund).Post("/refunds/{id}/cancel", httpx.H(m.cancelManualRefund))
 	r.With(read).Get("/settlements", httpx.H(m.listSettlements))
 	r.With(read).Get("/settlements/{id}", httpx.H(m.getSettlement))
 	r.With(read).Get("/disputes", httpx.H(m.listDisputes))
@@ -206,9 +209,12 @@ func (m *Module) listAttempts(w http.ResponseWriter, r *http.Request) error {
 // AttemptDetail is one attempt with its refunds, disputes and webhook trail.
 type AttemptDetail struct {
 	Attempt
-	Refunds  []Refund       `json:"refunds"`
-	Disputes []Dispute      `json:"disputes"`
-	Webhooks []WebhookEvent `json:"webhooks"`
+	// RefundMode is how this payment is refunded: api, or manual (Nagad: refund in the Nagad merchant panel, then
+	// confirm the pending manual refund here with Nagad's reference). Added 2026-12-02.
+	RefundMode string         `json:"refund_mode"`
+	Refunds    []Refund       `json:"refunds"`
+	Disputes   []Dispute      `json:"disputes"`
+	Webhooks   []WebhookEvent `json:"webhooks"`
 }
 
 func (m *Module) detail(ctx context.Context, tid, id uuid.UUID) (AttemptDetail, error) {
@@ -219,6 +225,10 @@ func (m *Module) detail(ctx context.Context, tid, id uuid.UUID) (AttemptDetail, 
 			return err
 		}
 		d.Attempt = a
+		d.RefundMode = contracts.PaymentRefundModeAPI
+		if caps, ok := payment.CapabilitiesOf(a.Provider); ok {
+			d.RefundMode = refundModeOf(caps)
+		}
 		if d.Refunds, err = refundsOf(ctx, tx, id); err != nil {
 			return err
 		}
@@ -415,6 +425,58 @@ func (m *Module) refundAttempt(w http.ResponseWriter, r *http.Request) error {
 		status = http.StatusAccepted
 	}
 	return httpx.JSON(w, status, ref)
+}
+
+// confirmManualRefund answers POST /v1/payments/refunds/{id}/confirm {external_ref, note}: the merchant made the
+// pending manual refund in the provider's merchant panel (Nagad).
+func (m *Module) confirmManualRefund(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	tid, err := httpx.TenantID(ctx)
+	if err != nil {
+		return err
+	}
+	id, err := httpx.URLParamUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		ExternalRef string `json:"external_ref"`
+		Note        string `json:"note"`
+	}
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	ref, err := m.svc.ConfirmManualRefund(ctx, tid, id, in.ExternalRef, in.Note, actorOf(ctx))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, ref)
+}
+
+// cancelManualRefund answers POST /v1/payments/refunds/{id}/cancel {reason}: the pending manual refund will not be made.
+func (m *Module) cancelManualRefund(w http.ResponseWriter, r *http.Request) error {
+	ctx := r.Context()
+	tid, err := httpx.TenantID(ctx)
+	if err != nil {
+		return err
+	}
+	id, err := httpx.URLParamUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength != 0 {
+		if err := httpx.Decode(r, &in); err != nil {
+			return err
+		}
+	}
+	ref, err := m.svc.CancelManualRefund(ctx, tid, id, in.Reason, actorOf(ctx))
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, ref)
 }
 
 // --- settlements, disputes, webhook events, stats ------------------------------------------------------------------

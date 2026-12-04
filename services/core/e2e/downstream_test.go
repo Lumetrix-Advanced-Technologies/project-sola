@@ -45,10 +45,16 @@ func (e *Env) Entry(t *testing.T, id string) (*Res, map[string]int64) {
 	return r, bySubtype
 }
 
-// LedgerBalanced checks the trial balance (Σ debit == Σ credit) and books' integrity report.
+// LedgerBalanced checks the demo tenant's trial balance (Σ debit == Σ credit) and books' integrity report.
 func (e *Env) LedgerBalanced(t *testing.T) {
 	t.Helper()
-	tb := e.Owner.Get(t, "/v1/books/reports/trial-balance").Expect(t, 200)
+	e.LedgerBalancedFor(t, e.Owner)
+}
+
+// LedgerBalancedFor checks the trial balance and integrity report of the workspace c belongs to.
+func (e *Env) LedgerBalancedFor(t *testing.T, c *Client) {
+	t.Helper()
+	tb := c.Get(t, "/v1/books/reports/trial-balance").Expect(t, 200)
 	Check(t, tb, tb.J.Get("balanced").Bool(), "trial balance reports balanced=false")
 	Eq(t, tb, "trial balance Σ debit vs Σ credit", tb.J.Get("totals.debit_minor").Int(), tb.J.Get("totals.credit_minor").Int())
 	var dr, cr int64
@@ -58,7 +64,7 @@ func (e *Env) LedgerBalanced(t *testing.T) {
 	}
 	Eq(t, tb, "trial balance rows Σ debit", dr, tb.J.Get("totals.debit_minor").Int())
 	Eq(t, tb, "trial balance rows Σ credit", cr, tb.J.Get("totals.credit_minor").Int())
-	in := e.Owner.Get(t, "/v1/books/reports/integrity").Expect(t, 200)
+	in := c.Get(t, "/v1/books/reports/integrity").Expect(t, 200)
 	Check(t, in, in.J.Get("ok").Bool() && in.J.Get("trial_balanced").Bool(), "books integrity report is not ok")
 	Eq(t, in, "integrity Σ debit vs Σ credit", in.J.Get("debit_minor").Int(), in.J.Get("credit_minor").Int())
 }

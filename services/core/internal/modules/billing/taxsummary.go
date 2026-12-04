@@ -1,0 +1,146 @@
+package billing
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
+)
+
+// The tax summary supports filing (BD Mushak-9.1, AU BAS) for Sola's own subscription invoices: per holder entity
+// (the issuing entity: patiHash for bKash and Nagad, Lumetrix for Stripe — tax is never split by account), regime country, regime, rate code and rate, currency and month in the issuer's time zone. It
+// is never netted across regimes (C-REV-2). Invoice basis (output tax on invoices issued in the month), payment
+// basis (tax on invoices paid in the month, VAT withheld at source and certificates still pending), and credit
+// notes (decreasing adjustments). It is support for the adviser, not a return.
+
+func normaliseTaxQuery(q contracts.TaxSummaryQuery) (contracts.TaxSummaryQuery, error) {
+	var fes []apperr.FieldError
+	if q.From.IsZero() || q.To.IsZero() || !q.To.After(q.From) {
+		fes = append(fes, apperr.Field("to", "invalid", "from and to are required and to must be after from"))
+	} else if q.To.Sub(q.From) > maxReportDays*24*time.Hour {
+		fes = append(fes, apperr.Field("to", "invalid", "a summary covers at most 400 days"))
+	}
+	q.Holder = strings.ToLower(strings.TrimSpace(q.Holder))
+	if h := contracts.HolderOfAccount(q.Holder); h != "" {
+		q.Holder = h // legacy: ?holder=bkash meant the bKash account; tax is its holder's
+	}
+	if q.Holder != "" && !slices.Contains(holderOrder, q.Holder) {
+		fes = append(fes, apperr.Field("holder", "invalid", strings.Join(holderOrder, " | ")))
+	}
+	q.Country = strings.ToUpper(strings.TrimSpace(q.Country))
+	if q.Country != "" && len(q.Country) != 2 {
+		fes = append(fes, apperr.Field("country", "invalid", "ISO 3166-1 alpha-2"))
+	}
+	if len(fes) > 0 {
+		return q, apperr.Invalid("invalid tax summary query", fes...)
+	}
+	q.From, q.To = q.From.UTC(), q.To.UTC()
+	return q, nil
+}
+
+// buildTaxSummary aggregates facts (pure).
+func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now time.Time) contracts.TaxSummary {
+	hs := holders(cfg)
+	type key struct {
+		holder, country, regime, code string
+		rate                          int
+		cur, period                   string
+	}
+	rows := map[key]*contracts.TaxSummaryRow{}
+	out := contracts.TaxSummary{From: q.From, To: q.To, GeneratedAt: now.UTC(), Rows: []contracts.TaxSummaryRow{}}
+	keep := func(rail, country string) bool {
+		return (q.Holder == "" || q.Holder == holderOf(rail)) && (q.Country == "" || q.Country == country)
+	}
+	row := func(rail, country, regime, code string, rate int, cur string, at time.Time, verified bool) *contracts.TaxSummaryRow {
+		h := hs.get(rail)
+		k := key{h.ID, country, regime, code, rate, cur, monthOf(at, h.Loc)}
+		r, ok := rows[k]
+		if !ok {
+			r = &contracts.TaxSummaryRow{Holder: h.ID, HolderEntity: h.Entity, Country: country, Regime: regime,
+				TaxName: taxpack.For(country).TaxName, Code: code, RateBps: rate, Currency: cur, Period: k.period, VerifiedByAdviser: verified}
+			rows[k] = r
+		}
+		r.VerifiedByAdviser = r.VerifiedByAdviser && verified
+		return r
+	}
+	notTaxed := 0
+	for _, inv := range f.Invoices {
+		if inv.TaxStatus == TaxLegacy {
+			if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid && keep(inv.Rail, q.Country) {
+				out.LegacyInvoices++
+			}
+			continue
+		}
+		if inv.TaxStatus != TaxComputed && inv.TaxStatus != TaxProvider {
+			if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid {
+				notTaxed++
+			}
+			continue
+		}
+		if !keep(inv.Rail, inv.Country) {
+			continue
+		}
+		if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid && inv.Status != InvoiceDraft {
+			r := row(inv.Rail, inv.Country, inv.Regime, inv.Code, inv.RateBps, inv.Currency, inv.Issued, inv.Verified)
+			r.Invoices++
+			r.TaxableMinor += inv.Net
+			r.TaxMinor += inv.Tax
+		}
+		if inv.Paid != nil && within(*inv.Paid, q.From, q.To) {
+			r := row(inv.Rail, inv.Country, inv.Regime, inv.Code, inv.RateBps, inv.Currency, *inv.Paid, inv.Verified)
+			r.TaxPaidMinor += inv.Tax
+			r.VATWithheldMinor += inv.VDS
+			if inv.VDSStatus == VDSPending {
+				r.CertificatesPending++
+			}
+		}
+	}
+	for _, cn := range f.Credits {
+		if cn.Regime == "" || !keep(cn.Rail, cn.Country) || !within(cn.At, q.From, q.To) {
+			continue
+		}
+		r := row(cn.Rail, cn.Country, cn.Regime, cn.Code, cn.RateBps, cn.Currency, cn.At, cn.Verified)
+		r.CreditNotes++
+		r.CreditNoteTaxMinor += cn.Tax
+	}
+	for _, r := range rows {
+		r.NetTaxMinor = r.TaxMinor - r.CreditNoteTaxMinor
+		out.Rows = append(out.Rows, *r)
+	}
+	slices.SortFunc(out.Rows, func(a, b contracts.TaxSummaryRow) int {
+		return cmpHolderAccount(a.Holder, "", a.Country+"|"+a.Regime+"|"+a.Period+"|"+a.Code+"|"+a.Currency,
+			b.Holder, "", b.Country+"|"+b.Regime+"|"+b.Period+"|"+b.Code+"|"+b.Currency)
+	})
+	out.Notes = []string{
+		"Filing support only, not a return and not tax advice: the adviser prepares Mushak-9.1 (BD) and the BAS (AU).",
+		"Invoice basis: output tax on invoices issued in the month. Payment basis: tax on invoices paid in the month; VAT withheld at source is settled by the customer's Mushak-6.6 certificate.",
+		"Never netted across regimes or holders; months are in the issuing entity's time zone.",
+	}
+	if out.LegacyInvoices > 0 {
+		out.Notes = append(out.Notes, "Invoices issued before tax was computed (legacy) are counted in legacy_invoices and carry no tax.")
+	}
+	if notTaxed > 0 {
+		out.Notes = append(out.Notes, "Some invoices were issued without tax because the issuer is not registered or the regime is not configured (tax_status not_registered / unconfigured).")
+	}
+	return out
+}
+
+// taxSummary is contracts.Billing.TaxSummary.
+func (s *service) taxSummary(ctx context.Context, q contracts.TaxSummaryQuery) (contracts.TaxSummary, error) {
+	cfg, err := s.settings(ctx)
+	if err != nil {
+		return contracts.TaxSummary{}, err
+	}
+	if q, err = normaliseTaxQuery(q); err != nil {
+		return contracts.TaxSummary{}, err
+	}
+	f, err := s.revenueFacts(ctx, q.From, q.To)
+	if err != nil {
+		return contracts.TaxSummary{}, err
+	}
+	return buildTaxSummary(q, cfg, f, s.now()), nil
+}

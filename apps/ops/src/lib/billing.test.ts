@@ -35,6 +35,8 @@ describe('subscription facts', () => {
     expect(subscriptionStatus('brand_new').label).toBe('brand_new')
     expect(railLabel('bkash')).toBe('bKash')
     expect(railLabel('stripe')).toBe('Stripe')
+    expect(railLabel('nagad')).toBe('Nagad')
+    expect(railLabel('sslcommerz')).toBe('SSLCommerz')
     expect(railLabel('')).toBe('None')
   })
 })

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,10 +68,24 @@ func consoleURL(cfg Settings, params map[string]string) string {
 	return u.String()
 }
 
-// decorate fills the computed fields of invoices for API responses.
+// decorate fills the computed fields of invoices for API responses: the pay link, one pay link per provider of a
+// wallet rail (?provider=bkash|nagad: the payer's choice; the plain link uses the invoice's last provider, else
+// the rail's default), the settlement account and whether the provider waits for the owner's confirmation.
 func (s *service) decorate(cfg Settings, invs ...Invoice) []Invoice {
 	for i := range invs {
 		invs[i].PayURL = s.payURL(cfg, invs[i])
+		invs[i].Account = accountOf(invs[i])
+		invs[i].ActionRequired = invs[i].needsAction()
+		if !invs[i].ActionRequired { // the confirmation link is only shown while the provider waits for it
+			invs[i].ActionRequiredAt, invs[i].ActionURL = nil, ""
+		}
+		invs[i].PayURLs = nil
+		if invs[i].PayURL != "" && isWalletRail(invs[i].Rail) {
+			invs[i].PayURLs = map[string]string{}
+			for _, n := range railProviders(invs[i].Rail) {
+				invs[i].PayURLs[n] = invs[i].PayURL + "?provider=" + url.QueryEscape(n)
+			}
+		}
 	}
 	return invs
 }
@@ -78,20 +93,33 @@ func (s *service) decorate(cfg Settings, invs ...Invoice) []Invoice {
 // --- issue -------------------------------------------------------------------------------------------------------
 
 // issueInvoice inserts an OPEN invoice for plan p over [start, end) with the next gapless number of the rail
-// (inside the transition, so a rollback releases the number too) and publishes billing.invoice.issued.
+// (inside the transition, so a rollback releases the number too), taxed under the issuer's country-locked regime
+// (tax.go), and publishes billing.invoice.issued. A plan purchase (kind subscribe) is strict: a customer abroad
+// held for review, or missing buyer details the regime requires, refuses it (422); renewals are always issued
+// (the owner is told what is missing). provider carries a provider-managed invoice's own tax (mirror).
 func (t *txn) issueInvoice(sub Subscription, kind string, p Plan, price PlanPrice, start, end, dueAt time.Time) (Invoice, error) {
+	return t.issue(sub, kind, p, price, start, end, dueAt, nil)
+}
+
+func (t *txn) issue(sub Subscription, kind string, p Plan, price PlanPrice, start, end, dueAt time.Time, provider *providerInvoice) (Invoice, error) {
 	is := t.cfg.issuer(sub.Rail)
-	year := t.now.In(is.location()).Year()
-	number, err := t.s.st.nextNumber(t.ctx, t.tx, t.cfg.prefix(sub.Rail), year)
-	if err != nil {
-		return Invoice{}, err
-	}
 	loc := is.location()
 	desc := fmt.Sprintf("%s (%s – %s)", p.Name, start.In(loc).Format("2 Jan 2006"), end.In(loc).Format("2 Jan 2006"))
-	inv := Invoice{ID: ids.New(), TenantID: t.tid, SubscriptionID: sub.ID, Number: number, Rail: sub.Rail, Kind: kind,
+	inv := Invoice{ID: ids.New(), TenantID: t.tid, SubscriptionID: sub.ID, Rail: sub.Rail, Kind: kind,
 		PlanCode: p.Code, PeriodStart: start, PeriodEnd: end, AmountMinor: price.AmountMinor, Currency: sub.Currency,
 		Lines:  []InvoiceLine{{Description: desc, Quantity: 1, UnitAmountMinor: price.AmountMinor, AmountMinor: price.AmountMinor}},
 		Status: InvoiceOpen, IssuedAt: t.now, DueAt: dueAt, LegalIssuer: is, Provider: sub.Rail, CreatedAt: t.now, UpdatedAt: t.now}
+	if err := t.applyTax(&inv, sub.Contingency != "", kind == KindSubscribe, provider); err != nil {
+		return Invoice{}, err
+	}
+	number, err := t.s.st.nextNumber(t.ctx, t.tx, t.cfg.prefix(sub.Rail), is.numberYear(t.now))
+	if err != nil {
+		return Invoice{}, err
+	}
+	inv.Number = number
+	if provider != nil {
+		inv.ProviderInvoiceID = provider.ID
+	}
 	if err := t.s.st.insertInvoice(t.ctx, t.tx, inv); err != nil {
 		return Invoice{}, err
 	}
@@ -111,8 +139,12 @@ type PayResult struct {
 }
 
 // payInvoice opens (or reuses) a provider attempt for an open invoice and returns where to send the payer.
-// The provider is called outside any transaction; the attempt is then stored on the invoice if it is still open.
-func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID) (PayResult, error) {
+// provider is the payer's choice among the rail's providers (Bangladesh: bkash or nagad; "" = the invoice's last
+// provider when still usable, else the rail's first usable one — pickPayProvider). The open attempt is reused only
+// on the same provider; switching opens a new attempt (the old one, if the payer completes it after all, is still
+// verified and applied: callbacks name their provider). The provider is called outside any transaction; the
+// attempt and its provider are then stored on the invoice if it is still open.
+func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID, provider string) (PayResult, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
 		return PayResult{}, err
@@ -134,7 +166,21 @@ func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID)
 	default:
 		return PayResult{}, apperr.Conflict("invoice_not_open", "invoice "+inv.Number+" is "+inv.Status)
 	}
-	p, err := s.provider(ctx, cfg, inv.Rail)
+	if inv.Kind == KindProvider && inv.needsAction() {
+		// the provider waits for the owner to confirm this renewal (3-D Secure): its hosted invoice page is where that
+		// happens (BUG-0567), not the card portal
+		return PayResult{Invoice: s.decorate(cfg, inv)[0], NextAction: NextAction{Type: NextRedirect, URL: inv.ActionURL}}, nil
+	}
+	name := accountOf(inv)
+	if inv.Kind != KindProvider {
+		if name, err = s.pickPayProvider(ctx, cfg, tenantID, inv.Rail, provider, accountOf(inv)); err != nil {
+			return PayResult{}, err
+		}
+		if err := checkPaymentLimit(cfg, inv, name); err != nil {
+			return PayResult{}, err
+		}
+	}
+	p, err := s.provider(ctx, cfg, name)
 	if err != nil {
 		return PayResult{}, err
 	}
@@ -152,8 +198,8 @@ func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID)
 		}
 		return PayResult{Invoice: s.decorate(cfg, inv)[0], NextAction: NextAction{Type: NextRedirect, URL: ps.URL}}, nil
 	}
-	// Reuse the open attempt while its hosted page is still valid.
-	if inv.PaymentAttemptID != "" && inv.ProviderPayURL != "" && inv.ProviderPayExpires != nil &&
+	// Reuse the open attempt while its hosted page is still valid (same provider only).
+	if inv.PaymentAttemptID != "" && inv.ProviderPayURL != "" && inv.ProviderPayExpires != nil && accountOf(inv) == name &&
 		inv.ProviderPayExpires.After(s.now().Add(2*time.Minute)) {
 		a, err := p.Retrieve(ctx, inv.PaymentAttemptID)
 		if err == nil {
@@ -161,7 +207,7 @@ func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID)
 			case payment.StatusRequiresAction, payment.StatusCreated:
 				return PayResult{Invoice: s.decorate(cfg, inv)[0], NextAction: NextAction{Type: NextRedirect, URL: inv.ProviderPayURL}}, nil
 			case payment.StatusAuthorised, payment.StatusCaptured:
-				if _, err := s.verifyInvoicePayment(ctx, tenantID, invoiceID, inv.PaymentAttemptID, false); err != nil {
+				if _, err := s.verifyInvoicePayment(ctx, tenantID, invoiceID, name, inv.PaymentAttemptID, false); err != nil {
 					return PayResult{}, err
 				}
 				inv, err = s.readInvoice(ctx, tenantID, invoiceID)
@@ -179,11 +225,11 @@ func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID)
 	if err != nil {
 		return PayResult{}, err
 	}
-	ret := s.returnURL(cfg, tenantID, targetInvoice, inv.ID, "")
+	ret := s.returnURL(cfg, tenantID, targetInvoice, inv.ID, name) // the return names the provider (verify on the right one)
 	a, err := p.CreatePayment(ctx, payment.PaymentRequest{IdempotencyKey: key, TenantID: tenantID, Owner: payment.OwnerBilling,
-		Purpose: payment.PurposeInvoice, Reference: inv.ID.String(), Amount: inv.Amount(),
+		Purpose: payment.PurposeInvoice, Reference: inv.ID.String(), Amount: inv.Due(),
 		Description: "Sola subscription, invoice " + inv.Number,
-		LineItems:   []payment.LineItem{{Name: "Sola " + inv.PlanCode + " " + inv.Number, Quantity: 1, UnitAmount: inv.Amount()}},
+		LineItems:   []payment.LineItem{{Name: "Sola " + inv.PlanCode + " " + inv.Number, Quantity: 1, UnitAmount: inv.Due()}},
 		ReturnURL:   ret, CancelURL: ret, Metadata: map[string]string{"invoice_number": inv.Number}})
 	if err != nil {
 		return PayResult{}, err
@@ -201,6 +247,7 @@ func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID)
 			return nil
 		}
 		cur.PaymentAttemptID, cur.PaymentAttempts, cur.ProviderPayURL = a.ID, max(cur.PaymentAttempts, n), a.NextAction.URL
+		cur.Provider = name // the settlement account the payer chose
 		cur.ProviderPayExpires = a.ExpiresAt
 		if cur.ProviderPayExpires == nil {
 			exp := s.now().Add(time.Hour)
@@ -228,17 +275,22 @@ const (
 	resultMismatch  = "mismatch"
 	resultIgnored   = "ignored"
 	resultCancelled = "cancelled"
+	// resultUnapplied: money captured on another attempt of an invoice already closed (recorded, owner told)
+	resultUnapplied = "unapplied"
 )
 
 // verifyInvoicePayment pulls the provider's authoritative state of an invoice's attempt (D-057: never a client
 // redirect or an unsigned callback): an approved bKash payment is executed (Capture, ConfirmRequired), a
 // captured one whose amount and currency match marks the invoice paid, a failed one is recorded. attemptHint
 // is the attempt id a callback named (it must belong to this invoice: reference and tenant are checked on the
-// pulled attempt). approved is the callback's (unsigned) claim that the payer approved: bKash's query reports an
+// pulled attempt). provider names the provider the attempt was opened with ("" = the invoice's provider): a payer who
+// switched from bKash to Nagad may still complete the bKash page, so callbacks verify on their own provider and the
+// collecting provider is recorded on the invoice (its settlement account). approved is the callback's (unsigned)
+// claim that the payer approved: bKash's query reports an
 // approved payment as still open ("Initiated") until it is executed, so a confirm-required provider is asked to
 // execute an OPEN attempt on that hint — the provider refuses when the payer did not approve, and only the
 // pulled result counts. No transaction is held while the provider is called.
-func (s *service) verifyInvoicePayment(ctx context.Context, tenantID, invoiceID uuid.UUID, attemptHint string, approved bool) (string, error) {
+func (s *service) verifyInvoicePayment(ctx context.Context, tenantID, invoiceID uuid.UUID, provider, attemptHint string, approved bool) (string, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
 		return "", err
@@ -247,17 +299,24 @@ func (s *service) verifyInvoicePayment(ctx context.Context, tenantID, invoiceID 
 	if err != nil {
 		return "", err
 	}
-	if inv.Status == InvoicePaid {
-		return resultPaid, nil
-	}
 	if inv.Status != InvoiceOpen {
+		if attemptHint != "" && (inv.Status == InvoicePaid || inv.Status == InvoiceVoid) {
+			return s.closedInvoiceCapture(ctx, cfg, tenantID, inv, provider, attemptHint)
+		}
+		if inv.Status == InvoicePaid {
+			return resultPaid, nil
+		}
 		return resultIgnored, nil
 	}
 	attemptID := orStr(attemptHint, inv.PaymentAttemptID)
 	if attemptID == "" {
 		return resultPending, nil
 	}
-	p, err := s.provider(ctx, cfg, inv.Rail)
+	name := strings.ToLower(strings.TrimSpace(provider))
+	if name == "" || !slices.Contains(railProviders(inv.Rail), name) {
+		name = accountOf(inv)
+	}
+	p, err := s.provider(ctx, cfg, name)
 	if err != nil {
 		return "", err
 	}
@@ -297,16 +356,16 @@ func (s *service) verifyInvoicePayment(ctx context.Context, tenantID, invoiceID 
 	}
 	switch a.Status {
 	case payment.StatusCaptured, payment.StatusPartiallyRefunded, payment.StatusRefunded, payment.StatusDisputed:
-		if a.AmountCaptured.Minor != inv.AmountMinor || !strings.EqualFold(a.AmountCaptured.Currency, inv.Currency) {
+		if a.AmountCaptured.Minor != inv.Due().Minor || !strings.EqualFold(a.AmountCaptured.Currency, inv.Currency) {
 			s.d.Log.Error("billing: captured amount does not match the invoice", "tenant_id", tenantID, "invoice", inv.Number,
-				"captured", a.AmountCaptured.Format(), "invoice_amount", inv.Amount().Format())
+				"captured", a.AmountCaptured.Format(), "amount_due", inv.Due().Format())
 			if _, err := s.recordPaymentFailure(ctx, cfg, inv, p.Name(), attemptID, "amount_mismatch"); err != nil {
 				return "", err
 			}
 			return resultMismatch, nil
 		}
 		ref := orStr(a.ChargeID, a.ID)
-		if err := s.applyInvoicePaid(ctx, cfg, tenantID, inv.ID, ref, "payment"); err != nil {
+		if err := s.applyInvoicePaid(ctx, cfg, tenantID, inv.ID, ref, "payment", name); err != nil {
 			return "", err
 		}
 		return resultPaid, nil
@@ -314,6 +373,47 @@ func (s *service) verifyInvoicePayment(ctx context.Context, tenantID, invoiceID 
 		return s.recordPaymentFailure(ctx, cfg, inv, p.Name(), attemptID, orStr(a.FailureCode, a.Status))
 	}
 	return resultPending, nil
+}
+
+// closedInvoiceCapture handles a callback or event naming an attempt of an invoice that is already paid or void
+// (2026-12-02, with the payer's choice of bKash or Nagad): a payer who opened Nagad, switched to bKash and paid may
+// still complete the Nagad page, and Nagad captures at once. The attempt is only PULLED (never executed: an approved
+// bKash payment of a closed invoice is left to expire, so no money is taken): money captured on it, other than the
+// payment that closed the invoice, is recorded as unapplied on the account that received it and the owner is told
+// (applyInvoicePaid → unappliedPayment, deduplicated by payment reference). Anything else is ignored.
+func (s *service) closedInvoiceCapture(ctx context.Context, cfg Settings, tenantID uuid.UUID, inv Invoice, provider, attemptID string) (string, error) {
+	closed := map[bool]string{true: resultPaid, false: resultIgnored}[inv.Status == InvoicePaid]
+	name := strings.ToLower(strings.TrimSpace(provider))
+	if name == "" || !slices.Contains(railProviders(inv.Rail), name) {
+		name = accountOf(inv)
+	}
+	p, err := s.provider(ctx, cfg, name)
+	if err != nil {
+		return "", err
+	}
+	a, err := p.Retrieve(ctx, attemptID)
+	if err != nil {
+		if apperr.IsNotFound(err) {
+			return closed, nil
+		}
+		return "", err
+	}
+	if a.Reference != inv.ID.String() || (a.Metadata[payment.MetaTenant] != "" && a.Metadata[payment.MetaTenant] != tenantID.String()) {
+		return resultIgnored, nil
+	}
+	switch a.Status {
+	case payment.StatusCaptured, payment.StatusPartiallyRefunded, payment.StatusRefunded, payment.StatusDisputed:
+	default:
+		return closed, nil // not captured: nothing was taken
+	}
+	ref := orStr(a.ChargeID, a.ID)
+	if ref == inv.PaymentRef {
+		return closed, nil // the payment that closed it (a redelivery)
+	}
+	if err := s.applyInvoicePaid(ctx, cfg, tenantID, inv.ID, ref, "payment", name); err != nil {
+		return "", err
+	}
+	return resultUnapplied, nil
 }
 
 // recordPaymentFailure records one failed attempt (once per attempt): a dunning event, an owner notification
@@ -356,7 +456,10 @@ func (s *service) recordPaymentFailure(ctx context.Context, cfg Settings, inv In
 // Idempotent: an invoice that is no longer open is left alone — except that a provider payment captured for it
 // meanwhile (voided by a plan change in another tab, paid by a concurrent attempt) is never dropped silently: it
 // is recorded on a voided invoice (payment_ref), audited and surfaced to the owner for a refund or credit.
-func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, invoiceID uuid.UUID, ref, reason string) error {
+//
+// account is the settlement account that received the money (the collecting provider, or the account an operator
+// names when marking an invoice paid); "" keeps the invoice's provider.
+func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, invoiceID uuid.UUID, ref, reason, account string) error {
 	return s.transition(ctx, tenantID, cfg, func(t *txn) error {
 		inv, err := s.st.invoice(t.ctx, t.tx, tenantID, invoiceID, true)
 		if err != nil {
@@ -366,7 +469,7 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 			if reason != "payment" || ref == "" || ref == inv.PaymentRef {
 				return nil // a repeat of the payment that closed it, or an operator action
 			}
-			return s.unappliedPayment(t, inv, ref)
+			return s.unappliedPayment(t, inv, ref, account)
 		}
 		prev, err := t.sub()
 		if err != nil {
@@ -375,6 +478,9 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 		now := t.now
 		inv.Status, inv.PaidAt, inv.PaymentRef = InvoicePaid, &now, ref
 		inv.ProviderPayURL, inv.ProviderPayExpires = "", nil
+		if account != "" {
+			inv.Provider = account
+		}
 		if err := s.st.updateInvoice(t.ctx, t.tx, inv, now); err != nil {
 			return err
 		}
@@ -391,7 +497,9 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 					interval = pr.Interval
 				}
 			}
-			next.PlanCode, next.AmountMinor, next.Currency, next.Interval = inv.PlanCode, inv.AmountMinor, inv.Currency, interval
+			// the subscription amount is the price per interval as declared (renewals re-price and re-tax it), never the
+			// invoice total: with a tax-exclusive basis that would carry the VAT into MRR net and tax it again
+			next.PlanCode, next.AmountMinor, next.Currency, next.Interval = inv.PlanCode, inv.priceMinor(), inv.Currency, interval
 			next.Status, next.TrialEnd, next.PendingPlanCode, next.CancelAtPeriodEnd, next.CancelledAt = StatusActive, nil, "", false, nil
 			next.CurrentPeriodStart, next.CurrentPeriodEnd = now, addInterval(now, interval)
 			next.PastDueSince, next.GraceUntil = nil, nil
@@ -428,18 +536,19 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 			return err
 		}
 		return t.audit("billing.invoice.paid", "billing.invoice", inv.ID.String(), map[string]any{"status": InvoiceOpen},
-			map[string]any{"status": InvoicePaid, "number": inv.Number, "payment_ref": ref, "reason": reason})
+			map[string]any{"status": InvoicePaid, "number": inv.Number, "payment_ref": ref, "reason": reason, "account": accountOf(inv)})
 	})
 }
 
 // unappliedPayment records money captured for an invoice that was already closed (inside applyInvoicePaid's
 // transition). The subscription is not changed: the money is the owner's to be refunded or credited.
-func (s *service) unappliedPayment(t *txn, inv Invoice, ref string) error {
+func (s *service) unappliedPayment(t *txn, inv Invoice, ref, account string) error {
+	account = orStr(account, accountOf(inv))
 	s.d.Log.Error("billing: payment captured for a closed invoice; recorded as unapplied", "tenant_id", inv.TenantID,
-		"invoice", inv.Number, "status", inv.Status, "payment_ref", ref)
+		"invoice", inv.Number, "status", inv.Status, "payment_ref", ref, "account", account)
 	before := map[string]any{"status": inv.Status, "payment_ref": inv.PaymentRef}
 	if inv.Status == InvoiceVoid && inv.PaymentRef == "" {
-		inv.PaymentRef = ref
+		inv.PaymentRef, inv.Provider = ref, account
 		if err := s.st.updateInvoice(t.ctx, t.tx, inv, t.now); err != nil {
 			return err
 		}
@@ -447,13 +556,14 @@ func (s *service) unappliedPayment(t *txn, inv Invoice, ref string) error {
 	id := inv.ID
 	isNew, err := s.st.insertNotification(t.ctx, t.tx, t.tid, Notification{ID: ids.New(), Kind: "payment_unapplied", Severity: SeverityWarning,
 		Title: "Payment received for a closed invoice",
-		Body: fmt.Sprintf("We received %s for invoice %s, which was already %s. Nothing else was charged; contact Sola support to have it refunded or credited (payment reference %s).",
-			inv.Amount().Format(), inv.Number, inv.Status, ref), InvoiceID: &id, Recipients: t.owners, CreatedAt: t.now, dedupe: "payment_unapplied:" + ref})
+		Body: fmt.Sprintf("We received %s for invoice %s (%s), which was already %s. Nothing else was charged; contact Sola support to have it refunded or credited (payment reference %s).",
+			inv.Amount().Format(), inv.Number, accountLabels[account][0], inv.Status, ref), InvoiceID: &id, Recipients: t.owners, CreatedAt: t.now, dedupe: "payment_unapplied:" + ref})
 	if err != nil || !isNew {
 		return err // already surfaced (a redelivery of the same payment)
 	}
 	return t.audit("billing.payment.unapplied", "billing.invoice", inv.ID.String(), before,
-		map[string]any{"status": inv.Status, "number": inv.Number, "payment_ref": ref, "amount_minor": inv.AmountMinor, "currency": inv.Currency})
+		map[string]any{"status": inv.Status, "number": inv.Number, "payment_ref": ref, "amount_minor": inv.AmountMinor, "currency": inv.Currency,
+			"account": account})
 }
 
 // announce publishes the events of a subscription change (prev → next).

@@ -17,10 +17,15 @@ import (
 	"github.com/patihash/sola/core/internal/platform/ports"
 )
 
-// Stripe Connect onboarding (ADR-0021 §7, Flow B international): each merchant gets its OWN Express connected
-// account on the team's platform Stripe account; charges are direct charges on it (Stripe-Account header), so
-// the merchant is the merchant of record and Sola takes no custody. Onboarding happens on Stripe's hosted page
-// (account link); readiness follows charges_enabled from account.updated webhooks and status refreshes.
+// Stripe Connect onboarding (ADR-0021 §7, Flow B international; founders' rule D-587, BUG-0565): each merchant gets
+// its OWN full Stripe account — the Standard-equivalent controller properties (payment.MerchantOwnedController), so
+// the merchant holds the Stripe relationship, is the seller and merchant of record, pays Stripe's fees and handles
+// refunds and disputes in its own Stripe Dashboard, and Stripe — never the platform (the team's Stripe account, held
+// by Lumetrix) — bears what the merchant's balance cannot cover. Charges are direct charges on it (Stripe-Account
+// header) with no application fee: Sola takes no custody and no cut. Onboarding happens on Stripe's hosted page
+// (account link; Stripe collects the KYC); readiness follows charges_enabled AND the controller properties from
+// account.updated webhooks and status refreshes. An account that is not merchant-owned (a legacy Express test
+// account) is never charged on (reason reconnect_required); connecting again replaces it with the merchant's own.
 
 // ConnectResult is the answer of POST /v1/payments/providers/stripe/connect.
 type ConnectResult struct {
@@ -28,6 +33,11 @@ type ConnectResult struct {
 	OnboardingURL string          `json:"onboarding_url"`
 	ExpiresAt     time.Time       `json:"expires_at"`
 	Test          bool            `json:"test"`
+	// Relationship: the merchant's own full Stripe account, the merchant is the seller, Sola takes no cut (D-587).
+	Relationship Relationship `json:"relationship"`
+	// Replaced is the previous connected account when it was not merchant-owned and a new one was created. Added
+	// 2026-12-03.
+	Replaced string `json:"replaced_account_id,omitempty"`
 }
 
 func withQuery(raw, k, v string) string {
@@ -41,7 +51,9 @@ func withQuery(raw, k, v string) string {
 	return u.String()
 }
 
-// ConnectStripe creates (or reuses) the tenant's Express connected account and returns a fresh onboarding link.
+// ConnectStripe creates (or reuses) the tenant's own full Stripe account and returns a fresh onboarding link. A stored
+// account Sola refuses to charge on (not merchant-owned, last_error account_not_merchant_owned) is replaced by a new
+// one: Stripe cannot change an account's type or dashboard after creation.
 func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (ConnectResult, error) {
 	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
 		return ConnectResult{}, err
@@ -80,8 +92,15 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 	}
 	now := s.now()
 	acct := existing
-	if !found || existing.ExternalAccountID == "" {
+	replaced := ""
+	if found && existing.ExternalAccountID != "" && existing.LastError == errNotMerchantOwned {
+		replaced = existing.ExternalAccountID
+	}
+	if !found || existing.ExternalAccountID == "" || replaced != "" {
 		key, err := payment.IdempotencyKey(tenantID, payment.PurposeAccount, tenantID.String(), 1, "")
+		if replaced != "" { // one replacement per refused account (a retry gets the same new account)
+			key, err = payment.IdempotencyKey(tenantID, payment.PurposeAccount, replaced, 1, "replace")
+		}
 		if err != nil {
 			return ConnectResult{}, err
 		}
@@ -97,10 +116,17 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 			inc(s.met.errors, name, "account")
 			return ConnectResult{}, err
 		}
+		if !created.MerchantOwned() { // never store or onboard an account the platform would be liable for (D-587)
+			inc(s.met.errors, name, "account_not_merchant_owned")
+			s.d.Log.Error("payments: stripe created a connected account that is not merchant-owned", "tenant_id", tenantID,
+				"external_account_id", created.ID, "type", created.Type)
+			return ConnectResult{}, apperr.Unavailable(errNotMerchantOwned,
+				"Stripe did not create your own full Stripe account; nothing was connected. Please contact Sola support.")
+		}
 		if !found {
 			acct = ProviderAccount{ID: newID(), Provider: name, CreatedAt: now}
 		}
-		acct.ExternalAccountID = created.ID
+		acct.ExternalAccountID, acct.LastError, acct.ConnectedAt = created.ID, "", nil
 		acct.Country, acct.DefaultCurrency = created.Country, created.DefaultCurrency
 		acct.ChargesEnabled, acct.PayoutsEnabled, acct.DetailsSubmitted = created.ChargesEnabled, created.PayoutsEnabled, created.DetailsSubmitted
 		acct.Requirements = append([]string{}, created.CurrentlyDue...)
@@ -122,8 +148,15 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 		if err := upsertAccount(ctx, tx, tenantID, acct); err != nil {
 			return err
 		}
-		if err := s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.provider.connect_started", "payments.provider", name, nil,
-			map[string]any{"external_account_id": acct.ExternalAccountID, "mode": acct.Mode})); err != nil {
+		after := map[string]any{"external_account_id": acct.ExternalAccountID, "mode": acct.Mode, "account": "merchant_owned_full"}
+		if replaced != "" {
+			after["replaced_account_id"] = replaced
+			if err := s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.provider.account_replaced", "payments.provider", name,
+				map[string]any{"external_account_id": replaced, "reason": errNotMerchantOwned}, after)); err != nil {
+				return err
+			}
+		}
+		if err := s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.provider.connect_started", "payments.provider", name, nil, after)); err != nil {
 			return err
 		}
 		return s.accountTransition(ctx, tx, tenantID, existing, acct, "")
@@ -143,7 +176,8 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 	}); err != nil {
 		return ConnectResult{}, err
 	}
-	return ConnectResult{Account: out, OnboardingURL: link.URL, ExpiresAt: link.ExpiresAt, Test: acct.Mode != contracts.PaymentModeLive}, nil
+	return ConnectResult{Account: out, OnboardingURL: link.URL, ExpiresAt: link.ExpiresAt, Test: acct.Mode != contracts.PaymentModeLive,
+		Relationship: relationshipOf(name), Replaced: replaced}, nil
 }
 
 // RefreshStripe pulls the connected account's state from Stripe (GET …/providers/stripe/status, the hourly
@@ -178,8 +212,10 @@ func (s *service) RefreshStripe(ctx context.Context, tenantID uuid.UUID) (Provid
 	if err != nil {
 		inc(s.met.errors, name, "account_retrieve")
 		_ = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `UPDATE payments.provider_accounts SET last_error=$2, updated_at=$3 WHERE provider=$1`,
-				name, truncate(apperr.From(err).Code, 200), s.now())
+			// a refused account stays refused (reason reconnect_required) whatever the refresh error
+			_, err := tx.Exec(ctx, `UPDATE payments.provider_accounts SET updated_at=$3,
+				last_error = CASE WHEN last_error = $4 THEN last_error ELSE $2 END WHERE provider=$1`,
+				name, truncate(apperr.From(err).Code, 200), s.now(), errNotMerchantOwned)
 			return err
 		})
 		return ProviderAccount{}, err

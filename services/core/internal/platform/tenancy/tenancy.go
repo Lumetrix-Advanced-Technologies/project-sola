@@ -205,13 +205,23 @@ func scanTenant(row pgx.Row) (Tenant, error) {
 }
 
 // GetTenant loads a tenant by id.
+//
+// Inside a caller's transaction (db.WithTx) the row is read through it: platform.tenants has no row-level
+// security, and opening a second transaction there waits for a second pool connection — under load every request
+// holds one and waits for another, and the pool deadlocks until the requests time out. Found by the E2E suite
+// (2026-12-02): sales prices an order inside its transaction and asks books for the workspace's tax regime, which
+// reads the workspace profile (identity → GetTenant); 12 concurrent checkout submits all hung for 60 s.
 func (s *Store) GetTenant(ctx context.Context, id uuid.UUID) (Tenant, error) {
 	var t Tenant
-	err := s.db.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+	read := func(tx pgx.Tx) error {
 		var err error
 		t, err = scanTenant(tx.QueryRow(ctx, `SELECT `+tenantCols+` FROM platform.tenants WHERE id=$1`, id))
 		return err
-	})
+	}
+	if tx, _, ok := db.Ambient(ctx); ok {
+		return t, read(tx)
+	}
+	err := s.db.InPlatformReadTx(ctx, read)
 	return t, err
 }
 

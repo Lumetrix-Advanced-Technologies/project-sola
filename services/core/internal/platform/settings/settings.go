@@ -46,7 +46,13 @@ type Store struct {
 	mu    sync.RWMutex
 	specs map[string]*Spec
 	cache map[cacheKey]cacheEntry
+	// gen counts invalidations: a read that began before an invalidation must not store what it read (it may be
+	// the layer the write just replaced), or the stale layer would be served until the TTL ran out.
+	gen uint64
 }
+
+// testHookLoaded, when set (tests only), runs after a layer was read from the database and before it is cached.
+var testHookLoaded func()
 
 type cacheKey struct {
 	module string
@@ -189,6 +195,7 @@ func (s *Store) layer(ctx context.Context, moduleID string, tenant uuid.UUID) (m
 	now := s.clk.Now()
 	s.mu.RLock()
 	ce, ok := s.cache[k]
+	gen := s.gen
 	s.mu.RUnlock()
 	if ok && now.Before(ce.exp) {
 		return cloneMap(ce.layer), nil
@@ -227,9 +234,14 @@ func (s *Store) layer(ctx context.Context, moduleID string, tenant uuid.UUID) (m
 			return nil, fmt.Errorf("settings: decode %s: %w", moduleID, err)
 		}
 	}
+	if testHookLoaded != nil {
+		testHookLoaded()
+	}
 	if cacheIt {
 		s.mu.Lock()
-		s.cache[k] = cacheEntry{layer: l, exp: now.Add(s.ttl)}
+		if s.gen == gen { // no write invalidated the layer while it was read (see Store.gen; E2E suite 2026-12-02)
+			s.cache[k] = cacheEntry{layer: l, exp: now.Add(s.ttl)}
+		}
 		s.mu.Unlock()
 	}
 	return cloneMap(l), nil
@@ -332,6 +344,7 @@ func (s *Store) Overrides(ctx context.Context, moduleID string) ([]uuid.UUID, er
 func (s *Store) Invalidate(moduleID string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.gen++
 	for k := range s.cache {
 		if moduleID == "" || k.module == moduleID {
 			delete(s.cache, k)
@@ -341,6 +354,7 @@ func (s *Store) Invalidate(moduleID string) {
 
 func (s *Store) invalidate(moduleID string, tenant uuid.UUID) {
 	s.mu.Lock()
+	s.gen++
 	delete(s.cache, cacheKey{moduleID, tenant})
 	s.mu.Unlock()
 }

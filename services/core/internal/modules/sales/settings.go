@@ -29,12 +29,15 @@ type Settings struct {
 	MaxLineQty                      int64    `json:"max_line_qty"`
 	AllowManualDiscounts            bool     `json:"allow_manual_discounts"`
 	RestockCourierReturns           bool     `json:"restock_courier_returns"`
+
+	// tax is the workspace's country-locked tax position (tax.go; not a setting).
+	tax salesTax
 }
 
 func (s Settings) pricing() pricingSettings {
 	return pricingSettings{VATInclusive: s.VATInclusive, InsideDhakaMinor: s.DeliveryChargeInsideDhakaMinor,
 		OutsideDhakaMinor: s.DeliveryChargeOutsideDhakaMinor, InsideDhakaDistricts: s.InsideDhakaDistricts,
-		FreeDeliveryOverMinor: s.FreeDeliveryOverMinor}
+		FreeDeliveryOverMinor: s.FreeDeliveryOverMinor, RoundingMode: s.tax.roundingMode(), RateCode: s.tax.rateCode}
 }
 
 func (s Settings) reservationTTL() time.Duration {
@@ -137,5 +140,6 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 	if cfg.VerificationMode == "" {
 		cfg.VerificationMode = VerifyShield
 	}
+	s.applyTax(ctx, tenantID, &cfg)
 	return cfg, nil
 }

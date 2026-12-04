@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/apperr"
 	"github.com/patihash/sola/core/internal/platform/money"
 	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 // Pricing is pure: no I/O. The service resolves catalog quotes, vouchers and
@@ -22,7 +23,8 @@ import (
 //	D         = manual order discount + voucher discount  (≤ Σ amount_i)
 //	alloc_i   = D allocated across lines ∝ amount_i       (largest remainder, money.Allocate)
 //	taxable_i = amount_i − alloc_i
-//	tax_i     = inclusive ? taxable_i·r/(10000+r) : taxable_i·r/10000   (banker's rounding, per line)
+//	tax_i     = inclusive ? taxable_i·r/(10000+r) : taxable_i·r/10000   (per line; the regime's rounding, half up
+//	                                                                   for BD and AU; banker's when the regime is unknown)
 //	line_total_i = inclusive ? amount_i − tax_i : amount_i              (contract OrderLine.LineTotal, excl. VAT)
 //	subtotal  = Σ line_total_i ; tax = Σ tax_i
 //	delivery  = override ?? (free? 0 : zone charge)
@@ -35,6 +37,10 @@ type pricingSettings struct {
 	OutsideDhakaMinor     int64
 	InsideDhakaDistricts  []string
 	FreeDeliveryOverMinor int64
+	// RoundingMode is the regime's tax rounding (taxpack.RoundHalfUp); "" = legacy banker's rounding.
+	RoundingMode string
+	// RateCode labels a line's rate with the regime's code; nil = taxCode.
+	RateCode func(bp int64) string
 }
 
 // priceLineInput is one resolved line (catalog price already applied).
@@ -49,6 +55,7 @@ type priceLineInput struct {
 	UnitCost    *int64
 	Discount    int64 // line discount (total, minor)
 	TaxRateBP   int64
+	TaxCode     string // the regime's rate code (set by computePricing when empty)
 	PriceRule   string
 	PreOrder    bool
 	Tracked     bool
@@ -127,10 +134,23 @@ func taxCode(bp int64) string {
 	return "VAT" + strings.TrimRight(fmt.Sprintf("%d.%02d", whole, frac), "0")
 }
 
-// lineTax returns the VAT contained in (inclusive) or due on (exclusive) a taxable amount.
-func lineTax(taxable int64, bp int64, inclusive bool, cur string) (int64, error) {
+// lineTaxCode is a stored line's rate code: the regime code saved at pricing, else the legacy rate label.
+func lineTaxCode(l Line) string {
+	if l.TaxRuleCode != "" {
+		return l.TaxRuleCode
+	}
+	return taxCode(l.TaxRateBP)
+}
+
+// lineTax returns the VAT contained in (inclusive) or due on (exclusive) a taxable amount, rounded with mode
+// (taxpack.RoundHalfUp | RoundHalfEven; "" = money's banker's rounding).
+func lineTax(taxable int64, bp int64, inclusive bool, cur, mode string) (int64, error) {
 	if bp <= 0 || taxable == 0 {
 		return 0, nil
+	}
+	if mode != "" {
+		_, tax, err := taxpack.TaxOn(taxable, int(bp), inclusive, mode)
+		return tax, err
 	}
 	a := money.New(taxable, cur)
 	var t money.Amount
@@ -220,11 +240,18 @@ func computePricing(in pricingInput) (pricing, error) {
 	for i := range p.Lines {
 		l := &p.Lines[i]
 		taxable := l.Amount - l.OrderDiscount
-		tax, err := lineTax(taxable, l.TaxRateBP, in.Settings.VATInclusive, cur)
+		tax, err := lineTax(taxable, l.TaxRateBP, in.Settings.VATInclusive, cur, in.Settings.RoundingMode)
 		if err != nil {
 			return pricing{}, apperr.Unprocessable("amount_overflow", "tax amount is too large").Wrap(err)
 		}
 		l.Tax = tax
+		if l.TaxCode == "" {
+			if in.Settings.RateCode != nil {
+				l.TaxCode = in.Settings.RateCode(l.TaxRateBP)
+			} else {
+				l.TaxCode = taxCode(l.TaxRateBP)
+			}
+		}
 		if in.Settings.VATInclusive {
 			l.LineTotal = l.Amount - tax
 		} else {
@@ -262,13 +289,14 @@ func computePricing(in pricingInput) (pricing, error) {
 	return p, nil
 }
 
-// taxSummary aggregates line VAT by rate (contracts.TaxLine semantics: Base excl. VAT after all discounts).
+// taxSummary aggregates line VAT by rate (contracts.TaxLine semantics: Base excl. VAT after all discounts), labelled
+// with the lines' regime code.
 func taxSummary(lines []Line, inclusive bool) []TaxSummary {
 	by := map[int64]*TaxSummary{}
 	for _, l := range lines {
 		t := by[l.TaxRateBP]
 		if t == nil {
-			t = &TaxSummary{Code: taxCode(l.TaxRateBP), RateBP: l.TaxRateBP}
+			t = &TaxSummary{Code: lineTaxCode(l), RateBP: l.TaxRateBP}
 			by[l.TaxRateBP] = t
 		}
 		taxable := l.AmountMinor - l.OrderDiscountMinor

@@ -88,17 +88,21 @@ func mapPgErr(err error) error {
 		return ErrAccountMissing.WithMessage("%s", pg.Message).Wrap(err)
 	case "BK005":
 		return ErrInvoiceFrozen.WithMessage("%s", pg.Message).Wrap(err)
+	case "BK006":
+		return apperr.Unprocessable("tax_country_locked", pg.Message).Wrap(err)
 	}
 	return err
 }
 
 // --- companies -----------------------------------------------------------------------------------------------
 
-const companyCols = `id, name, country, base_currency, fiscal_year_start_month, lock_date, is_default, created_at`
+const companyCols = `id, name, country, base_currency, fiscal_year_start_month, lock_date, is_default, created_at,
+	legal_name, tax_id, tax_status, address`
 
 func scanCompany(row pgx.Row) (Company, error) {
 	var c Company
-	err := row.Scan(&c.ID, &c.Name, &c.Country, &c.BaseCurrency, &c.FiscalYearStartMonth, &c.LockDate, &c.IsDefault, &c.CreatedAt)
+	err := row.Scan(&c.ID, &c.Name, &c.Country, &c.BaseCurrency, &c.FiscalYearStartMonth, &c.LockDate, &c.IsDefault, &c.CreatedAt,
+		&c.LegalName, &c.TaxID, &c.TaxStatus, &c.Address)
 	return c, err
 }
 
@@ -260,11 +264,12 @@ func nextNumber(ctx context.Context, tx pgx.Tx, tid, companyID uuid.UUID, series
 
 // --- taxes ---------------------------------------------------------------------------------------------------
 
-const taxCols = `id, code, name, name_bn, rate_bps, scope, inclusive, account_id, mushak_code, archived_at`
+const taxCols = `id, code, name, name_bn, rate_bps, scope, inclusive, account_id, mushak_code, country, archived_at`
 
 func scanTax(row pgx.Row) (Tax, error) {
 	var t Tax
-	return t, row.Scan(&t.ID, &t.Code, &t.Name, &t.NameBn, &t.RateBps, &t.Scope, &t.Inclusive, &t.AccountID, &t.MushakCode, &t.ArchivedAt)
+	return t, row.Scan(&t.ID, &t.Code, &t.Name, &t.NameBn, &t.RateBps, &t.Scope, &t.Inclusive, &t.AccountID, &t.MushakCode, &t.Country,
+		&t.ArchivedAt)
 }
 
 func listTaxes(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, archived bool) ([]Tax, error) {
@@ -292,10 +297,12 @@ func taxByCode(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, code string)
 	return t, err
 }
 
-// taxByRate finds an active tax of scope with the given rate (lowest code first: VAT15 before VAT15X).
+// taxByRate finds an active tax of scope with the given rate among the company country's codes (country lock;
+// lowest code first: VAT15 before VAT15X).
 func taxByRate(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, scope string, rate int) (Tax, bool, error) {
 	t, err := scanTax(tx.QueryRow(ctx, `SELECT `+taxCols+` FROM books.taxes WHERE company_id=$1 AND scope=$2 AND rate_bps=$3
-		AND archived_at IS NULL ORDER BY (account_id IS NULL), code LIMIT 1`, companyID, scope, rate))
+		AND archived_at IS NULL AND country = (SELECT country FROM books.companies WHERE id = $1)
+		ORDER BY (account_id IS NULL), code LIMIT 1`, companyID, scope, rate))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, false, nil
 	}

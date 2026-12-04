@@ -41,12 +41,13 @@ export type LinkState = 'open' | 'submitted' | 'expired' | 'revoked'
 export type LinkChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
 /**
  * The `payment_methods` setting (filtered by the workspace's country pack, ADR-0021): `cod` = cash on delivery;
- * `bkash` / `card` = pay online now through sola payments once that provider is ready (the page offers them as
- * `online:<provider>`); `nagad` (and `bkash` without online payments) = the legacy "pay in advance" collected by
- * shield's advance-fee flow, only with `legacy_wallet_methods`.
+ * `bkash` / `nagad` / `card` = pay online now through sola payments once that provider is ready (the page offers them
+ * as `online:<provider>`; Bangladesh: bKash and Nagad are both first-class, the shopper chooses — founders,
+ * 2026-12-02); without a ready provider `bkash` / `nagad` = the legacy "pay in advance" collected by shield's
+ * advance-fee flow, only with `legacy_wallet_methods`.
  */
 export type PaymentMethod = 'cod' | 'bkash' | 'nagad' | 'card'
-/** A payment choice on the page / in the submit body: a `PaymentMethod` or an online provider (`online:bkash`, `online:stripe`). */
+/** A payment choice on the page / in the submit body: a `PaymentMethod` or an online provider (`online:bkash`, `online:nagad`, `online:stripe`). */
 export type PaymentChoice = PaymentMethod | `online:${string}`
 export type SubmissionOutcome = 'order_created' | 'order_updated' | 'rejected'
 /**
@@ -236,12 +237,18 @@ export interface PaymentOption {
   kind: 'cod' | 'online' | 'advance'
   label: string
   label_bn: string
-  /** Online only: the payments provider (`bkash`, `stripe`). */
+  /**
+   * Online only: the payments provider (`bkash`, `nagad`, `stripe`; `sslcommerz` — channel `card` — while the operator's
+   * Bangladesh card contingency is on and the shop has connected its own SSLCommerz store).
+   */
   provider?: string
   /** Online only: the country-pack method it serves (`bkash`, `card`). */
   channel?: string
   /** Online only: `simulator` | `test` | `live` — show a TEST badge unless `live`. */
   mode?: string
+  /** Who the shopper pays, when the provider's page carries a gateway's brand (SSLCommerz: the shop, directly). From 2026-12-03. */
+  note?: string
+  note_bn?: string
 }
 
 export interface PublicPayment {
@@ -301,9 +308,11 @@ export interface PublicAdvance {
   amount_minor: number
   currency: string
   /**
-   * The wallets an advance fee can be paid with (bkash, nagad). Independent of the store's `payment_methods`,
-   * which is how the ORDER is paid: a COD-only store still collects shield's advance fee by wallet. shield's
-   * payment page (`/public/v1/shield/advance/{token}`) has the authoritative list for the store.
+   * The providers an advance fee can be paid with. Since 2026-12-02 shield collects it through online payments
+   * (ADR-0021 step 4): the workspace's usable payments providers, pack default first (Bangladesh: `bkash` and
+   * `nagad`, both enabled by default since 2026-12-02, each once ready). Independent of the store's `payment_methods`, which is how the ORDER is
+   * paid: a COD-only store still collects shield's advance fee. shield's payment page
+   * (`/public/v1/shield/advance/{token}`) has the authoritative list for the store.
    */
   methods: PaymentMethod[]
   /** true once shield applied a payment to the order (an unallocated payment leaves the link payable). */
@@ -339,8 +348,10 @@ export interface PublicOrderTotals {
   items_minor: number
   discount_minor: number
   tax_minor: number
-  /** true: prices already include VAT (tax_minor is informational). */
+  /** true: prices already include the tax (tax_minor is informational). */
   tax_included: boolean
+  /** The workspace country's tax name: "VAT" (BD), "GST" (AU), "" where no regime is configured. */
+  tax_label: string
   delivery_minor: number
   total_minor: number
   paid_minor: number

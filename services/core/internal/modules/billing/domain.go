@@ -38,6 +38,11 @@ const (
 	ActionRunDunning      = "billing.run_dunning"
 	ActionSyncFromStripe  = "billing.sync_from_stripe"
 	ActionReactivate      = "billing.reactivate_tenant"
+	ActionSetFXRate       = "billing.set_fx_rate"
+	ActionListFXRates     = "billing.list_fx_rates"
+	ActionRecordRefund    = "billing.record_refund"
+	ActionRecordVDS       = "billing.record_vds_certificate"
+	ActionReviewTaxProf   = "billing.review_tax_profile"
 )
 
 // Jobs.
@@ -58,6 +63,7 @@ const (
 	EventInvoicePaid             = "billing.invoice.paid"
 	EventInvoiceVoided           = "billing.invoice.voided"
 	EventPaymentFailed           = "billing.payment.failed"
+	EventCreditNoteIssued        = "billing.credit_note.issued"
 )
 
 // Consumed events.
@@ -106,6 +112,9 @@ const (
 	DunPaymentFailed     = "payment_failed"
 	DunTrialEnding       = "trial_ending"
 	DunTrialEnded        = "trial_ended"
+	// DunActionRequired: a provider-collected renewal waits for the customer to confirm the card payment (3-D Secure;
+	// Stripe invoice.payment_action_required). Added 2026-12-03 (BUG-0567).
+	DunActionRequired = "action_required"
 )
 
 // Notification severities.
@@ -157,9 +166,13 @@ type Subscription struct {
 	GraceUntil             *time.Time `json:"grace_until,omitempty"`
 	SuspendedAt            *time.Time `json:"suspended_at,omitempty"`
 	SuspendedByBilling     bool       `json:"suspended_by_billing"`
-	Version                int        `json:"version"`
-	CreatedAt              time.Time  `json:"created_at"`
-	UpdatedAt              time.Time  `json:"updated_at"`
+	// Contingency is "bd_card" for a Bangladeshi workspace whose subscription moved to the card rail (Stripe Billing on
+	// the team's Stripe account, issuer and holder Lumetrix) through the Bangladesh card contingency (D-586,
+	// contingency.go); "" otherwise. Added 2026-12-03.
+	Contingency string    `json:"contingency,omitempty"`
+	Version     int       `json:"version"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // Amount is the price per interval.
@@ -182,12 +195,19 @@ func (s Subscription) unpaid() bool {
 	return s.Status == StatusPastDue || s.Status == StatusGrace || s.Status == StatusSuspended
 }
 
-// InvoiceLine is one invoice line.
+// InvoiceLine is one invoice line. UnitAmountMinor and AmountMinor are the catalog price as declared (tax-inclusive
+// when the invoice's tax snapshot says inclusive, net otherwise); NetMinor + TaxMinor = GrossMinor is the line
+// after tax (legacy invoices: zero tax fields, the amount is the total).
 type InvoiceLine struct {
 	Description     string `json:"description"`
 	Quantity        int64  `json:"quantity"`
 	UnitAmountMinor int64  `json:"unit_amount_minor"`
 	AmountMinor     int64  `json:"amount_minor"`
+	TaxCode         string `json:"tax_code,omitempty"`
+	TaxRateBps      int    `json:"tax_rate_bps,omitempty"`
+	NetMinor        int64  `json:"net_minor,omitempty"`
+	TaxMinor        int64  `json:"tax_minor,omitempty"`
+	GrossMinor      int64  `json:"gross_minor,omitempty"`
 }
 
 // Invoice is a platform invoice (Sola → merchant).
@@ -218,14 +238,64 @@ type Invoice struct {
 	ProviderPayURL     string        `json:"-"`
 	ProviderPayExpires *time.Time    `json:"-"`
 	PaymentRef         string        `json:"payment_ref,omitempty"`
+	// Tax (0.2): NetMinor + TaxMinor = AmountMinor; TaxStatus legacy = issued before tax was computed (tax 0).
+	NetMinor  int64      `json:"net_minor"`
+	TaxMinor  int64      `json:"tax_minor"`
+	TaxStatus string     `json:"tax_status"`
+	Tax       InvoiceTax `json:"tax"`
+	// VAT withheld at source (BD VDS): the customer pays AmountDueMinor and settles VDSWithheldMinor with a
+	// Mushak-6.6 certificate (VDSStatus pending → received). Never dunned.
+	VDSWithheldMinor   int64      `json:"vds_withheld_minor"`
+	VDSStatus          string     `json:"vds_status"`
+	VDSCertificate     string     `json:"vds_certificate,omitempty"`
+	VDSCertificateDate *time.Time `json:"vds_certificate_date,omitempty"`
+	// AmountDueMinor is what the customer pays through the rail (total − VAT withheld at source).
+	AmountDueMinor int64 `json:"amount_due_minor"`
+	// RefundedMinor is the total of the credit notes against the invoice; CreditNotes lists them (detail reads only).
+	RefundedMinor int64        `json:"refunded_minor"`
+	CreditNotes   []CreditNote `json:"credit_notes,omitempty"`
 	// PayURL is Sola's stable public pay link (open invoices only; set by the service, never stored).
-	PayURL    string    `json:"pay_url,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	PayURL string `json:"pay_url,omitempty"`
+	// PayURLs are the pay link per provider of a Bangladeshi invoice ({"bkash": …, "nagad": …}: the payer's choice;
+	// open invoices only, never stored). Added 2026-12-02.
+	PayURLs map[string]string `json:"pay_urls,omitempty"`
+	// Account is the invoice's settlement account (the provider that collected it, else the one of its latest
+	// attempt, else the rail's default): bkash | nagad | stripe. Response only (= Provider, normalised). Added
+	// 2026-12-02.
+	Account string `json:"account"`
+	// ActionRequired: the provider is waiting for the owner to confirm this invoice's card payment (3-D Secure) on
+	// ActionURL, the provider's hosted invoice page (open invoices only; BUG-0567, added 2026-12-03). Paying the
+	// invoice from the console (POST …/pay) goes there too.
+	ActionRequired   bool       `json:"action_required"`
+	ActionRequiredAt *time.Time `json:"action_required_at,omitempty"`
+	ActionURL        string     `json:"action_url,omitempty"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
 // Amount is the invoice total.
 func (i Invoice) Amount() money.Amount { return money.New(i.AmountMinor, i.Currency) }
+
+// needsAction reports whether the provider waits for the owner to confirm the open invoice's payment.
+func (i Invoice) needsAction() bool {
+	return i.Status == InvoiceOpen && i.ActionRequiredAt != nil && i.ActionURL != ""
+}
+
+// Due is what the customer pays through the rail: the total less VAT withheld at source.
+func (i Invoice) Due() money.Amount { return money.New(i.AmountMinor-i.VDSWithheldMinor, i.Currency) }
+
+// priceMinor is the catalog price the invoice was issued for (Σ line amounts as declared: tax-inclusive or net per
+// the snapshot), before any tax added on top; legacy invoices without lines: the total.
+func (i Invoice) priceMinor() int64 {
+	if len(i.Lines) == 0 {
+		return i.AmountMinor
+	}
+	var p int64
+	for _, l := range i.Lines {
+		p += l.AmountMinor
+	}
+	return p
+}
 
 // DunningEvent is one dunning step taken.
 type DunningEvent struct {
@@ -393,6 +463,9 @@ type Banner struct {
 	Message   string     `json:"message,omitempty"`
 	InvoiceID *uuid.UUID `json:"invoice_id,omitempty"`
 	PayURL    string     `json:"pay_url,omitempty"`
+	// ActionURL: the open invoice's card payment waits for the owner's confirmation (3-D Secure) on the provider's
+	// hosted page (then PayURL is the same link). Added 2026-12-03 (BUG-0567).
+	ActionURL string     `json:"action_url,omitempty"`
 	DueAt     *time.Time `json:"due_at,omitempty"`
 	SuspendAt *time.Time `json:"suspend_at,omitempty"`
 	TrialEnd  *time.Time `json:"trial_end,omitempty"`
@@ -452,8 +525,28 @@ func bannerFor(sub Subscription, open *Invoice, cfg Settings, now time.Time) Ban
 			b.Message = fmt.Sprintf("Your plan ends on %s.", sub.CurrentPeriodEnd.Format("2 Jan 2006"))
 		}
 	}
+	if open != nil && open.needsAction() && sub.Status != StatusCancelled {
+		// the card works but the issuer wants the owner to confirm the renewal (3-D Secure): say so, and send the
+		// owner to the provider's page instead of "update your card"
+		b.ActionURL, b.PayURL = open.ActionURL, open.ActionURL
+		msg := fmt.Sprintf("Your bank needs you to confirm the card payment for invoice %s (%s). Open the secure Stripe page to confirm it; your card does not need to change.",
+			open.Number, amount())
+		switch b.State {
+		case BannerSuspended:
+			b.Message = msg + " Confirming it reactivates the workspace."
+		case BannerGrace:
+			b.Message = msg
+			if b.SuspendAt != nil {
+				b.Message += fmt.Sprintf(" Otherwise the workspace will be suspended on %s.", b.SuspendAt.Format("2 Jan 2006"))
+			}
+		case BannerPastDue:
+			b.Message = msg
+		default:
+			b.State, b.Severity, b.Message = BannerInvoiceDue, SeverityWarning, msg
+		}
+	}
 	if b.State == BannerNone {
-		b.InvoiceID, b.PayURL, b.DueAt = nil, "", nil
+		b.InvoiceID, b.PayURL, b.ActionURL, b.DueAt = nil, "", "", nil
 	}
 	return b
 }

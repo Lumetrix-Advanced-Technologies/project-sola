@@ -50,7 +50,14 @@ export function buildTimeline(a: AttemptDetail): TimelineEntry[] {
   }
   for (const r of a.refunds) {
     const status = r.status === 'succeeded' ? 'Refunded' : r.status === 'pending' ? 'Refund requested' : 'Refund failed'
-    const origin = r.origin === 'provider' ? ` in the ${providerLabel(a.provider)} dashboard` : ''
+    const origin =
+      r.origin === 'provider'
+        ? ` in the ${providerLabel(a.provider)} dashboard`
+        : r.origin === 'manual'
+          ? r.status === 'pending'
+            ? `: waiting for the refund in the ${providerLabel(a.provider)} merchant panel`
+            : ` in the ${providerLabel(a.provider)} merchant panel`
+          : ''
     out.push({
       id: `refund-${r.id}`,
       at: r.completed_at ?? r.created_at,

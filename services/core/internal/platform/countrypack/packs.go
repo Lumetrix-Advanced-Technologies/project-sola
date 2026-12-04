@@ -7,7 +7,7 @@ import (
 )
 
 // version is bumped whenever pack data changes (ops shows it next to each pack).
-const version = "2026.12.0"
+const version = "2026.12.3.2"
 
 // packs holds the dedicated country packs, keyed by ISO 3166-1 alpha-2 code.
 var packs = map[string]Pack{
@@ -18,13 +18,32 @@ var packs = map[string]Pack{
 		Currency: "BDT",
 		Timezone: "Asia/Dhaka",
 		Locale:   "bn-BD",
-		// Flow B: the merchant's own bKash merchant account; cash on delivery stays the default and there are no
-		// card payments for Bangladeshi shoppers at launch (ADR-0021 §7, founders' decision of 2026-12-01).
-		CheckoutPaymentProviders: []string{ProviderBkash},
-		CheckoutMethods:          []string{MethodCOD, MethodBkash},
-		// Flow A: BDT invoice paid by bKash into the team's bKash merchant account (ADR-0021 §6).
-		BillingRail:     RailBkash,
-		BillingCurrency: "BDT",
+		// Flow B: the merchant's own bKash and Nagad merchant accounts — both first-class, both enabled by default
+		// (founders' decision 2026-12-02; bKash stays the default provider); cash on delivery stays the default
+		// method and there are no card payments for Bangladeshi shoppers at launch (ADR-0021 §7).
+		CheckoutPaymentProviders:  []string{ProviderBkash, ProviderNagad},
+		CheckoutMethods:           []string{MethodCOD, MethodBkash, MethodNagad},
+		ProvidersEnabledByDefault: []string{ProviderBkash, ProviderNagad},
+		// The card contingency (D-585 / D-586, founders 2026-12-03), DORMANT: Visa / Mastercard through SSLCommerz on
+		// the merchant's own store, offered only while payments' operator switch payments.bd_card_contingency is on
+		// (WithCheckoutContingency). Stripe cannot onboard Bangladesh-registered merchants, hence a local gateway.
+		CheckoutPaymentProvidersGated: []string{ProviderSSLCommerz},
+		CheckoutMethodsGated:          []string{MethodCard},
+		// Flow A: a BDT invoice the merchant pays by bKash or Nagad (its choice at pay time) into the team's bKash or
+		// Nagad merchant account, both held by patiHash (ADR-0021 §6; founders confirmed patiHash's Nagad merchant
+		// account on 2026-12-02). The rail id stays "bkash" (the Bangladesh rail: issuer, invoice sequence, tax); the
+		// provider that collected an invoice is its settlement account. Each provider is ready only once its platform
+		// credentials are configured in billing's global settings (or in simulator mode); kill flags
+		// billing.provider.<name>.enabled.
+		BillingRail:      RailBkash,
+		BillingCurrency:  "BDT",
+		BillingProviders: []string{ProviderBkash, ProviderNagad},
+		// The subscription side of the card contingency (D-585 / D-586, founders 2026-12-03), DORMANT: Bangladeshi
+		// merchants may pay Sola by Visa / Mastercard through Stripe Billing on the team's Stripe account (held by
+		// Lumetrix) only while billing's operator switch billing.bd_card_contingency is on. Stripe is not a provider of
+		// the Bangladesh rail: the subscription MOVES to the card rail (issuer and holder Lumetrix, USD) — see billing's
+		// contingency.go.
+		BillingProvidersGated: []string{ProviderStripe},
 	},
 }
 
@@ -37,11 +56,16 @@ var intl = Pack{
 	Timezone: "UTC",
 	Locale:   "en",
 	// Flow B: Stripe Connect (the merchant's own connected account), Stripe-hosted Checkout only (SAQ A).
-	CheckoutPaymentProviders: []string{ProviderStripe},
-	CheckoutMethods:          []string{MethodCard},
+	CheckoutPaymentProviders:      []string{ProviderStripe},
+	CheckoutMethods:               []string{MethodCard},
+	CheckoutPaymentProvidersGated: []string{}, // no contingency outside Bangladesh: INTL never sees sslcommerz
+	CheckoutMethodsGated:          []string{},
+	ProvidersEnabledByDefault:     []string{}, // Stripe is enabled when the merchant connects its Stripe account
 	// Flow A: Stripe Billing on the team's Stripe account.
-	BillingRail:     RailStripe,
-	BillingCurrency: "USD",
+	BillingRail:           RailStripe,
+	BillingCurrency:       "USD",
+	BillingProviders:      []string{ProviderStripe},
+	BillingProvidersGated: []string{},
 }
 
 // countryDefaults are a country's usual currency, time zone and locale under INTL. Countries not listed get the

@@ -224,6 +224,12 @@ func (s *service) resolveLines(ctx context.Context, tenantID uuid.UUID, cfg Sett
 		if rate <= 0 {
 			rate = cfg.DefaultTaxBPS
 		}
+		if cfg.tax.Forbidden { // UNCONFIGURED country, or a declared status that charges no tax (tax.go)
+			rate = 0
+		}
+		if err := cfg.tax.checkRate(rate, p.SKU, f+".product_id"); err != nil { // country lock (tax.go)
+			return nil, "", apperr.From(err).WithMeta("product_id", p.ID).WithMeta("line", i)
+		}
 		pl := priceLineInput{ProductID: p.ID, ParentID: p.ParentID, SKU: p.SKU, Name: p.Name, Attributes: p.Attributes, Qty: l.Qty,
 			UnitPrice: q.Price.Minor, Discount: l.DiscountMinor, TaxRateBP: rate, PriceRule: q.Rule,
 			PreOrder: q.PreOrder, Tracked: p.Tracked, WarehouseID: l.WarehouseID, Note: cleanText(l.Note, 500)}
@@ -356,7 +362,7 @@ func storedLineInputs(lines []Line, giftID *uuid.UUID) []priceLineInput {
 		}
 		out = append(out, priceLineInput{ProductID: l.ProductID, ParentID: l.ParentProductID, SKU: l.SKU, Name: l.Name, Attributes: l.Attributes,
 			Qty: l.Qty, UnitPrice: l.UnitPriceMinor, UnitCost: l.UnitCostMinor, Discount: l.DiscountMinor,
-			TaxRateBP: l.TaxRateBP, PriceRule: l.PriceRule, PreOrder: l.PreOrder, Tracked: l.Tracked,
+			TaxRateBP: l.TaxRateBP, TaxCode: l.TaxRuleCode, PriceRule: l.PriceRule, PreOrder: l.PreOrder, Tracked: l.Tracked,
 			WarehouseID: l.WarehouseID, Note: l.Note})
 	}
 	return out
@@ -400,7 +406,7 @@ func applyPricing(o *Order, p priced) {
 		}
 		lines[i] = Line{ID: ids.New(), Position: i + 1, ProductID: l.ProductID, ParentProductID: l.ParentID, SKU: l.SKU, Name: l.Name, Attributes: attrs,
 			Qty: l.Qty, Currency: p.Currency, UnitPriceMinor: l.UnitPrice, UnitCostMinor: l.UnitCost, DiscountMinor: l.Discount,
-			OrderDiscountMinor: l.OrderDiscount, TaxRateBP: l.TaxRateBP, TaxRuleCode: taxCode(l.TaxRateBP), TaxMinor: l.Tax,
+			OrderDiscountMinor: l.OrderDiscount, TaxRateBP: l.TaxRateBP, TaxRuleCode: l.TaxCode, TaxMinor: l.Tax,
 			AmountMinor: l.Amount, LineTotalMinor: l.LineTotal, PriceRule: l.PriceRule, PreOrder: l.PreOrder,
 			Tracked: l.Tracked, WarehouseID: l.WarehouseID, Note: l.Note}
 	}

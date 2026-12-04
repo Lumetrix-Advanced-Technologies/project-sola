@@ -1,6 +1,6 @@
 import { Ban, CalendarClock, CircleCheck, CircleDashed, CircleX, FileText, Hourglass, Lock, Sparkles, TriangleAlert, type LucideIcon } from 'lucide-react'
 import type { Tone } from '@sola/ui'
-import type { BillingInterval, BillingRail, InvoiceKind, InvoiceStatus, LimitKey, ReturnResult, SubscriptionStatus } from '@sola/sdk/modules/billing'
+import type { BillingInterval, BillingRail, BillingReturnResult, InvoiceKind, InvoiceStatus, LimitKey, SubscriptionStatus } from '@sola/sdk/modules/billing'
 
 export interface Look {
   tone: Tone
@@ -37,7 +37,7 @@ export const INVOICE_KIND: Record<InvoiceKind, string> = {
 
 /** How the workspace pays Sola, in the merchant's words. */
 export const RAIL_TEXT: Record<BillingRail, { short: string; long: string }> = {
-  bkash: { short: 'bKash', long: 'Sola sends an invoice with a bKash payment link each billing period.' },
+  bkash: { short: 'bKash or Nagad', long: 'Sola sends an invoice each billing period; you pay it with bKash or Nagad, whichever you choose.' },
   stripe: { short: 'Card (Stripe)', long: 'Stripe charges your card each billing period; card details stay with Stripe.' },
 }
 
@@ -71,15 +71,20 @@ export function limitRows(limits: Partial<Record<string, number>>): { key: strin
 }
 
 /** The billing page's `?result=` after a payment or checkout came back (a hint: the subscription is refetched). */
-export const RETURN_TEXT: Record<ReturnResult, { tone: 'ok' | 'info' | 'down' | 'neutral'; title: string; body: string }> = {
+export const RETURN_TEXT: Record<BillingReturnResult, { tone: 'ok' | 'info' | 'down' | 'neutral'; title: string; body: string }> = {
   paid: { tone: 'ok', title: 'Payment received', body: 'Thank you. The invoice is paid and your plan is up to date.' },
   active: { tone: 'ok', title: 'Subscription active', body: 'Your card subscription is set up. Stripe renews it automatically.' },
   pending: { tone: 'info', title: 'Payment is being confirmed', body: 'The provider has not confirmed it yet. This page updates in a minute.' },
-  failed: { tone: 'down', title: 'Payment did not go through', body: 'Nothing was charged. Try again, or use another bKash account or card.' },
+  failed: { tone: 'down', title: 'Payment did not go through', body: 'Nothing was charged. Try again, pay with the other wallet, or use another card.' },
   mismatch: { tone: 'down', title: 'Payment amount did not match', body: 'The amount paid differs from the invoice, so it was not applied. Contact Sola support with the invoice number.' },
   ignored: { tone: 'neutral', title: 'Nothing changed', body: 'This payment link was already used or is no longer needed.' },
   cancelled: { tone: 'neutral', title: 'Payment cancelled', body: 'You left the payment page before paying. Nothing was charged.' },
   closed: { tone: 'neutral', title: 'Invoice already settled', body: 'This invoice is no longer open, so there is nothing to pay.' },
+  unapplied: {
+    tone: 'info',
+    title: 'This invoice was already paid',
+    body: 'Your payment arrived after the invoice was settled another way, so it was not applied. Sola support refunds or credits it; you will get a notice.',
+  },
 }
 
 /** "growth" → plan display name from the catalog when known. */

@@ -214,12 +214,18 @@ func (s *service) workspaceDefaults(ctx context.Context, tid uuid.UUID, st Setti
 
 // baseCurrencyChosen reports whether an operator set books.base_currency for the tenant or platform-wide.
 func (s *service) baseCurrencyChosen(ctx context.Context, tid uuid.UUID) bool {
+	return s.settingChosen(ctx, tid, "base_currency")
+}
+
+// settingChosen reports whether an operator set a books setting (non-empty) for the tenant or platform-wide, as
+// opposed to inheriting the manifest default.
+func (s *service) settingChosen(ctx context.Context, tid uuid.UUID, key string) bool {
 	for _, layer := range []*uuid.UUID{&tid, nil} {
 		l, err := s.d.Settings.Get(ctx, layer, ModuleID)
 		if err != nil {
 			return true // cannot tell: keep the configured value
 		}
-		if v, ok := l["base_currency"].(string); ok && v != "" {
+		if v, ok := l[key]; ok && v != nil && v != "" {
 			return true
 		}
 	}
@@ -276,28 +282,34 @@ type ProvisionResult struct {
 func (s *service) provisionChart(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Company) (ProvisionResult, error) {
 	now := s.now()
 	res := ProvisionResult{CompanyID: c.ID}
+	// tax is country-locked: the company country's regime seeds the tax codes and names the tax accounts
+	// (AU: "GST collected" / "GST paid"); an UNCONFIGURED country gets no tax codes at all (taxpack).
+	reg := s.regimeOf(ctx, c)
 	for _, a := range bdChart {
+		name, nameBn := a.Name, a.NameBn
+		if n, ok := reg.TaxAccountNames[a.Code]; ok && n != name {
+			name, nameBn = n, n
+		}
 		tag, err := tx.Exec(ctx, `INSERT INTO books.accounts (id, tenant_id, company_id, code, name, name_bn, type, subtype, parent_id,
 			reconcilable, is_system, created_at, updated_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,
 			        (SELECT id FROM books.accounts WHERE company_id=$3 AND code=$9), $10,$11,$12,$12)
 			ON CONFLICT (tenant_id, company_id, code) DO NOTHING`,
-			ids.New(), tid, c.ID, a.Code, a.Name, a.NameBn, a.Type, a.Subtype, a.Parent, a.Reconcilable, a.System, now)
+			ids.New(), tid, c.ID, a.Code, name, nameBn, a.Type, a.Subtype, a.Parent, a.Reconcilable, a.System, now)
 		if err != nil {
 			return res, fmt.Errorf("provision account %s: %w", a.Code, err)
 		}
 		res.Accounts += int(tag.RowsAffected())
 	}
-	for _, t := range bdTaxes {
-		tag, err := tx.Exec(ctx, `INSERT INTO books.taxes (id, tenant_id, company_id, code, name, name_bn, rate_bps, scope, account_id,
-			mushak_code, created_at, updated_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,(SELECT id FROM books.accounts WHERE company_id=$3 AND code=$9),$10,$11,$11)
-			ON CONFLICT (tenant_id, company_id, code) DO NOTHING`,
-			ids.New(), tid, c.ID, t.Code, t.Name, t.NameBn, t.RateBps, t.Scope, t.Account, t.Mushak, now)
+	if !reg.Configured() {
+		s.d.Log.Warn("books: tax is not configured for the workspace country; no tax codes provisioned", "tenant_id", tid, "country", c.Country)
+	}
+	for _, t := range reg.SeedRates() {
+		n, err := s.insertRegimeTax(ctx, tx, tid, c, t)
 		if err != nil {
 			return res, fmt.Errorf("provision tax %s: %w", t.Code, err)
 		}
-		res.Taxes += int(tag.RowsAffected())
+		res.Taxes += int(n)
 	}
 	for _, j := range bdJournals {
 		tag, err := tx.Exec(ctx, `INSERT INTO books.journals (id, tenant_id, company_id, code, name, type, default_account_id, created_at, updated_at)

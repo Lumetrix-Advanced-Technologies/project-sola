@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/db"
 	"github.com/patihash/sola/core/internal/platform/ids"
 	"github.com/patihash/sola/core/internal/platform/qty"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 // InvoiceInput creates a draft invoice, credit note or vendor bill (POST /invoices), or replaces a draft
@@ -34,6 +35,8 @@ type InvoiceInput struct {
 	Notes           string             `json:"notes"`
 	Lines           []InvoiceLineInput `json:"lines"`
 	Post            bool               `json:"post"`
+	// BuyerTaxID is the customer's BIN / ABN (B2B tax invoices; Mushak-6.3 above Tk 25,000, AU A$1,000 or more).
+	BuyerTaxID string `json:"buyer_tax_id"`
 
 	sourceModule string
 	sourceRef    string
@@ -101,6 +104,7 @@ func (s *service) resolveLines(ctx context.Context, tx pgx.Tx, c Company, st Set
 		return nil, tot, apperr.Invalid("invalid invoice", apperr.Field("lines", "too_many", fmt.Sprintf("at most %d lines", maxInvoiceLines)))
 	}
 	scope := taxScope(kind)
+	ct := s.companyTaxOf(ctx, c)
 	var fes []apperr.FieldError
 	out := make([]InvoiceLine, len(in))
 	taxCache := map[string]*Tax{}
@@ -151,7 +155,7 @@ func (s *service) resolveLines(ctx context.Context, tx pgx.Tx, c Company, st Set
 			fes = append(fes, apperr.Field(f+".account_code", "account_archived", fmt.Sprintf("account %s is archived", acc.Code)))
 			continue
 		}
-		// tax
+		// tax (country-locked: only the company country's codes, tax.go)
 		var tax *Tax
 		switch {
 		case l.fixed != nil && l.fixedTaxSet:
@@ -161,15 +165,38 @@ func (s *service) resolveLines(ctx context.Context, tx pgx.Tx, c Company, st Set
 					return nil, tot, err
 				}
 				tax = &t
+				if taxUsable(c, t) != nil {
+					// a credit note of a document issued before the country lock with another country's code (BD VAT
+					// seeded into an AU workspace): credit it under the company regime's code for the same rate
+					var sub *Tax
+					if t.RateBps > 0 {
+						sub, err = s.ensureTaxForRate(ctx, tx, c, ct.Regime, scope, t.RateBps)
+					} else if z, ok, zerr := s.zeroRateTax(ctx, tx, c, ct.Regime, scope); zerr != nil {
+						err = zerr
+					} else if ok {
+						sub = &z
+					}
+					if err != nil {
+						return nil, tot, err
+					}
+					s.d.Log.Warn("books: credit note re-codes a locked tax", "code", t.Code, "country", c.Country)
+					tax = sub
+					if sub != nil {
+						id := sub.ID
+						in[i].fixedTax = &id
+					} else {
+						in[i].fixedTax = nil
+					}
+				}
 			}
 		case l.fixed != nil:
 			if l.fixedBp > 0 || l.fixed.TaxMinor > 0 {
-				t, err := s.ensureTaxForRate(ctx, tx, c, st, scope, l.fixedBp)
+				t, err := s.ensureTaxForRate(ctx, tx, c, ct.Regime, scope, l.fixedBp)
 				if err != nil {
 					return nil, tot, err
 				}
 				tax = t
-			} else if t, ok, err := taxByRateExempt(ctx, tx, c.ID, scope); err != nil {
+			} else if t, ok, err := s.untaxedLineTax(ctx, tx, c, ct, scope); err != nil {
 				return nil, tot, err
 			} else if ok {
 				tax = &t
@@ -186,23 +213,28 @@ func (s *service) resolveLines(ctx context.Context, tx pgx.Tx, c Company, st Set
 			if code != "" {
 				t, err := getTax(code)
 				if err != nil {
+					if owner, ok := taxpack.CountryOfCode(code); ok && owner != c.Country {
+						return nil, tot, taxLocked(c, Tax{Code: code, Country: owner}).WithMeta("field", f+".tax_code")
+					}
 					fes = append(fes, apperr.Field(f+".tax_code", "tax_missing", fmt.Sprintf("tax %s does not exist", code)))
 					continue
 				}
 				tax = t
 			}
 		default:
-			bp := st.DefaultSalesTaxBps
-			if scope == "purchase" {
-				bp = st.DefaultPurchaseTaxBps
+			t, err := s.defaultTax(ctx, tx, c, ct, st, scope)
+			if err != nil {
+				return nil, tot, err
 			}
-			if bp > 0 {
-				t, ok, err := taxByRate(ctx, tx, c.ID, scope, bp)
-				if err != nil {
-					return nil, tot, err
-				}
-				if ok {
-					tax = &t
+			tax = t
+		}
+		if tax != nil {
+			if err := taxUsable(c, *tax); err != nil {
+				return nil, tot, apperr.From(err).WithMeta("field", f+".tax_code")
+			}
+			if l.fixed == nil {
+				if err := checkSalesTaxAllowed(ct, *tax); err != nil {
+					return nil, tot, apperr.From(err).WithMeta("field", f+".tax_code")
 				}
 			}
 		}
@@ -247,12 +279,17 @@ func (s *service) resolveLines(ctx context.Context, tx pgx.Tx, c Company, st Set
 		return nil, tot, apperr.Invalid("invalid invoice", fes...)
 	}
 	if len(calcIn) > 0 {
-		ct, err := ComputeLines(calcIn, inclusive, st.TaxRounding)
+		// rounding follows the regime (AU: total invoice rule) unless an operator chose tax_rounding
+		mode := st.TaxRounding
+		if ct.Regime.Rounding.Level == taxpack.LevelPerDocument && !s.settingChosen(ctx, db.CurrentTenant(tx), "tax_rounding") {
+			mode = RoundGlobal
+		}
+		calc, err := ComputeLines(calcIn, inclusive, mode)
 		if err != nil {
 			return nil, tot, apperr.Invalid("invalid invoice", apperr.Field("lines", "invalid", err.Error()))
 		}
 		for j, i := range calcIdx {
-			out[i].NetMinor, out[i].TaxMinor, out[i].TotalMinor = ct.Lines[j].NetMinor, ct.Lines[j].TaxMinor, ct.Lines[j].TotalMinor
+			out[i].NetMinor, out[i].TaxMinor, out[i].TotalMinor = calc.Lines[j].NetMinor, calc.Lines[j].TaxMinor, calc.Lines[j].TotalMinor
 		}
 	}
 	for _, l := range out {
@@ -281,22 +318,101 @@ func defaultLineAccount(st Settings, kind, lineKind string, hasProduct bool) str
 	return "6900"
 }
 
-// taxByRateExempt returns the exempt tax of a scope (VATEX / VATEXP) used for 0 % order lines.
-func taxByRateExempt(ctx context.Context, tx pgx.Tx, companyID uuid.UUID, scope string) (Tax, bool, error) {
-	code := "VATEX"
-	if scope == "purchase" {
-		code = "VATEXP"
+// untaxedLineTax is the code of an untaxed order line (0 %, no tax) for the company's declared status: a status that
+// charges no tax (AU not registered, BD below enlistment / turnover tax) makes no supply under the regime — no code
+// at all, never GST_FREE / VATEX (C-AU-4) — except a status whose own default code is a 0 % code (BD registered
+// startup: VATEX, exempt supplies it reports). Otherwise the regime's 0 % code (zeroRateTax). Adversarial review
+// 2026-12-02.
+func (s *service) untaxedLineTax(ctx context.Context, tx pgx.Tx, c Company, ct companyTax, scope string) (Tax, bool, error) {
+	if scope == taxpack.ScopeSales && ct.Status.Code != "" && !ct.Status.ChargesTax {
+		rate, ok := ct.Regime.Rate(ct.Status.DefaultSalesCode)
+		if !ok || rate.RateBps != 0 {
+			return Tax{}, false, nil
+		}
+		t, err := taxByCode(ctx, tx, c.ID, rate.Code)
+		if apperr.HasCode(err, "tax_missing") {
+			if _, err := s.insertRegimeTax(ctx, tx, db.CurrentTenant(tx), c, rate); err != nil {
+				return Tax{}, false, err
+			}
+			t, err = taxByCode(ctx, tx, c.ID, rate.Code)
+		}
+		if err != nil {
+			return Tax{}, false, err
+		}
+		return t, t.ArchivedAt == nil && taxUsable(c, t) == nil, nil
 	}
-	t, err := taxByCode(ctx, tx, companyID, code)
-	if apperr.HasCode(err, "tax_missing") {
-		return t, false, nil
-	}
-	return t, err == nil && t.ArchivedAt == nil, err
+	return s.zeroRateTax(ctx, tx, c, ct.Regime, scope)
 }
 
-// ensureTaxForRate returns the active tax of scope with rateBps, creating "VAT<rate>" when a sales order carries
-// a rate the chart does not have yet (order invoices must never fail on a missing tax).
-func (s *service) ensureTaxForRate(ctx context.Context, tx pgx.Tx, c Company, st Settings, scope string, rateBps int) (*Tax, error) {
+// zeroRateTax returns the regime's 0 % code of a scope for untaxed order lines (BD VATEX / VATEXP, AU GST_FREE /
+// GST_FREE_P), provisioning it from the regime when the company lacks it; none for UNCONFIGURED regimes.
+func (s *service) zeroRateTax(ctx context.Context, tx pgx.Tx, c Company, r taxpack.Regime, scope string) (Tax, bool, error) {
+	rate, ok := r.CodeForRate(scope, 0)
+	if !ok {
+		return Tax{}, false, nil
+	}
+	t, err := taxByCode(ctx, tx, c.ID, rate.Code)
+	if apperr.HasCode(err, "tax_missing") {
+		if _, err := s.insertRegimeTax(ctx, tx, db.CurrentTenant(tx), c, rate); err != nil {
+			return Tax{}, false, err
+		}
+		t, err = taxByCode(ctx, tx, c.ID, rate.Code)
+	}
+	if err != nil {
+		return Tax{}, false, err
+	}
+	return t, t.ArchivedAt == nil && taxUsable(c, t) == nil, nil
+}
+
+// defaultTax is the tax of a line that names none. A declared registration status picks the regime's default code
+// (none for statuses that charge no tax); an undeclared one keeps the settings default rate (default_sales_tax_bps /
+// default_purchase_tax_bps) among the company country's codes. UNCONFIGURED regimes apply no tax.
+func (s *service) defaultTax(ctx context.Context, tx pgx.Tx, c Company, ct companyTax, st Settings, scope string) (*Tax, error) {
+	if !ct.Regime.Configured() {
+		return nil, nil
+	}
+	if ct.Status.Code != "" {
+		code := ct.Status.DefaultSalesCode
+		if scope == taxpack.ScopePurchase {
+			code = ct.Status.DefaultPurchaseCode
+		}
+		rate, ok := ct.Regime.Rate(code)
+		if !ok {
+			return nil, nil
+		}
+		t, err := taxByCode(ctx, tx, c.ID, code)
+		if apperr.HasCode(err, "tax_missing") {
+			if _, err := s.insertRegimeTax(ctx, tx, db.CurrentTenant(tx), c, rate); err != nil {
+				return nil, err
+			}
+			t, err = taxByCode(ctx, tx, c.ID, code)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if t.ArchivedAt != nil {
+			return nil, nil
+		}
+		return &t, nil
+	}
+	bp := st.DefaultSalesTaxBps
+	if scope == taxpack.ScopePurchase {
+		bp = st.DefaultPurchaseTaxBps
+	}
+	if bp <= 0 {
+		return nil, nil
+	}
+	t, ok, err := taxByRate(ctx, tx, c.ID, scope, bp)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &t, nil
+}
+
+// ensureTaxForRate returns the active tax of scope with rateBps for an order line (order invoices must never fail on
+// a missing tax): an existing code of the company's country, else the regime's code for that rate (provisioned),
+// else a custom code named after the regime's tax ("VAT10", "GST15", "TAX5") in the company's country.
+func (s *service) ensureTaxForRate(ctx context.Context, tx pgx.Tx, c Company, r taxpack.Regime, scope string, rateBps int) (*Tax, error) {
 	if rateBps <= 0 {
 		return nil, nil
 	}
@@ -305,22 +421,45 @@ func (s *service) ensureTaxForRate(ctx context.Context, tx pgx.Tx, c Company, st
 	} else if ok {
 		return &t, nil
 	}
-	code := fmt.Sprintf("VAT%d", rateBps/100)
+	if rate, ok := r.CodeForRate(scope, rateBps); ok {
+		t, err := taxByCode(ctx, tx, c.ID, rate.Code)
+		if apperr.HasCode(err, "tax_missing") {
+			if _, err := s.insertRegimeTax(ctx, tx, db.CurrentTenant(tx), c, rate); err != nil {
+				return nil, err
+			}
+			t, err = taxByCode(ctx, tx, c.ID, rate.Code)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if t.ArchivedAt == nil && t.RateBps == rateBps {
+			return &t, nil
+		}
+	}
+	prefix := strings.ToUpper(orDefault(r.TaxName, "TAX"))
+	code := fmt.Sprintf("%s%d", prefix, rateBps/100)
 	if rateBps%100 != 0 {
-		code = fmt.Sprintf("VAT%d_%02d", rateBps/100, rateBps%100)
+		code = fmt.Sprintf("%s%d_%02d", prefix, rateBps/100, rateBps%100)
 	}
 	if scope == "purchase" {
 		code += "P"
 	}
-	acct := st.Accounts.VATOutput
+	acct := "2210"
 	if scope == "purchase" {
-		acct = st.Accounts.VATInput
+		acct = "1170"
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO books.taxes (id, tenant_id, company_id, code, name, rate_bps, scope, account_id, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT id FROM books.accounts WHERE company_id=$3 AND code=$8),$9,$9)
+	if st, err := s.settings(ctx, db.CurrentTenant(tx)); err == nil {
+		acct = st.Accounts.VATOutput
+		if scope == "purchase" {
+			acct = st.Accounts.VATInput
+		}
+	}
+	s.d.Log.Warn("books: order rate is not a code of the regime; creating a custom tax code", "regime", r.Code, "code", code, "rate_bps", rateBps)
+	if _, err := tx.Exec(ctx, `INSERT INTO books.taxes (id, tenant_id, company_id, code, name, rate_bps, scope, account_id, country, created_at, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT id FROM books.accounts WHERE company_id=$3 AND code=$8),$9,$10,$10)
 		ON CONFLICT (tenant_id, company_id, code) DO NOTHING`,
-		ids.New(), db.CurrentTenant(tx), c.ID, code, fmt.Sprintf("VAT %s%%", strings.TrimSuffix(strings.TrimSuffix(fmt.Sprintf("%d.%02d", rateBps/100, rateBps%100), "00"), ".")),
-		rateBps, scope, acct, s.now()); err != nil {
+		ids.New(), db.CurrentTenant(tx), c.ID, code, fmt.Sprintf("%s %s", orDefault(r.TaxName, "Tax"), taxpack.PercentLabel(rateBps)),
+		rateBps, scope, acct, c.Country, s.now()); err != nil {
 		return nil, mapPgErr(err)
 	}
 	t, err := taxByCode(ctx, tx, c.ID, code)
@@ -404,8 +543,17 @@ func (s *service) loadInvoice(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Inv
 	if v.Lines, err = invoiceLines(ctx, tx, id); err != nil {
 		return v, false, err
 	}
-	v.Allocations, err = allocationsOf(ctx, tx, id, false)
-	return v, false, err
+	if v.Allocations, err = allocationsOf(ctx, tx, id, false); err != nil {
+		return v, false, err
+	}
+	if IsSales(v.Kind) {
+		c, err := companyByID(ctx, tx, v.CompanyID)
+		if err != nil {
+			return v, false, err
+		}
+		v.TaxDocument = s.taxDocument(ctx, c, v)
+	}
+	return v, false, nil
 }
 
 // buildInvoice validates the header and prices the lines.
@@ -419,6 +567,9 @@ func (s *service) buildInvoice(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c 
 	}
 	if len(in.Ref) > 200 || len(in.Notes) > 2000 || len(in.PartnerName) > 200 {
 		fes = append(fes, apperr.Field("ref", "too_long", "ref ≤ 200, notes ≤ 2000, partner_name ≤ 200 characters"))
+	}
+	if in.BuyerTaxID = strings.TrimSpace(in.BuyerTaxID); len(in.BuyerTaxID) > 40 {
+		fes = append(fes, apperr.Field("buyer_tax_id", "too_long", "max 40 characters"))
 	}
 	if len(fes) > 0 {
 		return Invoice{}, apperr.Invalid("invalid invoice", fes...)
@@ -439,6 +590,9 @@ func (s *service) buildInvoice(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c 
 		}
 		if in.PartnerName == "" {
 			in.PartnerName = o.PartnerName
+		}
+		if in.BuyerTaxID == "" {
+			in.BuyerTaxID = o.BuyerTaxID
 		}
 		if in.OrderID == nil {
 			in.OrderID, in.OrderNumber = o.OrderID, o.OrderNumber
@@ -510,7 +664,8 @@ func (s *service) buildInvoice(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c 
 		OriginInvoiceID: in.OriginInvoiceID, IssueDate: issue, DueDate: due, Currency: cur, FXRate: rate, TaxInclusive: inclusive,
 		SubtotalMinor: tot.SubtotalMinor, DiscountMinor: tot.DiscountMinor, TaxMinor: tot.TaxMinor, TotalMinor: tot.TotalMinor,
 		Ref: strings.TrimSpace(in.Ref), Notes: strings.TrimSpace(in.Notes), SourceModule: in.sourceModule,
-		CreatedBy: truncate(actorName(ctx), 200), Lines: lines}
+		CreatedBy: truncate(actorName(ctx), 200), Lines: lines,
+		TaxRegime: taxpack.CodeFor(c.Country), TaxCountry: c.Country, BuyerTaxID: in.BuyerTaxID}
 	if v.FXRate == 0 {
 		v.FXRate = RateOne
 	}
@@ -546,9 +701,11 @@ func (s *service) UpdateDraft(ctx context.Context, tid, id uuid.UUID, in Invoice
 		}
 		if _, err := tx.Exec(ctx, `UPDATE books.invoices SET contact_id=$2, supplier_id=$3, partner_name=$4, order_id=$5, order_number=$6,
 			origin_invoice_id=$7, issue_date=$8, due_date=$9, currency=$10, fx_rate=$11::text::numeric, tax_inclusive=$12, subtotal_minor=$13,
-			discount_minor=$14, tax_minor=$15, total_minor=$16, ref=$17, notes=$18, updated_at=$19, version=version+1 WHERE id=$1`,
+			discount_minor=$14, tax_minor=$15, total_minor=$16, ref=$17, notes=$18, updated_at=$19, version=version+1,
+			tax_regime=$20, tax_country=nullif($21,''), buyer_tax_id=$22 WHERE id=$1`,
 			id, v.ContactID, v.SupplierID, v.PartnerName, v.OrderID, v.OrderNumber, v.OriginInvoiceID, v.IssueDate, v.DueDate, v.Currency,
-			v.FXRate.String(), v.TaxInclusive, v.SubtotalMinor, v.DiscountMinor, v.TaxMinor, v.TotalMinor, v.Ref, v.Notes, s.now()); err != nil {
+			v.FXRate.String(), v.TaxInclusive, v.SubtotalMinor, v.DiscountMinor, v.TaxMinor, v.TotalMinor, v.Ref, v.Notes, s.now(),
+			v.TaxRegime, v.TaxCountry, v.BuyerTaxID); err != nil {
 			return mapPgErr(err)
 		}
 		if err := insertInvoiceLines(ctx, tx, tid, id, v.Lines, s.now()); err != nil {

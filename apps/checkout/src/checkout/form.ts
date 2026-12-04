@@ -1,4 +1,4 @@
-import type { District, PaymentChoice, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@sola/sdk/modules/checkout'
+import type { District, PaymentChoice, PaymentOption, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@sola/sdk/modules/checkout'
 
 /**
  * The checkout form as plain data: what the customer has typed and chosen, how it is checked before it goes to
@@ -224,4 +224,20 @@ export function groupCode(code: string): string {
 /** True for a choice that is paid now on the provider's page (`online:bkash`, `online:stripe`): a pay-first order. */
 export function isOnlineChoice(choice: PaymentChoice | string | undefined): boolean {
   return typeof choice === 'string' && choice.startsWith('online:')
+}
+
+/**
+ * The line under a payment choice. An online choice whose provider page carries a gateway's brand rather than the
+ * shop's comes with the server's note saying who is paid (SSLCommerz, the Bangladesh card contingency: "You pay the shop
+ * directly…", founders 2026-12-03); the note replaces the method's generic line. Otherwise the method's own line.
+ */
+export function choiceLine(
+  option: Pick<PaymentOption, 'kind' | 'channel' | 'note' | 'note_bn'>,
+  lang: 'en' | 'bn',
+  text: { cod: string; advance: string; online: Record<string, string> },
+): string {
+  if (option.kind === 'cod') return text.cod
+  if (option.kind !== 'online') return text.advance
+  const note = lang === 'bn' && option.note_bn?.trim() ? option.note_bn : option.note?.trim() ? option.note : option.note_bn
+  return note?.trim() ? note : (text.online[option.channel ?? ''] ?? text.online.other ?? '')
 }

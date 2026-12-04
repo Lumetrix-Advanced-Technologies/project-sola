@@ -368,7 +368,11 @@ func (s *service) applyDispute(ctx context.Context, tenantID, attemptID uuid.UUI
 
 // --- connected accounts ---------------------------------------------------------------------------------------------
 
-// applyAccountState mirrors a connected account's onboarding state (account.updated, status refresh).
+// applyAccountState mirrors a connected account's onboarding state (account.updated, status refresh). An account that
+// is not the merchant's own full Stripe account (payment.Account.MerchantOwned: a legacy Express or Custom account,
+// or one whose configuration Stripe does not report) is never usable: Sola's view of it has charges off, status
+// restricted and last_error account_not_merchant_owned (reason reconnect_required), whatever Stripe says about
+// charges — the platform would otherwise carry its losses (D-587, BUG-0565). Connecting again replaces it.
 func (s *service) applyAccountState(ctx context.Context, tenantID uuid.UUID, provider string, st payment.Account) error {
 	if provider != "stripe" {
 		provider = "stripe" // Connect exists only on the international rail today
@@ -392,8 +396,14 @@ func (s *service) applyAccountState(ctx context.Context, tenantID uuid.UUID, pro
 			p.DefaultCurrency = st.DefaultCurrency
 		}
 		p.LastSyncedAt, p.UpdatedAt, p.LastError = &now, now, ""
+		owned := st.MerchantOwned()
+		if !owned {
+			p.ChargesEnabled, p.PayoutsEnabled, p.LastError = false, false, errNotMerchantOwned
+		}
 		if p.Status != acctDisabled {
 			switch {
+			case !owned:
+				p.Status = acctRestricted
 			case st.ChargesEnabled:
 				p.Status = acctActive
 			case st.DetailsSubmitted:
@@ -408,7 +418,18 @@ func (s *service) applyAccountState(ctx context.Context, tenantID uuid.UUID, pro
 		if err := upsertAccount(ctx, tx, tenantID, p); err != nil {
 			return err
 		}
-		return s.accountTransition(ctx, tx, tenantID, before, p, "")
+		reason := ""
+		if !owned {
+			reason = "not the merchant's own full Stripe account (" + orDefault(st.Type, "unknown configuration") + "): connect Stripe again"
+			if before.LastError != errNotMerchantOwned {
+				if err := s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.provider.account_refused", "payments.provider", provider, nil,
+					map[string]any{"external_account_id": p.ExternalAccountID, "type": st.Type, "controller": st.Controller,
+						"reason": errNotMerchantOwned})); err != nil {
+					return err
+				}
+			}
+		}
+		return s.accountTransition(ctx, tx, tenantID, before, p, reason)
 	})
 }
 

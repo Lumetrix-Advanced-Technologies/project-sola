@@ -1,0 +1,646 @@
+package billing
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/patihash/sola/core/internal/contracts"
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
+)
+
+// Revenue reporting (Sola's own subscription revenue, founders' requests of 2026-12-02; kb/legal C-REV-1/2, R1) on
+// two levels that always reconcile:
+//
+//   - per SETTLEMENT ACCOUNT, the provider account the money landed in: bKash · patiHash, Nagad · patiHash,
+//     Stripe · Lumetrix (an invoice's account is the provider that collected it; an unpaid invoice is shown under
+//     the account it was last offered on, else its rail's default — it may move to the holder's other account when
+//     paid, its holder never changes);
+//   - per HOLDER entity, the legal entity holding the accounts (the rail's issuer): patiHash (bKash + Nagad),
+//     Lumetrix (Stripe) — the sum of its accounts;
+//
+// each per currency, plan and month, net of VAT / GST (output tax is the holder's liability, not revenue; VAT
+// withheld at source by a Bangladeshi customer is paid VAT, never a receivable), with a total converted into one
+// reporting currency at the dated FX table — labelled a management view, because the holders are different legal
+// entities. Conversions are made per account × currency and summed upwards, so converted accounts add up to their
+// holder and holders to the total exactly. The aggregation is a pure function over facts loaded in one platform
+// read transaction; Reconciliation re-checks every level.
+
+// maxReportDays bounds a report's period (one query loads the whole period).
+const maxReportDays = 400
+
+// managementLabel is printed on every converted total (counsel item Q13 decides the final wording).
+const managementLabel = "Management view (not statutory): the settlement accounts belong to different legal entities of the SOLA team (patiHash: bKash and Nagad; Lumetrix: Stripe); amounts converted at the operator-entered FX rates listed."
+
+// revInvoice is one invoice as the report sees it.
+type revInvoice struct {
+	Rail, Account, Currency, Plan, Status string
+	Issued                                time.Time
+	Paid, Voided                          *time.Time
+	Amount, Net, Tax, VDS                 int64
+	VDSStatus                             string
+	TaxStatus, Regime, Country            string
+	Code                                  string
+	RateBps                               int
+	Verified                              bool
+}
+
+// revCredit is one credit note (refund), paid out of the account that collected its invoice.
+type revCredit struct {
+	Rail, Account, Currency, Plan string
+	At                            time.Time
+	Amount, Net, Tax              int64
+	Regime, Country               string
+	Code                          string
+	RateBps                       int
+	Verified                      bool
+}
+
+// revSub is one subscription counted in MRR (a holder-level figure: the account is chosen at each payment).
+type revSub struct {
+	Rail, Currency, Interval string
+	Amount                   int64
+	// RateBps / Inclusive of the subscription's latest invoice (nil when it has none: no tax assumed).
+	RateBps   *int
+	Inclusive bool
+}
+
+// revFacts is everything a report needs.
+type revFacts struct {
+	Invoices []revInvoice
+	Credits  []revCredit
+	Subs     []revSub
+	FX       fxTable
+}
+
+// holderInfo describes a holder entity (a rail's issuer) from billing's settings.
+type holderInfo struct {
+	ID, Entity, Country string
+	Loc                 *time.Location
+}
+
+// holderMap maps a rail to its holder.
+type holderMap map[string]holderInfo
+
+// holders maps each rail to its holder (the rail's legal issuer).
+func holders(cfg Settings) holderMap {
+	out := holderMap{}
+	for _, rail := range []string{countrypack.RailBkash, countrypack.RailStripe} {
+		is := cfg.issuer(rail)
+		out[rail] = holderInfo{ID: holderOf(rail), Entity: is.Name, Country: is.Country, Loc: is.location()}
+	}
+	return out
+}
+
+func (h holderMap) get(rail string) holderInfo {
+	if x, ok := h[rail]; ok {
+		return x
+	}
+	return holderInfo{ID: holderOf(rail), Entity: rail, Loc: time.UTC}
+}
+
+// Fixed display order of holders and accounts (never by size).
+var (
+	holderOrder  = []string{contracts.HolderPatiHash, contracts.HolderLumetrix}
+	accountOrder = []string{contracts.AccountBkash, contracts.AccountNagad, contracts.AccountStripe}
+)
+
+func rank(order []string, v string) int {
+	if i := slices.Index(order, v); i >= 0 {
+		return i
+	}
+	return len(order)
+}
+
+// cmpHolderAccount orders by holder, then account, then the rest of the key.
+func cmpHolderAccount(h1, a1, rest1, h2, a2, rest2 string) int {
+	if c := rank(holderOrder, h1) - rank(holderOrder, h2); c != 0 {
+		return c
+	}
+	if c := strings.Compare(h1, h2); c != 0 {
+		return c
+	}
+	if c := rank(accountOrder, a1) - rank(accountOrder, a2); c != 0 {
+		return c
+	}
+	if c := strings.Compare(a1, a2); c != 0 {
+		return c
+	}
+	return strings.Compare(rest1, rest2)
+}
+
+// normaliseRevenueQuery validates a query and fills the reporting currency. A holder filter given as an account
+// id (bkash | nagad | stripe: the pre-2026-12-02 vocabulary, when rows' holder was the account) is read as the
+// account filter.
+func normaliseRevenueQuery(q contracts.RevenueQuery, cfg Settings) (contracts.RevenueQuery, error) {
+	var fes []apperr.FieldError
+	if q.From.IsZero() || q.To.IsZero() || !q.To.After(q.From) {
+		fes = append(fes, apperr.Field("to", "invalid", "from and to are required and to must be after from"))
+	} else if q.To.Sub(q.From) > maxReportDays*24*time.Hour {
+		fes = append(fes, apperr.Field("to", "invalid", fmt.Sprintf("a report covers at most %d days", maxReportDays)))
+	}
+	q.ReportingCurrency = strings.ToUpper(strings.TrimSpace(orStr(q.ReportingCurrency, cfg.Reporting.Currency)))
+	if q.ReportingCurrency == "" {
+		q.ReportingCurrency = "USD"
+	}
+	if !currencyRe.MatchString(q.ReportingCurrency) {
+		fes = append(fes, apperr.Field("reporting_currency", "invalid", "ISO 4217 code"))
+	}
+	q.Currency = strings.ToUpper(strings.TrimSpace(q.Currency))
+	if q.Currency != "" && !currencyRe.MatchString(q.Currency) {
+		fes = append(fes, apperr.Field("currency", "invalid", "ISO 4217 code"))
+	}
+	q.Holder, q.Account = strings.ToLower(strings.TrimSpace(q.Holder)), strings.ToLower(strings.TrimSpace(q.Account))
+	if q.Account == "" && contracts.HolderOfAccount(q.Holder) != "" {
+		q.Holder, q.Account = "", q.Holder // legacy: ?holder=bkash meant the bKash account
+	}
+	if q.Holder != "" && !slices.Contains(holderOrder, q.Holder) {
+		fes = append(fes, apperr.Field("holder", "invalid", strings.Join(holderOrder, " | ")))
+	}
+	if q.Account != "" && contracts.HolderOfAccount(q.Account) == "" {
+		fes = append(fes, apperr.Field("account", "invalid", strings.Join(accountOrder, " | ")))
+	} else if q.Account != "" && q.Holder != "" && contracts.HolderOfAccount(q.Account) != q.Holder {
+		fes = append(fes, apperr.Field("account", "invalid", "account "+q.Account+" is not held by "+q.Holder))
+	}
+	if len(fes) > 0 {
+		return q, apperr.Invalid("invalid revenue query", fes...)
+	}
+	q.From, q.To = q.From.UTC(), q.To.UTC()
+	return q, nil
+}
+
+func within(t time.Time, from, to time.Time) bool { return !t.Before(from) && t.Before(to) }
+
+func monthOf(t time.Time, loc *time.Location) string { return t.In(loc).Format("2006-01") }
+
+// addFigures accumulates b into a.
+func addFigures(a *contracts.RevenueFigures, b contracts.RevenueFigures) {
+	a.InvoicedMinor += b.InvoicedMinor
+	a.InvoicedNetMinor += b.InvoicedNetMinor
+	a.InvoicedTaxMinor += b.InvoicedTaxMinor
+	a.CollectedMinor += b.CollectedMinor
+	a.VATWithheldMinor += b.VATWithheldMinor
+	a.TaxCollectedMinor += b.TaxCollectedMinor
+	a.RefundedMinor += b.RefundedMinor
+	a.RefundedTaxMinor += b.RefundedTaxMinor
+	a.OutstandingMinor += b.OutstandingMinor
+	a.NetRevenueMinor += b.NetRevenueMinor
+	a.Invoices += b.Invoices
+	a.PaidInvoices += b.PaidInvoices
+	a.Refunds += b.Refunds
+}
+
+// mapFigures applies cv to every money figure (counts are kept).
+func mapFigures(f contracts.RevenueFigures, cv func(int64) int64) contracts.RevenueFigures {
+	return contracts.RevenueFigures{
+		InvoicedMinor: cv(f.InvoicedMinor), InvoicedNetMinor: cv(f.InvoicedNetMinor), InvoicedTaxMinor: cv(f.InvoicedTaxMinor),
+		CollectedMinor: cv(f.CollectedMinor), VATWithheldMinor: cv(f.VATWithheldMinor), TaxCollectedMinor: cv(f.TaxCollectedMinor),
+		RefundedMinor: cv(f.RefundedMinor), RefundedTaxMinor: cv(f.RefundedTaxMinor), OutstandingMinor: cv(f.OutstandingMinor),
+		NetRevenueMinor: cv(f.NetRevenueMinor), Invoices: f.Invoices, PaidInvoices: f.PaidInvoices, Refunds: f.Refunds}
+}
+
+// outstandingAt is what an invoice still owed at instant t (0 when paid or voided before t, or not issued yet).
+func (i revInvoice) outstandingAt(t time.Time) int64 {
+	if !i.Issued.Before(t) || i.Status == InvoiceDraft {
+		return 0
+	}
+	if i.Paid != nil && i.Paid.Before(t) {
+		return 0
+	}
+	if i.Voided != nil && i.Voided.Before(t) {
+		return 0
+	}
+	if i.Status == InvoiceVoid && i.Voided == nil {
+		return 0
+	}
+	return i.Amount - i.VDS
+}
+
+// buildRevenue aggregates facts into a report (pure).
+func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.Time) contracts.RevenueReport {
+	hs := holders(cfg)
+	type rowKey struct{ account, cur, plan, month string }
+	type groupKey struct{ id, cur string }
+	type taxKey struct{ holder, country, regime, cur string }
+	rows := map[rowKey]*contracts.RevenueRow{}
+	taxes := map[taxKey]*contracts.RevenueTaxRow{}
+	keep := func(rail, account, cur string) bool {
+		return (q.Holder == "" || q.Holder == holderOf(rail)) && (q.Account == "" || q.Account == account) &&
+			(q.Currency == "" || q.Currency == cur)
+	}
+	// holder-level facts (MRR) under an account filter cover the account's holder
+	keepHolder := func(rail, cur string) bool {
+		h := holderOf(rail)
+		return (q.Holder == "" || q.Holder == h) && (q.Account == "" || contracts.HolderOfAccount(q.Account) == h) &&
+			(q.Currency == "" || q.Currency == cur)
+	}
+	row := func(rail, account, cur, plan string, at time.Time) *contracts.RevenueRow {
+		h := hs.get(rail)
+		k := rowKey{account, cur, plan, monthOf(at, h.Loc)}
+		r, ok := rows[k]
+		if !ok {
+			r = &contracts.RevenueRow{Holder: h.ID, HolderEntity: h.Entity, HolderCountry: h.Country, Account: account,
+				AccountLabel: accountLabel(account), Currency: cur, Plan: plan, Month: k.month}
+			rows[k] = r
+		}
+		return r
+	}
+	tax := func(rail, country, regime, cur string) *contracts.RevenueTaxRow {
+		if regime == "" {
+			regime = "LEGACY"
+		}
+		k := taxKey{holderOf(rail), country, regime, cur}
+		r, ok := taxes[k]
+		if !ok {
+			r = &contracts.RevenueTaxRow{Holder: k.holder, Country: country, Regime: regime, Currency: cur}
+			taxes[k] = r
+		}
+		return r
+	}
+	for _, inv := range f.Invoices {
+		if !keep(inv.Rail, inv.Account, inv.Currency) {
+			continue
+		}
+		if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid && inv.Status != InvoiceDraft {
+			r := row(inv.Rail, inv.Account, inv.Currency, inv.Plan, inv.Issued)
+			r.InvoicedMinor += inv.Amount
+			r.InvoicedNetMinor += inv.Net
+			r.InvoicedTaxMinor += inv.Tax
+			r.Invoices++
+		}
+		if inv.Paid != nil && within(*inv.Paid, q.From, q.To) {
+			r := row(inv.Rail, inv.Account, inv.Currency, inv.Plan, *inv.Paid)
+			r.CollectedMinor += inv.Amount - inv.VDS
+			r.VATWithheldMinor += inv.VDS
+			r.TaxCollectedMinor += inv.Tax
+			r.NetRevenueMinor += inv.Net
+			r.PaidInvoices++
+			t := tax(inv.Rail, inv.Country, inv.Regime, inv.Currency)
+			t.TaxCollectedMinor += inv.Tax
+			t.VATWithheldMinor += inv.VDS
+		}
+		if o := inv.outstandingAt(q.To); o > 0 {
+			// outstanding is a balance at the period end: bucketed under the month of issue
+			row(inv.Rail, inv.Account, inv.Currency, inv.Plan, inv.Issued).OutstandingMinor += o
+		}
+	}
+	for _, cn := range f.Credits {
+		if !keep(cn.Rail, cn.Account, cn.Currency) || !within(cn.At, q.From, q.To) {
+			continue
+		}
+		r := row(cn.Rail, cn.Account, cn.Currency, cn.Plan, cn.At)
+		r.RefundedMinor += cn.Amount
+		r.RefundedTaxMinor += cn.Tax
+		r.NetRevenueMinor -= cn.Net
+		r.Refunds++
+		tax(cn.Rail, cn.Country, cn.Regime, cn.Currency).RefundedTaxMinor += cn.Tax
+	}
+
+	rep := contracts.RevenueReport{From: q.From, To: q.To, ReportingCurrency: q.ReportingCurrency, GeneratedAt: now.UTC(),
+		ByAccount: []contracts.RevenueRow{}, ByHolder: []contracts.RevenueRow{}, ByCurrency: []contracts.RevenueRow{},
+		Rows: []contracts.RevenueRow{}, TaxByRegime: []contracts.RevenueTaxRow{}, MRR: []contracts.MRRRow{}}
+	byAccount, byHolder, byCurrency := map[groupKey]*contracts.RevenueRow{}, map[groupKey]*contracts.RevenueRow{}, map[string]*contracts.RevenueRow{}
+	for _, r := range rows {
+		rep.Rows = append(rep.Rows, *r)
+		a, ok := byAccount[groupKey{r.Account, r.Currency}]
+		if !ok {
+			a = &contracts.RevenueRow{Holder: r.Holder, HolderEntity: r.HolderEntity, HolderCountry: r.HolderCountry, Account: r.Account,
+				AccountLabel: r.AccountLabel, Currency: r.Currency}
+			byAccount[groupKey{r.Account, r.Currency}] = a
+		}
+		addFigures(&a.RevenueFigures, r.RevenueFigures)
+	}
+	// holders are the sum of their accounts, currencies the sum of their holders (one direction only: reconcile)
+	for _, a := range byAccount {
+		h, ok := byHolder[groupKey{a.Holder, a.Currency}]
+		if !ok {
+			h = &contracts.RevenueRow{Holder: a.Holder, HolderEntity: a.HolderEntity, HolderCountry: a.HolderCountry, Currency: a.Currency}
+			byHolder[groupKey{a.Holder, a.Currency}] = h
+		}
+		addFigures(&h.RevenueFigures, a.RevenueFigures)
+	}
+	for _, h := range byHolder {
+		c, ok := byCurrency[h.Currency]
+		if !ok {
+			c = &contracts.RevenueRow{Currency: h.Currency}
+			byCurrency[h.Currency] = c
+		}
+		addFigures(&c.RevenueFigures, h.RevenueFigures)
+	}
+	slices.SortFunc(rep.Rows, func(a, b contracts.RevenueRow) int {
+		return cmpHolderAccount(a.Holder, a.Account, a.Currency+"|"+a.Month+"|"+a.Plan, b.Holder, b.Account, b.Currency+"|"+b.Month+"|"+b.Plan)
+	})
+	for _, a := range byAccount {
+		rep.ByAccount = append(rep.ByAccount, *a)
+	}
+	slices.SortFunc(rep.ByAccount, func(a, b contracts.RevenueRow) int {
+		return cmpHolderAccount(a.Holder, a.Account, a.Currency, b.Holder, b.Account, b.Currency)
+	})
+	for _, h := range byHolder {
+		rep.ByHolder = append(rep.ByHolder, *h)
+	}
+	slices.SortFunc(rep.ByHolder, func(a, b contracts.RevenueRow) int {
+		return cmpHolderAccount(a.Holder, "", a.Currency, b.Holder, "", b.Currency)
+	})
+	for _, c := range byCurrency {
+		rep.ByCurrency = append(rep.ByCurrency, *c)
+	}
+	slices.SortFunc(rep.ByCurrency, func(a, b contracts.RevenueRow) int { return strings.Compare(a.Currency, b.Currency) })
+	for _, t := range taxes {
+		rep.TaxByRegime = append(rep.TaxByRegime, *t)
+	}
+	slices.SortFunc(rep.TaxByRegime, func(a, b contracts.RevenueTaxRow) int {
+		return cmpHolderAccount(a.Holder, "", a.Country+"|"+a.Regime+"|"+a.Currency, b.Holder, "", b.Country+"|"+b.Regime+"|"+b.Currency)
+	})
+
+	// MRR / ARR per holder and currency (current subscriptions; not period-bound)
+	mrr := map[groupKey]*contracts.MRRRow{}
+	for _, s := range f.Subs {
+		if !keepHolder(s.Rail, s.Currency) {
+			continue
+		}
+		h := hs.get(s.Rail)
+		k := groupKey{h.ID, s.Currency}
+		m, ok := mrr[k]
+		if !ok {
+			m = &contracts.MRRRow{Holder: h.ID, HolderEntity: h.Entity, Currency: s.Currency}
+			mrr[k] = m
+		}
+		gross := monthlyMinor(s.Amount, s.Interval)
+		net := gross
+		if s.RateBps != nil && s.Inclusive && *s.RateBps > 0 {
+			net = gross - inclusiveTax(gross, *s.RateBps)
+		}
+		m.Subscriptions++
+		m.MRRMinor += gross
+		m.MRRNetMinor += net
+	}
+	for _, m := range mrr {
+		m.ARRMinor, m.ARRNetMinor = m.MRRMinor*12, m.MRRNetMinor*12
+		rep.MRR = append(rep.MRR, *m)
+	}
+	slices.SortFunc(rep.MRR, func(a, b contracts.MRRRow) int {
+		return cmpHolderAccount(a.Holder, "", a.Currency, b.Holder, "", b.Currency)
+	})
+
+	rep.Total = convertTotal(q.ReportingCurrency, rep.ByAccount, rep.MRR, f.FX)
+	rep.Reconciliation = reconcile(rep)
+	rep.Notes = []string{
+		"Two levels that reconcile: settlement accounts (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix) add up to their holder entity (patiHash, Lumetrix), holders to the currency totals, and the converted accounts to the converted holders and the reporting total.",
+		"An invoice's account is the provider that collected it; an unpaid invoice is shown under the account it was last offered on (else the rail's default) and may move to its holder's other account when paid. Its holder never changes.",
+		"Revenue is net of VAT / GST: output tax is the holder entity's liability whichever of its accounts collected the money (kb/legal/tax-per-market.md C-REV-1).",
+		"VAT withheld at source by Bangladeshi customers (VDS) is paid VAT settled by a Mushak-6.6 certificate, not a receivable.",
+		"Invoiced figures follow the issue date, collected the payment date, refunds the credit-note date (a refund leaves the account that collected the invoice); outstanding is measured at the end of the period and shown under the month of issue.",
+		"MRR is a holder-level figure: Bangladeshi payers choose bKash or Nagad at every payment.",
+		"Months are in each holder's time zone (the issuer setting); tax figures are never netted across regimes.",
+		"Not tax or legal advice; rates and treatments are unverified by an adviser until marked otherwise.",
+	}
+	return rep
+}
+
+// convertTotal converts the account × currency figures into the reporting currency and sums them upwards: per
+// account, per holder (its accounts plus its MRR), and the total. A currency with no rate is left out and listed
+// as missing (Complete false) on the total and on every row it touches.
+func convertTotal(rep string, byAccount []contracts.RevenueRow, mrr []contracts.MRRRow, fx fxTable) contracts.ReportingTotal {
+	tot := contracts.ReportingTotal{Currency: rep, Label: managementLabel, Complete: true, Missing: []string{}, Rates: []contracts.FXRateUsed{},
+		ByHolder: []contracts.ConvertedRow{}, ByAccount: []contracts.ConvertedRow{}}
+	used := map[string]bool{}
+	converter := func(cur string) (func(int64) int64, bool) {
+		if cur == rep {
+			return func(v int64) int64 { return v }, true
+		}
+		r, u, ok := fx.lookup(cur, rep)
+		if !ok {
+			if !slices.Contains(tot.Missing, cur) {
+				tot.Missing = append(tot.Missing, cur)
+			}
+			tot.Complete = false
+			return nil, false
+		}
+		if !used[cur] {
+			used[cur] = true
+			tot.Rates = append(tot.Rates, u)
+		}
+		return func(v int64) int64 { return r.convert(v, cur, rep) }, true
+	}
+	accounts, holdersTot := map[string]*contracts.ConvertedRow{}, map[string]*contracts.ConvertedRow{}
+	holderRow := func(id, entity string) *contracts.ConvertedRow {
+		h, ok := holdersTot[id]
+		if !ok {
+			h = &contracts.ConvertedRow{Holder: id, HolderEntity: entity, Complete: true, Missing: []string{}}
+			holdersTot[id] = h
+		}
+		return h
+	}
+	miss := func(c *contracts.ConvertedRow, cur string) {
+		c.Complete = false
+		if !slices.Contains(c.Missing, cur) {
+			c.Missing = append(c.Missing, cur)
+		}
+	}
+	for _, a := range byAccount {
+		ac, ok := accounts[a.Account]
+		if !ok {
+			ac = &contracts.ConvertedRow{Holder: a.Holder, HolderEntity: a.HolderEntity, Account: a.Account, AccountLabel: a.AccountLabel,
+				Complete: true, Missing: []string{}}
+			accounts[a.Account] = ac
+		}
+		h := holderRow(a.Holder, a.HolderEntity)
+		cv, ok := converter(a.Currency)
+		if !ok {
+			miss(ac, a.Currency)
+			miss(h, a.Currency)
+			continue
+		}
+		c := mapFigures(a.RevenueFigures, cv)
+		addFigures(&ac.RevenueFigures, c)
+		addFigures(&h.RevenueFigures, c)
+		addFigures(&tot.RevenueFigures, c)
+	}
+	for _, m := range mrr {
+		h := holderRow(m.Holder, m.HolderEntity)
+		cv, ok := converter(m.Currency)
+		if !ok {
+			miss(h, m.Currency)
+			continue
+		}
+		h.MRRMinor += cv(m.MRRMinor)
+		h.MRRNetMinor += cv(m.MRRNetMinor)
+		tot.MRRMinor += cv(m.MRRMinor)
+		tot.MRRNetMinor += cv(m.MRRNetMinor)
+	}
+	tot.ARRMinor, tot.ARRNetMinor = tot.MRRMinor*12, tot.MRRNetMinor*12
+	for _, a := range accounts {
+		slices.Sort(a.Missing)
+		tot.ByAccount = append(tot.ByAccount, *a)
+	}
+	for _, h := range holdersTot {
+		h.ARRMinor, h.ARRNetMinor = h.MRRMinor*12, h.MRRNetMinor*12
+		slices.Sort(h.Missing)
+		tot.ByHolder = append(tot.ByHolder, *h)
+	}
+	slices.SortFunc(tot.ByAccount, func(a, b contracts.ConvertedRow) int {
+		return cmpHolderAccount(a.Holder, a.Account, "", b.Holder, b.Account, "")
+	})
+	slices.SortFunc(tot.ByHolder, func(a, b contracts.ConvertedRow) int { return cmpHolderAccount(a.Holder, "", "", b.Holder, "", "") })
+	slices.Sort(tot.Missing)
+	slices.SortFunc(tot.Rates, func(a, b contracts.FXRateUsed) int { return strings.Compare(a.From, b.From) })
+	return tot
+}
+
+// reconcile re-checks every level of a built report, figure by figure.
+func reconcile(rep contracts.RevenueReport) contracts.RevenueReconciliation {
+	out := contracts.RevenueReconciliation{Balanced: true, Mismatches: []string{}}
+	check := func(what string, got, want contracts.RevenueFigures) {
+		out.Checked++
+		if got != want {
+			out.Balanced = false
+			out.Mismatches = append(out.Mismatches, fmt.Sprintf("%s: parts %+v ≠ whole %+v", what, got, want))
+		}
+	}
+	type key struct{ id, cur string }
+	rowsOf, accountsOf, holdersOf := map[key]contracts.RevenueFigures{}, map[key]contracts.RevenueFigures{}, map[string]contracts.RevenueFigures{}
+	for _, r := range rep.Rows {
+		f := rowsOf[key{r.Account, r.Currency}]
+		addFigures(&f, r.RevenueFigures)
+		rowsOf[key{r.Account, r.Currency}] = f
+	}
+	for _, a := range rep.ByAccount {
+		check("rows → account "+a.Account+"/"+a.Currency, rowsOf[key{a.Account, a.Currency}], a.RevenueFigures)
+		delete(rowsOf, key{a.Account, a.Currency})
+		f := accountsOf[key{a.Holder, a.Currency}]
+		addFigures(&f, a.RevenueFigures)
+		accountsOf[key{a.Holder, a.Currency}] = f
+	}
+	for k, f := range rowsOf {
+		check("rows → account "+k.id+"/"+k.cur+" (no account row)", f, contracts.RevenueFigures{})
+	}
+	for _, h := range rep.ByHolder {
+		check("accounts → holder "+h.Holder+"/"+h.Currency, accountsOf[key{h.Holder, h.Currency}], h.RevenueFigures)
+		f := holdersOf[h.Currency]
+		addFigures(&f, h.RevenueFigures)
+		holdersOf[h.Currency] = f
+	}
+	for _, c := range rep.ByCurrency {
+		check("holders → currency "+c.Currency, holdersOf[c.Currency], c.RevenueFigures)
+	}
+	convAccounts, convHolders := map[string]contracts.RevenueFigures{}, contracts.RevenueFigures{}
+	for _, a := range rep.Total.ByAccount {
+		f := convAccounts[a.Holder]
+		addFigures(&f, a.RevenueFigures)
+		convAccounts[a.Holder] = f
+	}
+	var mrr, mrrNet int64
+	for _, h := range rep.Total.ByHolder {
+		check("converted accounts → holder "+h.Holder, convAccounts[h.Holder], h.RevenueFigures)
+		addFigures(&convHolders, h.RevenueFigures)
+		mrr, mrrNet = mrr+h.MRRMinor, mrrNet+h.MRRNetMinor
+	}
+	check("converted holders → total", convHolders, rep.Total.RevenueFigures)
+	out.Checked++
+	if mrr != rep.Total.MRRMinor || mrrNet != rep.Total.MRRNetMinor {
+		out.Balanced = false
+		out.Mismatches = append(out.Mismatches, fmt.Sprintf("converted holders → total MRR: %d/%d ≠ %d/%d", mrr, mrrNet, rep.Total.MRRMinor, rep.Total.MRRNetMinor))
+	}
+	return out
+}
+
+// --- loading ---------------------------------------------------------------------------------------------------
+
+// revenueFacts loads the invoices, credit notes, MRR subscriptions and FX rates a report over [from, to) needs,
+// across every tenant (platform read transaction; ops-facing, platform administrators only).
+func (s *service) revenueFacts(ctx context.Context, from, to time.Time) (revFacts, error) {
+	var f revFacts
+	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		// invoices issued before the end that matter to the period: issued in it, paid in it, or still open at its end
+		rows, err := tx.Query(ctx, `SELECT rail, provider, currency, plan_code, status, issued_at, paid_at, voided_at, amount_minor,
+			coalesce(net_minor, amount_minor), tax_minor, vds_withheld_minor, vds_status, tax_status, coalesce(tax_regime, ''),
+			coalesce(tax_country, ''), coalesce(tax_code, ''), coalesce(tax_rate_bps, 0), coalesce((tax->>'verified_by_adviser')::boolean, false)
+			FROM billing.invoices WHERE issued_at < $2
+			AND (issued_at >= $1 OR paid_at >= $1 OR (paid_at IS NULL AND (voided_at IS NULL OR voided_at >= $1)))`, from, to)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var i revInvoice
+			if err := rows.Scan(&i.Rail, &i.Account, &i.Currency, &i.Plan, &i.Status, &i.Issued, &i.Paid, &i.Voided, &i.Amount, &i.Net, &i.Tax,
+				&i.VDS, &i.VDSStatus, &i.TaxStatus, &i.Regime, &i.Country, &i.Code, &i.RateBps, &i.Verified); err != nil {
+				rows.Close()
+				return err
+			}
+			i.Account = settlementAccount(i.Rail, i.Account)
+			f.Invoices = append(f.Invoices, i)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT c.rail, i.provider, c.currency, i.plan_code, c.refunded_at, c.amount_minor, c.net_minor, c.tax_minor,
+			coalesce(i.tax_regime, ''), coalesce(i.tax_country, ''), coalesce(i.tax_code, ''), coalesce(i.tax_rate_bps, 0),
+			coalesce((i.tax->>'verified_by_adviser')::boolean, false)
+			FROM billing.credit_notes c JOIN billing.invoices i ON i.id = c.invoice_id AND i.tenant_id = c.tenant_id
+			WHERE c.refunded_at >= $1 AND c.refunded_at < $2`, from, to)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var c revCredit
+			if err := rows.Scan(&c.Rail, &c.Account, &c.Currency, &c.Plan, &c.At, &c.Amount, &c.Net, &c.Tax, &c.Regime, &c.Country, &c.Code,
+				&c.RateBps, &c.Verified); err != nil {
+				rows.Close()
+				return err
+			}
+			c.Account = settlementAccount(c.Rail, c.Account)
+			f.Credits = append(f.Credits, c)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT s.rail, s.currency, s."interval", s.amount_minor, li.rate, coalesce(li.inclusive, false)
+			FROM billing.subscriptions s
+			LEFT JOIN LATERAL (SELECT i.tax_rate_bps AS rate, i.tax_inclusive AS inclusive FROM billing.invoices i
+				WHERE i.tenant_id = s.tenant_id AND i.subscription_id = s.id AND i.status <> 'void' AND i.tax_rate_bps IS NOT NULL
+				ORDER BY i.issued_at DESC, i.id DESC LIMIT 1) li ON true
+			WHERE s.status IN ('active', 'past_due', 'grace') AND s.amount_minor > 0`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var r revSub
+			if err := rows.Scan(&r.Rail, &r.Currency, &r.Interval, &r.Amount, &r.RateBps, &r.Inclusive); err != nil {
+				rows.Close()
+				return err
+			}
+			f.Subs = append(f.Subs, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		f.FX, err = s.loadFXTable(ctx, tx, to.Add(-time.Nanosecond).UTC().Format(time.DateOnly))
+		return err
+	})
+	return f, err
+}
+
+// revenue is contracts.Billing.Revenue.
+func (s *service) revenue(ctx context.Context, q contracts.RevenueQuery) (contracts.RevenueReport, error) {
+	cfg, err := s.settings(ctx)
+	if err != nil {
+		return contracts.RevenueReport{}, err
+	}
+	if q, err = normaliseRevenueQuery(q, cfg); err != nil {
+		return contracts.RevenueReport{}, err
+	}
+	f, err := s.revenueFacts(ctx, q.From, q.To)
+	if err != nil {
+		return contracts.RevenueReport{}, err
+	}
+	return buildRevenue(q, cfg, f, s.now()), nil
+}

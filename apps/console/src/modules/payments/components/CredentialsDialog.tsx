@@ -2,40 +2,64 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSolaMutation } from '@sola/sdk/react'
 import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@sola/sdk/modules/payments'
-import { Button, Dialog, Field, Input, Select, useToast } from '@sola/ui'
-import { bkashPatch, type BkashDraft } from '../lib/credentials'
+import { Button, Dialog, Field, Input, Select, Textarea, useToast } from '@sola/ui'
+import { WALLET_FIELDS, storedWallet, walletPatch, type WalletProvider } from '../lib/credentials'
 import { ProblemNotice, fieldError } from '../lib/problem'
 
-const FIELDS: { key: keyof Omit<BkashDraft, 'mode'>; label: string; secret: boolean; help?: string }[] = [
-  { key: 'app_key', label: 'App key', secret: false },
-  { key: 'app_secret', label: 'App secret', secret: true },
-  { key: 'username', label: 'Username', secret: false },
-  { key: 'password', label: 'Password', secret: true },
-]
-
-/**
- * The merchant's own bKash tokenized-checkout credentials. Write-only: the server answers with masked values
- * ("••••••••1234"), an empty box keeps what is stored, and nothing typed here is ever shown again.
- */
-export function CredentialsDialog({ settings, open, onClose }: { settings: PaymentSettings; open: boolean; onClose: () => void }) {
-  return open ? <CredentialsForm settings={settings} onClose={onClose} /> : null
+const TEXT: Record<WalletProvider, { title: string; description: string; env: string; testEnv: string; saved: string }> = {
+  bkash: {
+    title: 'bKash merchant credentials',
+    description: 'From your bKash merchant portal (tokenized checkout). Leave a box empty to keep what is saved.',
+    env: 'bKash environment',
+    testEnv: 'Test (bKash sandbox)',
+    saved: 'bKash credentials saved',
+  },
+  nagad: {
+    title: 'Nagad merchant credentials',
+    description: 'From your Nagad merchant account (online payment gateway). Leave a box empty to keep what is saved.',
+    env: 'Nagad environment',
+    testEnv: 'Test (Nagad sandbox)',
+    saved: 'Nagad credentials saved',
+  },
 }
 
-function CredentialsForm({ settings, onClose }: { settings: PaymentSettings; onClose: () => void }) {
+/**
+ * The merchant's own wallet credentials (bKash tokenized checkout or Nagad's gateway). Write-only: the server answers
+ * with masked values ("••••••••1234"), an empty box keeps what is stored, and nothing typed here is ever shown again.
+ */
+export function CredentialsDialog({
+  settings,
+  open,
+  onClose,
+  provider = 'bkash',
+}: {
+  settings: PaymentSettings
+  open: boolean
+  onClose: () => void
+  provider?: WalletProvider
+}) {
+  return open ? <CredentialsForm settings={settings} onClose={onClose} provider={provider} /> : null
+}
+
+function CredentialsForm({ settings, onClose, provider }: { settings: PaymentSettings; onClose: () => void; provider: WalletProvider }) {
   const qc = useQueryClient()
   const { toast } = useToast()
-  const stored = settings.credentials.bkash
-  const [draft, setDraft] = useState<BkashDraft>({ app_key: '', app_secret: '', username: '', password: '', mode: stored.mode })
-  const patch = bkashPatch(draft, stored)
+  const stored = storedWallet(settings, provider)
+  const fields = WALLET_FIELDS[provider]
+  const t = TEXT[provider]
+  const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, ''])))
+  const [mode, setMode] = useState<'test' | 'live'>(stored?.mode ?? 'test')
+  const patch = walletPatch(provider, draft, mode, stored)
 
   const save = useSolaMutation((c, p: PaymentSettingsPatch) => payments.updateSettings(c, p), {
     onSuccess: (next) => {
       qc.setQueryData(paymentsKeys.settings(), next)
       void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
+      const complete = storedWallet(next, provider)?.complete
       toast({
         tone: 'ok',
-        title: 'bKash credentials saved',
-        description: next.credentials.bkash.complete ? 'All four are set.' : 'Some are still missing: bKash payments need all four.',
+        title: t.saved,
+        description: complete ? `All ${fields.length} are set.` : `Some are still missing: ${provider === 'nagad' ? 'Nagad' : 'bKash'} payments need all ${fields.length}.`,
       })
       onClose()
     },
@@ -45,8 +69,8 @@ function CredentialsForm({ settings, onClose }: { settings: PaymentSettings; onC
     <Dialog
       open
       onClose={() => !save.isPending && onClose()}
-      title="bKash merchant credentials"
-      description="From your bKash merchant portal (tokenized checkout). Leave a box empty to keep what is saved."
+      title={t.title}
+      description={t.description}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={save.isPending}>
@@ -66,32 +90,44 @@ function CredentialsForm({ settings, onClose }: { settings: PaymentSettings; onC
           if (patch) save.mutate(patch)
         }}
       >
-        {FIELDS.map((f) => {
-          const current = stored[f.key]
+        {fields.map((f) => {
+          const current = stored?.[f.key]
+          const saved = typeof current === 'string' && current ? current : ''
           return (
             <Field
               key={f.key}
               label={f.label}
-              help={current ? `Saved: ${current}` : 'Not set yet.'}
-              error={fieldError(save.error, `credentials.bkash.${f.key}`)}
+              help={saved ? `Saved: ${saved}` : (f.help ?? 'Not set yet.')}
+              error={fieldError(save.error, `credentials.${provider}.${f.key}`)}
             >
-              <Input
-                type={f.secret ? 'password' : 'text'}
-                autoComplete={f.secret ? 'new-password' : 'off'}
-                spellCheck={false}
-                placeholder={current ? 'Keep saved value' : ''}
-                value={draft[f.key]}
-                onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
-              />
+              {f.multiline && !f.secret ? (
+                <Textarea
+                  rows={3}
+                  spellCheck={false}
+                  className="font-mono text-xs"
+                  placeholder={saved ? 'Keep saved value' : ''}
+                  value={draft[f.key] ?? ''}
+                  onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+                />
+              ) : (
+                <Input
+                  type={f.secret ? 'password' : 'text'}
+                  autoComplete={f.secret ? 'new-password' : 'off'}
+                  spellCheck={false}
+                  placeholder={saved ? 'Keep saved value' : ''}
+                  value={draft[f.key] ?? ''}
+                  onChange={(e) => setDraft((d) => ({ ...d, [f.key]: e.target.value }))}
+                />
+              )}
             </Field>
           )
         })}
-        <Field label="bKash environment" help="Use sandbox credentials with Test. Live payments are switched on by Sola after the go-live checks.">
+        <Field label={t.env} help="Use sandbox credentials with Test. Live payments are switched on by Sola after the go-live checks.">
           <Select
-            value={draft.mode}
-            onChange={(e) => setDraft((d) => ({ ...d, mode: e.target.value as 'test' | 'live' }))}
+            value={mode}
+            onChange={(e) => setMode(e.target.value as 'test' | 'live')}
             options={[
-              { value: 'test', label: 'Test (bKash sandbox)' },
+              { value: 'test', label: t.testEnv },
               { value: 'live', label: 'Live' },
             ]}
           />

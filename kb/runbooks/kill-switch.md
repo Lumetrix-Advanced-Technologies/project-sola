@@ -28,6 +28,8 @@ Contents: 1 When to use it · 2 What it does and does not do · 3 Engage · 4 Ve
 Rule of thumb: the narrowest tool that stops the harm — flag → tenant switch → global switch. Global kill switches
 outside an active incident need a second person's approval (security.md §3.5).
 
+Payment providers have their own narrow switches, **per-provider kill flags** (`payments.provider.<name>.enabled`, `billing.provider.<name>.enabled`; [`payments.md`](payments.md) §8). When bKash or Nagad rejects Sola, killing that wallet is paired with the dormant Bangladesh card contingency switches: the one-page panel and the procedure are [`payments.md`](payments.md) §3.3.
+
 ## 2. What it does and does not do
 
 Engaging a switch (per D-059):

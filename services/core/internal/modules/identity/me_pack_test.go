@@ -29,7 +29,7 @@ func TestMeCarriesTheCountryPack(t *testing.T) {
 		return m.Tenant.Pack
 	}
 	bd := signup("bd-me", "BD")
-	if bd.Code != "BD" || bd.DefaultCheckoutMethod != "cod" || !slices.Equal(bd.CheckoutMethods, []string{"cod", "bkash"}) ||
+	if bd.Code != "BD" || bd.DefaultCheckoutMethod != "cod" || !slices.Equal(bd.CheckoutMethods, []string{"cod", "bkash", "nagad"}) || // Nagad first-class since 2026-12-02 (founders)
 		bd.DefaultCheckoutProvider != "bkash" || !bd.CashOnDelivery || bd.CardsAtCheckout || bd.BillingRail != "bkash" ||
 		bd.BillingCurrency != "BDT" || bd.Version == "" {
 		t.Fatalf("BD pack: %+v", bd)

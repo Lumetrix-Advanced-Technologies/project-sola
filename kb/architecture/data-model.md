@@ -2,9 +2,9 @@
 
 > Status: **Living** · Owner: Architecture (conventions, platform section) + each module team (its own
 > section) · Created 2026-11-18 · Consolidated from the migrations and the live schema 2026-12-01 (Genesis v0.1); `payments`, `billing` and
-> the pay-first tables added 2026-12-02 (v0.2 Payments, ADR-0021)
+> the pay-first tables added 2026-12-02 (v0.2 Payments, ADR-0021); tax per market, revenue reporting and shield's advance fee on payments added 2026-12-02 (v0.3, ADR-0022); the Bangladesh card contingency changed three migrations and **no table** 2026-12-03 (v0.4, ADR-0021 note)
 > Binding rules: contract §5 and ADR-0003, ADR-0007, ADR-0008, ADR-0010, D-048. §2 documents the platform schema
-> and §4 every module schema **as implemented**: 142 tables in 16 schemas, built by 43 migration files
+> and §4 every module schema **as implemented**: 147 tables in 16 schemas, built by 53 migration files
 > (`services/core/internal/platform/migrations/` and `services/core/internal/modules/<id>/migrations/`). The tables
 > below were checked against a database migrated from those files; where a module document says something else, the
 > migration wins and the document is wrong.
@@ -24,21 +24,21 @@ first four and, in dev, installs them in `template1` so throw-away test database
 |---|---:|---:|---|---|
 | `platform` | 12 | 1 | none (platform records; reached only through platform APIs) | tenants, settings, flags, kill switches, outbox, inbox, jobs, audit, incidents, idempotency, migrations |
 | `identity` | 4 | 1 | forced, except global `users` | users, memberships, API keys, company |
-| `books` | 18 | 4 | forced | ledger, documents, bank, reports cache |
+| `books` | 18 | 5 | forced | ledger, documents, bank, reports cache; **country-locked tax** (0005: `taxes.country`, the `BK006` triggers, company tax registration) |
 | `stock` | 20 | 2 | forced | catalog, pricing, double-entry stock ledger, purchasing |
 | `crm` | 11 | 3 | forced | contacts, pipeline, timeline, order projection |
-| `sales` | 9 | 4 | forced | orders, lines, history, payments, returns, online refunds |
-| `checkout` | 3 | 3 | forced | signed links, submissions, pay-first online payments |
-| `payments` | 7 | 2 | forced; 4 `SECURITY DEFINER` routing and sweep functions | **Flow B** (ADR-0021): provider accounts, attempts, refunds, webhook events, settlements, disputes |
-| `shield` | 13 | 5 | forced; 6 fenced tables (network + routing) | assessments, verification, advance fees, parcels, **cross-tenant network** |
+| `sales` | 9 | 5 | forced | orders, lines (with the regime's `tax_code`), history, payments, returns, online refunds |
+| `checkout` | 3 | 4 | forced | signed links, submissions, pay-first online payments (0004: the Nagad method backfill function) |
+| `payments` | 7 | 5 | forced; 4 `SECURITY DEFINER` routing and sweep functions | **Flow B** (ADR-0021): provider accounts, attempts, refunds (origin `manual` for Nagad), webhook events, settlements, disputes; 0005: `sslcommerz` (the dormant Bangladesh card contingency) is a permitted provider |
+| `shield` | 14 | 6 | forced; 6 fenced tables (network + routing) | assessments, verification, advance fees (now on the payments rail, 0006), parcels, **cross-tenant network** |
 | `closer` | 9 | 3 | forced; 1 fenced table (`channel_routes`) | conversations, messages, broadcasts |
 | `live` | 5 | 2 | forced; 1 fenced table (`video_routes`) | sessions, comments, claims |
 | `pulse` | 16 | 4 | forced | ads, attribution, order economics (now with the providers' real fees), KPIs |
 | `try` | 3 | 2 | forced | 3D / AR assets, share links, sessions |
 | `play` | 5 | 2 | forced | campaigns, prizes, plays, vouchers |
 | `ops` | 1 | 3 | forced, platform-only policy | incident annotations |
-| `billing` | 6 | 2 | forced, except the platform counter `invoice_sequences` | **Flow A** (ADR-0021): subscriptions, invoices, dunning, notices, webhook events |
-| **Total** | **142** | **43** (14 of them are one-line `CREATE SCHEMA` stubs) | 122 forced · 6 fenced · 14 none | |
+| `billing` | 10 | 5 | forced, except the three platform-level tables without tenant data: `invoice_sequences`, `fx_rates`, `provider_tax_rates` | **Flow A** (ADR-0021): subscriptions, invoices, dunning, notices, webhook events; **tax and revenue** (0003, ADR-0022): credit notes, buyer tax profiles, the FX table, provider tax-rate ids; **card contingency** (0004: `subscriptions.contingency`) and **renewals waiting for 3-D Secure** (0005: `invoices.action_required_at`, `action_url`) |
+| **Total** | **147** | **50** (14 of them are one-line `CREATE SCHEMA` stubs) | 125 forced · 6 fenced · 16 none | |
 
 *"Fenced"* tables have RLS **enabled but not forced and no policy**: the runtime role `sola_app` sees and writes zero rows,
 and only `SECURITY DEFINER` functions owned by the schema owner touch them (shield `net_*` and `route_*`, closer and live
@@ -49,20 +49,22 @@ Functions beyond the platform helpers (`current_tenant_id`, `enable_tenant_rls`,
 `audit_log_immutable`): books ledger triggers (`assert_entry_balanced`, `journal_entry_guard`, `journal_line_immutable`,
 `invoice_guard`, …), stock `sync_product_codes`, live `touch_rev`, plus the `SECURITY DEFINER` set above, which since ADR-0021 also
 holds `payments.route_attempt`, `payments.route_account` (tenant-less provider webhooks are routed by a provider-issued id and
-the function returns the tenant id only), `payments.due_tenants` (periodic sweeps) and `payments.health_counts` (counts only).
+the function returns the tenant id only), `payments.due_tenants` (periodic sweeps) and `payments.health_counts` (counts only), and since v0.3 `shield.legacy_wallet_advances` (counts of deprecated wallet-kind advances per tenant; no amounts, no PII). Two plain SQL backfill functions
+are re-runnable by an operator: `payments.backfill_nagad_enabled()` and `checkout.backfill_nagad_method()` (they add Nagad to Bangladeshi workspaces that already offer bKash; each returns the number of workspaces changed). Books also gained the tax-lock triggers
+`taxes_country_guard`, `invoice_lines_tax_country` and `journal_lines_tax_country` (SQLSTATE `BK006`).
 
 ```mermaid
 flowchart TB
     platform["platform<br/>tenants, tenant_modules, module_settings, feature_flags,<br/>kill_switches, outbox, inbox, jobs, audit_log,<br/>incidents, idempotency_keys, schema_migrations"]
     identity["identity<br/>users, memberships, api_keys, companies"]
-    books["books<br/>18 tables: ledger, invoices, payments, bank, reports cache"]
+    books["books<br/>18 tables: ledger, invoices, payments, bank, reports cache, country-locked taxes"]
     stock["stock<br/>20 tables: products, price_events, moves, quants,<br/>reservations, purchase_orders"]
     crm["crm<br/>11 tables: contacts, deals, timeline, order_facts"]
     sales["sales<br/>9 tables: orders, order_lines, history, payments, returns, online_refunds"]
-    shield["shield<br/>13 tables: assessments, verifications, shipments,<br/>network_* (cross-tenant, HMAC keyed)"]
+    shield["shield<br/>14 tables: assessments, verifications, shipments,<br/>advance fees on payments, network_* (cross-tenant, HMAC keyed)"]
     checkout["checkout<br/>links, submissions, online_payments"]
     payments["payments<br/>7 tables: attempts, refunds, settlements, disputes,<br/>provider_accounts, webhook_events"]
-    billing["billing<br/>6 tables: subscriptions, invoices, dunning_events,<br/>notifications, webhook_events, invoice_sequences"]
+    billing["billing<br/>10 tables: subscriptions, invoices, dunning_events, notifications,<br/>webhook_events, invoice_sequences, credit_notes, tax_profiles,<br/>fx_rates, provider_tax_rates"]
     closer["closer<br/>9 tables: conversations, messages, broadcasts"]
     live["live<br/>sessions, comments, claims, code_mappings"]
     pulse["pulse<br/>16 tables: ad spend, attribution, order_economics, daily_kpis"]
@@ -90,7 +92,7 @@ flowchart TB
 Arrows mean "has `tenant_id` of `platform.tenants`" (a declared foreign key in most modules; see §3.1 for the schemas that
 enforce tenancy by RLS alone) or, for `ops.incident_meta`, `incident_id` referencing `platform.incidents`. Across the 16 schemas
 there is **no** foreign key from one module's schema to another's (D-048; verified against `pg_constraint` on a database
-migrated from the 43 files, 2026-12-02): modules reference each other's entities by id through ports and events, and
+migrated from the 50 files, 2026-12-02): modules reference each other's entities by id through ports and events, and
 §5 lists every such reference.
 
 ## 2. Platform schema (implemented, `0001_platform.sql`)
@@ -195,7 +197,7 @@ flowchart LR
 
 ### 4.2 books
 
-**books** — the double-entry ledger and documents (ADR-0008). Migrations: `0001_schema` (schema), `0002_ledger` (companies, chart, journals, sequences, taxes, periods, FX, entries, lines, balance cache, rejections, triggers), `0003_documents` (invoices, payments, allocations, statements, order marks, invoice freeze trigger), `0004_review_hardening` (period-lock serialisation, no posted→draft). Ledger tables carry `*_minor bigint` + `currency`. Module doc: [`modules/books.md`](modules/books.md).
+**books** — the double-entry ledger and documents (ADR-0008). Migrations: `0001_schema` (schema), `0002_ledger` (companies, chart, journals, sequences, taxes, periods, FX, entries, lines, balance cache, rejections, triggers), `0003_documents` (invoices, payments, allocations, statements, order marks, invoice freeze trigger), `0004_review_hardening` (period-lock serialisation, no posted→draft), `0005_tax_country_lock` (2026-12-02, [ADR-0022](../adr/0022-tax-per-market-country-locked.md): tax codes carry a country, the `BK006` triggers and the `taxes_regime_code_country` CHECK, the company's tax registration, the invoice's regime snapshot and buyer tax id). Ledger tables carry `*_minor bigint` + `currency`. Module doc: [`modules/books.md`](modules/books.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
@@ -203,11 +205,11 @@ flowchart LR
 | `books.accounts` | Chart of accounts (code, English and Bangla name, type, subtype, parent, reconcilable); archive, never delete. | unique `(company_id, code)`; FK companies; self-FK | forced |
 | `books.bank_statement_lines` | Statement lines: unmatched, reconciled or ignored; a ledger line reconciles at most one statement line. | unique `(statement_id, line_no)`; unique `journal_line_id` where journal_line_id IS NOT NULL; unique `(account_id, external_id)` where external_id <> ''; FK journal_entries, journal_lines, bank_statements; 1 `_minor` column | forced |
 | `books.bank_statements` | Imported bank / wallet statements. | unique `(company_id, account_id, name)`; FK accounts, companies, journals; 2 `_minor` columns | forced |
-| `books.companies` | Books configuration per legal entity: base currency, fiscal year, hard `lock_date`. | unique `tenant_id` where is_default | forced |
+| `books.companies` | Books configuration per legal entity: base currency, fiscal year, hard `lock_date`; **country** (= the workspace country, CHECK `^[A-Z]{2}$`) and the **tax registration**: `legal_name`, `tax_id` (BIN / ABN), `tax_status` (`''` = undeclared; a status of the country's regime), `address` (0005). | unique `tenant_id` where is_default | forced |
 | `books.fiscal_periods` | Monthly periods per fiscal year with `locked_at` / `locked_by`. | unique `(company_id, starts_on)`; FK companies | forced |
 | `books.fx_rates` | Exchange rates `(from, to, date) -> rate numeric(18,8)`. | unique `(from_currency, to_currency, rate_date)` | forced |
 | `books.invoice_lines` | Invoice lines with account, tax and optional product id. | unique `(invoice_id, line_no)`; FK accounts, invoices, taxes; uuid refs: `product_id`; 6 `_minor` columns | forced |
-| `books.invoices` | Customer invoices, credit notes, vendor bills and bill refunds (`kind`); gapless numbers; frozen once posted. | unique `(company_id, number)`; unique `(source_module, source_ref)`; FK companies, journal_entries, accounts; self-FK; uuid refs: `contact_id`, `supplier_id`, `order_id`; 5 `_minor` columns | forced |
+| `books.invoices` | Customer invoices, credit notes, vendor bills and bill refunds (`kind`); gapless numbers; frozen once posted, **including `tax_regime`, `tax_country` and `buyer_tax_id`** (the regime the document was issued under, 0005). | unique `(company_id, number)`; unique `(source_module, source_ref)`; FK companies, journal_entries, accounts; self-FK; uuid refs: `contact_id`, `supplier_id`, `order_id`; 5 `_minor` columns | forced |
 | `books.journal_entries` | Entry header: number, date, source, state, reversal links, currency, FX rate, total. The unique `(source_module, source_ref)` is the posting idempotency key. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `reversal_of`; FK companies, journals; self-FK; uuid refs: `source_id`; 1 `_minor` column | forced |
 | `books.journal_lines` | Entry lines (debit / credit minor, account, tax, contact), denormalised company and date for reports. Immutable; trigger-enforced balance (ADR-0008). | unique `(entry_id, line_no)`; FK accounts, journal_entries, taxes; uuid refs: `contact_id`; 3 `_minor` columns | forced |
 | `books.journals` | Journal books: sales, purchase, bank, cash, wallet, COD, misc (each with a default account). | unique `(company_id, code)`; FK accounts, companies | forced |
@@ -216,7 +218,7 @@ flowchart LR
 | `books.payments` | Payments in and out (number = entry number); unique `(method, ref)` for posted inbound payments. | unique `(company_id, number)`; unique `(source_module, source_ref)`; unique `(method, ref)` where ref <> ''AND direction = 'inbound'AN…; FK accounts, companies, journal_entries, journals; self-FK; uuid refs: `contact_id`, `order_id`; 4 `_minor` columns | forced |
 | `books.posting_rejections` | Failed posting requests kept for ops (mirrors `books.posting.rejected`). | — | forced |
 | `books.sequences` | Gapless counters per series and fiscal year (row-locked by `nextNumber`, C12). | — | forced |
-| `books.taxes` | VAT codes: rate in basis points, scope, inclusive flag, account, Mushak code. | unique `(company_id, code)`; FK accounts, companies | forced |
+| `books.taxes` | Tax codes: rate in basis points, scope, inclusive flag, account, Mushak code, and the **country of the regime the code belongs to** (`country`, NOT NULL, must equal the company's: trigger `taxes_country_guard`; the built-in Bangladeshi codes only in `BD`, the Australian ones only in `AU`: CHECK `taxes_regime_code_country`). Lines can only reference a tax of their company's country (`invoice_lines_tax_country`, `journal_lines_tax_country`; reversals exempt). | unique `(company_id, code)`; FK accounts, companies | forced |
 
 ```mermaid
 flowchart LR
@@ -421,12 +423,12 @@ flowchart LR
 
 ### 4.5 sales
 
-**sales** — the order state machine's storage. Migrations: `0001_schema`, `0002_orders`, `0003_refunds_erasure` (payment kind `refund`, `pii_erasure_requested_at` / `pii_erased_at`), `0004_online_payments` (`sales.online_refunds`; money captured through `payments` needs no schema change, it is recorded in `order_payments` under `payments:*` dedupe keys). Applied in shared environments: never edit, add `0005_*`. Module doc: [`modules/sales.md`](modules/sales.md).
+**sales** — the order state machine's storage. Migrations: `0001_schema`, `0002_orders`, `0003_refunds_erasure` (payment kind `refund`, `pii_erasure_requested_at` / `pii_erased_at`), `0004_online_payments` (`sales.online_refunds`; money captured through `payments` needs no schema change, it is recorded in `order_payments` under `payments:*` dedupe keys), `0005_tax_codes` (2026-12-02: `order_lines.tax_code`). Applied in shared environments: never edit, add `0006_*`. Module doc: [`modules/sales.md`](modules/sales.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
 | `sales.number_series` | Per-tenant counters for order (`SO-YYYY`) and return (`RET-YYYY`) numbers. | unique `series` | forced |
-| `sales.order_lines` | Priced lines with snapshots (sku, name, variant template, unit price and cost, discounts, VAT, price rule, pre-order). | unique `(order_id, "position")`; FK orders; uuid refs: `product_id`, `parent_product_id`, `warehouse_id`; 7 `_minor` columns | forced |
+| `sales.order_lines` | Priced lines with snapshots (sku, name, variant template, unit price and cost, discounts, VAT, **`tax_code`** = the workspace regime's rate code the line was priced with: `VAT15`, `GST10`, `NO_TAX`…; `''` on rows priced before 0005, price rule, pre-order). | unique `(order_id, "position")`; FK orders; uuid refs: `product_id`, `parent_product_id`, `warehouse_id`; 7 `_minor` columns | forced |
 | `sales.online_refunds` | Refunds sales asked `payments` for when a return of an order paid online is refunded (one per return and attempt; job `sales.refund_online_payment`; status requested, pending, succeeded, failed). | unique `(return_id, attempt_id)`; FK returns; uuid refs: `attempt_id`, `refund_id`; 2 `_minor` columns | forced |
 | `sales.order_payments` | Money applied to an order: prepaid, advance fees, books payments, online payments (`payments:<attempt>`, `payments:refund:<id>`, `payments:dispute:<id>`) and refunds; unique `dedupe_key` is consumer idempotency. | unique `dedupe_key`; FK orders; 1 `_minor` column | forced |
 | `sales.order_status_history` | Every transition (from, to, reason, actor, forced, at). | FK orders | forced |
@@ -477,12 +479,12 @@ flowchart LR
 
 ### 4.6 checkout
 
-**checkout** — public order links and pay-first checkout. Migrations: `0001_schema`, `0002_links`, `0003_online_payments` (`checkout.online_payments`; `submissions.payment_method` bounded to 40 characters). Module doc: [`modules/checkout.md`](modules/checkout.md).
+**checkout** — public order links and pay-first checkout. Migrations: `0001_schema`, `0002_links`, `0003_online_payments` (`checkout.online_payments`; `submissions.payment_method` bounded to 40 characters), `0004_nagad_method` (2026-12-02: function `checkout.backfill_nagad_method()`; no table change). Module doc: [`modules/checkout.md`](modules/checkout.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
 | `checkout.links` | Signed, expiring, revocable public links (order confirmation, live checkout, advance fee, order status); prefilled cart and source as jsonb; only the token hash is stored. | unique `token_hash`; self-FK; uuid refs: `order_id`, `contact_id`, `reservation_ref`; 1 `_minor` column | forced |
-| `checkout.online_payments` | Pay-first state machine, one row per order a shopper chose to pay online: the draft order and its stock hold, provider, method (`bkash` / `card`), amount, state (awaiting_payment, paid, failed, cod_fallback, needs_review, cancelled), current attempt number and id (payments ids; no card data, no PII). | unique `order_id`; FK links; uuid refs: `order_id`, `reservation_ref`, `attempt_id`, `paid_attempt_id`; 1 `_minor` column | forced |
+| `checkout.online_payments` | Pay-first state machine, one row per order a shopper chose to pay online: the draft order and its stock hold, provider, method (`bkash` / `nagad` / `card`), amount, state (awaiting_payment, paid, failed, cod_fallback, needs_review, cancelled), current attempt number and id (payments ids; no card data, no PII). | unique `order_id`; FK links; uuid refs: `order_id`, `reservation_ref`, `attempt_id`, `paid_attempt_id`; 1 `_minor` column | forced |
 | `checkout.submissions` | Every submit attempt, accepted or rejected, with the lines and prices shown (no name, phone or street). | unique `link_id` where outcome <> 'rejected'; FK links; uuid refs: `order_id` | forced |
 
 ```mermaid
@@ -509,11 +511,12 @@ flowchart LR
 
 ### 4.7 shield
 
-**shield** — risk, verification, advance fees, parcels and the cross-tenant fraud network (D-049). Migrations: `0001_schema`, `0002_core` (all tables and the `SECURITY DEFINER` network functions), `0003_review_fixes` (`wallet_payments`, refund claims, `min_merchants >= 2`), `0004_review2_fixes` (report status `expired`), `0005_prepayment` (prepaid-order support). Module doc: [`modules/shield.md`](modules/shield.md).
+**shield** — risk, verification, advance fees, parcels and the cross-tenant fraud network (D-049). Migrations: `0001_schema`, `0002_core` (all tables and the `SECURITY DEFINER` network functions), `0003_review_fixes` (`wallet_payments`, refund claims, `min_merchants >= 2`), `0004_review2_fixes` (report status `expired`), `0005_prepayment` (prepaid-order support), `0006_payments_rail` (2026-12-02, ADR-0021 step 4: the advance fee moves onto the payments integration; `advance_payment_attempts`; `legacy_wallet_advances()`). Module doc: [`modules/shield.md`](modules/shield.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
-| `shield.advance_payments` | Advance-fee attempts: wallet, amount, payment URL, link, status, transaction id, refunds, unallocated flag. | unique `(order_id, attempt)`; unique `(provider, provider_payment_id)`; unique `(provider, trx_id)`; FK verifications; uuid refs: `order_id`; 3 `_minor` columns | forced |
+| `shield.advance_payments` | Advance-fee attempts: **`rail`** (`payments`, the default since 0006, or `wallet` = deprecated, in-flight rows), provider (empty until the shopper chooses, on the payments rail), amount, payment URL, link, status, transaction id, refunds, unallocated flag, **`payment_attempt_id`** (the current `payments.attempts` id; unique per tenant) and the **refund clock** (`refund_due_at`, `refund_due_reason`). | unique `(order_id, attempt)`; unique `(provider, provider_payment_id)`; unique `(provider, trx_id)`; unique `(tenant_id, payment_attempt_id)`; FK verifications; uuid refs: `order_id`, `payment_attempt_id` (payments); 3 `_minor` columns | forced |
+| `shield.advance_payment_attempts` | Every `contracts.Payments` attempt created for an advance attempt (`seq` 1, 2, …: a closed attempt is followed by a new one when the shopper retries or switches provider); a capture of any of them is found and applied, never dropped. | unique `(tenant_id, payment_attempt_id)`; unique `(tenant_id, advance_id, seq)`; FK advance_payments; uuid refs: `order_id`, `payment_attempt_id` (payments) | forced |
 | `shield.assessments` | One row per SRS-2 assessment (a re-assessment writes a new row) with reasons, inputs snapshot and override fields. | uuid refs: `order_id`, `contact_id`; 2 `_minor` columns | forced |
 | `shield.blacklist_reports` | The merchant's own view of reports it filed to the network blacklist. | unique `phone_hmac` where status = 'active'; uuid refs: `order_id`, `contact_id` | forced |
 | `shield.courier_history_cache` | Courier customer-history lookups per `phone_hmac` (TTL setting). | unique `(phone_hmac, provider)` | forced |
@@ -530,6 +533,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     shield_advance_payments["advance_payments"]
+    shield_advance_payment_attempts["advance_payment_attempts"]
     shield_assessments["assessments"]
     shield_blacklist_reports["blacklist_reports"]
     shield_courier_history_cache["courier_history_cache"]
@@ -559,6 +563,7 @@ flowchart LR
     shield_voice_calls --> shield_verifications
     shield_voice_calls -.-> ext_sales_orders
     shield_wallet_payments --> shield_advance_payments
+    shield_advance_payment_attempts --> shield_advance_payments
     shield_wallet_payments -.-> ext_sales_orders
 ```
 
@@ -811,14 +816,14 @@ flowchart LR
 
 ### 4.14 payments
 
-**payments** — Flow B of [ADR-0021](../adr/0021-payment-providers.md): a shopper pays the merchant straight into the merchant's own account (bKash merchant account in Bangladesh, Stripe Connect elsewhere). Migrations: `0001_schema` (schema), `0002_core` (the seven tables, forced RLS, the four `SECURITY DEFINER` functions of §1). Every amount is `*_minor bigint` + `currency`; there is **no payer name, phone, e-mail or card data** in any column (payer details go to the provider only; card numbers are redacted from free text). DB checks hold the money invariants: `captured_minor <= amount_minor` and `refunded_minor + dispute_lost_minor <= captured_minor`; at most one `pending` refund per attempt. `tenant_id` has no foreign key (§3.1). Module doc: [`modules/payments.md`](modules/payments.md).
+**payments** — Flow B of [ADR-0021](../adr/0021-payment-providers.md): a shopper pays the merchant straight into the merchant's own account (bKash or Nagad merchant account in Bangladesh, Stripe Connect elsewhere). Migrations: `0001_schema` (schema), `0002_core` (the seven tables, forced RLS, the four `SECURITY DEFINER` functions of §1), `0003_nagad` (2026-12-02: `provider_accounts.provider` may be `nagad`), `0004_nagad_first_class` (refund `origin` may be `manual`; function `payments.backfill_nagad_enabled()`), `0005_sslcommerz` (2026-12-03, [ADR-0021 v0.4 note](../adr/0021-payment-providers.md): the `provider_accounts.provider` CHECK also allows `sslcommerz`; **no new table**, no new policy: attempts, refunds and webhook events already carry the provider name as text). Every amount is `*_minor bigint` + `currency`; there is **no payer name, phone, e-mail or card data** in any column (payer details go to the provider only; card numbers are redacted from free text). DB checks hold the money invariants: `captured_minor <= amount_minor` and `refunded_minor + dispute_lost_minor <= captured_minor`; at most one `pending` refund per attempt. `tenant_id` has no foreign key (§3.1). Module doc: [`modules/payments.md`](modules/payments.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
 | `payments.attempts` | One try at collecting money for a `(purpose, ref_type, ref_id)` (`order_prepayment` or `advance_fee`; the reference is usually `sales.order`): provider ids, status machine (created, requires_action, authorised, captured, partially_refunded, refunded, disputed, failed, expired, voided, cancelled), amounts (captured, refunded, dispute-lost), provider fee, application fee, net, FX `settlement` json, next action, payment-method display data (brand, last four, expiry only), idempotency key and request hash, `late_capture`, `version`. | unique `idempotency_key`; unique `(purpose, ref_type, ref_id, number)`; **global** unique `(provider, provider_ref)`; `ref_id` is a polymorphic uuid reference; 7 `_minor` columns | forced |
 | `payments.disputes` | Chargebacks: provider dispute id, status (open, won, lost, closed), provider status, reason, amount. | unique `(provider, provider_dispute_id)`; FK attempts; 1 `_minor` column | forced |
-| `payments.provider_accounts` | The merchant's account per rail: mode (simulator, test, live), status (pending, active, restricted, disabled), Stripe connected account id (`acct_…`, not a secret), charges / payouts / details flags, capabilities and requirements from Stripe. | unique `provider`; **global** unique `(provider, external_account_id)` | forced |
-| `payments.refunds` | Refunds per attempt: `seq` (idempotency op `refund-<seq>`), provider refund id, status, `origin` (`sola` or `provider` = made in the provider's dashboard), reason; one `pending` refund per attempt. | unique `(attempt_id, seq)`; unique `attempt_id` where status = 'pending'; FK attempts; 1 `_minor` column | forced |
+| `payments.provider_accounts` | The merchant's account per rail (`provider` in `bkash`, `stripe`, `nagad`, `sslcommerz`, `simulator`): mode (simulator, test, live), status (pending, active, restricted, disabled), Stripe connected account id (`acct_…`, not a secret), charges / payouts / details flags, capabilities and requirements from Stripe. A Stripe row is mirrored from the merchant's **own full Stripe account** only: any other configuration is stored `restricted` with `last_error = account_not_merchant_owned` (D-587). The merchant's SSLCommerz credentials (`store_id`, masked `store_passwd`) are tenant **settings**, not columns here. | unique `provider`; **global** unique `(provider, external_account_id)` | forced |
+| `payments.refunds` | Refunds per attempt: `seq` (idempotency op `refund-<seq>`), provider refund id, status, `origin` (`sola`, `provider` = made in the provider's dashboard, or `manual` = a refund the merchant makes in a panel of a provider without a refund API, Nagad, and confirms in Sola with its reference), reason; one `pending` refund per attempt. | unique `(attempt_id, seq)`; unique `attempt_id` where status = 'pending'; FK attempts; 1 `_minor` column | forced |
 | `payments.settlement_lines` | Balance lines of a payout (charge, refund, dispute, fee, adjustment) linked to attempts. | unique `(settlement_id, line_no)`; FK settlements; uuid refs: `attempt_id` (intra-schema, no FK); 3 `_minor` columns | forced |
 | `payments.settlements` | Provider payouts with gross, fees, net and arrival date; published as `payments.settlement.recorded` once paid. | unique `(provider, provider_settlement_id)`; 3 `_minor` columns | forced |
 | `payments.webhook_events` | Every provider event received: type, `verified`, connected account, object ref, attempt, SHA-256 digest of the body (no raw payload), status (received, processed, ignored, failed), error, process count. | **global** unique `(provider, event_id)` (the dedupe) | forced |
@@ -841,28 +846,40 @@ flowchart LR
 
 *Solid arrows are intra-schema foreign keys; dashed arrows are cross-module references by uuid with no foreign key (D-048); rounded boxes are other modules' tables.*
 
+**SSLCommerz in these tables (2026-12-03, dormant).** An attempt's `provider` is `sslcommerz` and its `provider_ref` is the `tran_id` (`S` plus 26 characters of Crockford base32 of the attempt id, 27 in all, D-600), unique per attempt under the existing **global** `(provider, provider_ref)` key; SSLCommerz's IPN (`/hooks/payments/sslcommerz`) is routed to the workspace by that key through the existing `payments.route_attempt` function by that reference.
+The SSLCommerz session key is kept only in the attempt's provider metadata; a pending refund keeps SSLCommerz's refund reference in `refunds.provider_refund_id` (a refund accepted without one becomes a `manual` refund, audit `payments.refund.manual_required`). No card data and no shopper address is stored in any column.
+
 ### 4.15 billing
 
-**billing** — Flow A of [ADR-0021](../adr/0021-payment-providers.md): a merchant pays SOLA for its subscription. Migrations: `0001_schema` (schema), `0002_init` (six tables). Money is `amount_minor` + `currency`. Subscription transitions commit together with `platform.tenants` (plan label, `status`) inside one platform transaction, so a suspension for non-payment goes through the existing `tenant_suspended` path. `tenant_id` has no foreign key (§3.1). Module doc: [`modules/billing.md`](modules/billing.md).
+**billing** — Flow A of [ADR-0021](../adr/0021-payment-providers.md): a merchant pays SOLA for its subscription. Migrations: `0001_schema` (schema), `0002_init` (six tables), `0003_tax_revenue` (2026-12-02, [ADR-0022](../adr/0022-tax-per-market-country-locked.md): the tax snapshot on invoices, `credit_notes`, `tax_profiles`, `fx_rates`, `provider_tax_rates`), `0004_card_contingency` (2026-12-03: `subscriptions.contingency`, the Bangladesh card contingency of [ADR-0021's v0.4 note](../adr/0021-payment-providers.md); no new table) and `0005_payment_action_required` (2026-12-03, BUG-0567: `invoices.action_required_at`, `invoices.action_url`, a new `dunning_events.kind`; no new table). Money is `amount_minor` + `currency`. Subscription transitions commit together with `platform.tenants` (plan label, `status`) inside one platform transaction, so a suspension for non-payment goes through the existing `tenant_suspended` path. `tenant_id` has no foreign key (§3.1). Module doc: [`modules/billing.md`](modules/billing.md).
 
 | Table | Purpose | Keys, parents and uuid references | RLS |
 |---|---|---|---|
-| `billing.dunning_events` | What the dunning sweep did (reminders, grace, suspension, reactivation); the unique `dedupe_key` makes every step happen once. | unique `dedupe_key`; FK invoices, subscriptions | forced |
+| `billing.dunning_events` | What the dunning sweep did (`kind`: reminder, past_due, grace, suspended, suspension_skipped, reactivated, payment_failed, trial_ending, trial_ended, and since 0005 `action_required` = a card renewal that waits for the owner's 3-D Secure confirmation); the unique `dedupe_key` makes every step happen once. | unique `dedupe_key`; FK invoices, subscriptions | forced |
 | `billing.invoice_sequences` | Per-rail, per-year invoice counters (`SOLA-BD-2026-000001`); platform-level, incremented with `UPDATE … RETURNING` inside the invoice's own transaction so numbers are gapless. Holds no tenant data. | PK `(prefix, year)` | **none** (no `tenant_id`) |
-| `billing.invoices` | Platform invoices (Sola to the merchant): gapless number per rail and year, kind (subscribe, renewal, provider), lines, amount, status (open, paid, void), legal issuer snapshot, provider invoice id, current payment attempt and hosted-page URL. | **global** unique `number`; **global** unique `(provider, provider_invoice_id)`; FK subscriptions; 1 `_minor` column | forced |
+| `billing.invoices` | Platform invoices (Sola to the merchant): gapless number per rail and year (Bangladeshi invoices per fiscal year, July–June), kind (subscribe, renewal, provider), lines, amount (the total), status (open, paid, void), legal issuer snapshot, `provider` = the **settlement account** that collected it (bkash, nagad, stripe), provider invoice id, current payment attempt and hosted-page URL. **Tax (0003):** `net_minor` (NULL = a legacy invoice: net equals the total) + `tax_minor` = `amount_minor` (CHECK), `tax_status` (`legacy`, `computed`, `not_registered`, `unconfigured`, `provider`), `tax_regime`, `tax_country`, `customer_country`, `tax_code`, `tax_rate_bps`, `tax_inclusive`, the frozen `tax` snapshot (regime, version, rule, issuer and buyer details, required fields, source, `verified_by_adviser`, warnings) and the VAT-withheld-at-source fields `vds_withheld_minor` (≤ tax), `vds_status` (`none`, `pending`, `received`), `vds_certificate`, `vds_certificate_date` (a received status needs both). **Waiting for the customer (0005):** `action_required_at` (NULL = not waiting; set when Stripe says a card renewal needs the owner's 3-D Secure confirmation) and `action_url` (Stripe's hosted invoice page the owner confirms on; CHECK absolute `http(s)`, at most 2000 characters; pulled from the provider before it is stored, never card data), both cleared when the invoice is paid or voided. | **global** unique `number`; **global** unique `(provider, provider_invoice_id)`; FK subscriptions; 4 `_minor` columns; indexes on `(rail, issued_at)` and `(rail, paid_at)` for the platform-wide revenue and tax reports | forced |
+| `billing.credit_notes` | Refunds recorded against paid invoices (the refund itself is made on the provider): gapless number (`SOLA-BD-CN-2026-000001`), rail, currency, `amount_minor` = `net_minor` + `tax_minor` (CHECK), reason, reference (unique per invoice), `refunded_at`, the original invoice's regime, code, rate and the tax effect (`tax` jsonb; Mushak-6.7 fields for Bangladesh), `created_by`. | **global** unique `number`; unique `(tenant_id, invoice_id, reference)`; FK invoices; 3 `_minor` columns | forced |
+| `billing.fx_rates` | The platform FX table for the revenue report's converted total: `from_currency`, `to_currency`, `rate numeric(18,8)`, `as_of`, `source`, note, `created_by`. Platform-level: **no `tenant_id`, no tenant data**; written by the audited action `billing.set_fx_rate`. | unique `(from_currency, to_currency, as_of)` | **none** |
 | `billing.notifications` | Owner notices for the console (recipients are owner user ids; there is no e-mail infrastructure yet); unique `dedupe_key`. | unique `dedupe_key`; FK invoices; uuid refs: `recipients` (identity user ids, array) | forced |
-| `billing.subscriptions` | The one current subscription per workspace: plan, pending plan, rail (bkash / stripe), collection (`sola_managed` / `provider_managed`), status machine (trialing, active, past_due, grace, suspended, cancelled), price snapshot, period, trial end, cancel flag, provider customer and subscription ids, dunning clocks (`past_due_since`, `grace_until`, `suspended_by_billing`), `version`. | unique `tenant_id` (one per workspace); **global** unique `(rail, provider_subscription_id)`; 1 `_minor` column | forced |
+| `billing.provider_tax_rates` | The provider-side tax-rate ids billing created on the team's Stripe account (`txr_…`), one per (regime, code, rate, inclusive) key and mode, so a rate is created once and reused. Platform-level: no tenant data. | PK `(provider, mode, key)` | **none** |
+| `billing.subscriptions` | The one current subscription per workspace: plan, pending plan, rail (bkash / stripe), collection (`sola_managed` / `provider_managed`), status machine (trialing, active, past_due, grace, suspended, cancelled), price snapshot, period, trial end, cancel flag, provider customer and subscription ids, dunning clocks (`past_due_since`, `grace_until`, `suspended_by_billing`), `version`; **`contingency` (0004)** = `'bd_card'` for a Bangladeshi workspace whose subscription moved to the card rail through the dormant Bangladesh card contingency (rail `stripe`, issuer and holder Lumetrix), NULL otherwise, with a partial index for ops' count. | unique `tenant_id` (one per workspace); **global** unique `(rail, provider_subscription_id)`; 1 `_minor` column | forced |
+| `billing.tax_profiles` | The workspace's buyer details and declarations used as tax evidence on Sola's invoices (one per tenant): legal name, address, tax id (BIN / ABN), `business_status` (unknown, business, consumer), `withholding_entity` (Bangladesh: deducts VAT at source), `australian_establishment` (a customer outside Australia that has one), `declared_at` and the operator's review (`operator_reviewed_at/by`, note). | unique `tenant_id` | forced |
 | `billing.webhook_events` | Verified provider events already processed; the global unique `(provider, event_id)` refuses a replay or a copy delivered for another tenant. | **global** unique `(provider, event_id)` | forced |
 
 ```mermaid
 flowchart LR
+    billing_credit_notes["credit_notes"]
     billing_dunning_events["dunning_events"]
+    billing_fx_rates["fx_rates"]
     billing_invoice_sequences["invoice_sequences"]
     billing_invoices["invoices"]
     billing_notifications["notifications"]
+    billing_provider_tax_rates["provider_tax_rates"]
     billing_subscriptions["subscriptions"]
+    billing_tax_profiles["tax_profiles"]
     billing_webhook_events["webhook_events"]
     ext_identity_users(["identity.users"])
+    billing_credit_notes --> billing_invoices
     billing_dunning_events --> billing_invoices
     billing_dunning_events --> billing_subscriptions
     billing_invoices --> billing_subscriptions
@@ -886,8 +903,8 @@ resolves anything else through a port (contract §7) or learns of changes throug
 | `warehouse_id` | stock | `sales.order_lines` |
 | `reservation_ref` (text `order:<id>[:r<v>\|:d<v>]` or `live:<comment_id>`) / `reservation_id` | stock | `sales.orders`, `live.claims`, `checkout.links`, `stock.operations` (intra) |
 | `order_id` | sales | `books.invoices / payments / order_marks`, `shield.*` (8 tables), `checkout.links / submissions / online_payments`, `closer.conversations / purchases`, `pulse.* (5 tables)`, `play.vouchers`, `live.claims`, `crm.order_refunds` |
-| `ref_id` (+ `ref_type`, e.g. `sales.order`) | the entity being paid (sales for order prepayments; shield for advance fees later) | `payments.attempts` (polymorphic: `ref_type` names the owner, no FK) |
-| `attempt_id`, `paid_attempt_id` | payments | `checkout.online_payments`, `sales.online_refunds` (plus payments' own `refunds`, `disputes`, `settlement_lines`, `webhook_events`) |
+| `ref_id` (+ `ref_type`, e.g. `sales.order`) | the entity being paid (sales for order prepayments and, since 2026-12-02, shield's advance fees: purpose `advance_fee`, ref the order) | `payments.attempts` (polymorphic: `ref_type` names the owner, no FK) |
+| `attempt_id`, `paid_attempt_id`, `payment_attempt_id` | payments | `checkout.online_payments`, `sales.online_refunds`, `shield.advance_payments.payment_attempt_id`, `shield.advance_payment_attempts` (plus payments' own `refunds`, `disputes`, `settlement_lines`, `webhook_events`) |
 | `refund_id` | payments | `sales.online_refunds` |
 | `invoice_id` | books | `sales.orders` (set by the `books.invoice.issued` handler) |
 | `risk_assessment_id` | shield | `sales.orders` (set by the `shield.assessment.completed` handler) |
@@ -897,7 +914,7 @@ resolves anything else through a port (contract §7) or learns of changes throug
 | `vendor_contact_id` / `supplier_id` | crm | `stock.purchase_orders / reorder_rules`, `books.invoices` |
 | `phone_hmac` + `pepper_version` | platform PII helper (ADR-0010) | `crm.contacts`, `checkout.submissions` (hmac only), and in shield `assessments`, `local_outcomes`, `blacklist_reports`, `courier_history_cache` and the three `network_*` tables |
 | event ids (`source_event_id`, `event_id`) | platform outbox | `sales.order_payments / peer_modules`, `books.order_marks` (consumer idempotency) |
-| provider ids (`provider_ref`, `provider_refund_id`, `provider_dispute_id`, `provider_settlement_id`, `external_account_id`, `provider_customer_id`, `provider_subscription_id`, `provider_invoice_id`, provider `event_id`) | the payment provider (bKash, Stripe) | `payments.*`, `billing.*` (never joined: they are looked up through the provider's API or the `SECURITY DEFINER` routing functions) |
+| provider ids (`provider_ref`, `provider_refund_id`, `provider_dispute_id`, `provider_settlement_id`, `external_account_id`, `provider_customer_id`, `provider_subscription_id`, `provider_invoice_id`, provider `event_id`, `provider_tax_rates.provider_id`) | the payment provider (bKash, Nagad, Stripe) | `payments.*`, `billing.*` (never joined: they are looked up through the provider's API or the `SECURITY DEFINER` routing functions) |
 
 ## 6. Volume, retention and partitioning
 
@@ -915,6 +932,9 @@ resolves anything else through a port (contract §7) or learns of changes throug
 | `payments.attempts`, `payments.refunds` | one attempt per payment try (prepaid orders only: cash on delivery creates none) | no partitioning needed in v0.x; kept (they back ledger postings and refunds) |
 | `payments.webhook_events` | every provider delivery (Stripe sends several per payment), digest only | grows without bound today: **no retention job yet** (payments.md §12); proposed: a job that drops processed rows older than the provider's replay window plus margin (30 days, like `platform.inbox`) before any live rail opens |
 | `billing.webhook_events`, `billing.dunning_events`, `billing.notifications` | per subscription event and dunning step | small (≈ tens of rows per tenant per year); keep with the subscription |
+| `billing.invoices`, `billing.credit_notes`, `billing.tax_profiles` | one invoice per billing period, one credit note per recorded refund | **never deleted**: tax documents and the revenue report depend on them (the conservative default for Bangladeshi financial records is 12 years, [`kb/legal`](../legal/bangladesh-payments-and-bkash.md) R16); the platform-wide revenue and tax reports scan them by `(rail, issued_at)` / `(rail, paid_at)` |
+| `billing.fx_rates`, `billing.provider_tax_rates` | one row per currency pair and date entered by an operator; one per Stripe tax rate | tiny, platform-level, kept |
+| `shield.advance_payment_attempts` | one row per payments attempt per advance (a shopper who retries adds rows) | small; kept with the advance it belongs to |
 
 Retention jobs listed as "open" are tracked in the module documents' §12.
 

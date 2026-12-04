@@ -141,8 +141,14 @@ func (s *stripeProvider) CreateSubscriptionCheckout(ctx context.Context, req Sub
 			f.Set("line_items[0][price_data][product_data][metadata][sola_plan]", req.Price.Code)
 		}
 	}
+	for i, id := range req.TaxRateIDs {
+		f.Set("line_items[0][tax_rates]["+strconv.Itoa(i)+"]", id)
+	}
 	if req.TrialDays > 0 {
 		f.Set("subscription_data[trial_period_days]", strconv.Itoa(req.TrialDays))
+	}
+	if req.BillingAddressRequired {
+		f.Set("billing_address_collection", "required")
 	}
 	meta := simMeta(req.TenantID, orStr(req.Owner, OwnerBilling), PurposeSubscription, req.Reference, req.Metadata)
 	if req.Price.Code != "" {
@@ -211,4 +217,29 @@ func (s *stripeProvider) CustomerPortal(ctx context.Context, req PortalRequest) 
 		return PortalSession{}, err
 	}
 	return PortalSession{URL: out.URL}, nil
+}
+
+// RetrieveInvoice implements InvoiceRetriever: the invoice with its PaymentIntent expanded, so billing can tell a
+// renewal that waits for the customer's authentication (requires_action, 3-D Secure) from a declined card, and
+// read the hosted invoice page Stripe sends the customer to (pull-to-verify before an invoice link reaches the
+// owner, D-057; BUG-0567).
+func (s *stripeProvider) RetrieveInvoice(ctx context.Context, id string) (ProviderInvoice, error) {
+	if !strings.HasPrefix(id, "in_") {
+		return ProviderInvoice{}, apperr.NotFound("invoice", id)
+	}
+	var inv stInvoice
+	if err := s.call(ctx, http.MethodGet, "/v1/invoices/"+url.PathEscape(id), url.Values{"expand[]": {"payment_intent"}}, "", s.account(), &inv); err != nil {
+		return ProviderInvoice{}, err
+	}
+	out := ProviderInvoice{ID: inv.ID, CustomerID: expandable(inv.Customer, nil), SubscriptionID: expandable(inv.Subscription, nil),
+		Status: inv.Status, AmountDue: amountPtr(inv.AmountDue, inv.Currency), HostedURL: inv.HostedInvoiceURL, Metadata: maps.Clone(inv.Metadata)}
+	if inv.SubscriptionDetails != nil && len(inv.SubscriptionDetails.Metadata) > 0 {
+		out.Metadata = maps.Clone(inv.SubscriptionDetails.Metadata)
+	}
+	var pi struct {
+		Status string `json:"status"`
+	}
+	expandable(inv.PaymentIntent, &pi)
+	out.ActionRequired = inv.Status == "open" && pi.Status == "requires_action"
+	return out, nil
 }

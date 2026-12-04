@@ -31,8 +31,61 @@ const PUBLIC = '/public/v1/payments'
 
 // ── enums ────────────────────────────────────────────────────────────────────────────────────
 
-/** Payment-kind adapters a country pack can offer. */
+/**
+ * Payment-kind adapters a country pack can offer. Since 2026-12-02 the Bangladesh pack lists `bkash` AND `nagad`
+ * (`NagadProviderName`) as first-class providers, both enabled by default (founders' decision 2026-12-02), each ready
+ * once the merchant's own credentials are saved (or in simulator mode); kill flags `payments.provider.<name>.enabled`.
+ * Nagad is typed separately so existing exhaustive label maps keep compiling; provider lists contain it — use
+ * `AnyPaymentProvider` where both appear.
+ */
 export type PaymentProviderName = 'bkash' | 'stripe'
+/** Nagad (Bangladesh): first-class next to bKash, enabled by default; refunds are manual (`refund_mode: 'manual'`). */
+export type NagadProviderName = 'nagad'
+/** Every provider name a server may return outside the dormant Bangladesh card contingency. */
+export type AnyPaymentProvider = PaymentProviderName | NagadProviderName
+/**
+ * SSLCommerz (Bangladesh): the CARD CONTINGENCY of D-585 / D-586 (founders 2026-12-03), built dormant. The merchant's
+ * own SSLCommerz store takes Visa / Mastercard (method `card`) on SSLCommerz's hosted page; Sola never holds the money.
+ * Offered to Bangladeshi workspaces only while the operator switch `payments.bd_card_contingency` is on — otherwise
+ * listed with reason `contingency_off` (`ContingencyReason`); never listed outside Bangladesh. Refunds go through the
+ * API and stay `pending` until SSLCommerz reports them done. Typed separately (like Nagad) so exhaustive label maps
+ * keep compiling; provider lists may contain it — use `AnyProviderName` where it can appear. From 2026-12-03.
+ */
+export type SSLCommerzProviderName = 'sslcommerz'
+/** Every provider name a server may return, including the dormant card contingency's. From 2026-12-03. */
+export type AnyProviderName = AnyPaymentProvider | SSLCommerzProviderName
+/** Why a contingency provider cannot be used: its operator switch is off. From 2026-12-03 (typed apart from `ProviderReason`). */
+export type ContingencyReason = 'contingency_off'
+/**
+ * The Stripe connected account is not the merchant's own full Stripe account (a legacy Express test account): Sola never
+ * charges on it; `connectStripe` again creates the merchant's own (D-587). From 2026-12-03 (typed apart from
+ * `ProviderReason`).
+ */
+export type ConnectReason = 'reconnect_required'
+/**
+ * Sola's role on a rail, for the merchant (founders' rule D-587, 2026-12-03): the business owner holds its own provider
+ * account, is the seller and merchant of record and receives every shopper's payment directly; Sola provides the
+ * software only and takes no cut. Show `notice` as is.
+ */
+export interface Relationship {
+  account_holder: 'merchant'
+  seller: 'merchant'
+  /** Always false: no application fee, split or commission. */
+  sola_takes_cut: false
+  /** `stripe_full`: the merchant's own full Stripe Dashboard; `provider_panel`: the provider's merchant panel. */
+  dashboard: 'stripe_full' | 'provider_panel'
+  dashboard_url?: string
+  notice: string
+}
+/** The operator flag of the Bangladesh card contingency (default off). */
+export const BD_CARD_CONTINGENCY_FLAG = 'payments.bd_card_contingency'
+/** SSLCommerz page channels (`credentials.sslcommerz.channels`): auto = cards only while bKash or Nagad direct works. */
+export type SSLCommerzChannels = 'auto' | 'cards' | 'all'
+/**
+ * How a provider's payments are refunded: `api` (Sola sends it), or `manual` (Nagad has no refund API: the merchant
+ * refunds in the provider's merchant panel, then confirms the pending manual refund in Sola with its reference).
+ */
+export type RefundMode = 'api' | 'manual'
 /** `simulator` and `test` move no real money (show a TEST badge); `live` is gated by ops (payments.live_mode). */
 export type PaymentMode = 'simulator' | 'test' | 'live'
 export type PaymentPurpose = 'order_prepayment' | 'advance_fee'
@@ -64,7 +117,7 @@ export type RefundStatus = 'pending' | 'succeeded' | 'failed'
 export type DisputeStatus = 'open' | 'won' | 'lost' | 'closed'
 export type WebhookStatus = 'received' | 'processed' | 'ignored' | 'failed'
 /** Checkout methods (country pack): cash on delivery needs no provider. */
-export type CheckoutMethod = 'cod' | 'bkash' | 'card'
+export type CheckoutMethod = 'cod' | 'bkash' | 'nagad' | 'card'
 
 export const PAID_STATUSES: readonly PaymentStatus[] = ['captured', 'partially_refunded', 'disputed']
 export const OPEN_STATUSES: readonly PaymentStatus[] = ['created', 'requires_action', 'authorised']
@@ -93,7 +146,12 @@ export interface ProviderCapabilities {
   currencies: Currency[] | null
 }
 
-/** The merchant's own account on one rail (bKash credentials, Stripe Connect Express account). */
+/**
+ * The merchant's own account on one rail (bKash / Nagad credentials, an SSLCommerz store, or a Stripe connected account
+ * that is the merchant's OWN full Stripe account — Standard controller properties, D-587; from 2026-12-03 an account
+ * that is not, such as a legacy Express test account, is refused: `status: 'restricted'`, `last_error:
+ * 'account_not_merchant_owned'`, provider reason `reconnect_required`).
+ */
 export interface ProviderAccount {
   id: ID
   provider: PaymentProviderName
@@ -137,6 +195,15 @@ export interface PaymentProvider {
   account?: ProviderAccount
   /** No real money moves (simulator or test mode): show a TEST badge. */
   test: boolean
+  /** From 2026-12-02. */
+  refund_mode?: RefundMode
+  /**
+   * A provider of the country pack's dormant contingency (Bangladesh: `sslcommerz`), offered only while the operator
+   * switch `payments.bd_card_contingency` is on (else `reason: 'contingency_off'`). From 2026-12-03.
+   */
+  contingency?: boolean
+  /** Who holds the account and who the shopper pays (D-587). From 2026-12-03. */
+  relationship?: Relationship
 }
 
 export interface PaymentMethodInfo {
@@ -173,6 +240,7 @@ export interface PaymentAttempt {
   amount_dispute_lost: MoneyValue
   amount_refundable: MoneyValue
   fee?: MoneyValue
+  /** Always zero: Sola takes no cut of a shopper's payment (D-587). Kept for compatibility. */
   application_fee: MoneyValue
   net?: MoneyValue
   settlement?: SettlementView
@@ -203,8 +271,13 @@ export interface PaymentRefund {
   provider_refund_id?: string
   amount: MoneyValue
   status: RefundStatus
-  /** `provider`: made in the provider's dashboard, found by a pull. */
-  origin: 'sola' | 'provider'
+  /**
+   * `provider`: made in the provider's dashboard, found by a pull. `manual` (from 2026-12-02): a provider without a
+   * refund API (Nagad) — `pending` until the merchant confirms it with the provider's reference (`external_ref`).
+   */
+  origin: 'sola' | 'provider' | 'manual'
+  /** The provider's reference of a confirmed manual refund (e.g. the Nagad transaction id). */
+  external_ref?: string
   reason: string
   failure_code?: string
   requested_by?: string
@@ -248,6 +321,8 @@ export interface WebhookEvent {
 }
 
 export interface AttemptDetail extends PaymentAttempt {
+  /** `manual` for Nagad payments (from 2026-12-02). */
+  refund_mode?: RefundMode
   refunds: PaymentRefund[]
   disputes: PaymentDispute[]
   webhooks: WebhookEvent[]
@@ -309,9 +384,12 @@ export interface PaymentStats {
 
 /** Secrets come back masked; send a masked value back unchanged to keep it. */
 export interface PaymentSettings {
+  /** Effective: the country pack's defaults while unset (Bangladesh: bkash and nagad). May contain `nagad`. */
   providers_enabled: PaymentProviderName[]
+  /** True while no layer sets providers_enabled (the pack's defaults apply). From 2026-12-02. */
+  providers_enabled_default?: boolean
   attempt_ttl_minutes: number
-  /** Operator-only. */
+  /** Operator-only and always 0: capped at 0 by D-587 (Sola takes no cut of buyer payments). */
   platform_fee_bps: number
   statement_descriptor: string
   /** Operator-only. */
@@ -329,10 +407,48 @@ export interface PaymentSettings {
       mode: 'test' | 'live'
       complete: boolean
     }
+    /** Added 2026-12-02 (Nagad, first-class, enabled by default). `merchant_private_key` comes back masked. */
+    nagad?: {
+      merchant_id: string
+      merchant_number: string
+      merchant_private_key: string
+      pg_public_key: string
+      /** Operator-only. */
+      base_url: string
+      mode: 'test' | 'live'
+      complete: boolean
+    }
+    /**
+     * Bangladesh only (card contingency, from 2026-12-03): the merchant's own SSLCommerz store. `available` is false
+     * while the operator switch is off (writes are then refused with 422 `provider_unavailable`). `store_passwd`
+     * comes back masked.
+     */
+    sslcommerz?: {
+      store_id: string
+      store_passwd: string
+      channels: SSLCommerzChannels
+      /** Operator-only. */
+      base_url: string
+      mode: 'test' | 'live'
+      complete: boolean
+      available: boolean
+    }
   }
   platform: { stripe_configured: boolean; stripe_mode: 'test' | 'live'; stripe_publishable_key?: string }
   operator_only: string[]
-  pack: { code: string; country: string; providers: PaymentProviderName[]; default_provider: PaymentProviderName; methods: CheckoutMethod[] }
+  pack: {
+    code: string
+    country: string
+    providers: PaymentProviderName[]
+    default_provider: PaymentProviderName
+    methods: CheckoutMethod[]
+    /** Providers enabled while providers_enabled is unset (Bangladesh: bkash, nagad). From 2026-12-02. */
+    enabled_by_default?: AnyPaymentProvider[]
+    /** The pack's dormant contingency providers (Bangladesh: sslcommerz). From 2026-12-03. */
+    gated?: SSLCommerzProviderName[]
+    /** The contingency switch is on: the gated providers are also in `providers` (and `card` in `methods`). */
+    contingency?: boolean
+  }
 }
 
 /** What a merchant may write (partial; null removes a workspace override). */
@@ -342,6 +458,14 @@ export interface PaymentSettingsPatch {
   statement_descriptor?: string | null
   credentials?: {
     bkash?: Partial<Record<'app_key' | 'app_secret' | 'username' | 'password', string | null>> & { mode?: 'test' | 'live' | null }
+    nagad?: Partial<Record<'merchant_id' | 'merchant_number' | 'merchant_private_key' | 'pg_public_key', string | null>> & {
+      mode?: 'test' | 'live' | null
+    }
+    /** Only while the card contingency is on for the workspace (else 422 `provider_unavailable`). From 2026-12-03. */
+    sslcommerz?: Partial<Record<'store_id' | 'store_passwd', string | null>> & {
+      channels?: SSLCommerzChannels | null
+      mode?: 'test' | 'live' | null
+    }
   }
 }
 
@@ -351,6 +475,10 @@ export interface ConnectResult {
   onboarding_url: string
   expires_at: Timestamp
   test: boolean
+  /** The merchant's own full Stripe account; the merchant is the seller; Sola takes no cut (D-587). From 2026-12-03. */
+  relationship?: Relationship
+  /** The refused (not merchant-owned) account this connect replaced. From 2026-12-03. */
+  replaced_account_id?: string
 }
 
 export interface AttemptFilter extends PageParams {
@@ -393,7 +521,8 @@ export interface PublicPaymentStatus {
 /** The simulator TEST page (apps/checkout `/pay/sim/:token`), shared by payments and billing sessions. */
 export interface SimPage {
   token: string
-  kind: 'payment' | 'subscription' | 'onboarding'
+  /** `invoice` (from 2026-12-03): a billing renewal waiting for the customer's 3-D Secure confirmation. */
+  kind: 'payment' | 'subscription' | 'onboarding' | 'invoice'
   provider: string
   owner: 'payments' | 'billing'
   status: string
@@ -421,11 +550,14 @@ export const payments = {
   listProviders: (c: SolaClient, opts?: Opts) =>
     c.get<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers`, opts),
   /** Enable / disable a provider (validated against the country pack; 422 provider_unavailable otherwise). */
-  enableProvider: (c: SolaClient, name: PaymentProviderName, opts?: Opts) =>
+  enableProvider: (c: SolaClient, name: AnyPaymentProvider, opts?: Opts) =>
     c.post<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers/${enc(name)}/enable`, undefined, opts),
-  disableProvider: (c: SolaClient, name: PaymentProviderName, opts?: Opts) =>
+  disableProvider: (c: SolaClient, name: AnyPaymentProvider, opts?: Opts) =>
     c.post<{ data: PaymentProvider[]; simulated: boolean }>(`${API}/providers/${enc(name)}/disable`, undefined, opts),
-  /** Stripe Connect: create/reuse the Express account and get an onboarding link (send the browser there). */
+  /**
+   * Stripe Connect: create/reuse the merchant's own full Stripe account (Standard controller properties, D-587) and get a
+   * Stripe-hosted onboarding link (send the browser there). A refused account (`reconnect_required`) is replaced.
+   */
   connectStripe: (c: SolaClient, opts?: Opts) => c.post<ConnectResult>(`${API}/providers/stripe/connect`, undefined, opts),
   /** Refresh the connected account from Stripe (after onboarding returns). */
   stripeStatus: (c: SolaClient, opts?: Opts) => c.get<ProviderAccount>(`${API}/providers/stripe/status`, opts),
@@ -450,6 +582,16 @@ export const payments = {
    */
   refund: (c: SolaClient, id: ID, input: { amount?: MoneyValue; reason?: string } = {}, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/attempts/${enc(id)}/refund`, input, { idempotencyKey: true, ...opts }),
+  /**
+   * A pending MANUAL refund (Nagad) was made in the provider's merchant panel: record it with the provider's
+   * reference (payments.payment.refunded follows: books, sales and shield apply it). Idempotent. 409
+   * `refund_not_manual_pending` for any other refund. From 2026-12-02.
+   */
+  confirmManualRefund: (c: SolaClient, refundId: ID, input: { external_ref: string; note?: string }, opts?: Opts) =>
+    c.post<PaymentRefund>(`${API}/refunds/${enc(refundId)}/confirm`, input, { idempotencyKey: true, ...opts }),
+  /** A pending manual refund will not be made (the payment stays refundable). From 2026-12-02. */
+  cancelManualRefund: (c: SolaClient, refundId: ID, input: { reason: string }, opts?: Opts) =>
+    c.post<PaymentRefund>(`${API}/refunds/${enc(refundId)}/cancel`, input, { idempotencyKey: true, ...opts }),
 
   listSettlements: (c: SolaClient, params?: PageParams & { provider?: PaymentProviderName }, opts?: Opts) =>
     c.page<Settlement>(`${API}/settlements`, params, opts),

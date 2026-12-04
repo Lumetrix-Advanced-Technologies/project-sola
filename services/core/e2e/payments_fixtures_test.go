@@ -197,11 +197,16 @@ func (e *Env) OpsAction(t *testing.T, module, key, tenantID string, input map[st
 }
 
 // OpsTenantFlag sets a flag for one tenant through /ops/v1 and puts the previous tenant override back (or clears
-// it) when the test ends — also when it fails.
+// it) when the test ends — also when it fails. The previous override is read from the module's flags in the
+// tenant's scope (GET /ops/v1/flags/{key} is the global view: it never shows a tenant override, so a flag the seed
+// turned on for the demo tenant — shield.auto_dispatch — used to be cleared instead of restored).
 func (e *Env) OpsTenantFlag(t *testing.T, key, tenantID string, value bool) (restore func()) {
 	t.Helper()
-	before := e.Ops.Get(t, "/ops/v1/flags/"+key+"?tenant_id="+tenantID).Expect(t, 200)
-	prev := before.J.Get("tenant").Raw() // nil = no tenant override
+	module := key[:strings.Index(key, ".")]
+	before := e.Ops.Get(t, "/ops/v1/modules/"+module+"/flags?tenant_id="+tenantID).Expect(t, 200)
+	cur, ok := before.J.Get("data").Find(func(f J) bool { return f.Get("key").Str() == key })
+	Check(t, before, ok, "flag %s is not declared by module %s", key, module)
+	prev := cur.Get("tenant").Raw() // nil = no tenant override
 	var once sync.Once
 	restore = func() {
 		once.Do(func() {

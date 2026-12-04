@@ -147,7 +147,7 @@ func TestReviewACaptureForAVoidedInvoiceIsRecordedNotDropped(t *testing.T) {
 			}
 			once = true
 			// the owner switches to another plan while the first payment is being executed
-			if _, err := h.s.choosePlan(context.Background(), h.env.Tenant, "growth"); err != nil {
+			if _, err := h.s.choosePlan(context.Background(), h.env.Tenant, "growth", ""); err != nil {
 				t.Errorf("second checkout: %v", err)
 			}
 		}}, nil

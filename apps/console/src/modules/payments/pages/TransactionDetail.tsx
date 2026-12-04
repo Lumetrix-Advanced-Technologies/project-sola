@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react'
+import type { PaymentRefund } from '@sola/sdk/modules/payments'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, Ban, RefreshCw, TriangleAlert, Undo2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
 import { isOpen, isPaid, payments, paymentsKeys, type AttemptDetail } from '@sola/sdk/modules/payments'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, Money, Skeleton, Tooltip, cn, formatMoney, useToast } from '@sola/ui'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, Dialog, Field, Input, Money, Skeleton, Tooltip, cn, formatMoney, useToast } from '@sola/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { DisputeStatusPill, Fact, ModeBadge, Mono, PaymentStatusPill, RefundStatusPill } from '../components/bits'
 import { RefundDialog } from '../components/RefundDialog'
@@ -13,6 +14,7 @@ import { humanize, paymentMethodText, paymentStatusLook, providerLabel, purposeL
 import { ProblemNotice, problemMessage } from '../lib/problem'
 import { useProviders } from '../lib/queries'
 import { buildTimeline, createdByText, type TimelineEntry } from '../lib/timeline'
+import { manualRef } from '../lib/refunds'
 import { When } from '../lib/time'
 
 /** One payment: what was paid, what happened (timeline), refunds and disputes, and the refund action. */
@@ -92,7 +94,7 @@ function Detail({ a, crumbs, timeZone }: { a: AttemptDetail; crumbs: ReactNode; 
   })
 
   const timeline = buildTimeline(a)
-  const net = a.net ?? (a.fee ? { minor: a.amount_captured.minor - a.amount_refunded.minor - a.amount_dispute_lost.minor - a.fee.minor, currency: a.amount.currency } : undefined)
+  const net = keptOf(a)
 
   return (
     <PaymentsPage
@@ -274,8 +276,17 @@ function Detail({ a, crumbs, timeZone }: { a: AttemptDetail; crumbs: ReactNode; 
                         <p className="mt-1 text-fg-muted">
                           <When value={r.completed_at ?? r.created_at} timeZone={timeZone} />
                           {r.origin === 'provider' ? `, made in ${providerLabel(a.provider)}` : ''}
+                          {r.origin === 'manual' && r.status === 'succeeded' ? `, made in the ${providerLabel(a.provider)} merchant panel` : ''}
                         </p>
                         {r.reason ? <p className="mt-0.5 break-words text-fg">{r.reason}</p> : null}
+                                {manualRef(r) ? (
+                          <p className="mt-0.5 text-xs text-fg-subtle">
+                            {providerLabel(a.provider)} reference <Mono>{manualRef(r)}</Mono>
+                          </p>
+                        ) : null}
+                        {r.origin === 'manual' && r.status === 'pending' ? (
+                          <ManualRefundActions refund={r} provider={providerLabel(a.provider)} attemptId={a.id} canManage={canRefund} />
+                        ) : null}
                       </div>
                       <Money minor={r.amount.minor} currency={r.amount.currency} fraction="auto" className="font-medium" />
                     </li>
@@ -361,3 +372,103 @@ function Timeline({ entries, timeZone }: { entries: TimelineEntry[]; timeZone: s
     </ol>
   )
 }
+
+/**
+ * A refund the provider cannot make through an API (Nagad): the merchant refunds in the provider's merchant panel,
+ * then confirms it here with the provider's transaction reference — or says it will not be made (the payment stays
+ * refundable). Books, the order and shield follow the confirmation.
+ */
+function ManualRefundActions({ refund, provider, attemptId, canManage }: { refund: PaymentRefund; provider: string; attemptId: string; canManage: boolean }) {
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const [mode, setMode] = useState<'confirm' | 'cancel' | null>(null)
+  const [ref, setRef] = useState('')
+  const [text, setText] = useState('')
+  const done = (title: string) => () => {
+    void qc.invalidateQueries({ queryKey: paymentsKeys.attempt(attemptId) })
+    void qc.invalidateQueries({ queryKey: paymentsKeys.all })
+    toast({ tone: 'ok', title })
+    setMode(null)
+  }
+  const confirm = useSolaMutation((c) => payments.confirmManualRefund(c, refund.id, { external_ref: ref.trim(), note: text.trim() || undefined }), {
+    onSuccess: done('Refund confirmed'),
+  })
+  const cancel = useSolaMutation((c) => payments.cancelManualRefund(c, refund.id, { reason: text.trim() }), { onSuccess: done('Refund withdrawn') })
+  const m = mode === 'confirm' ? confirm : cancel
+  return (
+    <div className="mt-2 flex flex-col gap-2 rounded-md bg-sunken px-3 py-2">
+      <p className="text-sm text-fg">
+        Waiting for you: refund <Money minor={refund.amount.minor} currency={refund.amount.currency} fraction="auto" /> in your {provider} merchant panel, then
+        confirm it here.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Tooltip content={canManage ? undefined : NO_PERMISSION}>
+          <span tabIndex={canManage ? undefined : 0} className="inline-flex">
+            <Button size="sm" variant="primary" disabled={!canManage} onClick={() => (setText(''), setMode('confirm'))}>
+              Confirm refund
+            </Button>
+          </span>
+        </Tooltip>
+        <Tooltip content={canManage ? undefined : NO_PERMISSION}>
+          <span tabIndex={canManage ? undefined : 0} className="inline-flex">
+            <Button size="sm" variant="ghost" disabled={!canManage} onClick={() => (setText(''), setMode('cancel'))}>
+              Withdraw refund
+            </Button>
+          </span>
+        </Tooltip>
+      </div>
+      {mode ? (
+        <Dialog
+          open
+          onClose={() => !m.isPending && setMode(null)}
+          title={mode === 'confirm' ? `Confirm the ${provider} refund` : 'Withdraw this refund'}
+          description={
+            mode === 'confirm'
+              ? `Only after the money left your ${provider} merchant account. The reference is the transaction id ${provider} shows for the refund.`
+              : 'The refund will not be made and the payment stays refundable.'
+          }
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setMode(null)} disabled={m.isPending}>
+                Cancel
+              </Button>
+              <Button
+                variant={mode === 'confirm' ? 'primary' : 'danger'}
+                loading={m.isPending}
+                disabled={mode === 'confirm' ? !ref.trim() : !text.trim()}
+                onClick={() => m.mutate()}
+              >
+                {mode === 'confirm' ? 'Confirm refund' : 'Withdraw refund'}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-4">
+            {mode === 'confirm' ? (
+              <Field label={`${provider} reference`}>
+                <Input value={ref} onChange={(e) => setRef(e.target.value)} maxLength={100} spellCheck={false} className="font-mono" autoFocus />
+              </Field>
+            ) : null}
+            <Field label={mode === 'confirm' ? 'Note (optional)' : 'Why it will not be made'}>
+              <Input value={text} onChange={(e) => setText(e.target.value)} maxLength={300} />
+            </Field>
+            {m.error ? <ProblemNotice error={m.error} compact /> : null}
+          </div>
+        </Dialog>
+      ) : null}
+    </div>
+  )
+}
+
+/**
+ * What the merchant keeps from this payment: captured − refunded − lost disputes − provider fee. The server's `net`
+ * is the provider settlement net (captured − fee) and does not drop when money is refunded, so "Kept" is computed
+ * here; without a known fee it falls back to the server's net.
+ */
+export function keptOf(a: Pick<AttemptDetail, 'net' | 'fee' | 'amount' | 'amount_captured' | 'amount_refunded' | 'amount_dispute_lost'>): { minor: number; currency: string } | undefined {
+  if (a.fee && a.fee.currency === a.amount.currency) {
+    return { minor: a.amount_captured.minor - a.amount_refunded.minor - a.amount_dispute_lost.minor - a.fee.minor, currency: a.amount.currency }
+  }
+  return a.net
+}
+

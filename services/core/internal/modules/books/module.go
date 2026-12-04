@@ -6,7 +6,7 @@
 // books.mark_entry_reversed), nothing posts into a locked period. Go validates the same rules first so callers
 // get clean problem codes.
 //
-// Ports provided: contracts.Ledger, contracts.Invoicing. Events: event catalog §3.6 (published) and §4
+// Ports provided: contracts.Ledger, contracts.Invoicing, contracts.TaxRegimes (country-locked tax, tax.go). Events: event catalog §3.6 (published) and §4
 // (consumed). Module doc: kb/architecture/modules/books.md.
 package books
 
@@ -26,6 +26,7 @@ import (
 	"github.com/patihash/sola/core/internal/platform/jobs"
 	"github.com/patihash/sola/core/internal/platform/module"
 	"github.com/patihash/sola/core/internal/platform/ports"
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 //go:embed migrations/*.sql
@@ -118,6 +119,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	p := &portImpl{s: m.svc}
 	ports.ProvideAs[contracts.Ledger](d.Ports, ModuleID, p)
 	ports.ProvideAs[contracts.Invoicing](d.Ports, ModuleID, p)
+	ports.ProvideAs[contracts.TaxRegimes](d.Ports, ModuleID, taxPort{s: m.svc})
 	if d.Jobs != nil {
 		d.Jobs.Register(JobIntegrityDaily, m.svc.integrityJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
 	}
@@ -185,6 +187,8 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	h.Details["ledger_port"] = ports.Has[contracts.Ledger](m.deps.Ports)
 	h.Details["invoicing_port"] = ports.Has[contracts.Invoicing](m.deps.Ports)
+	h.Details["tax_regimes"] = taxpack.Builtin().Countries()
+	h.Details["tax_data_version"] = taxpack.Version
 	m.svc.mu.Lock()
 	tenants, anomalies := len(m.svc.integrity), 0
 	var last time.Time

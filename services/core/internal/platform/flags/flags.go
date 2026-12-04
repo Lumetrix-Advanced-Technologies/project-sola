@@ -50,7 +50,13 @@ type Store struct {
 	defs map[string]Def
 	// cache: scope (uuid.Nil = global) -> key -> enabled
 	cache map[uuid.UUID]scopeEntry
+	// gen counts invalidations: a read that began before an invalidation must not store what it read (it may be
+	// the value the write just replaced), or the stale value would be served until the TTL ran out.
+	gen uint64
 }
+
+// testHookLoaded, when set (tests only), runs after a scope was read from the database and before it is cached.
+var testHookLoaded func()
 
 type scopeEntry struct {
 	vals map[string]bool
@@ -126,6 +132,7 @@ func (s *Store) scope(ctx context.Context, tenant uuid.UUID) (map[string]bool, e
 	now := s.clk.Now()
 	s.mu.RLock()
 	e, ok := s.cache[tenant]
+	gen := s.gen
 	s.mu.RUnlock()
 	if ok && now.Before(e.exp) {
 		return e.vals, nil
@@ -165,9 +172,17 @@ func (s *Store) scope(ctx context.Context, tenant uuid.UUID) (map[string]bool, e
 	if err != nil {
 		return nil, err
 	}
+	if testHookLoaded != nil {
+		testHookLoaded()
+	}
 	if cacheIt {
 		s.mu.Lock()
-		s.cache[tenant] = scopeEntry{vals: vals, exp: now.Add(s.ttl)}
+		// Found by the E2E suite (2026-12-02, an operator's per-tenant kill switch not taking effect): a consumer
+		// read the scope just before ops committed a flag change and cached it just after ops invalidated, so the
+		// old value was served for the whole TTL. Only a read that saw no invalidation meanwhile may be cached.
+		if s.gen == gen {
+			s.cache[tenant] = scopeEntry{vals: vals, exp: now.Add(s.ttl)}
+		}
 		s.mu.Unlock()
 	}
 	return vals, nil
@@ -175,7 +190,9 @@ func (s *Store) scope(ctx context.Context, tenant uuid.UUID) (map[string]bool, e
 
 // Set writes an override (nil tenantID = global).
 func (s *Store) Set(ctx context.Context, tenantID *uuid.UUID, key string, enabled bool, updatedBy string) error {
-	return s.db.InPlatformTx(ctx, func(tx pgx.Tx) error { return s.SetTx(ctx, tx, tenantID, key, enabled, updatedBy) })
+	err := s.db.InPlatformTx(ctx, func(tx pgx.Tx) error { return s.SetTx(ctx, tx, tenantID, key, enabled, updatedBy) })
+	s.invalidate(tenantID) // again after the commit: a read between SetTx and the commit saw the old value
+	return err
 }
 
 // SetTx is Set inside a platform transaction (audit atomically).
@@ -215,6 +232,7 @@ func (s *Store) Clear(ctx context.Context, tenantID *uuid.UUID, key string) erro
 func (s *Store) invalidate(tenantID *uuid.UUID) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.gen++
 	if tenantID == nil {
 		delete(s.cache, uuid.Nil)
 		return
@@ -225,6 +243,7 @@ func (s *Store) invalidate(tenantID *uuid.UUID) {
 // Invalidate drops all cached overrides.
 func (s *Store) Invalidate() {
 	s.mu.Lock()
+	s.gen++
 	s.cache = map[uuid.UUID]scopeEntry{}
 	s.mu.Unlock()
 }

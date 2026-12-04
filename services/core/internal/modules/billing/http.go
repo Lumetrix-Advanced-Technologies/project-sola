@@ -1,9 +1,11 @@
 package billing
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -57,6 +59,62 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/notifications", httpx.H(m.listNotifications))
 	r.With(read).Post("/notifications/{id}/dismiss", httpx.H(m.dismissNotification))
 	r.With(read).Get("/dunning", httpx.H(m.listDunning))
+	r.With(read).Get("/tax-profile", httpx.H(m.getTaxProfile))
+	r.With(manage).Put("/tax-profile", httpx.H(m.putTaxProfile))
+	r.With(manage).Post("/invoices/{id}/vds-certificate", httpx.H(m.postVDSCertificate))
+}
+
+func (m *Module) getTaxProfile(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.getTaxProfile(r.Context(), tid)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) putTaxProfile(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var in TaxProfileInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	v, err := m.svc.putTaxProfile(r.Context(), tid, in)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
+}
+
+func (m *Module) postVDSCertificate(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	id, err := httpx.URLParamUUID(r, "id")
+	if err != nil {
+		return err
+	}
+	var in VDSCertificateInput
+	if err := httpx.Decode(r, &in); err != nil {
+		return err
+	}
+	in.InvoiceID = id
+	inv, err := m.svc.recordVDSCertificate(r.Context(), tid, in)
+	if err != nil {
+		return err
+	}
+	cfg, err := m.svc.settings(r.Context())
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, m.svc.decorate(cfg, inv)[0])
 }
 
 func (m *Module) getSubscription(w http.ResponseWriter, r *http.Request) error {
@@ -90,6 +148,11 @@ func (m *Module) postChoosePlan(w http.ResponseWriter, r *http.Request) error {
 	}
 	var in struct {
 		PlanCode string `json:"plan_code"`
+		// TaxProfile optionally saves the buyer details / declarations first (the checkout form asks for them).
+		TaxProfile *TaxProfileInput `json:"tax_profile"`
+		// Provider is the payer's choice for the purchase invoice on the Bangladesh rail (bkash | nagad; "" = the
+		// rail's first usable provider). Ignored where the provider collects its own subscriptions (Stripe).
+		Provider string `json:"provider"`
 	}
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
@@ -97,7 +160,12 @@ func (m *Module) postChoosePlan(w http.ResponseWriter, r *http.Request) error {
 	if in.PlanCode == "" {
 		return apperr.Invalid("plan required", apperr.Field("plan_code", "required", "plan_code is required"))
 	}
-	res, err := m.svc.choosePlan(r.Context(), tid, in.PlanCode)
+	if in.TaxProfile != nil && !in.TaxProfile.empty() {
+		if _, err := m.svc.putTaxProfile(r.Context(), tid, *in.TaxProfile); err != nil {
+			return err
+		}
+	}
+	res, err := m.svc.choosePlan(r.Context(), tid, in.PlanCode, in.Provider)
 	if err != nil {
 		return err
 	}
@@ -188,7 +256,19 @@ func (m *Module) getInvoice(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	inv, err := m.svc.readInvoice(r.Context(), tid, id)
+	var inv Invoice
+	err = m.svc.d.DB.InTenantReadTx(r.Context(), tid, func(tx pgx.Tx) error {
+		var err error
+		if inv, err = m.svc.st.invoice(r.Context(), tx, tid, id, false); err != nil {
+			return err
+		}
+		inv.CreditNotes, err = m.svc.st.creditNotes(r.Context(), tx, tid, id)
+		for i := range inv.CreditNotes {
+			inv.RefundedMinor += inv.CreditNotes[i].AmountMinor
+			inv.CreditNotes[i].Account = accountOf(inv) // a refund leaves the account that collected the invoice
+		}
+		return err
+	})
 	if err != nil {
 		return err
 	}
@@ -204,11 +284,39 @@ func (m *Module) postPay(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	res, err := m.svc.payInvoice(r.Context(), tid, id)
+	provider, err := payProviderParam(r)
+	if err != nil {
+		return err
+	}
+	res, err := m.svc.payInvoice(r.Context(), tid, id, provider)
 	if err != nil {
 		return err
 	}
 	return httpx.OK(w, res)
+}
+
+// payProviderParam reads the payer's provider choice of POST invoices/{id}/pay: the optional JSON body
+// {"provider": "bkash" | "nagad"} or ?provider= (an empty body is allowed: the invoice's last provider, else the
+// rail's default).
+func payProviderParam(r *http.Request) (string, error) {
+	provider := r.URL.Query().Get("provider")
+	if r.Body == nil {
+		return provider, nil
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, httpx.MaxBodyBytes+1))
+	if err != nil {
+		return "", apperr.BadRequest("invalid_body", "could not read the body")
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return provider, nil
+	}
+	var in struct {
+		Provider string `json:"provider"`
+	}
+	if err := httpx.DecodeBytes(body, &in); err != nil {
+		return "", err
+	}
+	return orStr(strings.TrimSpace(in.Provider), provider), nil
 }
 
 func (m *Module) listNotifications(w http.ResponseWriter, r *http.Request) error {
@@ -275,7 +383,7 @@ func (m *Module) publicRoutes(r chi.Router) {
 }
 
 func (m *Module) publicPay(w http.ResponseWriter, r *http.Request) error {
-	to, err := m.svc.payLink(r.Context(), chi.URLParam(r, "token"))
+	to, err := m.svc.payLink(r.Context(), chi.URLParam(r, "token"), r.URL.Query().Get("provider"))
 	if err != nil {
 		return err
 	}
@@ -306,6 +414,8 @@ func (m *Module) hooks(r chi.Router) {
 	r.Post("/simulator", httpx.H(m.hookSimulator))
 	r.Get("/bkash", httpx.H(m.hookBkash))
 	r.Post("/bkash", httpx.H(m.hookBkash))
+	r.Get("/nagad", httpx.H(m.hookNagad))
+	r.Post("/nagad", httpx.H(m.hookNagad))
 }
 
 func readHookBody(r *http.Request) ([]byte, error) {
@@ -347,6 +457,16 @@ func (m *Module) hookSimulator(w http.ResponseWriter, r *http.Request) error {
 func (m *Module) hookBkash(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
 	out, err := m.svc.bkashHint(r.Context(), q.Get("t"), q)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, map[string]any{"received": true, "outcome": out})
+}
+
+// hookNagad is Nagad's unsigned callback (?t=<return token>&payment_ref_id=&status=): only a hint to pull.
+func (m *Module) hookNagad(w http.ResponseWriter, r *http.Request) error {
+	q := r.URL.Query()
+	out, err := m.svc.nagadHint(r.Context(), q.Get("t"), q)
 	if err != nil {
 		return err
 	}

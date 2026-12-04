@@ -365,8 +365,9 @@ func pendingRefundsOf(ctx context.Context, tx pgx.Tx, attemptID uuid.UUID) ([]Re
 }
 
 func stalePendingRefunds(ctx context.Context, tx pgx.Tx, cutoff time.Time, limit int) ([]Refund, error) {
-	return queryRefunds(ctx, tx, `SELECT `+refundCols+` FROM payments.refunds WHERE status='pending' AND updated_at <= $1
-		ORDER BY updated_at LIMIT $2`, cutoff, limit)
+	// manual refunds wait for the merchant (made in the provider's panel): never re-sent to the provider
+	return queryRefunds(ctx, tx, `SELECT `+refundCols+` FROM payments.refunds WHERE status='pending' AND origin <> 'manual'
+		AND updated_at <= $1 ORDER BY updated_at LIMIT $2`, cutoff, limit)
 }
 
 func queryRefunds(ctx context.Context, tx pgx.Tx, q string, args ...any) ([]Refund, error) {

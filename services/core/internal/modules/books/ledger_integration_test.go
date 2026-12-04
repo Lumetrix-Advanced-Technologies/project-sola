@@ -406,7 +406,7 @@ func TestActions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("provision: %v", err)
 	}
-	if pr := res.(ProvisionResult); pr.Accounts < 35 || pr.Taxes != 7 || pr.Journals != 7 || pr.CompanyID == uuid.Nil {
+	if pr := res.(ProvisionResult); pr.Accounts < 35 || pr.Taxes != 9 || pr.Journals != 7 || pr.CompanyID == uuid.Nil {
 		t.Fatalf("provision result %+v", pr)
 	}
 	if res, err = call(ActionProvision, `{}`); err != nil || res.(ProvisionResult).Accounts != 0 {

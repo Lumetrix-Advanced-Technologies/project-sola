@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { PublicLink } from '@sola/sdk/modules/checkout'
 import {
+  choiceLine,
   clampQty,
   districtIdFor,
   effectiveDistrict,
@@ -195,5 +196,27 @@ describe('order status', () => {
     expect(paymentReturn('?payment=paid')).toBe('paid')
     expect(paymentReturn('?payment=weird')).toBeNull()
     expect(paymentReturn('')).toBeNull()
+  })
+})
+
+describe('the line under a payment choice', () => {
+  const text = { cod: 'COD text', advance: 'Advance text', online: { bkash: 'bKash text', card: 'Card text', other: 'Other text' } }
+  const sslcommerz = {
+    kind: 'online' as const,
+    channel: 'card',
+    note: 'You pay the shop directly on SSLCommerz’s secure page. Your card details never reach Sola.',
+    note_bn: 'আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন।',
+  }
+  it('uses the server’s note on who is paid for the card contingency, in the page’s language', () => {
+    expect(choiceLine(sslcommerz, 'en', text)).toBe(sslcommerz.note)
+    expect(choiceLine(sslcommerz, 'bn', text)).toBe(sslcommerz.note_bn)
+    expect(choiceLine({ ...sslcommerz, note_bn: '' }, 'bn', text)).toBe(sslcommerz.note)
+  })
+  it('falls back to the method’s own line', () => {
+    expect(choiceLine({ kind: 'online', channel: 'bkash' }, 'en', text)).toBe('bKash text')
+    expect(choiceLine({ kind: 'online', channel: 'card', note: ' ' }, 'en', text)).toBe('Card text')
+    expect(choiceLine({ kind: 'online', channel: 'qr' }, 'en', text)).toBe('Other text')
+    expect(choiceLine({ kind: 'cod' }, 'en', text)).toBe('COD text')
+    expect(choiceLine({ kind: 'advance', channel: 'bkash' }, 'en', text)).toBe('Advance text')
   })
 })

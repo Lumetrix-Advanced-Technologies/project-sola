@@ -9,11 +9,22 @@
 //
 // Today there are two packs:
 //
-//   - BD: Bangladesh. BDT, Asia/Dhaka, bn-BD. Checkout: cash on delivery (default) and bKash; billing (Flow A)
-//     collects by bKash in BDT. No card payments for Bangladeshi shoppers at launch (ADR-0021 §7).
+//   - BD: Bangladesh. BDT, Asia/Dhaka, bn-BD. Checkout: cash on delivery (default), bKash and Nagad — both wallets
+//     are first-class Flow B providers, available AND enabled by default (founders' decision 2026-12-02), each ready
+//     once the merchant's own credentials are saved (or in simulator mode); billing (Flow A) collects in BDT by bKash
+//     or Nagad, the merchant's choice at pay time, into the team's bKash and Nagad merchant accounts — both held by
+//     patiHash (founders, 2026-12-02). No card payments for Bangladeshi shoppers at launch (ADR-0021 §7) — except
+//     the DORMANT card contingency (D-585 / D-586, founders 2026-12-03): SSLCommerz on the merchant's own store and the
+//     "card" method are GATED (CheckoutPaymentProvidersGated / CheckoutMethodsGated); they exist for a Bangladeshi
+//     workspace only once the caller applies WithCheckoutContingency, which payments does only while its operator
+//     switch payments.bd_card_contingency is on. Its subscription side gates stripe for Flow A
+//     (BillingProvidersGated): billing offers it only while billing.bd_card_contingency is on.
 //   - INTL: the international default for every other country. The tenant's currency (or the country's usual
 //     currency, else USD), checkout by card through Stripe-hosted Checkout, billing through Stripe in USD
-//     (AUD for Australian tenants).
+//     (AUD for Australian tenants). No provider is enabled by default (Stripe is enabled on Connect onboarding).
+//
+// Tax follows the country, not the pack: Pack.TaxRegime names the country's regime in internal/platform/taxpack
+// (BD_VAT, AU_GST, or UNCONFIGURED: no tax computed, never another country's regime).
 //
 // Everything here is pure data: no I/O, safe for concurrent use, and every accessor returns copies.
 //
@@ -23,8 +34,8 @@
 //     providers and its billing rail; providers must already exist as adapters of the `payment` integration
 //     kind (internal/integrations/payment) or be added in the same change.
 //  2. Add a pack literal in packs.go (Code = the ISO country code, e.g. "PK"), with Currency, Timezone, Locale,
-//     CheckoutPaymentProviders (first = default), CheckoutMethods (first = default), BillingRail and
-//     BillingCurrency, and register it in the packs map. A country without its own pack keeps resolving to
+//     CheckoutPaymentProviders (first = default), CheckoutMethods (first = default), ProvidersEnabledByDefault,
+//     BillingRail, BillingCurrency, BillingProviders (and BillingProvidersGated), and register it in the packs map. A country without its own pack keeps resolving to
 //     INTL; a country that only needs a different currency, time zone or locale under INTL goes into the
 //     intlDefaults table instead.
 //  3. Extend countrypack_test.go: the new row in the table test, plus provider and method expectations.
@@ -38,6 +49,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/patihash/sola/core/internal/platform/taxpack"
 )
 
 // Pack codes.
@@ -53,6 +66,16 @@ const DefaultCountry = "BD"
 const (
 	ProviderBkash  = "bkash"
 	ProviderStripe = "stripe"
+	// ProviderNagad is the Nagad wallet (the merchant's own Nagad merchant account). Founders' decision of
+	// 2026-12-02: bKash and Nagad are BOTH first-class Bangladesh providers for Flow B (checkout pay-first, shield's
+	// advance fee), available and enabled by default. Nagad has no refund API: refunds are made in the Nagad
+	// merchant panel and recorded in Sola (payments' manual refunds).
+	ProviderNagad = "nagad"
+	// ProviderSSLCommerz is SSLCommerz, a Bangladeshi card gateway, on the MERCHANT's own store (the merchant's own
+	// agreement with SSLCommerz; Sola never holds the money). The Bangladesh card contingency of D-585 / D-586
+	// (founders 2026-12-03): a GATED provider of the BD pack, offered only while the contingency switch is on. Added
+	// 2026-12-03.
+	ProviderSSLCommerz = "sslcommerz"
 )
 
 // Checkout methods a shopper can choose.
@@ -60,6 +83,7 @@ const (
 	MethodCOD   = "cod"   // cash on delivery (collected by the courier; no payment provider)
 	MethodBkash = "bkash" // bKash wallet, merchant's own bKash merchant account
 	MethodCard  = "card"  // Visa / Mastercard (and other methods) on a provider-hosted page (SAQ A)
+	MethodNagad = "nagad" // Nagad wallet, merchant's own Nagad merchant account (served by ProviderNagad; 2026-12-02)
 )
 
 // Billing rails for Flow A (merchant pays Sola).
@@ -88,11 +112,44 @@ type Pack struct {
 	CheckoutPaymentProviders []string `json:"checkout_payment_providers"`
 	// CheckoutMethods are the methods offered at checkout, default first (BD: cash on delivery).
 	CheckoutMethods []string `json:"checkout_methods"`
+	// CheckoutPaymentProvidersGated are providers of a dormant contingency (BD: sslcommerz, D-585 / D-586): NOT
+	// offered (OffersProvider false) until the caller applies WithCheckoutContingency, which payments does only while
+	// its operator switch payments.bd_card_contingency is on for the workspace. Never enabled by default and never
+	// the default provider. Empty elsewhere (no other country sees them). Added 2026-12-03.
+	CheckoutPaymentProvidersGated []string `json:"checkout_payment_providers_gated"`
+	// CheckoutMethodsGated are checkout methods that exist only under the same contingency (BD: card), served by a
+	// gated provider. Added 2026-12-03.
+	CheckoutMethodsGated []string `json:"checkout_methods_gated"`
+	// CheckoutContingency reports that WithCheckoutContingency was applied: the gated providers and methods are
+	// offered (appended after the regular ones). Added 2026-12-03.
+	CheckoutContingency bool `json:"checkout_contingency"`
+	// ProvidersEnabledByDefault are the CheckoutPaymentProviders a workspace of this pack has enabled until its
+	// merchant chooses otherwise (payments' providers_enabled setting left unset): BD = bKash and Nagad (founders'
+	// decision 2026-12-02). Enabled is not ready: a provider still needs the merchant's credentials (or simulator
+	// mode). INTL = none (Stripe is enabled when the merchant connects its own Stripe account). Added 2026-12-02.
+	ProvidersEnabledByDefault []string `json:"providers_enabled_by_default"`
 
 	// BillingRail is how Sola collects its subscription from tenants of this pack (Flow A).
 	BillingRail string `json:"billing_rail"`
 	// BillingCurrency is the currency Sola bills tenants of this pack in.
 	BillingCurrency string `json:"billing_currency"`
+	// BillingProviders are the payment-kind adapters that collect Sola's own invoices on BillingRail (Flow A, the
+	// team's own merchant accounts), default first; each provider IS a settlement account of the rail's holder:
+	// BD = bKash and Nagad (both held by patiHash; the payer chooses at pay time), INTL = Stripe (held by Lumetrix).
+	BillingProviders []string `json:"billing_providers"`
+	// BillingProvidersGated are Flow A adapters of a DORMANT contingency for this pack: never offered while it is off,
+	// never the default and never one of BillingRail's providers (BillingProvidersOf ignores them). BD = stripe: the
+	// subscription side of the Bangladesh card contingency (D-585 / D-586, founders 2026-12-03) — while billing's
+	// operator switch billing.bd_card_contingency is on, a Bangladeshi workspace may move its subscription to the card
+	// rail (Stripe Billing on the team's Stripe account, issuer and holder Lumetrix; billing's contingency.go).
+	// Empty elsewhere. Added 2026-12-02 (repurposed 2026-12-03: it listed providers awaiting a merchant account).
+	BillingProvidersGated []string `json:"billing_providers_gated"`
+
+	// TaxRegime is the country-locked indirect-tax regime of the pack's country (internal/platform/taxpack):
+	// BD_VAT for Bangladesh, AU_GST for Australia (an INTL country with its own regime), UNCONFIGURED for every
+	// other country. It follows the country only, never the currency or the billing rail. Empty on the INTL
+	// definition listed by All (it varies by country). Added 2026-12-02 (tax per market).
+	TaxRegime string `json:"tax_regime"`
 }
 
 // DefaultCheckoutProvider is the payment provider used when a caller does not name one ("" if none).
@@ -116,6 +173,105 @@ func (p Pack) OffersProvider(name string) bool {
 	return slices.Contains(p.CheckoutPaymentProviders, strings.ToLower(strings.TrimSpace(name)))
 }
 
+// EnabledByDefault reports whether provider name is enabled for a workspace of this pack that has not chosen its
+// providers itself (case-insensitive).
+func (p Pack) EnabledByDefault(name string) bool {
+	return slices.Contains(p.ProvidersEnabledByDefault, strings.ToLower(strings.TrimSpace(name)))
+}
+
+// MethodsOf returns the checkout methods of this pack that provider name serves (the method of the same name for a
+// wallet, card for Stripe), in CheckoutMethods order; empty when the pack does not offer the provider.
+func (p Pack) MethodsOf(name string) []string {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if !p.OffersProvider(n) {
+		return []string{}
+	}
+	out := []string{}
+	for _, m := range p.CheckoutMethods {
+		if providerMethods[n] == m {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// providerMethods is the checkout method each payment provider serves.
+var providerMethods = map[string]string{ProviderBkash: MethodBkash, ProviderNagad: MethodNagad, ProviderStripe: MethodCard,
+	ProviderSSLCommerz: MethodCard}
+
+// GatesProvider reports whether provider name belongs to this pack's dormant contingency (offered only once
+// WithCheckoutContingency is applied).
+func (p Pack) GatesProvider(name string) bool {
+	return slices.Contains(p.CheckoutPaymentProvidersGated, strings.ToLower(strings.TrimSpace(name)))
+}
+
+// GatesMethod reports whether checkout method m belongs to this pack's dormant contingency.
+func (p Pack) GatesMethod(m string) bool {
+	return slices.Contains(p.CheckoutMethodsGated, strings.ToLower(strings.TrimSpace(m)))
+}
+
+// WithCheckoutContingency returns the pack with its gated providers and methods offered, appended after the regular
+// ones (the defaults never change; nothing is enabled by default). A pack without a contingency is returned
+// unchanged. Callers apply it only while the contingency switch is on (payments: flag payments.bd_card_contingency).
+func (p Pack) WithCheckoutContingency() Pack {
+	p = p.clone()
+	if len(p.CheckoutPaymentProvidersGated) == 0 && len(p.CheckoutMethodsGated) == 0 {
+		return p
+	}
+	for _, n := range p.CheckoutPaymentProvidersGated {
+		if !slices.Contains(p.CheckoutPaymentProviders, n) {
+			p.CheckoutPaymentProviders = append(p.CheckoutPaymentProviders, n)
+		}
+	}
+	for _, m := range p.CheckoutMethodsGated {
+		if !slices.Contains(p.CheckoutMethods, m) {
+			p.CheckoutMethods = append(p.CheckoutMethods, m)
+		}
+	}
+	p.CheckoutContingency = true
+	return p
+}
+
+// ContingencyProviders are the providers that some pack offers only under a contingency and no pack offers
+// regularly (sslcommerz): a workspace whose pack does not gate them never sees them at all.
+func ContingencyProviders() []string {
+	regular := map[string]bool{}
+	for _, p := range All() {
+		for _, n := range p.CheckoutPaymentProviders {
+			regular[n] = true
+		}
+	}
+	out := []string{}
+	for _, p := range All() {
+		for _, n := range p.CheckoutPaymentProvidersGated {
+			if !regular[n] && !slices.Contains(out, n) {
+				out = append(out, n)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// BillingProvidersOf returns the Flow A providers (settlement accounts) of a billing rail across every pack, in
+// pack order (the dedicated packs first, then INTL), without duplicates: RailBkash → bkash, nagad; RailStripe →
+// stripe. Empty for an unknown rail.
+func BillingProvidersOf(rail string) []string {
+	r := strings.ToLower(strings.TrimSpace(rail))
+	out := []string{}
+	for _, p := range All() {
+		if p.BillingRail != r {
+			continue
+		}
+		for _, n := range p.BillingProviders {
+			if !slices.Contains(out, n) {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
 // OffersMethod reports whether checkout method m is offered.
 func (p Pack) OffersMethod(m string) bool {
 	return slices.Contains(p.CheckoutMethods, strings.ToLower(strings.TrimSpace(m)))
@@ -127,6 +283,11 @@ func (p Pack) IsInternational() bool { return p.Code == CodeINTL }
 func (p Pack) clone() Pack {
 	p.CheckoutPaymentProviders = slices.Clone(p.CheckoutPaymentProviders)
 	p.CheckoutMethods = slices.Clone(p.CheckoutMethods)
+	p.CheckoutPaymentProvidersGated = slices.Clone(p.CheckoutPaymentProvidersGated)
+	p.CheckoutMethodsGated = slices.Clone(p.CheckoutMethodsGated)
+	p.ProvidersEnabledByDefault = slices.Clone(p.ProvidersEnabledByDefault)
+	p.BillingProviders = slices.Clone(p.BillingProviders)
+	p.BillingProvidersGated = slices.Clone(p.BillingProvidersGated)
 	return p
 }
 
@@ -155,6 +316,7 @@ func ForTenant(country, currency string) Pack {
 		}
 	}
 	p.Country = cc
+	p.TaxRegime = taxpack.CodeFor(cc)
 	if c := strings.ToUpper(strings.TrimSpace(currency)); len(c) == 3 {
 		p.Currency = c
 	}
@@ -167,6 +329,7 @@ func All() []Pack {
 	for _, code := range slices.Sorted(maps.Keys(packs)) {
 		p := packs[code].clone()
 		p.Country = code
+		p.TaxRegime = taxpack.CodeFor(code)
 		out = append(out, p)
 	}
 	return append(out, intl.clone())

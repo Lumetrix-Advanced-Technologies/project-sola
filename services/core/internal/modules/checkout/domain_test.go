@@ -46,7 +46,8 @@ func TestManifestIsValid(t *testing.T) {
 			t.Errorf("default %s = %v, want %v", k, m.Settings.Defaults[k], v)
 		}
 	}
-	if pm, _ := m.Settings.Defaults["payment_methods"].([]any); len(pm) != 3 || pm[0] != "cod" || pm[1] != "bkash" || pm[2] != "card" {
+	// Bangladesh: cash on delivery, bKash and Nagad (both first-class, founders' decision 2026-12-02); card elsewhere
+	if pm, _ := m.Settings.Defaults["payment_methods"].([]any); len(pm) != 4 || pm[0] != "cod" || pm[1] != "bkash" || pm[2] != "nagad" || pm[3] != "card" {
 		t.Errorf("payment_methods default = %v", m.Settings.Defaults["payment_methods"])
 	}
 	// every setting key decodes into the Settings struct (a typo in a json tag would silently drop a tunable)

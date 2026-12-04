@@ -23,6 +23,8 @@ func (m *Module) routes(r chi.Router) {
 	lock := httpx.Require(PermPeriodLock)
 
 	r.With(read).Get("/company", httpx.H(m.getCompany))
+	r.With(settings).Patch("/company", httpx.H(m.updateCompanyTax))
+	r.With(read).Get("/tax-regime", httpx.H(m.getTaxRegime))
 
 	r.With(read).Get("/accounts", httpx.H(m.listAccounts))
 	r.With(settings).Post("/accounts", httpx.H(m.createAccount))
@@ -160,6 +162,37 @@ func (m *Module) getCompany(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	return httpx.OK(w, c)
+}
+
+// updateCompanyTax: PATCH /company {legal_name, tax_id, tax_status, address} — the tax registration of the books
+// company (status validated against the country's regime).
+func (m *Module) updateCompanyTax(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var p CompanyTaxPatch
+	if err := httpx.Decode(r, &p); err != nil {
+		return err
+	}
+	c, err := m.svc.UpdateCompanyTax(r.Context(), tid, p)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, c)
+}
+
+// getTaxRegime: GET /tax-regime — the workspace's country-locked tax regime, registration and code states.
+func (m *Module) getTaxRegime(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	v, err := m.svc.TaxRegime(r.Context(), tid)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, v)
 }
 
 func (m *Module) listAccounts(w http.ResponseWriter, r *http.Request) error {

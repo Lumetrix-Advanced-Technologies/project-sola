@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/integrations/payment"
 	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
 	"github.com/patihash/sola/core/internal/platform/money"
 )
 
@@ -32,6 +33,17 @@ type SubscriptionView struct {
 	SuspendAt          *time.Time             `json:"suspend_at,omitempty"`
 	PortalAvailable    bool                   `json:"portal_available"`
 	ProviderMode       string                 `json:"provider_mode"` // simulator | test | live (TEST badge)
+	// CollectionNotice explains how the bKash rail collects (every payment authorised by the customer; VDS).
+	CollectionNotice *CollectionNotice `json:"collection_notice,omitempty"`
+	// TaxProfileMissing lists the tax details the workspace should add (Billing → Tax details).
+	TaxProfileMissing []string `json:"tax_profile_missing"`
+	// PayProviders are the providers (settlement accounts) of the workspace's rail with their readiness: the
+	// console shows one pay button per usable one (Bangladesh: bKash and Nagad, the payer's choice). Added 2026-12-02.
+	PayProviders []PayProvider `json:"pay_providers"`
+	// CardContingency: paying Sola by card under the Bangladesh card contingency (D-586; contingency.go) — present
+	// only for a Bangladeshi workspace while the card is offered, or while its subscription is on the card rail.
+	// Added 2026-12-03.
+	CardContingency *CardContingencyView `json:"card_contingency,omitempty"`
 }
 
 // NextInvoice is what the next renewal will charge (sola_managed) or what the provider will (provider_managed).
@@ -54,6 +66,13 @@ type PlanView struct {
 	Current      bool                   `json:"current"`
 	Pending      bool                   `json:"pending"`
 	Entitlements contracts.Entitlements `json:"entitlements"`
+	// TaxInclusive: the amount includes VAT / GST (tax.price_basis); TaxLabel describes it for this workspace
+	// ("includes VAT 15%", "plus GST 10%", "GST-free export"; "" when no tax applies).
+	TaxInclusive bool   `json:"tax_inclusive"`
+	TaxLabel     string `json:"tax_label,omitempty"`
+	// Card is the plan's price on the card rail while the Bangladesh card contingency is offered to this workspace
+	// (USD by default, invoiced by the international issuer; contingency.go). Added 2026-12-03.
+	Card *PlanCardPrice `json:"card,omitempty"`
 }
 
 // CheckoutResult answers checkout / change-plan / cancel / resume.
@@ -128,6 +147,19 @@ func (s *service) viewOf(ctx context.Context, sub Subscription) (SubscriptionVie
 	}
 	v.Banner = bannerFor(sub, oldest, cfg, s.now())
 	v.NextInvoice = s.nextInvoice(cfg, sub)
+	v.TaxProfileMissing = []string{}
+	v.PayProviders = s.payProviders(ctx, cfg, sub.TenantID, sub.Rail)
+	usable := []string{}
+	for _, p := range v.PayProviders {
+		if p.Usable {
+			usable = append(usable, p.Name)
+		}
+	}
+	if tp, err := s.getTaxProfile(ctx, sub.TenantID); err == nil {
+		v.TaxProfileMissing = tp.Missing
+		v.CollectionNotice = collectionNotice(cfg, sub, tp.WithholdingEntity && cfg.Tax.Rules[cfg.issuer(sub.Rail).Country].WithholdingAtSource, usable)
+	}
+	v.CardContingency = s.cardView(ctx, cfg, sub)
 	return v, nil
 }
 
@@ -164,16 +196,26 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 	if err != nil {
 		return nil, err
 	}
+	label, inclusive := "", cfg.Tax.inclusive(sub.Currency)
+	if dec, err := s.checkoutDecision(ctx, cfg, tenantID, sub.Rail, sub.Currency, sub.Contingency != ""); err == nil {
+		label = taxLabel(dec)
+	}
 	out := []PlanView{}
 	for _, p := range cfg.Plans {
 		pr, ok := p.price(sub.Currency)
 		if !ok {
 			continue
 		}
-		out = append(out, PlanView{Code: p.Code, Name: p.Name, NameBN: p.NameBN, Description: p.Description,
+		pv := PlanView{Code: p.Code, Name: p.Name, NameBN: p.NameBN, Description: p.Description,
 			Amount: pr.amount(sub.Currency), Interval: pr.Interval, TrialDays: p.TrialDays, Placeholder: pr.Placeholder || p.Placeholder,
-			Current: p.Code == sub.PlanCode, Pending: p.Code == sub.PendingPlanCode, Entitlements: entitlementsFor(p, sub.Status)})
+			Current: p.Code == sub.PlanCode, Pending: p.Code == sub.PendingPlanCode, Entitlements: entitlementsFor(p, sub.Status),
+			TaxInclusive: inclusive}
+		if pr.AmountMinor > 0 { // a free plan carries no tax
+			pv.TaxLabel = label
+		}
+		out = append(out, pv)
 	}
+	s.cardPrices(ctx, cfg, sub, out)
 	return out, nil
 }
 
@@ -191,7 +233,10 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 // of the paid period, and the old subscription is cancelled when the new one is verified (the payment port has
 // no subscription update yet — reported to the payments owner; with it, Stripe would prorate). Choosing the
 // free plan cancels at the period end.
-func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code string) (CheckoutResult, error) {
+//
+// provider is the payer's choice of provider for a purchase invoice on the Bangladesh rail (bkash | nagad; ""
+// = the rail's first usable one); an unusable choice is refused before anything changes.
+func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code, provider string) (CheckoutResult, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
 		return CheckoutResult{}, err
@@ -207,12 +252,42 @@ func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code strin
 	if !ok {
 		return CheckoutResult{}, apperr.Invalid("unknown plan", apperr.Field("plan_code", "unknown", "no plan "+code))
 	}
+	// the Bangladesh card contingency (contingency.go): a Bangladeshi workspace on its own rail asking to pay a paid
+	// plan by card moves to the card rail while the contingency is offered — also while an invoice is unpaid (the card
+	// subscription supersedes it; that is what the contingency is for). While it is not offered nothing changes: the
+	// request takes the usual path below (D-508).
+	if isWalletRail(sub.Rail) && isCardChoice(provider) {
+		if cardPrice, ok := plan.price(cfg.cardCurrency()); ok && cardPrice.AmountMinor > 0 {
+			prof, err := s.profile(ctx, tenantID)
+			if err != nil {
+				return CheckoutResult{}, err
+			}
+			st := s.cardState(ctx, cfg, tenantID, prof.Pack)
+			switch {
+			case st.Offered:
+				return s.cardChoose(ctx, cfg, sub, plan, cardPrice, st)
+			case st.Switch && st.Gate.Blocked:
+				s.d.Log.Warn("billing: Bangladesh card contingency refused in live mode: counsel not cleared", "tenant_id", tenantID,
+					"setting", "bd_card_contingency_counsel_cleared", "warning", CounselWarning)
+				return CheckoutResult{}, apperr.Unavailable("provider_disabled", "paying Sola by card is not available right now: choose another way to pay").
+					WithMeta("provider", payment.NameStripe).WithMeta("reason", cardReasonCounsel)
+			}
+		}
+	}
 	price, ok := plan.price(sub.Currency)
 	if !ok {
 		return CheckoutResult{}, apperr.Unprocessable("plan_not_available", fmt.Sprintf("plan %s is not sold in %s", plan.Code, sub.Currency))
 	}
 	if sub.unpaid() {
 		return CheckoutResult{}, apperr.Conflict("subscription_unpaid", "pay the open invoice before changing the plan")
+	}
+	// An explicit choice must be one of the rail's providers on every rail (400 otherwise). Found by the E2E suite
+	// (2026-12-02): an Australian workspace asking to pay by Nagad was silently sent to a Stripe checkout instead —
+	// the choice was only checked on the Bangladesh rail.
+	if strings.TrimSpace(provider) != "" && sub.providerManaged() {
+		if _, err := s.pickPayProvider(ctx, cfg, tenantID, sub.Rail, provider, ""); err != nil {
+			return CheckoutResult{}, err
+		}
 	}
 	if sub.providerManaged() {
 		return s.stripeChoose(ctx, cfg, sub, plan, price)
@@ -229,11 +304,15 @@ func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code strin
 	if price.AmountMinor == 0 {
 		return s.switchFree(ctx, cfg, sub, plan, "plan_change")
 	}
+	// refuse an unusable provider choice (or no usable provider at all) before issuing the purchase invoice
+	if _, err := s.pickPayProvider(ctx, cfg, tenantID, sub.Rail, provider, ""); err != nil {
+		return CheckoutResult{}, err
+	}
 	inv, err := s.subscribeInvoice(ctx, cfg, sub, plan, price)
 	if err != nil {
 		return CheckoutResult{}, err
 	}
-	pay, err := s.payInvoice(ctx, tenantID, inv.ID)
+	pay, err := s.payInvoice(ctx, tenantID, inv.ID, provider)
 	if err != nil {
 		return CheckoutResult{}, err
 	}
@@ -304,8 +383,14 @@ func (s *service) switchFree(ctx context.Context, cfg Settings, sub Subscription
 // downgrade puts the subscription on a free plan (status active, or cancelled when a paid plan ended) for a
 // new period from now.
 func (t *txn) downgrade(prev Subscription, plan Plan, status, reason string) (Subscription, error) {
-	next := prev
-	pr, _ := plan.price(prev.Currency)
+	return t.downgradeFrom(prev, prev, plan, status, reason)
+}
+
+// downgradeFrom is downgrade starting from base (prev, the row read FOR UPDATE, with changes to keep — the card
+// contingency's return to the workspace's own rail).
+func (t *txn) downgradeFrom(prev, base Subscription, plan Plan, status, reason string) (Subscription, error) {
+	next := base
+	pr, _ := plan.price(base.Currency)
 	next.PlanCode, next.AmountMinor, next.Interval = plan.Code, 0, orStr(pr.Interval, IntervalMonth)
 	next.Status, next.TrialEnd, next.PendingPlanCode, next.CancelAtPeriodEnd = status, nil, "", false
 	next.CurrentPeriodStart, next.CurrentPeriodEnd = t.now, addInterval(t.now, next.Interval)
@@ -338,8 +423,18 @@ func (s *service) subscribeInvoice(ctx context.Context, cfg Settings, sub Subscr
 		if err != nil {
 			return err
 		}
+		// an open purchase invoice is reused only for the same plan, catalog price and tax treatment (a changed
+		// declaration or rate issues a fresh one)
+		dec, derr := t.decision(cur.Rail, cur.Currency, cur.Contingency != "")
+		same := func(inv Invoice) bool {
+			if derr != nil || len(inv.Lines) == 0 || inv.Lines[0].AmountMinor != price.AmountMinor || inv.TaxStatus != dec.Snap.Status {
+				return false
+			}
+			return inv.Tax.Code == dec.Code && inv.Tax.RateBps == dec.Snap.RateBps && inv.Tax.Inclusive == dec.Snap.Inclusive &&
+				(inv.VDSWithheldMinor > 0) == dec.Withhold
+		}
 		for _, inv := range open {
-			if out.ID == uuid.Nil && inv.PlanCode == plan.Code && inv.AmountMinor == price.AmountMinor && inv.Currency == cur.Currency {
+			if out.ID == uuid.Nil && inv.PlanCode == plan.Code && inv.Currency == cur.Currency && same(inv) {
 				out = inv
 				continue
 			}
@@ -371,8 +466,9 @@ func (t *txn) voidInvoice(inv Invoice, reason string) error {
 
 // --- Stripe (provider_managed) -------------------------------------------------------------------------------------
 
-// ensureCustomer creates the workspace's customer on the team's Stripe account once.
-func (s *service) ensureCustomer(ctx context.Context, cfg Settings, sub Subscription, p payment.Provider) (Subscription, error) {
+// ensureCustomer creates the workspace's customer on the team's Stripe account once (meta: extra customer metadata,
+// e.g. the card contingency's marker).
+func (s *service) ensureCustomer(ctx context.Context, cfg Settings, sub Subscription, p payment.Provider, meta map[string]string) (Subscription, error) {
 	if sub.ProviderCustomerID != "" {
 		return sub, nil
 	}
@@ -391,7 +487,7 @@ func (s *service) ensureCustomer(ctx context.Context, cfg Settings, sub Subscrip
 		return Subscription{}, err
 	}
 	c, err := p.CreateCustomer(ctx, payment.CustomerRequest{IdempotencyKey: key, TenantID: sub.TenantID,
-		Reference: sub.TenantID.String(), Name: prof.Name, Email: email})
+		Reference: sub.TenantID.String(), Name: prof.Name, Email: email, Metadata: meta})
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -443,8 +539,36 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 		}
 		return s.switchFree(ctx, cfg, sub, plan, "plan_change")
 	}
-	if sub, err = s.ensureCustomer(ctx, cfg, sub, p); err != nil {
+	// a Bangladeshi workspace on the card rail: new card purchases and plan changes only while the contingency is
+	// offered (switch on, counsel gate passed); its running card subscription is not touched
+	if sub.Contingency != "" {
+		prof, err := s.profile(ctx, sub.TenantID)
+		if err != nil {
+			return CheckoutResult{}, err
+		}
+		if st := s.cardState(ctx, cfg, sub.TenantID, prof.Pack); !st.Offered {
+			reason := cardReasonOff
+			if st.Switch && st.Gate.Blocked {
+				reason = cardReasonCounsel
+			}
+			return CheckoutResult{}, errCardOff(reason)
+		}
+	}
+	dec, err := s.checkoutDecision(ctx, cfg, sub.TenantID, sub.Rail, sub.Currency, sub.Contingency != "")
+	if err != nil {
 		return CheckoutResult{}, err
+	}
+	if err := strictCheckout(&dec, price.AmountMinor, sub.Currency); err != nil {
+		return CheckoutResult{}, err
+	}
+	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, nil); err != nil {
+		return CheckoutResult{}, err
+	}
+	var taxRates []string
+	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+		return CheckoutResult{}, err
+	} else if id != "" {
+		taxRates = []string{id}
 	}
 	trial := 0
 	switch {
@@ -476,10 +600,14 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 	if hasProviderSub {
 		meta["sola_replaces"] = sub.ProviderSubscriptionID
 	}
+	if sub.Contingency != "" {
+		meta[metaContingency], meta[metaCountry] = sub.Contingency, countrypack.CodeBD
+	}
 	a, err := p.CreateSubscriptionCheckout(ctx, payment.SubscriptionCheckoutRequest{IdempotencyKey: key, TenantID: sub.TenantID,
 		Owner: payment.OwnerBilling, Reference: ref, CustomerID: sub.ProviderCustomerID,
 		Price:     payment.Price{Code: plan.Code, Name: plan.Name, Amount: price.amount(sub.Currency), Interval: price.Interval, IntervalCount: 1},
-		TrialDays: trial, SuccessURL: ret + "?session_id={CHECKOUT_SESSION_ID}", CancelURL: ret + "?cancelled=1", Metadata: meta})
+		TrialDays: trial, SuccessURL: ret + "?session_id={CHECKOUT_SESSION_ID}", CancelURL: ret + "?cancelled=1", Metadata: meta,
+		TaxRateIDs: taxRates, BillingAddressRequired: sub.Contingency != ""})
 	if err != nil {
 		return CheckoutResult{}, err
 	}

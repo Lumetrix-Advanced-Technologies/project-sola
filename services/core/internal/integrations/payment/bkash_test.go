@@ -161,7 +161,7 @@ func TestBkashConstruction(t *testing.T) {
 	}
 	caps := bkashCapabilities()
 	if caps.AuthCapture || caps.Recurring || caps.SignedWebhooks || caps.Void || caps.Settlements || !caps.ConfirmRequired ||
-		!caps.RefundPartial || !caps.SupportsCurrency("BDT") || caps.SupportsCurrency("USD") {
+		!caps.RefundPartial || caps.ManualRefunds || !caps.SupportsCurrency("BDT") || caps.SupportsCurrency("USD") {
 		t.Fatalf("capabilities %+v", caps)
 	}
 }
@@ -324,12 +324,6 @@ func TestBkashStatesErrorsAndUnsupported(t *testing.T) {
 	usd.Amount = money.New(100, "USD")
 	if _, err := p.CreatePayment(ctx, usd); !errors.Is(err, ErrCurrencyUnsupported) {
 		t.Fatalf("USD: %v", err)
-	}
-	fee := money.New(1, "BDT")
-	withFee := bkashPayReq(t, "u2")
-	withFee.ApplicationFee = &fee
-	if _, err := p.CreatePayment(ctx, withFee); !errors.Is(err, ErrNotSupported) {
-		t.Fatalf("application fee: %v", err)
 	}
 	manual := bkashPayReq(t, "u3")
 	manual.CaptureMethod = CaptureManual

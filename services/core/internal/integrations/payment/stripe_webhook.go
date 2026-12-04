@@ -51,6 +51,8 @@ type stInvoice struct {
 	Currency            string            `json:"currency"`
 	AttemptCount        int               `json:"attempt_count"`
 	BillingReason       string            `json:"billing_reason"`
+	HostedInvoiceURL    string            `json:"hosted_invoice_url"`
+	PaymentIntent       json.RawMessage   `json:"payment_intent"` // id, or the object when expanded (API 2024-06-20)
 	Metadata            map[string]string `json:"metadata"`
 	SubscriptionDetails *struct {
 		Metadata map[string]string `json:"metadata"`
@@ -66,6 +68,45 @@ type stInvoice struct {
 	LastFinalizationError *struct {
 		Code string `json:"code"`
 	} `json:"last_finalization_error"`
+	// Tax (API 2024-06-20): totals and the amount per tax rate (tax_rate is an id unless expanded).
+	Total             *int64 `json:"total"`
+	TotalExcludingTax *int64 `json:"total_excluding_tax"`
+	Tax               *int64 `json:"tax"`
+	TotalTaxAmounts   []struct {
+		Amount           int64           `json:"amount"`
+		Inclusive        bool            `json:"inclusive"`
+		TaxRate          json.RawMessage `json:"tax_rate"`
+		TaxableAmount    int64           `json:"taxable_amount"`
+		TaxabilityReason string          `json:"taxability_reason"`
+	} `json:"total_tax_amounts"`
+}
+
+// invoiceTax maps the tax Stripe reports on an invoice (nil when it reports none).
+func (inv *stInvoice) invoiceTax() *InvoiceTax {
+	if inv.Tax == nil && len(inv.TotalTaxAmounts) == 0 {
+		return nil
+	}
+	out := &InvoiceTax{}
+	for _, t := range inv.TotalTaxAmounts {
+		line := InvoiceTaxLine{AmountMinor: t.Amount, TaxableMinor: t.TaxableAmount, Inclusive: t.Inclusive, TaxableReason: t.TaxabilityReason}
+		var rate stTaxRate
+		line.TaxRateID = expandable(t.TaxRate, &rate)
+		if rate.ID != "" {
+			line.RateBps = int(rate.Percentage*100 + 0.5)
+		}
+		out.TaxMinor += t.Amount
+		out.Lines = append(out.Lines, line)
+	}
+	if inv.Tax != nil {
+		out.TaxMinor = *inv.Tax
+	}
+	switch {
+	case inv.TotalExcludingTax != nil:
+		out.ExcludingTaxMinor = *inv.TotalExcludingTax
+	case inv.Total != nil:
+		out.ExcludingTaxMinor = *inv.Total - out.TaxMinor
+	}
+	return out
 }
 
 type stPayoutObj struct {
@@ -173,7 +214,7 @@ func parseStripeEvent(body []byte) (Event, error) {
 		default:
 			ev.Status = "onboarding"
 		}
-	case "invoice.paid", "invoice.payment_failed":
+	case "invoice.paid", "invoice.payment_failed", "invoice.payment_action_required":
 		var inv stInvoice
 		if err := json.Unmarshal(obj, &inv); err != nil {
 			return Event{}, badObject(raw.Type, err)
@@ -187,9 +228,17 @@ func parseStripeEvent(body []byte) (Event, error) {
 		if n := len(inv.Lines.Data); n > 0 {
 			ev.PeriodEnd = unix(inv.Lines.Data[n-1].Period.End)
 		}
-		if raw.Type == "invoice.paid" {
+		ev.InvoiceTax = inv.invoiceTax()
+		ev.HostedURL = inv.HostedInvoiceURL
+		ev.PaymentID = expandable(inv.PaymentIntent, nil)
+		switch raw.Type {
+		case "invoice.paid":
 			ev.Type, ev.Amount = EventInvoicePaid, amountPtr(inv.AmountPaid, inv.Currency)
-		} else {
+		case "invoice.payment_action_required":
+			// a renewal the card issuer wants the customer to authenticate (3-D Secure): the PaymentIntent is
+			// requires_action; Stripe sends invoice.payment_failed too (stripe-bd-cardholders.md §5, BUG-0567)
+			ev.Type, ev.Amount, ev.FailureCode = EventInvoiceActionRequired, amountPtr(inv.AmountDue, inv.Currency), "authentication_required"
+		default:
 			ev.Type, ev.Amount, ev.FailureCode = EventInvoicePaymentFailed, amountPtr(inv.AmountDue, inv.Currency), "payment_failed"
 			if inv.LastFinalizationError != nil {
 				ev.FailureCode = inv.LastFinalizationError.Code

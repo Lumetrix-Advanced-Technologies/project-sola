@@ -50,6 +50,12 @@ const (
 	ActRejectReport    = "shield.reject_blacklist_report"
 	ActPurgeNetwork    = "shield.purge_network"
 	ActEraseNetworkPhn = "shield.erase_network_phone"
+	// ActMigrateAdvances is the one-off ops action of ADR-0021 step 4: report (dry run) or move the advance fees
+	// still on the deprecated wallet kind onto the payments integration. Added 2026-12-02.
+	ActMigrateAdvances = "shield.migrate_advance_payments"
+	// ActExpireAdvances applies advance_fee_expired_action to unpaid advances past their deadline now (dev/test:
+	// as_of moves "now"; refused in production) — what the job shield.advance_expire does at each deadline.
+	ActExpireAdvances = "shield.expire_advances"
 )
 
 // Published events (event-catalog §3.8; shield.parcel.delivered is an additive extension).
@@ -63,16 +69,21 @@ const (
 	EvAdvancePaid           = "shield.advance_fee.paid"
 	EvAdvanceExpired        = "shield.advance_fee.expired"
 	EvAdvanceRefunded       = "shield.advance_fee.refunded"
-	EvDispatchSLABreached   = "shield.dispatch_sla.breached"
-	EvParcelBooked          = "shield.parcel.booked"
-	EvParcelStatusChanged   = "shield.parcel.status_changed"
-	EvParcelDelivered       = "shield.parcel.delivered"
-	EvParcelReturned        = "shield.parcel.returned"
-	EvParcelSettled         = "shield.parcel.settled"
-	EvBlacklistReported     = "shield.blacklist.reported"
-	EvBlacklistVerified     = "shield.blacklist.verified"
-	EvBlacklistRejected     = "shield.blacklist.rejected"
-	EvBlacklistWithdrawn    = "shield.blacklist.withdrawn"
+	// EvAdvanceRefundDue: an advance must go back to the shopper by due_at (order cancelled after paying, a late or
+	// duplicate payment; DCOG 2021 ৩.৫.১). Additive, 2026-12-02.
+	EvAdvanceRefundDue = "shield.advance_fee.refund_due"
+	// EvAdvanceRefundOverdue: due_at passed and money is still held (ops / pulse alert). Additive, 2026-12-02.
+	EvAdvanceRefundOverdue = "shield.advance_fee.refund_overdue"
+	EvDispatchSLABreached  = "shield.dispatch_sla.breached"
+	EvParcelBooked         = "shield.parcel.booked"
+	EvParcelStatusChanged  = "shield.parcel.status_changed"
+	EvParcelDelivered      = "shield.parcel.delivered"
+	EvParcelReturned       = "shield.parcel.returned"
+	EvParcelSettled        = "shield.parcel.settled"
+	EvBlacklistReported    = "shield.blacklist.reported"
+	EvBlacklistVerified    = "shield.blacklist.verified"
+	EvBlacklistRejected    = "shield.blacklist.rejected"
+	EvBlacklistWithdrawn   = "shield.blacklist.withdrawn"
 )
 
 // Consumed events.
@@ -88,6 +99,10 @@ const (
 	EvContactArchived          = "crm.contact.archived"
 )
 
+// payments.* events shield consumes for the advance fees it collects through contracts.Payments (ADR-0021 step 4).
+var paymentEvents = []string{contracts.EventPaymentCaptured, contracts.EventPaymentFailed, contracts.EventPaymentExpired,
+	contracts.EventPaymentCancelled, contracts.EventPaymentRefunded}
+
 // Job kinds.
 const (
 	JobVoiceCall      = "shield.voice_call"
@@ -99,6 +114,10 @@ const (
 	JobBookParcel     = "shield.book_parcel"
 	JobTrackParcel    = "shield.track_parcel"
 	JobPurgeNetwork   = "shield.purge_network"
+	// Added 2026-12-02 (advance fee on payments).
+	JobAdvanceRefund        = "shield.advance_refund"         // refund a paid advance in full (order cancelled; setting advance_refund_on_cancel)
+	JobAdvanceRefundOverdue = "shield.advance_refund_overdue" // at refund_due_at: alert when money is still held
+	JobAdvanceCloseAttempts = "shield.advance_close_attempts" // cancel the open payments attempts of a closed advance
 )
 
 // Verification states (fraud-scoring §10).
@@ -130,6 +149,17 @@ const (
 	CallDeclined  = "declined"
 	CallNoAnswer  = "no_answer"
 	CallFailed    = "failed"
+)
+
+// Advance payment rails.
+const (
+	// RailPayments: the advance is collected through contracts.Payments (ADR-0021 step 4; every attempt created
+	// from 2026-12-02).
+	RailPayments = "payments"
+	// RailWallet is DEPRECATED: attempts created through the wallet kind before 2026-12-02. They finish on the legacy
+	// path (wallet callbacks, IPN, expiry pull, wallet refunds); no new attempt uses it. shield.migrate_advance_payments
+	// moves stragglers onto payments.
+	RailWallet = "wallet"
 )
 
 // Advance payment statuses.
@@ -306,13 +336,23 @@ type VoiceCall struct {
 	UpdatedAt      time.Time       `json:"updated_at"`
 }
 
-// AdvancePayment is one wallet payment attempt for an advance fee.
+// AdvancePayment is one attempt at collecting an advance fee (rail payments: through contracts.Payments; rail wallet:
+// the deprecated wallet kind).
 type AdvancePayment struct {
-	ID                uuid.UUID  `json:"id"`
-	VerificationID    uuid.UUID  `json:"verification_id"`
-	OrderID           uuid.UUID  `json:"order_id"`
-	Attempt           int        `json:"attempt"`
-	Provider          string     `json:"provider"`
+	ID             uuid.UUID `json:"id"`
+	VerificationID uuid.UUID `json:"verification_id"`
+	OrderID        uuid.UUID `json:"order_id"`
+	Attempt        int       `json:"attempt"`
+	// Rail is RailPayments or RailWallet (deprecated). Added 2026-12-02.
+	Rail string `json:"rail"`
+	// Provider is the payment provider (payments rail: the one the shopper chose, "" until then) or the wallet.
+	Provider string `json:"provider"`
+	// PaymentAttemptID is the contracts.Payments attempt that holds (or last tried to collect) the money. Added 2026-12-02.
+	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id"`
+	// RefundDueAt / RefundDueReason: the refund clock when the advance must go back to the shopper (DCOG 2021 ৩.৫.১;
+	// kb/legal/bangladesh-payments-and-bkash.md §5 A7–A11). Added 2026-12-02.
+	RefundDueAt       *time.Time `json:"refund_due_at"`
+	RefundDueReason   *string    `json:"refund_due_reason"`
 	AmountMinor       int64      `json:"amount_minor"`
 	Currency          string     `json:"currency"`
 	Mode              string     `json:"mode"`
@@ -337,6 +377,13 @@ type AdvancePayment struct {
 	RefundedAmountMinor *int64    `json:"refunded_amount_minor"`
 	CreatedAt           time.Time `json:"created_at"`
 	UpdatedAt           time.Time `json:"updated_at"`
+	// RefundMode is how this advance goes back to the shopper (rail payments, provider known): "api" (bKash: Sola
+	// sends the refund) or "manual" (Nagad: the merchant refunds in the Nagad merchant panel, then confirms the pending
+	// manual refund under Payments with Nagad's reference). Response-only (not stored). Added 2026-12-02.
+	RefundMode string `json:"refund_mode,omitempty"`
+	// ManualRefundID is the payments refund waiting for the merchant, on the answer of a refund request in manual
+	// mode (POST /v1/payments/refunds/{id}/confirm settles it). Response-only. Added 2026-12-02.
+	ManualRefundID *uuid.UUID `json:"manual_refund_id,omitempty"`
 }
 
 // ShipmentEvent is one status step of a shipment.

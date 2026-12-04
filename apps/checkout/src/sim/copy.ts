@@ -2,14 +2,15 @@ import type { Lang } from '../lib/lang'
 
 /**
  * Copy of the payment simulator's TEST page (`/pay/sim/<token>`). The page exists only in simulator mode: it stands
- * in for a provider's hosted page (bKash, a Stripe card page, Stripe onboarding) so the whole flow can be walked
+ * in for a provider's hosted page (bKash, Nagad, SSLCommerz's card page, a Stripe card page, Stripe onboarding, a
+ * renewal's card confirmation) so the whole flow can be walked
  * without money. Every sentence says so; nothing on it may look like a real bank, wallet or card page.
  */
 const en = {
   tape: 'TEST PAYMENT SIMULATOR',
   tapeShort: 'TEST',
   docTitle: 'Test payment (simulator)',
-  title: { payment: 'Test payment', subscription: 'Test subscription', onboarding: 'Test payout account' } as Record<string, string>,
+  title: { payment: 'Test payment', subscription: 'Test subscription', onboarding: 'Test payout account', invoice: 'Test card confirmation' } as Record<string, string>,
   lede: 'This page is a stand-in used while Sola runs in simulator mode. No money moves, and no card or wallet details are asked for.',
   payee: 'Paid to',
   sola: 'Sola',
@@ -24,8 +25,13 @@ const en = {
   trial: (n: string) => `${n}-day free trial first`,
   openUntil: 'Open until',
   methods: 'Methods it simulates',
-  method: { bkash: 'bKash wallet', card: 'Card', cod: 'Cash on delivery' } as Record<string, string>,
-  question: { payment: 'What should this test payment do?', subscription: 'What should this test subscription do?', onboarding: 'What should this test account setup do?' } as Record<string, string>,
+  method: { bkash: 'bKash wallet', nagad: 'Nagad wallet', card: 'Card', cod: 'Cash on delivery' } as Record<string, string>,
+  question: {
+    payment: 'What should this test payment do?',
+    subscription: 'What should this test subscription do?',
+    onboarding: 'What should this test account setup do?',
+    invoice: 'What should this test card confirmation do?',
+  } as Record<string, string>,
   outcome: { approve: 'Approve', decline: 'Decline', cancel: 'Cancel' } as Record<string, string>,
   outcomeHint: {
     approve: 'The provider reports the payment as successful.',
@@ -62,7 +68,7 @@ const bn: SimCopy = {
   tape: 'টেস্ট পেমেন্ট সিমুলেটর',
   tapeShort: 'টেস্ট',
   docTitle: 'টেস্ট পেমেন্ট (সিমুলেটর)',
-  title: { payment: 'টেস্ট পেমেন্ট', subscription: 'টেস্ট সাবস্ক্রিপশন', onboarding: 'টেস্ট পেআউট অ্যাকাউন্ট' },
+  title: { payment: 'টেস্ট পেমেন্ট', subscription: 'টেস্ট সাবস্ক্রিপশন', onboarding: 'টেস্ট পেআউট অ্যাকাউন্ট', invoice: 'টেস্ট কার্ড কনফার্মেশন' },
   lede: 'Sola সিমুলেটর মোডে চলার সময় এই পেজটি আসল পেমেন্ট পেজের জায়গায় ব্যবহার হয়। কোনো টাকা লেনদেন হয় না, কার্ড বা ওয়ালেটের কোনো তথ্যও চাওয়া হয় না।',
   payee: 'যাকে দেওয়া হচ্ছে',
   sola: 'Sola',
@@ -77,8 +83,13 @@ const bn: SimCopy = {
   trial: (n) => `প্রথমে ${n} দিনের ফ্রি ট্রায়াল`,
   openUntil: 'চালু থাকবে',
   methods: 'যেসব পদ্ধতি সিমুলেট করে',
-  method: { bkash: 'বিকাশ ওয়ালেট', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি' },
-  question: { payment: 'এই টেস্ট পেমেন্টে কী হবে?', subscription: 'এই টেস্ট সাবস্ক্রিপশনে কী হবে?', onboarding: 'এই টেস্ট অ্যাকাউন্ট সেটআপে কী হবে?' },
+  method: { bkash: 'বিকাশ ওয়ালেট', nagad: 'নগদ ওয়ালেট', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি' },
+  question: {
+    payment: 'এই টেস্ট পেমেন্টে কী হবে?',
+    subscription: 'এই টেস্ট সাবস্ক্রিপশনে কী হবে?',
+    onboarding: 'এই টেস্ট অ্যাকাউন্ট সেটআপে কী হবে?',
+    invoice: 'এই টেস্ট কার্ড কনফার্মেশনে কী হবে?',
+  },
   outcome: { approve: 'অনুমোদন', decline: 'প্রত্যাখ্যান', cancel: 'বাতিল' },
   outcomeHint: {
     approve: 'প্রোভাইডার পেমেন্টটি সফল বলে জানাবে।',
@@ -114,7 +125,9 @@ export const SIM_COPY: Record<Lang, SimCopy> = { en, bn }
 /** Provider names as testers know them (plain text only: the page never carries a provider's logo or colours). */
 export function providerName(p: string): string {
   if (p === 'bkash') return 'bKash'
+  if (p === 'nagad') return 'Nagad'
   if (p === 'stripe') return 'Stripe'
+  if (p === 'sslcommerz') return 'SSLCommerz'
   if (p === 'simulator') return 'Simulator'
   return p
 }

@@ -8,6 +8,7 @@ import (
 
 	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/integrations/payment"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
 	"github.com/patihash/sola/core/internal/platform/money"
 )
 
@@ -23,6 +24,11 @@ const (
 	FlagProviderPrefix = "payments.provider." // + <name> + ".enabled": per-provider kill switch (ADR-0021 §10)
 	FlagRefunds        = "payments.refunds"
 	FlagLiveMode       = "payments.live_mode"
+	// FlagBDCardContingency is the operator switch of the Bangladesh card contingency (D-585 / D-586, founders
+	// 2026-12-03): while on (globally or for one workspace), Bangladeshi workspaces are offered SSLCommerz on the
+	// merchant's own store (card method, countrypack.Pack.WithCheckoutContingency). Default OFF: nothing changes for
+	// anyone until an operator switches it on. Live use stays gated on counsel (payments.live_mode).
+	FlagBDCardContingency = "payments.bd_card_contingency"
 )
 
 func providerFlag(name string) string { return FlagProviderPrefix + name + ".enabled" }
@@ -78,7 +84,15 @@ const (
 	reasonLiveGated    = contracts.PaymentReasonLiveGated
 	reasonPlatformMiss = "platform_not_configured" // the team's platform Stripe account has no keys yet
 	reasonDisconnected = "disconnected"
+	reasonContingency  = contracts.PaymentReasonContingencyOff // a gated provider while its contingency switch is off
+	// reasonReconnect: the Stripe connected account is not the merchant's own full Stripe account (a legacy Express
+	// test account, whose losses the platform would carry): Sola never charges on it; connecting again creates the
+	// merchant's own account (D-587, BUG-0565). Added 2026-12-03.
+	reasonReconnect = "reconnect_required"
 )
+
+// errNotMerchantOwned is the last_error of a connected account Sola refuses to charge on (reasonReconnect).
+const errNotMerchantOwned = "account_not_merchant_owned"
 
 var (
 	errProviderUnavailable = contracts.ErrProviderUnavailable
@@ -108,7 +122,7 @@ type Attempt struct {
 	AmountDisputeLost money.Amount                `json:"amount_dispute_lost"`
 	AmountRefundable  money.Amount                `json:"amount_refundable"`
 	Fee               *money.Amount               `json:"fee,omitempty"`
-	ApplicationFee    money.Amount                `json:"application_fee"`
+	ApplicationFee    money.Amount                `json:"application_fee"` // always 0 (D-587: no cut of buyer payments); kept for compatibility
 	Net               *money.Amount               `json:"net,omitempty"`
 	Settlement        *contracts.Settlement       `json:"settlement,omitempty"`
 	NextAction        contracts.PaymentNextAction `json:"next_action"`
@@ -169,7 +183,7 @@ type Refund struct {
 	ProviderRefundID string       `json:"provider_refund_id,omitempty"`
 	Amount           money.Amount `json:"amount"`
 	Status           string       `json:"status"`
-	Origin           string       `json:"origin"` // sola | provider (made in the provider's dashboard)
+	Origin           string       `json:"origin"` // sola | provider (made in the provider's dashboard) | manual (no refund API)
 	Reason           string       `json:"reason"`
 	FailureCode      string       `json:"failure_code,omitempty"`
 	RequestedBy      string       `json:"requested_by,omitempty"`
@@ -178,8 +192,28 @@ type Refund struct {
 	CompletedAt      *time.Time   `json:"completed_at,omitempty"`
 }
 
+// Refund origins (contracts.PaymentRefundOrigin*).
+const (
+	originSola     = contracts.PaymentRefundOriginSola
+	originProvider = contracts.PaymentRefundOriginProvider
+	originManual   = contracts.PaymentRefundOriginManual
+)
+
 func (r Refund) toContract() contracts.PaymentRefund {
-	return contracts.PaymentRefund{ID: r.ID, AttemptID: r.AttemptID, Amount: r.Amount, Status: r.Status, Reason: r.Reason, CreatedAt: r.CreatedAt}
+	c := contracts.PaymentRefund{ID: r.ID, AttemptID: r.AttemptID, Amount: r.Amount, Status: r.Status, Reason: r.Reason, CreatedAt: r.CreatedAt,
+		Origin: r.Origin}
+	if r.Origin == originManual {
+		c.ExternalRef = r.ProviderRefundID
+	}
+	return c
+}
+
+// refundModeOf is how a provider's payments are refunded (contracts.PaymentRefundMode*).
+func refundModeOf(caps payment.Capabilities) string {
+	if caps.ManualRefunds {
+		return contracts.PaymentRefundModeManual
+	}
+	return contracts.PaymentRefundModeAPI
 }
 
 // Dispute is a chargeback on a captured attempt.
@@ -270,8 +304,53 @@ type ProviderAccount struct {
 // ProviderView is one provider as the merchant sees it: pack availability, enablement, readiness, mode badge.
 type ProviderView struct {
 	contracts.PaymentProviderStatus
-	Killed       bool                  `json:"killed"`
+	Killed bool `json:"killed"`
+	// Contingency: a provider of the country pack's dormant contingency (Bangladesh: sslcommerz), offered only while
+	// the operator switch payments.bd_card_contingency is on. Added 2026-12-03.
+	Contingency  bool                  `json:"contingency"`
 	Capabilities *payment.Capabilities `json:"capabilities,omitempty"`
 	Account      *ProviderAccount      `json:"account,omitempty"`
 	Test         bool                  `json:"test"` // simulator or test mode: no real money moves
+	// Relationship says who the shopper pays and who holds the account (D-587). Added 2026-12-03.
+	Relationship Relationship `json:"relationship"`
+}
+
+// Relationship is the merchant-facing statement of Sola's role on a rail (founders' rule D-587, 2026-12-03): the
+// business owner holds its own provider account under its own agreement with the provider, is the seller and
+// merchant of record, and receives every shopper's payment directly; Sola provides the software only and takes no
+// cut. The console shows Notice as is.
+type Relationship struct {
+	AccountHolder string `json:"account_holder"` // always "merchant": the business owner's own account
+	Seller        string `json:"seller"`         // always "merchant": shoppers buy from, and pay, the business owner
+	SolaTakesCut  bool   `json:"sola_takes_cut"` // always false (no application fee, no split, no commission)
+	// Dashboard is where the merchant manages payments, refunds and disputes: "stripe_full" (its own full Stripe
+	// Dashboard), or "provider_panel" (the provider's merchant panel: bKash, Nagad, SSLCommerz).
+	Dashboard    string `json:"dashboard"`
+	DashboardURL string `json:"dashboard_url,omitempty"`
+	Notice       string `json:"notice"`
+}
+
+// StripeDashboardURL is where a merchant signs in to its own Stripe account.
+const StripeDashboardURL = "https://dashboard.stripe.com/"
+
+// relationshipOf is the merchant-facing relationship of one rail.
+func relationshipOf(provider string) Relationship {
+	r := Relationship{AccountHolder: "merchant", Seller: "merchant", Dashboard: "provider_panel"}
+	switch provider {
+	case countrypack.ProviderStripe:
+		r.Dashboard, r.DashboardURL = "stripe_full", StripeDashboardURL
+		r.Notice = "You hold your own full Stripe account and you are the seller: shoppers pay your business directly, the money " +
+			"goes to your Stripe balance and bank account, and you handle refunds and disputes in your own Stripe Dashboard. " +
+			"Stripe's fees are yours; Sola provides the software only and takes no cut."
+	case countrypack.ProviderBkash:
+		r.Notice = "Shoppers pay your own bKash merchant account and you are the seller. Sola provides the software only and takes no cut."
+	case countrypack.ProviderNagad:
+		r.Notice = "Shoppers pay your own Nagad merchant account and you are the seller. Sola provides the software only and takes no cut."
+	case countrypack.ProviderSSLCommerz:
+		r.Notice = "Shoppers pay your own SSLCommerz store, which settles to your bank account under your own agreement with " +
+			"SSLCommerz, and you are the seller. Sola provides the software only and takes no cut."
+	default:
+		r.Notice = "Shoppers pay your own provider account and you are the seller. Sola provides the software only and takes no cut."
+	}
+	return r
 }

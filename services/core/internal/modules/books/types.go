@@ -18,6 +18,12 @@ type Company struct {
 	LockDate             Date      `json:"lock_date"`
 	IsDefault            bool      `json:"is_default"`
 	CreatedAt            time.Time `json:"created_at"`
+	// Tax registration (country-locked to Country's regime, taxpack): legal name and address for tax documents,
+	// the BIN / ABN, and the declared status ("" = undeclared). Edited through PATCH /v1/books/company.
+	LegalName string `json:"legal_name"`
+	TaxID     string `json:"tax_id"`
+	TaxStatus string `json:"tax_status"`
+	Address   string `json:"address"`
 }
 
 // Account is a chart-of-accounts entry.
@@ -60,6 +66,8 @@ type Tax struct {
 	Inclusive  bool       `json:"inclusive"`
 	AccountID  *uuid.UUID `json:"account_id"`
 	MushakCode string     `json:"mushak_code"`
+	// Country is the ISO country of the regime the code belongs to (always the company's: tax is country-locked).
+	Country    string     `json:"country"`
 	ArchivedAt *time.Time `json:"archived_at"`
 }
 
@@ -172,6 +180,14 @@ type Invoice struct {
 	Version         int           `json:"version"`
 	Lines           []InvoiceLine `json:"lines,omitempty"`
 	Allocations     []Allocation  `json:"allocations,omitempty"`
+	// TaxRegime / TaxCountry snapshot the regime the document was issued under (frozen once posted); BuyerTaxID
+	// is the customer's BIN / ABN for B2B tax invoices.
+	TaxRegime  string `json:"tax_regime"`
+	TaxCountry string `json:"tax_country"`
+	BuyerTaxID string `json:"buyer_tax_id"`
+	// TaxDocument is the regime's document view (title, form, issuer/buyer tax ids, per-rate totals); set on
+	// single-invoice reads of customer documents.
+	TaxDocument *TaxDocument `json:"tax_document,omitempty"`
 }
 
 // InvoiceLine is one invoice line.
