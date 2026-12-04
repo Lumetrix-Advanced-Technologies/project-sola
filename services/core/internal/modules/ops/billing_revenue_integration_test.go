@@ -37,7 +37,7 @@ func (b *revenueBilling) Revenue(_ context.Context, q contracts.RevenueQuery) (c
 	both := fig
 	both.InvoicedMinor, both.CollectedMinor, both.NetRevenueMinor, both.TaxCollectedMinor = 648_000, 582_913, 563_478, 84_522
 	both.Invoices, both.PaidInvoices = 2, 2
-	pati := contracts.RevenueRow{Holder: "patihash", HolderEntity: "=patiHash · SOLA team", HolderCountry: "BD", Currency: "BDT"}
+	pati := contracts.RevenueRow{Holder: "patihash", HolderEntity: "=patiHash · Owletly team", HolderCountry: "BD", Currency: "BDT"}
 	bk, ng := pati, pati
 	bk.Account, bk.AccountLabel, bk.RevenueFigures = "bkash", "bKash merchant account", fig
 	ng.Account, ng.AccountLabel, ng.RevenueFigures = "nagad", "Nagad merchant account", nag
@@ -53,11 +53,11 @@ func (b *revenueBilling) Revenue(_ context.Context, q contracts.RevenueQuery) (c
 			RevenueFigures: contracts.RevenueFigures{CollectedMinor: 4762},
 			Rates:          []contracts.FXRateUsed{{From: "BDT", To: "USD", Rate: "0.00817", AsOf: "2026-11-30", Source: "Bangladesh Bank"}},
 			ByAccount: []contracts.ConvertedRow{
-				{Holder: "patihash", HolderEntity: "patiHash · SOLA team", Account: "bkash", AccountLabel: "bKash merchant account", Complete: true,
+				{Holder: "patihash", HolderEntity: "patiHash · Owletly team", Account: "bkash", AccountLabel: "bKash merchant account", Complete: true,
 					Missing: []string{}, RevenueFigures: contracts.RevenueFigures{CollectedMinor: 3545}},
-				{Holder: "patihash", HolderEntity: "patiHash · SOLA team", Account: "nagad", AccountLabel: "Nagad merchant account", Complete: true,
+				{Holder: "patihash", HolderEntity: "patiHash · Owletly team", Account: "nagad", AccountLabel: "Nagad merchant account", Complete: true,
 					Missing: []string{}, RevenueFigures: contracts.RevenueFigures{CollectedMinor: 1217}}},
-			ByHolder: []contracts.ConvertedRow{{Holder: "patihash", HolderEntity: "patiHash · SOLA team", Complete: true, Missing: []string{},
+			ByHolder: []contracts.ConvertedRow{{Holder: "patihash", HolderEntity: "patiHash · Owletly team", Complete: true, Missing: []string{},
 				RevenueFigures: contracts.RevenueFigures{CollectedMinor: 4762}}}},
 		Reconciliation: contracts.RevenueReconciliation{Balanced: true, Checked: 6, Mismatches: []string{}},
 	}, nil
@@ -67,7 +67,7 @@ func (b *revenueBilling) TaxSummary(_ context.Context, q contracts.TaxSummaryQue
 	b.mu.Lock()
 	b.taxQ = append(b.taxQ, q)
 	b.mu.Unlock()
-	return contracts.TaxSummary{From: q.From, To: q.To, Rows: []contracts.TaxSummaryRow{{Holder: "patihash", HolderEntity: "patiHash · SOLA team",
+	return contracts.TaxSummary{From: q.From, To: q.To, Rows: []contracts.TaxSummaryRow{{Holder: "patihash", HolderEntity: "patiHash · Owletly team",
 		Country: "BD", Regime: "BD_VAT", TaxName: "VAT", Code: "VAT15", RateBps: 1500, Currency: "BDT", Period: "2026-11", Invoices: 1,
 		TaxableMinor: 433_913, TaxMinor: 65_087, TaxPaidMinor: 65_087, VATWithheldMinor: 65_087, NetTaxMinor: 65_087}}}, nil
 }
@@ -117,7 +117,7 @@ func TestOpsBillingRevenueAndTaxSummary(t *testing.T) {
 	// spreadsheet formulas neutralised, the missing currency named
 	rec := h.do(t, "GET", "/ops/v1/billing/revenue?from=2026-11-01&to=2026-12-01&format=csv", h.admin, nil, http.StatusOK)
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/csv") ||
-		rec.Header().Get("Content-Disposition") != `attachment; filename="sola-revenue-20261101-20261201.csv"` {
+		rec.Header().Get("Content-Disposition") != `attachment; filename="owletly-revenue-20261101-20261201.csv"` {
 		t.Fatalf("headers %v", rec.Header())
 	}
 	rows, err := csv.NewReader(strings.NewReader(rec.Body.String())).ReadAll()
@@ -137,7 +137,7 @@ func TestOpsBillingRevenueAndTaxSummary(t *testing.T) {
 		col[c] = i
 	}
 	if d := rows[1]; d[col["invoiced"]] != "4990.00" || d[col["vat_withheld"]] != "650.87" || d[col["net_revenue"]] != "4339.13" ||
-		d[col["holder_entity"]] != "'=patiHash · SOLA team" || d[col["month"]] != "2026-11" || d[col["plan"]] != "growth" ||
+		d[col["holder_entity"]] != "'=patiHash · Owletly team" || d[col["month"]] != "2026-11" || d[col["plan"]] != "growth" ||
 		d[col["holder"]] != "patihash" || d[col["account"]] != "bkash" || d[col["account_label"]] != "bKash merchant account" {
 		t.Fatalf("detail row %v", d)
 	}

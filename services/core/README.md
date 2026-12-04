@@ -1,7 +1,10 @@
 # sola-core
 
-Go modular monolith (`github.com/patihash/sola/core`): one binary serving the HTTP API and running
-background workers, built from independent **modules**. The binding rules are in
+The Owletly backend ([owletly.com](https://owletly.com)). Go modular monolith (`github.com/patihash/sola/core`): one
+binary serving the HTTP API and running background workers, built from independent **modules**. `sola-core`, the
+module path, module ids, schemas and the `SOLA_` settings prefix are internal identifiers kept from the code name
+(D-664); everything people see (manifest names, problem titles, notices, invoices, demo logins) says Owletly
+(contract §1). The binding rules are in
 [`kb/architecture/00-architecture-contract.md`](../../kb/architecture/00-architecture-contract.md); this
 page is the practical guide.
 
@@ -81,8 +84,8 @@ func New() module.Module { return &Module{} }
 
 func (m *Module) Manifest() module.Manifest {
     return module.Manifest{
-        ID: "notes", Product: "notes", Name: "sola notes", Tagline: "Shared notes",
-        Color: "#0E8C7E", Version: "0.1.0", Tier: module.TierCore,
+        ID: "notes", Product: "erp", Name: "owlERP · Notes", Tagline: "Shared notes",  // Product + Color: contract §1
+        Color: "#228041", Version: "0.1.0", Tier: module.TierCore,
         DependsOn: []string{"identity"},
         Permissions: []module.Permission{             // "<id>.<entity>.<verb>"; *.read → every role (viewer)
             {Key: "notes.note.read", Description: "Read notes"},
@@ -272,7 +275,8 @@ cross-tenant keys use `contracts.PhoneHMAC(d.Config.PIIPepper, e164)`.
 
 ### 5. HTTP handlers (`http.go`)
 
-Handlers return `error`; `httpx.H` renders it as RFC 9457 `application/problem+json` with a `code`.
+Handlers return `error`; `httpx.H` renders it as RFC 9457 `application/problem+json` with a `code` (problem
+`type` `urn:owletly:problem:<code>`).
 The tenant always comes from the credential.
 
 ```go

@@ -1,9 +1,10 @@
-import { useState, type CSSProperties, type DragEvent } from 'react'
+import { useState, type DragEvent } from 'react'
 import { ArrowRightLeft, CalendarDays, Plus, Trophy } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { crm, crmKeys, type Board, type BoardColumn, type Deal, type Stage } from '@sola/sdk/modules/crm'
 import { useSolaQuery } from '@sola/sdk/react'
-import { Avatar, Badge, Button, EmptyState, Menu, Money, PRODUCTS, PageContainer, PageHeader, Select, Skeleton, cn, formatMoneyCompact } from '@sola/ui'
+import { Avatar, Badge, Button, EmptyState, Menu, Money, PageContainer, PageHeader, Select, Skeleton, cn, formatMoneyCompact } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { DealDialog, DealDrawer, useMoveDeal, usePipelines } from '../components/DealParts'
 import { dhakaToday, shortDay } from '../shared/format'
@@ -65,7 +66,7 @@ export function Component() {
   const cur = board.data?.currency ?? 'BDT'
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <PageContainer width="wide">
         <PageHeader
           title="Pipeline"
@@ -227,7 +228,7 @@ function StageColumn({
         {col.truncated ? <li className="px-1 text-xs text-fg-subtle">Showing the first {col.deals.length} of {col.count}. Use Deals to see the rest.</li> : null}
       </ul>
       {!closed && canDeal ? (
-        <button type="button" onClick={onAdd} className="mx-2 mb-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-fg-subtle outline-none hover:bg-surface hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+        <button type="button" onClick={onAdd} className="mx-2 mb-2 flex h-8 items-center gap-1.5 rounded-md px-2 text-xs text-fg-subtle outline-none hover:bg-surface hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
           <Plus className="size-3.5" aria-hidden="true" />
           Add a deal here
         </button>
@@ -274,7 +275,7 @@ function DealCard({
         'hover:shadow-sm',
       )}
     >
-      <button type="button" onClick={() => onOpen(d.id)} className="block w-full rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
+      <button type="button" onClick={() => onOpen(d.id)} className="block w-full rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-focus">
         <Bn className="line-clamp-2 text-sm font-medium text-fg">{d.title}</Bn>
         <Bn className="mt-0.5 block truncate text-xs text-fg-subtle">{d.contact?.name || 'No contact'}</Bn>
       </button>
@@ -302,7 +303,7 @@ function DealCard({
                 ...stages.map((s) => ({ id: s.id, label: s.name, checked: s.id === d.stage_id, disabled: s.id === d.stage_id, onSelect: () => onMove(d, s) })),
               ]}
               trigger={(p) => (
-                <button {...p} type="button" aria-label={`Move ${d.title}`} className="inline-flex size-6 items-center justify-center rounded-sm text-fg-subtle outline-none hover:bg-surface-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+                <button {...p} type="button" aria-label={`Move ${d.title}`} className="inline-flex size-6 items-center justify-center rounded-sm text-fg-subtle outline-none hover:bg-surface-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
                   <ArrowRightLeft className="size-3.5" aria-hidden="true" />
                 </button>
               )}

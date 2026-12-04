@@ -9,15 +9,15 @@
 
 A shopper pays the **merchant** online — a prepaid order or an advance fee — straight into the merchant's **own**
 account: its bKash merchant account in Bangladesh, **its own full Stripe account** (connected to the team's Stripe
-Connect platform) elsewhere. The merchant is the seller and merchant of record; **Sola never holds the money, takes no
+Connect platform) elsewhere. The merchant is the seller and merchant of record; **Owletly never holds the money, takes no
 cut and never sees card data** (Stripe-hosted Checkout only, SAQ A). Rails follow the workspace's **country pack** (ADR-0019): BD → bKash (cash on delivery stays the checkout
 default and needs no provider; no cards for Bangladeshi shoppers at launch), every other country → Stripe first.
 
-**Sola's role (founders 2026-12-03, binding; D-587):** Sola is a dashboard / management layer for business owners. It
+**Owletly's role (founders 2026-12-03, binding; D-587):** Owletly is a dashboard / management layer for business owners. It
 never takes, holds, pools, routes or forwards a buyer's payment, takes no cut of it and is never the buyer's merchant
 of record: every buyer payment goes straight into the business owner's **own** provider account under the owner's own
-agreement with that provider; Sola only provides the software (pages, orchestration, verification, records) and
-shopper-facing pages present the business owner as the seller. Sola's own revenue is subscriptions only (module
+agreement with that provider; Owletly only provides the software (pages, orchestration, verification, records) and
+shopper-facing pages present the business owner as the seller. Owletly's own revenue is subscriptions only (module
 `billing`).
 
 **Stripe Connect account type (D-587, BUG-0565; 2026-12-03).** Each international merchant gets a **Standard-equivalent**
@@ -27,15 +27,15 @@ sources are in [`integrations/stripe-bd-cardholders.md`](../integrations/stripe-
 which makes the platform (the team's Stripe account, held by Lumetrix) liable for the merchant's fraud, dispute and
 negative-balance losses. Charges are **direct charges** (`Stripe-Account`) with **no application fee**: the merchant
 pays Stripe's fees, handles refunds and disputes in its own full Stripe Dashboard, and Stripe — not the platform — bears
-what the merchant's balance cannot cover. Sola refuses to charge on any connected account that is not merchant-owned
+what the merchant's balance cannot cover. Owletly refuses to charge on any connected account that is not merchant-owned
 (reason `reconnect_required`, §3 invariant 8); `platform_fee_bps` is capped at 0. Every rail's provider view carries a
 `relationship` (account holder and seller = the merchant, `sola_takes_cut: false`, a sentence for the merchant).
 
 **Bangladesh card contingency (D-585 / D-586, founders 2026-12-03), built DORMANT** (§14): if bKash or Nagad rejects
-Sola, operators switch it off and Bangladeshi shoppers can pay by Visa / Mastercard through **SSLCommerz on the
+Owletly, operators switch it off and Bangladeshi shoppers can pay by Visa / Mastercard through **SSLCommerz on the
 merchant's own store**. Nothing changes for anyone until an operator switches `payments.bd_card_contingency` on.
 
-Out of scope: merchant → Sola subscriptions (module `billing`, Flow A); posting to the ledger (books consumes our
+Out of scope: merchant → Owletly subscriptions (module `billing`, Flow A); posting to the ledger (books consumes our
 events). Since 2026-12-02 shield's advance fee is collected here (ADR-0021 staged plan step 4: purpose `advance_fee`,
 ref `sales.order`; shield.md §3.1); only advances requested before that still finish on the deprecated `wallet` kind.
 
@@ -111,16 +111,16 @@ Invariants (tests in brackets):
    attempt is not applied (`payments_amount_mismatch_total`).
 3. **Idempotent creation.** Same `IdempotencyKey` + same request → the same attempt (an attempt whose provider call
    failed with an outage is resumed with the same provider key); different request → 422 `idempotency_key_reused`.
-4. **Money is never dropped.** A capture reported after Sola closed the attempt (cancel/expiry race) is recorded
+4. **Money is never dropped.** A capture reported after Owletly closed the attempt (cancel/expiry race) is recorded
    with `late_capture = true` and `payments_late_captures_total`; closed bKash attempts are never executed.
 5. **`refunded + dispute_lost ≤ captured ≤ amount`** (DB CHECKs). One pending refund per attempt (partial unique
    index); refunds above `captured − refunded − dispute_lost` → 422 `refund_exceeds_captured` [`TestRefunds`].
 6. **Disputes follow verified events only** (Stripe keeps a charge "disputed" after closing); a lost dispute is
    `dispute_lost`, never a refund [`TestDisputesSettlementsAndStats`].
-7. **Refunds settle once.** A refund the provider reports (webhook pull) first settles Sola's pending refund rows,
+7. **Refunds settle once.** A refund the provider reports (webhook pull) first settles Owletly's pending refund rows,
    then any remainder becomes a `origin = provider` refund (made in the provider's dashboard).
 8. **Manual refunds (Nagad, 2026-12-02).** A provider without a refund API (`Capabilities.ManualRefunds`) is never
-   called: `Refund` records a `pending` refund with `origin = manual` (the attempt's money does not move in Sola's
+   called: `Refund` records a `pending` refund with `origin = manual` (the attempt's money does not move in Owletly's
    records); the merchant refunds the payer in the Nagad merchant panel, then `POST /v1/payments/refunds/{id}/confirm
    {external_ref, note}` records it (`succeeded`, `payments.payment.refunded` → books posts the refund, sales and
    shield apply it) — or `/cancel {reason}`. The reconcile job never sends a manual refund to the provider.
@@ -218,7 +218,7 @@ attempt id (dispute events: attempt id; settlement: settlement id; provider: pro
 | `payments.payment.created` | hosted session opened | `attempt_id, number, purpose, ref_type, ref_id, provider, mode, status, amount, amount_captured, amount_refunded, fee?, application_fee, net?, settlement?, failure_code?, late_capture?` |
 | `payments.payment.captured` | money captured (pulled) | same; books posts Dr gateway clearing / Cr customer advance (ADR-0021 §9) — for purpose `advance_fee` this is the ONLY books posting of shield's advance fee (shield.advance_fee.paid of rail `payments` is ignored by books and sales: exactly once) |
 | `payments.payment.failed` / `expired` / `cancelled` | closed without money (`cancelled` also for `voided`) | same |
-| `payments.payment.refunded` | each refund that succeeded (Sola's or the provider's) | same + `refund {id, attempt_id, amount, status, reason, created_at}` |
+| `payments.payment.refunded` | each refund that succeeded (Owletly's or the provider's) | same + `refund {id, attempt_id, amount, status, reason, created_at}` |
 | `payments.dispute.opened` / `closed` | verified dispute events | `dispute_id, attempt_id, purpose, ref_type, ref_id, provider, status, outcome (won/lost/closed), reason, amount` |
 | `payments.settlement.recorded` | a payout that is **paid** (pending / in-transit payouts are recorded and published once paid; failed or cancelled ones never) | `settlement_id, provider, provider_settlement_id, status, gross, fees, net, arrival_date, lines` |
 | `payments.provider.connected` / `disconnected` | a rail starts / stops being able to take charges | `provider, mode, status, external_account_id?, reason?` |
@@ -232,15 +232,15 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 | Key | Kind | Default | Effect | Safe range / danger |
 |---|---|---|---|---|
 | `providers_enabled` | setting | unset = pack defaults (BD: bkash, nagad) | rails the merchant takes payments with; validated against the pack on every merchant write; `providers_enabled_default` in the view says the defaults apply | disabling one wallet keeps the other |
-| `attempt_ttl_minutes` | setting | 30 | attempt expiry (Stripe sessions are clamped to ≥ 31 min / ≤ 24 h; Sola voids them at its own expiry) | 5–1440 |
-| `platform_fee_bps` | setting, operator-only | 0 | kept for compatibility; never applied | **capped at 0** (schema `maximum: 0` on every write path, the ops console's included; `validate` code `d587_no_platform_fee`): Sola takes no cut of buyer payments (D-587). Since 2026-12-03 no application fee is computed or sent whatever is stored |
+| `attempt_ttl_minutes` | setting | 30 | attempt expiry (Stripe sessions are clamped to ≥ 31 min / ≤ 24 h; Owletly voids them at its own expiry) | 5–1440 |
+| `platform_fee_bps` | setting, operator-only | 0 | kept for compatibility; never applied | **capped at 0** (schema `maximum: 0` on every write path, the ops console's included; `validate` code `d587_no_platform_fee`): Owletly takes no cut of buyer payments (D-587). Since 2026-12-03 no application fee is computed or sent whatever is stored |
 | `statement_descriptor` | setting | "" | name on the hosted page (≤ 22 chars, a letter, ≤ 12 digits: never card-like) | — |
 | `return_base_url` | setting, operator-only | `http://localhost:8080` | public base URL of sola-core for the return endpoint | must be sola-core's public URL |
 | `connect_return_url` | setting, operator-only | console `/payments/providers` | where merchants land after Stripe onboarding | — |
 | `credentials.bkash.*` | setting (secrets masked) | — | merchant's bKash credentials; `base_url` operator-only; `mode` test/live | live needs `payments.live_mode` |
 | `credentials.nagad.*` | setting (private key masked) | — | merchant's Nagad credentials (2026-12-02); `base_url` operator-only (mirrors bKash's R11 rule) | live needs `payments.live_mode` |
-| `credentials.sslcommerz.*` | setting (`store_passwd` masked) | `channels: auto`, `mode: test` | the merchant's own SSLCommerz store (2026-12-03); writes refused (422 `provider_unavailable`, reason `contingency_off`) while the contingency is off; `base_url` operator-only; `channels` auto = cards only while Sola's direct bKash or Nagad can take payments, every store channel (cards and wallets) once both are off | live needs `payments.live_mode` and counsel |
-| `payments.bd_card_contingency` | flag (global/tenant) | **false** | on → Bangladeshi workspaces are offered `sslcommerz` (method `card`) in `ListProviders`, settings, checkout and the advance-fee page; off → listed unavailable with reason `contingency_off` (Bangladesh only; other countries never see it); started attempts and their refunds always finish | switch on only when bKash or Nagad rejects Sola (runbook) |
+| `credentials.sslcommerz.*` | setting (`store_passwd` masked) | `channels: auto`, `mode: test` | the merchant's own SSLCommerz store (2026-12-03); writes refused (422 `provider_unavailable`, reason `contingency_off`) while the contingency is off; `base_url` operator-only; `channels` auto = cards only while Owletly's direct bKash or Nagad can take payments, every store channel (cards and wallets) once both are off | live needs `payments.live_mode` and counsel |
+| `payments.bd_card_contingency` | flag (global/tenant) | **false** | on → Bangladeshi workspaces are offered `sslcommerz` (method `card`) in `ListProviders`, settings, checkout and the advance-fee page; off → listed unavailable with reason `contingency_off` (Bangladesh only; other countries never see it); started attempts and their refunds always finish | switch on only when bKash or Nagad rejects Owletly (runbook) |
 | `stripe.*` | setting, **global layer only** | `mode: test` | team's platform Stripe account (held by Lumetrix); tenant overrides are ignored | live needs `payments.live_mode` |
 | `payments.provider.<name>.enabled` | flag (global/tenant) | true (bkash, nagad, stripe, sslcommerz) | off → new payments 503 `provider_disabled`; webhooks, pulls and refunds continue; the other wallet keeps working | — |
 | `payments.refunds` | flag | true | off → refunds 503 `refunds_disabled` | — |
@@ -253,12 +253,12 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 |---|---|
 | Healthy? | `GET /ops/v1/modules` → payments health: `integrations_mode`, `platform_stripe_configured`, `platform_stripe_mode`, `live_mode_allowed`, `providers_killed`, counts (`open_attempts`, `overdue_attempts`, `pending_refunds`, `failed_webhooks`, `open_disputes`); degraded when attempts are overdue > 15 min or webhooks failed. Metrics in §2. |
 | Shopper paid but the order still waits | `GET /v1/payments/attempts/{id}` (webhook trail) → `POST …/sync`; or action `payments.reconcile_provider {provider}`. Missing Stripe webhooks: check the Connect endpoint secret (`stripe.connect_webhook_secret`) and `payments_webhooks_total{result="rejected"}`. |
-| bKash shows paid, Sola expired | by design bKash payments are executed only while the attempt is open; an approved-but-unexecuted bKash payment is not taken. A `late_capture` row means money moved after closure: refund or reconcile with the order. |
+| bKash shows paid, Owletly expired | by design bKash payments are executed only while the attempt is open; an approved-but-unexecuted bKash payment is not taken. A `late_capture` row means money moved after closure: refund or reconcile with the order. |
 | Kill switches | module kill (D-059/D-064): routes 503, hooks 503 (providers retry), jobs skip the tenant, port mutations refuse; provider flag: only new payments stop. |
-| Stripe shows `reconnect_required` | the connected account is not the merchant's own full Stripe account (a pre-2026-12-03 Express test account; audit `payments.provider.account_refused`): Sola never charges on it. The merchant clicks **connect** again → a new Standard-equivalent account (audit `payments.provider.account_replaced`); close the old test account in Stripe. Runbook §4. |
+| Stripe shows `reconnect_required` | the connected account is not the merchant's own full Stripe account (a pre-2026-12-03 Express test account; audit `payments.provider.account_refused`): Owletly never charges on it. The merchant clicks **connect** again → a new Standard-equivalent account (audit `payments.provider.account_replaced`); close the old test account in Stripe. Runbook §4. |
 | Replay / repair | `payments.replay_webhook {event_id}` re-pulls the event's object (raw bodies are never stored); `payments.expire_attempts` (an attempt the provider no longer knows — never created there, purged, or a simulator restarted — is closed: nothing can be captured on it; an outage keeps it open); `payments.sync_settlements {since}`; `payments.sync_connect_account`. |
 | Jobs | `payments.expire_attempts` every 1 min · `payments.reconcile_pending` every 5 min (open attempts not synced for 2 min, pending refunds re-sent with their original keys) · `payments.sync_settlements` every 6 h · `payments.refresh_connect` every 1 h · `payments.process_webhook` (retry of a webhook whose pull failed; 10 attempts). Tenants come from `payments.due_tenants`. |
-| bKash or Nagad rejects Sola | runbooks/payments.md "If bKash or Nagad rejects us — the card contingency": kill the rejected wallet, switch `payments.bd_card_contingency` on, merchants connect their own SSLCommerz store and enable it; health shows `bd_card_contingency`. |
+| bKash or Nagad rejects Owletly | runbooks/payments.md "If bKash or Nagad rejects us — the card contingency": kill the rejected wallet, switch `payments.bd_card_contingency` on, merchants connect their own SSLCommerz store and enable it; health shows `bd_card_contingency`. |
 | Go live on a rail | close the ADR-0021 counsel items + sandbox run (Stripe: confirm in test mode that `POST /v1/accounts` with the Standard controller properties returns `type=standard`, and that Lumetrix's platform profile is "SaaS, Stripe handles pricing"), set the platform keys (global layer), register the Connect webhook endpoint `https://<core>/hooks/payments/stripe` (events: checkout.session.*, payment_intent.*, charge.refunded, charge.dispute.*, account.updated, payout.paid) with the pinned API version, then flip `payments.live_mode`. |
 
 ## 10. Security and privacy
@@ -270,7 +270,7 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
   dedupe by event id; routing by provider-issued ids through SECURITY DEFINER functions — metadata `sola_tenant`
   is never trusted for Stripe; Connect events must name the tenant's own account.
 * **Secrets**: merchant credentials are write-only settings, masked in every response and the audit trail; the
-  platform Stripe account is global-only and invisible to merchants; URLs Sola calls or redirects to are
+  platform Stripe account is global-only and invisible to merchants; URLs Owletly calls or redirects to are
   operator-only (BUG-0190 pattern).
 * **RLS** on every table; webhook ingress and sweeps use only routing functions that return tenant ids.
 * **Live money gated** by `payments.live_mode` (default off) and by the adapters' `live_enabled`.
@@ -341,7 +341,7 @@ Decisions D-585 / D-586 (founders 2026-12-03); research `kb/architecture/integra
 
 | Aspect | Behaviour |
 |---|---|
-| Who is paid | the **merchant**, on SSLCommerz's hosted page under the merchant's own store and Merchant Enrollment Form; SSLCommerz settles to the merchant's own bank account. Sola creates the session with the merchant's credentials, verifies, records and refunds on the merchant's instruction — no application fee, split or payout exists |
+| Who is paid | the **merchant**, on SSLCommerz's hosted page under the merchant's own store and Merchant Enrollment Form; SSLCommerz settles to the merchant's own bank account. Owletly creates the session with the merchant's credentials, verifies, records and refunds on the merchant's instruction — no application fee, split or payout exists |
 | Gate | country pack BD lists `sslcommerz` in `CheckoutPaymentProvidersGated` and `card` in `CheckoutMethodsGated`; payments applies `Pack.WithCheckoutContingency()` only while `payments.bd_card_contingency` is on for the workspace (global or tenant layer). Off: `ListProviders` shows `sslcommerz` unavailable with reason `contingency_off` (Bangladesh only), enable / credentials writes / payments are refused 422 `provider_unavailable`. Other packs never list it |
 | On | the merchant saves `credentials.sslcommerz.{store_id, store_passwd}` and enables the provider (never enabled by default, never the default provider); checkout offers "Pay now by card (Visa / Mastercard)" with a note that the shop is paid directly; shield's advance page offers "Card (Visa / Mastercard)" next to bKash / Nagad. The per-provider kill flag `payments.provider.sslcommerz.enabled` stops new card payments; bKash / Nagad keep their own kill flags |
 | Verification | IPN (`POST /hooks/payments/sslcommerz`, routed by `tran_id`) and browser returns (`POST /public/v1/payments/return/{token}`) are hints; capture only after the transaction query + Order Validation API with the tenant's credentials (tran_id, BDT, initiation amount = settled amount, then payments' own amount check) |

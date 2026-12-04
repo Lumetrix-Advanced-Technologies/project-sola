@@ -6,6 +6,7 @@ import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
 import { payments, paymentsKeys, type SimOutcome, type SimPage } from '@sola/sdk/modules/payments'
 import { Amount } from '../components/Amount'
 import { LangToggle } from '../components/Shell'
+import { ShopperFace } from '../components/ShopperFace'
 import { prefersReducedMotion, useDocTitle } from '../lib/hooks'
 import { fmtFor, type Lang } from '../lib/lang'
 import { SIM_COPY, outcomeOfStatus, providerName, safeReturnUrl, type SimCopy } from './copy'
@@ -17,7 +18,7 @@ const RETURN_AFTER_MS = 1600
  * `/pay/sim/<token>`: the payment simulator's TEST page. In simulator mode every provider page (bKash, a Stripe
  * card page, Stripe onboarding) is replaced by this one: it shows who is paid, how much and in which currency, and
  * lets the tester pick the provider's answer. The buttons call the public simulator API, which delivers the signed
- * webhooks the real provider would send; then the payer goes back to the return URL sola issued.
+ * webhooks the real provider would send; then the payer goes back to the return URL owletly issued.
  *
  * It must never pass for a real bank, wallet or card page: hazard tape, a dashed specimen frame, "TEST" in the
  * title, no provider logo or colours, and no input of any kind.
@@ -53,24 +54,40 @@ export default function SimRoute({ token, lang, onLang }: { token: string; lang:
 function SimFrame({ t, lang, onLang, children }: { t: SimCopy; lang: Lang; onLang: (l: Lang) => void; children: ReactNode }) {
   return (
     <div className="min-h-dvh">
-      {/* The one loud thing on the page: caution tape. It reads as a test rig, never as a bank or a wallet. */}
-      <div
-        role="note"
-        aria-label={t.tape}
-        className="flex h-11 items-center justify-center bg-[repeating-linear-gradient(-45deg,var(--color-ink)_0_14px,#f2b33d_14px_28px)]"
-      >
-        <span className={cn('rounded-sm bg-[#f2b33d] px-2.5 py-1 text-[13px] font-medium text-[#1c1917] ring-2 ring-[#1c1917]', lang === 'bn' ? 'font-bengali' : 'font-mono tracking-[0.08em]')} lang={lang}>
-          {t.tape}
-        </span>
-      </div>
+      {/*
+        The one loud thing on the page: caution tape in ink and beak gold, top and bottom. It reads as a test rig,
+        never as a bank, a wallet or a shop: no provider logo or colour, no input of any kind.
+      */}
+      <Tape label={t.tape} lang={lang} />
       <header className="mx-auto flex h-16 w-full max-w-[520px] items-center justify-between gap-3 px-4">
-        <span className="flex items-center gap-2 text-sm text-fg-muted">
-          <FlaskConical className="size-4 text-degraded" aria-hidden="true" />
-          sola simulator
+        <span className="flex min-w-0 items-center gap-2 text-sm text-fg-muted">
+          <FlaskConical className="size-4 shrink-0 text-degraded" aria-hidden="true" />
+          <span className="truncate">{t.header}</span>
+          <span className={cn('shrink-0 rounded-xs border border-dashed border-degraded/70 bg-degraded/10 px-1.5 py-0.5 text-2xs font-semibold text-degraded', lang === 'bn' ? 'font-bengali' : 'font-mono tracking-[0.08em]')}>
+            {t.testChip}
+          </span>
         </span>
         <LangToggle lang={lang} onLang={onLang} />
       </header>
       <main className="mx-auto w-full max-w-[520px] px-4 pb-16">{children}</main>
+      <Tape label={t.tape} lang={lang} quiet />
+    </div>
+  )
+}
+
+function Tape({ label, lang, quiet }: { label: string; lang: Lang; quiet?: boolean }) {
+  return (
+    <div
+      role={quiet ? undefined : 'note'}
+      aria-label={quiet ? undefined : label}
+      aria-hidden={quiet || undefined}
+      className={cn('flex items-center justify-center bg-[repeating-linear-gradient(-45deg,var(--color-ink)_0_14px,var(--color-beak)_14px_28px)]', quiet ? 'h-3' : 'h-11')}
+    >
+      {quiet ? null : (
+        <span className={cn('rounded-sm bg-beak px-2.5 py-1 text-[13px] font-semibold text-ink ring-2 ring-ink', lang === 'bn' ? 'font-bengali' : 'font-mono tracking-[0.08em]')} lang={lang}>
+          {label}
+        </span>
+      )}
     </div>
   )
 }
@@ -117,8 +134,8 @@ function Session({
           </p>
         ) : null}
         <dl className="divide-y divide-line text-sm">
-          {/* Flow A (billing): the workspace pays Sola. Flow B (payments): the shopper pays the shop. */}
-          {!onboarding ? <Row label={t.payee} value={billing ? t.sola : page.merchant || '—'} /> : null}
+          {/* Flow A (billing): the workspace pays owletly. Flow B (payments): the shopper pays the shop. */}
+          {!onboarding ? <Row label={t.payee} value={billing ? t.platform : page.merchant || '—'} /> : null}
           {(billing || onboarding) && page.merchant ? <Row label={t.workspace} value={page.merchant} /> : null}
           {!onboarding ? <Row label={t.currency} value={<span lang="en">{page.amount.currency}</span>} /> : null}
           {page.price ? (
@@ -195,8 +212,8 @@ function Outcome({ t, outcome, returnUrl, finishedBefore }: { t: SimCopy; outcom
 
   if (!outcome) {
     return (
-      <p role="status" className="mt-8 flex items-center gap-2 text-sm text-fg-muted">
-        <span className="size-2 animate-pulse-dot rounded-full bg-degraded" aria-hidden="true" />
+      <p role="status" aria-busy="true" className="mt-8 flex items-center gap-3 text-sm text-fg-muted">
+        <ShopperFace mood="wait" size={36} className="text-degraded" />
         {t.working}
       </p>
     )
@@ -204,10 +221,15 @@ function Outcome({ t, outcome, returnUrl, finishedBefore }: { t: SimCopy; outcom
   const good = outcome === 'approve'
   return (
     <section role="status" className="mt-8">
-      <p className="flex items-center gap-2.5 font-display text-xl font-semibold text-fg">
-        <span aria-hidden="true" className={cn('flex size-8 items-center justify-center rounded-full [&_svg]:size-4', good ? 'bg-ok/12 text-ok' : 'bg-surface-2 text-fg-muted')}>
-          {good ? <Check /> : outcome === 'decline' ? <X /> : <Undo2 />}
-        </span>
+      <p className="flex items-center gap-3 font-display text-xl font-semibold text-fg">
+        {good && !finishedBefore ? (
+          // the test went through: the face hops once (still under reduced motion)
+          <ShopperFace mood="happy" size={40} className="text-ok" />
+        ) : (
+          <span aria-hidden="true" className={cn('flex size-10 items-center justify-center rounded-full [&_svg]:size-5', good ? 'bg-ok/12 text-ok' : 'bg-surface-2 text-fg-muted')}>
+            {good ? <Check /> : outcome === 'decline' ? <X /> : <Undo2 />}
+          </span>
+        )}
         {finishedBefore ? t.finishedTitle : t.done[outcome]}
       </p>
       <p className="mt-2 text-sm text-fg-muted">{t.doneText[finishedBefore ? 'other' : outcome]}</p>

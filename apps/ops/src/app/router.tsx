@@ -1,4 +1,5 @@
 import { Navigate, createBrowserRouter, type RouteObject } from 'react-router'
+import { OwlLoader } from '@sola/ui'
 import { OpsLayout } from '../shell/OpsLayout'
 import { RouteError } from '../shell/RouteError'
 import { LoginPage } from '../pages/LoginPage'
@@ -7,12 +8,9 @@ import { ModulesPage } from '../pages/ModulesPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { RequireAdmin } from './RequireAdmin'
 
+/** First load of a deep link: the owl looks around over its shadow (it appears only after 150 ms, so fast loads never flash). */
 function BootFallback() {
-  return (
-    <div className="grid min-h-dvh place-items-center bg-bg" aria-busy="true" aria-label="Loading sola ops">
-      <span className="size-3 animate-pulse rounded-full bg-accent motion-reduce:animate-none" />
-    </div>
-  )
+  return <OwlLoader variant="page" label="Opening owletly ops…" />
 }
 
 /** Each control-plane section loads as its own chunk (SchemaForm, Markdown and mermaid stay out of the entry). */
@@ -34,6 +32,9 @@ const routes: RouteObject[] = [
       { path: 'modules/:id', lazy: () => import('../pages/module/ModuleDetailPage').then((m) => ({ Component: m.ModuleDetailPage })) },
       { path: 'tenants', lazy: () => import('../pages/TenantsPage').then((m) => ({ Component: m.TenantsPage })) },
       { path: 'tenants/:tid', lazy: () => import('../pages/TenantDetailPage').then((m) => ({ Component: m.TenantDetailPage })) },
+      { path: 'academy', lazy: () => import('../pages/academy/AcademyPage').then((m) => ({ Component: m.AcademyPage })) },
+      { path: 'academy/courses/:cid', lazy: () => import('../pages/academy/CoursePage').then((m) => ({ Component: m.CoursePage })) },
+      { path: 'academy/lessons/:lid', lazy: () => import('../pages/academy/LessonEditorPage').then((m) => ({ Component: m.LessonEditorPage })) },
       { path: 'payments', element: <Navigate to="/payments/contingency" replace /> },
       { path: 'payments/contingency', lazy: () => import('../pages/contingency/ContingencyPage').then((m) => ({ Component: m.ContingencyPage })) },
       { path: 'revenue', lazy: () => import('../pages/RevenuePage').then((m) => ({ Component: m.RevenuePage })) },

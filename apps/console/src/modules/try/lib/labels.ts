@@ -54,13 +54,13 @@ export function statusReason(reason: string): string {
   const map: Record<string, string> = {
     bad_content_type: 'The address does not serve a file of this kind (wrong content type).',
     too_large: 'The file is larger than the workspace allows.',
-    timeout: 'The address took too long to answer. sola tries again on its own.',
+    timeout: 'The address took too long to answer. owletly tries again on its own.',
     dns_error: 'The host name could not be found.',
     tls_error: 'The secure connection failed (the site’s certificate is not valid).',
-    blocked_address: 'The address points to a private network, so sola will not fetch it.',
+    blocked_address: 'The address points to a private network, so owletly will not fetch it.',
     too_many_redirects: 'The address redirects too many times.',
     redirect_blocked: 'The address redirects to a host that is not allowed.',
-    connect_error: 'The host refused the connection. sola tries again on its own.',
+    connect_error: 'The host refused the connection. owletly tries again on its own.',
     invalid_url: 'The address is not valid.',
     asset_edited: 'The asset was edited during the check; it is checked again.',
   }

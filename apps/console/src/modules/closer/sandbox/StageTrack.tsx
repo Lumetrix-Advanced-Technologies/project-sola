@@ -31,7 +31,7 @@ function indexOf(stage: ConversationStage | undefined): number {
 }
 
 /**
- * Where the sale is, on the agent's own stage machine. The sola dot travels along the track as the agent
+ * Where the sale is, on the agent's own stage machine. The owletly dot travels along the track as the agent
  * moves the conversation: the one moment of motion on the page, so the reader sees the sale progress.
  */
 export function StageTrack({ stage, started }: { stage: ConversationStage | undefined; started: boolean }) {

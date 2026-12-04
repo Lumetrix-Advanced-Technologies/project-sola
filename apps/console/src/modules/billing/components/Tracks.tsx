@@ -46,7 +46,7 @@ export function PeriodRuler({ sub, now, timeZone }: { sub: Subscription; now: nu
   )
 }
 
-/** Due, overdue, final notice, suspended: where an unpaid workspace stands, with the dates Sola knows. */
+/** Due, overdue, final notice, suspended: where an unpaid workspace stands, with the dates owletly knows. */
 export function DunningTrack({ sub, timeZone }: { sub: Subscription; timeZone: string }) {
   const stages = dunningStages(sub)
   if (!stages) return null

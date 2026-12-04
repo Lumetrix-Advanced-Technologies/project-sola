@@ -75,7 +75,7 @@ func TestStripeTaxRatesOnSubscriptionCheckout(t *testing.T) {
 	e.fake.reply(http.MethodPost, "/v1/checkout/sessions", 200, sess)
 	sk := key(t, PurposeSubscription, "tenant-a", 1, "")
 	if _, err := p.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: sk, TenantID: tenantA, Owner: OwnerBilling,
-		Reference: "chk_1", CustomerID: "cus_1", Price: Price{Code: "growth", Name: "Sola Growth", Amount: money.New(5900, "AUD"),
+		Reference: "chk_1", CustomerID: "cus_1", Price: Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(5900, "AUD"),
 			Interval: IntervalMonth}, SuccessURL: "https://console.test/b", CancelURL: "https://console.test/b",
 		TaxRateIDs: []string{"txr_gst10"}}); err != nil {
 		t.Fatal(err)
@@ -84,7 +84,7 @@ func TestStripeTaxRatesOnSubscriptionCheckout(t *testing.T) {
 		"line_items[0][price_data][unit_amount]": "5900"})
 	// without tax rates no tax field is sent
 	if _, err := p.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 2, ""),
-		TenantID: tenantA, Owner: OwnerBilling, Reference: "chk_2", CustomerID: "cus_1", Price: Price{Code: "growth", Name: "Sola Growth",
+		TenantID: tenantA, Owner: OwnerBilling, Reference: "chk_2", CustomerID: "cus_1", Price: Price{Code: "growth", Name: "Owletly Growth",
 			Amount: money.New(5900, "AUD"), Interval: IntervalMonth}, SuccessURL: "https://console.test/b", CancelURL: "https://console.test/b"}); err != nil {
 		t.Fatal(err)
 	}
@@ -153,7 +153,7 @@ func TestSimulatorAppliesTaxRates(t *testing.T) {
 	}
 	cust, _ := s.CreateCustomer(ctx, CustomerRequest{IdempotencyKey: key(t, PurposeCustomer, "tenant-a", 1, ""), TenantID: tenantA, Reference: "tenant-a"})
 	chk := SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 1, ""), TenantID: tenantA, Owner: OwnerBilling,
-		Reference: "sub-1", CustomerID: cust.ID, Price: Price{Code: "growth", Name: "Sola Growth", Amount: money.New(5900, "AUD"), Interval: IntervalMonth},
+		Reference: "sub-1", CustomerID: cust.ID, Price: Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(5900, "AUD"), Interval: IntervalMonth},
 		SuccessURL: "https://console.test/ok", CancelURL: "https://console.test/no", TaxRateIDs: []string{"simtxr_missing"}}
 	if _, err := s.CreateSubscriptionCheckout(ctx, chk); apperr.From(err).Kind != apperr.KindInvalid {
 		t.Fatalf("unknown tax rate: %v", err)

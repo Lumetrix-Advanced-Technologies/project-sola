@@ -1,7 +1,8 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { FlaskConical, Gauge, ListChecks, PhoneCall, ShieldAlert, Truck, type LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 
 /**
  * Product colour for every shield screen. `--color-product` is re-declared here as well as `--product`: the
@@ -10,10 +11,9 @@ import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
  * (product mixed toward the text colour: 7.6:1 on cream, 5.1:1 on the darkest dark surface).
  */
 export const SHIELD_STYLE = {
-  '--product': PRODUCTS.shield.color,
-  '--color-product': PRODUCTS.shield.color,
-  '--color-product-soft': `color-mix(in oklab, ${PRODUCTS.shield.color} 12%, transparent)`,
-  '--shield-ink': 'color-mix(in oklab, var(--color-product) 70%, var(--color-fg))',
+  // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
+  ...productStyle('erp'),
+  '--shield-ink': 'var(--color-p-erp-text)',
   '--shield-mark': 'color-mix(in oklab, var(--color-product) 85%, var(--color-fg))',
 } as CSSProperties
 
@@ -48,7 +48,7 @@ export function ShieldNav({ className }: { className?: string }) {
   return (
     <nav
       ref={ref}
-      aria-label="sola shield"
+      aria-label="Order risk"
       className={cn('-mb-px flex min-w-0 gap-3 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}
     >
       {ITEMS.map((it) => {

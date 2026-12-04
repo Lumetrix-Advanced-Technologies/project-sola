@@ -13,17 +13,18 @@ import {
   IconButton,
   Input,
   Money,
-  PRODUCTS,
   PageContainer,
   PageHeader,
   Skeleton,
-  SolaDot,
+  OwlMark,
+  SuccessBurst,
   Switch,
   Tooltip,
   Wordmark,
   buttonClass,
   cn,
 } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
 import { ProblemNotice } from '../components/ProblemNotice'
@@ -40,15 +41,15 @@ import { useSandbox } from '../sandbox/useSandbox'
 const CHANNELS: CloserChannel[] = ['messenger', 'instagram', 'whatsapp']
 const LANG_NAME = { bn: 'বাংলা', en: 'English', banglish: 'Banglish' } as const
 
+/**
+ * The agent is composing: the owlKEEPER owl looks up and tilts its head while it thinks (a calm 2.4 s loop, still
+ * under reduced motion). Owner-facing only; shoppers never see the owl (brand §9).
+ */
 function Typing() {
   return (
-    <div className="flex items-center gap-2 px-1 py-1" role="status" aria-label="The agent is replying">
-      <span className="flex items-center gap-1 rounded-2xl rounded-bl-md border border-accent/25 bg-accent-soft px-3.5 py-3">
-        {[0, 160, 320].map((d) => (
-          <span key={d} className="size-1.5 rounded-full bg-fg-muted motion-safe:animate-pulse-dot" style={{ animationDelay: `${d}ms` }} />
-        ))}
-      </span>
-      <span className="text-2xs text-fg-subtle">Agent is replying</span>
+    <div className="flex items-end gap-2 px-1 py-1" role="status" aria-live="polite" aria-busy="true">
+      <OwlMark size={28} state="thinking" product="keeper" />
+      <span className="rounded-2xl rounded-bl-md border border-accent/25 bg-accent-soft px-3.5 py-2 text-xs text-fg-muted">owlKEEPER is writing a reply…</span>
     </div>
   )
 }
@@ -71,12 +72,13 @@ function CheckoutMoment({ url, total, currency, items }: { url: string; total: n
     <div className="sola-pop relative overflow-hidden rounded-xl border border-accent/40 bg-surface shadow-md" style={{ '--pop-origin': 'top center' } as CSSProperties}>
       <div aria-hidden="true" className="absolute -right-10 -top-10 size-36 rounded-full bg-accent-soft" />
       <div className="relative flex flex-col gap-3 p-5">
-        <div className="flex items-center gap-2">
-          <SolaDot size={10} />
+        <div className="flex items-center gap-3">
+          {/* the sale closed: the owl hops once with a puff of feathers (rare, earned; still under reduced motion) */}
+          <SuccessBurst size={34} product="keeper" label="Checkout link issued" />
           <p className="font-display text-lg font-semibold text-fg">Checkout link issued</p>
         </div>
         <p className="max-w-md text-sm text-fg-muted">
-          The agent priced the cart from your catalog and sent a one-tap order page. The customer checks the details and confirms; sola creates the order.
+          The agent priced the cart from your catalog and sent a one-tap order page. The customer checks the details and confirms; owletly creates the order.
         </p>
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
           <div>
@@ -182,7 +184,7 @@ export function Component() {
     }
   }
 
-  const style = { '--product': PRODUCTS.closer.color } as CSSProperties
+  const style = productStyle('keeper')
 
   if (!perms.loading && !can) {
     return (
@@ -319,7 +321,7 @@ export function Component() {
                 </div>
               ) : !sb.started ? (
                 <div className="m-auto flex max-w-sm flex-col items-center gap-4 py-6 text-center">
-                  <SolaDot size={28} />
+                  <OwlMark size={44} state="idle-blink" product="keeper" />
                   <div>
                     <p className="font-display text-lg font-medium text-fg">Message your shop</p>
                     <p className="mt-1 text-sm text-fg-muted">Write the way your customers do, or watch a whole sale from “how much?” to checkout link.</p>
@@ -334,7 +336,7 @@ export function Component() {
                   ) : catalog.loading ? (
                     <Skeleton className="h-3 w-48" />
                   ) : (
-                    <p className="text-xs text-fg-subtle">Add a product with a code and sizes in sola stock to play a scripted sale.</p>
+                    <p className="text-xs text-fg-subtle">Add a product with a code and sizes in Stock to play a scripted sale.</p>
                   )}
                 </div>
               ) : (

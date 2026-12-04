@@ -4,15 +4,17 @@ import { defineModule } from '../types'
 
 /**
  * stock — catalog (products, variants, live codes, Bangla names, seasons), festival price events, inventory by
- * warehouse, moves, holds, reorder rules, purchase orders and warehouses. The sidebar lists the three places
- * operators live in; everything else is an area tab and a palette entry.
+ * warehouse, moves, holds, reorder rules, purchase orders and warehouses. The sidebar lists one "Stock" entry (brand
+ * §3.2: features keep their plain names inside owlERP); products, inventory and purchasing are the area's tabs and
+ * palette entries.
  */
 export default defineModule({
   id: 'stock',
   nav: [
-    { to: '/stock/products', label: 'Products', icon: Shirt, keywords: ['catalog', 'catalogue', 'sku', 'variants', 'live code', 'season', 'price'] },
-    { to: '/stock/inventory', label: 'Inventory', icon: Boxes, keywords: ['on hand', 'stock level', 'warehouse', 'low stock', 'available'] },
-    { to: '/stock/purchase-orders', label: 'Purchasing', icon: ClipboardList, keywords: ['purchase order', 'po', 'supplier', 'vendor', 'receive'] },
+    { to: '/stock', label: 'Stock', icon: Boxes, keywords: ['stock', 'catalog', 'inventory', 'products'] },
+    { to: '/stock/products', label: 'Products', icon: Shirt, keywords: ['catalog', 'catalogue', 'sku', 'variants', 'live code', 'season', 'price'], paletteOnly: true },
+    { to: '/stock/inventory', label: 'Inventory', icon: Boxes, keywords: ['on hand', 'stock level', 'warehouse', 'low stock', 'available'], paletteOnly: true },
+    { to: '/stock/purchase-orders', label: 'Purchasing', icon: ClipboardList, keywords: ['purchase order', 'po', 'supplier', 'vendor', 'receive'], paletteOnly: true },
     { to: '/stock/products/new', label: 'New product', icon: PackagePlus, keywords: ['add product', 'create product'], paletteOnly: true },
     { to: '/stock/price-events', label: 'Price events', icon: CalendarRange, keywords: ['eid', 'puja', 'boishakh', 'sale', 'discount', 'festival', 'flash'], paletteOnly: true },
     { to: '/stock/moves', label: 'Stock moves', icon: ArrowLeftRight, keywords: ['transfer', 'adjustment', 'count', 'write-off', 'history'], paletteOnly: true },
@@ -21,7 +23,7 @@ export default defineModule({
     { to: '/stock/warehouses', label: 'Warehouses', icon: Warehouse, keywords: ['location', 'godown', 'hub'], paletteOnly: true },
   ],
   routes: [
-    // the area root opens the catalog (sidebar entries are distinct paths so only one is ever active)
+    // the area root opens the catalog; the one sidebar entry stays active on every stock page
     { path: 'stock', element: <Navigate to="/stock/products" replace /> },
     { path: 'stock/products', lazy: () => import('./pages/Products') },
     { path: 'stock/products/new', lazy: () => import('./pages/ProductEdit') },

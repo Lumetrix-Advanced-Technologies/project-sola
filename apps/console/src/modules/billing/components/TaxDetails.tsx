@@ -11,7 +11,7 @@ import { ProblemNotice } from '../../payments/lib/problem'
 const STATUS_TEXT: Record<BusinessStatus, string> = { unknown: 'Not declared', business: 'A business', consumer: 'Not a business' }
 
 /**
- * The workspace's buyer details and declarations, printed on every Sola tax invoice (Bangladesh: BIN, legal name and
+ * The workspace's buyer details and declarations, printed on every owletly tax invoice (Bangladesh: BIN, legal name and
  * address on the Mushak-6.3; Australia: ABN). What is asked follows the workspace's country (`asks`).
  */
 export function TaxDetails({ owner }: { owner: boolean }) {
@@ -22,7 +22,7 @@ export function TaxDetails({ owner }: { owner: boolean }) {
     <Card id="tax-details">
       <CardHeader
         title="Tax details"
-        description={p ? `What Sola prints about your business on its ${p.country === 'BD' ? 'Mushak-6.3 tax invoices' : 'tax invoices'}.` : undefined}
+        description={p ? `What owletly prints about your business on its ${p.country === 'BD' ? 'Mushak-6.3 tax invoices' : 'tax invoices'}.` : undefined}
         actions={
           p ? (
             <OwnerGate owner={owner}>
@@ -64,7 +64,7 @@ export function TaxDetails({ owner }: { owner: boolean }) {
                 ))}
               </ul>
             ) : null}
-            {p.operator_reviewed_at ? <Badge tone="ok">Reviewed by Sola support</Badge> : null}
+            {p.operator_reviewed_at ? <Badge tone="ok">Reviewed by owletly support</Badge> : null}
           </>
         ) : null}
       </CardBody>
@@ -162,11 +162,11 @@ function TaxDetailsDialog({ profile: p, onClose }: { profile: TaxProfileView; on
           <Checkbox
             checked={f.australian_establishment}
             onChange={(e) => set('australian_establishment', e.target.checked)}
-            label="Sola is used by an entity or branch in Australia"
+            label="owletly is used by an entity or branch in Australia"
             description="Decides whether Australian GST applies to your invoices."
           />
         ) : null}
-        <p className="text-xs text-fg-subtle">Applies to invoices issued after you save. Sola does not give tax advice; ask your adviser if unsure.</p>
+        <p className="text-xs text-fg-subtle">Applies to invoices issued after you save. owletly does not give tax advice; ask your adviser if unsure.</p>
         {save.error ? <ProblemNotice error={save.error} compact /> : null}
       </div>
     </Dialog>

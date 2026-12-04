@@ -1,4 +1,4 @@
-// Package e2e is Sola's black-box end-to-end suite. It drives a RUNNING sola-core over HTTP the way a
+// Package e2e is Owletly's black-box end-to-end suite. It drives a RUNNING sola-core over HTTP the way a
 // customer (public checkout / play / advance-payment pages), a merchant (tenant API) and an operator
 // (/ops/v1) would, plus the provider webhooks a courier, telephony gateway or wallet would send, and asserts
 // on the state of the module under test AND on the state other modules derived from it (books, crm, pulse,

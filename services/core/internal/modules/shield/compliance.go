@@ -113,7 +113,7 @@ func (r advanceRules) refundWindowOpen(adv AdvancePayment, now time.Time) error 
 		return nil
 	}
 	return apperr.Unprocessable("refund_window_closed", fmt.Sprintf("bKash refunds a payment only within %d days; this advance was paid on %s. "+
-		"Refund the shopper outside Sola and record it (kb/runbooks/payments.md, advance fee refunds)", r.RefundWindowDays,
+		"Refund the shopper outside Owletly and record it (kb/runbooks/payments.md, advance fee refunds)", r.RefundWindowDays,
 		adv.PaidAt.Format("2 Jan 2006")))
 }
 
@@ -232,12 +232,12 @@ func complianceView(r advanceRules, cfg Settings) ComplianceView {
 	a16.NeedsCounsel, a16.CounselQuestion = true, "Q6/Q8g: hold-expiry window; is a pre-authorisation hold an advance payment?"
 	a16.Note = "Not used: the advance is captured at payment (the bKash adapter targets v1.2.0-beta without Auth & Capture)."
 	v.Rules = []ComplianceRule{
-		rule("A1", "The money goes to the merchant's own provider account; Sola never holds, pools or redistributes it.", "invariant", "S", "৩.২.১০, ৩.৫.৩",
+		rule("A1", "The money goes to the merchant's own provider account; Owletly never holds, pools or redistributes it.", "invariant", "S", "৩.২.১০, ৩.৫.৩",
 			nil, nil),
 		a3,
 		rule("A4", "Never more than the advertised price or the order total.", "validation", "P", "৩.১.১৯", []string{"advance_fee_cap_minor"}, nil),
 		a5, a7, a8, a10, a11, a12, a13, a16,
-		rule("A17", "No automatic cancellation by Sola to keep money; no pressure to buy something else.", "default", "P", "৩.১.১১, ৩.৪.৪",
+		rule("A17", "No automatic cancellation by Owletly to keep money; no pressure to buy something else.", "default", "P", "৩.১.১১, ৩.৪.৪",
 			[]string{"advance_fee_expired_action"}, cfg.AdvanceFeeExpiredAction),
 	}
 	v.Rules[0].Note = "Enforced by design: shield collects through contracts.Payments with the merchant's own credentials (ADR-0021 Flow B)."
@@ -303,10 +303,11 @@ func providerButton(p string) (string, string) {
 }
 
 // providerNotes tell the shopper who they pay when the provider's page carries a gateway's brand rather than the
-// shop's (Sola's role, founders 2026-12-03: the shop is the seller and is paid directly; Sola never receives the money).
+// shop's (D-587: the shop is the seller and is paid directly; the platform never receives the money). Shopper copy
+// never names the software vendor: owletly appears to shoppers at most as the optional "Powered by owletly" footer.
 var providerNotes = map[string][2]string{
-	countrypack.ProviderSSLCommerz: {"You pay the shop directly on SSLCommerz's secure page. Your card details never reach Sola.",
-		"আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।"},
+	countrypack.ProviderSSLCommerz: {"You pay the shop directly on SSLCommerz's secure page. You enter your card details only there, never on this page.",
+		"আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। কার্ডের তথ্য শুধু সেখানেই দেবেন, এই পেজে কখনো নয়।"},
 }
 
 // disclosuresFor builds the Bangla-first disclosure block of the advance page (BD only; nil elsewhere). The
@@ -333,8 +334,8 @@ func disclosuresFor(r advanceRules, cfg Settings, amount money.Amount, provider 
 	provEN, provBN := providerLabel(provider)
 	days := fmt.Sprint(r.RefundDueDays)
 	out := []Disclosure{
-		{Key: "seller", EN: "Seller: " + shop + idEN + ". The seller receives this payment directly; Sola only provides the software.",
-			BN: "বিক্রেতা: " + shopBN + idBN + "। এই পেমেন্ট সরাসরি বিক্রেতার কাছে যায়; Sola শুধু সফটওয়্যার সরবরাহ করে।", Source: src("৩.১.১২")},
+		{Key: "seller", EN: "Seller: " + shop + idEN + ". The seller receives this payment directly.",
+			BN: "বিক্রেতা: " + shopBN + idBN + "। এই পেমেন্ট সরাসরি বিক্রেতার কাছে যায়।", Source: src("৩.১.১২")},
 		{Key: "advance_covers", EN: "The advance of " + amt + " is part of the order price and is deducted from the amount due on delivery.",
 			BN: bnDigits(amt) + " অগ্রিম অর্ডারের মূল্যের অংশ; ডেলিভারির সময় বাকি টাকা থেকে বাদ যাবে।", Source: src("৩.১.২, ৩.১.১৯")},
 		{Key: "delivery_time", EN: "Delivery within 5 days in the same city and 10 days elsewhere once the order is fully paid.",

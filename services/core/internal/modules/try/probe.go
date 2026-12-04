@@ -59,7 +59,7 @@ const (
 
 const (
 	maxRedirects      = 3
-	probeUserAgent    = "sola-try-asset-check/1.0 (+https://sola.example/try)"
+	probeUserAgent    = "owletly-xr-asset-check/1.0 (+https://owletly.com/xr)"
 	maxDetailLen      = 160
 	probeDialTimeout  = 5 * time.Second
 	probeTLSHandshake = 5 * time.Second

@@ -285,7 +285,7 @@ var settingsSchema = map[string]any{
 		"half_life_days":        map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 3650, "description": "Network evidence half-life (days)."},
 		"network_max_age_days":  intP(30, 3650, "Network outcomes older than this are ignored and purged."),
 		"min_merchants":         intP(2, 100, "k-threshold: other merchants' data counts only from ≥ this many distinct other merchants (privacy)."),
-		"network_participation": map[string]any{"type": "boolean", "description": "Give-to-get: contribute outcomes to and receive signals from the Sola network."},
+		"network_participation": map[string]any{"type": "boolean", "description": "Give-to-get: contribute outcomes to and receive signals from the Owletly network."},
 
 		"blacklist_points_per_report":    intP(0, 100, "BLACKLISTED points per verified reporting merchant."),
 		"blacklist_points_cap":           intP(0, 100, "BLACKLISTED cap."),
@@ -330,7 +330,7 @@ var settingsSchema = map[string]any{
 			"description": "Refund a paid advance automatically, in full and to the original payment, when its order is cancelled (Bangladesh: Digital Commerce Operation Guidelines 2021 ৩.৫.১ require the refund; off = refund it by hand before advance_refund_due_days)."},
 		"advance_refund_due_days":            intP(1, 30, "Days within which an advance owed back to the shopper must be refunded (cancelled order, late or duplicate payment). Bangladesh: 1–10 (DCOG ৩.৫.১), default 3 (Bangladesh Bank PSD Circular 10/2023 as reported; not verified by an adviser)."),
 		"advance_refund_force_majeure_hours": intP(1, 240, "Hours within which the advance is refunded when the order is cancelled for force majeure or out of stock. Bangladesh: at most 72 (DCOG ৩.৪.৪)."),
-		"advance_refund_window_days":         intP(1, 365, "bKash refunds a payment only within this many days of it (bKash refund documentation: 60). Older advances are refunded outside Sola (runbook)."),
+		"advance_refund_window_days":         intP(1, 365, "bKash refunds a payment only within this many days of it (bKash refund documentation: 60). Older advances are refunded outside Owletly (runbook)."),
 		"advance_fee_goods_ready_to_ship": map[string]any{"type": "boolean",
 			"description": "The goods you sell are in Bangladesh and ready to hand to a courier within 48 hours. Off: advances are capped at advance_fee_cap_percent_not_ready % of the goods value (DCOG ৩.২.১০)."},
 		"advance_fee_cap_percent_not_ready": intP(0, 100, "Maximum advance, in % of the goods value, for goods not ready to ship (advance_fee_goods_ready_to_ship off). Bangladesh: at most 10 (DCOG ৩.২.১০)."),
@@ -339,7 +339,7 @@ var settingsSchema = map[string]any{
 		"merchant_identity_number": map[string]any{"type": "string", "maxLength": 40, "description": "The business identity number shown to shoppers (trade licence, TIN, BIN, UBID, DBID or PRA)."},
 		"complaint_contact":        map[string]any{"type": "string", "maxLength": 120, "description": "Where shoppers complain (phone or e-mail), shown on the advance-fee page; complaints are answered within 72 hours (DCOG ৩.৪.১–৩.৪.২)."},
 		"send_advance_link": map[string]any{"type": "boolean",
-			"description": "Send the advance-fee payment link to the customer through sola closer (contracts.Messenger). Turn off if another flow sends it."},
+			"description": "Send the advance-fee payment link to the customer through owlKEEPER (contracts.Messenger). Turn off if another flow sends it."},
 		"advance_message": map[string]any{"type": "string", "maxLength": 500,
 			"description": "Custom text of the advance-fee message ({amount} and {order} are replaced). Empty = neutral default."},
 

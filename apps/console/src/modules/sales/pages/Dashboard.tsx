@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Plus } from 'lucide-react'
 import type { OrderStatus } from '@sola/sdk'
@@ -13,7 +13,6 @@ import {
   EmptyState,
   Money,
   OrderStatusPill,
-  PRODUCTS,
   PageContainer,
   PageHeader,
   Skeleton,
@@ -23,6 +22,7 @@ import {
   formatMoneyCompact,
   type Column,
 } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import type { Order } from '@sola/sdk/modules/sales'
 import { PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice } from '../../crm/shared/problem'
@@ -93,7 +93,7 @@ export function Component() {
   ]
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <PageContainer>
         <PageHeader
           title="Sales"
@@ -118,7 +118,7 @@ export function Component() {
                   aria-checked={win === x.key}
                   onClick={() => setWin(x.key)}
                   className={cn(
-                    'h-7 rounded-sm px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
+                    'h-7 rounded-sm px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus',
                     win === x.key ? 'bg-inverse text-on-inverse' : 'text-fg-muted hover:text-fg',
                   )}
                 >
@@ -181,7 +181,7 @@ export function Component() {
                       <button
                         type="button"
                         onClick={() => navigate(`/sales/orders?status=${r.s}`)}
-                        className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+                        className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus"
                         aria-label={`Show ${r.s.replace(/_/g, ' ')} orders`}
                       >
                         <OrderStatusPill status={r.s as OrderStatus} />

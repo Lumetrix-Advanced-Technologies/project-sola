@@ -4,6 +4,7 @@ import { cn } from '@sola/ui'
 import { useSolaQuery } from '@sola/sdk/react'
 import { checkout, checkoutKeys, type PublicLink } from '@sola/sdk/modules/checkout'
 import { Amount } from '../components/Amount'
+import { ShopperFace } from '../components/ShopperFace'
 import { Shell, type Merchant } from '../components/Shell'
 import { useDocTitle } from '../lib/hooks'
 import { type Lang } from '../lib/lang'
@@ -33,9 +34,14 @@ export function AdvanceScreen({ token, link, merchant, lang, onLang }: { token: 
   return (
     <Shell merchant={merchant} lang={lang} onLang={onLang}>
       <div className="flex flex-col items-center pb-4 pt-6 text-center">
-        <span aria-hidden="true" className="flex size-14 items-center justify-center rounded-full bg-accent text-ink [&_svg]:size-6">
-          <Wallet />
-        </span>
+        {marker === 'pending' || marker === 'paid' ? (
+          // back from the wallet, the shop is confirming the payment: the shop-coloured face glances around
+          <ShopperFace mood="wait" size={56} className="text-[var(--merchant)]" />
+        ) : (
+          <span aria-hidden="true" className="flex size-14 items-center justify-center rounded-full bg-accent-fill text-on-accent [&_svg]:size-6">
+            <Wallet />
+          </span>
+        )}
         <h1 className="mt-5 font-display text-[26px] font-semibold leading-tight tracking-[-0.015em] text-fg">{t.advTitle}</h1>
         {link.status?.order_number ? (
           <p className="mt-1.5 text-sm text-fg-muted">{t.advFor(link.status.order_number)}</p>

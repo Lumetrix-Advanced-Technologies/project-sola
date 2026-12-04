@@ -71,7 +71,7 @@ export function LifecycleFilter({ counts, value, onChange, className }: Lifecycl
         title={meta.label}
         className={cn(
           'group relative flex h-16 min-w-[88px] flex-col justify-between border border-line bg-surface px-3 py-2 text-left outline-none transition-colors duration-150',
-          'hover:bg-surface-2 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-accent/50',
+          'hover:bg-surface-2 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-focus',
           joined === 'first' && 'rounded-l-md',
           joined === 'mid' && '-ml-px',
           joined === 'last' && '-ml-px rounded-r-md',
@@ -102,7 +102,7 @@ export function LifecycleFilter({ counts, value, onChange, className }: Lifecycl
               aria-pressed={value === ''}
               onClick={() => onChange('')}
               className={cn(
-                'relative flex h-16 min-w-[72px] flex-col justify-between rounded-md border border-line bg-surface px-3 py-2 text-left outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/50',
+                'relative flex h-16 min-w-[72px] flex-col justify-between rounded-md border border-line bg-surface px-3 py-2 text-left outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus',
                 value === '' && 'border-fg-faint bg-surface-2',
               )}
             >
@@ -116,7 +116,7 @@ export function LifecycleFilter({ counts, value, onChange, className }: Lifecycl
               onClick={() => onChange(value === NEEDS_ACTION_KEY ? '' : NEEDS_ACTION_KEY)}
               title="Verifying, on call, advance due and ready to ship"
               className={cn(
-                'relative flex h-16 min-w-[96px] flex-col justify-between rounded-md border border-dashed border-line-strong bg-surface px-3 py-2 text-left outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/50',
+                'relative flex h-16 min-w-[96px] flex-col justify-between rounded-md border border-dashed border-line-strong bg-surface px-3 py-2 text-left outline-none hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus',
                 value === NEEDS_ACTION_KEY && 'border-solid border-fg-faint bg-surface-2',
               )}
             >

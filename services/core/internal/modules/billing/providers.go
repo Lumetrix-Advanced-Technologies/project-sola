@@ -201,10 +201,10 @@ func (s *service) pickPayProvider(ctx context.Context, cfg Settings, tenantID uu
 			}
 			switch {
 			case !p.Enabled:
-				return "", apperr.Unavailable("provider_disabled", fmt.Sprintf("paying Sola by %s is switched off right now: choose another way to pay", p.Label)).
+				return "", apperr.Unavailable("provider_disabled", fmt.Sprintf("paying Owletly by %s is switched off right now: choose another way to pay", p.Label)).
 					WithMeta("provider", p.Name)
 			case !p.Ready:
-				return "", apperr.Unavailable("provider_not_ready", fmt.Sprintf("paying Sola by %s is not set up yet: choose another way to pay", p.Label)).
+				return "", apperr.Unavailable("provider_not_ready", fmt.Sprintf("paying Owletly by %s is not set up yet: choose another way to pay", p.Label)).
 					WithMeta("provider", p.Name)
 			}
 			return p.Name, nil

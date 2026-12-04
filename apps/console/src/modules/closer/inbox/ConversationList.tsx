@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Megaphone, Search, UserRound, X } from 'lucide-react'
 import type { CloserChannel, Conversation, ConversationListParams } from '@sola/sdk/modules/closer'
-import { Avatar, Button, EmptyState, IconButton, Input, Select, Skeleton, SolaDot, Tooltip, cn, formatRelative } from '@sola/ui'
+import { Avatar, Button, EmptyState, IconButton, Input, Select, Skeleton, OwlDot, Tooltip, cn, formatRelative } from '@sola/ui'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { ProblemNotice } from '../components/ProblemNotice'
 import { CHANNEL_LABEL, STAGE_LABEL } from '../lib/labels'
@@ -90,7 +90,7 @@ function Row({ c, selected, teamName, myId, search }: { c: Conversation; selecte
             <span className={cn('inline-flex items-center gap-1', handoff && 'font-medium text-degraded')}>{STAGE_LABEL[c.stage] ?? c.stage}</span>
             {c.autopilot ? (
               <span className="inline-flex items-center gap-1 text-fg-muted">
-                <SolaDot size={6} />
+                <OwlDot size={6} />
                 AI on
               </span>
             ) : (

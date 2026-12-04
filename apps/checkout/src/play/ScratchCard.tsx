@@ -53,7 +53,7 @@ export function ScratchCard({ face, ready, autoReveal, disabled, label, onFirstS
     ctx.globalCompositeOperation = 'source-over'
     ctx.fillStyle = g
     ctx.fillRect(0, 0, c.width, c.height)
-    // A field of small dots in the product colour: the sola dot as foil texture.
+    // A field of small dots in the product colour: a field of dots as foil texture.
     ctx.fillStyle = tok('--color-product') || tok('--color-accent')
     ctx.globalAlpha = 0.22
     const step = 18 * dpr

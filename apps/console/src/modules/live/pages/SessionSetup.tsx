@@ -416,7 +416,7 @@ function SetupForm({ session }: { session: LiveSession | null }) {
         <Card>
           <CardHeader
             title="Featured products"
-            description="Viewers comment the code to claim. Sizes and colours come from the comment, like “A2 M kalo”. Live price is the stream overlay only: orders are always priced by sola stock."
+            description="Viewers comment the code to claim. Sizes and colours come from the comment, like “A2 M kalo”. Live price is the stream overlay only: orders are always priced from Stock."
           />
           {d.featured.length ? (
             <div className="hidden grid-cols-[88px_minmax(0,1fr)_120px_96px_auto] gap-x-3 border-y border-line bg-surface-2/60 px-4 py-2 text-xs font-medium text-fg-subtle md:grid">
@@ -528,7 +528,7 @@ function SetupForm({ session }: { session: LiveSession | null }) {
           </p>
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-fg-muted">
             <li>A viewer comments a code: “{d.featured[0]?.code || 'A1'} M 2ta”.</li>
-            <li>sola holds the stock for {ttlPreview} minutes and sends a private checkout link.</li>
+            <li>owletly holds the stock for {ttlPreview} minutes and sends a private checkout link.</li>
             <li>The order keeps the stock. No order in time: the stock goes back on sale.</li>
           </ol>
           {session ? (

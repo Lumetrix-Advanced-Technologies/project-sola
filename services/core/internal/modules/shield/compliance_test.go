@@ -7,6 +7,7 @@ import (
 
 	"github.com/patihash/sola/core/internal/contracts"
 	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/countrypack"
 	"github.com/patihash/sola/core/internal/platform/money"
 )
 
@@ -95,6 +96,22 @@ func TestAdvanceRulesAreCountryLocked(t *testing.T) {
 	}
 	if _, ok := keys["complaints"]; ok {
 		t.Fatal("complaints disclosure without a complaint contact")
+	}
+	// D-587: shopper copy names the shop as the seller and never the software vendor (owletly appears to shoppers at
+	// most as the optional "Powered by owletly" footer, which the merchant can turn off).
+	vendor := func(s string) bool {
+		l := strings.ToLower(s)
+		return strings.Contains(l, "owletly") || strings.Contains(l, "sola") || strings.Contains(s, "ওলেটলি") || strings.Contains(s, "সোলা")
+	}
+	for _, d := range append(ds, disclosuresFor(bd, cfg, money.BDT(12000), countrypack.ProviderSSLCommerz)...) {
+		if vendor(d.EN) || vendor(d.BN) {
+			t.Errorf("disclosure %q names the vendor: %s / %s", d.Key, d.EN, d.BN)
+		}
+	}
+	for p, n := range providerNotes {
+		if vendor(n[0]) || vendor(n[1]) {
+			t.Errorf("provider note %s names the vendor: %v", p, n)
+		}
 	}
 	if bnDigits("2026") != "২০২৬" {
 		t.Fatalf("bnDigits: %s", bnDigits("2026"))

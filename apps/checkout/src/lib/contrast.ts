@@ -27,8 +27,8 @@ export function contrastRatio(l1: number, l2: number): number {
   return (hi + 0.05) / (lo + 0.05)
 }
 
-/** Relative luminance of brand ink (token --color-ink) and of white labels. */
-const INK_L = 0.0103
+/** Relative luminance of brand ink (token --color-ink, #0E2E32) and of white labels. */
+const INK_L = 0.0228
 const WHITE_L = 1
 
 export interface Label {

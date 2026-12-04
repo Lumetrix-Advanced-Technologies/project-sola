@@ -9,7 +9,7 @@ import { ToastProvider } from '@sola/ui'
 import { ContingencyPage } from './ContingencyPage'
 
 const TID = '01a21b99-f650-7e9f-bb2e-963f84cd79f2'
-const WARNING = 'Counsel gate (D-586): Bangladeshi workspaces paying their Sola subscription by Visa / Mastercard through Stripe on Lumetrix’s account is not cleared by counsel.'
+const WARNING = 'Counsel gate (D-586): Bangladeshi workspaces paying their owletly subscription by Visa / Mastercard through Stripe on Lumetrix’s account is not cleared by counsel.'
 
 const sw = (key: string, kind: ContingencySwitch['kind'], def: boolean, provider?: ContingencySwitch['provider']): ContingencySwitch => ({
   key,
@@ -45,7 +45,7 @@ function panel(blocked = false): ContingencyPanel {
       sw('billing.suspend_on_nonpayment', 'dunning', true),
     ],
     counsel: { available: true, live: blocked, counsel_cleared: false, blocked, setting: 'billing.bd_card_contingency_counsel_cleared', warning: WARNING },
-    billing: { issuer: 'Lumetrix · SOLA team', currency: 'USD', holder: 'lumetrix', mode: 'simulator', card_rail_workspaces: 0, platform_credentials: { bkash: true, nagad: true, stripe: true } },
+    billing: { issuer: 'Lumetrix · Owletly team', currency: 'USD', holder: 'lumetrix', mode: 'simulator', card_rail_workspaces: 0, platform_credentials: { bkash: true, nagad: true, stripe: true } },
     tenant: {
       tenant_id: TID,
       name: 'Dhaka Threads Ltd.',
@@ -60,7 +60,7 @@ function panel(blocked = false): ContingencyPanel {
         amount: { minor: 499000, currency: 'BDT' },
         interval: 'month',
         cancel_at_period_end: false,
-        legal_issuer: 'patiHash · SOLA team',
+        legal_issuer: 'patiHash · Owletly team',
       },
       on_card_rail: false,
       payment_providers: [
@@ -68,7 +68,7 @@ function panel(blocked = false): ContingencyPanel {
         { name: 'sslcommerz', available: false, enabled: false, ready: true, default: false, mode: 'simulator', methods: ['card'], reason: 'contingency_off' },
       ],
     } as ContingencyPanel['tenant'],
-    runbook: 'kb/runbooks/payments.md#33-operator-procedure-bkash-or-nagad-rejects-sola',
+    runbook: 'kb/runbooks/payments.md#33-operator-procedure-bkash-or-nagad-rejects-owletly',
   }
 }
 
@@ -88,7 +88,7 @@ function fakeApi(opts: { blocked?: boolean; refuseKey?: string; perms?: string[]
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ method, path: url.pathname + url.search, body })
     if (url.pathname === '/ops/v1/me')
-      return json(200, { user_id: 'u1', name: 'Ops', email: 'ops@sola.local', read_only: false, permissions: opts.perms ?? ['ops.flag.read', 'ops.flag.write', 'ops.settings.write', 'ops.audit.read'] })
+      return json(200, { user_id: 'u1', name: 'Ops', email: 'ops@owletly.local', read_only: false, permissions: opts.perms ?? ['ops.flag.read', 'ops.flag.write', 'ops.settings.write', 'ops.audit.read'] })
     if (url.pathname === '/ops/v1/tenants')
       return json(200, { data: [{ id: TID, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', status: 'active', country: 'BD' }], next_cursor: null })
     if (url.pathname === '/ops/v1/payments/contingency') return json(200, current())
@@ -122,13 +122,13 @@ function renderPage(api: ReturnType<typeof fakeApi>, path = `/payments/contingen
 const flagWrites = (api: ReturnType<typeof fakeApi>) => api.calls.filter((c) => c.path === '/ops/v1/flags' && c.method === 'PUT').map((c) => c.body as { key: string; value: boolean; tenant_id: string; reason: string })
 
 describe('<ContingencyPage>', () => {
-  it('shows who pays whom: shoppers pay the business owner’s own account, business owners pay Sola', async () => {
+  it('shows who pays whom: shoppers pay the business owner’s own account, business owners pay owletly', async () => {
     renderPage(fakeApi())
     expect(await screen.findByText(/Dormant\. bKash and Nagad are the Bangladesh rails/)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Shoppers pay business owners' })).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Business owners pay Sola' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Business owners pay owletly' })).toBeInTheDocument()
     expect(screen.getByText('Into: Business owner’s own account')).toBeInTheDocument()
-    expect(screen.getByText(/Sola never receives, holds or forwards this money/)).toBeInTheDocument()
+    expect(screen.getByText(/owletly never receives, holds or forwards this money/)).toBeInTheDocument()
     expect(screen.getByText('Card through SSLCommerz')).toBeInTheDocument()
     expect(screen.getByText('Card through Stripe')).toBeInTheDocument()
     // the readiness of the workspace's own SSLCommerz store, the counsel warning
@@ -136,13 +136,13 @@ describe('<ContingencyPage>', () => {
     expect(screen.getAllByText(WARNING).length).toBeGreaterThan(0)
   })
 
-  it('runs "a wallet rejected Sola" for one workspace: kills first, then both card contingencies, with reason and typed scope', async () => {
+  it('runs "a wallet rejected owletly" for one workspace: kills first, then both card contingencies, with reason and typed scope', async () => {
     const user = userEvent.setup()
     const api = fakeApi()
     renderPage(api)
-    await user.click(await screen.findByRole('button', { name: 'A wallet rejected Sola' }))
-    const dialog = await screen.findByRole('dialog', { name: 'A wallet rejected Sola' })
-    expect(within(dialog).getByRole('checkbox', { name: /bKash rejected Sola/ })).toBeChecked()
+    await user.click(await screen.findByRole('button', { name: 'A wallet rejected owletly' }))
+    const dialog = await screen.findByRole('dialog', { name: 'A wallet rejected owletly' })
+    expect(within(dialog).getByRole('checkbox', { name: /bKash rejected owletly/ })).toBeChecked()
     // the workspace's name ends in a full stop: no "Ltd.." anywhere
     expect(within(dialog).queryAllByText(/Ltd\.\./)).toHaveLength(0)
     expect(within(dialog).getByText(/for Dhaka Threads Ltd\. Each step is an audited flag write\./)).toBeInTheDocument()
@@ -150,7 +150,7 @@ describe('<ContingencyPage>', () => {
 
     const apply = within(dialog).getByRole('button', { name: 'Apply 4 switches' })
     expect(apply).toBeDisabled()
-    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined Sola (INC-0012)')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined owletly (INC-0012)')
     await user.type(within(dialog).getByLabelText(/to confirm the scope/), 'global')
     expect(apply).toBeDisabled()
     await user.clear(within(dialog).getByLabelText(/to confirm the scope/))
@@ -164,7 +164,7 @@ describe('<ContingencyPage>', () => {
       ['payments.bd_card_contingency', true],
       ['billing.bd_card_contingency', true],
     ])
-    expect(flagWrites(api).every((w) => w.tenant_id === TID && w.reason === 'bKash declined Sola (INC-0012)')).toBe(true)
+    expect(flagWrites(api).every((w) => w.tenant_id === TID && w.reason === 'bKash declined owletly (INC-0012)')).toBe(true)
     expect(await within(dialog).findByRole('button', { name: 'Done' })).toBeEnabled()
     // the panel was read again, but the review keeps showing what was sent, not the new state as "already set"
     await waitFor(() => expect(api.calls.filter((c) => c.path.startsWith('/ops/v1/payments/contingency')).length).toBeGreaterThan(1))
@@ -172,17 +172,17 @@ describe('<ContingencyPage>', () => {
     expect(within(dialog).queryByText('Already set')).toBeNull()
     // the page names what now holds for the workspace, the killed wallet first
     await user.click(within(dialog).getByRole('button', { name: 'Done' }))
-    expect(await screen.findByText(/Dhaka Threads Ltd\.: bKash is switched off on both sides; shoppers may pay by card here; the card is offered for its Sola subscription\./)).toBeInTheDocument()
+    expect(await screen.findByText(/Dhaka Threads Ltd\.: bKash is switched off on both sides; shoppers may pay by card here; the card is offered for its owletly subscription\./)).toBeInTheDocument()
   })
 
   it('stops at the first refusal and says which switches were not sent', async () => {
     const user = userEvent.setup()
     const api = fakeApi({ refuseKey: 'payments.bd_card_contingency' })
     renderPage(api)
-    await user.click(await screen.findByRole('button', { name: 'A wallet rejected Sola' }))
-    const dialog = await screen.findByRole('dialog', { name: 'A wallet rejected Sola' })
+    await user.click(await screen.findByRole('button', { name: 'A wallet rejected owletly' }))
+    const dialog = await screen.findByRole('dialog', { name: 'A wallet rejected owletly' })
     await user.click(within(dialog).getByRole('button', { name: 'Review the switches' }))
-    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined Sola')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined owletly')
     await user.type(within(dialog).getByLabelText(/to confirm the scope/), 'dhaka-threads')
     await user.click(within(dialog).getByRole('button', { name: 'Apply 4 switches' }))
 
@@ -199,7 +199,7 @@ describe('<ContingencyPage>', () => {
     await user.click(await screen.findByRole('button', { name: 'Change Card through Stripe (billing.bd_card_contingency)' }))
     const dialog = await screen.findByRole('dialog', { name: /Card through Stripe/ })
     expect(within(dialog).getByText('Refused in live mode: counsel has not cleared this')).toBeInTheDocument()
-    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined Sola')
+    await user.type(within(dialog).getByLabelText(/Reason/), 'bKash declined owletly')
     await user.type(within(dialog).getByLabelText(/to confirm the scope/), 'dhaka-threads')
     expect(within(dialog).getByRole('button', { name: 'Set on' })).toBeDisabled()
     expect(flagWrites(api)).toHaveLength(0)
@@ -207,7 +207,7 @@ describe('<ContingencyPage>', () => {
 
   it('keeps every switch read-only for an operator without ops.flag.write', async () => {
     renderPage(fakeApi({ perms: ['ops.flag.read'] }), '/payments/contingency')
-    expect(await screen.findByRole('button', { name: 'A wallet rejected Sola' })).toBeDisabled()
+    expect(await screen.findByRole('button', { name: 'A wallet rejected owletly' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Change bKash (payments.provider.bkash.enabled)' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Record counsel’s clearance' })).toBeDisabled()
   })

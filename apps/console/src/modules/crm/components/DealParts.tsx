@@ -351,7 +351,7 @@ export function DealDrawer({ dealId, onClose }: { dealId: string | null; onClose
                       disabled={!canDeal || mover.isPending}
                       onClick={() => mover.request(d, s)}
                       className={cn(
-                        'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-60',
+                        'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-not-allowed disabled:opacity-60',
                         current ? 'border-fg bg-inverse text-on-inverse' : 'border-line-strong bg-surface text-fg-muted hover:text-fg',
                       )}
                     >

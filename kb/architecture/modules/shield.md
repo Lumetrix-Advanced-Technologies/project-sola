@@ -10,7 +10,7 @@ sola shield protects cash-on-delivery merchants from refused parcels. It scores 
 drives the verification state machine of fraud-scoring §10: auto-approve, a Bengali voice confirmation call, or an
 advance fee collected **through the payments integration** (`contracts.Payments`, ADR-0021 step 4, since 2026-12-02:
 bKash in Bangladesh, into the merchant's own account). Approved orders are booked with Steadfast, Pathao or RedX and
-tracked to delivery or return; outcomes feed the merchant-local history and (opt-in, pseudonymous) the Sola network.
+tracked to delivery or return; outcomes feed the merchant-local history and (opt-in, pseudonymous) the Owletly network.
 It provides `contracts.Risk` and owns the `courier`, `wallet` (**deprecated**: only advance attempts created before
 2026-12-02 still finish on it) and `telephony` integration kinds.
 
@@ -143,7 +143,7 @@ every value is operator-editable with its source, access date and `verified_by_a
 
 | Rule (KB §5) | How it is encoded | Certainty |
 |---|---|---|
-| A1 Sola never holds the money | invariant: `contracts.Payments` with the merchant's own credentials | by design |
+| A1 Owletly never holds the money | invariant: `contracts.Payments` with the merchant's own credentials | by design |
 | A3 not ready to ship → ≤ 10 % of the goods value in advance (৩.২.১০) | `advance_fee_goods_ready_to_ship` (default true) + `advance_fee_cap_percent_not_ready` (10; write-validated ≤ 10 in BD, clamped at run time); a prepayment above the cap → manual review | P; 48 vs 72 h and delivery-charge applicability: **needs counsel** (Q8a/b) |
 | A4 never more than the order total (৩.১.১৯) | override `amount_minor` ≤ total (400 `exceeds_total`) | P |
 | A5 hand-over within 48 h (৩.৩.১) | compliance warning when `dispatch_sla_hours` > 48 (not a rule) | partial advances: **needs counsel** (Q8c) |
@@ -173,7 +173,7 @@ chosen provider (`advance_payment_attempts.provider`); with bKash killed or unre
 usable the advance goes to manual review. Nagad's callback is unsigned: payments pulls to verify (D-057). Nagad has no
 refund API: a cancellation's refund becomes a **pending manual refund** at payments (`refund_mode: manual`,
 `ManualRefundID` on the advance, audit `shield.advance_fee.manual_refund_required`); the merchant refunds in the Nagad
-merchant panel and confirms it in Sola (payments `POST /v1/payments/refunds/{id}/confirm`), after which
+merchant panel and confirms it in Owletly (payments `POST /v1/payments/refunds/{id}/confirm`), after which
 `payments.payment.refunded` closes the advance and books posts the refund (`advance_nagad_integration_test.go`,
 `advance_payments_integration_test.go`).
 | One active parcel per order; booking is idempotent | index `shipments_one_active`; `TestDispatchAndTracking` |
@@ -249,7 +249,7 @@ Window filters (`from`, `to` on `/assessments` and `/stats`): an RFC 3339 instan
 Public (`/public/v1/shield`, no auth, rate-limited): `GET /advance/{token}` (amount, providers, status, `rail`,
 `next_action` of an open attempt, `failure_code`, `country`, `disclosures` — no PII),
 `POST /advance/{token}/pay {provider?, return_url?}` → `{redirect_url, next_action, attempt_id, rail}` (payments rail;
-`provider` defaults to the pack default; `return_url` must be on Sola's public origin or the payment link's origin —
+`provider` defaults to the pack default; `return_url` must be on Owletly's public origin or the payment link's origin —
 never an open redirect) and `GET /advance/{token}/return?payment_attempt=` (where payments' return page sends the
 payer: the verified attempt is applied, then a redirect with `?payment=paid|unallocated|failed|pending`). The token is a checkout `advance_fee` link
 (`Links.ResolveLink`) or shield's own `sa1.` token (HMAC with `SOLA_LINK_SECRET`) when checkout is absent.
@@ -402,7 +402,7 @@ regression test that failed before it: `review_integration_test.go` (R1–R9), `
 | R2 | high | A merchant retry while a call was in flight discarded that call's conclusive answer (customer confirmed, order stayed in verification, customer called again) | a confirmed/declined result applies whenever the verification still waits for voice | `TestReviewAnswerOfInFlightCallSurvivesRetry` |
 | R3 | high | Concurrent refund requests (double click) both reached the wallet | refund claim (`refund_started_at`) taken under `FOR UPDATE` before the wallet call; stable wallet idempotency key | `TestReviewConcurrentRefundsReachTheWalletOnce` |
 | R4 | high | Switching wallets replaced the advance's payment id: a completed payment on the first wallet was captured and then 404'd (money taken, nothing recorded); a Nagad payment completed without callback was never pulled at expiry | `shield.wallet_payments` keeps every payment of an attempt; callbacks and the expiry pull find them; a second payment is kept unallocated | `TestReviewSwitchingWalletsNeverDropsAPayment` |
-| R5 | medium | Open redirect: the public pay step stored any `https://` (or `http://localhost…`) `return_url` and the wallet callback redirected there | `return_url` restricted to Sola's public origin or the payment link's origin, re-checked at redirect | `TestReviewReturnURLIsRestrictedToSolaOrigins` |
+| R5 | medium | Open redirect: the public pay step stored any `https://` (or `http://localhost…`) `return_url` and the wallet callback redirected there | `return_url` restricted to Owletly's public origin or the payment link's origin, re-checked at redirect | `TestReviewReturnURLIsRestrictedToSolaOrigins` |
 | R6 | high | Courier webhooks were routed by any body reference in map order, including the merchant ref (order numbers are identical across tenants): tenant B's webhook moved tenant A's parcel; the simulator deduplicated bookings across tenants | only courier-issued ids are registered/looked up, in fixed key order; simulator dedupe per tenant ref | `TestReviewCourierWebhookReachesTheOwningTenant` |
 | R7 | medium | After a refunded advance the courier still collected total − advance | COD uses the advance net of refunds | `TestReviewRefundedAdvanceIsCollectedOnDelivery` |
 | R8 | high (privacy) | `shield.net_signals` trusted the caller's `p_min_merchants`: any EXECUTE holder could read a single competitor's outcomes | the SECURITY DEFINER function enforces `greatest(2, p_min_merchants)` (0003) | `TestReviewNetSignalsEnforcesThePrivacyFloor` |

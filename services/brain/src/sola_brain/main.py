@@ -4,7 +4,7 @@ Routes: ``GET /healthz`` · ``GET /readyz`` · ``GET /v1/info`` · ``POST /v1/un
 ``POST /v1/reply`` · ``POST /v1/embed`` · ``POST /v1/voice/script`` · ``POST /v1/stt`` · ``POST /v1/tts``.
 
 Errors are RFC 9457 ``application/problem+json`` in the exact shape sola-core emits
-(``type: urn:sola:problem:<code>``, ``title`` = HTTP status text, ``status``, ``detail``, ``code``,
+(``type: urn:owletly:problem:<code>``, ``title`` = HTTP status text, ``status``, ``detail``, ``code``,
 ``instance``, ``errors[] {field, code, message}``). Request validation → ``400 validation_failed``.
 Message bodies are never logged (they carry customer PII: phones, addresses).
 """
@@ -92,7 +92,7 @@ def problem_body(
     status: int, code: str, detail: str = "", instance: str = "", errors: list[dict[str, str]] | None = None
 ) -> dict[str, Any]:
     body: dict[str, Any] = {
-        "type": f"urn:sola:problem:{code}",
+        "type": f"urn:owletly:problem:{code}",
         "title": HTTPStatus(status).phrase,
         "status": status,
         "code": code,
@@ -257,7 +257,7 @@ def create_app(
     app = FastAPI(
         title="sola-brain",
         version=__version__,
-        description="NLU, reply generation, embeddings and Bengali voice scripts for Sola (contract §9).",
+        description="NLU, reply generation, embeddings and Bengali voice scripts for Owletly (owlKEEPER, owlERP Shield; contract §9).",
         docs_url=None if settings.env == "prod" else "/docs",
         redoc_url=None,
         openapi_url=None if settings.env == "prod" else "/openapi.json",

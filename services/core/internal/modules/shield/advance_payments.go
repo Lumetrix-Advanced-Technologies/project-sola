@@ -850,7 +850,7 @@ func (s *service) refundViaPayments(ctx context.Context, tenantID uuid.UUID, cfg
 		}
 		release()
 		if apperr.HasCode(err, "payment_operation_not_supported") {
-			return AdvancePayment{}, apperr.Unprocessable("refund_outside_sola", fmt.Sprintf("%s cannot refund through Sola: refund the shopper "+
+			return AdvancePayment{}, apperr.Unprocessable("refund_outside_sola", fmt.Sprintf("%s cannot refund through Owletly: refund the shopper "+
 				"from the %s merchant panel and record it (kb/runbooks/payments.md, advance fee refunds)", adv.Provider, adv.Provider)).Wrap(err)
 		}
 		return AdvancePayment{}, err

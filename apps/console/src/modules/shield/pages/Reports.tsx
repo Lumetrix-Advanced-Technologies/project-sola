@@ -92,7 +92,7 @@ export function Component() {
               content={
                 r.verified_by === 'evidence'
                   ? 'The cited order was refused or returned, so this report counts for other shops.'
-                  : 'Checked by Sola trust & safety.'
+                  : 'Checked by owletly trust & safety.'
               }
             >
               <span
@@ -100,7 +100,7 @@ export function Component() {
                 className="inline-flex items-center gap-1 rounded-xs text-2xs text-fg-muted outline-none focus-visible:ring-2 focus-visible:ring-[var(--shield-ink)]"
               >
                 <BadgeCheck className="size-3" aria-hidden="true" />
-                {r.verified_by === 'evidence' ? 'Verified by the order' : 'Verified by Sola'}
+                {r.verified_by === 'evidence' ? 'Verified by the order' : 'Verified by owletly'}
               </span>
             </Tooltip>
           ) : r.status === 'active' ? (
@@ -153,7 +153,7 @@ export function Component() {
   return (
     <ShieldPage
       title="Customer reports"
-      description={`Numbers your shop reported to the Sola network. A verified report adds points to that number's score at every shop for ${settings.data?.settings.blacklist_report_ttl_days ?? 365} days; reporters stay anonymous.`}
+      description={`Numbers your shop reported to the owletly network. A verified report adds points to that number's score at every shop for ${settings.data?.settings.blacklist_report_ttl_days ?? 365} days; reporters stay anonymous.`}
       actions={
         <Gate allowed={canManage} reason={NO_PERMISSION}>
           <Button variant="primary" icon={<Flag />} disabled={!canManage} onClick={() => setReporting(true)}>

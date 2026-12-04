@@ -73,7 +73,6 @@ const en = {
   placing: 'Placing your order',
   ctaPay: 'Continue to payment',
   placingPay: 'Saving your order',
-  protectedBy: 'Orders protected by',
   fixErrors: (n: string) => (n === '1' ? 'One detail needs your attention.' : `${n} details need your attention.`),
 
   // field errors

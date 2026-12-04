@@ -26,6 +26,8 @@ export type OpsPermission =
   | 'ops.kb.read'
   | 'ops.system.read'
   | 'ops.integration.read'
+  | 'ops.edu.read'
+  | 'ops.edu.manage'
 
 /** The signed-in operator: identity, read-only flag and effective ops permissions. */
 export function useOpsMe() {

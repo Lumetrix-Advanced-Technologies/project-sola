@@ -16,6 +16,8 @@ import { safeStorage } from '../lib/storage'
 import { IconButton } from './Button'
 import { useModal } from './Dialog'
 import { Tooltip } from './Tooltip'
+import { OwlMark } from '../brand/OwlMark'
+import { Wordmark, type WordmarkProduct } from '../brand/Wordmark'
 
 interface ShellState {
   collapsed: boolean
@@ -136,6 +138,40 @@ export function SidebarHeader({ children, className }: { children: ReactNode; cl
   return <div className={cn('flex h-[var(--topbar-h)] shrink-0 items-center', rail ? 'justify-center px-2' : 'px-5', className)}>{children}</div>
 }
 
+export interface SidebarBrandProps<E extends ElementType = 'a'> {
+  /** Which mark: "platform" (owletly), "ops" (owletly ops) or a product. Default "platform". */
+  product?: WordmarkProduct
+  /** Render as a router link: as={Link} to="/". Default an <a>. */
+  as?: E
+  /** Accessible name of the home link. Default "owletly home". */
+  label?: string
+  className?: string
+}
+
+/**
+ * The brand slot at the top of the sidebar: the wordmark whose owl blinks now and then (and winks when you hover
+ * it), collapsing to the owl head alone in the rail. Put it inside <SidebarHeader>.
+ */
+export function SidebarBrand<E extends ElementType = 'a'>({
+  product = 'platform',
+  as,
+  label = 'owletly home',
+  className,
+  ...rest
+}: SidebarBrandProps<E> & Omit<ComponentPropsWithoutRef<E>, keyof SidebarBrandProps<E>>) {
+  const Comp: ElementType = as ?? 'a'
+  const rail = useContext(RailContext)
+  return (
+    <Comp
+      aria-label={label}
+      {...(rest as Record<string, unknown>)}
+      className={cn('owl-hover-wink owl-press flex items-center rounded-md text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus', className)}
+    >
+      {rail ? <OwlMark size={30} state="idle-blink" product={product} /> : <Wordmark product={product} size="md" owl="idle-blink" aria-hidden="true" />}
+    </Comp>
+  )
+}
+
 export function SidebarNav({ children, className, label = 'Main' }: { children: ReactNode; className?: string; label?: string }) {
   return (
     <nav aria-label={label} className={cn('sola-scroll flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overflow-x-hidden px-3 py-3', className)}>
@@ -211,7 +247,7 @@ export function SidebarItem<E extends ElementType = 'a'>({ as, icon, label, acti
       }}
       className={cn(
         'group relative flex h-8 shrink-0 items-center gap-2.5 rounded-md text-sm outline-none transition-colors duration-100',
-        'focus-visible:ring-2 focus-visible:ring-accent/40',
+        'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus',
         rail ? 'mx-auto w-9 justify-center' : 'px-2.5',
         active
           ? 'bg-surface font-medium text-fg shadow-sm'

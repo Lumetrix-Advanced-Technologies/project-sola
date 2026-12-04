@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Platform billing (ADR-0021 Flow A): a merchant pays SOLA for its subscription on the rail of its country pack.
+// Platform billing (ADR-0021 Flow A): a merchant pays Owletly for its subscription on the rail of its country pack.
 // Each scenario signs up its own workspace — dunning ends in a suspension, which must never touch the demo tenant —
 // and moves only that workspace through time (billing.run_dunning {tenant_id, as_of}).
 
@@ -22,7 +22,7 @@ func TestBillingBkash(t *testing.T) {
 	Eq(t, s, "BD rail", s.J.Get("rail").Str(), "bkash")
 	Eq(t, s, "BD collection", s.J.Get("collection").Str(), "sola_managed")
 	Eq(t, s, "BD billing currency", s.J.Get("currency").Str(), "BDT")
-	Check(t, s, strings.Contains(s.J.Get("legal_issuer").Str(), "SOLA team"), "legal issuer %q should present the one SOLA team", s.J.Get("legal_issuer").Str())
+	Check(t, s, strings.Contains(s.J.Get("legal_issuer").Str(), "Owletly team"), "legal issuer %q should present the one Owletly team", s.J.Get("legal_issuer").Str())
 	plans := w.Owner.Get(t, "/v1/billing/plans").Expect(t, 200)
 	closer, ok := plans.J.Get("data").Find(func(p J) bool { return p.Get("code").Str() == "closer" })
 	Check(t, plans, ok, "no closer plan in the catalog")
@@ -37,7 +37,7 @@ func TestBillingBkash(t *testing.T) {
 	Eq(t, co, "invoice kind", inv.Get("kind").Str(), "subscribe")
 	Eq(t, co, "invoice status", inv.Get("status").Str(), "open")
 	Eq(t, co, "invoice amount", inv.Get("amount_minor").Int(), price)
-	Check(t, co, strings.HasPrefix(inv.Get("number").Str(), "SOLA-BD-"), "BD invoice number %q", inv.Get("number").Str())
+	Check(t, co, strings.HasPrefix(inv.Get("number").Str(), "OWL-BD-"), "BD invoice number %q", inv.Get("number").Str())
 	Check(t, co, inv.Get("pay_url").Str() != "", "open invoice without a pay link")
 	sim := SimToken(t, co, co.J.Get("next_action.url").Str())
 	sp := e.SimPage(t, sim)
@@ -125,7 +125,7 @@ func TestBillingStripe(t *testing.T) {
 	Eq(t, s, "INTL rail", s.J.Get("rail").Str(), "stripe")
 	Eq(t, s, "INTL collection", s.J.Get("collection").Str(), "provider_managed")
 	Eq(t, s, "AU billing currency", s.J.Get("currency").Str(), "AUD")
-	Check(t, s, strings.Contains(s.J.Get("legal_issuer").Str(), "SOLA team"), "legal issuer %q", s.J.Get("legal_issuer").Str())
+	Check(t, s, strings.Contains(s.J.Get("legal_issuer").Str(), "Owletly team"), "legal issuer %q", s.J.Get("legal_issuer").Str())
 	Eq(t, s, "provider mode badge", s.J.Get("provider_mode").Str(), "simulator")
 	w.Owner.Post(t, "/v1/billing/portal", nil).Expect(t, 422)
 

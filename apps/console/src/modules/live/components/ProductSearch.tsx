@@ -27,7 +27,7 @@ export interface ProductSearchProps {
 }
 
 /**
- * Combobox over the sola stock catalog (server search: name, Bangla name, SKU, live code). Size/colour
+ * Combobox over the Stock catalog (server search: name, Bangla name, SKU, live code). Size/colour
  * templates are offered as one product: live picks the variant from the comment ("A2 M kalo").
  * Arrow keys move, Enter picks, Esc closes.
  */
@@ -113,7 +113,7 @@ export function ProductSearch({ onPick, exclude, placeholder = 'Search name, SKU
           className="sola-scroll absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-line bg-surface p-1 shadow-popover"
         >
           {forbidden ? (
-            <li className="px-3 py-2.5 text-sm text-fg-subtle">Your role cannot read the sola stock catalog.</li>
+            <li className="px-3 py-2.5 text-sm text-fg-subtle">Your role cannot read the Stock catalog.</li>
           ) : results.isError ? (
             <li className="px-3 py-2.5 text-sm text-down">Search failed. Type again to retry.</li>
           ) : items.length === 0 ? (

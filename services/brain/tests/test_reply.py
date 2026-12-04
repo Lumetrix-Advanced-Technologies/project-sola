@@ -101,6 +101,18 @@ def test_banglish_persona_register() -> None:
     assert "Sir" in custom
 
 
+def test_greeting_shop_name_ending_in_a_full_stop() -> None:
+    # "Welcome to Dhaka Threads Ltd.." was shown to shoppers of every shop whose name ends in "Ltd."
+    text = template_reply("greeting", "en", {}, {"shop_name": "Dhaka Threads Ltd."}, "hello")
+    assert "Welcome to Dhaka Threads Ltd. How can I help" in text and ".." not in text
+    plain = template_reply("greeting", "en", {}, {"shop_name": "Dhaka Threads"}, "hello")
+    assert "Welcome to Dhaka Threads. How can I help" in plain
+    for language in ("bn", "banglish"):
+        assert ".." not in template_reply(
+            "greeting", language, {}, {"shop_name": "Dhaka Threads Ltd."}, "hello"
+        )
+
+
 def test_out_of_stock_template_never_says_in_stock() -> None:
     facts = {"product": {"name": "Kurti", "in_stock": False}}
     for language in LANGS:
@@ -374,3 +386,30 @@ def test_checkout_link_turn_points_to_the_link_without_an_in_chat_confirmation(l
     for question in ("Shall I confirm", "কনফার্ম করে দেব", "confirm kore dibo"):
         assert question not in text
     assert any(t in text for t in ("1,850", "১,৮৫০")), text
+
+
+def test_guardrail_rejects_vendor_name() -> None:
+    """D-587: the agent speaks for the shop; a reply naming the software vendor falls back to the template."""
+    facts = {"shop_name": "Dhaka Threads"}
+    persona = {"name": "Dhaka Threads assistant", "shop_name": "Dhaka Threads"}
+    for text in (
+        "Ami Owletly, apnake kivabe help korte pari?",
+        "I am owlKEEPER from Dhaka Threads.",
+        "আমি সোলা।",
+    ):
+        report = check_grounding(text, facts, persona)
+        assert "vendor_named" in report.violations, text
+    assert check_grounding("Ami Dhaka Threads er assistant, bolun!", facts, persona).ok
+    # a word the shop itself uses is fine (a product or a persona name)
+    assert check_grounding(
+        "Owl Keeper mug ta stock e ache.", {"product_name": "Owl Keeper mug", "in_stock": True}, persona
+    ).ok
+    assert check_grounding("Ami Sola, bolun!", facts, {"name": "Sola"}).ok
+
+
+def test_system_prompt_speaks_for_the_shop() -> None:
+    from sola_brain.reply import SYSTEM_PROMPT
+
+    assert "sola closer" not in SYSTEM_PROMPT.lower()
+    assert "never call yourself owletly" in SYSTEM_PROMPT.lower()
+    assert "shop_name" in SYSTEM_PROMPT

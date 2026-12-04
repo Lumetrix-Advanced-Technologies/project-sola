@@ -122,7 +122,7 @@ function CredentialsForm({ settings, onClose, provider }: { settings: PaymentSet
             </Field>
           )
         })}
-        <Field label={t.env} help="Use sandbox credentials with Test. Live payments are switched on by Sola after the go-live checks.">
+        <Field label={t.env} help="Use sandbox credentials with Test. Live payments are switched on by owletly after the go-live checks.">
           <Select
             value={mode}
             onChange={(e) => setMode(e.target.value as 'test' | 'live')}

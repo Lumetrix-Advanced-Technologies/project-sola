@@ -1,13 +1,23 @@
 ---
-status: "accepted"
-date: 2026-11-17
+status: "superseded by ADR-0023"
+date: 2026-12-03
+accepted: 2026-11-17
 decision-makers: ["Founders", "Platform architect"]
 consulted: ["Brand/design", "Frontend lead"]
 informed: ["All engineers", "Marketing"]
+supersedes: []
+superseded-by: "ADR-0023"
 tags: [brand, design-system, naming]
 ---
 
 # ADR-0017: Brand system — the flat `s●la` product family is the master identity; the gradient sun mark is demoted to marketing hero art; new products shield / stock / pulse / play / ops
+
+> **Superseded on 2026-12-03 by [ADR-0023](0023-rebrand-to-owletly.md).** The founders renamed the product from Sola to
+> **owletly** (D-661 to D-664): a new owl identity, a five-product family (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR) and an
+> owl-mascot motion language replace the identity, the product names, the colours and the naming rules below. The retired
+> Sola art is archived in [`brand/legacy-sola/`](../../brand/legacy-sola/), so the `brand/source/sola-*.png` and
+> `brand/logos/svg/sola-*.svg` files cited in this record now live there. The text below is kept as the historical record,
+> unchanged; read it as describing the former "Sola" identity.
 
 ## Context and Problem Statement
 

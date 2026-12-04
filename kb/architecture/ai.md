@@ -1,4 +1,6 @@
-# Sola — AI architecture (sola-brain and the closer agent)
+# owletly — AI architecture (sola-brain and the closer agent, owlKEEPER)
+
+> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** The AI sales agent is the heart of **owlKEEPER**; its service and package names (`sola-brain`, `sola_brain`) are internal identifiers and keep the old code name. The agent speaks as the shop's assistant, never as owletly (§4.2, §4.3).
 
 > Status: **Living** · Owner: AI lead (sola-brain) with Closer and Shield leads · Created 2026-11-18
 > Binding: contract §9 (API, closed intent set, facts-only guardrail) and ADR-0011. This document explains
@@ -157,7 +159,9 @@ tenant locale). Facts are scoped to this tenant and conversation.
 ### 4.2 Prompt structure (LLM path)
 
 * **System:** role ("sales assistant for {merchant}"), tone/persona, the rules (facts-only, never invent,
-  never promise discounts, hand off on complaints), output format. No secrets; assumed public.
+  never promise discounts, hand off on complaints), output format. No secrets; assumed public. The agent speaks **as the
+  shop's assistant** (D-587, D-669, D-670): the persona name and the shop name come from the workspace's closer settings
+  (`persona_name` empty means "<shop name> assistant"), and the prompt forbids the agent to introduce itself as owletly or owlKEEPER.
 * **Facts block:** JSON from §4.1, labelled as reference data.
 * **Conversation:** the last N turns (default 10) as user/assistant messages; customer text only in user
   positions; retrieved snippets (§5) labelled as untrusted reference text.
@@ -170,7 +174,9 @@ tenant locale). Facts are scoped to this tenant and conversation.
 2. Every extracted value must match a value derivable from `facts` (exact amount in any supported formatting,
    listed dates/ETAs, the merchant's published contact, the issued checkout URL).
 3. Reject on any unsupported value, on wallet numbers or payment instructions not in facts, on prohibited
-   phrases (e.g. "fraud" in customer-facing text — PRD v2 brand voice), or on length overflow → use the
+   phrases (e.g. "fraud" in customer-facing text — PRD v2 brand voice), on **naming the vendor** (violation
+   `vendor_named`: owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR or the former name Sola, unless the word comes from
+   `facts` or the persona; test `test_guardrail_rejects_vendor_name`, D-670), or on length overflow → use the
    template reply for the same intent and record `brain_guardrail_rejections_total{reason}`.
 4. Core re-checks the URL and amounts before sending (defence in depth).
 

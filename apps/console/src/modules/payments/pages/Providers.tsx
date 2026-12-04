@@ -14,7 +14,7 @@ import { availableProviders, usePaymentSettings, useProviders } from '../lib/que
 
 /**
  * The payment providers the workspace's COUNTRY PACK offers, and nothing else: Bangladesh sees bKash and Nagad (both
- * first-class and on by default, with cash on delivery as the default method) — plus SSLCommerz for cards while Sola's
+ * first-class and on by default, with cash on delivery as the default method) — plus SSLCommerz for cards while owletly's
  * operators have the Bangladesh card contingency on (D-585 / D-586) — every other country sees Stripe. Every provider
  * pays into the shop's own account. Handles the return from Stripe onboarding
  * (`?stripe=return` / `?stripe=refresh`, set by the server's connect_return_url).

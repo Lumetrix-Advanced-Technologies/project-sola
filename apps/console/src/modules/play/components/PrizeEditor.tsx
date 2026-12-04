@@ -14,7 +14,7 @@ const TYPES: PrizeType[] = ['percent_off', 'amount_off', 'free_delivery', 'gift_
 function GiftName({ id }: { id: string }) {
   const q = useSolaQuery(['play', 'gift', id], (c, { signal }) => stock.getProduct(c, id, { signal }), { enabled: Boolean(id), staleTime: 5 * 60_000 })
   if (!id) return null
-  return <span className="truncate text-sm text-fg">{q.data?.name ?? (q.isError ? 'Product not found in sola stock' : 'Loading product…')}</span>
+  return <span className="truncate text-sm text-fg">{q.data?.name ?? (q.isError ? 'Product not found in Stock' : 'Loading product…')}</span>
 }
 
 /** Typed major units → "৳1,000" (the typed text when it is not a number yet). */

@@ -33,7 +33,7 @@ func actionSpecs() []module.ActionSpec {
 				"reason":    map[string]any{"type": "string", "maxLength": 300},
 			})},
 		{Key: ActionExtendTrial, Title: "Extend trial", Scope: module.ScopeTenant,
-			Description: "Adds days to a running Sola trial (not to a trial held by Stripe).",
+			Description: "Adds days to a running Owletly trial (not to a trial held by Stripe).",
 			InputSchema: objectSchema([]any{"days"}, map[string]any{
 				"days":   map[string]any{"type": "integer", "minimum": 1, "maximum": 90},
 				"reason": map[string]any{"type": "string", "maxLength": 300},
@@ -307,7 +307,7 @@ func (s *service) extendTrial(ctx context.Context, cfg Settings, tid uuid.UUID, 
 		return Subscription{}, err
 	}
 	if sub.Status != StatusTrialing || sub.TrialEnd == nil || sub.ProviderSubscriptionID != "" {
-		return Subscription{}, apperr.Conflict("not_trialing", "the workspace is not in a Sola trial")
+		return Subscription{}, apperr.Conflict("not_trialing", "the workspace is not in an Owletly trial")
 	}
 	var out Subscription
 	err = s.transition(ctx, tid, cfg, func(t *txn) error {
@@ -316,7 +316,7 @@ func (s *service) extendTrial(ctx context.Context, cfg Settings, tid uuid.UUID, 
 			return err
 		}
 		if prev.Status != StatusTrialing || prev.TrialEnd == nil {
-			return apperr.Conflict("not_trialing", "the workspace is not in a Sola trial")
+			return apperr.Conflict("not_trialing", "the workspace is not in an Owletly trial")
 		}
 		next := prev
 		end := prev.TrialEnd.AddDate(0, 0, days)

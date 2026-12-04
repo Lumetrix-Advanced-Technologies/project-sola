@@ -232,7 +232,7 @@ func (s *service) ListTaxes(ctx context.Context, tid uuid.UUID, archived bool) (
 
 // ErrTaxRateLocked: a merchant tried to create a regime code with a rate other than the regime's.
 var ErrTaxRateLocked = apperr.Unprocessable("tax_rate_locked",
-	"statutory rates are set by Sola operators per country; merchants cannot change them")
+	"statutory rates are set by Owletly operators per country; merchants cannot change them")
 
 // CreateTax adds a rate code of the company country's regime (country lock: 422 tax_country_locked for a code of
 // another country or of none, 422 tax_regime_unconfigured where no regime exists, 422 tax_rate_locked for a

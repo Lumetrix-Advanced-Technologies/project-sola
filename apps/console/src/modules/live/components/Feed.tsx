@@ -1,7 +1,7 @@
 import { memo, useMemo, useState } from 'react'
 import { CircleCheck, CircleX, Hand, MessageSquareReply } from 'lucide-react'
 import type { LiveComment } from '@sola/sdk/modules/live'
-import { Button, EmptyState, Spinner, cn } from '@sola/ui'
+import { Button, EmptyState, OwlLoader, cn } from '@sola/ui'
 import { COMMENT_ACTION, REPLY_STATUS, reasonLabel } from '../lib/labels'
 import { dhakaTime } from '../lib/format'
 import { CommentText, ParsedChips } from './CommentText'
@@ -157,9 +157,7 @@ export function FeedList({
       </div>
       <div className="sola-scroll min-h-0 flex-1 overflow-y-auto" aria-live="polite" aria-relevant="additions" aria-busy={loading || undefined}>
         {loading && comments.length === 0 ? (
-          <div className="flex items-center justify-center gap-2 py-16 text-sm text-fg-subtle">
-            <Spinner /> Connecting to the live feed
-          </div>
+          <OwlLoader product="live" label="Connecting to the live feed…" />
         ) : shown.length === 0 ? (
           <EmptyState size="sm" title={filter === 'all' ? 'No comments yet' : 'Nothing here'} description={filter === 'all' ? emptyHint : 'No comment in this group yet.'} />
         ) : (

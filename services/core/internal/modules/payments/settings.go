@@ -202,7 +202,7 @@ func settingsSchema() map[string]any {
 							"description": "test = bKash sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
 					}},
 					"nagad": map[string]any{"type": "object", "additionalProperties": false,
-						"description": "The merchant's own Nagad merchant account (check-out API). Nagad is a first-class Bangladesh provider (enabled by default); it is ready once these are complete. Refunds of Nagad payments are made in the Nagad merchant panel and recorded in Sola (no refund API).",
+						"description": "The merchant's own Nagad merchant account (check-out API). Nagad is a first-class Bangladesh provider (enabled by default); it is ready once these are complete. Refunds of Nagad payments are made in the Nagad merchant panel and recorded in Owletly (no refund API).",
 						"properties": map[string]any{
 							"merchant_id":          str(40, "Nagad merchant id"),
 							"merchant_number":      str(20, "Nagad merchant wallet number"),
@@ -214,12 +214,12 @@ func settingsSchema() map[string]any {
 								"description": "test = Nagad sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
 						}},
 					"sslcommerz": map[string]any{"type": "object", "additionalProperties": false,
-						"description": "The merchant's own SSLCommerz store (Visa / Mastercard for Bangladeshi shoppers). Only while the operator has switched the Bangladesh card contingency on (payments.bd_card_contingency). Shoppers pay the merchant on SSLCommerz's hosted page and SSLCommerz settles to the merchant's own bank account under the merchant's own agreement; Sola never holds the money and takes no cut.",
+						"description": "The merchant's own SSLCommerz store (Visa / Mastercard for Bangladeshi shoppers). Only while the operator has switched the Bangladesh card contingency on (payments.bd_card_contingency). Shoppers pay the merchant on SSLCommerz's hosted page and SSLCommerz settles to the merchant's own bank account under the merchant's own agreement; Owletly never holds the money and takes no cut.",
 						"properties": map[string]any{
 							"store_id":     map[string]any{"type": "string", "maxLength": 30, "pattern": "^[A-Za-z0-9_.\\-]*$", "description": "SSLCommerz store id"},
 							"store_passwd": map[string]any{"type": "string", "maxLength": 30, "writeOnly": true, "format": "password", "description": "SSLCommerz store password (write-only; masked in every response)"},
 							"channels": map[string]any{"type": "string", "enum": []any{ChannelsAuto, ChannelsCards, ChannelsAll},
-								"description": "auto (default) = cards only while Sola's direct bKash or Nagad can take payments, every channel of the store (cards and wallets) once both are off; cards = Visa / Mastercard / Amex only; all = every channel the store has at SSLCommerz."},
+								"description": "auto (default) = cards only while Owletly's direct bKash or Nagad can take payments, every channel of the store (cards and wallets) once both are off; cards = Visa / Mastercard / Amex only; all = every channel the store has at SSLCommerz."},
 							"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
 								"description": "SSLCommerz host override (operator-only; default: sandbox.sslcommerz.com in test mode, securepay.sslcommerz.com in live mode; plain http is refused in live mode)."},
 							"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},
@@ -257,8 +257,8 @@ var hasLetter = regexp.MustCompile(`[A-Za-z]`)
 // PlatformFeeRule is why platform_fee_bps is capped at 0 (founders' rule D-587, 2026-12-03). The ops console shows it
 // as the setting's description; the settings store's JSON Schema (maximum 0) refuses any other value on every write
 // path, and validate repeats the rule with this message.
-const PlatformFeeRule = "Must be 0 (D-587): Sola takes no cut of buyer payments. Shoppers pay the business owner's own provider " +
-	"account directly; Sola's only revenue is business owners' subscriptions. Kept for compatibility; no application fee is ever sent."
+const PlatformFeeRule = "Must be 0 (D-587): Owletly takes no cut of buyer payments. Shoppers pay the business owner's own provider " +
+	"account directly; Owletly's only revenue is business owners' subscriptions. Kept for compatibility; no application fee is ever sent."
 
 // validate checks what JSON Schema cannot express.
 func (s Settings) validate() error {

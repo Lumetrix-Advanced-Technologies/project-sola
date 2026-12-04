@@ -73,7 +73,7 @@ export function FlagsTab({ module: m, tenantId, setTenantId }: ModuleTabProps) {
                 <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
                   <span className="text-fg-subtle">Tenant overrides:</span>
                   {tenants.slice(0, 6).map((o) => (
-                    <Link key={o.tenant_id} to={`?tab=flags&tenant=${o.tenant_id}`} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent/40">
+                    <Link key={o.tenant_id} to={`?tab=flags&tenant=${o.tenant_id}`} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus">
                       <Badge tone={o.enabled ? 'ok' : 'neutral'} title={`Set by ${o.updated_by}`}>
                         {o.slug ?? o.tenant_id?.slice(0, 8)} {o.enabled ? 'on' : 'off'}
                       </Badge>

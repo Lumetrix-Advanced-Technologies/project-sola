@@ -176,7 +176,8 @@ var settingsSchema = map[string]any{
 	"additionalProperties": false,
 	"properties": map[string]any{
 		"autopilot_default": boolP("New conversations start with the AI agent answering (autopilot). Agents can toggle it per conversation."),
-		"persona_name":      map[string]any{"type": "string", "minLength": 1, "maxLength": 40, "description": "The agent's name in replies (e.g. Sola, Nodi)."},
+		"persona_name": map[string]any{"type": "string", "minLength": 0, "maxLength": 40, "description": "The agent's name in replies (e.g. Nodi). " +
+			"Empty (default) = \"<your shop name> assistant\": the agent always speaks for your shop, never as Owletly (D-587)."},
 		"llm_model": strP(80, "Optional model preference forwarded to sola-brain as a hint. Empty = the model sola-brain is configured with "+
 			"(SOLA_BRAIN_LLM_MODEL; sola-core never names a model, D-062)."),
 		"llm_enabled": boolP("Allow customer text to reach the external LLM through sola-brain (D-058, needs accepted data-processing terms). " +
@@ -210,7 +211,7 @@ var settingsSchema = map[string]any{
 		"season_broadcast_template":  strP(120, "Approved WhatsApp template for season re-engagement drafts (needed to reach WhatsApp customers outside the 24-hour window)."),
 		"notify_order_updates":       boolP("Message customers when their order is received, dispatched, delivered or cancelled."),
 		"order_update_template":      strP(120, "Approved WhatsApp template for order updates outside the 24-hour window (one body parameter: the text)."),
-		"deliver_vouchers":           boolP("Send sola play voucher codes to the winner in chat (play.voucher.issued)."),
+		"deliver_vouchers":           boolP("Send owlKEEPER Play voucher codes to the winner in chat (play.voucher.issued)."),
 		"comment_private_reply":      boolP("Answer new comments on posts with a private message (Meta Private Replies)."),
 		"checkout_link_ttl_hours":    intP(0, 720, "Lifetime of checkout links the agent sends (0 = the checkout module's default)."),
 		"messaging_window_hours":     intP(1, 168, "Meta customer-service window (24 hours by Meta policy; change only if Meta changes it)."),
@@ -225,7 +226,7 @@ var settingsSchema = map[string]any{
 func settingsDefaults() map[string]any {
 	return map[string]any{
 		"autopilot_default": true,
-		"persona_name":      "Sola",
+		"persona_name":      "", // empty: "<shop name> assistant" (personaName)
 		"llm_model":         "",
 		"llm_enabled":       false,
 		// brand guidelines §10.2: Banglish in → Bengali script out unless the merchant adds "banglish"

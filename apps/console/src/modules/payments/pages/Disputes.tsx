@@ -18,7 +18,7 @@ const TABS: { value: '' | DisputeStatus; label: string }[] = [
   { value: 'closed', label: 'Closed' },
 ]
 
-/** Chargebacks raised by a shopper's bank on card payments. Sola follows the provider; answers happen there. */
+/** Chargebacks raised by a shopper's bank on card payments. owletly follows the provider; answers happen there. */
 export function Component() {
   const ws = useWorkspace()
   const navigate = useNavigate()
@@ -59,7 +59,7 @@ export function Component() {
       title="Disputes"
       description={
         cardRail
-          ? "When a shopper's bank disputes a card payment, the money is held until the bank decides. Answer it in your Stripe dashboard; Sola follows the outcome."
+          ? "When a shopper's bank disputes a card payment, the money is held until the bank decides. Answer it in your Stripe dashboard; owletly follows the outcome."
           : 'Chargebacks raised by a shopper’s bank. They only happen on card payments, which are not offered in your country, so this list stays empty.'
       }
     >

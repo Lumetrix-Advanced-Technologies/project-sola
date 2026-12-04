@@ -62,7 +62,7 @@ function Node({ value, depth, expandDepth, name, last = true }: { value: unknown
           type="button"
           onClick={() => setOpen((x) => !x)}
           aria-expanded={open}
-          className="-ml-4 inline-flex items-center rounded-xs text-left outline-none hover:bg-fg/5 focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="-ml-4 inline-flex items-center rounded-xs text-left outline-none hover:bg-fg/5 focus-visible:ring-2 focus-visible:ring-focus"
         >
           <ChevronRight className={cn('size-3.5 text-fg-faint transition-transform duration-150', open && 'rotate-90')} aria-hidden="true" />
           <span className="ml-0.5">

@@ -29,7 +29,7 @@ import (
 const (
 	TierPlatform  = "platform"  // identity, ops — always on, exempt from tenant enablement
 	TierCore      = "core"      // books, stock, crm, sales
-	TierSuite     = "suite"     // closer, checkout, shield, live, pulse
+	TierSuite     = "suite"     // closer, checkout, shield, live, pulse, edu
 	TierExtension = "extension" // try, play
 )
 
@@ -86,8 +86,8 @@ type ActionSpec struct {
 // to tune at runtime must be a setting, flag or action declared here.
 type Manifest struct {
 	ID           string       `json:"id"`      // "books" — lowercase, stable; used in URLs, schemas, events
-	Product      string       `json:"product"` // brand product: "books" | "closer" | ... | "platform"
-	Name         string       `json:"name"`    // display: "sola books"
+	Product      string       `json:"product"` // brand product: "owletly" | "erp" | "keeper" | "live" | "edu" | "xr"
+	Name         string       `json:"name"`    // display: "owlERP · Books"
 	Tagline      string       `json:"tagline"`
 	Color        string       `json:"color"`   // brand hex
 	Version      string       `json:"version"` // semver of the module

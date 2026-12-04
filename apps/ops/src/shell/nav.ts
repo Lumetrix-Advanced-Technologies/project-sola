@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Building2, Gauge, Landmark, LayoutGrid, ListChecks, Percent, Route, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
+import { Activity, BookMarked, Building2, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, Percent, Route, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
 
 export interface OpsNavItem {
   to: string
@@ -7,32 +7,53 @@ export interface OpsNavItem {
   /** What an operator does here (page description + palette keywords). */
   description: string
   keywords?: string[]
+  /** Owning product, when the section belongs to one (its colour marks the active item). */
+  product?: 'edu'
 }
 
 /** Control-plane sections (contract §11), in sidebar order. */
 export const OPS_NAV: OpsNavItem[] = [
   { to: '/', label: 'Overview', icon: Gauge, description: 'Platform health at a glance: modules, queues, incidents.' },
-  { to: '/modules', label: 'Modules', icon: LayoutGrid, description: 'Every module from its manifest: settings, flags, actions, kill switches and health.', keywords: ['manifest', 'settings', 'flags', 'kill switch'] },
-  { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on sola: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  { to: '/modules', label: 'Modules', icon: LayoutGrid, description: 'Every module of every owletly product, from its manifest: settings, flags, actions, kill switches and health.', keywords: ['manifest', 'settings', 'flags', 'kill switch', 'owlerp', 'owlkeeper', 'owllive', 'owledu', 'owlxr'] },
+  { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on owletly: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  {
+    to: '/academy',
+    label: 'Academy',
+    icon: GraduationCap,
+    product: 'edu',
+    description: 'owlEDU: write and publish the lessons, quizzes and tips every workspace learns from, in Bangla and English.',
+    keywords: ['owledu', 'edu', 'lessons', 'courses', 'quiz', 'learning', 'tips', 'starter'],
+  },
   {
     to: '/payments/contingency',
     label: 'Payments',
     icon: Route,
-    description: 'The Bangladesh contingency: if bKash or Nagad rejects Sola, switch it off and open card payments for shoppers (SSLCommerz) and for Sola’s own subscriptions (Stripe).',
+    description: 'The Bangladesh contingency: if bKash or Nagad rejects owletly, switch it off and open card payments for shoppers (SSLCommerz) and for owletly’s own subscriptions (Stripe).',
     keywords: ['bangladesh contingency', 'bkash', 'nagad', 'sslcommerz', 'card', 'rejected', 'kill', 'counsel', 'flags'],
   },
-  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'Sola’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv'] },
+  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'owletly’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv'] },
   { to: '/tax', label: 'Tax', icon: Percent, description: 'VAT and GST per market, locked to each country: rates with sources, operator overrides and tax collected.', keywords: ['vat', 'gst', 'mushak', 'regime', 'country'] },
   { to: '/jobs', label: 'Jobs', icon: ListChecks, description: 'Background jobs by status, with retry for the failed ones.', keywords: ['queue', 'retry', 'workers'] },
   { to: '/events', label: 'Events & Outbox', icon: Activity, description: 'Recent domain events, outbox lag and failed deliveries you can replay.', keywords: ['outbox', 'nats', 'replay'] },
   { to: '/audit', label: 'Audit', icon: ScrollText, description: 'Who changed what, when, and from where. Read-only.', keywords: ['log', 'history'] },
   { to: '/incidents', label: 'Incidents', icon: Siren, description: 'Open incidents, their timeline and the postmortem link.', keywords: ['outage', 'sev'] },
   { to: '/kb', label: 'Knowledge Base', icon: BookMarked, description: 'Architecture, ADRs, runbooks and the bug log, straight from kb/.', keywords: ['docs', 'adr', 'runbook'] },
-  { to: '/system', label: 'System', icon: Server, description: 'Versions, uptime and the status of Postgres, NATS, Redis and sola-brain.', keywords: ['version', 'database', 'redis'] },
+  { to: '/system', label: 'System', icon: Server, description: 'Versions, uptime and the status of Postgres, NATS, Redis and the AI service (sola-brain).', keywords: ['version', 'database', 'redis', 'brain'] },
 ]
 
 export function isActivePath(pathname: string, to: string): boolean {
   if (to === '/') return pathname === '/'
   if (to.startsWith('/payments/')) return pathname === '/payments' || pathname.startsWith('/payments/')
   return pathname === to || pathname.startsWith(`${to}/`)
+}
+
+/** The nav item that owns a path (deepest match), for page titles and the command palette. */
+export function navItemFor(pathname: string): OpsNavItem | undefined {
+  return OPS_NAV.find((n) => n.to !== '/' && isActivePath(pathname, n.to)) ?? (pathname === '/' ? OPS_NAV[0] : undefined)
+}
+
+/** Browser tab title for a path: "Academy · owletly ops"; the overview is just "owletly ops". */
+export function documentTitle(pathname: string): string {
+  const item = navItemFor(pathname)
+  return !item || item.to === '/' ? 'owletly ops' : `${item.label} · owletly ops`
 }

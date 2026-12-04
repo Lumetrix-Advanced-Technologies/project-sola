@@ -1,45 +1,60 @@
-import type { CSSProperties, ReactNode } from 'react'
+import { useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
-import { Wordmark } from '../brand/Wordmark'
+import { Wordmark, type WordmarkProduct } from '../brand/Wordmark'
+import { OwlMark } from '../brand/OwlMark'
 import { PRODUCT_ORDER, PRODUCTS } from '../brand/products'
-import type { WordmarkProduct } from '../brand/wordmark.generated'
 
 export interface AuthLayoutProps {
-  /** Lockup shown on the brand panel and above the form on mobile. */
+  /** Mark shown on the brand panel and above the form on mobile. */
   product?: WordmarkProduct
-  /** One plain sentence under the big mark. */
+  /** One plain sentence beside the owl. */
   statement?: ReactNode
   /** Show the product family under the statement (merchant console). */
   showFamily?: boolean
-  /** Brand panel tone: cream (console) or ink (ops). */
-  tone?: 'cream' | 'ink'
+  /** Brand panel tone: mist (console) or ink (ops). */
+  tone?: 'cream' | 'mist' | 'ink'
   children: ReactNode
   /** Small print under the form. */
   footer?: ReactNode
   className?: string
 }
 
+function isPassword(t: EventTarget | null): boolean {
+  return typeof HTMLInputElement !== 'undefined' && t instanceof HTMLInputElement && t.type === 'password'
+}
+
 /**
- * Sign-in frame. The left panel is the brand moment: the sola dot rising over its horizon
- * (a nod to the original sun mark) — the only orchestrated animation in the product.
+ * Sign-in frame. The left panel is the brand moment: the owl perched on its branch, its eyes following your
+ * pointer — and politely shut while you type a password. Reduced motion: a still owl.
  */
-export function AuthLayout({ product = 'platform', statement, showFamily = false, tone = 'cream', children, footer, className }: AuthLayoutProps) {
-  const dot = PRODUCTS[product === 'platform' ? 'platform' : product].color
+export function AuthLayout({ product = 'platform', statement, showFamily = false, tone = 'mist', children, footer, className }: AuthLayoutProps) {
   const ink = tone === 'ink'
+  const [shy, setShy] = useState(false)
+  const info = PRODUCTS[product] ?? PRODUCTS.platform
+  const onFocus = (e: FocusEvent) => setShy(isPassword(e.target))
+  const onBlur = (e: FocusEvent) => {
+    if (!isPassword(e.relatedTarget)) setShy(false)
+  }
   return (
     <div className={cn('grid min-h-dvh bg-bg text-fg lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]', className)}>
       <aside
         data-theme={ink ? 'dark' : undefined}
         className={cn('relative hidden overflow-hidden border-r border-line lg:flex lg:flex-col', ink ? 'bg-bg text-fg' : 'bg-surface-2')}
-        style={{ '--product': dot } as CSSProperties}
+        style={{ '--product': info.color } as CSSProperties}
       >
         <div className="flex flex-1 flex-col justify-between p-10 xl:p-14">
           <Wordmark product={product} size="md" className="text-fg" />
           <div className="flex flex-col gap-8">
-            <Sunrise color={dot} />
+            <div className="flex flex-col items-start" aria-hidden="true">
+              <OwlMark size={148} state={shy ? 'shy' : 'follow-pointer'} product={product} />
+              <svg viewBox="0 0 240 12" className="-mt-1.5 w-[260px] overflow-visible">
+                <path d="M4 6.5h232" stroke="var(--color-line-strong)" strokeWidth="3" strokeLinecap="round" />
+                <path d="M49 2.5v4M71 2.5v4" stroke="var(--color-beak, #FCBF5A)" strokeWidth="3.5" strokeLinecap="round" />
+              </svg>
+            </div>
             {statement ? <p className="max-w-[26ch] font-display text-[28px] font-medium leading-9 tracking-[-0.015em] text-fg">{statement}</p> : null}
             {showFamily ? (
-              <ul className="flex max-w-md flex-wrap gap-x-5 gap-y-2.5" aria-label="Sola products">
+              <ul className="flex max-w-md flex-wrap gap-x-5 gap-y-2.5" aria-label="owletly products">
                 {PRODUCT_ORDER.map((id) => (
                   <li key={id}>
                     <Wordmark product={id} size="xs" className="text-fg" />
@@ -50,43 +65,13 @@ export function AuthLayout({ product = 'platform', statement, showFamily = false
           </div>
         </div>
       </aside>
-      <main className="flex min-h-dvh flex-col px-5 py-8 sm:px-10">
-        <div className="lg:hidden">
-          <Wordmark product={product} size="md" />
+      <main className="flex min-h-dvh flex-col px-5 py-8 sm:px-10" onFocus={onFocus} onBlur={onBlur}>
+        <div className="owl-hover-wink lg:hidden">
+          <Wordmark product={product} size="md" owl={shy ? 'shy' : 'idle-blink'} />
         </div>
         <div className="mx-auto flex w-full max-w-[380px] flex-1 flex-col justify-center py-10">{children}</div>
         {footer ? <div className="mx-auto w-full max-w-[380px] text-xs text-fg-subtle">{footer}</div> : null}
       </main>
     </div>
-  )
-}
-
-/** The dot rising over a hairline horizon with three faint rings. Motion respects reduced-motion (global CSS). */
-function Sunrise({ color }: { color: string }) {
-  return (
-    <svg viewBox="0 0 320 132" className="w-full max-w-[360px] overflow-visible" aria-hidden="true">
-      <defs>
-        <clipPath id="sola-horizon">
-          <rect x="-40" y="-60" width="400" height="192" />
-        </clipPath>
-      </defs>
-      <g clipPath="url(#sola-horizon)">
-        {[124, 96, 70].map((r, i) => (
-          <circle
-            key={r}
-            cx="160"
-            cy="132"
-            r={r}
-            fill="none"
-            stroke={color}
-            strokeOpacity={0.14 + i * 0.08}
-            className="sola-ring"
-            style={{ animationDelay: `${220 + i * 90}ms` }}
-          />
-        ))}
-        <circle cx="160" cy="132" r="44" fill={color} className="sola-sunrise" />
-      </g>
-      <line x1="0" x2="320" y1="132" y2="132" stroke="var(--color-line-strong)" strokeWidth="1" />
-    </svg>
   )
 }

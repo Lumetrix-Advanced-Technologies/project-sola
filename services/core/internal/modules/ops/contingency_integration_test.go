@@ -38,7 +38,7 @@ func (contPayments) Init(context.Context, *module.Deps) error { return nil }
 type contBilling struct{}
 
 func (contBilling) Manifest() module.Manifest {
-	return module.Manifest{ID: "billing", Product: "platform", Name: "sola billing", Tagline: "test", Color: "#1C1917", Version: "0.2.0",
+	return module.Manifest{ID: "billing", Product: "platform", Name: "owletly billing", Tagline: "test", Color: "#1C1917", Version: "0.2.0",
 		Tier: module.TierPlatform, Flags: []module.FlagSpec{{Key: "billing.bd_card_contingency"}, {Key: "billing.live_mode"},
 			{Key: "billing.provider.bkash.enabled", Default: true}, {Key: "billing.provider.nagad.enabled", Default: true},
 			{Key: "billing.suspend_on_nonpayment", Default: true}},
@@ -155,9 +155,9 @@ func TestOpsContingencyPanel(t *testing.T) {
 	bd := h.Tenant
 	off, on := false, true
 	for _, k := range []string{"payments.provider.bkash.enabled", "billing.provider.bkash.enabled"} {
-		h.do(t, "PUT", "/ops/v1/flags/"+k, h.admin, map[string]any{"value": off, "reason": "bKash rejected Sola"}, http.StatusOK)
+		h.do(t, "PUT", "/ops/v1/flags/"+k, h.admin, map[string]any{"value": off, "reason": "bKash rejected Owletly"}, http.StatusOK)
 	}
-	h.do(t, "PUT", "/ops/v1/flags/payments.bd_card_contingency", h.admin, map[string]any{"value": on, "reason": "bKash rejected Sola"}, http.StatusOK)
+	h.do(t, "PUT", "/ops/v1/flags/payments.bd_card_contingency", h.admin, map[string]any{"value": on, "reason": "bKash rejected Owletly"}, http.StatusOK)
 	h.do(t, "PUT", "/ops/v1/flags/billing.bd_card_contingency", h.admin,
 		map[string]any{"value": on, "tenant_id": bd, "reason": "pilot"}, http.StatusOK)
 	rows := h.auditRows(t, "ops.flag.set")
@@ -183,11 +183,11 @@ func TestOpsContingencyPanel(t *testing.T) {
 	// one workspace: its switches, subscription (on the card rail) and Flow B providers; the read is audited
 	b.mu.Lock()
 	b.subs[bd] = contracts.SubscriptionSummary{Plan: "growth", Status: contracts.SubscriptionActive, Rail: "stripe", Collection: contracts.CollectionProviderManaged,
-		Currency: "USD", Amount: money.New(3900, "USD"), LegalIssuer: "Lumetrix · SOLA team"}
+		Currency: "USD", Amount: money.New(3900, "USD"), LegalIssuer: "Lumetrix · Owletly team"}
 	b.mu.Unlock()
 	p = h.panel(t, "?tenant_id="+bd.String()+"&reason=contingency+check", h.admin)
 	tn := p.Tenant
-	if tn == nil || tn.TenantID != bd || !tn.Bangladesh || !tn.OnCardRail || tn.Subscription == nil || tn.Subscription.LegalIssuer != "Lumetrix · SOLA team" ||
+	if tn == nil || tn.TenantID != bd || !tn.Bangladesh || !tn.OnCardRail || tn.Subscription == nil || tn.Subscription.LegalIssuer != "Lumetrix · Owletly team" ||
 		len(tn.PaymentProviders) != 3 || tn.PaymentProviders[2].Name != "sslcommerz" || tn.PaymentProviders[2].Reason != contracts.PaymentReasonCredentialsMissing {
 		t.Fatalf("tenant side %+v", tn)
 	}
@@ -234,7 +234,7 @@ func TestOpsContingencyLiveModeNeedsCounselClearance(t *testing.T) {
 	if p := h.panel(t, "", h.admin); !p.Counsel.Live || !p.Counsel.Blocked {
 		t.Fatalf("counsel %+v", p.Counsel)
 	}
-	for _, body := range []map[string]any{{"value": true, "reason": "bKash rejected Sola"}, {"value": true, "tenant_id": h.Tenant}} {
+	for _, body := range []map[string]any{{"value": true, "reason": "bKash rejected Owletly"}, {"value": true, "tenant_id": h.Tenant}} {
 		rec := h.do(t, "PUT", "/ops/v1/flags/billing.bd_card_contingency", h.admin, body, http.StatusUnprocessableEntity)
 		if p := asProblem(t, rec); p.Code != "counsel_not_cleared" || !strings.Contains(p.Detail, "P1-16") {
 			t.Fatalf("refusal %+v", p)
@@ -261,7 +261,7 @@ func TestOpsContingencyLiveModeNeedsCounselClearance(t *testing.T) {
 	if p := h.panel(t, "", h.admin); !p.Counsel.CounselCleared || p.Counsel.Blocked {
 		t.Fatalf("cleared %+v", p.Counsel)
 	}
-	h.do(t, "PUT", "/ops/v1/flags/billing.bd_card_contingency", h.admin, map[string]any{"value": true, "reason": "bKash rejected Sola"}, http.StatusOK)
+	h.do(t, "PUT", "/ops/v1/flags/billing.bd_card_contingency", h.admin, map[string]any{"value": true, "reason": "bKash rejected Owletly"}, http.StatusOK)
 	var after map[string]any
 	for _, r := range h.auditRows(t, "ops.flag.set") {
 		if r.ResourceID == "billing.bd_card_contingency" {

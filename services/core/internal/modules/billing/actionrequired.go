@@ -35,7 +35,7 @@ func confirmText(inv Invoice, link string) string {
 	s := fmt.Sprintf("Your bank needs you to confirm the card payment for invoice %s (%s) — a security check (3-D Secure), "+
 		"not a declined card.", inv.Number, inv.Amount().Format())
 	if link == "" {
-		return s + " Open the invoice in Sola's billing page to confirm it."
+		return s + " Open the invoice in Owletly's billing page to confirm it."
 	}
 	return s + " Confirm it on Stripe's secure page: " + link
 }

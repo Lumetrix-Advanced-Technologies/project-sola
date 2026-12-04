@@ -2,7 +2,7 @@ import { Activity, Funnel, Megaphone, Receipt, Share2 } from 'lucide-react'
 import { defineModule } from '../types'
 
 /**
- * pulse — sola pulse (ads and net realised profit). The sidebar lists one "Profit" entry; the area's own tabs
+ * pulse — Profit (ads and net realised profit). The sidebar lists one "Profit" entry; the area's own tabs
  * lead to campaigns, the funnel, channels and order economics. Every page is lazy so pulse stays out of the main
  * bundle, and the date range travels in the URL between tabs.
  */

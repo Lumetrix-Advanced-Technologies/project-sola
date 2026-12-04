@@ -98,9 +98,14 @@ func (e *Env) VerifyBooksDelivered(t *testing.T, order J, advance int64) {
 	Eq(t, inv, "invoice amount paid", inv.J.Get("amount_paid_minor").Int(), total)
 	Eq(t, inv, "invoice amount due", inv.J.Get("amount_due_minor").Int(), 0)
 	Eq(t, inv, "sales order points at the invoice", order.Get("invoice_id").Str(), inv.J.Get("id").Str())
+	// The demo company is VAT-registered (books seed: registered_vat, VAT-inclusive prices): the invoice splits the
+	// total into the net (revenue + delivery income) and the output VAT the order already showed (BUG-0636).
+	Eq(t, inv, "invoice tax == the order's tax", inv.J.Get("tax_minor").Int(), order.Get("tax_minor").Int())
+	Eq(t, inv, "invoice net + tax == total", inv.J.Get("subtotal_minor").Int()-inv.J.Get("discount_minor").Int()+inv.J.Get("tax_minor").Int(), total)
 	er, bySub := e.Entry(t, inv.J.Get("entry_id").Str())
 	Eq(t, er, "invoice entry: Dr accounts receivable", bySub["receivable"], total)
-	Eq(t, er, "invoice entry: Cr revenue + delivery income", -(bySub["revenue"] + bySub["delivery_income"]), total)
+	Eq(t, er, "invoice entry: Cr output VAT", -bySub["tax_output"], inv.J.Get("tax_minor").Int())
+	Eq(t, er, "invoice entry: Cr revenue + delivery income + output VAT", -(bySub["revenue"] + bySub["delivery_income"] + bySub["tax_output"]), total)
 
 	pays := e.Eventually(t, "books payments of order "+id, func() (*Res, bool) {
 		r := e.Owner.Get(t, "/v1/books/payments?order_id="+id)

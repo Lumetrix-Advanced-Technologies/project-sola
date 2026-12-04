@@ -17,7 +17,7 @@ const KINDS: { kind: AudienceKind; title: string; help: string }[] = [
   { kind: 'past_buyers', title: 'Past buyers', help: 'People who bought from a category before.' },
   { kind: 'conversations', title: 'Recent chats', help: 'Everyone who messaged you lately.' },
   { kind: 'contacts', title: 'Chosen contacts', help: 'Pick people by name or number.' },
-  { kind: 'segment', title: 'CRM segment', help: 'A saved list from sola crm.' },
+  { kind: 'segment', title: 'CRM segment', help: 'A saved list from CRM.' },
 ]
 
 interface FormState {
@@ -87,7 +87,7 @@ function AudienceCount({ audience }: { audience: Audience }) {
       return (
         <p className="flex gap-2 text-sm text-fg">
           <CircleAlert className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />
-          CRM segments cannot be messaged yet: sola crm does not share segment members with closer. Use past buyers, recent chats or chosen contacts for now.
+          CRM segments cannot be messaged yet: CRM does not share segment members with closer. Use past buyers, recent chats or chosen contacts for now.
         </p>
       )
     }

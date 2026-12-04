@@ -59,7 +59,7 @@ func (s *service) now() time.Time { return s.d.Clock.Now() }
 func (s *service) catalog() (contracts.Catalog, error) {
 	c, err := ports.Get[contracts.Catalog](s.d.Ports)
 	if err != nil {
-		return nil, apperr.Unavailable("catalog_unavailable", "the product catalog (sola stock) is not available")
+		return nil, apperr.Unavailable("catalog_unavailable", "the product catalog (owlERP Stock) is not available")
 	}
 	return c, nil
 }
@@ -67,7 +67,7 @@ func (s *service) catalog() (contracts.Catalog, error) {
 func (s *service) inventory() (contracts.Inventory, error) {
 	inv, err := ports.Get[contracts.Inventory](s.d.Ports)
 	if err != nil {
-		return nil, apperr.Unavailable("inventory_unavailable", "stock reservations (sola stock) are not available")
+		return nil, apperr.Unavailable("inventory_unavailable", "stock reservations (owlERP Stock) are not available")
 	}
 	return inv, nil
 }
@@ -85,7 +85,7 @@ func (s *service) vouchers(ctx context.Context, tenantID uuid.UUID) (contracts.V
 	}
 	v, err := ports.Get[contracts.Vouchers](s.d.Ports)
 	if err != nil {
-		return nil, errVouchersOff.WithMessage("voucher codes need sola play, which is not installed")
+		return nil, errVouchersOff.WithMessage("voucher codes need owlKEEPER Play, which is not installed")
 	}
 	return v, nil
 }

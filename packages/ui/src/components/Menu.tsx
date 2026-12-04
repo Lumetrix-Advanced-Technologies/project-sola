@@ -126,7 +126,7 @@ export function Menu({ trigger, items, align = 'start', side = 'bottom', width =
                 }}
                 className={cn(
                   'flex w-full items-start gap-2.5 rounded-md px-2.5 py-1.5 text-left text-sm outline-none',
-                  'hover:bg-surface-2 focus-visible:bg-surface-2 disabled:opacity-50 [&_svg]:size-4',
+                  'hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus disabled:opacity-50 [&_svg]:size-4',
                   item.danger ? 'text-down' : 'text-fg',
                 )}
               >

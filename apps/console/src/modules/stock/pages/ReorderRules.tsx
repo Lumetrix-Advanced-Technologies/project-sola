@@ -345,7 +345,7 @@ export function Component() {
           <EmptyState
             size="sm"
             title="No reorder rules yet"
-            description="Add one for your best sellers: sola stock drafts the purchase order when they run low. Products without a rule still warn below 5."
+            description="Add one for your best sellers: Stock drafts the purchase order when they run low. Products without a rule still warn below 5."
             action={
               <Gate allowed={canBuy} loading={perms.loading}>
                 <Button icon={<Plus />} onClick={() => setEditing('new')}>

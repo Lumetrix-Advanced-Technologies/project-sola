@@ -10,7 +10,7 @@ import (
 // (signed webhook). Sales moves the order to refused; books issues the credit note for the whole invoice,
 // reverses the cost of goods (the goods come back) and books the courier's return charge as an RTO loss;
 // stock takes the unit back; shield records the outcome in the merchant-local history and — pseudonymously —
-// in the Sola network (visible to ANOTHER merchant only as a k-suppressed signal); crm counts the refusal.
+// in the Owletly network (visible to ANOTHER merchant only as a k-suppressed signal); crm counts the refusal.
 func TestRefusal(t *testing.T) {
 	e := E2E(t)
 	observer := e.TenantB(t) // a second merchant: what the shared network shows it about this phone
@@ -53,9 +53,13 @@ func TestRefusal(t *testing.T) {
 	Eq(t, cn, "original invoice amount due", orig.Get("amount_due_minor").Int(), 0)
 	cnr := e.Owner.Get(t, "/v1/books/invoices/"+note.Get("id").Str()).Expect(t, 200)
 	Eq(t, cnr, "credit note points at the invoice", cnr.J.Get("origin_invoice_id").Str(), orig.Get("id").Str())
+	// the credit note reverses the invoice line for line: net and the output VAT of the VAT-registered demo company
+	// (BUG-0636)
+	Eq(t, cnr, "credit note tax == the invoice's tax", cnr.J.Get("tax_minor").Int(), inv.J.Get("tax_minor").Int())
 	er, bySub := e.Entry(t, cnr.J.Get("entry_id").Str())
 	Eq(t, er, "credit note entry: Cr accounts receivable", -bySub["receivable"], total)
-	Eq(t, er, "credit note entry: Dr revenue + delivery income", bySub["revenue"]+bySub["delivery_income"], total)
+	Eq(t, er, "credit note entry: Dr output VAT", bySub["tax_output"], cnr.J.Get("tax_minor").Int())
+	Eq(t, er, "credit note entry: Dr revenue + delivery income + output VAT", bySub["revenue"]+bySub["delivery_income"]+bySub["tax_output"], total)
 
 	// books: RTO loss, and the cost of goods taken back (either the COGS entry is reversed by books' refusal
 	// handler or stock's return move books the goods back — whichever event arrives first; net COGS is zero).

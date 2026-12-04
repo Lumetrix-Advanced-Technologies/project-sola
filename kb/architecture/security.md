@@ -1,6 +1,8 @@
-# Sola — Security architecture and threat model
+# owletly — Security architecture and threat model
 
-> Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18 · Payment rails added 2026-12-02 (§4.2, §6.1, §7, §12, §13; ADR-0021)
+> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Credentials, signatures and stored identifiers keep the old code name on purpose, so no secret, key, token or signature was invalidated by the rename: the `sola_sk_` API-key prefix, the JWT issuer `sola`, the `X-Sola-*` webhook headers, the `SOLA_` settings, event subjects and stream names, provider metadata keys. Secret-scanning rules written for `sola_sk_` therefore still apply.
+
+> Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18 · Payment rails added 2026-12-02 (§4.2, §6.1, §7, §12, §13; ADR-0021) · Rebrand notes 2026-12-04 (§3.3, §8, §12; ADR-0023)
 > Binding rules are in the contract (§5 PII, §10 auth, §13 security bar) and ADR-0003, 0010, 0013, 0018;
 > this document explains them, adds the threat model and sets the defaults module teams implement.
 > Target standard: OWASP ASVS Level 2 (PRD v2 §8.3).
@@ -214,6 +216,7 @@ Mechanics are binding in ADR-0003 and implemented in `platform/migrations/0001_p
   Hardening path (future ADR): a separate `sola_platform` role with `BYPASSRLS` for platform pools and
   removal of the GUC clause from tenant policies.
 * Cache keys, object-storage paths and NATS payloads are tenant-prefixed so isolation does not end at the database.
+* **Global content tables (owlEDU, ADR-0023).** `edu.courses`, `edu.lessons` and `edu.content_state` carry no `tenant_id` because the academy is shared by every workspace. They are still `ENABLE` + `FORCE` RLS, with two policies in place of `tenant_isolation`: `read_published` (SELECT only, published rows) and `platform_all` (every command, only when `app.bypass_rls = 'on'`). A workspace transaction can therefore read published lessons and cannot write or read drafts; quiz answer keys are stripped by the module before any workspace response. Per-person progress tables are ordinary tenant tables. This is the same residual risk as above for `app.bypass_rls`; authoring is reachable only from `/ops/v1/edu/*` for platform administrators with `ops.edu.manage` ([`modules/edu.md`](modules/edu.md) §4).
 
 ### 3.4 Database roles
 
@@ -259,8 +262,8 @@ message/comment id, persist, enqueue, `200` (target p99 ≤ 500 ms).
 | Telephony gateway (generic HTTP) | `X-Sola-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` required from gateways we integrate; reject if `abs(now − t) > 300 s` | Call outcomes only advance the verification state machine; replays are de-duplicated by call id. |
 | Simulators (dev/test) | `X-Sola-Signature` = HMAC-SHA256 hex of the raw body (optional `sha256=` prefix) with the dev webhook secret (`ikit.SignHex` / `ikit.VerifyHex`) | Exercises the same verification path in every E2E test (ADR-0012 rule 4). |
 | Payment processors, `payment` kind (Stripe) — `/hooks/payments/stripe`, `/hooks/billing/stripe` (Stripe's hosted invoice links shown to an owner after a renewal needs 3-D Secure are pulled from Stripe first and must be https on `stripe.com` in live mode) | `Stripe-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + body)>` verified on the **raw body before any parsing** (constant time, any `v1` may match, comma-separated secrets for rotation, `abs(now − t) ≤ 300 s`) | Forged, tampered, unsigned and expired bodies → 401 and no state change; the provider's event id is stored under a **global unique** `(provider, event_id)` so a replay inside the window is acknowledged and dropped; the tenant is resolved from the event's connected `account` through a `SECURITY DEFINER` function, never from metadata a merchant can edit; the object is then **pulled** from the provider and amount, currency and reference must match. |
-| Payment processors (bKash and Nagad, `payment` kind) — `/hooks/payments/bkash`, `/hooks/billing/bkash`, `/hooks/billing/nagad?t=…` (v0.3; Nagad's shopper return for Flow B goes through the payments return page) | none offered by bKash or Nagad | Same as wallets: the body is a **hint** that routes by `paymentID`; Sola executes and queries and accepts only a matching, completed payment (D-057). A client redirect never changes payment state. |
-| Payment processor SSLCommerz (`payment` kind; the dormant Bangladesh card contingency, 2026-12-03) — `POST /hooks/payments/sslcommerz` (IPN, form POST) and the shopper's browser return `POST /public/v1/payments/return/{token}` | `verify_sign` is an **MD5** over the posted fields and `md5(store_passwd)` with no timestamp or nonce, so it is only a **filter**: missing, wrong or another store's `store_id` → 401, and a valid one still proves nothing | The notification is a **hint** that routes by `tran_id`; Sola then queries SSLCommerz by `tran_id` and calls its **Order Validation API** with the **merchant's own** credentials, and applies the payment only when `tran_id`, BDT, the stored attempt amount (never the posted one) and a not-yet-used `val_id` match exactly (D-057, D-588, D-589, D-601); a mismatch changes nothing and increments `payments_amount_mismatch_total`. The browser return body is never read. The merchant's `store_passwd` travels in SSLCommerz's query strings, so the adapter never logs a URL and strips it from transport errors; the hosted page URL must be https on the configured host (no open redirect); `base_url` is operator-only and the sandbox host is refused in live mode. |
+| Payment processors (bKash and Nagad, `payment` kind) — `/hooks/payments/bkash`, `/hooks/billing/bkash`, `/hooks/billing/nagad?t=…` (v0.3; Nagad's shopper return for Flow B goes through the payments return page) | none offered by bKash or Nagad | Same as wallets: the body is a **hint** that routes by `paymentID`; owletly executes and queries and accepts only a matching, completed payment (D-057). A client redirect never changes payment state. |
+| Payment processor SSLCommerz (`payment` kind; the dormant Bangladesh card contingency, 2026-12-03) — `POST /hooks/payments/sslcommerz` (IPN, form POST) and the shopper's browser return `POST /public/v1/payments/return/{token}` | `verify_sign` is an **MD5** over the posted fields and `md5(store_passwd)` with no timestamp or nonce, so it is only a **filter**: missing, wrong or another store's `store_id` → 401, and a valid one still proves nothing | The notification is a **hint** that routes by `tran_id`; owletly then queries SSLCommerz by `tran_id` and calls its **Order Validation API** with the **merchant's own** credentials, and applies the payment only when `tran_id`, BDT, the stored attempt amount (never the posted one) and a not-yet-used `val_id` match exactly (D-057, D-588, D-589, D-601); a mismatch changes nothing and increments `payments_amount_mismatch_total`. The browser return body is never read. The merchant's `store_passwd` travels in SSLCommerz's query strings, so the adapter never logs a URL and strips it from transport errors; the hosted page URL must be https on the configured host (no open redirect); `base_url` is operator-only and the sandbox host is refused in live mode. |
 | Payment simulators (dev, test, staging) | `X-Sola-Signature` with a key derived from `SOLA_LINK_SECRET` | Endpoints answer 404 outside simulator mode. |
 
 General rules: per-tenant secrets where the provider supports them; base URLs from configuration only
@@ -319,7 +322,7 @@ Binding in ADR-0010 and contract §5:
 | Chat messages, voice notes, call recordings | `closer.messages`, object storage (tenant-prefixed) | RLS / bucket policies; retention below |
 | Phone pseudonym + outcomes | `shield.network_*` | HMAC key outside DB; k-threshold; no names/addresses |
 | Merchant users (email, name) | identity tables | RLS where tenant-scoped; argon2id passwords |
-| Payment references (wallet `trxID`, provider payment ids) | books, shield, `payments.attempts`, `billing.invoices` | RLS; **no card data ever** (PCI **SAQ A** target, ADR-0021): card entry happens on Stripe-hosted pages, Sola stores provider ids and, for display, brand, last four and expiry only; card-like numbers are redacted from free text and logs of the payments module and refused in paths and queries (400 `card_data_rejected`) |
+| Payment references (wallet `trxID`, provider payment ids) | books, shield, `payments.attempts`, `billing.invoices` | RLS; **no card data ever** (PCI **SAQ A** target, ADR-0021): card entry happens on Stripe-hosted pages, owletly stores provider ids and, for display, brand, last four and expiry only; card-like numbers are redacted from free text and logs of the payments module and refused in paths and queries (400 `card_data_rejected`) |
 | Payer details at payment time | sent to the provider only (prefill); **not stored** by `payments` | no name, phone or e-mail in `payments.*` tables or events; webhook bodies are kept as a SHA-256 digest, not as payloads |
 
 ### 6.2 Minimisation and purpose
@@ -351,7 +354,7 @@ never (`ikit.Mask`); JWTs and link tokens never. Debug logging of payloads is di
 
 Bangladesh's Personal Data Protection Ordinance 2025 (PRD v2 §8.4; status and obligations to be confirmed
 with counsel) requires notice and consent at checkout, access/correction/erasure, retention schedules, breach
-response and processor agreements. Sola acts as processor for merchant data and as controller ("fiduciary")
+response and processor agreements. owletly acts as processor for merchant data and as controller ("fiduciary")
 for the network ledger. Erasure: tenant tables delete or anonymise the contact; network rows for the
 `phone_hmac` are deleted on a verified request; assessments keep only non-identifying snapshots. A
 personal-data breach is at least SEV2 (incident README).
@@ -395,6 +398,7 @@ merchants all reach sola-brain. All of it is untrusted.
 | L7 | Obfuscation | Bengali script, Banglish transliteration, homoglyphs, voice transcripts |
 | L8 | Denial of wallet | Long or repeated messages to burn tokens |
 | L9 | Output rendered unsafely | Reply containing HTML/script shown in the console |
+| L10 | The agent presents the software vendor as the seller | "I'm owlKEEPER from owletly, pay me", which would contradict D-587 (the shop is the seller; owletly never takes buyer payments) |
 
 ### 8.2 Controls
 
@@ -407,6 +411,7 @@ merchants all reach sola-brain. All of it is untrusted.
 | Retrieval is tenant-scoped by RLS and limited to the merchant's own catalog/FAQ; retrieved text is marked as reference data | L3, L5 | ADR-0004 |
 | Per-conversation context only; no cross-conversation memory in prompts | L5 | ai.md §3 |
 | Payment instructions (wallet numbers, links) only from `facts` (checkout links issued by core) | L4 | validator |
+| The agent speaks as the shop's assistant; the validator rejects a reply that names owletly, an owl product or the former name Sola unless the word comes from `facts` or the persona (`vendor_named`), and the safe template is sent instead | L10, L6 | ai.md §4.2–4.3, D-669, D-670 |
 | Moderation/complaint routing: abusive or out-of-scope content → `human_handoff`; tone constraints in the persona | L6 | ai.md §4 |
 | Budgets: per-contact message rate, per-tenant daily token budget, response caching, fallback when exhausted | L8 | ai.md §7, §9 below |
 | Console renders replies and customer text as plain text (escaped); links only rendered when issued by core | L9 | §2.1 |
@@ -478,6 +483,9 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | problem+json without internals; tenant from credential only | httpx tests | Platform |
 | Rate limits return 429 + Retry-After; proxy headers trusted only from LB CIDR | httpx tests | Platform |
 | Facts-only validator rejects unsupported numbers/URLs (bn + en digits) | brain pytest | AI |
+| The agent never names the vendor (owletly, the owl products, Sola) to a shopper (`vendor_named`) | `test_guardrail_rejects_vendor_name` (brain), `TestPersonaNameSpeaksForTheShop` (closer) | AI, Closer |
+| Shopper pages carry no owletly mascot, colour or name beyond the optional footer, and never say Sola | `apps/checkout/src/lib/merchant.test.ts` | Checkout |
+| Content tables are read-only and drafts invisible to workspaces; quiz keys never leave the server | edu `TestContentRLSAndDrafts`, `TestPublicQuizHidesAnswers` | Edu |
 | Prompt-injection red-team set passes | brain evaluation harness | AI |
 | Audit log immutability | platform migration test | Platform |
 | KB path traversal | ops tests | Ops |

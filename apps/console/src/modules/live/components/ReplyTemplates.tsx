@@ -5,7 +5,7 @@ import type { LiveFeatured } from '@sola/sdk/modules/live'
 
 /**
  * The module's default reply wording (services/core/internal/modules/live/settings.go, settingsDefaults).
- * sola-core has no tenant endpoint to read or change the live settings (only sola ops can), so the console shows
+ * sola-core has no tenant endpoint to read or change the live settings (only owletly ops can), so the console shows
  * the defaults as a reference and says so. Workspaces with custom wording see their own text in Messenger.
  */
 const DEFAULT_TEMPLATES: Array<{ kind: string; label: string; when: string; bn: string; en: string }> = [
@@ -70,7 +70,7 @@ export function ReplyTemplates({ featured, ttlMinutes }: { featured: Pick<LiveFe
     price,
     code: f?.code ?? 'A1',
     expires: lang === 'bn' ? 'রাত ৯:৪৫' : '9:45 pm',
-    link: 'sola.link/c/…',
+    link: 'pay.owletly.com/o/…',
     options: 'S, M, L, XL',
   }
   return (
@@ -100,7 +100,7 @@ export function ReplyTemplates({ featured, ttlMinutes }: { featured: Pick<LiveFe
         </ul>
         <p className="flex items-start gap-2 text-xs text-fg-subtle">
           <Info className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-          These are the sola live defaults. Custom wording is a workspace setting that only the sola operations team can change today; the console
+          These are the owlLIVE defaults. Custom wording is a workspace setting that only the owletly operations team can change today; the console
           cannot read or edit it yet.
         </p>
       </CardBody>

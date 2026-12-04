@@ -322,7 +322,7 @@ func writeKBTree(t *testing.T) string {
 		must(os.MkdirAll(d, 0o755))
 	}
 	write := func(p, c string) { must(os.WriteFile(p, []byte(c), 0o644)) }
-	write(filepath.Join(root, "README.md"), "# Sola knowledge base\nStart here.")
+	write(filepath.Join(root, "README.md"), "# Owletly knowledge base\nStart here.")
 	write(filepath.Join(root, "adr", "0014-manifest-driven-ops.md"), "# ADR-0014: Manifest-driven ops\nKill switch semantics are near-immediate.")
 	write(filepath.Join(root, "runbooks", "kill-switch.md"), "# Runbook — Kill switches\nEngage the kill switch when closer loops.")
 	write(filepath.Join(root, "logo.png"), "\x89PNG\r\n\x1a\nfake")

@@ -53,7 +53,7 @@ export function channelLabel(c: string | null | undefined): string {
 }
 
 export const COGS_SOURCE: Record<CogsSource, { label: string; detail: string; estimate: boolean }> = {
-  stock: { label: 'From stock moves', detail: 'Cost of the units sola stock shipped for this order.', estimate: false },
+  stock: { label: 'From stock moves', detail: 'Cost of the units Stock shipped for this order.', estimate: false },
   order_lines: { label: 'From the order', detail: 'Unit costs saved on the order lines when it was placed.', estimate: false },
   catalog: { label: 'From the catalogue', detail: 'Today’s catalogue unit cost × quantity. Stock has not reported the shipment.', estimate: true },
   none: { label: 'Not known yet', detail: 'No cost reached pulse for these goods yet.', estimate: true },

@@ -212,9 +212,16 @@ func (d *DB) InTenantTx(ctx context.Context, tenantID uuid.UUID, fn TxFunc) erro
 	return d.tenantTx(ctx, tenantID, pgx.TxOptions{}, fn)
 }
 
-// InTenantReadTx is InTenantTx with a READ ONLY transaction.
+// readOnly are the options of every read transaction: READ ONLY at REPEATABLE READ, so a read that composes several
+// statements (an order view: verification, then its calls) is one consistent snapshot. At READ COMMITTED each
+// statement took a new snapshot and a commit landing between two of them showed half of it (BUG: a voice call next
+// to a verification still "voice_pending"). A read-only REPEATABLE READ transaction never fails with a serialization
+// error; read-write transactions keep READ COMMITTED.
+var readOnly = pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}
+
+// InTenantReadTx is InTenantTx with a READ ONLY transaction that reads one snapshot (REPEATABLE READ).
 func (d *DB) InTenantReadTx(ctx context.Context, tenantID uuid.UUID, fn TxFunc) error {
-	return d.tenantTx(ctx, tenantID, pgx.TxOptions{AccessMode: pgx.ReadOnly}, fn)
+	return d.tenantTx(ctx, tenantID, readOnly, fn)
 }
 
 func (d *DB) tenantTx(ctx context.Context, tenantID uuid.UUID, opts pgx.TxOptions, fn TxFunc) error {
@@ -246,9 +253,9 @@ func (d *DB) InPlatformTx(ctx context.Context, fn TxFunc) error {
 	})
 }
 
-// InPlatformReadTx is InPlatformTx with a READ ONLY transaction.
+// InPlatformReadTx is InPlatformTx with a READ ONLY transaction that reads one snapshot (REPEATABLE READ).
 func (d *DB) InPlatformReadTx(ctx context.Context, fn TxFunc) error {
-	return d.run(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	return d.run(ctx, readOnly, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT set_config('app.bypass_rls', 'on', true)"); err != nil {
 			return fmt.Errorf("db: set bypass: %w", err)
 		}

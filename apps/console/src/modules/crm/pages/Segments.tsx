@@ -1,9 +1,9 @@
-import type { CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Plus, Users } from 'lucide-react'
 import { crm, crmKeys } from '@sola/sdk/modules/crm'
 import { useSolaQuery } from '@sola/sdk/react'
-import { Card, DateTime, EmptyState, PRODUCTS, PageContainer, PageHeader, Skeleton, buttonClass } from '@sola/ui'
+import { Card, DateTime, EmptyState, PageContainer, PageHeader, Skeleton, buttonClass } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { describeRules } from '../components/RuleBuilder'
 import { PERM, usePermissions } from '../shared/permissions'
@@ -18,7 +18,7 @@ export function Component() {
   const disabled = segments.error?.code === 'feature_disabled'
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <PageContainer>
         <PageHeader
           title="Segments"
@@ -64,7 +64,7 @@ export function Component() {
                   <Card interactive className="h-full cursor-pointer" onClick={() => navigate(`/crm/segments/${s.id}`)}>
                     <div className="flex h-full flex-col gap-3 p-4">
                       <div className="flex items-start justify-between gap-3">
-                        <Link to={`/crm/segments/${s.id}`} className="min-w-0 rounded-sm font-display text-md font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-accent/40" onClick={(e) => e.stopPropagation()}>
+                        <Link to={`/crm/segments/${s.id}`} className="min-w-0 rounded-sm font-display text-md font-medium text-fg outline-none focus-visible:ring-2 focus-visible:ring-focus" onClick={(e) => e.stopPropagation()}>
                           <Bn>{s.name}</Bn>
                         </Link>
                         <span className="flex shrink-0 items-baseline gap-1">

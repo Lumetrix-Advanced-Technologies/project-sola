@@ -58,10 +58,10 @@ func dateSchema(desc string) map[string]any {
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "books",
-		Name:      "sola books",
+		Product:   "erp",
+		Name:      "owlERP · Books",
 		Tagline:   "Double-entry books, VAT and financial reports",
-		Color:     "#0E8C7E",
+		Color:     "#228041",
 		Version:   "0.2.0",
 		Tier:      module.TierCore,
 		DependsOn: []string{"identity"},

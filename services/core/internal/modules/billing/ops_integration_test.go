@@ -49,8 +49,8 @@ func TestSeedPutsDhakaThreadsOnGrowthIdempotently(t *testing.T) {
 		t.Fatalf("demo invoices %d", len(invs))
 	}
 	for i, inv := range invs {
-		if inv.Status != InvoicePaid || inv.PaidAt == nil || inv.LegalIssuer.Name != "patiHash · SOLA team" ||
-			!strings.HasPrefix(inv.Number, "SOLA-BD-") || inv.AmountMinor != 499_000 || (i > 0 && !inv.PeriodEnd.Equal(invs[i-1].PeriodStart)) {
+		if inv.Status != InvoicePaid || inv.PaidAt == nil || inv.LegalIssuer.Name != "patiHash · Owletly team" ||
+			!strings.HasPrefix(inv.Number, "OWL-BD-") || inv.AmountMinor != 499_000 || (i > 0 && !inv.PeriodEnd.Equal(invs[i-1].PeriodStart)) {
 			t.Fatalf("demo invoice %d %+v", i, inv)
 		}
 	}

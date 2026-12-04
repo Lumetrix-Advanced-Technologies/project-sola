@@ -46,7 +46,9 @@ type Settings struct {
 	// CheckoutInvoiceTTLDays: an unpaid plan-purchase (subscribe) invoice is voided after this many days. It
 	// never triggers dunning: the workspace had not committed to the plan yet.
 	CheckoutInvoiceTTLDays int `json:"checkout_invoice_ttl_days"`
-	// InvoicePrefixes are the invoice number prefixes per rail ("SOLA-BD-2026-000001").
+	// InvoicePrefixes are the invoice number prefixes per rail ("OWL-BD-2026-000001"). Changing a prefix starts a
+	// new gapless series for NEW invoices; issued numbers never change (the Owletly rename moved SOLA-BD / SOLA-INT
+	// to OWL-BD / OWL-INT, D-664).
 	InvoicePrefixes map[string]string `json:"invoice_prefixes"`
 	// IssuerBD / IssuerIntl are the legal issuers of the tax invoice per rail (ADR-0021: entity names appear
 	// only here and on invoices / settlement accounts; counsel item 1 decides the final wording).
@@ -257,9 +259,9 @@ func (s Settings) prefix(rail string) string {
 		return p
 	}
 	if rail == countrypack.RailBkash {
-		return "SOLA-BD"
+		return "OWL-BD"
 	}
-	return "SOLA-INT"
+	return "OWL-INT"
 }
 
 // lastDunningDay is the last reminder day (0 when there is no schedule).
@@ -571,7 +573,7 @@ var settingsSchema = map[string]any{
 		"bkash": bkashRulesSchema(),
 		"nagad": nagadRulesSchema(),
 		"bd_card_contingency_counsel_cleared": map[string]any{"type": "boolean",
-			"description": "Counsel cleared the Bangladesh card contingency of Sola's subscription (Bangladeshi merchants paying Sola by Visa / Mastercard through Stripe on Lumetrix's account; D-586, legal Q14, decision report P1-16). Required before flag billing.bd_card_contingency can be engaged in live mode. Set it with a reason naming counsel's written advice."},
+			"description": "Counsel cleared the Bangladesh card contingency of Owletly's subscription (Bangladeshi merchants paying Owletly by Visa / Mastercard through Stripe on Lumetrix's account; D-586, legal Q14, decision report P1-16). Required before flag billing.bd_card_contingency can be engaged in live mode. Set it with a reason naming counsel's written advice."},
 		"bd_card_contingency_currency": map[string]any{"type": "string", "enum": []any{"USD", "BDT"},
 			"description": "Currency Bangladeshi workspaces are charged in on the card contingency rail (Stripe, Lumetrix). USD recommended (research §3: Bangladesh Bank card limits are in USD; BDT adds Stripe's conversion)."},
 	},
@@ -606,9 +608,10 @@ func anyStrings(ss ...string) []any {
 
 // Module sets of the default plans. Platform-tier modules (identity, ops, billing) are always on and never
 // listed. Core business modules (books, stock, crm, sales, payments) are in every plan so orders, invoices
-// and payments always work; the product plans add one product at full depth.
+// and payments always work, and so is the owlEDU academy (edu), so every merchant can learn the product; the
+// product plans add one product at full depth.
 var (
-	coreModules   = []string{"books", "stock", "crm", "sales", "payments"}
+	coreModules   = []string{"books", "stock", "crm", "sales", "payments", "edu"} // edu: the owlEDU academy is in every plan
 	closerModules = []string{"closer", "checkout"}
 	growthModules = []string{"closer", "checkout", "shield", "live", "pulse", "try", "play"}
 )
@@ -620,27 +623,27 @@ func plus(base []string, more ...string) []any {
 func settingsDefaults() map[string]any {
 	return map[string]any{
 		"plans": []any{
-			map[string]any{"code": "free", "name": "sola free", "name_bn": "সোলা ফ্রি",
+			map[string]any{"code": "free", "name": "owletly free", "name_bn": "owletly ফ্রি",
 				"description": "1 channel, 50 orders a month, books and stock basics, 100 AI conversations, 50 shield checks.",
 				"prices":      prices(0, 0, 0), "trial_days": 0,
 				"entitlements": map[string]any{"modules": plus(coreModules, closerModules...), "limits": limits(1, 50, 100, 50)}},
-			map[string]any{"code": "closer", "name": "sola closer", "name_bn": "সোলা ক্লোজার",
+			map[string]any{"code": "closer", "name": "owlKEEPER", "name_bn": "owlKEEPER",
 				"description":  "The AI sales inbox and checkout pages at full depth; 3 seats; fair-use AI quota.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, closerModules...), "limits": limits(3, -1, 500, 100)}},
-			map[string]any{"code": "shield", "name": "sola shield", "name_bn": "সোলা শিল্ড",
+			map[string]any{"code": "shield", "name": "owlERP Shield", "name_bn": "owlERP শিল্ড",
 				"description":  "COD risk scoring, verification and courier dispatch at full depth; 3 seats.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, "shield"), "limits": limits(3, -1, 100, 1_000)}},
-			map[string]any{"code": "books_stock", "name": "sola books + stock", "name_bn": "সোলা বুকস + স্টক",
+			map[string]any{"code": "books_stock", "name": "owlERP Books + Stock", "name_bn": "owlERP বুকস + স্টক",
 				"description":  "Accounting and inventory at full depth; 3 seats.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules), "limits": limits(3, -1, 100, 50)}},
-			map[string]any{"code": "growth", "name": "sola suite: Growth", "name_bn": "সোলা স্যুট: গ্রোথ",
+			map[string]any{"code": "growth", "name": "owletly suite: Growth", "name_bn": "owletly স্যুট: গ্রোথ",
 				"description": "Every Genesis product; 5 seats; 1,000 AI conversations; 1,000 shield checks.",
 				"prices":      prices(499_000, 3_900, 5_900), "trial_days": 14,
 				"entitlements": map[string]any{"modules": plus(coreModules, growthModules...), "limits": limits(5, -1, 1_000, 1_000)}},
-			map[string]any{"code": "scale", "name": "sola suite: Scale", "name_bn": "সোলা স্যুট: স্কেল",
+			map[string]any{"code": "scale", "name": "owletly suite: Scale", "name_bn": "owletly স্যুট: স্কেল",
 				"description":  "20 seats, multi-company, API and webhooks, priority support.",
 				"prices":       prices(1_499_000, 11_900, 17_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, growthModules...), "limits": limits(20, -1, 10_000, 10_000)}},
@@ -654,11 +657,11 @@ func settingsDefaults() map[string]any {
 		"grace_days":                7,
 		"payment_terms_days":        0,
 		"checkout_invoice_ttl_days": 7,
-		"invoice_prefixes":          map[string]any{countrypack.RailBkash: "SOLA-BD", countrypack.RailStripe: "SOLA-INT"},
-		"issuer_bd": map[string]any{"name": "patiHash · SOLA team", "address": "Dhaka, Bangladesh", "tax_id": "",
+		"invoice_prefixes":          map[string]any{countrypack.RailBkash: "OWL-BD", countrypack.RailStripe: "OWL-INT"},
+		"issuer_bd": map[string]any{"name": "patiHash · Owletly team", "address": "Dhaka, Bangladesh", "tax_id": "",
 			"country": "BD", "registration_id": "", "tax_registered": true, "account_label": "bKash merchant account",
 			"timezone": "Asia/Dhaka", "fiscal_year_start_month": 7},
-		"issuer_intl": map[string]any{"name": "Lumetrix · SOLA team", "address": "Australia", "tax_id": "",
+		"issuer_intl": map[string]any{"name": "Lumetrix · Owletly team", "address": "Australia", "tax_id": "",
 			"country": "AU", "registration_id": "", "tax_registered": true, "account_label": "Stripe account",
 			"timezone": "Australia/Sydney", "fiscal_year_start_month": 1},
 		"public_api_base_url": "http://localhost:8080",

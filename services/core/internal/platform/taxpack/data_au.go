@@ -107,8 +107,8 @@ func unconfigured(country string) Regime {
 		Rounding:     Rounding{Mode: RoundHalfUp, Level: LevelPerLine, Provenance: Provenance{Confidence: ConfidenceMedium}},
 		Rates:        []Rate{},
 		Invoice: InvoiceRules{PlainTitle: "Invoice",
-			Footer: "No tax has been calculated on this document. Tax rules for {country} are not configured in Sola."},
-		Warnings: []string{"Tax is not configured for " + name + ". Sola is not calculating VAT, GST or sales tax on your sales or " +
+			Footer: "No tax has been calculated on this document. Tax rules for {country} are not configured in Owletly."},
+		Warnings: []string{"Tax is not configured for " + name + ". Owletly is not calculating VAT, GST or sales tax on your sales or " +
 			"invoices. Check your obligations with a local tax adviser."},
 		Provenance: Provenance{Confidence: ConfidenceMedium,
 			Note: "Product-safety default, not a legal conclusion that no tax is due. Never falls back to BD or AU."},

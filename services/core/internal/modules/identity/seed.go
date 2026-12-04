@@ -18,8 +18,13 @@ import (
 // Demo identities (DEV ONLY). Every seeded user's password is
 // SOLA_SEED_PASSWORD (default "sola-dev-password").
 const (
-	PlatformAdminEmail = "ops@sola.local"
-	PlatformAdminName  = "Sola Ops"
+	PlatformAdminEmail = "ops@owletly.local"
+	PlatformAdminName  = "Owletly Ops"
+
+	// LegacyPlatformAdminEmail is the demo platform admin before the Owletly rename (D-664). Seed renames it
+	// in place (same user id, audit history kept) when the new address does not exist yet.
+	LegacyPlatformAdminEmail = "ops@sola.local"
+	legacyPlatformAdminName  = "Sola Ops"
 )
 
 // seedUser is one demo workspace member; the email is <local>@<slug without dashes>.test.
@@ -72,6 +77,9 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 			u = userRow{ID: ids.New(), Email: email, Name: name, PasswordHash: hash, IsPlatformAdmin: admin, CreatedAt: now}
 			return u.ID, m.svc.st.insertUser(ctx, tx, u)
 		}
+		if err := m.renameLegacyPlatformAdmin(ctx, tx); err != nil {
+			return err
+		}
 		if _, err := ensure(PlatformAdminEmail, PlatformAdminName, true); err != nil {
 			return err
 		}
@@ -103,4 +111,17 @@ func legalName(name string) string {
 		return strings.TrimSuffix(name, " Ltd.") + " Limited"
 	}
 	return name
+}
+
+// renameLegacyPlatformAdmin moves the pre-rename demo platform admin (ops@sola.local) to ops@owletly.local so a
+// dev database keeps one platform admin with its history. No-op when the new address exists or the legacy one
+// does not; the display name changes only while it is still the old default.
+func (m *Module) renameLegacyPlatformAdmin(ctx context.Context, tx pgx.Tx) error {
+	if _, err := m.svc.st.userByEmail(ctx, tx, PlatformAdminEmail); err == nil || !apperr.IsNotFound(err) {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE identity.users
+		SET email = $2, name = CASE WHEN name = $3 THEN $4 ELSE name END, updated_at = now()
+		WHERE lower(email) = lower($1)`, LegacyPlatformAdminEmail, PlatformAdminEmail, legacyPlatformAdminName, PlatformAdminName)
+	return err
 }

@@ -41,7 +41,7 @@ function NewHoldDialog({ onClose }: { onClose: () => void }) {
   function submit() {
     const errs: Record<string, string> = {}
     if (!ref.trim()) errs.ref = 'Give the hold a reference, like phone:rina-0112.'
-    if (/^(order|live):/i.test(ref.trim())) errs.ref = 'order: and live: belong to sales and sola live. Use another prefix, like phone:.'
+    if (/^(order|live):/i.test(ref.trim())) errs.ref = 'order: and live: belong to Sales and owlLIVE. Use another prefix, like phone:.'
     const out: ReservationInput['lines'] = []
     lines.forEach((l, i) => {
       if (!l.product_id) errs[`lines.${i}.product_id`] = 'Pick a product.'

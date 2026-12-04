@@ -64,7 +64,7 @@ export function Component() {
               withReports.length
                 ? `${withReports.map((p) => providerLabel(p.name)).join(' and ')} payouts appear here a few hours after they are sent to your bank.`
                 : withoutReports.length
-                  ? `${withoutReports.map((p) => providerLabel(p.name)).join(' and ')} does not send payout reports to Sola. Check settlements in your ${withoutReports.map((p) => providerLabel(p.name)).join(' and ')} merchant portal; every payment is still listed under Transactions.`
+                  ? `${withoutReports.map((p) => providerLabel(p.name)).join(' and ')} does not send payout reports to owletly. Check settlements in your ${withoutReports.map((p) => providerLabel(p.name)).join(' and ')} merchant portal; every payment is still listed under Transactions.`
                   : 'Payouts appear here once a provider is connected.'
             }
           />

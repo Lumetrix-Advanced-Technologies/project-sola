@@ -107,7 +107,7 @@ func (m *Module) billingRevenue(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return writeCSV(w, fmt.Sprintf("sola-revenue-%s-%s.csv", from.Format("20060102"), to.Format("20060102")), body)
+	return writeCSV(w, fmt.Sprintf("owletly-revenue-%s-%s.csv", from.Format("20060102"), to.Format("20060102")), body)
 }
 
 // billingTaxSummary is GET /ops/v1/billing/tax-summary.
@@ -136,7 +136,7 @@ func (m *Module) billingTaxSummary(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	return writeCSV(w, fmt.Sprintf("sola-tax-summary-%s-%s.csv", from.Format("20060102"), to.Format("20060102")), body)
+	return writeCSV(w, fmt.Sprintf("owletly-tax-summary-%s-%s.csv", from.Format("20060102"), to.Format("20060102")), body)
 }
 
 func writeCSV(w http.ResponseWriter, filename string, body []byte) error {

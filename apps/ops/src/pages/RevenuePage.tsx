@@ -154,7 +154,7 @@ function useRevenueParams() {
 }
 
 /**
- * Sola's own subscription revenue (founders' request 2026-12-02): the total in a reporting currency, split by holder
+ * owletly's own subscription revenue (founders' request 2026-12-02): the total in a reporting currency, split by holder
  * entity — patiHash (bKash and Nagad merchant accounts) and Lumetrix (Stripe account) — and every figure per holder
  * and settlement account in its own currency, by plan and month.
  */
@@ -218,7 +218,7 @@ export function RevenuePage() {
     <PageContainer width="wide">
       <PageHeader
         title="Revenue"
-        description="What the SOLA team earns from subscriptions: a converted total, then each holder entity and the settlement accounts it holds."
+        description="What the Owletly team earns from subscriptions: a converted total, then each holder entity and the settlement accounts it holds."
         actions={
           <div className="flex items-center gap-2">
             {q.data ? (
@@ -870,7 +870,7 @@ function HolderCards({
                 aria-pressed={measure === m.value}
                 onClick={() => onMeasure(m.value)}
                 className={cn(
-                  "rounded-[5px] px-2.5 py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40",
+                  "rounded-[5px] px-2.5 py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus",
                   measure === m.value
                     ? "bg-inverse text-on-inverse"
                     : "text-fg-muted hover:text-fg",
@@ -1319,9 +1319,9 @@ function TaxByRegime({ rows }: { rows: RevenueTaxRow[] }) {
     <section aria-labelledby="tax-h">
       <SectionTitle
         id="tax-h"
-        description="Output tax on Sola’s invoices, per holder entity and regime, whichever of its accounts collected the money. Never netted across regimes: each entity owes its own."
+        description="Output tax on owletly’s invoices, per holder entity and regime, whichever of its accounts collected the money. Never netted across regimes: each entity owes its own."
       >
-        Tax on Sola’s invoices
+        Tax on owletly’s invoices
       </SectionTitle>
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="w-full min-w-[560px] text-sm">

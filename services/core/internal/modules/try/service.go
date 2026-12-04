@@ -58,7 +58,7 @@ var (
 	errLinkExpired  = &apperr.Error{Kind: apperr.KindNotFound, Code: "link_expired", Message: "this link has expired; ask the shop for a new one"}
 	errLinkRevoked  = &apperr.Error{Kind: apperr.KindNotFound, Code: "link_revoked", Message: "this link is no longer active; ask the shop for a new one"}
 
-	errCatalogUnavailable = apperr.Unavailable("catalog_unavailable", "the product catalog (sola stock) is not available")
+	errCatalogUnavailable = apperr.Unavailable("catalog_unavailable", "the product catalog (owlERP Stock) is not available")
 )
 
 // ------------------------------------------------------------------------------------------------

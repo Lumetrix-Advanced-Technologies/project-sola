@@ -223,7 +223,7 @@ func TestPublicRateLimitAndCORS(t *testing.T) {
 type fakeOps struct{}
 
 func (fakeOps) Manifest() module.Manifest {
-	return module.Manifest{ID: "ops", Product: "platform", Name: "sola ops", Version: "0.1.0", Tier: module.TierPlatform}
+	return module.Manifest{ID: "ops", Product: "platform", Name: "owletly ops", Version: "0.1.0", Tier: module.TierPlatform}
 }
 func (fakeOps) Migrations() fs.FS                        { return nil }
 func (fakeOps) Init(context.Context, *module.Deps) error { return nil }

@@ -187,7 +187,7 @@ func (s *service) runReply(ctx context.Context, j jobs.Job) error {
 		if j.IsLastAttempt() {
 			return s.markReply(ctx, tenantID, c.ID, ReplyFailed, "messenger_unavailable", nil, "")
 		}
-		return jobs.RetryAfter(apperr.Unavailable("messenger_unavailable", "sola closer (messenger) is not available"), time.Minute)
+		return jobs.RetryAfter(apperr.Unavailable("messenger_unavailable", "owlKEEPER (messenger) is not available"), time.Minute)
 	}
 	out := contracts.Message{Text: msg.Text, Link: msg.Link, Purpose: contracts.PurposeTransactional,
 		IdempotencyKey: fmt.Sprintf("live.reply:%s:%d", c.ID, c.Rev)}

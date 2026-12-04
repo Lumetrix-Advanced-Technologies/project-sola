@@ -1,0 +1,653 @@
+/*
+ * owletly motion language (kb/brand/motion.md). CSS only, transform and opacity only, no animation library,
+ * so the checkout keeps its JS budget. Every loop stops under prefers-reduced-motion (bottom of this file) and
+ * <OwlMark/> renders the "static" state there as well.
+ *
+ * The owl (<OwlFigure/>, owl units: face radius 50, y down):
+ *   .owl-body       whole head: hop, tilt, sway            origin: bottom centre
+ *   .owl-ear-l/-r   ear tufts: twitch                       origin: ear base
+ *   .owl-look       both pupils: glance, think, follow      (follow-pointer writes its transform inline)
+ *   .owl-lid        upper lid inside each eye: blink, droop, shy   translateY(100%) = eye closed
+ *   .owl-lid-low    lower lid: the smiling ^‿^ eyes          translateY(-50%) = smile
+ *   .owl-wing       wings (happy-hop only)                  origin: shoulder
+ * The state is data-owl="<state>" on the <svg>.
+ */
+
+@layer components {
+  /* ── owl anatomy ─────────────────────────────────────────────────────────── */
+  .owl .owl-body,
+  .owl .owl-ear,
+  .owl .owl-lid,
+  .owl .owl-lid-low,
+  .owl .owl-look,
+  .owl .owl-wing {
+    transform-box: fill-box;
+  }
+  .owl .owl-body {
+    transform-origin: 50% 100%;
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+  .owl .owl-ear-l {
+    transform-origin: 75% 90%;
+  }
+  .owl .owl-ear-r {
+    transform-origin: 25% 90%;
+  }
+  .owl .owl-ear {
+    transition: transform var(--dur-base) var(--ease-out);
+  }
+  .owl .owl-look {
+    transform-origin: center;
+  }
+  /* lids are transitions (not keyframes) at rest, so "shy" can open and close mid-way without a jump */
+  .owl .owl-lid,
+  .owl .owl-lid-low {
+    transition: transform var(--owl-blink) var(--ease-out);
+  }
+  .owl .owl-wing {
+    transform-origin: 100% 0%;
+    opacity: 0;
+    transform: rotate(30deg) scale(0.7);
+  }
+
+  /* idle-blink (default) and follow-pointer: one 150 ms blink per cycle, phase-shifted per owl */
+  .owl[data-owl="idle-blink"] .owl-lid,
+  .owl[data-owl="follow-pointer"] .owl-lid {
+    animation: owl-blink var(--owl-idle-cycle) ease-in-out var(--owl-phase, 0ms) infinite;
+  }
+
+  /* look-around: glance left, glance right, blink on each change of gaze (like a real saccade) */
+  .owl[data-owl="look-around"] .owl-look {
+    animation: owl-look var(--owl-look-cycle) var(--ease-in-out) infinite;
+  }
+  .owl[data-owl="look-around"] .owl-body {
+    animation: owl-tilt-look var(--owl-look-cycle) var(--ease-in-out) infinite;
+  }
+  .owl[data-owl="look-around"] .owl-lid {
+    animation: owl-blink-look var(--owl-look-cycle) ease-in-out infinite;
+  }
+  .owl[data-owl="look-around"] .owl-ear-r {
+    animation: owl-ear-twitch var(--owl-look-cycle) var(--ease-out) infinite;
+  }
+
+  /* thinking: eyes up and drifting, head tilting slowly — the AI is composing */
+  .owl[data-owl="thinking"] .owl-look {
+    animation: owl-think-eyes var(--owl-think-cycle) var(--ease-in-out) infinite;
+  }
+  .owl[data-owl="thinking"] .owl-body {
+    animation: owl-think-tilt var(--owl-think-cycle) var(--ease-in-out) infinite;
+  }
+  .owl[data-owl="thinking"] .owl-lid {
+    animation: owl-blink calc(var(--owl-think-cycle) * 2) ease-in-out var(--owl-phase, 0ms) infinite;
+  }
+
+  /* happy-hop: crouch, hop, land with a squash; smiling eyes; wings flap twice. Once. */
+  .owl[data-owl="happy-hop"] .owl-body {
+    animation: owl-hop 520ms var(--ease-out) both;
+  }
+  .owl[data-owl="happy-hop"] .owl-lid-low {
+    animation: owl-smile 1100ms var(--ease-out) both;
+  }
+  .owl[data-owl="happy-hop"] .owl-look {
+    animation: owl-smile-eyes 1100ms var(--ease-out) both;
+  }
+  .owl[data-owl="happy-hop"] .owl-wing {
+    animation: owl-flap 720ms var(--ease-out) 40ms both;
+  }
+
+  /* sleepy-awake: the lids droop… and snap open. The owl that never sleeps. */
+  .owl[data-owl="sleepy-awake"] .owl-lid {
+    animation: owl-sleepy var(--owl-sleepy-cycle) ease-in-out var(--owl-phase, 0ms) infinite;
+  }
+  .owl[data-owl="sleepy-awake"] .owl-body {
+    animation: owl-sleepy-head var(--owl-sleepy-cycle) ease-in-out var(--owl-phase, 0ms) infinite;
+  }
+
+  /* wink: the right eye, once, with a little head tilt */
+  .owl[data-owl="wink"] .owl-eye-r .owl-lid {
+    animation: owl-wink 420ms var(--ease-out) both;
+  }
+  .owl[data-owl="wink"] .owl-body {
+    animation: owl-wink-tilt 420ms var(--ease-out) both;
+  }
+
+  /* shy: eyes closed while a password is typed (transitions, so it opens from wherever it is) */
+  .owl[data-owl="shy"] .owl-lid {
+    transform: translateY(100%);
+  }
+  .owl .owl-closed {
+    opacity: 0;
+    transition: opacity var(--dur-press) var(--ease-out);
+  }
+  .owl[data-owl="shy"] .owl-closed {
+    opacity: 1;
+    transition-delay: 60ms;
+  }
+  .owl[data-owl="shy"] .owl-body {
+    transform: rotate(-5deg);
+  }
+  .owl[data-owl="shy"] .owl-ear-l {
+    transform: rotate(-12deg);
+  }
+  .owl[data-owl="shy"] .owl-ear-r {
+    transform: rotate(12deg);
+  }
+
+  /* hover a brand mark: the owl winks (fine pointers only) */
+  @media (hover: hover) and (pointer: fine) {
+    .owl-hover-wink:hover .owl-eye-r .owl-lid {
+      animation: owl-wink 420ms var(--ease-out) both;
+    }
+  }
+
+  /* <OwlDot pulse>: a gentle breath for live / loading markers */
+  .owl-breathe {
+    animation: owl-breathe 1.8s ease-in-out infinite;
+  }
+
+  /* ── loaders ──────────────────────────────────────────────────────────────── */
+  .owl-loader {
+    animation: owl-fade-in var(--dur-base) var(--ease-out) both;
+  }
+  .owl-bob {
+    animation: owl-bob var(--owl-loader-bob) var(--ease-in-out) infinite alternate;
+  }
+  .owl-loader-shadow {
+    display: block;
+    height: 4px;
+    margin-top: 2px;
+    border-radius: 9999px;
+    background: color-mix(in oklab, var(--color-fg) 14%, transparent);
+    animation: owl-shadow var(--owl-loader-bob) var(--ease-in-out) infinite alternate;
+  }
+  .owl-spinner-orbit {
+    transform-box: view-box;
+    transform-origin: 0 0;
+    animation: owl-orbit var(--owl-spinner) linear infinite;
+  }
+
+  /* Skeleton: a soft owl-teal sheen sweeps across (transform only, the gradient never repaints) */
+  .owl-skeleton {
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    background-color: var(--color-surface-2);
+  }
+  .owl-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent 0%, var(--owl-sheen) 50%, transparent 100%);
+    animation: owl-sheen 1.6s ease-in-out infinite;
+  }
+
+  /* ── success burst ────────────────────────────────────────────────────────── */
+  .owl-particle {
+    opacity: 0;
+    animation: owl-particle 620ms var(--ease-out) both;
+  }
+
+  /* ── micro-interactions ───────────────────────────────────────────────────── */
+  /* Pressables: scale 0.97 on press, 120 ms ease-out; release snaps back */
+  .owl-press {
+    transition-property: background-color, border-color, color, box-shadow, filter, scale;
+    transition-duration: var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-fast), var(--dur-press);
+    transition-timing-function: var(--ease-standard), var(--ease-standard), var(--ease-standard), var(--ease-standard), var(--ease-standard), var(--ease-out);
+  }
+  .owl-press:active:not(:disabled):not([aria-disabled="true"]) {
+    scale: 0.97;
+  }
+
+  /* Switch: the thumb springs across and squishes while pressed */
+  .owl-switch-thumb {
+    transition:
+      translate var(--dur-spring-soft) var(--ease-spring-soft),
+      scale var(--dur-press) var(--ease-out);
+    transform-origin: left center;
+  }
+  .owl-switch[aria-checked="true"] .owl-switch-thumb {
+    transform-origin: right center;
+  }
+  .owl-switch:active:not(:disabled) .owl-switch-thumb {
+    scale: 1.18 1;
+  }
+
+  /* Checkbox: the box dips on press, the tick pops in with a small spring */
+  .owl-checkbox {
+    transition:
+      background-color var(--dur-fast) var(--ease-standard),
+      border-color var(--dur-fast) var(--ease-standard),
+      scale var(--dur-press) var(--ease-out);
+  }
+  .owl-checkbox:active:not(:disabled) {
+    scale: 0.9;
+  }
+  .owl-check {
+    opacity: 0;
+    scale: 0.5;
+    transition:
+      opacity var(--dur-fast) var(--ease-out),
+      scale var(--dur-spring-pop) var(--ease-spring-pop);
+  }
+  .peer:checked ~ .owl-check {
+    opacity: 1;
+    scale: 1;
+  }
+
+  /* Tabs: one indicator slides between tabs (instant when the change came from the keyboard) */
+  .owl-tab-indicator {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--color-fg);
+    transform-origin: left center;
+    transition: transform var(--dur-spring-soft) var(--ease-spring-soft);
+  }
+  .owl-tab-indicator[data-instant] {
+    transition: none;
+  }
+
+  /* Interactive cards lift a hair on hover (fine pointers) and dip on press */
+  .owl-card {
+    transition:
+      border-color var(--dur-fast) var(--ease-standard),
+      box-shadow var(--dur-fast) var(--ease-standard),
+      translate var(--dur-base) var(--ease-out),
+      scale var(--dur-press) var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .owl-card:hover {
+      translate: 0 -1px;
+    }
+  }
+  .owl-card:active {
+    scale: 0.995;
+  }
+
+  /* Toasts: transitions (interruptible), enter and leave through the bottom */
+  .owl-toast {
+    transition:
+      opacity var(--dur-base) var(--ease-out),
+      translate var(--dur-spring-pop) var(--ease-spring-pop),
+      scale var(--dur-base) var(--ease-out);
+  }
+  .owl-toast[data-leaving] {
+    opacity: 0;
+    translate: 0 8px;
+    scale: 0.98;
+    transition-duration: var(--dur-fast);
+    transition-timing-function: var(--ease-out);
+  }
+
+  /* Pages: fade up 4 px; `backwards` so nothing stays transformed afterwards */
+  .owl-page {
+    animation: owl-page-in var(--dur-base) var(--ease-out) backwards;
+  }
+}
+
+@starting-style {
+  .owl-toast {
+    opacity: 0;
+    translate: 0 12px;
+    scale: 0.97;
+  }
+}
+
+:root {
+  --owl-sheen: color-mix(in oklab, #ffffff 88%, var(--color-accent));
+}
+[data-theme="dark"] {
+  --owl-sheen: color-mix(in oklab, var(--color-accent) 16%, transparent);
+}
+
+/* View transitions between pages (startViewTransition): a quick cross-fade */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: var(--dur-base);
+  animation-timing-function: var(--ease-out);
+}
+
+/* ── keyframes ─────────────────────────────────────────────────────────────── */
+@keyframes owl-blink {
+  0%,
+  92% {
+    transform: translateY(0);
+  }
+  93.5% {
+    transform: translateY(100%);
+  }
+  95%,
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes owl-blink-look {
+  0%,
+  15% {
+    transform: translateY(0);
+  }
+  16.5% {
+    transform: translateY(100%);
+  }
+  18%,
+  41% {
+    transform: translateY(0);
+  }
+  42.5% {
+    transform: translateY(100%);
+  }
+  44%,
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes owl-look {
+  0%,
+  12% {
+    transform: translate(0, 0);
+  }
+  20%,
+  38% {
+    transform: translate(-5px, 0.5px);
+  }
+  46%,
+  64% {
+    transform: translate(5px, -1px);
+  }
+  72%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes owl-tilt-look {
+  0%,
+  12% {
+    transform: rotate(0deg);
+  }
+  20%,
+  38% {
+    transform: rotate(-4deg);
+  }
+  46%,
+  64% {
+    transform: rotate(4deg);
+  }
+  72%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes owl-ear-twitch {
+  0%,
+  44% {
+    transform: rotate(0deg);
+  }
+  46% {
+    transform: rotate(10deg);
+  }
+  49%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes owl-think-eyes {
+  0%,
+  100% {
+    transform: translate(3px, -5px);
+  }
+  50% {
+    transform: translate(-2px, -5.5px);
+  }
+}
+@keyframes owl-think-tilt {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+@keyframes owl-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(0) scale(1.06, 0.92);
+  }
+  48% {
+    transform: translateY(-16%) scale(0.96, 1.05);
+  }
+  76% {
+    transform: translateY(0) scale(1.05, 0.95);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+@keyframes owl-smile {
+  0% {
+    transform: translateY(0);
+  }
+  22%,
+  78% {
+    transform: translateY(-50%);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes owl-smile-eyes {
+  0% {
+    transform: translate(0, 0);
+  }
+  22%,
+  78% {
+    transform: translate(0, -3px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes owl-flap {
+  0% {
+    opacity: 0;
+    transform: rotate(30deg) scale(0.7);
+  }
+  14% {
+    opacity: 1;
+    transform: rotate(-12deg) scale(1);
+  }
+  34% {
+    transform: rotate(24deg) scale(1);
+  }
+  54% {
+    transform: rotate(-14deg) scale(1);
+  }
+  74% {
+    opacity: 1;
+    transform: rotate(16deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotate(30deg) scale(0.7);
+  }
+}
+@keyframes owl-sleepy {
+  0%,
+  10% {
+    transform: translateY(0);
+  }
+  55% {
+    transform: translateY(46%);
+  }
+  63% {
+    transform: translateY(60%);
+  }
+  65%,
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes owl-sleepy-head {
+  0%,
+  10% {
+    transform: rotate(0deg);
+  }
+  63% {
+    transform: rotate(-5deg);
+  }
+  66% {
+    transform: rotate(2deg);
+  }
+  71%,
+  100% {
+    transform: rotate(0deg);
+  }
+}
+@keyframes owl-wink {
+  0% {
+    transform: translateY(0);
+  }
+  35%,
+  62% {
+    transform: translateY(100%);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+@keyframes owl-wink-tilt {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  40%,
+  60% {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes owl-breathe {
+  0%,
+  100% {
+    transform: scale(0.88);
+    opacity: 0.6;
+  }
+  50% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes owl-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes owl-bob {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-8%);
+  }
+}
+@keyframes owl-shadow {
+  from {
+    transform: scaleX(1);
+    opacity: 0.9;
+  }
+  to {
+    transform: scaleX(0.72);
+    opacity: 0.45;
+  }
+}
+@keyframes owl-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes owl-dim {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.45;
+  }
+}
+@keyframes owl-sheen {
+  to {
+    transform: translateX(100%);
+  }
+}
+/* legacy `animate-shimmer` utility (background-position sweep) */
+@keyframes owl-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+@keyframes owl-particle {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.4) rotate(0deg);
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy)) scale(1) rotate(var(--rot));
+  }
+}
+@keyframes owl-page-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes owl-page-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ── reduced motion: still owls, no loops; opacity-only feedback survives ─────── */
+@media (prefers-reduced-motion: reduce) {
+  .owl,
+  .owl *,
+  .owl-bob,
+  .owl-breathe,
+  .owl-loader-shadow,
+  .owl-particle,
+  .owl-skeleton::after,
+  .owl-spinner-orbit {
+    animation: none !important;
+    transition: none !important;
+  }
+  .owl-skeleton::after {
+    display: none;
+  }
+  /* the spinner keeps telling you it is busy, in opacity only */
+  .owl-spinner-face {
+    animation: owl-dim 1.2s ease-in-out infinite alternate !important;
+  }
+  .owl-page {
+    animation: owl-page-fade 120ms ease both !important;
+  }
+  .owl-press:active:not(:disabled),
+  .owl-checkbox:active:not(:disabled),
+  .owl-card:active,
+  .owl-card:hover {
+    scale: none;
+    translate: none;
+  }
+  .owl-switch:active:not(:disabled) .owl-switch-thumb {
+    scale: none;
+  }
+}

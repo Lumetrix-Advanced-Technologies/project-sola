@@ -117,7 +117,7 @@ function OverviewBody({ data }: { data: Overview }) {
   )
 }
 
-/** Platform billing (ADR-0021 Flow A): who pays Sola, who is being chased, and monthly recurring revenue per currency. */
+/** Platform billing (ADR-0021 Flow A): who pays owletly, who is being chased, and monthly recurring revenue per currency. */
 function BillingTiles({ billing }: { billing: BillingOverview }) {
   const b = billingTiles(billing)
   return (
@@ -191,7 +191,7 @@ function DependencyRail({ data }: { data: Overview }) {
           })}
         <li className="flex min-w-0 flex-col justify-center gap-1 bg-surface px-4 py-3 text-xs text-fg-muted sm:col-span-2 lg:col-span-4 xl:col-span-1">
           <p>
-            <span className="text-fg-subtle">sola-core</span> <span className="font-mono text-fg">{data.system.info.version}</span>, up {seconds(data.system.uptime_seconds)}
+            <span className="text-fg-subtle">owletly API</span> <span className="font-mono text-fg">{data.system.info.version}</span>, up {seconds(data.system.uptime_seconds)}
           </p>
           <p>
             <span className="text-fg-subtle">Event relay</span> {data.outbox.mode}
@@ -487,10 +487,10 @@ function Integrations({ data }: { data: Overview }) {
       <div className="rounded-lg border border-line bg-surface p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={i.simulated ? 'info' : 'ok'}>{i.simulated ? 'Simulator mode' : 'Live mode'}</Badge>
-          <Badge tone={i.brain_configured ? 'ok' : 'degraded'}>{i.brain_configured ? 'sola-brain configured' : 'sola-brain not configured'}</Badge>
+          <Badge tone={i.brain_configured ? 'ok' : 'degraded'}>{i.brain_configured ? 'AI service (sola-brain) configured' : 'AI service (sola-brain) not configured'}</Badge>
         </div>
         <p className="mt-2 text-xs text-fg-subtle">
-          {i.simulated ? 'Couriers, wallets, channels and calls answer from built-in simulators. No real parcel, payment or message leaves sola.' : 'Providers with credentials talk to the real APIs.'}
+          {i.simulated ? 'Couriers, wallets, channels and calls answer from built-in simulators. No real parcel, payment or message leaves owletly.' : 'Providers with credentials talk to the real APIs.'}
         </p>
         <dl className="mt-3 flex flex-col gap-1.5 text-sm">
           {i.kinds.map((k) => (

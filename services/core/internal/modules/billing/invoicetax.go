@@ -219,7 +219,7 @@ func (s *service) providerTaxRate(ctx context.Context, p payment.Provider, tenan
 		return "", err
 	}
 	r, err := tr.EnsureTaxRate(ctx, payment.TaxRateRequest{IdempotencyKey: idem, TenantID: tenantID, Key: key,
-		DisplayName: orStr(dec.Snap.TaxName, "Tax"), Description: fmt.Sprintf("%s (%s %s), Sola subscription", dec.Snap.CodeName, dec.Regime.Code, dec.Code),
+		DisplayName: orStr(dec.Snap.TaxName, "Tax"), Description: fmt.Sprintf("%s (%s %s), Owletly subscription", dec.Snap.CodeName, dec.Regime.Code, dec.Code),
 		RateBps: dec.Snap.RateBps, Inclusive: dec.Snap.Inclusive, Country: dec.Regime.Country, TaxType: strings.ToLower(dec.Snap.TaxName)})
 	if err != nil {
 		return "", err

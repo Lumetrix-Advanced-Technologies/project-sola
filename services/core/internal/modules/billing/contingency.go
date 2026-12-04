@@ -63,7 +63,7 @@ const (
 )
 
 // CounselWarning is shown in ops (and logged) whenever the contingency is engaged or used in live mode.
-const CounselWarning = "Counsel gate (D-586): Bangladeshi workspaces paying their Sola subscription by Visa / Mastercard through Stripe on " +
+const CounselWarning = "Counsel gate (D-586): Bangladeshi workspaces paying their Owletly subscription by Visa / Mastercard through Stripe on " +
 	"Lumetrix's account is not cleared by counsel. Open questions: the Bangladesh Bank limits on card payments by a business to a foreign " +
 	"SaaS provider and the 15 % VAT on imported services deducted by the buyer's bank (legal §4.8, §8 Q13), and Lumetrix's possible " +
 	"Bangladeshi tax exposure (legal §8 Q14, decision report P1-16). In live mode the switch is refused until billing setting " +
@@ -196,9 +196,9 @@ func (s *service) cardView(ctx context.Context, cfg Settings, sub Subscription) 
 		v.Reason = cardReasonOff
 	}
 	if active {
-		v.Notice = fmt.Sprintf("Your Sola subscription is paid by card (Visa / Mastercard) through Stripe: it renews automatically on your card in %s and its invoices are issued by %s. To pay with bKash or Nagad again, cancel the plan: it ends with the paid period, then choose a plan with bKash or Nagad.",
+		v.Notice = fmt.Sprintf("Your Owletly subscription is paid by card (Visa / Mastercard) through Stripe: it renews automatically on your card in %s and its invoices are issued by %s. To pay with bKash or Nagad again, cancel the plan: it ends with the paid period, then choose a plan with bKash or Nagad.",
 			cur, is.Name)
-		v.NoticeBN = fmt.Sprintf("আপনার সোলা সাবস্ক্রিপশন Stripe-এর মাধ্যমে কার্ডে (ভিসা / মাস্টারকার্ড) পরিশোধ হয়: এটি প্রতি বিলিং সময়ে আপনার কার্ড থেকে %s-এ স্বয়ংক্রিয়ভাবে নবায়ন হয় এবং ইনভয়েস দেয় %s। আবার বিকাশ বা নগদে পরিশোধ করতে প্ল্যানটি বাতিল করুন: পরিশোধিত সময় শেষে প্ল্যান শেষ হবে, তারপর বিকাশ বা নগদ দিয়ে প্ল্যান বেছে নিন।",
+		v.NoticeBN = fmt.Sprintf("আপনার Owletly সাবস্ক্রিপশন Stripe-এর মাধ্যমে কার্ডে (ভিসা / মাস্টারকার্ড) পরিশোধ হয়: এটি প্রতি বিলিং সময়ে আপনার কার্ড থেকে %s-এ স্বয়ংক্রিয়ভাবে নবায়ন হয় এবং ইনভয়েস দেয় %s। আবার বিকাশ বা নগদে পরিশোধ করতে প্ল্যানটি বাতিল করুন: পরিশোধিত সময় শেষে প্ল্যান শেষ হবে, তারপর বিকাশ বা নগদ দিয়ে প্ল্যান বেছে নিন।",
 			cur, is.Name)
 		if !st.Offered {
 			v.Notice += " Paying by card is closed for new purchases and plan changes right now; your current card subscription continues."
@@ -206,9 +206,9 @@ func (s *service) cardView(ctx context.Context, cfg Settings, sub Subscription) 
 		}
 		return v
 	}
-	v.Notice = fmt.Sprintf("You can also pay Sola by card (Visa / Mastercard) on Stripe's secure page. Your subscription then renews automatically on your card in %s and its invoices are issued by %s instead of %s. Your card must be enabled for international online payments; your bank may add its own charges and Bangladesh Bank limits apply.",
+	v.Notice = fmt.Sprintf("You can also pay Owletly by card (Visa / Mastercard) on Stripe's secure page. Your subscription then renews automatically on your card in %s and its invoices are issued by %s instead of %s. Your card must be enabled for international online payments; your bank may add its own charges and Bangladesh Bank limits apply.",
 		cur, is.Name, cfg.issuer(countrypack.RailBkash).Name)
-	v.NoticeBN = fmt.Sprintf("আপনি চাইলে Stripe-এর নিরাপদ পেজে কার্ডেও (ভিসা / মাস্টারকার্ড) সোলার মূল্য পরিশোধ করতে পারেন। তখন আপনার সাবস্ক্রিপশন প্রতি বিলিং সময়ে আপনার কার্ড থেকে %s-এ স্বয়ংক্রিয়ভাবে নবায়ন হবে এবং ইনভয়েস দেবে %s। আপনার কার্ডে আন্তর্জাতিক অনলাইন পেমেন্ট চালু থাকতে হবে; আপনার ব্যাংক নিজস্ব চার্জ যোগ করতে পারে এবং বাংলাদেশ ব্যাংকের সীমা প্রযোজ্য।",
+	v.NoticeBN = fmt.Sprintf("আপনি চাইলে Stripe-এর নিরাপদ পেজে কার্ডেও (ভিসা / মাস্টারকার্ড) Owletly-র মূল্য পরিশোধ করতে পারেন। তখন আপনার সাবস্ক্রিপশন প্রতি বিলিং সময়ে আপনার কার্ড থেকে %s-এ স্বয়ংক্রিয়ভাবে নবায়ন হবে এবং ইনভয়েস দেবে %s। আপনার কার্ডে আন্তর্জাতিক অনলাইন পেমেন্ট চালু থাকতে হবে; আপনার ব্যাংক নিজস্ব চার্জ যোগ করতে পারে এবং বাংলাদেশ ব্যাংকের সীমা প্রযোজ্য।",
 		cur, is.Name)
 	return v
 }
@@ -285,7 +285,7 @@ func (s *service) cardPrices(ctx context.Context, cfg Settings, sub Subscription
 func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription, plan Plan, price PlanPrice, st cardState) (CheckoutResult, error) {
 	cur := cfg.cardCurrency()
 	if !s.stripeReady(cfg) {
-		return CheckoutResult{}, apperr.Unavailable("provider_not_ready", "paying Sola by card is not set up yet: choose another way to pay").
+		return CheckoutResult{}, apperr.Unavailable("provider_not_ready", "paying Owletly by card is not set up yet: choose another way to pay").
 			WithMeta("provider", payment.NameStripe)
 	}
 	p, err := s.provider(ctx, cfg, countrypack.RailStripe)
@@ -376,7 +376,7 @@ func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription
 // is not offered (switched off, or blocked by the counsel gate).
 func errCardOff(reason string) error {
 	return apperr.Unavailable("card_contingency_off",
-		"paying Sola by card is closed for new purchases and plan changes right now: your current plan continues; to pay with bKash or Nagad, cancel the plan (it ends with the paid period) and choose a plan again").
+		"paying Owletly by card is closed for new purchases and plan changes right now: your current plan continues; to pay with bKash or Nagad, cancel the plan (it ends with the paid period) and choose a plan again").
 		WithMeta("reason", reason)
 }
 
@@ -413,7 +413,7 @@ func (t *txn) adoptCard(prev Subscription, next *Subscription) error {
 		voided = append(voided, inv.Number)
 	}
 	is := t.cfg.issuer(countrypack.RailStripe)
-	body := fmt.Sprintf("Your Sola subscription is now paid by card (Visa / Mastercard) through Stripe. It renews automatically on your card and its invoices are issued by %s.", is.Name)
+	body := fmt.Sprintf("Your Owletly subscription is now paid by card (Visa / Mastercard) through Stripe. It renews automatically on your card and its invoices are issued by %s.", is.Name)
 	if len(voided) > 0 {
 		body += " Open invoices " + strings.Join(voided, ", ") + " were replaced by the card subscription."
 	}

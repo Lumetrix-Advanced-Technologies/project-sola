@@ -102,10 +102,10 @@ func objSchema(props map[string]any) map[string]any {
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "stock",
-		Name:      "sola stock",
+		Product:   "erp",
+		Name:      "owlERP · Stock",
 		Tagline:   "Catalog, warehouses and stock you can trust",
-		Color:     "#4D7C0F",
+		Color:     "#228041",
 		Version:   "0.1.0",
 		Tier:      module.TierCore,
 		DependsOn: []string{"identity"},

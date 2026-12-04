@@ -2,7 +2,7 @@ import type { BillingOverview, EventRecord, IntegrationsView, MaskedSecret, OpsP
 import type { Tone } from '@sola/ui'
 
 /**
- * Platform billing (ADR-0021 Flow A: a workspace pays Sola) and payment providers (Flow B: shoppers pay the
+ * Platform billing (ADR-0021 Flow A: a workspace pays owletly) and payment providers (Flow B: shoppers pay the
  * workspace) as the control plane shows them. Pure helpers: the pages wire them to ops.* calls.
  */
 
@@ -32,7 +32,7 @@ export function railLabel(rail: string): string {
 }
 
 export function collectionLabel(c: string): string {
-  if (c === 'sola_managed') return 'Sola invoices with a pay link, Sola runs reminders'
+  if (c === 'sola_managed') return 'owletly invoices with a pay link, owletly runs reminders'
   if (c === 'provider_managed') return 'Stripe Billing renews and retries'
   return c || '—'
 }

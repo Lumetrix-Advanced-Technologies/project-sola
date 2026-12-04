@@ -40,7 +40,8 @@ func TestManifestIsValid(t *testing.T) {
 		}
 	}
 	// spec-mandated settings and defaults
-	want := map[string]any{"link_ttl_hours": 72, "allow_qty_edit": true, "max_qty_per_line": 10, "require_address_area": false, "public_base_url": ""}
+	want := map[string]any{"link_ttl_hours": 72, "allow_qty_edit": true, "max_qty_per_line": 10, "require_address_area": false, "public_base_url": "",
+		"show_powered_by": true} // D-587: the "Powered by owletly" footer is on by default, the merchant may turn it off
 	for k, v := range want {
 		if m.Settings.Defaults[k] != v {
 			t.Errorf("default %s = %v, want %v", k, m.Settings.Defaults[k], v)
@@ -55,7 +56,7 @@ func TestManifestIsValid(t *testing.T) {
 		found := false
 		for _, f := range []string{"link_ttl_hours", "order_status_ttl_hours", "advance_fee_link_ttl_hours", "max_link_ttl_hours", "allow_qty_edit",
 			"max_qty_per_line", "max_cart_lines", "payment_methods", "require_address_area", "public_base_url", "link_path_prefix", "merchant_name",
-			"logo_color", "submit_attempts_per_hour", "quote_requests_per_hour", "status_poll_seconds", "purge_after_days",
+			"logo_color", "show_powered_by", "submit_attempts_per_hour", "quote_requests_per_hour", "status_poll_seconds", "purge_after_days",
 			"legacy_wallet_methods", "online_hold_grace_minutes"} {
 			if f == k {
 				found = true
@@ -103,7 +104,7 @@ func TestManifestIsValid(t *testing.T) {
 	for _, p := range m.Permissions {
 		perms[p.Key] = true
 	}
-	if !perms["checkout.read"] || !perms["checkout.link.manage"] || len(perms) != 2 {
+	if !perms["checkout.read"] || !perms["checkout.link.manage"] || !perms["checkout.settings.manage"] || len(perms) != 3 {
 		t.Errorf("permissions = %v", perms)
 	}
 	if len(m.Flags) != 1 || m.Flags[0].Key != "checkout.vouchers" {
@@ -605,7 +606,7 @@ func TestSettingsTTLAndURL(t *testing.T) {
 }
 
 func TestInitials(t *testing.T) {
-	for in, want := range map[string]string{"Dhaka Threads": "DT", "dhaka threads ltd": "DT", "Sola": "S", "": "", "  ": "", "ঢাকা থ্রেডস": "ঢথ", "A-B C": "AC"} {
+	for in, want := range map[string]string{"Dhaka Threads": "DT", "dhaka threads ltd": "DT", "Owletly": "O", "": "", "  ": "", "ঢাকা থ্রেডস": "ঢথ", "A-B C": "AC"} {
 		if got := initials(in); got != want {
 			t.Errorf("initials(%q) = %q, want %q", in, got, want)
 		}

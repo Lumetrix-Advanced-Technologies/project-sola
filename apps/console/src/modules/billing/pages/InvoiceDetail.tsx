@@ -16,7 +16,7 @@ import { ProblemNotice } from '../../payments/lib/problem'
 import { formatWhen } from '../../payments/lib/time'
 
 /**
- * One Sola invoice as a document: the regime's title (Bangladesh: "Tax Invoice", Mushak-6.3; Australia: "Tax
+ * One owletly invoice as a document: the regime's title (Bangladesh: "Tax Invoice", Mushak-6.3; Australia: "Tax
  * invoice"), issuer with its registration, buyer, period, lines with tax, totals, VAT withheld at source, credit
  * notes and payment. Open invoices can be paid (Bangladesh: bKash or Nagad, the payer's choice).
  */

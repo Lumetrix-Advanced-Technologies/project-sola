@@ -7,7 +7,7 @@ import { Button, cn } from '@sola/ui'
 const CODE_MESSAGE: Record<string, string> = {
   // pulse
   feature_disabled: 'This feature is turned off for the workspace.',
-  setting_operator_only: 'Only the sola operations team can change that setting.',
+  setting_operator_only: 'Only the owletly operations team can change that setting.',
   invalid_settings: 'Some settings are out of range.',
   fx_rate_missing: 'An ad account or order is in a foreign currency and has no exchange rate yet. Add one in the pulse settings.',
   fx_rate_invalid: 'An exchange rate in the pulse settings is not a valid number.',
@@ -25,8 +25,8 @@ const CODE_MESSAGE: Record<string, string> = {
   product_unavailable: 'The product is archived or no longer sellable.',
   probe_disabled: 'URL checks are switched off for this workspace, so assets go live without a check.',
   cta_disabled: 'The order button is switched off for try-on pages.',
-  catalog_unavailable: 'sola stock is not answering, so the product cannot be checked. Try again in a minute.',
-  checkout_unavailable: 'sola checkout is not answering. Try again in a minute.',
+  catalog_unavailable: 'Stock is not answering, so the product cannot be checked. Try again in a minute.',
+  checkout_unavailable: 'Checkout is not answering. Try again in a minute.',
   rate_limited: 'Too many requests in a short time. Wait a moment and try again.',
   // platform
   idempotency_conflict: 'This request was already sent with different details. Reload and try again.',
@@ -50,13 +50,13 @@ const FIELD_CODE_MESSAGE: Record<string, string> = {
 /** Humane sentence for a problem+json error; field errors are listed separately by <ProblemNotice>. */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return error.code === 'timeout' ? 'sola took too long to answer. Try again.' : 'Could not reach sola. Check the connection, then try again.'
-    if (error.status === 503 && error.code === 'module_killed') return 'This product is paused by the sola operations team. Nothing is lost; it resumes on its own.'
+    if (error.isNetwork) return error.code === 'timeout' ? 'owletly took too long to answer. Try again.' : 'Could not reach owletly. Check the connection, then try again.'
+    if (error.status === 503 && error.code === 'module_killed') return 'This product is paused by the owletly operations team. Nothing is lost; it resumes on its own.'
     if (CODE_MESSAGE[error.code]) return CODE_MESSAGE[error.code]!
     if (error.status === 403) return 'Your role cannot do this. Ask the workspace owner for access.'
     if (error.status === 404) return 'This record does not exist, or it belongs to another workspace.'
     if (error.status === 429) return CODE_MESSAGE.rate_limited!
-    if (error.status >= 500) return 'sola is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
     if (error.errors.some((e) => e.field && e.field !== '$')) return 'Some fields need a fix before this can be saved.'
     return sentence(error.detail || error.title)
   }

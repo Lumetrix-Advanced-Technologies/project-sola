@@ -87,10 +87,10 @@ func actionSpecs() []module.ActionSpec {
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "closer",
-		Name:      "sola closer",
-		Tagline:   "AI sales agent and omnichannel inbox",
-		Color:     "#F26B0F",
+		Product:   "keeper",
+		Name:      "owlKEEPER · Inbox & AI agent",
+		Tagline:   "Your AI shopkeeper that never sleeps",
+		Color:     "#239588",
 		Version:   "0.2.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"crm", "stock", "sales", "checkout"},

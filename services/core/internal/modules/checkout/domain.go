@@ -22,6 +22,9 @@ const ModuleID = "checkout"
 const (
 	PermRead       = "checkout.read"
 	PermLinkManage = "checkout.link.manage"
+	// PermSettings lets a workspace change the checkout settings it owns (merchantSettingKeys): today the
+	// "Powered by owletly" line, which D-587 makes a merchant setting (default on, the merchant may turn it off).
+	PermSettings = "checkout.settings.manage"
 )
 
 // FlagVouchers lets customers type a sola play voucher code on the page.

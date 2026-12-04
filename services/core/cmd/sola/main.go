@@ -182,7 +182,7 @@ func cmdSeed(ctx context.Context, cfg config.Config, log *slog.Logger, out io.Wr
 		state = "created"
 	}
 	fmt.Fprintf(out, "seed: demo tenant %q (%s, %s); seeders: %s\n", seed.DemoTenantSlug, res.TenantID, state, strings.Join(res.Seeded, ", "))
-	fmt.Fprintf(out, "      log in as owner@dhakathreads.test or ops@sola.local with SOLA_SEED_PASSWORD (DEV ONLY)\n")
+	fmt.Fprintf(out, "      log in as owner@dhakathreads.test or ops@owletly.local with SOLA_SEED_PASSWORD (DEV ONLY)\n")
 	return nil
 }
 

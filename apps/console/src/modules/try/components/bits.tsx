@@ -136,7 +136,7 @@ export function ProductPicker({
           ))}
         </div>
       ) : list.length === 0 ? (
-        <p className="px-1 py-6 text-center text-sm text-fg-muted">{q ? `No product matches “${q}”.` : 'The catalogue has no products yet. Add one in sola stock first.'}</p>
+        <p className="px-1 py-6 text-center text-sm text-fg-muted">{q ? `No product matches “${q}”.` : 'The catalogue has no products yet. Add one in Stock first.'}</p>
       ) : (
         <ul id="try-product-options" role="listbox" aria-label="Products" className="sola-scroll relative max-h-80 overflow-y-auto rounded-md border border-line">
           {list.map((p, i) => {

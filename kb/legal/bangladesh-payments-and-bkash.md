@@ -1,5 +1,7 @@
 # Bangladesh — payments, bKash and the law that applies to Sola
 
+> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. Questions for counsel and for bKash in this document should name owletly when they are sent; the trade name should be confirmed with counsel (founders' question Q77).
+
 > Status: **Research, not reviewed by counsel** · Owner: Founders (the SOLA team) with counsel · Drafted by engineering
 > (legal/regulatory research role, AI-assisted) · Created 2026-12-02 · Sources accessed 2026-12-02 · Next review: before any
 > Bangladesh rail goes live, after the FY2027-28 Finance Act (June 2027), and no later than 2027-06-01

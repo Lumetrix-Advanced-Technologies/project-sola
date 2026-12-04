@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import type { RouteObject } from 'react-router'
 
-/** Technical module ids shown in the merchant console (contract §1). identity/ops live elsewhere. */
+/** Technical module ids shown in the merchant console (contract §1, D-662). identity/ops live elsewhere. Internal (D-664). */
 export type ConsoleModuleId =
   | 'books'
   | 'stock'
@@ -14,6 +14,7 @@ export type ConsoleModuleId =
   | 'pulse'
   | 'try'
   | 'play'
+  | 'edu'
   | 'payments'
   | 'billing'
 
@@ -35,14 +36,14 @@ export interface ConsoleNavItem {
  */
 export interface ConsoleModule {
   id: ConsoleModuleId
-  /** Sidebar entries, in order. The product group (and colour) comes from the module id. */
+  /** Sidebar entries, in order. The owletly product group (and colour) comes from the module id (MODULE_PRODUCT). */
   nav: ConsoleNavItem[]
   /**
    * Routes mounted inside the signed-in shell. Use absolute-looking paths without the leading slash
    * ("books", "books/journals/:id") and `lazy` so each module ships in its own chunk.
    */
   routes: RouteObject[]
-  /** Order inside the product group (closer: inbox, crm, sales, checkout). Default 0. */
+  /** Order inside the product group (owlKEEPER: inbox, crm, sales, checkout, play). Default 0. */
   order?: number
 }
 

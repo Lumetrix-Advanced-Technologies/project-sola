@@ -77,7 +77,7 @@ export function IncidentsPage() {
       <Tabs value={view} onValueChange={(v) => set('view', v === 'open' ? null : v)}>
         <PageHeader
           title="Incidents"
-          description="Anything that degrades sola for merchants or their customers. Kill switches open drafts here on their own."
+          description="Anything that degrades owletly for merchants or their customers. Kill switches open drafts here on their own."
           actions={
             <div className="flex flex-wrap gap-2">
               <Link to="/kb/logbook/incidents/README.md" className={buttonClass({ variant: 'ghost' })}>
@@ -126,7 +126,7 @@ export function IncidentsPage() {
           onLoadMore={() => void q.fetchNextPage()}
           loadingMore={q.isFetchingNextPage}
           onRowClick={(i) => navigate(`/incidents/${i.code}`)}
-          empty={view === 'open' ? 'No open incidents. sola is running normally.' : view === 'drafts' ? 'No drafts waiting for review.' : 'No incidents match.'}
+          empty={view === 'open' ? 'No open incidents. owletly is running normally.' : view === 'drafts' ? 'No drafts waiting for review.' : 'No incidents match.'}
           caption="Incidents"
         />
       </div>

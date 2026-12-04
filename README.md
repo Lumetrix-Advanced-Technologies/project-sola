@@ -1,15 +1,16 @@
-# s●la — the AI-native business operating system
+# owletly — the AI-native business operating system
 
-Sola is an ERP + CRM hybrid for conversation-driven, cash-on-delivery social commerce, built
-Bangladesh-first. It competes with Odoo on breadth (books, stock, sales, CRM) and aims to win on AI selling,
-COD fraud defence, live commerce and operations.
+**owletly** ([owletly.com](https://owletly.com), formerly code-named Sola) is the business owner's dashboard: an ERP + CRM hybrid for
+conversation-driven, cash-on-delivery social commerce, built Bangladesh-first. It competes with Odoo on breadth (books, stock, sales, CRM) and aims to win on AI selling,
+COD fraud defence, live commerce and operations. It **never takes a buyer's payment**: shoppers see the owner's shop, and owletly appears to them at most as a small, optional "Powered by owletly" line.
 
-> **Status: v0.4 Bangladesh card contingency (2026-12-03, built dormant) on top of v0.3 Tax, revenue & advance fee (2026-12-02), v0.2 Payments (2026-12-02) and Genesis v0.1 (2026-11-28).** One event spine runs a shopper's chat message through quote, order,
+> **Status: v0.5 owletly rebrand (2026-12-04) on top of v0.4 Bangladesh card contingency (2026-12-03, built dormant), v0.3 Tax, revenue & advance fee (2026-12-02), v0.2 Payments (2026-12-02) and Genesis v0.1 (2026-11-28).** One event spine runs a shopper's chat message through quote, order,
 > risk check, courier, delivery or refusal and the ledger, for every product in the family, on a laptop against
 > deterministic simulators. v0.2 added online payments: shoppers pay merchants by **bKash or Nagad in Bangladesh** (cash on delivery stays the default) or
-> **by card through Stripe elsewhere**, and merchants pay Sola for their plan the same way ([payments quickstart](#payments-quickstart-simulator-mode) below).
+> **by card through Stripe elsewhere**, and merchants pay owletly for their plan the same way ([payments quickstart](#payments-quickstart-simulator-mode) below).
 > v0.3 adds [**tax per market, locked to the workspace's country**](#whats-new-in-v03-tax-revenue--advance-fee), **revenue by holder entity and settlement account**, the Bangladeshi law and bKash terms researched into configuration, and shield's advance fee on the payments integration.
-> v0.4 adds a [**Bangladesh card contingency**](#whats-new-in-v04-the-bangladesh-card-contingency-dormant), **off by default**: if bKash or Nagad rejects Sola, operators can switch it off and open Visa / Mastercard through SSLCommerz (shoppers pay the business owner's own store) and Stripe (owners pay their Sola subscription).
+> v0.4 adds a [**Bangladesh card contingency**](#whats-new-in-v04-the-bangladesh-card-contingency-dormant), **off by default**: if bKash or Nagad rejects owletly, operators can switch it off and open Visa / Mastercard through SSLCommerz (shoppers pay the business owner's own store) and Stripe (owners pay their owletly subscription).
+> v0.5 renames the product from Sola to **owletly** ([ADR-0023](kb/adr/0023-rebrand-to-owletly.md)): the owl identity, five products (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR), the new **owlEDU** academy module, an owl-mascot motion language, and shopper pages that present the business owner ([what changed](#whats-new-in-v05-the-owletly-rebrand)).
 > **Nothing is deployed, no real provider has been called and no real money can move.** Every external integration
 > (Meta, couriers, bKash, Nagad, SSLCommerz, Stripe, telephony, Meta Ads) is a simulator, or a live adapter tested only
 > against local fakes; live payments are gated on legal review and a recorded sandbox run, and production deployment is blocked by [BUG-0015](kb/logbook/bugs.md).
@@ -18,14 +19,16 @@ COD fraud defence, live commerce and operations.
 
 | Product | Modules | What it does |
 |---|---|---|
-| **sola** (platform) | `identity`, `ops`, `payments`, `billing` | workspaces, users, roles, API keys, the operations control plane; online payments from shoppers to merchants (`payments`) and merchants' Sola subscriptions (`billing`) |
-| **sola books** | `books` | double-entry ledger, VAT, invoices, payments, bank reconciliation, reports |
-| **sola stock** | `stock` | catalog, seasonal pricing, warehouses, reservations, purchasing |
-| **sola closer** | `crm`, `sales`, `closer`, `checkout` | contacts, orders and returns, AI sales agent and omnichannel inbox, mobile checkout |
-| **sola shield** | `shield` | COD fraud scoring (SRS-2), Bengali voice confirmation, advance fees, courier dispatch |
-| **sola live** | `live` | live-stream selling with timed stock locks |
-| **sola pulse** | `pulse` | ad attribution and net realised profit |
-| **sola try** · **sola play** | `try`, `play` | 3D / AR product viewers · spin-and-scratch games and vouchers |
+| **owletly** (parent) | `identity`, `ops`, `payments`, `billing` | workspaces, users, roles, API keys, the operations control plane ("owletly ops"); online payments from shoppers straight to merchants (`payments`) and merchants' owletly subscriptions (`billing`) |
+| **owlERP** — business, stock and accounts | `books`, `stock`, `shield`, `pulse` | double-entry ledger, VAT and Mushak invoices; catalog, seasonal pricing, warehouses, reservations, purchasing; delivery and COD safety (fraud scoring, Bengali voice confirmation, advance fees, courier dispatch); ad attribution and net realised profit |
+| **owlKEEPER** — AI sales agent, "your AI shopkeeper that never sleeps" | `crm`, `sales`, `closer`, `checkout`, `play` | contacts, orders and returns, AI sales agent and omnichannel inbox, mobile checkout, in-chat games and vouchers |
+| **owlLIVE** — live selling | `live` | live-stream selling with timed stock locks |
+| **owlXR** — AR try-on and 3D | `try` | 3D / AR product viewers and try-on |
+| **owlEDU** — learning | `edu` | the merchant academy: short lessons in Bangla and English, contextual tips, per-user progress ([module doc](kb/architecture/modules/edu.md)) |
+
+Sixteen modules in all; module ids never change with the brand, and the map above is binding in [contract §1](kb/architecture/00-architecture-contract.md).
+Internal identifiers keep the old code name on purpose (D-664): the Go module path, module ids, database schemas,
+the `SOLA_` settings prefix, `sola-core` / `sola-brain`, npm package names and the repository name; the full list and the reasons are in [ADR-0023 §6](kb/adr/0023-rebrand-to-owletly.md).
 
 ## Quickstart
 
@@ -35,8 +38,8 @@ if you start Redis and NATS only when you need them ([local-dev runbook](kb/runb
 ```bash
 cp .env.example .env      # dev defaults (fake secrets; sola-core refuses them when SOLA_ENV=prod)
 make up                   # postgres+pgvector :55432, redis :56379, nats :54222 (monitor :58222)
-make migrate              # platform schema, then every module in dependency order (50 migrations)
-make seed                 # demo workspace "Dhaka Threads Ltd." (idempotent)
+make migrate              # platform schema, then every module in dependency order (55 migrations)
+make seed                 # demo workspace "Dhaka Threads Ltd." and the starter owlEDU academy (idempotent)
 make run                  # sola-core API + workers on :8080
 ```
 
@@ -45,9 +48,9 @@ In other terminals:
 ```bash
 make brain-venv brain-run          # sola-brain on :8090 (works offline; optional ANTHROPIC_API_KEY)
 make web-install                   # npm install for all workspaces
-make web-dev-console               # merchant workspace   http://localhost:5173
-make web-dev-ops                   # operations console   http://localhost:5174
-make web-dev-checkout              # public checkout      http://localhost:5175
+make web-dev-console               # merchant console (every product)   http://localhost:5173
+make web-dev-ops                   # owletly ops, the operations console   http://localhost:5174
+make web-dev-checkout              # shopper pages (checkout, status, play, try)   http://localhost:5175
 ```
 
 Check it is alive and sign in as the demo owner:
@@ -65,18 +68,18 @@ curl -s -X POST localhost:8080/public/v1/identity/auth/login \
 |---|---:|---|
 | sola-core (API, `/public`, `/hooks`, `/ops/v1`) | 8080 | `/healthz`, `/readyz`, `/metrics` |
 | sola-brain | 8090 | `/healthz`, `/v1/info` |
-| console · ops · checkout (Vite dev) | 5173 · 5174 · 5175 | the pages |
+| console · owletly ops · shopper pages (Vite dev) | 5173 · 5174 · 5175 | the pages |
 | PostgreSQL · Redis · NATS (+ monitor) | 55432 · 56379 · 54222 (58222) | `make psql` |
 
 Demo workspace **Dhaka Threads Ltd.** (password `sola-dev-password`, set by `SOLA_SEED_PASSWORD`; **dev only**):
 
 | Login | Role | Use it in |
 |---|---|---|
-| `owner@dhakathreads.test` | owner | console |
+| `owner@dhakathreads.test` | owner | console (every product, owlEDU, the "Powered by owletly" switch) |
 | `accounts@dhakathreads.test` | accountant | console (books) |
 | `sales@dhakathreads.test` | sales | console (closer, orders) |
 | `warehouse@dhakathreads.test` | warehouse | console (stock) |
-| `ops@sola.local` | platform administrator | ops console (`/ops/v1`) |
+| `ops@owletly.local` | platform administrator (`ops@sola.local` before 2026-12-04; `make seed` renames it in place) | owletly ops (`/ops/v1`), owlEDU authoring |
 
 Other commands: `make help` (all targets) · `make modules` (manifests) · `make migrate-status` · `make test` (Go unit and
 integration tests, needs `make up`) · `make test-unit` · `make brain-test` · `make web-test` · `make web-typecheck` ·
@@ -86,7 +89,7 @@ integration tests, needs `make up`) · `make test-unit` · `make brain-test` · 
 
 Two money flows, one provider port, and the **country pack** of a workspace picks the rail ([overview §10.7](kb/architecture/overview.md), [ADR-0021](kb/adr/0021-payment-providers.md)):
 
-| Workspace country | Shoppers pay the merchant (Flow B) | The merchant pays Sola (Flow A) |
+| Workspace country | Shoppers pay the merchant (Flow B) | The merchant pays owletly (Flow A) |
 |---|---|---|
 | Bangladesh (`BD`) | cash on delivery (default), or the merchant's own bKash or Nagad account (the shopper chooses); *dormant, off by default:* card through the merchant's own SSLCommerz store ([v0.4](#whats-new-in-v04-the-bangladesh-card-contingency-dormant)) | a BDT invoice with a bKash and a Nagad pay link each cycle (the payer chooses); *dormant, off by default:* the subscription by card through Stripe |
 | any other country | card (Visa, Mastercard) through Stripe-hosted Checkout, into the merchant's own Stripe account | Stripe Billing subscription in USD (AUD for Australia) |
@@ -109,8 +112,8 @@ Open the printed link, fill the form and choose **Pay now with bKash** (cash on 
 In the console (`make web-dev-console`, `http://localhost:5173`, log in as `owner@dhakathreads.test`) open **Payments** for the transaction, its fee and the **Refund** button; **Books** shows
 Dr bKash merchant wallet / Cr customer advances. Decline or Cancel instead to see the retry and cash-on-delivery fallback.
 
-**2. The merchant pays Sola.** Console → account menu → **Plan & billing** (`/billing`): the plan, the next invoice and its pay link, Choose a plan, Sola invoices. Buying a plan opens the TEST page. In the ops console
-(`http://localhost:5174`, `ops@sola.local`) open Tenants → Dhaka Threads Ltd. → the billing panel; the overview shows MRR. To watch dunning and suspension: ops → Modules → billing → Actions → `billing.run_dunning`
+**2. The merchant pays owletly.** Console → account menu → **Plan & billing** (`/billing`): the plan, the next invoice and its pay link, Choose a plan, owletly invoices. Buying a plan opens the TEST page. In the ops console
+(`http://localhost:5174`, `ops@owletly.local`) open Tenants → Dhaka Threads Ltd. → the billing panel; the overview shows MRR. To watch dunning and suspension: ops → Modules → billing → Actions → `billing.run_dunning`
 with a future `as_of` on a workspace with an unpaid invoice (refused in production); `billing.mark_invoice_paid`, `billing.void_invoice` and `billing.reactivate_tenant` are the manual levers
 ([runbook §10](kb/runbooks/payments.md)).
 
@@ -126,7 +129,7 @@ curl -s -X POST $API/public/v1/identity/auth/signup -H 'content-type: applicatio
 Once Stripe is enabled and ready, that workspace's checkout offers card payments (never bKash); until then it falls back to cash on delivery. Its plan is billed in AUD through Stripe.
 
 **What is real and what is not.** The bKash, Nagad, SSLCommerz and Stripe adapters are complete against the providers' documented HTTP APIs and tested against local fakes (forged, expired and replayed webhooks, idempotency, refunds,
-disputes, payouts), but **no real or sandbox account has been used**, no card number ever reaches Sola (Stripe-hosted pages only) and live credentials are refused by four switches that are off. Going live needs the legal
+disputes, payouts), but **no real or sandbox account has been used**, no card number ever reaches owletly (Stripe-hosted pages only) and live credentials are refused by four switches that are off. Going live needs the legal
 review items in ADR-0021 and a recorded sandbox run: [`kb/runbooks/payments.md`](kb/runbooks/payments.md) (enable bKash, connect Stripe, webhooks and secrets, reconciliation, refunds, disputes, kill flags, billing operations).
 Payment code lives in `services/core/internal/integrations/payment`, `internal/modules/payments`, `internal/modules/billing` and `internal/platform/countrypack`; tests: `go test ./internal/integrations/payment/... ./internal/modules/payments/... ./internal/modules/billing/...`
 (with `make up` running for the database tests).
@@ -137,8 +140,8 @@ Payment code lives in `services/core/internal/integrations/payment`, `internal/m
 
 * **Tax is locked to the workspace's country.** Bangladesh gets VAT (15 %, 7.5 % trading stage, 5 %, zero-rated, exempt; Mushak-6.3 tax invoices), Australia gets GST (10 %; "Tax invoice"), and every other country resolves to an explicit **unconfigured** regime that computes
   no tax and says so. A workspace can never store or use another country's tax codes: the API, the settings schema **and the database** refuse. Rates are sourced, effective-dated, operator-editable configuration; merchants cannot edit them.
-* **Sola's own invoices carry VAT / GST by the issuing entity**: patiHash (Bangladeshi VAT, bKash or Nagad) or Lumetrix (Australian GST, Stripe). VAT withheld at source by limited-company customers is accepted as settlement; refunds are recorded as credit notes.
-* **Revenue is shown as a total and by holder.** The ops console's **Revenue** page (and `GET /ops/v1/billing/revenue`, CSV too) shows Sola's own subscription revenue **net of tax** per settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix), per holder entity
+* **owletly's own invoices carry VAT / GST by the issuing entity**: patiHash (Bangladeshi VAT, bKash or Nagad) or Lumetrix (Australian GST, Stripe). VAT withheld at source by limited-company customers is accepted as settlement; refunds are recorded as credit notes.
+* **Revenue is shown as a total and by holder.** The ops console's **Revenue** page (and `GET /ops/v1/billing/revenue`, CSV too) shows owletly's own subscription revenue **net of tax** per settlement account (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix), per holder entity
   (patiHash, Lumetrix) and per currency, with a total in a reporting currency (a management view over a dated FX table) and a reconciliation that proves the levels add up. The **Tax** page and `GET /ops/v1/billing/tax-summary` give the adviser the VAT / GST figures.
 * **Bangladeshi law, researched into configuration:** the bKash subscription terms and the Bangladesh rules that bear on payments, advance fees, VAT and records are in [`kb/legal/`](kb/legal/README.md); shield's advance-fee rules (refund clock, cap while goods are not ready to ship, Bangla disclosures) are country-locked settings.
 * **shield's advance fee is collected through the payments integration** (bKash or Nagad, into the merchant's own account), refunded to the original payment on cancellation, and posted to the books exactly once. Nagad is first-class next to bKash.
@@ -148,25 +151,25 @@ Try it (after `make migrate` and `make run`, with `API`, `TOKEN` as in the payme
 ```bash
 # the workspace's tax regime, registration and code states (Dhaka Threads is a Bangladesh workspace: BD_VAT)
 curl -s -H "authorization: Bearer $TOKEN" $API/v1/books/tax-regime | jq '{country, regime: .regime.code, status: .regime.status, charges_tax, default_sales_code, drift: (.drift | length)}'
-# Sola's own revenue and VAT, as a platform administrator
+# owletly's own revenue and VAT, as a platform administrator
 OPS=$(curl -s -X POST $API/public/v1/identity/auth/login -H 'content-type: application/json' \
-  -d '{"email":"ops@sola.local","password":"sola-dev-password"}' | jq -r .access_token)
+  -d '{"email":"ops@owletly.local","password":"sola-dev-password"}' | jq -r .access_token)
 curl -s -H "authorization: Bearer $OPS" "$API/ops/v1/billing/revenue?reporting_currency=USD" | jq '{reconciliation, total: .total}'
 curl -s -H "authorization: Bearer $OPS" "$API/ops/v1/billing/tax-summary?format=csv"
 ```
 
-In the ops console (`make web-dev-ops`, `ops@sola.local`) open **Revenue** and **Tax**. A workspace outside Bangladesh and Australia (sign up with `"country":"KE"`) shows the unconfigured regime. Tests: `go test ./internal/platform/taxpack/... ./internal/modules/books/... ./internal/modules/billing/... ./internal/modules/sales/...`
+In the ops console (`make web-dev-ops`, `ops@owletly.local`) open **Revenue** and **Tax**. A workspace outside Bangladesh and Australia (sign up with `"country":"KE"`) shows the unconfigured regime. Tests: `go test ./internal/platform/taxpack/... ./internal/modules/books/... ./internal/modules/billing/... ./internal/modules/sales/...`
 from `services/core` (with `make up` running for the database tests).
 
 ## What's new in v0.4: the Bangladesh card contingency (dormant)
 
-bKash and Nagad stay the Bangladesh rails. **If either rejects Sola, an operator switches it off from the ops console and Sola runs on Visa and Mastercard.** That fallback is built now and **dormant: every switch is off by default, and nothing changes for anyone until an operator turns one on.**
+bKash and Nagad stay the Bangladesh rails. **If either rejects owletly, an operator switches it off from the ops console and owletly runs on Visa and Mastercard.** That fallback is built now and **dormant: every switch is off by default, and nothing changes for anyone until an operator turns one on.**
 **Not legal advice, and not cleared for real money**: nothing has been run against SSLCommerz's sandbox or Stripe's test mode, and counsel's answers (Bangladesh Bank card limits for a business paying a foreign SaaS, Lumetrix's possible Bangladeshi tax exposure, licensing and escrow questions) are open.
 
-* **Sola's role (binding).** Sola is a dashboard and management layer for business owners. It **never takes, holds, pools, routes or forwards a payment from a business owner's own customers**, takes no cut of it and is never their merchant of record: every buyer payment goes straight into the owner's **own** provider account under the owner's own agreement, and the shopper's pages present the owner as the seller.
-  Sola's own revenue is the owners' subscriptions only. Card details never reach Sola (hosted pages, SAQ A).
-* **Shoppers (Flow B)** pay Bangladeshi merchants by Visa / Mastercard through **SSLCommerz on the merchant's own store**; SSLCommerz also carries bKash and Nagad, so wallets stay reachable even if Sola's direct integration is rejected. Switch: `payments.bd_card_contingency`. A payment counts only after Sola has checked it with SSLCommerz itself.
-* **Business owners (Flow A)** may pay their **Sola subscription** by card through **Stripe Billing on the team's Stripe account (Lumetrix)**, in USD, while `billing.bd_card_contingency` is on. In live mode the switch is refused until counsel's written clearance is recorded.
+* **owletly's role (binding).** owletly is a dashboard and management layer for business owners. It **never takes, holds, pools, routes or forwards a payment from a business owner's own customers**, takes no cut of it and is never their merchant of record: every buyer payment goes straight into the owner's **own** provider account under the owner's own agreement, and the shopper's pages present the owner as the seller.
+  owletly's own revenue is the owners' subscriptions only. Card details never reach owletly (hosted pages, SAQ A).
+* **Shoppers (Flow B)** pay Bangladeshi merchants by Visa / Mastercard through **SSLCommerz on the merchant's own store**; SSLCommerz also carries bKash and Nagad, so wallets stay reachable even if owletly's direct integration is rejected. Switch: `payments.bd_card_contingency`. A payment counts only after owletly has checked it with SSLCommerz itself.
+* **Business owners (Flow A)** may pay their **owletly subscription** by card through **Stripe Billing on the team's Stripe account (Lumetrix)**, in USD, while `billing.bd_card_contingency` is on. In live mode the switch is refused until counsel's written clearance is recorded.
 * **Operators** see every switch on one page: ops → **Payments → Bangladesh contingency**, with the procedure in [runbook §3.3](kb/runbooks/payments.md). Other countries never see any of it.
 
 Try it in the simulator (after `make migrate`, `make seed` and `make run`; `API` and `OPS` as in the v0.3 commands below):
@@ -183,16 +186,40 @@ curl -s -X PUT -H "authorization: Bearer $OPS" -H 'content-type: application/jso
 Details: [ADR-0021 v0.4 note](kb/adr/0021-payment-providers.md), the provider research in [`kb/architecture/integrations/`](kb/architecture/integrations/README.md), and the modules ([`payments.md`](kb/architecture/modules/payments.md) §14, [`billing.md`](kb/architecture/modules/billing.md) §3.10, [`ops.md`](kb/architecture/modules/ops.md) §5).
 Tests: `go test ./internal/integrations/payment/... ./internal/modules/payments/... ./internal/modules/billing/... ./internal/modules/ops/... ./internal/platform/countrypack/...` from `services/core` (with `make up` running), and the black-box scenario `TestBangladeshCardContingency` in `services/core/e2e`.
 
+## What's new in v0.5: the owletly rebrand
+
+The product is renamed from Sola to **owletly**, with a new identity and a new module ([ADR-0023](kb/adr/0023-rebrand-to-owletly.md), founders' decisions D-661 to D-664). Built in simulator mode on the branch `feat/owletly-rebrand`; nothing is deployed.
+
+* **One owl, five products.** The wordmark is lowercase `owletly` whose "o" is an owl face (teal `#239588`, white eyes, a gold beak); each product writes `owl` in ink and its suffix in its colour: **owlERP** (green), **owlKEEPER** (teal, "Your AI shopkeeper that never sleeps."), **owlLIVE** (blue), **owlEDU** (sky) and **owlXR** (indigo). Logos, tokens and the contrast checks are in [`brand/`](brand/README.md); the rules are in the [brand guidelines](kb/brand/brand-guidelines.md).
+* **The owl moves.** Loading, empty and success states are the owl's moods: it blinks while idle, looks around while data loads, thinks while the AI writes, hops once for a rare win and never quite falls asleep. Motion is CSS and SVG only, quick (120 to 250 ms), limited to transform and opacity, and **off under reduced motion**; the checkout stays under its 100 KB JavaScript budget ([motion](kb/brand/motion.md)).
+* **owlEDU, the merchant academy.** Short lessons in Bangla and English, quizzes graded on the server and tips where people work, with progress per person. The owletly team writes the content in the ops console (Academy), every workspace reads it ([module](kb/architecture/modules/edu.md)).
+* **Shoppers see the shop, not owletly.** Checkout and status pages carry the business owner's name and colour; "Powered by owletly" is a small optional line that the owner can turn off, and the AI agent speaks as the shop's assistant. Money still goes straight to the owner's own account.
+* **Only what people see was renamed.** The code name stays in internal identifiers on purpose: the Go module path, module ids, schemas, `SOLA_*`, `sola-core`, `sola-brain`, `@sola/*`, event subjects, headers and the repository ([the list](kb/adr/0023-rebrand-to-owletly.md)). New platform invoices are numbered `OWL-BD-…` / `OWL-INT-…`; issued `SOLA-…` numbers never change.
+
+Try it (after `make migrate`, `make seed` and `make run`; `API` and `TOKEN` as in the payments quickstart, here for the demo owner):
+
+```bash
+# owlEDU's starter academy, as the demo owner sees it (published courses with lesson counts)
+curl -s -H "authorization: Bearer $TOKEN" $API/v1/edu/courses | jq '.data | map({slug, product, lessons})'
+# a shopper-facing link names the shop and says whether the owletly footer is on
+#   (open a checkout link from the console, then GET $API/public/v1/checkout/links/<token> -> merchant.show_powered_by)
+# the owner turns the footer off (permission checkout.settings.manage; send true to turn it back on); any other key is refused with 403 setting_operator_only
+curl -s -X PUT -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' $API/v1/checkout/settings -d '{"show_powered_by": false}' | jq .settings.show_powered_by
+```
+
+In the console (`make web-dev-console`, `owner@dhakathreads.test`) open **Academy** for owlEDU and **Checkout links** for the footer switch; in owletly ops (`make web-dev-ops`, `ops@owletly.local`) open **Academy** to write lessons. Set your system to reduced motion to see the owls stand still.
+Tests: `go test ./internal/modules/edu/... ./internal/modules/checkout/...` from `services/core` (with `make up` running), `make brain-test` (the `vendor_named` guardrail), `make web-test` (tokens, motion, shopper pages and the product map) and `make e2e` (the owlEDU and brand scenarios).
+
 ## Architecture at a glance
 
 ```mermaid
 flowchart LR
     subgraph web["apps (React + Vite)"]
-        console["console :5173"]
-        ops["ops :5174"]
-        checkout["checkout :5175"]
+        console["console :5173<br/>every owletly product"]
+        ops["owletly ops :5174"]
+        checkout["shopper pages :5175<br/>checkout, status, play, try"]
     end
-    core["sola-core :8080<br/>Go modular monolith<br/>15 modules, api + worker"]
+    core["sola-core :8080<br/>Go modular monolith<br/>16 modules, api + worker"]
     brain["sola-brain :8090<br/>Python FastAPI"]
     pg[("PostgreSQL 17 + pgvector<br/>schema per module, forced RLS")]
     nats[["NATS JetStream<br/>transactional outbox"]]
@@ -206,12 +233,12 @@ flowchart LR
     core -.-> ext
 ```
 
-* **One Go binary, fifteen modules** (`identity`, `ops`, `payments`, `billing`, `books`, `stock`, `crm`, `sales`, `checkout`, `shield`, `closer`, `live`, `pulse`, `try`, `play`).
+* **One Go binary, sixteen modules** (`identity`, `ops`, `payments`, `billing`, `books`, `stock`, `crm`, `sales`, `checkout`, `shield`, `closer`, `live`, `pulse`, `try`, `play`, `edu`), grouped into the five products in the table above.
   A module owns its Postgres schema and its migrations, never imports another module, and talks to others through typed ports
   (`internal/contracts`) and events ([ADR-0002](kb/adr/0002-go-modular-monolith.md)).
 * **Tenancy by row-level security**: every tenant table has `tenant_id` and *forced* RLS; the runtime role is not a superuser
-  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 147 tables, 53 migrations.
-* **Events through a transactional outbox** to NATS JetStream with idempotent consumers: 147 event types
+  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 155 tables, 55 migrations.
+* **Events through a transactional outbox** to NATS JetStream with idempotent consumers: 149 event types
   ([ADR-0005](kb/adr/0005-transactional-outbox-nats-jetstream.md), [catalog](kb/architecture/event-catalog.md)).
 * **Money is integer minor units**, the ledger is immutable and balanced by a database trigger
   ([ADR-0007](kb/adr/0007-money-integer-minor-units.md), [ADR-0008](kb/adr/0008-immutable-double-entry-ledger.md)).
@@ -228,16 +255,16 @@ Details: [architecture overview](kb/architecture/overview.md) (§10 is the as-bu
 
 | Path | What is in it |
 |---|---|
-| `services/core/` | **sola-core**: Go API and workers; `cmd/sola` (CLI), `cmd/sola-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 15 modules). Guide: [`services/core/README.md`](services/core/README.md) |
+| `services/core/` | **sola-core**: Go API and workers; `cmd/sola` (CLI), `cmd/sola-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 16 modules). Guide: [`services/core/README.md`](services/core/README.md) |
 | `services/brain/` | **sola-brain**: Python FastAPI NLU, replies, embeddings and voice scripts. Guide: [`services/brain/README.md`](services/brain/README.md) |
-| `apps/console` | merchant workspace (every product) |
-| `apps/ops` | operations control plane |
-| `apps/checkout` | public mobile pages: checkout, advance fee, order status, play, try |
-| `packages/ui`, `packages/sdk` | design system on brand tokens, typed API client |
-| `brand/` | logo family, source art, `tokens.json` ([`brand/README.md`](brand/README.md)) |
+| `apps/console` | the merchant console: every owletly product, plus the owlEDU academy |
+| `apps/ops` | owletly ops, the operations control plane (also where the owletly team writes the academy) |
+| `apps/checkout` | the shopper pages, in the business owner's name: checkout, advance fee, order status, play, try |
+| `packages/ui`, `packages/sdk` | the design system on the brand tokens (`@sola/ui`: marks, owl motion, components; the npm names keep the code name) and the typed API client (`@sola/sdk`) |
+| `brand/` | the owl identity: generated logos, the founders' source art, `tokens.json`, `legacy-sola/` (the retired identity) ([`brand/README.md`](brand/README.md)) |
 | `kb/` | the knowledge base: contract, ADRs, decisions, logbook, runbooks, PRD and roadmap |
 | `docker-compose.yml`, `Makefile`, `.env.example` | local infrastructure, developer tasks, dev configuration |
-| `Project SOLA Draft.docx`, `Project SOLA PRD v2.docx` | the original PRD (v1) and the Word edition of PRD v2 |
+| `Project SOLA Draft.docx`, `Project SOLA PRD v2.docx` | the original PRD (v1) and the Word edition of PRD v2 (dated copies; they still say Sola) |
 
 ## Knowledge base
 
@@ -245,11 +272,12 @@ Start with the [KB index](kb/README.md) (a reading order for new engineers and a
 
 * **Binding spec:** [architecture contract](kb/architecture/00-architecture-contract.md) · [Shield Risk Score v2](kb/architecture/fraud-scoring.md)
 * **Architecture:** [overview](kb/architecture/overview.md) · [data model](kb/architecture/data-model.md) · [event catalog](kb/architecture/event-catalog.md) · [security](kb/architecture/security.md) · [AI](kb/architecture/ai.md) · [module documents](kb/architecture/modules/README.md) · [provider research](kb/architecture/integrations/README.md) (SSLCommerz; Stripe and Bangladeshi cardholders)
-* **Decisions:** [ADRs](kb/README.md#3-adr-index) (including the accepted [payment rails ADR-0021](kb/adr/0021-payment-providers.md) and [tax per market ADR-0022](kb/adr/0022-tax-per-market-country-locked.md)) · [decision log](kb/decisions/decision-log.md) · [changelog](kb/changelog.md)
+* **Decisions:** [ADRs](kb/README.md#3-adr-index) (including the accepted [payment rails ADR-0021](kb/adr/0021-payment-providers.md), [tax per market ADR-0022](kb/adr/0022-tax-per-market-country-locked.md) and the [rebrand to owletly ADR-0023](kb/adr/0023-rebrand-to-owletly.md)) · [decision log](kb/decisions/decision-log.md) · [changelog](kb/changelog.md)
 * **Operating it:** [local dev](kb/runbooks/local-dev.md) · [migrations](kb/runbooks/migrations.md) · [jobs](kb/runbooks/jobs.md) · [outbox and events](kb/runbooks/outbox-and-events.md) · [kill switches](kb/runbooks/kill-switch.md) · [simulators and live mode](kb/runbooks/integrations-simulator.md) · [payments and billing](kb/runbooks/payments.md) · [tax per market](kb/runbooks/tax.md) · [incident response](kb/runbooks/incident-response.md)
 * **Product:** [PRD v2](kb/product/prd-v2.md) · [roadmap](kb/product/roadmap.md) · [evaluation of v1](kb/product/evaluation-v1.md) · [competitive analysis vs Odoo](kb/product/competitive-analysis-odoo.md) · [glossary](kb/product/glossary.md)
 * **Legal and regulatory research (not advice, not reviewed by counsel):** [`kb/legal/`](kb/legal/README.md) · [Bangladesh payments and bKash](kb/legal/bangladesh-payments-and-bkash.md) · [tax per market](kb/legal/tax-per-market.md)
-* **Quality:** [bug log](kb/logbook/bugs.md) · [incidents](kb/logbook/incidents/README.md) · [brand guidelines](kb/brand/brand-guidelines.md)
+* **Brand:** [brand guidelines](kb/brand/brand-guidelines.md) · [owl motion language](kb/brand/motion.md) · [owlEDU module](kb/architecture/modules/edu.md)
+* **Quality:** [bug log](kb/logbook/bugs.md) · [incidents](kb/logbook/incidents/README.md) · [founders' open questions](kb/product/founder-questions-v0.3.md)
 
 Whoever changes behaviour updates the KB in the same change ([contract §12](kb/architecture/00-architecture-contract.md)); the review checklist is in
 [`kb/README.md`](kb/README.md#5-how-to-contribute). Dev credentials in this repository are deliberately fake and documented in `.env.example`.

@@ -182,13 +182,13 @@ func ruleSchema(country string, allowed []string, desc string) map[string]any {
 
 func taxSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "VAT / GST on Sola's own subscription invoices, country-locked to the issuing entity's country (kb/legal/tax-per-market.md). Rates themselves are the tax engine's (books global setting tax_rate_overrides). Not tax advice.",
+		"description": "VAT / GST on Owletly's own subscription invoices, country-locked to the issuing entity's country (kb/legal/tax-per-market.md). Rates themselves are the tax engine's (books global setting tax_rate_overrides). Not tax advice.",
 		"properties": map[string]any{
 			"price_basis": map[string]any{"type": "object", "propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
 				"additionalProperties": map[string]any{"type": "string", "enum": []any{BasisInclusive, BasisExclusive}},
 				"description":          "Per billing currency: catalog prices include tax (inclusive) or exclude it (exclusive). Missing = exclusive."},
 			"rules": map[string]any{"type": "object", "additionalProperties": false,
-				"description": "Which of the issuer country's own codes applies to Sola's subscription (C-BD-6, C-AU-2/3).",
+				"description": "Which of the issuer country's own codes applies to Owletly's subscription (C-BD-6, C-AU-2/3).",
 				"properties": map[string]any{
 					"BD": ruleSchema("BD", []string{"VAT15", "VAT5", "VATEX"}, "patiHash (bKash rail) → Bangladeshi customers. Default VAT15 (s.15(3)); VAT5 only if an adviser confirms ITES S099.10; VATEX only while patiHash is a registered startup (SRO 147/2026)."),
 					"AU": ruleSchema("AU", nil, "Lumetrix (Stripe rail) → Australian customers (GST10) and customers abroad (GST_EXPORT under s.38-190 item 2 when the evidence holds, else the fallback)."),
@@ -355,7 +355,7 @@ func decideTax(cfg Settings, reg *taxpack.Registry, in taxInput) (taxDecision, e
 		return dec, nil
 	}
 	if !regime.Configured() {
-		return plain(TaxUnconfigured, fmt.Sprintf("Tax rules for %s are not configured in Sola: no tax was calculated.", ic))
+		return plain(TaxUnconfigured, fmt.Sprintf("Tax rules for %s are not configured in Owletly: no tax was calculated.", ic))
 	}
 	if !is.TaxRegistered {
 		snap.Footer = ""
@@ -385,7 +385,7 @@ func decideTax(cfg Settings, reg *taxpack.Registry, in taxInput) (taxDecision, e
 		}
 		if rule.HoldForeignConsumers && p.BusinessStatus == StatusConsumer && p.OperatorReviewedAt == nil {
 			dec.Hold = true
-			dec.HoldReason = "paid plans for customers outside " + ic + " who are not businesses are held for review: contact Sola support"
+			dec.HoldReason = "paid plans for customers outside " + ic + " who are not businesses are held for review: contact Owletly support"
 		}
 		if contingency {
 			snap.Warnings = append(snap.Warnings, contingencyTaxWarning)
@@ -399,8 +399,8 @@ func decideTax(cfg Settings, reg *taxpack.Registry, in taxInput) (taxDecision, e
 			// the card contingency never falls back to the issuer's domestic tax: no evidence = held for review
 			code, which, reason = rule.ForeignFallbackCode, ruleForeignFallback, "export conditions not met ("+strings.Join(why, "; ")+"): held for review (card contingency)"
 			dec.Hold = true
-			dec.HoldReason = "paying Sola by card needs your business details for the invoice (business status, tax id / BIN, no establishment in " +
-				ic + "): add them in Billing → Tax details, or contact Sola support for a review"
+			dec.HoldReason = "paying Owletly by card needs your business details for the invoice (business status, tax id / BIN, no establishment in " +
+				ic + "): add them in Billing → Tax details, or contact Owletly support for a review"
 			snap.Warnings = append(snap.Warnings, "Export conditions are not met ("+strings.Join(why, "; ")+"); the card contingency holds the purchase for review instead of charging "+code+".")
 		default:
 			code, which, reason = rule.ForeignFallbackCode, ruleForeignFallback, "export conditions not met ("+strings.Join(why, "; ")+"): fallback until an operator reviews"

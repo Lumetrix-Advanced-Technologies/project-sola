@@ -127,7 +127,7 @@ export function SwitchDialog({
         </fieldset>
         {isBillingCard ? <CounselNote counsel={counsel} engaging={engaging} /> : null}
         <Field label="Reason" required help="Kept in the audit log with this change. Name the incident or the provider’s letter.">
-          <Textarea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="bKash rejected Sola’s merchant application (INC-0012)" />
+          <Textarea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="bKash rejected owletly’s merchant application (INC-0012)" />
         </Field>
         <Field label={<>Type <span className="font-mono">{word}</span> to confirm the scope</>} required>
           <Input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" spellCheck={false} />

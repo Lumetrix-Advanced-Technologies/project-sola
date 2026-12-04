@@ -74,10 +74,10 @@ func publishedEvents() []string {
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "closer",
-		Name:      "sola sales",
+		Product:   "keeper",
+		Name:      "owlKEEPER · Sales",
 		Tagline:   "Quote to order to invoice",
-		Color:     "#F26B0F",
+		Color:     "#239588",
 		Version:   "0.2.0",
 		Tier:      module.TierCore,
 		DependsOn: []string{"stock", "books", "crm"},
@@ -90,7 +90,7 @@ func (m *Module) Manifest() module.Manifest {
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{
 			{Key: FlagReturns, Description: "Customer returns (RMA) on delivered orders", Default: true},
-			{Key: FlagVouchers, Description: "Accept sola play voucher codes on orders (needs sola play)", Default: true},
+			{Key: FlagVouchers, Description: "Accept owlKEEPER Play voucher codes on orders (needs owlKEEPER Play)", Default: true},
 		},
 		Actions: []module.ActionSpec{
 			{Key: ActionCancelStale, Title: "Cancel stale orders",
@@ -208,7 +208,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	details["db"] = "ok"
 	if !details["catalog"].(bool) || !details["inventory"].(bool) {
-		details["note"] = "sola stock ports missing: orders cannot be priced or reserved"
+		details["note"] = "owlERP Stock ports missing: orders cannot be priced or reserved"
 		return module.Health{Status: module.HealthDegraded, Details: details}
 	}
 	return module.Health{Status: module.HealthOK, Details: details}

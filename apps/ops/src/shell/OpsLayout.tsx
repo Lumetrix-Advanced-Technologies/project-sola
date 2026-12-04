@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Construction, FileKey2, LogOut, Moon, Search, Sun } from 'lucide-react'
@@ -17,14 +17,15 @@ import {
   Input,
   Kbd,
   Menu,
+  PageTransition,
+  SidebarBrand,
   SidebarFooter,
   SidebarHeader,
   SidebarItem,
   SidebarNav,
   SidebarSection,
-  SolaDot,
   Tooltip,
-  Wordmark,
+  markColor,
   useCommandShortcut,
   useRail,
   useTheme,
@@ -32,16 +33,7 @@ import {
 } from '@sola/ui'
 import { THEME_KEY } from '../app/sola'
 import { useAccessReason, useOpsMe } from '../lib/access'
-import { OPS_NAV, isActivePath } from './nav'
-
-function Brand() {
-  const rail = useRail()
-  return (
-    <Link to="/" className="flex items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent/40" aria-label="sola ops home">
-      {rail ? <SolaDot size={14} /> : <Wordmark product="ops" size="md" />}
-    </Link>
-  )
-}
+import { OPS_NAV, documentTitle, isActivePath } from './nav'
 
 function Sidebar() {
   const { pathname } = useLocation()
@@ -49,13 +41,16 @@ function Sidebar() {
   return (
     <>
       <SidebarHeader>
-        <Brand />
+        {/* the owl blinks now and then and winks on hover; the rail keeps the owl head alone */}
+        <SidebarBrand as={Link} to="/" product="ops" label="owletly ops home" />
       </SidebarHeader>
       <SidebarNav label="Control plane">
-        <SidebarSection color="var(--color-dot)">
+        <SidebarSection color="var(--color-owl)">
           {OPS_NAV.map((n) => {
             const Icon = n.icon
-            return <SidebarItem key={n.to} as={Link} to={n.to} icon={<Icon />} label={n.label} active={isActivePath(pathname, n.to)} />
+            // a section that belongs to one product (Academy → owlEDU) marks its active icon in that product's colour
+            const style = n.product ? ({ '--color-product': markColor(n.product) } as CSSProperties) : undefined
+            return <SidebarItem key={n.to} as={Link} to={n.to} icon={<Icon />} label={n.label} active={isActivePath(pathname, n.to)} style={style} />
           })}
         </SidebarSection>
       </SidebarNav>
@@ -66,7 +61,7 @@ function Sidebar() {
   )
 }
 
-/** Global maintenance notice: when sola is in maintenance, every operator sees it on every page. */
+/** Global maintenance notice: when owletly is in maintenance, every operator sees it on every page. */
 function MaintenanceBanner() {
   const q = useSolaQuery(opsKeys.maintenance(), (c, { signal }) => ops.getMaintenance(c, { signal }), { refetchInterval: 30_000, staleTime: 15_000 })
   const m = q.data
@@ -104,7 +99,7 @@ function AccessReasonButton() {
             setDraft(reason)
             setOpen(true)
           }}
-          className="hidden h-8 max-w-56 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-fg-muted outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40 lg:inline-flex"
+          className="hidden h-8 max-w-56 items-center gap-1.5 rounded-md border border-line px-2.5 text-xs text-fg-muted outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-focus lg:inline-flex"
         >
           <FileKey2 className="size-3.5 shrink-0" aria-hidden="true" />
           <span className="truncate">{reason ? reason : 'No access reason'}</span>
@@ -156,7 +151,7 @@ function AccessReasonButton() {
   )
 }
 
-/** Control-plane frame: ink by default, orange only where an operator's attention belongs. */
+/** Control-plane frame: ink by default, owl teal only where an operator's attention belongs. */
 export function OpsLayout() {
   const navigate = useNavigate()
   const auth = useAuthStore()
@@ -167,8 +162,12 @@ export function OpsLayout() {
   const [theme, setTheme, toggleTheme] = useTheme(THEME_KEY)
   useCommandShortcut(() => setPaletteOpen((o) => !o))
   const name = me.data?.name ?? session?.claims.name ?? 'Operator'
+  const { pathname } = useLocation()
+  useEffect(() => {
+    document.title = documentTitle(pathname)
+  }, [pathname])
 
-  // sola-core has no logout route (tokens expire on their own), so signing out is local.
+  // The API (sola-core) has no logout route (tokens expire on their own), so signing out is local.
   const signOut = () => {
     auth.clear()
     qc.clear()
@@ -204,7 +203,7 @@ export function OpsLayout() {
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="hidden h-8.5 w-full max-w-[420px] items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm text-fg-subtle shadow-xs outline-none transition-colors hover:border-line-strong hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-accent/40 md:flex"
+                className="hidden h-8.5 w-full max-w-[420px] items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm text-fg-subtle shadow-xs outline-none transition-colors hover:border-line-strong hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus md:flex"
               >
                 <Search className="size-4" aria-hidden="true" />
                 <span className="flex-1 text-left">Jump to a section</span>
@@ -232,7 +231,7 @@ export function OpsLayout() {
                 { id: 'out', label: 'Sign out', icon: <LogOut />, onSelect: signOut },
               ]}
               trigger={(p) => (
-                <button type="button" {...p} className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent/40" aria-label={`Account: ${name}`}>
+                <button type="button" {...p} className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label={`Account: ${name}`}>
                   <Avatar name={name} size={30} />
                 </button>
               )}
@@ -241,9 +240,20 @@ export function OpsLayout() {
         }
       >
         <MaintenanceBanner />
-        <Outlet />
+        {/* each section fades up 4 px on arrival (200 ms; a cross-fade under reduced motion) */}
+        <PageTransition transitionKey={sectionKey(pathname)}>
+          <Outlet />
+        </PageTransition>
       </AppShell>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} placeholder="Jump to a section" />
     </>
   )
+}
+
+/**
+ * The page-transition key: the section plus its first sub-path (/academy/lessons/123), so moving between sections
+ * and records plays the entrance, while a page's own tabs and query strings (which do not change the path) do not.
+ */
+export function sectionKey(pathname: string): string {
+  return pathname.split('/').slice(0, 4).join('/') || '/'
 }

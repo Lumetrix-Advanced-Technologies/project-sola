@@ -42,7 +42,7 @@ const (
 	flagBillingCardContingency = "billing.bd_card_contingency"
 	settingCounselCleared      = "bd_card_contingency_counsel_cleared"
 	billingModuleID            = "billing"
-	contingencyRunbook         = "kb/runbooks/payments.md#33-operator-procedure-bkash-or-nagad-rejects-sola"
+	contingencyRunbook         = "kb/runbooks/payments.md#33-operator-procedure-bkash-or-nagad-rejects-owletly"
 )
 
 // Contingency switch sides and kinds.
@@ -60,17 +60,17 @@ const (
 var contingencySwitchDefs = []struct {
 	key, side, provider, kind, purpose string
 }{
-	{"payments.provider.bkash.enabled", SideShopper, countrypack.ProviderBkash, SwitchKill, "Shoppers pay merchants by bKash (the merchant's own bKash merchant account). Off when bKash rejects Sola."},
-	{"payments.provider.nagad.enabled", SideShopper, countrypack.ProviderNagad, SwitchKill, "Shoppers pay merchants by Nagad (the merchant's own Nagad merchant account). Off when Nagad rejects Sola."},
+	{"payments.provider.bkash.enabled", SideShopper, countrypack.ProviderBkash, SwitchKill, "Shoppers pay merchants by bKash (the merchant's own bKash merchant account). Off when bKash rejects Owletly."},
+	{"payments.provider.nagad.enabled", SideShopper, countrypack.ProviderNagad, SwitchKill, "Shoppers pay merchants by Nagad (the merchant's own Nagad merchant account). Off when Nagad rejects Owletly."},
 	{"payments.bd_card_contingency", SideShopper, countrypack.ProviderSSLCommerz, SwitchContingency, "Bangladeshi merchants may connect their OWN SSLCommerz store; shoppers pay them by Visa / Mastercard (and the wallets SSLCommerz carries). Default off."},
 	{"payments.provider.sslcommerz.enabled", SideShopper, countrypack.ProviderSSLCommerz, SwitchKill, "Kill switch of SSLCommerz card payments (keeps the merchants' setup)."},
 	{"payments.provider.stripe.enabled", SideShopper, countrypack.ProviderStripe, SwitchKill, "Stripe Connect for international merchants (never offered to Bangladeshi workspaces)."},
 	{"payments.live_mode", SideShopper, "", SwitchLiveMode, "Live (real-money) credentials for shopper payments."},
-	{"billing.provider.bkash.enabled", SideSubscription, countrypack.ProviderBkash, SwitchKill, "Merchants pay Sola invoices by bKash (patiHash's bKash merchant account). Off when bKash rejects Sola."},
-	{"billing.provider.nagad.enabled", SideSubscription, countrypack.ProviderNagad, SwitchKill, "Merchants pay Sola invoices by Nagad (patiHash's Nagad merchant account). Off when Nagad rejects Sola."},
-	{flagBillingCardContingency, SideSubscription, countrypack.ProviderStripe, SwitchContingency, "Bangladeshi merchants may pay their Sola subscription by Visa / Mastercard through Stripe on Lumetrix's account (the subscription moves to the card rail: issuer Lumetrix, USD). Default off; refused in live mode without counsel's clearance."},
-	{"billing.live_mode", SideSubscription, "", SwitchLiveMode, "Live (real-money) credentials for Sola's own subscriptions."},
-	{"billing.suspend_on_nonpayment", SideSubscription, "", SwitchDunning, "Suspend workspaces whose Sola invoice stays unpaid. Turn off while both wallets are off and merchants cannot pay yet."},
+	{"billing.provider.bkash.enabled", SideSubscription, countrypack.ProviderBkash, SwitchKill, "Merchants pay Owletly invoices by bKash (patiHash's bKash merchant account). Off when bKash rejects Owletly."},
+	{"billing.provider.nagad.enabled", SideSubscription, countrypack.ProviderNagad, SwitchKill, "Merchants pay Owletly invoices by Nagad (patiHash's Nagad merchant account). Off when Nagad rejects Owletly."},
+	{flagBillingCardContingency, SideSubscription, countrypack.ProviderStripe, SwitchContingency, "Bangladeshi merchants may pay their Owletly subscription by Visa / Mastercard through Stripe on Lumetrix's account (the subscription moves to the card rail: issuer Lumetrix, USD). Default off; refused in live mode without counsel's clearance."},
+	{"billing.live_mode", SideSubscription, "", SwitchLiveMode, "Live (real-money) credentials for Owletly's own subscriptions."},
+	{"billing.suspend_on_nonpayment", SideSubscription, "", SwitchDunning, "Suspend workspaces whose Owletly invoice stays unpaid. Turn off while both wallets are off and merchants cannot pay yet."},
 }
 
 // ContingencySwitch is one switch of the panel: the flag's global state and, when a tenant was asked, its state there.

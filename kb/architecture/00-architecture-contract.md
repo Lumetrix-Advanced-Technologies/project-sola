@@ -1,10 +1,10 @@
-# Sola — Architecture Contract (binding)
+# owletly — Architecture Contract (binding)
 
 > Status: **Accepted** · Owner: Platform · Created 2026-11-17
 > This document is the single source of truth every engineer (human or agent) builds against.
 > Changing anything here requires a new ADR in `kb/adr/` and an entry in `kb/decisions/decision-log.md`.
 
-Sola is an **AI-native business operating system**: an ERP + CRM hybrid built for conversation-driven,
+owletly is an **AI-native business operating system**: an ERP + CRM hybrid built for conversation-driven,
 cash-on-delivery-heavy commerce (Bangladesh first, emerging markets next). It competes with Odoo on
 breadth (finance, inventory, sales, CRM) and beats it on AI, social commerce, risk and operations.
 
@@ -12,29 +12,52 @@ breadth (finance, inventory, sales, CRM) and beats it on AI, social commerce, ri
 
 ## 1. Product family → technical modules
 
-| Brand product | Colour | Technical module id(s) | Scope |
-|---|---|---|---|
-| **sola** (parent / platform) | ink `#1C1917`, dot `#F26B0F` | `identity`, `ops`, `payments`, `billing` | tenants, companies, users, RBAC, API keys, control plane; shopper → merchant online payments (`payments`, Flow B) and merchant → Sola subscriptions (`billing`, Flow A), [ADR-0021](../adr/0021-payment-providers.md) |
-| **sola books** | teal `#0E8C7E` | `books` | double-entry ledger, chart of accounts, journals, taxes/VAT, invoices, credit notes, payments, FX, reports |
-| **sola stock** | olive `#4D7C0F` | `stock` | catalog (incl. seasonal/event pricing), warehouses, locations, stock moves, reservations, lots/serials, reorder rules, purchase orders |
-| **sola closer** | orange `#F26B0F` | `crm`, `sales`, `closer`, `checkout` | contacts/pipeline (CRM), quote→order→invoice (sales), AI sales agent + omnichannel inbox (closer), mobile checkout pages (checkout) |
-| **sola shield** | blue `#2563EB` | `shield` | COD fraud scoring, courier telemetry, Bengali voice confirmation, advance-fee gateway, courier booking/dispatch |
-| **sola live** | red `#D9363E` | `live` | live-stream sessions, comment code parser, timed stock locks, private checkout links |
-| **sola pulse** | magenta `#BE185D` | `pulse` | ad attribution (Meta), net realized profit, KPIs |
-| **sola try** | violet `#6E56CF` | `try` | WebAR try-on assets, 3D/360 viewers |
-| **sola play** | gold `#CA8A04` | `play` | in-chat gamification: spin-the-wheel, scratch cards, vouchers |
+The product is **owletly** ([owletly.com](https://owletly.com); formerly code-named Sola). Brand and product map:
+D-661, D-662 (founders, 2026-12-03); [ADR-0023](../adr/0023-rebrand-to-owletly.md) records the rebrand and supersedes ADR-0017's family.
 
-Payment features are named by function inside the parent family, never as a product (no "Sola Pay" or other
-payments-led naming, `kb/brand/brand-guidelines.md` §2.4): `payments` and `billing` carry `Product: "platform"`
+| Brand product | Colour | Technical module id(s) | Manifest `Product` | Scope |
+|---|---|---|---|---|
+| **owletly** (parent / platform) | ink `#0E2E32`, owl teal `#239588` | `identity`, `ops` ("owletly ops"), `payments`, `billing` | `owletly` | tenants, companies, users, RBAC, API keys, control plane; shopper → merchant online payments (`payments`, Flow B) and merchant → owletly subscriptions (`billing`, Flow A), [ADR-0021](../adr/0021-payment-providers.md) |
+| **owlERP** · business, stock and accounts | green `#228041` | `books`, `stock`, `shield`, `pulse` | `erp` | double-entry ledger, chart of accounts, journals, taxes/VAT, invoices, credit notes, payments, FX, reports (`books`); catalog (incl. seasonal/event pricing), warehouses, locations, stock moves, reservations, lots/serials, reorder rules, purchase orders (`stock`); delivery and COD safety: COD fraud scoring, courier telemetry, Bengali voice confirmation, advance-fee gateway, courier booking/dispatch (`shield`); ad attribution (Meta), net realized profit, KPIs (`pulse`) |
+| **owlKEEPER** · AI sales agent ("Your AI shopkeeper that never sleeps.") | owl teal `#239588` | `crm`, `sales`, `closer`, `checkout`, `play` | `keeper` | contacts/pipeline (CRM), quote→order→invoice (sales), AI sales agent + omnichannel inbox (closer), mobile checkout pages (checkout), in-chat games and vouchers (play) |
+| **owlLIVE** · live selling | blue `#2450D3` | `live` | `live` | live-stream sessions, comment code parser, timed stock locks, private checkout links |
+| **owlEDU** · learning | sky `#1D85C4` | `edu` | `edu` | the merchant academy: global bilingual (bn/en) courses and lessons authored by the owletly team in ops, contextual tips, server-graded quizzes, per-user progress and streaks ([modules/edu.md](modules/edu.md), D-663) |
+| **owlXR** · AR try-on and 3D | indigo `#5048E0` | `try` | `xr` | WebAR try-on assets, 3D/360 viewers |
+
+Manifest `Name`s read "<product> · <module>", e.g. `owlERP · Books`, `owlKEEPER · Inbox & AI agent`,
+`owlEDU · Academy`, `owletly ops`; every module of a product carries the product's colour. Module ids never change
+with the brand.
+
+**Rename depth (D-664).** Everything people see says owletly. Internal identifiers keep the old code name on purpose:
+the Go module path `github.com/patihash/sola/core`, module ids, database schemas and table names, the `SOLA_`
+settings prefix, `sola-core` / `sola-brain` service and binary names (and the `sola` CLI), npm package names
+(`@sola/ui`, `@sola/sdk`, …), Makefile targets, the repository, event subjects (`sola.<type>`, stream `SOLA`), the JWT
+issuer, the `sola_sk_` API key prefix, webhook headers (`X-Sola-*`), provider metadata keys (`sola_*`) and stored enum
+values such as `sola_managed`. Where an internal identifier reaches people it is translated: problem types are
+`urn:owletly:problem:<code>`, the demo platform admin is `ops@owletly.local`, new platform invoices are numbered
+`OWL-BD-…` / `OWL-INT-…` (issued `SOLA-…` numbers never change; each prefix keeps its own gapless series). [ADR-0023 §6](../adr/0023-rebrand-to-owletly.md) is the complete list with the reason for each (it adds the database name and
+roles, browser-storage keys and the demo password value `sola-dev-password`). A mechanical internal rename is a separate future job.
+
+**owletly's role (D-587).** owletly is the business owner's dashboard and never takes buyer payments. Shopper-facing
+pages present the merchant as the seller; owletly appears to shoppers at most as a small "Powered by owletly" footer
+(checkout setting `show_powered_by`, default on). The AI agent and the voice-confirmation calls speak as the shop's
+assistant, never as owletly (closer `persona_name` empty = "<shop name> assistant"; sola-brain rejects replies naming
+the vendor).
+
+Payment features are named by function inside the parent family, never as a product (no "owlPAY" or other
+payments-led naming, `kb/brand/brand-guidelines.md` §3.1): `payments` and `billing` carry `Product: "owletly"`
 (ADR-0021). Payment rails follow the tenant's **country pack** (`internal/platform/countrypack`, ADR-0019):
 Bangladesh = bKash and Nagad, both first-class (cash on delivery stays the checkout default; no cards for Bangladeshi shoppers at launch),
 every other country = international processors, Stripe first (Stripe-hosted Checkout only, SAQ A). **Tax follows the workspace's country, locked**
 (`internal/platform/taxpack`, [ADR-0022](../adr/0022-tax-per-market-country-locked.md)): Bangladesh VAT, Australian GST, and an explicit `UNCONFIGURED` regime (no tax computed) everywhere else; a workspace can never use another country's tax codes.
 
-Brand base tokens: cream background `#FBF8F2`, ink `#1C1917`, muted text `#57534E`, hairline `#E5E2DC`.
-Typeface: **Poppins** (wordmark + UI headings), body may use Poppins or Inter. Wordmark: lowercase `sola`
-where the `o` is a solid filled circle in the product colour; product name follows in the product colour,
-lighter weight (see `brand/source/sola-brand-family.png`).
+Brand base tokens: background `#F3F8F7`, ink `#0E2E32`, secondary text `#26474B`, muted text `#415F62`, owl teal
+`#239588`, beak `#FCBF5A`. Wordmark: lowercase **owletly** in a heavy geometric sans, ink, where the `o` is an **owl
+face** (teal disc, two white eyes with ink pupils and small up-right glints, a small `#FCBF5A` beak; the pupils sit slightly toward the beak and down as measured on the founders' samples, D-681); the parent
+mark adds two pointed ear tufts. Product wordmarks are "owl" in ink + the SUFFIX in the product colour, uppercase,
+with the owl-face `o` filled in the product colour. App icon: rounded square in ink with the teal owl. Source art:
+`brand/source/owletly-wordmark.png`, `owletly-owlkeeper-appicon.png`, `owletly-family.png`; tokens and guidelines:
+`kb/brand/brand-guidelines.md`.
 
 ## 2. Repository layout
 
@@ -51,7 +74,7 @@ lighter weight (see `brand/source/sola-brand-family.png`).
 │  ├─ internal/integrations/<kind>/  provider interfaces + adapters + simulators (§8)
 │  └─ internal/modules/<id>/          one directory per module (§4)
 ├─ services/brain/        Python FastAPI "sola-brain" (NLP, RAG embeddings, LLM, voice) (§9)
-├─ apps/console/          merchant workspace SPA (all sola products)
+├─ apps/console/          merchant workspace SPA (every owletly product)
 ├─ apps/ops/              operations control plane SPA (module-by-module control)
 ├─ apps/checkout/         mobile order/checkout landing page (public)
 ├─ packages/ui/           React design system built on brand tokens
@@ -106,8 +129,8 @@ package module // internal/platform/module
 
 type Manifest struct {
     ID           string            // "books" — lowercase, stable, used in URLs/tables/events
-    Product      string            // brand product: "books" | "closer" | ... | "platform"
-    Name         string            // display: "sola books"
+    Product      string            // brand product: "owletly" | "erp" | "keeper" | "live" | "edu" | "xr"
+    Name         string            // display: "owlERP · Books" (<product> · <module>, §1)
     Tagline      string
     Color        string            // brand hex
     Version      string            // semver of the module
@@ -159,19 +182,20 @@ type Deps struct {
 }
 ```
 
-Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021):
+Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16 since ADR-0023):
 
 | Tier | Modules |
 |---|---|
 | `platform` (always on, exempt from tenant enablement) | `identity`, `ops`, `billing` |
 | `core` | `books`, `stock`, `crm`, `sales`, `payments` |
-| `suite` | `closer`, `checkout`, `shield`, `live`, `pulse` |
+| `suite` | `closer`, `checkout`, `shield`, `live`, `pulse`, `edu` |
 | `extension` | `try`, `play` |
 
 `payments` (core, Flow B: attempts, refunds, settlements, disputes, `/hooks/payments/{provider}`) and `billing`
 (platform, Flow A: plans, subscriptions, platform invoices, dunning, entitlements, `/hooks/billing/{provider}`) were
 added by [ADR-0021](../adr/0021-payment-providers.md); both depend on `identity` and reach tenant data only through
-`contracts.Workspace`.
+`contracts.Workspace`. `edu` (owlEDU, suite) was added by [ADR-0023](../adr/0023-rebrand-to-owletly.md); it depends on `identity`, holds global
+course content next to per-tenant progress ([`modules/edu.md`](modules/edu.md) §4) and is authored from ops through `contracts.Academy`.
 
 Rules:
 1. A module **never imports another module's package**. Cross-module calls go through `internal/contracts`
@@ -196,6 +220,9 @@ Rules:
   `tenant_id = current_setting('app.tenant_id', true)::uuid OR current_setting('app.bypass_rls', true) = 'on'`.
 - Access: `db.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error)` sets `app.tenant_id` (tx-local) — the only way
   modules touch tenant data. `db.InPlatformTx(ctx, fn)` sets `app.bypass_rls=on` — **ops/platform code only**.
+  Read-write transactions run at READ COMMITTED; the read-only variants (`InTenantReadTx`, `InPlatformReadTx`) run
+  READ ONLY at **REPEATABLE READ**, so every statement of one read sees the same snapshot (a view composed of several
+  queries never shows half of a concurrent commit; 2026-12-04, `platform/db` `TestReadTxIsOneSnapshot`).
 - Primary keys `id uuid` (UUIDv7 generated in Go). Timestamps `timestamptz` (`created_at`, `updated_at`).
   Soft delete only where business needs it (`archived_at`). Optimistic locking via `version int` where edits race.
 - **Money**: `bigint` minor units (paisa) + `currency char(3)` (ISO 4217, default `BDT`). Go type
@@ -242,10 +269,11 @@ Interfaces + DTOs (names are binding; methods may be extended, not renamed):
 | `contracts.Messenger` | closer | `SendToContact(contactID, channel, Message)` (for other modules to message customers) |
 | `contracts.Workspace` | identity | `Profile(tenantID) (WorkspaceProfile{TenantID, Name, Slug, Country, Currency, Timezone, Locale, Plan, Status, Pack countrypack.Pack}, error)`, `Owners(tenantID) ([]WorkspaceUser{ID, Name, Email}, error)` — tenant profile and its country pack, so modules never read `platform.tenants` (ADR-0019, ADR-0021) |
 | `contracts.Payments` | payments | `ListProviders(tenantID) ([]PaymentProviderStatus{Name, Available, Enabled, Ready, Default, Mode, Methods, Reason}, error)`, `CreatePayment(tenantID, PaymentRequest{Purpose, RefType, RefID, Amount, Description, Customer, ReturnURL, CancelURL, Provider, IdempotencyKey}) (PaymentAttempt{ID, Status, Provider, NextAction, ExpiresAt, …}, error)`, `GetAttempt(tenantID, attemptID)`, `Refund(tenantID, attemptID, amount, reason) (PaymentRefund, error)`; typed errors `ErrProviderUnavailable`, `ErrProviderDisabled` (503), `ErrAmountMismatch`, … — Flow B (ADR-0021) |
-| `contracts.Billing` | billing | `Subscription(tenantID) (SubscriptionSummary{Plan, Status, Rail, Collection, Currency, Amount, Interval, CurrentPeriodEnd, TrialEnd, PastDueSince, LegalIssuer, …}, error)`, `Entitlements(tenantID) (Entitlements{Plan, Status, Modules, Limits}, error)`; platform-wide, for ops only (callers must authorise; no `tenantID`): `Revenue(RevenueQuery) (RevenueReport, error)` and `TaxSummary(TaxSummaryQuery) (TaxSummary, error)` — Sola's own revenue per settlement account and holder entity and the VAT / GST on its invoices (ADR-0022) — Flow A (ADR-0021) |
+| `contracts.Billing` | billing | `Subscription(tenantID) (SubscriptionSummary{Plan, Status, Rail, Collection, Currency, Amount, Interval, CurrentPeriodEnd, TrialEnd, PastDueSince, LegalIssuer, …}, error)`, `Entitlements(tenantID) (Entitlements{Plan, Status, Modules, Limits}, error)`; platform-wide, for ops only (callers must authorise; no `tenantID`): `Revenue(RevenueQuery) (RevenueReport, error)` and `TaxSummary(TaxSummaryQuery) (TaxSummary, error)` — owletly's own revenue per settlement account and holder entity and the VAT / GST on its invoices (ADR-0022) — Flow A (ADR-0021) |
 | `contracts.TaxRegimes` | books | `Workspace(tenantID) (WorkspaceTax{Country, Regime taxpack.Regime, Configured, RegistrationStatus, RegistrationID, ChargesTax, DefaultSalesCode, DefaultPurchaseCode, PricesInclusive, DocumentTitle, Warnings, …}, error)` — the tenant's country-locked tax regime (operator rate overrides applied) and the registration it declared; `Registry(tenantID or uuid.Nil) (*taxpack.Registry, error)` — the effective registry for platform callers such as billing, which taxes by the issuing entity's country. Callers without the port use `taxpack.Builtin()` (ADR-0022) |
+| `contracts.Academy` | edu | owlEDU authoring port, used by ops for platform administrators only (the caller authorises; no `tenantID`): `ListCourses`, `GetCourse`, `CreateCourse` / `UpdateCourse` / `DeleteCourse`, `GetLesson`, `CreateLesson` / `UpdateLesson` / `DeleteLesson`, `ReorderCourses`, `ReorderLessons`, `Stats`, `InstallStarter(overwrite)` — global bilingual content; deleting content with progress is refused (`409 has_progress`) (ADR-0023, D-674) |
 
-All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments. The platform-wide reports `Billing.Revenue` and `Billing.TaxSummary` are the exception: they read every tenant's invoices for platform administrators only and the caller (ops) must authorise (ADR-0022).
+All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments. The platform-wide reports `Billing.Revenue` and `Billing.TaxSummary` and the global-content port `Academy` are the exceptions: the reports read every tenant's invoices for platform administrators only (ADR-0022), `Academy` acts on content shared by all workspaces, and in both cases the caller (ops) must authorise.
 `contracts` also hosts shared value types (`OrderStatus`, `Channel`, `Line`, `NormalizePhone`, `Address`).
 
 **Order lifecycle (sales, binding):**

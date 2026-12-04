@@ -61,7 +61,7 @@ stateDiagram-v2
 which is commutative and idempotent: the highest-ranked status wins (terminal outcomes share the top rank, ties go
 to the newest `occurred_at`), the newest total wins (`sales.order.amended` → `total_after_minor`), and the earliest
 placed/delivered times stick. Late, duplicate and out-of-order deliveries therefore converge
-(`TestMergeOrderFactIsCommutativeAndIdempotent`). Imported pre-Sola history uses the same table with `source = 'import'`.
+(`TestMergeOrderFactIsCommutativeAndIdempotent`). Imported pre-Owletly history uses the same table with `source = 'import'`.
 
 **Deals.** `status` is derived from the stage: a won stage ⇒ `won`, a lost stage ⇒ `lost`, else `open`; entering a
 closed stage sets `closed_at` and publishes `crm.deal.won|lost`; moving back to an open stage reopens the deal. A

@@ -150,7 +150,7 @@ func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	}
 	cp, err := ports.Get[contracts.Contacts](s.d.Ports)
 	if err != nil {
-		s.d.Log.Warn("play: seed skipped: the contacts port (sola crm) is not available; re-run `sola seed` later")
+		s.d.Log.Warn("play: seed skipped: the contacts port (owlKEEPER CRM) is not available; re-run `sola seed` later")
 		return nil
 	}
 	orders, _ := ports.Get[contracts.Orders](s.d.Ports) // optional: redeemed demo vouchers need real orders

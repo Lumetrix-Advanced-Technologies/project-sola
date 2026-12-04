@@ -48,7 +48,7 @@ func (h *harness) lastAttempt(name string) payment.Attempt {
 func TestBDInvoicesCarryVAT(t *testing.T) {
 	h := newHarness(t)
 	tid := h.env.Tenant
-	h.setSettings(map[string]any{"issuer_bd": map[string]any{"name": "patiHash · SOLA team", "country": "BD", "registration_id": "000999888-0101",
+	h.setSettings(map[string]any{"issuer_bd": map[string]any{"name": "patiHash · Owletly team", "country": "BD", "registration_id": "000999888-0101",
 		"tax_registered": true, "timezone": "Asia/Dhaka", "fiscal_year_start_month": 7}})
 	plans := testkit.JSON[struct {
 		Data []PlanView `json:"data"`
@@ -59,7 +59,7 @@ func TestBDInvoicesCarryVAT(t *testing.T) {
 	}
 	res, inv := h.checkoutInvoice(tid, "growth", nil)
 	if inv.AmountMinor != 499_000 || inv.TaxMinor != 65_087 || inv.NetMinor != 433_913 || inv.TaxStatus != TaxComputed ||
-		inv.AmountDueMinor != 499_000 || inv.VDSStatus != VDSNone || !strings.HasPrefix(inv.Number, "SOLA-BD-2026-") {
+		inv.AmountDueMinor != 499_000 || inv.VDSStatus != VDSNone || !strings.HasPrefix(inv.Number, "OWL-BD-2026-") {
 		t.Fatalf("invoice %+v", inv)
 	}
 	x := inv.Tax
@@ -300,8 +300,8 @@ func TestLegacyInvoicesUntouched(t *testing.T) {
 		// exactly the columns a 0.1 binary wrote
 		_, err := tx.Exec(h.ctx, `INSERT INTO billing.invoices (id, tenant_id, subscription_id, number, rail, kind, plan_code, period_start,
 			period_end, lines, amount_minor, currency, status, issued_at, due_at, paid_at, legal_issuer, provider, created_at, updated_at)
-			VALUES ($1,$2,$3,'SOLA-BD-2026-900001','bkash','renewal','growth',$4,$5,'[{"description":"growth","quantity":1,"unit_amount_minor":499000,"amount_minor":499000}]',
-			499000,'BDT','paid',$4,$4,$4,'{"name":"patiHash · SOLA team"}','bkash',$4,$4)`, id, tid, sub.ID, now, now.AddDate(0, 1, 0))
+			VALUES ($1,$2,$3,'OWL-BD-2026-900001','bkash','renewal','growth',$4,$5,'[{"description":"growth","quantity":1,"unit_amount_minor":499000,"amount_minor":499000}]',
+			499000,'BDT','paid',$4,$4,$4,'{"name":"patiHash · Owletly team"}','bkash',$4,$4)`, id, tid, sub.ID, now, now.AddDate(0, 1, 0))
 		return err
 	})
 	if err != nil {
@@ -339,7 +339,7 @@ func TestRefundsAreCreditNotes(t *testing.T) {
 		return out.(CreditNote), nil
 	}
 	cn, err := refund(100_000, "TRX-RFD-1", false)
-	if err != nil || cn.Number != "SOLA-BD-CN-2026-000001" || cn.TaxMinor != 13_043 || cn.NetMinor != 86_957 || cn.Tax.Form != "Mushak-6.7" ||
+	if err != nil || cn.Number != "OWL-BD-CN-2026-000001" || cn.TaxMinor != 13_043 || cn.NetMinor != 86_957 || cn.Tax.Form != "Mushak-6.7" ||
 		cn.Tax.OriginalNumber != inv.Number || cn.Tax.TaxEffectMinor != -13_043 || cn.Tax.Code != "VAT15" {
 		t.Fatalf("credit note %+v %v", cn, err)
 	}
@@ -350,7 +350,7 @@ func TestRefundsAreCreditNotes(t *testing.T) {
 		t.Fatalf("over-refund: %v", err)
 	}
 	last, err := refund(399_000, "TRX-RFD-3", false)
-	if err != nil || last.Number != "SOLA-BD-CN-2026-000002" || last.TaxMinor != 65_087-13_043 {
+	if err != nil || last.Number != "OWL-BD-CN-2026-000002" || last.TaxMinor != 65_087-13_043 {
 		t.Fatalf("last refund %+v %v", last, err)
 	}
 	got := testkit.JSON[Invoice](t, h.do("GET", "/v1/billing/invoices/"+inv.ID.String(), h.token(tid), nil))

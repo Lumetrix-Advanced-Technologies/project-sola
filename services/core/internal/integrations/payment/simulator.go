@@ -880,7 +880,7 @@ func validatePayment(req PaymentRequest, caps Capabilities) error {
 		fes = append(fes, apperr.Field("amount", "invalid", "must be > 0"))
 	}
 	if strings.TrimSpace(req.Reference) == "" || len(req.Reference) > 200 {
-		fes = append(fes, apperr.Field("reference", "required", "Sola's reference (1-200 chars) is required"))
+		fes = append(fes, apperr.Field("reference", "required", "Owletly's reference (1-200 chars) is required"))
 	}
 	if req.CaptureMethod != "" && req.CaptureMethod != CaptureAutomatic && req.CaptureMethod != CaptureManual {
 		fes = append(fes, apperr.Field("capture_method", "invalid", "automatic | manual"))
@@ -1503,7 +1503,7 @@ func validateSubscriptionCheckout(req SubscriptionCheckoutRequest, caps Capabili
 		fes = append(fes, apperr.Field("customer_id", "required", "create the customer first"))
 	}
 	if strings.TrimSpace(req.Reference) == "" {
-		fes = append(fes, apperr.Field("reference", "required", "Sola's reference is required"))
+		fes = append(fes, apperr.Field("reference", "required", "Owletly's reference is required"))
 	}
 	if req.TrialDays < 0 || req.TrialDays > 730 {
 		fes = append(fes, apperr.Field("trial_days", "invalid", "0..730"))

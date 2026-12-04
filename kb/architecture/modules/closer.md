@@ -167,7 +167,7 @@ re-links the conversation).
 | Key | Kind | Default | Effect |
 |---|---|---|---|
 | `autopilot_default` | setting | true | new conversations start with the AI on |
-| `persona_name` | setting | Sola | agent name in replies |
+| `persona_name` | setting | Owletly | agent name in replies |
 | `llm_model` | setting | "" | model *preference* forwarded to sola-brain as a hint; core never names a model (D-062) |
 | `llm_enabled` | setting | false | customer text may reach the external LLM via sola-brain (D-058); off = deterministic templates |
 | `reply_languages`, `default_language` | setting | [bn, en, banglish], banglish | reply language selection (detected → conversation → default) |

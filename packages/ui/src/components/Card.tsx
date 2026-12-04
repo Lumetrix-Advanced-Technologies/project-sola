@@ -14,7 +14,8 @@ export function Card({ raised, interactive, className, ...rest }: CardProps) {
       className={cn(
         'rounded-lg border border-line bg-surface',
         raised && 'shadow-sm',
-        interactive && 'transition-[border-color,box-shadow] duration-150 hover:border-line-strong hover:shadow-md',
+        // owl-card (motion.css): lifts 1 px on hover (fine pointers only), dips to 0.995 on press
+        interactive && 'owl-card cursor-pointer hover:border-line-strong hover:shadow-md',
         className,
       )}
       {...rest}

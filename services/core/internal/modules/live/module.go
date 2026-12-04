@@ -43,9 +43,9 @@ func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
 		Product:   "live",
-		Name:      "sola live",
+		Name:      "owlLIVE · Live selling",
 		Tagline:   "Live-stream selling with timed stock locks",
-		Color:     "#D9363E",
+		Color:     "#2450D3",
 		Version:   "0.2.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"stock", "sales", "checkout", "closer"},

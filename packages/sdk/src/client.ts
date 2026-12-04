@@ -206,7 +206,7 @@ export function createClient(options: ClientOptions = {}): SolaClient {
         }
         throw timedOut
           ? ProblemError.network('timeout', `${m} ${path} took longer than ${Math.round((opts.timeoutMs ?? defaultTimeout) / 1000)}s`, err)
-          : ProblemError.network('network_error', 'Could not reach the Sola API. Check your connection and try again.', err)
+          : ProblemError.network('network_error', 'Could not reach the server. Check your connection and try again.', err)
       }
       let data: unknown
       try {

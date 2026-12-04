@@ -471,7 +471,7 @@ function PODetail({ po }: { po: PurchaseOrder }) {
             </CardBody>
           </Card>
           {po.state === 'draft' && !po.vendor_contact_id ? (
-            <p className="rounded-lg border border-line bg-surface-2/60 px-4 py-3 text-sm text-fg-muted">Sending needs a supplier linked to a contact in sola closer. Edit the draft and pick the supplier from the list.</p>
+            <p className="rounded-lg border border-line bg-surface-2/60 px-4 py-3 text-sm text-fg-muted">Sending needs a supplier linked to a contact in owlKEEPER. Edit the draft and pick the supplier from the list.</p>
           ) : null}
         </aside>
       </div>

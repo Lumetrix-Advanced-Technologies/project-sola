@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { ArrowLeft, CalendarClock, Ban, FileText, Pencil, Send, Trash2 } from 'lucide-react'
@@ -16,7 +16,6 @@ import {
   DateTime,
   EmptyState,
   KeyValue,
-  PRODUCTS,
   PageContainer,
   PageHeader,
   Skeleton,
@@ -28,6 +27,7 @@ import {
   useToast,
   type Column,
 } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { ChannelName } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
 import { ContactName } from '../components/ContactName'
@@ -128,9 +128,9 @@ function Recipients({ id, live }: { id: string; live: boolean }) {
   )
 }
 
-/** "system:closer" → sola; "user:<id>" (optionally "(<name>)") → you, the teammate's name, or "a teammate". */
+/** "system:closer" → owletly; "user:<id>" (optionally "(<name>)") → you, the teammate's name, or "a teammate". */
 function creatorName(createdBy: string, myId: string | null, team: { id: string; name: string }[] | undefined): string {
-  if (createdBy.startsWith('system:')) return 'sola'
+  if (createdBy.startsWith('system:')) return 'owletly'
   const m = /^user:(\S+)(?:\s*\((.*)\))?/.exec(createdBy)
   if (!m) return 'a teammate'
   if (m[1] === myId) return 'you'
@@ -184,7 +184,7 @@ export function Component() {
     },
   })
 
-  const style = { '--product': PRODUCTS.closer.color } as CSSProperties
+  const style = productStyle('keeper')
   const back = (
     <Link to="/closer/broadcasts" className="inline-flex items-center gap-1 hover:text-fg">
       <ArrowLeft className="size-3.5" aria-hidden="true" />

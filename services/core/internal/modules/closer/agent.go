@@ -45,7 +45,7 @@ const (
 	PayloadChangeOrder   = "CHANGE_ORDER"
 	PayloadConfirmCancel = "CONFIRM_CANCEL"
 	PayloadKeepOrder     = "KEEP_ORDER"
-	closerCancelReason   = "customer cancelled in chat (sola closer)"
+	closerCancelReason   = "customer cancelled in chat (owlKEEPER)"
 	turnLease            = 90 * time.Second
 )
 
@@ -1480,8 +1480,9 @@ func (t *turn) comment(ctx context.Context) {
 // =================================================================================================
 
 func (t *turn) persona(ctx context.Context) map[string]any {
-	p := map[string]any{"name": t.cfg.PersonaName}
-	if shop := t.s.tenantName(ctx, t.tid); shop != "" {
+	shop := t.s.tenantName(ctx, t.tid)
+	p := map[string]any{"name": personaName(t.cfg.PersonaName, shop)}
+	if shop != "" {
 		p["shop_name"] = shop
 	}
 	if t.cfg.LLMModel != "" {

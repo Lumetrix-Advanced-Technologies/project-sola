@@ -395,7 +395,7 @@ func ErrCountryLocked(r Regime, code string) *apperr.Error {
 // ErrUnconfigured is the 422 tax_regime_unconfigured error: no regime for country, so no tax codes exist.
 func ErrUnconfigured(country string) *apperr.Error {
 	return apperr.Unprocessable("tax_regime_unconfigured",
-		fmt.Sprintf("tax is not configured for %s: Sola does not compute tax there and no tax codes can be used until an operator configures the regime", country)).
+		fmt.Sprintf("tax is not configured for %s: Owletly does not compute tax there and no tax codes can be used until an operator configures the regime", country)).
 		WithMeta("country", country).WithMeta("regime", RegimeUnconfigured)
 }
 

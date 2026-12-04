@@ -1,4 +1,6 @@
-"""Bengali order-confirmation call scripts for sola shield (``POST /v1/voice/script``).
+"""Bengali order-confirmation call scripts for owlERP Shield (``POST /v1/voice/script``).
+
+The call always speaks in the SHOP's name (``order.shop_name``), never as Owletly (D-587).
 
 The script is a small state machine the telephony orchestrator walks:
 

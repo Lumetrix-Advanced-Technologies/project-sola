@@ -43,7 +43,7 @@ export function buildTimeline(a: AttemptDetail): TimelineEntry[] {
       at: a.captured_at,
       kind: 'captured',
       title: a.late_capture ? 'Paid after the payment was closed' : 'Paid',
-      detail: a.late_capture ? 'The provider took the money after Sola had closed this payment. Check the order, then refund or keep it.' : undefined,
+      detail: a.late_capture ? 'The provider took the money after owletly had closed this payment. Check the order, then refund or keep it.' : undefined,
       amount: a.amount_captured,
       tone: a.late_capture ? 'degraded' : 'ok',
     })
@@ -87,7 +87,7 @@ export function buildTimeline(a: AttemptDetail): TimelineEntry[] {
       at: w.received_at,
       kind: 'webhook',
       title: webhookTitle(w.type, w.provider),
-      detail: w.verified ? 'Signed notification, checked by Sola.' : 'Unsigned notice: Sola checked the payment with the provider before using it.',
+      detail: w.verified ? 'Signed notification, checked by owletly.' : 'Unsigned notice: owletly checked the payment with the provider before using it.',
       tone: w.status === 'failed' ? 'down' : 'neutral',
     })
   }
@@ -111,7 +111,7 @@ export function createdByText(actor: string): string {
   const named = /\(([^)]+)\)\s*$/.exec(actor)
   if (named) return `By ${named[1]}`
   if (actor.startsWith('system:seed')) return 'Demo data'
-  if (actor.startsWith('system:')) return 'By Sola'
+  if (actor.startsWith('system:')) return 'By owletly'
   if (actor.startsWith('user:')) return 'By a teammate'
   if (actor.startsWith('apikey:') || actor.startsWith('api_key:')) return 'By an API key'
   return actor

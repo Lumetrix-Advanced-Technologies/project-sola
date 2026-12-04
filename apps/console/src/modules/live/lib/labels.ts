@@ -93,7 +93,7 @@ const REASON: Record<string, string> = {
   ttl_elapsed: 'Timer ran out',
   released_by_staff: 'Released by staff',
   session_ended: 'Session ended',
-  stock: 'Released by sola stock',
+  stock: 'Released by Stock',
 }
 
 export function reasonLabel(code: string | null | undefined): string {

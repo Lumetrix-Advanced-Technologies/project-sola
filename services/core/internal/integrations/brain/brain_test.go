@@ -74,6 +74,23 @@ func TestHeuristicUnderstandTable(t *testing.T) {
 	}
 }
 
+// "Welcome to Dhaka Threads Ltd.." reached shoppers of every shop whose name ends in a full stop.
+func TestHeuristicGreetingShopNameEndingInAFullStop(t *testing.T) {
+	h := NewHeuristic()
+	for name, want := range map[string]string{"Dhaka Threads Ltd.": "Welcome to Dhaka Threads Ltd. How", "Dhaka Threads": "Welcome to Dhaka Threads. How"} {
+		r, _ := h.Reply(context.Background(), ReplyRequest{Intent: IntentGreeting, Language: LangEnglish, Persona: map[string]any{"shop_name": name}, Message: "hello"})
+		if !strings.Contains(r.Text, want) || strings.Contains(r.Text, "..") {
+			t.Errorf("greeting for %q = %q, want %q", name, r.Text, want)
+		}
+		for _, lang := range []string{LangBengali, LangBanglish} {
+			r, _ := h.Reply(context.Background(), ReplyRequest{Intent: IntentGreeting, Language: lang, Persona: map[string]any{"shop_name": name}})
+			if strings.Contains(r.Text, "..") {
+				t.Errorf("%s greeting for %q = %q", lang, name, r.Text)
+			}
+		}
+	}
+}
+
 func TestHeuristicReplyIsGroundedInFacts(t *testing.T) {
 	h := NewHeuristic()
 	ctx := context.Background()

@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Gift, RotateCw, Sparkles, TriangleAlert } from 'lucide-react'
-import { Button, EmptyState, Skeleton, Spinner, cn } from '@sola/ui'
+import { Button, Skeleton, Spinner } from '@sola/ui'
+import { Empty } from '../components/Empty'
 import { newIdempotencyKey } from '@sola/sdk'
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
 import { canPlay, play, playKeys, wonVoucher, type PublicGame, type PublicPrize, type PublicResult } from '@sola/sdk/modules/play'
 import { Shell } from '../components/Shell'
+import { ShopperFace } from '../components/ShopperFace'
 import { DeadLink, LoadError, isDeadLink } from '../components/States'
 import { accessibleFill } from '../lib/contrast'
 import { prefersReducedMotion, useDocTitle } from '../lib/hooks'
@@ -32,21 +34,21 @@ export default function PlayRoute({ token, lang, onLang }: { token: string; lang
 
   if (dead || isDeadLink(q.error)) {
     return (
-      <Shell merchant={null} lang={lang} onLang={onLang} product="play">
+      <Shell merchant={null} lang={lang} onLang={onLang}>
         <DeadLink lang={lang} code={dead ?? q.error?.code} />
       </Shell>
     )
   }
   if (q.isPending) {
     return (
-      <Shell merchant={null} lang={lang} onLang={onLang} product="play">
+      <Shell merchant={null} pending lang={lang} onLang={onLang}>
         <GameSkeleton lang={lang} />
       </Shell>
     )
   }
   if (!game) {
     return (
-      <Shell merchant={null} lang={lang} onLang={onLang} product="play">
+      <Shell merchant={null} lang={lang} onLang={onLang}>
         <LoadError lang={lang} error={q.error} onRetry={() => void q.refetch()} />
       </Shell>
     )
@@ -62,10 +64,9 @@ function Game({ token, game, lang, onLang, onDead }: { token: string; game: Publ
   const theme = campaign.theme
   const isWheel = campaign.kind === 'spin_wheel'
 
-  // Product colour as accent: the merchant's primary when it can carry a label at AA, else sola play gold.
-  const fill = accessibleFill(theme.primary)
-  const accent = fill ? theme.primary! : 'var(--color-p-play)'
-  const ctaText = fill ? (fill.on === 'white' ? 'text-white!' : 'text-ink!') : 'text-ink!'
+  // The shop's primary is the page accent (Shell → merchantVars): the button takes it when a label reaches AA on it,
+  // otherwise the button is ink and the colour stays on the wheel and dots. No owletly colour without one (D-587).
+  const accent = theme.primary
   const shop = theme.brand_name ?? ''
 
   const [phase, setPhase] = useState<Phase>('idle')
@@ -138,9 +139,9 @@ function Game({ token, game, lang, onLang, onDead }: { token: string; game: Publ
   const won = result?.outcome === 'win' ? (result.voucher ?? null) : null
   const confettiOn = phase === 'revealed' && won && theme.confetti !== false && !prefersReducedMotion()
 
-  const merchant = shop ? { name: shop, logoUrl: theme.logo_url?.startsWith('https://') ? theme.logo_url : undefined, color: fill ? theme.primary : undefined } : null
+  const merchant = shop ? { name: shop, logoUrl: theme.logo_url?.startsWith('https://') ? theme.logo_url : undefined, color: accessibleFill(theme.primary) ? theme.primary : undefined } : null
   const shell = (children: ReactNode) => (
-    <Shell merchant={merchant} lang={lang} onLang={onLang} product="play" accent={accent}>
+    <Shell merchant={merchant} lang={lang} onLang={onLang} accent={accent}>
       {children}
     </Shell>
   )
@@ -160,8 +161,7 @@ function Game({ token, game, lang, onLang, onDead }: { token: string; game: Publ
             </div>
           </>
         ) : (
-          <EmptyState
-            size="lg"
+          <Empty
             icon={<Gift aria-hidden="true" />}
             title={prev?.outcome === 'nothing' ? t.nothingTitle : st.title}
             description={
@@ -205,9 +205,9 @@ function Game({ token, game, lang, onLang, onDead }: { token: string; game: Publ
       {phase !== 'revealed' ? (
         <div className="mt-8 flex flex-col items-center">
           <Button
-            variant="primary"
+            variant="accent"
             size="xl"
-            className={cn('min-w-56 bg-product! hover:bg-product! hover:brightness-105', ctaText)}
+            className="min-w-56"
             icon={isWheel ? <RotateCw /> : <Sparkles />}
             loading={busy}
             disabled={busy}
@@ -308,12 +308,16 @@ function Prizes({ t, lang, segments }: { t: PlayCopy; lang: Lang; segments: Publ
   )
 }
 
+/** The game is on its way: the wheel's outline in the page sheen, with the shop's face peeking from the middle. */
 function GameSkeleton({ lang }: { lang: Lang }) {
   return (
-    <div aria-busy="true" aria-label={lang === 'bn' ? 'লোড হচ্ছে' : 'Loading'} className="flex flex-col items-center pt-2">
+    <div role="status" aria-busy="true" aria-label={lang === 'bn' ? 'লোড হচ্ছে' : 'Loading'} className="flex flex-col items-center pt-2">
       <Skeleton className="h-7 w-2/3" />
       <Skeleton className="mt-3 h-4 w-1/2" />
-      <Skeleton className="mt-8 size-[300px] rounded-full" />
+      <div className="relative mt-8 grid size-[300px] place-items-center">
+        <Skeleton className="absolute inset-0 rounded-full" />
+        <ShopperFace mood="wait" size={60} className="relative text-fg-faint" />
+      </div>
       <Skeleton className="mt-8 h-13 w-56 rounded-xl" />
     </div>
   )

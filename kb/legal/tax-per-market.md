@@ -1,5 +1,7 @@
 # Tax per market — country-locked VAT / GST for Sola (Bangladesh, Australia, everyone else)
 
+> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. New platform invoices are numbered `OWL-BD-…` and `OWL-INT-…` (D-666), a new gapless series beside the `SOLA-…` one; whether two series in one fiscal year suit Mushak-6.3 is an adviser question (founders' question Q78).
+
 > Status: **Research, proposed** · Owner: Founders (the SOLA team) with tax advisers; research drafted by engineering ·
 > Created 2026-12-02 · Last researched 2026-12-02 · Counsel status: **not reviewed** (section 10) ·
 > Machine-readable companion: [`tax-regimes.proposed.json`](tax-regimes.proposed.json) (the build team seeds configuration from it) ·

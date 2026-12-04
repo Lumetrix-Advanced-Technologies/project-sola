@@ -514,7 +514,7 @@ export function Component() {
             <EmptyState
               size="sm"
               title="No price events here"
-              description="Plan Eid, Puja or Pohela Boishakh prices ahead: they switch on and off by themselves, and sola closer quotes them in chat."
+              description="Plan Eid, Puja or Pohela Boishakh prices ahead: they switch on and off by themselves, and owlKEEPER quotes them in chat."
               action={
                 <Gate allowed={canEdit} loading={perms.loading}>
                   <Button icon={<Plus />} onClick={() => setEditing('new')}>

@@ -98,7 +98,7 @@ function Toggles<T extends string>({ options, value, onChange, label }: { option
             aria-pressed={on}
             onClick={() => onChange(on ? v.filter((x) => x !== o.value) : [...v, o.value])}
             className={cn(
-              'inline-flex h-7 items-center rounded-md border px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
+              'inline-flex h-7 items-center rounded-md border px-2.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus',
               on ? 'border-fg bg-inverse text-on-inverse' : 'border-line-strong bg-surface text-fg-muted hover:text-fg',
             )}
           >
@@ -145,7 +145,7 @@ function TagPicker({ value, onChange, label }: { value: string[] | undefined; on
           className="w-36"
         />
         {suggestions.map((t) => (
-          <button key={t.tag} type="button" onClick={() => add(t.tag)} aria-label={`Add tag ${t.tag} (${t.count} ${t.count === 1 ? 'contact' : 'contacts'})`} className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-line-strong px-2 text-xs text-fg-muted outline-none hover:border-solid hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+          <button key={t.tag} type="button" onClick={() => add(t.tag)} aria-label={`Add tag ${t.tag} (${t.count} ${t.count === 1 ? 'contact' : 'contacts'})`} className="inline-flex h-7 items-center gap-1 rounded-md border border-dashed border-line-strong px-2 text-xs text-fg-muted outline-none hover:border-solid hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
             <Plus className="size-3" aria-hidden="true" />
             {t.tag}
             <span className="tabular-nums text-fg-faint">{t.count}</span>
@@ -326,7 +326,7 @@ export function RuleBuilder({ rules, onChange, disabled }: { rules: SegmentRules
           items={menu}
           width={260}
           trigger={(p) => (
-            <button {...p} type="button" className="inline-flex h-8 items-center gap-1.5 self-start rounded-md px-2 text-sm text-fg-muted outline-none hover:bg-surface-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+            <button {...p} type="button" className="inline-flex h-8 items-center gap-1.5 self-start rounded-md px-2 text-sm text-fg-muted outline-none hover:bg-surface-2 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
               <Plus className="size-4" aria-hidden="true" />
               Add condition
             </button>

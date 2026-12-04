@@ -434,7 +434,7 @@ type AdvanceProviderOption struct {
 	// its Nagad merchant account). "" for the deprecated wallet rail.
 	RefundMode string `json:"refund_mode,omitempty"`
 	// Note says who the shopper pays when the provider's page carries a gateway's brand (SSLCommerz: the shop,
-	// directly; card details never reach Sola). Added 2026-12-03 (card contingency).
+	// directly; card details are entered only on the gateway's page). Added 2026-12-03 (card contingency).
 	Note   string `json:"note,omitempty"`
 	NoteBN string `json:"note_bn,omitempty"`
 }
@@ -582,7 +582,7 @@ func (s *service) startPayment(ctx context.Context, tenantID uuid.UUID, adv Adva
 	}
 	if returnURL != "" && !allowedReturnURL(returnURL, cfg, adv) {
 		return PayStart{}, apperr.Invalid("invalid return_url", apperr.Field("return_url", "invalid",
-			"return_url must be a page of this shop's payment link or of Sola"))
+			"return_url must be a page of this shop's payment link or of Owletly"))
 	}
 	if adv.Rail != RailWallet {
 		return s.startViaPayments(ctx, tenantID, cfg, adv, provider, returnURL)

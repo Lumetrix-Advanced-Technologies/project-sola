@@ -2,7 +2,7 @@ import { BarChart3, Glasses, Link2 } from 'lucide-react'
 import { defineModule } from '../types'
 
 /**
- * try — sola try (3D, 360° and AR try-on). The sidebar lists one entry; the area's tabs lead to share links and
+ * try — owlXR (3D, 360° and AR try-on). The sidebar lists one entry; the area's tabs lead to share links and
  * analytics. Every page is lazy so the viewer code never reaches the main bundle.
  */
 export default defineModule({

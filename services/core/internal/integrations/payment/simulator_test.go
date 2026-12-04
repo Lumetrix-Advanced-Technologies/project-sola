@@ -429,7 +429,7 @@ func TestSimulatorSubscriptions(t *testing.T) {
 	if err != nil || !strings.HasPrefix(cust.ID, "simcus_") {
 		t.Fatalf("customer %+v %v", cust, err)
 	}
-	price := Price{Code: "growth", Name: "Sola Growth", Amount: money.New(4900, "AUD"), Interval: IntervalMonth}
+	price := Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(4900, "AUD"), Interval: IntervalMonth}
 	chk := SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 1, ""), TenantID: tenantA, Owner: OwnerBilling,
 		Reference: "sub-1", CustomerID: cust.ID, Price: price, SuccessURL: "https://console.test/billing?ok=1", CancelURL: "https://console.test/billing"}
 	a, err := s.CreateSubscriptionCheckout(ctx, chk)

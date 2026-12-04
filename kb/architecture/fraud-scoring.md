@@ -11,7 +11,7 @@
 > per PRD v2 §5.5 (BUG-0012); 730-day weight corrected to 0.0601 (BUG-0013); sections reordered to
 > 9 Calibration · 10 State machine · 11 Advance fee so existing references resolve (BUG-0014).
 
-This document specifies exactly how sola shield turns what we know about a cash-on-delivery (COD) order
+This document specifies exactly how owlERP's order-risk module (`shield`) turns what we know about a cash-on-delivery (COD) order
 into a refusal probability, a 0–100 risk score, a decision (`auto_approve` | `voice_confirm` |
 `advance_fee`) and an explanation. The shield team implements it in `internal/modules/shield` and its
 unit tests must reproduce every row of the test-vector tables in §7.
@@ -123,7 +123,7 @@ never reads the `sales` schema (contract §4 rule 2).
 
 * A report is `verified` when it cites an order of the reporting merchant to this `phone_hmac` whose
   outcome `refused`/`returned` exists in the network ledger and occurred within
-  `blacklist_evidence_window_days` (default 90) of the report — or when Sola trust & safety verifies it
+  `blacklist_evidence_window_days` (default 90) of the report — or when owletly trust & safety verifies it
   manually (ops action). Unverified reports never count.
 * Reports expire after `blacklist_report_ttl_days` (default 365) and can be withdrawn by the reporter.
 * Blacklisting is an explicit, consented sharing act, so `b` is **not** subject to the min-merchants
@@ -648,7 +648,7 @@ is retained (other income offsetting the return fee) or refunded (books, overvie
   quarterly; a material disparity triggers review of the adjustment causing it.
 * **Recourse.** The advance fee is part payment applied to the order, not a penalty; customers can reach
   the merchant from the checkout page. Blacklist reports require evidence, expire, can be withdrawn and
-  can be disputed via Sola support (ops action to reject a report).
+  can be disputed via owletly support (ops action to reject a report).
 * **Transparency.** Merchants see the score, decision and reason codes; customers see only a neutral
   message ("a small advance is needed to confirm this cash-on-delivery order"), never network details.
 * **Data minimisation.** Network tables hold `phone_hmac`, outcome, timestamps and contributor id only;

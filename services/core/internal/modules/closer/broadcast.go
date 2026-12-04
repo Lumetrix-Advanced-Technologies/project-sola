@@ -888,7 +888,7 @@ func (s *service) sendToContact(ctx context.Context, tid, contactID uuid.UUID, c
 	}
 	cp, ok := s.contacts()
 	if !ok {
-		return contracts.SentMessage{}, apperr.Unavailable("crm_unavailable", "sola crm (contracts.Contacts) is not available")
+		return contracts.SentMessage{}, apperr.Unavailable("crm_unavailable", "owlKEEPER CRM (contracts.Contacts) is not available")
 	}
 	ct, err := cp.GetContact(ctx, tid, contactID)
 	if err != nil {

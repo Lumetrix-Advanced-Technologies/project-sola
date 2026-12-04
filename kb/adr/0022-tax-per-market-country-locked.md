@@ -12,6 +12,8 @@ tags: [tax, vat, gst, country-packs, books, sales, billing, ops, revenue, compli
 
 # ADR-0022: Tax per market, country-locked — Bangladesh VAT, Australian GST and an explicit "unconfigured" regime, with rates as sourced, operator-editable configuration
 
+> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. ADR bodies are immutable once accepted (KB README §4.1), so nothing below was edited for the rename. New platform invoices are numbered `OWL-BD-…` and `OWL-INT-…` (D-666); issued `SOLA-…` numbers never change.
+
 > **Not tax or legal advice.** This ADR records an engineering design. Every rate, rule and classification it mentions comes from
 > [`kb/legal/`](../legal/README.md), which was researched by engineers and an AI assistant, not by a tax adviser, and has **not been reviewed by one**.
 > The design makes it hard to apply the wrong country's tax and easy to correct a figure; it does not settle what the correct figure is.

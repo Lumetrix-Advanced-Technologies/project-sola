@@ -187,7 +187,7 @@ func (s *service) recordRefund(ctx context.Context, cfg Settings, tenantID uuid.
 					fmt.Sprintf("Nagad accepts refunds within %d days of the payment (paid %s, operator setting): refund by bank transfer and record it with off_platform=true",
 						d, inv.PaidAt.Format(time.DateOnly))).WithMeta("window_days", d)
 			}
-			warnings = append(warnings, "Paid by Nagad: make the refund in the Nagad merchant panel (Sola cannot send it); Nagad's refund rules are not verified yet.")
+			warnings = append(warnings, "Paid by Nagad: make the refund in the Nagad merchant panel (Owletly cannot send it); Nagad's refund rules are not verified yet.")
 		}
 		if inv.Rail == countrypack.RailBkash && account == payment.NameBkash && !in.OffPlatform {
 			window := time.Duration(max(cfg.Bkash.RefundWindowDays, 1)) * 24 * time.Hour

@@ -1,4 +1,4 @@
-// Package all lists every Sola module. It is the ONLY shared registration
+// Package all lists every Owletly module. It is the ONLY shared registration
 // file (contract §4): adding a module means adding one line here. The
 // registry sorts modules topologically by DependsOn, so order here only
 // breaks ties.
@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/sola/core/internal/modules/checkout"
 	"github.com/patihash/sola/core/internal/modules/closer"
 	"github.com/patihash/sola/core/internal/modules/crm"
+	"github.com/patihash/sola/core/internal/modules/edu"
 	"github.com/patihash/sola/core/internal/modules/identity"
 	"github.com/patihash/sola/core/internal/modules/live"
 	"github.com/patihash/sola/core/internal/modules/ops"
@@ -42,5 +43,6 @@ func Modules() []module.Module {
 		play.New(),
 		ops.New(),
 		billing.New(),
+		edu.New(),
 	}
 }

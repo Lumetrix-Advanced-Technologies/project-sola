@@ -1,16 +1,16 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ArrowLeftRight, Gauge, Landmark, PlugZap, Scale, type LucideIcon } from 'lucide-react'
-import { PRODUCTS, PageContainer, PageHeader, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 
 /**
- * payments belongs to the parent sola family (brand §8.4: platform screens use the parent orange through the
+ * payments belongs to the parent owletly family (brand §8.4: platform screens use the parent orange through the
  * accent tokens). `--product` is set so `*-product` utilities and the empty-state dot follow it.
  */
 export const PAYMENTS_STYLE = {
-  '--product': PRODUCTS.platform.color,
-  '--color-product': PRODUCTS.platform.color,
-  '--color-product-soft': `color-mix(in oklab, ${PRODUCTS.platform.color} 12%, transparent)`,
+  // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
+  ...productStyle('platform'),
 } as CSSProperties
 
 interface NavItem {

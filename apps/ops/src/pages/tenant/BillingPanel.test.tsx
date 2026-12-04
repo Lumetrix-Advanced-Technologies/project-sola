@@ -41,7 +41,7 @@ const billing: TenantBilling = {
     current_period_end: '2026-12-20T18:00:00Z',
     cancel_at_period_end: false,
     past_due_since: '2026-11-21T18:00:00Z',
-    legal_issuer: 'patiHash · SOLA team',
+    legal_issuer: 'patiHash · Owletly team',
   },
   entitlements: { plan: 'growth', status: 'suspended', modules: ['books', 'checkout', 'shield'], limits: { seats: 5 } },
   in_good_standing: false,
@@ -66,7 +66,7 @@ function fakeApi() {
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ method, path: url.pathname + url.search, body })
-    if (url.pathname === '/ops/v1/me') return json(200, { user_id: 'u1', name: 'Ops', email: 'ops@sola.local', read_only: false, permissions: ['ops.action.run', 'ops.tenant.read'] })
+    if (url.pathname === '/ops/v1/me') return json(200, { user_id: 'u1', name: 'Ops', email: 'ops@owletly.local', read_only: false, permissions: ['ops.action.run', 'ops.tenant.read'] })
     if (url.pathname === `/ops/v1/tenants/${TID}/billing`) return json(200, billing)
     if (url.pathname === '/ops/v1/modules/billing/actions' && method === 'GET')
       return json(200, {
@@ -124,7 +124,7 @@ describe('<BillingPanel>', () => {
     renderPanel()
     expect(await screen.findByText('Suspended')).toBeInTheDocument()
     expect(screen.getByText('bKash')).toBeInTheDocument()
-    expect(screen.getByText('patiHash · SOLA team')).toBeInTheDocument()
+    expect(screen.getByText('patiHash · Owletly team')).toBeInTheDocument()
     // suspended subscriptions add nothing to MRR
     expect(screen.getByText('adds nothing to MRR')).toBeInTheDocument()
     expect(await screen.findByText('SOLA-BD-2026-000042')).toBeInTheDocument()

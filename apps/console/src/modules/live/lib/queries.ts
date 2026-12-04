@@ -74,7 +74,7 @@ function sumLevels(levels: StockLevel[] | null | undefined): FeaturedStock {
 export const featuredStockKey = (productId: string) => ['live', 'stock', productId] as const
 
 /**
- * Stock left for each featured product (sola stock: template products aggregate their variants). Needs
+ * Stock left for each featured product (Stock: template products aggregate their variants). Needs
  * `stock.read`; without it the column says so instead of failing the page.
  */
 export function useFeaturedStock(featured: Pick<LiveFeatured, 'product_id'>[], enabled: boolean, refetchMs: number | false = 30_000) {

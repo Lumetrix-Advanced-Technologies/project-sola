@@ -620,7 +620,7 @@ func stripeSub(status string, cancelAtEnd bool) map[string]any {
 		"cancel_at_period_end": cancelAtEnd, "canceled_at": nil, "latest_invoice": "in_1",
 		"metadata": map[string]string{MetaTenant: tenantA.String(), MetaOwner: OwnerBilling, "sola_plan": "growth"},
 		"items": map[string]any{"data": []any{map[string]any{"price": map[string]any{"id": "price_1", "unit_amount": 4900,
-			"currency": "aud", "nickname": "Sola Growth", "lookup_key": "growth_monthly", "recurring": map[string]any{"interval": "month", "interval_count": 1},
+			"currency": "aud", "nickname": "Owletly Growth", "lookup_key": "growth_monthly", "recurring": map[string]any{"interval": "month", "interval_count": 1},
 			"metadata": map[string]string{"sola_plan": "growth"}}}}}}
 }
 
@@ -647,7 +647,7 @@ func TestStripeBillingCalls(t *testing.T) {
 	e.fake.reply(http.MethodPost, "/v1/checkout/sessions", 200, sess)
 	sk := key(t, PurposeSubscription, "tenant-a", 1, "")
 	chk := SubscriptionCheckoutRequest{IdempotencyKey: sk, TenantID: tenantA, Owner: OwnerBilling, Reference: "sub-1", CustomerID: "cus_1",
-		Price: Price{Code: "growth", Name: "Sola Growth", Amount: money.New(4900, "AUD"), Interval: IntervalMonth}, TrialDays: 14,
+		Price: Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(4900, "AUD"), Interval: IntervalMonth}, TrialDays: 14,
 		SuccessURL: "https://console.test/billing?ok=1", CancelURL: "https://console.test/billing"}
 	a, err := p.CreateSubscriptionCheckout(ctx, chk)
 	if err != nil || a.NextAction.URL != "https://checkout.stripe.com/c/pay/cs_sub" || a.CustomerID != "cus_1" {
@@ -658,7 +658,7 @@ func TestStripeBillingCalls(t *testing.T) {
 	assertForm(t, c, map[string]string{"mode": "subscription", "customer": "cus_1", "success_url": chk.SuccessURL, "cancel_url": chk.CancelURL,
 		"client_reference_id": "sub-1", "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "aud",
 		"line_items[0][price_data][unit_amount]": "4900", "line_items[0][price_data][recurring][interval]": "month",
-		"line_items[0][price_data][recurring][interval_count]": "1", "line_items[0][price_data][product_data][name]": "Sola Growth",
+		"line_items[0][price_data][recurring][interval_count]": "1", "line_items[0][price_data][product_data][name]": "Owletly Growth",
 		"line_items[0][price_data][product_data][metadata][sola_plan]": "growth", "line_items[0][price]": "",
 		"subscription_data[trial_period_days]": "14", "subscription_data[metadata][sola_tenant]": tenantA.String(),
 		"subscription_data[metadata][sola_plan]": "growth", "metadata[sola_owner]": OwnerBilling, "metadata[sola_purpose]": PurposeSubscription})

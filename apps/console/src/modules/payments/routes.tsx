@@ -3,9 +3,9 @@ import { defineModule } from '../types'
 
 /**
  * payments — online payments (ADR-0021 Flow B): a shopper pays the merchant straight into the merchant's own bKash
- * merchant account (Bangladesh) or Stripe Connect account (elsewhere); Sola never holds the money. Screens: the
+ * merchant account (Bangladesh) or Stripe Connect account (elsewhere); owletly never holds the money. Screens: the
  * overview (what was paid and where it went), transactions with refunds, the providers the workspace's country pack
- * offers, settlements and disputes. Part of the parent sola family (`productOf('payments')` is `platform`), so its
+ * offers, settlements and disputes. Part of the parent owletly family (`productOf('payments')` is `platform`), so its
  * one sidebar entry sits with the workspace items; the rest are tabs inside the area and palette entries.
  */
 export default defineModule({

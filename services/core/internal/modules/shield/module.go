@@ -68,10 +68,10 @@ var (
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "shield",
-		Name:      "sola shield",
-		Tagline:   "COD fraud scoring, voice confirmation, advance fees and dispatch",
-		Color:     "#2563EB",
+		Product:   "erp",
+		Name:      "owlERP · Shield",
+		Tagline:   "Delivery and COD safety: fraud scoring, voice confirmation, advance fees and dispatch",
+		Color:     "#228041",
 		Version:   "0.3.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"sales", "crm"},
@@ -80,14 +80,14 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermOverride, Description: "Override shield decisions (approve, cancel, change treatment) and refund advance fees"},
 			{Key: PermVerification, Description: "Operate verifications: retry confirmation calls, re-assess orders"},
 			{Key: PermDispatch, Description: "Book, cancel and refresh courier parcels; record courier payouts"},
-			{Key: PermBlacklist, Description: "Report customers to the Sola network blacklist and withdraw reports"},
+			{Key: PermBlacklist, Description: "Report customers to the Owletly network blacklist and withdraw reports"},
 			{Key: PermSettings, Description: "Change this workspace's shield settings and provider credentials"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{
 			{Key: FlagVoice, Description: "Place automated voice confirmation calls (off: voice_confirm orders go to manual review)", Default: true},
 			{Key: FlagAdvanceFee, Description: "Collect advance fees through online payments (bKash in Bangladesh; off: advance_fee orders go to manual review)", Default: true},
-			{Key: FlagNetworkSharing, Description: "Share delivery outcomes with and read signals from the Sola network (off = network_participation false)", Default: true},
+			{Key: FlagNetworkSharing, Description: "Share delivery outcomes with and read signals from the Owletly network (off = network_participation false)", Default: true},
 			{Key: FlagAutoDispatch, Description: "Book the default courier automatically when an order is ready for dispatch", Default: false},
 		},
 		Actions: []module.ActionSpec{
@@ -103,7 +103,7 @@ func (m *Module) Manifest() module.Manifest {
 					"prepaid": map[string]any{"type": "boolean"}, "evidence": map[string]any{"type": "object"}, "settings": map[string]any{"type": "object"}}}},
 			{Key: ActFlushCache, Title: "Flush courier history cache", Description: "Forget cached courier CustomerHistory (one phone or everything) so the next assessment asks the couriers again.",
 				Scope: module.ScopeTenant, InputSchema: obj(map[string]any{"phone": phoneProp})},
-			{Key: ActBackfill, Title: "Backfill network from orders", Description: "Contribute this workspace's finished orders (merchant-local ledger, within network_max_age_days) to the Sola network ledger. Idempotent.",
+			{Key: ActBackfill, Title: "Backfill network from orders", Description: "Contribute this workspace's finished orders (merchant-local ledger, within network_max_age_days) to the Owletly network ledger. Idempotent.",
 				Dangerous: true, Scope: module.ScopeTenant, InputSchema: obj(map[string]any{"dry_run": map[string]any{"type": "boolean"}})},
 			{Key: ActVerifyReport, Title: "Verify blacklist report", Description: "Trust & safety: mark a report verified after manual review (it starts counting).",
 				Scope: module.ScopeTenant, InputSchema: obj(map[string]any{"report_id": uuidProp}, "report_id")},
@@ -328,7 +328,7 @@ func (s *service) backfillNetwork(ctx context.Context, tenantID uuid.UUID, dryRu
 		return nil, err
 	}
 	if !s.participation(ctx, tenantID, cfg) {
-		return nil, apperr.Unprocessable("network_participation_off", "this workspace does not participate in the Sola network (network_participation / shield.network_sharing)")
+		return nil, apperr.Unprocessable("network_participation_off", "this workspace does not participate in the Owletly network (network_participation / shield.network_sharing)")
 	}
 	since := s.now().AddDate(0, 0, -cfg.NetworkMaxAgeDays)
 	added, seen := 0, 0

@@ -63,7 +63,7 @@ func TestStripeRailThroughTheSimulator(t *testing.T) {
 	if s := h.sub(au); s.Status != StatusActive {
 		t.Fatalf("after renewal %+v", s)
 	}
-	if invs := h.invoices(au); len(invs) != 1 || invs[0].Status != InvoicePaid || !strings.HasPrefix(invs[0].Number, "SOLA-INT-") {
+	if invs := h.invoices(au); len(invs) != 1 || invs[0].Status != InvoicePaid || !strings.HasPrefix(invs[0].Number, "OWL-INT-") {
 		t.Fatalf("invoices %+v", invs)
 	}
 	// a failed renewal: past_due now, the same grace / suspension clock as the bKash rail
@@ -384,7 +384,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	}
 	fs.setSub(func(s map[string]any) { s["status"] = "active" })
 
-	// a failed invoice: past_due, a payment_failed record and event, the invoice mirrored as SOLA-INT open
+	// a failed invoice: past_due, a payment_failed record and event, the invoice mirrored as OWL-INT open
 	invObj := map[string]any{"id": "in_TEST1", "object": "invoice", "customer": "cus_TEST1", "subscription": "sub_TEST1",
 		"status": "open", "amount_due": 5900, "amount_paid": 0, "currency": "aud", "billing_reason": "subscription_cycle",
 		"total": 5900, "total_excluding_tax": 5364, "tax": 536,
@@ -398,7 +398,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	}
 	invs := h.invoices(au)
 	if len(invs) != 1 || invs[0].ProviderInvoiceID != "in_TEST1" || invs[0].Status != InvoiceOpen || invs[0].Kind != KindProvider ||
-		!strings.HasPrefix(invs[0].Number, "SOLA-INT-") || invs[0].AmountMinor != 5900 || invs[0].Currency != "AUD" {
+		!strings.HasPrefix(invs[0].Number, "OWL-INT-") || invs[0].AmountMinor != 5900 || invs[0].Currency != "AUD" {
 		t.Fatalf("mirrored invoice %+v", invs)
 	}
 	// the tax Stripe charged is mirrored from the verified invoice event (no mismatch: 59.00 incl. 10 % = 5.36)
@@ -409,7 +409,7 @@ func TestStripeAdapterMirrorsVerifiedFixtureEvents(t *testing.T) {
 	}
 	// the open provider invoice is paid through Stripe's portal, not a Sola pay link
 	if invs[0].PayURL != "" {
-		t.Fatal("provider invoices have no Sola pay link")
+		t.Fatal("provider invoices have no Owletly pay link")
 	}
 	rec = h.do("POST", "/v1/billing/invoices/"+invs[0].ID.String()+"/pay", owner, nil)
 	if r := testkit.JSON[PayResult](t, rec); rec.Code != 200 || r.NextAction.URL != "https://billing.stripe.test/p/session/bps_1" {

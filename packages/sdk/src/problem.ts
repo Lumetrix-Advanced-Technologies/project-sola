@@ -68,7 +68,7 @@ export class ProblemError extends Error {
 
   static network(code: 'network_error' | 'timeout' | 'aborted', detail: string, cause?: unknown): ProblemError {
     const title = code === 'timeout' ? 'Request timed out' : code === 'aborted' ? 'Request cancelled' : 'Network error'
-    return new ProblemError({ type: `urn:sola:problem:${code}`, title, status: 0, code, detail }, { cause })
+    return new ProblemError({ type: `urn:owletly:problem:${code}`, title, status: 0, code, detail }, { cause })
   }
 }
 

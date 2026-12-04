@@ -8,7 +8,7 @@ customers depend on, or that puts their data or money at risk. We handle inciden
 (`/ops/v1/incidents`, table `platform.incidents`), and we learn from them in a blameless postmortem stored
 here. This directory holds the index, the severity matrix, the postmortem template and the postmortems.
 
-Contents: 1 Index · 2 Severity matrix · 3 Examples for Sola · 4 Lifecycle and numbering · 5 Postmortem rules · 6 Metrics
+Contents: 1 Index · 2 Severity matrix · 3 Examples for owletly · 4 Lifecycle and numbering · 5 Postmortem rules · 6 Metrics
 
 ---
 
@@ -20,7 +20,7 @@ exists from the first minute. The file is `INC-NNNN-short-slug.md`, copied from 
 
 | ID | Opened (Asia/Dhaka) | Sev | Module(s) | Title | Status | Postmortem | Bugs |
 |---|---|---|---|---|---|---|---|
-| — | — | — | — | *No incidents recorded yet (as of 2026-11-18). Sola has not been deployed to production.* | — | — | — |
+| — | — | — | — | *No incidents recorded yet (as of 2026-11-18). owletly has not been deployed to production.* | — | — | — |
 
 Incident numbers that appear in other KB documents (for example `INC-0007` in the kill-switch sequence diagram of
 [`../../architecture/overview.md`](../../architecture/overview.md) §6.4) are **illustrative**.
@@ -46,7 +46,7 @@ Targets are commitments to ourselves, not to merchants (merchant SLAs are in PRD
 rotation and paging integration are roadmap items ([`../../product/roadmap.md`](../../product/roadmap.md), H1 runbooks); until then
 the ops lead names the responders by hand.
 
-## 3. Examples for Sola
+## 3. Examples for owletly
 
 Classify by the **symptom the merchant sees**. Rows are examples, not an exhaustive list.
 

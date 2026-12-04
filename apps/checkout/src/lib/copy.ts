@@ -6,8 +6,12 @@ const en = {
   langGroup: 'Language',
   themeToDark: 'Switch to dark',
   themeToLight: 'Switch to light',
-  poweredBy: 'Powered by',
+  /** "Powered by owletly": the words around the wordmark (Bangla puts the name first). */
+  poweredBefore: 'Powered by',
+  poweredAfter: '',
   loading: 'Loading',
+  /** Tab title before the shop is known. */
+  docTitle: 'Checkout',
 }
 
 export type SharedCopy = typeof en
@@ -17,8 +21,10 @@ const bn: SharedCopy = {
   langGroup: 'ভাষা',
   themeToDark: 'ডার্ক মোড',
   themeToLight: 'লাইট মোড',
-  poweredBy: 'চালিত',
+  poweredBefore: '',
+  poweredAfter: 'দ্বারা চালিত',
   loading: 'লোড হচ্ছে',
+  docTitle: 'চেকআউট',
 }
 
 export const SHARED: Record<Lang, SharedCopy> = { en, bn }

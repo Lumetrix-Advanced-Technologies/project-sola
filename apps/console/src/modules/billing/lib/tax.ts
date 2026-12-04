@@ -1,7 +1,7 @@
 import type { Invoice, InvoiceLine, InvoiceTax } from '@sola/sdk/modules/billing'
 
 /**
- * Tax on Sola's own invoices (billing 0.2, country-locked to the issuing entity): patiHash issues Bangladeshi VAT
+ * Tax on owletly's own invoices (billing 0.2, country-locked to the issuing entity): patiHash issues Bangladeshi VAT
  * tax invoices (Mushak-6.3) on the bKash rail, Lumetrix Australian GST tax invoices on the Stripe rail. Pure helpers
  * for the invoice document and list. Not tax advice: the snapshot says whether an adviser verified it.
  */
@@ -50,7 +50,7 @@ export function invoiceTax(inv: Invoice): InvoiceTaxView {
   const issuerIdLabel = t?.issuer?.id_label || (inv.legal_issuer.country === 'BD' ? 'BIN' : inv.legal_issuer.country === 'AU' ? 'ABN' : 'Tax ID')
   const taxName = legacy ? '' : t?.tax_name || (t?.regime === 'BD_VAT' ? 'VAT' : t?.regime === 'AU_GST' ? 'GST' : '')
   const notes: string[] = []
-  if (legacy) notes.push('Issued before Sola computed tax on its invoices: no tax is shown on it.')
+  if (legacy) notes.push('Issued before owletly computed tax on its invoices: no tax is shown on it.')
   if (t?.footer) notes.push(t.footer)
   if (t?.rule_reason) notes.push(t.rule_reason)
   return {

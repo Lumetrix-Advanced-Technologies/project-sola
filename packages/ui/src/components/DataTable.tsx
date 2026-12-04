@@ -139,7 +139,7 @@ export function DataTable<T>({
                         type="button"
                         onClick={() => toggleSort(c.id)}
                         className={cn(
-                          'group -mx-1 inline-flex items-center gap-1 rounded-sm px-1 text-xs outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40',
+                          'group -mx-1 inline-flex items-center gap-1 rounded-sm px-1 text-xs outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus',
                           c.align === 'right' && 'flex-row-reverse',
                           active && 'text-fg',
                         )}

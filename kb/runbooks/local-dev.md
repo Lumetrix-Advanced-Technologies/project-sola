@@ -1,7 +1,7 @@
 # Runbook — Local development
 
 > Status: **Living** · Owner: Platform · Created 2026-11-18 · Contract: §2 (layout), §3 (stack and ports)
-> Goal: from a fresh checkout to a running Sola stack with the demo tenant in about 15 minutes, on a laptop with
+> Goal: from a fresh checkout to a running owletly stack with the demo tenant in about 15 minutes, on a laptop with
 > 8 GB of RAM or less.
 
 Contents: 1 Prerequisites · 2 Ports · 3 Environment · 4 Start the infrastructure · 5 Migrate and seed ·
@@ -97,8 +97,10 @@ go run ./cmd/sola seed             # demo tenant "Dhaka Threads" + users (DEV ON
 
 * `migrate up` is idempotent: running it again applies nothing. It records files in `platform.schema_migrations`
   and reports a *modified* checksum instead of re-running an edited file ([`migrations.md`](migrations.md)).
-* `seed` creates a demo tenant, the five demo users (§7), catalogue, stock, contacts, orders and the per-module demo history. It is
-  **never** run against staging or production: it creates users with a published password.
+* `seed` creates a demo tenant, the five demo users (§7), catalogue, stock, contacts, orders and the per-module demo history, and installs
+  owlEDU's starter academy (idempotent; operator edits are never overwritten). It is
+  **never** run against staging or production: it creates users with a published password. A database seeded before the v0.5 rebrand has the
+  platform admin `ops@sola.local`; `sola seed` renames that user in place to `ops@owletly.local` (same id and audit history, same password, D-672).
 
 ## 6. Run the services
 
@@ -144,7 +146,8 @@ To exercise the event bus with real JetStream: `docker compose up -d nats`, then
 ## 7. Demo logins
 
 Seeded by `sola seed`. All addresses use reserved, non-routable domains. The password is `SOLA_SEED_PASSWORD`
-(default **`sola-dev-password`**) — a dev-only value that is deliberately public.
+(default **`sola-dev-password`**) — a dev-only value that is deliberately public. The value keeps the old code name on purpose: the seed
+never resets an existing user's password, so changing it would lock people out of a shared dev database (D-717, ADR-0023 §6).
 
 | User | Role | Where | Purpose |
 |---|---|---|---|
@@ -152,7 +155,7 @@ Seeded by `sola seed`. All addresses use reserved, non-routable domains. The pas
 | `accounts@dhakathreads.test` | `accountant` | console | books: journals, invoices, reports |
 | `sales@dhakathreads.test` | `sales` | console | orders, inbox, contacts |
 | `warehouse@dhakathreads.test` | `warehouse` | console | stock, purchasing |
-| `ops@sola.local` | platform admin (`pa=true`) | ops `http://localhost:5174` | modules, settings, flags, kill switches, jobs, outbox, KB |
+| `ops@owletly.local` | platform admin (`pa=true`) | ops `http://localhost:5174` | modules, settings, flags, kill switches, jobs, outbox, KB |
 
 Integrations run as **simulators** with deterministic behaviour keyed by the last digit of a phone number
 ([`integrations-simulator.md`](integrations-simulator.md) §3) — use phones ending in `0`–`6` for the happy path and

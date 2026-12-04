@@ -916,7 +916,7 @@ func (p *sslcommerzProvider) ParseWebhook(in WebhookInput) (Event, error) {
 func sslcommerzHint(mode string, form url.Values, now time.Time) (Event, error) {
 	tranID := strings.TrimSpace(form.Get("tran_id"))
 	if _, ok := ParseSSLCommerzTranID(tranID); !ok {
-		return Event{}, apperr.BadRequest("invalid_payload", "sslcommerz: tran_id is missing or not a Sola transaction")
+		return Event{}, apperr.BadRequest("invalid_payload", "sslcommerz: tran_id is missing or not an Owletly transaction")
 	}
 	st := strings.ToUpper(strings.TrimSpace(form.Get("status")))
 	ev := Event{Type: EventPaymentFailed, ProviderType: "ipn." + truncateStr(strings.ToLower(st), 20), Provider: NameSSLCommerz, Mode: mode,

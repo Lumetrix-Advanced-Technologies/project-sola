@@ -2,9 +2,9 @@ import type { AdvanceDisclosure, AdvanceProvider, AdvanceView, PayStart, WalletP
 import type { Lang } from '../lib/lang'
 
 /**
- * The advance-fee payment (shield, collected through sola payments since 2026-12-02, ADR-0021 step 4): the shopper
+ * The advance-fee payment (shield, collected through owletly payments since 2026-12-02, ADR-0021 step 4): the shopper
  * chooses bKash or Nagad (both first-class in Bangladesh), shield opens a payments attempt and answers with its
- * `next_action` — the wallet's page, or the simulator's TEST page in development. While Sola's operators have the
+ * `next_action` — the wallet's page, or the simulator's TEST page in development. While owletly's operators have the
  * Bangladesh card contingency on (D-585 / D-586) and the shop has connected its own SSLCommerz store, shield also offers
  * `sslcommerz`: a card (Visa / Mastercard) paid to the shop directly on SSLCommerz's page. Pure helpers for AdvancePay.
  */

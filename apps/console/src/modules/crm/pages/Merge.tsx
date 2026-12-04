@@ -1,10 +1,11 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ArrowLeft, Crown, GitMerge, Plus, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { crm, crmKeys, type Contact, type MergeResult } from '@sola/sdk/modules/crm'
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Avatar, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, PRODUCTS, PageContainer, PageHeader, Skeleton, buttonClass, cn, useToast } from '@sola/ui'
+import { Avatar, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, PageContainer, PageHeader, Skeleton, buttonClass, cn, useToast } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { ContactPicker } from '../shared/ContactPicker'
 import { bpPercent, formatPhone } from '../shared/format'
@@ -57,7 +58,7 @@ export function Component() {
   const merge = useSolaMutation((c) => crm.mergeContacts(c, { primary_id: primary!.id, duplicate_ids: dups.map((d) => d.id) }))
 
   const all = primary ? [primary, ...dups] : dups
-  const style = { '--product': PRODUCTS.closer.color } as CSSProperties
+  const style = productStyle('keeper')
 
   if (!perms.loading && !canMerge) {
     return (
@@ -117,7 +118,7 @@ export function Component() {
       <PageContainer width="wide">
         <PageHeader
           crumbs={
-            <Link to="/crm" className="inline-flex items-center gap-1.5 rounded-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+            <Link to="/crm" className="inline-flex items-center gap-1.5 rounded-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
               <ArrowLeft className="size-4" aria-hidden="true" />
               Contacts
             </Link>
@@ -233,7 +234,7 @@ export function Component() {
                           key={c.id}
                           type="button"
                           onClick={() => setDups([...dups, c])}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-line-strong px-2.5 text-xs text-fg-muted outline-none hover:border-solid hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
+                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-dashed border-line-strong px-2.5 text-xs text-fg-muted outline-none hover:border-solid hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
                         >
                           <Plus className="size-3" aria-hidden="true" />
                           <Bn>{c.name}</Bn>
@@ -303,7 +304,7 @@ export function Component() {
               )}
               {merge.error ? <ProblemNotice error={merge.error} compact className="mt-4" /> : null}
               <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-                <p className="text-xs text-fg-subtle">Merging is recorded in the audit log and announced to sola closer, sales and shield so their records follow.</p>
+                <p className="text-xs text-fg-subtle">Merging is recorded in the audit log and announced to owlKEEPER, sales and shield so their records follow.</p>
                 <Button variant="danger" icon={<GitMerge />} disabled={!primary || dups.length === 0} onClick={() => setConfirming(true)}>
                   Merge {dups.length ? `${dups.length} into 1` : ''}
                 </Button>

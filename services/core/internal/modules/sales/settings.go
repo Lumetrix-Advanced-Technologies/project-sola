@@ -104,7 +104,7 @@ var settingsSchema = map[string]any{
 			"description": "Which unverified statuses the stale-order sweep may cancel. advance_required is opt-in: by default the merchant reviews orders whose advance fee was not paid (D-046)."},
 		"auto_cancel_draft_hours": intProp(0, 8760, "Cancel abandoned drafts after this many hours (0 = keep forever)."),
 		"verification_mode": map[string]any{"type": "string", "enum": []any{VerifyShield, VerifyAutoApprove, VerifyManual},
-			"description": "shield: wait for sola shield (auto-approve when shield is not installed); auto_approve: skip verification; manual: staff verify every order."},
+			"description": "shield: wait for owlERP Shield (auto-approve when shield is not installed); auto_approve: skip verification; manual: staff verify every order."},
 		"reprice_on_confirm": map[string]any{"type": "boolean",
 			"description": "Re-quote draft prices from the catalog when the order is confirmed (seasonal prices may have changed)."},
 		"max_lines_per_order": intProp(1, 500, "Maximum lines on one order."),

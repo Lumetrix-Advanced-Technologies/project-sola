@@ -127,7 +127,7 @@ var settingsSchema = map[string]any{
 			"items":       map[string]any{"type": "string", "pattern": "^(\\*\\.)?[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$", "maxLength": 253},
 			"description": "Only these hosts may serve assets (\"cdn.shop.com\" or \"*.shop.com\" for any subdomain). Empty = any public host."},
 		"cta_enabled": map[string]any{"type": "boolean",
-			"description": "Show the order button (needs sola checkout). Off = view-only pages."},
+			"description": "Show the order button (needs owlKEEPER Checkout). Off = view-only pages."},
 		"cta_link_ttl_hours": map[string]any{"type": "integer", "minimum": 0, "maximum": 720,
 			"description": "Lifetime of the cart link behind the order button, hours. 0 = the checkout module's default."},
 		"cta_prefetch": map[string]any{"type": "boolean",
@@ -160,7 +160,7 @@ func settingsDefaults() map[string]any {
 		"share_link_ttl_hours":     168,
 		"max_share_link_ttl_hours": 720,
 		"viewer_theme": map[string]any{
-			"brand_name": "", "logo_url": "", "primary": "#6E56CF", "background": "#FBF8F2", "text": "#1C1917",
+			"brand_name": "", "logo_url": "", "primary": "#5048E0", "background": "#F3F8F7", "text": "#0E2E32",
 			"cta_label": "Order now", "cta_label_bn": "অর্ডার করুন", "show_price": true, "auto_rotate": true,
 			"shadow_intensity": 1.0, "exposure": 1.0, "environment": "neutral",
 		},

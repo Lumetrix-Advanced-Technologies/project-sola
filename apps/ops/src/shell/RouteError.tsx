@@ -12,7 +12,7 @@ export function RouteError() {
       <EmptyState
         size="lg"
         color="var(--color-down)"
-        title={chunk ? 'sola was updated' : 'This page failed to load'}
+        title={chunk ? 'owletly ops was updated' : 'This page failed to load'}
         description={chunk ? 'Reload to get the latest version. Your data is safe.' : 'Reload to try again. If it keeps happening, send the details below to support.'}
         action={
           <>

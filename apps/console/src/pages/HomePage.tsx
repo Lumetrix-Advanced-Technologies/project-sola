@@ -17,6 +17,8 @@ import {
   ORDER_STATUS,
   PRODUCTS,
   PageContainer,
+  ProductMark,
+  markColor,
   Skeleton,
   Sparkline,
   cn,
@@ -26,6 +28,7 @@ import {
   type ProductId,
 } from '@sola/ui'
 import { usePalette } from '../shell/palette'
+import { LearningCard } from '../modules/edu/components/LearningCard'
 import { hasPermission } from '../modules/pulse/lib/permissions'
 import { InlineBar } from '../modules/pulse/components/charts'
 import { ALERT_KIND, bpPct, change, channelLabel, count, ratio } from '../modules/pulse/lib/labels'
@@ -90,7 +93,7 @@ interface LowStockItem {
 }
 
 /**
- * sola stock has no low-stock list endpoint, so the briefing applies the reorder sweep's rule itself: per product ×
+ * Stock has no low-stock list endpoint, so the briefing applies the reorder sweep's rule itself: per product ×
  * warehouse, low when available < the reorder rule's minimum (else the default threshold of 5); out when nothing is
  * available at all. Stockable products that never had a quant count as out, as on the inventory page.
  */
@@ -253,11 +256,11 @@ export function HomePage() {
   const tryQ = useSolaQuery(tryKeys.assets({ status: 'failed', limit: 50 }), (c, { signal }) => tryOn.listAssets(c, { status: 'failed', limit: 50 }, { signal }), { enabled: can('try') })
 
   const sources = [
-    { id: 'closer' as const, name: 'sola closer inbox', q: closerQ, on: can('closer') },
+    { id: 'closer' as const, name: 'owlKEEPER inbox', q: closerQ, on: can('closer') },
     { id: 'sales' as const, name: 'sales', q: salesQ, on: can('sales') },
-    { id: 'shield' as const, name: 'sola shield', q: shieldQ, on: can('shield') },
-    { id: 'stock' as const, name: 'sola stock', q: stockQ, on: can('stock') },
-    { id: 'pulse' as const, name: 'sola pulse', q: pulseQ, on: can('pulse') },
+    { id: 'shield' as const, name: 'Order risk', q: shieldQ, on: can('shield') },
+    { id: 'stock' as const, name: 'Stock', q: stockQ, on: can('stock') },
+    { id: 'pulse' as const, name: 'Profit', q: pulseQ, on: can('pulse') },
   ]
   const loading = me.isPending || sources.some((s) => s.on && s.q.isPending)
   const failed = sources.filter((s) => s.on && s.q.isError)
@@ -282,7 +285,7 @@ export function HomePage() {
       : `${NUMBER_WORDS[mine.length] ?? `${mine.length} things`} ${mine.length === 1 ? 'needs' : 'need'} you ${partOfDay(hour)}${urgent ? `, ${urgent === mine.length ? (urgent === 1 ? 'and it is urgent' : 'all urgent') : `${urgent} of them urgent`}` : ''}.`
 
   return (
-    <PageContainer width="wide" className="[--home-mark-mix:100%] dark:[--home-mark-mix:75%]">
+    <PageContainer width="wide">
       <header className="flex flex-col gap-1.5 pb-8 pt-2">
         <p className="flex flex-wrap items-baseline gap-x-3 text-sm text-fg-subtle">
           <span>{LONG_DATE.format(now)}, Dhaka</span>
@@ -304,11 +307,13 @@ export function HomePage() {
         <WeekInMoney pulseQ={pulseQ} salesQ={salesQ} canPulse={can('pulse')} canSales={can('sales')} />
       </div>
 
-      <div className="mt-6 grid gap-4 md:grid-cols-2 2xl:grid-cols-4">
+      <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
         {can('sales') ? <TodayCard q={salesQ} /> : null}
         {can('closer') ? <InboxCard q={closerQ} /> : null}
         {can('shield') ? <ShieldCard q={shieldQ} /> : null}
         {can('stock') ? <StockCard q={stockQ} /> : null}
+        {/* owlEDU: the learning streak and the next lesson (every role learns; hidden if the academy is unavailable) */}
+        <LearningCard />
       </div>
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm text-fg-subtle">
@@ -319,7 +324,7 @@ export function HomePage() {
         <button
           type="button"
           onClick={palette.open}
-          className="inline-flex items-center gap-2 rounded-md px-2 py-1 text-fg-muted outline-none transition-colors hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="inline-flex items-center gap-2 rounded-md px-2 py-1 text-fg-muted outline-none transition-colors hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
         >
           Jump to any page
           <span className="flex gap-1">
@@ -335,15 +340,16 @@ export function HomePage() {
 // ── the briefing ───────────────────────────────────────────────────────────────────────────────
 
 /**
- * A product colour as a mark. On dark surfaces the masters are mixed toward the text colour (brand §4.3: pulse is
- * 2.90:1 on ink at master strength), so every dot and bar keeps 3:1 against the surface.
+ * A product colour as a mark, theme aware: the master on light, the measured on-dark variant on ink (brand §4.3), so
+ * every dot and bar keeps 3:1 against the surface.
  */
 function mark(product: ProductId): string {
-  return `color-mix(in oklab, ${PRODUCTS[product].color} var(--home-mark-mix, 100%), var(--color-fg))`
+  return markColor(product)
 }
 
+/** The product's owl dot (the owl face in the product colour) beside its name. */
 function ProductDot({ product }: { product: ProductId }) {
-  return <span className="size-2 shrink-0 rounded-full" style={{ background: mark(product) }} aria-hidden="true" />
+  return <ProductMark product={product} size={12} decorative className="self-center" />
 }
 
 function AttentionList({
@@ -381,7 +387,7 @@ function AttentionList({
           <p className="max-w-[52ch] text-sm text-fg-muted">
             {others.length
               ? 'Nothing your role handles is waiting. The items below are for teammates who can act on them.'
-              : 'No chat is waiting for a person, no order needs a decision, nothing is out of stock and no ad lost money in the last days. sola keeps watching and this list fills in when something needs you.'}
+              : 'No chat is waiting for a person, no order needs a decision, nothing is out of stock and no ad lost money in the last days. owletly keeps watching and this list fills in when something needs you.'}
           </p>
         </div>
       ) : (
@@ -424,7 +430,7 @@ function AttentionList({
           <ul className="mt-1.5 flex flex-col gap-1.5">
             {others.map((it) => (
               <li key={it.key}>
-                <Link to={it.to} className="flex items-baseline gap-2 rounded-sm text-sm text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+                <Link to={it.to} className="flex items-baseline gap-2 rounded-sm text-sm text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
                   <ProductDot product={it.product} />
                   <span className="min-w-0">
                     {typeof it.count === 'number' ? <span className="font-medium tabular-nums text-fg">{count(it.count)} </span> : null}
@@ -447,7 +453,7 @@ function AttentionList({
               <button
                 type="button"
                 onClick={() => f.q.refetch()}
-                className="inline-flex items-center gap-1 rounded-sm font-medium text-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-accent/40"
+                className="inline-flex items-center gap-1 rounded-sm font-medium text-fg underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-focus"
               >
                 <RotateCw className="size-3.5" aria-hidden="true" />
                 Try again
@@ -593,7 +599,7 @@ function ProductCard({ product, title, to, linkLabel, children, q }: { product: 
           <ProductDot product={product} />
           {title}
         </h3>
-        <Link to={to} className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-fg-muted underline-offset-4 outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-accent/40">
+        <Link to={to} className="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-fg-muted underline-offset-4 outline-none hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-focus">
           {linkLabel}
           <ArrowRight className="size-3" aria-hidden="true" />
         </Link>
@@ -656,7 +662,7 @@ function TodayCard({ q }: { q: Q<SalesStats> }) {
             <ul className="flex flex-col gap-1.5" aria-label="Orders in progress">
               {rows.map((r) => (
                 <li key={r.st}>
-                  <Link to={`/sales/orders?status=${r.st}`} className="grid grid-cols-[8.5rem_minmax(0,1fr)_2rem] items-center gap-2 rounded-sm text-xs text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+                  <Link to={`/sales/orders?status=${r.st}`} className="grid grid-cols-[8.5rem_minmax(0,1fr)_2rem] items-center gap-2 rounded-sm text-xs text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
                     <span className="truncate">{ORDER_STATUS[r.st].label}</span>
                     <InlineBar value={r.n} max={max} color={mark('closer')} />
                     <span className="text-right font-medium tabular-nums text-fg">{r.n}</span>
@@ -699,7 +705,7 @@ function InboxCard({ q }: { q: Q<CloserOverview> }) {
 
 function CountLink({ to, label, value, warn }: { to: string; label: string; value: number; warn?: boolean }) {
   return (
-    <Link to={to} className="flex flex-col rounded-md border border-line px-2 py-1.5 outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent/40">
+    <Link to={to} className="flex flex-col rounded-md border border-line px-2 py-1.5 outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-focus">
       <dd className={cn('order-2 text-md font-semibold tabular-nums', warn ? 'text-down' : 'text-fg')}>{value}</dd>
       <dt className="order-1 truncate text-fg-subtle">{label}</dt>
     </Link>
@@ -712,7 +718,7 @@ function ShieldCard({ q }: { q: Q<ShieldStats> }) {
   const confirmed = s?.voice_calls.confirmed ?? 0
   const noAnswer = s?.voice_calls.no_answer ?? 0
   return (
-    <ProductCard product="shield" title="Order risk, 30 days" to="/shield" linkLabel="Shield" q={q}>
+    <ProductCard product="shield" title="Order risk, 30 days" to="/shield" linkLabel="Order risk" q={q}>
       {s ? (
         <div className="flex flex-col gap-3">
           <BigNumber value={finished ? formatPercent(s.refusal_rate, 0) : '—'} label="refused or returned" />

@@ -267,7 +267,7 @@ function ReverseDialog({ entry: e, onClose }: { entry: JournalEntry; onClose: ()
       open
       onClose={() => !reverse.isPending && onClose()}
       title={`Reverse ${e.number}?`}
-      description="sola posts a mirror entry (every debit becomes a credit) and marks this one reversed. Nothing is deleted: both stay in the ledger."
+      description="owletly posts a mirror entry (every debit becomes a credit) and marks this one reversed. Nothing is deleted: both stay in the ledger."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={reverse.isPending}>

@@ -1,6 +1,8 @@
 
 # Product Requirement Document (PRD): Project SOLA
 
+> **Historical record (naming note, 2026-12-04).** The original PRD (v1), mirrored from `Project SOLA Draft.docx` under the code name **Sola**. The product is now **owletly** ([ADR-0023](../adr/0023-rebrand-to-owletly.md)); this mirror keeps the original wording and is superseded by [PRD v2](prd-v2.md).
+
 ## 1. Executive Summary & Vision
 Project SOLA is a modular Enterprise Resource Planning (ERP) and Conversational Commerce platform designed to unify enterprise operations with AI-driven social commerce. While providing core ERP capabilities (finance, inventory, order processing, and accounting), SOLA integrates a specialized F-Commerce AI Sales Agent, an automated fraud-verification engine tailored for high-friction social commerce markets like Bangladesh.
 The target objective is to deliver an end-to-end quote-to-cash workflow across Meta social channels (Facebook Messenger, Instagram DMs) and Meta's official WhatsApp Business API, while actively mitigating Cash-on-Delivery (COD) fraud loss through predictive courier historical analytics and automated voice call confirmation.

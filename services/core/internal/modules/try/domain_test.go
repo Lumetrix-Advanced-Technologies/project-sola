@@ -707,7 +707,7 @@ func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
 	if err := dec.Decode(&cfg); err != nil {
 		t.Fatalf("defaults do not decode into Settings: %v", err)
 	}
-	if cfg.MaxAssetMB != 20 || cfg.ShareLinkTTLHours != 168 || len(cfg.EnabledKinds) != 6 || cfg.ViewerTheme.Primary != "#6E56CF" {
+	if cfg.MaxAssetMB != 20 || cfg.ShareLinkTTLHours != 168 || len(cfg.EnabledKinds) != 6 || cfg.ViewerTheme.Primary != "#5048E0" {
 		t.Fatalf("spec defaults wrong: %+v", cfg)
 	}
 	// every Settings field has a default and a schema property
@@ -749,7 +749,7 @@ func TestManifest(t *testing.T) {
 	if err := module.ValidateManifest(m); err != nil {
 		t.Fatalf("manifest invalid: %v", err)
 	}
-	if m.ID != "try" || m.Product != "try" || m.Tier != module.TierExtension || m.Color != "#6E56CF" {
+	if m.ID != "try" || m.Product != "xr" || m.Tier != module.TierExtension || m.Color != "#5048E0" {
 		t.Fatalf("identity: %+v", m)
 	}
 	if len(m.DependsOn) != 1 || m.DependsOn[0] != "stock" {

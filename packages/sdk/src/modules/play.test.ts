@@ -36,7 +36,7 @@ describe('play public API', () => {
 
   it('does not sign the merchant out on a dead link', async () => {
     const onUnauthorized = vi.fn()
-    const m = mockFetch(() => json({ type: 'urn:sola:problem:link_expired', title: 'Not Found', status: 404, code: 'link_expired' }, 404))
+    const m = mockFetch(() => json({ type: 'urn:owletly:problem:link_expired', title: 'Not Found', status: 404, code: 'link_expired' }, 404))
     const c = createClient({ baseUrl: '', onUnauthorized, fetch: m.fetch })
     await expect(play.getGame(c, 'x')).rejects.toMatchObject({ status: 404, code: 'link_expired' })
     await expect(play.getGame(c, 'x')).rejects.toBeInstanceOf(ProblemError)

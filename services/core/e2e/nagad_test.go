@@ -8,9 +8,9 @@ import (
 // TestNagadCheckoutPrepayment (founders' decision 2026-12-02: Bangladesh offers BOTH bKash and Nagad by default): the
 // demo (BD) workspace's providers list both wallets enabled and ready (simulator mode); the checkout page offers
 // both next to cash on delivery; a shopper pays the order by Nagad on Nagad's TEST page (Nagad captures on its own
-// page; Sola verifies by a pull) → the draft order is confirmed and paid → books posts the capture once on the Nagad
+// page; Owletly verifies by a pull) → the draft order is confirmed and paid → books posts the capture once on the Nagad
 // merchant wallet (1151) against customer advances. Nagad has no refund API: refunds are manual (refund_mode).
-// The advance page with Nagad is TestAdvanceFeeThroughPayments/nagad_paid; paying a Sola invoice by Nagad and the
+// The advance page with Nagad is TestAdvanceFeeThroughPayments/nagad_paid; paying a Owletly invoice by Nagad and the
 // revenue under Nagad · patiHash are TestTaxAndRevenue; an Australian workspace sees neither wallet
 // (TestTaxAndRevenue/au_workspace_gst_only, TestPaymentsInternational).
 func TestNagadCheckoutPrepayment(t *testing.T) {

@@ -7,6 +7,7 @@ import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
 import { checkout, checkoutKeys, type PaymentOption, type PublicLine, type PublicLink, type PublicOrderTotals, type SubmitRequest, type SubmitResult } from '@sola/sdk/modules/checkout'
 import { Amount } from '../components/Amount'
 import { Shell } from '../components/Shell'
+import { merchantOf } from './merchantOf'
 import { isDeadLink } from '../components/States'
 import { Thumb } from '../components/Thumb'
 import { useDebounced, useWide } from '../lib/hooks'
@@ -208,11 +209,9 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
 
   return (
     <Shell
-      merchant={{ name: link.merchant.name || '', initials: link.merchant.initials, color: link.merchant.logo_color }}
+      merchant={merchantOf(link.merchant)}
       lang={lang}
       onLang={onLang}
-      product="shield"
-      footerLead={<span>{t.protectedBy}</span>}
       wide
       barSpace
     >
@@ -613,13 +612,15 @@ function ChoiceCard({ name, checked, onChange, title, text }: { name: string; ch
   return (
     <label
       className={cn(
-        'flex min-h-14 cursor-pointer items-start gap-3.5 rounded-xl border bg-surface px-4 py-3.5 transition-[border-color,box-shadow] duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-bg',
+        // owl-press: the card dips a hair on press; border and ring ease in 160 ms
+        'owl-press flex min-h-14 cursor-pointer items-start gap-3.5 rounded-xl border bg-surface px-4 py-3.5 active:scale-[0.99] has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-bg',
         checked ? 'border-fg shadow-[0_0_0_1px_var(--color-fg)]' : 'border-line hover:border-line-strong',
       )}
     >
       <input type="radio" name={name} checked={checked} onChange={onChange} className="sr-only" />
       <span aria-hidden="true" className={cn('mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full border-2', checked ? 'border-fg' : 'border-line-strong')}>
-        {checked ? <span className="size-2.5 rounded-full bg-fg" /> : null}
+        {/* the dot pops in on the pop spring (360 ms, transform only) */}
+        <span className={cn('size-2.5 rounded-full bg-fg transition-[opacity,scale] duration-[360ms] ease-spring-pop', checked ? 'scale-100 opacity-100' : 'scale-50 opacity-0')} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block font-medium text-fg">{title}</span>

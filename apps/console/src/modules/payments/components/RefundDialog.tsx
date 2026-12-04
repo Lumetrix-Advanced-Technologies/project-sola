@@ -10,7 +10,7 @@ import { ProblemNotice } from '../lib/problem'
 
 /**
  * Refund all or part of a paid payment. The money goes back through the provider to the shopper's bKash wallet
- * or card; Sola records it when the provider confirms. One idempotency key per dialog opening, so a double
+ * or card; owletly records it when the provider confirms. One idempotency key per dialog opening, so a double
  * click or a retry after a network drop never refunds twice.
  */
 export function RefundDialog({

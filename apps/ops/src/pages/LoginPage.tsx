@@ -6,8 +6,11 @@ import { useAuthStore, useSession, useSolaMutation } from '@sola/sdk/react'
 import { AuthLayout, Button, Field, IconButton, Input } from '@sola/ui'
 import { signIn } from '../app/auth'
 
-/** Seeded platform admin (services/core seed). Rendered only in `vite dev`. */
-const DEMO = { email: 'ops@sola.local', password: 'sola-dev-password' }
+/**
+ * Seeded platform admin (services/core identity seed: PlatformAdminEmail, SOLA_SEED_PASSWORD's dev default).
+ * Rendered only in `vite dev`.
+ */
+const DEMO = { email: 'ops@owletly.local', password: 'sola-dev-password' }
 
 const NOT_ADMIN = 'This account is not a platform admin. Sign in with an operator account, or use the merchant console.'
 
@@ -53,16 +56,22 @@ export function LoginPage() {
     : err instanceof ProblemError && err.status === 401
       ? 'That email and password do not match.'
       : err instanceof ProblemError && err.status === 0
-        ? 'Could not reach sola-core on this network.'
+        ? 'Could not reach the owletly API on this network.'
         : err instanceof ProblemError && err.status >= 500
-          ? 'sola-core is not answering (5xx). Check the API process and try again.'
+          ? 'The owletly API (sola-core) is not answering (5xx). Check the API process and try again.'
           : err
             ? describeError(err)
             : null
 
   return (
-    <AuthLayout product="ops" tone="ink" statement="Every module, every tenant, one control plane." footer="Platform admins only. Every sign-in and change is audited.">
-      <h1 className="font-display text-2xl font-semibold text-fg">Sign in to sola ops</h1>
+    <AuthLayout
+      product="ops"
+      tone="ink"
+      statement="The owl keeps watch over every shop. You keep watch over the owl."
+      showFamily
+      footer="Platform admins only. Every sign-in and change is audited."
+    >
+      <h1 className="font-display text-2xl font-semibold text-fg">Sign in to owletly ops</h1>
       <p className="mt-1.5 text-base text-fg-muted">Operator accounts only.</p>
 
       <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4" noValidate>

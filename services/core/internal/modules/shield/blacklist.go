@@ -78,7 +78,7 @@ func (s *service) resolveReportPhone(ctx context.Context, tenantID uuid.UUID, in
 	if in.ContactID != nil && strings.TrimSpace(in.Phone) == "" {
 		c, ok := s.contacts()
 		if !ok {
-			return "", apperr.Unavailable("contacts_unavailable", "sola crm is not available: report by order or phone")
+			return "", apperr.Unavailable("contacts_unavailable", "owlKEEPER CRM is not available: report by order or phone")
 		}
 		ct, err := c.GetContact(ctx, tenantID, *in.ContactID)
 		if err != nil {

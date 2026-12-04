@@ -1,8 +1,13 @@
-# Sola: the AI-native business operating system
+# owletly: the AI-native business operating system
 
 ## Product Requirements Document, v2
 
-> **Status:** Accepted for Genesis v0.1 · **Owner:** Product strategy · **Date:** 2026-11-17
+> **Sola is now owletly (2026-12-03, D-661 to D-664, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This PRD was written in November 2026 under the code name
+> owletly. Product names, colours and diagrams below now describe the current family: **owletly** (parent), **owlERP**, **owlKEEPER**, **owlLIVE**, **owlEDU** (new, §5.11)
+> and **owlXR**. Requirements, personas, the Genesis scope and the figures are unchanged and keep their original dates. Internal identifiers (module ids,
+> `sola-brain`, `SOLA_*`) keep the old code name on purpose. The Word edition `Project SOLA PRD v2.docx` at the repository root is a dated copy and still says Sola.
+
+> **Status:** Accepted for Genesis v0.1 · **Owner:** Product strategy · **Date:** 2026-11-17 · **Revised:** 2026-12-04 (rebrand)
 > **Supersedes:** [`prd-v1-original.md`](prd-v1-original.md) ("Project SOLA Draft"). The reasons for every change are in [`evaluation-v1.md`](evaluation-v1.md).
 > **Binding technical companion:** [`../architecture/00-architecture-contract.md`](../architecture/00-architecture-contract.md). Where this PRD and
 > the contract disagree on a technical point, the contract wins until it is changed by ADR.
@@ -15,10 +20,10 @@
 
 ### 1.1 Vision
 
-> **Sola runs a business from the first chat message to the last ledger entry, in the language its customers speak and
+> **owletly runs a business from the first chat message to the last ledger entry, in the language its customers speak and
 > the way they actually pay.**
 
-Sola is one system for the whole loop:
+owletly is one system for the whole loop:
 
 - **Sell** in conversations: chat, comments and live video.
 - **Protect** every cash-on-delivery order before it leaves the shelf.
@@ -76,10 +81,10 @@ event spine gives us an unfair advantage (see [competitive analysis](competitive
 
 > **For** growing social-commerce brands and SMEs in cash-on-delivery markets,
 > **who** sell through chats, comments and live video but run the back office on spreadsheets, courier panels and memory,
-> **Sola** is an AI-native business operating system
+> **owletly** is an AI-native business operating system
 > **that** turns conversations into protected, delivered and fully-accounted orders automatically.
 > **Unlike** Odoo, Zoho or ERPNext, which start at the form and the invoice,
-> **Sola** starts at the customer's message. It knows the risk of a cash order before it ships, and it closes the books from the same events.
+> **owletly** starts at the customer's message. It knows the risk of a cash order before it ships, and it closes the books from the same events.
 
 **Tagline candidates:** "Sell in the chat. Sleep at night." · "From hello to ledger." · Bengali: "চ্যাট থেকে হিসাব—এক জায়গায়।"
 ("From chat to accounts, in one place.")
@@ -100,7 +105,7 @@ event spine gives us an unfair advantage (see [competitive analysis](competitive
 
 Names are illustrative.
 
-| Persona | Goals | Pains today | Sola surfaces | Success signal |
+| Persona | Goals | Pains today | owletly surfaces | Success signal |
 |---|---|---|---|---|
 | **Owner / CEO**, Rahim, 34, runs a 12-person clothing page | Grow profitably; know what actually made money | Revenue looks great but cash doesn't arrive; RTO and ad spend are invisible | pulse dashboard, shield summary, closer conversion, mobile digest | Sees *delivered* profit per campaign weekly; RTO trending down |
 | **Accountant**, Nasrin, part-time, serves 4 businesses | Close the month; correct VAT | Re-typing courier remittances; mismatched COD; Mushak by hand | books journals, remittance matching, VAT reports, audit trail | Month closed in ≤3 days; zero unexplained differences |
@@ -108,7 +113,7 @@ Names are illustrative.
 | **Sales / inbox agent**, Mitu, one of four agents on shifts | Answer fast; close orders | 400 chats a day; repeated questions; typing addresses | closer inbox with AI drafts, handoff queue, order builder | AI handles routine chats; she handles the hard 30% |
 | **Live seller**, Tania | Sell 200 pieces in 90 minutes | Can't read comments fast enough; buyers vanish after "booking" | live console: comment codes → holds → private links | Comment-to-paid conversion visible; holds auto-release |
 | **Marketer**, Arif | Spend ad money where it returns cash | Meta reports *messages*, not delivered orders | pulse attribution (ad → chat → order → delivered) | Optimises to delivered ROAS |
-| **Platform operator** (Sola staff) | Keep every tenant healthy | Opaque failures; risky manual fixes | sola ops: modules, flags, kill switches, jobs, outbox, incidents, KB | Every intervention audited; MTTR in minutes |
+| **Platform operator** (owletly staff) | Keep every tenant healthy | Opaque failures; risky manual fixes | owletly ops: modules, flags, kill switches, jobs, outbox, incidents, KB, owlEDU authoring | Every intervention audited; MTTR in minutes |
 | **End consumer**, Shila, Rangpur, shops by voice note | Get the right item, pay on delivery, not be cheated | Slow replies; unclear delivery fees; fake pages | chat (bn, en, banglish), checkout page, voice call, try-on | Fast, respectful answers; clear total; on-time delivery |
 
 ## 4. Product principles
@@ -120,7 +125,7 @@ Names are illustrative.
 | **Real-time** | Every state change is an event: stock, risk and profit update in seconds, and the console streams changes. | Nightly batch jobs for things merchants act on in minutes. |
 | **Emerging-market-native** | COD, MFS, courier networks, Bengali, Banglish and voice, lakh/crore formatting, flaky networks, Android-first. Localisation comes from **country packs**. | Card-first, desktop-first, English-only assumptions. |
 | **Open and extensible** | Documented API, events, an SDK, importers in and exporters out. Customers own their data. | Lock-in through proprietary formats or pricing that punishes exports. |
-| **Operable** | Every module is controllable from **sola ops**: enable, configure, flag, kill-switch, replay, audit. | Hidden constants; hot-fixing production databases by hand. |
+| **Operable** | Every module is controllable from **owletly ops**: enable, configure, flag, kill-switch, replay, audit. | Hidden constants; hot-fixing production databases by hand. |
 | **Trustworthy by design** | Privacy by default (tenant isolation, HMAC pseudonyms). **Shield never refuses to sell. It asks for a confirmation or an advance, and explains why.** | Opaque blacklists that punish shoppers with no recourse. |
 
 ## 5. The product family
@@ -129,37 +134,41 @@ The family maps exactly to contract §1. Brand rules are in the [brand guideline
 
 | Product | Colour | Module id(s) | One-liner | Primary persona |
 |---|---|---|---|---|
-| **sola** (platform) | ink `#1C1917`, dot `#F26B0F` | `identity`, `ops` | The business OS: tenants, companies, users, roles, API keys, control plane | Owner, platform operator |
-| **sola books** | teal `#0E8C7E` | `books` | Double-entry accounts that keep themselves | Accountant, owner |
-| **sola stock** | olive `#4D7C0F` | `stock` | Catalog, seasonal pricing, warehouses and purchasing | Ops lead |
-| **sola closer** | orange `#F26B0F` | `crm`, `sales`, `closer`, `checkout` | AI sales agent, omnichannel inbox, pipeline and checkout | Inbox agent, owner |
-| **sola shield** | blue `#2563EB` | `shield` | COD protection: risk score, voice confirmation, advance fee, dispatch | Owner, ops lead |
-| **sola live** | red `#D9363E` | `live` | Live-stream selling with comment codes and timed holds | Live seller |
-| **sola pulse** | magenta `#BE185D` | `pulse` | Ad attribution and net realised profit | Marketer, owner |
-| **sola try** | violet `#6E56CF` | `try` | AR try-on and 3D/360 product views | Consumer, marketer |
-| **sola play** | gold `#CA8A04` | `play` | In-chat games: spin-the-wheel, scratch cards, vouchers | Marketer |
-| **sola ops** (platform surface) | ink, with orange dot | `ops` | Module-by-module operations control plane | Platform operator |
+| **owletly** (parent) | ink `#0E2E32`, owl teal `#239588` | `identity`, `payments`, `billing` | The business dashboard for shop owners: workspaces, users, roles, API keys, online payments straight to the merchant, subscriptions | Owner |
+| **owletly ops** (platform surface) | ink, owl teal | `ops` | Module-by-module operations control plane | Platform operator |
+| **owlERP** · business, stock and accounts | green `#228041` | `books`, `stock`, `shield`, `pulse` | Double-entry accounts that keep themselves; catalog, seasonal pricing, warehouses and purchasing; delivery and COD safety (risk score, voice confirmation, advance fee, dispatch); ad attribution and net realised profit | Accountant, ops lead, owner, marketer |
+| **owlKEEPER** · AI sales agent | owl teal `#239588` | `crm`, `sales`, `closer`, `checkout`, `play` | "Your AI shopkeeper that never sleeps." Omnichannel inbox and AI agent, pipeline, checkout, in-chat games and vouchers | Inbox agent, owner, marketer |
+| **owlLIVE** · live selling | blue `#2450D3` | `live` | Live-stream selling with comment codes and timed holds | Live seller |
+| **owlEDU** · learning | sky `#1D85C4` | `edu` | The merchant academy: short Bangla and English lessons, tips where people work, quizzes and progress (§5.11) | Owner, staff |
+| **owlXR** · AR try-on and 3D | indigo `#5048E0` | `try` | AR try-on and 3D/360 product views | Consumer, marketer |
+
+Inside a product, features keep plain names (Books, Stock, Order risk, Profit, Inbox, Games); the module ids above never change with the brand
+([ADR-0023](../adr/0023-rebrand-to-owletly.md) §2). In the rest of this PRD, a lowercase `books`, `stock`, `closer`, `shield`, `pulse`,
+`live`, `try`, `play` or `ops` used as a plain word is that module id.
 
 ```mermaid
 flowchart LR
   subgraph Front["Conversation layer"]
-    C[sola closer<br/>crm · sales · closer · checkout]
-    L[sola live]
-    P2[sola play]
-    T[sola try]
+    C[owlKEEPER<br/>crm · sales · closer · checkout]
+    L[owlLIVE<br/>live]
+    P2[owlKEEPER games<br/>play]
+    T[owlXR<br/>try]
   end
   subgraph Gate["Protection layer"]
-    S[sola shield]
+    S[owlERP order risk<br/>shield]
   end
   subgraph Back["Record layer"]
-    ST[sola stock]
-    B[sola books]
+    ST[owlERP stock<br/>stock]
+    B[owlERP books<br/>books]
   end
   subgraph Insight["Insight layer"]
-    PU[sola pulse]
+    PU[owlERP profit<br/>pulse]
   end
-  subgraph Platform["sola platform · identity · ops"]
-    O[sola ops]
+  subgraph Platform["owletly parent · identity · payments · billing · ops"]
+    O[owletly ops<br/>ops]
+  end
+  subgraph Learn["Learning layer"]
+    E[owlEDU<br/>edu]
   end
   C -- order --> S
   L -- hold + link --> C
@@ -172,6 +181,7 @@ flowchart LR
   B --> PU
   C -- chat attribution --> PU
   O -. controls .-> Front & Gate & Back & Insight
+  E -. lessons and tips .-> Front & Back
 ```
 
 ### 5.1 End-to-end flow: from hello to ledger
@@ -181,13 +191,13 @@ sequenceDiagram
   autonumber
   participant Shopper
   participant Meta as Meta (Messenger / IG / WhatsApp)
-  participant Closer as sola closer
+  participant Closer as owlKEEPER
   participant Brain as sola-brain
-  participant Stock as sola stock
-  participant Shield as sola shield
+  participant Stock as owlERP stock
+  participant Shield as owlERP order risk
   participant Wallet as bKash / Nagad
   participant Courier
-  participant Books as sola books
+  participant Books as owlERP books
   Shopper->>Meta: "apu ei dress ta L size e ache? dam koto?"
   Meta->>Closer: webhook (signature verified)
   Closer->>Brain: understand (banglish → product_inquiry, size L)
@@ -211,7 +221,7 @@ sequenceDiagram
   Books-->>Books: invoice, VAT, COGS, P&L in real time
 ```
 
-### 5.2 sola books: double-entry accounts that keep themselves
+### 5.2 owlERP · Books (`books`): double-entry accounts that keep themselves
 
 - **Problem.** Social sellers keep notebooks and spreadsheets. Courier COD remittances, MFS settlements, refunds and RTO
   losses are reconciled by hand, if they are reconciled at all. VAT (Mushak 6.3) invoices are prepared manually.
@@ -233,7 +243,7 @@ sequenceDiagram
 - **KPIs** *(hyp.)*: month closed in ≤3 business days; ≥95% of remittances auto-matched; 100% of orders invoiced without
   manual entry; zero ledger imbalances (an invariant, alerted in ops).
 
-### 5.3 sola stock: catalog, pricing, inventory and purchasing
+### 5.3 owlERP · Stock (`stock`): catalog, pricing, inventory and purchasing
 
 - **Problem.** Overselling during peaks and lives. Seasonal SKUs priced wrongly. No reorder discipline. Purchases tracked in chat.
 - **Genesis capabilities:**
@@ -246,11 +256,11 @@ sequenceDiagram
   - warehouses and locations, stock moves, **reservations with TTL** (live holds, checkout), lots and serials
   - reorder rules and basic purchase orders
 - **Horizons.** H1: barcode and QR pick/pack on mobile, returns restock flow, season-start alerts. H2: landed costs,
-  multi-warehouse transfers, demand forecasting. The **sola procure** horizon (§7) extends purchasing.
+  multi-warehouse transfers, demand forecasting. The **Procure** horizon (§7) extends purchasing.
 - **AI leverage.** Forecasts by season and festival calendar. Suggests reorders. Writes product descriptions in Bengali and English. Auto-tags catalog items for RAG.
 - **KPIs** *(hyp.)*: zero oversells in live sessions; ≥98% stock accuracy at cycle count; stock-outs on the top 20 SKUs below 2% of selling days.
 
-### 5.4 sola closer: AI sales agent, inbox, CRM and checkout
+### 5.4 owlKEEPER (`crm`, `sales`, `closer`, `checkout`): AI sales agent, inbox, CRM and checkout
 
 - **Problem.** Hundreds of near-identical chats a day ("price?", "size?", "delivery charge?"). Slow replies lose sales. Addresses
   arrive in free text. There is no pipeline or memory of the customer across channels.
@@ -263,9 +273,10 @@ sequenceDiagram
   - the guardrail that the **LLM never states a price or stock level not given in `facts`**
   - human handoff
   - mobile checkout pages via signed, expiring links
+- **Speaks as the shop (D-587).** The agent introduces itself as the shop's assistant in the merchant's voice, never as owletly or owlKEEPER; a guardrail rejects any reply that names the vendor.
 - **Horizons.** H1: voice-note understanding (Bengali speech-to-text), Click-to-WhatsApp and Click-to-Messenger ad entry
   points, saved replies, agent performance. H2: image ("photo of the dress") search, proactive policy-compliant
-  re-engagement, and **sola desk** helpdesk built on the same inbox.
+  re-engagement, and a **Desk** helpdesk (§7) built on the same inbox.
 - **AI leverage.** This is the product. It understands Banglish, extracts phone, address, district, size and colour, quotes
   with the correct seasonal price, builds the order, and hands off with a summary.
 - **Policy fit.** closer is a *business-specific* sales and support assistant, consistent with the WhatsApp Business
@@ -275,7 +286,7 @@ sequenceDiagram
 - **KPIs** *(hyp.)*: ≥60% of conversations resolved without a human by the end of H1; first-response p50 ≤10 s; +20% relative
   chat-to-order conversion against the merchant's baseline; ≥95% of orders with a complete, courier-valid address.
 
-### 5.5 sola shield: COD protection and dispatch
+### 5.5 owlERP · Order risk and dispatch (`shield`): COD protection and dispatch
 
 - **Problem.** Refused COD parcels cost a two-way courier fee, packaging, locked stock and wasted ad spend. Merchants either
   call every customer by hand (slow and costly) or call nobody (high RTO).
@@ -307,11 +318,11 @@ sequenceDiagram
     Operation Guidelines ([The Daily Star summary](https://www.thedailystar.net/node/3171656); *verify the current text with counsel*).
 - **Horizons.** H1: live courier, wallet and telephony adapters; the network ledger goes live with consent; calibration dashboard.
   H2: **SRS-3** machine-learning model after ≥50k labelled outcomes; address-quality model; optional escrow. H3: cross-country networks per pack.
-- **KPIs** *(hyp.)*: **−30% relative refusal/RTO rate within 90 days** for the shield cohort against its pre-Sola baseline; voice
+- **KPIs** *(hyp.)*: **−30% relative refusal/RTO rate within 90 days** for the shield cohort against its pre-owletly baseline; voice
   calls on ≤25% of COD orders; ≥60% of advance-fee requests paid; Brier score tracked weekly; median order-to-dispatch-ready
   time ≤30 minutes within calling hours.
 
-### 5.6 sola live: live-stream selling
+### 5.6 owlLIVE (`live`): live-stream selling
 
 - **Problem.** During a live session, hundreds of "L-23 1 pc" comments scroll past. Items get double-sold. "Booked" buyers never pay.
 - **Genesis capabilities:**
@@ -326,7 +337,7 @@ sequenceDiagram
   Live where APIs permit; an AI co-host that answers repeated questions in the comments.
 - **KPIs** *(hyp.)*: comment-to-checkout-link p95 ≤5 s; zero oversells; hold-to-paid conversion visible per session.
 
-### 5.7 sola pulse: ad attribution and net realised profit
+### 5.7 owlERP · Profit (`pulse`): ad attribution and net realised profit
 
 - **Problem.** Meta reports messages and purchases, not *delivered, collected* orders. Owners optimise toward refusals without knowing it.
 - **Genesis capabilities:**
@@ -338,7 +349,7 @@ sequenceDiagram
   API feedback of *delivered* events so Meta optimises toward real buyers; cohort LTV; product profitability.
 - **KPIs** *(hyp.)*: ≥80% of ad spend attributed to outcomes; dashboard freshness ≤15 minutes; at least 50% of active owners view it weekly.
 
-### 5.8 sola try: AR try-on and 3D/360 viewing
+### 5.8 owlXR (`try`): AR try-on and 3D/360 viewing
 
 - **Problem.** "Will it suit me?" questions drive returns and stall chats for eyewear, cosmetics, jewellery and watches.
 - **Genesis (foundations):** an asset registry for 3D/360 models per SKU, shareable viewer links delivered in chat, and usage events.
@@ -346,7 +357,7 @@ sequenceDiagram
   through the marketplace. Investment is gated on H1 data showing try-on sessions improve conversion or returns.
 - **KPIs** *(hyp.)*: conversion uplift for sessions with try-on against a matched control; return-rate delta for try-on SKUs.
 
-### 5.9 sola play: in-chat gamification
+### 5.9 owlKEEPER · Games and vouchers (`play`): in-chat gamification
 
 - **Problem.** Repeat purchases rely on discounts posted to everyone, which erodes margin.
 - **Genesis (foundations):** a voucher engine with budgets and odds, spin-the-wheel and scratch-card mechanics delivered as chat
@@ -354,16 +365,34 @@ sequenceDiagram
 - **Horizons.** H1: festival campaign templates (Eid, Boishakh, 11.11). H2: loyalty tiers and referral games.
 - **KPIs** *(hyp.)*: redemption rate; incremental repeat orders measured against a holdout; zero budget overruns (an invariant).
 
-### 5.10 sola (platform) and sola ops: the operations control plane
+### 5.10 owletly (parent) and owletly ops: the operations control plane
 
 - **Platform (`identity`):** tenants → companies → users; roles `owner`, `admin`, `accountant`, `sales`, `warehouse`,
   `marketer` and `viewer`; API keys; per-tenant module enablement; settings and feature flags; audit.
-- **sola ops (`ops`, `apps/ops`):** a **manifest-driven** console that renders every module generically. It covers health, settings
+- **owletly ops (`ops`, `apps/ops`):** a **manifest-driven** console that renders every module generically. It covers health, settings
   (JSON-Schema validated and audited), flags, actions (dangerous ones need confirmation), **kill switches**, tenants and their
   modules, jobs (retry), outbox (lag, replay), recent events, audit, **incidents**, a read-only **knowledge base**, system
   status and metrics ([ADR-0014](../adr/0014-manifest-driven-ops-control-plane.md), contract §11).
+- **owlEDU authoring** lives here too: the owletly team writes the academy's global Bangla and English lessons in ops (§5.11).
 - **KPIs** *(hyp.)*: 100% of operator actions audited; time to isolate a misbehaving module under 1 minute (kill switch); MTTR
   under 60 minutes for S1 incidents by H1.
+
+### 5.11 owlEDU (`edu`): the merchant academy
+
+New with the rebrand (D-663, [ADR-0023](../adr/0023-rebrand-to-owletly.md) §3; module document [`modules/edu.md`](../architecture/modules/edu.md)).
+
+- **Who and why.** Business owners and their staff who run their shop on owletly. Many have never used an ERP; a lesson of three to seven
+  minutes next to the screen where they work lowers support load and makes the product's depth usable.
+- **Capabilities (v0.5).** Courses and lessons in **Bangla and English** (every lesson has both), contextual **tips** on the screens where people
+  work (the inbox, orders, products, live sessions, payments, books), short **quizzes graded on the server** (answer keys never reach the browser),
+  per-person **progress and streaks** inside the workspace, and a starter academy that ships with the product.
+- **Content is global.** Written once by the owletly team in ops (draft, publish, reorder, preview as a merchant) and visible to every workspace,
+  free plan included. Merchants do not author content.
+- **Requirements.** Every role can learn; progress is personal and is never an audit event; deleting content with progress is refused (unpublish
+  instead); tips can be switched off per workspace; reduced motion is respected in every animation.
+- **KPIs** *(hyp.)*: share of new workspaces that complete the first-week course; median days from sign-up to first confirmed order for learners
+  versus non-learners; support tickets per workspace on topics a lesson covers.
+- **Not in v0.5.** An owner's view of staff learning progress, images and video in lessons (lessons are markdown), merchant-authored lessons, shopper-facing learning, third-party courses or a marketplace, certificates.
 
 ## 6. Platform capabilities
 
@@ -374,8 +403,8 @@ sequenceDiagram
 | RBAC | Seven roles, permission keys per module manifest | Custom roles; field-level rules (H2) |
 | Audit | `platform.audit_log` in the business transaction | Tamper-evident hash chain export (H2) |
 | Events and integrations | Transactional outbox → NATS JetStream; idempotent consumers; outbound webhooks (H1) | Public event subscriptions for apps (H2) |
-| Workflow automation, **sola flow** | Module actions and events as building blocks | No-code triggers → conditions → actions over the event catalog, with dry-run (**H2**) |
-| No-code customisation, **sola studio** | Settings plus JSON-Schema forms | Custom fields, views, reports and approval steps without code (**H3**) |
+| Workflow automation, **Flow** (§7) | Module actions and events as building blocks | No-code triggers → conditions → actions over the event catalog, with dry-run (**H2**) |
+| No-code customisation, **Studio** (§7) | Settings plus JSON-Schema forms | Custom fields, views, reports and approval steps without code (**H3**) |
 | Marketplace and SDK | Typed TypeScript SDK (`packages/sdk`); documented API | Partner SDK, app manifest, revenue share, review (H2 preview, H3 GA) |
 | Mobile | Responsive console (360 px+); lightweight public checkout | Installable PWA with push (H1); native shells (H2) |
 | Offline tolerance | Idempotent writes; retry-safe clients; checkout works on slow 3G | POS and warehouse offline queues with conflict resolution (H2) |
@@ -386,17 +415,17 @@ sequenceDiagram
 ## 7. Future suite (Horizons)
 
 Each future product enters development only when its **entry criteria** are met. This guards against Odoo-style breadth before depth.
-Colours are assigned when a product enters build, through the brand process ([ADR-0017](../adr/0017-brand-system-flat-family.md)).
+Names and colours are assigned when a product enters build, through the brand process ([brand guidelines §3.2](../brand/brand-guidelines.md), [ADR-0023](../adr/0023-rebrand-to-owletly.md)): until then each is written by its feature name, and whether it becomes a new `owl` + SUFFIX product or a feature inside an existing one is a founders' decision.
 
-| Product | Scope | Why it fits Sola | Entry criteria | Horizon |
+| Product | Scope | Why it fits owletly | Entry criteria | Horizon |
 |---|---|---|---|---|
-| **sola procure** | RFQs, vendor quotes, vendor bills, three-way match, landed cost, supplier scorecards | Stock reorder rules and books AP already exist | ≥30% of ICP-2 tenants raising POs in stock | H2 |
-| **sola pos** | Offline-tolerant point of sale for showrooms and pop-ups; shared stock and books; bKash and Nagad QR | Omnichannel ICP-2 | ≥100 ICP-2 tenants with a physical outlet | H2 |
-| **sola desk** | Helpdesk on the closer inbox: tickets, SLAs, returns and exchanges, CSAT | The inbox is already ours | Post-purchase intents above 25% of conversations | H2 |
-| **sola people** | Employees, attendance, leave, payroll with Bangladesh rules, commissions for inbox agents and live hosts | Agent and host incentives tie to sales data | ≥50 tenants with 20+ staff | H3 |
-| **sola make** | Light manufacturing: BOMs, work orders, made-to-order tailoring | Many apparel sellers tailor to order | ≥10% of tenants producing in-house | H3 |
-| **sola projects** | Projects, tasks and timesheets for services businesses and agencies | Agency channel (ICP-5) | Agency programme live | H3 |
-| sola flow / sola studio | See §6 | Platform leverage | Event catalog stable for two quarters | H2 / H3 |
+| **Procure** | RFQs, vendor quotes, vendor bills, three-way match, landed cost, supplier scorecards | Stock reorder rules and books AP already exist | ≥30% of ICP-2 tenants raising POs in stock | H2 |
+| **POS** | Offline-tolerant point of sale for showrooms and pop-ups; shared stock and books; bKash and Nagad QR | Omnichannel ICP-2 | ≥100 ICP-2 tenants with a physical outlet | H2 |
+| **Desk** | Helpdesk on the closer inbox: tickets, SLAs, returns and exchanges, CSAT | The inbox is already ours | Post-purchase intents above 25% of conversations | H2 |
+| **People** | Employees, attendance, leave, payroll with Bangladesh rules, commissions for inbox agents and live hosts | Agent and host incentives tie to sales data | ≥50 tenants with 20+ staff | H3 |
+| **Make** | Light manufacturing: BOMs, work orders, made-to-order tailoring | Many apparel sellers tailor to order | ≥10% of tenants producing in-house | H3 |
+| **Projects** | Projects, tasks and timesheets for services businesses and agencies | Agency channel (ICP-5) | Agency programme live | H3 |
+| Flow / Studio | See §6 | Platform leverage | Event catalog stable for two quarters | H2 / H3 |
 
 ## 8. Non-functional requirements
 
@@ -440,23 +469,23 @@ Targets apply from Horizon 1 general availability. Genesis measures but does not
 
 ### 8.4 Privacy and compliance (Bangladesh first)
 
-| Regime | What it means for Sola | Owner |
+| Regime | What it means for owletly | Owner |
 |---|---|---|
-| **Personal Data Protection Ordinance 2025.** Gazetted 2025-11-06, amended February 2026, and reportedly enacted by Parliament in April 2026 (*confirm*). 18-month transition to about **May 2027**. Fines of 1–5% of turnover ([BD-SCL](https://bd-scl.com/insights/personal-data-protection-ordinance-2025-compliance.html); [Digital Policy Alert](https://digitalpolicyalert.org/event/38601-president-implemented-personal-data-protection-amendment-ordinance-2026-ordinance-no-23-of-2026)). | Sola is a *processor* for merchant data and a *fiduciary* for the shield network ledger. Required: consent and notice at checkout; purpose limitation; retention schedules; data-subject access, correction and erasure flows; a processor agreement with merchants; breach response; records of processing. Finish **before the transition ends**. | Product, legal, platform |
+| **Personal Data Protection Ordinance 2025.** Gazetted 2025-11-06, amended February 2026, and reportedly enacted by Parliament in April 2026 (*confirm*). 18-month transition to about **May 2027**. Fines of 1–5% of turnover ([BD-SCL](https://bd-scl.com/insights/personal-data-protection-ordinance-2025-compliance.html); [Digital Policy Alert](https://digitalpolicyalert.org/event/38601-president-implemented-personal-data-protection-amendment-ordinance-2026-ordinance-no-23-of-2026)). | owletly is a *processor* for merchant data and a *fiduciary* for the shield network ledger. Required: consent and notice at checkout; purpose limitation; retention schedules; data-subject access, correction and erasure flows; a processor agreement with merchants; breach response; records of processing. Finish **before the transition ends**. | Product, legal, platform |
 | **Cyber Security Ordinance 2025.** Replaced the Cyber Security Act 2023, which had replaced the Digital Security Act 2018 ([Prothom Alo](https://en.prothomalo.com/bangladesh/government/5gj5obvmuw)). | Security baseline, incident handling, and cooperation procedures for lawful requests (documented in a runbook). | Platform |
 | **VAT & SD Act 2012 and Rules 2016.** Mushak 6.3 tax invoice with seller and buyer BIN; standard VAT 15% ([Rakib Hassan, Mushak 6.3](https://rakibhassan.eu/mushak-6-3-vat-invoice-bangladesh/); [PwC Tax Summaries](https://taxsummaries.pwc.com/bangladesh/corporate/other-taxes)). | books tax codes and invoice fields (H1); statutory record retention via the country pack. | Books |
 | **Digital Commerce Operation Guidelines 2021** (applies to social-media sellers). | Advance limits and dispatch, delivery and refund timers in shield and sales; display of trade licence and DBID/UBID on checkout pages. | Shield, checkout |
 | **Meta Platform Terms, WhatsApp Business Policy, Messenger Platform Policy.** | Official APIs only; 24-hour window; template rules; private-reply limits; business-specific AI only ([ADR-0013](../adr/0013-official-meta-cloud-apis-only.md)). | Closer, live |
 | **MFS merchant terms** (bKash, Nagad) and **Bangladesh Bank** rules | Tokenised checkout; server-side verification; refunds through the same channel. | Shield, books |
 | **Telecom rules for automated calls** (via a licensed telephony partner) | Disclosure, calling hours, opt-out; confirmed with the partner. | Shield |
-| **Card data** | Out of scope. No PANs ever touch Sola (wallet and gateway redirects only), so we avoid PCI DSS scope. | Platform |
+| **Card data** | Out of scope. No PANs ever touch owletly (wallet and gateway redirects only), so we avoid PCI DSS scope. | Platform |
 | **Accessibility** | WCAG 2.2 AA for the console, ops and checkout ([brand guidelines](../brand/brand-guidelines.md) §4). | Frontend |
 
 ### 8.5 Data residency
 
 The country pack defines residency. For Bangladesh, the February 2026 amendment narrowed in-country copy requirements to
 *restricted* personal data and Critical Information Infrastructure ([TechWorldBD, 2026-01-10](https://en.techworldbd.com/news/325)).
-Sola keeps a single logical region per tenant, offers a **Bangladesh-hosted deployment option in H1**, and never moves
+owletly keeps a single logical region per tenant, offers a **Bangladesh-hosted deployment option in H1**, and never moves
 network-ledger pseudonyms across a pack's borders without that pack's consent rules.
 
 ### 8.6 Experience
@@ -468,13 +497,13 @@ network-ledger pseudonyms across a pack's borders without that pack's consent ru
 
 ## 9. Success metrics
 
-**North Star: Delivered GMV through Sola (DGMV).** This is the value of orders that were *delivered and collected*, net of
+**North Star: Delivered GMV through owletly (DGMV).** This is the value of orders that were *delivered and collected*, net of
 refusals and returns. It rewards conversion (closer, live, play), protection (shield) and fulfilment (stock) together,
 and it cannot be gamed by placed-but-refused orders.
 
 | Layer | Metric | Target *(hyp.)* | Product |
 |---|---|---|---|
-| Outcome | Refusal/RTO rate (relative change against the tenant's pre-Sola baseline) | −30% at 90 days (shield cohort) | shield |
+| Outcome | Refusal/RTO rate (relative change against the tenant's pre-owletly baseline) | −30% at 90 days (shield cohort) | shield |
 | Outcome | Chat-to-order conversion (relative) | +20% | closer |
 | Outcome | Net realised profit visibility (share of owners viewing weekly) | ≥50% of active owners | pulse |
 | Efficiency | First-response time p50 | ≤10 s, 24/7 | closer |
@@ -502,10 +531,10 @@ and it cannot be gamed by placed-but-refused orders.
 
 | Plan | Price / month *(hyp.)* | Includes |
 |---|---|---|
-| **sola free** | Tk 0 | 1 channel; 50 orders a month; books and stock basics; 100 AI conversations; 50 shield checks |
-| **Product plans** (closer, shield, or books+stock) | Tk 1,490 each | One product at full depth; 3 seats; fair-use AI quota |
-| **sola suite: Growth** | Tk 4,990 | All Genesis products; 5 seats (+Tk 290 per extra seat); 1,000 AI conversations; 1,000 shield checks |
-| **sola suite: Scale** | Tk 14,990 | 20 seats; multi-company; API and webhooks; priority support; Bangladesh-hosted option |
+| **owletly free** | Tk 0 | 1 channel; 50 orders a month; books and stock basics; 100 AI conversations; 50 shield checks |
+| **Product plans** (one product of the family, for example owlKEEPER or owlERP) | Tk 1,490 each | One product at full depth; 3 seats; fair-use AI quota |
+| **owletly suite: Growth** | Tk 4,990 | All Genesis products; 5 seats (+Tk 290 per extra seat); 1,000 AI conversations; 1,000 shield checks |
+| **owletly suite: Scale** | Tk 14,990 | 20 seats; multi-company; API and webhooks; priority support; Bangladesh-hosted option |
 | **Outcome plan** (alternative to the suites) | Tk 3 per delivered order *(hyp.)* | All products; pay only for DGMV orders |
 
 **Usage meters** *(hyp.)*: Tk 1.5 per shield check beyond quota; Tk 6 per voice confirmation (telephony pass-through plus margin);
@@ -513,7 +542,7 @@ Tk 0.75 per AI-resolved conversation beyond quota; wallet fees passed through at
 
 **Benchmark.** In India, Odoo Standard is ₹580 per user per month (about Tk 810) and Custom ₹1,080 (about Tk 1,510), before
 implementation ([Deccan Chronicle](https://www.deccanchronicle.com/business/in-other-news/odoo-20-strengthens-business-operations-with-deeper-india-specific-compliance-features-1999331)).
-A 10-seat Odoo Custom team is about Tk 15,100 a month in licences alone, while Sola Growth with 10 seats would be about Tk 6,440.
+A 10-seat Odoo Custom team is about Tk 15,100 a month in licences alone, while owletly Growth with 10 seats would be about Tk 6,440.
 
 ## 11. Go-to-market
 
@@ -557,7 +586,7 @@ A pack is "ready" when it includes tax and chart of accounts, at least 2 courier
 | # | Risk | Likelihood | Impact | Mitigation |
 |---|---|:-:|:-:|---|
 | R1 | Meta policy or API changes (messaging windows, AI policy, app review delays) | High | High | Official APIs only; business-specific AI; policy watch; channel-agnostic core; simulators; multi-channel (WhatsApp, Messenger, IG, web checkout, SMS fallback) |
-| R2 | Courier customer-history data unavailable or restricted | Medium | High | Sola's own consented network ledger; multiple couriers; outcome capture through tracking webhooks; priors that still work with no telemetry |
+| R2 | Courier customer-history data unavailable or restricted | Medium | High | owletly's own consented network ledger; multiple couriers; outcome capture through tracking webhooks; priors that still work with no telemetry |
 | R3 | Bengali and Banglish LLM quality or cost | Medium | High | Deterministic fast path; closed intents; guardrails; caching; evaluation set per release; provider abstraction; fine-tuning later |
 | R4 | Privacy or regulatory action over cross-merchant data | Medium | High | HMAC pseudonyms; k-thresholds; opt-in give-to-get; processor agreement; DPIA; counsel review before the network goes live |
 | R5 | Fairness harm (false positives burden honest shoppers) | Medium | Medium | Shield never refuses to sell; reason codes; contest flow; holdout measurement of false positives; respectful copy |
@@ -567,7 +596,7 @@ A pack is "ready" when it includes tax and chart of accounts, at least 2 courier
 | R9 | Wallet and telephony onboarding delays | Medium | Medium | Simulators; parallel partner tracks from day one of H1 |
 | R10 | Economic or political shocks in the beachhead | Medium | Medium | Low burn; country packs; remote-first ops |
 | R11 | Data residency forces in-country hosting | Medium | Medium | Bangladesh-hosted option in H1; cell architecture by H3 |
-| R12 | Trademark conflict on "Sola" | Medium | Medium | Clearance in BD and target markets; descriptor lockups; fallback naming plan ([brand guidelines](../brand/brand-guidelines.md) §2.4) |
+| R12 | Trademark conflict on "owletly" or one of the five product names | Medium | Medium | Clearance in BD and target markets (classes 9, 35, 42); descriptor lockups ("by owletly"); fallback naming plan ([brand guidelines](../brand/brand-guidelines.md) §12; founders' question Q77) |
 
 ## 13. Out of scope (revised)
 
@@ -581,25 +610,25 @@ A pack is "ready" when it includes tax and chart of accounts, at least 2 courier
 | Consumer marketplace (B2C discovery app) | Strategic | We power merchants, not a marketplace that competes with them. |
 | Markets outside Bangladesh | **Sequencing only** | Enabled by country packs. *Not* an architectural limit. |
 | Voice and NLP languages beyond Bengali and English | **Sequencing only** | Arrive with country packs. The platform is i18n-ready. |
-| Heavy manufacturing (MRP II, PLM, quality) | Through H3 | sola make covers light and made-to-order manufacturing only. |
+| Heavy manufacturing (MRP II, PLM, quality) | Through H3 | Make covers light and made-to-order manufacturing only. |
 
 ## 14. Traceability from v1 to v2
 
 | v1 element | v2 home |
 |---|---|
-| Module A: core ERP (ledger, inventory, order and invoicing) | sola books, sola stock, sola closer (`sales`) |
-| Module B: AI sales agent, multimodal, seasonal pricing, landing page, live engine | sola closer (`closer`, `checkout`), sola stock (pricing), sola live |
-| Module C: fraud scoring, voice confirmation, advance fee | sola shield (SRS-2, [ADR-0009](../adr/0009-shield-risk-score-v2.md)) |
-| Module D: ad attribution, net realised profit | sola pulse |
-| Module E: WebAR, gamification, 3D | sola try, sola play |
+| Module A: core ERP (ledger, inventory, order and invoicing) | owlERP (`books`, `stock`), owlKEEPER (`sales`) |
+| Module B: AI sales agent, multimodal, seasonal pricing, landing page, live engine | owlKEEPER (`closer`, `checkout`), owlERP (`stock` pricing), owlLIVE |
+| Module C: fraud scoring, voice confirmation, advance fee | owlERP (`shield`: SRS-2, [ADR-0009](../adr/0009-shield-risk-score-v2.md)) |
+| Module D: ad attribution, net realised profit | owlERP (`pulse`) |
+| Module E: WebAR, gamification, 3D | owlXR (`try`), owlKEEPER (`play`) |
 | Phases 1–4 | Genesis v0.1 → H1 → H2 → H3 ([roadmap](roadmap.md)) |
 | Personas (4) | 8 personas plus 5 ICP tiers (§3) |
 | Out of scope | §13 (revised) |
-| *New in v2* | sola ops control plane; country packs; NFRs and SLOs; compliance; pricing; GTM; risks; future suite |
+| *New in v2* | owletly ops control plane; country packs; NFRs and SLOs; compliance; pricing; GTM; risks; future suite |
 
 ## 15. Open questions
 
-1. Confirm the PDPO's current legal status (Act or Ordinance) and its regulator. Is Sola a *significant data fiduciary* for the network ledger?
+1. Confirm the PDPO's current legal status (Act or Ordinance) and its regulator. Is owletly a *significant data fiduciary* for the network ledger?
 2. Courier contracts: which couriers will grant customer-outcome data, on what terms, and with what consent wording?
 3. Telephony partner: per-minute cost, Bengali TTS quality bar, and rules for automated calls.
 4. Do the advance limits in the Digital Commerce Operation Guidelines count a pure delivery-charge prepayment as an "advance"? (Counsel.)

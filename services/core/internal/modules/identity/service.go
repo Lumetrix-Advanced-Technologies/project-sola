@@ -255,7 +255,7 @@ type SignupInput struct {
 func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 	st := s.settings(ctx, uuid.Nil)
 	if !st.AllowSelfSignup {
-		return Session{}, apperr.Forbidden("signup_disabled", "self sign-up is disabled; ask Sola to create your workspace")
+		return Session{}, apperr.Forbidden("signup_disabled", "self sign-up is disabled; ask Owletly to create your workspace")
 	}
 	in.Email = normEmail(in.Email)
 	in.Name = strings.TrimSpace(in.Name)

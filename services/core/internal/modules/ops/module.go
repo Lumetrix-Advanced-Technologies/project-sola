@@ -57,10 +57,10 @@ func New() module.Module { return &Module{} }
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:          ModuleID,
-		Product:     "platform",
-		Name:        "sola ops",
+		Product:     "owletly",
+		Name:        "owletly ops",
 		Tagline:     "Operations control plane",
-		Color:       "#1C1917",
+		Color:       "#0E2E32",
 		Version:     "1.0.0",
 		Tier:        module.TierPlatform,
 		DependsOn:   []string{"identity"},

@@ -121,7 +121,7 @@ export function MonthlyColumns({ points, series, currency, measure, details, hei
           type="button"
           onClick={() => setTable((t) => !t)}
           aria-pressed={table}
-          className="ml-auto rounded-sm text-xs text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="ml-auto rounded-sm text-xs text-fg-muted underline decoration-line-strong underline-offset-4 outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
         >
           {table ? 'Show chart' : 'Show as table'}
         </button>

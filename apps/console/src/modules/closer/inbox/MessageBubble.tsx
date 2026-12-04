@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, CheckCheck, Clock, FileText, Image as ImageIcon, Link2, Mic, MousePointerClick, Video } from 'lucide-react'
 import type { Message, QuickReplyButton } from '@sola/sdk/modules/closer'
-import { Badge, SolaDot, Tooltip, cn, formatDateTime } from '@sola/ui'
+import { Badge, OwlDot, Tooltip, cn, formatDateTime } from '@sola/ui'
 import { flagLabel, intentLabel, languageLabel } from '../lib/labels'
 import { langOf, shortUrl, splitLinks } from '../lib/text'
 
@@ -9,7 +9,7 @@ import { langOf, shortUrl, splitLinks } from '../lib/text'
 export function senderName(m: Pick<Message, 'sender' | 'sender_user_id'>, teamName?: (id: string) => string | undefined): string {
   if (m.sender === 'ai') return 'AI agent'
   if (m.sender === 'human') return (m.sender_user_id && teamName?.(m.sender_user_id)) || 'Team'
-  if (m.sender === 'system') return 'sola'
+  if (m.sender === 'system') return 'owletly'
   return 'Customer'
 }
 
@@ -130,7 +130,7 @@ export interface MessageBubbleProps {
 
 /**
  * One chat message. Inbound sits left on the surface; the AI agent's replies sit right on a warm wash with
- * the sola dot; a teammate's replies sit right in ink so a human voice is never mistaken for the agent.
+ * the owletly dot; a teammate's replies sit right in ink so a human voice is never mistaken for the agent.
  */
 export function MessageBubble({ m, teamName, showUnderstanding = true, onQuickReply, compactMeta, mirror }: MessageBubbleProps) {
   if (m.sender === 'system' || m.type === 'system') {
@@ -205,7 +205,7 @@ export function MessageBubble({ m, teamName, showUnderstanding = true, onQuickRe
         </div>
       ) : null}
       <div className={cn('mt-1 flex items-center gap-1.5 px-1 text-2xs text-fg-subtle', right && 'flex-row-reverse')}>
-        {ai ? <SolaDot size={7} /> : null}
+        {ai ? <OwlDot size={7} /> : null}
         {!compactMeta || out ? <span className={cn(ai && 'font-medium text-fg-muted')}>{mirror && !out ? 'You' : senderName(m, teamName)}</span> : null}
         <time dateTime={m.created_at} title={`${formatDateTime(m.created_at, 'datetime')} (Dhaka)`}>
           {formatDateTime(m.created_at, 'time')}

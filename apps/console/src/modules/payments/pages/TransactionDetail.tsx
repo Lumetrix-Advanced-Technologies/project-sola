@@ -144,7 +144,7 @@ function Detail({ a, crumbs, timeZone }: { a: AttemptDetail; crumbs: ReactNode; 
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />
           <p className="text-fg">
             <span className="font-medium">Paid after it was closed.</span>{' '}
-            <span className="text-fg-muted">The shopper&rsquo;s money arrived after Sola had closed this payment. Check the order, then keep it or refund it.</span>
+            <span className="text-fg-muted">The shopper&rsquo;s money arrived after owletly had closed this payment. Check the order, then keep it or refund it.</span>
           </p>
         </div>
       ) : null}
@@ -183,7 +183,7 @@ function Detail({ a, crumbs, timeZone }: { a: AttemptDetail; crumbs: ReactNode; 
                   </Fact>
                 ) : null}
                 {a.application_fee.minor > 0 ? (
-                  <Fact label="Sola platform fee">
+                  <Fact label="owletly platform fee">
                     <Money minor={-a.application_fee.minor} currency={a.application_fee.currency} fraction="auto" />
                   </Fact>
                 ) : null}
@@ -314,7 +314,7 @@ function Detail({ a, crumbs, timeZone }: { a: AttemptDetail; crumbs: ReactNode; 
                     </li>
                   ))}
                 </ul>
-                <p className="mt-2 text-xs text-fg-subtle">Answer disputes in your {providerLabel(a.provider)} dashboard; Sola follows the outcome.</p>
+                <p className="mt-2 text-xs text-fg-subtle">Answer disputes in your {providerLabel(a.provider)} dashboard; owletly follows the outcome.</p>
               </CardBody>
             </Card>
           ) : null}

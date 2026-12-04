@@ -25,7 +25,7 @@ func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
 
 	bd := h.view(h.env.Tenant)
 	if bd.Rail != countrypack.RailBkash || bd.Collection != contracts.CollectionSolaManaged || bd.Currency != "BDT" ||
-		bd.Status != StatusTrialing || bd.Plan != "growth" || bd.LegalIssuer != "patiHash · SOLA team" ||
+		bd.Status != StatusTrialing || bd.Plan != "growth" || bd.LegalIssuer != "patiHash · Owletly team" ||
 		bd.TrialEnd == nil || !bd.TrialEnd.Equal(now.AddDate(0, 0, 14)) || bd.Banner.State != BannerTrial || bd.ProviderMode != payment.ModeSimulator {
 		t.Fatalf("BD view %+v", bd)
 	}
@@ -34,7 +34,7 @@ func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
 	}
 	au := h.tenant("AU", "AUD")
 	if v := h.view(au); v.Rail != countrypack.RailStripe || v.Collection != contracts.CollectionProviderManaged || v.Currency != "AUD" ||
-		v.LegalIssuer != "Lumetrix · SOLA team" || v.Amount.Minor != 5_900 {
+		v.LegalIssuer != "Lumetrix · Owletly team" || v.Amount.Minor != 5_900 {
 		t.Fatalf("AU view %+v", v)
 	}
 	us := h.tenant("US", "USD")
@@ -109,8 +109,8 @@ func TestBkashCheckoutPaysThroughTheSimulatorAndActivates(t *testing.T) {
 	res := testkit.JSON[CheckoutResult](t, rec)
 	year := h.env.Clock.Now().In(time.FixedZone("Dhaka", 6*3600)).Year()
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice == nil ||
-		res.Invoice.Number != invoiceNumberFor("SOLA-BD", year, 1) || res.Invoice.Kind != KindSubscribe || res.Invoice.Status != InvoiceOpen ||
-		res.Invoice.AmountMinor != 149_000 || res.Invoice.LegalIssuer.Name != "patiHash · SOLA team" || res.Invoice.PayURL == "" {
+		res.Invoice.Number != invoiceNumberFor("OWL-BD", year, 1) || res.Invoice.Kind != KindSubscribe || res.Invoice.Status != InvoiceOpen ||
+		res.Invoice.AmountMinor != 149_000 || res.Invoice.LegalIssuer.Name != "patiHash · Owletly team" || res.Invoice.PayURL == "" {
 		t.Fatalf("checkout %+v", res)
 	}
 	// the same checkout again reuses the invoice and the still-open bKash attempt
@@ -209,7 +209,7 @@ func TestInvoiceNumbersAreGaplessPerRail(t *testing.T) {
 	i1 := buy(a, "closer")
 	i2 := buy(b, "shield")
 	i3 := buy(a, "growth") // supersedes (voids) i1: its number stays used
-	if i1.Number != invoiceNumber("SOLA-BD", year, 1) || i2.Number != invoiceNumber("SOLA-BD", year, 2) || i3.Number != invoiceNumber("SOLA-BD", year, 3) {
+	if i1.Number != invoiceNumber("OWL-BD", year, 1) || i2.Number != invoiceNumber("OWL-BD", year, 2) || i3.Number != invoiceNumber("OWL-BD", year, 3) {
 		t.Fatalf("numbers %s %s %s", i1.Number, i2.Number, i3.Number)
 	}
 	if v, _ := h.s.readInvoice(h.ctx, a, i1.ID); v.Status != InvoiceVoid || v.VoidReason != "superseded" {
@@ -217,8 +217,8 @@ func TestInvoiceNumbersAreGaplessPerRail(t *testing.T) {
 	}
 	// a rolled-back issue releases its number (the counter is taken in the same transaction)
 	err := h.env.DB.InTenantTx(h.ctx, a, func(tx pgx.Tx) error {
-		n, err := h.s.st.nextNumber(h.ctx, tx, "SOLA-BD", year)
-		if err != nil || n != invoiceNumber("SOLA-BD", year, 4) {
+		n, err := h.s.st.nextNumber(h.ctx, tx, "OWL-BD", year)
+		if err != nil || n != invoiceNumber("OWL-BD", year, 4) {
 			t.Fatalf("next %s %v", n, err)
 		}
 		return errRollback
@@ -226,7 +226,7 @@ func TestInvoiceNumbersAreGaplessPerRail(t *testing.T) {
 	if err != errRollback {
 		t.Fatal(err)
 	}
-	if i4 := buy(b, "growth"); i4.Number != invoiceNumber("SOLA-BD", year, 4) {
+	if i4 := buy(b, "growth"); i4.Number != invoiceNumber("OWL-BD", year, 4) {
 		t.Fatalf("gap after rollback: %s", i4.Number)
 	}
 	// the international rail has its own sequence
@@ -238,8 +238,8 @@ func TestInvoiceNumbersAreGaplessPerRail(t *testing.T) {
 		t.Fatal(err)
 	}
 	intl := h.invoices(au)
-	if len(intl) != 1 || intl[0].Number != invoiceNumber("SOLA-INT", h.env.Clock.Now().In(mustLoc(t, "Australia/Sydney")).Year(), 1) ||
-		intl[0].Kind != KindProvider || intl[0].Status != InvoicePaid || intl[0].LegalIssuer.Name != "Lumetrix · SOLA team" {
+	if len(intl) != 1 || intl[0].Number != invoiceNumber("OWL-INT", h.env.Clock.Now().In(mustLoc(t, "Australia/Sydney")).Year(), 1) ||
+		intl[0].Kind != KindProvider || intl[0].Status != InvoicePaid || intl[0].LegalIssuer.Name != "Lumetrix · Owletly team" {
 		t.Fatalf("international invoices %+v", intl)
 	}
 	// invoices are tenant data: another workspace never sees them

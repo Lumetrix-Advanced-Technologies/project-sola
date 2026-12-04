@@ -5,10 +5,10 @@
 > [`tax-regimes.proposed.json`](../legal/tax-regimes.proposed.json), [`bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) · Modules: [`books.md`](../architecture/modules/books.md) §3.9,
 > [`sales.md`](../architecture/modules/sales.md) §3.2.1, [`billing.md`](../architecture/modules/billing.md) §3.5–§3.9, [`ops.md`](../architecture/modules/ops.md) · Companion: [`payments.md`](payments.md) §10.
 >
-> **Not tax or legal advice.** Every rate, rule and classification in Sola's tax configuration was researched by engineers and an AI assistant on 2026-12-02 and is **`verified_by_adviser: false`** until a named adviser has reviewed
+> **Not tax or legal advice.** Every rate, rule and classification in owletly's tax configuration was researched by engineers and an AI assistant on 2026-12-02 and is **`verified_by_adviser: false`** until a named adviser has reviewed
 > it and the review is recorded in the research's *Counsel status* table. This runbook is how to *operate* the configuration, not how to decide what is right. When in doubt, ask the adviser and write down the answer.
 
-Contents: 1 The model in one page · 2 Who may change what · 3 Answering "which tax does this workspace use?" · 4 Change a country's rate · 5 Sola's own invoices: issuer, code, price basis · 6 Workspaces in a country with no regime ·
+Contents: 1 The model in one page · 2 Who may change what · 3 Answering "which tax does this workspace use?" · 4 Change a country's rate · 5 owletly's own invoices: issuer, code, price basis · 6 Workspaces in a country with no regime ·
 7 Add a new country regime · 8 Filing-support exports and the monthly close · 9 VAT withheld at source, credit notes, certificates · 10 Go-live checklist and recording an adviser's review · 11 Troubleshooting · 12 Limitations
 
 ---
@@ -22,16 +22,16 @@ Contents: 1 The model in one page · 2 Who may change what · 3 Answering "which
 | Registration statuses | `below_enlistment`, `enlisted_turnover_tax`, `registered_vat`, `registered_startup_exempt` | `not_registered`, `registered_gst` | — |
 | Tax invoice | "Tax Invoice", Mushak-6.3 (credit note Mushak-6.7) | "Tax invoice" | plain "Invoice" + footer "No tax has been calculated…" |
 | Rounding | half up, per line | half up, per document | n/a |
-| Sola's own subscription | issued by **patiHash** on the bKash or Nagad rail: `VAT15` by default | issued by **Lumetrix** on the Stripe rail: `GST10` in Australia, `GST_EXPORT` for a documented business abroad | the Lumetrix rules; the customer country's own VAT / GST is **never computed** |
+| owletly's own subscription | issued by **patiHash** on the bKash or Nagad rail: `VAT15` by default | issued by **Lumetrix** on the Stripe rail: `GST10` in Australia, `GST_EXPORT` for a documented business abroad | the Lumetrix rules; the customer country's own VAT / GST is **never computed** |
 
-**One dormant exception (2026-12-03, D-586; [ADR-0022 v0.4 note](../adr/0022-tax-per-market-country-locked.md)).** While an operator has switched `billing.bd_card_contingency` on, a Bangladeshi workspace may pay Sola's subscription by card; its subscription then moves to Lumetrix's Stripe rail and its invoices are Lumetrix's, taxed under the Australian regime: `GST_EXPORT` **only** with the documented evidence (a declared business, its BIN, no Australian establishment, or an operator review with `billing.review_tax_profile`), otherwise the purchase is **held** (422 `tax_review_required`) and never taxed with `GST10`. Every such invoice's tax snapshot carries the warning that the treatment awaits counsel and an adviser. Procedure and the counsel gate: [`payments.md`](payments.md) §10.5; questions: legal Q14, Q20.
+**One dormant exception (2026-12-03, D-586; [ADR-0022 v0.4 note](../adr/0022-tax-per-market-country-locked.md)).** While an operator has switched `billing.bd_card_contingency` on, a Bangladeshi workspace may pay owletly's subscription by card; its subscription then moves to Lumetrix's Stripe rail and its invoices are Lumetrix's, taxed under the Australian regime: `GST_EXPORT` **only** with the documented evidence (a declared business, its BIN, no Australian establishment, or an operator review with `billing.review_tax_profile`), otherwise the purchase is **held** (422 `tax_review_required`) and never taxed with `GST10`. Every such invoice's tax snapshot carries the warning that the treatment awaits counsel and an adviser. Procedure and the counsel gate: [`payments.md`](payments.md) §10.5; questions: legal Q14, Q20.
 
 **The lock.** A workspace's regime is chosen by its country only (`platform.tenants.country`, through the country pack). It is never chosen by currency, billing rail or a merchant setting, and a workspace can use **only its own country's codes**: the API
 refuses another's (422 `tax_country_locked`), the settings schema refuses editing another country's rate, and the database refuses to store a line that uses one (SQLSTATE `BK006`). A country with no regime is `UNCONFIGURED`: no tax is computed and
 nothing is borrowed from Bangladesh or Australia.
 
 **Where things live.** Built-in regime data is code (`internal/platform/taxpack/data_bd.go`, `data_au.go`, seeded from the research JSON). **Operator overrides** of a rate live in the books **global** setting `tax_rate_overrides`.
-Which code Sola's own invoices use, the issuers' registration numbers, price bases and the FX table live in the **billing** global settings. A merchant's registration status, BIN / ABN and address live on its books company.
+Which code owletly's own invoices use, the issuers' registration numbers, price bases and the FX table live in the **billing** global settings. A merchant's registration status, BIN / ABN and address live on its books company.
 
 ## 2. Who may change what
 
@@ -39,10 +39,10 @@ Which code Sola's own invoices use, the issuers' registration numbers, price bas
 |---|---|---|---|
 | A statutory rate, its effective date, source and review flag | platform operator with `ops.settings.write` | ops → **Tax** page (override editor), or ops → Modules → books → Settings → global layer `tax_rate_overrides` (`PATCH /ops/v1/modules/books/settings`, no `tenant_id`) | ops settings audit (before and after) |
 | Regime *structure* (a code, a status, a rule, an invoice field, a new country) | engineers, by release | `taxpack/data_<cc>.go` + [`tax-regimes.proposed.json`](../legal/tax-regimes.proposed.json) + a books migration for code lists | pull request, ADR note |
-| Which code Sola's own subscription uses, price basis, issuer name / BIN / ABN / `tax_registered`, reporting currency | platform operator | ops → Modules → billing → Settings (global layer) | ops settings audit |
+| Which code owletly's own subscription uses, price basis, issuer name / BIN / ABN / `tax_registered`, reporting currency | platform operator | ops → Modules → billing → Settings (global layer) | ops settings audit |
 | FX rates for the revenue total | platform operator | actions `billing.set_fx_rate`, `billing.list_fx_rates` | audit with before / after |
 | A workspace's legal name, BIN / ABN, registration status, address | the merchant (`books.settings.manage`) | console → Books → Taxes; `PATCH /v1/books/company` | books audit |
-| A workspace's buyer details for Sola's invoices (legal name, address, tax ID, business or consumer, withholding entity, Australian establishment) | the workspace owner | console → Plan & billing → **Tax details**; `PUT /v1/billing/tax-profile` | billing audit |
+| A workspace's buyer details for owletly's invoices (legal name, address, tax ID, business or consumer, withholding entity, Australian establishment) | the workspace owner | console → Plan & billing → **Tax details**; `PUT /v1/billing/tax-profile` | billing audit |
 | Clear a consumer abroad for purchase; record a Mushak-6.6 certificate; record a refund | platform operator | actions `billing.review_tax_profile`, `billing.record_vds_certificate`, `billing.record_refund` | audit |
 
 A **merchant can never edit a statutory rate or create a code of another regime**; a tenant-layer value of `tax_rate_overrides` is ignored.
@@ -57,7 +57,7 @@ A **merchant can never edit a statutory rate or create a code of another regime*
 | Error | Meaning | What to tell the merchant |
 |---|---|---|
 | 422 `tax_country_locked` | a code (or a product rate) of another country, or a rate outside the regime's sales rates in force | use the codes of your country (`GET /v1/books/tax-regime`); update the product's tax rate |
-| 422 `tax_regime_unconfigured` | the country has no regime; no codes can be created | Sola is not computing tax for your country; check your obligations with a local adviser (§6) |
+| 422 `tax_regime_unconfigured` | the country has no regime; no codes can be created | owletly is not computing tax for your country; check your obligations with a local adviser (§6) |
 | 422 `tax_rate_locked` | a code was created with a rate other than the regime's | omit the rate: it defaults to the regime's |
 | 422 `tax_scope_mismatch` | a purchase code on a sale or the reverse | pick a sales code for sales |
 | 422 `tax_not_registered` | the declared status charges no tax but a taxable code was used | declare your registration first, or use no tax code |
@@ -97,7 +97,7 @@ curl -s -X PATCH "$API/ops/v1/modules/books/settings" -H "authorization: Bearer 
 | Area | Effect |
 |---|---|
 | `taxpack` regime (`Regime.At(date)`) | the new rate from `effective_from`, the built-in rate before it; the rate is marked `overridden` and `verified_by_adviser: false` unless you set it |
-| Sola's own invoices (billing) | invoices **issued on or after** `effective_from` use the new rate and snapshot the regime version; issued invoices and credit notes never change |
+| owletly's own invoices (billing) | invoices **issued on or after** `effective_from` use the new rate and snapshot the regime version; issued invoices and credit notes never change |
 | `sales` | the default rate of a declared status follows the regime; products with an old explicit rate are refused from the effective date (step 2) |
 | New workspaces | their seeded codes carry the regime's rate |
 | ops Tax page, `GET /v1/books/tax-regime` | show the override, its source and the unreviewed flag |
@@ -116,7 +116,7 @@ Settings reads are cached for a few seconds and converge across server processes
 **Verify.** (1) `GET /v1/books/tax-regime` with a Bangladeshi test workspace: the rate shows the new `rate_bps`, `effective_from`, `previous_rate_bps`. (2) Billing health (`GET /ops/v1/modules`, details `tax_setup_warnings`) does not show a settings error and,
 for a rate edit, a test subscription in a simulator-mode workspace issues an invoice at the expected rate and date. (3) Add the change to [`changelog.md`](../changelog.md) and the research change history.
 
-## 5. Sola's own invoices: issuer, code, price basis
+## 5. owletly's own invoices: issuer, code, price basis
 
 All in the **billing** global settings (ops → Modules → billing → Settings). The issuer's regime is its country's; billing only chooses *which of that regime's codes* applies.
 
@@ -133,18 +133,18 @@ All in the **billing** global settings (ops → Modules → billing → Settings
 * **An entity that is not registered** (BIN or ABN not yet issued, or below the threshold): set `issuer_*.tax_registered` to `false`. Its invoices then carry **no tax** and are titled "Invoice"; an unregistered business must not charge VAT / GST or issue a
   Mushak-6.3 (tax-per-market §4.1). Turn it back on in the same change as entering the registration number. Customers that are limited companies may refuse to pay an unregistered supplier (s.49(2)): tell sales.
 * Putting `GST10` under `tax.rules.BD`, or any other country's code, is refused at write time (400); a broken catalog answers 503 `billing_settings_invalid` and degrades health instead of charging a wrong price.
-* **Existing invoices never change.** A change of code, basis or issuer text affects invoices issued after it. A BD invoice number is `SOLA-BD-<fiscal year start>-<seq>` (July–June); AU / international numbers restart each calendar year.
+* **Existing invoices never change.** A change of code, basis or issuer text affects invoices issued after it. A BD invoice number is `OWL-BD-<fiscal year start>-<seq>` (July–June); AU / international numbers restart each calendar year.
 
 ## 6. Workspaces in a country with no regime
 
 For any country other than `BD` and `AU` the workspace is `UNCONFIGURED` (this is a **product-safety default, not a legal conclusion that no tax is due**):
 
-* tax codes cannot be created; sales and billing documents carry no tax; documents are titled "Invoice" with the footer "No tax has been calculated on this document. Tax rules for {country} are not configured in Sola.";
-  the console shows "Tax is not configured for {country}. Sola is not calculating VAT, GST or sales tax on your sales or invoices. Check your obligations with a local tax adviser."
-* **Sola's own invoices to such a customer** (Lumetrix, Stripe rail) follow the AU rules (usually `GST_EXPORT`); the customer country's VAT / GST is not computed. A **business** abroad must give its tax ID at purchase; a **consumer** abroad is held
+* tax codes cannot be created; sales and billing documents carry no tax; documents are titled "Invoice" with the footer "No tax has been calculated on this document. Tax rules for {country} are not configured in owletly.";
+  the console shows "Tax is not configured for {country}. owletly is not calculating VAT, GST or sales tax on your sales or invoices. Check your obligations with a local tax adviser."
+* **owletly's own invoices to such a customer** (Lumetrix, Stripe rail) follow the AU rules (usually `GST_EXPORT`); the customer country's VAT / GST is not computed. A **business** abroad must give its tax ID at purchase; a **consumer** abroad is held
   (422 `tax_review_required`) until an operator runs `billing.review_tax_profile {note}` for the tenant after checking with the adviser (foreign suppliers of digital services to consumers often must register locally). `clear: true` removes the review.
 * **How to find them:** ops → Tenants shows each workspace's country; compare with the Tax page's list of regimes. There is **no dedicated ops list or alert** yet (the alert is a log line, [`books.md`](../architecture/modules/books.md) §12).
-* **What to do when a market opens:** research it ([`kb/legal/`](../legal/README.md) §Conventions), pick an adviser, then §7. Until then tell the merchant plainly that Sola is not calculating tax for their country.
+* **What to do when a market opens:** research it ([`kb/legal/`](../legal/README.md) §Conventions), pick an adviser, then §7. Until then tell the merchant plainly that owletly is not calculating tax for their country.
 
 ## 7. Add a new country regime
 
@@ -157,7 +157,7 @@ Adding a country is an **engineering change with an ADR note and an adviser**, n
 3. **Regime data.** `services/core/internal/platform/taxpack/data_<cc>.go` with a `regime<CC>()` function (rates with provenance, registration statuses with default codes, rounding, invoice rules, account names, warnings) registered in `builtinRegimes()`; bump `taxpack.Version`.
    Rate codes must match `^[A-Z][A-Z0-9_]{1,19}$` and be **disjoint from every other regime's codes**. `CodeFor(cc)` and `countrypack.Pack.TaxRegime` then resolve automatically.
 4. **Database lock.** A forward-only books migration (pattern: `0005_tax_country_lock.sql`) that extends the CHECK `taxes_regime_code_country` and the backfill lists with the new codes and country. `TestMigrationCodeListsMatchTaxpack` fails until the migration's lists equal `taxpack`.
-5. **Tests.** Extend `taxpack` tests (`TestForCountryLock`'s country list, `TestCheckCode`, `TestComputeTable`, `TestRoundingModes`, `TestParityWithResearchJSON`), the books lock and seeding tests, sales pricing, and the billing decision tests if Sola issues invoices from an entity in that country
+5. **Tests.** Extend `taxpack` tests (`TestForCountryLock`'s country list, `TestCheckCode`, `TestComputeTable`, `TestRoundingModes`, `TestParityWithResearchJSON`), the books lock and seeding tests, sales pricing, and the billing decision tests if owletly issues invoices from an entity in that country
    (billing's `tax.rules` and the issuer schema are written for `BD` and `AU` today; a new *customer* country needs no billing change, a new *issuer* country does).
 6. **Frontends.** `apps/ops/src/lib/taxRegimes.ts` (`COUNTRY_NAME`), the console tax panels if they name countries, SDK types if fields change; `npm run typecheck && npm test`.
 7. **KB.** [`books.md`](../architecture/modules/books.md) §3.9, [`sales.md`](../architecture/modules/sales.md) §3.2.1, [`billing.md`](../architecture/modules/billing.md) §3.5 as needed, [`data-model.md`](../architecture/data-model.md) if a table changes, this runbook, the changelog.
@@ -166,9 +166,9 @@ Adding a country is an **engineering change with an ADR note and an adviser**, n
 
 ## 8. Filing-support exports and the monthly close
 
-**Sola does not file anything.** The adviser files (Bangladesh: Mushak-9.1 monthly, due within 15 days of the month's end, monthly returns restored 14 Oct 2026 and **medium** confidence; Australia: BAS). These views give the adviser the numbers.
+**owletly does not file anything.** The adviser files (Bangladesh: Mushak-9.1 monthly, due within 15 days of the month's end, monthly returns restored 14 Oct 2026 and **medium** confidence; Australia: BAS). These views give the adviser the numbers.
 
-**Sola's own VAT / GST** (platform administrators, permission `ops.billing.read`, read-only operators included):
+**owletly's own VAT / GST** (platform administrators, permission `ops.billing.read`, read-only operators included):
 
 ```bash
 # month in UTC dates; `to` is exclusive; add &holder=patihash|lumetrix and &country=BD|AU to narrow
@@ -193,7 +193,7 @@ Both are also buttons in the ops console (**Tax** and **Revenue** pages, Export 
 6. Keep the files: Bangladeshi financial records are kept **12 years** in the conservative default (research R16); billing never deletes invoices or credit notes.
 7. Keep the **bank-transfer record** for money swept from the bKash and Nagad collection balances to patiHash's bank account (the ITES income-tax exemption is reported to need income received through bank transfer: research R23, counsel Q12).
 
-**A merchant's own VAT / GST** is the merchant's to file. Sola gives the merchant `GET /v1/books/reports/vat-summary`, its tax documents and the books reports. Mushak-9.1 and BAS exports, the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor and the Mushak-6.3 PDF are **not built** (§12).
+**A merchant's own VAT / GST** is the merchant's to file. owletly gives the merchant `GET /v1/books/reports/vat-summary`, its tax documents and the books reports. Mushak-9.1 and BAS exports, the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor and the Mushak-6.3 PDF are **not built** (§12).
 
 ## 9. VAT withheld at source, credit notes, certificates
 
@@ -201,7 +201,7 @@ Both are also buttons in the ops console (**Tax** and **Revenue** pages, Export 
   `vds_status: pending` and is **never dunned** or counted as unpaid. Record the **Mushak-6.6** certificate when the customer sends it: the owner (`POST /v1/billing/invoices/{id}/vds-certificate`) or an operator
   (`billing.record_vds_certificate {invoice_id, certificate_number, certificate_date}`) → `received`. The tax summary's `certificates_pending` counts the rest per month.
 * **Refunds are recorded after the fact:** refund the customer in the provider's merchant panel (bKash, Nagad) or the Stripe dashboard or by bank transfer, then `billing.record_refund {invoice_id, amount_minor, reference, reason, off_platform?}` (dangerous: `confirm: true`).
-  It issues a numbered **credit note** (`SOLA-BD-CN-…`, `SOLA-INT-CN-…`) with the original invoice's number and date, the nature, the tax effect pro rata (the last refund takes the remainder) and, for Bangladesh, a flag when the VAT effect exceeds Tk 5,000 (recipient BIN needed, s.52).
+  It issues a numbered **credit note** (`OWL-BD-CN-…`, `OWL-INT-CN-…`) with the original invoice's number and date, the nature, the tax effect pro rata (the last refund takes the remainder) and, for Bangladesh, a flag when the VAT effect exceeds Tk 5,000 (recipient BIN needed, s.52).
   bKash refunds are refused after 60 days or beyond 10 partial refunds unless `off_platform: true`; **an invoice paid net of VAT withheld cannot be refunded here** (`vds_refund_manual`): handle it with the adviser.
 * **A consumer outside Australia** tries to buy a plan: 422 `tax_review_required`. Check with the adviser, then `billing.review_tax_profile {note}` for that tenant (audited). A **business** abroad without a tax ID: 422 `tax_profile_required`, the owner adds it in Tax details.
 
@@ -214,7 +214,7 @@ Tick every line, per rail, and write the outcome in the logbook (`kb/logbook`, a
 |---|---|---|---|
 | 1 | The ADR-0021 live gates for the rail (counsel items, a recorded sandbox run, the four switches) | founders, ops | [`payments.md`](payments.md) §5 and §9 |
 | 2 | Issuer entity registered for VAT / GST: patiHash's **BIN** (Bangladesh rail), Lumetrix's **ABN and GST registration** (Stripe rail) | founders | `issuer_bd.registration_id` / `issuer_intl.registration_id` set; `tax_registered` true, or false with a conscious decision to issue plain invoices |
-| 3 | The rate code for Sola's subscription confirmed by a **Bangladeshi VAT adviser** (15 % standard, 5 % ITES or exempt as a registered startup) and whether VDS applies | founders, adviser | `tax.rules.BD.domestic_code` set; the adviser's name and date in `note`; `verified_by_adviser: true` |
+| 3 | The rate code for owletly's subscription confirmed by a **Bangladeshi VAT adviser** (15 % standard, 5 % ITES or exempt as a registered startup) and whether VDS applies | founders, adviser | `tax.rules.BD.domestic_code` set; the adviser's name and date in `note`; `verified_by_adviser: true` |
 | 4 | Lumetrix's treatment of customers outside Australia (export evidence, Australian establishment, consumers) confirmed by an **Australian registered tax agent** | founders, adviser | `tax.rules.AU.*` set, `verified_by_adviser: true`; consumer policy decided |
 | 5 | Mushak-6.3 may be issued electronically from billing; invoice particulars confirmed | adviser | recorded in Counsel status |
 | 6 | The Counsel status table of the research is filled in (who, when, scope, outcome) | research owner | [`tax-per-market.md`](../legal/tax-per-market.md) §10 and [`bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.md) §11 |
@@ -233,8 +233,8 @@ regime to reviewed on a partial review.
 | `drift` is not empty | a rate override changed the regime after the company's codes were stored | §4: books migration; do not edit by hand |
 | An order fails 422 `tax_country_locked` on a catalog line | the product's explicit rate is not one of the regime's sales rates in force (a rate change, or a wrong rate typed) | merchant edits the product's tax rate (or clears it to follow the status default) |
 | An Australian merchant's storefront says "Prices include VAT" | the checkout app prints a fixed label although the API sends `totals.tax_label` | known gap, [`checkout.md`](../architecture/modules/checkout.md); tell the merchant it means GST |
-| A Bangladeshi invoice has no tax | the merchant's declared status charges none, no status is declared and the settings' default is 0 (a VAT-exempt SME), or it is a legacy invoice | `GET /v1/books/tax-regime`; for Sola's own: `tax_status` on the invoice (`legacy`, `not_registered`, `unconfigured`, `computed`, `provider`) |
-| A Sola invoice shows "tax_status: not_registered" | `issuer_*.tax_registered` is false | §5 |
+| A Bangladeshi invoice has no tax | the merchant's declared status charges none, no status is declared and the settings' default is 0 (a VAT-exempt SME), or it is a legacy invoice | `GET /v1/books/tax-regime`; for owletly's own: `tax_status` on the invoice (`legacy`, `not_registered`, `unconfigured`, `computed`, `provider`) |
+| A owletly invoice shows "tax_status: not_registered" | `issuer_*.tax_registered` is false | §5 |
 | A Stripe invoice warns "provider charged …" | the subscription carries an old tax rate (rate or price-basis change) | update the subscription's tax rate in Stripe or re-subscribe |
 | 400 `validation_failed` saving `tax_rate_overrides` | the lock or a rule was broken | the field errors list the code and rule (§4) |
 | 503 `tax_unavailable` on checkout or renewal | the stored overrides are invalid | fix them; no invoice is issued without tax data |
@@ -245,7 +245,7 @@ regime to reviewed on a partial review.
 ## 12. Limitations
 
 * **Nothing here is adviser-verified.** The configuration is *proposed*; the live gate is §10.
-* **Only `BD` and `AU` have regimes.** Every other country is `UNCONFIGURED`; there is no sales-tax, EU VAT or GST-for-India logic and no reverse-charge text. The customer country's own tax on Sola's invoices is not computed.
+* **Only `BD` and `AU` have regimes.** Every other country is `UNCONFIGURED`; there is no sales-tax, EU VAT or GST-for-India logic and no reverse-charge text. The customer country's own tax on owletly's invoices is not computed.
 * **Rate changes are half-automatic:** billing, sales and new workspaces follow an override; **stored books codes and existing Stripe subscriptions do not** (§4). One override per code.
 * **Changing a workspace's country** after taxed documents exist is not a guarded action (research C-LOCK-5): the company keeps its old country, its lines then refuse the old codes, and engineering must migrate it.
 * **Not built:** the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor, Mushak-9.1 and BAS exports, the Mushak-6.3 PDF, the turnover-tax invoice (Mushak-6.9), non-creditable GST (`INPUT_TAXED_P`), a list of workspaces in unconfigured countries, executing refunds on the provider, mirroring Stripe refunds, an ops action to

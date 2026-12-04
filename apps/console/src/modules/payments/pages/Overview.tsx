@@ -146,12 +146,12 @@ export function Component() {
         )}
         {current && current.applicationFees > 0 ? (
           <p className="mt-4 text-xs text-fg-subtle">
-            Includes a Sola platform fee of <Money minor={current.applicationFees} currency={current.currency} fraction="auto" /> taken by Stripe on Sola&rsquo;s behalf.
+            Includes an owletly platform fee of <Money minor={current.applicationFees} currency={current.currency} fraction="auto" /> taken by Stripe on owletly&rsquo;s behalf.
           </p>
         ) : null}
       </section>
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
         <Card>
           <CardHeader title="By provider" description={`Payments started ${rangeLabel}.`} />
           <ProviderTable rows={current?.providers} loading={stats.isPending} />
@@ -220,11 +220,11 @@ export function Component() {
 
 function railLine(providers: string[] | undefined, cod: boolean | undefined): string {
   const names = (providers ?? []).map(providerLabel)
-  if (!names.length) return 'Money shoppers pay online goes straight to your own account. Sola never holds it.'
+  if (!names.length) return 'Money shoppers pay online goes straight to your own account. owletly never holds it.'
   const list = names.join(' and ')
   return cod
-    ? `Shoppers pay by cash on delivery or ${list}. Online payments go straight to your own ${list} account; Sola never holds the money.`
-    : `Shoppers pay by card through ${list}. Money goes straight to your own ${list} account; Sola never holds it.`
+    ? `Shoppers pay by cash on delivery or ${list}. Online payments go straight to your own ${list} account; owletly never holds the money.`
+    : `Shoppers pay by card through ${list}. Money goes straight to your own ${list} account; owletly never holds it.`
 }
 
 function AttentionRow({

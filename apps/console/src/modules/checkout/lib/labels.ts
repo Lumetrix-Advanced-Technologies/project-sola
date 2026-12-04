@@ -67,9 +67,9 @@ export function rejectLabel(code: string | null | undefined): string {
 /** "user:<id> (Nusrat Jahan)" · "system:closer" → who, in words. */
 export function creatorLabel(createdBy: string): string {
   if (createdBy.startsWith('system:closer')) return 'AI agent'
-  if (createdBy.startsWith('system:job:shield')) return 'sola shield'
-  if (createdBy.startsWith('system:live')) return 'sola live'
-  if (createdBy.startsWith('system:')) return 'sola'
+  if (createdBy.startsWith('system:job:shield')) return 'Order risk'
+  if (createdBy.startsWith('system:live')) return 'owlLIVE'
+  if (createdBy.startsWith('system:')) return 'owletly'
   const m = /\(([^)]+)\)/.exec(createdBy)
   return m?.[1] ?? 'A teammate'
 }

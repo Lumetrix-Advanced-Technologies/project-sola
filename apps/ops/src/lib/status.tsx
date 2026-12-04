@@ -86,5 +86,5 @@ export const COMPONENT_LABEL: Record<string, { name: string; role: string }> = {
   postgres: { name: 'PostgreSQL', role: 'Every module’s data, the outbox and the job queue' },
   nats: { name: 'NATS JetStream', role: 'Event delivery between modules' },
   redis: { name: 'Redis', role: 'Cache, rate limits and idempotency' },
-  brain: { name: 'sola-brain', role: 'AI agent, embeddings and scoring' },
+  brain: { name: 'AI service', role: 'owlKEEPER’s agent, embeddings and scoring (sola-brain)' },
 }

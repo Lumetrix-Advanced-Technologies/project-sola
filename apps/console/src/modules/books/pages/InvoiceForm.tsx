@@ -238,7 +238,7 @@ function InvoiceFormBody({ invoice, taxes, crumbs }: { invoice: Invoice | null; 
       description={
         scope === 'sales'
           ? 'For wholesale and other sales outside the order flow. Order invoices are made automatically at dispatch.'
-          : 'A supplier’s bill. Bills for goods received through sola stock arrive here as drafts.'
+          : 'A supplier’s bill. Bills for goods received through Stock arrive here as drafts.'
       }
       crumbs={crumbs}
     >

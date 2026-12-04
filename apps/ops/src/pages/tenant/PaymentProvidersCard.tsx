@@ -11,7 +11,7 @@ import { humanPath } from '../../lib/format'
 /**
  * How this tenant's shoppers can pay online (ADR-0021 Flow B): per provider, whether the country pack offers it,
  * whether it is enabled, whether it can take a payment now, its mode, and which credentials the payments module
- * stores for it (presence only, masked: values never leave sola-core).
+ * stores for it (presence only, masked: values never leave the API (sola-core)).
  */
 export function PaymentProvidersCard({ t }: { t: TenantDetail }) {
   const { reason } = useAccessReason()

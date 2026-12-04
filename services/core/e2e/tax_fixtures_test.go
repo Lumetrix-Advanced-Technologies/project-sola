@@ -14,7 +14,7 @@ import (
 )
 
 // Helpers of the tax, revenue and Nagad scenarios (founders' request 2026-12-02): country-locked tax per market,
-// Sola's own revenue by settlement account and holder entity, Bangladesh offering bKash and Nagad. Everything here
+// Owletly's own revenue by settlement account and holder entity, Bangladesh offering bKash and Nagad. Everything here
 // is read through documented surfaces (the merchant API, /ops/v1); nothing in it is a tax rule — expected values
 // are derived from the configuration the stack reports (billing settings, the books tax regime, the FX table).
 

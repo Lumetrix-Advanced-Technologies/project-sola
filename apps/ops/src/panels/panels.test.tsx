@@ -64,7 +64,7 @@ describe('<KillSwitchPanel>', () => {
   it('needs a reason and the typed module id before engaging', async () => {
     const user = userEvent.setup()
     const onEngage = vi.fn().mockResolvedValue(undefined)
-    renderR(<KillSwitchPanel moduleId="shield" moduleName="sola shield" switches={[]} scopeLabel="all tenants" onEngage={onEngage} onRelease={vi.fn()} />)
+    renderR(<KillSwitchPanel moduleId="shield" moduleName="owlERP Shield" switches={[]} scopeLabel="all tenants" onEngage={onEngage} onRelease={vi.fn()} />)
 
     const engage = screen.getByRole('button', { name: 'Engage kill switch' })
     expect(engage).toBeDisabled()
@@ -72,7 +72,7 @@ describe('<KillSwitchPanel>', () => {
     await user.click(engage)
 
     const dialog = await screen.findByRole('dialog')
-    const confirm = within(dialog).getByRole('button', { name: 'Stop sola shield' })
+    const confirm = within(dialog).getByRole('button', { name: 'Stop owlERP Shield' })
     expect(confirm).toBeDisabled()
     await user.type(within(dialog).getByLabelText(/to confirm/), 'shield')
     await user.click(confirm)
@@ -80,7 +80,7 @@ describe('<KillSwitchPanel>', () => {
   })
 
   it('refuses to engage on a protected module', () => {
-    renderR(<KillSwitchPanel moduleId="identity" moduleName="sola identity" switches={[]} protectedModule scopeLabel="all tenants" onEngage={vi.fn()} onRelease={vi.fn()} />)
+    renderR(<KillSwitchPanel moduleId="identity" moduleName="owletly Identity" switches={[]} protectedModule scopeLabel="all tenants" onEngage={vi.fn()} onRelease={vi.fn()} />)
     expect(screen.queryByRole('button', { name: 'Engage kill switch' })).not.toBeInTheDocument()
     expect(screen.getByText(/protected platform module/)).toBeInTheDocument()
   })
@@ -88,13 +88,13 @@ describe('<KillSwitchPanel>', () => {
   it('links an existing incident in upper case', async () => {
     const user = userEvent.setup()
     const onEngage = vi.fn().mockResolvedValue({ id: 'k', module_id: 'shield', tenant_id: null, reason: 'x', engaged_by: 'me', engaged_at: '2026-11-27T00:00:00Z', incident_code: 'INC-0007' })
-    renderR(<KillSwitchPanel moduleId="shield" moduleName="sola shield" switches={[]} scopeLabel="all tenants" onEngage={onEngage} onRelease={vi.fn()} />)
+    renderR(<KillSwitchPanel moduleId="shield" moduleName="owlERP Shield" switches={[]} scopeLabel="all tenants" onEngage={onEngage} onRelease={vi.fn()} />)
     await user.type(screen.getByLabelText(/Reason/), 'Courier API failing')
     await user.type(screen.getByLabelText(/Existing incident/), 'inc-0007')
     await user.click(screen.getByRole('button', { name: 'Engage kill switch' }))
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByLabelText(/to confirm/), 'shield')
-    await user.click(within(dialog).getByRole('button', { name: 'Stop sola shield' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Stop owlERP Shield' }))
     expect(onEngage).toHaveBeenCalledWith(expect.objectContaining({ incident_code: 'INC-0007' }))
     expect(await screen.findByRole('link', { name: 'INC-0007' })).toHaveAttribute('href', '/incidents/INC-0007')
   })
@@ -105,7 +105,7 @@ describe('<KillSwitchPanel>', () => {
     renderR(
       <KillSwitchPanel
         moduleId="shield"
-        moduleName="sola shield"
+        moduleName="owlERP Shield"
         switches={[]}
         scopeLabel="all tenants"
         policy={{ autoIncident: true, severity: 'sev3', twoPersonRule: true }}
@@ -118,7 +118,7 @@ describe('<KillSwitchPanel>', () => {
     const engage = screen.getByRole('button', { name: 'Engage kill switch' })
     // Global kill with the rule on: needs an incident or a second operator.
     expect(engage).toBeDisabled()
-    await user.type(screen.getByLabelText('Approved by'), 'second@sola.local')
+    await user.type(screen.getByLabelText('Approved by'), 'second@owletly.local')
     expect(engage).toBeEnabled()
     await user.clear(screen.getByLabelText('Approved by'))
     await user.type(screen.getByLabelText('Existing incident'), 'inc-0007')
@@ -130,8 +130,8 @@ describe('<KillSwitchPanel>', () => {
     renderR(
       <KillSwitchPanel
         moduleId="live"
-        moduleName="sola live"
-        switches={[{ id: 'k', module_id: 'live', tenant_id: null, reason: 'Token expired', engaged_by: 'ops@sola.local', engaged_at: '2026-11-18T02:40:00Z' }]}
+        moduleName="owlLIVE Live selling"
+        switches={[{ id: 'k', module_id: 'live', tenant_id: null, reason: 'Token expired', engaged_by: 'ops@owletly.local', engaged_at: '2026-11-18T02:40:00Z' }]}
         scopeLabel="all tenants"
         onEngage={vi.fn()}
         onRelease={vi.fn()}

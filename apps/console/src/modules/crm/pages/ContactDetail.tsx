@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { Archive, ArchiveRestore, ArrowLeft, CalendarClock, ChevronDown, GitMerge, Mail, MapPin, MoreHorizontal, Pencil, Phone, Plus, ShoppingBag, Unlink } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -18,7 +18,6 @@ import {
   Menu,
   Money,
   OrderStatusPill,
-  PRODUCTS,
   PageContainer,
   PageHeader,
   Skeleton,
@@ -32,6 +31,7 @@ import {
   type Column,
   type MenuEntry,
 } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import type { ContactOrder } from '@sola/sdk/modules/crm'
 import { sales, salesKeys } from '@sola/sdk/modules/sales'
 import { ActivityDialog } from '../components/ActivityDialog'
@@ -51,7 +51,7 @@ const LOCALE: Record<string, string> = { bn: 'Bengali', en: 'English', banglish:
 export function Component() {
   const { contactId } = useParams()
   const q = useSolaQuery(crmKeys.contact(contactId ?? ''), (c, { signal }) => crm.getContact(c, contactId!, { signal }), { enabled: Boolean(contactId) })
-  const style = { '--product': PRODUCTS.closer.color } as CSSProperties
+  const style = productStyle('keeper')
   return (
     <div style={style}>
       <PageContainer width="wide">
@@ -90,7 +90,7 @@ export function Component() {
 
 function Back() {
   return (
-    <Link to="/crm" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+    <Link to="/crm" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
       <ArrowLeft className="size-4" aria-hidden="true" />
       Contacts
     </Link>
@@ -259,7 +259,7 @@ function ContactView({ contact: c }: { contact: Contact }) {
                   <ul className="flex flex-col divide-y divide-line">
                     {deals.data.data.map((d) => (
                       <li key={d.id}>
-                        <button type="button" onClick={() => setOpenDeal(d.id)} className="flex w-full items-center justify-between gap-3 rounded-sm py-2.5 text-left outline-none hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-accent/40">
+                        <button type="button" onClick={() => setOpenDeal(d.id)} className="flex w-full items-center justify-between gap-3 rounded-sm py-2.5 text-left outline-none hover:bg-surface-2/60 focus-visible:ring-2 focus-visible:ring-focus">
                           <span className="min-w-0">
                             <Bn className="block truncate text-sm font-medium text-fg">{d.title}</Bn>
                             <span className="text-xs text-fg-subtle">
@@ -431,14 +431,14 @@ const ORDER_COLUMNS: Column<ContactOrder>[] = [
           {o.number}
         </Link>
       ) : (
-        <span className="text-fg-muted" title="Imported from before sola">
+        <span className="text-fg-muted" title="Imported from before owletly">
           {o.number}
         </span>
       ),
   },
   { id: 'status', header: 'Status', cell: (o) => <OrderStatusPill status={o.status} className="whitespace-nowrap" /> },
   { id: 'placed', header: 'Placed', hideOnMobile: true, cell: (o) => <span className="whitespace-nowrap text-fg-muted">{o.placed_at ? shortStamp(o.placed_at) : '—'}</span> },
-  { id: 'source', header: 'Source', hideOnMobile: true, cell: (o) => <span className="text-fg-subtle">{o.source === 'import' ? 'Imported' : 'sola'}</span> },
+  { id: 'source', header: 'Source', hideOnMobile: true, cell: (o) => <span className="text-fg-subtle">{o.source === 'import' ? 'Imported' : 'owletly'}</span> },
   { id: 'total', header: 'Total', align: 'right', cell: (o) => <Money fraction="auto" minor={o.total_minor} currency={o.currency} /> },
 ]
 
@@ -587,7 +587,7 @@ function TagsCard({ contact: c, canEdit }: { contact: Contact; canEdit: boolean 
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder="Add a tag"
-              className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-fg outline-none placeholder:text-fg-faint focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+              className="h-8 min-w-0 flex-1 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-fg outline-none placeholder:text-fg-faint focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus/20"
             />
             <Button type="submit" size="sm" variant="secondary" disabled={!normTag(text)} loading={tag.isPending}>
               Add
@@ -595,7 +595,7 @@ function TagsCard({ contact: c, canEdit }: { contact: Contact; canEdit: boolean 
           </form>
         ) : null}
         {tag.error ? <ProblemNotice error={tag.error} compact /> : null}
-        {c.tags.includes('risk:high') ? <p className="text-xs text-fg-subtle">“Risk high” is set by sola shield from recent checks and clears when a later check scores lower.</p> : null}
+        {c.tags.includes('risk:high') ? <p className="text-xs text-fg-subtle">“Risk high” is set by Order risk from recent checks and clears when a later check scores lower.</p> : null}
       </CardBody>
     </Card>
   )

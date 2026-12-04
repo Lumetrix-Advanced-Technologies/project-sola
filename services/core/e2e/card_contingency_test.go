@@ -10,9 +10,9 @@ import (
 )
 
 // TestBangladeshCardContingency (founders 2026-12-03, D-585 / D-586 / D-587; runbook payments.md §3.2, §3.3, §10.5): bKash
-// and Nagad stay the Bangladesh rails; if either rejects Sola, operators switch it off from the ops console and Sola runs
+// and Nagad stay the Bangladesh rails; if either rejects Owletly, operators switch it off from the ops console and Owletly runs
 // on Visa / Mastercard — shoppers pay the business owner through the owner's OWN SSLCommerz store (Flow B), business
-// owners pay their Sola subscription through Stripe Billing on the team's account held by Lumetrix (Flow A). Both are
+// owners pay their Owletly subscription through Stripe Billing on the team's account held by Lumetrix (Flow A). Both are
 // built DORMANT: nothing changes for anyone until an operator switches them on, and only for Bangladeshi workspaces.
 //
 //	dormant_by_default        every switch is a manifest flag visible in ops with its default (contingencies off, kill
@@ -31,10 +31,10 @@ import (
 //	                          paid by card → ready_for_dispatch → books holds the advance once on 1155
 //	refund_by_card            a partial refund is pending until SSLCommerz reports it (ops payments.reconcile_provider) →
 //	                          partially refunded, books Dr 2310 / Cr 1155, the order paid down; ledger balanced
-//	subscription_by_card      the workspace's Sola subscription: card option (Lumetrix, USD) next to the killed wallets;
+//	subscription_by_card      the workspace's Owletly subscription: card option (Lumetrix, USD) next to the killed wallets;
 //	                          held for review without the export evidence → tax details (business + BIN) → Stripe TEST
 //	                          page → the subscription MOVES to the card rail (stripe, provider_managed, USD, Lumetrix) →
-//	                          its invoice: SOLA-INT, USD, settlement account stripe, AU GST export (GST_EXPORT) to a
+//	                          its invoice: OWL-INT, USD, settlement account stripe, AU GST export (GST_EXPORT) to a
 //	                          Bangladeshi business, never adviser-verified → the revenue report shows it under
 //	                          Stripe · Lumetrix and nothing under patiHash
 //	au_workspace_unaffected   an Australian workspace with both contingency switches ON for it: no SSLCommerz anywhere
@@ -44,8 +44,8 @@ import (
 //	                          contingency stays refundable and the running card subscription continues (new card plan
 //	                          changes 503 card_contingency_off) and can be cancelled; no workspace override is left
 //
-// Sola's role (D-587) is asserted where it shows: the shopper's pages name the business owner as the seller, the card
-// money is booked in the business owner's own books on the gateway clearing account, and Sola's own revenue is only the
+// Owletly's role (D-587) is asserted where it shows: the shopper's pages name the business owner as the seller, the card
+// money is booked in the business owner's own books on the gateway clearing account, and Owletly's own revenue is only the
 // subscription invoice.
 func TestBangladeshCardContingency(t *testing.T) {
 	e := E2E(t)
@@ -92,8 +92,8 @@ func TestBangladeshCardContingency(t *testing.T) {
 		key   string
 		value bool
 	}{
-		{"payments.provider.bkash.enabled", false}, {"payments.provider.nagad.enabled", false}, // shoppers: the wallets reject Sola
-		{"billing.provider.bkash.enabled", false}, {"billing.provider.nagad.enabled", false}, // Sola's own invoices
+		{"payments.provider.bkash.enabled", false}, {"payments.provider.nagad.enabled", false}, // shoppers: the wallets reject Owletly
+		{"billing.provider.bkash.enabled", false}, {"billing.provider.nagad.enabled", false}, // Owletly's own invoices
 		{"billing.suspend_on_nonpayment", false}, // merchants cannot pay by wallet any more (runbook §3.3 step 2)
 		{"payments.bd_card_contingency", true}, {"billing.bd_card_contingency", true},
 	}
@@ -160,7 +160,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		// the merchant connects ITS OWN store: base_url is operator-only, the store password is masked on every read
 		storeID, storePass := "e2e"+strings.ReplaceAll(e.RunID, "-", ""), "pw-"+e.RunID+"-secret"
 		w.Owner.Put(t, "/v1/payments/settings", map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
-			"store_id": storeID, "store_passwd": storePass, "base_url": "https://evil.e2e.sola.test"}}}).Problem(t, 403, "setting_operator_only")
+			"store_id": storeID, "store_passwd": storePass, "base_url": "https://evil.e2e.owletly.test"}}}).Problem(t, 403, "setting_operator_only")
 		set := w.Owner.Put(t, "/v1/payments/settings", map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 			"store_id": storeID, "store_passwd": storePass, "mode": "test", "channels": "auto"}}}).Expect(t, 200)
 		Check(t, set, !strings.Contains(string(set.Body), storePass), "the store password is echoed back")
@@ -190,8 +190,10 @@ func TestBangladeshCardContingency(t *testing.T) {
 		Eq(t, page, "card option channel", card.Get("channel").Str(), "card")
 		Eq(t, page, "card option label", card.Get("label").Str(), "Pay now by card (Visa / Mastercard)")
 		Check(t, page, card.Get("label_bn").Str() != "" && card.Get("note_bn").Str() != "", "card option without its Bangla copy: %s", card)
-		Check(t, page, strings.Contains(card.Get("note").Str(), "pay the shop directly") && strings.Contains(card.Get("note").Str(), "never reach Sola"),
-			"the card option must say the shopper pays the shop directly and card details never reach Sola: %q", card.Get("note").Str())
+		note := strings.ToLower(card.Get("note").Str())
+		Check(t, page, strings.Contains(note, "pay the shop directly") && strings.Contains(note, "never on this page") &&
+			!strings.Contains(note, "owletly") && !strings.Contains(note, "sola"),
+			"the card option must say the shopper pays the shop directly, enters card details only on the gateway's page, and never name the vendor (D-587): %q", card.Get("note").Str())
 		e.Public.Post(t, "/public/v1/checkout/links/"+token+"/submit", SubmitBody(NewCustomer("Wallet "+e.RunID, 3), []Line{{pid, 1}}, "online:bkash", "")).Expect(t, 400)
 
 		sub := e.OnlineSubmit(t, token, SubmitBody(NewCustomer("Card "+strings.ToUpper(e.RunID), 3), []Line{{pid, 1}}, "online:sslcommerz", ""))
@@ -495,7 +497,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 
 	var cardInvoice J
 	t.Run("subscription_by_card", func(t *testing.T) {
-		// the revenue window starts here: the earlier steps issue no Sola invoice, and the scenarios that ran before this
+		// the revenue window starts here: the earlier steps issue no Owletly invoice, and the scenarios that ran before this
 		// one (billing, a second or more earlier) stay outside it
 		start := time.Now().UTC().Truncate(time.Second)
 		s := e.WaitSubscription(t, w.Owner, "the card option offered to the pilot workspace", func(j J) bool { return j.Get("card_contingency.offered").Bool() })
@@ -513,12 +515,12 @@ func TestBangladeshCardContingency(t *testing.T) {
 		var pays []string
 		for _, p := range s.J.Get("pay_providers").Arr() {
 			pays = append(pays, p.Get("name").Str())
-			Check(t, s, !p.Get("usable").Bool(), "the killed wallet %s is still usable for Sola's invoices: %s", p.Get("name").Str(), p)
+			Check(t, s, !p.Get("usable").Bool(), "the killed wallet %s is still usable for Owletly's invoices: %s", p.Get("name").Str(), p)
 			Eq(t, s, "BDT invoices' holder", p.Get("holder").Str(), "patihash")
 		}
 		Eq(t, s, "pay buttons of BDT invoices", strings.Join(pays, ","), "bkash,nagad")
 
-		// paying Sola by wallet is impossible while both wallets are off: refused, no invoice left behind
+		// paying Owletly by wallet is impossible while both wallets are off: refused, no invoice left behind
 		w.Owner.Post(t, "/v1/billing/subscription/checkout", map[string]any{"plan_code": "closer"}).Problem(t, 503, "payment_provider_unavailable")
 		Eq(t, w.Owner.Get(t, "/v1/billing/invoices").Expect(t, 200), "invoices after the refused wallet purchase",
 			len(w.Owner.Get(t, "/v1/billing/invoices").Expect(t, 200).J.Get("data").Arr()), 0)
@@ -587,12 +589,12 @@ func TestBangladeshCardContingency(t *testing.T) {
 			_, ok := r.J.Get("data").Find(func(x J) bool { return x.Get("kind").Str() == "provider" && x.Get("status").Str() == "paid" })
 			return r, r.Status == 200 && ok
 		})
-		Eq(t, list, "Sola invoices of the workspace (only the card one)", len(list.J.Get("data").Arr()), 1)
+		Eq(t, list, "Owletly invoices of the workspace (only the card one)", len(list.J.Get("data").Arr()), 1)
 		pi, _ := list.J.Get("data").Find(func(x J) bool { return x.Get("kind").Str() == "provider" })
 		inv := w.Owner.Get(t, "/v1/billing/invoices/"+pi.Get("id").Str()).Expect(t, 200)
 		j := inv.J
-		Check(t, inv, strings.HasPrefix(j.Get("number").Str(), fmt.Sprintf("SOLA-INT-%d-", time.Now().UTC().Year())) ||
-			strings.HasPrefix(j.Get("number").Str(), fmt.Sprintf("SOLA-INT-%d-", fiscalYear(time.Now(), "Australia/Sydney", 1))),
+		Check(t, inv, strings.HasPrefix(j.Get("number").Str(), fmt.Sprintf("OWL-INT-%d-", time.Now().UTC().Year())) ||
+			strings.HasPrefix(j.Get("number").Str(), fmt.Sprintf("OWL-INT-%d-", fiscalYear(time.Now(), "Australia/Sydney", 1))),
 			"card invoice number %q: the international sequence", j.Get("number").Str())
 		Eq(t, inv, "card invoice rail", j.Get("rail").Str(), "stripe")
 		Eq(t, inv, "card invoice currency", j.Get("currency").Str(), cardCurrency)
@@ -623,7 +625,7 @@ func TestBangladeshCardContingency(t *testing.T) {
 		Check(t, p, p.J.Get("tenant.on_card_rail").Bool(), "panel: the workspace is not shown on the card rail: %s", p.J.Get("tenant"))
 		Check(t, p, p.J.Get("billing.card_rail_workspaces").Int() >= 1, "panel: card rail workspaces %s", p.J.Get("billing.card_rail_workspaces"))
 
-		// Sola's revenue over exactly this test's window: the card invoice under Stripe · Lumetrix, nothing for patiHash
+		// Owletly's revenue over exactly this test's window: the card invoice under Stripe · Lumetrix, nothing for patiHash
 		end := time.Now().UTC().Add(time.Minute).Truncate(time.Second)
 		window := "from=" + url.QueryEscape(start.Format(time.RFC3339)) + "&to=" + url.QueryEscape(end.Format(time.RFC3339)) + "&reporting_currency=" + cardCurrency
 		rep := e.Ops.Get(t, "/ops/v1/billing/revenue?"+window).Expect(t, 200)
@@ -832,7 +834,7 @@ func (e *Env) verifyNoCardSubscription(t *testing.T, c *Client, who string) {
 	for _, p := range s.J.Get("pay_providers").Arr() {
 		pays = append(pays, p.Get("name").Str())
 	}
-	Eq(t, s, who+": Sola invoices are paid by bKash or Nagad", strings.Join(pays, ","), "bkash,nagad")
+	Eq(t, s, who+": Owletly invoices are paid by bKash or Nagad", strings.Join(pays, ","), "bkash,nagad")
 	plans := c.Get(t, "/v1/billing/plans").Expect(t, 200)
 	for _, p := range plans.J.Get("data").Arr() {
 		Check(t, plans, !p.Get("card").Exists(), "%s: plan %s carries a card price while the contingency is off", who, p.Get("code").Str())

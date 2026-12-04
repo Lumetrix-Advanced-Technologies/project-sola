@@ -30,7 +30,7 @@ export const LIFECYCLE: Record<LifecycleId, { label: string; tone: Tone; hint: s
 }
 
 /**
- * sola shield decisions in merchant words (brand guidelines §8.5: decisions are words plus reason codes,
+ * Order risk decisions in merchant words (brand guidelines §8.5: decisions are words plus reason codes,
  * never colour alone, never "fraud").
  */
 export const RISK_DECISION: Record<string, { label: string; tone: Tone }> = {

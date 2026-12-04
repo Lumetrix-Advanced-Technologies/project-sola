@@ -1,15 +1,17 @@
-import { parseMoneyInput, PRODUCTS } from '@sola/ui'
+import { parseMoneyInput } from '@sola/ui'
 import type { CampaignDetail, CampaignInput, CampaignKind, CampaignPatch, Eligibility, PlaySettings, Prize, PrizeInput, PrizePatch, PrizeType, Theme } from '@sola/sdk/modules/play'
 import { fromDhakaLocalInput, minorToInput, toDhakaLocalInput } from './format'
 import type { OddsPrize } from './odds'
 
 /**
- * Segment colours offered for new prizes: the brand's product colours (brand/tokens.json), then the brand's muted
- * ink for "Try again". Prize colours are the merchant's own data (they paint the customer's wheel), so any hex works.
+ * Segment colours offered for new prizes: the eight categorical chart hues of the owletly palette, in their validated
+ * order (brand/tokens.json `color.chart`, light), so neighbouring segments stay apart for colour-blind shoppers; then
+ * the brand's muted ink for "Try again". Prize colours are the merchant's own data (they paint the customer's
+ * wheel), so any hex works. (The owletly product colours repeat since D-662 and would give a wheel of twins.)
  */
-export const SEGMENT_COLORS = [PRODUCTS.play.color, PRODUCTS.closer.color, PRODUCTS.books.color, PRODUCTS.live.color, PRODUCTS.shield.color, PRODUCTS.try.color, PRODUCTS.stock.color, PRODUCTS.pulse.color]
+export const SEGMENT_COLORS = ['#1F9A8A', '#C47F14', '#2450D3', '#228041', '#5048E0', '#D2633A', '#1D85C4', '#B03E86']
 /** brand "muted" (kb/brand/brand-guidelines.md §4.1), the conventional colour of a no-prize segment. */
-export const NEUTRAL_SEGMENT = '#57534E'
+export const NEUTRAL_SEGMENT = '#415F62'
 
 export interface PrizeDraft {
   key: string

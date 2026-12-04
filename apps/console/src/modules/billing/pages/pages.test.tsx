@@ -22,7 +22,7 @@ const invoice: Invoice = {
   plan_code: 'growth',
   period_start: '2026-11-20T18:00:00Z',
   period_end: '2026-12-20T18:00:00Z',
-  lines: [{ description: 'sola suite: Growth (21 Nov 2026 – 21 Dec 2026)', quantity: 1, unit_amount_minor: 499000, amount_minor: 499000 }],
+  lines: [{ description: 'owletly suite: Growth (21 Nov 2026 – 21 Dec 2026)', quantity: 1, unit_amount_minor: 499000, amount_minor: 499000 }],
   amount_minor: 499000,
   currency: 'BDT',
   status: 'open',
@@ -39,7 +39,7 @@ const invoice: Invoice = {
 const sub = (over: Partial<Subscription> = {}): Subscription => ({
   id: 's1',
   plan: 'growth',
-  plan_name: 'sola suite: Growth',
+  plan_name: 'owletly suite: Growth',
   plan_name_bn: 'সোলা স্যুট: গ্রোথ',
   status: 'active',
   rail: 'bkash',
@@ -66,13 +66,13 @@ const pastDue = sub({
   past_due_since: '2026-11-21T18:00:00Z',
   suspend_at: '2026-12-04T18:00:00Z',
   open_invoice: invoice,
-  banner: { state: 'past_due', severity: 'warning', message: 'Your Sola invoice SOLA-BD-2026-000004 is overdue.', invoice_id: 'inv1', pay_url: invoice.pay_url, due_at: invoice.due_at },
+  banner: { state: 'past_due', severity: 'warning', message: 'Your owletly invoice SOLA-BD-2026-000004 is overdue.', invoice_id: 'inv1', pay_url: invoice.pay_url, due_at: invoice.due_at },
 })
 
 const plans: Plan[] = [
-  { code: 'free', name: 'sola free', amount: { minor: 0, currency: 'BDT' }, interval: 'month', trial_days: 0, placeholder: false, current: false, pending: false, entitlements: { plan: 'free', status: 'active', modules: ['books'], limits: { seats: 1 } } },
-  { code: 'growth', name: 'sola suite: Growth', amount: { minor: 499000, currency: 'BDT' }, interval: 'month', trial_days: 14, placeholder: false, current: true, pending: false, entitlements: { plan: 'growth', status: 'active', modules: ['books', 'shield'], limits: { seats: 5 } } },
-  { code: 'scale', name: 'sola suite: Scale', amount: { minor: 1499000, currency: 'BDT' }, interval: 'month', trial_days: 0, placeholder: false, current: false, pending: false, entitlements: { plan: 'scale', status: 'active', modules: ['books', 'shield'], limits: { seats: 20 } } },
+  { code: 'free', name: 'owletly free', amount: { minor: 0, currency: 'BDT' }, interval: 'month', trial_days: 0, placeholder: false, current: false, pending: false, entitlements: { plan: 'free', status: 'active', modules: ['books'], limits: { seats: 1 } } },
+  { code: 'growth', name: 'owletly suite: Growth', amount: { minor: 499000, currency: 'BDT' }, interval: 'month', trial_days: 14, placeholder: false, current: true, pending: false, entitlements: { plan: 'growth', status: 'active', modules: ['books', 'shield'], limits: { seats: 5 } } },
+  { code: 'scale', name: 'owletly suite: Scale', amount: { minor: 1499000, currency: 'BDT' }, interval: 'month', trial_days: 0, placeholder: false, current: false, pending: false, entitlements: { plan: 'scale', status: 'active', modules: ['books', 'shield'], limits: { seats: 20 } } },
 ]
 
 const OWNER = { roles: ['owner'], permissions: ['*'] }
@@ -95,7 +95,7 @@ describe('<BillingBanner>', () => {
   it('warns an owner about an overdue invoice on every page, with the public pay link', async () => {
     const { client } = api(OWNER, pastDue)
     renderAt(<BillingBanner />, { path: '/sales', client, roles: OWNER.roles })
-    expect(await screen.findByText('Your Sola invoice SOLA-BD-2026-000004 is overdue.')).toBeInTheDocument()
+    expect(await screen.findByText('Your owletly invoice SOLA-BD-2026-000004 is overdue.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Pay now' })).toHaveAttribute('href', invoice.pay_url)
     expect(screen.getByRole('link', { name: 'Plan & billing' })).toHaveAttribute('href', '/billing')
   })
@@ -128,7 +128,7 @@ describe('Plan & billing page', () => {
   it('shows the plan with its Bengali name, the legal issuer line, the period and entitlements', async () => {
     const { client } = api(OWNER, sub())
     renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
-    expect(await screen.findByRole('heading', { name: /sola suite: Growth/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /owletly suite: Growth/ })).toBeInTheDocument()
     expect(screen.getByText('সোলা স্যুট: গ্রোথ')).toHaveAttribute('lang', 'bn')
     expect(screen.getByText('Billed by patiHash · SOLA team')).toBeInTheDocument()
     expect(screen.getByRole('meter', { name: 'Billing period used' })).toBeInTheDocument()
@@ -161,7 +161,7 @@ describe('Plan & billing page', () => {
   it('an accountant can read billing but not change the plan', async () => {
     const { client } = api(ACCOUNTANT, sub())
     renderAt(<Billing />, { path: '/billing', client, roles: ACCOUNTANT.roles })
-    expect(await screen.findByRole('heading', { name: /sola suite: Growth/ })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /owletly suite: Growth/ })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel at period end' })).toBeDisabled())
   })
 
@@ -192,9 +192,9 @@ describe('Plan picker', () => {
     ])
     renderAt(<Plans />, { path: '/billing/plans', client, roles: OWNER.roles })
     expect(await screen.findByText('Your current plan.')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Choose sola suite: Scale' }))
+    await user.click(screen.getByRole('button', { name: 'Choose owletly suite: Scale' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/changes to sola suite: Scale on 21 Dec 2026. Nothing is charged now/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/changes to owletly suite: Scale on 21 Dec 2026. Nothing is charged now/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Switch on 21 Dec 2026' }))
     await waitFor(() => expect(calls.find((c) => c.path === '/v1/billing/subscription/change-plan')?.body).toEqual({ plan_code: 'scale' }))
     expect(calls.find((c) => c.path === '/v1/billing/subscription/change-plan')?.headers['idempotency-key']).toBeTruthy()
@@ -203,7 +203,7 @@ describe('Plan picker', () => {
   it('non-owners see prices but cannot choose', async () => {
     const { client } = api(ACCOUNTANT, sub())
     renderAt(<Plans />, { path: '/billing/plans', client, roles: ACCOUNTANT.roles })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Choose sola suite: Scale' })).toBeDisabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Choose owletly suite: Scale' })).toBeDisabled())
     expect(screen.getByText('৳14,990')).toBeInTheDocument()
   })
 })
@@ -246,7 +246,7 @@ describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
       ({ path, method }) => (path === '/v1/billing/subscription/checkout' && method === 'POST' ? { body: { subscription: trial, next_action: { type: 'none' }, scheduled: false } } : undefined),
     ])
     renderAt(<Plans />, { path: '/billing/plans', client, roles: OWNER.roles })
-    await user.click(await screen.findByRole('button', { name: 'Choose sola suite: Scale' }))
+    await user.click(await screen.findByRole('button', { name: 'Choose owletly suite: Scale' }))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('radio', { name: 'Nagad' }))
     await user.click(within(dialog).getByRole('button', { name: 'Pay ৳14,990 with Nagad' }))
@@ -295,7 +295,7 @@ describe('Bangladesh: bKash or Nagad (founders, 2026-12-02)', () => {
   })
 })
 
-describe('Bangladesh card contingency: paying Sola by card (D-586)', () => {
+describe('Bangladesh card contingency: paying owletly by card (D-586)', () => {
   const card: NonNullable<Subscription['card_contingency']> = {
     offered: true,
     active: false,
@@ -307,7 +307,7 @@ describe('Bangladesh card contingency: paying Sola by card (D-586)', () => {
     holder: 'lumetrix',
     ready: true,
     mode: 'simulator',
-    notice: 'You can also pay Sola by card (Visa / Mastercard) on Stripe’s secure page.',
+    notice: 'You can also pay owletly by card (Visa / Mastercard) on Stripe’s secure page.',
     notice_bn: 'আপনি চাইলে Stripe-এর নিরাপদ পেজে কার্ডেও সোলার মূল্য পরিশোধ করতে পারেন।',
   }
   const usd = (minor: number) => ({ provider: 'stripe' as const, amount: { minor, currency: 'USD' }, interval: 'month' as const, placeholder: false, tax_inclusive: false, issuer: 'Lumetrix · SOLA team' })
@@ -347,7 +347,7 @@ describe('Bangladesh card contingency: paying Sola by card (D-586)', () => {
 
     // the plan's card price arrives with the plans query
     await user.click(await within(section).findByRole('button', { name: 'Pay by card instead, US$29 a month' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Pay sola suite: Growth by card?' })
+    const dialog = await screen.findByRole('dialog', { name: 'Pay owletly suite: Growth by card?' })
     expect(within(dialog).getByText(/Invoice SOLA-BD-2026-000004 is replaced by the card subscription/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Continue to Stripe' }))
     await waitFor(() => expect(calls.find((c) => c.path === '/v1/billing/subscription/checkout')?.body).toEqual({ plan_code: 'growth', provider: 'stripe' }))
@@ -359,7 +359,7 @@ describe('Bangladesh card contingency: paying Sola by card (D-586)', () => {
     const review = cardPlans.map((p) => (p.card ? { ...p, card: { ...p.card, tax_review_required: true } } : p))
     const { client, calls } = cardApi({ ...sub(), card_contingency: card }, review)
     renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
-    await user.click(await screen.findByRole('button', { name: 'Pay sola suite: Growth by card, US$29 a month' }))
+    await user.click(await screen.findByRole('button', { name: 'Pay owletly suite: Growth by card, US$29 a month' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText(/Add your business details first/)).toBeInTheDocument()
     expect(within(dialog).getByText(/the card is first charged on/)).toBeInTheDocument()
@@ -376,7 +376,7 @@ describe('Bangladesh card contingency: paying Sola by card (D-586)', () => {
     renderAt(<Plans />, { path: '/billing/plans', client, roles: OWNER.roles })
     expect(await screen.findByText('US$79 a month')).toBeInTheDocument()
     expect(screen.getByText(/You can also pay by card in USD, billed by Lumetrix · SOLA team/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Choose sola suite: Scale' }))
+    await user.click(screen.getByRole('button', { name: 'Choose owletly suite: Scale' }))
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('radio', { name: /Card \(Visa \/ Mastercard\)/ }))
     expect(within(dialog).getByText(/Your trial keeps its remaining days/)).toBeInTheDocument()
@@ -385,7 +385,7 @@ describe('Bangladesh card contingency: paying Sola by card (D-586)', () => {
   })
 
   it('a workspace already on the card rail sees how it pays and how to return to the wallets', async () => {
-    const onCard = sub({ rail: 'stripe', collection: 'provider_managed', currency: 'USD', amount: { minor: 2900, currency: 'USD' }, legal_issuer: 'Lumetrix · SOLA team', card_contingency: { ...card, offered: false, active: true, reason: 'contingency_off', notice: 'Your Sola subscription is paid by card (Visa / Mastercard) through Stripe.' } })
+    const onCard = sub({ rail: 'stripe', collection: 'provider_managed', currency: 'USD', amount: { minor: 2900, currency: 'USD' }, legal_issuer: 'Lumetrix · SOLA team', card_contingency: { ...card, offered: false, active: true, reason: 'contingency_off', notice: 'Your owletly subscription is paid by card (Visa / Mastercard) through Stripe.' } })
     const { client } = cardApi(onCard, plans)
     renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
     const section = (await screen.findByRole('heading', { name: 'Paid by card' })).closest('section')!

@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { createPortal } from 'react-dom'
 import { CircleCheck, CircleX, Info, TriangleAlert, X } from 'lucide-react'
 import { cn } from '../lib/cn'
+import { OwlMark } from '../brand/OwlMark'
+import { prefersReducedMotion } from '../motion/reducedMotion'
 
 export type ToastTone = 'neutral' | 'ok' | 'down' | 'degraded' | 'info'
 
@@ -11,12 +13,26 @@ export interface ToastInput {
   tone?: ToastTone
   /** ms; 0 keeps it until dismissed. Default 5000 (errors 8000). */
   duration?: number
+  /**
+   * Show the owl instead of the tone icon. Default: the owl for "ok" (blinking, with a small success tick) and
+   * "neutral" (blinking); down / degraded / info keep their icon (meaning is never carried by the owl's mood alone).
+   */
+  owl?: boolean
+  /**
+   * A rare win (the first order, the first payout, setup finished): the owl hops once. Never for routine saves or
+   * for money, risk and error moments (kb/brand/motion.md §1, §5); without it an "ok" owl only blinks.
+   */
+  celebrate?: boolean
   action?: { label: string; onClick: () => void }
 }
 
 interface ToastItem extends ToastInput {
   id: string
+  leaving?: boolean
 }
+
+/** Exit transition length (motion.css .owl-toast[data-leaving]). */
+const LEAVE_MS = 160
 
 interface ToastApi {
   toast: (t: ToastInput) => string
@@ -29,7 +45,15 @@ let counter = 0
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([])
-  const dismiss = useCallback((id: string) => setItems((xs) => xs.filter((x) => x.id !== id)), [])
+  // Leave through the bottom (160 ms), then unmount. Reduced motion: unmount at once.
+  const dismiss = useCallback((id: string) => {
+    if (prefersReducedMotion()) {
+      setItems((xs) => xs.filter((x) => x.id !== id))
+      return
+    }
+    setItems((xs) => xs.map((x) => (x.id === id ? { ...x, leaving: true } : x)))
+    setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), LEAVE_MS)
+  }, [])
   const toast = useCallback((t: ToastInput) => {
     const id = `t${++counter}`
     setItems((xs) => [...xs.slice(-4), { ...t, id }])
@@ -89,14 +113,25 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: () => void
     return () => clearTimeout(timer.current)
   }, [start])
   const Icon = ICON[tone]
+  const showOwl = item.owl ?? (tone === 'ok' || tone === 'neutral')
   return (
     <div
       role={tone === 'down' ? 'alert' : 'status'}
       onMouseEnter={stop}
       onMouseLeave={start}
-      className="sola-toast pointer-events-auto flex items-start gap-3 rounded-lg border border-line bg-surface p-3.5 shadow-popover"
+      data-leaving={item.leaving || undefined}
+      className="owl-toast pointer-events-auto flex items-start gap-3 rounded-lg border border-line bg-surface p-3.5 shadow-popover"
     >
-      {Icon ? <Icon className={cn('mt-0.5 size-4 shrink-0', ICON_COLOR[tone])} aria-hidden="true" /> : null}
+      {showOwl ? (
+        <span className="relative -my-0.5 shrink-0">
+          <OwlMark size={22} state={tone === 'ok' && item.celebrate ? 'happy-hop' : 'idle-blink'} />
+          {tone === 'ok' ? (
+            <CircleCheck className="absolute -bottom-0.5 -right-1 size-3 rounded-full bg-surface text-ok" aria-hidden="true" />
+          ) : null}
+        </span>
+      ) : Icon ? (
+        <Icon className={cn('mt-0.5 size-4 shrink-0', ICON_COLOR[tone])} aria-hidden="true" />
+      ) : null}
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium text-fg">{item.title}</div>
         {item.description ? <div className="mt-0.5 text-sm text-fg-muted">{item.description}</div> : null}

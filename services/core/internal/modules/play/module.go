@@ -52,10 +52,10 @@ var uuidPattern = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "play",
-		Name:      "sola play",
+		Product:   "keeper",
+		Name:      "owlKEEPER · Vouchers & games",
 		Tagline:   "In-chat games, scratch cards and vouchers",
-		Color:     "#CA8A04",
+		Color:     "#239588",
 		Version:   "0.2.0",
 		Tier:      module.TierExtension,
 		DependsOn: []string{"crm"},
@@ -173,7 +173,7 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	}
 	details["db"] = "ok"
 	if !details["contacts"].(bool) {
-		details["note"] = "sola closer contacts port missing: links cannot be issued to customers"
+		details["note"] = "owlKEEPER contacts port missing: links cannot be issued to customers"
 		return module.Health{Status: module.HealthDegraded, Details: details}
 	}
 	return module.Health{Status: module.HealthOK, Details: details}
