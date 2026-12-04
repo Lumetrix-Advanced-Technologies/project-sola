@@ -170,7 +170,7 @@ func seedConversations() []seedConv {
 		{key: "c07-riyad", n: 22, name: "Riyad Mahmud", channel: ig, lang: bl, agoMin: 40, status: StatusOpen, stage: StageQuoting,
 			focus: "A3", lines: []seedLine{
 				{from: "c", text: "Hi bhai", intent: brain.IntentGreeting, conf: 0.95, min: 0},
-				{from: "a", text: "Hello Riyad! Ami Sola, Dhaka Threads er assistant 😊 Ki khujchen bolun! {picks}", min: 0},
+				{from: "a", text: "Hello Riyad! Ami Dhaka Threads er assistant 😊 Ki khujchen bolun! {picks}", min: 0},
 				{from: "c", text: "Puffer jacket er dam koto?", intent: brain.IntentPriceInquiry, conf: 0.86, min: 3},
 				{from: "a", text: "Puffer Jacket (A3) er dam {p:A3}. {opts:A3} — kon ta pochondo?", min: 3},
 			}},

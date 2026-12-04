@@ -81,7 +81,7 @@ func (s *service) contacts() (contracts.Contacts, bool) {
 func (s *service) catalog() (contracts.Catalog, error) {
 	c, err := ports.Get[contracts.Catalog](s.d.Ports)
 	if err != nil {
-		return nil, apperr.Unavailable("catalog_unavailable", "sola stock (contracts.Catalog) is not available")
+		return nil, apperr.Unavailable("catalog_unavailable", "owlERP Stock (contracts.Catalog) is not available")
 	}
 	return c, nil
 }
@@ -94,7 +94,7 @@ func (s *service) inventory() (contracts.Inventory, bool) {
 func (s *service) orders() (contracts.Orders, error) {
 	o, err := ports.Get[contracts.Orders](s.d.Ports)
 	if err != nil {
-		return nil, apperr.Unavailable("orders_unavailable", "sola sales (contracts.Orders) is not available")
+		return nil, apperr.Unavailable("orders_unavailable", "owlKEEPER Sales (contracts.Orders) is not available")
 	}
 	return o, nil
 }
@@ -102,7 +102,7 @@ func (s *service) orders() (contracts.Orders, error) {
 func (s *service) links() (contracts.Links, error) {
 	l, err := ports.Get[contracts.Links](s.d.Ports)
 	if err != nil {
-		return nil, apperr.Unavailable("links_unavailable", "sola checkout (contracts.Links) is not available")
+		return nil, apperr.Unavailable("links_unavailable", "owlKEEPER Checkout (contracts.Links) is not available")
 	}
 	return l, nil
 }

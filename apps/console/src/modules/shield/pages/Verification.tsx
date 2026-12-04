@@ -424,7 +424,7 @@ function AdvanceTab() {
         </Field>
       </FilterBar>
       <p className="text-sm text-fg-muted">
-        Customers get a link for the delivery charge and pay it by bKash or Nagad, their choice, into your own wallet accounts through sola payments; it
+        Customers get a link for the delivery charge and pay it by bKash or Nagad, their choice, into your own wallet accounts through Payments; it
         is taken off what they pay at the door. Unpaid links follow your expiry setting: shield
         never cancels on its own unless you turned that on.
       </p>

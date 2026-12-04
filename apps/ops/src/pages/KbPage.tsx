@@ -77,7 +77,7 @@ export function KbPage() {
         <EmptyState
           size="lg"
           title="The knowledge base is not mounted"
-          description="sola-core cannot read SOLA_KB_DIR on this replica. Set it to the repo's kb/ directory and restart, or read kb/ in the repository."
+          description="The API (sola-core) cannot read SOLA_KB_DIR on this replica. Set it to the repo's kb/ directory and restart, or read kb/ in the repository."
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[288px_minmax(0,1fr)] lg:gap-10">
@@ -147,7 +147,7 @@ function TreeNode({ node, current, depth }: { node: Node; current: string; depth
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left text-sm font-medium text-fg outline-none hover:bg-fg/4 focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="flex w-full items-center gap-1.5 rounded-sm px-2 py-1 text-left text-sm font-medium text-fg outline-none hover:bg-fg/4 focus-visible:ring-2 focus-visible:ring-focus"
         >
           <ChevronRight className={cn('size-3.5 shrink-0 text-fg-subtle transition-transform', open && 'rotate-90')} aria-hidden="true" />
           <Folder className="size-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />
@@ -167,7 +167,7 @@ function TreeNode({ node, current, depth }: { node: Node; current: string; depth
         title={e.title}
         aria-current={active ? 'page' : undefined}
         className={cn(
-          'flex items-center gap-1.5 rounded-sm px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+          'flex items-center gap-1.5 rounded-sm px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-focus',
           active ? 'bg-fg/6 font-medium text-fg' : 'text-fg-muted hover:bg-fg/4 hover:text-fg',
         )}
       >
@@ -188,7 +188,7 @@ function SearchResults({ q, onPick }: { q: string; onPick: () => void }) {
     <ul className="flex flex-col gap-1" aria-label={`Search results for ${q}`}>
       {hits.map((h) => (
         <li key={h.path}>
-          <Link to={`/kb/${h.path}`} onClick={onPick} className="block rounded-md px-2 py-2 outline-none hover:bg-fg/4 focus-visible:ring-2 focus-visible:ring-accent/40">
+          <Link to={`/kb/${h.path}`} onClick={onPick} className="block rounded-md px-2 py-2 outline-none hover:bg-fg/4 focus-visible:ring-2 focus-visible:ring-focus">
             <span className="line-clamp-2 text-sm font-medium text-fg">{h.title}</span>
             <span className="mt-0.5 block font-mono text-2xs text-fg-subtle">{h.path}</span>
             <span className="mt-1 line-clamp-3 text-xs text-fg-muted">{h.snippet}</span>

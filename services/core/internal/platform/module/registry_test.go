@@ -77,7 +77,7 @@ func TestRegistryErrors(t *testing.T) {
 }
 
 func TestValidateManifest(t *testing.T) {
-	good := Manifest{ID: "books", Product: "books", Name: "sola books", Version: "1.2.3", Tier: TierCore, Color: "#0E8C7E",
+	good := Manifest{ID: "books", Product: "books", Name: "owlERP Books", Version: "1.2.3", Tier: TierCore, Color: "#0E8C7E",
 		Permissions: []Permission{{Key: "books.journal.post"}}, Flags: []FlagSpec{{Key: "books.multi_currency"}},
 		Actions:   []ActionSpec{{Key: "books.close_period", Title: "Close", Scope: ScopeTenant}},
 		Publishes: []string{"books.invoice.issued"}}

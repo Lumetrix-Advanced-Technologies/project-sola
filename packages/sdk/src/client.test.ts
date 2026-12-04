@@ -49,7 +49,7 @@ describe('createClient', () => {
 
   it('turns RFC 9457 problems into ProblemError with field errors', async () => {
     const problem = {
-      type: 'urn:sola:problem:validation_failed',
+      type: 'urn:owletly:problem:validation_failed',
       title: 'Bad Request',
       status: 400,
       detail: 'validation failed',
@@ -142,6 +142,9 @@ describe('createClient', () => {
     expect(m.calls).toHaveLength(1)
     expect(err.isNetwork).toBe(true)
     expect(err.code).toBe('network_error')
+    // The SDK also serves the shopper pages (D-587): a network error never names the vendor, old or new.
+    expect(err.problem.type).toBe('urn:owletly:problem:network_error')
+    expect(err.problem.detail).not.toMatch(/sola|owletly/i)
   })
 
   it('retries GET on 502/504 but not on other errors', async () => {

@@ -758,7 +758,11 @@ func (h *Heuristic) Reply(_ context.Context, req ReplyRequest) (Reply, error) {
 		}
 		welcome := ""
 		if shop != "" {
-			welcome = pick(lang, " "+shop+"-এ আপনাকে স্বাগতম।", " "+shop+" e apnake swagotom.", " Welcome to "+shop+".")
+			stop := "." // a shop name that already ends a sentence ("Dhaka Threads Ltd.") takes no second full stop
+			if strings.HasSuffix(shop, ".") || strings.HasSuffix(shop, "!") || strings.HasSuffix(shop, "?") {
+				stop = ""
+			}
+			welcome = pick(lang, " "+shop+"-এ আপনাকে স্বাগতম।", " "+shop+" e apnake swagotom.", " Welcome to "+shop+stop)
 		}
 		text = word + sp(who) + "!" + welcome + pick(lang, " কীভাবে সাহায্য করতে পারি?", " Kivabe help korte pari?", " How can I help you today?")
 	case IntentSmalltalk:

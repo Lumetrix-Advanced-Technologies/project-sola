@@ -1,73 +1,78 @@
-import { lazy, Suspense, type CSSProperties, type ReactNode } from 'react'
-import { cn, type WordmarkProduct } from '@sola/ui'
+import { lazy, Suspense, useEffect, type ReactNode } from 'react'
+import { cn } from '@sola/ui'
 import { labelOn } from '../lib/contrast'
 import { SHARED } from '../lib/copy'
 import { langIntent, type Lang } from '../lib/lang'
+import { applyMerchantFavicon, initialsOf, merchantFavicon, merchantVars } from '../lib/merchant'
 
-const BrandMark = lazy(() => import('./BrandMark'))
 const FooterBits = lazy(() => import('./FooterBits'))
 
 export interface Merchant {
   name: string
   initials?: string
-  /** Avatar fill; the label colour is chosen for contrast. */
+  /** The shop's brand colour: the page accent and the avatar fill (labels chosen for contrast). */
   color?: string
   /** https logo, when the shop has one. */
   logoUrl?: string
+  /**
+   * The small "Powered by owletly" line (checkout setting `show_powered_by`, default on, D-587). false hides every
+   * owletly name, logo, colour and owl on the page; undefined (a payload that does not carry the setting) hides it too.
+   */
+  poweredBy?: boolean
 }
 
 interface ShellProps {
+  /** The seller. Unknown (null): an empty header corner, never owletly's mark. */
   merchant: Merchant | null
+  /** The page is still loading: an unknown seller shows a placeholder in the page sheen instead of an empty corner. */
+  pending?: boolean
   lang: Lang
   onLang: (l: Lang) => void
-  /** Product whose wordmark closes the page ("protected by sola shield", "sola try"…). */
-  product?: WordmarkProduct
-  /** Product accent for this page (sets --product). */
+  /** Page accent when the page has its own theme colour (a game's or a viewer's primary); default the merchant's colour. */
   accent?: string
   /** Wider canvas for desktop two-column layouts. */
   wide?: boolean
   /** Space reserved at the bottom for a fixed action bar. */
   barSpace?: boolean
-  footerLead?: ReactNode
   children: ReactNode
 }
 
-/** The frame every public page shares: the shop's identity on top, the language switch, a quiet footer. */
-export function Shell({ merchant, lang, onLang, product = 'platform', accent, wide, barSpace, footerLead, children }: ShellProps) {
+/**
+ * The frame every public page shares (D-587: the business owner is the seller): the shop's name and colour on top,
+ * the language switch, and a quiet footer with the theme switch and, only when the shop allows it, "Powered by owletly".
+ */
+export function Shell({ merchant, lang, onLang, pending, accent, wide, barSpace, children }: ShellProps) {
   const t = SHARED[lang]
+  const color = accent ?? merchant?.color
+  const icon = merchant?.name ? merchantFavicon(merchant.name, merchant.initials, merchant.color) : null
+  useEffect(() => {
+    if (icon) applyMerchantFavicon(icon)
+  }, [icon])
   return (
-    <div className="min-h-dvh" style={accent ? productVars(accent) : undefined}>
+    <div className="min-h-dvh" style={merchantVars(color)}>
       <header className={cn('mx-auto flex h-16 w-full items-center justify-between gap-3 px-4', wide ? 'max-w-[1040px] lg:px-8' : 'max-w-[520px]')}>
-        {merchant ? (
-          <MerchantMark merchant={merchant} />
-        ) : (
-          <Suspense fallback={<span className="h-4 w-12" />}>
-            <BrandMark size="sm" />
-          </Suspense>
-        )}
+        {merchant?.name ? <MerchantMark merchant={merchant} /> : pending ? <MerchantPlaceholder label={t.loading} /> : <span />}
         <LangToggle lang={lang} onLang={onLang} />
       </header>
-      <main className={cn('mx-auto w-full px-4', wide ? 'max-w-[1040px] lg:px-8' : 'max-w-[520px]')}>{children}</main>
+      {/* owl-page: each screen (form, status, payment) fades up 4 px as it arrives; a cross-fade under reduced motion */}
+      <main className={cn('owl-page mx-auto w-full px-4', wide ? 'max-w-[1040px] lg:px-8' : 'max-w-[520px]')}>{children}</main>
       <footer className={cn('mx-auto flex w-full items-center gap-2 px-4 pt-6 text-xs text-fg-subtle', wide ? 'max-w-[1040px] lg:px-8' : 'max-w-[520px]', barSpace ? 'pb-36 lg:pb-10' : 'pb-10')}>
-        {footerLead ?? <span>{t.poweredBy}</span>}
         <Suspense fallback={<span className="h-11" />}>
-          <FooterBits product={product} lang={lang} />
+          <FooterBits lang={lang} poweredBy={Boolean(merchant?.name && merchant.poweredBy)} />
         </Suspense>
       </footer>
     </div>
   )
 }
 
-/**
- * The product accent for a subtree. @sola/ui declares `--color-product: var(--product, …)` on :root, where it is
- * resolved once, so setting `--product` lower down does not reach `bg-product`; set the resolved tokens too.
- */
-export function productVars(color: string): CSSProperties {
-  return {
-    '--product': color,
-    '--color-product': color,
-    '--color-product-soft': `color-mix(in oklab, ${color} 12%, transparent)`,
-  } as CSSProperties
+/** Before the shop is known: a quiet avatar-and-name placeholder in the page's own sheen. */
+function MerchantPlaceholder({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-2.5" role="status" aria-label={label}>
+      <span className="owl-skeleton size-9 rounded-lg" aria-hidden="true" />
+      <span className="owl-skeleton h-4 w-28 rounded-sm" aria-hidden="true" />
+    </div>
+  )
 }
 
 export function MerchantMark({ merchant }: { merchant: Merchant }) {
@@ -97,10 +102,7 @@ export function MerchantMark({ merchant }: { merchant: Merchant }) {
   )
 }
 
-export function initialsOf(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  return ((parts[0]?.[0] ?? '') + (parts[1]?.[0] ?? '')).toUpperCase() || '•'
-}
+export { initialsOf }
 
 export function LangToggle({ lang, onLang }: { lang: Lang; onLang: (l: Lang) => void }) {
   return (
@@ -115,7 +117,7 @@ export function LangToggle({ lang, onLang }: { lang: Lang; onLang: (l: Lang) => 
           onPointerEnter={() => langIntent(l)}
           onFocus={() => langIntent(l)}
           className={cn(
-            'h-10 min-w-12 rounded-full px-3.5 transition-colors duration-150',
+            'owl-press h-10 min-w-12 rounded-full px-3.5',
             lang === l ? 'bg-inverse text-on-inverse' : 'text-fg-muted hover:text-fg',
             l === 'bn' && 'font-bengali text-sm',
           )}

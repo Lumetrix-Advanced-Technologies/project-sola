@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link2Off, RotateCw, WifiOff } from 'lucide-react'
-import { Button, EmptyState } from '@sola/ui'
+import { Button } from '@sola/ui'
+import { Empty } from './Empty'
 import { ProblemError } from '@sola/sdk'
 import type { Lang } from '../lib/lang'
 
@@ -52,12 +53,12 @@ export const FALLBACK_COPY: Record<Lang, FallbackCopy> = { en, bn }
 
 export function DeadLink({ lang, code }: { lang: Lang; code?: string }) {
   const t = FALLBACK_COPY[lang]
-  return <EmptyState size="lg" icon={<Link2Off aria-hidden="true" />} title={t.deadTitle[code ?? ''] ?? t.deadTitle.link_not_found} description={t.deadText} />
+  return <Empty icon={<Link2Off aria-hidden="true" />} title={t.deadTitle[code ?? ''] ?? t.deadTitle.link_not_found} description={t.deadText} />
 }
 
 export function NoLink({ lang }: { lang: Lang }) {
   const t = FALLBACK_COPY[lang]
-  return <EmptyState size="lg" title={t.noLinkTitle} description={t.noLinkText} />
+  return <Empty title={t.noLinkTitle} description={t.noLinkText} />
 }
 
 /** A failed load that is not a dead link: offline, rate limited or a server error. Always offers a retry. */
@@ -75,8 +76,7 @@ export function LoadError({ lang, error, onRetry }: { lang: Lang; error: unknown
   }
   return (
     <div role="alert">
-      <EmptyState
-        size="lg"
+      <Empty
         icon={p?.isNetwork ? <WifiOff aria-hidden="true" /> : undefined}
         title={title}
         description={

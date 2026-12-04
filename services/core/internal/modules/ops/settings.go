@@ -55,7 +55,7 @@ type Settings struct {
 // the platform refuses to start otherwise (settings.Store.Register).
 var settingsDefaults = map[string]any{
 	"maintenance_mode":                  false,
-	"maintenance_message":               "Sola is undergoing scheduled maintenance. Please try again in a few minutes.",
+	"maintenance_message":               "Owletly is undergoing scheduled maintenance. Please try again in a few minutes.",
 	"maintenance_until":                 "",
 	"maintenance_retry_after_seconds":   300,
 	"maintenance_exempt_modules":        []any{"identity"},

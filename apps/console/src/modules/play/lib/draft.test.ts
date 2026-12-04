@@ -124,3 +124,11 @@ describe('campaign drafts', () => {
     expect(Object.keys(e).sort()).toEqual(['max_plays_per_contact', 'name', 'prizes[0].label', 'prizes[0].value'])
   })
 })
+
+describe('segment colours (owletly palette)', () => {
+  it('offers eight distinct hues so a new wheel never has twin neighbours', async () => {
+    const { SEGMENT_COLORS, NEUTRAL_SEGMENT } = await import('./draft')
+    expect(new Set(SEGMENT_COLORS.map((c) => c.toLowerCase())).size).toBe(SEGMENT_COLORS.length)
+    expect(SEGMENT_COLORS).not.toContain(NEUTRAL_SEGMENT)
+  })
+})

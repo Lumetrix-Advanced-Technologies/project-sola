@@ -1,17 +1,23 @@
+import { lazy, Suspense } from 'react'
 import { Moon, Sun } from 'lucide-react'
-import { Wordmark, type WordmarkProduct } from '@sola/ui'
 import { SHARED } from '../lib/copy'
 import type { Lang } from '../lib/lang'
 import { toggleTheme, useThemeName } from '../lib/themeToggle'
 
+const PoweredBy = lazy(() => import('./PoweredBy'))
+
 /**
- * The footer's wordmark and the light / dark override. Loaded after the page (it sits below the fold, and the
- * generated wordmark table covers every product), so it never delays the first paint.
+ * The footer's light / dark switch and, when the shop allows it (checkout setting show_powered_by, D-587), the small
+ * "Powered by owletly" line. Loaded after the page (it sits below the fold), so it never delays the first paint.
  */
-export default function FooterBits({ product, lang }: { product: WordmarkProduct; lang: Lang }) {
+export default function FooterBits({ lang, poweredBy }: { lang: Lang; poweredBy: boolean }) {
   return (
     <>
-      <Wordmark product={product} size={11} className="shrink-0 text-fg" />
+      {poweredBy ? (
+        <Suspense fallback={null}>
+          <PoweredBy lang={lang} />
+        </Suspense>
+      ) : null}
       <ThemeToggle lang={lang} />
     </>
   )
@@ -27,7 +33,7 @@ function ThemeToggle({ lang }: { lang: Lang }) {
       onClick={toggleTheme}
       aria-label={label}
       title={label}
-      className="order-last ml-auto flex size-11 shrink-0 items-center justify-center rounded-full text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg [&_svg]:size-4"
+      className="owl-press order-last ml-auto flex size-11 shrink-0 items-center justify-center rounded-full text-fg-subtle hover:bg-surface-2 hover:text-fg [&_svg]:size-4"
     >
       {theme === 'dark' ? <Sun strokeWidth={1.75} /> : <Moon strokeWidth={1.75} />}
     </button>

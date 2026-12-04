@@ -8,6 +8,8 @@ import { defineModule } from '../types'
  */
 export default defineModule({
   id: 'play',
+  // owlKEEPER: inbox, CRM, sales, checkout links, then games
+  order: 4,
   nav: [
     { to: '/play', label: 'Games', icon: Gift, keywords: ['spin', 'wheel', 'scratch', 'voucher', 'gamification', 'campaign'] },
     { to: '/play/new', label: 'New game campaign', icon: Plus, keywords: ['spin the wheel', 'scratch card', 'prizes'], paletteOnly: true },

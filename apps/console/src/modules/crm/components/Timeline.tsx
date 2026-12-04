@@ -93,7 +93,7 @@ function EventTitle({ it, orderId }: { it: TimelineItem; orderId: string | null 
   if (it.type === 'risk.assessed' && num(d.score) !== null) {
     return (
       <>
-        sola shield checked an order: risk {num(d.score)} of 100, {riskDecisionLabel(str(d.decision)).toLowerCase()}
+        Order risk checked an order: risk {num(d.score)} of 100, {riskDecisionLabel(str(d.decision)).toLowerCase()}
       </>
     )
   }
@@ -112,7 +112,7 @@ function EventTitle({ it, orderId }: { it: TimelineItem; orderId: string | null 
 }
 
 /**
- * The contact's story, newest first: orders as they move, sola shield checks, conversations, deals, and
+ * The contact's story, newest first: orders as they move, Order risk checks, conversations, deals, and
  * the team's calls, notes and tasks. Cursor-paged ("Show older").
  */
 export function ContactTimeline({ contactId }: { contactId: string }) {

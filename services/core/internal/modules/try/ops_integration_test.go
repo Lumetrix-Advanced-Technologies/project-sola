@@ -283,7 +283,7 @@ func TestMetaAndSettings(t *testing.T) {
 	}
 	// the spec's defaults
 	s := meta.Settings
-	if s.MaxAssetMB != 20 || s.ShareLinkTTLHours != 168 || len(s.EnabledKinds) != 6 || s.ViewerTheme.Primary != "#6E56CF" {
+	if s.MaxAssetMB != 20 || s.ShareLinkTTLHours != 168 || len(s.EnabledKinds) != 6 || s.ViewerTheme.Primary != "#5048E0" {
 		t.Fatalf("settings = %+v", s)
 	}
 	if !meta.Flags[try.FlagViewer3D] || meta.Flags["try.face_ar"] || meta.CanAssets || meta.CanLinks {

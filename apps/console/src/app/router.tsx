@@ -1,4 +1,5 @@
 import { createBrowserRouter, type RouteObject } from 'react-router'
+import { OwlLoader } from '@sola/ui'
 import { MODULES } from '../modules'
 import { ConsoleLayout } from '../shell/ConsoleLayout'
 import { RouteError } from '../shell/RouteError'
@@ -17,6 +18,8 @@ const routes: RouteObject[] = [
       </RequireAuth>
     ),
     errorElement: <RouteError />,
+    // first load straight into a lazy page: the owl looks around while that page's code arrives
+    hydrateFallbackElement: <OwlLoader variant="page" label="Opening owletly…" />,
     children: [
       { index: true, element: <HomePage /> },
       { path: 'settings', lazy: () => import('../pages/SettingsPage') },

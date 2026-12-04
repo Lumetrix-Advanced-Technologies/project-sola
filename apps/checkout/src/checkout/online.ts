@@ -3,7 +3,7 @@ import type { NextAction, PublicStatus } from '@sola/sdk/modules/checkout'
 /**
  * Pay-first orders (ADR-0021 Flow B): the order is saved unpaid, the shopper pays on the provider's page (bKash, a
  * Stripe-hosted card page, or the simulator's TEST page in development) and comes back to the tracking page through
- * sola payments, which appends `?status=<attempt status>&payment_attempt=<id>`. That marker is a hint, never proof:
+ * owletly payments, which appends `?status=<attempt status>&payment_attempt=<id>`. That marker is a hint, never proof:
  * what the page shows comes from the polled order status (`next_action`, `payment`), which only moves on verified
  * provider events.
  */
@@ -22,7 +22,7 @@ export interface PaymentReturn {
 const PAID = new Set(['captured', 'authorised', 'partially_refunded', 'refunded', 'disputed'])
 const FAILED = new Set(['failed', 'expired', 'voided', 'cancelled'])
 
-/** Read sola payments' return marker (`?status=&payment_attempt=`); null when the page was not reached that way. */
+/** Read owletly payments' return marker (`?status=&payment_attempt=`); null when the page was not reached that way. */
 export function paymentReturnOf(search: string): PaymentReturn | null {
   const q = new URLSearchParams(search)
   const status = q.get('status')
@@ -119,7 +119,7 @@ export function methodOfProvider(provider: string | undefined, method?: string):
 /**
  * Which "you will pay on…" line the pay button carries: the method's (`bkash`, `nagad`, `card`), except for a gateway
  * whose page carries its own brand rather than the shop's. SSLCommerz gets its own line, which says the shop is paid
- * directly: Sola never receives the shopper's money (founders 2026-12-03, D-587).
+ * directly: owletly never receives the shopper's money (founders 2026-12-03, D-587).
  */
 export function payPageKey(provider: string | undefined, method: string | undefined): 'bkash' | 'nagad' | 'card' | 'sslcommerz' | 'other' {
   if (provider === 'sslcommerz') return 'sslcommerz'

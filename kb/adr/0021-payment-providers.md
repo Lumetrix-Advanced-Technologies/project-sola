@@ -12,6 +12,8 @@ tags: [payments, billing, integrations, stripe, bkash, nagad, sslcommerz, cards,
 
 # ADR-0021: Market-based payment rails — bKash in Bangladesh, international processors elsewhere — behind one payment-provider port, with a `billing` module for platform subscriptions
 
+> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. ADR bodies are immutable once accepted (KB README §4.1), so nothing below was edited for the rename.
+
 ## Context and Problem Statement
 
 After Genesis v0.1 the founders asked (2026-12-01) for Sola to take payments through **Stripe, bKash, Visa and Mastercard**, and

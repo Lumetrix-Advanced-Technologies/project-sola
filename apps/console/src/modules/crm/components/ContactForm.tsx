@@ -211,7 +211,7 @@ function ContactFormBody({ onClose, contact, initial, onSaved }: { onClose: () =
           </Button>
         </fieldset>
 
-        <Field label="Tags" help="Lower-case words for segments: winter, vip, wholesale. Risk tags come from sola shield.">
+        <Field label="Tags" help="Lower-case words for segments: winter, vip, wholesale. Risk tags come from Order risk in owlERP.">
           <div className="flex flex-col gap-2">
             {tags.length ? (
               <div className="flex flex-wrap gap-1.5">

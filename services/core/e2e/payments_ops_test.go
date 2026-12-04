@@ -28,7 +28,7 @@ func TestPaymentsOps(t *testing.T) {
 		Eq(t, tb, "demo billing currency", s.Get("currency").Str(), "BDT")
 		Check(t, tb, s.Get("plan").Str() != "" && s.Get("status").Str() != "", "subscription without plan/status: %s", s)
 		Check(t, tb, len(tb.J.Get("entitlements.modules").Arr()) > 0, "no entitlements")
-		Check(t, tb, strings.Contains(s.Get("legal_issuer").Str(), "SOLA team"), "legal issuer %q", s.Get("legal_issuer").Str())
+		Check(t, tb, strings.Contains(s.Get("legal_issuer").Str(), "Owletly team"), "legal issuer %q", s.Get("legal_issuer").Str())
 		// the merchant's own view agrees with the operator's
 		mine := e.Subscription(t, e.Owner)
 		Eq(t, mine, "plan (merchant vs ops)", mine.J.Get("plan").Str(), s.Get("plan").Str())
@@ -83,7 +83,7 @@ func TestPaymentsOps(t *testing.T) {
 		Check(t, pr, provs["bkash"].Get("killed").Bool(), "bkash not reported killed")
 		Eq(t, pr, "killed provider reason", provs["bkash"].Get("reason").Str(), "provider_killed")
 		// new payments stop: the merchant's payment link answers 503 provider_disabled ...
-		link := e.Owner.Post(t, "/v1/payments/attempts", map[string]any{"ref_id": coid, "provider": "bkash", "return_url": "https://shop.e2e.sola.test/thanks"}).Problem(t, 503, "provider_disabled")
+		link := e.Owner.Post(t, "/v1/payments/attempts", map[string]any{"ref_id": coid, "provider": "bkash", "return_url": "https://shop.e2e.owletly.test/thanks"}).Problem(t, 503, "provider_disabled")
 		Check(t, link, link.J.Get("reason").Str() != "", "provider_disabled without a reason")
 		// ... and checkout stops offering bKash: cash on delivery remains
 		token := e.StaffLink(t, []Line{{p.ID, 1}}, "")
@@ -108,7 +108,7 @@ func TestPaymentsOps(t *testing.T) {
 		restore()
 		provs, pr = e.Providers(t, e.Owner)
 		Check(t, pr, !provs["bkash"].Get("killed").Bool() && provs["bkash"].Get("ready").Bool(), "bkash not back after the flag was restored")
-		ok := e.Owner.Post(t, "/v1/payments/attempts", map[string]any{"ref_id": coid, "provider": "bkash", "return_url": "https://shop.e2e.sola.test/thanks"}).Expect(t, 201, 200)
+		ok := e.Owner.Post(t, "/v1/payments/attempts", map[string]any{"ref_id": coid, "provider": "bkash", "return_url": "https://shop.e2e.owletly.test/thanks"}).Expect(t, 201, 200)
 		Eq(t, ok, "payment link after the release", ok.J.Get("status").Str(), "requires_action")
 		e.Owner.Post(t, "/v1/payments/attempts/"+ok.J.Get("id").Str()+"/cancel", nil).OK(t)
 	})

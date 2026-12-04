@@ -66,7 +66,7 @@ export function Component() {
   return (
     <ShieldPage
       title="Order risk"
-      description="How sola shield scored your cash-on-delivery orders, what it asked customers to do, and what came back."
+      description="How Order risk scored your cash-on-delivery orders, what it asked customers to do, and what came back."
       actions={
         <div role="group" aria-label="Period" className="inline-flex rounded-md border border-line-strong bg-surface p-0.5">
           {PERIODS.map((o) => (
@@ -223,7 +223,7 @@ export function Component() {
 
       {s && !s.network_participation ? (
         <p className="rounded-lg border border-line bg-surface-2/60 px-4 py-3 text-sm text-fg-muted">
-          This workspace does not share outcomes with the Sola network, so scores use only courier history and your own orders.
+          This workspace does not share outcomes with the owletly network, so scores use only courier history and your own orders.
         </p>
       ) : null}
     </ShieldPage>

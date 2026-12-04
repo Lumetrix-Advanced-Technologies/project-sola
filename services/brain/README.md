@@ -1,7 +1,9 @@
 # sola-brain
 
-The conversational brain of **sola closer** (AI sales agent) and the voice-script generator for
-**sola shield** (Bengali COD confirmation calls). Python 3.12+, FastAPI, port **8090**.
+The conversational brain of **owlKEEPER**, Owletly's AI sales agent ("your AI shopkeeper that never sleeps"), and
+the voice-script generator for **owlERP Shield** (Bengali COD confirmation calls). Python 3.12+, FastAPI, port
+**8090**. The service, package and `SOLA_BRAIN_*` names are internal identifiers and stay as they are (D-664).
+Replies and calls always speak for the merchant's shop (`persona.name`, `persona.shop_name`), never as Owletly (D-587).
 Contract: `kb/architecture/00-architecture-contract.md` §9.
 
 Built for Bangladeshi f-commerce chat: Bengali script, English, romanised Bengali ("Banglish"),
@@ -59,7 +61,7 @@ All service variables are prefixed `SOLA_BRAIN_` (contract §3); see `.env.examp
 ## API (contract §9)
 
 Errors are RFC 9457 `application/problem+json` in sola-core's shape:
-`{type: "urn:sola:problem:<code>", title, status, detail, code, instance, errors?: [{field, code, message}]}`.
+`{type: "urn:owletly:problem:<code>", title, status, detail, code, instance, errors?: [{field, code, message}]}`.
 Validation → `400 validation_failed`; missing STT/TTS/LLM provider → `501 provider_not_configured`;
 oversize body → `413 payload_too_large`; bad API key → `401 unauthorized`.
 
@@ -184,7 +186,7 @@ TTS accepts JSON `{text | ssml, language, voice?}` and returns audio bytes.
 `nlu.understand`: e.g. a BanglaBERT / XLM-R-base fine-tune on the closed intent set, served via
 ONNX Runtime. Run both, use the model's intent when its calibrated confidence beats the rule
 confidence, and keep the rules for entities (they are exact). Train on real conversations exported
-from sola closer (with PII scrubbed), and grow `tests/data/*.jsonl` as the regression gate.
+from owlKEEPER (with PII scrubbed), and grow `tests/data/*.jsonl` as the regression gate.
 
 **Different LLM for replies.** Implement the `LLMProvider` protocol in `providers/llm.py`
 (`name`, `model`, `available`, `async generate(system=, user=) -> LLMResult`) and select it in

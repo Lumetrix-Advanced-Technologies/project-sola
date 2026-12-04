@@ -1,169 +1,96 @@
-# Sola brand guidelines
+# owletly brand guidelines
 
-> **Status:** Accepted · **Owner:** Brand (product strategy) · **Date:** 2026-11-18 · **Decision record:** [ADR-0017](../adr/0017-brand-system-flat-family.md)
-> **Sources of truth:** colours, type and logo geometry in [`brand/tokens.json`](../../brand/tokens.json); generated logos in
-> [`brand/logos/`](../../brand/logos/) (built by [`brand/scripts/build_logos.py`](../../brand/scripts/build_logos.py)); brand references in
-> [`brand/source/`](../../brand/source/). If this document and the tokens disagree, the tokens win, and this document is corrected
-> in the same change.
-> **Related:** [evaluation of v1](../product/evaluation-v1.md) §9 and §12 · [PRD v2](../product/prd-v2.md) · [glossary](../product/glossary.md)
-> **Measurement:** every contrast ratio here was computed on 2026-11-18 with the WCAG 2.x relative-luminance formula (§4.7). Recompute whenever a token changes.
+> **Status:** Accepted · **Owner:** Brand (product strategy) with the frontend lead · **Date:** 2026-12-03 ·
+> **Decisions:** D-661 (rebrand), D-662 (product map), D-663 (owlEDU), D-664 (rename depth), D-587 (owletly never takes
+> buyer payments) · ADR-0023 (to be written; supersedes [ADR-0017](../adr/0017-brand-system-flat-family.md), the Sola
+> identity).
+> **Sources of truth:** colours, contrast variants, type, motion and logo geometry in [`brand/tokens.json`](../../brand/tokens.json);
+> generated logos in [`brand/logos/`](../../brand/logos/) (built by [`brand/scripts/build_logos.py`](../../brand/scripts/build_logos.py));
+> the founders' samples in [`brand/source/`](../../brand/source/). If this document and the tokens disagree, the tokens win and this
+> document is corrected in the same change. Motion has its own document: [motion.md](motion.md).
+> **Measurement:** every contrast ratio here was computed on 2026-12-03 with the WCAG 2.x relative-luminance formula by
+> `python3 brand/scripts/palette.py` (§4.6). `palette.py --check` fails if a token breaks a rule.
 
 ---
 
 ## 1. Summary
 
-- **One identity: the flat s●la family.** Lowercase geometric `sola` in ink, where the `o` is a solid dot in the product colour.
-  The product name follows in that colour, one weight lighter. One rule covers every product we have and every product we will add.
-- **The gradient sun logo is retired as a logo.** It is kept only as marketing hero art: large, emotional placements such as a website
-  hero, a launch film or a deck cover. It never appears in product UI, favicons, invoices, receipts or courier labels (§2.5).
-- **Ten names, eight colours.** sola · books · stock · closer · shield · live · pulse · try · play · ops (§3).
-- **Product colour is an accent, never body text below AA.** Each colour has measured, hue-preserving text-safe variants for light
-  and dark surfaces (§4.3).
-- **Five token defects must be fixed before Genesis exits**, including the light focus ring (2.88:1) and `accent-strong` (4.34:1) (§4.4).
-- **Bilingual voice.** Plain, warm and honest about money. We never call a shopper a fraud (§10).
+- **One name, one mascot.** The company and the product are **owletly** (owletly.com). The wordmark is lowercase
+  `owletly` in heavy geometric Poppins, and its "o" is an owl face: a teal circle, two big white eyes, ink pupils and a small
+  golden beak.
+- **Five products, one owl.** owlERP, owlKEEPER, owlLIVE, owlEDU and owlXR each write "owl" in ink and their suffix in the
+  product colour, and each product's owl wears that colour (§3).
+- **A calm, cool palette.** Ink `#0E2E32` on mist `#F3F8F7`, owl teal `#239588` and beak gold `#FCBF5A`. Every colour used as
+  text has a measured text-safe variant (§4).
+- **The owl moves.** It blinks, looks around, thinks while the AI writes, hops when something good happens and never quite
+  falls asleep. Motion is quick, quiet and off when the viewer asks for reduced motion ([motion.md](motion.md)).
+- **owletly is the shop owner's dashboard, never the seller.** Shoppers see the merchant's brand. owletly appears to them at
+  most as a small "Powered by owletly" line that the merchant can turn off (§9, D-587).
 
-## 2. Logo directions: evaluation and decision
+## 2. Story and mascot
 
-### 2.1 Direction A: the flat s●la family (`brand/source/sola-brand-family.png`)
+### 2.1 Why an owl
 
-![sola brand family reference](../../brand/source/sola-brand-family.png)
+Shop owners in Bangladesh sell through chat at all hours: an order comes in on Messenger at 1 a.m., a customer asks about
+a size during Friday prayers, a parcel needs a rider before the shop opens. owletly is the colleague who keeps watch while
+the owner rests. An owl is the animal that is awake when everyone else is asleep, sees in the dark and notices everything.
+The name says it softly: *owlet*, a young owl, plus the friendly *-ly*.
 
-**What it is.** Poppins SemiBold `sola` in ink on cream, with the `o` replaced by a filled circle. The original reference shows four
-lock-ups: closer (orange), books (teal), live (red) and try (violet), each with a short descriptor ("AI sales agent", "ERP and
-accounts", "Live selling", "AR try-on").
+The owlKEEPER line says the promise out loud: **"Your AI shopkeeper that never sleeps."** (আপনার এআই দোকানদার, যে কখনো
+ঘুমায় না।)
 
-| Strengths | Weaknesses (honest) |
-|---|---|
-| **The dot alone is a complete mark.** It survives at 16 px, in a chat avatar and on a thermal printer. | **Low typographic ownability.** Poppins is a free Google Font used by thousands of brands, and a coloured dot standing in for an `o` is a known device. Distinctiveness comes from the *system* (dot plus colour plus product name), not from the letters. |
-| **Systematic.** One rule extends to any number of products, with no new drawing. | Two of the original four colours fail contrast as text on cream (orange 2.88:1, teal 3.91:1). The wordmark is exempt, but UI text is not (§4). |
-| **Code-native.** Pure SVG and CSS; themeable; dark mode is a fill swap. | Cooler and more corporate than the sun on its own. Warmth has to come from voice, illustration and photography. |
-| **Consistent with the UI typeface**, so wordmark, headings and product names share one geometry. | The parent and sola closer share orange (§3.3). |
+### 2.2 Personality
 
-### 2.2 Direction B: the gradient sun (`brand/source/sola-gradient-logo.png`)
+| The owl is | So it… | It is never |
+|---|---|---|
+| **Warm** | Greets, thanks and explains in plain words. Its round face and big eyes are meant to be liked. | Cutesy in serious moments (money, errors, risk) |
+| **Watchful** | Notices: a stock level, a late parcel, a risky order. Says so early, with the number. | Nosy or alarmist; it never shames a shopper |
+| **Helpful** | Points to the next step. Every empty screen and error says what to do. | Clever at the expense of clarity |
+| **Tireless** | Works through the night, answers in seconds, keeps going when the owner logs off. "Never sleeps." | Pushy. It does not nag the owner with alerts it could have batched. |
 
-![gradient sun reference](../../brand/source/sola-gradient-logo.png)
-
-**What it is.** A custom rounded-square `s`, `l` and `a` with an orange-to-yellow gradient, a glowing sun inside the `o`, and a swoosh
-or lens flare cutting through it.
-
-| Strengths | Weaknesses (honest) |
-|---|---|
-| Warm and optimistic. It literalises *sol* (sun). | **2010s gloss:** a gradient, a glow, a flare and a swoosh are the visual vocabulary of the energy and telecom logos of that era. |
-| Recognisable at large hero sizes. | **Fails at small sizes.** At 16–32 px the flare and gradient collapse into an orange smudge, so the favicon and chat-avatar cases fail. |
-| | **Cannot reproduce in one colour.** The flare is defined by the gradient, so a stamp, thermal receipt or courier-label print loses the `o`. |
-| | **No product rule.** There is no way to make "sola shield" from it without inventing new art per product. |
-| | **Letterforms clash with Poppins.** A custom `s` and `a` beside Poppins UI text look like two companies. |
-| | Raster source; a faithful SVG needs gradient meshes and blur filters. |
-
-### 2.3 Scored comparison and recommendation
-
-Scores run from 1 (poor) to 5 (excellent). Weights reflect where a Sola logo actually appears: phones, chat avatars, receipts,
-courier labels and the console sidebar.
-
-| Criterion | Weight | A: flat family | B: gradient sun |
-|---|:-:|:-:|:-:|
-| Legibility at 16–32 px (favicon, avatar, tab) | 20% | 5 | 1 |
-| Systemisation (extends to 10+ products by rule) | 20% | 5 | 1 |
-| One-colour reproduction (thermal, stamp, label) | 15% | 5 | 1 |
-| Distinctiveness and ownability | 15% | 3 | 3 |
-| Code-native (SVG/CSS, theming, dark mode) | 10% | 5 | 2 |
-| Consistency with the UI typeface | 10% | 5 | 1 |
-| Warmth and emotional resonance | 10% | 3 | 4 |
-| **Weighted score** | 100% | **4.50** | **1.70** |
-
-**Decision (ADR-0017): Direction A is the master identity.** Direction B is demoted to marketing hero art.
-
-**To raise A's weakest score (ownability)** without breaking the system, we will commission a **custom-drawn wordmark in Horizon 1**.
-The geometry (dot size, gap, baseline) stays identical. Optical kerning and small, ownable refinements to `s`, `l` and `a` are drawn
-as outlines, so the mark no longer *is* Poppins. Product names stay in Poppins. This is the "grandiose but credible" move: a mark
-we own outright, at negligible risk to recognition.
-
-### 2.4 Name clearance and fallback naming plan
-
-**Known conflicts and associations:**
-
-- **"Sola" in payments.** Fidelity Payment Services and Cardknox rebranded as **Sola** in October 2024 (US; [Business Wire](https://www.businesswire.com/news/home/20241023615823/en/);
-  solapayments.com). Sola handles wallet advance fees, so Nice class 36 (financial services) is a real overlap risk. Classes 9, 35
-  and 42 need a search too.
-- **Language.** *Sola* means "alone" (feminine) in Spanish and Italian, which matters for future LatAm markets, not for the beachhead.
-  In South Asia it can evoke the colonial *sola topi* (pith helmet).
-- **A positive local resonance.** Bengali speakers will often say *shola*, which is শোলা: the pith used in Bengal's traditional shola
-  craft (festival decoration, wedding crowns). It is a warm, craft-and-celebration association worth using in Bengali storytelling.
-
-**Plan:**
-
-1. **Clearance before H1 GA.** Run searches at Bangladesh's DPDT and in the candidate country-pack markets for classes 9, 35, 36 and 42.
-   File in Bangladesh for 9, 35 and 42 first.
-2. **Descriptor lock-ups** wherever a conflict exists or the market is new: `sola` + "business OS" (English) or "ব্যবসার অপারেটিং
-   সিস্টেম" (Bengali), set in muted text under the wordmark, like the "PARENT COMPANY" line in the reference.
-3. **Never use "Sola Pay"** or any payments-led naming. Payment features are named by function ("advance delivery charge"), inside sola shield.
-4. **Handles and domains.** Secure the `.com.bd` and `.bd` domains and the social handles (*verify availability*).
-5. **Fallback if a blocking mark exists in class 42 or 35 in Bangladesh:** keep the s●la system and change the spoken and legal name
-   to a compound that preserves the wordmark, such as "Sola OS" or "getsola", before considering a full rename. A rename is a
-   founders' decision that needs a new ADR superseding ADR-0017.
-
-### 2.5 Where the gradient sun may still appear
-
-| Allowed (hero art, ≥ 480 px wide, never as a signature) | Never |
-|---|---|
-| Website hero; launch film; pitch-deck cover; event backdrops; social banners; merch | Product UI; favicons and app icons; the console or ops header; invoices, Mushak 6.3 and receipts; courier labels; email signatures; next to a product lock-up; as a replacement for the dot |
-
-When the sun appears, the flat `sola` wordmark still signs the piece (bottom-left or bottom-right, clear space respected).
+The mascot is the owl head with ear tufts (`brand/logos/svg/owl-head.svg`). It has no body, no clothes and no props; its
+eyes, lids, ear tufts and a pair of small wings (only when it celebrates) carry all of its expression. Its moods are a fixed
+set ([motion.md §2](motion.md)): idle blink, look around, follow the pointer, thinking, happy hop, sleepy but awake, wink,
+shy. Do not draw new owl characters, accessories or poses outside this set without a brand review.
 
 ## 3. The product family
 
 ### 3.1 Names, colours and roles
 
-| Wordmark | Master colour | Role (descriptor) | Bengali descriptor | Modules (contract §1) | Logo files (`brand/logos/svg/`) |
+| Mark | Master colour | Role | বাংলা | Modules (D-662) | Logo files (`brand/logos/svg/`) |
 |---|---|---|---|---|---|
-| **sola** | ink `#1C1917`, dot `#F26B0F` | Business operating system (parent, platform) | ব্যবসার অপারেটিং সিস্টেম | `identity`, `ops` | `sola-light.svg`, `sola-dark.svg`, `sola-dot.svg`, `app-icon-light.svg`, `app-icon-dark.svg` |
-| **sola books** | teal `#0E8C7E` | ERP and accounts | হিসাব ও অ্যাকাউন্টস | `books` | `sola-books-light.svg`, `sola-books-dark.svg` |
-| **sola stock** | olive `#4D7C0F` | Inventory and purchasing | স্টক ও ক্রয় | `stock` | `sola-stock-light.svg`, `sola-stock-dark.svg` |
-| **sola closer** | orange `#F26B0F` | AI sales agent | এআই সেলস এজেন্ট | `crm`, `sales`, `closer`, `checkout` | `sola-closer-light.svg`, `sola-closer-dark.svg` |
-| **sola shield** | blue `#2563EB` | COD protection | ক্যাশ অন ডেলিভারি সুরক্ষা | `shield` | `sola-shield-light.svg`, `sola-shield-dark.svg` |
-| **sola live** | red `#D9363E` | Live selling | লাইভ সেলিং | `live` | `sola-live-light.svg`, `sola-live-dark.svg` |
-| **sola pulse** | magenta `#BE185D` | Ads and profit | বিজ্ঞাপন ও প্রকৃত লাভ | `pulse` | `sola-pulse-light.svg`, `sola-pulse-dark.svg` |
-| **sola try** | violet `#6E56CF` | AR try-on | এআর ট্রাই-অন | `try` | `sola-try-light.svg`, `sola-try-dark.svg` |
-| **sola play** | gold `#CA8A04` | In-chat games | চ্যাটে গেম ও ভাউচার | `play` | `sola-play-light.svg`, `sola-play-dark.svg` |
-| **sola ops** | ink word, orange dot | Operations control plane (internal) | (English only; internal) | `ops` | `sola-ops-light.svg`, `sola-ops-dark.svg` |
+| **owletly** (parent) | owl teal `#239588` | Business dashboard for shop owners | দোকান মালিকদের ব্যবসার ড্যাশবোর্ড | `identity`, `payments`, `billing` | `owletly-{light,dark}.svg`, `owletly-parent-{light,dark}.svg` |
+| **owletly ops** | owl teal, "ops" in the letter colour | Operations control plane (internal) | (English only; internal) | `ops` | `owletly-ops-{light,dark}.svg` |
+| **owlERP** | green `#228041` | Business, stock and accounts | ব্যবসা, স্টক ও হিসাব | `books`, `stock`, `shield` (delivery and COD gate), `pulse` (profit) | `owlERP-{light,dark}.svg`, `owl-erp.svg` |
+| **owlKEEPER** | owl teal `#239588` | AI sales agent · "Your AI shopkeeper that never sleeps." | এআই সেলস এজেন্ট | `crm`, `sales`, `closer` (AI agent and inbox), `checkout`, `play` (vouchers) | `owlKEEPER-{light,dark}.svg`, `owl-keeper.svg`, `owlkeeper-by-owletly-{light,dark}.svg` |
+| **owlLIVE** | blue `#2450D3` | Live selling | লাইভ সেলিং | `live` | `owlLIVE-{light,dark}.svg`, `owl-live.svg` |
+| **owlEDU** | sky `#1D85C4` | Learning: the merchant academy (D-663) | শেখা | `edu` (new) | `owlEDU-{light,dark}.svg`, `owl-edu.svg` |
+| **owlXR** | indigo `#5048E0` | AR try-on and 3D | এআর ট্রাই-অন ও থ্রিডি | `try` | `owlXR-{light,dark}.svg`, `owl-xr.svg` |
 
-The English descriptors match `brand/tokens.json` (`color.product.*.tagline`). The Bengali descriptors use the everyday loanwords
-merchants use (§10.3). PNG renders at 256 px height (`brand/logos/png/sola-*-{light,dark}@256h.png`) and a contact sheet
-(`brand/logos/contact-sheet.png`) are generated alongside. Future-suite products (procure, pos, desk, people, make, projects, flow,
-studio) receive a colour only when they enter build (§3.4).
+The descriptors match `brand/tokens.json` (`color.product.*.tagline` / `taglineBn`) and `PRODUCTS` in `@sola/ui`. Module ids,
+schemas, the `SOLA_` settings prefix, npm names and service names stay as they are (D-664); only what people see changes.
+In code, Sola-era product ids (`books`, `closer`, `shield`, `try`, …) still resolve to their owletly product so nothing breaks
+while the apps move over.
 
 ### 3.2 Naming grammar
 
-The original four names mixed grammar: *closer* is an agent noun, *books* a plural noun, *live* an adjective and *try* a verb. We keep
-them (they are short and already loved) and adopt one rule for every new name:
+1. A product is written **`owl` + SUFFIX**, the suffix in capitals: owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR. In the logo the
+   "owl" part is ink and the suffix is the product colour; in running text it is plain text, same spelling.
+2. The company and parent mark are always lowercase **owletly**, also at the start of a sentence and in titles ("owletly
+   ops", "Powered by owletly"). Never "Owletly", "OWLETLY" or "Owlet.ly". Exception: legal entity names follow the company
+   registration.
+3. Inside a product, features keep their plain names: Books, Stock, Order risk, Profit, Inbox, CRM, Sales, Checkout links,
+   Games, Live sessions, Try-on, Lessons. Say "Order risk in owlERP", not "owlERP Shield".
+4. A new product joins the family only through a founders' decision. It follows the same pattern (`owl` + a short English
+   suffix, 2–6 capitals, pronounceable by Bangla speakers) and its colour must pass §4.4.
+5. In Bangla running text the company may be written ওলেটলি, but the logo is always the Latin wordmark.
 
-1. **One short, lowercase English word** (≤ 6 letters preferred) naming the *outcome or object* the merchant cares about: shield
-   (protection), stock (goods), pulse (signal), play (engagement), ops (operations).
-2. **Pronounceable by Bangla speakers** with no consonant clusters that Bengali phonology breaks up (shield, stock and pulse all pass
-   in conversation) and no meaning clash in Bengali.
-3. **No acronyms, no "AI" in the name, no "Pay".** AI is in everything, and payments carry a trademark and regulatory burden (§2.4).
-4. Written lowercase in the wordmark and in UI navigation ("sola books"). In running prose, the company and platform is **Sola**, and
-   product names stay lowercase ("Run returns through sola stock."). Avoid starting a sentence with a product name.
+### 3.3 The owlKEEPER lockup
 
-### 3.3 The shared orange
-
-The parent dot, sola closer and sola ops all use orange `#F26B0F`. This is deliberate. closer is the flagship and the brand's most
-visible face, and ops is internal. It creates one ambiguity, which we resolve by rule:
-
-- A **dot-only mark always means the parent** (Sola). Product identity at small sizes is carried by the dot **plus the product name**,
-  never by the dot alone.
-- `apps/console` uses `app-icon-light.svg` (cream tile) and `apps/ops` uses `app-icon-dark.svg` (ink tile), so operators can tell
-  browser tabs apart.
-- Never place a "sola" parent lock-up and a "sola closer" lock-up side by side without the descriptor line.
-
-### 3.4 Adding a product colour
-
-A new product colour must pass all four checks before it is added to `brand/tokens.json`:
-
-1. **Distinct from every master:** OKLab ΔE ≥ 8 (×100 scale) from every existing master colour. Today's closest pair is live and pulse at ΔE 9.1.
-2. **Distinct under colour-vision deficiency:** it passes the dataviz validator used for `color.chart` in the tokens.
-3. **Text-safe variants derived** by the method in §4.7 for light and dark surfaces, with hue drift ≤ 1°.
-4. **Not a status colour.** It must not be confusable with `status.down` (red) or `status.ok` (green), and must not reuse the success green.
+`owlkeeper-by-owletly-{light,dark}.svg` reproduces the founders' app-store lockup (`brand/source/owletly-owlkeeper-appicon.png`):
+the app icon, a lowercase **owlkeeper** wordmark, "by owletly" in muted Regular and the slogan in Medium. Use it for the
+app-store listing, the WhatsApp/Messenger profile of the agent product and launch material. Inside the product UI use the
+standard **owlKEEPER** mark.
 
 ## 4. Colour and contrast
 
@@ -171,344 +98,310 @@ A new product colour must pass all four checks before it is added to `brand/toke
 
 | Token | Hex | Use | Contrast (computed) |
 |---|---|---|---|
-| cream | `#FBF8F2` | Default light background | ink on cream **16.50:1** |
-| ink | `#1C1917` | Primary text; default dark background | cream on ink **16.50:1** |
-| muted | `#57534E` | Secondary text on light surfaces | **7.20:1** on cream; 6.48:1 on `sunken` |
-| hairline | `#E5E2DC` | 1 px dividers on light surfaces | 1.22:1 (decorative only, never a sole boundary for an input) |
-| dot | `#F26B0F` | The sola dot | 2.88:1 on cream (logo, exempt); 5.73:1 on ink |
+| ink | `#0E2E32` | Wordmark letters, primary text, the app-icon tile, the dark background | ink on mist **13.45:1** |
+| mist | `#F3F8F7` | Default light background; letters of dark marks | mist on ink **13.45:1** |
+| owl teal | `#239588` | The owl face, owlKEEPER, the accent fill in graphics | 3.42:1 on mist (graphics and large text only); 3.93:1 on ink |
+| beak gold | `#FCBF5A` | The beak; sparkles in success bursts | decorative only, never text (8.75:1 as a fill under ink text) |
+| eye white | `#FFFFFF` | Eye whites, glints, surfaces | |
+| secondary | `#26474B` | Secondary text | 9.39:1 on mist |
+| muted | `#415F62` | Muted text, descriptors, "by owletly" | 6.45:1 on mist |
 
-Light theme surfaces: `bg #FBF8F2`, `surface #FFFDF9`, `surface-2 #F6F2EA`, `sunken #F1ECE3`. Dark theme surfaces: `bg #1C1917`,
-`surface #221F1C`, `surface-2 #292522`, `sunken #171412`. "Every light surface" in this document means all four light surfaces
-(the binding case is `sunken`), and "every dark surface" means all four dark ones (the binding case is `surface-2`).
+Light surfaces: `bg #F3F8F7`, `surface #FFFFFF`, `surface-2 #EAF2F1`, `sunken #E2EDEB`; hairlines `#D6E3E1` and `#BDD0CD`.
+Dark surfaces: `bg #0E2E32`, `surface #12363A`, `surface-2 #183F43`, `sunken #0A2629`; hairlines `#24494E` and `#365C61`.
+"Worst light surface" below means the lowest ratio across the four light surfaces (usually `sunken`), and likewise for dark.
 
-### 4.2 Measured contrast of product colours
+### 4.2 Text and accent tokens
 
-WCAG 2.2 thresholds: **4.5:1** for normal text (AA), **3:1** for large text (≥ 24 px, or ≥ 18.66 px bold) and for meaningful
-non-text graphics (SC 1.4.11). Logotypes are exempt from contrast requirements, but we hold the product name in a lock-up to ≥ 3:1 anyway.
+| Token | Light | on bg | worst light | Dark | on bg | worst dark |
+|---|---|--:|--:|---|--:|--:|
+| text | `#0E2E32` | 13.45 | 12.06 | `#F3F8F7` | 13.45 | 10.69 |
+| text-muted | `#26474B` | 9.39 | 8.41 | `#B9CDCE` | 8.72 | 6.93 |
+| text-subtle | `#415F62` | 6.45 | 5.78 | `#93ABAD` | 5.96 | 4.73 |
+| text-faint (placeholders, disabled; never sole meaning) | `#6B8486` | 3.72 | 3.33 | `#6E8B8D` | 3.94 | 3.14 |
+| accent (graphics, owl teal) | `#239588` | 3.42 | 3.06 | `#239588` | 3.93 | 3.13 |
+| accent-strong (links, teal text) | `#19756B` | 5.16 | 4.62 | `#4BB5A7` | 5.82 | 4.62 |
+| focus ring | `#19756B` | 5.16 | 4.62 | `#4BB5A7` | 5.82 | 4.62 |
 
-| Product | Master | On cream | Worst light surface | On ink | Worst dark surface | Verdict as text (light / dark) |
-|---|---|:-:|:-:|:-:|:-:|---|
-| sola dot / closer | `#F26B0F` | **2.88** | 2.59 | 5.73 | 4.98 | ✗ fails even 3:1 / ✓ AA |
-| books | `#0E8C7E` | 3.91 | 3.52 | 4.22 | 3.67 | large only / large only |
-| stock | `#4D7C0F` | 4.71 | 4.24 | 3.50 | 3.04 | ✓ AA on cream (not on tinted) / large only |
-| shield | `#2563EB` | 4.88 | 4.39 | 3.38 | 2.94 | ✓ AA on cream (not on `sunken`) / large only |
-| live | `#D9363E` | 4.36 | 3.92 | 3.79 | 3.29 | large only / large only |
-| pulse | `#BE185D` | 5.70 | 5.13 | **2.90** | 2.52 | ✓ AA / ✗ fails even 3:1 |
-| try | `#6E56CF` | 5.09 | 4.58 | 3.24 | 2.82 | ✓ AA / large only |
-| play | `#CA8A04` | **2.77** | 2.50 | 5.95 | 5.17 | ✗ fails even 3:1 / ✓ AA |
+The accent button fills with `accent-fill` and labels with `on-accent`: white on `#19756B` is **5.53:1** (light); ink on
+`#4BB5A7` is **5.82:1** (dark). Master teal fails both labels (white 3.67, ink 3.93), so it never carries a button label.
 
-These reproduce the values quoted in ADR-0017 exactly (orange 2.88, gold 2.77, teal 3.91, red 4.36, olive 4.71, blue 4.88, violet 5.09,
-magenta 5.70). The new information here is the dark column: **pulse is 2.90:1 on ink**, and shield, try, stock, live and books are
-large-text-only on dark surfaces.
+### 4.3 Product colours: measured contrast and accessible variants
 
-### 4.3 Accessible variants (text-safe and on-dark)
+WCAG 2.2: **4.5:1** for text (AA), **3:1** for large text (≥ 24 px, or ≥ 18.66 px bold) and meaningful graphics (SC 1.4.11).
+Wordmarks are logotypes and exempt, but we hold every product suffix to ≥ 3:1 on the light background anyway.
 
-**Method.** Keep the master's OKLCH hue. To make a light-surface variant, lower the lightness (scaling chroma with it, which avoids
-gamut clipping and hue drift) until the colour reaches **≥ 4.6:1 on every light surface**. To make an on-dark variant, raise the
-lightness (reducing chroma only if it leaves the sRGB gamut) until it reaches **≥ 4.6:1 on every dark surface**. The 0.1 margin above
-4.5 protects against rounding. Measured hue drift is ≤ 0.5° for all sixteen variants.
+| Product | Master | on mist | worst light | on ink | worst dark | **Text on light** (`-text`) | worst light | **On dark** (`-on-dark`) | worst dark |
+|---|---|--:|--:|--:|--:|---|--:|---|--:|
+| owletly / owlKEEPER / ops | `#239588` | 3.42 | 3.06 | 3.93 | 3.13 | `#19756B` | 4.62 | `#4BB5A7` | 4.62 |
+| owlERP | `#228041` | 4.63 | 4.15 | 2.91 | 2.31 | `#1F783D` | 4.60 | `#5EB774` | 4.64 |
+| owlLIVE | `#2450D3` | 6.19 | 5.55 | 2.17 | 1.73 | `#2450D3` (master passes) | 5.55 | `#79A2FF` | 4.60 |
+| owlEDU | `#1D85C4` | 3.76 | 3.37 | 3.58 | 2.84 | `#166EA4` | 4.62 | `#4DACED` | 4.61 |
+| owlXR | `#5048E0` | 5.85 | 5.25 | 2.30 | 1.83 | `#5048E0` (master passes) | 5.25 | `#929DFE` | 4.63 |
 
-| Product | Master | **Text on light** (`-text`) | Ratios: cream · sunken · white label | **On dark** (`-on-dark`) | Ratios: ink · surface-2 |
-|---|---|---|---|---|---|
-| closer / sola accent | `#F26B0F` | **`#AF4B08`** | 5.17 · 4.66 · 5.48 | `#F26B0F` (master passes) | 5.73 · 4.98 |
-| books | `#0E8C7E` | **`#0A776B`** | 5.13 · 4.62 · 5.43 | **`#2E9E8F`** | 5.33 · 4.63 |
-| stock | `#4D7C0F` | **`#49750E`** | 5.17 · 4.65 · 5.48 | **`#6A9B38`** | 5.30 · 4.60 |
-| shield | `#2563EB` | **`#2460E5`** | 5.11 · 4.60 · 5.41 | **`#5089FF`** | 5.30 · 4.60 |
-| live | `#D9363E` | **`#C53038`** | 5.14 · 4.63 · 5.45 | **`#F75456`** | 5.29 · 4.60 |
-| pulse | `#BE185D` | `#BE185D` (master passes) | 5.70 · 5.13 · 6.04 | **`#F35388`** | 5.33 · 4.63 |
-| try | `#6E56CF` | **`#6D56CE`** | 5.12 · 4.61 · 5.42 | **`#907BF8`** | 5.31 · 4.61 |
-| play | `#CA8A04` | **`#8F6102`** | 5.11 · 4.60 · 5.41 | `#CA8A04` (master passes) | 5.95 · 5.17 |
+**Method.** Keep the master's OKLCH hue. For `-text`, lower lightness (scaling chroma with it) until the colour reaches
+**≥ 4.6:1 on every light surface**; for `-on-dark`, raise lightness (reducing chroma only to stay in sRGB) until it reaches
+≥ 4.6:1 on every dark surface. The 0.1 margin over 4.5 protects against rounding. `palette.py --derive` reproduces the table.
 
-Notes:
+Rules that follow:
 
-- shield and try pass AA on cream at master strength. Their `-text` variants differ by one or two hex steps only: shield's so that it
-  also passes on `sunken` (master 4.39:1), and try's so that it clears the 4.6 safety margin there (master 4.58:1). Visually they are the master.
-- live and pulse are the closest pair (ΔE 6.9 between their text variants). **Never rely on colour alone to tell them apart**: always show the name.
-- `-on-dark` is also the colour of the **dot and product name in `-dark` lock-ups** (§7.2), so a dark lock-up reads as clearly as a light one.
+- **Teal and sky are never small text at master strength** (3.42 and 3.76 on mist). Use `#19756B` / `#166EA4`.
+- **Dark marks** (`*-dark.svg`, and `<Wordmark/>` under `data-theme="dark"`) paint the product owl and suffix in the
+  `-on-dark` colour; owlERP, owlLIVE and owlXR masters would fall below 3:1 on ink. The owletly owl stays master teal on
+  ink (3.93:1, as in the app icon).
+- **Fills with labels** use the `-text` colour and a white label: owlERP 5.51, owlKEEPER 5.53, owlLIVE 6.64, owlEDU 5.53,
+  owlXR 6.28. In dark mode use the `-on-dark` colour and an ink label.
+- **owlLIVE and owlXR are close** (OKLab ΔE 5.3; every other pair is ≥ 10.4). Never let blue versus indigo carry meaning
+  on its own: always show the product name next to its colour.
 
-### 4.4 Required token amendments (blocking for the Genesis exit, criterion G10)
+### 4.4 Status, charts and new colours
 
-These were found by re-measuring the current `brand/tokens.json` ([evaluation §12](../product/evaluation-v1.md)). The tokens file belongs
-to the frontend owner. The fixes are specified here so that the change is mechanical.
+| Status | Light (worst surface) | Dark (worst surface) |
+|---|---|---|
+| ok | `#2B764B` (4.62) | `#5CC08A` (5.11) |
+| degraded | `#A1540B` (4.63) | `#F0A44B` (5.53) |
+| down | `#C1333B` (4.61) | `#FA7F84` (4.61) |
+| info | `#235FE2` (4.61) | `#7FA8FA` (4.85) |
+| neutral | `#566D6F` (4.60) | `#93ABAD` (4.73) |
 
-| ID | Token (theme) | Current | Problem (computed) | Change to |
-|---|---|---|---|---|
-| A-01 | `accent-strong` (light) | `#C2540A` | 4.34:1 on cream, 3.91:1 on `sunken`: fails AA as text and links | `#AF4B08` (same as closer `-text`) |
-| A-02 | `focus` (light) | `#F26B0F` | 2.88:1 on cream: below the 3:1 focus-indicator minimum | `#AF4B08`, 2 px, offset 2 px |
-| A-03 | Labels on product fills | white or cream | White on orange 3.05:1; on gold 2.94:1; on teal 4.14:1; cream is worse | Apply the fill rule in §4.5 |
-| A-04 | `-dark` lock-ups | product master | pulse word 2.90:1 on ink | `-on-dark` colours (§4.3) for dot and word |
-| A-05 | `text-subtle` (light) | `#78716C` | 4.30:1 on `surface-2`, 4.08:1 on `sunken` | `#6F6863`, or restrict it to `bg` and `surface` |
+- Status is separate from product colour and **always** pairs with an icon and a word ("Delivered", "Failed"). ok green sits
+  near owlERP green and info blue near owlLIVE blue, so the icon and the word carry the meaning, never the hue.
+- **Charts** use `color.chart` in the tokens: eight categorical hues in a fixed order (teal, amber, blue, green, violet,
+  orange, sky, plum) validated with the dataviz six-checks validator on `#FFFFFF`, `#F3F8F7`, `#12363A` and `#0E2E32`
+  (worst adjacent CVD ΔE 9.6, every mark ≥ 3:1). A ninth series folds into "Other". Never cycle.
+- **A new product colour** needs: OKLab ΔE ≥ 8 from every master; a pass in the dataviz validator next to its neighbours;
+  derived `-text` and `-on-dark` variants; and no confusion with a status colour.
 
-Add per product: `color.product.<id>.text` and `color.product.<id>.onDark` with the values in §4.3, plus `color.onAccent: #FFFFFF`.
-Dark-theme `accent-strong` `#FF8A3D` (7.46:1 on ink) and every dark status colour already pass.
+### 4.5 Where the colours go in the UI
 
-### 4.5 Fills, labels and buttons
+1. **Teal is an accent, not a paint bucket.** Inside a product's screens its colour marks the owl, the active navigation item,
+   the one primary action, selected states and key chart series. Everything else is ink, muted and hairline on mist.
+2. **One product accent per screen.** A widget from another product (an owlERP order-risk badge inside an owlKEEPER
+   conversation) shows that product's small owl dot plus its name, never a second large accent.
+3. **Tokens only.** Apps never hard-code hex values: use the `@sola/ui` CSS variables (`bg-accent-fill`, `text-accent-strong`,
+   `--color-p-<id>-text`, `--color-p-<id>-mark`) and the brand components.
+4. **Meaning never rides on colour alone**, nor on the owl's mood alone. A happy owl in a toast sits next to the words
+   "Order confirmed"; an error keeps its icon and its sentence.
 
-- **A filled button or badge in a product colour uses the light `-text` variant as its fill and pure white `#FFFFFF` as its label.**
-  Every `-text` variant gives ≥ 5.41:1 against white. Cream labels are not allowed on fills: against the same fill, cream scores 0.17–0.34 lower than white, enough to push live (4.62 → 4.36) below AA.
-- Where the **master** colour must be the fill (marketing, for example), use **ink labels** on orange (5.73:1) and gold (5.95:1), and
-  white labels on stock (4.99), shield (5.17), live (4.62), pulse (6.04) and try (5.39). **Teal at master strength passes with neither
-  white (4.14) nor ink (4.22)**, so a teal fill always uses `#0A776B`.
-- The **default primary button** in neutral screens is ink fill with cream label (16.50:1). Product-coloured primary buttons are used
-  only inside that product's own screens.
+### 4.6 How to recompute
 
-### 4.6 Non-text graphics and charts
-
-- Meaningful graphics (an icon without a text label, a chart line, a status dot, a progress ring) need ≥ 3:1 against the surface.
-  On light surfaces, **orange and gold masters fail this**, so use their `-text` variants or add a text label.
-- Charts use the categorical order and the light and dark palettes in `brand/tokens.json` (`color.chart`). Gold (light theme) and
-  magenta (dark theme) are below 3:1, so any chart using them ships direct labels or a table view. A ninth series folds into "Other".
-- **Status colours are separate from product colours.** `status.info` (`#2563EB`) happens to equal shield blue, and `status.down`
-  (`#C2333B`) sits next to live red. Status is therefore **always** paired with an icon and a word ("Failed", "Delivered"), never
-  colour alone. Inside shield screens, informational notices use the neutral style to avoid "everything is blue".
-
-### 4.7 How to recompute
-
-```python
-def lum(hex_):
-    c = [int(hex_[i:i+2], 16) / 255 for i in (1, 3, 5)]
-    c = [x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
-    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
-
-def contrast(a, b):
-    hi, lo = sorted((lum(a), lum(b)), reverse=True)
-    return (hi + 0.05) / (lo + 0.05)
-
-assert round(contrast("#F26B0F", "#FBF8F2"), 2) == 2.88   # closer orange on cream
-assert round(contrast("#BE185D", "#1C1917"), 2) == 2.90   # pulse on ink
+```sh
+python3 brand/scripts/palette.py            # all tables in this section
+python3 brand/scripts/palette.py --derive   # -text and -on-dark variants from the masters
+python3 brand/scripts/palette.py --check    # non-zero exit if a token breaks a rule (run in review)
 ```
 
-Variants are found by stepping OKLCH lightness by 0.001 (Björn Ottosson's OKLab matrices), using the targets in §4.3. Any change to
-a master colour must regenerate §4.2–4.4 in the same change.
+Any change to a master colour regenerates §4.2–4.4 in the same change.
 
 ## 5. Typography
 
 | Role | Family | Weights | Notes |
 |---|---|---|---|
-| Wordmark | **Poppins** (outlined in the SVGs; a custom-drawn mark is planned for H1, §2.3) | `sola` SemiBold **600**; product name Regular **400** | Tracking: `sola` −44/1000 em, product name −20/1000 em (`tokens.font.wordmark`) |
-| Display and headings (UI) | Poppins | 600 for page titles, 500 for section titles | Never 700+ beside the wordmark. Light 300 only at ≥ 48 px |
-| Body and data (UI) | **Inter** | 400 body, 500 labels, 600 emphasis | `font-variant-numeric: tabular-nums` for every figure, money and table column |
-| Bengali | **Hind Siliguri** (ITF, the foundry behind Poppins), fallback Noto Sans Bengali | 400, 500, 600 | Poppins has no Bengali glyphs |
-| Code, IDs, JSON | JetBrains Mono | 400 | Tracking IDs and SKUs in tables |
+| Wordmark | **Poppins**, outlined in the SVGs and in `<Wordmark/>` | `owletly` SemiBold **600**, tracked −40/1000 em; product suffix Bold **700** caps; "ops" Regular 400 | Chosen by fit (§6.2), not by taste |
+| Headings, slogans | Poppins | 600 page titles, 500 section titles and slogans | Never set a heading heavier than the wordmark beside it |
+| Body and data | **Inter** | 400 body, 500 labels, 600 emphasis | `font-variant-numeric: tabular-nums` for every figure, money and table column |
+| Bengali | **Hind Siliguri** (ITF, Poppins' foundry), fallback Noto Sans Bengali | 400, 500, 600 | Poppins and Inter have no Bengali glyphs |
+| Code, IDs, JSON | JetBrains Mono | 400 | Tracking numbers and SKUs in tables |
 
-**Type scale** (from `tokens.typeScale`, px size/line-height): 2xs 11/16 · xs 12/16 · sm 13/20 · **base 14/20** · md 16/24 · lg 18/26 ·
-xl 21/28 · 2xl 24/32 · 3xl 30/36 · 4xl 36/42 · 5xl 48/52.
+**Type scale** (`tokens.typeScale`, px size/line height): 2xs 11/16 · xs 12/16 · sm 13/20 · **base 14/20** · md 16/24 ·
+lg 18/26 · xl 21/28 · 2xl 24/32 · 3xl 30/36 · 4xl 36/42 · 5xl 48/52.
 
-**Bengali rules:**
+**Bengali:** at least 14 px; line height ≥ 1.6; no letter-spacing (it breaks the মাত্রা line); no faux italics, emphasise with
+weight; let each script use its own font through the font stack.
 
-- Minimum **14 px** for Bengali UI text. Conjuncts (যুক্তাক্ষর) and vowel signs become illegible at 12–13 px.
-- Line height **≥ 1.6** for Bengali paragraphs. The matra line and the stacked vowel signs above and below need room.
-- **No letter-spacing** on Bengali, which breaks the matra line. No faux italics or obliques: Bengali has no italic tradition, so
-  emphasise with weight.
-- In mixed Bengali-English strings, let each script use its own font through the font stack. Don't force Bengali into Poppins or Inter.
+**Case:** the wordmark and the company name are lowercase; product names follow §3.2; the UI uses sentence case ("Create
+order"). No all-caps labels, except the small spaced descriptor in a formal lockup.
 
-**Case.** The wordmark is always lowercase. UI uses sentence case for titles, buttons and menu items ("Create order", not "Create Order").
-Never use all caps, except the small spaced descriptor line in a formal lock-up ("PARENT COMPANY" style, 0.2 em tracking).
-
-## 6. Wordmark construction
+## 6. Logo construction
 
 ### 6.1 Anatomy
 
-Geometry is measured from the reference image and encoded in [`build_logos.py`](../../brand/scripts/build_logos.py) and `tokens.logo`
-(font units, units-per-em 1000):
-
 ```
-  s ● l a   p r o d u c t
-  │ │       └─ Poppins Regular, product colour, tracking −20, word space measured after "a"
-  │ └─ dot: diameter D = (x-height + o.yMax) / 2 of Poppins SemiBold = 558.5 units;
-  │         sits on the baseline (bottom of the dot = baseline; top = D, a hair above x-height, like an "o" overshoot)
-  └─ Poppins SemiBold, ink (cream on dark), tracking −44; gap from the right edge of the "s" ink to the dot = 24 units
+   ◜◝    ear tufts (parent mark and mascot only): tip (−44.3, −72), bases (−39.5, −30.8) and (−15.9, −47.1), mirrored
+  (◉◉)   eyes: white circles r 18 at (±18.5, −2.9) — they almost touch
+   ▾     pupils: ink r 8.5, nudged 2 toward the beak and 3 down (a friendly, slightly cross-eyed gaze), glint r 2.3 up-right
+         beak: gold triangle 12.4 wide, 10.5 tall, top edge 15 below centre, meeting the eyes
+  owl units: the face is a circle of radius 50 centred on (0, 0), y down  (tokens.json → logo.owl)
+
+  ●wletly
+  │└─ Poppins SemiBold, ink (mist on dark), tracking −40; the "w" starts 59 units after the face
+  └── the owl face = the "o": diameter (x-height + o overshoot) / 2 = 558.5 units, sitting on the baseline
 ```
 
-- **Dot = the unit of measure.** Clear space, minimum sizes and the app-icon proportion are all expressed in dot diameters (D).
-- The dot is a **perfect circle**: never an ellipse, never stroked, never containing a highlight or gradient.
-- The `s`, `l` and `a` are always ink (light) or cream (dark). Only the dot and the product name carry colour.
+The geometry was **measured from the founders' samples** with a sub-pixel circle fit (`brand/source/owletly-wordmark.png`:
+a 73.7 px face against a 73 px x-height, its bottom on the baseline) and pixel profiles of the app icon (ears, eyes, beak).
+`brand/logos/contact-sheet.png` shows every mark; side-by-side renders against the samples overlap within a pixel.
 
-### 6.2 Clear space
+- **The owl face is the unit of measure (D).** Clear space, minimum sizes and the icon proportions are expressed in D.
+- The face is always a **perfect circle** in a flat colour. Eyes are always white, pupils ink, the beak gold, whatever the
+  product colour.
+- Only the owl and the product suffix carry colour. The letters are ink on light and mist on dark.
 
-Keep **1 D** of clear space on every side of the wordmark or lock-up, measured from the ink box (descenders included). Nothing
-(text, image edge, other logos) enters it. Partner lock-ups ("sola × bKash") use a 1 D gap plus a 1 px hairline divider at x-height.
+### 6.2 Why Poppins SemiBold
 
-### 6.3 Minimum sizes
+`brand/scripts/fit_font.py` rendered "wletly" in 13 OFL grotesques from the official google/fonts repository (Poppins, Inter,
+Plus Jakarta Sans, Manrope, Figtree, DM Sans, Outfit, Urbanist, Onest, Hanken Grotesk, Schibsted Grotesk, Instrument Sans,
+Red Hat Display, Public Sans) at weights 600–900, matched the sample's x-height and baseline, searched the tracking and scored
+the overlap of anti-aliased ink. **Poppins SemiBold at −40/1000 em scored 0.968**; the runners-up were Instrument Sans 600
+(0.879), Inter 600 (0.868) and DM Sans 600 (0.866). The owlkeeper lockup sample gives the same answer (0.906). Poppins is SIL OFL
+1.1; the fonts are downloaded at build time and never committed.
 
-| Asset | Screen minimum | Print minimum *(our rule)* | Below the minimum, use |
+### 6.3 Clear space and minimum sizes
+
+Keep **1 D** of clear space on every side of any mark, measured from its ink box (ear tips and descenders included).
+
+| Asset | Screen minimum | Print minimum | Below the minimum, use |
 |---|---|---|---|
-| `sola` wordmark | 16 px tall | 4 mm tall | the dot |
-| Product lock-up (`sola books`) | 18 px tall | 5 mm tall | the `sola` wordmark plus the product name set as UI text |
-| Dot | 8 px | 2 mm | — |
-| Thermal receipt (203 dpi) | — | wordmark ≥ 120 px wide, mono-ink | — |
+| `owletly` wordmark | 16 px tall | 4 mm | the owl face |
+| Product mark (owlERP …) | 18 px tall | 5 mm | the owletly wordmark + the product name as text |
+| Owl face / product owl dot | 12 px | 3 mm | `owl-face-small.svg` at 12–16 px |
+| Owl head with ear tufts | 16 px | 4 mm | the face without ears |
 
-### 6.4 Variants
+At 16 px the favicon drops the ear tufts and uses the small cut (eyes and pupils 10–15 % larger, no glints) so the eyes stay
+readable on the pixel grid (`favicon-16.png`). At 32 px and above the full head with ears is used.
+
+### 6.4 Variants and files
 
 | Variant | Files | When |
 |---|---|---|
-| Light (ink letters, colour dot and name) | `sola-light.svg`, `sola-<product>-light.svg` | On cream, white and light photos with a calm area |
-| Dark (cream letters, colour dot and name) | `sola-dark.svg`, `sola-<product>-dark.svg` | On ink and dark surfaces. Product colours must be the `-on-dark` set (§4.3; fix A-04 pending) |
-| Dot only | `sola-dot.svg`; `favicon-16.png`, `favicon-32.png` | Favicons, avatars, loaders, the 8–16 px range |
-| App icon | `app-icon-light.svg` (cream tile), `app-icon-dark.svg` (ink tile); `apple-touch-icon-180.png`, `icon-512.png`, `icon-dark-180.png`, `icon-dark-512.png` | Home-screen, PWA and store icons. Rounded square (22.5% radius) with the dot at 46% of the tile |
-| **Mono ink** *(to be generated, A-06)* | `sola-mono-ink.svg`, `sola-<product>-mono-ink.svg` | Thermal receipts, courier labels, stamps, fax, one-colour print: everything ink, including the dot and product name |
-| **Mono white** *(to be generated, A-06)* | `sola-mono-white.svg`, `sola-<product>-mono-white.svg` | Knock-out on photos or on a single brand colour |
+| Light (ink letters) | `owletly-light.svg`, `owl<SUFFIX>-light.svg`, `owletly-ops-light.svg` | On mist, white and light photos with a calm area |
+| Dark (mist letters, `-on-dark` product colours) | `*-dark.svg` | On ink and dark surfaces |
+| Parent mark (ear tufts) | `owletly-parent-{light,dark}.svg` | Company-level: website header, investor and legal documents, the "owletly" group lockup above the product family |
+| Owl glyphs | `owl-face.svg`, `owl-head.svg`, `owl-face-small.svg`, `owl-head-small.svg`, `owl-<product>.svg`, `owl-<product>-dark.svg` | Avatars, bullets, the agent's chat avatar, loaders |
+| App icon | `app-icon.svg` (rounded ink tile, radius 21.5 %), `app-icon-maskable.svg` (full bleed, owl inside the 80 % safe circle); `png/app-icon-1024.png` | Home screen, PWA, stores |
+| Favicons | `logos/favicon/`: `favicon.svg`, `favicon-16.png`, `favicon-32.png`, `favicon-48.png`, `apple-touch-icon.png` (180), `icon-192.png`, `icon-512.png`, `icon-maskable-192.png`, `icon-maskable-512.png`, `site.webmanifest` | Browsers and PWA |
+| owlKEEPER lockup | `owlkeeper-by-owletly-{light,dark}.svg` | App-store listing, agent profile pictures, launch material |
+| PNGs | `brand/logos/png/*@256h.png` (marks), `owl-*@256.png` (glyphs) | Slides, documents, partners |
 
-The mono variants are trivially derived (every fill set to one colour) and must be added by `build_logos.py`. Until then, recolour the
-light SVG with every fill set to `#1C1917`.
+**Mono variants** (one ink colour for thermal receipts, courier labels and stamps) are not generated yet: until they are,
+recolour a light SVG with every fill set to `#0E2E32` and the eye whites left white.
 
-### 6.5 Asset inventory (generated 2026-11-17)
+### 6.5 Misuse
 
-- `brand/logos/svg/`: `sola-{light,dark}.svg`; `sola-{books,stock,closer,shield,live,pulse,try,play,ops}-{light,dark}.svg`;
-  `sola-dot.svg`; `app-icon-{light,dark}.svg`. SVGs include `<title>` and `aria-label` (for example "sola pulse").
-- `brand/logos/png/`: `sola-*-{light,dark}@256h.png`, favicons, touch and app icons.
-- `brand/logos/contact-sheet.{png,svg}`: every lock-up on both themes, for review.
-- `brand/logos/wordmark-paths.json`: outline paths and boxes consumed by the `@sola/ui` `Wordmark` component.
+Don't stretch, skew, rotate or outline the marks. Don't recolour the letters with a product colour, or the eyes, pupils or beak
+at all. Don't put the owl back inside a normal "o" or add a second owl. Don't add gradients, glows or shadows. Don't typeset
+"owletly" in a font and call it the logo. Don't add ears to a product mark: ear tufts belong to the parent mark and the mascot.
+Don't place a light mark on a busy photo. Don't animate the logo files themselves; motion lives in the components.
 
-### 6.6 Misuse
+## 7. Light and dark
 
-Don't stretch, skew, rotate or outline the wordmark. Don't recolour `s`, `l` or `a` with a product colour. Don't put two dots in one
-lock-up. Don't put the dot back inside a normal `o`. Don't add a gradient, glow, shadow or sun flare to the flat mark. Don't typeset
-"sola" in another font and call it the logo. Don't place a light lock-up on a busy photo. Don't combine the gradient sun with a product lock-up.
-
-## 7. Light and dark usage
-
-### 7.1 Backgrounds
-
-| Background | Lock-up | Note |
+| Background | Mark | Note |
 |---|---|---|
-| Cream `#FBF8F2` (default), white, `surface` | Light | The reference look |
-| Ink `#1C1917`, dark surfaces | Dark | Use `-on-dark` product colours |
-| Photography | Light or dark on a calm area, or mono-white on a ≥ 40% ink scrim | Never on faces, products or text |
-| A product colour field | Mono-white (or mono-ink on orange and gold) | Marketing only, never in product UI |
+| Mist `#F3F8F7` (default), white, `surface` | Light | The reference look |
+| Ink `#0E2E32`, dark surfaces | Dark | `-on-dark` product colours |
+| Photography | Light or dark on a calm area | Never on faces, products or text |
+| A product colour field | — | Marketing only, and only with the white wordmark recolour; never in product UI |
 
-### 7.2 Dark lock-up rule
+The console, ops and checkout follow `prefers-color-scheme` with a manual override (`data-theme`). `<Wordmark/>` follows the
+theme by itself: letters use `currentColor`, the owl and suffix use `--color-p-<id>-mark`.
 
-In dark lock-ups, `s`, `l` and `a` are cream. The **dot and the product name use the product's `-on-dark` colour** (§4.3). For orange
-(closer, the parent dot, the ops dot) and gold (play), that equals the master. This removes the 2.90:1 pulse case and the dim shield
-and try words visible on today's contact sheet.
+## 8. Voice and tone
 
-### 7.3 Theme follows the viewer
-
-The console, ops and checkout follow `prefers-color-scheme` and support a manual override. Logos swap with the theme (`-light` ↔
-`-dark`). Never show a light lock-up on a dark surface or the reverse.
-
-## 8. UI application rules
-
-1. **Product colour is an accent, not a paint bucket.** Inside a product's screens, its colour may mark: the dot in the sidebar and
-   header, the active navigation indicator, the primary button (§4.5 fill rule), selected tabs, focus rings (via `-text`), key chart
-   series and empty-state illustrations. Everything else is ink, muted and hairline on cream.
-2. **Never body text below AA.** Text in a product colour uses the `-text` (light) or `-on-dark` (dark) variant, and only for short
-   emphasis such as links, the active tab label or a KPI delta. Never for paragraphs.
-3. **One product accent per screen.** Cross-product widgets (for example a shield badge inside a closer conversation) use the *owning*
-   product's dot plus its name, at small size, never a second large accent.
-4. **Platform screens** (settings, users, billing, ops) use the parent orange as the accent through `accent` and `accent-strong` tokens.
-5. **Meaning never depends on colour alone.** Every status carries an icon and a word. Risk decisions use words ("Auto-approve", "Voice
-   confirm", "Advance fee") plus reason codes.
-6. **Tokens only.** Apps never hard-code hex values (ADR-0017 confirmation rule). Use `packages/ui` tokens and the `Wordmark` component.
-7. **Focus is always visible:** 2 px ring, 2 px offset, ≥ 3:1 against the surface (fix A-02). Never `outline: none` without a replacement.
-8. **Touch targets** are at least 44 × 44 px on the checkout page and in mobile views of the console. Shoppers use one thumb on budget phones.
-9. **Figures** use tabular numerals, right-aligned in tables, with lakh and crore grouping in the bn-BD locale (§10.5).
-10. **Motion** uses the token durations and easings. The loading indicator is the dot pulsing (scale 0.9 → 1.0, 800 ms). Respect
-    `prefers-reduced-motion` with a static dot.
-
-## 9. Iconography and illustration
-
-- **Icons: lucide** (`lucide-react`, per the contract). Sizes 16, 20 and 24 px. Stroke 1.75 at 16–20 px and 2 at 24 px. Icons inherit
-  the text colour (ink or muted). Only the active product's navigation icon may use its accent colour.
-- An icon without a visible label needs an `aria-label` and a ≥ 3:1 colour. Don't use filled product-colour icons as the only carrier of meaning.
-- **Product marks in navigation** are an 8 px dot in the product colour plus the product name in Inter 500. There are no separate
-  pictogram logos per product. The dot *is* the icon system.
-- **Illustration:** flat and geometric, built from circles (the dot) and Poppins-like strokes, ink on cream with **one** accent colour.
-  Scenes show real Bangladeshi commerce: a phone with a chat, a parcel, a rider, a bKash screen, a live session. The gradient sun is
-  allowed only in hero art (§2.5).
-- **Photography:** real merchants, their staff and their products. Natural light and real homes, shops and warehouses. No
-  stock-photo handshakes, no headset-wearing call-centre clichés for the AI agent.
-- **Emoji:** never in product UI chrome. In shopper-facing chat, the merchant's persona setting controls them (default: at most one
-  per message, never in money or risk messages).
-
-## 10. Voice and tone
-
-### 10.1 Principles
+### 8.1 Principles
 
 | We are | So we… | We are not |
 |---|---|---|
-| **Clear** | Lead with the answer: price, date, next step. One idea per sentence. | Jargon-heavy ("leverage synergies"), vague ("soon") |
-| **Warm** | Write the way a good shopkeeper talks: polite forms (আপনি), thanks, no lecturing. | Over-familiar, slangy, emoji-heavy |
-| **Honest about money** | Show totals, fees and refund rules up front. Say what happens if something fails. | Hiding the delivery charge, surprising the buyer at the door |
-| **Respectful about risk** | Ask for confirmation or an advance as a normal step, and explain why. | Accusing ("fraud", "fake", "blacklisted") anyone in shopper-facing copy |
-| **Transparent about automation** | Say when a call or reply is automated, and offer a human. | Pretending a bot is a person |
+| **Clear** | Lead with the answer: the price, the date, the next step. One idea per sentence. | Vague ("soon"), jargon-heavy |
+| **Warm** | Write the way a good shopkeeper talks: polite forms (আপনি), thanks, no lecturing. | Over-familiar, emoji-heavy |
+| **Watchful** | Notice early and say it with the number and the cause. | Alarmist, or silent until it is too late |
+| **Honest about money** | Show totals, fees and refund rules up front; say what happens if something fails. | Hiding a charge until the door |
+| **Respectful about risk** | Ask for confirmation or an advance as a normal step, and explain why. | Calling anyone a fraud, fake or blacklisted in shopper copy |
+| **Transparent about automation** | Say when a reply or call is automated, and offer a person. | Pretending the AI is a human |
 
-### 10.2 Audiences and register
+The owl's personality shows in the product's own voice to **owners** (console) — never in what shoppers read, which is the
+merchant's voice (§9).
+
+### 8.2 Audiences and register
 
 | Audience | Surface | Register | Language |
 |---|---|---|---|
-| Shopper | Chat replies, checkout page, voice call, SMS | Warm, short, polite (আপনি) | Matches the shopper: bn, en or Banglish *in* → bn or en *out* (we reply in Bengali script to Banglish unless the merchant sets otherwise) |
-| Merchant (owner, agent, accountant) | Console | Direct, practical, numbers first | bn or en per user preference |
-| Platform operator | sola ops | Precise, technical, consequences stated | English |
+| Shopper | Chat replies, checkout page, voice call, SMS | The merchant's voice: warm, short, polite (আপনি) | Matches the shopper (bn, en or Banglish in → bn or en out) |
+| Business owner and staff | Console, owlEDU, email | Direct, practical, numbers first; a little of the owl's warmth in empty states and success | bn or en per user preference |
+| Platform operator | owletly ops | Precise, technical, consequences stated | English |
 
-### 10.3 Words we use and words we avoid
-
-| Say (en) | Say (bn) | Avoid | Why |
-|---|---|---|---|
-| confirm your order | অর্ডার কনফার্ম করুন | verify you, security check | The shopper is not a suspect. |
-| advance delivery charge | অগ্রিম ডেলিভারি চার্জ | deposit, security money, fraud fee | Names the money for what it is. |
-| automated call | স্বয়ংক্রিয় কল | "our representative" (for a bot) | Disclosure is mandatory. |
-| (to merchants) risk, reason, reported by other shops | ঝুঁকি, কারণ, অন্য দোকানের রিপোর্ট | fraudster, fake customer | Decisions about people need dignity, even internally. |
-| refusal, return | রিফিউজাল, রিটার্ন | "fake order" in UI labels | Describes the outcome, not the motive. |
-| delivered profit, net profit | প্রকৃত লাভ | "revenue" for placed orders | Placed is not collected. |
-
-Bengali register: write as merchants chat. Use everyday চলিত Bengali, with the common English loanwords merchants already use written
-in Bengali script (অর্ডার, ডেলিভারি, কনফার্ম, স্টক). Avoid the formal সাধু style and coined Sanskritised terms nobody types
-(say "কনফার্ম", not "নিশ্চিতকরণ").
-
-### 10.4 Microcopy library (English and Bengali)
+### 8.3 Microcopy (English and Bangla)
 
 Examples use a fictional merchant, "Rina's Closet". `[link]` is a signed checkout or payment link.
 
 | Moment | English | বাংলা | Rule |
 |---|---|---|---|
-| Greeting (closer) | Hi! Thanks for messaging Rina's Closet. How can I help you today? | হ্যালো! রিনা'স ক্লোজেটে মেসেজ করার জন্য ধন্যবাদ। আজ কীভাবে সাহায্য করতে পারি? | Merchants may choose another greeting, such as আসসালামু আলাইকুম. |
-| Price quote with an event overlay | The blue kurti in size L is ৳1,450 (Eid price until 9 April). It's in stock. Delivery is ৳70 inside Dhaka and ৳130 outside Dhaka. | নীল কুর্তি, L সাইজ: ৳১,৪৫০ (ঈদ অফার, ৯ এপ্রিল পর্যন্ত)। স্টকে আছে। ডেলিভারি চার্জ ঢাকার ভেতরে ৳৭০, ঢাকার বাইরে ৳১৩০। | Prices and stock come only from `facts`. |
-| Off-season, pre-order | This jacket comes back in November. Would you like to pre-order it? You pay on delivery. | এই জ্যাকেটটি নভেম্বরে আবার আসবে। এখনই প্রি-অর্ডার করবেন? টাকা দেবেন ডেলিভারির সময়। | Say when, and how payment works. |
-| Asking for details | To send it, I need your name, mobile number and full address (house, road, area, district). | পাঠানোর জন্য আপনার নাম, মোবাইল নম্বর আর পুরো ঠিকানা (বাসা, রোড, এলাকা, জেলা) দিন। | Ask once, in one message. |
-| **Advance delivery charge** | To confirm your order, please pay the ৳120 delivery charge in advance with bKash or Nagad: [link]. We'll deduct it from your bill. If we can't ship within 48 hours, it comes back to you automatically. | অর্ডার কনফার্ম করতে বিকাশ বা নগদে ৳১২০ ডেলিভারি চার্জ আগে দিন: [লিংক]। এটি আপনার বিল থেকে বাদ যাবে। ৪৮ ঘণ্টার মধ্যে পাঠাতে না পারলে টাকা নিজে থেকেই ফেরত যাবে। | Never mention risk, scores or reports to the shopper. |
-| **Voice call opening** | Hello, this is an automated call from Rina's Closet about your order: one blue kurti, ৳1,450, to Mirpur 10, Dhaka. To confirm, say "yes" or press 1. To change the address, press 2. To cancel, press 3. | হ্যালো, এটি রিনা'স ক্লোজেট থেকে একটি স্বয়ংক্রিয় কল। আপনার অর্ডার: একটি নীল কুর্তি, ৳১,৪৫০, ঠিকানা মিরপুর ১০, ঢাকা। কনফার্ম করতে "হ্যাঁ" বলুন বা ১ চাপুন। ঠিকানা বদলাতে ২ চাপুন। বাতিল করতে ৩ চাপুন। | The disclosure comes first, with the merchant's name. Calls only 09:00–21:00. |
-| Order confirmed | Your order is confirmed. Tracking number: SF-48213. It should arrive in 2–3 days. | আপনার অর্ডার কনফার্ম হয়েছে। ট্র্যাকিং নম্বর: SF-48213। ২–৩ দিনের মধ্যে পৌঁছে যাবে। | IDs stay in Latin digits so they can be copied. |
-| Human handoff | I'm passing you to Mitu from our team. She'll reply shortly. | আমাদের টিমের মিতু কিছুক্ষণের মধ্যে আপনাকে উত্তর দেবেন। | Name the human. |
-| Guardrail: not in `facts` | Let me check that with the shop and get back to you. | বিষয়টি দোকান থেকে জেনে আপনাকে জানাচ্ছি। | Never guess a price, stock level or discount. |
-| Console: shield decision | Voice confirm · score 42 · 5 orders from this number at different shops in 24 h (+24) | ভয়েস কনফার্ম · স্কোর ৪২ · ২৪ ঘণ্টায় বিভিন্ন দোকানে এই নম্বর থেকে ৫টি অর্ডার (+২৪) | Show the decision, score and every reason with its points. |
-| Console: empty state | No orders yet. Connect a page or share your checkout link to get your first one. | এখনো কোনো অর্ডার নেই। প্রথম অর্ডার পেতে একটি পেজ যুক্ত করুন বা চেকআউট লিংক শেয়ার করুন। | Point to the next action. |
-| Console: integration error | Steadfast isn't responding. Your parcel is queued and we'll retry in 5 minutes. Nothing is lost. | স্টেডফাস্ট এখন সাড়া দিচ্ছে না। পার্সেলটি সারিতে আছে, ৫ মিনিট পর আবার চেষ্টা করব। কিছুই হারায়নি। | Say what failed, what we're doing and what is safe. |
-| pulse insight | Profit fell 12% this week: returns from Chattogram doubled, and 18 of 31 refusals came from one campaign. | এই সপ্তাহে লাভ ১২% কমেছে: চট্টগ্রাম থেকে রিটার্ন দ্বিগুণ হয়েছে, আর ৩১টি রিফিউজালের ১৮টি এসেছে একটি ক্যাম্পেইন থেকে। | Give the number, then the cause. |
-| ops: dangerous action | Stop sola live for every tenant? Live comments will be ignored until you resume it. This action is audited. Button: **Stop sola live** | (English only) | Buttons name the action, never "OK". |
+| Console: sign-in | Welcome back. Your shop kept going while you were away. | আবার স্বাগতম। আপনি না থাকলেও দোকান চলেছে। | Warm, one line. |
+| Console: overnight summary | While you slept: 14 chats answered, 6 orders confirmed, 2 need you. | আপনি ঘুমানোর সময়: ১৪টি চ্যাটের উত্তর, ৬টি অর্ডার কনফার্ম, ২টিতে আপনাকে লাগবে। | The "never sleeps" promise, with numbers. |
+| Console: empty state | No orders yet. Share your checkout link to get your first one. | এখনো কোনো অর্ডার নেই। প্রথম অর্ডার পেতে চেকআউট লিংক শেয়ার করুন। | Point to the next action. |
+| Console: loading | Loading orders… | অর্ডার লোড হচ্ছে… | Name what is loading. |
+| Console: AI composing | owlKEEPER is writing a reply… | owlKEEPER উত্তর লিখছে… | Only in the owner's inbox, never to shoppers. |
+| Console: success (rare) | Your first order is in. Nice work! | প্রথম অর্ডার চলে এসেছে। দারুণ! | The happy-hop moment: first order, first payout, setup done. Not for routine saves ("Saved"). |
+| Console: integration error | Steadfast isn't responding. Your parcel is queued and we'll retry in 5 minutes. Nothing is lost. | স্টেডফাস্ট এখন সাড়া দিচ্ছে না। পার্সেলটি সারিতে আছে, ৫ মিনিট পর আবার চেষ্টা করব। কিছুই হারায়নি। | What failed, what we're doing, what is safe. No apology, no owl joke. |
+| Console: order risk (owlERP) | Voice confirm · score 42 · 5 orders from this number at different shops in 24 h (+24) | ভয়েস কনফার্ম · স্কোর ৪২ · ২৪ ঘণ্টায় বিভিন্ন দোকানে এই নম্বর থেকে ৫টি অর্ডার (+২৪) | Decision, score and every reason. |
+| Console: profit insight | Profit fell 12% this week: returns from Chattogram doubled. | এই সপ্তাহে লাভ ১২% কমেছে: চট্টগ্রাম থেকে রিটার্ন দ্বিগুণ হয়েছে। | Number first, then the cause. |
+| owlEDU: lesson done | Lesson done. Next: set your delivery charges (4 min). | পাঠ শেষ। এরপর: ডেলিভারি চার্জ ঠিক করুন (৪ মিনিট)। | Always offer the next lesson with its length. |
+| Shopper: greeting (merchant's voice) | Hi! Thanks for messaging Rina's Closet. How can I help? | হ্যালো! রিনা'স ক্লোজেটে মেসেজ করার জন্য ধন্যবাদ। কীভাবে সাহায্য করতে পারি? | The agent speaks as the shop's assistant, never as owletly. |
+| Shopper: advance delivery charge | To confirm your order, please pay the ৳120 delivery charge in advance with bKash or Nagad: [link]. If we can't ship within 48 hours, it comes back to you automatically. | অর্ডার কনফার্ম করতে বিকাশ বা নগদে ৳১২০ ডেলিভারি চার্জ আগে দিন: [লিংক]। ৪৮ ঘণ্টার মধ্যে পাঠাতে না পারলে টাকা নিজে থেকেই ফেরত যাবে। | The money goes to the merchant's own account (D-587). Never mention risk scores to the shopper. |
+| Shopper: automated call | Hello, this is an automated call from Rina's Closet about your order… | হ্যালো, এটি রিনা'স ক্লোজেট থেকে একটি স্বয়ংক্রিয় কল… | Disclosure first, merchant's name, never "owletly". |
+| Shopper: not in facts | Let me check that with the shop and get back to you. | বিষয়টি দোকান থেকে জেনে আপনাকে জানাচ্ছি। | Never guess a price, stock or discount. |
+| ops: dangerous action | Stop owlLIVE for every tenant? Live comments will be ignored until you resume it. This action is audited. Button: **Stop owlLIVE** | (English only) | Buttons name the action, never "OK". |
 
-### 10.5 Numbers, money, dates and names
+Bangla register: everyday চলিত Bangla with the loanwords merchants already type, written in Bangla script (অর্ডার,
+ডেলিভারি, কনফার্ম, স্টক). Avoid the formal সাধু style and coined terms nobody uses.
 
-- **Money:** `৳` before the amount with no space. English: `৳1,450` and `৳1,25,000` (lakh grouping in the bn-BD and en-BD locales).
-  Bengali: `৳১,৪৫০`. Show paisa only where they are non-zero (books always shows two decimals).
-- **Digits in Bengali copy:** use Bengali digits for amounts, quantities, dates and durations. Keep **Latin digits for IDs, tracking
-  numbers, SKUs, comment codes and phone numbers** (they get copied into courier and wallet apps).
-- **Dates:** `9 April 2027` / `৯ এপ্রিল ২০২৭`. Times in 12-hour form with সকাল, দুপুর, বিকেল or রাত in Bengali. Always Asia/Dhaka unless the tenant's country pack says otherwise.
-- **Names:** the company is **Sola** in prose (never "SOLA", "Sola ERP" or "Project SOLA"). Products are lowercase (sola books).
-  In Bengali running text, the brand may be written সোলা. The logo is always the Latin wordmark.
+### 8.4 Numbers, money, dates
+
+Money: `৳1,450`, `৳1,25,000` (lakh grouping); Bangla `৳১,৪৫০`. Bengali digits for amounts, quantities, dates and durations in
+Bangla copy; Latin digits for IDs, tracking numbers, SKUs, comment codes and phone numbers (they get copied). Dates `9 April
+2027` / `৯ এপ্রিল ২০২৭`; Asia/Dhaka unless the tenant's country pack says otherwise.
+
+## 9. Shopper-facing pages (D-587)
+
+owletly is a dashboard for business owners. It never takes, holds or forwards buyer payments, and it is never the seller.
+
+- **Checkout pages, payment pages, order-status pages, receipts, SMS and chat replies present the merchant as the seller**:
+  the merchant's name and logo lead; payments go to the merchant's own provider account.
+- owletly appears to shoppers **at most** as a small "Powered by owletly" line in the footer (the owletly wordmark at its
+  minimum size, muted). It is a **merchant setting, on by default, and the merchant can turn it off**. With it off, no owletly
+  name, logo, colour or owl appears to the shopper.
+- The AI agent (owlKEEPER) speaks **as the shop's assistant** in the merchant's voice and persona. It never introduces itself
+  as owletly or owlKEEPER, and the owl mascot never appears in shopper chats.
+- Shopper pages take the merchant's brand colour where configured; otherwise they use neutral ink and mist, not owl teal, so
+  the merchant's brand is the one that is remembered. Loading states there use the neutral `OwlSpinner` in `currentColor`
+  (it reads as a pair of eyes, not as our logo) or a plain skeleton.
+- Error and problem titles a shopper can see are written in the merchant's voice ("We couldn't load your order"), never with
+  an internal name.
+
+## 10. Iconography, illustration, photography
+
+- **Icons: lucide** (`lucide-react`), 16/20/24 px, stroke 1.75 (2 at 24 px), inheriting text colour. Only the active product's
+  navigation icon may use its colour.
+- **The owl is the only character.** Product identity at small sizes is the product's owl dot plus its name
+  (`<ProductMark/>`, `<ProductBadge/>`). There are no separate pictogram logos per product.
+- **Illustration:** flat, geometric, built from circles and the owl's shapes; ink on mist with one accent colour. Scenes show
+  real Bangladeshi commerce: a phone with a chat, a parcel, a rider, a bKash screen, a live session — with the owl watching
+  from a corner, never in the shopper's place.
+- **Photography:** real merchants, their staff and their products in natural light. No stock handshakes, no headset call-centre
+  clichés for the AI.
+- **Emoji:** never in product chrome. In shopper chat the merchant's persona setting controls them.
 
 ## 11. Do and don't
 
 | Do | Don't |
 |---|---|
-| Use the flat s●la wordmark on every product surface | Use the gradient sun as a logo, favicon or app icon |
-| Keep 1 dot diameter of clear space | Crowd the wordmark with text or other logos |
-| Use `-text` and `-on-dark` variants for any coloured text | Set body text in a product master colour |
-| Put white labels on `-text` fills, and ink labels on orange or gold masters | Put cream or white text on orange, gold or master teal |
-| Pair every status and risk colour with an icon and a word | Rely on red versus magenta, or blue versus blue, to carry meaning |
-| Write "advance delivery charge" and explain the refund rule | Say "fraud", "fake" or "blacklist" to a shopper |
-| Disclose automated calls and replies, and offer a human | Let the agent pretend to be a person |
-| Use Hind Siliguri for Bengali, at ≥ 14 px and line height ≥ 1.6 | Letter-space Bengali or set it in Poppins |
-| Use tokens and the `Wordmark` component | Hard-code hex values or retype the logo in a font |
-| Use mono-ink for receipts and courier labels | Print the colour logo on a thermal printer |
+| Use the generated SVGs or `<Wordmark/>` / `<OwlMark/>` | Retype the wordmark or redraw the owl |
+| Keep 1 owl-face diameter of clear space | Crowd the mark with text or other logos |
+| Use `-text` and `-on-dark` variants for coloured text | Set body text in master teal or sky |
+| White labels on `-text` fills; ink labels on `-on-dark` fills | Put any label on master teal |
+| Show the product name next to its colour (owlLIVE vs owlXR) | Rely on blue versus indigo to tell products apart |
+| Let shoppers see the merchant; keep "Powered by owletly" small and optional | Put owletly branding, the owl or owl teal on a merchant's checkout by default |
+| Let the agent speak as the shop | Let the agent say "I'm owletly" |
+| Save the happy hop for rare wins | Celebrate every save |
+| Respect reduced motion (the components do) | Add looping motion outside the owl components |
+| Use mono-ink for receipts and labels | Print the colour logo on a thermal printer |
 
 ## 12. Governance
 
-- **Owner:** brand (product strategy) with the frontend lead. Changes to the identity, family or colours need an ADR that supersedes
-  ADR-0017. Smaller changes (copy, variants, rules) are a decision-log entry.
-- **One change, everything in sync:** `brand/tokens.json`, regenerated `brand/logos/`, `packages/ui` tokens (`tokens.test.ts` keeps
-  them in sync), and this document.
-- **Accessibility gate:** contrast checks per §4.7 run in review. Console, ops and checkout pass WCAG 2.2 AA before every horizon gate
-  ([roadmap](../product/roadmap.md) G10).
-- **Open items:** fixes A-01 to A-06 (§4.4, §6.4); the custom-drawn wordmark (H1); trademark clearance (§2.4).
+- Changes to the identity, the family or colours need an ADR (ADR-0023 records this rebrand and supersedes ADR-0017); smaller
+  changes (copy, variants, rules) are a decision-log entry.
+- **One change, everything in sync:** `brand/tokens.json`, regenerated `brand/logos/` and `wordmark.generated.ts`,
+  `packages/ui/src/styles/tokens.css` (`tokens.test.ts` keeps them in sync), `palette.py --check`, and this document.
+- **Accessibility gate:** console, ops and checkout pass WCAG 2.2 AA before every horizon gate.
+- **Open items:** mono-ink and mono-white variants; trademark clearance for "owletly" and the five product names in
+  Bangladesh (classes 9, 35, 42); the Bangla spelling of the company name (§3.2); a custom-drawn wordmark (the letters are
+  Poppins today).
+- The retired Sola identity is archived in `brand/legacy-sola/` for history. Never use it.

@@ -1,12 +1,12 @@
 /*
- * Sola design tokens as Tailwind v4 theme variables.
- * Source of truth: brand/tokens.json (kept in sync by src/tokens.test.ts).
+ * owletly design tokens as Tailwind v4 theme variables.
+ * Source of truth: brand/tokens.json (kept in sync by src/tokens.test.ts; contrast by brand/scripts/palette.py --check).
  *
- * Light (cream) is the default on :root. Set data-theme="dark" on <html> for ink.
+ * Light (mist #F3F8F7) is the default on :root. Set data-theme="dark" on <html> for ink #0E2E32.
  * Utilities: bg-bg, bg-surface, bg-surface-2, bg-sunken, border-line, border-line-strong,
- * text-fg, text-fg-muted, text-fg-subtle, text-fg-faint, bg-accent, text-accent, ...
- * Product colour of the current section: set style={{'--product': '#0E8C7E'}} and use
- * text-product / bg-product / bg-product-soft.
+ * text-fg, text-fg-muted, text-fg-subtle, text-fg-faint, bg-accent, text-accent-strong, bg-accent-fill + text-on-accent …
+ * Product colour of the current section: set style={{'--product': PRODUCTS.erp.color}} and use
+ * text-product / bg-product / bg-product-soft. Text in a product colour uses --color-p-<id>-text.
  */
 @theme static {
   /* Fonts */
@@ -40,57 +40,74 @@
   --text-5xl--line-height: 52px;
 
   /* Brand constants (theme-independent) */
-  --color-cream: #fbf8f2;
-  --color-ink: #1c1917;
-  --color-dot: #f26b0f;
-  --color-p-platform: #f26b0f;
-  --color-p-books: #0e8c7e;
-  --color-p-stock: #4d7c0f;
-  --color-p-closer: #f26b0f;
-  --color-p-shield: #2563eb;
-  --color-p-live: #d9363e;
-  --color-p-pulse: #be185d;
-  --color-p-try: #6e56cf;
-  --color-p-play: #ca8a04;
-  --color-p-ops: #f26b0f;
+  --color-ink: #0e2e32;
+  --color-mist: #f3f8f7;
+  --color-teal: #239588;
+  --color-beak: #fcbf5a;
+  --color-owl-eye: #ffffff;
+  --color-owl-pupil: #0e2e32;
+  --color-p-platform: #239588;
+  --color-p-erp: #228041;
+  --color-p-keeper: #239588;
+  --color-p-live: #2450d3;
+  --color-p-edu: #1d85c4;
+  --color-p-xr: #5048e0;
+  --color-p-ops: #239588;
+
+  /* Themeable: the owl face, product marks (owl face + wordmark suffix) and text-safe product colours */
+  --color-owl: #239588;
+  --color-p-erp-mark: #228041;
+  --color-p-keeper-mark: #239588;
+  --color-p-live-mark: #2450d3;
+  --color-p-edu-mark: #1d85c4;
+  --color-p-xr-mark: #5048e0;
+  --color-p-platform-text: #19756b;
+  --color-p-erp-text: #1f783d;
+  --color-p-keeper-text: #19756b;
+  --color-p-live-text: #2450d3;
+  --color-p-edu-text: #166ea4;
+  --color-p-xr-text: #5048e0;
+  --color-p-ops-text: #19756b;
 
   /* Themeable surfaces — light values; dark overrides below */
-  --color-bg: #fbf8f2;
-  --color-surface: #fffdf9;
-  --color-surface-2: #f6f2ea;
-  --color-sunken: #f1ece3;
-  --color-line: #e5e2dc;
-  --color-line-strong: #d3cec5;
-  --color-fg: #1c1917;
-  --color-fg-muted: #57534e;
-  --color-fg-subtle: #78716c;
-  --color-fg-faint: #a8a29e;
-  --color-accent: #f26b0f;
-  --color-accent-strong: #c2540a;
-  --color-accent-soft: #fdebdd;
-  --color-focus: #f26b0f;
-  --color-overlay: rgb(28 25 23 / 0.36);
-  --color-inverse: #1c1917;
-  --color-on-inverse: #fbf8f2;
+  --color-bg: #f3f8f7;
+  --color-surface: #ffffff;
+  --color-surface-2: #eaf2f1;
+  --color-sunken: #e2edeb;
+  --color-line: #d6e3e1;
+  --color-line-strong: #bdd0cd;
+  --color-fg: #0e2e32;
+  --color-fg-muted: #26474b;
+  --color-fg-subtle: #415f62;
+  --color-fg-faint: #6b8486;
+  --color-accent: #239588;
+  --color-accent-strong: #19756b;
+  --color-accent-soft: #d8ebe9;
+  --color-accent-fill: #19756b;
+  --color-on-accent: #ffffff;
+  --color-focus: #19756b;
+  --color-overlay: rgb(14 46 50 / 0.4);
+  --color-inverse: #0e2e32;
+  --color-on-inverse: #f3f8f7;
 
   /* Status */
-  --color-ok: #2f7d4f;
-  --color-degraded: #b45309;
-  --color-down: #c2333b;
-  --color-info: #2563eb;
-  --color-neutral: #78716c;
+  --color-ok: #2b764b;
+  --color-degraded: #a1540b;
+  --color-down: #c1333b;
+  --color-info: #235fe2;
+  --color-neutral: #566d6f;
 
   /* Charts (validated categorical order; see brand/tokens.json color.chart) */
-  --color-chart-1: #f26b0f;
-  --color-chart-2: #0e8c7e;
-  --color-chart-3: #d9363e;
-  --color-chart-4: #6e56cf;
-  --color-chart-5: #4d7c0f;
-  --color-chart-6: #2563eb;
-  --color-chart-7: #be185d;
-  --color-chart-8: #ca8a04;
-  --color-chart-grid: #ece8e1;
-  --color-chart-axis: #78716c;
+  --color-chart-1: #1f9a8a;
+  --color-chart-2: #c47f14;
+  --color-chart-3: #2450d3;
+  --color-chart-4: #228041;
+  --color-chart-5: #5048e0;
+  --color-chart-6: #d2633a;
+  --color-chart-7: #1d85c4;
+  --color-chart-8: #b03e86;
+  --color-chart-grid: #e2edeb;
+  --color-chart-axis: #566d6f;
 
   /* Current product (set --product on any ancestor) */
   --color-product: var(--product, var(--color-accent));
@@ -99,73 +116,126 @@
   /* Radii: controls md, cards lg, dialogs xl, pills full */
   --radius-xs: 4px;
   --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 18px;
   --radius-2xl: 24px;
 
-  /* Warm shadows tinted with ink */
-  --shadow-xs: 0 1px 0 rgb(28 25 23 / 0.04);
-  --shadow-sm: 0 1px 2px rgb(28 25 23 / 0.06), 0 0 0 1px rgb(28 25 23 / 0.03);
-  --shadow-md: 0 4px 12px -2px rgb(28 25 23 / 0.08), 0 1px 3px rgb(28 25 23 / 0.06);
-  --shadow-popover: 0 12px 32px -8px rgb(28 25 23 / 0.2), 0 2px 6px rgb(28 25 23 / 0.06);
-  --shadow-dialog: 0 24px 64px -12px rgb(28 25 23 / 0.32), 0 4px 12px rgb(28 25 23 / 0.08);
+  /* Cool shadows tinted with ink */
+  --shadow-xs: 0 1px 0 rgb(14 46 50 / 0.05);
+  --shadow-sm: 0 1px 2px rgb(14 46 50 / 0.07), 0 0 0 1px rgb(14 46 50 / 0.03);
+  --shadow-md: 0 6px 16px -4px rgb(14 46 50 / 0.1), 0 1px 3px rgb(14 46 50 / 0.06);
+  --shadow-popover: 0 14px 36px -10px rgb(14 46 50 / 0.24), 0 2px 6px rgb(14 46 50 / 0.06);
+  --shadow-dialog: 0 28px 68px -14px rgb(14 46 50 / 0.36), 0 4px 12px rgb(14 46 50 / 0.08);
 
-  /* Motion */
-  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
-  --ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
-  --ease-exit: cubic-bezier(0.4, 0, 1, 1);
-  --animate-shimmer: sola-shimmer 1.6s var(--ease-standard) infinite;
-  --animate-pulse-dot: sola-pulse-dot 1.4s var(--ease-standard) infinite;
-  --animate-spin: spin 0.8s linear infinite;
+  /* Motion (kb/brand/motion.md). Easings: Tailwind ease-* utilities. */
+  --ease-standard: ease;
+  --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-exit: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-spring-soft: linear(0, 0.046, 0.157, 0.299, 0.449, 0.591, 0.716, 0.819, 0.899, 0.959, 1, 1.026, 1.04, 1.046, 1.045, 1.041, 1.035, 1.028, 1.021, 1.015, 1);
+  --ease-spring-pop: linear(0, 0.078, 0.26, 0.481, 0.694, 0.871, 1, 1.08, 1.119, 1.126, 1.112, 1.087, 1.059, 1.033, 1.012, 0.997, 0.988, 0.984, 0.984, 0.987, 1);
+  --ease-spring-hop: linear(0, 0.083, 0.283, 0.529, 0.769, 0.966, 1.105, 1.182, 1.205, 1.189, 1.149, 1.098, 1.049, 1.008, 0.979, 0.963, 0.958, 0.961, 0.969, 0.98, 1);
+  --animate-shimmer: owl-shimmer 1.6s ease-in-out infinite;
+  --animate-pulse-dot: owl-breathe 1.8s ease-in-out infinite;
+  --animate-spin: spin 0.9s linear infinite;
 }
 
 :root {
   --dur-instant: 80ms;
-  --dur-fast: 140ms;
+  --dur-press: 120ms;
+  --dur-fast: 160ms;
   --dur-base: 200ms;
-  --dur-slow: 320ms;
-  --dur-deliberate: 480ms;
+  --dur-slow: 250ms;
+  --dur-deliberate: 400ms;
+  --dur-spring-soft: 280ms;
+  --dur-spring-pop: 360ms;
+  --dur-spring-hop: 400ms;
+  --owl-blink: 150ms;
+  --owl-idle-cycle: 5200ms;
+  --owl-look-cycle: 6400ms;
+  --owl-think-cycle: 2400ms;
+  --owl-sleepy-cycle: 5600ms;
+  --owl-loader-bob: 1800ms;
+  --owl-spinner: 900ms;
   --sidebar-w: 256px;
   --sidebar-w-collapsed: 64px;
   --topbar-h: 56px;
   color-scheme: light;
+
+  /*
+   * Sola-era aliases (D-664): kept so existing code renders in the new palette while the apps are rebranded.
+   * cream → mist, dot → owl teal, p-<old product> → its owletly family colour (D-662). Do not use in new code.
+   */
+  --color-cream: var(--color-mist);
+  --color-dot: var(--color-owl);
+  --color-p-books: var(--color-p-erp);
+  --color-p-stock: var(--color-p-erp);
+  --color-p-shield: var(--color-p-erp);
+  --color-p-pulse: var(--color-p-erp);
+  --color-p-closer: var(--color-p-keeper);
+  --color-p-play: var(--color-p-keeper);
+  --color-p-try: var(--color-p-xr);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --color-bg: #1c1917;
-  --color-surface: #221f1c;
-  --color-surface-2: #292522;
-  --color-sunken: #171412;
-  --color-line: #34302b;
-  --color-line-strong: #4a443e;
-  --color-fg: #fbf8f2;
-  --color-fg-muted: #b8b0a7;
-  --color-fg-subtle: #8f8780;
-  --color-fg-faint: #6b645e;
-  --color-accent: #f26b0f;
-  --color-accent-strong: #ff8a3d;
-  --color-accent-soft: #3a2416;
-  --color-focus: #ff8a3d;
-  --color-overlay: rgb(10 9 8 / 0.62);
-  --color-inverse: #fbf8f2;
-  --color-on-inverse: #1c1917;
+  --color-bg: #0e2e32;
+  --color-surface: #12363a;
+  --color-surface-2: #183f43;
+  --color-sunken: #0a2629;
+  --color-line: #24494e;
+  --color-line-strong: #365c61;
+  --color-fg: #f3f8f7;
+  --color-fg-muted: #b9cdce;
+  --color-fg-subtle: #93abad;
+  --color-fg-faint: #6e8b8d;
+  --color-accent: #239588;
+  --color-accent-strong: #4bb5a7;
+  --color-accent-soft: #134545;
+  --color-accent-fill: #4bb5a7;
+  --color-on-accent: #0e2e32;
+  --color-focus: #4bb5a7;
+  --color-overlay: rgb(4 16 18 / 0.66);
+  --color-inverse: #f3f8f7;
+  --color-on-inverse: #0e2e32;
+
+  --color-owl: #239588;
+  --color-p-erp-mark: #5eb774;
+  --color-p-keeper-mark: #4bb5a7;
+  --color-p-live-mark: #79a2ff;
+  --color-p-edu-mark: #4daced;
+  --color-p-xr-mark: #929dfe;
+  --color-p-platform-text: #4bb5a7;
+  --color-p-erp-text: #5eb774;
+  --color-p-keeper-text: #4bb5a7;
+  --color-p-live-text: #79a2ff;
+  --color-p-edu-text: #4daced;
+  --color-p-xr-text: #929dfe;
+  --color-p-ops-text: #4bb5a7;
 
   --color-ok: #5cc08a;
   --color-degraded: #f0a44b;
-  --color-down: #f26d73;
-  --color-info: #79a6fa;
-  --color-neutral: #a8a29e;
+  --color-down: #fa7f84;
+  --color-info: #7fa8fa;
+  --color-neutral: #93abad;
 
-  --color-chart-1: #ea640c;
-  --color-chart-8: #c28404;
-  --color-chart-grid: #2f2b27;
-  --color-chart-axis: #8f8780;
+  --color-chart-1: #30a595;
+  --color-chart-2: #c58015;
+  --color-chart-3: #5989fe;
+  --color-chart-4: #4ea665;
+  --color-chart-5: #7880ff;
+  --color-chart-6: #db6c43;
+  --color-chart-7: #3899d9;
+  --color-chart-8: #d560a7;
+  --color-chart-grid: #24494e;
+  --color-chart-axis: #93abad;
 
-  --shadow-xs: 0 1px 0 rgb(0 0 0 / 0.2);
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(255 255 255 / 0.03);
-  --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.4), 0 1px 3px rgb(0 0 0 / 0.3);
-  --shadow-popover: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.05);
-  --shadow-dialog: 0 24px 64px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.05);
+  --shadow-xs: 0 1px 0 rgb(0 0 0 / 0.22);
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.32), 0 0 0 1px rgb(255 255 255 / 0.03);
+  --shadow-md: 0 6px 16px -4px rgb(0 0 0 / 0.42), 0 1px 3px rgb(0 0 0 / 0.3);
+  --shadow-popover: 0 14px 36px -10px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.05);
+  --shadow-dialog: 0 28px 68px -14px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.05);
 }

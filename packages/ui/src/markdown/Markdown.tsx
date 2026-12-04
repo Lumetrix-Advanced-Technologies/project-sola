@@ -74,7 +74,7 @@ function makeHeading(level: number, offset: number) {
         <a
           href={`#${id}`}
           aria-label="Link to this section"
-          className="ml-2 inline-flex align-middle text-fg-faint opacity-0 outline-none transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+          className="ml-2 inline-flex align-middle text-fg-faint rounded-sm opacity-0 outline-none transition-opacity group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-focus"
         >
           <Link2 className="size-4" aria-hidden="true" />
         </a>

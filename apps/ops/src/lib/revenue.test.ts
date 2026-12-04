@@ -27,13 +27,13 @@ import {
 const row = (over: Partial<RevenueRow>): RevenueRow => ({
   ...zeroFigures(),
   holder: 'patihash',
-  holder_entity: 'patiHash · SOLA team',
+  holder_entity: 'patiHash · Owletly team',
   holder_country: 'BD',
   currency: 'BDT',
   ...over,
 })
 
-const lum = { holder: 'lumetrix', holder_entity: 'Lumetrix · SOLA team', holder_country: 'AU' } as const
+const lum = { holder: 'lumetrix', holder_entity: 'Lumetrix · Owletly team', holder_country: 'AU' } as const
 
 const report = (over: Partial<RevenueReport> = {}): RevenueReport => ({
   from: '2026-09-01T00:00:00Z',
@@ -52,9 +52,9 @@ const report = (over: Partial<RevenueReport> = {}): RevenueReport => ({
 
 describe('holders and settlement accounts', () => {
   it('names holders and their accounts', () => {
-    expect(holderTitle('patihash', 'patiHash · SOLA team')).toBe('patiHash')
+    expect(holderTitle('patihash', 'patiHash · Owletly team')).toBe('patiHash')
     expect(holderTitle('lumetrix')).toBe('Lumetrix')
-    expect(accountTitle('bkash', 'patiHash · SOLA team')).toBe('bKash · patiHash')
+    expect(accountTitle('bkash', 'patiHash · Owletly team')).toBe('bKash · patiHash')
     expect(accountTitle('nagad')).toBe('Nagad · patiHash')
     expect(accountTitle('stripe')).toBe('Stripe · Lumetrix')
     expect(entityShort('', 'x')).toBe('x')
@@ -94,7 +94,7 @@ describe('holders and settlement accounts', () => {
         row({ account: 'bkash', plan: 'closer', month: '2026-11', invoiced_minor: 149000 }),
         row({ ...lum, account: 'stripe', currency: 'AUD', plan: 'growth', month: '2026-10', collected_minor: 5900 }),
       ],
-      mrr: [{ holder: 'patihash', holder_entity: 'patiHash · SOLA team', currency: 'BDT', subscriptions: 2, mrr_minor: 998000, mrr_net_minor: 867826, arr_minor: 11976000, arr_net_minor: 10413912 }],
+      mrr: [{ holder: 'patihash', holder_entity: 'patiHash · Owletly team', currency: 'BDT', subscriptions: 2, mrr_minor: 998000, mrr_net_minor: 867826, arr_minor: 11976000, arr_net_minor: 10413912 }],
     })
     const [ph, lx] = holderCards(r)
     expect(ph?.title).toBe('patiHash')
@@ -130,7 +130,7 @@ describe('holders and settlement accounts', () => {
     const r = report({
       by_holder: [row({ holder: 'bkash' as never, collected_minor: 7 })],
       rows: [row({ holder: 'bkash' as never, plan: 'p', month: '2026-09', collected_minor: 7 })],
-      mrr: [{ holder: 'bkash' as never, holder_entity: 'patiHash · SOLA team', currency: 'BDT', subscriptions: 1, mrr_minor: 7, mrr_net_minor: 7, arr_minor: 84, arr_net_minor: 84 }],
+      mrr: [{ holder: 'bkash' as never, holder_entity: 'patiHash · Owletly team', currency: 'BDT', subscriptions: 1, mrr_minor: 7, mrr_net_minor: 7, arr_minor: 84, arr_net_minor: 84 }],
     })
     const [ph] = holderCards(r)
     expect(ph?.holder).toBe('patihash')
@@ -139,7 +139,7 @@ describe('holders and settlement accounts', () => {
   })
 
   it('attaches the converted holder and account rows of the reporting total', () => {
-    const conv = { ...zeroFigures(), holder: 'patihash' as const, holder_entity: 'patiHash · SOLA team', complete: true, missing_currencies: [], mrr_minor: 0, mrr_net_minor: 0, arr_minor: 0, arr_net_minor: 0, net_revenue_minor: 3500 }
+    const conv = { ...zeroFigures(), holder: 'patihash' as const, holder_entity: 'patiHash · Owletly team', complete: true, missing_currencies: [], mrr_minor: 0, mrr_net_minor: 0, arr_minor: 0, arr_net_minor: 0, net_revenue_minor: 3500 }
     const r = report({
       total: { ...report().total, by_holder: [conv], by_account: [{ ...conv, account: 'bkash' }, { ...conv, account: 'nagad', net_revenue_minor: 0 }] },
     })
@@ -192,7 +192,7 @@ describe('periods', () => {
   })
 
   it('names CSV files with the inclusive dates', () => {
-    expect(csvFilename('revenue', { from: '2026-01-01', to: '2027-01-01' })).toBe('sola-revenue-20260101-20261231.csv')
+    expect(csvFilename('revenue', { from: '2026-01-01', to: '2027-01-01' })).toBe('owletly-revenue-20260101-20261231.csv')
   })
 })
 

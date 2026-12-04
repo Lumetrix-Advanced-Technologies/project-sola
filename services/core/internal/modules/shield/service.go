@@ -74,7 +74,7 @@ func inc(c *prometheus.CounterVec, labels ...string) {
 func (s *service) orders() (contracts.Orders, error) {
 	o, err := ports.Get[contracts.Orders](s.d.Ports)
 	if err != nil {
-		return nil, apperr.Unavailable("orders_unavailable", "sola sales (contracts.Orders) is not available")
+		return nil, apperr.Unavailable("orders_unavailable", "owlKEEPER Sales (contracts.Orders) is not available")
 	}
 	return o, nil
 }

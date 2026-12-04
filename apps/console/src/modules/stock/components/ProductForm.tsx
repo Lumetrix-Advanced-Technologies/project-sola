@@ -47,7 +47,7 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
   return (
     <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-5">
       <legend className="sr-only">Product details</legend>
-      <FormCard title="Basics" description="How the product appears to your team, to shoppers and to sola closer.">
+      <FormCard title="Basics" description="How the product appears to your team, to shoppers and to your AI agent in owlKEEPER.">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Name" required error={errors.name}>
             <Input value={draft.name} onChange={(e) => onChange({ name: e.target.value })} placeholder="Winter Hoodie" autoComplete="off" />
@@ -64,7 +64,7 @@ export function ProductForm({ draft, onChange, errors, mode, product, categories
           </Field>
         </div>
         <Field label="Description" error={errors.description}>
-          <Textarea rows={3} value={draft.description} onChange={(e) => onChange({ description: e.target.value })} placeholder="Fabric, fit, care. sola closer uses this to answer questions." />
+          <Textarea rows={3} value={draft.description} onChange={(e) => onChange({ description: e.target.value })} placeholder="Fabric, fit, care. owlKEEPER uses this to answer questions." />
         </Field>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="SKU" required error={errors.sku} help={mode === 'create' ? 'Variants get SKUs derived from this.' : undefined}>

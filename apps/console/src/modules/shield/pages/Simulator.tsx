@@ -294,7 +294,7 @@ export function Component() {
                 {advanced ? (
                   <div className="flex flex-col gap-4 border-t border-line px-3 pb-3 pt-3">
                     <p className="text-xs text-fg-muted">Empty fields use the real lookup for this phone. Filled ones replace it.</p>
-                    <EvidencePair label="Sola network" a={['dnet_w', 'Delivered']} b={['rnet_w', 'Came back']} form={form} setEv={setEv} err={err} />
+                    <EvidencePair label="owletly network" a={['dnet_w', 'Delivered']} b={['rnet_w', 'Came back']} form={form} setEv={setEv} err={err} />
                     <EvidencePair label="Couriers" a={['dc', 'Delivered']} b={['rc', 'Came back']} form={form} setEv={setEv} err={err} />
                     <EvidencePair label="Your shop" a={['dl', 'Delivered']} b={['rl', 'Came back']} form={form} setEv={setEv} err={err} />
                     <div className="grid grid-cols-3 gap-2">

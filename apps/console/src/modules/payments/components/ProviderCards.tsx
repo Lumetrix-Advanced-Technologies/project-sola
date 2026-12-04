@@ -24,9 +24,9 @@ export function providerReasonText(p: Pick<PaymentProvider, 'name' | 'reason'>):
 /** "Ready to take payments" or the reason it is not, as a line with an icon (never colour alone). */
 export function Readiness({ p }: { p: PaymentProvider }) {
   const ok = p.enabled && p.ready && !p.killed
-  // a provider Sola's operators paused (kill switch, e.g. the Bangladesh contingency) is reported disabled too: say who paused it
+  // a provider owletly's operators paused (kill switch, e.g. the Bangladesh contingency) is reported disabled too: say who paused it
   const why = p.killed
-    ? (reasonText('provider_killed') ?? 'Paused by Sola.')
+    ? (reasonText('provider_killed') ?? 'Paused by owletly.')
     : !p.enabled
       ? 'Switched off: shoppers do not see it at checkout.'
       : (providerReasonText(p) ?? 'Not ready yet.')
@@ -70,7 +70,7 @@ export function ProviderShell({ p, blurb, children, showDefault, badge }: { p: P
   )
 }
 
-const PAUSED_BY_SOLA = 'Paused by Sola’s operations team; your setting is kept and applies again when they resume it.'
+const PAUSED_BY_OPS = 'Paused by owletly’s operations team; your setting is kept and applies again when they resume it.'
 
 export function EnableRow({ p, canManage, label }: { p: PaymentProvider; canManage: boolean; label: string }) {
   const toggle = useToggle(p)
@@ -83,7 +83,7 @@ export function EnableRow({ p, canManage, label }: { p: PaymentProvider; canMana
         </label>
         <Readiness p={p} />
       </div>
-      <Tooltip content={!canManage ? NO_PERMISSION : p.killed ? PAUSED_BY_SOLA : undefined}>
+      <Tooltip content={!canManage ? NO_PERMISSION : p.killed ? PAUSED_BY_OPS : undefined}>
         <span tabIndex={canManage && !p.killed ? undefined : 0} className="inline-flex">
           <Switch id={id} checked={p.enabled} disabled={!canManage || toggle.isPending || p.killed} onCheckedChange={(on) => toggle.mutate(on)} />
         </span>
@@ -96,12 +96,12 @@ export function EnableRow({ p, canManage, label }: { p: PaymentProvider; canMana
 
 const WALLET_TEXT: Record<WalletProvider, { blurb: string; enable: string; testEnv: string }> = {
   bkash: {
-    blurb: 'Shoppers pay in the bKash app on your own bKash merchant account. The money settles to you from bKash; Sola never holds it.',
+    blurb: 'Shoppers pay in the bKash app on your own bKash merchant account. The money settles to you from bKash; owletly never holds it.',
     enable: 'Take bKash payments at checkout',
     testEnv: 'Test (bKash sandbox)',
   },
   nagad: {
-    blurb: 'Shoppers pay in the Nagad app on your own Nagad merchant account. The money settles to you from Nagad; Sola never holds it.',
+    blurb: 'Shoppers pay in the Nagad app on your own Nagad merchant account. The money settles to you from Nagad; owletly never holds it.',
     enable: 'Take Nagad payments at checkout',
     testEnv: 'Test (Nagad sandbox)',
   },
@@ -179,13 +179,13 @@ function WalletCard({
         )}
         {simulated ? (
           <p className="mt-3 rounded-md bg-sunken px-3 py-2 text-sm text-fg-muted">
-            Payments run on the Sola simulator right now, so {name} works without credentials and no money moves. Add your merchant credentials before going
+            Payments run on the owletly simulator right now, so {name} works without credentials and no money moves. Add your merchant credentials before going
             live.
           </p>
         ) : null}
         {manualRefunds ? (
           <p className="mt-3 text-sm text-fg-muted">
-            Refunds: {name} has no refund API. You refund in your {name} merchant panel, then confirm the refund in Sola with {name}&rsquo;s transaction
+            Refunds: {name} has no refund API. You refund in your {name} merchant panel, then confirm the refund in owletly with {name}&rsquo;s transaction
             reference so your books and the order stay right.
           </p>
         ) : null}
@@ -227,7 +227,7 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
   const disconnect = useSolaMutation((c) => payments.disconnectStripe(c), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.all })
-      toast({ tone: 'ok', title: 'Stripe disconnected', description: 'Your Stripe account stays yours; Sola no longer uses it for checkout.' })
+      toast({ tone: 'ok', title: 'Stripe disconnected', description: 'Your Stripe account stays yours; owletly no longer uses it for checkout.' })
     },
   })
 
@@ -240,7 +240,7 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
     <ProviderShell
       p={p}
       showDefault={showDefault}
-      blurb="Shoppers pay by card (Visa, Mastercard and the methods Stripe offers in your country) on Stripe's own secure page. Card numbers never reach Sola, and the money goes to your own Stripe account."
+      blurb="Shoppers pay by card (Visa, Mastercard and the methods Stripe offers in your country) on Stripe's own secure page. Card numbers never reach owletly, and the money goes to your own Stripe account."
     >
       <EnableRow p={p} canManage={canManage} label="Take card payments at checkout" />
       <section aria-labelledby="stripe-account" className="border-t border-line px-5 py-4">
@@ -322,7 +322,7 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
         ) : (
           <p className="mt-3 text-sm text-fg-muted">
             {platformMissing
-              ? 'Card payments are not available on Sola in your country yet. Nothing to do on your side.'
+              ? 'Card payments are not available on owletly in your country yet. Nothing to do on your side.'
               : 'You will go to Stripe to create or link your account (business details and a bank account for payouts), then come back here.'}
           </p>
         )}
@@ -386,7 +386,7 @@ export function Capabilities({ p }: { p: PaymentProvider }) {
   if (!c) return null
   const items = [
     c.refund_partial ? 'Full and partial refunds' : 'Full refunds only',
-    c.settlements ? 'Settlement reports in Sola' : `Settlement reports in your ${providerLabel(p.name)} portal`,
+    c.settlements ? 'Settlement reports in owletly' : `Settlement reports in your ${providerLabel(p.name)} portal`,
     c.signed_webhooks ? 'Signed notifications' : 'Every notice double-checked with the provider',
   ]
   if (c.currencies?.length) items.push(`Currencies: ${c.currencies.join(', ')}`)

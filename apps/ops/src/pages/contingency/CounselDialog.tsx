@@ -51,8 +51,8 @@ export function CounselDialog({ counsel, onClose }: { counsel: ContingencyCounse
       title={clearing ? 'Record counsel’s clearance' : 'Withdraw counsel’s clearance'}
       description={
         clearing
-          ? 'Only with counsel’s written advice in hand. In live mode it lets operators switch on the card for Sola subscriptions in Bangladesh.'
-          : 'In live mode the card for Sola subscriptions in Bangladesh is then refused again. Running card subscriptions continue.'
+          ? 'Only with counsel’s written advice in hand. In live mode it lets operators switch on the card for owletly subscriptions in Bangladesh.'
+          : 'In live mode the card for owletly subscriptions in Bangladesh is then refused again. Running card subscriptions continue.'
       }
       footer={
         <>

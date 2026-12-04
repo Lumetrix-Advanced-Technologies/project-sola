@@ -57,7 +57,7 @@ const en = {
     unallocated: 'We received a payment that could not be matched to this order. The shop will contact you.',
   } as Record<string, string>,
   advClosed: 'This payment request is closed. Message the shop if you have questions.',
-  /** Advance fees through sola payments (2026-12-02): the shopper chooses the wallet. */
+  /** Advance fees through owletly payments (2026-12-02): the shopper chooses the wallet. */
   advChoose: 'Choose how to pay',
   advContinue: (w: string) => `Continue paying with ${w}`,
   advStarted: (w: string) => `You started paying with ${w}. Continue there, or choose another way to pay.`,
@@ -69,7 +69,7 @@ const en = {
   advCard: 'Pay by card (Visa / Mastercard)',
   advCardContinue: 'Continue paying by card',
   advCardStarted: 'You started paying by card. Continue there, or choose another way to pay.',
-  advCardNote: 'You pay the shop directly on SSLCommerz’s secure page. Your card details never reach Sola.',
+  advCardNote: 'You pay the shop directly on SSLCommerz’s secure page. Your card details never pass through this page.',
   advBeforePay: 'Before you pay',
   advTestPage: 'Test mode: the next page is a payment simulator. No real money moves.',
 
@@ -90,7 +90,7 @@ const en = {
       nagad: 'You will pay on Nagad and come back here.',
       card: 'You will pay on a secure card page and come back here.',
       /** SSLCommerz carries its own brand, so the line says who is paid (D-587). */
-      sslcommerz: 'You pay the shop directly on SSLCommerz’s secure page, then come back here. Your card details never reach Sola.',
+      sslcommerz: 'You pay the shop directly on SSLCommerz’s secure page, then come back here. Your card details never pass through this page.',
       other: 'You will pay on the payment page and come back here.',
     } as Record<string, string>,
     payBy: (when: string) => `Pay by ${when}.`,
@@ -195,7 +195,7 @@ const bn: StatusCopy = {
   advCard: 'কার্ডে পেমেন্ট (ভিসা / মাস্টারকার্ড)',
   advCardContinue: 'কার্ডে পেমেন্ট চালিয়ে যান',
   advCardStarted: 'আপনি কার্ডে পেমেন্ট শুরু করেছিলেন। সেখানে চালিয়ে যান, অথবা অন্যভাবে পেমেন্ট করুন।',
-  advCardNote: 'আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।',
+  advCardNote: 'আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। আপনার কার্ডের তথ্য কখনো এই পেজের মধ্য দিয়ে যায় না।',
   advBeforePay: 'পেমেন্টের আগে জেনে নিন',
   advTestPage: 'টেস্ট মোড: পরের পেজটি একটি পেমেন্ট সিমুলেটর। আসল টাকা কাটা হবে না।',
 
@@ -214,7 +214,7 @@ const bn: StatusCopy = {
       bkash: 'বিকাশে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
       nagad: 'নগদে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
       card: 'নিরাপদ কার্ড পেজে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
-      sslcommerz: 'SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন। আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।',
+      sslcommerz: 'SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন। আপনার কার্ডের তথ্য কখনো এই পেজের মধ্য দিয়ে যায় না।',
       other: 'পেমেন্ট পেজে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
     },
     payBy: (when) => `${when}-এর মধ্যে পেমেন্ট করুন।`,

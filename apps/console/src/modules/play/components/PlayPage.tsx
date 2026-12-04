@@ -1,7 +1,8 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { Dices, Gift, Ticket, type LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 
 /**
  * Product colour for every play screen. Gold fails contrast as text and as a graphic on light surfaces (2.77:1 on
@@ -13,10 +14,9 @@ import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
  *  - the master gold stays for the soft wash and the sidebar dot.
  */
 export const PLAY_STYLE = {
-  '--product': PRODUCTS.play.color,
-  '--color-product': PRODUCTS.play.color,
-  '--color-product-soft': `color-mix(in oklab, ${PRODUCTS.play.color} 13%, transparent)`,
-  '--play-ink': 'color-mix(in oklab, var(--color-product) 62%, var(--color-fg))',
+  // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
+  ...productStyle('keeper'),
+  '--play-ink': 'var(--color-p-keeper-text)',
   '--play-fill': 'color-mix(in oklab, var(--color-p-play) 65%, var(--color-ink))',
   '--area-ink': 'var(--play-ink)',
 } as CSSProperties
@@ -50,7 +50,7 @@ export function PlayNav({ className }: { className?: string }) {
   return (
     <nav
       ref={ref}
-      aria-label="sola play"
+      aria-label="Games"
       className={cn('-mb-px flex min-w-0 gap-3 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}
     >
       {ITEMS.map((it) => {

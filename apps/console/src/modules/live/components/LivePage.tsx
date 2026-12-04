@@ -1,7 +1,8 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ListChecks, Radio, type LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 
 /**
  * Product colour for every live screen. `--color-product` is re-declared with `--product` (the theme variable is
@@ -14,10 +15,9 @@ import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
  *                  both themes because the label is white.
  */
 export const LIVE_STYLE = {
-  '--product': PRODUCTS.live.color,
-  '--color-product': PRODUCTS.live.color,
-  '--color-product-soft': `color-mix(in oklab, ${PRODUCTS.live.color} 12%, transparent)`,
-  '--live-ink': 'color-mix(in oklab, var(--color-product) 75%, var(--color-fg))',
+  // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
+  ...productStyle('live'),
+  '--live-ink': 'var(--color-p-live-text)',
   '--live-mark': 'var(--color-product)',
   '--live-fill': 'color-mix(in oklab, var(--color-p-live) 80%, var(--color-ink))',
   /** Shared names for components used by both live and play screens (ProductSearch). */
@@ -52,7 +52,7 @@ export function LiveNav({ className }: { className?: string }) {
   return (
     <nav
       ref={ref}
-      aria-label="sola live"
+      aria-label="owlLIVE"
       className={cn('-mb-px flex min-w-0 gap-3 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}
     >
       {ITEMS.map((it) => {
@@ -94,11 +94,11 @@ export interface LivePageProps {
  * that fades to the surface. Off under reduced motion (the row is simply there).
  */
 const LIVE_CSS = `
-@keyframes sola-live-arrive {
+@keyframes live-arrive-kf {
   from { background-color: color-mix(in oklab, var(--color-product) 16%, transparent); }
   to { background-color: transparent; }
 }
-.live-arrive { animation: sola-live-arrive 2.4s cubic-bezier(0.2, 0, 0, 1); }
+.live-arrive { animation: live-arrive-kf 2.4s cubic-bezier(0.2, 0, 0, 1); }
 @media (prefers-reduced-motion: reduce) { .live-arrive { animation: none; } }
 `
 

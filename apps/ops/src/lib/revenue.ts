@@ -12,11 +12,11 @@ import {
 } from '@sola/sdk/modules/ops'
 
 /**
- * Sola's own subscription revenue (GET /ops/v1/billing/revenue) as the Revenue page shows it. Pure helpers: the
+ * owletly's own subscription revenue (GET /ops/v1/billing/revenue) as the Revenue page shows it. Pure helpers: the
  * page wires them to ops.billingRevenue. Money stays in integer minor units of each currency; nothing here adds
  * amounts of different currencies (the server's reporting total is the only converted figure).
  *
- * Two levels (founders, 2026-12-02): HOLDER entities (patiHash, Lumetrix — one SOLA team, two legal entities) and
+ * Two levels (founders, 2026-12-02): HOLDER entities (patiHash, Lumetrix — one Owletly team, two legal entities) and
  * the SETTLEMENT ACCOUNTS each holds (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix). Accounts add up to
  * their holder; tax and MRR are holder-level.
  */
@@ -85,7 +85,7 @@ export function holderInfo(h: string | undefined): HolderInfo {
   return isRevenueHolder(id) ? HOLDERS[id] : { holder: id as RevenueHolder, entity: id || 'Unknown', country: '', countryName: '', accounts: [] }
 }
 
-/** "patiHash · SOLA team" → "patiHash" (the team suffix is the same for both holders). */
+/** "patiHash · Owletly team" → "patiHash" (the team suffix is the same for both holders). */
 export function entityShort(entity: string | undefined, fallback = ''): string {
   const e = (entity ?? '').trim()
   if (!e) return fallback
@@ -469,9 +469,9 @@ export function missingPairs(missing: readonly string[], reporting: string): Arr
 
 // ── CSV ──────────────────────────────────────────────────────────────────────────────────────
 
-/** sola-revenue-20260101-20261231.csv (inclusive dates, as the operator chose them). */
+/** owletly-revenue-20260101-20261231.csv (inclusive dates, as the operator chose them). */
 export function csvFilename(kind: 'revenue' | 'tax-summary', period: Period): string {
-  return `sola-${kind}-${period.from.replace(/-/g, '')}-${inclusiveEnd(period.to).replace(/-/g, '')}.csv`
+  return `owletly-${kind}-${period.from.replace(/-/g, '')}-${inclusiveEnd(period.to).replace(/-/g, '')}.csv`
 }
 
 /** Saves text as a file in the browser (no server round trip; the API already guarded the cells). */

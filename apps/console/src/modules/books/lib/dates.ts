@@ -1,5 +1,5 @@
 /**
- * Business dates for sola books. The API speaks "YYYY-MM-DD" Asia/Dhaka calendar days; these helpers do the
+ * Business dates for owlERP Books. The API speaks "YYYY-MM-DD" Asia/Dhaka calendar days; these helpers do the
  * calendar arithmetic on that string form (UTC-noon anchored, so no DST or offset can shift a day).
  */
 import { formatDateTime } from '@sola/ui'

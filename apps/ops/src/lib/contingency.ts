@@ -3,12 +3,12 @@ import type { Tone } from '@sola/ui'
 
 /**
  * The Bangladesh contingency (founders 2026-12-03, D-585 / D-586) as pure helpers for the ops panel: what every switch
- * is called, what its value means, and the flag writes of the guided procedures ("a wallet rejected Sola" and "stand
+ * is called, what its value means, and the flag writes of the guided procedures ("a wallet rejected owletly" and "stand
  * down"). The panel itself (GET /ops/v1/payments/contingency) changes nothing: every write here is an audited flag write
  * (PUT / DELETE /ops/v1/flags), and the server keeps the last word (the counsel gate refuses billing's card switch in
  * live mode until counsel's clearance is recorded).
  *
- * Sola's role never changes (binding): shoppers pay the business owner's OWN provider account; the only money Sola
+ * owletly's role never changes (binding): shoppers pay the business owner's OWN provider account; the only money owletly
  * receives is the business owners' own subscriptions.
  */
 
@@ -86,7 +86,7 @@ export function engagedSummary(p: Pick<ContingencyPanel, 'engaged'>): { tone: To
   const parts: string[] = []
   if (walletsOff.length) parts.push(`${walletsOff.join(' and ')} switched off for everyone`)
   if (e.shopper) parts.push('card payments for shoppers are open in Bangladesh')
-  if (e.subscription) parts.push('business owners may pay Sola by card')
+  if (e.subscription) parts.push('business owners may pay owletly by card')
   if (pilots) parts.push(pilots === 1 ? '1 workspace override engages a contingency' : `${pilots} workspace overrides engage a contingency`)
   if (!parts.length) {
     return { tone: 'neutral', dormant: true, text: 'Dormant. bKash and Nagad are the Bangladesh rails on both sides; no card contingency is engaged anywhere.' }
@@ -96,7 +96,7 @@ export function engagedSummary(p: Pick<ContingencyPanel, 'engaged'>): { tone: To
 
 /**
  * One sentence on what holds for ONE workspace (the panel read with `tenant_id`): wallets switched off for it on either
- * side, then whether its shoppers may pay by card and how it pays its Sola subscription.
+ * side, then whether its shoppers may pay by card and how it pays its owletly subscription.
  */
 export function tenantSummary(p: Pick<ContingencyPanel, 'switches'>, t: { bangladesh: boolean; on_card_rail: boolean }): string {
   if (!t.bangladesh) return 'not a Bangladeshi workspace, so no contingency switch reaches it.'
@@ -110,10 +110,10 @@ export function tenantSummary(p: Pick<ContingencyPanel, 'switches'>, t: { bangla
     const subscription = at(FLAG.subscriptionKill(w)) === false
     if (shopper && subscription) parts.push(`${WALLET_NAME[w]} is switched off on both sides`)
     else if (shopper) parts.push(`${WALLET_NAME[w]} is switched off for its shoppers`)
-    else if (subscription) parts.push(`${WALLET_NAME[w]} is switched off for its Sola invoices`)
+    else if (subscription) parts.push(`${WALLET_NAME[w]} is switched off for its owletly invoices`)
   }
   parts.push(at(FLAG.shopperCard) ? 'shoppers may pay by card here' : 'no card payments for shoppers here')
-  parts.push(at(FLAG.subscriptionCard) ? 'the card is offered for its Sola subscription' : 'its Sola subscription is paid by wallet')
+  parts.push(at(FLAG.subscriptionCard) ? 'the card is offered for its owletly subscription' : 'its owletly subscription is paid by wallet')
   if (t.on_card_rail) parts.push('its subscription is on the card rail')
   return `${parts.join('; ')}.`
 }
@@ -136,7 +136,7 @@ export interface RejectionInput {
   rejected: readonly Wallet[]
   /** Open card payments for shoppers (SSLCommerz on each owner's own store). */
   shopperCard: boolean
-  /** Let business owners pay their Sola subscription by card (Stripe, Lumetrix). */
+  /** Let business owners pay their owletly subscription by card (Stripe, Lumetrix). */
   subscriptionCard: boolean
   /** null = every Bangladeshi workspace (global); otherwise the workspace the panel was read for. */
   tenantId: string | null
@@ -163,8 +163,8 @@ export function rejectionPlan(panel: Pick<ContingencyPanel, 'switches' | 'counse
   const out: PlannedWrite[] = []
   for (const w of WALLETS) {
     if (!input.rejected.includes(w)) continue
-    out.push(write(panel, tenant, FLAG.shopperKill(w), false, `${WALLET_NAME[w]} rejected Sola: shoppers stop paying business owners by ${WALLET_NAME[w]}.`))
-    out.push(write(panel, tenant, FLAG.subscriptionKill(w), false, `Business owners stop paying Sola’s invoices by ${WALLET_NAME[w]}.`))
+    out.push(write(panel, tenant, FLAG.shopperKill(w), false, `${WALLET_NAME[w]} rejected owletly: shoppers stop paying business owners by ${WALLET_NAME[w]}.`))
+    out.push(write(panel, tenant, FLAG.subscriptionKill(w), false, `Business owners stop paying owletly’s invoices by ${WALLET_NAME[w]}.`))
   }
   const walletsLeft = WALLETS.filter((w) => {
     if (input.rejected.includes(w)) return false
@@ -172,13 +172,13 @@ export function rejectionPlan(panel: Pick<ContingencyPanel, 'switches' | 'counse
     return sw ? effectiveAt(sw, tenant) : true
   })
   if (input.rejected.length && walletsLeft.length === 0) {
-    out.push(write(panel, tenant, FLAG.suspend, false, 'No wallet is left to pay Sola’s invoices: dunning stops at grace instead of suspending workspaces.'))
+    out.push(write(panel, tenant, FLAG.suspend, false, 'No wallet is left to pay owletly’s invoices: dunning stops at grace instead of suspending workspaces.'))
   }
   if (input.shopperCard) {
     out.push(write(panel, tenant, FLAG.shopperCard, true, 'Business owners may connect their own SSLCommerz store; shoppers then pay them by Visa or Mastercard.'))
   }
   if (input.subscriptionCard) {
-    const w = write(panel, tenant, FLAG.subscriptionCard, true, 'Business owners may pay their Sola subscription by card through Stripe (issuer Lumetrix, USD).')
+    const w = write(panel, tenant, FLAG.subscriptionCard, true, 'Business owners may pay their owletly subscription by card through Stripe (issuer Lumetrix, USD).')
     if (panel.counsel.blocked && !w.already) w.blocked = 'Refused in live mode until counsel’s clearance is recorded.'
     out.push(w)
   }

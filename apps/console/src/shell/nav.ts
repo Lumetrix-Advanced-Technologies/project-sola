@@ -10,7 +10,10 @@ export interface NavGroup {
   items: NavEntry[]
 }
 
-/** Group module nav items by brand product, in the family order (books, stock, closer, …). */
+/**
+ * Group module nav items by owletly product, in the family order (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR; D-662).
+ * The owletly parent's modules (payments, billing) are not in a product group: see `platformNavEntries`.
+ */
 export function buildNavGroups(modules: readonly ConsoleModule[]): NavGroup[] {
   const byProduct = new Map<ProductId, ConsoleModule[]>()
   for (const m of modules) {
@@ -50,8 +53,8 @@ export function isActivePath(pathname: string, to: string): boolean {
 }
 
 /**
- * Sidebar entries of parent-family (platform) modules such as payments: they sit with the workspace items at the
- * bottom of the sidebar rather than in a product group. Palette-only entries are left to the command palette.
+ * Sidebar entries of the owletly parent's modules (payments, then plan & billing): the shell lists them, with workspace settings, in
+ * an "owletly" section at the foot of the sidebar. Palette-only entries are left to the command palette.
  */
 export function platformNavEntries(modules: readonly ConsoleModule[]): NavEntry[] {
   return modules

@@ -9,7 +9,7 @@ const fmt = (iso: string) => iso.slice(0, 10)
 const sub = (over: Partial<Subscription> = {}): Subscription => ({
   id: 's1',
   plan: 'growth',
-  plan_name: 'sola suite: Growth',
+  plan_name: 'owletly suite: Growth',
   plan_name_bn: 'সোলা স্যুট: গ্রোথ',
   status: 'active',
   rail: 'bkash',
@@ -32,7 +32,7 @@ const sub = (over: Partial<Subscription> = {}): Subscription => ({
 
 const plan = (code: string, minor: number, over: Partial<Plan> = {}): Plan => ({
   code,
-  name: code === 'free' ? 'sola free' : `sola ${code}`,
+  name: code === 'free' ? 'owletly free' : `owletly ${code}`,
   amount: { minor, currency: 'BDT' },
   interval: 'month',
   trial_days: 0,
@@ -49,13 +49,13 @@ describe('planEffect (mirrors billing.md §3.2 and §6.2)', () => {
   })
   it('knows the current plan, and that choosing it again drops a scheduled change or cancellation', () => {
     expect(planEffect(sub(), plan('growth', 499000), fmt).kind).toBe('current')
-    expect(planEffect(sub({ pending_plan: 'closer' }), plan('growth', 499000), fmt)).toMatchObject({ kind: 'keep', action: 'Keep sola growth' })
+    expect(planEffect(sub({ pending_plan: 'closer' }), plan('growth', 499000), fmt)).toMatchObject({ kind: 'keep', action: 'Keep owletly growth' })
     expect(planEffect(sub({ cancel_at_period_end: true }), plan('growth', 499000), fmt).text).toMatch(/cancellation is dropped/)
   })
   it('bKash: a paying workspace switches at the next cycle without paying now', () => {
     const e = planEffect(sub(), plan('scale', 1499000), fmt)
     expect(e).toMatchObject({ kind: 'scheduled', redirects: false })
-    expect(e.text).toBe('Your plan changes to sola scale on 2026-12-20. Nothing is charged now; the next invoice is ৳14,990.')
+    expect(e.text).toBe('Your plan changes to owletly scale on 2026-12-20. Nothing is charged now; the next invoice is ৳14,990.')
   })
   it('bKash: a trial, free or cancelled workspace pays an invoice now on the bKash page', () => {
     for (const s of [sub({ status: 'trialing' }), sub({ status: 'cancelled' }), sub({ plan: 'free', amount: { minor: 0, currency: 'BDT' } })]) {
@@ -81,10 +81,10 @@ describe('planEffect (mirrors billing.md §3.2 and §6.2)', () => {
   })
   it('says what happened after a change that stayed in the console', () => {
     const r = (s: Partial<Subscription>, scheduled = false): CheckoutResult => ({ subscription: sub(s), next_action: { type: 'none' }, scheduled })
-    const names = (c: string) => (c === 'scale' ? 'sola scale' : c)
-    expect(resultMessage(r({ pending_plan: 'scale' }, true), names, fmt)).toBe('sola scale starts on 2026-12-20.')
+    const names = (c: string) => (c === 'scale' ? 'owletly scale' : c)
+    expect(resultMessage(r({ pending_plan: 'scale' }, true), names, fmt)).toBe('owletly scale starts on 2026-12-20.')
     expect(resultMessage(r({ cancel_at_period_end: true }), names, fmt)).toBe('Your plan ends on 2026-12-20.')
-    expect(resultMessage(r({}), names, fmt)).toBe('You are on sola suite: Growth.')
+    expect(resultMessage(r({}), names, fmt)).toBe('You are on owletly suite: Growth.')
   })
 })
 

@@ -69,7 +69,7 @@ func (m *Module) Manifest() module.Manifest {
 		{Key: FlagRefunds, Description: "Allow refunds of online payments (off: 503 refunds_disabled; captures and webhooks continue)", Default: true},
 		{Key: FlagLiveMode, Description: "Allow LIVE payment credentials (real money). Off until the ADR-0021 counsel items and the sandbox run for the rail are closed", Default: false},
 		{Key: FlagBDCardContingency, Default: false,
-			Description: "Bangladesh card contingency (D-585 / D-586): on = Bangladeshi workspaces may connect their OWN SSLCommerz store and their shoppers may pay by Visa / Mastercard at checkout and on the advance-fee page. Use when bKash or Nagad rejects Sola (switch those off with their own kill flags). Off = dormant: SSLCommerz is unavailable (reason contingency_off); payments already started still finish. Live money also needs payments.live_mode (counsel)."},
+			Description: "Bangladesh card contingency (D-585 / D-586): on = Bangladeshi workspaces may connect their OWN SSLCommerz store and their shoppers may pay by Visa / Mastercard at checkout and on the advance-fee page. Use when bKash or Nagad rejects Owletly (switch those off with their own kill flags). Off = dormant: SSLCommerz is unavailable (reason contingency_off); payments already started still finish. Live money also needs payments.live_mode (counsel)."},
 	}
 	for _, p := range knownProviders() {
 		flags = append(flags, module.FlagSpec{Key: providerFlag(p), Default: true,
@@ -77,10 +77,10 @@ func (m *Module) Manifest() module.Manifest {
 	}
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "platform",
-		Name:      "online payments",
+		Product:   "owletly",
+		Name:      "owletly · Online payments",
 		Tagline:   "Shoppers pay by bKash, Nagad or card, straight into the merchant's own account",
-		Color:     "#1C1917",
+		Color:     "#0E2E32",
 		Version:   "0.1.0",
 		Tier:      module.TierCore,
 		DependsOn: []string{"identity"},
@@ -93,7 +93,7 @@ func (m *Module) Manifest() module.Manifest {
 		Flags:    flags,
 		Actions: []module.ActionSpec{
 			{Key: ActionReconcile, Title: "Reconcile a provider", Scope: module.ScopeTenant,
-				Description: "Pulls the provider's record of every not-final attempt (and paid ones, for refunds made outside Sola) created since `since`, and retries pending refunds with their original idempotency keys.",
+				Description: "Pulls the provider's record of every not-final attempt (and paid ones, for refunds made outside Owletly) created since `since`, and retries pending refunds with their original idempotency keys.",
 				InputSchema: objectSchema([]any{"provider"}, map[string]any{
 					"provider": map[string]any{"type": "string", "enum": anyList(knownProviders())},
 					"since":    map[string]any{"type": "string", "format": "date-time", "description": "Default: 7 days ago."},

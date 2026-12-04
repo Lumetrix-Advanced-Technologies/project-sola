@@ -1,11 +1,12 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query'
 import { CalendarClock, Megaphone, Plus, Sparkles } from 'lucide-react'
 import type { Page, ProblemError } from '@sola/sdk'
 import { closer, closerKeys, type Broadcast, type BroadcastStatus } from '@sola/sdk/modules/closer'
 import { useSolaClient } from '@sola/sdk/react'
-import { Badge, Button, DataTable, DateTime, EmptyState, PRODUCTS, PageContainer, PageHeader, Tabs, TabList, Tooltip, type Column } from '@sola/ui'
+import { Badge, Button, DataTable, DateTime, EmptyState, PageContainer, PageHeader, Tabs, TabList, Tooltip, type Column } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { CloserNav } from '../components/CloserNav'
 import { ProblemNotice } from '../components/ProblemNotice'
@@ -53,7 +54,7 @@ export function Component() {
           <span className="truncate font-medium text-fg">{b.name}</span>
           <span className="flex items-center gap-1.5 text-xs text-fg-subtle">
             {b.source === 'season_start' ? (
-              <Tooltip content="Drafted automatically when a season starts in sola stock">
+              <Tooltip content="Drafted automatically when a season starts in Stock">
                 <span tabIndex={0} className="inline-flex items-center gap-1 rounded-sm">
                   <Sparkles className="size-3" aria-hidden="true" />
                   Season start
@@ -130,7 +131,7 @@ export function Component() {
   ]
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <CloserNav className="px-4 lg:px-6" />
       <PageContainer>
         <PageHeader
@@ -175,7 +176,7 @@ export function Component() {
                 size="sm"
                 icon={<Megaphone />}
                 title={status ? 'No broadcast with this status' : 'No broadcasts yet'}
-                description={status ? 'Pick another filter above.' : 'Season starts in sola stock draft one for you automatically, or write your own now.'}
+                description={status ? 'Pick another filter above.' : 'Season starts in Stock draft one for you automatically, or write your own now.'}
                 action={
                   canManage && !status ? (
                     <Button icon={<Plus />} onClick={() => setCreating(true)}>

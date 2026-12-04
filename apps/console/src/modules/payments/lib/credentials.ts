@@ -112,7 +112,7 @@ export const SSLCOMMERZ_FIELDS: CredentialField[] = [
 export const CHANNEL_TEXT: Record<SSLCommerzChannels, { label: string; help: string }> = {
   auto: {
     label: 'Automatic',
-    help: 'Cards only while Sola’s own bKash or Nagad checkout works; every channel of your store (cards and the wallets SSLCommerz carries) once both are off.',
+    help: 'Cards only while owletly’s own bKash or Nagad checkout works; every channel of your store (cards and the wallets SSLCommerz carries) once both are off.',
   },
   cards: { label: 'Cards only', help: 'Visa and Mastercard. Shoppers who want a wallet choose bKash or Nagad at checkout.' },
   all: { label: 'Everything your store takes', help: 'Cards and every wallet or bank channel SSLCommerz carries for your store.' },

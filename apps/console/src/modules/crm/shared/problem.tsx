@@ -30,19 +30,19 @@ const CODE_MESSAGE: Record<string, string> = {
   user_required: 'Only signed-in teammates have a task list.',
   segment_exists: 'A segment with this name already exists.',
   contact_inactive: 'This contact is archived or merged.',
-  catalog_unavailable: 'sola stock is not answering. Try again in a minute.',
-  inventory_unavailable: 'sola stock is not answering. Try again in a minute.',
+  catalog_unavailable: 'Stock is not answering. Try again in a minute.',
+  inventory_unavailable: 'Stock is not answering. Try again in a minute.',
 }
 
 /** Humane sentence for a problem+json error; field errors are listed separately by <ProblemNotice>. */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return 'Could not reach sola. Check the connection, then try again.'
+    if (error.isNetwork) return 'Could not reach owletly. Check the connection, then try again.'
     if (error.status === 403 && error.code !== 'feature_disabled' && error.code !== 'user_required')
       return 'Your role cannot do this. Ask the workspace owner for access.'
-    if (error.status === 503 && error.code === 'module_killed') return 'This part of sola is paused by the operations team. Nothing is lost.'
+    if (error.status === 503 && error.code === 'module_killed') return 'This part of owletly is paused by the operations team. Nothing is lost.'
     if (CODE_MESSAGE[error.code]) return CODE_MESSAGE[error.code]!
-    if (error.status >= 500) return 'sola is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
     if (error.code === 'validation_failed' && error.errors.some((e) => e.field && e.field !== '$')) return 'Some fields need a fix before this can be saved.'
     return sentence(error.detail || error.title)
   }

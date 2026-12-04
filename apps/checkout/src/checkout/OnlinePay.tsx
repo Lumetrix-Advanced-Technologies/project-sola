@@ -24,7 +24,7 @@ interface Props {
 /**
  * The pay-first part of the status page: the button to the payment page, the "checking" wait after coming back,
  * and after a failure the retry and the cash-on-delivery fallback. Money is never taken here: the buttons only open
- * the provider's page or ask sola to switch the order to cash on delivery.
+ * the provider's page or ask the shop to switch the order to cash on delivery.
  */
 export function OnlinePay({ token, view, action, payment, currency, lang }: Props) {
   const t = useStatusCopy(lang)

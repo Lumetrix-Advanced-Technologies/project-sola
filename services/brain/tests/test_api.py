@@ -19,7 +19,7 @@ def assert_problem(resp, status: int, code: str) -> dict:
     assert resp.headers["content-type"].startswith(PROBLEM)
     body = resp.json()
     assert body["status"] == status and body["code"] == code
-    assert body["type"] == f"urn:sola:problem:{code}"
+    assert body["type"] == f"urn:owletly:problem:{code}"
     assert body["title"]
     return body
 

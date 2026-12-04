@@ -70,7 +70,7 @@ var demoIncidents = []seedIncident{
 // demoMetadata is merged into the demo tenant's metadata (missing keys only).
 var demoMetadata = map[string]any{
 	"segment":         "fashion f-commerce",
-	"account_manager": "Sola Ops",
+	"account_manager": "Owletly Ops",
 	"channels":        []any{"facebook", "instagram", "whatsapp"},
 	"onboarded_via":   "sola seed",
 }
@@ -80,7 +80,7 @@ var demoMetadata = map[string]any{
 func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) error {
 	s := m.svc
 	now := d.Clock.Now()
-	const author = "system:seed (Sola Ops)"
+	const author = "system:seed (Owletly Ops)"
 	return d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		t, err := s.st.tenant(ctx, tx, tenantID)
 		if err != nil {

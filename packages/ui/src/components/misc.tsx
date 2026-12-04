@@ -14,7 +14,8 @@ export function Kbd({ children, className }: { children: ReactNode; className?: 
   )
 }
 
-const AVATAR_TINTS = ['#0E8C7E', '#4D7C0F', '#F26B0F', '#2563EB', '#D9363E', '#BE185D', '#6E56CF', '#CA8A04']
+// owletly hues at text-safe strength: white initials reach ≥ 5.4:1 on every tint (brand §4.3)
+const AVATAR_TINTS = ['#19756B', '#9A5B0B', '#2450D3', '#1F783D', '#5048E0', '#B4472A', '#166EA4', '#B03E86']
 
 export function initials(name: string): string {
   const parts = name.trim().split(/[\s@._-]+/).filter(Boolean)

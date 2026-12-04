@@ -15,7 +15,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { EntryState, InvoiceKind, InvoiceState, StatementLineState } from '@sola/sdk/modules/books'
-import { Badge, Button, Money, PRODUCTS, PageContainer, PageHeader, Tooltip, cn, type PageHeaderProps } from '@sola/ui'
+import { Badge, Button, Money, PageContainer, PageHeader, Tooltip, cn, type PageHeaderProps } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { ENTRY_STATE, INVOICE_STATE, LINE_STATE } from '../lib/labels'
 import { NO_PERMISSION } from '../lib/permissions'
 
@@ -50,7 +51,7 @@ export function BooksNav({ aside }: { aside?: ReactNode }) {
   const { pathname } = useLocation()
   return (
     <div className="mb-6 flex min-w-0 items-center justify-between gap-3 border-b border-line">
-      <nav aria-label="sola books" className="sola-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
+      <nav aria-label="Books" className="sola-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
         {NAV.map((it) => {
           const Icon = it.icon
           const active = it.match ? it.match(pathname) : pathname === it.to || pathname.startsWith(`${it.to}/`)
@@ -81,9 +82,8 @@ export function BooksNav({ aside }: { aside?: ReactNode }) {
  * The master teal is used for non-text marks only (3.91:1 on cream, 3.67:1 on the darkest dark surface).
  */
 export const BOOKS_STYLE = {
-  '--product': PRODUCTS.books.color,
-  '--color-product': PRODUCTS.books.color,
-  '--color-product-soft': `color-mix(in oklab, ${PRODUCTS.books.color} 12%, transparent)`,
+  // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
+  ...productStyle('erp'),
 } as CSSProperties
 
 /** Every books screen: product colour, page gutter, header and the area tabs. */

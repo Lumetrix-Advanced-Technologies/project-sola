@@ -5,6 +5,7 @@ import type { ViewerTheme } from '@sola/sdk/modules/try'
 import { fmtFor, type Lang } from '../lib/lang'
 import { TRY_COPY } from './copy'
 import type { ModelViewerElement } from './model-viewer'
+import { ShopperFace } from '../components/ShopperFace'
 
 /** model-viewer only knows its built-in lighting presets; anything else falls back to neutral. */
 const ENV: Record<string, string> = { neutral: 'neutral', studio: 'neutral', outdoor: 'legacy' }
@@ -120,10 +121,17 @@ export function ModelStage({ glb, usdz, poster, alt, theme, arEnabled, anchor, a
         </div>
       ) : null}
 
+      {loading && !poster ? (
+        // no poster to look at while the model streams in: the shop's face waits in the middle of the stage
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <ShopperFace mood="wait" size={60} className="text-[var(--merchant)] opacity-80" />
+        </div>
+      ) : null}
       {loading ? (
         <div className="pointer-events-none absolute inset-x-8 bottom-6" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t.loadingModel(f.num(pct))}>
           <div className="h-1 overflow-hidden rounded-full bg-fg/8">
-            <div className="h-full rounded-full bg-product transition-[width] duration-300 ease-standard" style={{ width: `${Math.max(4, pct)}%` }} />
+            {/* scaleX, not width: the bar grows on the compositor */}
+            <div className="h-full origin-left rounded-full bg-product transition-transform duration-300 ease-out" style={{ transform: `scaleX(${Math.max(4, pct) / 100})` }} />
           </div>
         </div>
       ) : null}

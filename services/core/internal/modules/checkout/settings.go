@@ -3,10 +3,14 @@ package checkout
 import (
 	"context"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/patihash/sola/core/internal/platform/apperr"
+	"github.com/patihash/sola/core/internal/platform/audit"
 )
 
 // Payment methods of the payment_methods setting (the countrypack checkout methods).
@@ -57,10 +61,13 @@ type Settings struct {
 	LinkPathPrefix         string   `json:"link_path_prefix"`
 	MerchantName           string   `json:"merchant_name"`
 	LogoColor              string   `json:"logo_color"`
-	SubmitAttemptsPerHour  int      `json:"submit_attempts_per_hour"`
-	QuoteRequestsPerHour   int      `json:"quote_requests_per_hour"`
-	StatusPollSeconds      int      `json:"status_poll_seconds"`
-	PurgeAfterDays         int      `json:"purge_after_days"`
+	// ShowPoweredBy shows the small "Powered by owletly" line at the foot of shopper pages (D-587: default on, the
+	// merchant may turn it off; Owletly never appears to shoppers as the seller).
+	ShowPoweredBy         bool `json:"show_powered_by"`
+	SubmitAttemptsPerHour int  `json:"submit_attempts_per_hour"`
+	QuoteRequestsPerHour  int  `json:"quote_requests_per_hour"`
+	StatusPollSeconds     int  `json:"status_poll_seconds"`
+	PurgeAfterDays        int  `json:"purge_after_days"`
 	// LegacyWalletMethods offers bkash / nagad as "pay in advance" choices collected by shield's advance-fee flow
 	// (order created as prepaid, shield's collect_prepayment requests the money) where no online provider serves
 	// the method. Off by default since online payments (ADR-0021) took over prepayment.
@@ -128,7 +135,8 @@ func settingsDefaults() map[string]any {
 		"public_base_url":            "",
 		"link_path_prefix":           "/o",
 		"merchant_name":              "",
-		"logo_color":                 "#F26B0F",
+		"logo_color":                 "", // none: shopper pages stay neutral ink on mist, never owl teal (brand §9, D-587)
+		"show_powered_by":            true,
 		"submit_attempts_per_hour":   20,
 		"quote_requests_per_hour":    120,
 		"status_poll_seconds":        5,
@@ -151,7 +159,7 @@ var settingsSchema = map[string]any{
 		"order_status_ttl_hours": intProp(1, 8760,
 			"Lifetime of the order-status (tracking) link handed to the customer after checkout. Default 30 days."),
 		"advance_fee_link_ttl_hours": intProp(1, 8760,
-			"Lifetime of an advance-fee payment link when sola shield does not pass one. Default 24 h."),
+			"Lifetime of an advance-fee payment link when owlERP Shield does not pass one. Default 24 h."),
 		"max_link_ttl_hours": intProp(1, 8760,
 			"Hard cap on any link lifetime, whatever the issuer asks for. Default 90 days."),
 		"allow_qty_edit": map[string]any{"type": "boolean",
@@ -161,17 +169,19 @@ var settingsSchema = map[string]any{
 		"max_cart_lines": intProp(1, 100, "Most distinct products on one link."),
 		"payment_methods": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true,
 			"items":       map[string]any{"type": "string", "enum": []any{PayCOD, PayBkash, PayNagad, PayCard}},
-			"description": "Payment choices the store allows, filtered by the workspace's country pack (Bangladesh: cash on delivery, bKash and Nagad; elsewhere: card). cod = cash on delivery; bkash / nagad / card = pay online now through sola payments (the store's own bKash / Nagad merchant account, Stripe account) once that provider is set up under Payments; without a ready provider, bkash / nagad = pay in advance through the sola shield advance-fee flow, only with legacy_wallet_methods."},
+			"description": "Payment choices the store allows, filtered by the workspace's country pack (Bangladesh: cash on delivery, bKash and Nagad; elsewhere: card). cod = cash on delivery; bkash / nagad / card = pay online now through Owletly payments (the store's own bKash / Nagad merchant account, Stripe account) once that provider is set up under Payments; without a ready provider, bkash / nagad = pay in advance through the owlERP Shield advance-fee flow, only with legacy_wallet_methods."},
 		"require_address_area": map[string]any{"type": "boolean",
 			"description": "Make the area / thana field mandatory (couriers deliver better with it)."},
 		"public_base_url": map[string]any{"type": "string", "maxLength": 300, "pattern": "^(https?://[^\\s/]+/?)?$",
-			"description": "Origin of the public checkout app used in links, e.g. https://pay.example.com. Empty = the platform default (SOLA_PUBLIC_BASE_URL)."},
+			"description": "Origin of the public checkout app used in links, e.g. https://pay.owletly.com or the shop's own domain. Empty = the platform default (SOLA_PUBLIC_BASE_URL)."},
 		"link_path_prefix": map[string]any{"type": "string", "maxLength": 40, "pattern": "^(/[A-Za-z0-9_-]+)?$",
 			"description": "Path the checkout app serves links under; the link is <base>/<prefix>/<token>. Default /o."},
 		"merchant_name": map[string]any{"type": "string", "maxLength": 120,
 			"description": "Store name shown at the top of the checkout page (the seller). Empty = the workspace's name: the business owner is always presented as the seller (D-587)."},
-		"logo_color": map[string]any{"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$",
-			"description": "Brand colour of the store avatar on the page (hex)."},
+		"logo_color": map[string]any{"type": "string", "pattern": "^(#[0-9A-Fa-f]{6})?$",
+			"description": "The shop's brand colour (hex) for the store avatar, buttons and accents of its checkout pages. Empty (default) = neutral ink on mist: shopper pages never wear owletly's colours (D-587)."},
+		"show_powered_by": map[string]any{"type": "boolean",
+			"description": "Show a small \"Powered by owletly\" line at the foot of your checkout pages. Your shop is always the seller; turn it off to show only your own brand."},
 		"submit_attempts_per_hour": intProp(1, 1000,
 			"Most submit attempts per link and client IP per hour (stops form-stuffing bots; honest retries stay far below it; another holder of the link cannot use up the customer's budget)."),
 		"quote_requests_per_hour": intProp(1, 10000,
@@ -181,7 +191,7 @@ var settingsSchema = map[string]any{
 		"purge_after_days": intProp(0, 3650,
 			"Delete unused expired/revoked links this many days after they died (links that produced a submission are kept as a dispute record). 0 = never."),
 		"legacy_wallet_methods": map[string]any{"type": "boolean",
-			"description": "Also offer bKash / Nagad as 'pay in advance' choices collected by the sola shield advance-fee flow where online payments do not serve them (turn on together with shield's collect_prepayment). Off: online payments only."},
+			"description": "Also offer bKash / Nagad as 'pay in advance' choices collected by the owlERP Shield advance-fee flow where online payments do not serve them (turn on together with shield's collect_prepayment). Off: online payments only."},
 		"online_hold_grace_minutes": intProp(0, 1440,
 			"Minutes added to the online payment's lifetime for the stock held while the customer pays (pay-first checkout)."),
 	},
@@ -194,6 +204,62 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 		return Settings{}, err
 	}
 	return cfg, nil
+}
+
+// merchantSettingKeys are the checkout settings a workspace changes itself (PUT /v1/checkout/settings, permission
+// checkout.settings.manage). D-587: the "Powered by owletly" line is a merchant setting, on by default, that the
+// merchant can turn off. Every other key stays operator-only (ops settings).
+var merchantSettingKeys = []string{"show_powered_by"}
+
+// UpdateMerchantSettings writes the workspace layer of the merchant-owned checkout settings (validated against the
+// module schema by the settings store) and audits the change. Values must be set explicitly: a boolean for
+// show_powered_by (null is refused, so the stored choice is always visible in the layer).
+func (s *service) UpdateMerchantSettings(ctx context.Context, tenantID uuid.UUID, patch map[string]any) (Settings, error) {
+	if len(patch) == 0 {
+		return Settings{}, apperr.Invalid("empty update", apperr.Field("body", "required", "send at least one setting"))
+	}
+	keys := make([]string, 0, len(patch))
+	for k, v := range patch {
+		if !slices.Contains(merchantSettingKeys, k) {
+			return Settings{}, apperr.Forbidden("setting_operator_only", k+" can only be changed by the owletly team")
+		}
+		if _, ok := v.(bool); !ok {
+			return Settings{}, apperr.Invalid("invalid checkout settings", apperr.Field(k, "invalid", "must be true or false"))
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	before, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return Settings{}, err
+	}
+	layer, err := s.d.Settings.Get(ctx, &tenantID, ModuleID)
+	if err != nil {
+		return Settings{}, err
+	}
+	next := make(map[string]any, len(layer)+len(patch))
+	for k, v := range layer {
+		next[k] = v
+	}
+	for k, v := range patch {
+		next[k] = v
+	}
+	actor := audit.ActorFrom(ctx)
+	if _, err := s.d.Settings.Set(ctx, &tenantID, ModuleID, next, actor.String()); err != nil {
+		return Settings{}, err
+	}
+	after, err := s.settings(ctx, tenantID)
+	if err != nil {
+		return Settings{}, err
+	}
+	tid := tenantID
+	if err := s.d.Audit.RecordStandalone(ctx, audit.Entry{TenantID: &tid, Actor: actor, Action: "checkout.settings.updated",
+		Resource: "checkout.settings", ResourceID: tenantID.String(),
+		Before: map[string]any{"keys": keys, "show_powered_by": before.ShowPoweredBy},
+		After:  map[string]any{"keys": keys, "show_powered_by": after.ShowPoweredBy}, At: s.now()}); err != nil {
+		return Settings{}, err
+	}
+	return after, nil
 }
 
 // baseURL is the public origin for links: the tenant setting, else the platform default.

@@ -121,7 +121,7 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 			s.d.Log.Error("payments: stripe created a connected account that is not merchant-owned", "tenant_id", tenantID,
 				"external_account_id", created.ID, "type", created.Type)
 			return ConnectResult{}, apperr.Unavailable(errNotMerchantOwned,
-				"Stripe did not create your own full Stripe account; nothing was connected. Please contact Sola support.")
+				"Stripe did not create your own full Stripe account; nothing was connected. Please contact Owletly support.")
 		}
 		if !found {
 			acct = ProviderAccount{ID: newID(), Provider: name, CreatedAt: now}

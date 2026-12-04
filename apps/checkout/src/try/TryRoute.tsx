@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ShoppingBag, TriangleAlert } from 'lucide-react'
-import { Button, EmptyState, Skeleton, cn } from '@sola/ui'
+import { Button, Skeleton, cn } from '@sola/ui'
+import { Empty } from '../components/Empty'
 import { useSolaClient, useSolaQuery } from '@sola/sdk/react'
 import { arAssetFor, arPlatform, canOrder, createVisitTracker, discountPercent, tryKeys, tryOn, type Experience, type ViewerMode } from '@sola/sdk/modules/try'
 import { Amount } from '../components/Amount'
 import { Shell } from '../components/Shell'
+import { ShopperFace } from '../components/ShopperFace'
 import { DeadLink, LoadError, isDeadLink } from '../components/States'
 import { Thumb } from '../components/Thumb'
 import { accessibleFill } from '../lib/contrast'
@@ -28,21 +30,21 @@ export default function TryRoute({ token, lang, onLang }: { token: string; lang:
 
   if (isDeadLink(q.error)) {
     return (
-      <Shell merchant={null} lang={lang} onLang={onLang} product="try">
+      <Shell merchant={null} lang={lang} onLang={onLang}>
         <DeadLink lang={lang} code={q.error?.code} />
       </Shell>
     )
   }
   if (q.isPending) {
     return (
-      <Shell merchant={null} lang={lang} onLang={onLang} product="try">
+      <Shell merchant={null} pending lang={lang} onLang={onLang}>
         <StageSkeleton lang={lang} />
       </Shell>
     )
   }
   if (!exp) {
     return (
-      <Shell merchant={null} lang={lang} onLang={onLang} product="try">
+      <Shell merchant={null} lang={lang} onLang={onLang}>
         <LoadError lang={lang} error={q.error} onRetry={() => void q.refetch()} />
       </Shell>
     )
@@ -56,8 +58,9 @@ function Experiencer({ token, exp, lang, onLang }: { token: string; exp: Experie
   const client = useSolaClient()
   const tracker = useMemo(() => createVisitTracker(client, token), [client, token])
   const theme = exp.viewer.theme
-  // Product colour is an accent only; a merchant primary that cannot carry a white label falls back to try violet.
-  const accent = accessibleFill(theme.primary)?.on === 'white' ? theme.primary : 'var(--color-p-try)'
+  // The shop's primary is the page accent (Shell → merchantVars picks the label colour, or ink for the button when
+  // neither label reaches AA). No owletly colour on a shopper page (D-587).
+  const accent = theme.primary || undefined
   const product = exp.product
   const name = product ? f.pick(product.name, product.name_bn) : ''
 
@@ -112,12 +115,12 @@ function Experiencer({ token, exp, lang, onLang }: { token: string; exp: Experie
     }
   }
 
-  const merchant = { name: theme.brand_name || '', logoUrl: theme.logo_url?.startsWith('https://') ? theme.logo_url : undefined, color: accent.startsWith('#') ? accent : undefined }
+  const merchant = { name: theme.brand_name || '', logoUrl: theme.logo_url?.startsWith('https://') ? theme.logo_url : undefined, color: accessibleFill(theme.primary) ? theme.primary : undefined }
 
   if (exp.state === 'unavailable' || !product || !product.active) {
     return (
-      <Shell merchant={merchant.name ? merchant : null} lang={lang} onLang={onLang} product="try" accent={accent}>
-        <EmptyState size="lg" title={t.unavailableTitle} description={t.unavailableText} />
+      <Shell merchant={merchant.name ? merchant : null} lang={lang} onLang={onLang} accent={accent}>
+        <Empty title={t.unavailableTitle} description={t.unavailableText} />
       </Shell>
     )
   }
@@ -127,7 +130,7 @@ function Experiencer({ token, exp, lang, onLang }: { token: string; exp: Experie
   const ctaLabel = f.pick(exp.checkout.label || t.order, exp.checkout.label_bn || (lang === 'bn' ? t.order : undefined))
 
   return (
-    <Shell merchant={merchant.name ? merchant : null} lang={lang} onLang={onLang} product="try" accent={accent} wide barSpace>
+    <Shell merchant={merchant.name ? merchant : null} lang={lang} onLang={onLang} accent={accent} wide barSpace>
       <div className="lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-12">
         {/* The stage: full-bleed on phones, a framed square on desktop. */}
         <div className="-mx-4 lg:sticky lg:top-6 lg:mx-0">
@@ -258,10 +261,14 @@ function Experiencer({ token, exp, lang, onLang }: { token: string; exp: Experie
   )
 }
 
+/** The product is on its way: the stage in the page sheen with the shop's face waiting in it, then the facts. */
 function StageSkeleton({ lang }: { lang: Lang }) {
   return (
-    <div aria-busy="true" aria-label={lang === 'bn' ? 'লোড হচ্ছে' : 'Loading'} className="pt-2">
-      <Skeleton className="-mx-4 h-[52svh] rounded-none" />
+    <div role="status" aria-busy="true" aria-label={lang === 'bn' ? 'লোড হচ্ছে' : 'Loading'} className="pt-2">
+      <div className="relative -mx-4 grid h-[52svh] place-items-center">
+        <Skeleton className="absolute inset-0 rounded-none" />
+        <ShopperFace mood="wait" size={60} className="relative text-fg-faint" />
+      </div>
       <Skeleton className="mt-6 h-7 w-3/4" />
       <Skeleton className="mt-3 h-5 w-1/3" />
       <Skeleton className="mt-6 h-16 w-full" />

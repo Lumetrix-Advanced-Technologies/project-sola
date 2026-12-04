@@ -1,8 +1,8 @@
-import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
 import { Command } from 'lucide-react'
 import { Button, buttonClass, EmptyState, Kbd, PageContainer, PageHeader, StatusPill, Wordmark, productOf } from '@sola/ui'
 import { usePalette } from './palette'
+import { productStyle } from './productStyle'
 
 export interface ModulePlaceholderProps {
   /** Technical module id (books, crm, …). */
@@ -22,7 +22,7 @@ export function ModulePlaceholder({ module, title, blurb }: ModulePlaceholderPro
   const palette = usePalette()
   return (
     <PageContainer>
-      <div style={{ '--product': product.color } as CSSProperties}>
+      <div style={productStyle(product.id)}>
         <PageHeader
           crumbs={<Wordmark product={product.id} size="xs" />}
           title={title}
@@ -32,7 +32,6 @@ export function ModulePlaceholder({ module, title, blurb }: ModulePlaceholderPro
         <div className="rounded-xl border border-dashed border-line-strong bg-surface/60">
           <EmptyState
             size="lg"
-            color={product.color}
             title={`${title} is coming online`}
             description={`The ${product.name} team is building this page. Everything else in your workspace keeps working in the meantime.`}
             action={

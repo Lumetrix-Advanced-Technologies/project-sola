@@ -1,5 +1,7 @@
 # Evaluation of PRD v1, architecture and brand: "Project SOLA Draft"
 
+> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](../adr/0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. Its brand findings (E-BRA-*) evaluate the former Sola identity, which ADR-0023 retires; the art it cites (`brand/source/sola-*.png`, `brand/logos/svg/sola-*.svg`) is archived in [`brand/legacy-sola/`](../../brand/legacy-sola/).
+
 > **Status:** Accepted · **Owner:** Product strategy · **Date:** 2026-11-17
 > **Input reviewed:** `Project SOLA Draft.docx`, converted to [`prd-v1-original.md`](prd-v1-original.md) with diagrams in
 > [`prd-v1-assets/`](prd-v1-assets/). The fraud equations were OMML objects that the conversion dropped; they were

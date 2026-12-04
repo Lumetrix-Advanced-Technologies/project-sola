@@ -115,7 +115,7 @@ func TestTenantIsolation(t *testing.T) {
 		sy := b.Owner.Post(t, "/v1/payments/attempts/"+aid+"/sync", nil)
 		Check(t, sy, sy.Status == 404, "TENANT LEAK: a sync of the demo tenant's payment answered %d", sy.Status)
 	}
-	pl := b.Owner.Post(t, "/v1/payments/attempts", map[string]any{"ref_id": order.Get("id").Str(), "return_url": "https://shop.e2e.sola.test/x"})
+	pl := b.Owner.Post(t, "/v1/payments/attempts", map[string]any{"ref_id": order.Get("id").Str(), "return_url": "https://shop.e2e.owletly.test/x"})
 	Check(t, pl, pl.Status >= 400 && pl.Status < 500, "TENANT LEAK: a payment link was opened on the demo tenant's order (%d)", pl.Status)
 	sv := b.Owner.Get(t, "/v1/shield/orders/"+order.Get("id").Str())
 	Check(t, sv, sv.Status == 404 || !sv.J.Get("assessment.id").Exists(), "TENANT LEAK: shield shows the demo tenant's assessment")

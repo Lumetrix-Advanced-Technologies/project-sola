@@ -49,7 +49,7 @@ func (statsBilling) Stats(context.Context) (map[string]int, map[string]int64, er
 
 func sub(status, cur string, amount int64, interval string) contracts.SubscriptionSummary {
 	return contracts.SubscriptionSummary{Plan: "growth", Status: status, Rail: "bkash", Collection: contracts.CollectionSolaManaged, Currency: cur,
-		Amount: money.New(amount, cur), Interval: interval, LegalIssuer: "patiHash · SOLA team"}
+		Amount: money.New(amount, cur), Interval: interval, LegalIssuer: "patiHash · Owletly team"}
 }
 
 // GET /ops/v1/tenants/{tid}/billing reads contracts.Billing (503 without it); the overview counts subscriptions and

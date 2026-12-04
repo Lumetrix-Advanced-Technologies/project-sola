@@ -43,7 +43,7 @@ export const STOCK_PROBLEM: Record<string, string> = {
   reservation_not_active: 'This hold is no longer active.',
   reservation_expired: 'This hold has already expired.',
   reservation_ref_taken: 'Another hold already uses this reference.',
-  reserved_ref: 'References starting with "order:" or "live:" belong to sales and sola live. Use another prefix.',
+  reserved_ref: 'References starting with "order:" or "live:" belong to Sales and owlLIVE. Use another prefix.',
   sku_taken: 'Another product already uses this SKU.',
   code_taken: 'Another product already uses one of these live codes.',
   barcode_taken: 'Another product already uses this barcode.',
@@ -62,12 +62,12 @@ export const STOCK_PROBLEM: Record<string, string> = {
   po_not_receivable: 'Only sent purchase orders can be received.',
   po_received: 'This purchase order is already received.',
   po_empty: 'Add at least one line first.',
-  vendor_required: 'Pick the supplier (a contact in sola closer) before sending.',
+  vendor_required: 'Pick the supplier (a contact in owlKEEPER) before sending.',
   not_replenishable: 'Services and templates cannot be reordered. Pick a stockable variant.',
   currency_mismatch: 'One operation can only use one currency.',
   serial_in_stock: 'That serial number is already in stock.',
   feature_disabled: 'This feature is turned off for the workspace.',
-  module_killed: 'sola stock is paused by the operations team. Nothing is lost; it resumes shortly.',
+  module_killed: 'Stock is paused by the operations team. Nothing is lost; it resumes shortly.',
 }
 
 export const PRODUCT_TYPE: Record<ProductType, { label: string; hint: string }> = {

@@ -67,7 +67,7 @@ export const ACCOUNT_STATUS: Record<ProviderAccountStatus, StatusLook> = {
   disabled: { tone: 'neutral', icon: Ban, label: 'Disconnected' },
 }
 
-/** Provider names as merchants know them. Never "Sola Pay" (brand §2.4). */
+/** Provider names as merchants know them. Never "owletly Pay" (brand §2.4). */
 export const PROVIDER_LABEL: Record<AnyProviderName, string> = {
   bkash: 'bKash',
   nagad: 'Nagad',
@@ -93,17 +93,17 @@ export function purposeLabel(p: string): string {
 export const REASON_TEXT: Record<ProviderReason, string> = {
   not_in_country_pack: 'Not offered in your country.',
   disabled_for_tenant: 'Switched off for this workspace.',
-  provider_killed: 'Paused by the Sola operations team. Payments already started still finish.',
+  provider_killed: 'Paused by the owletly operations team. Payments already started still finish.',
   credentials_missing: 'Add your bKash merchant credentials to take payments.',
   onboarding_incomplete: 'Finish the Stripe onboarding to take payments.',
-  live_mode_gated: 'Live payments are not switched on for Sola yet. Test mode works.',
-  platform_not_configured: 'Card payments are not set up on the Sola side yet. Ask Sola support.',
+  live_mode_gated: 'Live payments are not switched on for owletly yet. Test mode works.',
+  platform_not_configured: 'Card payments are not set up on the owletly side yet. Ask owletly support.',
   disconnected: 'Disconnected. Connect again to take payments.',
 }
 
 /** Reasons typed apart from `ProviderReason` (the dormant Bangladesh card contingency, from 2026-12-03). */
 const EXTRA_REASON_TEXT: Record<string, string> = {
-  contingency_off: 'Not offered right now. Sola opens card payments for Bangladeshi shops only when needed.',
+  contingency_off: 'Not offered right now. owletly opens card payments for Bangladeshi shops only when needed.',
 }
 
 export function reasonText(r: string | undefined): string | undefined {

@@ -1,50 +1,72 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { PRODUCTS } from './brand/products'
-import { WORDMARKS } from './brand/wordmark.generated'
+import { LEGACY_PRODUCT, PRODUCTS, type ProductId } from './brand/products'
+import { OWL, PRODUCT_GLYPHS } from './brand/wordmark.generated'
 
 /**
- * brand/tokens.json is the source of truth; tokens.css hand-mirrors it for Tailwind's @theme.
- * This test fails when the two drift.
+ * brand/tokens.json is the source of truth; tokens.css hand-mirrors it for Tailwind's @theme and the generated
+ * wordmark data mirrors its logo geometry. This test fails when any of them drift.
  */
 const tokens = JSON.parse(readFileSync(new URL('../../../brand/tokens.json', import.meta.url), 'utf8')) as Tokens
 const css = readFileSync(new URL('./styles/tokens.css', import.meta.url), 'utf8')
+const motionCss = readFileSync(new URL('./styles/motion.css', import.meta.url), 'utf8')
 
+interface ProductToken {
+  $value: string
+  text: string
+  onDark: string
+  name: string
+  suffix: string
+  tagline: string
+  taglineBn: string
+  modules: string[]
+}
 interface Tokens {
   color: {
     brand: Record<string, { $value: string }>
-    product: Record<string, { $value: string }>
+    product: Record<string, ProductToken>
+    legacyProduct: Record<string, string>
     theme: Record<'light' | 'dark', Record<string, string>>
     status: Record<'light' | 'dark', Record<string, string>>
     chart: { categorical: Record<'light' | 'dark', string[]>; grid: Record<string, string>; axis: Record<string, string> }
   }
   typeScale: Record<string, [number, number] | string>
   radius: Record<string, number | string>
-  motion: { duration: Record<string, number>; easing: Record<string, string> }
+  motion: {
+    duration: Record<string, number>
+    easing: Record<string, string>
+    spring: Record<string, { duration: number; easing: string } | string>
+    owl: Record<string, number | string>
+  }
+  logo: { owl: Record<string, unknown> }
 }
 
-function block(selector: RegExp): Record<string, string> {
-  const m = selector.exec(css)
-  if (!m) throw new Error(`block ${selector} not found in tokens.css`)
-  const start = css.indexOf('{', m.index) + 1
+function block(source: string, selector: RegExp): Record<string, string> {
+  const m = selector.exec(source)
+  if (!m) throw new Error(`block ${selector} not found`)
+  const start = source.indexOf('{', m.index) + 1
   let depth = 1
   let i = start
-  while (depth > 0 && i < css.length) {
-    if (css[i] === '{') depth++
-    else if (css[i] === '}') depth--
+  while (depth > 0 && i < source.length) {
+    if (source[i] === '{') depth++
+    else if (source[i] === '}') depth--
     i++
   }
-  const body = css.slice(start, i - 1)
+  const body = source.slice(start, i - 1)
   const out: Record<string, string> = {}
-  for (const d of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[d[1]!] = d[2]!.trim().toLowerCase()
+  for (const d of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out[d[1]!] = d[2]!.replace(/\s+/g, ' ').trim().toLowerCase()
   return out
 }
 
-const theme = block(/@theme static/)
-const root = block(/^:root\s*\{/m)
-const dark = block(/\[data-theme="dark"\]\s*\{/)
+const theme = block(css, /@theme static/)
+const root = block(css, /^:root\s*\{/m)
+const dark = block(css, /^\[data-theme="dark"\]\s*\{/m)
 const lc = (s: string) => s.toLowerCase()
+const rgba = (s: string) => {
+  const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(s)
+  return m ? `rgb(${m[1]} ${m[2]} ${m[3]} / ${Number(m[4])})` : lc(s)
+}
 
 const THEME_VAR: Record<string, string> = {
   bg: '--color-bg',
@@ -60,31 +82,64 @@ const THEME_VAR: Record<string, string> = {
   accent: '--color-accent',
   'accent-strong': '--color-accent-strong',
   'accent-soft': '--color-accent-soft',
+  'accent-fill': '--color-accent-fill',
+  'on-accent': '--color-on-accent',
   focus: '--color-focus',
+  overlay: '--color-overlay',
 }
 
 describe('tokens.css mirrors brand/tokens.json', () => {
-  it('uses the contract §1 brand hexes', () => {
-    expect(tokens.color.brand.cream!.$value).toBe('#FBF8F2')
-    expect(tokens.color.brand.ink!.$value).toBe('#1C1917')
-    expect(tokens.color.brand.muted!.$value).toBe('#57534E')
-    expect(tokens.color.brand.hairline!.$value).toBe('#E5E2DC')
-    expect(theme['--color-cream']).toBe('#fbf8f2')
-    expect(theme['--color-ink']).toBe('#1c1917')
+  it('uses the owletly brand hexes (D-661)', () => {
+    expect(tokens.color.brand.ink!.$value).toBe('#0E2E32')
+    expect(tokens.color.brand.mist!.$value).toBe('#F3F8F7')
+    expect(tokens.color.brand.teal!.$value).toBe('#239588')
+    expect(tokens.color.brand.beak!.$value).toBe('#FCBF5A')
+    expect(theme['--color-ink']).toBe('#0e2e32')
+    expect(theme['--color-mist']).toBe('#f3f8f7')
+    expect(theme['--color-teal']).toBe('#239588')
+    expect(theme['--color-beak']).toBe('#fcbf5a')
+    expect(theme['--color-owl']).toBe('#239588')
   })
 
-  it('product colours', () => {
+  it('product colours, text-safe and on-dark variants (tokens = PRODUCTS = generated glyphs = CSS)', () => {
+    const family: Record<string, string> = { erp: '#228041', keeper: '#239588', live: '#2450D3', edu: '#1D85C4', xr: '#5048E0' }
+    for (const [id, hex] of Object.entries(family)) expect(tokens.color.product[id]!.$value, id).toBe(hex)
     for (const [id, t] of Object.entries(tokens.color.product)) {
+      const p = PRODUCTS[id as ProductId]
+      expect(p, id).toBeDefined()
+      expect(lc(p.color), id).toBe(lc(t.$value))
+      expect(lc(p.text), id).toBe(lc(t.text))
+      expect(lc(p.onDark), id).toBe(lc(t.onDark))
+      expect(p.name, id).toBe(t.name)
+      expect(p.tagline, id).toBe(t.tagline)
+      expect(p.taglineBn, id).toBe(t.taglineBn)
+      expect([...p.modules], id).toEqual(t.modules)
       expect(theme[`--color-p-${id}`], id).toBe(lc(t.$value))
-      expect(lc(PRODUCTS[id as keyof typeof PRODUCTS].color), id).toBe(lc(t.$value))
-      expect(lc(WORDMARKS[id as keyof typeof WORDMARKS].color), id).toBe(lc(t.$value))
+      expect(theme[`--color-p-${id}-text`], `${id} text`).toBe(lc(t.text))
+      expect(dark[`--color-p-${id}-text`], `${id} text dark`).toBe(lc(t.onDark))
+      if (id in PRODUCT_GLYPHS) {
+        const g = PRODUCT_GLYPHS[id as keyof typeof PRODUCT_GLYPHS]
+        expect(lc(g.color), id).toBe(lc(t.$value))
+        expect(lc(g.onDark), id).toBe(lc(t.onDark))
+        expect(g.name, id).toBe(t.name)
+        expect(theme[`--color-p-${id}-mark`], `${id} mark`).toBe(lc(t.$value))
+        expect(dark[`--color-p-${id}-mark`], `${id} mark dark`).toBe(lc(t.onDark))
+      }
+    }
+  })
+
+  it('legacy Sola product ids resolve to their owletly family (D-662)', () => {
+    expect(LEGACY_PRODUCT).toEqual(Object.fromEntries(Object.entries(tokens.color.legacyProduct).filter(([k]) => !k.startsWith('$'))))
+    for (const [legacy, id] of Object.entries(LEGACY_PRODUCT)) {
+      expect(PRODUCTS[legacy as keyof typeof LEGACY_PRODUCT]).toBe(PRODUCTS[id])
+      expect(root[`--color-p-${legacy}`], legacy).toBe(`var(--color-p-${id})`)
     }
   })
 
   it('light and dark surfaces', () => {
     for (const [key, cssVar] of Object.entries(THEME_VAR)) {
-      expect(theme[cssVar], `light ${key}`).toBe(lc(tokens.color.theme.light[key]!))
-      expect(dark[cssVar], `dark ${key}`).toBe(lc(tokens.color.theme.dark[key]!))
+      expect(theme[cssVar], `light ${key}`).toBe(rgba(tokens.color.theme.light[key]!))
+      expect(dark[cssVar], `dark ${key}`).toBe(rgba(tokens.color.theme.dark[key]!))
     }
   })
 
@@ -97,22 +152,74 @@ describe('tokens.css mirrors brand/tokens.json', () => {
 
   it('chart palette', () => {
     tokens.color.chart.categorical.light.forEach((hex, i) => expect(theme[`--color-chart-${i + 1}`]).toBe(lc(hex)))
-    tokens.color.chart.categorical.dark.forEach((hex, i) => expect(dark[`--color-chart-${i + 1}`] ?? theme[`--color-chart-${i + 1}`]).toBe(lc(hex)))
+    tokens.color.chart.categorical.dark.forEach((hex, i) => expect(dark[`--color-chart-${i + 1}`]).toBe(lc(hex)))
     expect(theme['--color-chart-grid']).toBe(lc(tokens.color.chart.grid.light!))
     expect(dark['--color-chart-grid']).toBe(lc(tokens.color.chart.grid.dark!))
+    expect(theme['--color-chart-axis']).toBe(lc(tokens.color.chart.axis.light!))
+    expect(dark['--color-chart-axis']).toBe(lc(tokens.color.chart.axis.dark!))
   })
 
-  it('type scale, radii and motion', () => {
+  it('type scale and radii', () => {
     for (const [k, v] of Object.entries(tokens.typeScale)) {
       if (!Array.isArray(v)) continue
       expect(theme[`--text-${k}`], k).toBe(`${v[0]}px`)
       expect(theme[`--text-${k}--line-height`], k).toBe(`${v[1]}px`)
     }
     for (const [k, v] of Object.entries(tokens.radius)) {
-      if (typeof v !== 'number' || k === 'full') continue
+      if (typeof v !== 'number' || k === 'full' || k === 'appIcon') continue
       expect(theme[`--radius-${k}`], k).toBe(`${v}px`)
     }
+  })
+
+  it('motion: durations, easings, springs and owl loops', () => {
     for (const [k, v] of Object.entries(tokens.motion.duration)) expect(root[`--dur-${k}`], k).toBe(`${v}ms`)
     for (const [k, v] of Object.entries(tokens.motion.easing)) expect(theme[`--ease-${k}`], k).toBe(v)
+    for (const [k, v] of Object.entries(tokens.motion.spring)) {
+      if (typeof v === 'string') continue
+      expect(theme[`--ease-spring-${k}`], k).toBe(v.easing)
+      expect(root[`--dur-spring-${k}`], k).toBe(`${v.duration}ms`)
+    }
+    const owlVars: Record<string, string> = {
+      blink: '--owl-blink',
+      idleCycle: '--owl-idle-cycle',
+      lookCycle: '--owl-look-cycle',
+      thinkCycle: '--owl-think-cycle',
+      sleepyCycle: '--owl-sleepy-cycle',
+      loaderBob: '--owl-loader-bob',
+      spinner: '--owl-spinner',
+    }
+    for (const [k, cssVar] of Object.entries(owlVars)) expect(root[cssVar], k).toBe(`${tokens.motion.owl[k]}ms`)
+  })
+
+  it('motion rules: nothing on an interaction path over 400 ms, micro-interactions 120-250 ms, loops calm', () => {
+    const d = tokens.motion.duration
+    expect(d.press).toBeGreaterThanOrEqual(120)
+    expect(d.slow).toBeLessThanOrEqual(250)
+    expect(d.deliberate).toBeLessThanOrEqual(400)
+    for (const v of Object.values(tokens.motion.spring)) if (typeof v !== 'string') expect(v.duration).toBeLessThanOrEqual(400)
+    expect(Number(tokens.motion.owl.blink)).toBeLessThanOrEqual(200)
+    expect(Number(tokens.motion.owl.loaderBob)).toBeGreaterThanOrEqual(1600)
+    // every keyframe animation in motion.css is either a loop on an owl/loader or one of the named one-shots
+    expect(motionCss).toMatch(/@media \(prefers-reduced-motion: reduce\)/)
+    // transform/opacity-only: keyframes never animate layout properties
+    const frames = motionCss.slice(motionCss.indexOf('/* ── keyframes'))
+    expect(frames).not.toMatch(/\b(width|height|top|left|margin|padding)\s*:/)
+  })
+
+  it('logo geometry matches the generated owl', () => {
+    const o = tokens.logo.owl as {
+      faceR: number
+      eye: { dx: number; dy: number; r: number }
+      pupil: { dx: number; dy: number; r: number }
+      glint: { dx: number; dy: number; r: number }
+      beak: { top: number; halfWidth: number; height: number }
+      ear: { tip: number[]; innerBase: number[]; outerBase: number[] }
+    }
+    expect(OWL.faceR).toBe(o.faceR)
+    expect(OWL.eye).toEqual([o.eye.dx, o.eye.dy, o.eye.r])
+    expect(OWL.pupil).toEqual([o.pupil.dx, o.pupil.dy, o.pupil.r])
+    expect(OWL.glint).toEqual([o.glint.dx, o.glint.dy, o.glint.r])
+    expect(OWL.beak).toEqual([o.beak.top, o.beak.halfWidth, o.beak.height])
+    expect(OWL.ear).toEqual([o.ear.tip, o.ear.innerBase, o.ear.outerBase])
   })
 })

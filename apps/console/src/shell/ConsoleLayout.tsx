@@ -1,5 +1,5 @@
-import { useState, type CSSProperties } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router'
+import { useEffect, useState } from 'react'
+import { Link, Outlet, useLocation, useMatches, useNavigate, useNavigation } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { House, LogOut, Moon, Receipt, Search, Settings, Sun } from 'lucide-react'
 import { identity, identityKeys } from '@sola/sdk'
@@ -11,17 +11,17 @@ import {
   IconButton,
   Kbd,
   Menu,
-  PRODUCTS,
+  PageTransition,
+  SidebarBrand,
   SidebarFooter,
   SidebarHeader,
   SidebarItem,
   SidebarNav,
   SidebarSection,
-  SolaDot,
   Tooltip,
   Wordmark,
+  markColor,
   useCommandShortcut,
-  useRail,
   productOf,
   useTheme,
   type CommandItem,
@@ -30,36 +30,42 @@ import { MODULES } from '../modules'
 import { THEME_KEY } from '../app/sola'
 import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 import { PaletteContext } from './palette'
+import { productClass } from './productStyle'
+import { pageTitle } from './title'
 import { TenantSwitcher } from './TenantSwitcher'
 import { BillingBanner } from '../modules/billing/components/BillingBanner'
+import { LearnTip } from '../modules/edu/components/LearnTip'
 import { canReadBilling } from '../modules/payments/lib/access'
 
 const NAV_GROUPS = buildNavGroups(MODULES)
 const NAV_ENTRIES = allNavEntries(MODULES)
 const PLATFORM_ENTRIES = platformNavEntries(MODULES)
 
-function Brand() {
-  const rail = useRail()
-  return (
-    <Link to="/" className="flex items-center rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent/40" aria-label="sola home">
-      {rail ? <SolaDot size={14} /> : <Wordmark size="md" />}
-    </Link>
-  )
+/** The signed-in user's roles and permissions (cached /me), for nav entries only some roles see. */
+function useMe() {
+  const session = useSession()
+  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
+  const billing = canReadBilling(me.data?.roles ?? session?.claims.roles, me.data?.permissions)
+  return { me, session, billing }
 }
 
 function Sidebar() {
   const { pathname } = useLocation()
+  const { billing } = useMe()
+  const parent = PLATFORM_ENTRIES.filter((e) => e.moduleId !== 'billing' || billing)
   return (
     <>
       <SidebarHeader>
-        <Brand />
+        {/* the wordmark's owl blinks now and then and winks on hover; the rail shows the owl head alone */}
+        <SidebarBrand as={Link} to="/" />
       </SidebarHeader>
-      <SidebarNav>
+      {/* tighter section rhythm than the default so the five products fit a 900 px laptop screen */}
+      <SidebarNav className="gap-3.5!">
         <SidebarSection>
           <SidebarItem as={Link} to="/" icon={<House />} label="Home" active={pathname === '/'} />
         </SidebarSection>
         {NAV_GROUPS.map((g) => (
-          <SidebarSection key={g.product} color={PRODUCTS[g.product].color} title={<Wordmark product={g.product} size="xs" />}>
+          <SidebarSection key={g.product} className={productClass(g.product)} title={<Wordmark product={g.product} size="xs" className="text-fg" />}>
             {g.items.map((item) => {
               const Icon = item.icon
               return <SidebarItem key={item.to} as={Link} to={item.to} icon={<Icon />} label={item.label} active={isActivePath(pathname, item.to)} />
@@ -67,21 +73,23 @@ function Sidebar() {
           </SidebarSection>
         ))}
       </SidebarNav>
+      {/* the owletly parent (identity, payments, billing): always in view at the foot of the sidebar */}
       <SidebarFooter>
-        {PLATFORM_ENTRIES.map((item) => {
-          const Icon = item.icon
-          return <SidebarItem key={item.to} as={Link} to={item.to} icon={<Icon />} label={item.label} active={isActivePath(pathname, item.to)} />
-        })}
-        <SidebarItem as={Link} to="/settings" icon={<Settings />} label="Workspace settings" active={isActivePath(pathname, '/settings')} />
+        <SidebarSection className={productClass('platform')} title={<Wordmark product="platform" size="xs" className="text-fg" />}>
+          {parent.map((item) => {
+            const Icon = item.icon
+            return <SidebarItem key={item.to} as={Link} to={item.to} icon={<Icon />} label={item.label} active={isActivePath(pathname, item.to)} />
+          })}
+          <SidebarItem as={Link} to="/settings" icon={<Settings />} label="Workspace settings" active={isActivePath(pathname, '/settings')} />
+        </SidebarSection>
       </SidebarFooter>
     </>
   )
 }
 
 function UserMenu({ onSignOut }: { onSignOut: () => void }) {
-  const session = useSession()
   const navigate = useNavigate()
-  const me = useSolaQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session) })
+  const { me, session, billing } = useMe()
   const [theme, setTheme] = useTheme(THEME_KEY)
   const name = me.data?.user.name ?? session?.claims.name ?? 'You'
   const email = me.data?.user.email
@@ -92,7 +100,7 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
       items={[
         { type: 'label', id: 'who', label: email ? `${name} (${email})` : name },
         { type: 'separator', id: 's1' },
-        ...(canReadBilling(me.data?.roles ?? session?.claims.roles, me.data?.permissions)
+        ...(billing
           ? [{ id: 'billing', label: 'Plan & billing', icon: <Receipt />, onSelect: () => navigate('/billing') }, { type: 'separator' as const, id: 's1b' }]
           : []),
         { id: 'light', label: 'Light theme', icon: <Sun />, checked: theme === 'light', onSelect: () => setTheme('light') },
@@ -101,7 +109,7 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
         { id: 'out', label: 'Sign out', icon: <LogOut />, onSelect: onSignOut },
       ]}
       trigger={(p) => (
-        <button type="button" {...p} className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent/40" aria-label={`Account: ${name}`}>
+        <button type="button" {...p} className="owl-press rounded-full outline-none focus-visible:ring-2 focus-visible:ring-focus" aria-label={`Account: ${name}`}>
           <Avatar name={name} size={30} />
         </button>
       )}
@@ -109,7 +117,40 @@ function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   )
 }
 
-/** Signed-in frame: product-grouped sidebar, topbar (workspace, search, theme, account), ⌘K palette. */
+/**
+ * While the next page's code downloads, a thin owl-teal line fills along the top edge. It fades in only after
+ * 150 ms (a CSS delay), so cached pages never flash it, and it is announced once for screen readers.
+ */
+function RouteProgress() {
+  const navigation = useNavigation()
+  if (navigation.state !== 'loading') return null
+  return (
+    <div role="status" aria-live="polite" aria-busy="true" className="console-route pointer-events-none fixed inset-x-0 top-0 z-[60] h-0.5">
+      <span className="sr-only">Opening the page…</span>
+      <div className="console-route-bar h-full w-full rounded-r-full bg-accent" aria-hidden="true" />
+    </div>
+  )
+}
+
+/** "<page> – owletly" in the browser tab. */
+function useDocumentTitle() {
+  const { pathname } = useLocation()
+  useEffect(() => {
+    document.title = pageTitle(pathname, NAV_ENTRIES)
+  }, [pathname])
+}
+
+/**
+ * The page entrance key: the leaf route's id, so moving between pages fades the new one up 4 px (PageTransition),
+ * while a change inside the same page ("/sales/orders/1" → "/sales/orders/2", a filter in the query string) keeps it
+ * mounted and still.
+ */
+function usePageKey(): string {
+  const matches = useMatches()
+  return matches[matches.length - 1]?.id ?? 'root'
+}
+
+/** Signed-in frame: owletly product-grouped sidebar, topbar (workspace, search, theme, account), ⌘K palette. */
 export function ConsoleLayout() {
   const navigate = useNavigate()
   const client = useSolaClient()
@@ -117,6 +158,8 @@ export function ConsoleLayout() {
   const qc = useQueryClient()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [theme, , toggleTheme] = useTheme(THEME_KEY)
+  const pageKey = usePageKey()
+  useDocumentTitle()
   useCommandShortcut(() => setPaletteOpen((o) => !o))
 
   const signOut = () => {
@@ -127,28 +170,30 @@ export function ConsoleLayout() {
     navigate('/login', { replace: true })
   }
 
+  // The palette opens and closes instantly (keyboard, many times a day: motion.md §5).
   const commands: CommandItem[] = [
-      { id: 'home', label: 'Home', group: 'Go to', icon: <House />, onSelect: () => navigate('/') },
-      ...NAV_ENTRIES.map<CommandItem>((n) => {
-        const product = productOf(n.moduleId)
-        const Icon = n.icon
-        return {
-          id: `nav:${n.to}`,
-          label: n.label,
-          group: 'Go to',
-          keywords: [...(n.keywords ?? []), product.name, n.moduleId],
-          icon: <Icon style={{ color: product.color } as CSSProperties} />,
-          hint: product.name,
-          onSelect: () => navigate(n.to),
-        }
-      }),
-      { id: 'settings', label: 'Workspace settings', group: 'Go to', icon: <Settings />, keywords: ['team', 'users', 'api keys', 'companies'], onSelect: () => navigate('/settings') },
-      { id: 'theme', label: 'Switch theme', group: 'Actions', icon: <Moon />, keywords: ['dark', 'light', 'appearance'], onSelect: toggleTheme },
-      { id: 'signout', label: 'Sign out', group: 'Actions', icon: <LogOut />, onSelect: signOut },
+    { id: 'home', label: 'Home', group: 'Go to', icon: <House />, onSelect: () => navigate('/') },
+    ...NAV_ENTRIES.map<CommandItem>((n) => {
+      const product = productOf(n.moduleId)
+      const Icon = n.icon
+      return {
+        id: `nav:${n.to}`,
+        label: n.label,
+        group: 'Go to',
+        keywords: [...(n.keywords ?? []), product.name, n.moduleId],
+        icon: <Icon style={{ color: markColor(product.id) }} />,
+        hint: product.name,
+        onSelect: () => navigate(n.to),
+      }
+    }),
+    { id: 'settings', label: 'Workspace settings', group: 'Go to', icon: <Settings />, keywords: ['team', 'users', 'api keys', 'companies'], hint: 'owletly', onSelect: () => navigate('/settings') },
+    { id: 'theme', label: 'Switch theme', group: 'Actions', icon: <Moon />, keywords: ['dark', 'light', 'appearance'], onSelect: toggleTheme },
+    { id: 'signout', label: 'Sign out', group: 'Actions', icon: <LogOut />, onSelect: signOut },
   ]
 
   return (
     <PaletteContext.Provider value={{ open: () => setPaletteOpen(true) }}>
+      <RouteProgress />
       <AppShell
         storageKey="sola.console.sidebar"
         sidebar={<Sidebar />}
@@ -162,7 +207,7 @@ export function ConsoleLayout() {
               <button
                 type="button"
                 onClick={() => setPaletteOpen(true)}
-                className="hidden h-8.5 w-full max-w-[420px] items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm text-fg-subtle shadow-xs outline-none transition-colors hover:border-line-strong hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-accent/40 md:flex"
+                className="hidden h-8.5 w-full max-w-[420px] items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm text-fg-subtle shadow-xs outline-none transition-colors hover:border-line-strong hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-focus md:flex"
               >
                 <Search className="size-4" aria-hidden="true" />
                 <span className="flex-1 text-left">Search pages and actions</span>
@@ -182,9 +227,12 @@ export function ConsoleLayout() {
         }
       >
         <BillingBanner />
-        <Outlet />
+        <LearnTip />
+        <PageTransition transitionKey={pageKey}>
+          <Outlet />
+        </PageTransition>
       </AppShell>
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} placeholder="Where to?" />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} placeholder="Where to? Try “orders”, “stock” or “lessons”" />
     </PaletteContext.Provider>
   )
 }

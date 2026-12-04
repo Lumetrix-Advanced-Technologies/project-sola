@@ -126,10 +126,10 @@ func TestDunningStateMachineWithFixedClock(t *testing.T) {
 }
 
 func TestInvoiceNumberAndMoneyHelpers(t *testing.T) {
-	if got := invoiceNumber("SOLA-BD", 2026, 1); got != "SOLA-BD-2026-000001" {
+	if got := invoiceNumber("OWL-BD", 2026, 1); got != "OWL-BD-2026-000001" {
 		t.Fatal(got)
 	}
-	if got := invoiceNumber("SOLA-INT", 2027, 1234567); got != "SOLA-INT-2027-1234567" {
+	if got := invoiceNumber("OWL-INT", 2027, 1234567); got != "OWL-INT-2027-1234567" {
 		t.Fatal(got)
 	}
 	for _, c := range []struct {
@@ -176,13 +176,13 @@ func TestBanner(t *testing.T) {
 	if b := bannerFor(trial, nil, cfg, day(11)); b.State != BannerTrialEnding || b.Severity != SeverityWarning {
 		t.Fatalf("%+v", b)
 	}
-	inv := &Invoice{ID: uuid.New(), Number: "SOLA-BD-2026-000007", Kind: KindRenewal, AmountMinor: 499_000, Currency: "BDT", DueAt: t0, PayURL: "https://pay"}
+	inv := &Invoice{ID: uuid.New(), Number: "OWL-BD-2026-000007", Kind: KindRenewal, AmountMinor: 499_000, Currency: "BDT", DueAt: t0, PayURL: "https://pay"}
 	since := t0
 	if b := bannerFor(Subscription{Status: StatusActive}, inv, cfg, t0); b.State != BannerInvoiceDue || b.PayURL != "https://pay" {
 		t.Fatalf("%+v", b)
 	}
 	if b := bannerFor(Subscription{Status: StatusPastDue, PastDueSince: &since}, inv, cfg, day(2)); b.State != BannerPastDue ||
-		b.SuspendAt == nil || !b.SuspendAt.Equal(day(14)) || !strings.Contains(b.Message, "SOLA-BD-2026-000007") {
+		b.SuspendAt == nil || !b.SuspendAt.Equal(day(14)) || !strings.Contains(b.Message, "OWL-BD-2026-000007") {
 		t.Fatalf("%+v", b)
 	}
 	if b := bannerFor(Subscription{Status: StatusGrace, PastDueSince: &since}, inv, cfg, day(8)); b.State != BannerGrace || b.Severity != SeverityCritical {

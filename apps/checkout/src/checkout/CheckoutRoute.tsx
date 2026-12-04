@@ -9,6 +9,7 @@ import { appPathOf } from '../lib/route'
 import { CheckoutForm } from './CheckoutForm'
 import { useLoadedCheckoutCopy } from './copy'
 import { AdvanceScreen, StatusScreen } from './lazy'
+import { merchantOf } from './merchantOf'
 
 /**
  * `/o/<token>`: one route for every checkout link. The payload says what the link is for:
@@ -24,7 +25,7 @@ export function CheckoutRoute({ token, lang, onLang }: { token: string; lang: La
     retry: (n, e) => !(e.status >= 400 && e.status < 500) && n < 2,
   })
   const link = q.data
-  const merchant: Merchant | null = link ? { name: link.merchant.name, initials: link.merchant.initials, color: link.merchant.logo_color } : null
+  const merchant: Merchant | null = link ? merchantOf(link.merchant) : null
   const t = useLoadedCheckoutCopy(lang)
   // Status and payment screens title themselves; the form page is "Shop: Confirm your order".
   const isForm = Boolean(link && !placed && !link.submitted && !link.status && link.link.purpose !== 'advance_fee' && link.link.purpose !== 'order_status')
@@ -33,7 +34,7 @@ export function CheckoutRoute({ token, lang, onLang }: { token: string; lang: La
   const later = (node: ReactNode) => (
     <Suspense
       fallback={
-        <Shell merchant={merchant} lang={lang} onLang={onLang}>
+        <Shell merchant={merchant} pending lang={lang} onLang={onLang}>
           <PageSkeleton lang={lang} />
         </Shell>
       }
@@ -54,7 +55,7 @@ export function CheckoutRoute({ token, lang, onLang }: { token: string; lang: La
   }
   if (q.isPending || (!t && link && !link.submitted && !link.status && link.link.purpose !== 'advance_fee' && link.link.purpose !== 'order_status')) {
     return (
-      <Shell merchant={null} lang={lang} onLang={onLang}>
+      <Shell merchant={null} pending lang={lang} onLang={onLang}>
         <PageSkeleton lang={lang} />
       </Shell>
     )

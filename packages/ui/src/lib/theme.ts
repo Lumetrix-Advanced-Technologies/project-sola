@@ -12,7 +12,7 @@ function read(): Theme {
 
 /**
  * Apply the stored theme (or the app default) to <html data-theme>. Call once before render.
- * Each app passes its own storage key so console (cream) and ops (ink) remember separately.
+ * Each app passes its own storage key so console (mist) and ops (ink) remember separately.
  */
 export function initTheme(storageKey: string, fallback: Theme): Theme {
   const stored = safeStorage.get(storageKey)

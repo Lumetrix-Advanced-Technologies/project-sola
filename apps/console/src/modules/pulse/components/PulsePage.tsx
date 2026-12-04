@@ -35,7 +35,7 @@ export function PulsePage({
     <AreaFrame
       product="pulse"
       nav={NAV}
-      navLabel="sola pulse"
+      navLabel="Profit"
       navSearch={rangeSearch(params)}
       title={title}
       description={description}

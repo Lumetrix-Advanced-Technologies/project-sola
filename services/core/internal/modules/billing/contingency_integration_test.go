@@ -177,9 +177,9 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 
 	v := h.view(bd)
 	cc := v.CardContingency
-	if cc == nil || !cc.Offered || cc.Active || cc.Provider != "stripe" || cc.Currency != "USD" || cc.Issuer != "Lumetrix · SOLA team" ||
+	if cc == nil || !cc.Offered || cc.Active || cc.Provider != "stripe" || cc.Currency != "USD" || cc.Issuer != "Lumetrix · Owletly team" ||
 		cc.Holder != contracts.HolderLumetrix || !cc.Ready || cc.Mode != payment.ModeSimulator || cc.Reason != "" ||
-		!strings.Contains(cc.Notice, "Lumetrix · SOLA team") || !strings.Contains(cc.Notice, "patiHash · SOLA team") || cc.NoticeBN == "" {
+		!strings.Contains(cc.Notice, "Lumetrix · Owletly team") || !strings.Contains(cc.Notice, "patiHash · Owletly team") || cc.NoticeBN == "" {
 		t.Fatalf("card view %+v", cc)
 	}
 	// the card is not a way to pay a BDT invoice: the pay buttons stay the wallets
@@ -190,7 +190,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 		t.Fatal("the per-workspace switch leaked to another Bangladeshi workspace")
 	}
 	g := planCode(h.plansOf(bd), "growth")
-	if g.Card == nil || g.Card.Amount.Minor != 3_900 || g.Card.Amount.Currency != "USD" || g.Card.Issuer != "Lumetrix · SOLA team" ||
+	if g.Card == nil || g.Card.Amount.Minor != 3_900 || g.Card.Amount.Currency != "USD" || g.Card.Issuer != "Lumetrix · Owletly team" ||
 		!g.Card.TaxReviewRequired || g.Amount.Currency != "BDT" {
 		t.Fatalf("growth card price %+v", g.Card)
 	}
@@ -228,7 +228,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	}
 	ss := h.complete(payment.NameStripe, res.NextAction.URL, payment.OutcomeApprove)
 	if ss.TrialDays != 14 {
-		t.Fatalf("the rest of the Sola trial: %d days", ss.TrialDays)
+		t.Fatalf("the rest of the Owletly trial: %d days", ss.TrialDays)
 	}
 	s := h.sub(bd)
 	if s.Rail != countrypack.RailStripe || s.Collection != contracts.CollectionProviderManaged || s.Currency != "USD" || s.AmountMinor != 3_900 ||
@@ -242,7 +242,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 		t.Fatalf("return %d %s", ret.Code, ret.Header().Get("Location"))
 	}
 	v = h.view(bd)
-	if v.Rail != countrypack.RailStripe || v.LegalIssuer != "Lumetrix · SOLA team" || v.CardContingency == nil || !v.CardContingency.Active ||
+	if v.Rail != countrypack.RailStripe || v.LegalIssuer != "Lumetrix · Owletly team" || v.CardContingency == nil || !v.CardContingency.Active ||
 		!slices.Equal(payNames(v.PayProviders), []string{"stripe"}) || v.CollectionNotice != nil || !v.PortalAvailable {
 		t.Fatalf("view on the card rail %+v", v)
 	}
@@ -264,8 +264,8 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 		t.Fatalf("invoices %+v", invs)
 	}
 	inv := invs[0]
-	if !strings.HasPrefix(inv.Number, "SOLA-INT-") || inv.Rail != countrypack.RailStripe || inv.Kind != KindProvider || inv.Currency != "USD" ||
-		inv.AmountMinor != 3_900 || inv.Status != InvoicePaid || inv.LegalIssuer.Name != "Lumetrix · SOLA team" || accountOf(inv) != "stripe" {
+	if !strings.HasPrefix(inv.Number, "OWL-INT-") || inv.Rail != countrypack.RailStripe || inv.Kind != KindProvider || inv.Currency != "USD" ||
+		inv.AmountMinor != 3_900 || inv.Status != InvoicePaid || inv.LegalIssuer.Name != "Lumetrix · Owletly team" || accountOf(inv) != "stripe" {
 		t.Fatalf("card invoice %+v", inv)
 	}
 	if inv.TaxStatus != TaxProvider || inv.TaxMinor != 0 || inv.Tax.Regime != "AU_GST" || inv.Tax.Code != "GST_EXPORT" || inv.Tax.Country != "AU" ||
@@ -337,7 +337,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 		s.Status != StatusCancelled || s.PlanCode != "free" || s.ProviderSubscriptionID != "" || s.ProviderCustomerID == "" {
 		t.Fatalf("back on the Bangladesh rail %+v", s)
 	}
-	if v := h.view(bd); v.CardContingency != nil || !slices.Equal(payNames(v.PayProviders), []string{"bkash", "nagad"}) || v.LegalIssuer != "patiHash · SOLA team" {
+	if v := h.view(bd); v.CardContingency != nil || !slices.Equal(payNames(v.PayProviders), []string{"bkash", "nagad"}) || v.LegalIssuer != "patiHash · Owletly team" {
 		t.Fatalf("view back on the Bangladesh rail %+v", v)
 	}
 	if h.auditCount("billing.card_contingency.ended") != 1 {
@@ -345,8 +345,8 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	}
 	// and the next purchase is a patiHash BDT invoice on the Bangladesh sequence again
 	res = testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer"}))
-	if res.Invoice == nil || !strings.HasPrefix(res.Invoice.Number, "SOLA-BD-") || res.Invoice.Currency != "BDT" ||
-		res.Invoice.LegalIssuer.Name != "patiHash · SOLA team" || res.Invoice.Tax.Code != "VAT15" {
+	if res.Invoice == nil || !strings.HasPrefix(res.Invoice.Number, "OWL-BD-") || res.Invoice.Currency != "BDT" ||
+		res.Invoice.LegalIssuer.Name != "patiHash · Owletly team" || res.Invoice.Tax.Code != "VAT15" {
 		t.Fatalf("bKash purchase after the card %+v", res.Invoice)
 	}
 }
@@ -407,10 +407,10 @@ func TestCardContingencySupersedesAnOverdueBDTInvoice(t *testing.T) {
 			purchase = inv
 		}
 	}
-	if voided.Status != InvoiceVoid || voided.VoidReason != "superseded_by_card" || !strings.HasPrefix(voided.Number, "SOLA-BD-") {
+	if voided.Status != InvoiceVoid || voided.VoidReason != "superseded_by_card" || !strings.HasPrefix(voided.Number, "OWL-BD-") {
 		t.Fatalf("overdue BDT invoice %+v", voided)
 	}
-	if card.Status != InvoicePaid || !strings.HasPrefix(card.Number, "SOLA-INT-") || card.AmountMinor != 3_900 || card.Tax.Code != "GST_EXPORT" {
+	if card.Status != InvoicePaid || !strings.HasPrefix(card.Number, "OWL-INT-") || card.AmountMinor != 3_900 || card.Tax.Code != "GST_EXPORT" {
 		t.Fatalf("card invoice %+v", card)
 	}
 	if purchase.Status != InvoicePaid || purchase.Rail != countrypack.RailBkash || accountOf(purchase) != "bkash" {
@@ -580,7 +580,7 @@ func TestCardContingencyFirstInvoiceBeforeSubscriptionEvents(t *testing.T) {
 		t.Fatalf("not adopted from the invoice event: %+v", s)
 	}
 	invs := h.invoices(bd)
-	if len(invs) != 1 || invs[0].Status != InvoicePaid || !strings.HasPrefix(invs[0].Number, "SOLA-INT-") {
+	if len(invs) != 1 || invs[0].Status != InvoicePaid || !strings.HasPrefix(invs[0].Number, "OWL-INT-") {
 		t.Fatalf("first invoice %+v", invs)
 	}
 	for _, id := range order { // the late subscription events change nothing; the invoice replay is a duplicate

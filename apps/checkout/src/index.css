@@ -36,6 +36,147 @@ body {
   overflow-x: clip;
 }
 
+/*
+ * The shoppers' companion face (components/ShopperFace.tsx, brand §9 + motion.md): the shop's colour, eye holes,
+ * no owletly mark. Transform and opacity only; calm loops (3.6 s glance, 1.8 s bob); the hop plays once.
+ */
+.sf svg * {
+  transform-box: fill-box;
+}
+.sf .sf-body {
+  transform-origin: 50% 100%;
+}
+.sf .sf-lid {
+  transform-origin: 50% 0%;
+  transform: scaleY(0);
+}
+.sf .sf-smile {
+  transform: translateY(28px);
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.sf .sf-pupil {
+  transition: opacity var(--dur-press) var(--ease-out);
+}
+.sf-shadow {
+  display: block;
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--color-fg) 14%, transparent);
+}
+.sf[data-mood="wait"] .sf-body {
+  animation: sf-bob 1.8s var(--ease-in-out) infinite alternate;
+}
+.sf[data-mood="wait"] .sf-shadow {
+  animation: sf-shadow 1.8s var(--ease-in-out) infinite alternate;
+}
+.sf[data-mood="wait"] .sf-pupil {
+  animation: sf-glance 3.6s var(--ease-in-out) infinite;
+}
+.sf[data-mood="wait"] .sf-lid {
+  animation: sf-blink 3.6s ease-in-out infinite;
+}
+.sf[data-mood="happy"] .sf-pupil {
+  opacity: 0;
+}
+.sf[data-mood="happy"] .sf-smile {
+  transform: translateY(0);
+}
+.sf[data-mood="happy"] .sf-body {
+  animation: sf-hop 560ms var(--ease-out) 80ms both;
+}
+.sf[data-mood="happy"] .sf-ring {
+  transform-origin: 50% 50%;
+  opacity: 0;
+  animation: sf-ring 720ms var(--ease-out) 260ms both;
+}
+@keyframes sf-bob {
+  to {
+    transform: translateY(-5px);
+  }
+}
+@keyframes sf-shadow {
+  to {
+    transform: scaleX(0.78);
+    opacity: 0.6;
+  }
+}
+@keyframes sf-glance {
+  0%,
+  14% {
+    transform: translate(0, 0);
+  }
+  24%,
+  44% {
+    transform: translate(-5px, 1px);
+  }
+  56%,
+  76% {
+    transform: translate(5px, -1px);
+  }
+  86%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes sf-blink {
+  0%,
+  48% {
+    transform: scaleY(0);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+  52%,
+  100% {
+    transform: scaleY(0);
+  }
+}
+@keyframes sf-hop {
+  0% {
+    transform: translateY(0) scale(1, 1);
+  }
+  18% {
+    transform: translateY(2px) scale(1.06, 0.92);
+  }
+  50% {
+    transform: translateY(-16%) scale(0.97, 1.04);
+  }
+  80% {
+    transform: translateY(0) scale(1.04, 0.96);
+  }
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+}
+@keyframes sf-ring {
+  0% {
+    transform: scale(0.96);
+    opacity: 0.35;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+.co-hop {
+  transform-origin: 50% 100%;
+  animation: sf-hop 560ms var(--ease-out) 80ms both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .co-hop,
+  .sf .sf-body,
+  .sf .sf-pupil,
+  .sf .sf-lid,
+  .sf .sf-shadow,
+  .sf .sf-ring {
+    animation: none !important;
+  }
+  .sf .sf-smile {
+    transition: none;
+  }
+}
+
 /* One burst of confetti on a win (play). The global reduced-motion rule shortens it to nothing. */
 @keyframes sola-confetti {
   0% {

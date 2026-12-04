@@ -116,7 +116,7 @@ export function actorLabel(actor: string | null | undefined, names?: Map<string,
   const [, type, id, name] = m
   if (name) return name
   if (type === 'user') return names?.get(id!) ?? 'A teammate'
-  if (type === 'system') return id === 'seed' ? 'Demo data' : 'sola'
+  if (type === 'system') return id === 'seed' ? 'Demo data' : 'owletly'
   if (type === 'apikey' || type === 'api_key') return 'An API key'
   return actor
 }

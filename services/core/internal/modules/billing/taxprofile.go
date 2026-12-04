@@ -172,15 +172,15 @@ func profileView(p TaxProfile, country string) TaxProfileView {
 	case cc == countrypack.CodeBD:
 		v.Asks = append(v.Asks, "withholding_entity")
 		v.Notes = append(v.Notes,
-			"Your BIN, legal name and address appear on Sola's Mushak-6.3 tax invoice; you need them on the invoice to claim input VAT credit, and they are required above Tk 25,000.",
+			"Your BIN, legal name and address appear on Owletly's Mushak-6.3 tax invoice; you need them on the invoice to claim input VAT credit, and they are required above Tk 25,000.",
 			"If your company withholds VAT at source (any limited company, or turnover of Tk 10 crore or more), declare it: you then pay invoices net of VAT by bKash and send us the Mushak-6.6 certificate.")
 	case cc != "AU":
 		v.Asks = append(v.Asks, "business_status", "australian_establishment")
 		v.Notes = append(v.Notes,
-			"Sola's international subscriptions are invoiced by the SOLA team's Australian entity. Business customers outside Australia whose subscription is not used by an entity in Australia are invoiced GST-free (export); otherwise Australian GST applies.",
-			"Sola does not calculate VAT or GST of your own country: as a business you usually account for it yourself (reverse charge). Check with your adviser.")
+			"Owletly's international subscriptions are invoiced by the Owletly team's Australian entity. Business customers outside Australia whose subscription is not used by an entity in Australia are invoiced GST-free (export); otherwise Australian GST applies.",
+			"Owletly does not calculate VAT or GST of your own country: as a business you usually account for it yourself (reverse charge). Check with your adviser.")
 	default:
-		v.Notes = append(v.Notes, "Your ABN or business name appears on Sola's tax invoice (required on invoices of A$1,000 or more).")
+		v.Notes = append(v.Notes, "Your ABN or business name appears on Owletly's tax invoice (required on invoices of A$1,000 or more).")
 	}
 	for _, a := range v.Asks {
 		switch a {

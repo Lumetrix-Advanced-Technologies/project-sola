@@ -284,7 +284,7 @@ func (p Problem) MarshalJSON() ([]byte, error) {
 }
 
 // TypeURI returns the problem "type" for a code.
-func TypeURI(code string) string { return "urn:sola:problem:" + code }
+func TypeURI(code string) string { return "urn:owletly:problem:" + code }
 
 // ToProblem converts any error into a Problem. Internal errors never leak
 // their cause.

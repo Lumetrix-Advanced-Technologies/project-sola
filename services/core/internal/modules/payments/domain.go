@@ -341,16 +341,16 @@ func relationshipOf(provider string) Relationship {
 		r.Dashboard, r.DashboardURL = "stripe_full", StripeDashboardURL
 		r.Notice = "You hold your own full Stripe account and you are the seller: shoppers pay your business directly, the money " +
 			"goes to your Stripe balance and bank account, and you handle refunds and disputes in your own Stripe Dashboard. " +
-			"Stripe's fees are yours; Sola provides the software only and takes no cut."
+			"Stripe's fees are yours; Owletly provides the software only and takes no cut."
 	case countrypack.ProviderBkash:
-		r.Notice = "Shoppers pay your own bKash merchant account and you are the seller. Sola provides the software only and takes no cut."
+		r.Notice = "Shoppers pay your own bKash merchant account and you are the seller. Owletly provides the software only and takes no cut."
 	case countrypack.ProviderNagad:
-		r.Notice = "Shoppers pay your own Nagad merchant account and you are the seller. Sola provides the software only and takes no cut."
+		r.Notice = "Shoppers pay your own Nagad merchant account and you are the seller. Owletly provides the software only and takes no cut."
 	case countrypack.ProviderSSLCommerz:
 		r.Notice = "Shoppers pay your own SSLCommerz store, which settles to your bank account under your own agreement with " +
-			"SSLCommerz, and you are the seller. Sola provides the software only and takes no cut."
+			"SSLCommerz, and you are the seller. Owletly provides the software only and takes no cut."
 	default:
-		r.Notice = "Shoppers pay your own provider account and you are the seller. Sola provides the software only and takes no cut."
+		r.Notice = "Shoppers pay your own provider account and you are the seller. Owletly provides the software only and takes no cut."
 	}
 	return r
 }

@@ -1,0 +1,35 @@
+{
+  "name": "owletly",
+  "short_name": "owletly",
+  "theme_color": "#0E2E32",
+  "background_color": "#F3F8F7",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/icon-maskable-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "description": "The business dashboard for shop owners: chats, orders, stock and accounts in one calm place.",
+  "start_url": "/",
+  "scope": "/",
+  "lang": "en"
+}

@@ -22,7 +22,7 @@ func writeKB(t *testing.T) (root, outside string) {
 		}
 	}
 	files := map[string]string{
-		filepath.Join(root, "README.md"):          "# Sola knowledge base\nIndex.",
+		filepath.Join(root, "README.md"):          "# Owletly knowledge base\nIndex.",
 		filepath.Join(root, "adr", "0014-ops.md"): "# ADR-0014: Manifest-driven ops\nkill switch semantics",
 		filepath.Join(root, ".git", "config"):     "[core]",
 		filepath.Join(root, "notes.txt"):          "not served",
@@ -81,7 +81,7 @@ func TestKBIndexAndRead(t *testing.T) {
 		t.Errorf("titles/docs: %+v", paths["adr/0014-ops.md"])
 	}
 
-	if b, _, err := k.read("README.md", 1<<20); err != nil || string(b) != "# Sola knowledge base\nIndex." {
+	if b, _, err := k.read("README.md", 1<<20); err != nil || string(b) != "# Owletly knowledge base\nIndex." {
 		t.Fatalf("read README: %q %v", b, err)
 	}
 	if b, _, err := k.read("inside.md", 1<<20); err != nil || len(b) == 0 {

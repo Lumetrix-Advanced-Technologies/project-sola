@@ -331,7 +331,7 @@ func Authenticate(a Authenticator) Middleware {
 func RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := PrincipalFrom(r.Context()); !ok {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="sola"`)
+			w.Header().Set("WWW-Authenticate", `Bearer realm="owletly"`)
 			Problem(w, r, apperr.Unauthorized(""))
 			return
 		}

@@ -139,7 +139,7 @@ describe('the Bangladesh card contingency (SSLCommerz, the shop’s own store)',
     expect(methodOfProvider('sslcommerz')).toBe('card')
     expect(methodOfProvider('sslcommerz', 'card')).toBe('card')
   })
-  it('says on the pay button that the shop is paid directly, never Sola', () => {
+  it('says on the pay button that the shop is paid directly, naming neither Sola nor owletly (D-587)', () => {
     expect(payPageKey('sslcommerz', 'card')).toBe('sslcommerz')
     expect(payPageKey('stripe', 'card')).toBe('card')
     expect(payPageKey('bkash', undefined)).toBe('bkash')
@@ -147,7 +147,8 @@ describe('the Bangladesh card contingency (SSLCommerz, the shop’s own store)',
     expect(payPageKey('somethingnew', undefined)).toBe('other')
     for (const t of Object.values(STATUS_COPY)) {
       expect(t.online.leaving.sslcommerz).toMatch(/SSLCommerz/)
-      expect(t.online.leaving.sslcommerz).toMatch(/Sola/)
+      expect(t.online.leaving.sslcommerz).not.toMatch(/sola|owletly/i)
+      expect(t.online.leaving.sslcommerz).toMatch(/this page|এই পেজ/)
       expect(t.online.payWith.sslcommerz?.('৳1,450')).toContain('৳1,450')
       expect(t.online.failed.amount).toBeTruthy()
     }

@@ -69,7 +69,7 @@ func (s *service) now() time.Time { return s.d.Clock.Now().UTC() }
 func (s *service) catalog() (contracts.Catalog, error) {
 	c, err := ports.Get[contracts.Catalog](s.d.Ports)
 	if err != nil {
-		return nil, apperr.Unavailable("catalog_unavailable", "sola stock (catalog) is not available")
+		return nil, apperr.Unavailable("catalog_unavailable", "owlERP Stock (catalog) is not available")
 	}
 	return c, nil
 }
@@ -77,7 +77,7 @@ func (s *service) catalog() (contracts.Catalog, error) {
 func (s *service) inventory() (contracts.Inventory, error) {
 	c, err := ports.Get[contracts.Inventory](s.d.Ports)
 	if err != nil {
-		return nil, apperr.Unavailable("inventory_unavailable", "sola stock (inventory) is not available")
+		return nil, apperr.Unavailable("inventory_unavailable", "owlERP Stock (inventory) is not available")
 	}
 	return c, nil
 }

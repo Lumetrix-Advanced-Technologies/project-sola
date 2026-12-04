@@ -17,7 +17,7 @@ export function CloserNav({ aside, className }: { aside?: ReactNode; className?:
   const { pathname } = useLocation()
   return (
     <div className={cn('flex min-w-0 items-center justify-between gap-3 border-b border-line', className)}>
-      <nav aria-label="sola closer" className="sola-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
+      <nav aria-label="owlKEEPER" className="sola-scroll -mb-px flex min-w-0 gap-5 overflow-x-auto">
         {ITEMS.map((it) => {
           const Icon = it.icon
           const active = it.match(pathname)

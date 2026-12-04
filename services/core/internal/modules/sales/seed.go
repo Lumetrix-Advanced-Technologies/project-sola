@@ -258,7 +258,7 @@ var seedReasons = map[contracts.OrderStatus][]string{
 func (s *service) seed(ctx context.Context, tenantID uuid.UUID) error {
 	cat, err := s.catalog()
 	if err != nil {
-		s.d.Log.Warn("sales seed skipped: no product catalog (sola stock) registered; run `sola seed` again once stock is available")
+		s.d.Log.Warn("sales seed skipped: no product catalog (owlERP Stock) registered; run `sola seed` again once stock is available")
 		return nil
 	}
 	now := s.now()

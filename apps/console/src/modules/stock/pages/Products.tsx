@@ -329,7 +329,7 @@ export function Component() {
           ) : (
             <EmptyState
               title="No products yet"
-              description="Add your first product with its sizes, live code and Bangla name. Shoppers and sola closer quote prices from here."
+              description="Add your first product with its sizes, live code and Bangla name. Shoppers and owlKEEPER quote prices from here."
               action={
                 <Gate allowed={perms.can(PERM.product)} loading={perms.loading}>
                   <Button variant="primary" icon={<PackagePlus />} onClick={() => navigate('/stock/products/new')}>

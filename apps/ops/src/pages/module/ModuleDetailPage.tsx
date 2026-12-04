@@ -3,8 +3,9 @@ import { ChevronLeft, Lock, OctagonX } from 'lucide-react'
 import { ProblemError } from '@sola/sdk'
 import { ops, opsKeys, type ModuleDetail } from '@sola/sdk/modules/ops'
 import { useSolaQuery } from '@sola/sdk/react'
-import { Badge, EmptyState, PageContainer, PageHeader, Skeleton, TabList, TabPanel, Tabs, Wordmark, buttonClass, isProductId } from '@sola/ui'
+import { Badge, EmptyState, PageContainer, PageHeader, Skeleton, TabList, TabPanel, Tabs, Wordmark, buttonClass } from '@sola/ui'
 import { productStyle } from '../../components/ModuleName'
+import { familyOf, featureName } from '../../lib/family'
 import { PageSkeleton, ProblemNotice } from '../../components/QueryState'
 import { count } from '../../lib/format'
 import { settingCount } from '../../lib/schema'
@@ -81,12 +82,17 @@ export function ModuleDetailPage() {
         <Tabs value={tab} onValueChange={(v) => update({ tab: v as ModuleTab })}>
           <PageHeader
             crumbs={
-              <Link to="/modules" className="inline-flex items-center gap-1 hover:text-fg">
-                <ChevronLeft className="size-4" aria-hidden="true" />
-                Modules
-              </Link>
+              <>
+                <Link to="/modules" className="inline-flex items-center gap-1 hover:text-fg">
+                  <ChevronLeft className="size-4" aria-hidden="true" />
+                  Modules
+                </Link>
+                {/* the product this module belongs to (D-662): owlERP for books, owlKEEPER for closer, … */}
+                <span aria-hidden="true" className="text-fg-faint">/</span>
+                <Wordmark product={familyOf(id, man?.product)} size="xs" className="text-fg" />
+              </>
             }
-            title={man ? isProductId(man.id) && man.id !== 'platform' ? <Wordmark product={man.id} size="lg" /> : man.name : <Skeleton className="h-8 w-48" />}
+            title={man ? featureName(man.name) : <Skeleton className="h-8 w-48" />}
             description={man?.tagline}
             meta={
               m && man ? (

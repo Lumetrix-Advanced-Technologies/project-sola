@@ -1,6 +1,8 @@
-# Glossary: Bangladesh commerce and Sola terms
+# Glossary: Bangladesh commerce and owletly terms
 
-> **Status:** Living document · **Owner:** Product strategy · **Date:** 2026-11-18
+> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** Entries describe the current names; "Sola" is the former code name and appears only in the entries that explain it.
+
+> **Status:** Living document · **Owner:** Product strategy · **Date:** 2026-11-18 · **Revised:** 2026-12-04
 > **Related:** [PRD v2](prd-v2.md) · [roadmap](roadmap.md) · [competitive analysis](competitive-analysis-odoo.md) ·
 > [fraud scoring](../architecture/fraud-scoring.md) · [architecture contract](../architecture/00-architecture-contract.md)
 > **Conventions:** web sources accessed **2026-11-17**. *(est.)* = estimate or typical value that varies by merchant or courier. *(verify)* = believed
@@ -9,15 +11,15 @@
 
 Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics and addresses](#2-logistics-and-addresses) ·
 [3 Tax, legal and regulators](#3-tax-legal-and-regulators) · [4 Meta and messaging](#4-meta-and-messaging) ·
-[5 Sola products and platform](#5-sola-products-and-platform) · [6 Risk, shield and analytics](#6-risk-shield-and-analytics)
+[5 owletly products and platform](#5-owletly-products-and-platform) · [6 Risk, shield and analytics](#6-risk-shield-and-analytics)
 
 ---
 
 ## 1. Commerce and payments
 
-| Term | Meaning | In Sola |
+| Term | Meaning | In owletly |
 |---|---|---|
-| **f-commerce** | "Facebook commerce": selling through Facebook pages, groups, Messenger and Instagram, usually with no website. Bangladesh has an estimated 300,000+ f-commerce pages *(est.; [eGrow](https://www.egrow.com/en/blog/bangladesh-cod-whatsapp-2026))*. | Sola's beachhead (ICP-1). |
+| **f-commerce** | "Facebook commerce": selling through Facebook pages, groups, Messenger and Instagram, usually with no website. Bangladesh has an estimated 300,000+ f-commerce pages *(est.; [eGrow](https://www.egrow.com/en/blog/bangladesh-cod-whatsapp-2026))*. | owletly's beachhead (ICP-1). |
 | **s-commerce / social commerce** | The general term for commerce through social and chat platforms (Facebook, Instagram, WhatsApp, TikTok). | Conversation-first principle ([PRD v2 §4](prd-v2.md)). |
 | **COD (cash on delivery)** | The buyer pays the courier in cash at the door. 86.8% of Bangladeshi online shoppers use it (BBS ICT survey 2024-25, via [Daily Ittefaq](https://en.ittefaq.com.bd/16795/online-shoppers-growing-in-dhaka)). | The default payment mode; the reason shield exists. |
 | **Refusal** (ডেলিভারি নেয়নি) | The buyer declines the parcel at the door, or cannot be reached, so the courier never collects. | Order status `refused`. Counts as `R` in SRS-2. |
@@ -28,27 +30,27 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 | **Delivery charge, inside and outside Dhaka** | Merchants typically quote two flat delivery charges: one inside Dhaka and a higher one outside Dhaka (for example ৳60–80 and ৳110–150) *(est.)*. | An order field; the base of the default advance fee. |
 | **Pre-order** | Taking an order for an item not yet in stock (common for off-season or imported goods). | stock `off_season_behavior = pre_order`; the Digital Commerce guidelines limit advances on items not ready to ship *(verify)*. |
 | **MFS (mobile financial services)** | Mobile-money wallets regulated by Bangladesh Bank. About 24 crore registered accounts (February 2025), many duplicate or dormant ([The Daily Star](https://www.thedailystar.net/business/news/tk-6000cr-moves-daily-not-every-wallet-winning-4220811)). | `wallet` integration kind. |
-| **bKash** | The largest MFS provider (a BRAC Bank subsidiary), with 4.20 crore active users (Daily Star, above). | Tokenised-checkout adapter of the `payment` kind: the Bangladesh rail for shoppers paying merchants (their own bKash merchant account) and for merchants paying Sola. Built and fake-tested; live gated ([ADR-0021](../adr/0021-payment-providers.md)). |
-| **Nagad** | The second-largest MFS, operated as the digital financial service of the Bangladesh Post Office; 2.82 crore active users (Daily Star, above). | First-class next to bKash since the founders' decision of 2026-12-02: adapter `payment.nagad` (no refund API: manual refunds), a Bangladesh checkout method and advance-fee provider, and patiHash's Nagad merchant account for Sola's own subscriptions. Its merchant terms are not researched. |
+| **bKash** | The largest MFS provider (a BRAC Bank subsidiary), with 4.20 crore active users (Daily Star, above). | Tokenised-checkout adapter of the `payment` kind: the Bangladesh rail for shoppers paying merchants (their own bKash merchant account) and for merchants paying owletly. Built and fake-tested; live gated ([ADR-0021](../adr/0021-payment-providers.md)). |
+| **Nagad** | The second-largest MFS, operated as the digital financial service of the Bangladesh Post Office; 2.82 crore active users (Daily Star, above). | First-class next to bKash since the founders' decision of 2026-12-02: adapter `payment.nagad` (no refund API: manual refunds), a Bangladesh checkout method and advance-fee provider, and patiHash's Nagad merchant account for owletly's own subscriptions. Its merchant terms are not researched. |
 | **SSLCommerz** | A Bangladeshi card gateway (Visa, Mastercard, local cards, internet banking and wallets on one hosted page) that settles to the merchant's own bank account under the merchant's own enrollment form. | Adapter `payment.sslcommerz`, **dormant**: offered to Bangladeshi workspaces only while the Bangladesh card contingency is on ([ADR-0021 v0.4 note](../adr/0021-payment-providers.md); research [`sslcommerz.md`](../architecture/integrations/sslcommerz.md)). Never run against its sandbox. |
-| **Bangladesh card contingency** | The founders' fallback of 2026-12-03 (D-585, D-586): if bKash or Nagad rejects Sola, operators switch it off and Visa / Mastercard carry the load, for shoppers through the merchant's own SSLCommerz store (`payments.bd_card_contingency`) and for Sola's own subscription through Stripe on Lumetrix's account (`billing.bd_card_contingency`). Built, **off by default**. | [ADR-0021 v0.4 note](../adr/0021-payment-providers.md); [integrations README](../architecture/integrations/README.md); runbook [§3.3](../runbooks/payments.md). Live use waits on counsel (legal Q14, Q19 to Q22). |
-| **Sola's role (dashboard, not payment party)** | Founders' binding statement of 2026-12-03 (D-587): Sola is a dashboard and management layer for business owners; it never takes, holds, pools, routes or forwards payments from the owners' own customers, takes no cut and is never their merchant of record; its revenue is the owners' subscriptions only. | Shapes the Stripe Connect account type (the merchant's own full account, no application fee) and the copy on shopper pages. |
+| **Bangladesh card contingency** | The founders' fallback of 2026-12-03 (D-585, D-586): if bKash or Nagad rejects owletly, operators switch it off and Visa / Mastercard carry the load, for shoppers through the merchant's own SSLCommerz store (`payments.bd_card_contingency`) and for owletly's own subscription through Stripe on Lumetrix's account (`billing.bd_card_contingency`). Built, **off by default**. | [ADR-0021 v0.4 note](../adr/0021-payment-providers.md); [integrations README](../architecture/integrations/README.md); runbook [§3.3](../runbooks/payments.md). Live use waits on counsel (legal Q14, Q19 to Q22). |
+| **owletly's role (dashboard, not payment party)** | Founders' binding statement of 2026-12-03 (D-587): owletly is a dashboard and management layer for business owners; it never takes, holds, pools, routes or forwards payments from the owners' own customers, takes no cut and is never their merchant of record; its revenue is the owners' subscriptions only. | Shapes the Stripe Connect account type (the merchant's own full account, no application fee) and the copy on shopper pages. |
 | **Rocket, Upay** | Other MFS brands (Rocket is run by Dutch-Bangla Bank). | Candidate adapters; not planned yet. |
-| **Flow A / Flow B** | Sola's two money flows: **A** a merchant pays Sola for its subscription (`billing`); **B** a shopper pays a merchant at checkout (`payments`). | [ADR-0021](../adr/0021-payment-providers.md); [overview §6.5 and §6.6](../architecture/overview.md). |
-| **Merchant of record** | The party legally selling to the payer and receiving the money. For Flow B it is the merchant (money goes straight to its own account; Sola never holds it). For Flow A it is the SOLA team, through the settlement account of the rail. | Entity names appear only as legal issuer or settlement account; Sola presents as one SOLA team. |
+| **Flow A / Flow B** | owletly's two money flows: **A** a merchant pays owletly for its subscription (`billing`); **B** a shopper pays a merchant at checkout (`payments`). | [ADR-0021](../adr/0021-payment-providers.md); [overview §6.5 and §6.6](../architecture/overview.md). |
+| **Merchant of record** | The party legally selling to the payer and receiving the money. For Flow B it is the merchant (money goes straight to its own account; owletly never holds it). For Flow A it is the owletly team, through the settlement account of the rail. | Entity names appear only as legal issuer or settlement account; owletly presents itself as one team. |
 | **Payment rail** | The provider and method a market pays with. Rails follow the tenant's country pack: Bangladesh = bKash and Nagad (cash on delivery stays default; plus SSLCommerz cards only under the dormant contingency), every other country = international processors, Stripe first. | `internal/platform/countrypack`; [overview §10.7](../architecture/overview.md). |
 | **Stripe, Stripe Connect** | An international payment processor; Connect lets a platform onboard merchants as their own connected accounts (Express) so charges go to the merchant's account. | Flow B international rail and Flow A (Stripe Billing) on the team's account. Stripe does not onboard Bangladesh-registered businesses. |
 | **Visa / Mastercard** | Card networks, accepted through a processor, not integrated directly. | Only on Stripe-hosted pages. |
-| **SAQ A** | The lightest PCI DSS self-assessment: the card entry happens entirely on the processor's hosted page, so no card data touches Sola's systems. | Sola's target; the apps contain no card field (a test enforces it); confirmation by a QSA is a counsel item. |
+| **SAQ A** | The lightest PCI DSS self-assessment: the card entry happens entirely on the processor's hosted page, so no card data touches owletly's systems. | owletly's target; the apps contain no card field (a test enforces it); confirmation by a QSA is a counsel item. |
 | **Payment attempt** | One try to collect an amount for a reference (an order or an invoice), with its own provider ids, state machine and idempotency key. Paid only after a verified webhook or a server-side pull. | `payments.attempts`; [payments.md](../architecture/modules/payments.md) §3. |
 | **Pay-first checkout** | The order is created as a draft holding its stock, the shopper pays online, and the captured payment confirms the order. | [checkout.md](../architecture/modules/checkout.md) §3.5. |
 | **Clearing account** | A ledger asset account that holds provider money until the payout lands in the bank (bKash merchant wallet 1150, card processor clearing 1156). It nets to zero after a payout. | books postings from `payments.*` events. |
 | **Chargeback / dispute** | The cardholder's bank reverses a card payment; the processor holds the money while the merchant responds. | `payments.dispute.*`; books holds the amount in 1157 until it is won or lost. |
 | **Dunning** | The reminder schedule and grace period for an unpaid subscription invoice, ending in suspension. | `billing` (days 0, 3 and 7, then grace, then `tenant_suspended`); [runbook §10](../runbooks/payments.md). |
 | **TEST page** | The simulator's hosted payment page in the checkout app (`/pay/sim/<token>`), clearly labelled, with Approve, Decline and Cancel buttons. | Simulator mode only; every other mode answers 404. |
-| **Tokenised checkout** | A merchant payment flow in which the buyer authorises a payment inside the wallet's own page or app; the merchant never sees wallet credentials. | The only wallet flow Sola uses. Payments are always confirmed with a server-side query. |
+| **Tokenised checkout** | A merchant payment flow in which the buyer authorises a payment inside the wallet's own page or app; the merchant never sees wallet credentials. | The only wallet flow owletly uses. Payments are always confirmed with a server-side query. |
 | **trxID** | The transaction ID a wallet returns for a payment. | Stored on the payment record; matched in books. |
-| **"Send Money" to a personal number** | Merchants often ask buyers to send money to the owner's personal wallet. It is untraceable to an order and mixes personal and business money. | Not supported. Sola uses merchant payment APIs only. |
+| **"Send Money" to a personal number** | Merchants often ask buyers to send money to the owner's personal wallet. It is untraceable to an order and mixes personal and business money. | Not supported. owletly uses merchant payment APIs only. |
 | **Taka (৳, BDT) and paisa** | Bangladesh's currency; 1 taka = 100 paisa. | Money is stored as `bigint` paisa with `currency = 'BDT'` ([ADR-0007](../adr/0007-money-integer-minor-units.md)). |
 | **Lakh / crore** (লাখ / কোটি) | 1 lakh = 100,000; 1 crore = 10,000,000. Written with South Asian grouping: ১২,৩৪,৫৬৭ / 12,34,567. | Locale formatting in the console ([PRD v2 §8.6](prd-v2.md)). |
 | **Bengali digits** | ০ ১ ২ ৩ ৪ ৫ ৬ ৭ ৮ ৯. Shoppers mix them freely with Latin digits in phones, prices and comment codes. | Parsers in closer and live accept both. |
@@ -62,7 +64,7 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 
 ## 2. Logistics and addresses
 
-| Term | Meaning | In Sola |
+| Term | Meaning | In owletly |
 |---|---|---|
 | **Steadfast, Pathao Courier, RedX, Paperfly, Carrybee, eCourier** | The major e-commerce couriers. They offer merchant APIs for parcel booking and tracking, and they remit collected COD to merchants. | `courier` adapters: steadfast, pathao and redx first ([contract §8](../architecture/00-architecture-contract.md)). Courier-neutral by design. |
 | **Consignment / parcel / tracking ID** | One shipment booked with a courier, identified by its tracking code. | `contracts.Orders.AttachTracking`; outcomes come back as delivered, refused or returned. |
@@ -77,19 +79,19 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 
 ## 3. Tax, legal and regulators
 
-| Term | Meaning | In Sola |
+| Term | Meaning | In owletly |
 |---|---|---|
 | **NBR** | National Board of Revenue, the tax authority (VAT, income tax, customs). | Source of VAT rules for the Bangladesh country pack. |
 | **VAT & SD Act 2012 / Rules 2016** | The VAT and supplementary-duty law. The standard VAT rate is 15% ([PwC Tax Summaries](https://taxsummaries.pwc.com/bangladesh/corporate/other-taxes)). | books tax codes. |
 | **BIN** | Business Identification Number: the VAT registration number issued by NBR. It must appear on tax invoices. | Captured on companies and B2B contacts (H1). |
 | **e-TIN** | Electronic Taxpayer Identification Number (income tax). | Company profile field. |
 | **Mushak forms** (মূসক) | The statutory VAT forms. **Mushak 6.3** is the tax invoice (seller BIN, buyer BIN for registered buyers, VAT per line) ([Rakib Hassan](https://rakibhassan.eu/mushak-6-3-vat-invoice-bangladesh/)). **Mushak 9.1** is the VAT return. Credit and debit notes have their own forms (6.7 and 6.8) *(verify)*. | 6.3 fields in H1; 9.1 return pack in H2. |
-| **Tax regime** (`BD_VAT`, `AU_GST`, `UNCONFIGURED`) | A country's indirect-tax rules in Sola: rate codes, registration statuses, rounding, invoice particulars, each with a source and `verified_by_adviser`. A workspace's regime is chosen by its **country alone**. | `internal/platform/taxpack`; [ADR-0022](../adr/0022-tax-per-market-country-locked.md). |
+| **Tax regime** (`BD_VAT`, `AU_GST`, `UNCONFIGURED`) | A country's indirect-tax rules in owletly: rate codes, registration statuses, rounding, invoice particulars, each with a source and `verified_by_adviser`. A workspace's regime is chosen by its **country alone**. | `internal/platform/taxpack`; [ADR-0022](../adr/0022-tax-per-market-country-locked.md). |
 | **Country lock** | The rule that a workspace can only use its own country's tax codes (never another's, whatever its currency or billing rail), enforced in the API, the settings schema and the database (`BK006`). | 422 `tax_country_locked`; [runbook](../runbooks/tax.md). |
-| **UNCONFIGURED** | The explicit regime of a country Sola has no tax rules for: no tax is computed, documents are titled "Invoice", a warning is shown; no other country's regime is borrowed. A product-safety default, **not** a legal statement that no tax is due. | [ADR-0022](../adr/0022-tax-per-market-country-locked.md). |
-| **`verified_by_adviser`** | The flag on every rate and rule: `false` until a named tax adviser or lawyer has reviewed it and the review is recorded in the research's *Counsel status*. Nothing in Sola's tax configuration is `true` today. | [`kb/legal/`](../legal/README.md). |
+| **UNCONFIGURED** | The explicit regime of a country owletly has no tax rules for: no tax is computed, documents are titled "Invoice", a warning is shown; no other country's regime is borrowed. A product-safety default, **not** a legal statement that no tax is due. | [ADR-0022](../adr/0022-tax-per-market-country-locked.md). |
+| **`verified_by_adviser`** | The flag on every rate and rule: `false` until a named tax adviser or lawyer has reviewed it and the review is recorded in the research's *Counsel status*. Nothing in owletly's tax configuration is `true` today. | [`kb/legal/`](../legal/README.md). |
 | **GST, ABN, BAS** (Australia) | Goods and services tax (10 %), the Australian Business Number printed on a tax invoice, and the Business Activity Statement the registered business files. | Regime `AU_GST`; Lumetrix's invoices ([tax-per-market](../legal/tax-per-market.md) §4). |
-| **Holder entity, settlement account** | A **settlement account** is where a payment lands (bKash, Nagad or Stripe merchant account); its **holder entity** is the legal entity of the SOLA team that holds it: patiHash (bKash, Nagad) or Lumetrix (Stripe). | Sola's own revenue is reported per account and per holder, never netted across holders ([ADR-0022](../adr/0022-tax-per-market-country-locked.md) §7). |
+| **Holder entity, settlement account** | A **settlement account** is where a payment lands (bKash, Nagad or Stripe merchant account); its **holder entity** is the legal entity of the owletly team that holds it: patiHash (bKash, Nagad) or Lumetrix (Stripe). | owletly's own revenue is reported per account and per holder, never netted across holders ([ADR-0022](../adr/0022-tax-per-market-country-locked.md) §7). |
 | **Management view (not statutory)** | A converted total shown in a reporting currency over operator-entered FX rates; useful to the founders, not an accounting or tax figure. | The revenue report's total. |
 | **SD (supplementary duty)** | An extra duty on specified goods, on top of VAT. | A tax-code slot in the BD chart of accounts. |
 | **VDS** (VAT deducted at source) | VAT that certain buyers (any limited company, and businesses with turnover of Tk 10 crore or more) withhold and pay to NBR instead of paying it to the supplier, who gets a **Mushak-6.6** certificate *(research, not adviser-verified: [tax-per-market](../legal/tax-per-market.md) §3.3)*. | `billing`: an invoice to a declared withholding entity is paid when the net arrives; the VAT part is `vds_status pending` until the certificate is recorded and is never dunned ([ADR-0022](../adr/0022-tax-per-market-country-locked.md)). |
@@ -98,16 +100,16 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 | **DBID** | Digital Business Identity: a registration for online businesses, including social-media sellers, issued under the Ministry of Commerce *(verify issuing body and current status)*. | Optional company field, shown on checkout pages. |
 | **Digital Commerce Operation Guidelines 2021** | Rules for online sellers, including social-media pages: advance limits, delivery windows and refund timelines ([The Daily Star](https://www.thedailystar.net/node/3171656); *verify the current text*). | shield's advance cap and **48-hour dispatch SLA timer**; refund workflow. |
 | **PDPO / PDPA** | Personal Data Protection Ordinance 2025, amended February 2026 and reportedly adopted by Parliament as an Act in April 2026, with an 18-month transition (to about May 2027) *(confirm with counsel)* ([BD-SCL](https://bd-scl.com/insights/personal-data-protection-ordinance-2025-compliance.html); [Digital Policy Alert](https://digitalpolicyalert.org/event/38601-president-implemented-personal-data-protection-amendment-ordinance-2026-ordinance-no-23-of-2026)). | Consent, notice, data-subject rights, residency for restricted data ([PRD v2 §8.4](prd-v2.md)). |
-| **Data fiduciary / processor** | PDPO roles: the party that decides why data is processed, and the party processing on its behalf. | Sola is a processor for merchant data and a fiduciary for the shield network ledger. |
+| **Data fiduciary / processor** | PDPO roles: the party that decides why data is processed, and the party processing on its behalf. | owletly is a processor for merchant data and a fiduciary for the shield network ledger. |
 | **Cyber Security Ordinance 2025** | Replaced the Cyber Security Act 2023, which had replaced the Digital Security Act 2018 ([Prothom Alo](https://en.prothomalo.com/bangladesh/government/5gj5obvmuw)). | Security baseline and lawful-request runbook. |
 | **Bangladesh Bank** | The central bank; regulates MFS and payment systems. | Wallet terms; never hold customer funds. |
 | **BTRC** | Bangladesh Telecommunication Regulatory Commission. | Rules for automated calls, through the telephony partner. |
 | **DNCRP** | Directorate of National Consumer Rights Protection, which handles consumer complaints, including against online sellers. | Why the refund and SLA timers matter. |
-| **DPDT** | Department of Patents, Designs and Trademarks. | Trademark clearance for "Sola" ([brand guidelines §2.4](../brand/brand-guidelines.md)). |
+| **DPDT** | Department of Patents, Designs and Trademarks. | Trademark clearance for "owletly" and the five product names ([brand guidelines §12](../brand/brand-guidelines.md)). |
 
 ## 4. Meta and messaging
 
-| Term | Meaning | In Sola |
+| Term | Meaning | In owletly |
 |---|---|---|
 | **Page** | A Facebook business page. Messenger conversations and comments belong to a page. | A tenant connects one or more pages. |
 | **PSID** | Page-Scoped ID: the identifier of a person *for one page* on Messenger. The same person has a different PSID on another page. | A crm **channel identity** (`UpsertByChannelIdentity`). |
@@ -126,25 +128,30 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 | **Handover / human handoff** | Passing a conversation from automation to a human agent. | closer's `human_handoff` intent and handoff queue. |
 | **General-purpose chatbot ban** | Since 2026-01-15, WhatsApp Business terms bar general-purpose AI assistants. Business-specific assistants (sales, support, order tracking) remain allowed ([TechCrunch](https://techcrunch.com/2025/10/18/whatssapp-changes-its-terms-to-bar-general-purpose-chatbots-from-its-platform/)). | closer is business-specific, on a closed intent set. |
 
-## 5. Sola products and platform
+## 5. owletly products and platform
 
 | Term | Meaning |
 |---|---|
-| **Sola** | The AI-native business operating system: an ERP and CRM hybrid for conversation-driven, COD-heavy commerce. Always "Sola" in prose and lowercase **sola** in the wordmark. "Project SOLA" and "Project X Mark 2" are retired names. |
-| **Product family** | sola (platform) · sola books · sola stock · sola closer · sola shield · sola live · sola pulse · sola try · sola play · sola ops. Colours and modules are in [contract §1](../architecture/00-architecture-contract.md) and the [brand guidelines §3](../brand/brand-guidelines.md). |
+| **owletly** | The AI-native business operating system and its parent brand (owletly.com): an ERP and CRM hybrid for business owners in conversation-driven, COD-heavy commerce. Always written lowercase, also at the start of a sentence; the wordmark's "o" is an owl face ([brand guidelines §3.2](../brand/brand-guidelines.md)). Formerly code-named **Sola** ("Project SOLA" and "Project X Mark 2" are retired names); the rename is [ADR-0023](../adr/0023-rebrand-to-owletly.md). |
+| **Product family** | **owlERP** (business, stock and accounts: `books`, `stock`, `shield`, `pulse`) · **owlKEEPER** (AI sales agent: `crm`, `sales`, `closer`, `checkout`, `play`) · **owlLIVE** (`live`) · **owlEDU** (`edu`) · **owlXR** (`try`), under the **owletly** parent (`identity`, `ops`, `payments`, `billing`). Colours and modules are in [contract §1](../architecture/00-architecture-contract.md) and the [brand guidelines §3](../brand/brand-guidelines.md). |
+| **owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR** | The five products. Written `owl` + SUFFIX in capitals; the logo shows "owl" in ink and the suffix in the product colour (green `#228041`, owl teal `#239588`, blue `#2450D3`, sky `#1D85C4`, indigo `#5048E0`). Inside a product, features keep plain names (Books, Stock, Order risk, Profit, Inbox, Games). |
+| **owlEDU / academy** | The merchant academy: short lessons and quizzes in Bangla and English, tips on the screens where people work, progress per person; content is global and authored by the owletly team in ops ([`modules/edu.md`](../architecture/modules/edu.md), D-663). |
+| **Owl mascot / owl states** | The owl face is the "o" of the wordmark and the only character; its moods (idle blink, look around, thinking, happy hop, sleepy but awake, wink, shy) are the product's loading, empty and success states ([motion](../brand/motion.md)). Never shown on shopper pages. |
+| **Powered by owletly** | The small optional footer line on shopper pages. A checkout setting (`show_powered_by`, default on) that the business owner can turn off; with it off, no owletly branding reaches the shopper (D-587). |
+| **Code name Sola, internal identifiers** | The old name survives only in internal identifiers: the Go module path, module ids, schemas, `SOLA_` settings, `sola-core`, `sola-brain`, `@sola/*` packages, event subjects, headers, the repository. List and reasons: [ADR-0023 §6](../adr/0023-rebrand-to-owletly.md). |
 | **Genesis v0.1** | The first build: the platform, all records and the order spine, plus every product's foundations, on simulators ([roadmap §2](roadmap.md)). |
 | **Horizon (H1, H2, H3)** | Roadmap stages gated by exit criteria: H1 launch in Bangladesh, H2 suite and second market, H3 platform. |
-| **Future suite** | sola procure, pos, desk, people, make, projects, flow and studio, each with an entry criterion ([PRD v2 §7](prd-v2.md)). |
+| **Future suite** | Procure, POS, Desk, People, Make, Projects, Flow and Studio, each with an entry criterion ([PRD v2 §7](prd-v2.md)); names and product homes are decided when each enters build. |
 | **Tenant / company** | A tenant is one customer account (the isolation boundary). A tenant can hold several companies (legal entities with their own books). |
 | **Module** | A self-contained unit of `sola-core` with its own Postgres schema, manifest, migrations, ports and events ([contract §4](../architecture/00-architecture-contract.md)). |
-| **Manifest** | A module's declaration of permissions, settings, flags, actions, events, integrations and metrics. sola ops renders its controls from it. |
+| **Manifest** | A module's declaration of permissions, settings, flags, actions, events, integrations and metrics. owletly ops renders its controls from it. |
 | **Port** | A cross-module interface in `internal/contracts` (for example `Catalog`, `Ledger`, `Risk`). Modules never import each other directly. |
 | **RLS (row-level security)** | The Postgres feature that enforces `tenant_id` isolation on every tenant table, forced even for table owners ([ADR-0003](../adr/0003-postgres-schema-per-module-forced-rls.md)). |
 | **Outbox / inbox** | The outbox writes events in the same transaction as the business change; a relay ships them to NATS. The inbox records which events a consumer has processed, making consumers idempotent ([ADR-0005](../adr/0005-transactional-outbox-nats-jetstream.md)). |
 | **Job queue** | Background work in Postgres using `SKIP LOCKED` ([ADR-0006](../adr/0006-postgres-skip-locked-job-queue.md)). |
 | **Simulator** | A deterministic stand-in for an external provider (courier, wallet, telephony, channel, ads), the default in dev and test. `SOLA_INTEGRATIONS_MODE` selects simulator or live ([ADR-0012](../adr/0012-integration-ports-and-simulators.md)). |
 | **Country pack** | Localisation as configuration: currency, tax, chart of accounts, couriers, wallets, language, residency and regulatory timers ([ADR-0019](../adr/0019-country-packs.md)). Built slice (2026-12-02): `BD` and `INTL` with currency, time zone, locale, checkout methods, payment providers and the billing rail. |
-| **sola ops / control plane** | The operator console: modules, settings, flags, actions, kill switches, tenants, jobs, outbox, events, audit, incidents and the KB ([ADR-0014](../adr/0014-manifest-driven-ops-control-plane.md)). |
+| **owletly ops / control plane** | The operator console: modules, settings, flags, actions, kill switches, tenants, jobs, outbox, events, audit, incidents and the KB ([ADR-0014](../adr/0014-manifest-driven-ops-control-plane.md)). |
 | **Kill switch** | An ops control that stops one module immediately (API returns `503 module_killed`) without a deploy. |
 | **Feature flag / setting / action** | Runtime controls declared in manifests. A flag turns behaviour on or off, a setting tunes a value (JSON-Schema validated), and an action runs an operation (dangerous ones need confirmation). All are audited. |
 | **Minor units (`_minor`)** | Money as an integer count of the smallest unit (paisa) plus an ISO currency. API fields end in `_minor` ([ADR-0007](../adr/0007-money-integer-minor-units.md)). |
@@ -153,7 +160,7 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 | **Reservation / hold (TTL)** | A time-limited stock lock for a checkout or a live comment. It is released automatically if unpaid. |
 | **Comment code** | A short product code that live viewers type to buy (for example `L-23 1 pc`). |
 | **Signed link** | A public checkout or private-reply URL carrying a signed, expiring token and no personal data (`SOLA_LINK_SECRET`). |
-| **sola-brain** | The Python AI service: understand, reply, embed, voice script, with an offline rule-based fallback ([ADR-0011](../adr/0011-sola-brain-ai-service.md)). |
+| **sola-brain** | The Python AI service behind owlKEEPER (service name kept from the code name): understand, reply, embed, voice script, with an offline rule-based fallback ([ADR-0011](../adr/0011-sola-brain-ai-service.md)). |
 | **Closed intent set** | The fixed list of intents the AI agent recognises (greeting, product_inquiry, price_inquiry … human_handoff, unknown). Anything else is handed off. |
 | **Facts guardrail** | The rule that the AI never states a price, stock level or discount that was not supplied in `facts` by stock, sales or play. |
 | **AI containment** | The share of conversations resolved without a human. |
@@ -163,7 +170,7 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 
 | Term | Meaning |
 |---|---|
-| **SRS-2 (Shield Risk Score v2)** | Sola's COD risk model: a Bayesian, Beta-smoothed refusal probability plus capped, reason-coded adjustments and hard rules ([fraud-scoring.md](../architecture/fraud-scoring.md), [ADR-0009](../adr/0009-shield-risk-score-v2.md)). |
+| **SRS-2 (Shield Risk Score v2)** | owletly's COD risk model: a Bayesian, Beta-smoothed refusal probability plus capped, reason-coded adjustments and hard rules ([fraud-scoring.md](../architecture/fraud-scoring.md), [ADR-0009](../adr/0009-shield-risk-score-v2.md)). |
 | **Base rate (μ₀)** | The assumed refusal rate for a customer with no history. Default 0.18, an estimate that calibration revisits monthly. |
 | **Prior strength (k)** | How many "virtual observations" the base rate is worth (default 6). Real outcomes outweigh it as they accumulate. |
 | **Posterior probability (`probability`)** | The estimated chance that this customer refuses, after combining the prior with evidence. |
@@ -186,7 +193,7 @@ Sections: [1 Commerce and payments](#1-commerce-and-payments) · [2 Logistics an
 | **Contest** | A shopper's challenge to a network flag, raised through the merchant, logged and reviewed. |
 | **Calibration / Brier score** | Checking that predicted probabilities match observed refusal rates. Brier score = mean of (p − outcome)²; lower is better. |
 | **SRS-3** | The planned machine-learning successor, adopted only if it beats SRS-2 on held-out data after ≥ 50,000 labelled outcomes. |
-| **DGMV (Delivered GMV)** | Sola's North Star: the value of orders delivered and collected, net of refusals and returns ([PRD v2 §9](prd-v2.md)). |
+| **DGMV (Delivered GMV)** | owletly's North Star: the value of orders delivered and collected, net of refusals and returns ([PRD v2 §9](prd-v2.md)). |
 | **Net realised profit** | Delivered revenue − COGS − ad spend − courier fees (both legs) − refusal and return losses − wallet fees, read from the ledger. |
 | **Delivered ROAS** | Delivered, collected revenue per unit of ad spend. Unlike platform ROAS, which counts placed orders. |
 | **Holdout** | A randomly withheld group used to measure the true lift of a feature (for example play vouchers or shield). |

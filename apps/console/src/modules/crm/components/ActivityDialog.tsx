@@ -143,7 +143,7 @@ function ActivityBody({ onClose, contact, dealId, activity, defaultType = 'task'
                   if ((t === 'task' || t === 'meeting') && !due) setDue(preset('tomorrow'))
                 }}
                 className={cn(
-                  'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-accent/40',
+                  'inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-focus',
                   on ? 'border-fg bg-inverse text-on-inverse' : 'border-line-strong bg-surface text-fg-muted hover:text-fg',
                 )}
               >

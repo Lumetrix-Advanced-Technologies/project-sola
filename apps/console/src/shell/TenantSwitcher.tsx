@@ -77,7 +77,7 @@ export function TenantSwitcher() {
         <button
           type="button"
           {...p}
-          className="flex h-8.5 min-w-0 max-w-[240px] items-center gap-2 rounded-md px-1.5 text-sm font-medium text-fg outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="flex h-8.5 min-w-0 max-w-[240px] items-center gap-2 rounded-md px-1.5 text-sm font-medium text-fg outline-none transition-colors hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-focus"
         >
           <TenantMark name={current} />
           <span className="min-w-0 truncate">{current}</span>

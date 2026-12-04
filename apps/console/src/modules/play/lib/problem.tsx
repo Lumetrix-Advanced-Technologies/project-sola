@@ -18,7 +18,7 @@ const PLAY_PROBLEM: Record<string, string> = {
   voucher_redeemed: 'This voucher was already used on an order, so it belongs to that order now.',
   code_search_forbidden: 'Your role cannot search vouchers by code.',
   crm_unavailable: 'Customers cannot be looked up right now, so game links cannot be issued. Try again in a minute.',
-  game_disabled: 'This game type is switched off for your workspace. Ask the sola team to switch it on.',
+  game_disabled: 'This game type is switched off for your workspace. Ask the owletly team to switch it on.',
   contact_required: 'Pick a customer: shareable links without a customer are switched off for your workspace.',
   not_eligible: 'This customer does not meet the campaign’s eligibility rules.',
   campaign_exhausted: 'Every prize is used up or over budget right now.',
@@ -26,13 +26,13 @@ const PLAY_PROBLEM: Record<string, string> = {
 
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return 'Could not reach sola. Check the connection, then try again.'
+    if (error.isNetwork) return 'Could not reach owletly. Check the connection, then try again.'
     if (error.status === 403 && error.code !== 'code_search_forbidden') return 'Your role cannot do this. Ask the workspace owner for access.'
-    if (error.status === 503 && error.code === 'module_killed') return 'sola play is paused by the operations team. Vouchers already issued keep working.'
+    if (error.status === 503 && error.code === 'module_killed') return 'Games is paused by the operations team. Vouchers already issued keep working.'
     if (PLAY_PROBLEM[error.code]) return PLAY_PROBLEM[error.code]!
     if (error.code === 'validation_failed' && error.errors.length) return 'Some fields need a fix before this can be saved.'
     if (error.status === 404) return 'This was not found in this workspace.'
-    if (error.status >= 500) return 'sola is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
     return error.detail || error.title
   }
   return error instanceof Error ? error.message : String(error)

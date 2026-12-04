@@ -1,10 +1,11 @@
 /*
- * @sola/ui stylesheet. Apps import this once from their own CSS entry:
+ * @sola/ui stylesheet — the owletly design system. Apps import this once from their own CSS entry:
  *   @import "@sola/ui/styles.css";
  * and add `@source` for their own sources is automatic (Vite root).
  */
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./motion.css";
 
 /* Scan the design-system sources (workspace package lives outside the app root). */
 @source "../";
@@ -69,11 +70,12 @@
     animation: sola-fade-in var(--dur-base) var(--ease-standard);
   }
   .sola-drawer-right[open] {
-    animation: sola-drawer-in-right var(--dur-slow) var(--ease-enter);
+    animation: sola-drawer-in-right var(--dur-slow) var(--ease-drawer);
   }
   .sola-drawer-left[open] {
-    animation: sola-drawer-in-left var(--dur-slow) var(--ease-enter);
+    animation: sola-drawer-in-left var(--dur-slow) var(--ease-drawer);
   }
+  /* Sola-era class kept for callers that still use it; <ToastProvider/> uses .owl-toast (motion.css). */
   .sola-toast {
     animation: sola-toast-in var(--dur-slow) var(--ease-enter);
   }
@@ -81,43 +83,12 @@
     animation: sola-pop-in var(--dur-fast) var(--ease-enter);
     transform-origin: var(--pop-origin, top left);
   }
-  /* AuthLayout brand moment: the dot rises over the horizon, rings settle after it. */
-  .sola-sunrise {
-    animation: sola-sunrise 900ms var(--ease-enter) both;
-  }
-  .sola-ring {
-    animation: sola-fade-in 700ms var(--ease-standard) both;
-  }
   .sola-scroll {
     scrollbar-width: thin;
     scrollbar-color: var(--color-line-strong) transparent;
   }
 }
 
-@keyframes sola-shimmer {
-  0% {
-    background-position: 100% 0;
-  }
-  100% {
-    background-position: -100% 0;
-  }
-}
-@keyframes sola-pulse-dot {
-  0%,
-  100% {
-    transform: scale(0.85);
-    opacity: 0.55;
-  }
-  50% {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-@keyframes sola-sunrise {
-  from {
-    transform: translateY(44px);
-  }
-}
 @keyframes sola-fade-in {
   from {
     opacity: 0;

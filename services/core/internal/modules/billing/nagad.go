@@ -36,7 +36,7 @@ type NagadRules struct {
 
 func nagadRulesSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Nagad collection rules for Sola's own Bangladeshi invoices (patiHash's Nagad merchant account). Not legal advice; Nagad's merchant terms are not researched yet.",
+		"description": "Nagad collection rules for Owletly's own Bangladeshi invoices (patiHash's Nagad merchant account). Not legal advice; Nagad's merchant terms are not researched yet.",
 		"properties": map[string]any{
 			"max_payment_minor":   map[string]any{"type": "integer", "minimum": 0, "description": "Cap on one Nagad payment in poisha (0 = none; Nagad's own limit errors are shown as returned)."},
 			"refund_window_days":  intRange(0, 365, "Days after a payment within which the Nagad merchant panel accepts a refund (0 = unknown: not enforced)."),
@@ -64,7 +64,7 @@ func checkPaymentLimit(cfg Settings, inv Invoice, provider string) error {
 	}
 	if due := inv.AmountMinor - inv.VDSWithheldMinor; due > limit {
 		return apperr.Unprocessable("payment_amount_over_limit",
-			fmt.Sprintf("invoice %s (%s) is above the %s payment limit of %s: pay it another way or contact Sola support",
+			fmt.Sprintf("invoice %s (%s) is above the %s payment limit of %s: pay it another way or contact Owletly support",
 				inv.Number, inv.Due().Format(), label, fmtAmount(limit, inv.Currency))).WithMeta("provider", provider)
 	}
 	return nil

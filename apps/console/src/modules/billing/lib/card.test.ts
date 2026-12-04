@@ -47,7 +47,7 @@ describe('the card option', () => {
 
   it('names who bills instead of patiHash, the currency and the renewal', () => {
     expect(cardFacts(base, 'patiHash · SOLA team')[0]).toEqual({ label: 'Billed by', value: 'Lumetrix · SOLA team, instead of patiHash · SOLA team' })
-    expect(cardFacts(base).map((f) => f.value)).toEqual(['Lumetrix · SOLA team', 'USD', 'Automatic, on your card', 'Stay with Stripe, never reach Sola'])
+    expect(cardFacts(base).map((f) => f.value)).toEqual(['Lumetrix · SOLA team', 'USD', 'Automatic, on your card', 'Stay with Stripe, never reach owletly'])
   })
 })
 

@@ -18,12 +18,12 @@ const CODE_MESSAGE: Record<string, string> = {
   statement_empty: 'The statement has no lines.',
   lock_in_future: 'You can only lock dates up to today.',
   amount_mismatch: 'The amount does not match.',
-  books_not_provisioned: 'sola books is not set up for this workspace yet.',
+  books_not_provisioned: 'Books is not set up for this workspace yet.',
   entry_immutable: 'Posted entries cannot be changed. Reverse it and post a correction instead.',
   already_reversed: 'This entry is already reversed.',
   cannot_reverse_reversal: 'A reversal cannot itself be reversed. Post a new entry instead.',
   entry_owned_by_document: 'This entry belongs to a document (invoice, payment or statement line). Change it from there.',
-  entry_owned_by_books: 'sola books posted this entry automatically. Correct it from its source document.',
+  entry_owned_by_books: 'Books posted this entry automatically. Correct it from its source document.',
   entry_reconciled: 'This entry is matched to a bank statement line. Unreconcile the line first.',
   duplicate_reference: 'A payment with this reference already exists for another amount.',
   invalid_invoice_state: 'The document has moved on since you opened it. Reload to see its current state.',
@@ -39,7 +39,7 @@ const CODE_MESSAGE: Record<string, string> = {
   version_conflict: 'Someone else changed this a moment ago. Reload it and try again.',
   feature_disabled: 'This feature is turned off for the workspace.',
   tax_country_locked: 'Tax is locked to your workspace’s country: only its own tax codes can be added or used.',
-  tax_regime_unconfigured: 'Sola has no tax regime for your country yet, so no tax codes can be added.',
+  tax_regime_unconfigured: 'owletly has no tax regime for your country yet, so no tax codes can be added.',
   tax_rate_locked: 'The rate is set by your country’s tax regime and cannot be changed here.',
   tax_scope_mismatch: 'That code is for the other side (sales or purchases).',
   tax_not_registered: 'Your declared tax status charges no tax, so a taxable sales code cannot be used. Update your registration first.',
@@ -52,12 +52,12 @@ const CODE_MESSAGE: Record<string, string> = {
 /** Humane sentence for a problem+json error; field errors are listed separately by <ProblemNotice>. */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return 'Could not reach sola. Check the connection, then try again.'
+    if (error.isNetwork) return 'Could not reach owletly. Check the connection, then try again.'
     if (error.status === 403 && !CODE_MESSAGE[error.code]) return 'Your role cannot do this. Ask the workspace owner for access.'
-    if (error.status === 503 && error.code === 'module_killed') return 'sola books is paused by the operations team. Nothing is lost.'
+    if (error.status === 503 && error.code === 'module_killed') return 'Books is paused by the operations team. Nothing is lost.'
     if (CODE_MESSAGE[error.code]) return CODE_MESSAGE[error.code]!
     if (error.status === 404) return 'This record does not exist, or it belongs to another workspace.'
-    if (error.status >= 500) return 'sola is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
     if (error.errors.some((e) => e.field && e.field !== '$')) return 'Some fields need a fix before this can be saved.'
     return sentence(error.detail || error.title)
   }

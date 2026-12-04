@@ -341,7 +341,7 @@ function TenantBody({ t }: { t: TenantDetail }) {
             ? 'Every person and API key of this tenant gets 403 on every request until it is reactivated. Shoppers’ checkout links stop working. Data is kept.'
             : change?.to === 'archived'
               ? 'The tenant is closed. It stays readable here, but nobody can use it.'
-              : 'Its team and integrations can use sola again immediately.'
+              : 'Its team and integrations can use owletly again immediately.'
         }
         requireText={change?.to === 'active' ? undefined : t.slug}
         confirmLabel={change?.to === 'suspended' ? 'Suspend tenant' : change?.to === 'archived' ? 'Archive tenant' : 'Reactivate tenant'}

@@ -168,7 +168,7 @@ export const CONFIDENCE_LABEL: Record<string, { label: string; tone: 'ok' | 'deg
   low: { label: 'Low', tone: 'down' },
 }
 
-// ── Sola's own issuing entities (billing settings) ──────────────────────────────────────────
+// ── owletly's own issuing entities (billing settings) ──────────────────────────────────────────
 
 export interface IssuerTax {
   /** The holder entity (patiHash issues the Bangladesh rail's invoices, Lumetrix the international rail's). */

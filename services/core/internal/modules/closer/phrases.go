@@ -2,6 +2,7 @@ package closer
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/patihash/sola/core/internal/integrations/brain"
@@ -176,7 +177,24 @@ func seasonBroadcastBody(lang, product, startsOn string) string {
 }
 
 func testMessage(persona string) string {
-	return "✓ " + persona + " (sola closer) test message — your channel is connected."
+	return "✓ " + persona + ": test message — your channel is connected."
+}
+
+// legacyPersonaNames are old platform defaults that a saved settings form may have persisted. They name the
+// software vendor, so they are treated as unset (D-587: the agent speaks for the shop, never as Owletly).
+var legacyPersonaNames = []string{"sola", "owletly"}
+
+// personaName is the agent's name in replies: the merchant's persona_name, or "<shop name> assistant" when it is
+// empty (the default) or a legacy vendor name, or "Shop assistant" when the shop's name is unknown.
+func personaName(configured, shop string) string {
+	n := strings.TrimSpace(configured)
+	if n != "" && !slices.Contains(legacyPersonaNames, strings.ToLower(n)) {
+		return n
+	}
+	if shop = strings.TrimSpace(shop); shop != "" {
+		return shop + " assistant"
+	}
+	return "Shop assistant"
 }
 
 func ifs(c bool, a, b string) string {

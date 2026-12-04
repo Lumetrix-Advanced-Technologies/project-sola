@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { GitMerge, Search, UserPlus, X } from 'lucide-react'
 import { crm, crmKeys, type Channel, type Contact, type ContactListParams, type Lifecycle } from '@sola/sdk/modules/crm'
@@ -12,7 +12,6 @@ import {
   EmptyState,
   Input,
   Money,
-  PRODUCTS,
   PageContainer,
   PageHeader,
   Select,
@@ -21,6 +20,7 @@ import {
   formatMoneyCompact,
   type Column,
 } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { ContactFormDialog } from '../components/ContactForm'
 import { CrmNav } from '../components/CrmNav'
 import { bpPercent, formatPhone } from '../shared/format'
@@ -123,7 +123,7 @@ export function Component() {
   }
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <PageContainer width="wide">
         <PageHeader
           title="Contacts"

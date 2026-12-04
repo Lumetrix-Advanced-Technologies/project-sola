@@ -233,7 +233,9 @@ func TestIssueAndPublicView(t *testing.T) {
 	if v.Link.Purpose != "checkout" || v.Link.Kind != "cart" || v.Link.State != "open" || v.Link.ExpiresInSeconds != 72*3600 {
 		t.Errorf("link meta = %+v", v.Link)
 	}
-	if v.Merchant.Name != "Dhaka Threads" || v.Merchant.Initials != "DT" || v.Merchant.LogoColor != "#F26B0F" {
+	// no accent until the merchant picks one: the page stays neutral and never wears owletly's teal (brand §9); the
+	// "Powered by owletly" footer defaults on (D-587)
+	if v.Merchant.Name != "Dhaka Threads" || v.Merchant.Initials != "DT" || v.Merchant.LogoColor != "" || !v.Merchant.ShowPoweredBy {
 		t.Errorf("merchant = %+v", v.Merchant)
 	}
 	if len(v.Lines) != 2 {

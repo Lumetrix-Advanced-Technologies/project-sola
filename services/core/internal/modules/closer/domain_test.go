@@ -41,7 +41,7 @@ func TestSettingsDefaultsValidateAgainstSchema(t *testing.T) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.AutopilotDefault || cfg.PersonaName != "Sola" || cfg.MaxAITurnsBeforeHandoff != 12 || cfg.MinConfidence != 0.45 ||
+	if !cfg.AutopilotDefault || cfg.PersonaName != "" || cfg.MaxAITurnsBeforeHandoff != 12 || cfg.MinConfidence != 0.45 ||
 		!reflect.DeepEqual(cfg.ReplyLanguages, []string{"bn", "en"}) || cfg.DefaultLanguage != "bn" || cfg.GraphAPIVersion != "v21.0" || !cfg.ReengageOnSeasonStart {
 		t.Fatalf("decoded defaults: %+v", cfg)
 	}
@@ -438,5 +438,25 @@ func TestSeedKeysMatchCRMCoordination(t *testing.T) {
 	}
 	if ads == 0 {
 		t.Error("no ad-referral conversation")
+	}
+}
+
+// D-587: the agent speaks for the shop. An empty persona_name (the default) or a legacy vendor default becomes
+// "<shop> assistant"; a merchant's own name is kept.
+func TestPersonaNameSpeaksForTheShop(t *testing.T) {
+	for _, c := range []struct{ configured, shop, want string }{
+		{"", "Dhaka Threads", "Dhaka Threads assistant"},
+		{"  ", "Dhaka Threads", "Dhaka Threads assistant"},
+		{"Sola", "Dhaka Threads", "Dhaka Threads assistant"},
+		{"owletly", "Dhaka Threads", "Dhaka Threads assistant"},
+		{"Nodi", "Dhaka Threads", "Nodi"},
+		{"", "", "Shop assistant"},
+	} {
+		if got := personaName(c.configured, c.shop); got != c.want {
+			t.Errorf("personaName(%q, %q) = %q, want %q", c.configured, c.shop, got, c.want)
+		}
+	}
+	if msg := testMessage(personaName("", "Dhaka Threads")); strings.Contains(msg, "owl") || strings.Contains(msg, "Owletly") {
+		t.Fatalf("test message names the vendor: %q", msg)
 	}
 }

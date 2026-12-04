@@ -1,11 +1,12 @@
-import { useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { Pencil, Plus } from 'lucide-react'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { crm, crmKeys, type Activity, type ActivityListParams, type ActivityType, type MyTasksParams, type TaskScope } from '@sola/sdk/modules/crm'
 import type { Page } from '@sola/sdk'
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Card, Checkbox, DateTime, EmptyState, IconButton, PRODUCTS, PageContainer, PageHeader, Select, Skeleton, TabList, Tabs, cn, useToast } from '@sola/ui'
+import { Button, Card, Checkbox, DateTime, EmptyState, IconButton, PageContainer, PageHeader, Select, Skeleton, TabList, Tabs, cn, useToast } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { ACTIVITY_TYPE, ActivityDialog } from '../components/ActivityDialog'
 import { CrmNav } from '../components/CrmNav'
 import { addDays, dhakaToday, formatPhone } from '../shared/format'
@@ -71,7 +72,7 @@ export function Component() {
   const groups = sc === 'team' ? [{ name: '', items: rows }] : BUCKET_ORDER.map((name) => ({ name, items: rows.filter((a) => bucket(a) === name) })).filter((g) => g.items.length)
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <PageContainer>
         <PageHeader
           title="My tasks"

@@ -5,7 +5,10 @@ import { ProblemError, describeError, identity } from '@sola/sdk'
 import { useAuthStore, useSession, useSolaMutation } from '@sola/sdk/react'
 import { AuthLayout, Button, Field, IconButton, Input } from '@sola/ui'
 
-/** Seeded dev account (services/core seed). Rendered only in `vite dev`, never in a build. */
+/**
+ * Seeded dev account (services/core seed; the password is SOLA_SEED_PASSWORD in .env.example). Rendered only in
+ * `vite dev`, never in a build.
+ */
 const DEMO = { email: 'owner@dhakathreads.test', password: 'sola-dev-password' }
 
 function safeFrom(state: unknown): string {
@@ -43,22 +46,30 @@ export function LoginPage() {
     err instanceof ProblemError && err.status === 401
       ? 'That email and password do not match. Check both and try again.'
       : err instanceof ProblemError && err.status === 0
-        ? 'Could not reach sola. Check your connection, then try again.'
+        ? 'Could not reach owletly. Check your connection, then try again.'
         : err instanceof ProblemError && err.status >= 500
-          ? 'sola is not answering right now. Try again in a minute.'
+          ? 'owletly is not answering right now. Try again in a minute.'
           : err
             ? describeError(err)
             : null
 
   return (
+    // The brand panel's owl follows the pointer and politely closes its eyes while the password field has focus.
     <AuthLayout
       product="platform"
       showFamily
-      statement="Chats, orders, stock and books, run from one calm place."
+      statement={
+        <>
+          Your AI shopkeeper that never sleeps.
+          <span lang="bn" className="mt-3 block font-bengali text-lg font-normal leading-7 tracking-normal text-fg-muted">
+            আপনার এআই দোকানদার, যে কখনো ঘুমায় না।
+          </span>
+        </>
+      }
       footer="Trouble signing in? Ask your workspace owner to resend your invite."
     >
-      <h1 className="font-display text-2xl font-semibold text-fg">Sign in to sola</h1>
-      <p className="mt-1.5 text-base text-fg-muted">Use the email your workspace invited.</p>
+      <h1 className="font-display text-2xl font-semibold text-fg">Sign in to owletly</h1>
+      <p className="mt-1.5 text-base text-fg-muted">Welcome back. Your shop kept going while you were away.</p>
 
       <form onSubmit={onSubmit} className="mt-8 flex flex-col gap-4" noValidate>
         <Field label="Work email" required>
@@ -104,7 +115,7 @@ export function LoginPage() {
         <div className="mt-8 rounded-lg border border-dashed border-line-strong bg-surface-2/60 p-4 text-sm">
           <p className="font-medium text-fg">Local demo workspace</p>
           <p className="mt-1 text-fg-muted">
-            Dhaka Threads, seeded by <code className="font-mono text-xs">sola seed</code>.
+            Dhaka Threads, seeded by <code className="font-mono text-xs">make seed</code>.
           </p>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
             <dt className="text-fg-subtle">Email</dt>

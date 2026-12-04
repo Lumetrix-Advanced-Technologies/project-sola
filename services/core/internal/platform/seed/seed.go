@@ -1,7 +1,7 @@
 // Package seed loads idempotent demo data (`sola seed`): it ensures the demo
 // tenant "dhaka-threads" exists (all modules enabled) and runs every module
 // implementing module.Seeder for it in topological order — identity first
-// (platform admin ops@sola.local, company, demo users), then each business
+// (platform admin ops@owletly.local, company, demo users), then each business
 // module's demo data. Running it twice changes nothing.
 package seed
 

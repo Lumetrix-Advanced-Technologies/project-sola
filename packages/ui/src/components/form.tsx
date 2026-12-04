@@ -107,7 +107,7 @@ export function useFieldControl<T extends { id?: string; 'aria-describedby'?: st
 const CONTROL =
   'w-full min-w-0 rounded-md border border-line-strong bg-surface text-fg shadow-xs outline-none ' +
   'placeholder:text-fg-faint transition-[border-color,box-shadow] duration-150 ease-standard ' +
-  'hover:border-fg-faint/70 focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent/20 ' +
+  'hover:border-fg-faint/70 focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 ' +
   'aria-invalid:border-down aria-invalid:focus-visible:ring-down/15 ' +
   'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-70 read-only:bg-surface-2/60'
 
@@ -207,17 +207,14 @@ export function Checkbox({ label, description, indeterminate, className, ref, ..
           else if (ref) ref.current = el
         }}
         className={cn(
-          'peer size-4 cursor-pointer appearance-none rounded-xs border border-line-strong bg-surface shadow-xs outline-none',
-          'transition-colors duration-150 checked:border-inverse checked:bg-inverse indeterminate:border-inverse indeterminate:bg-inverse',
-          'focus-visible:ring-3 focus-visible:ring-accent/25 disabled:cursor-not-allowed disabled:opacity-50',
+          // owl-checkbox (motion.css): the box dips to 0.9 on press; the tick pops in with a small spring
+          'owl-checkbox peer size-4 cursor-pointer appearance-none rounded-xs border border-line-strong bg-surface shadow-xs outline-none',
+          'checked:border-inverse checked:bg-inverse indeterminate:border-inverse indeterminate:bg-inverse',
+          'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50',
         )}
         {...p}
       />
-      <Check
-        className="pointer-events-none absolute inset-0 m-auto size-3 text-on-inverse opacity-0 peer-checked:opacity-100"
-        strokeWidth={3}
-        aria-hidden="true"
-      />
+      <Check className="owl-check pointer-events-none absolute inset-0 m-auto size-3 text-on-inverse" strokeWidth={3} aria-hidden="true" />
       {indeterminate ? (
         <Minus className="pointer-events-none absolute inset-0 m-auto size-3 text-on-inverse" strokeWidth={3} aria-hidden="true" />
       ) : null}
@@ -252,7 +249,7 @@ export interface SwitchProps {
 
 export function Switch({ checked, onCheckedChange, size = 'md', tone = 'accent', className, ...props }: SwitchProps) {
   const p = useFieldControl({ ...props, 'aria-invalid': undefined })
-  const on = { accent: 'bg-accent', product: 'bg-product', ok: 'bg-ok' }[tone]
+  const on = { accent: 'bg-accent-fill', product: 'bg-product', ok: 'bg-ok' }[tone]
   return (
     <button
       type="button"
@@ -264,8 +261,9 @@ export function Switch({ checked, onCheckedChange, size = 'md', tone = 'accent',
       disabled={p.disabled}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        'relative inline-flex shrink-0 cursor-pointer items-center rounded-full outline-none transition-colors duration-200 ease-standard',
-        'focus-visible:ring-3 focus-visible:ring-accent/30 disabled:cursor-not-allowed disabled:opacity-50',
+        // owl-switch (motion.css): the thumb springs across (280 ms, spring-soft) and squishes while pressed
+        'owl-switch relative inline-flex shrink-0 cursor-pointer items-center rounded-full outline-none transition-colors duration-200 ease-standard',
+        'focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-surface disabled:cursor-not-allowed disabled:opacity-50',
         size === 'md' ? 'h-5 w-9' : 'h-4 w-7',
         checked ? on : 'bg-line-strong',
         className,
@@ -274,7 +272,7 @@ export function Switch({ checked, onCheckedChange, size = 'md', tone = 'accent',
       <span
         aria-hidden="true"
         className={cn(
-          'pointer-events-none block rounded-full bg-white shadow-sm transition-transform duration-200 ease-enter',
+          'owl-switch-thumb pointer-events-none block rounded-full bg-white shadow-sm',
           size === 'md' ? 'size-4' : 'size-3',
           checked ? (size === 'md' ? 'translate-x-[18px]' : 'translate-x-[14px]') : 'translate-x-0.5',
         )}

@@ -19,6 +19,7 @@ import {
   Skeleton,
   Textarea,
   cn,
+  productOf,
   useToast,
   type Column,
 } from '@sola/ui'
@@ -31,6 +32,20 @@ import { DIRECTION, PAYMENT_METHOD, PAYMENT_METHODS } from '../lib/labels'
 import { PERM, usePermissions } from '../lib/permissions'
 import { ProblemNotice, fieldError } from '../lib/problem'
 import { useAccountIndex, useBooksWritten, useCursorList } from '../lib/queries'
+
+/** Where a payment came from, in the names merchants see (owletly product + feature, never a module id). */
+const SOURCE_LABEL: Record<string, string> = {
+  sales: 'Sales (owlKEEPER)',
+  checkout: 'Checkout links (owlKEEPER)',
+  live: 'owlLIVE',
+  payments: 'Payments',
+  shield: 'Order risk (owlERP)',
+  billing: 'Plan & billing',
+}
+
+function sourceLabel(module: string): string {
+  return SOURCE_LABEL[module] ?? productOf(module).name
+}
 
 /** Money in and out: customer payments, COD collections, advances, refunds and supplier payments. */
 export function Component() {
@@ -333,8 +348,8 @@ function PaymentDrawer({ id, onClose }: { id: string; onClose: () => void }) {
                     p.source_module === 'books'
                       ? p.source_ref?.startsWith('order:')
                         ? 'Order flow (automatic)'
-                        : 'Recorded in sola books'
-                      : `sola ${p.source_module}`,
+                        : 'Recorded in Books'
+                      : sourceLabel(p.source_module),
                 },
                 {
                   label: 'Recorded at',

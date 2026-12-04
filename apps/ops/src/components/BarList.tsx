@@ -54,7 +54,7 @@ export function BarList({ items, label, tone = 'neutral', max = 8, empty, classN
             onFocus={() => setActive(r.key)}
             onBlur={() => setActive(null)}
             aria-label={`${typeof r.label === 'string' ? r.label : r.key}: ${format(r.value)} (${Math.round(share * 100)}%)`}
-            className="group rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+            className="group rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             <div className="flex items-baseline justify-between gap-3 text-sm">
               <span className="min-w-0 truncate text-fg-muted group-hover:text-fg">{r.label}</span>

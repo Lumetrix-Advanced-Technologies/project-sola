@@ -239,7 +239,7 @@ func (e *Env) payAdvanceOnline(t *testing.T, a advanceCase, provider, outcome st
 	return aid, e.SimComplete(t, sim, outcome)
 }
 
-// followReturn follows the payer's browser from the provider's return URL through Sola's redirects (payments'
+// followReturn follows the payer's browser from the provider's return URL through Owletly's redirects (payments'
 // return page → shield's advance return) and returns the first location outside sola-core (the checkout app page).
 func (e *Env) followReturn(t *testing.T, u string) string {
 	t.Helper()

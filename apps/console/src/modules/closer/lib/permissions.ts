@@ -22,6 +22,8 @@ export const PERM = {
   closerSettings: 'closer.settings.manage',
   checkoutRead: 'checkout.read',
   linkManage: 'checkout.link.manage',
+  /** The checkout settings a workspace owns: the "Powered by owletly" line (D-587). */
+  checkoutSettings: 'checkout.settings.manage',
 } as const
 
 export interface Permissions {

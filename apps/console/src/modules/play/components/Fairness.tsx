@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { CircleCheck, FlaskConical, Info, TriangleAlert } from 'lucide-react'
 import type { CampaignStats, Prize } from '@sola/sdk/modules/play'
-import { Button, Checkbox, Money, Select, cn } from '@sola/ui'
+import { Button, Checkbox, Money, OwlLoader, Select, cn } from '@sola/ui'
 import { fit, oddsOf, simulate, type SimulationResult } from '../lib/odds'
 import { bp, pct } from '../lib/format'
 
@@ -188,7 +188,7 @@ export function Fairness({ stats, prizes, budgetLeft, currency, campaignId }: { 
     <div className="grid gap-6 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
       <section aria-label="Real plays" className="flex flex-col gap-2">
         <h3 className="font-display text-sm font-medium text-fg">Real plays</h3>
-        {stats ? <RealPlaysCheck stats={stats} campaignId={campaignId} /> : <p className="text-sm text-fg-subtle">Loading the plays…</p>}
+        {stats ? <RealPlaysCheck stats={stats} campaignId={campaignId} /> : <OwlLoader variant="inline" product="keeper" label="Loading the plays…" />}
         {stats && stats.plays > 0 ? (
           <p className="text-xs text-fg-subtle">
             Win rate {bp(stats.win_rate_bp)} over {stats.plays} plays by {stats.unique_contacts} customers.

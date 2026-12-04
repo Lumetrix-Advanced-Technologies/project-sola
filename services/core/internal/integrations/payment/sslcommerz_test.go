@@ -513,7 +513,7 @@ func TestSSLCommerzIPNIsAFilteredHint(t *testing.T) {
 		t.Fatal("a foreign tran_id must be refused")
 	}
 	if SSLCommerzIPNTranID([]byte(ok.Encode())) != tr || SSLCommerzIPNTranID([]byte("tran_id=abc")) != "" {
-		t.Fatal("IPN routing reads only a Sola tran_id")
+		t.Fatal("IPN routing reads only an Owletly tran_id")
 	}
 	for st, typ := range map[string]string{"FAILED": EventPaymentFailed, "CANCELLED": EventPaymentFailed, "EXPIRED": EventPaymentExpired, "UNATTEMPTED": EventPaymentExpired} {
 		fields["status"] = st

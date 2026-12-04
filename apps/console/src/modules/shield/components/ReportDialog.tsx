@@ -12,8 +12,8 @@ import { useShieldSettings } from '../lib/queries'
 type Mode = 'order' | 'phone'
 
 /**
- * Report a customer to the Sola network. Reports that cite a refused or returned order are verified from
- * that evidence and count for other shops; reports by phone stay with you until Sola trust & safety
+ * Report a customer to the owletly network. Reports that cite a refused or returned order are verified from
+ * that evidence and count for other shops; reports by phone stay with you until owletly trust & safety
  * checks them. Reporters are never shown to anyone.
  */
 export function ReportDialog({ onClose, preset }: { onClose: () => void; preset?: { orderId: string; label: string } }) {

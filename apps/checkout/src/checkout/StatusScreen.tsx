@@ -4,6 +4,7 @@ import { CopyButton, Skeleton, cn } from '@sola/ui'
 import { useSolaQuery } from '@sola/sdk/react'
 import { checkout, checkoutKeys, tokenFromUrl, type CustomerStage, type PublicStatus, type SubmitResult } from '@sola/sdk/modules/checkout'
 import { Amount } from '../components/Amount'
+import { ShopperFace } from '../components/ShopperFace'
 import { Shell, type Merchant } from '../components/Shell'
 import { DeadLink, LoadError, isDeadLink } from '../components/States'
 import { useDocTitle } from '../lib/hooks'
@@ -43,7 +44,7 @@ function useReturnMarker() {
 const BACK_FRESH_MS = 45_000
 
 /**
- * Read and clear sola payments' `?status=&payment_attempt=` return marker once per page load. It stays "fresh"
+ * Read and clear owletly payments' `?status=&payment_attempt=` return marker once per page load. It stays "fresh"
  * for BACK_FRESH_MS: long enough for the verified event to move the order, short enough that a lost event never
  * hides the pay button for good.
  */
@@ -128,6 +129,11 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
   const headline = onlineHead ? onlineHead.title : payWaiting ? t.payTitle : callWaiting ? t.callTitle : copy.title
   const subline = onlineHead ? onlineHead.text : payWaiting ? t.payText : callWaiting ? t.callText : copy.text
   const paidOnlineKey = methodOfProvider(payment?.provider, payment?.method)
+  // The rare, earned moment gets the hop (motion.md): the order was placed just now (and nothing is left to do), or
+  // the shopper is back from paying and the payment is confirmed. A tracking link opened later stays calm.
+  const celebrate =
+    (Boolean(fromSubmit) && !onlineHead && !payWaiting && !callWaiting && stage === 'received') ||
+    ((Boolean(back) || marker === 'paid') && (online === 'paid' || payment?.state === 'paid'))
 
   return (
     <Shell merchant={merchant} lang={lang} onLang={onLang}>
@@ -138,7 +144,12 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
         </p>
 
         <div className="mt-5 flex items-start gap-4" aria-live="polite">
-          <StageMark stage={stage} waiting={online === 'paid' || online === 'review' ? 'paid' : online === 'checking' ? 'check' : online ? 'pay' : callWaiting ? 'call' : payWaiting ? 'pay' : null} />
+          <StageMark
+            stage={stage}
+            celebrate={celebrate}
+            hop={Boolean(fromSubmit) && !celebrate && !payWaiting && !onlineHead}
+            waiting={online === 'paid' || online === 'review' ? 'paid' : online === 'checking' ? 'check' : online ? 'pay' : callWaiting ? 'call' : payWaiting ? 'pay' : null}
+          />
           <div className="min-w-0 pt-0.5">
             <h1 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.015em] text-fg">{headline}</h1>
             <p className="mt-1.5 text-fg-muted">{subline}</p>
@@ -271,14 +282,16 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
   )
 }
 
-function StageMark({ stage, waiting }: { stage: CustomerStage; waiting: 'call' | 'pay' | 'check' | 'paid' | null }) {
+function StageMark({ stage, waiting, celebrate, hop }: { stage: CustomerStage; waiting: 'call' | 'pay' | 'check' | 'paid' | null; celebrate: boolean; hop: boolean }) {
+  // Waiting for the provider's answer: the shop-coloured face glances around. Just placed or just paid: it hops, smiling.
+  if (waiting === 'check' || celebrate) {
+    return <ShopperFace mood={celebrate ? 'happy' : 'wait'} size={56} className="shrink-0 text-[var(--merchant)]" />
+  }
   const icon =
     waiting === 'call' ? (
       <PhoneCall />
     ) : waiting === 'pay' ? (
       <Wallet />
-    ) : waiting === 'check' ? (
-      <Hourglass />
     ) : waiting === 'paid' ? (
       <CircleCheck />
     ) : stage === 'delivered' ? (
@@ -302,8 +315,10 @@ function StageMark({ stage, waiting }: { stage: CustomerStage; waiting: 'call' |
     <span
       aria-hidden="true"
       className={cn(
+        // co-hop: the order is in but a step follows (a confirmation call): the badge itself hops once
         'flex size-14 shrink-0 items-center justify-center rounded-full [&_svg]:size-6',
-        off ? 'bg-surface-2 text-fg-muted' : final ? 'bg-ok/12 text-ok' : waiting === 'check' ? 'bg-surface-2 text-fg' : waiting ? 'bg-accent text-ink' : 'bg-inverse text-on-inverse',
+        hop && 'co-hop',
+        off ? 'bg-surface-2 text-fg-muted' : final ? 'bg-ok/12 text-ok' : waiting ? 'bg-accent-fill text-on-accent' : 'bg-inverse text-on-inverse',
       )}
     >
       {icon}

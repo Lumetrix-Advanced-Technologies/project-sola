@@ -35,7 +35,7 @@ import (
 const maxReportDays = 400
 
 // managementLabel is printed on every converted total (counsel item Q13 decides the final wording).
-const managementLabel = "Management view (not statutory): the settlement accounts belong to different legal entities of the SOLA team (patiHash: bKash and Nagad; Lumetrix: Stripe); amounts converted at the operator-entered FX rates listed."
+const managementLabel = "Management view (not statutory): the settlement accounts belong to different legal entities of the Owletly team (patiHash: bKash and Nagad; Lumetrix: Stripe); amounts converted at the operator-entered FX rates listed."
 
 // revInvoice is one invoice as the report sees it.
 type revInvoice struct {

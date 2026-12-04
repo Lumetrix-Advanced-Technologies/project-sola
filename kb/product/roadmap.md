@@ -1,6 +1,8 @@
-# Sola roadmap: Genesis v0.1 and the Horizons
+# owletly roadmap: Genesis v0.1 and the Horizons
 
-> **Status:** Accepted · **Owner:** Product strategy · **Date:** 2026-11-18 · **Updated:** 2026-12-03 (v0.4 Bangladesh card contingency built dormant: SSLCommerz for shoppers, Stripe for Bangladeshi subscriptions while an operator switch is on, status in §3.6; earlier 2026-12-02: v0.3 Tax, revenue & advance fee built in simulator mode: country-locked tax, revenue per holder and settlement account, shield's advance fee on payments, Nagad first-class, status in §3.6; earlier 2026-12-02: Payments track built in simulator mode; earlier 2026-12-01: Genesis v0.1 built, honest delivery status in §2.7, §3.5, §4.4, §5.3, Payments added to Horizon 1) · **Review:** monthly, and at every horizon gate
+> **Sola is now owletly (2026-12-03, [ADR-0023](../adr/0023-rebrand-to-owletly.md)).** This roadmap was written under the code name Sola; product names in the tables and headings below are the current ones (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR, owletly ops). Dates, scope and delivery statements keep their original wording. The rebrand's own status is §3.7.
+
+> **Status:** Accepted · **Owner:** Product strategy · **Date:** 2026-11-18 · **Updated:** 2026-12-04 (v0.5 owletly rebrand and owlEDU, status in §3.7); 2026-12-03 (v0.4 Bangladesh card contingency built dormant: SSLCommerz for shoppers, Stripe for Bangladeshi subscriptions while an operator switch is on, status in §3.6; earlier 2026-12-02: v0.3 Tax, revenue & advance fee built in simulator mode: country-locked tax, revenue per holder and settlement account, shield's advance fee on payments, Nagad first-class, status in §3.6; earlier 2026-12-02: Payments track built in simulator mode; earlier 2026-12-01: Genesis v0.1 built, honest delivery status in §2.7, §3.5, §4.4, §5.3, Payments added to Horizon 1) · **Review:** monthly, and at every horizon gate
 > **Related:** [PRD v2](prd-v2.md) · [evaluation of v1](evaluation-v1.md) · [competitive analysis](competitive-analysis-odoo.md) ·
 > [glossary](glossary.md) · [architecture contract](../architecture/00-architecture-contract.md) · [architecture overview](../architecture/overview.md)
 > **Conventions:** *(hyp.)* marks a target or date to validate, and *(est.)* marks an estimate. Horizons are gated by **exit criteria, not
@@ -10,18 +12,18 @@
 
 ## 1. The shape of the plan
 
-Sola is sequenced in four stages. Each one has to earn the next.
+owletly is sequenced in four stages. Each one has to earn the next.
 
 | Stage | Name | Question it answers | Window *(hyp.)* | Gate |
 |---|---|---|---|---|
 | **Genesis v0.1** | *The spine* | Can one event spine carry an order from the first chat message to the last ledger line, safely and operably, for every product in the family? | Nov 2026 – Feb 2027 (**built 2026-11-17 → 2026-11-28**; gate review pending) | §2.5 exit criteria, status in §2.7 |
 | **Horizon 1** | *Launch in Bangladesh* | Will merchants pay for measurably fewer refusals and faster replies on live Meta, courier and wallet rails, and can they pay us and be paid by their shoppers by card and wallet? | Feb – Oct 2027 | §3.3 exit criteria |
 | **Horizon 2** | *The suite and a second market* | Does the spine let us add breadth (procure, pos, desk, flow) and a second country faster than Odoo can add conversation and COD? | Q4 2027 – Q4 2028 | §4.3 exit criteria |
-| **Horizon 3** | *The platform* | Can partners and customers build on Sola (studio, marketplace), and can a country pack open a market without a fork? | 2029 onward | §5.2 exit criteria |
+| **Horizon 3** | *The platform* | Can partners and customers build on owletly (studio, marketplace), and can a country pack open a market without a fork? | 2029 onward | §5.2 exit criteria |
 
 ```mermaid
 gantt
-  title Sola sequencing (windows are hypotheses; gates are exit criteria)
+  title owletly sequencing (windows are hypotheses; gates are exit criteria)
   dateFormat YYYY-MM
   axisFormat %b %Y
   section Genesis v0.1
@@ -114,16 +116,16 @@ three front-end apps (console, ops, checkout) are built in parallel from Wave 0,
 
 | Product (modules) | In Genesis v0.1 | Explicitly *not* in Genesis |
 |---|---|---|
-| **sola** platform (`identity`) | Tenants → companies → users; seven roles; JWT and `sola_sk_` API keys; per-tenant module enablement; settings and flags; audit log; RLS on every tenant table | SSO/SAML, MFA (H1), custom roles (H2) |
-| **sola ops** (`ops`, `apps/ops`) | Manifest-driven module list, health, settings (JSON-Schema validated, audited), flags, actions with confirmation, **kill switches**, tenants and their modules, jobs and retry, outbox lag and replay, recent events, audit, incidents, read-only KB, system status, metrics summary (contract §11) | Paging or alerting integrations; on-call rotation (H1 runbooks) |
-| **sola books** (`books`) | Chart of accounts (BD template); journals; **immutable, balanced** double-entry ledger; multi-company; currencies and FX rates; VAT codes (15% standard, exempt, reduced, SD slots); invoices from orders; credit notes; payments; automatic journals from sales, stock and shield events; trial balance, P&L, balance sheet | Mushak 6.3 printout and BIN capture, remittance auto-match, bank import, period close (H1); 9.1 return (H2) |
-| **sola stock** (`stock`) | Catalog with variants; seasonal months **with wrap-around**; in-season and off-season prices; off-season behaviour (hide, show off-season price, pre-order); festival **event overlays** with overlap rejection; `QuotePrice` in Asia/Dhaka; warehouses, locations, stock moves; **reservations with TTL**; lots and serials; reorder rules; basic purchase orders | Barcode and QR pick and pack (H1); landed cost, transfers, forecasting (H2) |
-| **sola closer** (`crm`, `sales`, `closer`, `checkout`) | Contacts with channel identities; pipeline; quote → order → invoice; the binding **order state machine** (contract §7); unified inbox (simulated Messenger, Instagram and WhatsApp); AI agent on the closed intent set; catalog RAG (pgvector); price and stock guardrail; human handoff; **signed, expiring checkout links** | Live Meta channels, voice notes, CTWA/CTM entry points (H1); image search (H2) |
-| **sola shield** (`shield`) | **SRS-2** with reason codes and the network ledger keyed on `phone_hmac` (simulated data); courier telemetry provider; verification state machine; disclosed Bengali voice-confirmation script with quiet hours and retries; advance-fee gateway (bKash and Nagad simulators); courier booking and tracking (Steadfast, Pathao, RedX simulators); dispatch queue; audited override; outcome capture | Live couriers, wallets and telephony; network ledger on real data with consent; calibration dashboard (H1); SRS-3 (H2) |
-| **sola live** (`live`) | Live sessions; comment-code parser (Bengali and Latin digits); timed holds; **one private-reply checkout link per comment**; waitlists; auto-release; session summary | Live Meta webhooks and host overlay (H1); TikTok and AI co-host (H2) |
-| **sola pulse** (`pulse`) | Ad-spend import (simulator); ad → chat → order → outcome attribution; **net realised profit read from the ledger**; KPI tiles and trends | Live Marketing API and delivered ROAS by campaign (H1); Conversions API feedback (H2) |
-| **sola try** (`try`) | 3D/360 asset registry per SKU; shareable viewer links in chat; usage events | Browser WebAR try-on (H2, gated on H1 data) |
-| **sola play** (`play`) | Voucher engine with budgets and odds; spin-the-wheel and scratch-card links; single-use codes redeemable in closer and checkout; one play per contact per campaign | Festival templates (H1); loyalty tiers and referral games (H2) |
+| **owletly** parent (`identity`) | Tenants → companies → users; seven roles; JWT and `sola_sk_` API keys; per-tenant module enablement; settings and flags; audit log; RLS on every tenant table | SSO/SAML, MFA (H1), custom roles (H2) |
+| **owletly ops** (`ops`, `apps/ops`) | Manifest-driven module list, health, settings (JSON-Schema validated, audited), flags, actions with confirmation, **kill switches**, tenants and their modules, jobs and retry, outbox lag and replay, recent events, audit, incidents, read-only KB, system status, metrics summary (contract §11) | Paging or alerting integrations; on-call rotation (H1 runbooks) |
+| **owlERP · Books** (`books`) | Chart of accounts (BD template); journals; **immutable, balanced** double-entry ledger; multi-company; currencies and FX rates; VAT codes (15% standard, exempt, reduced, SD slots); invoices from orders; credit notes; payments; automatic journals from sales, stock and shield events; trial balance, P&L, balance sheet | Mushak 6.3 printout and BIN capture, remittance auto-match, bank import, period close (H1); 9.1 return (H2) |
+| **owlERP · Stock** (`stock`) | Catalog with variants; seasonal months **with wrap-around**; in-season and off-season prices; off-season behaviour (hide, show off-season price, pre-order); festival **event overlays** with overlap rejection; `QuotePrice` in Asia/Dhaka; warehouses, locations, stock moves; **reservations with TTL**; lots and serials; reorder rules; basic purchase orders | Barcode and QR pick and pack (H1); landed cost, transfers, forecasting (H2) |
+| **owlKEEPER** (`crm`, `sales`, `closer`, `checkout`) | Contacts with channel identities; pipeline; quote → order → invoice; the binding **order state machine** (contract §7); unified inbox (simulated Messenger, Instagram and WhatsApp); AI agent on the closed intent set; catalog RAG (pgvector); price and stock guardrail; human handoff; **signed, expiring checkout links** | Live Meta channels, voice notes, CTWA/CTM entry points (H1); image search (H2) |
+| **owlERP · Order risk** (`shield`) | **SRS-2** with reason codes and the network ledger keyed on `phone_hmac` (simulated data); courier telemetry provider; verification state machine; disclosed Bengali voice-confirmation script with quiet hours and retries; advance-fee gateway (bKash and Nagad simulators); courier booking and tracking (Steadfast, Pathao, RedX simulators); dispatch queue; audited override; outcome capture | Live couriers, wallets and telephony; network ledger on real data with consent; calibration dashboard (H1); SRS-3 (H2) |
+| **owlLIVE** (`live`) | Live sessions; comment-code parser (Bengali and Latin digits); timed holds; **one private-reply checkout link per comment**; waitlists; auto-release; session summary | Live Meta webhooks and host overlay (H1); TikTok and AI co-host (H2) |
+| **owlERP · Profit** (`pulse`) | Ad-spend import (simulator); ad → chat → order → outcome attribution; **net realised profit read from the ledger**; KPI tiles and trends | Live Marketing API and delivered ROAS by campaign (H1); Conversions API feedback (H2) |
+| **owlXR** (`try`) | 3D/360 asset registry per SKU; shareable viewer links in chat; usage events | Browser WebAR try-on (H2, gated on H1 data) |
+| **owlKEEPER · Games and vouchers** (`play`) | Voucher engine with budgets and odds; spin-the-wheel and scratch-card links; single-use codes redeemable in closer and checkout; one play per contact per campaign | Festival templates (H1); loyalty tiers and referral games (H2) |
 | **sola-brain** | `understand`, `reply`, `embed`, `voice/script`; offline deterministic fallback; Claude when `ANTHROPIC_API_KEY` is set | Speech-to-text and text-to-speech providers (H1); image embeddings (H2) |
 | **Surfaces** | `apps/console` (all products, bn and en), `apps/ops`, `apps/checkout` (mobile, light JavaScript); `packages/ui` on brand tokens; `packages/sdk` | PWA push (H1); native shells (H2) |
 
@@ -146,7 +148,7 @@ Every step below runs end to end against simulators, in one tenant, from a seede
 8. A live session: three comments with code `L-23` produce three holds and three private-reply links. The fourth commenter is
    waitlisted, and an unpaid hold auto-releases to them.
 9. play issues a single-use voucher that closer redeems. try sends a 360° viewer link.
-10. An operator opens sola ops, sees every module from its manifest, changes a shield threshold (validated and audited), engages the
+10. An operator opens owletly ops, sees every module from its manifest, changes a shield threshold (validated and audited), engages the
     **kill switch** on `live` (API returns `503 module_killed`), and replays a failed outbox event.
 
 ### 2.4 Genesis build risks
@@ -170,7 +172,7 @@ Every step below runs end to end against simulators, in one tenant, from a seede
 | G6 | **Order state machine:** every legal transition in contract §7 is covered, and illegal transitions are rejected | Unit tests |
 | G7 | **SRS-2:** all test vectors T01–T29 in [fraud-scoring.md](../architecture/fraud-scoring.md) §7 reproduce exactly | Unit tests |
 | G8 | **AI guardrail:** no reply states a price or stock level absent from `facts` (adversarial test set); the offline fallback works with no API key | pytest |
-| G9 | **Operability:** every module renders in sola ops from its manifest; settings validated and audited; the kill switch takes effect on the next request; job retry and outbox replay work | E2E test |
+| G9 | **Operability:** every module renders in owletly ops from its manifest; settings validated and audited; the kill switch takes effect on the next request; job retry and outbox replay work | E2E test |
 | G10 | **Accessibility:** console and checkout text meets WCAG 2.2 AA, including the token fixes A-01 to A-05 ([evaluation §12](evaluation-v1.md)) | axe or manual audit |
 | G11 | **Knowledge base:** a doc for every module, the event catalog, ADRs, runbooks and the bug log are current | KB review |
 | G12 | **Performance smoke (measured, not guaranteed):** `QuotePrice` p95 ≤ 50 ms and `Assess` p95 ≤ 300 ms on a seeded dataset | Benchmark output |
@@ -190,15 +192,15 @@ These are *expected* at Genesis and are not defects. They must be stated in ever
 
 | Product (modules) | Delivered | Still open (carried into H1 unless noted) |
 |---|---|---|
-| **sola** platform (`identity`) | Tenants, companies, users, roles, JWT and `sola_sk_` API keys, per-tenant module enablement, settings and flags, audit log, forced RLS on every tenant table (108 of 127 tables forced, 6 fenced, 13 global or platform) | MFA, SSO, custom roles (as planned); `identity.md` module document; events carry a PII exception ([event catalog §3.2](../architecture/event-catalog.md)) |
-| **sola ops** (`ops`, `apps/ops`) | Everything in §2.2 and more: manifest-driven modules, settings, flags, actions, kill switches with per-port refusal, tenants and enablement, jobs, outbox replay, audit, incidents, maintenance mode, KB viewer, system status ([overview §10.5](../architecture/overview.md)) | Retention job needs Platform's `prune_audit_log`; BUG-0131 and BUG-0133 |
-| **sola books** (`books`) | BD chart, journals, immutable balanced ledger, multi-currency with fixed document rates, VAT, invoices, credit notes, vendor bills, payments and allocations, bank statement import and reconciliation, period locks, automatic postings from sales, stock and shield events, reports | Mushak 6.3 print format and BIN capture beyond the `mushak_code` field; courier remittance auto-matching rules; realised FX gain / loss review |
-| **sola stock** (`stock`) | Catalog with variants, seasonal wrap-around pricing and event overlays (EXCLUDE constraint), reservations with TTL, double-entry stock moves, lots, reorder rules and draft POs, purchasing and receipts, season-starting alerts, hybrid search (pgvector, hash embeddings) | Barcode / QR pick and pack, HNSW index, e5 embeddings by default |
-| **sola closer** (`crm`, `sales`, `closer`, `checkout`) | Contacts, merges, segments, pipeline and deals; the binding order state machine with returns; unified inbox, AI agent, quick replies, broadcasts, hand-off, "Try the agent" sandbox; signed checkout links and mobile checkout | Live Meta traffic; voice-note STT; agent performance reports; Bengali UI coverage not audited |
-| **sola shield** (`shield`) | SRS-2 with all spec vectors, verification state machine, voice-call escalation, advance fee through bKash / Nagad adapters, courier booking, tracking and settlement, local and **network** ledgers (HMAC keys, `SECURITY DEFINER` only), blacklist moderation | Calibration dashboard and weekly job (`shield.calibration.snapshot_computed` is still `planned`), contest flow, consent and data-sharing wording, R-SRS-01 decision, BUG-0189 (simulate bypassed give-to-get) |
-| **sola live** (`live`) | Sessions, code parser (Bengali and Latin digits), timed locks, one checkout link per comment, auto-release, SSE control room | Meta live webhooks against a real page, host overlay |
-| **sola pulse** (`pulse`) | Ad hierarchy and spend sync (simulator and Meta adapter), attribution, order economics, daily KPIs, alerts | Delivered-ROAS by campaign on live data; profit is read from source events plus costs, not from `books.journal_entry.posted` |
-| **sola try** · **sola play** | try: assets, share links, viewer pages, analytics. play: campaigns, odds, spin and scratch pages, vouchers redeemed in checkout and closer | try WebAR (H2); play festival templates (H1) |
+| **owletly** parent (`identity`) | Tenants, companies, users, roles, JWT and `sola_sk_` API keys, per-tenant module enablement, settings and flags, audit log, forced RLS on every tenant table (108 of 127 tables forced, 6 fenced, 13 global or platform) | MFA, SSO, custom roles (as planned); `identity.md` module document; events carry a PII exception ([event catalog §3.2](../architecture/event-catalog.md)) |
+| **owletly ops** (`ops`, `apps/ops`) | Everything in §2.2 and more: manifest-driven modules, settings, flags, actions, kill switches with per-port refusal, tenants and enablement, jobs, outbox replay, audit, incidents, maintenance mode, KB viewer, system status ([overview §10.5](../architecture/overview.md)) | Retention job needs Platform's `prune_audit_log`; BUG-0131 and BUG-0133 |
+| **owlERP · Books** (`books`) | BD chart, journals, immutable balanced ledger, multi-currency with fixed document rates, VAT, invoices, credit notes, vendor bills, payments and allocations, bank statement import and reconciliation, period locks, automatic postings from sales, stock and shield events, reports | Mushak 6.3 print format and BIN capture beyond the `mushak_code` field; courier remittance auto-matching rules; realised FX gain / loss review |
+| **owlERP · Stock** (`stock`) | Catalog with variants, seasonal wrap-around pricing and event overlays (EXCLUDE constraint), reservations with TTL, double-entry stock moves, lots, reorder rules and draft POs, purchasing and receipts, season-starting alerts, hybrid search (pgvector, hash embeddings) | Barcode / QR pick and pack, HNSW index, e5 embeddings by default |
+| **owlKEEPER** (`crm`, `sales`, `closer`, `checkout`) | Contacts, merges, segments, pipeline and deals; the binding order state machine with returns; unified inbox, AI agent, quick replies, broadcasts, hand-off, "Try the agent" sandbox; signed checkout links and mobile checkout | Live Meta traffic; voice-note STT; agent performance reports; Bengali UI coverage not audited |
+| **owlERP · Order risk** (`shield`) | SRS-2 with all spec vectors, verification state machine, voice-call escalation, advance fee through bKash / Nagad adapters, courier booking, tracking and settlement, local and **network** ledgers (HMAC keys, `SECURITY DEFINER` only), blacklist moderation | Calibration dashboard and weekly job (`shield.calibration.snapshot_computed` is still `planned`), contest flow, consent and data-sharing wording, R-SRS-01 decision, BUG-0189 (simulate bypassed give-to-get) |
+| **owlLIVE** (`live`) | Sessions, code parser (Bengali and Latin digits), timed locks, one checkout link per comment, auto-release, SSE control room | Meta live webhooks against a real page, host overlay |
+| **owlERP · Profit** (`pulse`) | Ad hierarchy and spend sync (simulator and Meta adapter), attribution, order economics, daily KPIs, alerts | Delivered-ROAS by campaign on live data; profit is read from source events plus costs, not from `books.journal_entry.posted` |
+| **owlXR** (`try`) · **owlKEEPER · Games and vouchers** (`play`) | try: assets, share links, viewer pages, analytics. play: campaigns, odds, spin and scratch pages, vouchers redeemed in checkout and closer | try WebAR (H2); play festival templates (H1) |
 | **sola-brain** | `understand`, `reply`, `embed`, `voice/script`; offline deterministic path; guardrail; Claude optional | STT / TTS providers, image embeddings |
 | **Surfaces** | `apps/console`, `apps/ops`, `apps/checkout`, `packages/ui`, `packages/sdk` | Accessibility findings BUG-0271 and BUG-0373; PWA push (H1) |
 
@@ -231,7 +233,7 @@ no speech-to-text, no external penetration test; SRS-2 runs on uncalibrated defa
 
 1. Real merchants run real orders on live Meta, courier, wallet and telephony rails.
 2. We **prove the wedge**: a measured drop in refusals and faster replies on a pilot cohort, shown in money from the ledger.
-3. Sola is legally and operationally ready for paying customers: the PDPO programme, security baseline and support.
+3. owletly is legally and operationally ready for paying customers: the PDPO programme, security baseline and support.
 
 ### 3.2 Scope
 
@@ -245,7 +247,7 @@ no speech-to-text, no external penetration test; SRS-2 runs on uncalibrated defa
 | **live / play / pulse** | Live host overlay; festival campaign templates (Eid, Boishakh, 11.11); delivered ROAS by campaign |
 | **Platform** | MFA for owners and operators; outbound webhooks; installable PWA with push; full data export; importers (Excel, Shopify, WooCommerce, Odoo; [competitive analysis §6](competitive-analysis-odoo.md)); Bangladesh-hosted deployment option |
 | **Trust** | PDPO programme (records of processing, DPIA for the network ledger, data-subject request flows, retention schedule, breach runbook, processor agreement), finished before the transition ends (about May 2027, *confirm with counsel*); external penetration test; responsible-disclosure policy |
-| **Payments** *(added 2026-12-01, founders' request; [ADR-0021](../adr/0021-payment-providers.md), **Accepted 2026-12-01; built in simulator and fake-provider mode on 2026-12-02, live traffic gated**, status in §3.6)* | A general `payment` integration kind and `payments.Provider` port (authorise, capture, refund, void, signed webhooks, idempotency, 3-D Secure through hosted pages, settlement and gateway fees posted to books, multi-currency), with **rails selected by country pack**: **Bangladesh via bKash** (cash on delivery stays the default at checkout) and **the rest of the world via international processors** (Stripe first). **Flow A** platform billing in a new `billing` module (Bangladesh: bKash invoices into the team's bKash merchant account, held by patiHash; international: Stripe Billing on the team's Stripe account, held by Lumetrix); **Flow B** shopper checkout payments in a new `payments` module with merchant-owned credentials (merchants' own bKash in Bangladesh; Stripe Connect for merchants in Stripe-supported countries; more processors per country pack). No card payments for Bangladeshi shoppers at launch (a BD card gateway can be added later as one adapter; **2026-12-03: built as a dormant contingency, off until an operator switches it on if bKash or Nagad rejects Sola**, §3.6). SAQ A only: Sola never touches a card number; ops per-tenant provider enablement, masked credentials, kill switch. Blocked on counsel items (cross-border indirect tax per rail, revenue attribution across the team's two settlement accounts, bKash terms for subscription collection). **Follow-up of 2026-12-02 (v0.3, [ADR-0022](../adr/0022-tax-per-market-country-locked.md), built):** tax per market locked to the workspace's country (Bangladesh VAT, Australian GST, an explicit unconfigured regime), Sola's own revenue per holder entity and settlement account, Bangladeshi law researched into country-locked configuration ([`kb/legal/`](../legal/README.md)), shield's advance fee on `payments`, and **Nagad as a first-class Bangladesh provider next to bKash** (founders' decision) |
+| **Payments** *(added 2026-12-01, founders' request; [ADR-0021](../adr/0021-payment-providers.md), **Accepted 2026-12-01; built in simulator and fake-provider mode on 2026-12-02, live traffic gated**, status in §3.6)* | A general `payment` integration kind and `payments.Provider` port (authorise, capture, refund, void, signed webhooks, idempotency, 3-D Secure through hosted pages, settlement and gateway fees posted to books, multi-currency), with **rails selected by country pack**: **Bangladesh via bKash** (cash on delivery stays the default at checkout) and **the rest of the world via international processors** (Stripe first). **Flow A** platform billing in a new `billing` module (Bangladesh: bKash invoices into the team's bKash merchant account, held by patiHash; international: Stripe Billing on the team's Stripe account, held by Lumetrix); **Flow B** shopper checkout payments in a new `payments` module with merchant-owned credentials (merchants' own bKash in Bangladesh; Stripe Connect for merchants in Stripe-supported countries; more processors per country pack). No card payments for Bangladeshi shoppers at launch (a BD card gateway can be added later as one adapter; **2026-12-03: built as a dormant contingency, off until an operator switches it on if bKash or Nagad rejects owletly**, §3.6). SAQ A only: owletly never touches a card number; ops per-tenant provider enablement, masked credentials, kill switch. Blocked on counsel items (cross-border indirect tax per rail, revenue attribution across the team's two settlement accounts, bKash terms for subscription collection). **Follow-up of 2026-12-02 (v0.3, [ADR-0022](../adr/0022-tax-per-market-country-locked.md), built):** tax per market locked to the workspace's country (Bangladesh VAT, Australian GST, an explicit unconfigured regime), owletly's own revenue per holder entity and settlement account, Bangladeshi law researched into country-locked configuration ([`kb/legal/`](../legal/README.md)), shield's advance fee on `payments`, and **Nagad as a first-class Bangladesh provider next to bKash** (founders' decision) |
 | **Go-to-market** | 20 design-partner merchants *(hyp.)* → private pilot → BD general availability; courier and wallet partnerships; Meta Business Partner application; RTO report as the sales asset |
 
 ### 3.3 H1 exit criteria *(targets are hypotheses, set before the pilot starts)*
@@ -253,7 +255,7 @@ no speech-to-text, no external penetration test; SRS-2 runs on uncalibrated defa
 | # | Criterion | Target | Floor (below this, re-plan) |
 |---|---|---|---|
 | H1-1 | Paying tenants | ≥ 200 | ≥ 100 |
-| H1-2 | Relative refusal/RTO reduction for the shield cohort vs each tenant's pre-Sola baseline (≥ 30 tenants with ≥ 90 days of data) | −30% | −15% |
+| H1-2 | Relative refusal/RTO reduction for the shield cohort vs each tenant's pre-owletly baseline (≥ 30 tenants with ≥ 90 days of data) | −30% | −15% |
 | H1-3 | AI containment (conversations resolved without a human) | ≥ 60% | ≥ 40% |
 | H1-4 | First-response time p50 | ≤ 10 s | ≤ 60 s |
 | H1-5 | Core API availability, trailing 60 days | 99.9% | 99.5% |
@@ -271,17 +273,17 @@ Each starts on **day one of H1** (or earlier) because none is in our control. Le
 |---|---|---|---|
 | Meta Business verification, app review (messaging and Instagram permissions), WhatsApp Business Account | closer, live, pulse | 2–8 weeks; repeated per new permission | Simulators; a small set of test pages |
 | bKash merchant onboarding (tokenised checkout) | shield advance fee | 4–8 weeks | Simulator; manual "advance received" with audit |
-| Nagad merchant API for merchants' own accounts, **and a Nagad merchant account for patiHash** (Sola's own subscriptions; founders, 2026-12-02: Nagad is first-class next to bKash). **Nagad's merchant terms, fees, limits and refund rules are not researched** | shield advance fee, checkout, Payments Flow A | 4–12 weeks | bKash only |
+| Nagad merchant API for merchants' own accounts, **and a Nagad merchant account for patiHash** (owletly's own subscriptions; founders, 2026-12-02: Nagad is first-class next to bKash). **Nagad's merchant terms, fees, limits and refund rules are not researched** | shield advance fee, checkout, Payments Flow A | 4–12 weeks | bKash only |
 | Courier API keys (Steadfast, Pathao, RedX) | shield booking and tracking | Days to weeks | Simulator; CSV booking export |
 | bKash merchant set-up for platform subscriptions (team account held by patiHash; recurring / agreement terms) | Payments Flow A, Bangladesh | 2–8 weeks | Manual bKash invoice links; ops-managed plan |
 | Stripe set-up on the team's Stripe account (held by Lumetrix): Billing, Connect, acceptable-use review, tax set-up | Payments Flow A and B, international | 2–8 weeks | Stripe test mode; manual invoicing |
 | Counsel: cross-border indirect tax per rail, revenue attribution across the two settlement accounts, bKash subscription terms ([ADR-0021](../adr/0021-payment-providers.md) open items) | Payments, billing | 4–8 weeks | Billing stays operator-managed in ops (`platform.tenants.plan`) |
-| **Only if bKash or Nagad rejects Sola (the card contingency, D-585 / D-586):** (a) a sandbox store and written answers from **SSLCommerz** (consent for a software provider to operate a merchant's store, website review of Sola-hosted pages, settlement and proof of delivery; [research §15](../architecture/integrations/sslcommerz.md)), and **each merchant's own** SSLCommerz application (documents, published setup fee ৳ 25,500 and 2.5 % per transaction); (b) **counsel's written clearance** for Bangladeshi businesses paying Lumetrix by card (legal Q14, Q19, Q20; decision report P1-16) | Card payments for Bangladeshi shoppers and for Bangladeshi subscriptions | **Not researched** (SSLCommerz's own onboarding is reported at 1–2 business days, unconfirmed); counsel as the row above | The contingency stays off; Bangladeshi shoppers keep cash on delivery and the working wallet; Bangladeshi merchants keep paying invoices by the wallet that works |
-| **Tax advisers: a Bangladeshi VAT adviser (rate and service code for Sola's subscription, patiHash's registration, VAT withheld at source) and an Australian registered tax agent (Lumetrix's GST and export treatment)** to review the research in [`kb/legal/`](../legal/README.md) ([ADR-0022](../adr/0022-tax-per-market-country-locked.md) gates G1 to G7) | Live tax invoices, filing, a new country's regime | 2–6 weeks per country *(est.)* | Tax is computed from sourced, unverified configuration in simulator mode; billing can issue plain "Invoice" documents (`tax_registered: false`) |
-| Courier **customer-history data terms** (contractual, with consent wording) | SRS-2 courier telemetry | Months, and may never be granted | Sola's own network ledger and merchant-local history ([PRD v2 R2](prd-v2.md)) |
+| **Only if bKash or Nagad rejects owletly (the card contingency, D-585 / D-586):** (a) a sandbox store and written answers from **SSLCommerz** (consent for a software provider to operate a merchant's store, website review of owletly-hosted pages, settlement and proof of delivery; [research §15](../architecture/integrations/sslcommerz.md)), and **each merchant's own** SSLCommerz application (documents, published setup fee ৳ 25,500 and 2.5 % per transaction); (b) **counsel's written clearance** for Bangladeshi businesses paying Lumetrix by card (legal Q14, Q19, Q20; decision report P1-16) | Card payments for Bangladeshi shoppers and for Bangladeshi subscriptions | **Not researched** (SSLCommerz's own onboarding is reported at 1–2 business days, unconfirmed); counsel as the row above | The contingency stays off; Bangladeshi shoppers keep cash on delivery and the working wallet; Bangladeshi merchants keep paying invoices by the wallet that works |
+| **Tax advisers: a Bangladeshi VAT adviser (rate and service code for owletly's subscription, patiHash's registration, VAT withheld at source) and an Australian registered tax agent (Lumetrix's GST and export treatment)** to review the research in [`kb/legal/`](../legal/README.md) ([ADR-0022](../adr/0022-tax-per-market-country-locked.md) gates G1 to G7) | Live tax invoices, filing, a new country's regime | 2–6 weeks per country *(est.)* | Tax is computed from sourced, unverified configuration in simulator mode; billing can issue plain "Invoice" documents (`tax_registered: false`) |
+| Courier **customer-history data terms** (contractual, with consent wording) | SRS-2 courier telemetry | Months, and may never be granted | owletly's own network ledger and merchant-local history ([PRD v2 R2](prd-v2.md)) |
 | Telephony partner (licensed gateway, Bengali TTS, calling rules) | Voice confirmation | 4–12 weeks | Manual call queue in the console |
 | Counsel: PDPO, Digital Commerce Guidelines, data-sharing agreements | Network ledger, advance fees | 4–8 weeks | Network ledger stays merchant-local only |
-| Trademark search in Bangladesh (DPDT) and target markets | Brand at GA | 4–12 weeks | Descriptor lock-ups ([brand guidelines §2.4](../brand/brand-guidelines.md)) |
+| Trademark search in Bangladesh (DPDT) and target markets | Brand at GA | 4–12 weeks | Descriptor lock-ups ([brand guidelines §12](../brand/brand-guidelines.md)) |
 | Bangladesh hosting partner | Residency option | 8–16 weeks | Nearest-region cloud ([PRD v2 §8.5](prd-v2.md)) |
 
 ### 3.5 Where H1 starts from (status at 2026-12-01)
@@ -313,7 +315,7 @@ Evidence and the per-item Confirmation status: [ADR-0021 implementation status](
 | bKash adapter (re-homed from `wallet`), unsigned callbacks pulled to verify | **Built, fake-tested** | no void, no payout API, no recurring (a pay link per cycle); sandbox run open |
 | Stripe adapter: hosted Checkout (SAQ A), Billing, Connect onboarding of the merchant's **own full Stripe account** (Standard-equivalent since 2026-12-03, D-587; Express was replaced because it makes the platform liable for losses), no application fee, refunds, payouts, disputes, signed webhooks | **Built, fake-tested** | an `httptest` fake of Stripe's HTTP API; Stripe test mode never run (including the Standard controller request); no SDK |
 | Rails by country pack (`BD` → bKash and Nagad, cash on delivery default; every other country → Stripe) | **Built** | two packs; adding a market is a pack entry plus, if needed, an adapter; Nagad first-class since 2026-12-02 (adapter built and fake-tested; **its merchant terms are not researched**) |
-| **Flow B** `payments` module: merchants' own bKash in Bangladesh, Stripe Connect elsewhere, refunds, chargebacks, settlements | **Built** | merchant is merchant of record; Sola never holds money |
+| **Flow B** `payments` module: merchants' own bKash in Bangladesh, Stripe Connect elsewhere, refunds, chargebacks, settlements | **Built** | merchant is merchant of record; owletly never holds money |
 | Pay-first checkout (draft order, stock hold, hosted page, confirm on capture, retry, cash-on-delivery fallback) | **Built** | shield approves fully paid orders as PREPAID |
 | Posting to books (clearing, refunds, chargebacks, payouts with fees) and real fees in pulse | **Built** | scenario-tested; a randomised ledger property test is still owed |
 | **Flow A** `billing` module: plans, trial, gapless invoices, bKash or Nagad pay links and Stripe Billing, dunning, suspension through `tenant_suspended`, entitlements | **Built** | prices for non-Bangladesh markets are placeholders; tax is computed since v0.3 (next rows) |
@@ -328,10 +330,10 @@ Evidence and the per-item Confirmation status: [ADR-0021 implementation status](
 | Bangladeshi law and the bKash terms researched into configuration ([`kb/legal/`](../legal/README.md)): advance-fee rules, VAT, bKash subscription and refund terms | **Researched and encoded; not reviewed by counsel** | shield's rules are country-locked settings; bKash auto-debit stays off (a pay link per cycle) |
 | Tax-adviser review of every rate and rule; Nagad merchant terms | **Open (gating live tax invoices)** | [ADR-0022](../adr/0022-tax-per-market-country-locked.md) gates G1 to G7; [`runbooks/tax.md`](../runbooks/tax.md) §10 |
 | **Bangladesh card contingency, shopper side (Flow B; v0.4, D-585 / D-586):** SSLCommerz on the merchant's own store, Visa / Mastercard (and the wallets it carries) at checkout and on shield's advance page, flag `payments.bd_card_contingency` | **Built, dormant (off by default); fake-tested; never run against SSLCommerz's sandbox** | [`sslcommerz.md`](../architecture/integrations/sslcommerz.md), [`modules/payments.md`](../architecture/modules/payments.md) §14, runbook §3.2; the merchant applies to SSLCommerz itself; live needs the sandbox run and counsel |
-| **Bangladesh card contingency, subscription side (Flow A; v0.4):** a Bangladeshi merchant pays Sola by Visa / Mastercard through Stripe Billing on Lumetrix's account (the subscription moves to that rail, USD, AU GST export only with evidence), flag `billing.bd_card_contingency`, counsel gate in code | **Built, dormant; fake-tested; never run in Stripe test mode** | [`stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md), [`modules/billing.md`](../architecture/modules/billing.md) §3.10, runbook §10.5; supersedes D-508 only while the switch is on |
-| **Ops "Bangladesh contingency" panel** (ops → Payments): every switch on one page, the counsel gate, a per-workspace pilot, guided procedures; console screens (Plan & billing "Pay Sola by card", Payments → Providers → SSLCommerz); checkout and advance copy that says who is paid | **Built** | `GET /ops/v1/payments/contingency`; runbook §3.3 |
-| **Sola's role as software, not a payment party** (D-587): Standard-equivalent Stripe accounts, no application fee, shopper copy naming the owner as seller, a per-transaction fee refused (decision report P2-06) | **Built (Stripe side fake-tested only)** | [ADR-0021 v0.4 note](../adr/0021-payment-providers.md) |
-| Open on the contingency | **Open (gating live use)** | counsel Q14, Q19 to Q22 and P1-16; SSLCommerz Q-S1 to Q-S7; the sandbox run (runbook §9); founders' questions in [integrations README §4](../architecture/integrations/README.md); the Sola checkout page lacks the merchant's terms, refund policy, delivery times and consent checkbox that SSLCommerz's website review lists (research §3.3); `risk_level = 1` payments are not held for review; no dispute or settlement feed from SSLCommerz |
+| **Bangladesh card contingency, subscription side (Flow A; v0.4):** a Bangladeshi merchant pays owletly by Visa / Mastercard through Stripe Billing on Lumetrix's account (the subscription moves to that rail, USD, AU GST export only with evidence), flag `billing.bd_card_contingency`, counsel gate in code | **Built, dormant; fake-tested; never run in Stripe test mode** | [`stripe-bd-cardholders.md`](../architecture/integrations/stripe-bd-cardholders.md), [`modules/billing.md`](../architecture/modules/billing.md) §3.10, runbook §10.5; supersedes D-508 only while the switch is on |
+| **Ops "Bangladesh contingency" panel** (ops → Payments): every switch on one page, the counsel gate, a per-workspace pilot, guided procedures; console screens (Plan & billing "Pay owletly by card", Payments → Providers → SSLCommerz); checkout and advance copy that says who is paid | **Built** | `GET /ops/v1/payments/contingency`; runbook §3.3 |
+| **owletly's role as software, not a payment party** (D-587): Standard-equivalent Stripe accounts, no application fee, shopper copy naming the owner as seller, a per-transaction fee refused (decision report P2-06) | **Built (Stripe side fake-tested only)** | [ADR-0021 v0.4 note](../adr/0021-payment-providers.md) |
+| Open on the contingency | **Open (gating live use)** | counsel Q14, Q19 to Q22 and P1-16; SSLCommerz Q-S1 to Q-S7; the sandbox run (runbook §9); founders' questions in [integrations README §4](../architecture/integrations/README.md); the owletly checkout page lacks the merchant's terms, refund policy, delivery times and consent checkbox that SSLCommerz's website review lists (research §3.3); `risk_level = 1` payments are not held for review; no dispute or settlement feed from SSLCommerz |
 | Further international processors per country pack; a **second** Bangladesh card gateway (ShurjoPay, aamarPay, a bank acquirer) | **Not started / not chosen** | one adapter and one gated pack entry each; T4 itself is built as above |
 | Backlog found while building | **Open** | `UpdateSubscription` for Stripe plan changes; bKash agreement-based renewals (needs bKash terms); `payments.webhook_events` retention job; dispute evidence in the console; a console for suspended workspaces; `kid`-based rotation of `SOLA_LINK_SECRET` for payment links; moving payment amounts in events to `_minor` pairs or declaring the exception in the contract |
 
@@ -339,13 +341,32 @@ Evidence and the per-item Confirmation status: [ADR-0021 implementation status](
 (3) the team's accounts are set up (bKash merchant account held by patiHash; Stripe account held by Lumetrix, with Billing and Connect, acceptable-use review and tax set-up, §3.4);
 (4) live webhook endpoints and secrets are in place; (5) the flag is turned on for one internal tenant first, then widened; (6) the runtime database role is fixed (BUG-0015), because production deployment is blocked.
 
+### 3.7 Brand and owlEDU track: status at 2026-12-04 (v0.5 owletly rebrand, built versus open)
+
+The founders renamed the product on 2026-12-03 (D-661 to D-664, [ADR-0023](../adr/0023-rebrand-to-owletly.md)); the rename and owlEDU were built the next day on the branch
+`feat/owletly-rebrand`, in simulator mode, with nothing deployed. "Built" means implemented and covered by the tests named in ADR-0023 Confirmation; the full-suite result is the build's, not asserted here.
+
+| Item | Status | Notes |
+|---|---|---|
+| The owl identity: wordmark, parent mark, app icon, favicons, tokens, palette with measured contrast | **Built** | `brand/` (generated from `tokens.json`), [brand guidelines](../brand/brand-guidelines.md); the retired Sola art is in `brand/legacy-sola/` |
+| The five-product family on the 16 modules, in manifests, ops and the console | **Built** | [contract §1](../architecture/00-architecture-contract.md); module ids unchanged |
+| Design system: brand marks and the owl motion language (CSS and SVG only) | **Built** | [motion](../brand/motion.md); checkout critical path 98.1 KB gzipped JS against the 100 KB budget (measured 2026-12-03) |
+| Merchant console, owletly ops and checkout apps rebranded | **Built** | Shopper pages present the merchant; optional "Powered by owletly" footer, a merchant setting, default on |
+| The AI agent speaks as the shop | **Built** | `persona_name` empty means "<shop name> assistant"; sola-brain guardrail `vendor_named` |
+| **owlEDU** academy: the `edu` module, ops authoring, console academy and contextual tips, starter content in Bangla and English | **Built** | [`modules/edu.md`](../architecture/modules/edu.md). Open: an owner's team progress view, images in lessons, a native-speaker review of the Bangla starter text |
+| Docs: KB, README, runbooks, event catalog, data model | **Built** | Dated records keep "Sola" with a note |
+| Internal identifiers (Go module path, schemas, `SOLA_*`, `@sola/*`, subjects, headers, service names) | **Kept on purpose** | [ADR-0023 §6](../adr/0023-rebrand-to-owletly.md); a mechanical rename is a separate future job |
+| Trademark clearance for "owletly" and the five product names (Bangladesh classes 9, 35, 42), domains and handles | **Open** | Founders and counsel; see the founders' questions Q76 onward |
+| The two Word files at the repository root (`Project SOLA Draft.docx`, `Project SOLA PRD v2.docx`) | **Not updated** | Dated copies; the PRD v2 Markdown carries the rename |
+| Mono-ink logo variants for thermal receipts and labels; a custom-drawn wordmark | **Open** | [brand guidelines §12](../brand/brand-guidelines.md) |
+
 ---
 
 ## 4. Horizon 2: the suite and a second market
 
 ### 4.1 Outcomes
 
-1. Sola becomes the system of record for omnichannel SMEs (ICP-2), not only for social sellers.
+1. owletly becomes the system of record for omnichannel SMEs (ICP-2), not only for social sellers.
 2. Shield moves from rules plus a prior to a **learned model** with the same explainability.
 3. A **second country** goes live through a country pack, with no fork ([ADR-0019](../adr/0019-country-packs.md)).
 
@@ -353,10 +374,10 @@ Evidence and the per-item Confirmation status: [ADR-0021 implementation status](
 
 | Track | Deliverables | Entry criterion |
 |---|---|---|
-| **sola procure** | RFQs, vendor quotes and bills, three-way match, landed cost, supplier scorecards | ≥ 30% of ICP-2 tenants raising POs in stock |
-| **sola pos** | Offline-tolerant point of sale; shared stock and books; bKash and Nagad QR | ≥ 100 ICP-2 tenants with a physical outlet |
-| **sola desk** | Helpdesk on the closer inbox: tickets, SLAs, returns and exchanges, CSAT | Post-purchase intents > 25% of conversations |
-| **sola flow** | No-code triggers → conditions → actions over the event catalog, with dry run | Event catalog stable for two quarters |
+| **Procure** | RFQs, vendor quotes and bills, three-way match, landed cost, supplier scorecards | ≥ 30% of ICP-2 tenants raising POs in stock |
+| **POS** | Offline-tolerant point of sale; shared stock and books; bKash and Nagad QR | ≥ 100 ICP-2 tenants with a physical outlet |
+| **Desk** | Helpdesk on the closer inbox: tickets, SLAs, returns and exchanges, CSAT | Post-purchase intents > 25% of conversations |
+| **Flow** | No-code triggers → conditions → actions over the event catalog, with dry run | Event catalog stable for two quarters |
 | **shield SRS-3** | Gradient-boosted model with SHAP-style reason codes; must beat SRS-2 on held-out Brier score and ECE | ≥ 50,000 labelled outcomes ([fraud-scoring.md](../architecture/fraud-scoring.md) §11) |
 | **closer / pulse** | Image search; policy-compliant re-engagement; Conversions API feedback of *delivered* events; cohort LTV | — |
 | **try** | Browser WebAR face and wrist try-on | H1 data shows try-on sessions improve conversion or returns |
@@ -383,9 +404,9 @@ catalog (123 types) that **flow** will need, an SDK and manifest-driven ops (the
 
 ### 5.1 Scope
 
-- **sola studio**: custom fields, views, reports and approval steps without code.
-- **sola people** (HR, attendance, payroll with Bangladesh rules, agent and host commissions), **sola make** (light and
-  made-to-order manufacturing) and **sola projects**, each behind its entry criterion.
+- **Studio**: custom fields, views, reports and approval steps without code.
+- **People** (HR, attendance, payroll with Bangladesh rules, agent and host commissions), **Make** (light and
+  made-to-order manufacturing) and **Projects**, each behind its entry criterion.
 - **Marketplace GA**: partner SDK, app manifest, review and revenue share.
 - **Scale and residency**: cell-based architecture (tenant shards per region), dedicated-database tier, supported on-premise.
 - **More country packs**: MENA, SEA and Africa candidates; cross-country shield networks under each pack's consent rules.
@@ -418,7 +439,7 @@ catalog (123 types) that **flow** will need, an SDK and manifest-driven ops (the
 | WebAR try-on and 3D viewers (Phase 4) | try | 3D/360 links in Genesis → WebAR in H2, gated |
 | Spin-the-wheel and scratch cards (Phase 4) | play | **Genesis** foundations → H1 templates |
 | Core ERP: ledger, inventory, invoicing (Module A, never phased) | books, stock, sales | **Genesis** |
-| *Not in v1:* ops control plane, tenancy, audit, observability, importers, compliance | sola ops and platform | Genesis (ops, tenancy, audit) → H1 (importers, PDPO) |
+| *Not in v1:* ops control plane, tenancy, audit, observability, importers, compliance | owletly ops and the parent platform | Genesis (ops, tenancy, audit) → H1 (importers, PDPO) |
 | *New 2026-12-01:* card and gateway payments, platform subscription billing (Stripe, bKash, Visa, Mastercard) | `payments` and `billing` modules, [ADR-0021](../adr/0021-payment-providers.md) (accepted) | **built in simulator mode 2026-12-02**; live in H1 behind the gate (Payments track, §3.2, §3.6) |
 
 *As of 2026-12-01 every "Genesis" cell above is delivered (simulated where marked); no "H1" cell has started.*

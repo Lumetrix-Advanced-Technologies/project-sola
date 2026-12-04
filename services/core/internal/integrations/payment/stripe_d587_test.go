@@ -27,7 +27,7 @@ func TestPaymentRequestHasNoApplicationFee(t *testing.T) {
 	for i := 0; i < rt.NumField(); i++ {
 		f := rt.Field(i)
 		if n := strings.ToLower(f.Name + " " + f.Tag.Get("json")); strings.Contains(n, "fee") {
-			t.Fatalf("PaymentRequest.%s (%s) would let Sola take a cut of a buyer's payment (D-587)", f.Name, f.Tag)
+			t.Fatalf("PaymentRequest.%s (%s) would let Owletly take a cut of a buyer's payment (D-587)", f.Name, f.Tag)
 		}
 	}
 }
@@ -67,7 +67,7 @@ func TestStripeConnectNeverSendsAnApplicationFee(t *testing.T) {
 		}
 		for k := range c.Form {
 			if strings.Contains(k, "application_fee") || strings.Contains(k, "transfer_data") || strings.Contains(k, "on_behalf_of") {
-				t.Errorf("%s %s: %s sent — Sola takes no cut and routes no money (D-587)", c.Method, c.Path, k)
+				t.Errorf("%s %s: %s sent — Owletly takes no cut and routes no money (D-587)", c.Method, c.Path, k)
 			}
 		}
 	}
@@ -130,7 +130,7 @@ func TestSimulatorStandardAccountsAndActionRequiredRenewals(t *testing.T) {
 	}
 	chk, err := sim.CreateSubscriptionCheckout(ctx, SubscriptionCheckoutRequest{IdempotencyKey: key(t, PurposeSubscription, "tenant-a", 1, ""),
 		TenantID: tenantA, Owner: OwnerBilling, Reference: "sub-1", CustomerID: cust.ID,
-		Price:      Price{Code: "growth", Name: "Sola Growth", Amount: money.New(2900, "USD"), Interval: IntervalMonth},
+		Price:      Price{Code: "growth", Name: "Owletly Growth", Amount: money.New(2900, "USD"), Interval: IntervalMonth},
 		SuccessURL: "https://console.test/billing?ok=1", CancelURL: "https://console.test/billing"})
 	if err != nil {
 		t.Fatal(err)

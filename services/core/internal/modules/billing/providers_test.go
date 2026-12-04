@@ -52,7 +52,7 @@ func TestBuildPayProvidersReadinessAndKillFlags(t *testing.T) {
 	// simulator mode: both wallets ready without credentials
 	ps := buildPayProviders(cfg, countrypack.RailBkash, true, payment.ModeSimulator, on)
 	if len(ps) != 2 || ps[0].Name != "bkash" || !ps[0].Default || ps[1].Name != "nagad" || ps[1].Default || !ps[1].Usable ||
-		ps[1].Holder != contracts.HolderPatiHash || ps[1].HolderEntity != "patiHash · SOLA team" || ps[1].AccountLabel != "Nagad merchant account" ||
+		ps[1].Holder != contracts.HolderPatiHash || ps[1].HolderEntity != "patiHash · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
 		ps[1].LabelBN != "নগদ" || ps[1].Mode != payment.ModeSimulator {
 		t.Fatalf("simulator providers %+v", ps)
 	}
@@ -84,7 +84,7 @@ func TestBuildPayProvidersReadinessAndKillFlags(t *testing.T) {
 	}
 	// the international rail: Stripe only (no Sola-side kill switch), held by Lumetrix
 	ps = buildPayProviders(cfg, countrypack.RailStripe, true, payment.ModeSimulator, func(string) bool { return false })
-	if len(ps) != 1 || ps[0].Name != "stripe" || !ps[0].Enabled || ps[0].Holder != contracts.HolderLumetrix || ps[0].HolderEntity != "Lumetrix · SOLA team" {
+	if len(ps) != 1 || ps[0].Name != "stripe" || !ps[0].Enabled || ps[0].Holder != contracts.HolderLumetrix || ps[0].HolderEntity != "Lumetrix · Owletly team" {
 		t.Fatalf("INTL providers %+v", ps)
 	}
 	if FlagProviderBkash != "billing.provider.bkash.enabled" || FlagProviderNagad != "billing.provider.nagad.enabled" {
@@ -113,7 +113,7 @@ func TestCollectionNoticeNamesTheUsableWallets(t *testing.T) {
 
 func TestPaymentLimitPerProvider(t *testing.T) {
 	cfg := decodeDefaults(t)
-	inv := Invoice{Number: "SOLA-BD-2026-000001", AmountMinor: 499_000, Currency: "BDT"}
+	inv := Invoice{Number: "OWL-BD-2026-000001", AmountMinor: 499_000, Currency: "BDT"}
 	cfg.Bkash.MaxPaymentMinor, cfg.Nagad.MaxPaymentMinor = 0, 100_000
 	if err := checkPaymentLimit(cfg, inv, payment.NameBkash); err != nil {
 		t.Fatal(err)

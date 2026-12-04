@@ -1,10 +1,11 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { crm, crmKeys, type ContactBrief, type Segment, type SegmentRules } from '@sola/sdk/modules/crm'
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, EmptyState, Field, Input, Money, PRODUCTS, PageContainer, PageHeader, Skeleton, Spinner, Textarea, buttonClass, cn, useToast, type Column } from '@sola/ui'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, DataTable, EmptyState, Field, Input, Money, PageContainer, PageHeader, Skeleton, Spinner, Textarea, buttonClass, cn, useToast, type Column } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { RuleBuilder, cleanRules, describeRules } from '../components/RuleBuilder'
 import { formatPhone } from '../shared/format'
@@ -46,7 +47,7 @@ export function Component() {
   const { segmentId } = useParams()
   const isNew = !segmentId
   const q = useSolaQuery(crmKeys.segment(segmentId ?? ''), (c, { signal }) => crm.getSegment(c, segmentId!, { signal }), { enabled: !isNew })
-  const style = { '--product': PRODUCTS.closer.color } as CSSProperties
+  const style = productStyle('keeper')
   return (
     <div style={style}>
       <PageContainer width="wide">
@@ -78,7 +79,7 @@ export function Component() {
 
 function Back() {
   return (
-    <Link to="/crm/segments" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+    <Link to="/crm/segments" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
       <ArrowLeft className="size-4" aria-hidden="true" />
       Segments
     </Link>

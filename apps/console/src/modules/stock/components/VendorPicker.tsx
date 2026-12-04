@@ -11,7 +11,7 @@ export interface VendorValue {
 }
 
 /**
- * Supplier picker. Suppliers are crm contacts (sola closer) referenced by id; a PO can only be sent to a linked
+ * Supplier picker. Suppliers are crm contacts (owlKEEPER) referenced by id; a PO can only be sent to a linked
  * contact. Typing a name that is not in crm keeps it as a name-only vendor (fine for reorder rules and drafts).
  */
 export function VendorPicker({ value, onChange, disabled, id, ...rest }: { value: VendorValue; onChange: (v: VendorValue) => void; disabled?: boolean; id?: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string }) {
@@ -81,7 +81,7 @@ export function VendorPicker({ value, onChange, disabled, id, ...rest }: { value
         disabled={disabled}
         value={text}
         autoComplete="off"
-        placeholder={canSearch ? 'Search suppliers in sola closer' : 'Supplier name'}
+        placeholder={canSearch ? 'Search suppliers in owlKEEPER' : 'Supplier name'}
         onChange={(e) => {
           setText(e.target.value)
           setActive(0)

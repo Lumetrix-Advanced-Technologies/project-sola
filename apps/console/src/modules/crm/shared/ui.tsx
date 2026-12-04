@@ -69,7 +69,7 @@ export function ChannelName({ channel, compact, className }: { channel: string |
   if (compact)
     return (
       <Tooltip content={label}>
-        <span tabIndex={0} aria-label={label} className={cn('inline-flex rounded-sm text-fg-muted outline-none focus-visible:ring-2 focus-visible:ring-accent/40', className)}>
+        <span tabIndex={0} aria-label={label} className={cn('inline-flex rounded-sm text-fg-muted outline-none focus-visible:ring-2 focus-visible:ring-focus', className)}>
           <ChannelGlyph channel={channel} />
         </span>
       </Tooltip>
@@ -93,7 +93,7 @@ export function LifecycleBadge({ lifecycle }: { lifecycle: string }) {
 }
 
 /**
- * sola shield's verdict: decision word + score, icon by band. Never colour alone; never "fraud".
+ * Order risk's verdict: decision word + score, icon by band. Never colour alone; never "fraud".
  * `score` null → "Not assessed".
  */
 export function RiskBadge({
@@ -119,7 +119,7 @@ export function RiskBadge({
   const d = decision ? RISK_DECISION[decision] : undefined
   const Icon = band.tone === 'ok' ? ShieldCheck : band.tone === 'down' ? ShieldAlert : ShieldQuestion
   return (
-    <Badge tone={d?.tone ?? band.tone} className={className} icon={<Icon aria-hidden="true" />} title={`sola shield risk score ${score} of 100 (${band.label.toLowerCase()})`}>
+    <Badge tone={d?.tone ?? band.tone} className={className} icon={<Icon aria-hidden="true" />} title={`Order risk score ${score} of 100 (${band.label.toLowerCase()})`}>
       {d ? (compact ? `${d.label} ${score}` : `${d.label}, score ${score}`) : `Risk ${score}`}
     </Badge>
   )
@@ -142,7 +142,7 @@ export function TagChip({ tag, onRemove, className }: { tag: string; onRemove?: 
           type="button"
           onClick={onRemove}
           aria-label={`Remove tag ${tag}`}
-          className="-mr-0.5 inline-flex size-4 items-center justify-center rounded-xs text-fg-subtle outline-none hover:bg-fg/8 hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
+          className="-mr-0.5 inline-flex size-4 items-center justify-center rounded-xs text-fg-subtle outline-none hover:bg-fg/8 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
         >
           <svg viewBox="0 0 16 16" className="size-3" aria-hidden="true">
             <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />

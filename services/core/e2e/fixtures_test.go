@@ -379,7 +379,7 @@ func (e *Env) TenantB(t *testing.T) *TenantB {
 	}
 	slug := strings.ToLower(strings.ReplaceAll(e.Uniq("e2e"), "_", "-"))
 	r := e.Public.Post(t, "/public/v1/identity/auth/signup", map[string]any{
-		"tenant_name": "E2E Workspace " + e.RunID, "slug": slug, "email": slug + "@e2e.sola.test",
+		"tenant_name": "E2E Workspace " + e.RunID, "slug": slug, "email": slug + "@e2e.owletly.test",
 		"password": "e2e-only-" + slug, "name": "E2E Owner " + e.RunID,
 	}).Expect(t, 201)
 	tb := &TenantB{ID: r.J.Get("tenant.id").Str(), Slug: slug, Owner: e.As("tenantB-owner", r.J.Get("access_token").Str()), Signup: r}

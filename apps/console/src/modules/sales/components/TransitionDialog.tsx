@@ -14,18 +14,20 @@ export interface TransitionDialogProps {
   /** Cancel through /cancel (sales.order.manage) instead of /transition. */
   cancelViaManage?: boolean
   onConflict?: () => void
+  /** After the move succeeded, with the status it came from (the page celebrates a confirmation). */
+  onDone?: (order: Order, from: OrderStatus) => void
 }
 
 /**
  * Moves an order to one allowed status with a reason (required for stops and refusals). Dispatch also
  * takes the courier and tracking id. Sends `version`, so a stale screen gets 409 instead of a silent overwrite.
  */
-export function TransitionDialog({ order, to, onClose, cancelViaManage, onConflict }: TransitionDialogProps) {
+export function TransitionDialog({ order, to, onClose, cancelViaManage, onConflict, onDone }: TransitionDialogProps) {
   if (!to) return null
-  return <TransitionBody order={order} to={to} onClose={onClose} cancelViaManage={cancelViaManage} onConflict={onConflict} />
+  return <TransitionBody order={order} to={to} onClose={onClose} cancelViaManage={cancelViaManage} onConflict={onConflict} onDone={onDone} />
 }
 
-function TransitionBody({ order, to, onClose, cancelViaManage, onConflict }: Omit<TransitionDialogProps, 'to'> & { to: OrderStatus }) {
+function TransitionBody({ order, to, onClose, cancelViaManage, onConflict, onDone }: Omit<TransitionDialogProps, 'to'> & { to: OrderStatus }) {
   const { toast } = useToast()
   const written = useOrderWritten()
   const presets = REASON_PRESETS[to] ?? []
@@ -51,6 +53,7 @@ function TransitionBody({ order, to, onClose, cancelViaManage, onConflict }: Omi
       onSuccess: (o) => {
         written(o)
         toast({ title: `${order.number}: ${statusLabel(o.status)}`, tone: o.status === 'cancelled' || o.status === 'refused' ? 'neutral' : 'ok' })
+        onDone?.(o, order.status)
         onClose()
       },
     },

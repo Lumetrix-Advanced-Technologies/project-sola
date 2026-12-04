@@ -241,8 +241,8 @@ func refuseCardPaths(next http.Handler) http.Handler {
 			r.URL.RawQuery = ""
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"type":"urn:sola:problem:card_data_rejected","title":"Bad Request","status":400,` +
-				`"code":"card_data_rejected","detail":"card numbers are never accepted by Sola; pay on the provider's page"}`))
+			_, _ = w.Write([]byte(`{"type":"urn:owletly:problem:card_data_rejected","title":"Bad Request","status":400,` +
+				`"code":"card_data_rejected","detail":"card numbers are never accepted by Owletly; pay on the provider's page"}`))
 			return
 		}
 		next.ServeHTTP(w, r)

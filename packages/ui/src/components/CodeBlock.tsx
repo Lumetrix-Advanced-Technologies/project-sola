@@ -29,7 +29,7 @@ export function CopyButton({ text, size = 'sm', className, label = 'Copy' }: { t
         }
       }}
       className={cn(
-        'inline-flex shrink-0 items-center justify-center rounded-sm text-fg-faint outline-none transition-colors hover:bg-fg/6 hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40',
+        'inline-flex shrink-0 items-center justify-center rounded-sm text-fg-faint outline-none transition-colors hover:bg-fg/6 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus',
         size === 'xs' ? 'size-5 [&_svg]:size-3' : 'size-7 [&_svg]:size-3.5',
         className,
       )}

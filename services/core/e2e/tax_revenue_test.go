@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// TestTaxAndRevenue (founders' request 2026-12-02): tax per market, country-locked; Sola's own revenue shown in
-// total and categorised by holder account; Bangladesh paying Sola by bKash or Nagad.
+// TestTaxAndRevenue (founders' request 2026-12-02): tax per market, country-locked; Owletly's own revenue shown in
+// total and categorised by holder account; Bangladesh paying Owletly by bKash or Nagad.
 //
 //	bd_books_codes_are_bd_only   the demo (BD) workspace's books hold BD VAT codes only; an AU GST code → 422 tax_country_locked
 //	bd_invoice_vat_mushak        a BD workspace buys a plan by bKash: the invoice carries the configured BD VAT rule
@@ -67,7 +67,7 @@ func TestTaxAndRevenue(t *testing.T) {
 			}
 			Eq(t, s, "BD pay provider holder", p.Get("holder").Str(), "patihash")
 		}
-		Eq(t, s, "a Bangladeshi workspace pays Sola by bKash or Nagad", strings.Join(offered, ","), "bkash,nagad")
+		Eq(t, s, "a Bangladeshi workspace pays Owletly by bKash or Nagad", strings.Join(offered, ","), "bkash,nagad")
 		Soft(t, s, strings.Contains(s.J.Get("collection_notice").String(), "Nagad"), "the collection notice should name both wallets: %s", s.J.Get("collection_notice"))
 		price := planPrice(t, w, "closer", "BDT")
 
@@ -75,7 +75,7 @@ func TestTaxAndRevenue(t *testing.T) {
 		bk = inv.J
 		e.verifyTaxInvoice(t, inv, taxInvoiceWant{currency: "BDT", amount: price, code: bdCode, rateBps: rate, inclusive: bdIncl,
 			status: "computed", regime: "BD_VAT", country: "BD", title: "Tax Invoice", form: "Mushak-6.3", idLabel: "BIN", id: bin,
-			numberPrefix: fmt.Sprintf("SOLA-BD-%d-", fiscalYear(time.Now(), "Asia/Dhaka", 7)), account: "bkash"})
+			numberPrefix: fmt.Sprintf("OWL-BD-%d-", fiscalYear(time.Now(), "Asia/Dhaka", 7)), account: "bkash"})
 		Check(t, inv, inv.J.Get("tax.title_local").Str() != "", "the Mushak-6.3 title has no Bangla form")
 		Check(t, inv, len(inv.J.Get("tax.required_fields").Arr()) > 0, "the invoice does not list the regime's required fields")
 		Eq(t, inv, "no VAT withheld at source (not declared)", inv.J.Get("vds_withheld_minor").Int(), 0)
@@ -89,7 +89,7 @@ func TestTaxAndRevenue(t *testing.T) {
 		ng = inv.J
 		e.verifyTaxInvoice(t, inv, taxInvoiceWant{currency: "BDT", amount: price, code: bdCode, rateBps: rate, inclusive: bdIncl,
 			status: "computed", regime: "BD_VAT", country: "BD", title: "Tax Invoice", form: "Mushak-6.3", idLabel: "BIN", id: bin,
-			numberPrefix: fmt.Sprintf("SOLA-BD-%d-", fiscalYear(time.Now(), "Asia/Dhaka", 7)), account: "nagad"})
+			numberPrefix: fmt.Sprintf("OWL-BD-%d-", fiscalYear(time.Now(), "Asia/Dhaka", 7)), account: "nagad"})
 		Eq(t, inv, "the Nagad invoice's collecting provider", inv.J.Get("provider").Str(), "nagad")
 		Eq(t, inv, "same issuer as bKash (patiHash)", inv.J.Get("legal_issuer.name").Str(), cfg.Get("issuer_bd.name").Str())
 	})
@@ -113,7 +113,7 @@ func TestTaxAndRevenue(t *testing.T) {
 		for _, p := range s.J.Get("pay_providers").Arr() {
 			names = append(names, p.Get("name").Str())
 		}
-		Eq(t, s, "an AU workspace pays Sola by card only", strings.Join(names, ","), "stripe")
+		Eq(t, s, "an AU workspace pays Owletly by card only", strings.Join(names, ","), "stripe")
 		w.Owner.Post(t, "/v1/billing/subscription/checkout", map[string]any{"plan_code": "closer", "provider": "nagad"}).Expect(t, 400, 422)
 
 		// a card subscription on the Stripe rail: the mirrored invoice carries GST
@@ -141,7 +141,7 @@ func TestTaxAndRevenue(t *testing.T) {
 		}
 		e.verifyTaxInvoice(t, inv, taxInvoiceWant{currency: "AUD", amount: amount, code: auCode, rateBps: rate, inclusive: audIncl,
 			status: "provider", regime: "AU_GST", country: "AU", title: "Tax invoice", idLabel: "ABN", id: abn,
-			numberPrefix: fmt.Sprintf("SOLA-INT-%d-", fiscalYear(time.Now(), "Australia/Sydney", 1)), account: "stripe"})
+			numberPrefix: fmt.Sprintf("OWL-INT-%d-", fiscalYear(time.Now(), "Australia/Sydney", 1)), account: "stripe"})
 		Eq(t, inv, "Stripe rail invoice", inv.J.Get("rail").Str(), "stripe")
 	})
 
@@ -369,7 +369,7 @@ type taxInvoiceWant struct {
 	inclusive                                                                                bool
 }
 
-// verifyTaxInvoice checks a paid Sola invoice's tax: the configured code and rate, amounts per the tax engine's
+// verifyTaxInvoice checks a paid Owletly invoice's tax: the configured code and rate, amounts per the tax engine's
 // rule, the issuer's registration id, the document title — and that it is not presented as adviser-verified.
 func (e *Env) verifyTaxInvoice(t *testing.T, inv *Res, w taxInvoiceWant) {
 	t.Helper()
@@ -402,7 +402,7 @@ func (e *Env) verifyTaxInvoice(t *testing.T, inv *Res, w taxInvoiceWant) {
 	Eq(t, inv, "issuer registration label", tax.Get("issuer.id_label").Str(), w.idLabel)
 	Eq(t, inv, "issuer registration id", tax.Get("issuer.id").Str(), w.id)
 	Eq(t, inv, "issuer country", tax.Get("issuer.country").Str(), w.country)
-	Check(t, inv, strings.Contains(tax.Get("issuer.name").Str(), "SOLA team"), "the issuer %q is not presented as the SOLA team", tax.Get("issuer.name").Str())
+	Check(t, inv, strings.Contains(tax.Get("issuer.name").Str(), "Owletly team"), "the issuer %q is not presented as the Owletly team", tax.Get("issuer.name").Str())
 	for _, x := range tax.Get("warnings").Arr() {
 		Check(t, inv, !strings.Contains(x.Str(), "registration_id"), "the issuer's registration id is reported missing: %s", x.Str())
 	}

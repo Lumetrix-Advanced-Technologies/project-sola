@@ -98,7 +98,7 @@ export function InvoiceTable({
       loading={loading}
       getRowId={(r) => r.id}
       onRowClick={(r) => navigate(`/billing/invoices/${r.id}`)}
-      caption="Sola invoices"
+      caption="owletly invoices"
       hasMore={hasMore}
       onLoadMore={onLoadMore}
       loadingMore={loadingMore}

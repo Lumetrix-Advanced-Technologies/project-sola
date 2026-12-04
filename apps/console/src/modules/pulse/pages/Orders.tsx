@@ -167,7 +167,7 @@ function OrderList({
       <div className="rounded-lg border border-line bg-surface">
         <EmptyState
           title={filtered ? 'No order matches these filters' : 'No orders in these days'}
-          description={filtered ? 'Clear a filter or pick a longer range.' : 'Every order placed in the range appears here with its profit once sola pulse has costed it.'}
+          description={filtered ? 'Clear a filter or pick a longer range.' : 'Every order placed in the range appears here with its profit once Profit has costed it.'}
         />
       </div>
     )
@@ -379,7 +379,7 @@ function EconomicsBody({ e }: { e: OrderEconomics }) {
           <TriangleAlert className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />
           <span>
             Cost of goods is ৳0, yet these goods cost <Money minor={suspectCogs} currency={e.currency} fraction="auto" /> by their unit cost. The profit here is
-            likely too high: check the stock move for this order in sola stock.
+            likely too high: check the stock move for this order in Stock.
           </span>
         </p>
       ) : null}

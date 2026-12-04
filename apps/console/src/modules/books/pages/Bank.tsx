@@ -96,7 +96,7 @@ export function Component() {
         <EmptyState
           icon={<Landmark />}
           title="Bank reconciliation is turned off"
-          description="It is switched off for this workspace (feature flag books.bank_reconciliation). Ask your sola operator to turn it on; balances and reports work without it."
+          description="It is switched off for this workspace (feature flag books.bank_reconciliation). Ask your owletly operator to turn it on; balances and reports work without it."
         />
       ) : (
         <>

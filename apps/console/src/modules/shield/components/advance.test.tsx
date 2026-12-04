@@ -58,7 +58,7 @@ describe('advance fees through payments (ADR-0021 step 4)', () => {
       client,
       roles: ['owner'],
     })
-    expect(screen.getByText(/Collected through sola payments/)).toBeInTheDocument()
+    expect(screen.getByText(/Collected through Payments/)).toBeInTheDocument()
     expect(screen.getByText(/Refund due by/)).toHaveTextContent('order cancelled: out of stock')
     expect(screen.getByRole('link', { name: 'Open in Payments' })).toHaveAttribute('href', '/payments/transactions/pa1')
     const refunds = await screen.findByRole('list', { name: 'Refunds of this payment' })

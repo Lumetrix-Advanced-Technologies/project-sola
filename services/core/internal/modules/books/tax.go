@@ -221,12 +221,12 @@ func (s *service) WorkspaceTax(ctx context.Context, tid uuid.UUID) (contracts.Wo
 	out.Warnings = append(out.Warnings, ct.Regime.Warnings...)
 	if ct.Regime.Configured() {
 		if ct.Status.Code == "" {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("Declare your %s registration status (books company settings) so Sola can title your invoices and apply the right default %s code.",
+			out.Warnings = append(out.Warnings, fmt.Sprintf("Declare your %s registration status (books company settings) so Owletly can title your invoices and apply the right default %s code.",
 				ct.Regime.TaxName, ct.Regime.TaxName))
 		} else if ct.Status.TaxInvoice && c.TaxID == "" {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("Add your %s: it must appear on every %s.", ct.Regime.Registration.IDLabel, ct.Regime.Invoice.TaxInvoiceTitle))
 		}
-		out.Warnings = append(out.Warnings, fmt.Sprintf("%s rates in Sola are researched configuration, not tax advice; confirm them with a qualified adviser.", ct.Regime.TaxName))
+		out.Warnings = append(out.Warnings, fmt.Sprintf("%s rates in Owletly are researched configuration, not tax advice; confirm them with a qualified adviser.", ct.Regime.TaxName))
 	}
 	return out, nil
 }
@@ -283,7 +283,7 @@ func (s *service) TaxRegime(ctx context.Context, tid uuid.UUID) (TaxRegimeView, 
 		return nil
 	})
 	if len(out.Drift) > 0 {
-		out.Warnings = append(out.Warnings, "Some tax codes in your books no longer match the regime's rate; Sola support will migrate them.")
+		out.Warnings = append(out.Warnings, "Some tax codes in your books no longer match the regime's rate; Owletly support will migrate them.")
 	}
 	return out, err
 }

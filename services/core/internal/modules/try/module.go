@@ -68,10 +68,10 @@ const (
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "try",
-		Name:      "sola try",
+		Product:   "xr",
+		Name:      "owlXR · Try-on & 3D",
 		Tagline:   "WebAR try-on and 3D product viewers",
-		Color:     "#6E56CF",
+		Color:     "#5048E0",
 		Version:   "0.2.0",
 		Tier:      module.TierExtension,
 		DependsOn: []string{"stock"},

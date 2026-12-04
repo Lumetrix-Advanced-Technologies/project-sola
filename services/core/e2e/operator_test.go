@@ -8,7 +8,7 @@ import (
 
 // Scenario 6 — operator control and tenant RBAC.
 //
-// As the platform operator (ops@sola.local): engage a tenant-scoped kill switch on a module of the second
+// As the platform operator (ops@owletly.local): engage a tenant-scoped kill switch on a module of the second
 // workspace (signed up by this run, so no real merchant is disturbed) → that workspace's API for the module
 // answers 503 module_killed while the demo tenant's is untouched → release → 200. Change a module setting
 // through /ops/v1 with schema-invalid values → 422 with per-field errors; a valid change is effective at once

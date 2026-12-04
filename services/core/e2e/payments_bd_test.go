@@ -62,7 +62,7 @@ func TestPaymentsBkashPrepaid(t *testing.T) {
 	Eq(t, ar, "attempt amount == order total (never the client's)", ar.J.Get("amount.minor").Int(), total)
 	Eq(t, ar, "attempt currency", ar.J.Get("amount.currency").Str(), "BDT")
 
-	// --- the TEST page: approve (bKash authorises, Sola executes on the verified pull) -----------------------
+	// --- the TEST page: approve (bKash authorises, Owletly executes on the verified pull) -----------------------
 	sim := SimToken(t, sub, payURL)
 	sp := e.SimPage(t, sim)
 	Eq(t, sp, "TEST page provider", sp.J.Get("provider").Str(), "bkash")
@@ -250,7 +250,7 @@ func TestPaymentsDeclineAndExpiry(t *testing.T) {
 		Eq(t, st, "failure after expiry", st.J.Get("payment.failure_code").Str(), "payment_expired")
 		e.WaitStock(t, p.ID, "the expired order's hold to be released", func(s StockLevel) bool { return s.Reserved == 0 && s.Available == 4 })
 
-		// approving the expired bKash session afterwards takes no money: Sola never executes a closed attempt
+		// approving the expired bKash session afterwards takes no money: Owletly never executes a closed attempt
 		e.SimComplete(t, SimToken(t, sub, sub.J.Get("next_action.payment_url").Str()), "approve")
 		late := e.Attempt(t, e.Owner, aid)
 		Eq(t, late, "a closed bKash attempt stays expired", late.J.Get("status").Str(), "expired")

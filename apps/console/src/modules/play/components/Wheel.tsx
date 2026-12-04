@@ -27,7 +27,7 @@ function clip(label: string, max: number): string {
 
 /**
  * The wheel the customer sees: equal segments in display order (the public page never shows weights), a fixed
- * pointer at the top, and the sola dot as the hub. `rotation` is the wheel's clockwise turn in degrees; with
+ * pointer at the top, and the owletly dot as the hub. `rotation` is the wheel's clockwise turn in degrees; with
  * `spinning` it eases there like the real page (segmentAngle in the SDK gives the stop for a segment).
  */
 export function Wheel({
@@ -113,7 +113,7 @@ export function Wheel({
               })
             : null}
         </g>
-        {/* hub: the sola dot */}
+        {/* hub: the owletly dot */}
         <circle cx={c} cy={c} r={15} style={{ fill: 'var(--color-surface)', stroke: rim, strokeWidth: 2 }} />
         <circle cx={c} cy={c} r={7.5} style={{ fill: hub }} />
       </g>

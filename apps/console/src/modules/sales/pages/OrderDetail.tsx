@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 import { ArrowLeft, Calculator, ChevronDown, CircleX, ExternalLink, MapPin, MoreHorizontal, PackageSearch, Pencil, Phone, Undo2, User } from 'lucide-react'
 import type { OrderStatus } from '@sola/sdk'
@@ -20,6 +20,7 @@ import {
   Menu,
   Money,
   OrderStatusPill,
+  SuccessBurst,
   PRODUCTS,
   PageContainer,
   PageHeader,
@@ -30,6 +31,7 @@ import {
   useToast,
   type MenuEntry,
 } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { addressLine } from '../../crm/shared/AddressFields'
 import { bpPercent, formatPhone, formatQty, shortStamp } from '../../crm/shared/format'
 import { NO_PERMISSION, PERM, usePermissions } from '../../crm/shared/permissions'
@@ -49,7 +51,7 @@ const FORWARD: OrderStatus[] = ['pending_verification', 'ready_for_dispatch', 'd
 export function Component() {
   const { orderId } = useParams()
   const q = useOrder(orderId)
-  const style = { '--product': PRODUCTS.closer.color } as CSSProperties
+  const style = productStyle('keeper')
 
   if (q.isError) {
     return (
@@ -91,7 +93,7 @@ export function Component() {
 
 function BackLink() {
   return (
-    <Link to="/sales/orders" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+    <Link to="/sales/orders" className="inline-flex items-center gap-1.5 rounded-sm text-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
       <ArrowLeft className="size-4" aria-hidden="true" />
       Orders
     </Link>
@@ -104,6 +106,8 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
   const written = useOrderWritten()
   const meta = useSalesMeta()
   const [to, setTo] = useState<OrderStatus | null>(null)
+  // a key win in this visit (the order confirmed, or delivered): feathers puff around the status, once
+  const [win, setWin] = useState<{ label: string; key: number } | null>(null)
   const [dialog, setDialog] = useState<'tracking' | 'edit' | 'return' | null>(null)
   const [openReturn, setOpenReturn] = useState<string | null>(null)
   const canManage = perms.can(PERM.orderManage)
@@ -168,7 +172,13 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
         }
         meta={
           <>
-            <OrderStatusPill status={o.status} />
+            {win ? (
+              <SuccessBurst particlesOnly size={28} product="keeper" playKey={win.key} label={win.label}>
+                <OrderStatusPill status={o.status} />
+              </SuccessBurst>
+            ) : (
+              <OrderStatusPill status={o.status} />
+            )}
             <ChannelName channel={o.channel} className="text-sm" />
             {o.risk_score !== null ? <RiskBadge score={o.risk_score} decision={o.risk_decision} /> : null}
             {o.has_pre_order ? <Badge tone="info">Has pre-order items</Badge> : null}
@@ -253,7 +263,7 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
                         <button
                           type="button"
                           onClick={() => setOpenReturn(r.id)}
-                          className="flex w-full items-center justify-between gap-2 rounded-sm py-2 text-left outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
+                          className="flex w-full items-center justify-between gap-2 rounded-sm py-2 text-left outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
                         >
                           <span className="flex flex-col">
                             <span className="text-sm font-medium text-fg">{r.number}</span>
@@ -284,7 +294,17 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
         </aside>
       </div>
 
-      <TransitionDialog order={o} to={to} onClose={() => setTo(null)} cancelViaManage={canManage} onConflict={() => { setTo(null); onReload() }} />
+      <TransitionDialog
+        order={o}
+        to={to}
+        onClose={() => setTo(null)}
+        cancelViaManage={canManage}
+        onConflict={() => { setTo(null); onReload() }}
+        onDone={(n, from) => {
+          if (from === 'draft' && n.status !== 'cancelled') setWin({ label: `Order ${n.number} confirmed`, key: Date.now() })
+          else if (n.status === 'delivered') setWin({ label: `Order ${n.number} delivered`, key: Date.now() })
+        }}
+      />
       <TrackingDialog order={o} open={dialog === 'tracking'} onClose={() => setDialog(null)} />
       <EditDeliveryDialog order={o} open={dialog === 'edit'} onClose={() => setDialog(null)} onConflict={() => { setDialog(null); onReload() }} />
       <CreateReturnDialog order={o} returns={returns.data?.data} open={dialog === 'return'} onClose={() => setDialog(null)} onCreated={(r) => setOpenReturn(r.id)} />
@@ -409,7 +429,7 @@ function actorLabel(h: StatusChange): string {
     if (h.actor_id.startsWith('sales.seed')) return 'Demo seed'
     const mod = /^(?:[a-z]+:)?([a-z]+)(?:__|\.)/.exec(h.actor_id)?.[1]
     if (mod && MODULE_PRODUCT[mod] && mod !== 'sales') return productOf(mod).name
-    return 'sola'
+    return 'owletly'
   }
   if (h.actor_type === 'api_key') return h.actor_name || 'API key'
   return h.actor_name || 'A teammate'
@@ -476,7 +496,7 @@ function CustomerCard({ order: o }: { order: Order }) {
             <Bn className="block truncate font-medium text-fg">{name}</Bn>
             {o.customer.phone ? (
               <span className="flex items-center gap-1 text-sm tabular-nums text-fg-muted">
-                <a href={`tel:${o.customer.phone}`} className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+                <a href={`tel:${o.customer.phone}`} className="inline-flex items-center gap-1 rounded-sm outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
                   <Phone className="size-3.5" aria-hidden="true" />
                   {formatPhone(o.customer.phone)}
                 </a>
@@ -604,7 +624,7 @@ function PaymentCard({ order: o }: { order: Order }) {
               <span className="font-mono text-fg">{o.invoice_number}</span>
             </Row>
           ) : (
-            <p className="text-xs text-fg-subtle">{o.status === 'dispatched' || FINAL_STATUSES.includes(o.status) ? 'No invoice from sola books yet.' : 'sola books issues the invoice when the order ships.'}</p>
+            <p className="text-xs text-fg-subtle">{o.status === 'dispatched' || FINAL_STATUSES.includes(o.status) ? 'No invoice from Books yet.' : 'Books issues the invoice when the order ships.'}</p>
           )}
         </div>
       </CardBody>
@@ -628,7 +648,7 @@ function RiskCard({ order: o }: { order: Order }) {
           aside={
             <span className="inline-flex items-center gap-1.5 text-xs text-fg-subtle">
               <span aria-hidden="true" className="size-2 rounded-full" style={{ background: PRODUCTS.shield.color }} />
-              sola shield
+              Order risk
             </span>
           }
         >
@@ -657,7 +677,7 @@ function RiskCard({ order: o }: { order: Order }) {
             ) : null}
             {canShield ? (
               <Link to="/shield" className="inline-flex items-center gap-1 self-start text-xs text-fg-muted underline underline-offset-4 hover:text-fg">
-                Verification details in sola shield
+                Verification details in Order risk
                 <ExternalLink className="size-3" aria-hidden="true" />
               </Link>
             ) : null}

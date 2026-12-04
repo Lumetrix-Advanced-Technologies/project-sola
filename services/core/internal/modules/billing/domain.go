@@ -493,13 +493,13 @@ func bannerFor(sub Subscription, open *Invoice, cfg Settings, now time.Time) Ban
 		}
 	case StatusGrace:
 		b.State, b.Severity, b.SuspendAt = BannerGrace, SeverityCritical, suspendAt(sub, cfg)
-		b.Message = "Final notice: your Sola invoice is unpaid."
+		b.Message = "Final notice: your Owletly invoice is unpaid."
 		if b.SuspendAt != nil {
-			b.Message = fmt.Sprintf("Final notice: your Sola invoice is unpaid. The workspace will be suspended on %s.", b.SuspendAt.Format("2 Jan 2006"))
+			b.Message = fmt.Sprintf("Final notice: your Owletly invoice is unpaid. The workspace will be suspended on %s.", b.SuspendAt.Format("2 Jan 2006"))
 		}
 	case StatusPastDue:
 		b.State, b.Severity, b.SuspendAt = BannerPastDue, SeverityWarning, suspendAt(sub, cfg)
-		b.Message = "Your Sola payment is overdue."
+		b.Message = "Your Owletly payment is overdue."
 		if open != nil {
 			b.Message = fmt.Sprintf("Invoice %s (%s) is overdue. Please pay it to keep your workspace running.", open.Number, amount())
 		}

@@ -1,9 +1,9 @@
 # Legal and regulatory research
 
-> Status: **Living** · Owner: Founders (the SOLA team) with counsel; research drafted by engineering · Created 2026-12-02
+> Status: **Living** · Owner: Founders (the owletly team) with counsel; research drafted by engineering · Created 2026-12-02
 >
 > **Not legal or tax advice.** Everything in this folder is research written by engineers and AI assistants who are not
-> lawyers. It records what public sources say, how confident we are, and what Sola's product does about it. No document
+> lawyers. It records what public sources say, how confident we are, and what owletly's product does about it. No document
 > here settles a legal or tax question. Before any rule here is relied on for live money, tax filings or customer
 > commitments, it must be confirmed by a qualified Bangladeshi lawyer or tax adviser (or the adviser for the relevant
 > country) and the confirmation recorded in the document's *Counsel status* section.
@@ -25,7 +25,7 @@ the research lives, so that:
 | File | Scope | Status |
 |---|---|---|
 | [`bangladesh-payments-and-bkash.md`](bangladesh-payments-and-bkash.md) | Bangladesh: bKash merchant products and terms (incl. Subscription Payment, Direct Charge, refunds), Payment and Settlement Systems Act 2024 and licensing, MFS limits, Digital Commerce Operation Guidelines 2021 and Bangladesh Bank escrow rules (shield advance fee), Consumer Rights Protection Act 2009, VAT and SD Act 2012 / Finance Act 2026, Income Tax Act 2023, foreign exchange for paying foreign SaaS, data protection, records. Implications table, questions for counsel, recent changes. | Research, **not reviewed by counsel** (2026-12-02) |
-| [`tax-per-market.md`](tax-per-market.md) and [`tax-regimes.proposed.json`](tax-regimes.proposed.json) | Country-locked VAT/GST: Bangladesh VAT (codes, Mushak-6.3, VDS, Sola's subscription), Australia GST (Lumetrix), the unconfigured catch-all for other countries; machine-readable seed for the build team | Research, proposed, **not reviewed by an adviser** (2026-12-02); owned by the tax research role |
+| [`tax-per-market.md`](tax-per-market.md) and [`tax-regimes.proposed.json`](tax-regimes.proposed.json) | Country-locked VAT/GST: Bangladesh VAT (codes, Mushak-6.3, VDS, owletly's subscription), Australia GST (Lumetrix), the unconfigured catch-all for other countries; machine-readable seed for the build team | Research, proposed, **not reviewed by an adviser** (2026-12-02); owned by the tax research role |
 
 **Update 2026-12-03 (v0.4).** The founders asked for a **Bangladesh card contingency**, built dormant ([ADR-0021 v0.4 note](../adr/0021-payment-providers.md)): [`bangladesh-payments-and-bkash.md`](bangladesh-payments-and-bkash.md) has a dated note at its top and questions **Q19 to Q22** (§8 H) for what it depends on (card limits and VAT for a Bangladeshi business paying Lumetrix, the export-GST evidence, a licensed card gateway and the escrow and "marketplace" questions, wallets reached through SSLCommerz). The provider-side research (SSLCommerz; Stripe and Bangladeshi cardholders) is in [`architecture/integrations/`](../architecture/integrations/README.md), not here: it records what the providers document, while this folder records what the law says. The contingency is **not cleared for live money**: counsel's written clearance is a setting the code requires in live mode.
 

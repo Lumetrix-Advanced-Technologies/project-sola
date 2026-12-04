@@ -1,7 +1,7 @@
-import type { CSSProperties } from 'react'
 import { Link } from 'react-router'
 import { sales, salesKeys, type ReturnListParams, type ReturnState, type SalesReturn } from '@sola/sdk/modules/sales'
-import { DataTable, DateTime, EmptyState, Money, PRODUCTS, PageContainer, PageHeader, TabList, Tabs, type Column } from '@sola/ui'
+import { DataTable, DateTime, EmptyState, Money, PageContainer, PageHeader, TabList, Tabs, type Column } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { formatQty } from '../../crm/shared/format'
 import { useParamState } from '../../crm/shared/hooks'
 import { useCursorList } from '../../crm/shared/paging'
@@ -57,7 +57,7 @@ export function Component() {
   const disabled = meta.data?.features.returns === false
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <PageContainer width="wide">
         <PageHeader
           title="Returns"

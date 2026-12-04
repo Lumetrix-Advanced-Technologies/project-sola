@@ -16,9 +16,9 @@ export function contrast(a: string, b: string): number {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
 
-/** Ink (#1C1917, the brand ink) or white, whichever reads better on `bg`. */
+/** Ink (#0E2E32, the owletly ink) or white, whichever reads better on `bg`. */
 export function textOn(bg: string): 'light' | 'dark' {
-  return contrast(bg, '#FFFFFF') >= contrast(bg, '#1C1917') ? 'light' : 'dark'
+  return contrast(bg, '#FFFFFF') >= contrast(bg, '#0E2E32') ? 'light' : 'dark'
 }
 
 export function isHex(v: string | undefined | null): v is string {

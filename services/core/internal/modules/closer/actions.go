@@ -130,7 +130,7 @@ func (s *service) TestChannel(ctx context.Context, tid uuid.UUID, ch, recipient 
 		}
 	}
 	if recipient != "" {
-		res, err := prov.Send(cctx, channel.OutboundMessage{RecipientID: strings.TrimPrefix(recipient, "+"), Text: testMessage(cfg.PersonaName)})
+		res, err := prov.Send(cctx, channel.OutboundMessage{RecipientID: strings.TrimPrefix(recipient, "+"), Text: testMessage(personaName(cfg.PersonaName, s.tenantName(ctx, tid)))})
 		if err != nil {
 			ok = false
 			out["send_error"] = apperr.From(err).Message

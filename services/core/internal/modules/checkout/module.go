@@ -49,20 +49,21 @@ func objectSchema(required []any, props map[string]any) map[string]any {
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "closer",
-		Name:      "sola checkout",
+		Product:   "keeper",
+		Name:      "owlKEEPER · Checkout",
 		Tagline:   "Mobile checkout pages that convert",
-		Color:     "#F26B0F",
+		Color:     "#239588",
 		Version:   "0.2.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"sales"},
 		Permissions: []module.Permission{
 			{Key: PermRead, Description: "View checkout links, submissions and the checkout conversion funnel"},
 			{Key: PermLinkManage, Description: "Create and revoke checkout links (a link is a bearer secret: whoever holds it can place the order)"},
+			{Key: PermSettings, Description: "Change how your checkout pages present your shop (the small \"Powered by owletly\" line)"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{
-			{Key: FlagVouchers, Description: "Let customers type a sola play voucher code on the checkout page (needs sola play and sales.vouchers)", Default: true},
+			{Key: FlagVouchers, Description: "Let customers type an owlKEEPER Play voucher code on the checkout page (needs owlKEEPER Play and sales.vouchers)", Default: true},
 		},
 		Actions: []module.ActionSpec{
 			{Key: ActionRevokeLink, Title: "Revoke a link", Scope: module.ScopeTenant,

@@ -61,10 +61,10 @@ func dateProp(desc string) map[string]any {
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "pulse",
-		Name:      "sola pulse",
+		Product:   "erp",
+		Name:      "owlERP · Profit",
 		Tagline:   "Ad attribution and net realized profit",
-		Color:     "#BE185D",
+		Color:     "#228041",
 		Version:   "0.2.0",
 		Tier:      module.TierSuite,
 		DependsOn: []string{"sales", "books"},

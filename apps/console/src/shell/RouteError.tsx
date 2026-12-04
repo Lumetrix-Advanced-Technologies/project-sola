@@ -1,7 +1,10 @@
 import { Link, isRouteErrorResponse, useRouteError } from 'react-router'
 import { EmptyState, PageContainer, buttonClass } from '@sola/ui'
 
-/** Error boundary for a route: say what broke and offer the two ways out (reload, go home). */
+/**
+ * Error boundary for a route: say what broke and offer the two ways out (reload, go home). The owl holds still here
+ * (no blink, no hop: brand motion.md §5) and the sentence carries the meaning.
+ */
 export function RouteError() {
   const error = useRouteError()
   // A new deploy renamed a lazy chunk: a reload fetches the new one.
@@ -11,8 +14,8 @@ export function RouteError() {
     <PageContainer width="narrow">
       <EmptyState
         size="lg"
-        color="var(--color-down)"
-        title={chunk ? 'sola was updated' : 'This page failed to load'}
+        mood="static"
+        title={chunk ? 'owletly was updated' : 'This page failed to load'}
         description={chunk ? 'Reload to get the latest version. Your data is safe.' : 'Reload to try again. If it keeps happening, send the details below to support.'}
         action={
           <>

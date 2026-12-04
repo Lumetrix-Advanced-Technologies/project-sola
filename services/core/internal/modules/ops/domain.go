@@ -58,7 +58,7 @@ var permissions = []module.Permission{
 	{Key: PermMaintenance, Description: "Switch global maintenance mode on or off"},
 	{Key: PermTenantRead, Description: "View tenants, their modules and usage"},
 	{Key: PermTenantManage, Description: "Create tenants, suspend/reactivate them and toggle their modules"},
-	{Key: PermBillingRead, Description: "View Sola's own subscription revenue by holder account and the VAT / GST on it (reports, CSV)"},
+	{Key: PermBillingRead, Description: "View Owletly's own subscription revenue by holder account and the VAT / GST on it (reports, CSV)"},
 	{Key: PermJobRead, Description: "View background jobs"},
 	{Key: PermJobManage, Description: "Retry or cancel background jobs"},
 	{Key: PermEventRead, Description: "View the outbox, dead letters and recent events"},
@@ -69,6 +69,8 @@ var permissions = []module.Permission{
 	{Key: PermKBRead, Description: "Read the knowledge base"},
 	{Key: PermSystemRead, Description: "View system status and metrics"},
 	{Key: PermIntegrationRead, Description: "View integration modes and credential presence (masked)"},
+	{Key: PermEduRead, Description: "View the owlEDU academy content (drafts included) and learning statistics"},
+	{Key: PermEduManage, Description: "Author the owlEDU academy: create, edit, publish, reorder and delete courses and lessons; install the starter academy"},
 }
 
 // Flags.

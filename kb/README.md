@@ -1,7 +1,14 @@
-# Sola knowledge base
+# owletly knowledge base
 
-> Owner: Architecture · Created 2026-11-17 · Last reviewed 2026-12-03 (v0.4 Bangladesh card contingency: the new `architecture/integrations/` folder is mapped, every file below exists and every relative link resolves; earlier reviews 2026-12-02 v0.3 Tax, revenue & advance fee and v0.2 Payments, and 2026-12-01 Genesis v0.1)
-> This directory is Sola's institutional memory: what we are building, how it is built, why it is built
+> Owner: Architecture · Created 2026-11-17 · Last reviewed 2026-12-04 (**v0.5 owletly rebrand**: [ADR-0023](adr/0023-rebrand-to-owletly.md) is mapped, the living documents say owletly, dated records keep "Sola" with a note, every file below exists and every relative link resolves; earlier reviews 2026-12-03 v0.4 Bangladesh card contingency, 2026-12-02 v0.3 Tax, revenue & advance fee and v0.2 Payments, and 2026-12-01 Genesis v0.1)
+>
+> **Sola is now owletly (2026-12-03, D-661 to D-664, [ADR-0023](adr/0023-rebrand-to-owletly.md)).** The product was built under the code name Sola. Living
+> documents here use the new names (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR). **Dated records keep their original wording:** the decision log, the logbook,
+> the older changelog entries, the bodies of accepted ADRs, the PRD v1 mirror, the evaluation of v1, the founders' questions and the legal and provider research;
+> where a reader could be misled they carry a note. **Internal identifiers keep the old name on purpose** (the Go module path, module ids, schemas, `SOLA_`
+> settings, `sola-core`, `sola-brain`, `@sola/*` packages, event subjects, headers, the repository): the exact list and the reasons are in ADR-0023 §6.
+>
+> This directory is owletly's institutional memory: what we are building, how it is built, why it is built
 > that way, what went wrong and how to operate it. It lives in the monorepo so it changes in the same pull
 > request as the code (ADR-0020) and is served read-only in the ops console (`GET /ops/v1/kb`).
 
@@ -17,17 +24,17 @@ A new engineer (human or agent) should read these in order. Allow about half a d
 | Step | Read | Why | Time |
 |---|---|---|---|
 | 1 | [`architecture/00-architecture-contract.md`](architecture/00-architecture-contract.md) | **Binding.** Module system, data rules, events, ports, API and security bar. Everything else explains or extends it. | 45 min |
-| 2 | [`product/prd-v2.md`](product/prd-v2.md) §1–5 | What Sola is for and the product family (books, stock, closer, shield, live, pulse, try, play, ops). | 45 min |
+| 2 | [`product/prd-v2.md`](product/prd-v2.md) §1–5 | What owletly is for and the product family (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR, and the owletly parent with its ops console). | 45 min |
 | 3 | [`architecture/overview.md`](architecture/overview.md) | C4 context/containers/components, module dependency graph, the four key runtime flows. | 45 min |
 | 4 | ADRs [0002](adr/0002-go-modular-monolith.md), [0003](adr/0003-postgres-schema-per-module-forced-rls.md), [0005](adr/0005-transactional-outbox-nats-jetstream.md), [0012](adr/0012-integration-ports-and-simulators.md), [0014](adr/0014-manifest-driven-ops-control-plane.md) | The five decisions every module depends on: monolith + ports, RLS tenancy, outbox events, simulators, manifest-driven ops. | 60 min |
-| 5 | [`architecture/data-model.md`](architecture/data-model.md), [`architecture/event-catalog.md`](architecture/event-catalog.md) | The real schema (147 tables) and the real events (147 types, who consumes what), plus the conventions you will apply in your first migration and first event. | 40 min |
+| 5 | [`architecture/data-model.md`](architecture/data-model.md), [`architecture/event-catalog.md`](architecture/event-catalog.md) | The real schema (155 tables) and the real events (149 types, who consumes what), plus the conventions you will apply in your first migration and first event. | 40 min |
 | 6 | [`architecture/security.md`](architecture/security.md) §1–4 | Trust boundaries, tenancy, webhook and link verification — the mistakes that become incidents. | 30 min |
 | 7 | [`runbooks/local-dev.md`](runbooks/local-dev.md) | Get the stack running with the demo tenant; log in as `owner@dhakathreads.test`. | 30 min |
 | 8 | [`architecture/modules/README.md`](architecture/modules/README.md) and your module's doc | The template every module documents itself with. | 15 min |
-| 9 | [`logbook/bugs.md`](logbook/bugs.md) (skim), [`changelog.md`](changelog.md) (Genesis v0.1, v0.2 Payments and v0.3 Tax, revenue & advance fee entries), [`product/roadmap.md`](product/roadmap.md) §2.7 and §3.6 | What has already gone wrong, what Genesis and the payments phase delivered and what is still open. | 20 min |
+| 9 | [`logbook/bugs.md`](logbook/bugs.md) (skim), [`changelog.md`](changelog.md) (Genesis v0.1, v0.2 Payments, v0.3 Tax, revenue & advance fee, v0.4 and v0.5 owletly rebrand entries), [`product/roadmap.md`](product/roadmap.md) §2.7 and §3.6 | What has already gone wrong, what Genesis and the payments phase delivered and what is still open. | 20 min |
 
-Working on a specific area? Add: payments and billing → [ADR-0021](adr/0021-payment-providers.md) (accepted; read its implementation status and the v0.3 and v0.4 notes), [`modules/payments.md`](architecture/modules/payments.md),
-[`modules/billing.md`](architecture/modules/billing.md), [`runbooks/payments.md`](runbooks/payments.md) and [ADR-0019](adr/0019-country-packs.md) (rails follow the country pack); a payment provider's own API, fees and limits, or the **Bangladesh card contingency** (if bKash or Nagad rejects Sola) → [`architecture/integrations/`](architecture/integrations/README.md) and runbook §3.3; tax, VAT / GST, revenue reporting or anything
+Working on a specific area? Add: the brand, the product family, motion or what "Sola" versus owletly means in code → [ADR-0023](adr/0023-rebrand-to-owletly.md), [`brand/brand-guidelines.md`](brand/brand-guidelines.md) and [`brand/motion.md`](brand/motion.md); owlEDU (the merchant academy) → [`modules/edu.md`](architecture/modules/edu.md); payments and billing → [ADR-0021](adr/0021-payment-providers.md) (accepted; read its implementation status and the v0.3 and v0.4 notes), [`modules/payments.md`](architecture/modules/payments.md),
+[`modules/billing.md`](architecture/modules/billing.md), [`runbooks/payments.md`](runbooks/payments.md) and [ADR-0019](adr/0019-country-packs.md) (rails follow the country pack); a payment provider's own API, fees and limits, or the **Bangladesh card contingency** (if bKash or Nagad rejects owletly) → [`architecture/integrations/`](architecture/integrations/README.md) and runbook §3.3; tax, VAT / GST, revenue reporting or anything
 legal → [ADR-0022](adr/0022-tax-per-market-country-locked.md), [`runbooks/tax.md`](runbooks/tax.md) and the research in [`legal/`](legal/README.md) (**not legal or tax advice, not reviewed by counsel**); shield → [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) (binding spec, test
 vectors); closer/brain → [`architecture/ai.md`](architecture/ai.md); books → ADR-0007, ADR-0008 and
 [`overview.md` §6.3](architecture/overview.md); ops/on-call → [`runbooks/`](#2-map-of-the-kb) and
@@ -35,7 +42,7 @@ vectors); closer/brain → [`architecture/ai.md`](architecture/ai.md); books →
 
 ## 2. Map of the KB
 
-Every file that exists in `kb/` is listed here (80 files at 2026-12-03: 75 Markdown documents, 2 JSON files and 3 PRD-v1 images; the
+Every file that exists in `kb/` is listed here (83 files at 2026-12-04: 78 Markdown documents, 2 JSON files and 3 PRD-v1 images; the
 source and generated brand art live outside `kb/`, in the repo-root `brand/`). Status: **binding** (changes need an ADR), **living** (kept current by its owner),
 **historical**.
 
@@ -43,10 +50,10 @@ source and generated brand art live outside `kb/`, in the repo-root `brand/`). S
 
 | File | Contents | Status |
 |---|---|---|
-| [`product/prd-v2.md`](product/prd-v2.md) | PRD v2: strategy, product family, requirements, NFRs and SLOs, pricing hypothesis, risks | current |
+| [`product/prd-v2.md`](product/prd-v2.md) | PRD v2: strategy, product family (owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR), requirements, NFRs and SLOs, pricing hypothesis, risks; carries the v0.5 rename note | current |
 | [`product/roadmap.md`](product/roadmap.md) | Genesis v0.1 and the horizons, exit criteria, **delivery status at 2026-12-01**, Payments track and its built-versus-gated status (§3.6) | living |
-| [`product/evaluation-v1.md`](product/evaluation-v1.md) | Evaluation of PRD v1: findings and the v2 response | historical |
-| [`product/competitive-analysis-odoo.md`](product/competitive-analysis-odoo.md) | Sola versus Odoo | living |
+| [`product/evaluation-v1.md`](product/evaluation-v1.md) | Evaluation of PRD v1: findings and the v2 response (written under the name Sola; rename note on top) | historical |
+| [`product/competitive-analysis-odoo.md`](product/competitive-analysis-odoo.md) | owletly (formerly Sola) versus Odoo; dated 2026-11-17, with a rename note | living |
 | [`product/glossary.md`](product/glossary.md) | Terms used across the KB | living |
 | [`product/prd-v1-original.md`](product/prd-v1-original.md) and [`prd-v1-assets/`](product/prd-v1-assets/) (3 diagrams) | The original PRD, mirrored from `Project SOLA Draft.docx` | historical |
 
@@ -56,14 +63,14 @@ source and generated brand art live outside `kb/`, in the repo-root `brand/`). S
 |---|---|---|---|
 | [`architecture/00-architecture-contract.md`](architecture/00-architecture-contract.md) | The binding contract: module system, data, events, ports, API, security bar | Platform | **binding** (changes need an ADR) |
 | [`architecture/overview.md`](architecture/overview.md) | C4 L1–L3, dependency graph, runtime flows (including payments Flow A and Flow B, §6.5 and §6.6), deployment, scaling, quality targets, and **§10 as built** (modules, ports, integrations live versus simulated, ops control plane, **§10.7 payments rails and adapters**, **§10.9 the Bangladesh card contingency**) | Architecture | living |
-| [`architecture/data-model.md`](architecture/data-model.md) | Platform schema and **every module schema as built**: 147 tables in 16 schemas (with `payments` and `billing`, and the v0.3 tax, revenue and advance-fee tables), RLS status, cross-module uuid references, per-module diagrams | Architecture + module teams | living |
-| [`architecture/event-catalog.md`](architecture/event-catalog.md) | All 147 published event types and 121 consumed patterns (including `payments.*`, `billing.*` and shield's refund clock): producer, actual consumers, payload, status (`implemented`, `implemented†`, `planned`) | Architecture + module teams | living |
+| [`architecture/data-model.md`](architecture/data-model.md) | Platform schema and **every module schema as built**: 155 tables in 17 schemas (with `payments` and `billing`, the v0.3 tax, revenue and advance-fee tables and owlEDU's `edu`), RLS status, cross-module uuid references, per-module diagrams | Architecture + module teams | living |
+| [`architecture/event-catalog.md`](architecture/event-catalog.md) | All 149 published event types and 121 consumed patterns (including `payments.*`, `billing.*`, shield's refund clock and owlEDU's `edu.*`): producer, actual consumers, payload, status (`implemented`, `implemented†`, `planned`) | Architecture + module teams | living |
 | [`architecture/security.md`](architecture/security.md) | STRIDE per container, tenancy and RLS, webhook and link verification (including payment processors), PII and card-data scope, secrets, LLM prompt injection, rate limits, audit, supply chain | Architecture / Security | living |
-| [`architecture/ai.md`](architecture/ai.md) | sola-brain design, intents, guardrails, retrieval, evaluation, provider strategy and cost, Bengali voice pipeline | AI | living |
+| [`architecture/ai.md`](architecture/ai.md) | `sola-brain` design (the AI service behind owlKEEPER), intents, guardrails, retrieval, evaluation, provider strategy and cost, Bengali voice pipeline | AI | living |
 | [`architecture/fraud-scoring.md`](architecture/fraud-scoring.md) | Shield Risk Score v2 (SRS-2): formulas, parameters, test vectors, verification state machine, calibration | Architecture (spec) / Shield (impl.) | **binding** (ADR-0009) |
-| [`architecture/integrations/README.md`](architecture/integrations/README.md) | Index of the **provider research** (one document per external provider: API, verify-before-trust sequence, limits, fees, what we could not confirm), the Bangladesh card contingency at a glance with Sola's role, the open questions it raises and how to add a document | Architecture + module teams | living |
+| [`architecture/integrations/README.md`](architecture/integrations/README.md) | Index of the **provider research** (one document per external provider: API, verify-before-trust sequence, limits, fees, what we could not confirm), the Bangladesh card contingency at a glance with owletly's role, the open questions it raises and how to add a document | Architecture + module teams | living |
 | [`architecture/integrations/sslcommerz.md`](architecture/integrations/sslcommerz.md) | SSLCommerz, a Bangladeshi card gateway on the merchant's own store (Flow B contingency): session, hosted page, IPN, Order Validation API, refunds, limits, fees, PCI posture, verify-before-trust, adapter shape as built, questions Q-S1 to Q-S7 | Payments | living; research, not legal advice; never run against SSLCommerz |
-| [`architecture/integrations/stripe-bd-cardholders.md`](architecture/integrations/stripe-bd-cardholders.md) | Stripe and Bangladeshi cardholders paying Sola on Lumetrix's account (Flow A contingency): currency, 3-D Secure, restrictions, Bangladesh Bank limits as cited; Stripe Connect account types and liability (Flow B) | Billing + Payments | living; research, not legal or tax advice; never run in Stripe test mode |
+| [`architecture/integrations/stripe-bd-cardholders.md`](architecture/integrations/stripe-bd-cardholders.md) | Stripe and Bangladeshi cardholders paying owletly on Lumetrix's account (Flow A contingency): currency, 3-D Secure, restrictions, Bangladesh Bank limits as cited; Stripe Connect account types and liability (Flow B) | Billing + Payments | living; research, not legal or tax advice; never run in Stripe test mode |
 
 ### 2.3 Module documents (`architecture/modules/`, owner: each module team)
 
@@ -71,33 +78,34 @@ The template and rules are in [`architecture/modules/README.md`](architecture/mo
 
 | Module | Document | Product / tier |
 |---|---|---|
-| `books` | [`modules/books.md`](architecture/modules/books.md) | sola books · core |
-| `stock` | [`modules/stock.md`](architecture/modules/stock.md) | sola stock · core |
-| `crm` | [`modules/crm.md`](architecture/modules/crm.md) | sola closer · core |
-| `sales` | [`modules/sales.md`](architecture/modules/sales.md) | sola closer · core |
-| `checkout` | [`modules/checkout.md`](architecture/modules/checkout.md) | sola closer · suite |
-| `payments` | [`modules/payments.md`](architecture/modules/payments.md) | sola (platform family) · core |
-| `closer` | [`modules/closer.md`](architecture/modules/closer.md) | sola closer · suite |
-| `shield` | [`modules/shield.md`](architecture/modules/shield.md) | sola shield · suite |
-| `live` | [`modules/live.md`](architecture/modules/live.md) | sola live · suite |
-| `pulse` | [`modules/pulse.md`](architecture/modules/pulse.md) | sola pulse · suite |
-| `try` | [`modules/try.md`](architecture/modules/try.md) | sola try · extension |
-| `play` | [`modules/play.md`](architecture/modules/play.md) | sola play · extension |
-| `ops` | [`modules/ops.md`](architecture/modules/ops.md) | sola ops · platform |
-| `billing` | [`modules/billing.md`](architecture/modules/billing.md) | sola (platform family) · platform |
-| `identity` | **no document yet** (a registered module, platform tier; 15 modules are registered in all) | sola · platform |
+| `books` | [`modules/books.md`](architecture/modules/books.md) | owlERP · core |
+| `stock` | [`modules/stock.md`](architecture/modules/stock.md) | owlERP · core |
+| `shield` | [`modules/shield.md`](architecture/modules/shield.md) | owlERP · suite |
+| `pulse` | [`modules/pulse.md`](architecture/modules/pulse.md) | owlERP · suite |
+| `crm` | [`modules/crm.md`](architecture/modules/crm.md) | owlKEEPER · core |
+| `sales` | [`modules/sales.md`](architecture/modules/sales.md) | owlKEEPER · core |
+| `checkout` | [`modules/checkout.md`](architecture/modules/checkout.md) | owlKEEPER · suite |
+| `closer` | [`modules/closer.md`](architecture/modules/closer.md) | owlKEEPER · suite |
+| `play` | [`modules/play.md`](architecture/modules/play.md) | owlKEEPER · extension |
+| `live` | [`modules/live.md`](architecture/modules/live.md) | owlLIVE · suite |
+| `edu` | [`modules/edu.md`](architecture/modules/edu.md) | owlEDU · suite (new in v0.5) |
+| `try` | [`modules/try.md`](architecture/modules/try.md) | owlXR · extension |
+| `payments` | [`modules/payments.md`](architecture/modules/payments.md) | owletly (parent) · core |
+| `billing` | [`modules/billing.md`](architecture/modules/billing.md) | owletly (parent) · platform |
+| `ops` | [`modules/ops.md`](architecture/modules/ops.md) | owletly ops · platform |
+| `identity` | **no document yet** (a registered module, platform tier; 16 modules are registered in all) | owletly (parent) · platform |
 
-`payments` and `billing` were added by [ADR-0021](adr/0021-payment-providers.md) and carry no product brand of their own (functional names inside the parent family, brand guidelines §2.4).
+The product column follows the family map of [ADR-0023](adr/0023-rebrand-to-owletly.md) and [contract §1](architecture/00-architecture-contract.md) (D-662). Module ids never change with the brand, so a module document is named after its id, not its product. `payments` and `billing` were added by [ADR-0021](adr/0021-payment-providers.md) and carry no product brand of their own (functional names inside the parent family, [brand guidelines §3.1](brand/brand-guidelines.md)).
 
 ### 2.4 Decisions, logbook and history
 
 | File | Contents | Owner | Status |
 |---|---|---|---|
-| [`adr/`](adr/) | 23 files: template [`0000`](adr/0000-template.md) and ADRs 0001–0022 (MADR 4), indexed in §3 | Architecture | see §3 |
+| [`adr/`](adr/) | 24 files: template [`0000`](adr/0000-template.md) and ADRs 0001–0023 (MADR 4), indexed in §3 | Architecture | see §3 |
 | [`decisions/decision-log.md`](decisions/decision-log.md) | One row per decision, large (→ ADR) or small (D-NNN) | Architecture (orchestrator) | living |
 | [`logbook/bugs.md`](logbook/bugs.md) | Every bug found, by anyone, including by tests and review (BUG-NNNN) | everyone (orchestrator) | living |
 | [`logbook/incidents/README.md`](logbook/incidents/README.md), [`TEMPLATE.md`](logbook/incidents/TEMPLATE.md) | Incident index, severity matrix and the blameless postmortem template (INC-NNNN; none recorded yet) | Ops | living |
-| [`changelog.md`](changelog.md) | Keep-a-Changelog record, starting with the Genesis v0.1 entry | everyone | living |
+| [`changelog.md`](changelog.md) | Keep-a-Changelog record, from the Genesis v0.1 entry to v0.5 owletly rebrand (older entries keep the name Sola) | everyone | living |
 
 ### 2.5 Runbooks (`runbooks/`, owner Platform / Ops)
 
@@ -109,8 +117,8 @@ The template and rules are in [`architecture/modules/README.md`](architecture/mo
 | [`runbooks/jobs.md`](runbooks/jobs.md) | operate the `SKIP LOCKED` job queue |
 | [`runbooks/kill-switch.md`](runbooks/kill-switch.md) | engage and release a kill switch safely |
 | [`runbooks/integrations-simulator.md`](runbooks/integrations-simulator.md) | drive the provider simulators and switch to live mode |
-| [`runbooks/payments.md`](runbooks/payments.md) | enable bKash or Nagad for a Bangladesh merchant, shield's advance fee on payments (refunds, deadlines, in-flight wallet advances), tax, revenue by settlement account and holder entity and the bKash and Nagad collection rules for Sola's own invoices (§10),  connect Stripe for an international one, test versus live, webhook endpoints and secret rotation, reconciliation, refunds, disputes, provider kill flags, the sandbox-run gate (bKash, SSLCommerz, Stripe), billing dunning, suspension and manual invoice reconciliation, and **if bKash or Nagad rejects Sola: the Bangladesh card contingency** (shoppers through SSLCommerz §3.2, the operator procedure §3.3, Sola's subscription by card §10.5; all dormant until switched on) |
-| [`runbooks/tax.md`](runbooks/tax.md) | operate country-locked VAT / GST: who may change what, answer "which tax does this workspace use?", change a country's rate, set Sola's own issuer, code and price basis, handle workspaces in a country with no regime, add a new country regime, export revenue and tax summaries for the adviser, VAT withheld at source and credit notes, the go-live checklist and recording an adviser's review |
+| [`runbooks/payments.md`](runbooks/payments.md) | enable bKash or Nagad for a Bangladesh merchant, shield's advance fee on payments (refunds, deadlines, in-flight wallet advances), tax, revenue by settlement account and holder entity and the bKash and Nagad collection rules for owletly's own invoices (§10),  connect Stripe for an international one, test versus live, webhook endpoints and secret rotation, reconciliation, refunds, disputes, provider kill flags, the sandbox-run gate (bKash, SSLCommerz, Stripe), billing dunning, suspension and manual invoice reconciliation, and **if bKash or Nagad rejects owletly: the Bangladesh card contingency** (shoppers through SSLCommerz §3.2, the operator procedure §3.3, owletly's subscription by card §10.5; all dormant until switched on) |
+| [`runbooks/tax.md`](runbooks/tax.md) | operate country-locked VAT / GST: who may change what, answer "which tax does this workspace use?", change a country's rate, set owletly's own issuer, code and price basis, handle workspaces in a country with no regime, add a new country regime, export revenue and tax summaries for the adviser, VAT withheld at source and credit notes, the go-live checklist and recording an adviser's review |
 | [`runbooks/e2e.md`](runbooks/e2e.md) | run the black-box end-to-end suite against the running stack |
 | [`runbooks/incident-response.md`](runbooks/incident-response.md) | run an incident from page to postmortem |
 
@@ -122,11 +130,11 @@ the folder README.
 
 | File | Contents | Status |
 |---|---|---|
-| [`product/founder-questions-v0.3.md`](product/founder-questions-v0.3.md) | The 65 open questions the v0.3 build raised for the founders (registrations, VAT code for Sola's subscriptions, advisers, advance-fee policy, bKash auto-debit, Nagad terms, FX source); tick each as it is decided | open |
-| [`product/decision-bank-v0.3.json`](product/decision-bank-v0.3.json) | The machine-readable bank behind the consolidated "Decisions Needed from the patiHash Team" report (47 prioritised questions, adviser packets, accounts, decisions already made, and a coverage map from every earlier question to its report id: P1-16, P2-06 and the others cited in the legal research); it predates the 2026-12-03 contingency, whose questions are in [`architecture/integrations/README.md`](architecture/integrations/README.md) §4 | open |
+| [`product/founder-questions-v0.3.md`](product/founder-questions-v0.3.md) | The open questions the builds raised for the founders: the 65 of v0.3 (registrations, VAT code for owletly's subscriptions, advisers, advance-fee policy, bKash auto-debit, Nagad terms, FX source), Q66 to Q75 of the v0.4 card contingency and Q76 to Q87 of the v0.5 rename (how the name is written, trademark, invoice series, provider listings, the internal rename, owlEDU content); tick each as it is decided | open |
+| [`product/decision-bank-v0.3.json`](product/decision-bank-v0.3.json) | The machine-readable bank behind the consolidated "Decisions Needed from the patiHash Team" report (47 prioritised questions, adviser packets, accounts, decisions already made, and a coverage map from every earlier question to its report id: P1-16, P2-06 and the others cited in the legal research); it predates the 2026-12-03 contingency, whose questions are in [`architecture/integrations/README.md`](architecture/integrations/README.md) §4, and the 2026-12-04 rename, whose questions (Q76 to Q87) are at the end of [`product/founder-questions-v0.3.md`](product/founder-questions-v0.3.md); written under the name Sola, unchanged (it is generated data) | open |
 | [`legal/README.md`](legal/README.md) | Why the folder exists, the document list, confidence codes (`P`, `S`, `W`, `C`), the rule that rates and limits are configuration with source and `verified_by_adviser`, when to re-research | living |
 | [`legal/bangladesh-payments-and-bkash.md`](legal/bangladesh-payments-and-bkash.md) | bKash merchant products and subscription terms, the Payment and Settlement Systems Act 2024, MFS limits, the Digital Commerce Operation Guidelines 2021 and escrow rules (shield's advance fee), consumer, VAT, income-tax, foreign-exchange, data and records law; implications table (finding → product constraint); questions for counsel and bKash (**Q19 to Q22, 2026-12-03: the Bangladesh card contingency**) | research, not reviewed by counsel |
-| [`legal/tax-per-market.md`](legal/tax-per-market.md) | Country-locked VAT / GST: Bangladesh VAT (Mushak-6.3, VAT withheld at source, Sola's own subscription), Australia GST (Lumetrix), the `UNCONFIGURED` catch-all; product constraints C-LOCK, C-BD, C-AU, C-REV; uncertainties; questions for advisers | research, proposed, not reviewed by an adviser |
+| [`legal/tax-per-market.md`](legal/tax-per-market.md) | Country-locked VAT / GST: Bangladesh VAT (Mushak-6.3, VAT withheld at source, owletly's own subscription), Australia GST (Lumetrix), the `UNCONFIGURED` catch-all; product constraints C-LOCK, C-BD, C-AU, C-REV; uncertainties; questions for advisers | research, proposed, not reviewed by an adviser |
 | [`legal/tax-regimes.proposed.json`](legal/tax-regimes.proposed.json) | The machine-readable seed of the same regimes; `internal/platform/taxpack` is tested against it (`TestParityWithResearchJSON`) | research, proposed |
 
 Design: [ADR-0022](adr/0022-tax-per-market-country-locked.md); operating it: [`runbooks/tax.md`](runbooks/tax.md); the payment-rail ADR [0021](adr/0021-payment-providers.md) names the counsel items these documents answer to.
@@ -135,7 +143,8 @@ Design: [ADR-0022](adr/0022-tax-per-market-country-locked.md); operating it: [`r
 
 | File | Contents | Owner | Status |
 |---|---|---|---|
-| [`brand/brand-guidelines.md`](brand/brand-guidelines.md) | Brand evaluation and guidelines (source art, generated logos and `tokens.json` live in the repo-root [`brand/`](../brand/) directory) | Brand | living |
+| [`brand/brand-guidelines.md`](brand/brand-guidelines.md) | The owletly brand: story and mascot, the five-product family and naming grammar, colour and measured contrast, type, logo construction, voice, shopper-facing rules (source art, generated logos and `tokens.json` live in the repo-root [`brand/`](../brand/) directory; the retired Sola identity is in [`brand/legacy-sola/`](../brand/legacy-sola/)) | Brand | living |
+| [`brand/motion.md`](brand/motion.md) | The owl-mascot motion language: states, components, tokens, budgets, reduced motion, where motion is not allowed | Brand + Frontend | living |
 | [`README.md`](README.md) | This index and the KB conventions | Architecture | living |
 
 ## 3. ADR index
@@ -161,14 +170,15 @@ All ADRs follow [MADR 4](adr/0000-template.md). Every file in `kb/adr/` must app
 | [0014](adr/0014-manifest-driven-ops-control-plane.md) | Manifest-driven operations control plane | Accepted | 2026-11-17 | — |
 | [0015](adr/0015-rest-json-api-conventions.md) | REST/JSON API conventions (RFC 9457, cursor pagination, Idempotency-Key, `/v1`) | Accepted | 2026-11-17 | — |
 | [0016](adr/0016-frontend-react-vite-three-apps.md) | Frontend: React + Vite + TS + Tailwind; console / ops / checkout + `@sola/ui` + `@sola/sdk` | Accepted | 2026-11-17 | — |
-| [0017](adr/0017-brand-system-flat-family.md) | Brand system: flat `s●la` family is the master identity | Accepted | 2026-11-17 | "Project X Mark 2" naming |
+| [0017](adr/0017-brand-system-flat-family.md) | Brand system: flat `s●la` family is the master identity | **Superseded by [ADR-0023](adr/0023-rebrand-to-owletly.md)** (2026-12-03) | 2026-11-17 | "Project X Mark 2" naming |
 | [0018](adr/0018-edge-and-ingress.md) | Edge: Envoy/managed LB in production only; auth, rate limits, webhook verification in core | Accepted | 2026-11-17 | Envoy API gateway |
 | [0019](adr/0019-country-packs.md) | Country packs — Bangladesh first, not Bangladesh only | Accepted | 2026-11-17 | BD-only constraint |
 | [0020](adr/0020-knowledge-base-as-code.md) | Knowledge base as code, rendered read-only in the ops console | Accepted | 2026-11-17 | — |
 | [0021](adr/0021-payment-providers.md) | Market-based payment rails (bKash and Nagad in Bangladesh, international processors elsewhere) behind one payment-provider port; new `payments` and `billing` modules | Accepted (built in simulator mode; live gated; v0.3 note: advance fee on payments, Nagad first-class; v0.4 note: Bangladesh card contingency built dormant) | 2026-12-01 | — (extends ADR-0012; rails follow ADR-0019 country packs) |
-| [0022](adr/0022-tax-per-market-country-locked.md) | Tax per market, country-locked: Bangladesh VAT, Australian GST and an explicit `UNCONFIGURED` regime; rates as sourced, operator-editable configuration; Sola's own revenue per holder entity and settlement account | Accepted (built in simulator mode; every rate unverified by an adviser; live tax invoices gated; v0.4 note: the one dormant exception for the card contingency) | 2026-12-02 | — (extends ADR-0019 and ADR-0021) |
+| [0022](adr/0022-tax-per-market-country-locked.md) | Tax per market, country-locked: Bangladesh VAT, Australian GST and an explicit `UNCONFIGURED` regime; rates as sourced, operator-editable configuration; owletly's own revenue per holder entity and settlement account | Accepted (built in simulator mode; every rate unverified by an adviser; live tax invoices gated; v0.4 note: the one dormant exception for the card contingency) | 2026-12-02 | — (extends ADR-0019 and ADR-0021) |
+| [0023](adr/0023-rebrand-to-owletly.md) | Rebrand owletly to owletly: the owl identity, a five-product family (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR) with the new owlEDU academy, an owl-mascot motion language, shopper pages that present the merchant, and a user-facing rename that keeps internal identifiers | Accepted (built on `feat/owletly-rebrand`, simulator mode) | 2026-12-03 | — (supersedes ADR-0017) |
 
-Next free number: **0023**.
+Next free number: **0024**.
 
 ## 4. Conventions
 
@@ -194,7 +204,8 @@ stateDiagram-v2
 3. **Accepted.** Merged with `status: "accepted"` and `date` set to the merge date (Asia/Dhaka calendar
    day). From the first merge the body is **immutable**.
 4. **Superseded / Deprecated.** A new ADR states `supersedes: ["ADR-NNNN"]`; in the old ADR edit **only**
-   the front matter (`status: "superseded by ADR-MMMM"`, `superseded-by`). Deprecation without replacement
+   the front matter (`status: "superseded by ADR-MMMM"`, `superseded-by`), plus, where a reader could be misled, one dated
+   note at the top that points to the new ADR (ADR-0017 carries one). Deprecation without replacement
    edits only `status`.
 5. **Rejected.** Kept in the directory with its reasoning: "why not" is knowledge too.
 6. **Implementation notes.** After acceptance an ADR may gain a dated `Implementation note` (or an `Implementation status` block under Confirmation) that records what the code now does
@@ -308,16 +319,16 @@ Review checklist (copy into PR descriptions):
 * **Planned `scripts/kb-lint` (CI):** relative links and anchors resolve; ADR front matter valid and every ADR listed in
   §3; BUG/INC/D numbers unique and increasing; every event type in a manifest `Publishes` list appears in the
   event catalog; Mermaid blocks parse. **It does not exist yet**, so reviewers check these by hand (D-067). The checks
-  that were run for Genesis v0.1 (2026-12-01) and re-run for v0.2 Payments and v0.3 Tax, revenue & advance fee (2026-12-02) and for v0.4 Bangladesh card contingency (2026-12-03):
-  * **Links:** every relative Markdown link and `#anchor` in `kb/**` and the root `README.md` (1,975 links, 76 files on 2026-12-03, after v0.4; 1,747 links in 72 files on 2026-12-02),
+  that were run for Genesis v0.1 (2026-12-01) and re-run for v0.2 Payments and v0.3 Tax, revenue & advance fee (2026-12-02), for v0.4 Bangladesh card contingency (2026-12-03) and for the v0.5 owletly rebrand (2026-12-04):
+  * **Links:** every relative Markdown link and `#anchor` in `kb/**` and the root `README.md` (2,158 links, 79 files on 2026-12-04, after v0.5, none broken; 1,975 links in 76 files on 2026-12-03, after v0.4; 1,747 links in 72 files on 2026-12-02),
     skipping code fences; GitHub-style heading slugs.
   * **Mermaid:** every block parsed with the repo's package (`node_modules/mermaid`, `mermaid.parse` under jsdom); only
     `flowchart`, `sequenceDiagram` and `stateDiagram-v2` are used (D-060). The one exception is the `gantt` block in
-    `product/roadmap.md` §1, which parses but predates the rule and is outside the D-060 subset. On 2026-12-03 (after v0.4) 77 blocks were checked (69 on 2026-12-02) and **the same one fails**: the second block of
+    `product/roadmap.md` §1, which parses but predates the rule and is outside the D-060 subset. On 2026-12-04 (after v0.5) 78 blocks were checked (77 on 2026-12-03, 69 on 2026-12-02) and **the same one fails**: the second block of
     [`modules/play.md`](architecture/modules/play.md) §3.3 has a `;` inside a sequence label (`BEGIN; lock campaign, …`), which Mermaid reads as a statement separator. It is a module document (the
     play team's) and was left unchanged; replace the `;` with a comma.
   * **Events:** the catalog was re-derived from `go run ./cmd/sola modules --json` (every `Publishes` type has exactly one row;
-    status from the D-054 rule) and the consumers from each module's `Subscriptions()` (147 published types and 121 consumed patterns on 2026-12-02 and again on 2026-12-03: v0.4 added no event).
+    status from the D-054 rule) and the consumers from each module's `Subscriptions()` (147 published types and 121 consumed patterns on 2026-12-02 and again on 2026-12-03: v0.4 added no event; 149 and 121 on 2026-12-04: v0.5 added the two `edu.*` events and no consumer; every `Publishes` type is in the catalog, some through the `/ .expired / .cancelled` shorthand rows).
   * **Schema:** the table list in `data-model.md` was compared with a database migrated from the migration files
-    (147 tables from 50 files on 2026-12-02, and again 147 tables from 53 files on 2026-12-03 against the dev database migrated by `migrate up`, 53 migrations applied, no differences; foreign keys checked on 2026-12-02: none across module schemas).
+    (147 tables from 50 files on 2026-12-02, again 147 tables from 53 files on 2026-12-03, and 155 tables in 17 schemas from 55 files on 2026-12-04 (the eight `edu` tables added) against the dev database migrated by `migrate up`, 55 migrations applied, no differences; foreign keys checked on 2026-12-02: none across module schemas).
   Writing `scripts/kb-lint` from these four checks is the first KB tooling task.

@@ -121,7 +121,7 @@ export function ProductPicker({ onPick, disabled }: { onPick: (p: PickedProduct)
           onFocus={() => setOpen(true)}
           onBlur={() => setTimeout(() => setOpen(false), 150)}
           onKeyDown={onKeyDown}
-          className="h-10 w-full rounded-md border border-line-strong bg-surface pl-9 pr-9 text-sm text-fg shadow-xs outline-none placeholder:text-fg-faint focus-visible:border-accent focus-visible:ring-3 focus-visible:ring-accent/20 disabled:opacity-60"
+          className="h-10 w-full rounded-md border border-line-strong bg-surface pl-9 pr-9 text-sm text-fg shadow-xs outline-none placeholder:text-fg-faint focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 disabled:opacity-60"
         />
         {loading && expanded ? <Spinner className="absolute right-3 size-4 text-fg-subtle" /> : null}
       </div>

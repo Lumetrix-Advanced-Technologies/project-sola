@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { Link } from 'react-router'
 import { ArrowLeft, Bot, Clock, FlaskConical, Hand, Megaphone, PanelRight } from 'lucide-react'
 import { closer, type Conversation } from '@sola/sdk/modules/closer'
-import { Avatar, Badge, Button, IconButton, SolaDot, Tooltip, buttonClass, cn, formatDateTime, formatRelative, useToast } from '@sola/ui'
+import { Avatar, Badge, Button, IconButton, OwlDot, Tooltip, buttonClass, cn, formatDateTime, formatRelative, useToast } from '@sola/ui'
 import { ChannelName } from '../components/ChannelGlyph'
 import { problemMessage } from '../components/ProblemNotice'
 import { STAGE_LABEL, STAGE_TONE } from '../lib/labels'
@@ -129,7 +129,7 @@ export function Thread({ conversation: c, perms, teamName, onOpenDetails, showDe
           {closed ? null : c.autopilot ? (
             <>
               <span className="hidden items-center gap-1.5 text-xs text-fg-muted lg:inline-flex">
-                <SolaDot size={8} />
+                <OwlDot size={8} />
                 Autopilot on
               </span>
               <Tooltip content={can ? 'Stop the AI and answer yourself' : 'Your role can read conversations but not reply.'}>

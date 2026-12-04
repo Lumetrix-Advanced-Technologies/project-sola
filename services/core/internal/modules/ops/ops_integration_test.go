@@ -432,7 +432,7 @@ func TestKBEndpointsAndTraversal(t *testing.T) {
 		t.Fatalf("doc = %+v", doc)
 	}
 	raw := h.do(t, "GET", "/ops/v1/kb/README.md?raw=1", h.admin, nil, http.StatusOK)
-	if !strings.HasPrefix(raw.Header().Get("Content-Type"), "text/markdown") || !strings.HasPrefix(raw.Body.String(), "# Sola") {
+	if !strings.HasPrefix(raw.Header().Get("Content-Type"), "text/markdown") || !strings.HasPrefix(raw.Body.String(), "# Owletly") {
 		t.Fatalf("raw: %v %q", raw.Header(), raw.Body.String())
 	}
 	img := h.do(t, "GET", "/ops/v1/kb/logo.png", h.admin, nil, http.StatusOK)

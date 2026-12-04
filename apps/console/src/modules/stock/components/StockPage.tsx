@@ -11,7 +11,8 @@ import {
   Warehouse as WarehouseIcon,
   type LucideIcon,
 } from 'lucide-react'
-import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 
 /**
  * Product colour for every stock screen. `--color-product` is re-declared because the theme variable is computed
@@ -23,10 +24,9 @@ import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
  * Validated with the dataviz palette checker in both themes (CVD ΔE ≥ 16, contrast ≥ 3:1).
  */
 export const STOCK_STYLE = {
-  '--product': PRODUCTS.stock.color,
-  '--color-product': PRODUCTS.stock.color,
-  '--color-product-soft': `color-mix(in oklab, ${PRODUCTS.stock.color} 12%, transparent)`,
-  '--stock-ink': 'color-mix(in oklab, var(--color-product) 70%, var(--color-fg))',
+  // theme-aware owletly product accent (owl / mark colour, text-safe ink), shell/productStyle.ts
+  ...productStyle('erp'),
+  '--stock-ink': 'var(--color-p-erp-text)',
 } as CSSProperties
 
 export const STOCK_SERIES_CLASS =
@@ -68,7 +68,7 @@ export function StockNav({ className }: { className?: string }) {
   return (
     <nav
       ref={ref}
-      aria-label="sola stock"
+      aria-label="Stock"
       className={cn('-mb-px flex min-w-0 gap-4 overflow-x-auto border-b border-line [scrollbar-width:none] [&::-webkit-scrollbar]:hidden', className)}
     >
       {ITEMS.map((it) => {

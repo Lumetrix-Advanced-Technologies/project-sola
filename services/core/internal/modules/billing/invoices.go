@@ -228,8 +228,8 @@ func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID,
 	ret := s.returnURL(cfg, tenantID, targetInvoice, inv.ID, name) // the return names the provider (verify on the right one)
 	a, err := p.CreatePayment(ctx, payment.PaymentRequest{IdempotencyKey: key, TenantID: tenantID, Owner: payment.OwnerBilling,
 		Purpose: payment.PurposeInvoice, Reference: inv.ID.String(), Amount: inv.Due(),
-		Description: "Sola subscription, invoice " + inv.Number,
-		LineItems:   []payment.LineItem{{Name: "Sola " + inv.PlanCode + " " + inv.Number, Quantity: 1, UnitAmount: inv.Due()}},
+		Description: "Owletly subscription, invoice " + inv.Number,
+		LineItems:   []payment.LineItem{{Name: "Owletly " + inv.PlanCode + " " + inv.Number, Quantity: 1, UnitAmount: inv.Due()}},
 		ReturnURL:   ret, CancelURL: ret, Metadata: map[string]string{"invoice_number": inv.Number}})
 	if err != nil {
 		return PayResult{}, err
@@ -556,7 +556,7 @@ func (s *service) unappliedPayment(t *txn, inv Invoice, ref, account string) err
 	id := inv.ID
 	isNew, err := s.st.insertNotification(t.ctx, t.tx, t.tid, Notification{ID: ids.New(), Kind: "payment_unapplied", Severity: SeverityWarning,
 		Title: "Payment received for a closed invoice",
-		Body: fmt.Sprintf("We received %s for invoice %s (%s), which was already %s. Nothing else was charged; contact Sola support to have it refunded or credited (payment reference %s).",
+		Body: fmt.Sprintf("We received %s for invoice %s (%s), which was already %s. Nothing else was charged; contact Owletly support to have it refunded or credited (payment reference %s).",
 			inv.Amount().Format(), inv.Number, accountLabels[account][0], inv.Status, ref), InvoiceID: &id, Recipients: t.owners, CreatedAt: t.now, dedupe: "payment_unapplied:" + ref})
 	if err != nil || !isNew {
 		return err // already surfaced (a redelivery of the same payment)

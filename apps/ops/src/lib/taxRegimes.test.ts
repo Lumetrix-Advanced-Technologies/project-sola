@@ -95,11 +95,11 @@ describe('regimes from the books setting schema', () => {
   })
 })
 
-describe("Sola's issuing entities", () => {
+describe("owletly's issuing entities", () => {
   it('reads both issuers with their country rule', () => {
     const i = issuersFromBilling({
-      issuer_bd: { name: 'patiHash · SOLA team', country: 'BD', registration_id: '', tax_id: '000123', tax_registered: true, account_label: 'bKash merchant account' },
-      issuer_intl: { name: 'Lumetrix · SOLA team', country: 'au', registration_id: '51 824 753 556', tax_registered: false },
+      issuer_bd: { name: 'patiHash · Owletly team', country: 'BD', registration_id: '', tax_id: '000123', tax_registered: true, account_label: 'bKash merchant account' },
+      issuer_intl: { name: 'Lumetrix · Owletly team', country: 'au', registration_id: '51 824 753 556', tax_registered: false },
       tax: { rules: { BD: { domestic_code: 'VAT15', withholding_at_source: true, verified_by_adviser: false }, AU: { domestic_code: 'GST10', foreign_code: 'GST_EXPORT' } } },
     })
     expect(i.map((x) => [x.holder, x.country, x.registrationId, x.taxRegistered, x.rule?.domestic_code])).toEqual([
@@ -114,7 +114,7 @@ describe("Sola's issuing entities", () => {
 describe('tax collected per country and period', () => {
   const r = (over: Partial<TaxSummaryRow>): TaxSummaryRow => ({
     holder: 'patihash',
-    holder_entity: 'patiHash · SOLA team',
+    holder_entity: 'patiHash · Owletly team',
     country: 'BD',
     regime: 'BD_VAT',
     tax_name: 'VAT',

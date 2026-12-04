@@ -107,7 +107,7 @@ var settingsSchema = map[string]any{
 			"description": "Reply language: auto picks Bangla when the comment uses Bangla script or Banglish words."},
 		"reply_on": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 6, "items": map[string]any{"type": "string", "enum": replyKinds},
 			"description": "Which outcomes get a private reply (Meta allows one private reply per comment)."},
-		"meta_app_secret":   secretP("Meta app secret: verifies X-Hub-Signature-256 on /hooks/live/meta (set globally for the Sola app, or per tenant for its own app)."),
+		"meta_app_secret":   secretP("Meta app secret: verifies X-Hub-Signature-256 on /hooks/live/meta (set globally for the Owletly app, or per tenant for its own app)."),
 		"meta_verify_token": secretP("Token Meta echoes in the GET /hooks/live/meta subscription handshake (global setting)."),
 		"claim_keywords":    wordListP("Words that claim the product currently on screen without a code (nibo, done, …) and win over a question mark when a code is present."),
 		"price_keywords":    wordListP("Words that make a comment a price/availability question (dam, koto, price, …): answered, never locked."),

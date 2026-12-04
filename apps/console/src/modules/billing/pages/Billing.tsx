@@ -4,7 +4,7 @@ import { ArrowRight, Bell, CalendarClock, CreditCard, ExternalLink, Lock, Rotate
 import { useQueryClient } from '@tanstack/react-query'
 import { useSolaMutation, useSolaQuery } from '@sola/sdk/react'
 import { billing, billingKeys, returnResult, type BillingProvider, type BillingReturnResult, type Invoice, type Subscription } from '@sola/sdk/modules/billing'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, Skeleton, buttonClass, cn, formatMoney, useToast } from '@sola/ui'
+import { Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, Skeleton, SuccessBurst, buttonClass, cn, formatMoney, useToast } from '@sola/ui'
 import { BillingPage, IncludedProducts, PlanName, SubscriptionStatusPill } from '../components/bits'
 import { InvoiceTable } from '../components/InvoiceTable'
 import { TaxDetails } from '../components/TaxDetails'
@@ -22,7 +22,7 @@ import { canManageBilling, canReadBilling, useWorkspace } from '../../payments/l
 import { ProblemNotice, problemMessage } from '../../payments/lib/problem'
 import { formatWhen, When } from '../../payments/lib/time'
 
-/** Plan & billing: the workspace's Sola plan, what is due, how it is paid, invoices and reminders. */
+/** Plan & billing: the workspace's owletly plan, what is due, how it is paid, invoices and reminders. */
 export function Component() {
   const ws = useWorkspace()
   const allowed = canReadBilling(ws.roles, ws.me?.permissions)
@@ -35,7 +35,7 @@ export function Component() {
         <EmptyState
           icon={<Lock />}
           title="Billing is for the owner, admins and accountants"
-          description="Your role does not include the workspace's Sola plan and invoices. Ask the workspace owner if you need them."
+          description="Your role does not include the workspace's owletly plan and invoices. Ask the workspace owner if you need them."
         />
       </BillingPage>
     )
@@ -44,7 +44,7 @@ export function Component() {
   return (
     <BillingPage
       title="Plan & billing"
-      description="Your Sola plan, what is due and how you pay for it."
+      description="Your owletly plan, what is due and how you pay for it."
       meta={sub.data ? <ModeBadge mode={sub.data.provider_mode} withHint /> : null}
     >
       {returned}
@@ -96,6 +96,11 @@ function useReturnResult() {
         t.tone === 'neutral' && 'border-line bg-surface-2',
       )}
     >
+      {t.tone === 'ok' ? (
+        // payment received: the owl hops once with a puff of feathers (rare and earned; still under reduced motion).
+        // No label: this notice is already a status that reads the title.
+        <SuccessBurst size={36} className="mt-0.5 shrink-0" />
+      ) : null}
       <div className="min-w-0 flex-1">
         <p className="font-medium text-fg">{t.title}</p>
         <p className="text-fg-muted">{t.body}</p>
@@ -334,7 +339,7 @@ function Loaded({ sub }: { sub: Subscription }) {
 
       {dunning.data && dunning.data.length ? (
         <Card>
-          <CardHeader title="Reminders and account changes" description="What Sola did about unpaid invoices, newest first." />
+          <CardHeader title="Reminders and account changes" description="What owletly did about unpaid invoices, newest first." />
           <CardBody>
             <ul className="divide-y divide-line">
               {dunning.data.slice(0, 10).map((d) => (
@@ -387,7 +392,7 @@ const DUNNING_TEXT: Record<string, string> = {
   past_due: 'Invoice became overdue',
   grace: 'Final notice sent',
   suspended: 'Workspace suspended for non-payment',
-  suspension_skipped: 'Suspension skipped by Sola',
+  suspension_skipped: 'Suspension skipped by owletly',
   reactivated: 'Workspace reactivated',
   payment_failed: 'A payment attempt failed',
   trial_ending: 'Trial ending reminder sent',

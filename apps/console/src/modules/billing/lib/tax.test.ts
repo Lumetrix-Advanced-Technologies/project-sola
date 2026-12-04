@@ -24,7 +24,7 @@ const base: Invoice = {
   updated_at: '',
 }
 
-describe('tax on Sola invoices', () => {
+describe('tax on owletly invoices', () => {
   it('prints a Bangladeshi tax invoice: title, form, issuer BIN, VAT and the amount after VDS', () => {
     const t = invoiceTax({
       ...base,
@@ -61,7 +61,7 @@ describe('tax on Sola invoices', () => {
   it('reads a pre-0.2 invoice as a plain invoice with no tax', () => {
     const t = invoiceTax({ ...base, lines: [{ description: 'x', quantity: 1, unit_amount_minor: 100, amount_minor: 100 }], amount_minor: 100, tax_status: 'legacy' })
     expect(t).toMatchObject({ title: 'Invoice', taxName: '', tax: 0, net: 100, legacy: true })
-    expect(t.notes[0]).toMatch(/before Sola computed tax/)
+    expect(t.notes[0]).toMatch(/before owletly computed tax/)
   })
 
   it('splits lines and formats rates', () => {

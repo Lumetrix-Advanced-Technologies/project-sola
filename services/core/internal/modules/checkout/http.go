@@ -32,6 +32,25 @@ func (m *Module) Routes(r chi.Router) {
 	r.With(httpx.Require(PermLinkManage)).Post("/links/{id}/revoke", httpx.H(m.revokeLink))
 	r.With(httpx.Require(PermRead)).Get("/stats", httpx.H(m.stats))
 	r.With(httpx.Require(PermRead)).Get("/meta", httpx.H(m.meta))
+	r.With(httpx.Require(PermSettings)).Put("/settings", httpx.H(m.putSettings))
+}
+
+// putSettings changes the checkout settings a workspace owns (merchantSettingKeys); every other key stays with
+// the operator (403 setting_operator_only). Answers with the effective settings.
+func (m *Module) putSettings(w http.ResponseWriter, r *http.Request) error {
+	tid, err := httpx.TenantID(r.Context())
+	if err != nil {
+		return err
+	}
+	var patch map[string]any
+	if err := httpx.Decode(r, &patch); err != nil {
+		return err
+	}
+	cfg, err := m.svc.UpdateMerchantSettings(r.Context(), tid, patch)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, map[string]any{"settings": cfg})
 }
 
 // publicHeaders hardens every public response: nothing cacheable (the payload is per customer), no
@@ -230,7 +249,7 @@ func (m *Module) createLink(w http.ResponseWriter, r *http.Request) error {
 		purpose = PurposeCheckout
 	}
 	if purpose != PurposeCheckout && purpose != PurposeOrderStatus {
-		return apperr.Unprocessable("purpose_not_allowed", "staff can create checkout and order_status links; advance-fee and live links are issued by sola shield and sola live")
+		return apperr.Unprocessable("purpose_not_allowed", "staff can create checkout and order_status links; advance-fee and live links are issued by owlERP Shield and owlLIVE")
 	}
 	if in.TTLMinutes < 0 || in.TTLMinutes > 8760*60 {
 		return apperr.Invalid("invalid link", apperr.Field("ttl_minutes", "out_of_range", "ttl_minutes must be between 0 and 525600"))

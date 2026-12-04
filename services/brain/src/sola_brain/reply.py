@@ -1,4 +1,7 @@
-"""Reply generation for sola closer: deterministic templates + optional Claude, behind a fact guardrail.
+"""Reply generation for owlKEEPER: deterministic templates + optional Claude, behind a fact guardrail.
+
+The agent is the SHOP's assistant (``persona.name`` / ``persona.shop_name``), never Owletly (D-587): the system
+prompt says so and :func:`check_grounding` rejects a reply that names the software vendor.
 
 Two paths, one invariant — **a reply never states a price, stock level, phone number, link or
 other number that is not in ``facts``** (contract §9 guardrail):
@@ -356,8 +359,10 @@ def _greeting(f: FactView, lang: str, persona: dict[str, Any], message: str) -> 
     word = _greeting_word(message, lang)
     if lang == "en":
         head = f"{word}{', ' + who if who else ''}!"
+        # a shop name that already ends a sentence ("Dhaka Threads Ltd.") takes no second full stop
+        stop = "" if shop and shop.endswith((".", "!", "?")) else "."
         return (
-            f"{head} Welcome to {shop}. How can I help you today?"
+            f"{head} Welcome to {shop}{stop} How can I help you today?"
             if shop
             else f"{head} How can I help you today?"
         )
@@ -956,6 +961,22 @@ def _has_stock_fact(facts: dict[str, Any]) -> bool:
     return any(k in facts or k in product for k in _STOCK_KEYS)
 
 
+# The software vendor's brand names (Owletly and its products, and the pre-rename name). The agent speaks for the
+# merchant's shop (D-587): a reply naming the vendor is rejected unless the word comes from the facts or the persona
+# (a shop, product or customer that happens to carry it).
+_VENDOR_RE = re.compile(
+    r"(?i)\b(owletly|owl\s?keeper|owl\s?erp|owl\s?live|owl\s?xr|owl\s?edu|sola)\b|ওলেটলি|আউলেটলি|সোলা"
+)
+
+
+def _vendor_named(text: str, facts: dict[str, Any], persona: dict[str, Any]) -> bool:
+    found = {m.group(0).lower() for m in _VENDOR_RE.finditer(text)}
+    if not found:
+        return False
+    own = json.dumps([facts, persona], ensure_ascii=False, default=str).lower()
+    return any(word not in own for word in found)
+
+
 @dataclass(slots=True)
 class GuardrailReport:
     ok: bool
@@ -986,6 +1007,8 @@ def check_grounding(
         violations.append("spelled_out_amount")
     if _CURRENCY_RE.search(norm) and not has_money:
         violations.append("currency_without_price_fact")
+    if _vendor_named(norm, facts, persona or {}):
+        violations.append("vendor_named")
     pos, neg = bool(_STOCK_POSITIVE_RE.search(norm)), bool(_STOCK_NEGATIVE_RE.search(norm))
     if (pos or neg) and not _has_stock_fact(facts):
         violations.append("stock_claim_without_fact")
@@ -999,7 +1022,7 @@ def check_grounding(
 
 
 # ================================================================================ LLM path ======
-SYSTEM_PROMPT = """You are sola closer, the chat assistant of a Bangladeshi online shop that sells through Facebook, Instagram and WhatsApp. You write the shop's reply to one customer message.
+SYSTEM_PROMPT = """You are the chat assistant of a Bangladeshi online shop that sells through Facebook, Instagram and WhatsApp. You write the shop's reply to one customer message. You speak for the shop: your name is the "name" in <persona> and the shop is the "shop_name" in <persona>. Never say which company made the software you run on and never call yourself Owletly, owlKEEPER or any product name.
 
 Hard rules:
 1. Use only the information inside <facts> and <persona>. Never state or estimate a price, discount, delivery charge, delivery time, stock level, order status, phone number or link that is not written there. If the customer needs something that is missing, say you will check and get back to them, or ask for the product code or a screenshot.

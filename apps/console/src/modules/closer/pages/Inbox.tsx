@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState, type CSSProperties } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { Bot, CircleAlert, PlugZap, Sparkles } from 'lucide-react'
-import { PRODUCTS, Drawer, EmptyState, Skeleton, SolaDot, StatusPill, buttonClass, cn } from '@sola/ui'
+import { Drawer, EmptyState, Skeleton, OwlDot, StatusPill, buttonClass, cn } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { CloserNav } from '../components/CloserNav'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { ProblemNotice } from '../components/ProblemNotice'
@@ -74,7 +75,7 @@ function InboxAtAGlance() {
                   : agent.brain_degraded
                     ? 'The language service is degraded, so replies use safe templates.'
                     : brain === 'sola-brain'
-                      ? 'Understanding and replies come from sola-brain, with catalog prices only.'
+                      ? 'Understanding and replies come from the owletly AI, with catalog prices only.'
                       : 'Using the built-in fallback for understanding and replies.'}
               </p>
             </div>
@@ -161,7 +162,7 @@ export function Component() {
     setDetailsFor(conversationId)
     setDetailsOpen(false)
   }
-  const style = useMemo(() => ({ '--product': PRODUCTS.closer.color }) as CSSProperties, [])
+  const style = useMemo(() => productStyle('keeper'), [])
   const c = conv.data
 
   return (
@@ -170,7 +171,7 @@ export function Component() {
         className="px-4 lg:px-6"
         aside={
           <span className="hidden items-center gap-1.5 text-xs text-fg-subtle sm:inline-flex">
-            <SolaDot size={7} />
+            <OwlDot size={7} />
             Replies appear as they arrive
           </span>
         }

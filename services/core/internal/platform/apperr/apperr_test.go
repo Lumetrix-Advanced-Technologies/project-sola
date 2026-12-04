@@ -33,7 +33,7 @@ func TestToProblem(t *testing.T) {
 	}
 	for _, c := range cases {
 		p := ToProblem(c.err, "/v1/x")
-		if p.Status != c.status || p.Code != c.code || p.Type != "urn:sola:problem:"+c.code || p.Title == "" {
+		if p.Status != c.status || p.Code != c.code || p.Type != "urn:owletly:problem:"+c.code || p.Title == "" {
 			t.Errorf("%v -> %+v, want %d %s", c.err, p, c.status, c.code)
 		}
 	}

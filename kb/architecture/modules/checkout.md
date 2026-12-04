@@ -28,8 +28,8 @@ shield), fraud scoring (shield), order lifecycle and prices (sales, stock), mess
 | ID / Product / Name | `checkout` / `closer` / `sola checkout` |
 | Colour | `#F26B0F` |
 | DependsOn | `sales` (D-027: orders are the whole point; stock and crm are reached lazily through `contracts.Catalog` / `contracts.Contacts` and are optional at runtime — see §6) |
-| Permissions | `checkout.read` (every role incl. viewer) · `checkout.link.manage` (sales, admin, owner — rbac grants `checkout.*` to sales). The shareable `url` of a link is a bearer secret and is returned only to holders of `checkout.link.manage` |
-| Settings | `link_ttl_hours` 72 · `order_status_ttl_hours` 720 · `advance_fee_link_ttl_hours` 24 · `max_link_ttl_hours` 2160 · `allow_qty_edit` true · `max_qty_per_line` 10 · `max_cart_lines` 30 · `payment_methods` ["cod","bkash","card"] · `legacy_wallet_methods` false · `online_hold_grace_minutes` 15 · `require_address_area` false · `public_base_url` "" · `link_path_prefix` "/o" · `merchant_name` "" · `logo_color` "#F26B0F" · `submit_attempts_per_hour` 20 · `quote_requests_per_hour` 120 · `status_poll_seconds` 5 · `purge_after_days` 90 (§8) |
+| Permissions | `checkout.read` (every role incl. viewer) · `checkout.link.manage` (sales, admin, owner — rbac grants `checkout.*` to sales). The shareable `url` of a link is a bearer secret and is returned only to holders of `checkout.link.manage` · `checkout.settings.manage` (sales, admin, owner): the checkout settings a workspace owns, today the "Powered by owletly" line (D-587) |
+| Settings | `link_ttl_hours` 72 · `order_status_ttl_hours` 720 · `advance_fee_link_ttl_hours` 24 · `max_link_ttl_hours` 2160 · `allow_qty_edit` true · `max_qty_per_line` 10 · `max_cart_lines` 30 · `payment_methods` ["cod","bkash","card"] · `legacy_wallet_methods` false · `online_hold_grace_minutes` 15 · `require_address_area` false · `public_base_url` "" · `link_path_prefix` "/o" · `merchant_name` "" · `logo_color` "" (neutral page) · `show_powered_by` true · `submit_attempts_per_hour` 20 · `quote_requests_per_hour` 120 · `status_poll_seconds` 5 · `purge_after_days` 90 (§8) |
 | Flags | `checkout.vouchers` (default on) — show the voucher field; also needs `sales.vouchers` and sola play |
 | Actions | `checkout.revoke_link` `{link_id, reason?}` (tenant) · `checkout.purge_expired_links` `{older_than_days?, dry_run?}` (tenant, **dangerous**) |
 | Publishes | `checkout.link.issued`, `checkout.link.opened`, `checkout.link.completed`, `checkout.link.expired`, `checkout.link.revoked`, `checkout.submission.received` ([catalog §3.7](../event-catalog.md)) |
@@ -262,7 +262,7 @@ Public routes are mounted at `/public/v1/checkout` (no authentication, per-IP ra
 
 | Method and path | Permission | Idempotent? | Purpose |
 |---|---|---|---|
-| `GET /public/v1/checkout/links/{token}` | token | n/a | Page payload: merchant `{name, initials, logo_color}`, `lines` with live quotes, `delivery` charge per zone, 64 `districts` + 8 `divisions`, `payment` options (cart links only: a draft-order link keeps the draft's method), masked `prefill`, `rules`; a used link returns `submitted` (+ `status`), an advance link `advance` (`methods` = the wallets, whatever `payment_methods` says), a tracking link `status`. Records the first open |
+| `GET /public/v1/checkout/links/{token}` | token | n/a | Page payload: merchant `{name, initials, logo_color, show_powered_by}`, `lines` with live quotes, `delivery` charge per zone, 64 `districts` + 8 `divisions`, `payment` options (cart links only: a draft-order link keeps the draft's method), masked `prefill`, `rules`; a used link returns `submitted` (+ `status`), an advance link `advance` (`methods` = the wallets, whatever `payment_methods` says), a tracking link `status`. Records the first open |
 | `POST /public/v1/checkout/links/{token}/quote` | token | n/a (no side effects) | Price edited quantities / a district / a voucher / a payment method; takes the submit-shaped body, reads only `lines`, `address.district`, `payment_method`, `voucher_code` (a draft-order link ignores `payment_method` and answers with the draft's) |
 | `POST /public/v1/checkout/links/{token}/submit` | token | **yes** — replay-safe by construction; also honours `Idempotency-Key` | `{name, phone, address{line1, area, district}, lines[{product_id, qty}], payment_method, voucher_code?, note}` → `201 {order_number, public_status_token, status_url, status, stage, next_action, totals, outcome, replayed}`; the same customer again → `200` with `replayed: true` |
 | `GET /public/v1/checkout/orders/{token}/status` | token | n/a | `{status, stage, next_action{type, payment_url, amount_minor, currency, expires_at, provider?, failure_code?, can_retry?, cod_available?}, poll_after_seconds, totals, lines, tracking, payment?, …}`; the token is a `public_status_token`, an advance-fee token or a used checkout token |
@@ -274,6 +274,7 @@ Public routes are mounted at `/public/v1/checkout` (no authentication, per-IP ra
 | `POST /v1/checkout/links/{id}/revoke` | `checkout.link.manage` | yes (revoking twice is a no-op) | `{reason?}`; a link that already produced an order cannot be revoked |
 | `GET /v1/checkout/stats?days=` | `checkout.read` | n/a | Funnel (issued → opened → submitted, expired, revoked) in total, by purpose, by channel, per Dhaka day; rates; median minutes to submit; rejected-submission reasons; `online_payments` (pay-first orders by state) |
 | `GET /v1/checkout/meta` | `checkout.read` | n/a | Effective settings, payment methods, the payment choices a cart page offers right now (`payment`), districts, base URL — what the console's "new link" form needs |
+| `PUT /v1/checkout/settings` | `checkout.settings.manage` | yes (last write wins) | The settings a workspace owns, today only `{show_powered_by: bool}`: the small "Powered by owletly" line on shopper pages (D-587: on by default, the merchant turns it off from the console's Checkout links page). Any other key is 403 `setting_operator_only`; a non-boolean is 400. Audited as `checkout.settings.updated`. Answers `{settings}` (effective) |
 
 Error codes (`problem+json` `code`): `link_not_found`, `link_expired`, `link_revoked` (all **404**, the page shows
 "ask the seller for a new link"), `link_used` (409), `link_purpose_mismatch` (422), `validation_failed` (400, per-field
@@ -353,7 +354,7 @@ public request re-checks the tenant's enablement, suspension and kill switch.
 | `require_address_area` | setting | false | Area / thana becomes mandatory | |
 | `public_base_url` | setting | "" | Origin of the checkout app in links (empty = `SOLA_PUBLIC_BASE_URL`) | existing links keep working: the token does not contain the URL |
 | `link_path_prefix` | setting | /o | Path the app serves links under (`<base><prefix>/<token>`) | must match `apps/checkout` routing |
-| `merchant_name`, `logo_color` | setting | "", #F26B0F | Store header on the page (the seller). Empty `merchant_name` = the workspace's name from identity (`contracts.Workspace`), so the business owner is always presented as the seller (D-587; since 2026-12-03, found by the E2E card contingency scenario); neutral only when identity cannot say | |
+| `merchant_name`, `logo_color` | setting | "", "" | Store header on the page (the seller). An empty `logo_color` (the default since the owletly rebrand) keeps shopper pages neutral ink on mist: they never wear owletly's teal (brand guidelines §9). Empty `merchant_name` = the workspace's name from identity (`contracts.Workspace`), so the business owner is always presented as the seller (D-587; since 2026-12-03, found by the E2E card contingency scenario); neutral only when identity cannot say | |
 | `submit_attempts_per_hour` | setting | 20 | Submit attempts per link **and client IP** per hour (form-stuffing bots; another holder of the link cannot use up the customer's budget) | too low blocks honest retries |
 | `quote_requests_per_hour` | setting | 120 | Price-preview requests per link and client IP per hour | |
 | `status_poll_seconds` | setting | 5 | Poll interval returned while shield is still deciding | 2–300 |
@@ -494,7 +495,7 @@ regular ones but offers them **only through a usable payments provider** — pay
 while the operator switch `payments.bd_card_contingency` is on and the merchant has enabled its store — never as a
 legacy advance choice and never as the COD fallback. The option is `online:sslcommerz` (channel `card`), labelled
 "Pay now by card (Visa / Mastercard)", with `note` / `note_bn` telling the shopper they pay the shop directly on
-SSLCommerz's page and card details never reach Sola (Sola's role, founders 2026-12-03). The pay-first flow, retries,
+SSLCommerz's page and card details never reach Owletly (Owletly's role, founders 2026-12-03). The pay-first flow, retries,
 cash-on-delivery fallback and capture handling are unchanged (provider-agnostic). A store whose own `payment_methods`
 list leaves out `card` keeps its choice. Tests: `card_contingency_test.go`.
 

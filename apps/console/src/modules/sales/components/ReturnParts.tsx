@@ -280,7 +280,7 @@ export function ReturnDrawer({ returnId, onClose }: { returnId: string | null; o
           />
           {r.state === 'received' ? (
             <p className="rounded-md bg-surface-2 px-3 py-2 text-sm text-fg-muted">
-              Pay the customer back by bKash, Nagad or cash, then record the refund here. sola books records it as an outbound payment.
+              Pay the customer back by bKash, Nagad or cash, then record the refund here. Books records it as an outbound payment.
             </p>
           ) : null}
         </div>

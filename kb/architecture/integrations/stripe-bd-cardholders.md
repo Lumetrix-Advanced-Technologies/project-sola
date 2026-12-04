@@ -1,5 +1,7 @@
 # Stripe and Bangladeshi cardholders (Flow A contingency) — and Stripe Connect account types and liability
 
+> **Naming note (2026-12-04).** Written under the code name **Sola**; the product is now **owletly** ([ADR-0023](../../adr/0023-rebrand-to-owletly.md), D-661 to D-664). This record keeps its original wording: read "Sola" as owletly, "sola books", "sola closer" and the other sola product names as owlERP, owlKEEPER and so on (the map is in the glossary), and "the SOLA team" as the owletly team. Internal identifiers (`sola-core`, `sola-brain`, `SOLA_*`, `@sola/*`, `X-Sola-*`, stream `SOLA`) are unchanged on purpose. The settlement-account names (patiHash, Lumetrix) are legal entities and did not change; the issuer line now reads `patiHash · Owletly team` and `Lumetrix · Owletly team`.
+
 > Status: **Living** · Owner: `billing` module team (sections 2–7) and `payments` module team (section 8) · Drafted by engineering (integration research) 2026-12-03 ·
 > **Research, not legal or tax advice**
 > Decisions: [D-585, D-586](../../decisions/decision-log.md) (contingency built **dormant**; D-586 supersedes D-508's "never offered the Stripe rail" **only while the contingency

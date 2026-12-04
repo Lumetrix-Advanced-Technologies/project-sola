@@ -74,7 +74,6 @@ const bn: CheckoutCopy = {
   placing: 'অর্ডার হচ্ছে',
   ctaPay: 'পেমেন্টে যান',
   placingPay: 'অর্ডার সেভ হচ্ছে',
-  protectedBy: 'অর্ডার সুরক্ষায়',
   fixErrors: (n) => `${n}টি তথ্য ঠিক করতে হবে।`,
 
   err: {

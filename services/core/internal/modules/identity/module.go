@@ -66,10 +66,10 @@ var settingsSchema = map[string]any{
 func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
-		Product:   "platform",
-		Name:      "sola identity",
+		Product:   "owletly",
+		Name:      "owletly · Identity",
 		Tagline:   "Workspaces, people, roles and API keys",
-		Color:     "#1C1917",
+		Color:     "#0E2E32",
 		Version:   "0.1.0",
 		Tier:      module.TierPlatform,
 		DependsOn: nil,

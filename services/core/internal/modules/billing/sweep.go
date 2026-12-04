@@ -465,7 +465,7 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 			case act != nil:
 				title = "Reminder: confirm the card payment for " + number
 			case day == 0:
-				title = "Your Sola " + number + " is due"
+				title = "Your Owletly " + number + " is due"
 			}
 			body := fmt.Sprintf("%s%s is unpaid (day %d). %s", capitalize(number), amount, day, hint)
 			isNew, err := t.dunning(prev, invID, DunReminder, day, map[string]any{"day": day}, "reminder:"+ref+":"+strconv.Itoa(day))

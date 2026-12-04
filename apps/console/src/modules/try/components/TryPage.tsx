@@ -8,7 +8,7 @@ const NAV: AreaNavItem[] = [
   { to: '/try/analytics', label: 'Analytics', icon: BarChart3, match: (p) => p.startsWith('/try/analytics') },
 ]
 
-/** Frame of every sola try screen: violet accent, area tabs, one optional filter row. */
+/** Frame of every owlXR screen: violet accent, area tabs, one optional filter row. */
 export function TryPage({
   title,
   description,
@@ -27,7 +27,7 @@ export function TryPage({
   children: ReactNode
 }) {
   return (
-    <AreaFrame product="try" nav={NAV} navLabel="sola try" title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} filters={filters}>
+    <AreaFrame product="try" nav={NAV} navLabel="owlXR" title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} filters={filters}>
       {children}
     </AreaFrame>
   )

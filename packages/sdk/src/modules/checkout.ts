@@ -146,13 +146,18 @@ export interface PublicLinkMeta {
   expires_in_seconds: number
 }
 
-/** The store header of the page. `name` is empty until the merchant sets `merchant_name`. */
+/**
+ * The store header of the page: the business owner is the seller (D-587). `name` is the store's `merchant_name`,
+ * else the workspace's name.
+ */
 export interface PublicMerchant {
   name: string
   /** Up to two letters for the avatar. */
   initials: string
-  /** Brand colour (hex) of the avatar: `logo_color` setting. */
+  /** The shop's brand colour (hex): `logo_color` setting. Empty (default) = a neutral page, never owletly's colours (D-587). */
   logo_color: string
+  /** Render the small "Powered by owletly" footer: merchant setting `show_powered_by` (default on; absent = show). */
+  show_powered_by?: boolean
 }
 
 export interface PublicVariant {
@@ -629,6 +634,15 @@ export interface CheckoutStats {
   online_payments: Record<string, number>
 }
 
+/**
+ * The checkout settings a workspace changes itself (`PUT /v1/checkout/settings`, `checkout.settings.manage`). Every
+ * other key is operator-only (403 `setting_operator_only`).
+ */
+export interface MerchantCheckoutSettings {
+  /** The small "Powered by owletly" line on shopper pages (D-587: on by default, the merchant may turn it off). */
+  show_powered_by?: boolean
+}
+
 /** The effective checkout settings (ops edits them per workspace; the manifest schema is the source of truth). */
 export interface CheckoutSettings {
   link_ttl_hours: number
@@ -644,6 +658,8 @@ export interface CheckoutSettings {
   link_path_prefix: string
   merchant_name: string
   logo_color: string
+  /** "Powered by owletly" footer on shopper pages (default true; the merchant may turn it off). */
+  show_powered_by?: boolean
   /** Per link and client IP: another holder of the link cannot use up the customer's budget (429 `rate_limited`). */
   submit_attempts_per_hour: number
   /** Per link and client IP. */
@@ -738,6 +754,12 @@ export const checkout = {
   },
   /** Effective settings, payment methods, districts: everything the "new link" form needs. */
   meta: (c: SolaClient, opts?: Opts) => c.get<CheckoutMeta>(`${API}/meta`, opts),
+  /**
+   * Change the settings the workspace owns (needs `checkout.settings.manage`): today `show_powered_by`. Answers with
+   * the effective settings. 403 `setting_operator_only` for any other key, 400 for a non-boolean value.
+   */
+  updateSettings: (c: SolaClient, input: MerchantCheckoutSettings, opts?: Opts) =>
+    c.put<{ settings: CheckoutSettings }>(`${API}/settings`, input, opts),
 }
 
 export type CheckoutApi = typeof checkout

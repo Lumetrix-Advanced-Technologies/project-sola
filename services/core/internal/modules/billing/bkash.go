@@ -50,7 +50,7 @@ const CollectionPayLinkPerCycle = "pay_link_per_cycle"
 
 func bkashRulesSchema() map[string]any {
 	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "bKash collection rules for Sola's own subscription invoices (kb/legal/bangladesh-payments-and-bkash.md §3). Not legal advice.",
+		"description": "bKash collection rules for Owletly's own subscription invoices (kb/legal/bangladesh-payments-and-bkash.md §3). Not legal advice.",
 		"properties": map[string]any{
 			"collection_mode": map[string]any{"type": "string", "enum": []any{CollectionPayLinkPerCycle},
 				"description": "pay_link_per_cycle: the customer authorises every payment with wallet + OTP + PIN on bKash's page. Auto-debit (Subscription Payment / Direct Charge) needs bKash enablement and counsel first."},
@@ -87,9 +87,9 @@ func collectionNotice(cfg Settings, sub Subscription, vds bool, wallets []string
 	}
 	en, bn := walletList(wallets, false), walletList(wallets, true)
 	n := &CollectionNotice{Method: "bkash_pay_link", Providers: append([]string{}, wallets...), Automatic: false,
-		Text: fmt.Sprintf("You pay each Sola invoice yourself with %s: we send an invoice and a pay link every %s; you confirm the payment with your wallet number, OTP and PIN on the wallet's own page. Nothing is debited automatically.",
+		Text: fmt.Sprintf("You pay each Owletly invoice yourself with %s: we send an invoice and a pay link every %s; you confirm the payment with your wallet number, OTP and PIN on the wallet's own page. Nothing is debited automatically.",
 			en, orStr(sub.Interval, IntervalMonth)),
-		TextBN: fmt.Sprintf("প্রতিটি সোলা ইনভয়েস আপনি নিজে %s দিয়ে পরিশোধ করবেন: প্রতি বিলিং সময়ে আমরা একটি ইনভয়েস ও পেমেন্ট লিংক পাঠাই; ওয়ালেটের নিজের পেজে আপনার ওয়ালেট নম্বর, OTP ও PIN দিয়ে পেমেন্ট নিশ্চিত করবেন। স্বয়ংক্রিয়ভাবে কোনো টাকা কাটা হয় না।", bn),
+		TextBN: fmt.Sprintf("প্রতিটি Owletly ইনভয়েস আপনি নিজে %s দিয়ে পরিশোধ করবেন: প্রতি বিলিং সময়ে আমরা একটি ইনভয়েস ও পেমেন্ট লিংক পাঠাই; ওয়ালেটের নিজের পেজে আপনার ওয়ালেট নম্বর, OTP ও PIN দিয়ে পেমেন্ট নিশ্চিত করবেন। স্বয়ংক্রিয়ভাবে কোনো টাকা কাটা হয় না।", bn),
 		Cancel: "Cancel any time from Billing: the plan ends with the paid period and no further invoices are issued."}
 	if vds {
 		n.VDS = fmt.Sprintf("You declared that you withhold VAT at source: pay the invoice amount excluding VAT by %s, then record your Mushak-6.6 certificate number on the invoice.", en)

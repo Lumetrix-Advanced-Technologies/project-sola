@@ -32,7 +32,7 @@ type Config struct {
 	Password        string // SOLA_E2E_PASSWORD | SOLA_SEED_PASSWORD | sola-dev-password
 	OwnerEmail      string // SOLA_E2E_OWNER_EMAIL (default owner@dhakathreads.test)
 	AccountantEmail string // SOLA_E2E_ACCOUNTANT_EMAIL (default accounts@dhakathreads.test)
-	OpsEmail        string // SOLA_E2E_OPS_EMAIL (default ops@sola.local)
+	OpsEmail        string // SOLA_E2E_OPS_EMAIL (default ops@owletly.local)
 	HookSecret      string // SOLA_E2E_WEBHOOK_SECRET | SOLA_LINK_SECRET | the .env.example dev value
 	Timeout         time.Duration
 }
@@ -52,7 +52,7 @@ func loadConfig() (Config, string) {
 		Password:        getenv("sola-dev-password", "SOLA_E2E_PASSWORD", "SOLA_SEED_PASSWORD"),
 		OwnerEmail:      getenv("owner@dhakathreads.test", "SOLA_E2E_OWNER_EMAIL"),
 		AccountantEmail: getenv("accounts@dhakathreads.test", "SOLA_E2E_ACCOUNTANT_EMAIL"),
-		OpsEmail:        getenv("ops@sola.local", "SOLA_E2E_OPS_EMAIL"),
+		OpsEmail:        getenv("ops@owletly.local", "SOLA_E2E_OPS_EMAIL"),
 		HookSecret:      getenv("dev-only-insecure-link-secret-change-me-000", "SOLA_E2E_WEBHOOK_SECRET", "SOLA_LINK_SECRET"),
 		Timeout:         20 * time.Second,
 	}
@@ -331,6 +331,10 @@ func (r *Res) Problem(t *testing.T, status int, code string) *Res {
 	r.Expect(t, status)
 	if got := r.J.Get("code").Str(); got != code {
 		t.Fatalf("%s %s: want problem code %q, got %q\n%s", r.Method, r.path(), code, got, r.Dump())
+	}
+	// every problem a user can see is typed in the Owletly namespace (D-664)
+	if typ := r.J.Get("type").Str(); typ != "urn:owletly:problem:"+code {
+		t.Errorf("%s %s: problem type %q, want urn:owletly:problem:%s\n%s", r.Method, r.path(), typ, code, r.Dump())
 	}
 	return r
 }

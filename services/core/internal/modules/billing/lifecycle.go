@@ -269,7 +269,7 @@ func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code, prov
 			case st.Switch && st.Gate.Blocked:
 				s.d.Log.Warn("billing: Bangladesh card contingency refused in live mode: counsel not cleared", "tenant_id", tenantID,
 					"setting", "bd_card_contingency_counsel_cleared", "warning", CounselWarning)
-				return CheckoutResult{}, apperr.Unavailable("provider_disabled", "paying Sola by card is not available right now: choose another way to pay").
+				return CheckoutResult{}, apperr.Unavailable("provider_disabled", "paying Owletly by card is not available right now: choose another way to pay").
 					WithMeta("provider", payment.NameStripe).WithMeta("reason", cardReasonCounsel)
 			}
 		}

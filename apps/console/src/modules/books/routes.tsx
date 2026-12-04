@@ -2,7 +2,7 @@ import { BookOpen, CalendarCheck, ChartColumn, FilePlus, FileText, Landmark, Per
 import { defineModule } from '../types'
 
 /**
- * books — sola books (accounting). The sidebar lists one "Accounts" entry; the area's own tabs (BooksNav)
+ * books — Books (accounting). The sidebar lists one "Accounts" entry; the area's own tabs (BooksNav)
  * lead to the chart, journal, invoices, payments, bank, reports, taxes and periods. Every page is lazy so
  * books stays out of the main bundle.
  */

@@ -657,8 +657,57 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0600](#bug-0600) | 2026-12-03 | checkout (apps/checkout, Sola-hosted shopper pages) | S3 | Sola checkout page shows none of the merchant content SSLCommerz's website review lists | Open |
 | [BUG-0601](#bug-0601) | 2026-12-03 | kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438) | S4 | Markdown table defects in module docs and the legal research | Open |
 | [BUG-0602](#bug-0602) | 2026-12-03 | checkout + shield | S3 | Pages a shopper sees name no seller for workspaces that never set merchant_name | Fixed |
+| [BUG-0603](#bug-0603) | 2026-12-04 | closer | S2 | AI agent default persona named the software vendor | Fixed |
+| [BUG-0604](#bug-0604) | 2026-12-04 | brain | S2 | sola-brain LLM system prompt introduced the agent as 'sola closer' | Fixed |
+| [BUG-0605](#bug-0605) | 2026-12-04 | checkout | S3 | No merchant setting to hide the 'Powered by' footer on shopper pages | Fixed |
+| [BUG-0606](#bug-0606) | 2026-12-04 | checkout, shield | S4 | Bangla card notes still named the old brand ('Sola-তে') | Fixed |
+| [BUG-0607](#bug-0607) | 2026-12-04 | try | S4 | owlXR asset probe user agent pointed at a placeholder domain | Fixed |
+| [BUG-0608](#bug-0608) | 2026-12-04 | packages/ui (brand generator) | S3 | Checkout critical path would exceed 100 KB once Button used the owl spinner | Fixed |
+| [BUG-0609](#bug-0609) | 2026-12-04 | packages/ui OwlMark | S4 | Closed owl eyes showed a faint white ring | Fixed |
+| [BUG-0610](#bug-0610) | 2026-12-04 | brand/scripts | S4 | build_logos.py --no-png wiped the PNG and favicon folders | Fixed |
+| [BUG-0611](#bug-0611) | 2026-12-04 | apps/console play (lib/draft.ts SEGMENT_COLORS) | S3 | Play wheel segments repeat colours after the family merge | Open |
+| [BUG-0612](#bug-0612) | 2026-12-04 | apps/console, apps/ops, apps/checkout public/ | S3 | Apps still serve Sola favicons and apple-touch icons | Open |
+| [BUG-0613](#bug-0613) | 2026-12-04 | apps/console billing (components/bits.tsx) | S4 | Billing 'Included products' sorts by the old Sola product list | Open |
+| [BUG-0614](#bug-0614) | 2026-12-04 | kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) | S4 | KB links point at moved Sola brand files | Open |
+| [BUG-0615](#bug-0615) | 2026-12-04 | console/play | S3 | New Games wheels defaulted to repeated segment colours | Fixed |
+| [BUG-0616](#bug-0616) | 2026-12-04 | console/payments | S4 | Payments overview scrolled sideways at 375 px | Fixed |
+| [BUG-0617](#bug-0617) | 2026-12-04 | packages/sdk (edu) | S4 | SDK `pick()` rejects the SDK's own types | Open |
+| [BUG-0618](#bug-0618) | 2026-12-04 | services/core edu (starter_content.go) | S4 | Academy starter content writes "Owletly" with a capital O | Open |
+| [BUG-0619](#bug-0619) | 2026-12-04 | packages/ui (Wordmark/SidebarBrand) | S4 | Wordmark keeps `data-owl=idle-blink` under reduced motion | Open |
+| [BUG-0620](#bug-0620) | 2026-12-04 | checkout (apps/checkout) | S3 | Shopper pages showed owletly branding and colour | Fixed |
+| [BUG-0621](#bug-0621) | 2026-12-04 | checkout (apps/checkout/src/lib/contrast.ts) | S4 | Merchant label contrast used the old Sola ink | Fixed |
+| [BUG-0622](#bug-0622) | 2026-12-04 | ops ModuleCard, checkout try ModelStage | S4 | Progress bars animated width (causes layout work) | Fixed |
+| [BUG-0623](#bug-0623) | 2026-12-04 | ops ModuleCard and ModuleDetailPage | S4 | Module titles all read 'owlERP' or 'owlKEEPER' | Fixed |
+| [BUG-0624](#bug-0624) | 2026-12-04 | checkout (services/core settings) and try (viewer_theme) | S3 | Shopper pages default to owletly colours | Open |
+| [BUG-0625](#bug-0625) | 2026-12-04 | try, play (public API) | S4 | Try and play payloads lack show_powered_by and a merchant brand | Open |
+| [BUG-0626](#bug-0626) | 2026-12-04 | edu (starter_content.go) | S4 | Starter academy content: capitalised 'Owletly' and broken Bangla lists | Open |
+| [BUG-0627](#bug-0627) | 2026-12-04 | checkout (play/Confetti.tsx, play/Wheel.tsx, checkout/CheckoutForm.tsx:87, play/ScratchCard.tsx, try/model-viewer.d.ts) | S4 | Existing lint errors in checkout | Open |
+| [BUG-0628](#bug-0628) | 2026-12-04 | checkout, shield | S2 | Shopper pages named the vendor in the card note and the seller disclosure, even with the footer off | Fixed |
+| [BUG-0629](#bug-0629) | 2026-12-04 | checkout (Go), sdk, console, edu | S2 | Merchants could not turn off 'Powered by owletly' (D-587 says they can) | Fixed |
+| [BUG-0630](#bug-0630) | 2026-12-04 | checkout | S2 | Default merchant colour became owl teal on every shopper page | Fixed |
+| [BUG-0631](#bug-0631) | 2026-12-04 | packages/sdk | S3 | SDK network error said 'Could not reach the Sola API'; local problem type was `urn:sola:problem` | Fixed |
+| [BUG-0632](#bug-0632) | 2026-12-04 | packages/ui (Toast) | S4 | Every success toast played the owl's happy hop, including routine saves and money moments | Fixed |
+| [BUG-0633](#bug-0633) | 2026-12-04 | packages/ui, apps/console, apps/ops | S3 | Focus indicators too faint or missing where components removed the outline | Fixed |
+| [BUG-0634](#bug-0634) | 2026-12-04 | kb, README, console (live) | S4 | Leftover 'Sola' and stale rebrand facts in living docs and one console preview | Fixed |
+| [BUG-0635](#bug-0635) | 2026-12-04 | console (checkout) | S4 | Console Checkout links page labelled payment method 'card' as 'Nagad' | Fixed |
+| [BUG-0636](#bug-0636) | 2026-12-04 | e2e / books (not the rebrand) | S3 | E2E TestQuoteToCash (3 subtests) and TestRefusal fail every time on the VAT split | Open |
+| [BUG-0637](#bug-0637) | 2026-12-04 | apps/checkout | S4 | `npm run lint` fails on pre-existing react-hooks errors in apps/checkout | Open |
+| [BUG-0638](#bug-0638) | 2026-12-04 | e2e (books expectations) | S3 | BUG-0636: TestQuoteToCash and TestRefusal fail on every run because their books expectation ignores VAT | Fixed |
+| [BUG-0639](#bug-0639) | 2026-12-04 | platform/db (seen in shield GET /v1/shield/orders/{id}) | S3 | Read-only transactions could see half of a concurrent commit (read skew) | Fixed |
+| [BUG-0640](#bug-0640) | 2026-12-04 | sola-brain reply templates + core heuristic fallback (closer) | S4 | The AI agent's greeting doubled a full stop after a shop name ending in a period | Fixed |
+| [BUG-0641](#bug-0641) | 2026-12-04 | contracts/academy.go (edu) | S4 | Academy contract documented 422 for validation errors; the API returns 400 validation_failed | Fixed |
+| [BUG-0642](#bug-0642) | 2026-12-04 | kb/brand/brand-guidelines.md (line 5) and kb/architecture/modules/edu.md (line 4) | S4 | ADR-0023 is cited as 'to be written' now that it exists | Open |
+| [BUG-0643](#bug-0643) | 2026-12-04 | kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) | S4 | KB links to moved Sola brand files (BUG-0614) | Fixed |
+| [BUG-0644](#bug-0644) | 2026-12-04 | kb (contract, roadmap, PRD v2, glossary, KB README) | S4 | References to 'brand guidelines §2.4' pointed at a section that no longer exists | Fixed |
+| [BUG-0645](#bug-0645) | 2026-12-04 | kb/architecture/00-architecture-contract.md | S4 | The contract's brand text disagreed with the tokens | Fixed |
+| [BUG-0646](#bug-0646) | 2026-12-04 | kb/architecture/event-catalog.md, kb/architecture/data-model.md | S4 | Stale totals in the event catalog and the data model | Fixed |
+| [BUG-0647](#bug-0647) | 2026-12-04 | README.md | S4 | README said 56 migration files, but 55 are applied | Fixed |
+| [BUG-0648](#bug-0648) | 2026-12-04 | kb/runbooks/e2e.md, kb/product/glossary.md | S4 | The mass rename produced nonsense where Sola and Owletly shared a sentence | Fixed |
+| [BUG-0649](#bug-0649) | 2026-12-04 | kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments) | S4 | Module documents still use the Sola product names and the old issuer string | Open |
+| [BUG-0650](#bug-0650) | 2026-12-04 | Project SOLA Draft.docx and Project SOLA PRD v2.docx | S4 | The two Word files at the repository root still say Sola | Open |
+| [BUG-0651](#bug-0651) | 2026-12-04 | services/core (manifest descriptions, the issuer name, e2e assertions on 'Owletly team'), kb | S4 | The name is written inconsistently across the product and the docs | Open |
 
-Next free number: **BUG-0603**.
+Next free number: **BUG-0652**.
 
 ---
 
@@ -6796,6 +6845,496 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** checkout `merchant(cfg)` and shield `advanceView` read only each module's own `merchant_name` setting, which defaults to "". Neither fell back to the workspace's own name, even though both modules already read contracts.Workspace for the country.
 * **Fix:** checkout/public.go `merchant(ctx, tenantID, cfg)` and shield/advance.go `advanceView` now fall back to `contracts.Workspace.Profile(...).Name`; the shield page's seller disclosure uses the same name. New helpers `workspaceName` are in checkout/online.go and shield/compliance.go. A store's own name still wins, and the page stays neutral only when identity is unreachable. Regression tests: checkout/seller_name_test.go (TestCheckoutPageNamesTheBusinessOwnerAsSeller) and shield/seller_name_integration_test.go (TestAdvancePageNamesTheBusinessOwnerAsSeller). The E2E scenario now asserts the shop name on the checkout page, the advance page and the seller disclosure. Settings descriptions and the module docs are updated.
 * **Links:** module `checkout + shield`
+
+### BUG-0603
+
+**AI agent default persona named the software vendor** · 2026-12-04 · closer · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With default settings the agent's persona name sent to sola-brain was 'Sola', and the seeded demo chat said 'Ami Sola, Dhaka Threads er assistant'. Shoppers were told they were talking to the vendor, not the shop.
+* **Root cause:** settingsDefaults() set persona_name 'Sola' (minLength 1), predating D-587.
+* **Fix:** Default is now empty, which becomes '<shop> assistant' via personaName(). Legacy 'Sola' / 'Owletly' values are treated as unset. Seeded chat line fixed. Test TestPersonaNameSpeaksForTheShop.
+* **Links:** module `closer`
+
+### BUG-0604
+
+**sola-brain LLM system prompt introduced the agent as 'sola closer'** · 2026-12-04 · brain · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The LLM path could say it was 'sola closer' (a vendor product) to shoppers.
+* **Root cause:** SYSTEM_PROMPT began 'You are sola closer, the chat assistant of …', and no guardrail stopped vendor names.
+* **Fix:** The prompt now speaks for the shop (persona name and shop_name) and forbids naming the vendor. New 'vendor_named' check in check_grounding falls back to the template reply. Tests test_guardrail_rejects_vendor_name and test_system_prompt_speaks_for_the_shop.
+* **Links:** module `brain`
+
+### BUG-0605
+
+**No merchant setting to hide the 'Powered by' footer on shopper pages** · 2026-12-04 · checkout · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** D-587 requires an optional 'Powered by owletly' footer (merchant setting, default on). There was no setting, so the checkout app always rendered it.
+* **Root cause:** Requirement introduced with the rebrand; not implemented before.
+* **Fix:** Added checkout setting show_powered_by (default true), exposed as merchant.show_powered_by on the public link view and in the SDK types. try, play and shield advance pages do not expose it yet (see gaps).
+* **Links:** module `checkout`
+
+### BUG-0606
+
+**Bangla card notes still named the old brand ('Sola-তে')** · 2026-12-04 · checkout, shield · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Shopper-facing Bangla SSLCommerz note read 'আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।'
+* **Root cause:** Hyphen-attached brand name in Bangla text.
+* **Fix:** Changed to 'Owletly-তে' in checkout/online.go and shield/compliance.go.
+* **Links:** module `checkout, shield`
+
+### BUG-0607
+
+**owlXR asset probe user agent pointed at a placeholder domain** · 2026-12-04 · try · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Merchants' CDNs saw User-Agent 'sola-try-asset-check/1.0 (+https://sola.example/try)'.
+* **Root cause:** Placeholder domain left from Genesis.
+* **Fix:** Now 'owletly-xr-asset-check/1.0 (+https://owletly.com/xr)'.
+* **Links:** module `try`
+
+### BUG-0608
+
+**Checkout critical path would exceed 100 KB once Button used the owl spinner** · 2026-12-04 · packages/ui (brand generator) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After the rebrand, index.html modulepreloaded wordmark.generated (2.8 KB gz), making the checkout entry 100.8 KB gz.
+* **Root cause:** OwlSpinner (pulled in by Button) imported the owl geometry from the module that also holds every wordmark outline.
+* **Fix:** build_logos.py now writes the geometry to a separate owl.generated.ts (0.2 KB); the entry is 98.1 KB.
+* **Links:** module `packages/ui (brand generator)`
+
+### BUG-0609
+
+**Closed owl eyes showed a faint white ring** · 2026-12-04 · packages/ui OwlMark · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** In shy/wink/blink frames an anti-aliased white outline of the eyes stayed visible.
+* **Root cause:** Lids were clipped to exactly the eye circle, so the two anti-aliased edges left white coverage.
+* **Fix:** Lids clip to a 1.5-unit larger circle; a soft closed-eye line fades in for the shy state.
+* **Links:** module `packages/ui OwlMark`
+
+### BUG-0610
+
+**build_logos.py --no-png wiped the PNG and favicon folders** · 2026-12-04 · brand/scripts · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Running with --no-png deleted brand/logos/png and favicon and did not regenerate them.
+* **Root cause:** The clean step removed every output folder regardless of flags.
+* **Fix:** Only the folders being rebuilt are cleaned.
+* **Links:** module `brand/scripts`
+
+### BUG-0611
+
+**Play wheel segments repeat colours after the family merge** · 2026-12-04 · apps/console play (lib/draft.ts SEGMENT_COLORS) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** SEGMENT_COLORS uses PRODUCTS.play/closer/books/live/shield/try/stock/pulse. These now collapse to the family colours (play = closer = teal; books = shield = stock = pulse = green), so adjacent wheel segments can share a colour.
+* **Root cause:** The wheel palette was built from per-module product colours, which no longer exist after D-662.
+* **Fix:** Proposed: the console owner switches the wheel to the validated chart palette (--color-chart-1..8 / tokens color.chart).
+* **Links:** module `apps/console play (lib/draft.ts SEGMENT_COLORS)`
+
+### BUG-0612
+
+**Apps still serve Sola favicons and apple-touch icons** · 2026-12-04 · apps/console, apps/ops, apps/checkout public/ · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Browser tabs and home-screen icons still show the Sola dot.
+* **Root cause:** The app public/ folders are outside brand ownership, so the generator no longer writes there by default.
+* **Fix:** Proposed: app owners run build_logos.py --apps, or copy from brand/logos/favicon, and link site.webmanifest.
+* **Links:** module `apps/console, apps/ops, apps/checkout public/`
+
+### BUG-0613
+
+**Billing 'Included products' sorts by the old Sola product list** · 2026-12-04 · apps/console billing (components/bits.tsx) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The order is ['books','stock','closer',...]; with family ids every indexOf returns -1, so wordmarks appear in encounter order.
+* **Root cause:** A hard-coded legacy order list.
+* **Fix:** Proposed: sort by PRODUCT_ORDER from @sola/ui.
+* **Links:** module `apps/console billing (components/bits.tsx)`
+
+### BUG-0614
+
+**KB links point at moved Sola brand files** · 2026-12-04 · kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Links to brand/source/sola-*.png and brand/logos/svg/sola-*.svg now 404 in the repo.
+* **Root cause:** The assets moved to brand/legacy-sola/ as briefed.
+* **Fix:** Proposed: the KB owner repoints them to brand/legacy-sola/ or the owletly files when writing ADR-0023.
+* **Links:** module `kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md)`
+
+### BUG-0615
+
+**New Games wheels defaulted to repeated segment colours** · 2026-12-04 · console/play · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A new spin-the-wheel campaign gave neighbouring prizes the same teal or green, because old product ids now resolve to the same owletly family colour.
+* **Root cause:** SEGMENT_COLORS was built from PRODUCTS.play/closer/books/shield/stock/pulse.color, which became duplicates after the product map changed (D-662).
+* **Fix:** Use the eight validated chart hues (brand tokens) and the brand muted colour for "Try again"; added a test that the hues are distinct. Ink contrast in color.ts now uses #0E2E32.
+* **Links:** module `console/play`
+
+### BUG-0616
+
+**Payments overview scrolled sideways at 375 px** · 2026-12-04 · console/payments · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** On a phone the "By provider" card stretched the page to 449 px.
+* **Root cause:** The grid had no column template below the xl breakpoint, so the card grew to its table's width.
+* **Fix:** Added grid-cols-[minmax(0,1fr)].
+* **Links:** module `console/payments`
+
+### BUG-0617
+
+**SDK `pick()` rejects the SDK's own types** · 2026-12-04 · packages/sdk (edu) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** pick(course, 'title', lang) fails to typecheck for Course, LessonSummary, QuizQuestion and the other edu types.
+* **Root cause:** The signature requires `T extends Record<string, unknown>`; TypeScript interfaces have no index signature, so they don't satisfy it.
+* **Fix:** Not fixed in the SDK (not my ownership). The console uses its own `pick(obj: object, …)` in modules/edu/lib/lang.ts. Suggested SDK fix: change the signature to `pick(obj: object, field, lang)`.
+* **Links:** module `packages/sdk (edu)`
+
+### BUG-0618
+
+**Academy starter content writes "Owletly" with a capital O** · 2026-12-04 · services/core edu (starter_content.go) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Course and lesson titles such as "Getting started with Owletly" and "Your Owletly dashboard in five minutes" appear in the console, against brand rule §3.2 (always lowercase).
+* **Root cause:** The server's starter lesson text.
+* **Fix:** Not fixed (backend ownership): lowercase "owletly" in the starter content and reinstall it with overwrite.
+* **Links:** module `services/core edu (starter_content.go)`
+
+### BUG-0619
+
+**Wordmark keeps `data-owl=idle-blink` under reduced motion** · 2026-12-04 · packages/ui (Wordmark/SidebarBrand) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With reduced motion on, the sidebar wordmark's SVG still says idle-blink. CSS stops the animation, so nothing moves.
+* **Root cause:** Unlike OwlMark, Wordmark does not switch its state to static when the viewer prefers reduced motion.
+* **Fix:** Not fixed (packages/ui ownership): suggest Wordmark use usePrefersReducedMotion as OwlMark does.
+* **Links:** module `packages/ui (Wordmark/SidebarBrand)`
+
+### BUG-0620
+
+**Shopper pages showed owletly branding and colour** · 2026-12-04 · checkout (apps/checkout) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** - The header showed the owletly/Sola wordmark while loading. - The footer always showed 'Powered by' plus a product wordmark, including 'Orders protected by' plus the shield wordmark. - Dead-link and error pages showed owletly's owl (the @sola/ui EmptyState). - Accents fell back to owl teal (bg-accent, --color-p-play, --color-p-try). - The card note told shoppers 'Your card details never reach Sola'.
+* **Root cause:** The Sola-era Shell put the platform brand on every public page, and the global accent token is now owl teal.
+* **Fix:** - Merchant-accent CSS variables (lib/merchant.ts). - Header placeholder only while pending. - Powered-by is optional and follows show_powered_by. - Neutral Empty component instead of the owl EmptyState. - Copy rewritten ('never pass through this page'). - Source-scan tests guard all of this.
+* **Links:** module `checkout (apps/checkout)`
+
+### BUG-0621
+
+**Merchant label contrast used the old Sola ink** · 2026-12-04 · checkout (apps/checkout/src/lib/contrast.ts) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The choice between ink and white labels on merchant colours was computed against #1C1917 (luminance 0.0103), but the labels render in owletly ink #0E2E32.
+* **Root cause:** INK_L was never updated in the rebrand.
+* **Fix:** INK_L is now 0.0228, the luminance of #0E2E32.
+* **Links:** module `checkout (apps/checkout/src/lib/contrast.ts)`
+
+### BUG-0622
+
+**Progress bars animated width (causes layout work)** · 2026-12-04 · ops ModuleCard, checkout try ModelStage · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The enablement bar and the 3D-model loading bar animated width, which breaks motion.md rule 2 (transform and opacity only).
+* **Root cause:** Pre-rebrand code.
+* **Fix:** Both bars now use transform: scaleX with origin-left.
+* **Links:** module `ops ModuleCard, checkout try ModelStage`
+
+### BUG-0623
+
+**Module titles all read 'owlERP' or 'owlKEEPER'** · 2026-12-04 · ops ModuleCard and ModuleDetailPage · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Books, Stock, Shield and Profit all rendered the same owlERP wordmark as their title.
+* **Root cause:** Legacy module ids are aliases of their product in the new PRODUCTS map.
+* **Fix:** Show the feature name from the manifest, with the product wordmark as a breadcrumb.
+* **Links:** module `ops ModuleCard and ModuleDetailPage`
+
+### BUG-0624
+
+**Shopper pages default to owletly colours** · 2026-12-04 · checkout (services/core settings) and try (viewer_theme) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A shop that never picked a colour gets owl teal #239588 (checkout logo_color default) on its checkout, and owlXR indigo #5048E0 (try viewer_theme.primary default) on its try-on page. Even with Powered-by turned off, owletly's colour still reaches shoppers. The same shop also gets different avatar colours on different pages: orange on checkout, indigo on try.
+* **Root cause:** The backend defaults were set to owletly brand colours: checkout/settings.go logo_color '#239588' and try/settings.go primary '#5048E0'.
+* **Fix:** Not mine to change. Recommendation: make these defaults empty or ink #0E2E32; the frontend already renders neutral ink for an empty colour. Better still, have try and play use the checkout merchant's logo_color.
+* **Links:** module `checkout (services/core settings) and try (viewer_theme)`
+
+### BUG-0625
+
+**Try and play payloads lack show_powered_by and a merchant brand** · 2026-12-04 · try, play (public API) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The shop cannot control 'Powered by owletly' on try-on and game pages (it is hidden there), and those pages take the merchant's identity from per-feature theme colours instead of the shop's own.
+* **Root cause:** PublicMerchant (with show_powered_by) exists only on checkout links.
+* **Fix:** Add a shared PublicMerchant to the try experience and play game payloads.
+* **Links:** module `try, play (public API)`
+
+### BUG-0626
+
+**Starter academy content: capitalised 'Owletly' and broken Bangla lists** · 2026-12-04 · edu (starter_content.go) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** - Course and lesson text says 'Getting started with Owletly' and 'Owletly dashboard'; brand §3.2 says always lowercase 'owletly'. - Bangla ordered lists written with Bengali digits ('১. …') are not markdown lists, so they render as one run-on paragraph (visible in the ops preview of the 'owletly-tour' lesson).
+* **Root cause:** Content authoring.
+* **Fix:** For the edu owner: lowercase 'owletly'. For the lists, either use ASCII '1.' list markers (react-markdown renders Latin digits) or write them as unordered lists.
+* **Links:** module `edu (starter_content.go)`
+
+### BUG-0627
+
+**Existing lint errors in checkout** · 2026-12-04 · checkout (play/Confetti.tsx, play/Wheel.tsx, checkout/CheckoutForm.tsx:87, play/ScratchCard.tsx, try/model-viewer.d.ts) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `eslint --max-warnings=0` fails: Math.random during render, ref access during render, setState inside effects, and unused eslint-disable directives.
+* **Root cause:** The code predates the current react-hooks compiler rules. None of these lines were changed in this work.
+* **Fix:** Not changed, to avoid behaviour changes to the play animations. Needs a small refactor: compute confetti with useState initialisers, and move the wheel's ref and setState logic into handlers.
+* **Links:** module `checkout (play/Confetti.tsx, play/Wheel.tsx, checkout/CheckoutForm.tsx:87, play/ScratchCard.tsx, try/model-viewer.d.ts)`
+
+### BUG-0628
+
+**Shopper pages named the vendor in the card note and the seller disclosure, even with the footer off** · 2026-12-04 · checkout, shield · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With the Bangladesh card contingency, the checkout and advance-fee pages told shoppers 'Your card details never reach Owletly' (and the Bangla equivalent). The advance page's legal disclosure added 'Owletly only provides the software.' Both appeared even when the merchant had turned off 'Powered by owletly'.
+* **Root cause:** The rebrand changed Sola to Owletly in strings `paidToNotes` (checkout/online.go), `providerNotes` and `disclosuresFor` (shield/compliance.go). The server note wins over the app's vendor-neutral fallback copy (D-633), so shoppers saw the server version.
+* **Fix:** Vendor-neutral English and Bangla copy. Assertions added that no shopper note or disclosure names owletly or Sola (shield/compliance_test.go, checkout/card_contingency_test.go, e2e/card_contingency_test.go). Fixture updated in apps/checkout form.test.ts.
+* **Links:** module `checkout, shield`
+
+### BUG-0629
+
+**Merchants could not turn off 'Powered by owletly' (D-587 says they can)** · 2026-12-04 · checkout (Go), sdk, console, edu · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The setting was operator-only. The console told owners to 'Ask the owletly team to turn it off', and the owlEDU starter lesson 'Set up your shop profile' told them to switch it off in a 'Checkout settings' page that does not exist.
+* **Root cause:** The checkout module had no merchant-writable settings route. `show_powered_by` was added to the operator settings schema only.
+* **Fix:** Permission `checkout.settings.manage`. `PUT /v1/checkout/settings` accepts only `show_powered_by`, refuses other keys with 403 and non-booleans with 400, and is audited. SDK `checkout.updateSettings` and `MerchantCheckoutSettings`. Console `PoweredBySetting` switch on the Checkout links page, disabled without the permission. Lesson text and KB (modules/checkout.md) updated. Tests: Go integration `TestMerchantTurnsPoweredByOff`, the manifest test, an SDK test and a console component test.
+* **Links:** module `checkout (Go), sdk, console, edu`
+
+### BUG-0630
+
+**Default merchant colour became owl teal on every shopper page** · 2026-12-04 · checkout · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Any workspace without its own `logo_color` showed shoppers owletly's teal: accents, the waiting face (which then resembles the owletly owl), rings and dots.
+* **Root cause:** The rebrand changed the `logo_color` default from the old brand orange #F26B0F to #239588. Brand §9 says pages without a merchant colour must be neutral, never owl teal.
+* **Fix:** The default is empty, and the schema pattern now allows empty. Integration test, KB and SDK docs updated. The app already renders an empty colour as neutral.
+* **Links:** module `checkout`
+
+### BUG-0631
+
+**SDK network error said 'Could not reach the Sola API'; local problem type was `urn:sola:problem`** · 2026-12-04 · packages/sdk · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The console and the shopper checkout pages could show the retired name (and the vendor) on a network failure. SDK-made problems used `urn:sola:problem:*`, while the server now sends `urn:owletly:problem:*`.
+* **Root cause:** client.ts and problem.ts were missed by the rename.
+* **Fix:** Message changed to 'Could not reach the server. Check your connection and try again.' Problem type changed to `urn:owletly:problem:`. The test asserts the type and that the detail never names the vendor. Fixtures in try and play tests updated.
+* **Links:** module `packages/sdk`
+
+### BUG-0632
+
+**Every success toast played the owl's happy hop, including routine saves and money moments** · 2026-12-04 · packages/ui (Toast) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 129 success toasts ('Draft deleted', 'Payment cancelled', 'Refund…') hopped the owl.
+* **Root cause:** Toast mapped every `ok` tone to 'happy-hop', against motion.md §1/§5 and brand §11 ('Save the happy hop for rare wins'; no hop in money moments).
+* **Fix:** Success toasts show the blinking owl with a small success tick. `ToastInput.celebrate` enables the hop. The motion test covers both cases. motion.md updated.
+* **Links:** module `packages/ui (Toast)`
+
+### BUG-0633
+
+**Focus indicators too faint or missing where components removed the outline** · 2026-12-04 · packages/ui, apps/console, apps/ops · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With `outline-none`, focus was shown by a 20–40 % teal ring (about 1.4:1 on white), a text-colour change only (Tabs), a 1.1:1 background change (Menu items) or nothing (focusable tab panel, markdown heading anchors). This fails WCAG 1.4.11 for the focus state. There were 66 such rings in the apps plus the kit's Switch, Checkbox, sidebar items, DataTable, CodeBlock and JsonViewer.
+* **Root cause:** A pre-existing pattern (the old orange accent was equally faint) that the rebrand carried over.
+* **Fix:** Solid `ring-focus` everywhere (≥ 4.6:1), inset inside scroll containers, with a white offset on the switch. Inputs use `border-focus` with a soft ring. Guard test packages/ui/src/focus.test.ts. Verified in the browser.
+* **Links:** module `packages/ui, apps/console, apps/ops`
+
+### BUG-0634
+
+**Leftover 'Sola' and stale rebrand facts in living docs and one console preview** · 2026-12-04 · kb, README, console (live) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The KB README still read 'Sola knowledge base', with 317 more mentions across living KB docs and 13 in the README. Runbooks listed the demo ops login `ops@sola.local` and invoice numbers `SOLA-BD` / `SOLA-INT`, though new invoices are `OWL-*`. The e2e runbook quoted the old card note. The owlLIVE reply preview showed the link `sola.link/c/…`.
+* **Root cause:** The KB-wide rename had not been done. Prefix and login changes in code were not reflected in docs.
+* **Fix:** Rename done in living docs, with dated records, code spans and `X-Sola-*` header names protected. Anchors renamed in ops/contingency.go, two ops TS tests and the glossary. billing.md notes that pre-rename invoices keep their `SOLA-*` numbers. The preview now shows `pay.owletly.com/o/…`.
+* **Links:** module `kb, README, console (live)`
+
+### BUG-0635
+
+**Console Checkout links page labelled payment method 'card' as 'Nagad'** · 2026-12-04 · console (checkout) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A workspace offering card saw 'Payment: …, Nagad' instead of 'card'.
+* **Root cause:** A ternary fell through to 'Nagad' for anything that was not cod or bkash (pre-existing).
+* **Fix:** Explicit labels for nagad and card, with any unknown value shown as-is.
+* **Links:** module `console (checkout)`
+
+### BUG-0636
+
+**E2E TestQuoteToCash (3 subtests) and TestRefusal fail every time on the VAT split** · 2026-12-04 · e2e / books (not the rebrand) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'invoice entry: Cr revenue + delivery income: got 241783, want 277000' and 'credit note entry: Dr revenue + delivery income: got 198304, want 227000'. Also 'verification state while calling: got voice_pending'.
+* **Root cause:** Not traced. Books posts VAT for the demo company (the seed sets `registered_vat`, as at v0.4), while these scenarios, unchanged since v0.3, expect revenue plus delivery to equal the order total. The rebrand's diffs in books, sales and stock are text-only, and manifest `Product` is display-only.
+* **Fix:** Not fixed. The test expectation or the books VAT behaviour for the demo workspace needs triage by the books / e2e owners.
+* **Links:** module `e2e / books (not the rebrand)`
+
+### BUG-0637
+
+**`npm run lint` fails on pre-existing react-hooks errors in apps/checkout** · 2026-12-04 · apps/checkout · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 8 errors and 2 warnings: set-state-in-effect in CheckoutForm.tsx:87 and Wheel.tsx, purity in Confetti.tsx (Math.random during render), plus unused disable directives in ScratchCard.tsx and model-viewer.d.ts.
+* **Root cause:** Newer eslint-plugin-react-hooks rules apply to code that is identical at HEAD. None of it was introduced by the rebrand.
+* **Fix:** Not fixed.
+* **Links:** module `apps/checkout`
+
+### BUG-0638
+
+**BUG-0636: TestQuoteToCash and TestRefusal fail on every run because their books expectation ignores VAT** · 2026-12-04 · e2e (books expectations) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Every run failed with 'invoice entry: Cr revenue + delivery income: got 241783, want 277000' and 'credit note entry: Dr revenue + delivery income: got 198304, want 227000'.
+* **Root cause:** The books seed declares the demo company registered_vat with VAT-inclusive prices (since v0.3), so the invoice entry correctly credits 15% output VAT (35217 on 270000 of items; delivery is untaxed). The shared VerifyBooksDelivered check and the refusal check were written before that and still expected revenue + delivery income to equal the order total. Books behaves correctly; the tests were stale.
+* **Fix:** VerifyBooksDelivered (downstream_test.go) now asserts that the invoice tax equals the order's tax, that net plus tax equals the total, that Cr output VAT equals the invoice tax, and that Cr revenue + delivery income + output VAT equals the total. TestRefusal asserts the same for the credit note. Both checks hold whether or not the company is VAT-registered. Runbook updated.
+* **Links:** module `e2e (books expectations)`
+
+### BUG-0639
+
+**Read-only transactions could see half of a concurrent commit (read skew)** · 2026-12-04 · platform/db (seen in shield GET /v1/shield/orders/{id}) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Intermittently (about 1 full run in 3), TestQuoteToCash/voice_confirm failed with 'verification state while calling: got voice_pending'. The response listed the placed call (provider_call_id set, status queued) next to a verification still at voice_pending with voice_attempts 0, a state shield never commits.
+* **Root cause:** InTenantReadTx and InPlatformReadTx ran at READ COMMITTED, so each statement took a new snapshot. The order view reads the verification, then the calls. Shield's call job commits the call and the state change to calling in one transaction, and that commit landed between the two statements. This affects every view built from more than one query.
+* **Fix:** Read-only transactions now run READ ONLY at REPEATABLE READ (platform/db/db.go, readOnly options); read-write transactions keep READ COMMITTED. Regression test: internal/platform/db/snapshot_integration_test.go TestReadTxIsOneSnapshot. It fails on the old code for both the tenant and platform variants and also asserts that writers stay READ COMMITTED. Full Go suite green; 8 repeat E2E runs green. Documented in the architecture contract and the E2E runbook.
+* **Links:** module `platform/db (seen in shield GET /v1/shield/orders/{id})`
+
+### BUG-0640
+
+**The AI agent's greeting doubled a full stop after a shop name ending in a period** · 2026-12-04 · sola-brain reply templates + core heuristic fallback (closer) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Shoppers of Dhaka Threads Ltd. were greeted with 'Hello! Welcome to Dhaka Threads Ltd.. How can I help you today?'.
+* **Root cause:** The English greeting template always appended '.' after the shop name, in both services/brain/src/sola_brain/reply.py (_greeting) and services/core/internal/integrations/brain/heuristic.go (IntentGreeting). This predates the rebrand.
+* **Fix:** No extra full stop when the name already ends in '.', '!' or '?'. Tests: services/brain/tests/test_reply.py test_greeting_shop_name_ending_in_a_full_stop and core TestHeuristicGreetingShopNameEndingInAFullStop. The E2E check is in TestOwletlyBrand/agent_speaks_for_the_shop. sola-brain was restarted so the fix is live.
+* **Links:** module `sola-brain reply templates + core heuristic fallback (closer)`
+
+### BUG-0641
+
+**Academy contract documented 422 for validation errors; the API returns 400 validation_failed** · 2026-12-04 · contracts/academy.go (edu) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The contracts.Academy doc comment promised '422 validation', but authoring and learner validation errors come back as 400 validation_failed with per-field errors (apperr.Invalid). My first E2E draft expected 422 and failed.
+* **Root cause:** The comment did not match the platform's apperr mapping (KindInvalid is 400).
+* **Fix:** Corrected the comment to '400 validation_failed with per-field errors'. The E2E suite asserts 400.
+* **Links:** module `contracts/academy.go (edu)`
+
+### BUG-0642
+
+**ADR-0023 is cited as 'to be written' now that it exists** · 2026-12-04 · kb/brand/brand-guidelines.md (line 5) and kb/architecture/modules/edu.md (line 4) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Two files still say 'ADR-0023 (to be written)'. The decision log rows D-661 to D-664 also name it as 'to be written'.
+* **Root cause:** The documents were written before the ADR. I do not own kb/brand/** or modules/*.md, so I did not touch them.
+* **Fix:** Replace the phrase with a link to kb/adr/0023-rebrand-to-owletly.md. The orchestrator should add the decision-log row for ADR-0023.
+* **Links:** module `kb/brand/brand-guidelines.md (line 5) and kb/architecture/modules/edu.md (line 4)`
+
+### BUG-0643
+
+**KB links to moved Sola brand files (BUG-0614)** · 2026-12-04 · kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The bug said links to brand/source/sola-*.png and brand/logos/svg/sola-*.svg 404.
+* **Root cause:** No Markdown link actually pointed at them. Only code spans did, and the link checker confirms 0 broken links. The bare paths in prose were the problem.
+* **Fix:** The ADR-0017 note and the evaluation-v1 naming note point to brand/legacy-sola/. I suggest the orchestrator mark BUG-0614 Fixed.
+* **Links:** module `kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md)`
+
+### BUG-0644
+
+**References to 'brand guidelines §2.4' pointed at a section that no longer exists** · 2026-12-04 · kb (contract, roadmap, PRD v2, glossary, KB README) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After the guidelines were rewritten, §2.4 does not exist. The references were about trademark clearance and payments-by-function naming.
+* **Root cause:** The guidelines were restructured without updating the citing documents.
+* **Fix:** They now point to §12 (open items) and §3.1.
+* **Links:** module `kb (contract, roadmap, PRD v2, glossary, KB README)`
+
+### BUG-0645
+
+**The contract's brand text disagreed with the tokens** · 2026-12-04 · kb/architecture/00-architecture-contract.md · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** It said the pupils look slightly up and right, and called owlXR violet. D-681 and the tokens say the pupils sit toward the beak and down with up-right glints, and owlXR is indigo.
+* **Root cause:** It was copied from the brief, not from the measured geometry.
+* **Fix:** Corrected, citing D-681.
+* **Links:** module `kb/architecture/00-architecture-contract.md`
+
+### BUG-0646
+
+**Stale totals in the event catalog and the data model** · 2026-12-04 · kb/architecture/event-catalog.md, kb/architecture/data-model.md · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The event catalog's 'Producer totals' line said 144 published types, 116 consumed patterns and shield 19 / billing 10, while its own header said 147 and the manifests say 149 (shield 21, billing 11). The data model's totals row said 50 migrations, 125 forced, but its header said 53 migrations.
+* **Root cause:** Header numbers were updated at v0.3 and v0.4 but the lower lines were not.
+* **Fix:** Both re-derived from `go run ./cmd/sola modules --json` and the migrated dev database (149 types, 121 consumed; 55 migrations, 133 forced).
+* **Links:** module `kb/architecture/event-catalog.md, kb/architecture/data-model.md`
+
+### BUG-0647
+
+**README said 56 migration files, but 55 are applied** · 2026-12-04 · README.md · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The quickstart comment overstated the migrations that `make migrate` applies.
+* **Root cause:** An earlier rename pass counted the test-kit's migration file.
+* **Fix:** Now says 55 migrations (1 platform + 54 modules), matching platform.schema_migrations.
+* **Links:** module `README.md`
+
+### BUG-0648
+
+**The mass rename produced nonsense where Sola and Owletly shared a sentence** · 2026-12-04 · kb/runbooks/e2e.md, kb/product/glossary.md · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After my first normalising pass: 'names neither owletly nor owletly' and 'owletly presents as one owletly team'.
+* **Root cause:** A mechanical replacement of both names on one line. I found them by listing lines that originally held both words.
+* **Fix:** Both reworded ("neither owletly nor the former name Sola", "owletly presents itself as one team").
+* **Links:** module `kb/runbooks/e2e.md, kb/product/glossary.md`
+
+### BUG-0649
+
+**Module documents still use the Sola product names and the old issuer string** · 2026-12-04 · kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Examples: 'sola books', 'sola closer', '\| sola \| platform \|' in the modules README, and billing.md quoting the issuer as 'patiHash · SOLA team'. The code now says 'patiHash · Owletly team'. billing.md also has a mechanically produced 'pays SOLA for its Owletly subscription'.
+* **Root cause:** These documents are outside my ownership and are being handled by their module teams or the orchestrator.
+* **Fix:** Apply the product map in contract §1 and quote exact code strings. The KB README module table already uses the new product names.
+* **Links:** module `kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments)`
+
+### BUG-0650
+
+**The two Word files at the repository root still say Sola** · 2026-12-04 · Project SOLA Draft.docx and Project SOLA PRD v2.docx · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The Word edition of PRD v2 shows the old names and brand family table.
+* **Root cause:** Binary dated copies. The Markdown PRD v2 and the README say so, and the PRD v2 note says the .docx is dated.
+* **Fix:** Regenerate the .docx from prd-v2.md if founders want a rebranded Word copy.
+* **Links:** module `Project SOLA Draft.docx and Project SOLA PRD v2.docx`
+
+### BUG-0651
+
+**The name is written inconsistently across the product and the docs** · 2026-12-04 · services/core (manifest descriptions, the issuer name, e2e assertions on 'Owletly team'), kb · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Brand §3.2 says always lowercase owletly, but backend strings, the invoice issuer line, e2e assertions and the decision log use 'Owletly'. The UI mostly uses lowercase. The open bugs BUG-0618 and BUG-0626 are the same issue in the starter academy text.
+* **Root cause:** The founders' brief capitalised the name and the brand guidelines did not.
+* **Fix:** Founders decide Q76, then one pass over code strings and docs. The KB follows the guidelines and quotes exact code strings verbatim.
+* **Links:** module `services/core (manifest descriptions, the issuer name, e2e assertions on 'Owletly team'), kb`
 
 ---
 

@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sola-brain"
 version = "0.1.0"
-description = "sola-brain: conversational NLP, reply generation, embeddings and Bengali voice scripts for Sola (sola closer / sola shield)."
+description = "sola-brain: conversational NLP, reply generation, embeddings and Bengali voice scripts for Owletly (owlKEEPER / owlERP Shield)."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "LicenseRef-Proprietary"
-authors = [{ name = "patiHash / Sola platform team" }]
+authors = [{ name = "patiHash / Owletly platform team" }]
 dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",

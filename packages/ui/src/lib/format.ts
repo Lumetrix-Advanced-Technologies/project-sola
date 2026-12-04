@@ -1,5 +1,5 @@
 /**
- * Money & date formatting for Sola.
+ * Money & date formatting for owletly.
  *
  * Money is always carried as integer minor units (paisa for BDT) — never floats (contract §5).
  * BDT uses the South-Asian (Indian) digit grouping: 1,23,45,678.90 — lakh / crore.

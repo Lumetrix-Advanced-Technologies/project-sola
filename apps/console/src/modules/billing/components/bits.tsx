@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Badge, PRODUCTS, PageContainer, PageHeader, isProductId, productOf, Wordmark, type ProductId } from '@sola/ui'
+import { Badge, PRODUCTS, PageContainer, PageHeader, isProductId, productOf, Wordmark, type ProductId, PRODUCT_ORDER } from '@sola/ui'
 import { INVOICE_STATUS, SUBSCRIPTION_STATUS, lookOf, type Look } from '../lib/labels'
 import { PAYMENTS_STYLE } from '../../payments/components/PaymentsPage'
 
@@ -74,8 +74,8 @@ export function IncludedProducts({ modules, className }: { modules: readonly str
     }
     if (!products.includes(p)) products.push(p)
   }
-  const order = ['books', 'stock', 'closer', 'shield', 'live', 'pulse', 'try', 'play']
-  products.sort((a, b) => order.indexOf(a) - order.indexOf(b))
+  // owletly family order (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR)
+  products.sort((a, b) => PRODUCT_ORDER.indexOf(a) - PRODUCT_ORDER.indexOf(b))
   return (
     <ul className={className ?? 'flex flex-wrap items-center gap-x-4 gap-y-2'} aria-label="Included products">
       {products.map((p) => (
@@ -84,7 +84,7 @@ export function IncludedProducts({ modules, className }: { modules: readonly str
           {isProductId(p) ? <Wordmark product={p} size="xs" /> : null}
         </li>
       ))}
-      {payments ? <li className="text-sm text-fg-muted">online payments</li> : null}
+      {payments ? <li className="text-sm text-fg-muted">Online payments</li> : null}
     </ul>
   )
 }

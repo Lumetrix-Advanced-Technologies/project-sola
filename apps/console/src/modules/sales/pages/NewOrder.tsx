@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ArrowLeft, Minus, Plus, Ticket, Trash2 } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -17,7 +17,6 @@ import {
   IconButton,
   Input,
   Money,
-  PRODUCTS,
   PageContainer,
   PageHeader,
   Select,
@@ -28,6 +27,7 @@ import {
   cn,
   useToast,
 } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { AddressFields, EMPTY_ADDRESS, addressLine, cleanAddress, type AddressValue } from '../../crm/shared/AddressFields'
 import { ContactPicker } from '../../crm/shared/ContactPicker'
 import { formatPhone, isInsideDhaka, minorToTaka, takaToMinor } from '../../crm/shared/format'
@@ -183,7 +183,7 @@ export function Component() {
         // milliseconds, so the detail page reads it fresh.
         written(o)
         void qc.invalidateQueries({ queryKey: salesKeys.order(o.id) })
-        toast({ title: submit ? `${o.number} confirmed` : `${o.number} saved as draft`, description: submit ? 'Stock is reserved; sola shield is checking the order.' : undefined, tone: 'ok' })
+        toast({ title: submit ? `${o.number} confirmed` : `${o.number} saved as draft`, description: submit ? 'Stock is reserved; Order risk is checking the order.' : undefined, tone: 'ok' })
         navigate(`/sales/orders/${o.id}`)
       },
       onError: (e) => {
@@ -212,7 +212,7 @@ export function Component() {
   if (!looksLikePhone(phone)) missing.push('a mobile number')
   if (!address.line1.trim()) missing.push('a street address')
   if (!address.district) missing.push('a district')
-  const style = { '--product': PRODUCTS.closer.color } as CSSProperties
+  const style = productStyle('keeper')
 
   if (!perms.loading && !perms.can(PERM.orderManage)) {
     return (
@@ -229,7 +229,7 @@ export function Component() {
       <PageContainer width="wide">
         <PageHeader
           crumbs={
-            <Link to="/sales/orders" className="inline-flex items-center gap-1.5 rounded-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40">
+            <Link to="/sales/orders" className="inline-flex items-center gap-1.5 rounded-sm text-fg-subtle outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-focus">
               <ArrowLeft className="size-4" aria-hidden="true" />
               Orders
             </Link>
@@ -299,7 +299,7 @@ export function Component() {
                         key={i}
                         type="button"
                         onClick={() => setAddress({ line1: a.line1, area: a.area ?? '', upazila: a.upazila ?? '', district: a.district ?? '', division: a.division ?? '', post_code: a.post_code ?? '' })}
-                        className="max-w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-xs text-fg-muted outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
+                        className="max-w-full rounded-md border border-line bg-surface px-2.5 py-1.5 text-left text-xs text-fg-muted outline-none hover:border-line-strong hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
                       >
                         <span className="font-medium text-fg">{a.label || (a.is_default ? 'Default' : `Address ${i + 1}`)}</span>
                         <Bn className="block truncate">{addressLine(a)}</Bn>
@@ -353,7 +353,7 @@ export function Component() {
                                   const n = Math.floor(Number(e.target.value.replace(/\D/g, '')))
                                   setLine(l.key, { qty: Math.max(1, Math.min(1000, n || 1)) })
                                 }}
-                                className="h-7 w-10 rounded-md border border-line-strong bg-surface text-center text-sm tabular-nums text-fg outline-none focus-visible:border-accent focus-visible:ring-2 focus-visible:ring-accent/20"
+                                className="h-7 w-10 rounded-md border border-line-strong bg-surface text-center text-sm tabular-nums text-fg outline-none focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus/20"
                               />
                               <IconButton size="sm" variant="secondary" aria-label="One more" onClick={() => setLine(l.key, { qty: l.qty + 1 })}>
                                 <Plus />
@@ -437,7 +437,7 @@ export function Component() {
                 </div>
 
                 {meta.data?.features.vouchers !== false ? (
-                  <Field label="Voucher code" error={voucherError ?? undefined} help={voucher && !voucherError ? `Applied: ${voucher}` : 'Codes from sola play prize draws and campaigns.'}>
+                  <Field label="Voucher code" error={voucherError ?? undefined} help={voucher && !voucherError ? `Applied: ${voucher}` : 'Codes from Games prize draws and campaigns.'}>
                     <div className="flex gap-2">
                       <Input
                         value={voucherText}
@@ -564,7 +564,7 @@ export function Component() {
               <p className="text-xs text-fg-subtle">
                 {missing.length && lines.length
                   ? `To confirm, add ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')}. A draft can be saved without them.`
-                  : 'Confirming reserves the stock and sends the order to sola shield for its risk check.'}
+                  : 'Confirming reserves the stock and sends the order to Order risk for its risk check.'}
               </p>
               {contact ? (
                 <p className="text-xs text-fg-subtle">

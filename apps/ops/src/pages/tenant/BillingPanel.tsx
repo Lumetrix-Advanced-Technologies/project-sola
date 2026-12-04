@@ -65,7 +65,7 @@ type Pending =
 export const billingKey = (tid: string) => [...opsKeys.tenant(tid), 'billing'] as const
 
 /**
- * The workspace's Sola subscription (ADR-0021 Flow A) and the operator levers for it. Every button runs one of
+ * The workspace's owletly subscription (ADR-0021 Flow A) and the operator levers for it. Every button runs one of
  * billing's own manifest actions through the generic action runner (POST /ops/v1/modules/billing/actions/{key}),
  * so validation, confirmation of dangerous actions and the audit record are the platform's, never this page's.
  */
@@ -96,7 +96,7 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
   const header = (
     <SectionTitle
       id="billing-h"
-      description="What this workspace pays Sola. Every button runs one of billing’s own actions: validated, confirmed and audited by the platform."
+      description="What this workspace pays owletly. Every button runs one of billing’s own actions: validated, confirmed and audited by the platform."
       aside={
         <Link to={`/modules/billing?tab=actions&tenant=${t.id}`} className={buttonClass({ size: 'sm' })}>
           All billing actions

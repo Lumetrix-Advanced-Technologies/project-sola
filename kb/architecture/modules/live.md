@@ -210,7 +210,7 @@ claim publishes nothing (the catalog has no `live.lock.cancelled`; sales' `sales
 | `reply_on` | setting | claimed, duplicate, out_of_stock, price, needs_variant | outcomes that get a private reply |
 | `reply_language` | setting | auto | auto / bn / en |
 | `reply_publicly` | setting | false | public reply under claims (also flag `live.public_replies`) |
-| `meta_app_secret` | secret setting | "" | webhook HMAC key (global for the Sola app, or per tenant) |
+| `meta_app_secret` | secret setting | "" | webhook HMAC key (global for the Owletly app, or per tenant) |
 | `meta_verify_token` | secret setting | "" | handshake token (global) |
 | `claim_keywords` / `price_keywords` | setting | Banglish + Bangla + English lists | parser vocabulary |
 | `expiry_grace_seconds` | setting | 60 | reservation outlives the link by this much |
@@ -260,7 +260,7 @@ the module/tenant enablement check (`httpx.CheckModuleFor`). Code patterns are R
 
 | Limitation / question | Impact | Owner | Tracking |
 |---|---|---|---|
-| Meta sends page webhooks to one callback per app: if the Sola app's page callback is closer's `/hooks/closer/meta`, live never sees comments unless the app subscribes `/hooks/live/meta` for live videos or closer forwards comments on routed videos | live comments missed in production wiring | platform + closer | platform request |
+| Meta sends page webhooks to one callback per app: if the Owletly app's page callback is closer's `/hooks/closer/meta`, live never sees comments unless the app subscribes `/hooks/live/meta` for live videos or closer forwards comments on routed videos | live comments missed in production wiring | platform + closer | platform request |
 | closer's `comment_private_reply` may also answer a live comment privately (one private reply per comment) | live's reply could fail `already replied` | closer | platform request |
 | No public-reply capability on `contracts.Messenger` | `public_reply_status=unsupported` | closer | platform request |
 | Conversion check before expiry needs a contact (`ListOrdersByContact`); without crm the grace window is the only guard | rare early release; sales re-reserves at dispatch | live | — |

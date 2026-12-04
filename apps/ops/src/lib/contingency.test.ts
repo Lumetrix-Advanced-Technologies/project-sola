@@ -37,7 +37,7 @@ function panel(over: Partial<Record<string, Partial<ContingencySwitch>>> = {}, b
     switches: defs.map(([k, kind, d]) => sw(k, kind, d, over[k])),
     counsel: { available: true, live: blocked, counsel_cleared: false, blocked, setting: 'billing.bd_card_contingency_counsel_cleared', warning: 'Counsel gate (D-586)…' },
     billing: null,
-    runbook: 'kb/runbooks/payments.md#33-operator-procedure-bkash-or-nagad-rejects-sola',
+    runbook: 'kb/runbooks/payments.md#33-operator-procedure-bkash-or-nagad-rejects-owletly',
   }
 }
 
@@ -71,7 +71,7 @@ describe('switch words', () => {
   })
 })
 
-describe('the "a wallet rejected Sola" procedure', () => {
+describe('the "a wallet rejected owletly" procedure', () => {
   it('kills the wallet on both sides first, then opens both card contingencies, for one workspace', () => {
     const plan = rejectionPlan(panel(), { rejected: ['bkash'], shopperCard: true, subscriptionCard: true, tenantId: 't1' })
     expect(plan.map((w) => [w.key, w.value])).toEqual([
@@ -83,7 +83,7 @@ describe('the "a wallet rejected Sola" procedure', () => {
     expect(sendable(plan)).toHaveLength(4)
   })
 
-  it('pauses suspensions only when no wallet is left to pay Sola', () => {
+  it('pauses suspensions only when no wallet is left to pay owletly', () => {
     const both = rejectionPlan(panel(), { rejected: ['bkash', 'nagad'], shopperCard: false, subscriptionCard: false, tenantId: null })
     expect(both.map((w) => w.key)).toContain('billing.suspend_on_nonpayment')
     expect(both.find((w) => w.key === 'billing.suspend_on_nonpayment')?.value).toBe(false)
@@ -136,8 +136,8 @@ describe('confirmation and billing side', () => {
 
   it('reads billing’s side defensively', () => {
     expect(billingSide(null)).toBeNull()
-    expect(billingSide({ issuer: 'Lumetrix · SOLA team', currency: 'USD', card_rail_workspaces: 2, platform_credentials: { bkash: true, stripe: false } })).toEqual({
-      issuer: 'Lumetrix · SOLA team',
+    expect(billingSide({ issuer: 'Lumetrix · Owletly team', currency: 'USD', card_rail_workspaces: 2, platform_credentials: { bkash: true, stripe: false } })).toEqual({
+      issuer: 'Lumetrix · Owletly team',
       currency: 'USD',
       holder: undefined,
       mode: undefined,
@@ -160,10 +160,10 @@ describe('one workspace in a sentence', () => {
       'billing.bd_card_contingency': on(true),
     })
     expect(tenantSummary(p, { bangladesh: true, on_card_rail: false })).toBe(
-      'bKash is switched off on both sides; shoppers may pay by card here; the card is offered for its Sola subscription.',
+      'bKash is switched off on both sides; shoppers may pay by card here; the card is offered for its owletly subscription.',
     )
     expect(tenantSummary(panel({ 'payments.provider.nagad.enabled': on(false) }), { bangladesh: true, on_card_rail: true })).toBe(
-      'Nagad is switched off for its shoppers; no card payments for shoppers here; its Sola subscription is paid by wallet; its subscription is on the card rail.',
+      'Nagad is switched off for its shoppers; no card payments for shoppers here; its owletly subscription is paid by wallet; its subscription is on the card rail.',
     )
     expect(tenantSummary(panel(), { bangladesh: false, on_card_rail: false })).toMatch(/not a Bangladeshi workspace/)
   })

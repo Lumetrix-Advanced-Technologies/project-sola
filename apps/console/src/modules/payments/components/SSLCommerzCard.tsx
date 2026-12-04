@@ -12,10 +12,10 @@ import { ProblemNotice, fieldError } from '../lib/problem'
 
 /**
  * SSLCommerz: card payments for Bangladeshi shops (the card contingency, founders 2026-12-03, D-585 / D-586). Listed only
- * while Sola's operators have it switched on for the workspace; the server says so (`available`). The shop applies to
+ * while owletly's operators have it switched on for the workspace; the server says so (`available`). The shop applies to
  * SSLCommerz itself and connects ITS OWN store: shoppers pay the shop on SSLCommerz's secure page, SSLCommerz settles to
- * the shop's bank account, and Sola only opens the page, checks the result with SSLCommerz and keeps the records. Card
- * numbers never reach Sola. The store password is write-only (masked on every read); the base URL is operator-only.
+ * the shop's bank account, and owletly only opens the page, checks the result with SSLCommerz and keeps the records. Card
+ * numbers never reach owletly. The store password is write-only (masked on every read); the base URL is operator-only.
  */
 export function SSLCommerzCard({ p, settings, canManage, showDefault }: { p: PaymentProvider; settings: PaymentSettings | undefined; canManage: boolean; showDefault?: boolean }) {
   const [editing, setEditing] = useState(false)
@@ -31,7 +31,7 @@ export function SSLCommerzCard({ p, settings, canManage, showDefault }: { p: Pay
       blurb={
         <>
           Shoppers pay you by Visa or Mastercard on SSLCommerz&rsquo;s secure page, into your own SSLCommerz store. SSLCommerz settles the money to your bank account under
-          your agreement with them; Sola opens the page, checks every payment with SSLCommerz and keeps your records, and never holds the money.
+          your agreement with them; owletly opens the page, checks every payment with SSLCommerz and keeps your records, and never holds the money.
           <span lang="bn" className="mt-1.5 block font-bengali text-[15px] leading-[1.6] text-fg-muted">
             শপাররা SSLCommerz-এর নিরাপদ পেজে ভিসা বা মাস্টারকার্ডে সরাসরি আপনাকে পেমেন্ট করবেন; টাকা যায় আপনার নিজের SSLCommerz স্টোরে।
           </span>
@@ -84,7 +84,7 @@ export function SSLCommerzCard({ p, settings, canManage, showDefault }: { p: Pay
         )}
         {simulated ? (
           <p className="mt-3 rounded-md bg-sunken px-3 py-2 text-sm text-fg-muted">
-            Payments run on the Sola simulator right now, so SSLCommerz works without a store and no money moves. Connect your store before going live.
+            Payments run on the owletly simulator right now, so SSLCommerz works without a store and no money moves. Connect your store before going live.
           </p>
         ) : null}
         <details className="mt-3 text-sm text-fg-muted">
@@ -167,7 +167,7 @@ function SSLCommerzDialog({ settings, onClose }: { settings: PaymentSettings; on
             </Field>
           )
         })}
-        <Field label="SSLCommerz environment" help="Use sandbox details with Test. Live payments are switched on by Sola after the go-live checks.">
+        <Field label="SSLCommerz environment" help="Use sandbox details with Test. Live payments are switched on by owletly after the go-live checks.">
           <Select
             value={mode}
             onChange={(e) => setMode(e.target.value as 'test' | 'live')}

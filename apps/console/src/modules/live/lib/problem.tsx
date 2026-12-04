@@ -13,20 +13,20 @@ const LIVE_PROBLEM: Record<string, string> = {
   claim_not_locked: 'This hold is no longer active: it was ordered, expired or released.',
   claim_converted: 'This hold already became an order.',
   claim_not_possible: 'No stock could be held for this comment.',
-  catalog_unavailable: 'sola stock is not answering, so codes cannot be looked up right now.',
-  inventory_unavailable: 'sola stock is not answering, so stock cannot be held right now.',
+  catalog_unavailable: 'Stock is not answering, so codes cannot be looked up right now.',
+  inventory_unavailable: 'Stock is not answering, so stock cannot be held right now.',
   invalid_cursor: 'The live feed lost its place. Reload the page.',
 }
 
 /** Plain sentence for a problem+json error. Field errors are listed separately by <ProblemNotice>. */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return 'Could not reach sola. Check the connection, then try again.'
+    if (error.isNetwork) return 'Could not reach owletly. Check the connection, then try again.'
     if (error.status === 403) return 'Your role cannot do this. Ask the workspace owner for access.'
-    if (error.status === 503 && error.code === 'module_killed') return 'sola live is paused by the operations team. Comments are kept and processed when it resumes.'
+    if (error.status === 503 && error.code === 'module_killed') return 'owlLIVE is paused by the operations team. Comments are kept and processed when it resumes.'
     if (LIVE_PROBLEM[error.code]) return LIVE_PROBLEM[error.code]!
     if (error.status === 404) return 'This live session does not exist in this workspace.'
-    if (error.status >= 500) return 'sola is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
     return error.detail || error.title
   }
   return error instanceof Error ? error.message : String(error)

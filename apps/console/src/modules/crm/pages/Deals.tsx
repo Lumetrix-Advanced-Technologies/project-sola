@@ -1,8 +1,9 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { Plus, Search } from 'lucide-react'
 import { crm, crmKeys, type Deal, type DealListParams, type DealStatus } from '@sola/sdk/modules/crm'
-import { Button, DataTable, DateTime, EmptyState, Input, Money, PRODUCTS, PageContainer, PageHeader, Select, TabList, Tabs, type Column } from '@sola/ui'
+import { Button, DataTable, DateTime, EmptyState, Input, Money, PageContainer, PageHeader, Select, TabList, Tabs, type Column } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { CrmNav } from '../components/CrmNav'
 import { DealDialog, DealDrawer, DealStatusBadge } from '../components/DealParts'
 import { formatPhone, shortDay } from '../shared/format'
@@ -63,7 +64,7 @@ export function Component() {
   ]
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <PageContainer width="wide">
         <PageHeader
           title="Deals"

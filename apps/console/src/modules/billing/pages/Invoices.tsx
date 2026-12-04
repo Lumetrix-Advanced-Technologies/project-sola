@@ -8,7 +8,7 @@ import { canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { ProblemNotice } from '../../payments/lib/problem'
 import { useCursorList } from '../../payments/lib/queries'
 
-/** Every Sola invoice of the workspace, newest first (renewals, plan purchases, mirrored card invoices). */
+/** Every owletly invoice of the workspace, newest first (renewals, plan purchases, mirrored card invoices). */
 export function Component() {
   const ws = useWorkspace()
   const allowed = canReadBilling(ws.roles, ws.me?.permissions)
@@ -26,7 +26,7 @@ export function Component() {
         </Link>
       }
       title="Invoices"
-      description="Invoices for your Sola subscription. Open one to see its lines or pay it."
+      description="Invoices for your owletly subscription. Open one to see its lines or pay it."
     >
       {!ws.loading && !allowed ? <EmptyState title="Billing is for the owner, admins and accountants" description="Ask the workspace owner for the invoices you need." /> : null}
       {list.error ? <ProblemNotice error={list.error} onRetry={() => void list.refetch()} /> : null}

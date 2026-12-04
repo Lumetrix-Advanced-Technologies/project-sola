@@ -78,7 +78,7 @@ func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
 		t.Fatalf("the orphaned refund was sent to SSLCommerz again (%d → %d calls)", before, after)
 	}
 	if g := h.attempt(t, bd, a.ID); g.Status != contracts.PaymentCaptured || len(h.events(t, bd, contracts.EventPaymentRefunded)) != 0 {
-		t.Fatalf("nothing is refunded in Sola before the merchant confirms: %+v", g.Attempt)
+		t.Fatalf("nothing is refunded in Owletly before the merchant confirms: %+v", g.Attempt)
 	}
 
 	// the merchant finds the refund in its SSLCommerz panel and confirms it with SSLCommerz's reference

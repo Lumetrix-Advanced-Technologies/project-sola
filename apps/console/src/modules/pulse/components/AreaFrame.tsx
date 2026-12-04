@@ -1,7 +1,8 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import type { LucideIcon } from 'lucide-react'
-import { PageContainer, PageHeader, PRODUCTS, cn } from '@sola/ui'
+import { PageContainer, PageHeader, cn } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 
 export interface AreaNavItem {
   to: string
@@ -12,38 +13,26 @@ export interface AreaNavItem {
 
 type AreaProduct = 'pulse' | 'try'
 
+/** pulse (Profit) lives in owlERP, try (Try-on) in owlXR (D-662). */
+const AREA_FAMILY: Record<AreaProduct, 'erp' | 'xr'> = { pulse: 'erp', try: 'xr' }
+
 /**
- * Product colour for an area. `--color-product` is re-declared with `--product`: the theme variable resolves on
- * :root, so `--product` alone would not reach the `*-product` utilities.
+ * Product colour for an area, theme aware (shell/productStyle.ts).
  *
- *  --area-ink     text-safe accent (links, active tab, focus): ≥ 4.6:1 on every surface of the theme
- *  --area-mark    the key chart series (≥ 3:1 on every surface)
- *  --area-mark-2  the second series, validated against --area-mark for colour-blind separation
- *
- * Light pulse magenta passes as text at master strength (5.13:1 on sunken); on dark it is mixed toward the text
- * colour (≈ 5:1 on surface-2). Try violet is mixed slightly darker on light (master is 4.58:1 on sunken).
+ *  --area-ink     text-safe accent (links, active tab, focus): the product's `-text` token, ≥ 4.6:1 on every surface
+ *  --area-mark    the key chart series: the product's mark colour (master on light, on-dark variant on ink)
+ *  --area-mark-2  the second series, a chart hue validated against the first for colour-blind separation
  */
 export function areaStyle(product: AreaProduct): CSSProperties {
-  const color = PRODUCTS[product].color
-  return {
-    '--product': color,
-    '--color-product': color,
-    '--color-product-soft': `color-mix(in oklab, ${color} 12%, transparent)`,
-  } as CSSProperties
+  return productStyle(AREA_FAMILY[product])
 }
 
 export const AREA_TOKENS: Record<AreaProduct, string> = {
   pulse: cn(
-    '[--area-ink:var(--color-product)] [--area-mark:var(--color-product)] [--area-mark-2:var(--color-chart-6)]',
-    'dark:[--area-ink:color-mix(in_oklab,var(--color-product)_65%,var(--color-fg))]',
-    'dark:[--area-mark:color-mix(in_oklab,var(--color-product)_65%,var(--color-fg))]',
+    '[--area-ink:var(--color-p-erp-text)] [--area-mark:var(--color-product)] [--area-mark-2:var(--color-chart-6)]',
     'dark:[--area-mark-2:color-mix(in_oklab,var(--color-chart-6)_75%,var(--color-fg))]',
   ),
-  try: cn(
-    '[--area-ink:color-mix(in_oklab,var(--color-product)_85%,var(--color-fg))] [--area-mark:var(--color-product)] [--area-mark-2:var(--color-chart-2)]',
-    'dark:[--area-ink:color-mix(in_oklab,var(--color-product)_70%,var(--color-fg))]',
-    'dark:[--area-mark:color-mix(in_oklab,var(--color-product)_80%,var(--color-fg))]',
-  ),
+  try: cn('[--area-ink:var(--color-p-xr-text)] [--area-mark:var(--color-product)] [--area-mark-2:var(--color-chart-2)]'),
 }
 
 /** The area's own tabs (the sidebar lists one entry per product area). */
@@ -100,7 +89,7 @@ export interface AreaFrameProps {
 }
 
 /**
- * Page frame for every pulse and try screen: product colour, header, area tabs, one filter row. Scroll containers
+ * Page frame for every Profit (owlERP) and Try-on (owlXR) screen: product colour, header, area tabs, one filter row. Scroll containers
  * are positioned so `sr-only` text inside wide tables stays clipped by them instead of widening the page on phones.
  */
 export function AreaFrame({ product, nav, navLabel, navSearch, title, description, actions, crumbs, meta, filters, children }: AreaFrameProps) {

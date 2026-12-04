@@ -232,7 +232,7 @@ func (sd *seeder) monthly(ctx context.Context, tx pgx.Tx) error {
 			taka          int64
 		}
 		recs := []rec{
-			{"software", "BNK", 2, "SOLA-" + month, "Software subscriptions (Sola, Canva) " + label, "6450", "1110", 2_900},
+			{"software", "BNK", 2, "OWL-" + month, "Software subscriptions (Owletly, Canva) " + label, "6450", "1110", 2_900},
 			{"rent", "BNK", 5, "RENT-" + month, "Mirpur warehouse & office rent " + label, "6420", "1110", 18_000},
 			{"meta-1", "BNK", 10, "META-" + month + "-A", "Meta ads (Facebook/Instagram) — card charge " + label, "6210", "1110", meta / 2},
 			{"utilities", "BNK", 12, "DESCO-" + month, "Electricity & internet " + label, "6430", "1110", 4_200},

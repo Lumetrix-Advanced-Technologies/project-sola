@@ -10,6 +10,13 @@ import (
 	"github.com/patihash/sola/core/internal/modules/checkout"
 )
 
+// vendorNamed reports shopper copy that names the software vendor, old or new (D-587: owletly appears to shoppers
+// at most as the optional "Powered by owletly" footer, never inside the page's own text).
+func vendorNamed(s string) bool {
+	l := strings.ToLower(s)
+	return strings.Contains(l, "owletly") || strings.Contains(l, "sola") || strings.Contains(s, "ওলেটলি") || strings.Contains(s, "সোলা")
+}
+
 // sslcommerzStatus is the merchant's own SSLCommerz store as payments reports it: usable only while the operator's
 // Bangladesh card contingency switch is on (D-585 / D-586); otherwise unavailable with reason contingency_off.
 func sslcommerzStatus(on bool) contracts.PaymentProviderStatus {
@@ -42,7 +49,8 @@ func TestPayFirstByCardContingency(t *testing.T) {
 	card, _ := optionOf(p, "online:sslcommerz")
 	if card.Kind != checkout.PayKindOnline || card.Provider != "sslcommerz" || card.Channel != "card" ||
 		card.Label != "Pay now by card (Visa / Mastercard)" || card.LabelBN == "" || !strings.Contains(card.Note, "pay the shop directly") ||
-		!strings.Contains(card.Note, "never reach Sola") || card.NoteBN == "" {
+		!strings.Contains(card.Note, "never on this page") || card.NoteBN == "" ||
+		vendorNamed(card.Note) || vendorNamed(card.NoteBN) {
 		t.Fatalf("card option = %+v", card)
 	}
 	// the wallets switched off by operations (bKash / Nagad rejected Sola): card alone next to cash on delivery

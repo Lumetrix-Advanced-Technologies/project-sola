@@ -108,7 +108,7 @@ export function advanceWallet(p: Pick<AdvancePayment, 'provider'>): string {
   return (p.provider && WALLET[p.provider]) || (p.provider ? String(p.provider) : 'Wallet not chosen yet')
 }
 
-/** Nagad has no refund API: its refunds are recorded in Sola and made in the Nagad merchant panel. */
+/** Nagad has no refund API: its refunds are recorded in owletly and made in the Nagad merchant panel. */
 export function advanceRefundsManually(p: AdvancePayment): boolean {
   const mode = (p as AdvancePayment & { refund_mode?: string }).refund_mode
   return mode ? mode === 'manual' : p.provider === 'nagad'
@@ -152,7 +152,7 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
         </span>
       </div>
       <p className="mt-1 text-xs text-fg-subtle">
-        {viaPayments ? 'Collected through sola payments, into your own wallet account.' : 'Collected by the earlier wallet connection (requested before 2 Dec 2026).'}
+        {viaPayments ? 'Collected through Payments, into your own wallet account.' : 'Collected by the earlier wallet connection (requested before 2 Dec 2026).'}
       </p>
       {payment.refund_due_at ? (
         <p className="mt-2 flex items-start gap-1.5 rounded-sm bg-degraded/8 px-2 py-1.5 text-xs text-fg">
@@ -306,7 +306,7 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
       title="Refund the advance"
       description={
         manual
-          ? `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. ${advanceWallet(payment)} has no refund API: Sola records the refund, you make it in your ${advanceWallet(payment)} merchant panel to the same account, then confirm it in Payments.`
+          ? `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. ${advanceWallet(payment)} has no refund API: owletly records the refund, you make it in your ${advanceWallet(payment)} merchant panel to the same account, then confirm it in Payments.`
           : `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. Refunds go back to the same wallet and cannot be undone.`
       }
       size="sm"

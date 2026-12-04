@@ -51,7 +51,7 @@ func TestValidActionURL(t *testing.T) {
 func TestBannerForARenewalWaitingForConfirmation(t *testing.T) {
 	now := time.Date(2026, 12, 3, 0, 0, 0, 0, time.UTC)
 	at := now.Add(-time.Hour)
-	inv := Invoice{ID: uuid.New(), Number: "SOLA-INT-2026-000042", Kind: KindProvider, Status: InvoiceOpen, AmountMinor: 2900, Currency: "USD",
+	inv := Invoice{ID: uuid.New(), Number: "OWL-INT-2026-000042", Kind: KindProvider, Status: InvoiceOpen, AmountMinor: 2900, Currency: "USD",
 		DueAt: now, ActionRequiredAt: &at, ActionURL: "https://invoice.stripe.com/i/x"}
 	cfg := Settings{}
 	for _, c := range []struct {
@@ -80,7 +80,7 @@ func TestBannerForARenewalWaitingForConfirmation(t *testing.T) {
 	if paid.needsAction() {
 		t.Error("a paid invoice needs no action")
 	}
-	if s := confirmText(inv, inv.ActionURL); !strings.Contains(s, inv.ActionURL) || !strings.Contains(s, "3-D Secure") || !strings.Contains(s, "SOLA-INT-2026-000042") {
+	if s := confirmText(inv, inv.ActionURL); !strings.Contains(s, inv.ActionURL) || !strings.Contains(s, "3-D Secure") || !strings.Contains(s, "OWL-INT-2026-000042") {
 		t.Errorf("confirm text %q", s)
 	}
 	if s := confirmText(inv, ""); strings.Contains(s, "http") {

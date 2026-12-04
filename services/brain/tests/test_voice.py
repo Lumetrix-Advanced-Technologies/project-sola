@@ -1,4 +1,4 @@
-"""sola shield order-confirmation call script: turn graph, Bengali content, DTMF fallback, SSML."""
+"""owlERP Shield order-confirmation call script: turn graph, Bengali content, DTMF fallback, SSML."""
 
 from __future__ import annotations
 

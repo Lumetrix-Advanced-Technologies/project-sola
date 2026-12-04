@@ -75,6 +75,8 @@ type PublicMerchant struct {
 	Name      string `json:"name"`
 	Initials  string `json:"initials"`
 	LogoColor string `json:"logo_color"`
+	// ShowPoweredBy: render the small "Powered by owletly" footer (merchant setting show_powered_by, default on).
+	ShowPoweredBy bool `json:"show_powered_by"`
 }
 
 // PublicProblem is a non-fatal problem while pricing (the page can still render).
@@ -147,7 +149,7 @@ type PaymentOption struct {
 	Channel  string `json:"channel,omitempty"`  // the country-pack checkout method it serves: bkash | card
 	Mode     string `json:"mode,omitempty"`     // simulator | test | live (the page shows a TEST badge unless live)
 	// Note says who the shopper pays when the provider's page carries a gateway's brand (SSLCommerz: the shop, directly;
-	// card details never reach Sola). Added 2026-12-03 (card contingency).
+	// card details are entered only on the gateway's page). Added 2026-12-03 (card contingency).
 	Note   string `json:"note,omitempty"`
 	NoteBN string `json:"note_bn,omitempty"`
 }
@@ -485,7 +487,7 @@ func (s *service) merchant(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	if name == "" {
 		name = s.workspaceName(ctx, tenantID)
 	}
-	return PublicMerchant{Name: name, Initials: initials(name), LogoColor: cfg.LogoColor}
+	return PublicMerchant{Name: name, Initials: initials(name), LogoColor: cfg.LogoColor, ShowPoweredBy: cfg.ShowPoweredBy}
 }
 
 // rules are the page's client-side constraints for this link (allow_qty_edit is what applies to this link, not

@@ -172,12 +172,13 @@ var choiceLabels = map[string][2]string{
 	PayKindAdvance + ":" + PayNagad: {"Pay in advance with Nagad", "নগদে অগ্রিম পেমেন্ট"},
 }
 
-// paidToNotes tell the shopper who they pay (Sola's role, founders 2026-12-03: the business owner is the seller and
-// is paid directly; Sola never receives the money): shown under an online choice whose provider page carries a
-// gateway's brand rather than the shop's.
+// paidToNotes tell the shopper who they pay (D-587: the business owner is the seller and is paid directly; the
+// platform never receives the money): shown under an online choice whose provider page carries a gateway's brand
+// rather than the shop's. Shopper copy never names the software vendor (owletly appears to shoppers at most as the
+// optional "Powered by owletly" footer, which the merchant can turn off).
 var paidToNotes = map[string][2]string{
-	"sslcommerz": {"You pay the shop directly on SSLCommerz's secure page. Your card details never reach Sola.",
-		"আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। আপনার কার্ডের তথ্য কখনো Sola-তে আসে না।"},
+	"sslcommerz": {"You pay the shop directly on SSLCommerz's secure page. You enter your card details only there, never on this page.",
+		"আপনি SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করবেন। কার্ডের তথ্য শুধু সেখানেই দেবেন, এই পেজে কখনো নয়।"},
 }
 
 func labelFor(kind, method string) (string, string) {

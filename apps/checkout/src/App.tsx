@@ -3,6 +3,7 @@ import { Skeleton } from '@sola/ui'
 import { CheckoutRoute } from './checkout/CheckoutRoute'
 import { Shell } from './components/Shell'
 import { NoLink, PageSkeleton } from './components/States'
+import { SHARED } from './lib/copy'
 import { useDocTitle } from './lib/hooks'
 import { useLang } from './lib/lang'
 import { parseRoute, usePathname } from './lib/route'
@@ -21,7 +22,7 @@ export function App() {
     return (
       <Suspense
         fallback={
-          <Shell merchant={null} lang={lang} onLang={setLang}>
+          <Shell merchant={null} pending lang={lang} onLang={setLang}>
             <PageSkeleton lang={lang} />
           </Shell>
         }
@@ -40,7 +41,7 @@ export function App() {
   if (route.name === 'try' || route.name === 'play') {
     // The route chunk brings its own skeleton; until it arrives, a neutral one (title and a large block).
     const fallback = (
-      <Shell merchant={null} lang={lang} onLang={setLang}>
+      <Shell merchant={null} pending lang={lang} onLang={setLang}>
         <div className="flex min-h-[70svh] flex-col items-center gap-3 pt-2" aria-busy="true">
           <Skeleton className="h-7 w-2/3" />
           <Skeleton className="h-4 w-1/2" />
@@ -58,7 +59,7 @@ export function App() {
 }
 
 function Nowhere({ lang, onLang }: { lang: 'en' | 'bn'; onLang: (l: 'en' | 'bn') => void }) {
-  useDocTitle('sola')
+  useDocTitle(SHARED[lang].docTitle)
   return (
     <Shell merchant={null} lang={lang} onLang={onLang}>
       <NoLink lang={lang} />

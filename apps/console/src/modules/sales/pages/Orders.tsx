@@ -1,9 +1,10 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Plus, Search, X } from 'lucide-react'
 import type { OrderStatus } from '@sola/sdk'
 import { sales, salesKeys, type OrderListParams, type SalesChannel } from '@sola/sdk/modules/sales'
-import { Button, DataTable, EmptyState, Input, PRODUCTS, PageContainer, PageHeader, Select, buttonClass } from '@sola/ui'
+import { Button, DataTable, EmptyState, Input, PageContainer, PageHeader, Select, buttonClass } from '@sola/ui'
+import { productStyle } from '../../../shell/productStyle'
 import { addDays, dhakaToday } from '../../crm/shared/format'
 import { useDebounced, useParamState } from '../../crm/shared/hooks'
 import { CHANNELS, channelLabel } from '../../crm/shared/labels'
@@ -70,7 +71,7 @@ export function Component() {
   const filterLabel = validStatus === NEEDS_ACTION_KEY ? 'needing action' : validStatus ? statusLabel(validStatus).toLowerCase() : ''
 
   return (
-    <div style={{ '--product': PRODUCTS.closer.color } as CSSProperties}>
+    <div style={productStyle('keeper')}>
       <PageContainer width="wide">
         <PageHeader
           title="Orders"

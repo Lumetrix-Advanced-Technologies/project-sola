@@ -1,2 +1,96 @@
-/* Design system (Tailwind v4 + sola tokens). This app's own sources are picked up from the Vite root. */
+/* Design system (Tailwind v4 + owletly tokens and motion). This app's own sources are picked up from the Vite root. */
 @import "@sola/ui/styles.css";
+
+/*
+ * Console-only motion, on the shared tokens (kb/brand/motion.md): transform and opacity only, micro-interactions
+ * 120–250 ms, nothing looping, and every one of them off under prefers-reduced-motion.
+ */
+@layer components {
+  /* owlEDU quiz: a graded tick or cross pops in on the "pop" spring (entry only, @starting-style) */
+  .edu-mark-pop {
+    transition:
+      opacity var(--dur-fast) var(--ease-out),
+      scale var(--dur-spring-pop) var(--ease-spring-pop);
+  }
+  /* explanations fade in under the question once graded */
+  .edu-fade {
+    transition: opacity var(--dur-base) var(--ease-out);
+  }
+  /* a wrong answer gets one small shake (feedback, 240 ms) */
+  .edu-shake {
+    animation: edu-shake 240ms var(--ease-out) 1;
+  }
+  /* the route-change bar: a thin owl-teal line that fills while a page's code loads; it appears after 150 ms so
+     fast navigations never flash it */
+  .console-route {
+    animation: console-route-show var(--dur-press) var(--ease-out) 150ms both;
+  }
+  .console-route-bar {
+    transform-origin: left center;
+    animation: console-route-bar 1.6s var(--ease-out) forwards;
+  }
+}
+
+@starting-style {
+  .edu-mark-pop {
+    opacity: 0;
+    scale: 0.6;
+  }
+  .edu-fade {
+    opacity: 0;
+  }
+}
+
+@keyframes edu-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -3px 0;
+  }
+  55% {
+    translate: 3px 0;
+  }
+  80% {
+    translate: -1px 0;
+  }
+}
+
+@keyframes console-route-show {
+  from {
+    opacity: 0;
+  }
+}
+
+/* fills fast to 70 %, then creeps: it never claims to be done before the page is */
+@keyframes console-route-bar {
+  0% {
+    transform: scaleX(0.08);
+  }
+  30% {
+    transform: scaleX(0.7);
+  }
+  100% {
+    transform: scaleX(0.92);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .edu-shake {
+    animation: none;
+  }
+  .edu-mark-pop {
+    transition: opacity var(--dur-press) linear;
+  }
+  @starting-style {
+    .edu-mark-pop {
+      scale: 1;
+    }
+  }
+  .console-route-bar {
+    animation: none;
+    transform: scaleX(1);
+    opacity: 0.6;
+  }
+}

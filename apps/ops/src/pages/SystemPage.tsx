@@ -39,7 +39,7 @@ export function SystemPage() {
         <div className="flex flex-col gap-8">
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <CardHeader title="sola-core" description="This API replica." />
+              <CardHeader title="owletly API" description="This replica of sola-core." />
               <CardBody>
                 <KeyValue
                   items={[
@@ -236,7 +236,7 @@ function Maintenance({ initial }: { initial: MaintenanceView | undefined }) {
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         tone={switchingOn ? 'danger' : 'default'}
-        title={switchingOn ? 'Put sola into maintenance?' : form.enabled ? 'Update maintenance?' : 'End maintenance?'}
+        title={switchingOn ? 'Put owletly into maintenance?' : form.enabled ? 'Update maintenance?' : 'End maintenance?'}
         description={
           switchingOn
             ? 'Every merchant console and API request answers 503 with your message until it ends. Shoppers in chat get no replies from the agent.'
@@ -334,7 +334,7 @@ function IntegrationModes() {
     <section id="integrations" aria-labelledby="integ-h" className="scroll-mt-20">
       <SectionTitle
         id="integ-h"
-        description="Which provider each tenant talks to, and whether its shoppers can pay online with each payment provider (the country pack decides which are offered). Simulator means nothing leaves sola; credentials are never shown, only whether they are set (open a tenant to see them)."
+        description="Which provider each tenant talks to, and whether its shoppers can pay online with each payment provider (the country pack decides which are offered). Simulator means nothing leaves owletly; credentials are never shown, only whether they are set (open a tenant to see them)."
       >
         Integration modes
       </SectionTitle>
@@ -342,7 +342,7 @@ function IntegrationModes() {
       {v ? (
         <div className="mb-3 flex flex-wrap gap-2">
           <Badge tone={v.simulated ? 'info' : 'ok'}>{v.simulated ? 'Platform in simulator mode' : 'Platform in live mode'}</Badge>
-          <Badge tone={v.brain_configured ? 'ok' : 'degraded'}>{v.brain_configured ? 'sola-brain configured' : 'sola-brain not configured'}</Badge>
+          <Badge tone={v.brain_configured ? 'ok' : 'degraded'}>{v.brain_configured ? 'AI service (sola-brain) configured' : 'AI service (sola-brain) not configured'}</Badge>
         </div>
       ) : null}
       <div className="overflow-x-auto rounded-lg border border-line bg-surface sola-scroll">

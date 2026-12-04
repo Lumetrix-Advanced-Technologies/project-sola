@@ -41,7 +41,7 @@ describe('try public API', () => {
 
   it('does not sign the merchant out on a dead link', async () => {
     const onUnauthorized = vi.fn()
-    const m = mockFetch(() => json({ type: 'urn:sola:problem:link_revoked', title: 'Not Found', status: 404, code: 'link_revoked' }, 404))
+    const m = mockFetch(() => json({ type: 'urn:owletly:problem:link_revoked', title: 'Not Found', status: 404, code: 'link_revoked' }, 404))
     const c = createClient({ baseUrl: '', onUnauthorized, fetch: m.fetch })
     await expect(tryOn.experience(c, 'x')).rejects.toMatchObject({ status: 404, code: 'link_revoked' })
     await expect(tryOn.experience(c, 'x')).rejects.toBeInstanceOf(ProblemError)
