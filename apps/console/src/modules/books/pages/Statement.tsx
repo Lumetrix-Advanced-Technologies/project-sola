@@ -99,7 +99,7 @@ export function Component() {
             ))}
           </div>
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
-            <div className="owletly-scroll overflow-x-auto">
+            <div className="owletly-scroll relative overflow-x-auto">
               <table className="w-full border-collapse text-sm">
                 <caption className="sr-only">Statement lines</caption>
                 <thead>

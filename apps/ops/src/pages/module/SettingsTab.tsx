@@ -3,14 +3,15 @@ import { useQueryClient } from '@tanstack/react-query'
 import { KeyRound, RotateCcw } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type LayerMeta, type SettingsView } from '@owletly/sdk/modules/ops'
-import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
+import { useOwletlyMutation } from '@owletly/sdk/react'
 import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, DateTime, Field, Skeleton, Textarea, splitPointer, useToast, type Change, type JSONSchema } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ProblemNotice } from '../../components/QueryState'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
+import { auditedKey, useAuditedQuery } from '../../lib/audited'
 import { NO_PERMISSION, useAccessReason, useCan } from '../../lib/access'
 import { humanPath, plural } from '../../lib/format'
-import { markSecrets } from '../../lib/schema'
+import { globalOnlyPaths, markGlobalOnly, markSecrets } from '../../lib/schema'
 import { SettingsPanel } from '../../panels/SettingsPanel'
 import type { ModuleTabProps } from './ModuleDetailPage'
 
@@ -66,9 +67,17 @@ export function SettingsTab({ module: m, tenantId, setTenantId }: ModuleTabProps
   const [resetOpen, setResetOpen] = useState(false)
   const [resetReason, setResetReason] = useState('')
 
-  const q = useOwletlyQuery(opsKeys.settings(id, scope), (c, { signal }) => ops.getSettings(c, id, scope, { signal, reason: scope ? accessReason || undefined : undefined }))
+  // a tenant layer is an audited read: the reason it sends is in the key, so another reason reads (and is recorded) again
+  const sentReason = scope ? accessReason : undefined
+  const key = auditedKey(opsKeys.settings(id, scope), sentReason)
+  const q = useAuditedQuery(key, (c) => ops.getSettings(c, id, scope, { reason: sentReason || undefined }))
   const v = q.data
-  const schema = useMemo(() => markSecrets((v?.schema ?? m.manifest.settings.schema) as JSONSchema), [v?.schema, m.manifest.settings.schema])
+  // global-only settings (SettingsView.global_only_paths) are refused on a tenant layer: read-only there
+  const globalPaths = useMemo(() => globalOnlyPaths(v), [v])
+  const schema = useMemo(
+    () => markGlobalOnly(markSecrets((v?.schema ?? m.manifest.settings.schema) as JSONSchema), globalPaths, Boolean(scope)),
+    [v?.schema, m.manifest.settings.schema, globalPaths, scope],
+  )
   const layerMeta = scope ? v?.tenant_meta : v?.global_meta
   // The form starts from what is in force at this scope; only changed leaves are written to this layer.
   const formValue = v?.effective
@@ -80,7 +89,7 @@ export function SettingsTab({ module: m, tenantId, setTenantId }: ModuleTabProps
   const reset = useOwletlyMutation((c, reason: string) => ops.resetSettings(c, id, scope, reason || undefined))
 
   const afterWrite = (next: SettingsView) => {
-    qc.setQueryData(opsKeys.settings(id, scope), next)
+    qc.setQueryData(key, next)
     void qc.invalidateQueries({ queryKey: ['ops', 'modules', id, 'settings'] })
     void qc.invalidateQueries({ queryKey: ['ops', 'audit'] })
     void qc.invalidateQueries({ queryKey: opsKeys.module(id), exact: true })

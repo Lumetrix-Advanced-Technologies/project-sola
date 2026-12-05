@@ -148,7 +148,7 @@ export function Component() {
         <ProblemNotice error={accounts.error} title="The chart of accounts could not be loaded" onRetry={() => void accounts.refetch()} />
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface">
-          <div className="owletly-scroll overflow-x-auto">
+          <div className="owletly-scroll relative overflow-x-auto">
             <table className="w-full border-collapse text-sm">
               <caption className="sr-only">Chart of accounts with current balances</caption>
               <thead>

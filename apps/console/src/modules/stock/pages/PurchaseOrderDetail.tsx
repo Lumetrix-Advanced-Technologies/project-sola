@@ -400,7 +400,7 @@ function PODetail({ po }: { po: PurchaseOrder }) {
               </div>
             </div>
           ) : null}
-          <div className="owletly-scroll overflow-x-auto">
+          <div className="owletly-scroll relative overflow-x-auto">
             <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr className="border-y border-line bg-surface-2/60 text-left text-xs text-fg-subtle">

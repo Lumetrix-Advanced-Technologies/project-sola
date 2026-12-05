@@ -83,7 +83,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               ref={region}
               popover="manual"
               aria-live="polite"
-              style={{ inset: 'auto 16px 16px auto' }}
+              // --owletly-toast-lift: the height of a sticky action bar on screen (useToastClearance)
+              style={{ inset: 'auto 16px calc(16px + var(--owletly-toast-lift, 0px)) auto' }}
               className="pointer-events-none fixed z-[100] m-0 flex w-[min(380px,calc(100vw-32px))] flex-col gap-2 overflow-visible border-0 bg-transparent p-0 [&:not(:popover-open)]:flex"
             >
               {items.map((t) => (
@@ -159,4 +160,51 @@ export function useToast(): ToastApi {
   const ctx = useContext(ToastContext)
   if (!ctx) throw new Error('useToast must be used inside <ToastProvider>')
   return ctx
+}
+
+/** Sticky bottom bars on screen, by registration, with their height in px. The toast stack sits above the tallest. */
+const clearances = new Map<object, number>()
+
+function applyClearance() {
+  if (typeof document === 'undefined') return
+  const lift = Math.max(0, ...clearances.values())
+  if (lift > 0) document.documentElement.style.setProperty('--owletly-toast-lift', `${lift}px`)
+  else document.documentElement.style.removeProperty('--owletly-toast-lift')
+}
+
+/**
+ * Keep toasts off a sticky bottom action bar (a form's "Save changes" bar): while the bar is on screen, the toast stack
+ * moves up by its height instead of covering its buttons, so a second save does not wait for the toast to go. Returns
+ * the ref callback for the bar; pass `active = false` while it is not sticky.
+ */
+export function useToastClearance(active = true): (el: HTMLElement | null) => void {
+  const [el, setEl] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!el || !active) return
+    const key = {}
+    let onScreen = typeof IntersectionObserver === 'undefined'
+    const update = () => {
+      if (onScreen) clearances.set(key, Math.ceil(el.getBoundingClientRect().height))
+      else clearances.delete(key)
+      applyClearance()
+    }
+    const io =
+      typeof IntersectionObserver === 'undefined'
+        ? null
+        : new IntersectionObserver((entries) => {
+            onScreen = entries.some((e) => e.isIntersecting)
+            update()
+          })
+    io?.observe(el)
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    ro?.observe(el)
+    update()
+    return () => {
+      io?.disconnect()
+      ro?.disconnect()
+      clearances.delete(key)
+      applyClearance()
+    }
+  }, [el, active])
+  return setEl
 }

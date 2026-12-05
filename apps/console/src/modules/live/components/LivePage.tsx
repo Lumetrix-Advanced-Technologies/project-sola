@@ -109,7 +109,7 @@ export function LiveStyles() {
 /** Page frame for every live screen: product colour, header, area tabs. */
 export function LivePage({ title, description, actions, crumbs, meta, nav = true, width = 'wide', children }: LivePageProps) {
   return (
-    <div style={LIVE_STYLE} className="min-h-full [&_.owletly-scroll]:relative">
+    <div style={LIVE_STYLE} className="min-h-full">
       <LiveStyles />
       <PageContainer width={width}>
         <PageHeader

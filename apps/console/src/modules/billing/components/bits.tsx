@@ -39,7 +39,7 @@ export function BillingPage({
   children: ReactNode
 }) {
   return (
-    <div style={PAYMENTS_STYLE} className="min-h-full [&_.owletly-scroll]:relative">
+    <div style={PAYMENTS_STYLE} className="min-h-full">
       <PageContainer width={width}>
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} />
         <div className="flex flex-col gap-6">{children}</div>

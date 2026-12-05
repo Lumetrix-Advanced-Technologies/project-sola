@@ -4,7 +4,7 @@ import { ArrowLeft, Plus, Scale, Trash2 } from 'lucide-react'
 import { ProblemError, newIdempotencyKey } from '@owletly/sdk'
 import { books, type ManualEntryInput } from '@owletly/sdk/modules/books'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { Button, EmptyState, Field, IconButton, Input, Money, Select, cn, useToast } from '@owletly/ui'
+import { Button, EmptyState, Field, IconButton, Input, Money, Select, cn, useToast, useToastClearance } from '@owletly/ui'
 import { AccountSelect } from '../components/controls'
 import { BackLink, BooksPage, CheckMark, Panel } from '../components/ui'
 import { amountToMinor, balanceOf, minorToInput, type DraftLine } from '../lib/amounts'
@@ -54,6 +54,7 @@ export function Component() {
   const [idemKey, setIdemKey] = useState(newIdempotencyKey)
 
   const bal = useMemo(() => balanceOf(lines), [lines])
+  const checkBar = useToastClearance()
   const dateLocked = Boolean(closedThrough && date && date <= closedThrough)
   const canPost = bal.balanced && bal.usable >= 2 && bal.issues.size === 0 && Boolean(date) && !dateLocked
 
@@ -286,7 +287,7 @@ export function Component() {
         </Panel>
 
         {/* The live check: stays in view while the lines scroll. */}
-        <div className="sticky bottom-0 z-10 -mx-4 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" aria-live="polite">
+        <div ref={checkBar} className="sticky bottom-0 z-10 -mx-4 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8" aria-live="polite">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
             <dl className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm">
               <div className="flex items-baseline gap-2">

@@ -5,8 +5,8 @@ import { Input, TabList, Tabs } from '@owletly/ui'
 import { EventsTable } from '../../components/EventsTable'
 import { ProblemNotice } from '../../components/QueryState'
 import { ScopePicker } from '../../components/ScopePicker'
+import { useAuditedPaged } from '../../lib/paged'
 import { useAccessReason } from '../../lib/access'
-import { usePaged } from '../../lib/paged'
 import type { ModuleTabProps } from './ModuleDetailPage'
 
 export function EventsTab({ module: m, tenantId, setTenantId }: ModuleTabProps) {
@@ -16,8 +16,8 @@ export function EventsTab({ module: m, tenantId, setTenantId }: ModuleTabProps) 
   const typePrefix = useDeferredValue(type.trim())
   const { reason } = useAccessReason()
   const params = { kind, type: typePrefix || undefined, tenant_id: tenantId ?? undefined, limit: 50 }
-  const q = usePaged(opsKeys.moduleEvents(id, { ...params, reason }), (c, cursor, signal) =>
-    ops.moduleEvents(c, id, { ...params, cursor, reason: tenantId ? reason || undefined : undefined }, { signal }),
+  const q = useAuditedPaged(opsKeys.moduleEvents(id, { ...params, reason }), (c, cursor) =>
+    ops.moduleEvents(c, id, { ...params, cursor, reason: tenantId ? reason || undefined : undefined }),
   )
 
   return (

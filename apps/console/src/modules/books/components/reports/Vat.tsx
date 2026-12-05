@@ -128,7 +128,7 @@ function VatTable({ title, rows, base, tax, ledger }: { title: string; rows: Vat
   return (
     <Panel className="overflow-hidden">
       <h3 className="border-b border-line px-4 py-2.5 font-display text-md font-medium text-fg">{title}</h3>
-      <div className="owletly-scroll overflow-x-auto">
+      <div className="owletly-scroll relative overflow-x-auto">
         <table className="w-full min-w-[600px] table-fixed border-collapse text-sm">
           <caption className="sr-only">{title}</caption>
           {/* Same column widths in Part 3 and Part 4, so the two tables read as one return. */}

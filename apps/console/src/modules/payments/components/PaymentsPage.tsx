@@ -80,10 +80,10 @@ export interface PaymentsPageProps {
   children: ReactNode
 }
 
-/** Page frame for every payments screen: header, area tabs, a positioned scroller (sr-only text stays clipped). */
+/** Page frame for every payments screen: header, area tabs. */
 export function PaymentsPage({ title, description, actions, crumbs, meta, nav = true, width = 'default', children }: PaymentsPageProps) {
   return (
-    <div style={PAYMENTS_STYLE} className="min-h-full [&_.owletly-scroll]:relative">
+    <div style={PAYMENTS_STYLE} className="min-h-full">
       <PageContainer width={width}>
         <PageHeader title={title} description={description} actions={actions} crumbs={crumbs} meta={meta} className="pb-4">
           {nav ? <PaymentsNav /> : null}

@@ -4,10 +4,10 @@ import { Card, CardHeader, DataTable, Select, type Column } from '@owletly/ui'
 import { JobsTable } from '../../components/JobsTable'
 import { ProblemNotice } from '../../components/QueryState'
 import { ScopePicker } from '../../components/ScopePicker'
+import { useAuditedPaged } from '../../lib/paged'
 import { useAccessReason } from '../../lib/access'
 import { count, goDuration } from '../../lib/format'
 import { JOB_STATUSES, jobStatusLabel } from '../../lib/status'
-import { usePaged } from '../../lib/paged'
 import type { ModuleTabProps } from './ModuleDetailPage'
 
 interface KindRow extends JobKindStats {
@@ -22,8 +22,8 @@ export function JobsTab({ module: m, tenantId, setTenantId }: ModuleTabProps) {
   const [kind, setKind] = useState('')
   const { reason } = useAccessReason()
   const params = { status: status || undefined, kind: kind || undefined, tenant_id: tenantId ?? undefined, limit: 50 }
-  const q = usePaged<ModuleJobs>(opsKeys.moduleJobs(id, { ...params, reason }), (c, cursor, signal) =>
-    ops.moduleJobs(c, id, { ...params, cursor, reason: tenantId ? reason || undefined : undefined }, { signal }),
+  const q = useAuditedPaged<ModuleJobs>(opsKeys.moduleJobs(id, { ...params, reason }), (c, cursor) =>
+    ops.moduleJobs(c, id, { ...params, cursor, reason: tenantId ? reason || undefined : undefined }),
   )
   const first = q.firstPage
   const kinds: KindRow[] = (first?.kinds ?? m.job_kinds ?? []).map((k) => {

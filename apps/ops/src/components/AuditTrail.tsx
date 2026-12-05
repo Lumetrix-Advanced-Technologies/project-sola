@@ -2,9 +2,9 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { ChevronDown, History } from 'lucide-react'
 import { ops, opsKeys, type AuditEntry } from '@owletly/sdk/modules/ops'
-import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, DateTime, DiffPreview, JsonViewer, Skeleton, buttonClass, cn, diffValues, type JSONSchema } from '@owletly/ui'
 import { ProblemNotice } from './QueryState'
+import { auditedKey, useAuditedQuery } from '../lib/audited'
 import { useAccessReason } from '../lib/access'
 
 export interface AuditFilter {
@@ -94,9 +94,11 @@ export function AuditTrail({
 }) {
   const fetchLimit = match ? Math.max(limit * 6, 30) : limit
   const { reason } = useAccessReason()
-  const q = useOwletlyQuery(
-    opsKeys.audit({ ...filter, limit: fetchLimit, trail: true }),
-    (c, { signal }) => ops.listAudit(c, { ...filter, limit: fetchLimit, reason: filter.tenant_id ? reason || undefined : undefined }, { signal }),
+  // one tenant's trail is an audited read: the reason it sends is in the key, so another reason reads (and is recorded) again
+  const sentReason = filter.tenant_id ? reason : undefined
+  const q = useAuditedQuery(
+    auditedKey(opsKeys.audit({ ...filter, limit: fetchLimit, trail: true }), sentReason),
+    (c) => ops.listAudit(c, { ...filter, limit: fetchLimit, reason: sentReason || undefined }),
     { staleTime: 10_000 },
   )
   const [open, setOpen] = useState<string | null>(null)

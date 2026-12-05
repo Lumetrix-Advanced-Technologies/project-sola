@@ -97,7 +97,7 @@ function ChannelsBody({ data, dim }: { data: ChannelsData; dim: boolean }) {
         description={`${rangeLabel(data.range)}, by the day each order was placed. Select a channel for the profit of each of its orders.`}
         actions={<OutcomeLegend />}
       >
-        <div className="owletly-scroll -mx-4 overflow-x-auto sm:-mx-5">
+        <div className="owletly-scroll relative -mx-4 overflow-x-auto sm:-mx-5">
           <table className="w-full min-w-[880px] border-collapse text-sm">
             <caption className="sr-only">Orders, outcomes and money per sales channel, {rangeLabel(data.range)}</caption>
             <thead>

@@ -32,6 +32,7 @@ const routes: RouteObject[] = [
       { path: 'modules/:id', lazy: () => import('../pages/module/ModuleDetailPage').then((m) => ({ Component: m.ModuleDetailPage })) },
       { path: 'tenants', lazy: () => import('../pages/TenantsPage').then((m) => ({ Component: m.TenantsPage })) },
       { path: 'tenants/:tid', lazy: () => import('../pages/TenantDetailPage').then((m) => ({ Component: m.TenantDetailPage })) },
+      { path: 'connect', lazy: () => import('../pages/connect/ConnectPage').then((m) => ({ Component: m.ConnectPage })) },
       { path: 'academy', lazy: () => import('../pages/academy/AcademyPage').then((m) => ({ Component: m.AcademyPage })) },
       { path: 'academy/courses/:cid', lazy: () => import('../pages/academy/CoursePage').then((m) => ({ Component: m.CoursePage })) },
       { path: 'academy/lessons/:lid', lazy: () => import('../pages/academy/LessonEditorPage').then((m) => ({ Component: m.LessonEditorPage })) },

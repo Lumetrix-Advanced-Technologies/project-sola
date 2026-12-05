@@ -7,10 +7,11 @@ import { Button, Checkbox, ConfirmDialog, DataTable, DateTime, Field, Input, Pag
 import { EventsTable } from '../components/EventsTable'
 import { ModuleName } from '../components/ModuleName'
 import { ProblemNotice, SectionTitle } from '../components/QueryState'
+import { RefreshRead } from '../components/RefreshRead'
 import { ScopePicker } from '../components/ScopePicker'
+import { useAuditedPaged } from '../lib/paged'
 import { NO_PERMISSION, useAccessReason, useCan } from '../lib/access'
 import { count, plural, seconds } from '../lib/format'
-import { usePaged } from '../lib/paged'
 import { TenantRef, useTenantLookup } from '../lib/tenants'
 
 type ReplayAsk = { input: ReplayInput; title: string; description: string; typed?: string } | null
@@ -245,7 +246,11 @@ function RecentEvents({ moduleIds }: { moduleIds: string[] }) {
   const { reason } = useAccessReason()
   const typePrefix = useDeferredValue(type.trim())
   const params = { source: source || undefined, type: typePrefix || undefined, pending: pending || undefined, tenant_id: tenantId ?? undefined, limit: 50 }
-  const q = usePaged(opsKeys.events({ ...params, reason }), (c, cursor, signal) => ops.recentEvents(c, { ...params, cursor, reason: tenantId ? reason || undefined : undefined }, { signal }), { refetchInterval: 20_000 })
+  // one tenant's events are an audited read: read on an operator action only; every module's events poll
+  const q = useAuditedPaged(opsKeys.events({ ...params, reason }), (c, cursor) => ops.recentEvents(c, { ...params, cursor, reason: tenantId ? reason || undefined : undefined }), {
+    audited: Boolean(tenantId),
+    refetchInterval: 20_000,
+  })
   return (
     <section aria-labelledby="recent-h">
       <SectionTitle
@@ -253,6 +258,7 @@ function RecentEvents({ moduleIds }: { moduleIds: string[] }) {
         description="Last 24 hours, newest first. Click an event to read its payload."
         aside={
           <>
+            <RefreshRead label="Refresh events" onRefresh={q.refresh} refreshing={q.isFetching && !q.isFetchingNextPage} audited={Boolean(tenantId)} />
             <ScopePicker value={tenantId} onChange={setTenantId} label="Tenant" />
             <Select aria-label="Source module" size="sm" value={source} onChange={(e) => setSource(e.target.value)} options={[{ value: '', label: 'Every module' }, ...moduleIds.map((m) => ({ value: m, label: m }))]} />
             <Input aria-label="Event type prefix" size="sm" placeholder="sales.order" value={type} onChange={(e) => setType(e.target.value)} leading={<Search className="size-4" />} className="w-full sm:w-48" />

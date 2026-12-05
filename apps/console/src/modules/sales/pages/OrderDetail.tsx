@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
-import { ArrowLeft, Calculator, ChevronDown, CircleX, ExternalLink, MapPin, MoreHorizontal, PackageSearch, Pencil, Phone, Undo2, User } from 'lucide-react'
+import { ArrowLeft, Calculator, ChevronDown, CircleX, ExternalLink, MapPin, MoreHorizontal, PackageSearch, Pencil, Phone, Truck, Undo2, User } from 'lucide-react'
 import type { OrderStatus } from '@owletly/sdk'
 import { crm, crmKeys } from '@owletly/sdk/modules/crm'
 import { sales, salesKeys, type Order, type StatusChange } from '@owletly/sdk/modules/sales'
@@ -36,9 +36,12 @@ import { addressLine } from '../../crm/shared/AddressFields'
 import { bpPercent, formatPhone, formatQty, shortStamp } from '../../crm/shared/format'
 import { NO_PERMISSION, PERM, usePermissions } from '../../crm/shared/permissions'
 import { ProblemNotice, problemMessage } from '../../crm/shared/problem'
-import { Bn, ChannelName, HeaderActions, RiskBadge, SectionTitle } from '../../crm/shared/ui'
+import { Bn, HeaderActions, RiskBadge, SectionTitle } from '../../crm/shared/ui'
 import { riskDecisionLabel } from '../../crm/shared/labels'
 import { OrderTrack } from '../components/Lifecycle'
+import { ChannelCollectsBadge, MarketplaceCard, OrderChannel, SourcingCard, useOrderLink } from '../components/Marketplace'
+import { channelCollection, courierHandOff, marketplaceOf, remittedTax, type ChannelCollection } from '../lib/marketplace'
+import { infoOf } from '../../connect/lib/platforms'
 import { EditDeliveryDialog, TrackingDialog } from '../components/OrderDialogs'
 import { CreateReturnDialog, ReturnDrawer, ReturnStatePill } from '../components/ReturnParts'
 import { TransitionDialog } from '../components/TransitionDialog'
@@ -134,13 +137,18 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
     if (s === 'cancelled') return canManage || canMove
     return canMove
   }
-  const moves: OrderStatus[] = o.allowed_transitions.filter((s) => s !== 'cancelled')
+  // a channel-fulfilled marketplace order (Daraz, Amazon FBA) is shipped by the channel: no courier hand-off here
+  const channelShips = !courierHandOff(o)
+  const shipper = channelShips ? infoOf(marketplaceOf(o)!.platform).short : ''
+  // the channel also reports the delivery and the tracking: sales refuses → dispatched, → delivered and tracking with
+  // 409 channel_fulfilled (2026-12-05), so neither is offered here
+  const moves: OrderStatus[] = o.allowed_transitions.filter((s) => s !== 'cancelled' && !(channelShips && (s === 'dispatched' || s === 'delivered')))
   const primary = FORWARD.find((s) => moves.includes(s))
   const secondary = moves.filter((s) => s !== primary)
   const canCancel = o.allowed_transitions.includes('cancelled')
 
   const more: MenuEntry[] = [
-    ...(o.status === 'ready_for_dispatch' || o.status === 'dispatched'
+    ...(!channelShips && (o.status === 'ready_for_dispatch' || o.status === 'dispatched')
       ? [{ id: 'tracking', label: o.tracking_id ? 'Change tracking' : 'Add tracking', icon: <PackageSearch />, disabled: !canMove, onSelect: () => setDialog('tracking') }]
       : []),
     ...(preDispatch && o.status !== 'cancelled'
@@ -179,7 +187,8 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
             ) : (
               <OrderStatusPill status={o.status} />
             )}
-            <ChannelName channel={o.channel} className="text-sm" />
+            <OrderChannel order={o} className="text-sm" />
+            <ChannelCollectsBadge order={o} />
             {o.risk_score !== null ? <RiskBadge score={o.risk_score} decision={o.risk_decision} /> : null}
             {o.has_pre_order ? <Badge tone="info">Has pre-order items</Badge> : null}
             {o.seeded ? <Badge title="Created by the demo seed">Demo data</Badge> : null}
@@ -224,6 +233,18 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
             </p>
           ) : null}
           {o.pii_erased_at ? <p className="text-sm text-fg-muted">The customer's personal data was erased on request. District, amounts and items remain.</p> : null}
+          {channelShips && o.allowed_transitions.includes('dispatched') ? (
+            <p className="flex gap-2 text-sm text-fg-muted">
+              <Truck className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+              <span>
+                <span className="font-medium text-fg">{shipper} ships this order, so there is no hand-off to your courier.</span> Mark it packed in the{' '}
+                <a href="#marketplace-card" className="underline decoration-line-strong underline-offset-4 hover:text-fg">
+                  From {shipper}
+                </a>{' '}
+                card; it moves to dispatched when {shipper} reports that it picked the parcel up.
+              </span>
+            </p>
+          ) : null}
         </CardBody>
       </Card>
 
@@ -233,9 +254,11 @@ function OrderView({ order: o, onReload, reloading }: { order: Order; onReload: 
           <HistoryCard history={o.history} />
         </div>
         <aside className="grid min-w-0 grid-cols-1 content-start gap-4 md:grid-cols-2 xl:grid-cols-1" aria-label="Order facts">
+          <MarketplaceCard order={o} />
           <CustomerCard order={o} />
-          <DeliveryCard order={o} canEditTracking={canMove} onTracking={() => setDialog('tracking')} />
+          <DeliveryCard order={o} canEditTracking={canMove} trackedBy={shipper} onTracking={() => setDialog('tracking')} />
           <PaymentCard order={o} />
+          <SourcingCard order={o} />
           <RiskCard order={o} />
           {o.status === 'delivered' || o.status === 'returned' || (returns.data?.data.length ?? 0) > 0 ? (
             <Card>
@@ -329,10 +352,15 @@ function Row({ label, children, strong, note }: { label: ReactNode; children: Re
 
 function LinesCard({ order: o }: { order: Order }) {
   const cur = o.currency
+  const mp = marketplaceOf(o)
+  const { link } = useOrderLink(o, mp)
+  const channelName = mp ? infoOf(mp.platform).short : ''
+  // a marketplace that collects the buyer's money (Daraz COD): the channel collects, never the owner's courier
+  const coll = channelCollection(o, channelName, link)
   return (
     <Card>
       <CardHeader title="Items" description={`${o.lines.length} ${o.lines.length === 1 ? 'line' : 'lines'}, prices from the catalog${o.vat_inclusive ? ', VAT included' : ''}.`} />
-      <div className="owletly-scroll overflow-x-auto border-t border-line">
+      <div className="owletly-scroll relative overflow-x-auto border-t border-line">
         <table className="w-full text-sm">
           <caption className="sr-only">Order lines</caption>
           <thead>
@@ -392,11 +420,30 @@ function LinesCard({ order: o }: { order: Order }) {
               −<Money fraction="auto" minor={o.voucher_discount_minor} currency={cur} />
             </Row>
           ) : null}
-          <Row label="Delivery" note={o.delivery_charge_override_minor !== null ? 'set by hand' : o.delivery_zone === 'inside_dhaka' ? 'inside Dhaka' : 'outside Dhaka'}>
+          <Row
+            label="Delivery"
+            note={mp ? `as ${channelName} charged it` : o.delivery_charge_override_minor !== null ? 'set by hand' : o.delivery_zone === 'inside_dhaka' ? 'inside Dhaka' : 'outside Dhaka'}
+          >
             {o.delivery_charge_minor === 0 ? 'Free' : <Money fraction="auto" minor={o.delivery_charge_minor} currency={cur} />}
           </Row>
           {o.tax_minor > 0 || o.taxes.some((t) => t.rate_bp > 0) ? (
-            <Row label={o.vat_inclusive ? 'VAT (included)' : 'VAT'} note={o.taxes.filter((t) => t.rate_bp > 0).map((t) => bpPercent(t.rate_bp, 1)).join(', ')}>
+            <Row
+              label={mp ? 'Tax' : o.vat_inclusive ? 'VAT (included)' : 'VAT'}
+              note={
+                mp ? (
+                  <>
+                    as {channelName} charged it
+                    {mp.shipping_tax_minor ? (
+                      <>
+                        , <Money fraction="auto" minor={mp.shipping_tax_minor} currency={cur} /> of it on delivery
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  o.taxes.filter((t) => t.rate_bp > 0).map((t) => bpPercent(t.rate_bp, 1)).join(', ')
+                )
+              }
+            >
               <Money fraction="auto" minor={o.tax_minor} currency={cur} />
             </Row>
           ) : null}
@@ -404,19 +451,76 @@ function LinesCard({ order: o }: { order: Order }) {
           <Row label="Total" strong>
             <Money fraction="auto" minor={o.total_minor} currency={cur} className="text-md" />
           </Row>
-          {o.paid_minor > 0 ? (
-            <Row label="Paid in advance">
-              −<Money fraction="auto" minor={o.paid_minor} currency={cur} />
+          {mp && remittedTax(mp) > 0 ? (
+            // marketplace-facilitator tax (Amazon): charged to the buyer and paid to the tax office by the channel itself
+            <Row label={`Tax ${channelName} remits itself`} note="charged to the buyer, not in this total">
+              <Money fraction="auto" minor={remittedTax(mp)} currency={cur} />
             </Row>
           ) : null}
-          {!['cancelled', 'refused', 'returned'].includes(o.status) ? (
-            <Row label={o.status === 'delivered' ? 'Collected on delivery' : 'To collect on delivery'} strong>
-              <Money fraction="auto" minor={o.status === 'delivered' ? o.cod_collected_minor : o.due_minor} currency={cur} />
-            </Row>
-          ) : null}
+          {coll ? (
+            <ChannelCollectsRows coll={coll} dueMinor={o.due_minor} closed={['cancelled', 'refused', 'returned'].includes(o.status)} currency={cur} />
+          ) : (
+            <>
+              {o.paid_minor > 0 ? (
+                <Row label="Paid in advance">
+                  −<Money fraction="auto" minor={o.paid_minor} currency={cur} />
+                </Row>
+              ) : null}
+              {!['cancelled', 'refused', 'returned'].includes(o.status) ? (
+                <Row label={o.status === 'delivered' ? 'Collected on delivery' : 'To collect on delivery'} strong>
+                  <Money fraction="auto" minor={o.status === 'delivered' ? o.cod_collected_minor : o.due_minor} currency={cur} />
+                </Row>
+              ) : null}
+            </>
+          )}
         </div>
       </CardBody>
     </Card>
+  )
+}
+
+/**
+ * Totals for an order whose money the channel collects (Daraz COD, Shopify Payments…): what the channel owes the shop
+ * for it (`channel_due_minor`) or that a payout paid it out, and that nothing is due from the buyer to the shop
+ * (`due_minor`, 0). Never "to collect on delivery": the shop's courier collects nothing.
+ */
+function ChannelCollectsRows({ coll, dueMinor, closed, currency }: { coll: ChannelCollection; dueMinor: number; closed: boolean; currency: string }) {
+  if (closed) {
+    return coll.collectedMinor > 0 ? (
+      <Row label={`Collected by ${coll.channel}`}>
+        <Money fraction="auto" minor={coll.collectedMinor} currency={currency} />
+      </Row>
+    ) : null
+  }
+  return (
+    <>
+      {coll.takenOffMinor > 0 ? (
+        // cancelled or refunded on the channel after dispatch: credited on the invoice, so the total above still shows it
+        <Row label={`Taken off by ${coll.channel}`} note="cancelled or refunded there, credited on the invoice">
+          −<Money fraction="auto" minor={coll.takenOffMinor} currency={currency} />
+        </Row>
+      ) : null}
+      {coll.paidOutAt ? (
+        <Row label={`Paid out by ${coll.channel}`} note={<DateTime value={coll.paidOutAt} format="date" />}>
+          <Money fraction="auto" minor={coll.owedMinor} currency={currency} />
+        </Row>
+      ) : (
+        <Row label={`${coll.channel} owes you`} note={coll.collecting ? 'once it collects on delivery' : 'in its next payout'}>
+          <Money fraction="auto" minor={coll.owedMinor} currency={currency} />
+        </Row>
+      )}
+      <Row label="Due from the buyer to you" strong>
+        <Money fraction="auto" minor={dueMinor} currency={currency} />
+      </Row>
+      <p className="pt-1 text-xs text-fg-subtle">
+        {coll.collecting
+          ? `${coll.channel} collects the cash on delivery (not your courier) and pays you out in a settlement.`
+          : coll.paidOutAt
+            ? `${coll.channel} paid this order out to you.`
+            : `${coll.channel} pays it out to you in a settlement.`}{' '}
+        owletly records it and never holds the money.
+      </p>
+    </>
   )
 }
 
@@ -531,7 +635,7 @@ function CustomerCard({ order: o }: { order: Order }) {
   )
 }
 
-function DeliveryCard({ order: o, canEditTracking, onTracking }: { order: Order; canEditTracking: boolean; onTracking: () => void }) {
+function DeliveryCard({ order: o, canEditTracking, trackedBy, onTracking }: { order: Order; canEditTracking: boolean; trackedBy: string; onTracking: () => void }) {
   const a = o.shipping_address
   const line = addressLine(a)
   return (
@@ -557,6 +661,8 @@ function DeliveryCard({ order: o, canEditTracking, onTracking }: { order: Order;
                 <span className="font-mono text-fg">{o.tracking_id}</span>
                 <CopyButton size="xs" text={o.tracking_id} label="Copy tracking ID" />
               </span>
+            ) : trackedBy && (o.status === 'ready_for_dispatch' || o.status === 'dispatched') ? (
+              <span className="text-fg-subtle">From {trackedBy}</span>
             ) : o.status === 'ready_for_dispatch' || o.status === 'dispatched' ? (
               <Button size="sm" variant="link" onClick={onTracking} disabled={!canEditTracking}>
                 Add tracking
@@ -597,20 +703,35 @@ const RESERVATION: Record<string, string> = {
   adopted: 'Held from a live session',
 }
 
+/** The payment line; a marketplace that collects the money is named as the collector (owletly never holds it). */
+function paymentText(o: Order, coll: ChannelCollection | null): string {
+  if (coll) {
+    if (coll.paidOutAt) return `${coll.channel} collected it and paid you out`
+    if (coll.collecting) return `${coll.channel} collects cash on delivery from the buyer and pays you out`
+    if (coll.collectedMinor > 0 || o.status === 'delivered') return `${coll.channel} collected it from the buyer and pays you out`
+    return `${coll.channel} collects it from the buyer and pays you out`
+  }
+  return paymentLabel(o.payment_method, o.payment_provider)
+}
+
 function PaymentCard({ order: o }: { order: Order }) {
+  const mp = marketplaceOf(o)
+  const { link } = useOrderLink(o, mp)
+  const coll = channelCollection(o, mp ? infoOf(mp.platform).short : '', link)
   return (
     <Card>
       <CardBody className="flex flex-col gap-2">
         <SectionTitle>Payment</SectionTitle>
-        <p className="text-sm text-fg">{paymentLabel(o.payment_method, o.payment_provider)}</p>
+        <p className="text-sm text-fg">{paymentText(o, coll)}</p>
         <div className="flex flex-col gap-1 text-sm">
-          {o.advance_paid_minor > 0 ? (
+          {/* a channel payment is stored as prepaid (advance = paid): it is not a delivery-charge advance */}
+          {o.advance_paid_minor > 0 && !coll ? (
             <Row label="Advance delivery charge paid">
               <Money fraction="auto" minor={o.advance_paid_minor} currency={o.currency} />
             </Row>
           ) : null}
           {o.paid_minor > 0 ? (
-            <Row label="Paid so far">
+            <Row label={coll ? `Recorded from ${coll.channel}` : 'Paid so far'}>
               <Money fraction="auto" minor={o.paid_minor} currency={o.currency} />
             </Row>
           ) : null}

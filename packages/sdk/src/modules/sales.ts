@@ -19,7 +19,9 @@ import type { Currency, ID, OrderStatus, Page, Timestamp } from '../types'
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 type PostOpts = Omit<RequestOptions, 'body'>
 
-export type SalesChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual'
+export type SalesChannel = 'messenger' | 'instagram' | 'whatsapp' | 'live_stream' | 'web' | 'pos' | 'manual' | 'marketplace'
+/** Channels an order can be CREATED in through the API ('marketplace' orders are imported by owletly connect only). */
+export type CreatableSalesChannel = Exclude<SalesChannel, 'marketplace'>
 /** Stored payment method; inputs also accept a provider (bkash, nagad, card, bank, cash) → prepaid. */
 export type PaymentMethod = 'cod' | 'prepaid' | 'partial'
 export type DeliveryZone = 'inside_dhaka' | 'outside_dhaka'
@@ -52,6 +54,30 @@ export interface OrderSource {
   ad_id?: string
   campaign_id?: string
   post_id?: string
+  /** The connected channel an imported (channel 'marketplace') order came from — set by owletly connect only. */
+  marketplace?: MarketplaceRef
+}
+
+/** source.marketplace (server contracts.MarketplaceRef): where an imported order came from and who handles it. */
+export interface MarketplaceRef {
+  connection_id: ID
+  /** connect platform: shopify, woocommerce, daraz, amazon, whop, meta_catalog, google_merchant, aliexpress */
+  platform: string
+  external_order_id: string
+  external_number?: string
+  /** The channel collects the buyer's money and pays the merchant out (never courier COD): due_minor is 0 and
+   * channel_due_minor is what the channel owes. */
+  platform_collected: boolean
+  /** The channel ships it (Daraz delivery, Amazon FBA): the merchant never hands it to a courier (409 channel_fulfilled);
+   * mark it packed with connect `readyToShip`. */
+  fulfilled_by_channel: boolean
+  /** How the buyer pays the channel: "cod" = the channel collects cash on delivery (Daraz COD). */
+  payment_method?: string
+  /** An inclusive channel tax that did not fit the items was taken out of the shipping (the order is tax-exclusive). */
+  shipping_tax_minor?: number
+  /** Tax the channel charged and remits itself (Amazon marketplace facilitator): outside the order's amounts, which
+   * are untaxed (lines code `CHANNEL_REMITTED`). Added 2026-12-05. */
+  channel_remitted_tax_minor?: number
 }
 
 export interface OrderLine {
@@ -148,6 +174,12 @@ export interface Order {
   due_minor: number
   /** Money held that the outcome does not justify (paid on a refused / returned / cancelled order, or overpaid): owed back to the customer. */
   refund_due_minor: number
+  /**
+   * What the CHANNEL owes for a marketplace order whose money it collects (`source.marketplace.platform_collected`,
+   * e.g. a Daraz COD order): the total while the order stands, 0 when cancelled / refused / returned. Paid out through
+   * the connection's clearing account (connect's order link shows the payout that settled it). 0 for other orders.
+   */
+  channel_due_minor: number
   cod_collected_minor: number
   taxes: TaxSummary[]
   risk_score: number | null
@@ -261,6 +293,10 @@ export type OrderListParams = {
   status?: OrderStatus | string
   channel?: SalesChannel
   contact_id?: ID
+  /** Marketplace orders from one channel platform (source.marketplace.platform, e.g. daraz). */
+  platform?: string
+  /** Marketplace orders from one connect connection. */
+  connection_id?: ID
   /** YYYY-MM-DD (Asia/Dhaka business date, inclusive) or RFC 3339. */
   from?: string
   to?: string

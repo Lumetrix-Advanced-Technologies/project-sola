@@ -228,6 +228,54 @@ export interface SettingsView {
   tenant_overrides: number
   /** true for ops itself (no tenant layer). */
   global_only: boolean
+  /**
+   * Settings only the platform-wide layer may set (schema "x-global-only"): a workspace value is refused with 422
+   * settings_invalid / global_only; `null` in a workspace layer clears a value stored before the path became
+   * platform-wide (the null itself is not stored). Added 2026-12-05.
+   */
+  global_only_paths?: string[]
+}
+
+/** A connection in the cross-workspace list (GET /ops/v1/connect/connections): ids and states only. */
+export interface OpsConnectConnectionRow {
+  tenant_id: ID
+  connection_id: ID
+  platform: string
+  status: 'active' | 'paused' | 'error' | 'disconnected'
+  mode: string
+  connected_at: Timestamp
+  disconnected_at?: Timestamp
+  last_error_code?: string
+  ops_killed: boolean
+  failed_imports: number
+}
+
+/** An order link as ops sees it (never buyer data); the connect module's OrderLink. */
+export interface OpsConnectOrderLink {
+  id: ID
+  connection_id: ID
+  external_order_id: string
+  external_number?: string
+  order_id?: ID
+  state: 'imported' | 'failed' | 'skipped'
+  import_error?: string
+  attempts: number
+  skip_reason?: string
+  dismissed_by?: string
+  dismissed_reason?: string
+  dismissed_at?: Timestamp
+  fulfillment_due_at?: Timestamp
+  fulfillment_error?: string
+  rts_pending?: boolean
+  rts_requested_at?: Timestamp
+  rts_error?: string
+  /** The channel's latest status could not be applied yet (why; retried by the next poll). Declared 2026-12-05. */
+  status_sync_error?: string
+  /** What the channel took off the order after import (cancelled items, partial refunds). Declared 2026-12-05. */
+  reduced_minor?: number
+  created_at: Timestamp
+  last_synced_at: Timestamp
+  [key: string]: unknown
 }
 
 export interface PutSettingsInput {
@@ -287,6 +335,47 @@ export interface ActionResult {
   tenant_id: ID | null
   dangerous: boolean
   duration_ms: number
+}
+
+/**
+ * What connect's and closer's Meta ops actions answer in `ActionResult.result` (server: connect `ops.go`, closer
+ * `meta_ops.go`), so pages read them typed instead of casting `unknown` (2026-12-05). Read with `actionResultOf`.
+ */
+export interface ConnectActionResults {
+  'connect.resync_connection': { queued: string[] }
+  'connect.replay_webhook': { webhook: Record<string, unknown>; outcome: string; note?: string }
+  'connect.rebuild_inventory_push': { connections: ID[] | null }
+  'connect.disconnect_connection': { connection_id: ID; status: string }
+  'connect.dismiss_import': { order_link: Record<string, unknown> }
+  'connect.resolve_privacy_review': { connection_id: ID; status: string; decision: 'disconnect' | 'keep' }
+  'connect.kill_connection': { connection_id: ID; ops_killed: boolean }
+  'connect.ensure_webhooks': { connection_id: ID; webhooks_url?: string; webhooks_error?: string; skipped?: string }
+  'connect.set_app_credentials': {
+    platform: string
+    client_id: string
+    /** The masked secret hint, never the secret. */
+    client_secret: string
+    webhook_secret_set: boolean
+    key_id: string
+    extra?: Record<string, string>
+    secret_extras_set: string[]
+  }
+  'connect.rewrap_secrets': {
+    rewrapped: number
+    key_id: string
+    /** Other modules' sealed secrets (closer's Meta tokens, payments' credentials). */
+    modules: { module: string; installed: boolean; rewrapped?: number; error?: string }[]
+  }
+  /** closer's Meta actions answer the workspace's Meta status; `warnings` says what did not work. */
+  'closer.meta_resubscribe': { warnings?: string[] } & Record<string, unknown>
+  'closer.meta_refresh_tokens': { warnings?: string[] } & Record<string, unknown>
+  'closer.meta_disconnect': { warnings?: string[] } & Record<string, unknown>
+}
+
+/** The typed result of one of `ConnectActionResults`' actions (undefined when the action answered nothing). */
+export function actionResultOf<K extends keyof ConnectActionResults>(_key: K, res: Pick<ActionResult, 'result'>): ConnectActionResults[K] | undefined {
+  const r = res.result
+  return r && typeof r === 'object' ? (r as ConnectActionResults[K]) : undefined
 }
 
 export interface KillSwitchInput {
@@ -1286,6 +1375,22 @@ export const ops = {
     c.post<Job>(`/ops/v1/jobs/${enc(id)}/retry`, reason ? { reason } : undefined, { idempotencyKey: true, ...opts }),
   cancelJob: (c: OwletlyClient, id: ID, reason: string, opts?: Opts) =>
     c.post<Job>(`/ops/v1/jobs/${enc(id)}/cancel`, { reason }, { idempotencyKey: true, ...opts }),
+
+  // owletly connect (2026-12-05): connections across workspaces (ids and states only, not a workspace read) and one
+  // connection's order links (failed imports by default; dismiss one with the action connect.dismiss_import; an
+  // audited workspace read — `reason` explains it)
+  connectConnections: (
+    c: OwletlyClient,
+    params?: { platform?: string; status?: 'active' | 'paused' | 'error' | 'disconnected'; limit?: number },
+    opts?: Opts,
+  ) => c.get<List<OpsConnectConnectionRow>>('/ops/v1/connect/connections', { ...opts, query: params }),
+  connectOrderLinks: (
+    c: OwletlyClient,
+    tenantId: ID,
+    connectionId: ID,
+    params?: Paged & { status?: 'failed' | 'imported' | 'skipped' | 'all' } & ReadReason,
+    opts?: Opts,
+  ) => c.page<OpsConnectOrderLink>(`/ops/v1/tenants/${enc(tenantId)}/connect/connections/${enc(connectionId)}/order-links`, params, opts),
 
   // outbox & events
   getOutbox: (c: OwletlyClient, opts?: Opts) => c.get<OutboxStatus>('/ops/v1/outbox', opts),

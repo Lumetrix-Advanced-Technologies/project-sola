@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { buildQuery, createClient, newIdempotencyKey } from './client'
+import { bindingCredentials, buildQuery, createClient, isCrossOrigin, newIdempotencyKey } from './client'
 import { describeError, ProblemError } from './problem'
 import { identity } from './modules/identity'
 import { ops } from './modules/ops'
@@ -223,5 +223,62 @@ describe('newIdempotencyKey', () => {
     const a = newIdempotencyKey()
     expect(a).not.toBe(newIdempotencyKey())
     expect(a).toMatch(/^[0-9a-f-]{36}$/)
+  })
+})
+
+describe('credentials and origins (2026-12-05)', () => {
+  it('tells a cross-origin API apart', () => {
+    expect(isCrossOrigin('', 'https://app.owletly.example')).toBe(false)
+    expect(isCrossOrigin('/api', 'https://app.owletly.example')).toBe(false)
+    expect(isCrossOrigin('https://app.owletly.example', 'https://app.owletly.example')).toBe(false)
+    expect(isCrossOrigin('https://app.owletly.example/', 'https://app.owletly.example')).toBe(false)
+    expect(isCrossOrigin('https://api.owletly.example', 'https://app.owletly.example')).toBe(true)
+    expect(isCrossOrigin('http://localhost:8080', 'http://localhost:5173')).toBe(true)
+    expect(isCrossOrigin('https://api.owletly.example', '')).toBe(false)
+    expect(isCrossOrigin('https://api.owletly.example', 'null')).toBe(false)
+    expect(bindingCredentials({ baseUrl: 'https://api.owletly.example' }, 'https://app.owletly.example')).toBe('include')
+    expect(bindingCredentials({ baseUrl: '' }, 'https://app.owletly.example')).toBe('same-origin')
+  })
+
+  it('sends same-origin by default and the per-call credentials when given', async () => {
+    const seen: (RequestCredentials | undefined)[] = []
+    const fetchFn = async (_u: RequestInfo | URL, init?: RequestInit) => {
+      seen.push(init?.credentials)
+      return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+    }
+    const c = createClient({ baseUrl: 'https://api.owletly.example', fetch: fetchFn as typeof fetch })
+    await c.get('/v1/x')
+    await c.post('/v1/y', {}, { credentials: 'include' })
+    expect(seen).toEqual(['same-origin', 'include'])
+  })
+
+  it('repeats a credentialed call once without cookies when the API refuses credentialed CORS (review 2026-12-05)', async () => {
+    // a console origin missing from OWLETLY_CORS_CREDENTIAL_ORIGINS: the browser refuses the preflight, fetch throws
+    const m = mockFetch(new TypeError('Failed to fetch'), json({ id: 'st_1', authorize_url: 'https://x' }, 201))
+    const c = createClient({ baseUrl: 'https://api.owletly.example', fetch: m.fetch, retries: 0 })
+    await expect(c.post('/v1/connect/connections', { platform: 'shopify' }, { credentials: 'include' })).resolves.toEqual({
+      id: 'st_1',
+      authorize_url: 'https://x',
+    })
+    expect(m.calls.map((x) => x.init.credentials)).toEqual(['include', 'same-origin'])
+    // a real outage still fails after the uncredentialed attempt (no loop), and same-origin calls are not repeated
+    const down = mockFetch(new TypeError('Failed to fetch'))
+    const d = createClient({ baseUrl: 'https://api.owletly.example', fetch: down.fetch, retries: 0 })
+    await expect(d.post('/v1/connect/connections', {}, { credentials: 'include' })).rejects.toMatchObject({ problem: { code: 'network_error' } })
+    expect(down.calls.map((x) => x.init.credentials)).toEqual(['include', 'same-origin'])
+    const plain = mockFetch(new TypeError('Failed to fetch'))
+    const p = createClient({ baseUrl: 'https://api.owletly.example', fetch: plain.fetch, retries: 0 })
+    await expect(p.post('/v1/y', {})).rejects.toBeInstanceOf(ProblemError)
+    expect(plain.calls).toHaveLength(1)
+  })
+})
+
+describe('typed ops action results (2026-12-05)', () => {
+  it('reads a connect action result without casts', async () => {
+    const { actionResultOf } = await import('./modules/ops')
+    const res = { result: { queued: ['orders', 'inventory'] } }
+    expect(actionResultOf('connect.resync_connection', res)?.queued).toEqual(['orders', 'inventory'])
+    expect(actionResultOf('closer.meta_resubscribe', { result: { warnings: ['page 1 failed'] } })?.warnings).toEqual(['page 1 failed'])
+    expect(actionResultOf('connect.kill_connection', { result: null })).toBeUndefined()
   })
 })

@@ -195,7 +195,7 @@ function InvoiceBody({ invoice: inv }: { invoice: Invoice }) {
             Lines
           </SectionTitle>
           <div className="overflow-hidden rounded-lg border border-line bg-surface">
-            <div className="owletly-scroll overflow-x-auto">
+            <div className="owletly-scroll relative overflow-x-auto">
               <table className="w-full min-w-[560px] border-collapse text-sm">
                 <caption className="sr-only">Lines, {taxName} and totals</caption>
                 <thead>

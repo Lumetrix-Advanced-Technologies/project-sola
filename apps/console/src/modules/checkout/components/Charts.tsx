@@ -104,7 +104,7 @@ export function DailyChart({ rows }: { rows: FunnelRow[] }) {
         </button>
       </div>
       {table ? (
-        <div className="owletly-scroll max-h-72 overflow-auto rounded-md border border-line">
+        <div className="owletly-scroll relative max-h-72 overflow-auto rounded-md border border-line">
           <table className="w-full text-sm">
             <caption className="sr-only">Checkout links per day</caption>
             <thead className="sticky top-0 bg-surface-2 text-xs text-fg-subtle">

@@ -4,9 +4,18 @@ import { cn } from '../lib/cn'
 import { Button, IconButton } from './Button'
 import { Field, Input } from './form'
 
+/** A native close this soon after a cancel event is that cancel's own close (the browser ignored preventDefault). */
+const CANCEL_CLOSE_MS = 1000
+
 /**
  * Modal built on the native <dialog> element: top layer, focus trapping, Esc and inert background
  * come from the platform. Mounted only while open.
+ *
+ * React owns open/closed. Esc asks `onClose` (the cancel event is prevented), but a browser may close the
+ * dialog anyway: Chrome's CloseWatcher makes a second Esc without a click in between non-cancelable, and a
+ * `<form method="dialog">` closes it too. The dialog would then sit closed but mounted, and since `open` never
+ * changed nothing would show it again (BUG: a one-time secret lost to Esc twice). So a native close asks
+ * `onClose` (unless the cancel just did) and, while React still renders the dialog, shows it again.
  */
 export function useModal(open: boolean, onClose: () => void) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -14,18 +23,41 @@ export function useModal(open: boolean, onClose: () => void) {
   useEffect(() => {
     const d = ref.current
     if (!open || !d) return
-    if (typeof d.showModal === 'function') {
-      if (!d.open) d.showModal()
-    } else {
-      d.setAttribute('open', '') // jsdom / very old browsers
+    let live = true
+    let lastCancel = Number.NEGATIVE_INFINITY
+    const show = () => {
+      if (!live || !d.isConnected) return
+      if (typeof d.showModal === 'function') {
+        if (!d.open) d.showModal()
+      } else {
+        d.setAttribute('open', '') // jsdom / very old browsers
+      }
     }
+    show()
     const onCancel = (e: Event) => {
       e.preventDefault()
+      lastCancel = e.timeStamp
       requestClose()
     }
+    const onNativeClose = (e: Event) => {
+      // `close` is fired from a queued task: one can arrive after the dialog was shown again (React's strict mode runs
+      // this effect twice, and the first run's cleanup closes it). A dialog that is open was not closed.
+      if (!live || d.open) return
+      if (e.timeStamp - lastCancel < CANCEL_CLOSE_MS) {
+        // The cancel already asked, and the owner kept it open (otherwise this effect was cleaned up already).
+        show()
+        return
+      }
+      requestClose()
+      // Let React apply the answer first: closing unmounts the dialog and ends this effect.
+      setTimeout(show, 0)
+    }
     d.addEventListener('cancel', onCancel)
+    d.addEventListener('close', onNativeClose)
     return () => {
+      live = false
       d.removeEventListener('cancel', onCancel)
+      d.removeEventListener('close', onNativeClose)
       if (typeof d.close === 'function' && d.open) d.close()
     }
   }, [open])
@@ -44,21 +76,33 @@ export interface DialogProps {
   size?: keyof typeof DIALOG_SIZE
   /** Close when the backdrop is clicked. Default true. */
   dismissible?: boolean
+  /**
+   * While set, only the footer's own buttons close the dialog: Esc, the backdrop and the header X do nothing but
+   * show this reason (the X looks disabled and carries it as its tooltip). For a step the owner must finish first,
+   * such as copying a secret that is shown only once: "Tick the box to close: …".
+   */
+  lockedReason?: string
   className?: string
 }
 
-export function Dialog({ open, onClose, title, description, children, footer, size = 'md', dismissible = true, className }: DialogProps) {
-  const ref = useModal(open, onClose)
+export function Dialog({ open, onClose, title, description, children, footer, size = 'md', dismissible = true, lockedReason, className }: DialogProps) {
+  const [nudged, setNudged] = useState(false)
+  const tryClose = () => {
+    if (lockedReason) setNudged(true)
+    else onClose()
+  }
+  const ref = useModal(open, tryClose)
   const titleId = useId()
   const descId = useId()
   if (!open) return null
+  const locked = Boolean(lockedReason)
   return (
     <dialog
       ref={ref}
       aria-labelledby={titleId}
       aria-describedby={description ? descId : undefined}
       onMouseDown={(e) => {
-        if (dismissible && e.target === e.currentTarget) onClose()
+        if (dismissible && e.target === e.currentTarget) tryClose()
       }}
       className={cn(
         'owletly-dialog m-auto max-h-[calc(100dvh-48px)] max-w-none overflow-hidden rounded-xl border border-line bg-surface p-0 text-fg shadow-dialog',
@@ -77,8 +121,20 @@ export function Dialog({ open, onClose, title, description, children, footer, si
                 {description}
               </p>
             ) : null}
+            {locked && nudged ? (
+              <p role="alert" className="mt-2 text-sm font-medium text-degraded">
+                {lockedReason}
+              </p>
+            ) : null}
           </div>
-          <IconButton aria-label="Close" size="sm" onClick={onClose} className="-mr-2 -mt-1">
+          <IconButton
+            aria-label="Close"
+            aria-disabled={locked || undefined}
+            title={lockedReason}
+            size="sm"
+            onClick={tryClose}
+            className={cn('-mr-2 -mt-1', locked && 'cursor-not-allowed opacity-40 hover:bg-transparent')}
+          >
             <X />
           </IconButton>
         </div>

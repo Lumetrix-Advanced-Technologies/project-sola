@@ -3,10 +3,10 @@ import { Link, useSearchParams } from 'react-router'
 import { BookOpen, Building2, Globe2, RefreshCw, Scale, ShieldOff, Undo2, X } from 'lucide-react'
 import type { ContingencyPanel, ContingencySwitch, ContingencyTenant } from '@owletly/sdk/modules/ops'
 import { ops, opsKeys } from '@owletly/sdk/modules/ops'
-import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, Button, DateTime, IconButton, Money, PageContainer, PageHeader, Select, Skeleton, Tooltip, buttonClass, cn } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { ProblemNotice } from '../../components/QueryState'
+import { useAuditedQuery } from '../../lib/audited'
 import { NO_PERMISSION, useAccessReason, useCan } from '../../lib/access'
 import { providerState, railLabel, subscriptionStatus } from '../../lib/billing'
 import { SWITCH_TEXT, billingSide, effectiveAt, engagedSummary, overrideAt, switchLook, switchName, tenantSummary } from '../../lib/contingency'
@@ -48,8 +48,8 @@ export function ContingencyPage() {
   const can = useCan()
   const canWrite = can('ops.flag.write')
   const canSettings = can('ops.settings.write')
-  const q = useOwletlyQuery([...opsKeys.paymentsContingency(tenantId), reason], (c, { signal }) =>
-    ops.paymentsContingency(c, tenantId ? { tenant_id: tenantId, reason: reason || undefined } : undefined, { signal }),
+  const q = useAuditedQuery([...opsKeys.paymentsContingency(tenantId), reason], (c) =>
+    ops.paymentsContingency(c, tenantId ? { tenant_id: tenantId, reason: reason || undefined } : undefined),
   )
   const [procedure, setProcedure] = useState<ProcedureKind | null>(null)
   const [editing, setEditing] = useState<ContingencySwitch | null>(null)

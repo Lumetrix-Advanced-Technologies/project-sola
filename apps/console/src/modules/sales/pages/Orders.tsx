@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Plus, Search, X } from 'lucide-react'
 import type { OrderStatus } from '@owletly/sdk'
-import { sales, salesKeys, type OrderListParams, type SalesChannel } from '@owletly/sdk/modules/sales'
+import { useOwletlyQuery } from '@owletly/sdk/react'
+import { connect, connectKeys } from '@owletly/sdk/modules/connect'
+import { sales, salesKeys, type OrderListParams } from '@owletly/sdk/modules/sales'
 import { Button, DataTable, EmptyState, Input, PageContainer, PageHeader, Select, buttonClass } from '@owletly/ui'
 import { productStyle } from '../../../shell/productStyle'
 import { addDays, dhakaToday } from '../../crm/shared/format'
@@ -15,6 +17,8 @@ import { LifecycleFilter, NEEDS_ACTION_KEY } from '../components/Lifecycle'
 import { SalesNav } from '../components/SalesNav'
 import { orderColumns } from '../components/orderColumns'
 import { ALL_STATUSES, NEEDS_ACTION, statusLabel } from '../lib/labels'
+import { MARKETPLACE, ORDER_PLATFORMS, channelFilterParams } from '../lib/marketplace'
+import { connectionName, infoOf } from '../../connect/lib/platforms'
 import { useSalesStats } from '../lib/queries'
 
 const PERIODS = [
@@ -51,15 +55,29 @@ export function Component() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sync the debounced box into the URL only
   }, [dq])
 
+  // every channel filter is the server's: a sales channel, a connected platform or one connected account
+  const chan = channelFilterParams(channel)
+  // links from before 2026-12-05 used "marketplace:<platform>"
+  const channelValue = channel.startsWith(`${MARKETPLACE}:`) ? `platform:${channel.slice(MARKETPLACE.length + 1)}` : channel
+  // connected accounts that send orders (disconnected ones too: their orders stay); needs connect.read
+  const conns = useOwletlyQuery(connectKeys.connections(true), (c, { signal }) => connect.listConnections(c, { include_disconnected: true }, { signal }), {
+    staleTime: 60_000,
+    retry: false,
+    enabled: perms.can('connect.read'),
+  })
+  const orderConns = (conns.data?.data ?? []).filter((c) => c.capabilities.includes('orders.read'))
   const validStatus = status === NEEDS_ACTION_KEY || ALL_STATUSES.includes(status as OrderStatus) ? status : ''
   const params: OrderListParams = {
     limit: 50,
     ...(validStatus ? { status: validStatus === NEEDS_ACTION_KEY ? NEEDS_ACTION.join(',') : validStatus } : {}),
-    ...(channel ? { channel: channel as SalesChannel } : {}),
+    ...chan,
     ...(periodFrom(period) ? { from: periodFrom(period) } : {}),
     ...(qParam ? { q: qParam } : {}),
   }
   const list = useCursorList(salesKeys.orders(params), (c, cursor, signal) => sales.listOrders(c, { ...params, cursor }, { signal }), { staleTime: 15_000 })
+  const rows = list.rows
+  const picked = chan.connection_id ? orderConns.find((c) => c.id === chan.connection_id) : undefined
+  const fromLabel = chan.platform ? infoOf(chan.platform).short : chan.connection_id ? (picked ? connectionName(picked) : 'one connected account') : chan.channel === MARKETPLACE ? 'connected shops' : ''
   const counts = stats.data ? Object.fromEntries(stats.data.open_by_status.map((s) => [s.status, s.count])) : undefined
   const filtered = Boolean(validStatus || channel || period || qParam)
 
@@ -75,7 +93,7 @@ export function Component() {
       <PageContainer width="wide">
         <PageHeader
           title="Orders"
-          description="Every order from chat, checkout links, live sessions and the shop counter, newest first."
+          description="Every order from chat, checkout links, live sessions, the shop counter and your connected stores and marketplaces, newest first."
           actions={
             perms.can(PERM.orderManage) ? (
               <Link to="/sales/orders/new" className={buttonClass({ variant: 'primary' })}>
@@ -108,11 +126,39 @@ export function Component() {
           </div>
           <Select
             aria-label="Channel"
-            value={channel}
+            value={channelValue}
             onChange={(e) => setChannel(e.target.value)}
-            className="w-40"
-            options={[{ value: '', label: 'All channels' }, ...CHANNELS.map((c) => ({ value: c, label: channelLabel(c) }))]}
-          />
+            className="w-56"
+          >
+            <option value="">All channels</option>
+            <optgroup label="Your own channels">
+              {CHANNELS.map((c) => (
+                <option key={c} value={c}>
+                  {channelLabel(c)}
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="Connected shops and marketplaces">
+              <option value={MARKETPLACE}>All connected shops</option>
+              {ORDER_PLATFORMS.map((p) => (
+                <option key={p} value={`platform:${p}`}>
+                  {infoOf(p).short}
+                </option>
+              ))}
+            </optgroup>
+            {orderConns.length ? (
+              <optgroup label="One connected account">
+                {orderConns.map((c) => (
+                  <option key={c.id} value={`connection:${c.id}`}>
+                    {connectionName(c)}
+                    {c.status === 'disconnected' ? ' (disconnected)' : ''}
+                  </option>
+                ))}
+              </optgroup>
+            ) : chan.connection_id ? (
+              <option value={channelValue}>One connected account</option>
+            ) : null}
+          </Select>
           <Select aria-label="Created" value={period} onChange={(e) => setPeriod(e.target.value)} className="w-40" options={PERIODS} />
           {filtered ? (
             <Button variant="ghost" icon={<X />} onClick={clear}>
@@ -124,8 +170,8 @@ export function Component() {
         <p className="mb-2 mt-4 text-sm text-fg-muted" aria-live="polite">
           {list.isPending
             ? 'Loading orders…'
-            : list.rows
-              ? `${list.rows.length.toLocaleString('en-IN')}${list.hasMore ? '+' : ''} ${list.rows.length === 1 ? 'order' : 'orders'}${filterLabel ? ` ${filterLabel}` : ''}${qParam ? ` matching “${qParam}”` : ''}`
+            : rows
+              ? `${rows.length.toLocaleString('en-IN')}${list.hasMore ? '+' : ''} ${rows.length === 1 ? 'order' : 'orders'}${fromLabel ? ` from ${fromLabel}` : ''}${filterLabel ? ` ${filterLabel}` : ''}${qParam ? ` matching “${qParam}”` : ''}`
               : ''}
         </p>
 
@@ -134,7 +180,7 @@ export function Component() {
         ) : (
           <DataTable
             columns={COLUMNS}
-            rows={list.rows}
+            rows={rows}
             loading={list.isPending}
             getRowId={(o) => o.id}
             onRowClick={(o) => navigate(`/sales/orders/${o.id}`)}

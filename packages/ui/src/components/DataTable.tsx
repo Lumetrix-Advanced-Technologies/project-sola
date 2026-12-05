@@ -114,7 +114,9 @@ export function DataTable<T>({
 
   return (
     <div className={cn('overflow-hidden rounded-lg border border-line bg-surface', className)}>
-      <div className="owletly-scroll overflow-x-auto">
+      {/* relative: the scroller is the containing block of sr-only (absolutely positioned) header and cell text, so that
+          text is clipped here instead of stretching the page sideways on phones */}
+      <div className="owletly-scroll relative overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           {caption ? <caption className="sr-only">{caption}</caption> : null}
           <thead className={cn(stickyHeader && 'sticky top-0 z-10')}>

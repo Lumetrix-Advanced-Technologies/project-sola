@@ -187,7 +187,7 @@ function OrderList({
         {rows.length > finishedRows.length ? ' Orders still on their way show only the costs known so far.' : ''}
       </p>
       <div className="overflow-hidden rounded-lg border border-line bg-surface">
-        <div className="owletly-scroll overflow-x-auto">
+        <div className="owletly-scroll relative overflow-x-auto">
           <table className="w-full min-w-[760px] border-collapse text-sm">
             <caption className="sr-only">Orders with their net realised profit. Select an order for its full cost breakdown.</caption>
             <thead>
@@ -468,7 +468,7 @@ function EconomicsBody({ e }: { e: OrderEconomics }) {
           <h3 id="eco-lines-h" className="mb-2 text-sm font-medium text-fg">
             Goods
           </h3>
-          <div className="owletly-scroll overflow-x-auto rounded-md border border-line">
+          <div className="owletly-scroll relative overflow-x-auto rounded-md border border-line">
             <table className="w-full min-w-[420px] text-sm">
               <caption className="sr-only">Order lines with unit cost</caption>
               <thead className="bg-surface-2/60 text-xs text-fg-subtle">

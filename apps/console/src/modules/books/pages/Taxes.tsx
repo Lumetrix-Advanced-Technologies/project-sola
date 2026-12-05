@@ -96,7 +96,7 @@ export function Component() {
                   {s.title}
                 </SectionTitle>
                 <Panel className="overflow-hidden">
-                  <div className="owletly-scroll overflow-x-auto">
+                  <div className="owletly-scroll relative overflow-x-auto">
                     <table className="w-full border-collapse text-sm">
                       <thead>
                         <tr className="border-b border-line bg-surface-2/60 text-xs text-fg-subtle">

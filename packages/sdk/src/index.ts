@@ -5,7 +5,7 @@
  *   import { OwletlyProvider, useOwletlyQuery } from '@owletly/sdk/react'
  *   import { ops } from '@owletly/sdk/modules/ops'
  */
-export { createClient, paginate, buildQuery, newIdempotencyKey } from './client'
+export { createClient, paginate, buildQuery, newIdempotencyKey, isCrossOrigin, bindingCredentials } from './client'
 export type { OwletlyClient, ClientOptions, RequestOptions, Query, QueryValue, PageParams } from './client'
 export { ProblemError, toProblem, describeError } from './problem'
 export type { Problem, FieldError } from './problem'
@@ -15,3 +15,4 @@ export { toMinor, fromMinor } from './types'
 export type { Page, List, ID, Timestamp, Currency, MoneyValue, ModuleId, OrderStatus, Role } from './types'
 export { identity, identityKeys } from './modules/identity'
 export type * from './modules/identity'
+export { developer, developerKeys, verifyWebhookSignature, mcpConfig, SCOPE_PRESETS } from './modules/developer'

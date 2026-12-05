@@ -17,8 +17,10 @@ import play from './play/routes'
 import edu from './edu/routes'
 import payments from './payments/routes'
 import billing from './billing/routes'
+import connect from './connect/routes'
+import developer from './developer/routes'
 
-export const MODULES: readonly ConsoleModule[] = [books, stock, closer, crm, sales, checkout, shield, live, pulse, try_, play, edu, payments, billing]
+export const MODULES: readonly ConsoleModule[] = [books, stock, closer, crm, sales, checkout, shield, live, pulse, try_, play, edu, payments, billing, connect, developer]
 
 export type { ConsoleModule, ConsoleNavItem, ConsoleModuleId } from './types'
 export { defineModule } from './types'

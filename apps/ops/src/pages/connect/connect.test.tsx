@@ -1,0 +1,931 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createClient } from '@owletly/sdk'
+import { OwletlyProvider } from '@owletly/sdk/react'
+import type { AuditEntry, Job, TenantDetail } from '@owletly/sdk/modules/ops'
+import { ToastProvider } from '@owletly/ui'
+import { AccessReasonProvider } from '../../lib/access'
+import { ConnectionDrawer } from './ConnectionDrawer'
+import { ConnectPage } from './ConnectPage'
+import { ConnectPanel } from '../tenant/ConnectPanel'
+
+const T1 = '01a23fac-20e0-75a0-95ff-467ed45a9cf0'
+const T2 = '01a240c4-872c-789f-acf9-280696f55fb3'
+const SHOP = '01a23fed-0256-738b-9f61-7797be287133'
+const DARAZ = '01a23fed-02fc-7e14-b9c1-4881987715f7'
+const DARAZ2 = '01a240c4-8796-742d-8b96-e17bf08b0dd5'
+const WOO_GONE = '01a240ec-d7ce-7ea4-8bac-08736c2e8b99'
+const CATALOG = '01a24200-0000-7000-8000-00000000ca7a'
+const INBOX = '01a240f0-8ee3-7063-b33e-c740f79e1c45'
+const DEAD_INBOX = '01a240f0-dead-7063-b33e-c740f79e1c45'
+const WHOP_GONE = '01a240c4-9999-7d2d-8b96-e17bf08b0dd5'
+const OL1 = '01a24300-0000-7000-8000-0000000000a1'
+const CODE = 'JVFKRX365J4QAR6BEQWK'
+const REASON = 'INC-0042 connect drill'
+const NOW = new Date().toISOString()
+
+const gate = (name: string, g: string) =>
+  `Kill switch / live gate for ${name}: off = new connections are refused and every sync of its connections pauses (cursors kept). On by default in simulator mode; in live mode off until the platform's gate is cleared (${g}) and an operator switches it on.`
+
+const flag = (key: string, description: string, effective = true) => ({ key, module: key.split('.')[0], description, default: true, global: null, tenant: null, effective })
+
+const conn = (over: Record<string, unknown>) => ({
+  tenant_id: T1,
+  connection_id: SHOP,
+  platform: 'shopify',
+  mode: 'simulator',
+  status: 'active',
+  ops_killed: false,
+  last_success_at: NOW,
+  lag_seconds: 12,
+  last_error_code: 'items_failed',
+  consecutive_failures: 0,
+  runs_24h: 97,
+  failed_24h: 5,
+  error_rate: 0.05,
+  dead_webhooks: 0,
+  dirty_links: 0,
+  open_alerts: 0,
+  ...over,
+})
+
+const connectModule = {
+  manifest: { id: 'connect', product: 'owletly', name: 'owletly connect', tagline: 'Apps & channels', color: '#0E2E32', version: '0.4.0', tier: 'suite', permissions: [], settings: { schema: { type: 'object', properties: {} }, defaults: {} }, flags: [], actions: [], publishes: [], consumes: [], integrations: [], metrics: [] },
+  health: {
+    status: 'ok',
+    details: {
+      integrations_mode: 'simulator',
+      live_adapters: ['shopify', 'daraz', 'whop'],
+      platforms_disabled: [],
+      vault_key_id: 'ke81a006f',
+      connections: [
+        conn({}),
+        conn({ connection_id: DARAZ, platform: 'daraz', consecutive_failures: 2, last_error_code: 'not_found' }),
+        conn({ tenant_id: T2, connection_id: DARAZ2, platform: 'daraz', last_error_code: undefined, failed_24h: 0, error_rate: 0 }),
+      ],
+      counts: { connections: 3, errored: 0, rate_limited: 0, dead_webhooks: 0 },
+      open_platform: {
+        tenants: [{ tenant_id: T1, webhook_endpoints: 2, endpoints_failing: 1, endpoints_disabled: 0, endpoints_auto_disabled: 0, deliveries_pending: 3, deliveries_failed_24h: 4, mcp_requests_24h: 11, mcp_tool_calls_24h: 4, mcp_errors_24h: 1, mcp_refused_24h: 1, mcp_rate_limited_24h: 0, mcp_error_rate: 0.09, mcp_last_call_at: NOW }],
+        problem_endpoints: [{ tenant_id: T1, endpoint_id: '01a240ff-0000-7000-8000-00000000e001', host: 'hooks.example.com', status: 'active', consecutive_failures: 7, failing_since: NOW, last_error: 'HTTP 500' }],
+        totals: { webhook_endpoints: 2, endpoints_failing: 1, endpoints_disabled: 0, deliveries_pending: 3, deliveries_failed_24h: 4, mcp_requests_24h: 11, mcp_errors_24h: 1, mcp_rate_limited_24h: 0 },
+      },
+    },
+  },
+  enablement: { enabled: 3, disabled: 0 },
+  kill_switches: [],
+  flags: [
+    flag('connect.shopify.enabled', gate('Shopify', 'flag text, superseded by the profile')),
+    flag('connect.daraz.enabled', gate('Daraz', 'Daraz Open Platform ISV app approval (F-4)')),
+    flag('connect.whop.enabled', gate('Whop', 'Whop app approval if listed (F-6)')),
+    flag('connect.open_platform.mcp', 'The MCP server'),
+  ],
+  actions: [{ key: 'connect.rewrap_secrets', title: 'Re-seal secrets', description: '', dangerous: false, scope: 'global', runnable: true, last_run: null }],
+  event_stats: { published_24h_by_type: { 'connect.order.imported': 44, 'connect.sync.failed': 10 }, outbox_pending: 0, consumers_24h: {}, dead_letters: 0 },
+  jobs: { pending: 3, dead: 1 },
+}
+
+const closerModule = {
+  ...connectModule,
+  manifest: { ...connectModule.manifest, id: 'closer' },
+  health: {
+    status: 'ok',
+    details: {
+      meta_connect: {
+        mode: 'simulator',
+        graph_version: 'v26.0',
+        counts: { invalid_tokens: 1 },
+        workspaces: [{ tenant_id: T1, assets: 4, invalid_tokens: 1, tokens_expiring_7d: 0, subscription_problems: 0, registration_pending: 0, registration_overdue: 0, capi_failed_24h: 0, capi_sent_24h: 2 }],
+      },
+    },
+  },
+  flags: [],
+  actions: [],
+}
+
+const identityModule = { ...connectModule, manifest: { ...connectModule.manifest, id: 'identity' }, health: { status: 'ok', details: { active_api_keys: 1 } }, flags: [], actions: [] }
+
+const profile = (platform: string, name: string, over: Record<string, unknown> = {}) => ({
+  platform,
+  name,
+  kind: 'store',
+  auth: 'oauth2',
+  capabilities: [],
+  api_version: 'v1',
+  docs: `https://${platform}.example/docs`,
+  live_gate: null,
+  rate_limit: null,
+  mode: 'simulator',
+  live_adapter: true,
+  app_configured: false,
+  flag: { key: `connect.${platform}.enabled`, default: true, global: null, effective: true },
+  connections: 0,
+  errors: 0,
+  ...over,
+})
+
+const PLATFORMS = {
+  data: [
+    profile('shopify', 'Shopify', { api_version: '2026-10', live_gate: 'Partner account, app review, App Store billing model (F-1)', rate_limit: 'leaky bucket, 2 requests a second', connections: 1 }),
+    profile('daraz', 'Daraz', { kind: 'marketplace', api_version: 'open-platform-2024', api_version_override: 'open-platform-2025', live_gate: 'Daraz Open Platform ISV app approval (F-4)', app_configured: true, connections: 2 }),
+    profile('whop', 'Whop', { api_version: '2026-12-04-1', live_gate: 'Whop app approval if listed (F-6)' }),
+  ],
+}
+
+const sv = (over: Record<string, unknown> = {}) => ({ set: true, hint: '••••a1b2', key_id: 'ke-old', source: 'env', env: 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET', env_present: true, env_matches: true, ...over })
+const APP_CREDS = {
+  data: [
+    { platform: 'shopify', name: 'Shopify', configured: false, client_secret: { set: false }, webhook_secret: { set: false }, extras: {}, source: 'none' },
+    { platform: 'daraz', name: 'Daraz', configured: true, client_id: '501234', client_secret: sv(), webhook_secret: { set: false }, extras: {}, source: 'db', updated_at: '2026-12-05T01:00:00Z', updated_by: 'platform_admin:01a2 (Owletly Ops)' },
+    {
+      platform: 'meta_catalog',
+      name: 'Meta catalog (Facebook & Instagram Shops)',
+      configured: true,
+      client_id: '7788',
+      client_secret: sv({ hint: '••••beef', key_id: 'ke81a006f', env: 'OWLETLY_CONNECT_META_APP_SECRET', env_matches: false }),
+      webhook_secret: { set: false },
+      extras: { config_id: { set: true, hint: '••••g-01', source: 'db' }, verify_token: sv({ hint: '••••oken', key_id: 'ke81a006f', env: 'OWLETLY_CONNECT_META_VERIFY_TOKEN' }) },
+      source: 'db',
+      meta_app: true,
+    },
+    { platform: 'whop', name: 'Whop', configured: false, client_secret: { set: false }, webhook_secret: { set: false }, extras: {}, source: 'none' },
+  ],
+  vault_key_id: 'ke81a006f',
+}
+
+const apiConn = (id: string, over: Record<string, unknown> = {}) => ({
+  id,
+  platform: 'shopify',
+  platform_name: 'Shopify',
+  mode: 'simulator',
+  status: 'active',
+  display_name: 'Dhaka Threads on Shopify',
+  external_account_id: 'shopify-bdt-b7fd0ca514',
+  external_account_name: 'Dhaka Threads on Shopify',
+  shop_domain: 'shopify-bdt-b7fd0ca514.shopify.sim.owletly.test',
+  settings: { sync: { orders: true } },
+  api_version: '2026-10',
+  ops_killed: false,
+  last_success_at: NOW,
+  last_error_code: 'items_failed',
+  last_error: '2 orders could not be imported',
+  consecutive_failures: 0,
+  connected_by: 'user:01a23fac-210c-7618-9dbf-bc37fffb040b (Nusrat Jahan)',
+  connected_at: '2026-12-04T07:20:26Z',
+  reconnected_at: '2026-12-04T15:49:38Z',
+  credential_kind: 'oauth',
+  webhooks_url: 'http://localhost:5173/hooks/connect/simulator',
+  webhooks_at: '2026-12-04T15:49:38Z',
+  credentials: { token_hint: '••••886f', key_id: 'ke81a006f', scopes: [], expires_at: '2099-01-01T00:00:00Z', refreshable: true },
+  health: { status: 'ok', last_success_at: NOW, lag_seconds: 12, runs_24h: 97, failed_24h: 5, error_rate: 0.05, consecutive_failures: 0, rate_limited: false, dirty_links: 0, dead_webhooks: 1, open_alerts: 0 },
+  ...over,
+})
+
+const TENANT_CONNS = {
+  data: [
+    apiConn(SHOP),
+    apiConn(DARAZ, { platform: 'daraz', platform_name: 'Daraz', external_account_name: 'Dhaka Threads on Daraz', last_error_code: 'not_found', last_error: 'channel object not found' }),
+    apiConn(WOO_GONE, { platform: 'woocommerce', platform_name: 'WooCommerce', status: 'disconnected', external_account_name: 'Dhaka Threads Outlet', disconnected_at: '2026-12-04T12:14:30Z', pause_reason: 'disconnected by the owner', credentials: null }),
+  ],
+}
+
+const RUNS = {
+  data: [
+    {
+      id: 'r1',
+      connection_id: SHOP,
+      kind: 'orders_pull',
+      trigger: 'schedule',
+      status: 'partial',
+      items_ok: 3,
+      items_failed: 2,
+      error_code: 'items_failed',
+      detail: { item_errors: [{ ref: '#1042', code: 'unlinked_listing', message: 'listing shopify-V-s4 is not linked' }] },
+      started_at: '2026-12-04T12:00:00Z',
+      finished_at: '2026-12-04T12:00:01Z',
+    },
+    { id: 'r2', connection_id: SHOP, kind: 'fulfillment_push', trigger: 'manual', status: 'failed', items_ok: 0, items_failed: 0, error_code: 'not_found', error: 'channel object not found', detail: { ready_to_ship: false }, started_at: '2026-12-04T11:00:00Z', finished_at: '2026-12-04T11:00:00Z' },
+  ],
+  next_cursor: 'more-runs',
+}
+const RUNS_PAGE_2 = { data: [{ id: 'r3', connection_id: SHOP, kind: 'catalog_pull', trigger: 'ops', status: 'succeeded', items_ok: 12, items_failed: 0, started_at: '2026-12-04T10:00:00Z', finished_at: '2026-12-04T10:00:03Z' }], next_cursor: null }
+
+const inbox = (id: string, over: Record<string, unknown> = {}) => ({ id, connection_id: SHOP, platform: 'shopify', event_id: `evt-${id.slice(-4)}`, topic: 'order.created', object_id: 'shopify-O-1', status: 'processed', attempts: 1, body_retained: false, received_at: NOW, processed_at: NOW, replayable: true, ...over })
+const WEBHOOKS = { data: [inbox(INBOX, { status: 'failed', error: 'order not imported: unlinked_listing' }), inbox('01a240f0-0000-7063-b33e-c740f79e9999', { topic: 'app.uninstalled', object_id: null, replayable: false, replay_blocked: 'uninstall_is_final' })], next_cursor: null }
+
+// a connection's order links (GET …/connections/{cid}/order-links): failed by default, ?status=skipped|imported|all
+const link = (id: string, over: Record<string, unknown>) => ({ id, connection_id: SHOP, external_order_id: `shopify-O-${id.slice(-2)}`, state: 'failed', attempts: 3, created_at: NOW, last_synced_at: NOW, ...over })
+const ORDER_LINKS = [
+  link(OL1, { external_number: '#1042', import_error: 'unlinked_listing: listing shopify-V-s4 is not linked' }),
+  link('01a24300-0000-7000-8000-0000000000a2', { external_number: '#1043', import_error: 'invalid_tax: the channel charged tax on an order without amounts', attempts: 1 }),
+  link('01a24300-0000-7000-8000-0000000000a3', { external_number: '#1001', state: 'skipped', skip_reason: 'dismissed', dismissed_by: 'platform_admin:01a2 (Owletly Ops)', dismissed_reason: 'A test order', dismissed_at: NOW, import_error: 'unlinked_listing: listing shopify-V-s1 is not linked' }),
+  link('01a24300-0000-7000-8000-0000000000a4', { external_number: '#1000', state: 'imported', order_id: '01a24300-1111-7000-8000-0000000000b4', fulfillment_error: 'not_found' }),
+]
+
+// every workspace's connections (GET /ops/v1/connect/connections): ids and states, failed imports; disconnected ones too
+const GLOBAL = {
+  data: [
+    { tenant_id: T1, connection_id: SHOP, platform: 'shopify', status: 'active', mode: 'simulator', connected_at: NOW, ops_killed: false, failed_imports: 2, last_error_code: 'items_failed' },
+    { tenant_id: T1, connection_id: DARAZ, platform: 'daraz', status: 'active', mode: 'simulator', connected_at: NOW, ops_killed: false, failed_imports: 0 },
+    { tenant_id: T2, connection_id: DARAZ2, platform: 'daraz', status: 'active', mode: 'simulator', connected_at: NOW, ops_killed: false, failed_imports: 0 },
+    { tenant_id: T1, connection_id: WOO_GONE, platform: 'woocommerce', status: 'disconnected', mode: 'simulator', connected_at: NOW, disconnected_at: '2026-12-04T12:14:30Z', ops_killed: false, failed_imports: 1 },
+    { tenant_id: T2, connection_id: WHOP_GONE, platform: 'whop', status: 'disconnected', mode: 'simulator', connected_at: NOW, disconnected_at: '2026-12-03T00:00:00Z', ops_killed: false, failed_imports: 0 },
+  ],
+}
+
+const job = (over: Partial<Job>): Job => ({ id: 'j', kind: 'connect.pull_orders', tenant_id: T1, status: 'done', attempts: 1, max_attempts: 8, run_at: NOW, created_at: NOW, updated_at: NOW, finished_at: NOW, ...over })
+const DEAD = {
+  webhooks: { data: [inbox(DEAD_INBOX, { status: 'dead', attempts: 8, error: 'gave up after 8 attempts' })], next_cursor: null },
+  jobs: [job({ id: 'j4', kind: 'connect.pull_catalog', status: 'dead', last_error: 'not_found: channel object not found', payload: { connection_id: SHOP, trigger: 'ops' } })],
+  replay: { webhook: 'connect.replay_webhook', job: 'POST /ops/v1/jobs/{id}/retry' },
+}
+
+const META = {
+  mode: 'simulator',
+  enabled: true,
+  app_ready: true,
+  app_source: 'connect_app_credentials',
+  graph_version: 'v26.0',
+  logins: [
+    { id: 'l1', kind: 'facebook', external_id: '••••8733', name: 'A Person', token_type: 'USER', token_hint: '••••MifQ', scopes: ['pages_messaging'], expires_at: '2099-02-02T00:00:00Z', status: 'active' },
+    { id: 'l2', kind: 'whatsapp', external_id: '••••8733', name: 'Dhaka Threads Outlet (TEST)', token_type: 'SYSTEM_USER', token_hint: '••••QSJ9', scopes: [], status: 'active' },
+  ],
+  assets: [
+    { id: 'a1', login_id: 'l1', channel_account_id: 'ca-1', channel: 'messenger', name: 'Dhaka Threads (TEST page)', status: 'active', token_hint: '••••IWDs', token_valid: true, subscribed_fields: ['messages', 'feed'], subscription_state: 'subscribed', registration_state: 'not_applicable', reauth_required: false },
+    { id: 'a2', login_id: 'l2', channel_account_id: 'ca-2', channel: 'whatsapp', name: '+880 1811-386254', status: 'active', token_hint: '••••QSJ9', token_valid: true, subscribed_fields: [], subscription_state: 'failed', registration_state: 'registered', reauth_required: false, info: { quality_rating: 'GREEN' } },
+  ],
+  capi: { enabled: true, mode: 'meta_sources', sent_24h: 2, failed_24h: 0, pending: 0 },
+  catalog_connections: [apiConn(CATALOG, { platform: 'meta_catalog', platform_name: 'Meta catalog', external_account_name: 'Dhaka Threads catalog', privacy_review: { reason: 'meta_data_deletion', ref: CODE, at: NOW } })],
+}
+
+const REVIEWS = { data: [{ tenant_id: T1, connection_id: CATALOG, platform: 'meta_catalog', status: 'active', reason: 'meta_data_deletion', ref: CODE, at: NOW }] }
+const DELETIONS = {
+  data: [
+    { id: 'd1', confirmation_code: CODE, kind: 'data_deletion', status: 'completed', workspace_ids: [T1, T2], workspaces: 2, logins_erased: 1, assets_disconnected: 2, catalog_flagged: 1, attempts: 1, requested_at: '2026-12-05T00:10:00Z', completed_at: '2026-12-05T00:10:01Z', catalog_reviews: REVIEWS.data },
+    { id: 'd2', confirmation_code: 'AAAABBBBCCCCDDDDEEEE', kind: 'deauthorize', status: 'failed', workspace_ids: [], workspaces: 0, logins_erased: 0, assets_disconnected: 0, catalog_flagged: 0, attempts: 8, last_error: 'graph timeout', requested_at: '2026-12-04T00:00:00Z', catalog_reviews: [] },
+  ],
+  next_before: null,
+  resolve_action: 'connect.resolve_privacy_review',
+}
+
+const API_KEYS = {
+  data: [
+    { id: 'k1', name: 'Claude on my laptop', prefix: 'owletly_sk_je9mh3', scopes: ['mcp:read', 'mcp:write'], roles: ['admin'], created_by: 'u1', created_at: '2026-12-01T00:00:00Z', last_used_at: NOW, expires_at: null, revoked_at: null },
+    { id: 'k2', name: 'Old Zapier', prefix: 'owletly_sk_OldOld', scopes: ['read', 'write', 'webhooks:manage'], roles: ['admin'], created_by: 'u1', created_at: '2026-12-01T00:00:00Z', last_used_at: null, expires_at: null, revoked_at: '2026-12-02T00:00:00Z' },
+  ],
+}
+
+const audit = (over: Partial<AuditEntry> & Pick<AuditEntry, 'action'>): AuditEntry => ({
+  id: `${over.action}-${over.resource_id ?? ''}-${over.at ?? ''}`,
+  at: '2026-12-04T10:00:00Z',
+  actor: { type: 'platform_admin', id: 'op', name: 'Owletly Ops' },
+  tenant_id: null,
+  resource: 'action',
+  resource_id: over.action,
+  ...over,
+})
+
+const AUDIT: AuditEntry[] = [audit({ action: 'connect.mcp.tool_called', resource: 'connect.mcp_tool', resource_id: 'adjust_stock', tenant_id: T1, after: { tool: 'adjust_stock', outcome: 'error', error_code: 'insufficient_scope', api_key_id: 'k1' } })]
+
+const tenants = [
+  { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', status: 'active', country: 'BD', currency: 'BDT', timezone: 'Asia/Dhaka', locale: 'bn-BD', plan: 'growth', created_at: NOW, updated_at: NOW },
+  { id: T2, slug: 'e2e-probe', name: 'E2E Probe', status: 'active', country: 'BD', currency: 'BDT', timezone: 'Asia/Dhaka', locale: 'en', plan: 'trial', created_at: NOW, updated_at: NOW },
+]
+
+const settings = {
+  module_id: 'connect',
+  tenant_id: null,
+  schema: {
+    type: 'object',
+    properties: {
+      open_platform: {
+        type: 'object',
+        title: 'Open platform',
+        properties: {
+          mcp_rate_per_minute: { type: 'integer', minimum: 1, maximum: 10000 },
+          mcp_ip_rate_per_minute: { type: 'integer', minimum: 1, maximum: 100000, description: 'Per client address, checked before the API key.', 'x-global-only': true },
+        },
+      },
+    },
+  },
+  defaults: {},
+  global: null,
+  tenant: null,
+  effective: { orders_poll_interval_seconds: 300, callback_base_url: 'https://api.owletly.test', open_platform: { mcp_rate_per_minute: 120, mcp_ip_rate_per_minute: 300 } },
+  global_meta: { exists: false, version: 0 },
+  tenant_meta: { exists: false, version: 0 },
+  secrets: [],
+  secret_paths: [],
+  tenant_overrides: 0,
+  global_only: false,
+  global_only_paths: ['open_platform.mcp_ip_rate_per_minute'],
+}
+
+const ACTION_RESULT: Record<string, unknown> = {
+  'connect.resync_connection': { queued: ['orders', 'inventory'] },
+  'connect.replay_webhook': { webhook: { id: INBOX, status: 'processed', topic: 'order.created', platform: 'shopify', connection_id: SHOP, error: 'order not imported: unlinked_listing: listing shopify-V-s4 is not linked' }, outcome: 'processed', note: 'order not imported: unlinked_listing: listing shopify-V-s4 is not linked' },
+  'connect.disconnect_connection': { connection_id: SHOP, status: 'disconnected' },
+  'connect.resolve_privacy_review': { connection_id: CATALOG, status: 'disconnected', decision: 'disconnect' },
+  'connect.set_app_credentials': { platform: 'daraz', client_id: '501234', client_secret: '••••c3d4', key_id: 'ke81a006f' },
+  'connect.rewrap_secrets': { rewrapped: 3, key_id: 'ke81a006f', modules: [{ module: 'closer', installed: true, rewrapped: 4 }, { module: 'payments', installed: true, rewrapped: 0 }] },
+  'connect.disable_webhook_endpoint': { ok: true },
+  'connect.dismiss_import': { order_link: { id: OL1, state: 'skipped', skip_reason: 'dismissed' } },
+}
+
+function fakeApi() {
+  const calls: { method: string; path: string; body: unknown }[] = []
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+  const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://ops.test')
+    const method = init?.method ?? 'GET'
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined
+    const p = url.pathname
+    const q = url.searchParams
+    calls.push({ method, path: p + url.search, body })
+    if (p === '/ops/v1/me') return json(200, { user_id: 'u', name: 'Ops', email: 'ops@owletly.local', read_only: false, permissions: ['ops.action.run', 'ops.flag.write', 'ops.settings.write', 'ops.job.manage', 'ops.tenant.read', 'ops.integration.read'] })
+    if (p === '/ops/v1/tenants') return json(200, { data: tenants, next_cursor: null })
+    if (p === '/ops/v1/modules/connect') return json(200, connectModule)
+    if (p === '/ops/v1/modules/closer') return json(200, closerModule)
+    if (p === '/ops/v1/modules/identity') return json(200, identityModule)
+    if (p === '/ops/v1/modules/connect/settings') return json(200, { ...settings, tenant_id: q.get('tenant_id') })
+    if (/^\/ops\/v1\/modules\/[a-z]+\/flags$/.test(p)) return json(200, { data: [] })
+    if (p.startsWith('/ops/v1/flags/')) return json(200, { ...flag(decodeURIComponent(p.split('/').pop()!), ''), overrides: [] })
+    if (p === '/ops/v1/flags' && method === 'PUT') return json(200, { ...body, effective: body.value })
+    if (p === '/ops/v1/audit') return json(200, { data: AUDIT.filter((e) => e.action.startsWith(q.get('action') ?? '') && (!q.get('tenant_id') || e.tenant_id === q.get('tenant_id'))), next_cursor: null })
+    if (/^\/ops\/v1\/modules\/[a-z]+\/jobs$/.test(p)) return json(200, { data: [], next_cursor: null, stats: [], kinds: [] })
+    // connect's ops read APIs
+    if (p === '/ops/v1/connect/platforms') return json(200, PLATFORMS)
+    if (p === '/ops/v1/connect/app-credentials') return json(200, APP_CREDS)
+    if (p === '/ops/v1/connect/privacy-reviews') return json(200, REVIEWS)
+    if (p === '/ops/v1/connect/connections') return json(200, q.get('status') ? { data: GLOBAL.data.filter((c) => c.status === q.get('status')) } : GLOBAL)
+    if (p === '/ops/v1/connect/meta/data-deletions') return json(200, q.get('status') ? { ...DELETIONS, data: DELETIONS.data.filter((d) => d.status === q.get('status')) } : DELETIONS)
+    const tr = /^\/ops\/v1\/tenants\/([^/]+)\/(?:connect\/)?(.+)$/.exec(p)
+    if (tr && method === 'GET') {
+      const [, tid, rest] = tr
+      if (tid !== T1) return json(404, { type: 'about:blank', title: 'Not Found', status: 404, code: 'not_found' })
+      if (rest === 'connections') return json(200, TENANT_CONNS)
+      if (rest === 'meta') return json(200, META)
+      if (rest === 'api-keys') return json(200, API_KEYS)
+      const c = /^connections\/([^/]+)(?:\/(.+))?$/.exec(rest!)
+      if (c) {
+        const [, cid, sub] = c
+        const one = TENANT_CONNS.data.find((x) => x.id === cid)
+        if (!one) return json(404, { type: 'about:blank', title: 'Not Found', status: 404, code: 'not_found', detail: 'connection not found' })
+        if (!sub)
+          return json(200, { connection: one, counts: { order_links: { imported: 7, failed: 2 }, listing_links: { linked: 7, unmatched: 5 }, open_alerts: 0, privacy_requests_open: 0, webhooks: { processed: 12, failed: 1, dead: 1 }, runs_24h: 97, failed_runs_24h: 5 } })
+        if (sub === 'runs') return json(200, q.get('cursor') === 'more-runs' ? RUNS_PAGE_2 : q.get('status') ? { data: RUNS.data.filter((r) => r.status === q.get('status')), next_cursor: null } : RUNS)
+        if (sub === 'webhooks') return json(200, WEBHOOKS)
+        if (sub === 'dead-letters') return json(200, DEAD)
+        if (sub === 'order-links') {
+          const st = q.get('status') ?? 'failed'
+          return json(200, { data: ORDER_LINKS.filter((l) => l.connection_id === cid && (st === 'all' || l.state === st)), next_cursor: null })
+        }
+      }
+    }
+    const act = /^\/ops\/v1\/modules\/([a-z]+)\/actions\/([a-z_.]+)$/.exec(p)
+    if (act && method === 'POST') {
+      if (act[2] === 'connect.set_app_credentials' && body.input.client_secret_env === 'OWLETLY_CONNECT_MISSING') {
+        return json(422, { type: 'urn:owletly:problem:secret_env_missing', title: 'Unprocessable', status: 422, code: 'secret_env_missing', detail: 'the environment variable OWLETLY_CONNECT_MISSING is not set on owletly-core' })
+      }
+      return json(200, { action: act[2], module_id: act[1], ok: true, result: ACTION_RESULT[act[2]!] ?? {}, tenant_id: body.tenant_id ?? null, dangerous: false, duration_ms: 3 })
+    }
+    return json(404, { type: 'about:blank', title: 'Not Found', status: 404, code: 'route_not_found' })
+  })
+  return { calls, client: createClient({ baseUrl: 'http://ops.test', fetch: fetchFn as unknown as typeof fetch, retries: 0 }) }
+}
+
+function renderAt(path: string, ui = <ConnectPage />) {
+  const api = fakeApi()
+  render(
+    <MemoryRouter initialEntries={[path]}>
+      <OwletlyProvider client={api.client}>
+        <AccessReasonProvider>
+          <ToastProvider>{ui}</ToastProvider>
+        </AccessReasonProvider>
+      </OwletlyProvider>
+    </MemoryRouter>,
+  )
+  return api
+}
+
+const posts = (api: ReturnType<typeof fakeApi>) => api.calls.filter((c) => c.method !== 'GET')
+const reads = (api: ReturnType<typeof fakeApi>, pattern: RegExp) => api.calls.filter((c) => c.method === 'GET' && pattern.test(c.path))
+
+beforeEach(() => window.sessionStorage.setItem('owletly.ops.access-reason', REASON))
+afterEach(() => window.sessionStorage.clear())
+
+describe('ops → Connect: platforms', () => {
+  it('reads connect’s platform profiles: live gate, pinned API version and override, live adapter, app', async () => {
+    const api = renderAt('/connect')
+    expect(await screen.findByText('Partner account, app review, App Store billing model (F-1)')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Shopify' })).toBeInTheDocument()
+    expect(screen.getByText(/Simulator mode\./)).toBeInTheDocument()
+    expect(screen.getAllByText('F-4').length).toBeGreaterThan(0)
+    expect(screen.getByText('open-platform-2025')).toBeInTheDocument()
+    expect(screen.getByText('Override; pinned open-platform-2024')).toBeInTheDocument()
+    expect(screen.getByText('leaky bucket, 2 requests a second')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Shopify API docs/ })).toHaveAttribute('href', 'https://shopify.example/docs')
+    // Daraz: two connections in two workspaces, one with failures in a row
+    expect(screen.getByText(/2 in 2 workspaces/)).toBeInTheDocument()
+    expect(screen.getByText('1 connection degraded')).toBeInTheDocument()
+    // the masked hint of the app credentials, never more, and what to do about an older sealing key
+    expect(await screen.findByText(/Secret ••••a1b2\. Sealed with an older vault key \(ke-old\)/)).toBeInTheDocument()
+    // the privacy review queue is announced
+    expect(await screen.findByText('1 connection waits for your privacy review.')).toBeInTheDocument()
+    // nothing is rebuilt from the audit log any more
+    expect(reads(api, /^\/ops\/v1\/audit/)).toHaveLength(0)
+  })
+
+  it('switches a platform off for every workspace only with a reason', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect')
+    await user.click(await screen.findByRole('switch', { name: 'Whop: enabled for every workspace' }))
+    const dialog = await screen.findByRole('dialog', { name: /Switch off Whop/ })
+    expect(within(dialog).getByText(/no workspace has one yet/)).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: 'Switch off' }))
+    expect(await within(dialog).findByText(/Give a reason/)).toBeInTheDocument()
+    expect(posts(api)).toHaveLength(0)
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'INC-0012 drill')
+    await user.click(within(dialog).getByRole('button', { name: 'Switch off' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({ method: 'PUT', path: '/ops/v1/flags', body: { key: 'connect.whop.enabled', value: false, tenant_id: null, reason: 'INC-0012 drill' } })
+  })
+})
+
+describe('ops → Connect: connections', () => {
+  it('filters by platform and health, worst first', async () => {
+    const user = userEvent.setup()
+    renderAt('/connect?tab=connections')
+    const table = await screen.findByRole('table', { name: 'Connections across workspaces' })
+    const rows = () => within(table).getAllByRole('row').slice(1)
+    await waitFor(() => expect(rows()).toHaveLength(3))
+    expect(rows()[0]).toHaveTextContent('Daraz') // degraded first
+    expect(rows()[0]).toHaveTextContent('Degraded')
+    // disconnected ones come from the cross-workspace list, on request
+    expect(await screen.findByText(/2 disconnected connections are listed with/)).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Health'), 'degraded')
+    expect(rows()).toHaveLength(1)
+    await user.selectOptions(screen.getByLabelText('Health'), '')
+    await user.selectOptions(screen.getByLabelText('Platform'), 'shopify')
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toHaveTextContent('Last error items_failed')
+  })
+
+  it('lists one workspace’s connections from its audited read, disconnected ones last', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=connections&tenant=${T1}`)
+    const table = await screen.findByRole('table', { name: 'Connections across workspaces' })
+    const rows = () => within(table).getAllByRole('row').slice(1)
+    await waitFor(() => expect(rows()).toHaveLength(3))
+    expect(rows()[2]).toHaveTextContent('Dhaka Threads Outlet')
+    expect(rows()[2]).toHaveTextContent('Disconnected')
+    expect(screen.getByText(/1 disconnected \(listed last\)\. Reading them was recorded in its audit log/)).toBeInTheDocument()
+    expect(reads(api, /\/tenants\/[^/]+\/connect\/connections\?/)[0]?.path).toBe(`/ops/v1/tenants/${T1}/connect/connections?reason=INC-0042+connect+drill`)
+    await user.selectOptions(screen.getByLabelText('Status'), 'disconnected')
+    expect(rows()).toHaveLength(1)
+    // a disconnected connection opens with its levers switched off
+    await user.click(rows()[0]!)
+    const drawer = await screen.findByRole('dialog', { name: /WooCommerce · Dhaka Threads Ltd\./ })
+    expect(await within(drawer).findByText(/Disconnected .*: disconnected by the owner/)).toBeInTheDocument()
+    expect(within(drawer).getByText('Not in use: the connection is disconnected')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: 'Resync…' })).toBeDisabled()
+    expect(within(drawer).getByRole('button', { name: 'Disconnect…' })).toBeDisabled()
+  })
+
+  it('shows the connection’s facts, counts and sync runs with their error text, paged', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=connections&conn=${SHOP}`)
+    const drawer = await screen.findByRole('dialog', { name: /Shopify · Dhaka Threads Ltd\./ })
+    expect(await within(drawer).findByText('2 orders could not be imported')).toBeInTheDocument()
+    expect(within(drawer).getByText('••••886f')).toBeInTheDocument()
+    expect(within(drawer).getByText(/by Nusrat Jahan/)).toBeInTheDocument()
+    expect(within(drawer).getByText(/Reconnected in place/)).toBeInTheDocument()
+    expect(within(drawer).getByText('7 imported, 2 failed')).toBeInTheDocument()
+    expect(within(drawer).getByText('localhost:5173')).toBeInTheDocument()
+    // runs: the error text and the failed items
+    expect(await within(drawer).findByText(/listing shopify-V-s4 is not linked/)).toBeInTheDocument()
+    expect(within(drawer).getByText('not_found: channel object not found')).toBeInTheDocument()
+    expect(within(drawer).getByText('Partly failed', { selector: 'span' })).toBeInTheDocument()
+    await user.click(within(drawer).getByRole('button', { name: 'Load more' }))
+    expect(await within(drawer).findByText('Read listings', { selector: 'p' })).toBeInTheDocument()
+    expect(within(drawer).getByText(/3 entries, the end of the list/)).toBeInTheDocument()
+    // every read of the workspace's data carried the access reason
+    const tenantReads = reads(api, /^\/ops\/v1\/tenants\//)
+    expect(tenantReads.length).toBeGreaterThanOrEqual(3)
+    for (const r of tenantReads) expect(r.path).toContain('reason=INC-0042+connect+drill')
+    expect(reads(api, /\/runs\?.*cursor=more-runs/)).toHaveLength(1)
+    // a server-side filter
+    await user.selectOptions(within(drawer).getByLabelText('Outcome'), 'failed')
+    await waitFor(() => expect(reads(api, /\/runs\?.*status=failed/)).toHaveLength(1))
+  })
+
+  it('resyncs chosen streams of one connection and says what was queued', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=connections&conn=${SHOP}`)
+    const drawer = await screen.findByRole('dialog', { name: /Shopify · Dhaka Threads Ltd\./ })
+    await user.click(within(drawer).getByRole('button', { name: 'Resync…' }))
+    const dlg = await screen.findByRole('dialog', { name: /Resync Shopify/ })
+    await user.click(within(dlg).getByRole('checkbox', { name: /Listings/ }))
+    await user.click(within(dlg).getByRole('checkbox', { name: /Payouts/ }))
+    await user.click(within(dlg).getByRole('button', { name: 'Queue resync' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({ path: '/ops/v1/modules/connect/actions/connect.resync_connection', body: { input: { connection_id: SHOP, streams: ['orders', 'inventory'] }, tenant_id: T1 } })
+    expect(await within(drawer).findByText(/Queued now: orders, inventory/)).toBeInTheDocument()
+  })
+
+  it('replays a webhook with its real outcome and explains a blocked replay', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=connections&conn=${SHOP}`)
+    const drawer = await screen.findByRole('dialog', { name: /Shopify · Dhaka Threads Ltd\./ })
+    await user.click(within(drawer).getByRole('tab', { name: 'Webhook inbox' }))
+    const blocked = await within(drawer).findByRole('button', { name: /app\.uninstalled/ })
+    await user.click(blocked)
+    expect(within(drawer).getAllByText('An uninstall is final: the owner reconnects instead.').length).toBeGreaterThan(0)
+    expect(within(drawer).getByRole('button', { name: 'Replay' })).toBeDisabled()
+    await user.click(blocked)
+
+    const entry = within(drawer).getByRole('button', { name: /order\.created/ })
+    expect(entry).toHaveAttribute('aria-expanded', 'false')
+    await user.click(entry)
+    expect(entry).toHaveAttribute('aria-expanded', 'true')
+    await user.click(within(drawer).getByRole('button', { name: 'Replay' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({ path: '/ops/v1/modules/connect/actions/connect.replay_webhook', body: { input: { inbox_id: INBOX }, tenant_id: T1 } })
+    // processed, but the order did not import: not reported as a clean success
+    expect(await within(drawer).findByText(/Replayed and processed, but order not imported: unlinked_listing/)).toBeInTheDocument()
+    expect(within(drawer).getByText('This connection')).toBeInTheDocument()
+  })
+
+  it('shows dead letters: a dead webhook to replay and a dead job to retry', async () => {
+    const user = userEvent.setup()
+    renderAt(`/connect?tab=connections&conn=${SHOP}`)
+    const drawer = await screen.findByRole('dialog', { name: /Shopify · Dhaka Threads Ltd\./ })
+    // the count covers the dead webhook (detail counts) and the dead job (dead-letters read), before the tab is opened
+    expect(await within(drawer).findByRole('tab', { name: /Dead letters\s*2/ })).toBeInTheDocument()
+    await user.click(within(drawer).getByRole('tab', { name: /Dead letters/ }))
+    expect(await within(drawer).findByText('not_found: channel object not found')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: 'Retry Read listings' })).toBeEnabled()
+    await user.click(within(drawer).getByRole('button', { name: /order\.created/ }))
+    expect(within(drawer).getByText('gave up after 8 attempts')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: 'Replay' })).toBeEnabled()
+  })
+
+  it('disconnects only with the workspace slug typed and a reason', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=connections&conn=${SHOP}`)
+    const drawer = await screen.findByRole('dialog', { name: /Shopify · Dhaka Threads Ltd\./ })
+    await user.click(within(drawer).getByRole('button', { name: 'Disconnect…' }))
+    const dlg = await screen.findByRole('dialog', { name: /Disconnect Shopify from Dhaka Threads Ltd\./ })
+    const confirm = within(dlg).getByRole('button', { name: 'Disconnect' })
+    expect(confirm).toBeDisabled()
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'Owner asked, ticket 1234')
+    await user.type(within(dlg).getByLabelText(/Type dhaka-threads to confirm/), 'dhaka-threads')
+    await user.click(confirm)
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.disconnect_connection',
+      body: { input: { connection_id: SHOP, reason: 'Owner asked, ticket 1234' }, tenant_id: T1, confirm: true, reason: 'Owner asked, ticket 1234' },
+    })
+  })
+
+  it('lists every workspace’s disconnected connections on request, and each connection’s failed imports', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=connections')
+    const table = await screen.findByRole('table', { name: 'Connections across workspaces' })
+    const rows = () => within(table).getAllByRole('row').slice(1)
+    await waitFor(() => expect(rows()).toHaveLength(3))
+    // the failed-import count comes from the cross-workspace list (no workspace read)
+    await waitFor(() => expect(rows().find((r) => r.textContent?.includes('Shopify'))).toHaveTextContent('2 failed imports'))
+    await user.click(await screen.findByRole('button', { name: 'Status: Disconnected' }))
+    await waitFor(() => expect(rows()).toHaveLength(2))
+    expect(rows()[0]).toHaveTextContent('WooCommerce')
+    expect(rows()[0]).toHaveTextContent('1 failed import')
+    expect(rows()[1]).toHaveTextContent('Whop')
+    expect(screen.getByText(/2 of 5 connections/)).toBeInTheDocument()
+    expect(reads(api, /^\/ops\/v1\/tenants\//)).toHaveLength(0)
+    // a search finds a disconnected one too
+    await user.selectOptions(screen.getByLabelText('Status'), '')
+    await user.type(screen.getByLabelText('Search'), 'woo')
+    await waitFor(() => expect(rows()).toHaveLength(1))
+    expect(rows()[0]).toHaveTextContent('Disconnected')
+  })
+
+  it('opens a link to a disconnected connection without choosing its workspace first', async () => {
+    const api = renderAt(`/connect?tab=connections&conn=${WOO_GONE}`)
+    const drawer = await screen.findByRole('dialog', { name: /WooCommerce · Dhaka Threads Ltd\./ })
+    expect(await within(drawer).findByText('Not in use: the connection is disconnected')).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: 'Resync…' })).toBeDisabled()
+    // the drawer's reads are the workspace's audited ones
+    await waitFor(() => expect(reads(api, new RegExp(`/tenants/${T1}/connect/connections/${WOO_GONE}\\?`))).toHaveLength(1))
+  })
+
+  it('lists failed imports with their error and dismisses one only with a reason, the owner seeing who and why', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=connections&conn=${SHOP}`)
+    const drawer = await screen.findByRole('dialog', { name: /Shopify · Dhaka Threads Ltd\./ })
+    // the tab counts the failed imports (detail counts); the counts line leads there too
+    await user.click(await within(drawer).findByRole('button', { name: 'Imports' }))
+    expect(within(drawer).getByRole('tab', { name: /Imports\s*2/ })).toHaveAttribute('aria-selected', 'true')
+    const list = await within(drawer).findByRole('list', { name: 'Order imports' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(list).getByText('#1042')).toBeInTheDocument()
+    expect(within(list).getByText('unlinked_listing: listing shopify-V-s4 is not linked')).toBeInTheDocument()
+    expect(within(list).getAllByText(/3 attempts/)).toHaveLength(1)
+    const firstRead = reads(api, /\/order-links\?/)[0]!.path
+    expect(firstRead).toContain('status=failed')
+    expect(firstRead).toContain('reason=INC-0042+connect+drill')
+
+    await user.click(within(list).getByRole('button', { name: 'Dismiss order #1042' }))
+    const dlg = await screen.findByRole('dialog', { name: /Dismiss Shopify order #1042\?/ })
+    expect(within(dlg).getByText(/never imported later, even if Shopify sends it again/)).toBeInTheDocument()
+    expect(within(dlg).getByText(/Shown to the owner in Apps & channels/)).toBeInTheDocument()
+    expect(within(dlg).getAllByText('unlinked_listing: listing shopify-V-s4 is not linked').length).toBeGreaterThan(0)
+    // no reason, no dismissal
+    await user.click(within(dlg).getByRole('button', { name: 'Dismiss import' }))
+    expect(await within(dlg).findByText(/Give a reason/)).toBeInTheDocument()
+    expect(posts(api)).toHaveLength(0)
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'The owner asked: a test order')
+    await user.click(within(dlg).getByRole('button', { name: 'Dismiss import' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.dismiss_import',
+      body: { input: { order_link_id: OL1, reason: 'The owner asked: a test order' }, tenant_id: T1, confirm: true, reason: 'The owner asked: a test order' },
+    })
+    expect(await within(drawer).findByText(/Dismissed #1042: it is never imported/)).toBeInTheDocument()
+    // the list and the counts are read again, still with the access reason
+    await waitFor(() => expect(reads(api, /\/order-links\?/).length).toBeGreaterThanOrEqual(2))
+    for (const r of reads(api, /\/order-links\?/)) expect(r.path).toContain('reason=INC-0042+connect+drill')
+
+    // the other states: dismissed (who and why), imported (what is still owed to the channel)
+    await user.selectOptions(within(drawer).getByLabelText('State'), 'skipped')
+    expect(await within(drawer).findByText(/Dismissed by Owletly Ops \(owletly operations\): “A test order”/)).toBeInTheDocument()
+    expect(within(drawer).getByText(/It had failed: unlinked_listing/)).toBeInTheDocument()
+    expect(within(drawer).queryByRole('button', { name: /^Dismiss order/ })).toBeNull()
+    await user.selectOptions(within(drawer).getByLabelText('State'), '')
+    expect(await within(drawer).findByText(/Still owed to the channel: tracking not sent yet \(not_found\)/)).toBeInTheDocument()
+    expect(within(await within(drawer).findByRole('list', { name: 'Order imports' })).getAllByRole('listitem')).toHaveLength(4)
+    expect(reads(api, /\/order-links\?.*status=all/)).toHaveLength(1)
+  })
+
+  it('says how to find a connection that is not in the health report', async () => {
+    renderAt('/connect?tab=connections&conn=01a2ffff-0000-7000-8000-000000000000')
+    expect(await screen.findByText('This connection is not in the health report')).toBeInTheDocument()
+    expect(screen.getByText(/choose its workspace in the filters/)).toBeInTheDocument()
+  })
+
+  it('renders the drawer standalone for a missing entry without crashing', () => {
+    const api = fakeApi()
+    render(
+      <MemoryRouter>
+        <OwletlyProvider client={api.client}>
+          <ConnectionDrawer ctx={{ module: connectModule as never, health: {} as never, now: 0, lagLimit: 1800, rows: [], settings: null }} entry={null} missingId={null} onClose={() => undefined} />
+        </OwletlyProvider>
+      </MemoryRouter>,
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('ops → Connect: app credentials', () => {
+  const card = async (heading: string, id: string) => (await screen.findAllByRole('heading', { name: heading }))[0]!.closest(`[id="${id}"]`) as HTMLElement
+
+  it('shows masked hints, the variable each came from, and what to do about it', async () => {
+    const api = renderAt('/connect?tab=apps')
+    const daraz = await card('Daraz', 'app-daraz')
+    expect(await within(daraz).findByText(/••••a1b2/)).toBeInTheDocument()
+    expect(within(daraz).getByText('501234')).toBeInTheDocument()
+    expect(within(daraz).getByText('Sealed with an older vault key (ke-old): run Re-seal every secret.')).toBeInTheDocument()
+    expect(within(daraz).getByText(/by Owletly Ops/)).toBeInTheDocument()
+    const meta = await card('Meta catalog (Facebook & Instagram Shops)', 'app-meta_catalog')
+    expect(within(meta).getByText('OWLETLY_CONNECT_META_APP_SECRET changed since it was stored: run Set app credentials again.')).toBeInTheDocument()
+    expect(within(meta).getByText('config_id: ••••g-01')).toBeInTheDocument()
+    expect(within(meta).getByText('Needs attention')).toBeInTheDocument()
+    expect(screen.getByText('https://api.owletly.test/public/v1/connect/oauth/callback')).toBeInTheDocument()
+    expect(reads(api, /^\/ops\/v1\/audit\?(?!.*resource=action)/)).toHaveLength(0)
+  })
+
+  it('refuses a typed secret, then stores variable names after typed confirmation; stored extras are kept unless removed', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=apps')
+    const daraz = await card('Daraz', 'app-daraz')
+    await user.click(await within(daraz).findByRole('button', { name: 'Rotate or change…' }))
+    const dlg = await screen.findByRole('dialog', { name: /owletly’s Daraz app/ })
+    expect(within(dlg).getByLabelText(/App key/)).toHaveValue('501234')
+    expect(within(dlg).getByText(/Empty keeps the stored secret \(••••a1b2, read from OWLETLY_CONNECT_DARAZ_CLIENT_SECRET\)/)).toBeInTheDocument()
+    const secret = within(dlg).getByLabelText('Client secret variable')
+    await user.type(secret, 'sk_live_123')
+    await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
+    expect(within(dlg).getByText(/starting with OWLETLY_CONNECT_/)).toBeInTheDocument()
+    expect(posts(api)).toHaveLength(0)
+
+    await user.clear(secret)
+    await user.type(secret, 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET_2')
+    await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
+    const review = await screen.findByRole('dialog', { name: /Store owletly’s Daraz app/ })
+    await user.type(within(review).getByLabelText(/^Reason/), 'Rotation after leak drill')
+    await user.type(within(review).getByLabelText(/Type daraz to confirm/), 'daraz')
+    await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.set_app_credentials',
+      body: { input: { platform: 'daraz', client_id: '501234', client_secret_env: 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET_2' }, confirm: true, reason: 'Rotation after leak drill' },
+    })
+  })
+
+  it('never pre-fills a masked extra: empty keeps it, the remove button sends it empty', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=apps')
+    const meta = await card('Meta catalog (Facebook & Instagram Shops)', 'app-meta_catalog')
+    await user.click(await within(meta).findByRole('button', { name: 'Rotate or change…' }))
+    const dlg = await screen.findByRole('dialog', { name: /owletly’s Meta catalog/ })
+    const config = within(dlg).getByLabelText('Facebook Login for Business configuration id')
+    expect(config).toHaveValue('')
+    expect(config).toHaveAttribute('placeholder', '••••g-01: empty keeps it')
+    await user.click(within(dlg).getByRole('button', { name: 'Remove extra config_id' }))
+    expect(config).toBeDisabled()
+    await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
+    const review = await screen.findByRole('dialog', { name: /Store owletly’s Meta catalog/ })
+    await user.type(within(review).getByLabelText(/^Reason/), 'Config replaced')
+    await user.type(within(review).getByLabelText(/Type meta_catalog to confirm/), 'meta_catalog')
+    await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]?.body).toMatchObject({ input: { platform: 'meta_catalog', client_id: '7788', extra: { config_id: '' } } })
+    expect((posts(api)[0]?.body as { input: Record<string, unknown> }).input).not.toHaveProperty('extra_secret_env')
+  })
+
+  it('keeps the review open with the server’s refusal when the variable is missing on owletly-core', async () => {
+    const user = userEvent.setup()
+    renderAt('/connect?tab=apps')
+    const whop = await card('Whop', 'app-whop')
+    await user.click(await within(whop).findByRole('button', { name: 'Set app credentials…' }))
+    const dlg = await screen.findByRole('dialog', { name: /owletly’s Whop app/ })
+    await user.type(within(dlg).getByLabelText(/Client id/), 'app_123')
+    await user.type(within(dlg).getByLabelText('Client secret variable'), 'OWLETLY_CONNECT_MISSING')
+    await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
+    const review = await screen.findByRole('dialog', { name: /Store owletly’s Whop app/ })
+    await user.type(within(review).getByLabelText(/^Reason/), 'F-6 cleared')
+    await user.type(within(review).getByLabelText(/Type whop to confirm/), 'whop')
+    await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
+    expect(await within(review).findByText(/OWLETLY_CONNECT_MISSING is not set on owletly-core \(422 secret_env_missing\)/)).toBeInTheDocument()
+  })
+
+  it('re-seals every secret and reports each module', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=apps')
+    await user.click(await screen.findByRole('button', { name: 'Re-seal every secret…' }))
+    const dlg = await screen.findByRole('dialog', { name: /Re-seal every secret/ })
+    await user.click(within(dlg).getByRole('button', { name: 'Re-seal' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({ path: '/ops/v1/modules/connect/actions/connect.rewrap_secrets', body: { input: {} } })
+    expect(await screen.findByText(/Clean run with key ke81a006f: 3 connect values re-sealed/)).toBeInTheDocument()
+    expect(screen.getByText('4 re-sealed')).toBeInTheDocument()
+  })
+})
+
+describe('ops → Connect: Meta', () => {
+  it('reads one workspace’s Meta from its audited read, never the person behind a login', async () => {
+    const api = renderAt(`/connect?tab=meta&tenant=${T1}`)
+    expect(await screen.findByText('Dhaka Threads (TEST page)')).toBeInTheDocument()
+    expect(screen.getAllByText('1 invalid token: the owner must reconnect').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('••••IWDs').length).toBeGreaterThan(0)
+    expect(screen.getByText('Facebook Login for Business')).toBeInTheDocument()
+    expect(screen.getByText('••••8733')).toBeInTheDocument()
+    expect(screen.getByText('Dhaka Threads Outlet (TEST)')).toBeInTheDocument()
+    expect(screen.queryByText('A Person')).toBeNull()
+    expect(screen.getByText('Webhooks failed')).toBeInTheDocument()
+    expect(screen.getByText('owletly’s Meta app (App credentials)')).toBeInTheDocument()
+    expect(screen.getByText(/Set in connect \(app/)).toBeInTheDocument()
+    expect(screen.getByText(/OWLETLY_CONNECT_META_APP_SECRET changed since/)).toBeInTheDocument()
+    expect(screen.getByText('login config, webhook verify token')).toBeInTheDocument()
+    expect(reads(api, /\/tenants\/[^/]+\/connect\/meta\?reason=INC-0042/)).toHaveLength(1)
+    expect(reads(api, /^\/ops\/v1\/audit/)).toHaveLength(0)
+  })
+
+  it('lists data deletion requests with what they erased and the catalogs they flagged', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=meta')
+    const table = await screen.findByRole('table', { name: 'Meta data deletion requests' })
+    expect(await within(table).findByRole('link', { name: new RegExp(CODE) })).toHaveAttribute('href', `/public/v1/closer/meta/data-deletion/${CODE}`)
+    expect(within(table).getByText('1 login, 2 assets disconnected')).toBeInTheDocument()
+    expect(within(table).getByText('Needs attention')).toBeInTheDocument()
+    expect(within(table).getByText('graph timeout')).toBeInTheDocument()
+    expect(within(table).getByText('Removed the app')).toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: /Disconnect the Meta catalog connection/ })).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Status'), 'failed')
+    await waitFor(() => expect(reads(api, /data-deletions\?status=failed/)).toHaveLength(1))
+  })
+
+  it('disconnects a flagged catalog in one action, with the slug typed and a reason', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=meta')
+    const queue = await screen.findByRole('table', { name: 'Connections waiting for a privacy review' })
+    await user.click(await within(queue).findByRole('button', { name: /Disconnect the Meta catalog connection/ }))
+    const dlg = await screen.findByRole('dialog', { name: /Disconnect the Meta catalog connection of Dhaka Threads Ltd\./ })
+    expect(within(dlg).getByText(new RegExp(`request ${CODE}`))).toBeInTheDocument()
+    const confirm = within(dlg).getByRole('button', { name: 'Disconnect' })
+    expect(confirm).toBeDisabled()
+    await user.type(within(dlg).getByLabelText(/Type dhaka-threads to confirm/), 'dhaka-threads')
+    await user.click(confirm)
+    expect(await within(dlg).findByText(/Give a reason/)).toBeInTheDocument()
+    expect(posts(api)).toHaveLength(0)
+    await user.type(within(dlg).getByLabelText(/^Reason/), `Meta data deletion ${CODE}`)
+    await user.click(confirm)
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.resolve_privacy_review',
+      body: { input: { connection_id: CATALOG, decision: 'disconnect', reason: `Meta data deletion ${CODE}` }, tenant_id: T1, confirm: true, reason: `Meta data deletion ${CODE}` },
+    })
+  })
+
+  it('keeps a flagged catalog with a reason, from the workspace’s Meta view', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=meta&tenant=${T1}`)
+    const section = (await screen.findByRole('heading', { name: 'Meta catalog connections (connect)' })).parentElement as HTMLElement
+    await user.click(within(section).getByRole('button', { name: /Keep the Meta catalog connection/ }))
+    const dlg = await screen.findByRole('dialog', { name: /Keep the Meta catalog connection of Dhaka Threads Ltd\./ })
+    expect(within(dlg).queryByLabelText(/to confirm/)).toBeNull()
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'Shop reconnected with another admin')
+    await user.click(within(dlg).getByRole('button', { name: 'Keep connected' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]?.body).toMatchObject({ input: { connection_id: CATALOG, decision: 'keep' }, tenant_id: T1, confirm: true })
+  })
+})
+
+describe('ops → Connect: open platform', () => {
+  it('shows a workspace’s API keys from identity (last used, revoked folded) and disables a failing endpoint', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=open-platform&tenant=${T1}`)
+    expect(await screen.findByText('Claude on my laptop')).toBeInTheDocument()
+    expect(screen.queryByText('Old Zapier')).toBeNull()
+    expect(screen.getByText(/Keys do not expire: they stay active until revoked/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Show 1 revoked key' }))
+    expect(screen.getByText('Old Zapier')).toBeInTheDocument()
+    expect(screen.getByText('Never')).toBeInTheDocument()
+    expect(screen.getByText('insufficient_scope')).toBeInTheDocument()
+    expect(reads(api, /\/tenants\/[^/]+\/api-keys\?reason=INC-0042/)).toHaveLength(1)
+    expect(reads(api, /^\/ops\/v1\/audit\?action=identity/)).toHaveLength(0)
+
+    await user.click(screen.getByRole('button', { name: 'Disable the endpoint at hooks.example.com' }))
+    const dlg = await screen.findByRole('dialog', { name: /Disable the endpoint at hooks\.example\.com/ })
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'Flooding errors, INC-0011')
+    await user.click(within(dlg).getByRole('button', { name: 'Disable endpoint' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.disable_webhook_endpoint',
+      body: { input: { endpoint_id: '01a240ff-0000-7000-8000-00000000e001', reason: 'Flooding errors, INC-0011' }, tenant_id: T1 },
+    })
+  })
+
+  it('shows a platform-wide setting read-only on a workspace layer, editable globally (server’s global_only_paths)', async () => {
+    renderAt(`/connect?tab=open-platform&tenant=${T1}`)
+    const ip = await screen.findByLabelText(/ip rate per minute/i)
+    expect(ip).toBeDisabled()
+    expect(screen.getByText(/Read-only for a workspace: platform-wide, change it with every workspace selected/)).toBeInTheDocument()
+    expect(screen.getByLabelText(/^Mcp rate per minute|MCP rate per minute/i)).toBeEnabled()
+    expect(screen.queryByText(/so it is global only/)).toBeNull()
+  })
+
+  it('keeps the setting editable on the global layer', async () => {
+    renderAt('/connect?tab=open-platform')
+    const ip = await screen.findByLabelText(/ip rate per minute/i)
+    await waitFor(() => expect(ip).toBeEnabled())
+    expect(screen.queryByText(/Read-only for a workspace: platform-wide, change it with every workspace selected/)).toBeNull()
+  })
+})
+
+describe('<ConnectPanel> on the tenant page', () => {
+  it('summarises only this workspace’s connections, Meta and open platform', async () => {
+    const t = { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={t} />)
+    expect(await screen.findByText('Shopify')).toBeInTheDocument()
+    const links = screen.getAllByRole('link').filter((a) => a.getAttribute('href')?.includes('conn='))
+    expect(links.map((a) => a.getAttribute('href'))).toEqual([`/connect?tab=connections&tenant=${T1}&conn=${DARAZ}`, `/connect?tab=connections&tenant=${T1}&conn=${SHOP}`])
+    expect(screen.getByText('1 needs attention')).toBeInTheDocument()
+    expect(await screen.findByText('1 invalid token: the owner must reconnect')).toBeInTheDocument()
+    expect(screen.getByText(/2 webhook endpoints/)).toBeInTheDocument()
+    // failed imports from the cross-workspace list (not a read of the workspace's data)
+    expect(await screen.findByText('2 failed imports', { selector: '[aria-label="Connect summary"] *' })).toBeInTheDocument()
+    expect(within(links[1]!).getByText('2 failed imports')).toBeInTheDocument()
+  })
+
+  it('flags privacy reviews from the global queue and reads disconnected connections only when asked (audited)', async () => {
+    const user = userEvent.setup()
+    const t = { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', modules: { connect: true } } as unknown as TenantDetail
+    const api = renderAt('/tenants/x', <ConnectPanel t={t} />)
+    expect(await screen.findByText('1 privacy review waiting')).toBeInTheDocument()
+    expect(screen.getByText(/1 connection waits for your privacy review/)).toBeInTheDocument()
+    expect(screen.getByText(CODE)).toBeInTheDocument()
+    // opening the tenant reads none of its connections
+    expect(reads(api, /\/tenants\/[^/]+\/connect\/connections/)).toHaveLength(0)
+    // the count comes from the cross-workspace list (ids and states only); the names need the audited read
+    await user.click(await screen.findByRole('button', { name: 'Show disconnected connections (1)' }))
+    const gone = await screen.findByRole('list', { name: 'Disconnected connections' })
+    expect(within(gone).getByText(/Dhaka Threads Outlet/)).toBeInTheDocument()
+    expect(within(gone).getByRole('link')).toHaveAttribute('href', `/connect?tab=connections&tenant=${T1}&conn=${WOO_GONE}`)
+    expect(reads(api, /\/tenants\/[^/]+\/connect\/connections\?/)[0]?.path).toContain('reason=INC-0042+connect+drill')
+    // the decision runs from here too: Keep asks for a reason
+    await user.click(screen.getByRole('button', { name: /^Keep the Meta/ }))
+    expect(await screen.findByRole('dialog', { name: /Keep the Meta/ })).toBeInTheDocument()
+  })
+})

@@ -1,11 +1,27 @@
-import { KeyRound, Landmark, Users } from 'lucide-react'
+import { Link } from 'react-router'
+import { ArrowRight, KeyRound, Landmark, Users, type LucideIcon } from 'lucide-react'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useOwletlyQuery } from '@owletly/sdk/react'
-import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill } from '@owletly/ui'
+import { Card, CardBody, CardHeader, KeyValue, PageContainer, PageHeader, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
 
-const AREAS = [
+interface Area {
+  icon: LucideIcon
+  title: string
+  text: string
+  /** Where the area lives today; without one it is still coming online. */
+  to?: string
+  linkLabel?: string
+}
+
+const AREAS: Area[] = [
   { icon: Users, title: 'Team', text: 'Invite people and choose what each role can do.' },
-  { icon: KeyRound, title: 'API keys', text: 'Keys for couriers, your website and other tools. Each key is shown once.' },
+  {
+    icon: KeyRound,
+    title: 'API keys',
+    text: 'Keys for your website, Zapier and AI assistants, plus webhooks and the MCP server. Each key is shown once.',
+    to: '/developer',
+    linkLabel: 'Open Developer',
+  },
   { icon: Landmark, title: 'Companies', text: 'Legal entities with their own VAT and trade licence numbers.' },
 ]
 
@@ -33,14 +49,24 @@ export function Component() {
         </CardBody>
       </Card>
       <ul className="divide-y divide-line rounded-xl border border-line bg-surface">
-        {AREAS.map(({ icon: Icon, title, text }) => (
-          <li key={title} className="flex items-start gap-4 px-5 py-4">
+        {AREAS.map(({ icon: Icon, title, text, to, linkLabel }) => (
+          <li key={title} className="flex flex-wrap items-start gap-x-4 gap-y-2 px-5 py-4">
             <Icon className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0 flex-1 basis-48">
               <p className="text-sm font-medium text-fg">{title}</p>
               <p className="text-sm text-fg-muted">{text}</p>
             </div>
-            <StatusPill status="neutral" label="Coming online" />
+            {/* under the text on phones (icon width + gap), beside it from sm */}
+            <div className="ml-8 sm:ml-0">
+              {to ? (
+                <Link to={to} className={buttonClass({ variant: 'secondary', size: 'sm' })} aria-label={`${linkLabel}: ${title}`}>
+                  {linkLabel}
+                  <ArrowRight aria-hidden="true" />
+                </Link>
+              ) : (
+                <StatusPill status="neutral" label="Coming online" />
+              )}
+            </div>
           </li>
         ))}
       </ul>

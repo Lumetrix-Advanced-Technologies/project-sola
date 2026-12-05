@@ -28,6 +28,8 @@ import {
   type KeyValueItem,
 } from '@owletly/ui'
 import { ProblemNotice, SectionTitle } from '../../components/QueryState'
+import { RefreshRead } from '../../components/RefreshRead'
+import { useAuditedQuery } from '../../lib/audited'
 import { NO_PERMISSION, useAccessReason, useCan } from '../../lib/access'
 import {
   INVOICE_STATUS,
@@ -73,17 +75,19 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
   const { reason } = useAccessReason()
   const can = useCan()
   const runner = can('ops.action.run')
-  const q = useOwletlyQuery([...billingKey(t.id), reason], (c, { signal }) => ops.tenantBilling(c, t.id, { signal, reason: reason || undefined }), {
-    refetchInterval: 30_000,
+  // audited reads (billing, then its invoice events): on opening, another reason or Refresh, never on a timer
+  const q = useAuditedQuery([...billingKey(t.id), reason], (c) => ops.tenantBilling(c, t.id, { reason: reason || undefined }), {
     retry: (n, e) => !(e.status === 503 || e.status === 404) && n < 2,
   })
   const actionsQ = useOwletlyQuery(opsKeys.actions('billing'), (c, { signal }) => ops.listActions(c, 'billing', { signal }), { staleTime: 60_000, retry: false })
   const [since] = useState(() => new Date(Date.now() - INVOICE_LOOKBACK_DAYS * 86_400_000).toISOString())
-  const eventsQ = useOwletlyQuery(
+  const eventsQ = useAuditedQuery(
     [...billingKey(t.id), 'invoice-events', reason],
-    (c, { signal }) => ops.moduleEvents(c, 'billing', { kind: 'published', type: 'billing.invoice.', tenant_id: t.id, since, limit: 200, reason: reason || undefined }, { signal }),
-    { enabled: q.isSuccess, refetchInterval: 30_000, retry: false },
+    (c) => ops.moduleEvents(c, 'billing', { kind: 'published', type: 'billing.invoice.', tenant_id: t.id, since, limit: 200, reason: reason || undefined }),
+    { enabled: q.isSuccess, retry: false },
   )
+  // shown once billing has been read, so the invoice events read is enabled too
+  const refresh = () => Promise.all([q.refetch(), eventsQ.refetch()])
   const [pending, setPending] = useState<Pending>(null)
 
   const actions = useMemo(() => new Map((actionsQ.data?.data ?? []).map((a) => [a.key, a] as const)), [actionsQ.data])
@@ -98,9 +102,12 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
       id="billing-h"
       description="What this workspace pays owletly. Every button runs one of billing’s own actions: validated, confirmed and audited by the platform."
       aside={
-        <Link to={`/modules/billing?tab=actions&tenant=${t.id}`} className={buttonClass({ size: 'sm' })}>
-          All billing actions
-        </Link>
+        <>
+          {q.isSuccess ? <RefreshRead label="Refresh billing" onRefresh={refresh} refreshing={q.isFetching || eventsQ.isFetching} readAt={q.dataUpdatedAt} /> : null}
+          <Link to={`/modules/billing?tab=actions&tenant=${t.id}`} className={buttonClass({ size: 'sm' })}>
+            All billing actions
+          </Link>
+        </>
       }
     >
       Billing

@@ -212,7 +212,7 @@ export function ImportStatementDialog({ onClose, defaultAccount = '' }: { onClos
             {future ? <p className="text-sm font-medium text-down">Some lines are dated in the future; statements only take past transactions.</p> : null}
             {parsed.lines.length ? (
               <div className="overflow-hidden rounded-md border border-line">
-                <div className="owletly-scroll max-h-64 overflow-auto">
+                <div className="owletly-scroll relative max-h-64 overflow-auto">
                   <table className="w-full border-collapse text-sm">
                     <caption className="sr-only">Preview of the lines to import</caption>
                     <thead className="sticky top-0 bg-surface-2">
