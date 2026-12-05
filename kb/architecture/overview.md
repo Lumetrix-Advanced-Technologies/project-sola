@@ -2,7 +2,7 @@
 
 > **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** Product and brand names below are the current ones (owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR); since 2026-12-04 the internal identifiers carry the name too (`owletly-core`, `owletly-brain`, `OWLETLY_*`, stream `OWLETLY`, D-738). The as-built state of the rebrand is §10.10.
 
-> Status: **Living document** · Owner: Architecture · Created 2026-11-17 · Revised 2026-12-04 (v0.5 owletly rebrand and the owlEDU module: §10.10); 2026-12-02 (v0.2 Payments: `payment` integration kind, `payments` and `billing` modules, country-pack rails, flows 6.5 and 6.6, **as built §10.7**); 2026-12-01 (Genesis v0.1: **as-built state in §10**, ports and kill-switch flow corrected); 2026-11-18 (flow 6.3, SLO alignment with PRD v2 §8.1, kill-switch scopes)
+> Status: **Living document** · Owner: Architecture · Created 2026-11-17 · Revised 2026-12-05 (v0.6 owletly connect: the `connect` module, the `commerce` integration kind, the vault, Meta connect, the open platform: **as built §10.11**); 2026-12-04 (v0.5 owletly rebrand and the owlEDU module: §10.10); 2026-12-02 (v0.2 Payments: `payment` integration kind, `payments` and `billing` modules, country-pack rails, flows 6.5 and 6.6, **as built §10.7**); 2026-12-01 (Genesis v0.1: **as-built state in §10**, ports and kill-switch flow corrected); 2026-11-18 (flow 6.3, SLO alignment with PRD v2 §8.1, kill-switch scopes)
 > Binding rules are in [`00-architecture-contract.md`](00-architecture-contract.md); this document explains
 > and visualises them. Where they disagree, the contract wins and this file must be fixed.
 > Diagrams are Mermaid (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`) so they diff in Git and render
@@ -10,7 +10,7 @@
 
 Contents: 1 System context (C4 L1) · 2 Containers (C4 L2) · 3 owletly-core components (C4 L3) ·
 4 Module dependency graph · 5 Cross-cutting mechanics · 6 Key runtime flows · 7 Deployment ·
-8 Scaling notes · 9 Quality attributes · 10 As built (Genesis v0.1, updated through the v0.5 owletly rebrand)
+8 Scaling notes · 9 Quality attributes · 10 As built (Genesis v0.1, updated through v0.6 owletly connect)
 
 ---
 
@@ -740,12 +740,12 @@ architectural mechanism that serves each. Where the two ever disagree, PRD v2 wi
 | Data isolation | zero cross-tenant reads (RLS tests in CI) | ADR-0003 |
 | RPO / RTO | RPO ≤ 5 min (PITR), RTO ≤ 1 h; restore drill monthly | managed Postgres PITR |
 
-## 10. As built — Genesis v0.1 (2026-12-01), updated for v0.2 Payments, v0.3 Tax, revenue & advance fee (2026-12-02), v0.4 Bangladesh card contingency (2026-12-03) and the v0.5 owletly rebrand with owlEDU (2026-12-04)
+## 10. As built — Genesis v0.1 (2026-12-01), updated for v0.2 Payments, v0.3 Tax, revenue & advance fee (2026-12-02), v0.4 Bangladesh card contingency (2026-12-03), the v0.5 owletly rebrand with owlEDU (2026-12-04) and v0.6 owletly connect (2026-12-05)
 
 Everything above is the architecture; this section records what actually exists in the repository today, derived from the
 module manifests (`go run ./cmd/owletly modules --json` in `services/core`), the migrations, the integration registries and a
 running stack. Where an earlier section describes something that is not built, this section says so. §10.1 to §10.6 were written for Genesis v0.1 and
-updated on 2026-12-02 for the two modules and the integration kind that ADR-0021 added and for v0.3 (country-locked tax, revenue reporting, shield's advance fee on payments, Nagad); §10.7 is the payments-specific as-built view, §10.8 the tax-and-revenue one and §10.9 the Bangladesh card contingency (built dormant on 2026-12-03) and §10.10 the owletly rebrand and owlEDU (2026-12-04).
+updated on 2026-12-02 for the two modules and the integration kind that ADR-0021 added and for v0.3 (country-locked tax, revenue reporting, shield's advance fee on payments, Nagad); §10.7 is the payments-specific as-built view, §10.8 the tax-and-revenue one and §10.9 the Bangladesh card contingency (built dormant on 2026-12-03), §10.10 the owletly rebrand and owlEDU (2026-12-04) and §10.11 owletly connect (2026-12-05; §10.2 to §10.4 and §10.6 updated for it).
 
 ### 10.1 What runs where
 
@@ -756,7 +756,7 @@ flowchart LR
         opsui["apps/ops :5174<br/>operations control plane"]
         checkout["apps/checkout :5175<br/>public mobile checkout, 3D / AR / play pages"]
     end
-    core["owletly-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>16 modules, 155 tables"]
+    core["owletly-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>17 modules, 181 tables"]
     brain["owletly-brain :8090<br/>FastAPI, offline-capable NLU, replies,<br/>embeddings, voice scripts"]
     pg[("PostgreSQL 17 + pgvector :55432")]
     nats[["NATS JetStream :54222<br/>monitor :58222"]]
@@ -777,11 +777,11 @@ flowchart LR
 | owletly-brain | `make brain-venv brain-run` | `GET :8090/healthz`, `GET /v1/info` | works with no network and no key: deterministic NLU, template replies and hash embeddings; Claude phrasing only with `ANTHROPIC_API_KEY` and a fact guardrail (ADR-0011) |
 | console, ops, checkout | `make web-install` then `make web-dev-console` / `web-dev-ops` / `web-dev-checkout` | the page | Vite proxies `/v1`, `/public`, `/hooks` (and `/ops`) to `:8080`; production builds with `make web-build` |
 
-### 10.2 The sixteen modules
+### 10.2 The seventeen modules
 
-`internal/modules/all/all.go` registers **16 modules**: the 12 Genesis modules documented in [`modules/`](modules/README.md), `identity`
+`internal/modules/all/all.go` registers **17 modules**: the 12 Genesis modules documented in [`modules/`](modules/README.md), `identity`
 (platform tier, no module document yet), since ADR-0021 `payments` (core tier, [document](modules/payments.md)) and `billing` (platform tier,
-[document](modules/billing.md)) and since ADR-0023 `edu` (owlEDU, suite tier, [document](modules/edu.md)). Counts are from the manifests; the
+[document](modules/billing.md)), since ADR-0023 `edu` (owlEDU, suite tier, [document](modules/edu.md)) and since ADR-0025 `connect` (owletly connect, suite tier, [document](modules/connect.md)). Counts are from the manifests; the
 Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `keeper` owlKEEPER, `live` owlLIVE, `edu` owlEDU, `xr` owlXR, [contract §1](00-architecture-contract.md)).
 
 | Module | Product | Tier | Ver | DependsOn | Perms | Settings | Flags | Actions | Publishes | Consumes |
@@ -790,11 +790,11 @@ Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `
 | `books` | erp | core | 0.2.0 | identity | 7 | 39 | 2 | 5 | 10 | 18 |
 | `stock` | erp | core | 0.1.0 | identity | 5 | 13 | 3 | 7 | 13 | 6 |
 | `crm` | keeper | core | 0.2.0 | identity | 5 | 9 | 2 | 4 | 9 | 8 |
-| `sales` | keeper | core | 0.2.0 | stock, books, crm | 4 | 19 | 2 | 3 | 16 | 14 |
+| `sales` | keeper | core | 0.2.0 | stock, books, crm | 4 | 20 | 2 | 3 | 16 | 14 |
 | `checkout` | keeper | suite | 0.2.0 | sales | 3 | 20 | 1 | 2 | 6 | 9 |
-| `payments` | owletly | core | 0.1.0 | identity | 3 | 8 | 7 | 5 | 11 | 0 |
+| `payments` | owletly | core | 0.1.0 | identity | 3 | 8 | 7 | 6 | 11 | 0 |
 | `shield` | erp | suite | 0.3.0 | sales, crm | 6 | 75 | 4 | 11 | 21 | 14 |
-| `closer` | keeper | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 35 | 4 | 5 | 10 | 10 |
+| `closer` | keeper | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 45 | 6 | 9 | 10 | 11 |
 | `live` | live | suite | 0.2.0 | stock, sales, checkout, closer | 2 | 20 | 2 | 3 | 6 | 5 |
 | `pulse` | erp | suite | 0.2.0 | sales, books | 2 | 22 | 2 | 3 | 4 | 27 |
 | `try` | xr | extension | 0.2.0 | stock | 3 | 20 | 2 | 2 | 4 | 4 |
@@ -802,35 +802,53 @@ Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `
 | `ops` | owletly | platform | 1.0.0 | identity | 24 | 24 | 3 | 5 | 13 | 0 |
 | `billing` | owletly | platform | 0.2.0 | identity | 2 | 24 | 6 | 12 | 11 | 1 |
 | `edu` | edu | suite | 0.1.0 | identity | 2 | 4 | 2 | 2 | 2 | 0 |
-| **Total** | | | | | **83** | **346** | **45** | **75** | **149** | **121** |
+| `connect` | owletly | suite | 0.5.0 | identity, stock, sales, books | 4 | 19 | 11 | 12 | 18 | 44 |
+| **Total** | | | | | **87** | **376** | **58** | **92** | **167** | **170** |
 
-*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 346 tunables,
-45 flags and 75 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
-counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116; v0.3 78 / 338 / 40 / 72, 147 and 121; v0.4 (re-derived 2026-12-03 from `go run ./cmd/owletly modules --json`) 78 / 341 / 43 / 73, 147 and 121: it added 3 settings (books `capture_fee_providers`, billing `bd_card_contingency_counsel_cleared` and `bd_card_contingency_currency`) and 3 flags (`payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `billing.bd_card_contingency`); the one action more than the v0.3 count is shield's `shield.expire_advances` (D-581), not a v0.4 addition. v0.5 owletly rebrand (re-derived 2026-12-04) 83 / 346 / 45 / 75, 149 and 121: the new `edu` module (2 permissions, 4 settings, 2 flags, 2 actions, 2 events), checkout's permission `checkout.settings.manage` and setting `show_powered_by`, and ops's permissions `ops.edu.read` and `ops.edu.manage`; the rebrand changed no other count.*
+*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 376 tunables,
+58 flags and 92 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
+counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116; v0.3 78 / 338 / 40 / 72, 147 and 121; v0.4 (re-derived 2026-12-03 from `go run ./cmd/owletly modules --json`) 78 / 341 / 43 / 73, 147 and 121: it added 3 settings (books `capture_fee_providers`, billing `bd_card_contingency_counsel_cleared` and `bd_card_contingency_currency`) and 3 flags (`payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `billing.bd_card_contingency`); the one action more than the v0.3 count is shield's `shield.expire_advances` (D-581), not a v0.4 addition. v0.5 owletly rebrand (re-derived 2026-12-04) 83 / 346 / 45 / 75, 149 and 121: the new `edu` module (2 permissions, 4 settings, 2 flags, 2 actions, 2 events), checkout's permission `checkout.settings.manage` and setting `show_powered_by`, and ops's permissions `ops.edu.read` and `ops.edu.manage`; the rebrand changed no other count. v0.6 owletly connect (re-derived 2026-12-05) 87 / 376 / 58 / 92, 167 and 170: the new `connect` module (4 permissions, 19 settings, 11 flags — one per platform plus `connect.open_platform.webhooks`, `connect.open_platform.mcp` and `connect.listing_ai` —, 12 actions, 18 events; it consumes 48 type patterns because outbound webhooks subscribe to the events they relay), sales' setting `marketplace_cod_verification`, payments' action `payments.seal_credentials`, and closer's Meta connect (10 settings such as `meta_app_id`, `meta_login_config_id`, `whatsapp_signup_config_id`, `meta_public_base_url` and the `capi_*` ones; flags `closer.meta_connect` and `closer.capi`; actions `closer.meta_resubscribe`, `closer.meta_refresh_tokens`, `closer.meta_disconnect` and `closer.capi_resend`; one more consumed pattern).*
 
 ### 10.3 Ports: provided and consumed
 
-Fifteen business ports live in `internal/contracts` (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021, `TaxRegimes` from ADR-0022 and `Academy` from ADR-0023) and two platform ports in `httpx`. A module resolves a port it does not
+Fifteen business ports live in `internal/contracts` (ten from Genesis, plus `Workspace`, `Payments` and `Billing` from ADR-0021, `TaxRegimes` from ADR-0022 and `Academy` from ADR-0023), fourteen more since ADR-0025 (owletly connect, listed after the table) and two platform ports in `httpx`. A module resolves a port it does not
 declare as a dependency lazily (`ports.Get`), so a missing optional provider degrades instead of failing start-up.
 
 | Port | Provided by | Consumed by |
 |---|---|---|
-| `Catalog` | stock | sales, closer, live, checkout, play, pulse, try |
-| `Inventory` | stock | sales, closer, live |
+| `Catalog` | stock | sales, closer, live, checkout, play, pulse, try, connect |
+| `Inventory` | stock | sales, closer, live, connect |
 | `Contacts` | crm | sales, closer, shield, live, checkout, play, pulse, try, books |
-| `Orders` | sales | checkout, closer, shield, live, play, pulse, crm, payments (amount validation, payment links) |
-| `Links` | checkout | closer, live, shield, try |
+| `Orders` | sales | checkout, closer, shield, live, play, pulse, crm, payments (amount validation, payment links), connect (marketplace imports, `ImportOrder`) |
+| `Links` | checkout | closer, live, shield, try, connect (catalog landing links) |
 | `Messenger` | closer | live, shield |
 | `Risk` | shield | sales |
 | `Vouchers` | play | sales, closer |
-| `Ledger`, `Invoicing` | books | books itself (no cross-module caller yet; other modules use events) |
-| `Workspace` | identity | payments, billing, checkout: the tenant's profile (country, currency, plan, status) and **country pack**, plus its owners, so no module reads `platform.tenants` |
+| `Ledger`, `Invoicing` | books | connect (since ADR-0025: clearing accounts, channel payouts and platform-collected payments); other modules use events |
+| `Workspace` | identity | payments, billing, checkout, connect: the tenant's profile (country, currency, plan, status) and **country pack**, plus its owners, so no module reads `platform.tenants` |
 | `Payments` | payments | checkout (pay-first orders), sales (refunds of paid returns), ops (provider state per tenant), **shield (advance fees, since 2026-12-02)** |
 | `Billing` | billing | ops (a tenant's subscription and entitlements, MRR in the overview; **revenue and tax reports**, platform-wide, `/ops/v1/billing/revenue` and `/tax-summary`) |
 | `TaxRegimes` | books | sales (the workspace's regime defaults), billing (the effective registry with operator rate overrides), checkout (tax label through sales) — country-locked tax, [ADR-0022](../adr/0022-tax-per-market-country-locked.md) |
 | `Academy` | edu | ops (owlEDU authoring: `/ops/v1/edu/*`, platform administrators only; global content, no `tenantID`) — [ADR-0023](../adr/0023-rebrand-to-owletly.md), [`modules/edu.md`](modules/edu.md) |
 | `httpx.Authenticator` | identity (ops decorates it for maintenance mode) | the HTTP router |
 | `httpx.ModuleChecker` | ops (`Guard`) | the router: maintenance → kill switch → tenant status → module enablement; also `/public` and `/hooks` |
+
+**owletly connect ports (ADR-0025, 2026-12-04 / 05).**
+
+| Port | Provided by | Consumed by |
+|---|---|---|
+| `Connect` | connect | — (listing links per product and channel connections; no cross-module caller yet) |
+| `ConnectOps` | connect | ops (`/ops/v1/connect/*` and `/ops/v1/tenants/{tid}/connect/*`, read-only, audited) |
+| `MetaApp`, `MetaCatalogReview` | connect | closer (owletly's one Meta app; flagging Meta catalog connections on a data deletion request) |
+| `MetaChannels`, `MetaPrivacy` | closer | connect (the owner's `/v1/connect/meta/*`), ops (Meta reads) |
+| `MetaSealedSecrets`, `PaymentsSealedSecrets` (both `SealedSecrets`) | closer, payments | connect (`connect.rewrap_secrets`, the platform-wide re-seal) |
+| `OrderRedaction`, `MarketplaceOrderReducer` | sales | connect (privacy erasure; lowering an imported order the channel reduced) |
+| `ChannelContactErasure` | crm | connect (contacts that came only from a channel) |
+| `PaymentRefunds`, `OrderCredits` | books | connect (a channel refund out of the clearing account; crediting a dispatched order's invoice) |
+| `APIKeyDirectory` | identity | ops (a workspace's API keys) |
+
+`Orders` gained `ImportOrder` (idempotent marketplace import), and connect also uses `Inventory`, `Catalog`, `Links`,
+`Ledger`, `Invoicing` and `Workspace` (the rows above).
 
 `Vouchers` was not in the original contract (it carries play's voucher quote and redeem calls) and `Risk` is consumed by sales
 at order confirmation. Mutating port methods of a killed provider return 503 `module_killed` (`RefuseIfKilled`, D-064).
@@ -846,8 +864,9 @@ the tenant's credentials and fails with 422 `integration_not_configured` if one 
 | `courier` | yes (deterministic statuses, signed webhooks) | `steadfast`, `pathao`, `redx` | `httptest` fakes only |
 | `wallet` | yes | `bkash` (tokenized checkout v1.2.0-beta: token grant, create, execute, query, refund), `nagad` | `httptest` fakes only; callbacks are unsigned, so shield pulls to verify (D-057) |
 | `telephony` | yes | `gateway` (generic HTTP gateway for any SIP/PSTN provider fronted by a small adapter, HMAC-signed result webhook) | `httptest` fake only |
-| `channel` | yes (inbound webhook generator) | `messenger`, `instagram`, `whatsapp` via the Meta Graph API (signature verification per ADR-0013) | `httptest` fakes only |
-| `ads` | yes (+ a demo mode) | `meta` (Marketing API, read-only spend) | `httptest` fake only |
+| `channel` | yes (inbound webhook generator; since 2026-12-04 also a simulated Meta world for one-click connect) | `messenger`, `instagram`, `whatsapp` via the Meta Graph API (signature verification per ADR-0013); Meta **connect** onboarding (Facebook Login for Business, WhatsApp Embedded Signup v4, `meta_connect.go`) | `httptest` fakes only |
+| `ads` | yes (+ a demo mode) | `meta` (Marketing API, read-only spend) and, since 2026-12-04, the **Conversions API** (`capi.go`: Purchase / InitiateCheckout / LeadSubmitted, hashed customer data) | `httptest` fake only |
+| `commerce` *(ADR-0025)* | yes: one simulator plays every platform profile (deterministic catalog, orders, payouts, signed webhooks, a TEST consent page; state kept under `OWLETLY_SIM_STATE_DIR` in dev / test) | `shopify` (GraphQL Admin API), `woocommerce` (REST v3, key grant), `daraz` (Open Platform, HMAC-SHA256), `amazon` (SP-API), `whop` (OAuth 2.1 + PKCE or a pasted key), `google_merchant` (Merchant API), `meta_catalog` (Catalog Batch API), `aliexpress` (dropshipping sourcing) | `httptest` contract tests against recorded official request / response shapes; **no run against any platform** (gates F-1..F-6) |
 | `brain` | local heuristic client | HTTP client to owletly-brain `/v1/*` | integration tests against the FastAPI app |
 | `payment` *(ADR-0021)* | yes, one per provider name, mimicking that provider's capabilities; its hosted page is the checkout app's labelled **TEST page** `/pay/sim/<token>` and its webhooks are signed and delivered to `POST /hooks/<owner>/simulator` | `bkash` (wraps the wallet kind's tokenized-checkout client; unsigned callbacks, pull-to-verify), `nagad` (2026-12-02; wraps the wallet kind's Nagad client; no refund API), `sslcommerz` (2026-12-03, **dormant**: the merchant's own SSLCommerz store, raw HTTPS, hosted redirect only, IPN as a hint then the Order Validation API), `stripe` (raw HTTPS, no SDK: Checkout Sessions, Billing, Connect onboarding of the merchant's own full account, payouts and disputes, pinned `Stripe-Version`, `Stripe-Signature` verified before parsing) | `httptest` fakes of bKash and of Stripe's HTTP API with recorded request shapes and forged, expired, tampered and replayed webhook fixtures; **no run against Stripe test mode or the bKash sandbox is recorded** |
 
@@ -899,6 +918,9 @@ module enablement, events, jobs, audit, incidents, KB viewer, system). Details: 
 | `scripts/kb-lint` is not built; links, anchors and Mermaid are checked by hand (D-067) | KB drift | README §7 |
 | STT / TTS providers do not ship (`501 provider_not_configured`); voice calls use the telephony simulator and script generator only | shield voice flow | [`services/brain/README.md`](../../services/brain/README.md) |
 | HNSW index for embeddings deferred (sequential scan is fine at catalog size; D-066 forbids `CREATE INDEX CONCURRENTLY` in the runner) | stock search at scale | [`modules/stock.md`](modules/stock.md) §12 |
+| owletly connect: no commerce adapter and no Meta connect flow has run against a real platform; each waits for its gate (F-1..F-6) | every live channel | §10.11, [`modules/connect.md`](modules/connect.md) §13 |
+| One Meta version pin serves the Graph API (about 2-year lifetime) and the Marketing API (Conversions API, catalog, insights: about 12-13 months); nothing warns before the Marketing version expires and the settings accept any `vNN.NN` | CAPI, Meta catalog and pulse ad spend stop together around mid/late 2027 | [`integrations/meta.md`](integrations/meta.md) §2 |
+| The console's CSP is a build-time meta tag that admits Meta's JS SDK; `frame-ancestors` and COOP must come from the host, which is not configured | clickjacking protection and the Meta popup in production | [`security.md`](security.md) §2.1.1 |
 
 ### 10.7 Payments as built (v0.2 Payments, 2026-12-02)
 
@@ -1061,3 +1083,82 @@ Founders' decisions D-661 to D-664 ([ADR-0023](../adr/0023-rebrand-to-owletly.md
 * **owlEDU (`edu`).** A suite-tier module with eight tables (§4.16 of the data model), two events ([event catalog §3.16](event-catalog.md)), the `contracts.Academy` port that ops calls for authoring on `/ops/v1/edu/*`, and a starter academy installed by seed, by an action and on worker start. Global content is readable by every workspace under two RLS policies and writable only inside a platform transaction ([`modules/edu.md`](modules/edu.md) §4).
 * **Motion.** The owl-mascot motion language is CSS and SVG in `@owletly/ui` ([motion](../brand/motion.md)): transform and opacity only, reduced motion respected, no animation library, so the checkout's critical path stays under its 100 KB gzipped JavaScript budget (98.1 KB on 2026-12-03).
 * **Numbers.** 16 modules, 155 tables in 17 schemas, 55 migrations, 149 published event types, 83 permissions, 346 settings, 45 flags and 75 actions (§10.2), re-derived on 2026-12-04 from `go run ./cmd/owletly modules --json` and the migrated development database.
+
+### 10.11 owletly connect as built (v0.6, 2026-12-05)
+
+[ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md) (decisions from D-739) is built end to end **in simulator
+mode** on the branch `feat/owletly-connect` (five build-and-review runs, 2026-12-04 / 05); nothing is deployed and no
+adapter has called a real platform. Module document: [`modules/connect.md`](modules/connect.md); operator runbook:
+[`runbooks/connect.md`](../runbooks/connect.md); per-platform notes: [`integrations/`](integrations/README.md) §1.1.
+
+```mermaid
+flowchart LR
+    subgraph channels["Stores, marketplaces, catalogs (official APIs only)"]
+        shop["Shopify · WooCommerce · Daraz<br/>Amazon · Whop"]
+        cat["Meta catalog · Google Merchant"]
+        src["AliExpress (sourcing)"]
+    end
+    meta["Meta Pages · Instagram · WhatsApp"]
+    commerce["integrations/commerce<br/>8 adapters + 1 simulator"]
+    connect["connect module<br/>connections · links · sync engine<br/>payouts · privacy · sourcing"]
+    vault["platform/vault<br/>AES-256-GCM, key ids"]
+    open["open platform<br/>scoped API keys · signed webhooks out · /mcp"]
+    closer["closer<br/>Meta connect · CAPI · inbox"]
+    core["stock · sales · crm · books · checkout<br/>(contracts only)"]
+    ops["ops /ops/v1/connect/*<br/>flags · actions · reads"]
+    shop <--> commerce
+    cat <--> commerce
+    src <--> commerce
+    commerce <--> connect
+    connect --> core
+    connect --> vault
+    closer --> vault
+    meta <--> closer
+    connect --- open
+    connect <--> closer
+    ops --> connect
+```
+
+* **Shape.** A suite-tier module `connect` in the owletly parent family ("owletly connect" → *Apps & channels*), the
+  integration kind `commerce` (one `Provider` interface with declared capabilities, normalised types, OAuth 2.0 / 2.1
+  PKCE helper, per-platform webhook verification, rate-limit hints) and `platform/vault` (AES-256-GCM envelope sealing,
+  `OWLETLY_VAULT_KEY`, previous keys decrypt-only, one platform-wide `connect.rewrap_secrets`). Tokens, app secrets,
+  webhook-endpoint secrets, closer's Meta tokens and WhatsApp PINs and payments' provider credentials are all sealed by
+  it; none is ever returned, logged or published. connect talks to stock, sales, crm, books, checkout and closer only
+  through `contracts` (§10.3).
+* **Who leads what.** owletly leads catalog (per connection `catalog_source`) and **always stock** (one pool, `available
+  − buffer` pushed to every linked listing, debounced, channel-held FBA / FBD listings never pushed, the oversell guard
+  pauses a product everywhere); the channel leads orders (imported idempotently into sales, channel `marketplace`,
+  the channel's prices and tax kept), money and customers ([`modules/connect.md`](modules/connect.md) §2).
+* **Money (D-587).** Channel-collected money is recorded, never held: a per-connection clearing account `1158.<id>`,
+  payouts booked only when paid (reversed and reposted when they change), per-order channel fees, refunds and
+  channel reductions (partial refunds, cancelled lines) applied per order, marketplace-facilitator tax (Amazon) kept out
+  of the merchant's revenue, Daraz COD owed by the channel rather than the buyer, and a clearing view of what each
+  channel still owes, aged. Supplier (AliExpress) orders are placed, never paid, by owletly.
+* **Meta.** One-click connect of Pages, Instagram and WhatsApp (Facebook Login for Business, Embedded Signup v4) lives
+  in closer, exposed to the owner at `/v1/connect/meta/*` through `contracts.MetaChannels`; owletly runs one Meta app
+  (`contracts.MetaApp`), answers Meta's data deletion callback, sends Conversions API events and enforces the
+  messaging window (capped at Meta's 24 hours) ([`integrations/meta.md`](integrations/meta.md)).
+* **Open platform.** API keys carry scopes (`read`, `write`, `webhooks:manage`, `mcp:read`, `mcp:write`) and a key can only create keys
+  narrower than itself (revoking it revokes them); signed, retried, auto-disabled outbound webhooks; an MCP server at
+  `/mcp` for the owner's own AI assistant; the AI listing writer (owletly-brain `POST /v1/listing/write`, facts-only)
+  ([`open-platform.md`](open-platform.md)). Console: `/apps`, `/apps/connections/:id`, `/apps/meta`, `/developer`; ops:
+  connect pages and the tenant Connect panel.
+* **Security reviews built in.** Consent binding of the OAuth and key-grant callbacks (a consent link sent to another
+  shop owner cannot land that shop in the sender's workspace, [`security.md`](security.md) §3.7); SSRF guard on
+  merchant URLs with the development exception only under `OWLETLY_ENV` dev / test; secrets never stored by the
+  idempotency layer (`httpx.NoReplay`); the console CSP admits only Meta's SDK as third-party script (§2.1.1 there).
+* **Reliability.** Coalesced "Sync now"; per-connection serialised token refresh; shipments owed to a channel and
+  confirmed supplier orders caught up by the tick; privacy webhooks reach disconnected connections; Amazon buyer data
+  erased 30 days after the order closes; reconnect in place and "connect the same account again" revives the old
+  connection (no double import); the simulator's state is shared safely by the CLI and the server.
+* **Numbers.** 17 modules, 181 tables in 18 schemas, 76 migration files, 167 published event types, 87 permissions,
+  376 settings, 58 flags and 92 actions (§10.2), re-derived on 2026-12-05 from `go run ./cmd/owletly modules --json`
+  and the migrated development database.
+* **Verified (2026-12-05).** `make test` (49 Go packages, run uncached), `make e2e` (22 scenarios against a running
+  stack, including `TestConnect` and `TestOpenPlatform`), owletly-brain 444 tests and ruff, and the web workspaces'
+  typecheck, lint, build and tests.
+* **Not done.** No live run against any platform (gates F-1..F-6); Shopify App Store installs and embedded token
+  exchange; Amazon notifications (polling only); FBA as a channel warehouse; autopilot rules (ADR-0025 §5); OAuth for
+  `/mcp`; a guard on the Meta Marketing API version lifetime; orders a channel *raises* after import are not followed
+  ([`modules/connect.md`](modules/connect.md) §13).

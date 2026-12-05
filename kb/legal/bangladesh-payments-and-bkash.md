@@ -599,7 +599,7 @@ Precise enough to hand over as written. Each names what we will do until it is a
 * **Q9.** The correct service code and VAT rate for Owletly's subscription supplied by patiHash to Bangladeshi businesses
   (software / SaaS / ITES / other), whether prices to businesses must be shown VAT-inclusive, whether VDS applies when the
   customer is a withholding entity, and the VAT treatment of an advance kept by a merchant on a refused delivery.
-* **Q10.** Can patiHash's Mushak 6.3 be issued electronically from Sola's billing system (and on what conditions: NBR-approved
+* **Q10.** Can patiHash's Mushak 6.3 be issued electronically from Owletly's billing system (and on what conditions: NBR-approved
   software?); does the 2026 Rule 40 change (MFS notification/statement as Mushak 6.3) cover patiHash's own supplies paid by
   bKash, or only MFS providers' own services; and is it usable by Owletly's merchants for their bKash-paid sales?
 * **Q11.** Is patiHash a "registered startup" eligible for the VAT holiday to 30 Jun 2035 (SRO 147/2026), and what records

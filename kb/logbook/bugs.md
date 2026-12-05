@@ -704,10 +704,169 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0647](#bug-0647) | 2026-12-04 | README.md | S4 | README said 56 migration files, but 55 are applied | Fixed |
 | [BUG-0648](#bug-0648) | 2026-12-04 | kb/runbooks/e2e.md, kb/product/glossary.md | S4 | The mass rename produced nonsense where Sola and Owletly shared a sentence | Fixed |
 | [BUG-0649](#bug-0649) | 2026-12-04 | kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments) | S4 | Module documents still use the Sola product names and the old issuer string | Open |
-| [BUG-0650](#bug-0650) | 2026-12-04 | Project SOLA Draft.docx and Project SOLA PRD v2.docx | S4 | The two Word files at the repository root still say Sola | Open |
-| [BUG-0651](#bug-0651) | 2026-12-04 | services/core (manifest descriptions, the issuer name, e2e assertions on 'Owletly team'), kb | S4 | The name is written inconsistently across the product and the docs | Open |
+| [BUG-0650](#bug-0650) | 2026-12-04 | Project SOLA Draft.docx and Project SOLA PRD v2.docx | S4 | The two Word files at the repository root still say Sola | Fixed (2026-12-05: owletly PRD v2.docx generated from prd-v2.md by kb/product/tools/prd_docx.py; the founders' original draft stays as the record) |
+| [BUG-0651](#bug-0651) | 2026-12-04 | services/core (manifest descriptions, the issuer name, e2e assertions on 'Owletly team'), kb | S4 | The name is written inconsistently across the product and the docs | Blocked on founders' B-01 (inventory and scan tool ready: kb/product/name-casing-inventory.md) |
+| [BUG-0652](#bug-0652) | 2026-12-04 | connect | S2 | Two connections created in the same millisecond shared one clearing account | Fixed |
+| [BUG-0653](#bug-0653) | 2026-12-04 | connect | S2 | Channel-collected payment counted twice on the sales order | Fixed |
+| [BUG-0654](#bug-0654) | 2026-12-04 | sales | S2 | The regular sales create path could forge marketplace orders | Fixed |
+| [BUG-0655](#bug-0655) | 2026-12-04 | sales | S2 | Platform-collected orders could be booked as courier COD | Fixed |
+| [BUG-0656](#bug-0656) | 2026-12-04 | connect | S1 | Action input (including secrets) is written to the audit log | Fixed |
+| [BUG-0657](#bug-0657) | 2026-12-04 | sales | S3 | An old worker strips source.marketplace during a deploy | Fixed (2026-12-05: deploy-order step in runbooks/connect.md §21 plus a schema guard in /readyz) |
+| [BUG-0658](#bug-0658) | 2026-12-04 | edu | S4 | edu TestTipsAndFlags fails after the rename | Fixed (run 4: edu tests pass) |
+| [BUG-0659](#bug-0659) | 2026-12-04 | connect / integrations.commerce (amazon) | S2 | FBA SKUs would be converted to merchant-fulfilled by connect's stock push | Fixed |
+| [BUG-0660](#bug-0660) | 2026-12-04 | connect | S3 | connect books every payout once, whatever its status | Fixed |
+| [BUG-0661](#bug-0661) | 2026-12-04 | connect | S3 | shop_domain is lower-cased for every platform | Fixed |
+| [BUG-0662](#bug-0662) | 2026-12-04 | connect | S3 | AppCredentials.Extra is never filled | Fixed |
+| [BUG-0663](#bug-0663) | 2026-12-04 | integrations.commerce (provider.go profile) | S3 | Whop profile has the wrong API version and placeholder scopes | Fixed |
+| [BUG-0664](#bug-0664) | 2026-12-04 | connect / contracts | S3 | Google products have no landing page link | Fixed (run 3: landing links) |
+| [BUG-0665](#bug-0665) | 2026-12-04 | connect | S3 | A permanent push failure pauses the product everywhere, including for Google feed products | Fixed (run 2: push failure pauses only that listing) |
+| [BUG-0666](#bug-0666) | 2026-12-04 | integrations (commerce_hub_test.go) | S4 | Hub test fails once any Shopify adapter is registered | Fixed (hub test rewritten 2026-12-04) |
+| [BUG-0667](#bug-0667) | 2026-12-04 | integrations.commerce (shopify, another engineer) | S4 | shopify.go is not gofmt-clean | Fixed (gofmt clean) |
+| [BUG-0668](#bug-0668) | 2026-12-04 | integrations (commerce_hub_test.go, foundation/connect owner) | S3 | Hub test pins Shopify as 'no live adapter' and fails now that shopify.go registers one | Fixed (hub test rewritten 2026-12-04) |
+| [BUG-0669](#bug-0669) | 2026-12-04 | connect (sync.go insertPayout / postPayouts) | S2 | connect posts every recorded payout to books whatever its status, and never updates it | Fixed (run 2: payouts by status) |
+| [BUG-0670](#bug-0670) | 2026-12-04 | connect (sync.go importOrder) / sales ImportOrderInput | S3 | connect drops ExternalOrder.Tax on import | Fixed (run 2: channel tax imported) |
+| [BUG-0671](#bug-0671) | 2026-12-04 | integrations/commerce provider.go (connect owner) | S4 | Shopify profile scopes lack read_locations | Fixed (read_locations in Shopify scopes) |
+| [BUG-0672](#bug-0672) | 2026-12-04 | connect | S2 | Inventory push loses a stock change that lands while the push runs | Fixed |
+| [BUG-0673](#bug-0673) | 2026-12-04 | connect (+ books, contracts) | S2 | A paid channel order cancelled on the channel before payout stays owed in clearing, and sales shows its total as refund due | Fixed |
+| [BUG-0674](#bug-0674) | 2026-12-04 | crm | S3 | Concurrent UpsertByPhone of a new phone: every caller that lost the insert race fails with 'contact not found' | Fixed |
+| [BUG-0675](#bug-0675) | 2026-12-04 | connect | S4 | GET /v1/connect/connections/{id}/webhooks answers 200 [] for unknown or other-workspace connections | Fixed |
+| [BUG-0676](#bug-0676) | 2026-12-04 | connect (manifest), e2e | S4 | connect module colour is owlKEEPER teal (#239588) although its product is owletly; the brand E2E did not know the module | Fixed |
+| [BUG-0677](#bug-0677) | 2026-12-04 | connect (http.go simulate) | S3 | The simulator could not simulate a non-final payout or show a channel's own stock over HTTP | Fixed |
+| [BUG-0678](#bug-0678) | 2026-12-04 | closer | S2 | Private replies were sent without Meta's limit (one per comment, within 7 days) | Fixed |
+| [BUG-0679](#bug-0679) | 2026-12-04 | integrations/channel, integrations/ads (closer and pulse defaults) | S2 | Default Graph API version v21.0 expires on 2027-01-21 | Fixed |
+| [BUG-0680](#bug-0680) | 2026-12-04 | closer | S4 | The agent job retried policy refusals six times | Fixed |
+| [BUG-0681](#bug-0681) | 2026-12-04 | closer | S3 | One page token and one WhatsApp number per tenant | Fixed |
+| [BUG-0682](#bug-0682) | 2026-12-04 | packages/sdk (connect, other engineer) | S4 | SDK typecheck fails in connect.test.ts | Fixed (SDK typecheck passes) |
+| [BUG-0683](#bug-0683) | 2026-12-04 | sales | S3 | Channel tax on orders whose lines net to zero fails the import permanently | Fixed |
+| [BUG-0684](#bug-0684) | 2026-12-04 | connect | S3 | Channel fee booked twice when the payout posts before the order imports | Fixed |
+| [BUG-0685](#bug-0685) | 2026-12-04 | connect | S3 | Order imported after its payout stays unsettled (clearing shows it owed; it could be settled by hand twice) | Fixed |
+| [BUG-0686](#bug-0686) | 2026-12-04 | connect (commerce simulator) | S4 | After a core restart, simulated variants published earlier come back at price 0 | Fixed (run 5: variants restored with prices after restart) |
+| [BUG-0687](#bug-0687) | 2026-12-04 | connect, commerce, sales, shield, payments | S2 | Run 1 bugs closed by run 2 (implemented by the interrupted attempt; re-verified this session) | Fixed |
+| [BUG-0688](#bug-0688) | 2026-12-04 | connect / identity (open platform) | S2 | MCP server unusable in the full app (503 'API-key authentication is not available') | Fixed |
+| [BUG-0689](#bug-0689) | 2026-12-04 | connect (MCP tools) | S3 | MCP stock and order tools could not act on products with variants | Fixed |
+| [BUG-0690](#bug-0690) | 2026-12-04 | connect (MCP tools) | S3 | list_conversations_awaiting_reply returned an empty last_message | Fixed |
+| [BUG-0691](#bug-0691) | 2026-12-04 | connect (MCP tools) | S4 | sales_summary text showed GMV in exponent notation (2.53936e+07) | Fixed |
+| [BUG-0692](#bug-0692) | 2026-12-04 | platform/migrate (test) | S4 | TestMigrationsIdempotent hard-coded the migration count | Fixed |
+| [BUG-0693](#bug-0693) | 2026-12-04 | closer (OutboundRule) | S3 | Closer tags late human replies POST_PURCHASE_UPDATE even when unrelated to a purchase | Superseded by BUG-0708 |
+| [BUG-0694](#bug-0694) | 2026-12-05 | connect (Go API) | S3 | No in-place reconnect for a connection the platform stopped accepting | Fixed (run 4: in-place reconnect, BUG-0739 family) |
+| [BUG-0695](#bug-0695) | 2026-12-05 | apps/console vite.config.ts (console app config, not my files) | S2 | Production CSP blocks the live Meta JS SDK | Fixed (run 4: console CSP allows the Meta SDK origins) |
+| [BUG-0696](#bug-0696) | 2026-12-05 | connect (Go) / commerce simulator | S3 | Simulated Shopify order refused on import: invalid_tax | Superseded by BUG-0739 |
+| [BUG-0697](#bug-0697) | 2026-12-05 | connect (Go API) | S4 | Failed sync runs carry no error text | Fixed (run 4: sync runs carry error text) |
+| [BUG-0698](#bug-0698) | 2026-12-05 | connect (Go API) | S4 | Shopify shop_domain field error message is only an example | Fixed (2026-12-05: Shopify shop field accepts store name, myshopify.com address or admin link, with a plain error) |
+| [BUG-0699](#bug-0699) | 2026-12-05 | connect (Go API, simulator mode) | S4 | Simulator accepts http and private-IP WooCommerce shop addresses | Fixed (2026-12-05: the http/private-address WooCommerce exception needs OWLETLY_ENV dev or test) |
+| [BUG-0700](#bug-0700) | 2026-12-05 | ops (apps/ops connect pages, my own build) | S3 | Webhook replay reported success when the webhook was ignored | Fixed |
+| [BUG-0701](#bug-0701) | 2026-12-05 | ops (apps/ops connect pages) | S4 | Connections filter offered 'Disconnected', which can never match | Fixed |
+| [BUG-0702](#bug-0702) | 2026-12-05 | ui (packages/ui DataTable) | S4 | An sr-only table header widens the page on phones | Fixed |
+| [BUG-0703](#bug-0703) | 2026-12-05 | ops (apps/ops connect pages) | S4 | Platform cards and grids overflowed at 375 px | Fixed |
+| [BUG-0704](#bug-0704) | 2026-12-05 | sales (console order list/detail; sales import model) | S3 | Daraz COD orders say both 'Paid in advance' and 'To collect on delivery' | Fixed |
+| [BUG-0705](#bug-0705) | 2026-12-05 | connect / integrations/commerce simulator | S3 | Simulated channel forgets orders and listings after owletly-core restarts | Fixed (run 4: simulator state persisted; run 5: flushed on exit, file lock) |
+| [BUG-0706](#bug-0706) | 2026-12-05 | console connect (modules/connect/pages/detail/Orders.tsx, not mine) | S4 | Apps & channels Orders tab misreads a 202 'queued' ready-to-ship answer | Fixed (run 4: queued ready-to-ship handled) |
+| [BUG-0707](#bug-0707) | 2026-12-05 | connect | S1 | Catalog landing link was one single-use checkout link shared publicly | Fixed |
+| [BUG-0708](#bug-0708) | 2026-12-05 | closer | S2 | Late Messenger/Instagram messages tagged POST_PURCHASE_UPDATE regardless of content; AI and API keys used HUMAN_AGENT | Fixed |
+| [BUG-0709](#bug-0709) | 2026-12-05 | platform/jobs + connect | S2 | 'Sync now' and ops resync silently dropped while the stream's job was running or retrying | Fixed |
+| [BUG-0710](#bug-0710) | 2026-12-05 | closer | S2 | Audit log recorded the Facebook user's id and name for Meta logins | Fixed |
+| [BUG-0711](#bug-0711) | 2026-12-05 | connect / closer / payments | S3 | connect.rewrap_secrets did not cover closer's Meta tokens and PINs or payments credentials | Fixed |
+| [BUG-0712](#bug-0712) | 2026-12-05 | closer / connect | S3 | The Meta app was configured in two places that could drift | Fixed |
+| [BUG-0713](#bug-0713) | 2026-12-05 | closer | S3 | No Meta data deletion callback (App Review blocker) | Fixed |
+| [BUG-0714](#bug-0714) | 2026-12-05 | connect | S3 | AI listing writer was synchronous for up to 10 products × 8 connections × 2 languages | Fixed |
+| [BUG-0715](#bug-0715) | 2026-12-05 | connect (open platform) | S4 | /mcp had no limit before authentication | Fixed |
+| [BUG-0716](#bug-0716) | 2026-12-05 | apps/console vite.config.ts / CSP | S2 | Production CSP blocks the live Meta JS SDK (BUG-0695) | Fixed |
+| [BUG-0717](#bug-0717) | 2026-12-05 | packages/ui Menu + console page frames (connect, developer, stock, live, pulse, payments, shield, billing) | S3 | Menu popups render in-flow inside page frames that use the [&_.owletly-scroll]:relative workaround | Fixed |
+| [BUG-0718](#bug-0718) | 2026-12-05 | packages/ui DataTable | S4 | An sr-only table header widens the page on phones: root fix (BUG-0702) | Fixed |
+| [BUG-0719](#bug-0719) | 2026-12-05 | sales console (OrderDetail) | S3 | 'Hand to courier' offered on channel-fulfilled marketplace orders | Fixed |
+| [BUG-0720](#bug-0720) | 2026-12-05 | sales console (OrderDetail, order list) | S3 | Daraz order totals and payment lines misread channel money | Fixed |
+| [BUG-0721](#bug-0721) | 2026-12-05 | console connect Listings tab | S4 | Long channel titles pushed the Listings row actions out of view | Fixed |
+| [BUG-0722](#bug-0722) | 2026-12-05 | console developer (lib/mcp.ts) | S4 | MCP address ignored a relative or path-prefixed API base | Fixed |
+| [BUG-0723](#bug-0723) | 2026-12-05 | apps/console vite.config.ts | S4 | Console dev server did not proxy /mcp | Fixed |
+| [BUG-0724](#bug-0724) | 2026-12-05 | console SettingsPage | S4 | Settings said API keys were 'Coming online' although the Developer page exists | Fixed |
+| [BUG-0725](#bug-0725) | 2026-12-05 | ops (apps/ops connect pages) | S4 | Section deep links (#app-<platform>, #cx-meta-reviews) did not scroll | Fixed |
+| [BUG-0726](#bug-0726) | 2026-12-05 | ops (apps/ops connect pages, my own build this run) | S4 | Platforms tab 5 px too wide at 375 px | Fixed |
+| [BUG-0727](#bug-0727) | 2026-12-05 | ops (apps/ops connect pages, my own build this run) | S4 | Long run-detail chips overflowed the run card at 375 px | Fixed |
+| [BUG-0728](#bug-0728) | 2026-12-05 | ops (apps/ops connect pages, my own build this run) | S4 | Disconnected connection showed 'Registered 4 h ago' for platform webhooks | Fixed |
+| [BUG-0729](#bug-0729) | 2026-12-05 | ui (packages/ui lib/cn.ts, not mine) | S4 | @owletly/ui cn() does not resolve conflicting Tailwind utilities | Fixed (cn() uses tailwind-merge) |
+| [BUG-0730](#bug-0730) | 2026-12-05 | console connect (pages/detail/Orders.tsx) | S4 | Connect Orders tab misread a 202 'queued' ready-to-ship as done (BUG-0706) | Fixed |
+| [BUG-0731](#bug-0731) | 2026-12-05 | console connect (pages/detail/Orders.tsx paymentText) | S4 | Connect Orders tab said 'Daraz collected it (daraz cod)' on unpaid COD orders | Fixed |
+| [BUG-0732](#bug-0732) | 2026-12-05 | console connect (pages/detail/Orders.tsx) | S4 | Orders table clipped the Total column at 375 px | Fixed |
+| [BUG-0733](#bug-0733) | 2026-12-05 | console sales (components/Marketplace.tsx) | S4 | 'Buyer pays Daraz' shown on merchant-collected orders | Fixed |
+| [BUG-0734](#bug-0734) | 2026-12-05 | packages/ui Toast (not my file) | S4 | Toast covers the sticky 'Save changes' bar | Fixed (run 5 UI fixer: toast lift) |
+| [BUG-0735](#bug-0735) | 2026-12-05 | integrations/commerce simulator (Go) | S4 | Simulator lever payment_method 'cod' makes a Daraz order merchant-collected | Fixed (TestRun5DarazCODIsChannelCollected) |
+| [BUG-0736](#bug-0736) | 2026-12-05 | connect (Go, run item_errors) | S4 | Webhook runs give the raw external order id as the failed item's ref | Fixed (runs name number and external id) |
+| [BUG-0737](#bug-0737) | 2026-12-05 | sales | S2 | A merchant could hand a channel-fulfilled order to a courier | Fixed |
+| [BUG-0738](#bug-0738) | 2026-12-05 | sales / connect | S3 | Platform-collected orders showed the full total as due from the buyer (Daraz COD showed 'prepaid' and 'to collect') | Fixed |
+| [BUG-0739](#bug-0739) | 2026-12-05 | sales (marketplace import) | S3 | An inclusive channel tax partly inside the shipping failed the import with invalid_tax | Fixed |
+| [BUG-0740](#bug-0740) | 2026-12-05 | connect | S4 | Failed sync runs carried no error text (BUG-0697) | Fixed |
+| [BUG-0741](#bug-0741) | 2026-12-05 | connect | S3 | Webhook processing and replay said 'processed' when nothing was processed | Fixed |
+| [BUG-0742](#bug-0742) | 2026-12-05 | connect | S3 | No in-place reconnect for a connection the platform stopped accepting (BUG-0694) | Fixed |
+| [BUG-0743](#bug-0743) | 2026-12-05 | integrations/commerce (simulator) | S3 | The commerce simulator forgot orders, listings and prices after a restart (BUG-0705, BUG-0686) | Fixed |
+| [BUG-0744](#bug-0744) | 2026-12-05 | closer / connect | S3 | A Meta data deletion request did not reach the person's Meta catalog connection | Fixed |
+| [BUG-0745](#bug-0745) | 2026-12-05 | ops / connect | S4 | Ops could not see disconnected connections, app credentials, Meta state or API keys without rebuilding them from audit entries | Fixed |
+| [BUG-0746](#bug-0746) | 2026-12-05 | connect / platform settings | S4 | open_platform.mcp_ip_rate_per_minute could be set per workspace | Fixed |
+| [BUG-0747](#bug-0747) | 2026-12-05 | connect (open platform) | S4 | The MCP endpoint was announced as the relative path /mcp | Fixed |
+| [BUG-0748](#bug-0748) | 2026-12-05 | connect | S4 | Connect order links stopped at 100, with no order_id filter and no way to dismiss a failed import | Fixed |
+| [BUG-0749](#bug-0749) | 2026-12-05 | packages/sdk (connect) | S4 | The SDK typed readyToShip's answer as OrderLink although 202 returns {queued, order} (BUG-0706) | Fixed (SDK ReadyToShipResult) |
+| [BUG-0750](#bug-0750) | 2026-12-05 | kb (data-model) | S4 | data-model.md totals and the closer / connect rows were stale | Fixed |
+| [BUG-0751](#bug-0751) | 2026-12-05 | connect | S2 | The OAuth/key-grant callback was not bound to the browser or user that started it, so consent phishing put a victim's store into the attacker's workspace | Fixed |
+| [BUG-0752](#bug-0752) | 2026-12-05 | identity | S3 | A scoped API key could mint broader keys with no creator binding, escaping both the scope limit and the MCP creator check | Fixed |
+| [BUG-0753](#bug-0753) | 2026-12-05 | connect / closer / platform config | S4 | SSRF and Meta webhook-secret dev exceptions followed the integrations mode, not the environment, so simulator-mode staging accepted private-network webhook endp | Fixed |
+| [BUG-0754](#bug-0754) | 2026-12-05 | platform/httpx (idempotency) / identity / connect / ops | S2 | API-key and webhook signing secrets were stored in plaintext in platform.idempotency_keys for 24 h and could be replayed | Fixed |
+| [BUG-0755](#bug-0755) | 2026-12-05 | console connect (pages/detail/Orders.tsx canAskReady) and sales (lib/marketplace.ts canMarkReady) | S4 | 'Packed, ready to ship' offered on Daraz orders already returned or cancelled on the channel | Fixed |
+| [BUG-0756](#bug-0756) | 2026-12-05 | console connect (pages/Home.tsx, pages/ConnectionDetail.tsx, new components/ConsentConfirmDialog.tsx) | S3 | The console ignored ?connect=confirm returns from consent binding | Fixed |
+| [BUG-0757](#bug-0757) | 2026-12-05 | console developer (lib/problem.tsx, CreateKeyDialog, EndpointDialog) | S4 | No words for a lost one-time secret on a repeated create, and the new key or endpoint was not listed | Fixed |
+| [BUG-0758](#bug-0758) | 2026-12-05 | console connect (lib/rtsQueue.ts rtsState, pages/detail/Orders.tsx) and sales (components/Marketplace.tsx) | S4 | Ready to ship ignored the server's own pending and refused state (known gap) | Fixed |
+| [BUG-0759](#bug-0759) | 2026-12-05 | connect | S2 | Disconnecting and connecting the same channel account again re-imported open orders as duplicate sales orders | Fixed |
+| [BUG-0760](#bug-0760) | 2026-12-05 | integrations/commerce (amazon), sales, connect | S2 | Amazon marketplace-facilitator tax booked as the merchant's output tax and expensed again from the settlement | Fixed |
+| [BUG-0761](#bug-0761) | 2026-12-05 | connect, books, commerce adapters | S3 | Partial channel refunds never booked: refunded money stuck in clearing, revenue and invoice unchanged | Fixed |
+| [BUG-0762](#bug-0762) | 2026-12-05 | connect, sales | S3 | Daraz partially cancelled items stayed reserved, were committed at dispatch and stayed owed | Fixed |
+| [BUG-0763](#bug-0763) | 2026-12-05 | books | S4 | Report-cache epoch bumped before the caller's commit | Fixed |
+| [BUG-0764](#bug-0764) | 2026-12-05 | connect | S4 | Clearing view hid unpaid orders when the clearing balance was negative | Fixed |
+| [BUG-0765](#bug-0765) | 2026-12-05 | connect (webhooks) | S2 | Shopify shop/redact and customers/redact were answered 200 'ignored' once owletly had disconnected the shop | Fixed |
+| [BUG-0766](#bug-0766) | 2026-12-05 | connect / integrations/commerce (amazon) | S3 | Amazon buyer PII kept indefinitely with pii_role on (SP-API DPP 30-day limit) | Fixed |
+| [BUG-0767](#bug-0767) | 2026-12-05 | integrations/commerce (shopify) | S4 | Shopify orders with more than 100 line items imported truncated, the gap booked as shipping | Fixed |
+| [BUG-0768](#bug-0768) | 2026-12-05 | closer | S4 | closer messaging_window_hours could be raised to 168, so automated messages went out untagged past Meta's 24 hours | Fixed |
+| [BUG-0769](#bug-0769) | 2026-12-05 | connect (service.refresh) | S2 | Concurrent token refresh with rotating refresh tokens marked healthy connections reconnect_required | Fixed |
+| [BUG-0770](#bug-0770) | 2026-12-05 | connect (sync, sourcing, jobs) | S2 | Fulfillment pushes and supplier order placement were one-shot jobs, lost on pause, kill, platform flag or an outage of about 4 minutes | Fixed |
+| [BUG-0771](#bug-0771) | 2026-12-05 | integrations/commerce (simulator), integrations hub, platform/app | S3 | Commerce simulator state was never flushed on exit, and the CLI seed and the server kept diverging copies | Fixed |
+| [BUG-0772](#bug-0772) | 2026-12-05 | payments, platform/vault | S3 | Payments: a 4096-bit key could not be saved once sealed, and one failing workspace stopped the sealing sweep | Fixed |
+| [BUG-0773](#bug-0773) | 2026-12-05 | sales | S4 | Merchant could add tracking to, or mark delivered, a channel-fulfilled marketplace order | Fixed |
+| [BUG-0774](#bug-0774) | 2026-12-05 | connect ops reads, ops | S4 | Ops could not list a connection's failed order links or connections across workspaces | Fixed |
+| [BUG-0775](#bug-0775) | 2026-12-05 | platform/settings | S4 | A null for a stale platform-wide setting in a workspace layer was stored and hid the platform value | Fixed |
+| [BUG-0776](#bug-0776) | 2026-12-05 | connect | S4 | Owner runs had no status filter, the 'not imported' count was not exact, and webhook runs named failed orders by raw external id | Fixed |
+| [BUG-0777](#bug-0777) | 2026-12-05 | connect (shipping) | S4 | The ready-to-ship 'queued' state existed only in the browser | Fixed |
+| [BUG-0778](#bug-0778) | 2026-12-05 | integrations/commerce (simulator), connect | S4 | Simulated variants published before persistence came back at price 0 | Fixed |
+| [BUG-0779](#bug-0779) | 2026-12-05 | services/core/e2e | S4 | E2E TestConnect expected the old books payment reference format | Fixed |
+| [BUG-0780](#bug-0780) | 2026-12-05 | apps/console sales (pages/OrderDetail.tsx) | S3 | Console offered Mark delivered / Add tracking on channel-fulfilled orders that the server refuses | Fixed |
+| [BUG-0781](#bug-0781) | 2026-12-05 | kb (legal, product, README) | S4 | Retired name left in living research data and file references garbled by the mechanical rename | Fixed |
+| [BUG-0782](#bug-0782) | 2026-12-05 | kb/architecture/00-architecture-contract.md | S4 | Architecture contract §8 table split by a blank line | Fixed |
+| [BUG-0783](#bug-0783) | 2026-12-05 | kb (README, overview, data-model, event-catalog, root README) | S4 | Stale counts and index across the KB | Fixed |
+| [BUG-0784](#bug-0784) | 2026-12-05 | kb/architecture/modules/connect.md §8 | S4 | connect.md cited a test that does not exist | Fixed |
+| [BUG-0785](#bug-0785) | 2026-12-05 | kb (open-platform.md, security.md, integrations/meta.md) + Go comments | S4 | Docs findings: open-platform console path, security.md CSP, Meta Marketing API lifetime | Fixed |
+| [BUG-0786](#bug-0786) | 2026-12-05 | connect (module.go: consumedEvents + openPlatformConsumes) | S4 | connect manifest Consumes lists four event types twice | Fixed (2026-12-05: Consumes de-duplicated, connect 0.5.0) |
+| [BUG-0787](#bug-0787) | 2026-12-05 | kb/logbook/bugs.md (orchestrator-owned) | S4 | bugs.md lists several bugs as Open that later runs fixed | Fixed (2026-12-05: 17 stale rows closed) |
+| [BUG-0788](#bug-0788) | 2026-12-05 | connect | S2 | A disconnect erasure running while the owner reconnects erases the buyers and overwrites the cancellation | Fixed |
+| [BUG-0789](#bug-0789) | 2026-12-05 | sdk (packages/sdk client) / connect | S2 | Connect Start fails with 'Failed to fetch' when the console's origin is missing from OWLETLY_CORS_CREDENTIAL_ORIGINS | Fixed |
+| [BUG-0790](#bug-0790) | 2026-12-05 | apps/console (modules/connect/pages/detail/Privacy.tsx; another engineer's file) | S3 | Root typecheck fails: console privacy status map lacks 'cancelled' | Open |
+| [BUG-0791](#bug-0791) | 2026-12-05 | apps/console (src/csp.ts; not my file) | S4 | apps/console/src/csp.ts header comment is stale after the move to deploy/web | Open |
+| [BUG-0792](#bug-0792) | 2026-12-05 | kb/product/tools/name_casing_scan.py | S4 | Name-casing scanner pointed to the wrong inventory section after --apply | Fixed |
+| [BUG-0793](#bug-0793) | 2026-12-05 | kb/product/name-casing-inventory.md | S4 | Inventory miscounted documentation code-span hits | Fixed |
+| [BUG-0794](#bug-0794) | 2026-12-05 | kb/product/roadmap.md §3.8, kb/adr/0025 | S4 | Roadmap and ADR-0025 said nothing warns before a Meta Marketing API version expires | Fixed |
+| [BUG-0795](#bug-0795) | 2026-12-05 | README.md (root) | S4 | Root README still has three sentences garbled by the mechanical rename | Open |
+| [BUG-0796](#bug-0796) | 2026-12-05 | kb/changelog.md, kb/decisions/decision-log.md, kb/logbook/incidents/README.md | S4 | Six KB links still point to the pre-rename ADR-0011 filename | Open |
+| [BUG-0797](#bug-0797) | 2026-12-05 | connect | S4 | Resuming a paused connection left owed shipments and supplier orders waiting for the next tick | Fixed |
+| [BUG-0798](#bug-0798) | 2026-12-05 | e2e (connect_test.go) | S4 | E2E steps n and p asserted the wrong contract | Fixed |
+| [BUG-0799](#bug-0799) | 2026-12-05 | console connect (lib/rtsQueue.ts rtsState; pages/detail/Orders.tsx) and sales (components/Marketplace.tsx) | S3 | Ready to ship queued by the server showed as refused | Fixed |
+| [BUG-0800](#bug-0800) | 2026-12-05 | console connect (pages/detail/Orders.tsx trackingOwed / MerchantShipping) | S4 | A shipment's refused tracking said owletly retries by itself | Fixed |
+| [BUG-0801](#bug-0801) | 2026-12-05 | console connect (pages/detail/Privacy.tsx) | S4 | Privacy tab broke on status cancelled | Fixed |
+| [BUG-0802](#bug-0802) | 2026-12-05 | integrations/commerce simulator (simulator.go RestoreListings, simulator_state.go) / connect restoreSim | S4 | Demo simulator orders come in at ৳0 per line: rehydrated stubs are never restored (NOT console: for the Go engineer) | Fixed (2026-12-05: simulator restores stubs with the linked product price and title) |
+| [BUG-0803](#bug-0803) | 2026-12-05 | apps/ops (lib/paged.ts, pages/connect/data.ts and 13 other read sites) | S4 | Audited ops tenant reads sent (and possibly audited) twice per action in dev | Fixed |
+| [BUG-0804](#bug-0804) | 2026-12-05 | apps/console/src/csp.ts | S4 | csp.ts header comment described the pre-deploy/web setup | Fixed |
+| [BUG-0805](#bug-0805) | 2026-12-05 | packages/ui/src/components/KeyValue.tsx | S4 | KeyValue cut labels off on narrow rows | Fixed |
+| [BUG-0806](#bug-0806) | 2026-12-05 | integrations/commerce simulator (simulator.go, simulator_state.go) / connect restoreSim (service.go) | S4 | Demo simulator orders come in at ৳0 per line: rehydrated stubs are never restored (BUG-0802) | Fixed |
+| [BUG-0807](#bug-0807) | 2026-12-05 | deploy/web (hosts.ts, hosts/*/nginx.conf) | S3 | nginx sent max-age=31536000 for hashed assets instead of the documented public, max-age=31536000, immutable | Fixed |
+| [BUG-0808](#bug-0808) | 2026-12-05 | deploy/web (hosts.ts, hosts/*/Caddyfile) | S3 | Caddy served index.html under the year-long immutable header for a missing /assets/ file | Fixed |
+| [BUG-0809](#bug-0809) | 2026-12-05 | apps/ops (lib/audited.ts, lib/paged.ts, TenantDetailPage, BillingPanel, EventsPage, JobsPage) | S2 | Audited tenant reads polled and wrote audit rows with no operator action | Fixed |
+| [BUG-0810](#bug-0810) | 2026-12-05 | apps/ops (components/AuditTrail.tsx, pages/module/SettingsTab.tsx, pages/connect/OpenPlatformTab.tsx) | S3 | A changed access reason did not cause a new audited read for AuditTrail, SettingsTab and OpenPlatformTab | Fixed |
 
-Next free number: **BUG-0652**.
+Next free number: **BUG-0811**.
 
 ---
 
@@ -7318,6 +7477,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0650
 
+> **Status 2026-12-05:** Fixed (2026-12-05: owletly PRD v2.docx generated from prd-v2.md by kb/product/tools/prd_docx.py; the founders' original draft stays as the record).
+
 **The two Word files at the repository root still say Sola** · 2026-12-04 · Project SOLA Draft.docx and Project SOLA PRD v2.docx · **S4** · Open
 
 * **Found by:** implementing agent (self-test/verification)
@@ -7328,6 +7489,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0651
 
+> **Status 2026-12-05:** Blocked on founders' B-01 (inventory and scan tool ready: kb/product/name-casing-inventory.md).
+
 **The name is written inconsistently across the product and the docs** · 2026-12-04 · services/core (manifest descriptions, the issuer name, e2e assertions on 'Owletly team'), kb · **S4** · Open
 
 * **Found by:** implementing agent (self-test/verification)
@@ -7335,6 +7498,1652 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The founders' brief capitalised the name and the brand guidelines did not.
 * **Fix:** Founders decide Q76, then one pass over code strings and docs. The KB follows the guidelines and quotes exact code strings verbatim.
 * **Links:** module `services/core (manifest descriptions, the issuer name, e2e assertions on 'Owletly team'), kb`
+
+### BUG-0652
+
+**Two connections created in the same millisecond shared one clearing account** · 2026-12-04 · connect · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** In TestConnect the Daraz clearing account ended at ৳2,310 instead of 0: the Shopify order's channel-collected money had been posted to Daraz's clearing account.
+* **Root cause:** clearingCode used the first 8 hex digits of the connection's UUIDv7, which is the millisecond timestamp, so connections created together got the same code.
+* **Fix:** The code is now '1158.' plus the last 12 hex digits (the random part). TestClearingCodesDoNotCollide mints 2,000 ids in a tight loop.
+* **Links:** module `connect`
+
+### BUG-0653
+
+**Channel-collected payment counted twice on the sales order** · 2026-12-04 · connect · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After Daraz delivered and collected, the order showed paid 408000 of 204000.
+* **Root cause:** connect recorded the sales payment under its own dedupe key. sales then applied books' echo (books.payment.recorded) under '<method>:<external_ref>', a different key.
+* **Fix:** The connect sales dedupe key is now 'platform:<platform>:<ext>', exactly what sales derives from the books echo, so the money is counted once.
+* **Links:** module `connect`
+
+### BUG-0654
+
+**The regular sales create path could forge marketplace orders** · 2026-12-04 · sales · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Once Source gained 'marketplace', POST /v1/sales/orders (and CreateOrder) accepted channel 'marketplace' and source.marketplace from the client. A forged order could block a real channel import.
+* **Root cause:** The HTTP create decoded the sales Source struct verbatim.
+* **Fix:** createInput.normalize refuses channel marketplace (422 import_only) and strips source.marketplace; only ImportOrder creates such orders. Covered by TestImportOrderValidationAndChannelGuard. Found in review before it shipped.
+* **Links:** module `sales`
+
+### BUG-0655
+
+**Platform-collected orders could be booked as courier COD** · 2026-12-04 · sales · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A channel-collected order delivered before its payment was recorded would set cod_collected = total − paid, and books would post a courier COD receivable.
+* **Root cause:** enter(delivered) assumed every unpaid balance is collected by the merchant's courier.
+* **Fix:** Added Order.platformCollected(); delivered no longer sets courier COD for those orders. connect also records the payment before walking the statuses. Covered by TestImportOrderStatusFlowAndCOD. Found in design review.
+* **Links:** module `sales`
+
+### BUG-0656
+
+**Action input (including secrets) is written to the audit log** · 2026-12-04 · connect · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Had connect.set_app_credentials taken client_secret or webhook_secret as action input, module.Registry.Invoke would have stored them in plaintext in platform.audit_log.
+* **Root cause:** The platform audits call.Input verbatim for every action.
+* **Fix:** Secrets are read from allowlisted OWLETLY_CONNECT_* environment variables named in the input, then sealed by the vault. The result shows a masked hint only. Arbitrary environment variable names are refused. Covered by TestConnectAppCredentialsAndRewrap. Never shipped.
+* **Links:** module `connect`
+
+### BUG-0657
+
+> **Status 2026-12-05:** Fixed (2026-12-05: deploy-order step in runbooks/connect.md §21 plus a schema guard in /readyz).
+
+**An old worker strips source.marketplace during a deploy** · 2026-12-04 · sales · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** On the dev stack, the seeded Shopify order (SO-2026-000089) ended up with source {} and NULL generated columns.
+* **Root cause:** The seed ran while the previous owletly-core binary was still serving. Its relay applied books' payment echo with the old Source struct, which has no Marketplace field, and re-marshalled the order. The idempotency key still prevented a duplicate import.
+* **Fix:** Repaired the dev row from connect.order_links. Documented the required deploy order in connect.md §13: migrate, stop old workers, start new ones, never seed against an old worker. A lasting fix would be for sales to preserve unknown source keys.
+* **Links:** module `sales`
+
+### BUG-0658
+
+> **Status 2026-12-05:** Fixed (run 4: edu tests pass) (confirmed by the run-5 final verification).
+
+**edu TestTipsAndFlags fails after the rename** · 2026-12-04 · edu · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `make test` fails in internal/modules/edu: 'tips?product=owletly = 200', but the test expects 4xx.
+* **Root cause:** The rename turned the test's deliberately invalid product '?product=<old name>' into '?product=owletly', which is a valid edu product (domain.go products list). This is not related to connect.
+* **Fix:** In edu_integration_test.go, use a value edu does not know (for example '?product=nope'). Not done: outside my ownership.
+* **Links:** module `edu`
+
+### BUG-0659
+
+**FBA SKUs would be converted to merchant-fulfilled by connect's stock push** · 2026-12-04 · connect / integrations.commerce (amazon) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An FBA order import links the SKU by exact match with PushDirty=true. The next inventory push (or an oversell pause) would PATCH fulfillment_availability DEFAULT, turning Amazon's FBA offer into a merchant-fulfilled one.
+* **Root cause:** connect does not know which links are channel-fulfilled and pushes the owletly pool to every linked listing; Amazon treats a DEFAULT quantity as converting the offer.
+* **Fix:** Adapter side: amzIsAFN reads the SKU's fulfillment availability before every quantity write (SetInventory, SetListingStatus, UpsertListing update) and leaves FBA SKUs alone. Recommended in connect: skip pushes to links whose listing is channel-fulfilled.
+* **Links:** module `connect / integrations.commerce (amazon)`
+
+### BUG-0660
+
+**connect books every payout once, whatever its status** · 2026-12-04 · connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** insertPayout is ON CONFLICT DO NOTHING and postPayouts posts every pending payout. A payout first seen in_transit never updates, and a failed or cancelled payout would be booked as a bank receipt.
+* **Root cause:** The payout store has no status update or void path.
+* **Fix:** Adapters return only final payouts (Amazon closed groups, Whop completed withdrawals). connect should update the status and skip or void non-paid payouts.
+* **Links:** module `connect`
+
+### BUG-0661
+
+**shop_domain is lower-cased for every platform** · 2026-12-04 · connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A Whop business id (case-sensitive, e.g. biz_DhakaThreads01) arrives lower-cased, so company_id-scoped tokens and direct account reads would fail.
+* **Root cause:** normShop calls strings.ToLower before the platform switch.
+* **Fix:** Whop adapter matches the business case-insensitively from GET /accounts and does not use company_id. connect should keep the case for platforms other than Shopify and WooCommerce.
+* **Links:** module `connect`
+
+### BUG-0662
+
+**AppCredentials.Extra is never filled** · 2026-12-04 · connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The Amazon SP-API application id, version=beta for draft apps, pii_role and test token URLs cannot be set by operators.
+* **Root cause:** appCreds and connect.set_app_credentials store only client_id, client_secret, webhook_secret and api_version.
+* **Fix:** Amazon accepts client_id as '<application id>\|<LWA client id>'. connect should store and pass Extra (sealed).
+* **Links:** module `connect`
+
+### BUG-0663
+
+**Whop profile has the wrong API version and placeholder scopes** · 2026-12-04 · integrations.commerce (provider.go profile) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The profile shows api_version v5 and scopes read_products/write_products/... which are not Whop permissions. Whop's v5 webhook format stops after 2026-12-06.
+* **Root cause:** The profile was written before the adapter research.
+* **Fix:** The adapter substitutes Whop permissions (openid, access_pass:*, plan:*, payment:basic:read, member:*, payout:withdrawal:read) and pins Api-Version-Date. provider.go should say 'v1 (2026-12-04-1)' with those scopes.
+* **Links:** module `integrations.commerce (provider.go profile)`
+
+### BUG-0664
+
+> **Status 2026-12-05:** Fixed (run 3: landing links) (confirmed by the run-5 final verification).
+
+**Google products have no landing page link** · 2026-12-04 · connect / contracts · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Published Google products are disapproved ('Missing value [link]').
+* **Root cause:** connect never sets ListingInput.CheckoutURL for Google, and the product contract has no public page URL.
+* **Fix:** The adapter uses CheckoutURL or a 'link' variant attribute when present and reports the disapproval through ProductIssues. connect should pass the shop's product page or checkout link.
+* **Links:** module `connect / contracts`
+
+### BUG-0665
+
+> **Status 2026-12-05:** Fixed (run 2: push failure pauses only that listing) (confirmed by the run-5 final verification).
+
+**A permanent push failure pauses the product everywhere, including for Google feed products** · 2026-12-04 · connect · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Google products that came from a file or UI data source cannot be patched (only API data sources are supported); the 404 is permanent and the oversell guard pauses the product on every channel.
+* **Root cause:** The oversell guard treats any permanent push failure as an oversell (ADR-0025 design).
+* **Fix:** Documented in google-merchant.md. connect should not link or push non-API-data-source Google products, or treat unmanaged listings differently.
+* **Links:** module `connect`
+
+### BUG-0666
+
+> **Status 2026-12-05:** Fixed (hub test rewritten 2026-12-04) (confirmed by the run-5 final verification).
+
+**Hub test fails once any Shopify adapter is registered** · 2026-12-04 · integrations (commerce_hub_test.go) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestHubCommerceLiveModeWithoutAdapter fails ('live verifier without adapter') in make test.
+* **Root cause:** The test asserts no Shopify live adapter exists; shopify.go (another engineer, in parallel) now registers one.
+* **Fix:** Point the test at a platform without an adapter, or assert the 'unknown platform' path.
+* **Links:** module `integrations (commerce_hub_test.go)`
+
+### BUG-0667
+
+> **Status 2026-12-05:** Fixed (gofmt clean) (confirmed by the run-5 final verification).
+
+**shopify.go is not gofmt-clean** · 2026-12-04 · integrations.commerce (shopify, another engineer) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** gofmt -l lists shopify.go.
+* **Root cause:** Work in progress by the Shopify engineer.
+* **Fix:** gofmt -w by its owner.
+* **Links:** module `integrations.commerce (shopify, another engineer)`
+
+### BUG-0668
+
+> **Status 2026-12-05:** Fixed (hub test rewritten 2026-12-04) (confirmed by the run-5 final verification).
+
+**Hub test pins Shopify as 'no live adapter' and fails now that shopify.go registers one** · 2026-12-04 · integrations (commerce_hub_test.go, foundation/connect owner) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestHubCommerceLiveModeWithoutAdapter fails ('live verifier without adapter'), which keeps go test ./internal/integrations/... and make test red.
+* **Root cause:** The test uses commerce.PlatformShopify to stand for a platform without a live adapter. That assumption became false by design with this task.
+* **Fix:** Switch the test to commerce.PlatformMetaCatalog, the only platform still without a live adapter in this build. Optionally also assert that Shopify in live mode without app credentials answers integration_not_configured (it does).
+* **Links:** module `integrations (commerce_hub_test.go, foundation/connect owner)`
+
+### BUG-0669
+
+> **Status 2026-12-05:** Fixed (run 2: payouts by status) (confirmed by the run-5 final verification).
+
+**connect posts every recorded payout to books whatever its status, and never updates it** · 2026-12-04 · connect (sync.go insertPayout / postPayouts) · **S2** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A scheduled or in-transit payout that later fails, is cancelled or changes amount is still posted as Dr bank / Cr clearing.
+* **Root cause:** insertPayout uses ON CONFLICT DO NOTHING (no status refresh), and postPayouts posts every payout not yet posted without checking status.
+* **Fix:** Post only payouts with status paid, and update status and amounts on conflict. The Shopify and Daraz adapters already mitigate this by returning settled payouts only and holding the scan at unsettled ones; the simulator and other adapters may still return scheduled payouts.
+* **Links:** module `connect (sync.go insertPayout / postPayouts)`
+
+### BUG-0670
+
+> **Status 2026-12-05:** Fixed (run 2: channel tax imported) (confirmed by the run-5 final verification).
+
+**connect drops ExternalOrder.Tax on import** · 2026-12-04 · connect (sync.go importOrder) / sales ImportOrderInput · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For channels that add tax on top of prices (Shopify or WooCommerce shops with tax-exclusive pricing), the sales order total, and so any cash-on-delivery amount due, is lower than what the buyer owes on the channel.
+* **Root cause:** ImportOrderInput has DeliveryFee and Discount but no tax field, and importOrder ignores o.Tax.
+* **Fix:** Carry channel tax into sales (a tax or channel-charges amount on ImportOrderInput, kept out of sales' own country-locked tax), or fold it into the imported charges for platform-collected or COD totals.
+* **Links:** module `connect (sync.go importOrder) / sales ImportOrderInput`
+
+### BUG-0671
+
+> **Status 2026-12-05:** Fixed (read_locations in Shopify scopes) (confirmed by the run-5 final verification).
+
+**Shopify profile scopes lack read_locations** · 2026-12-04 · integrations/commerce provider.go (connect owner) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The scopes shown in GET /platforms and the docs differ from what the consent screen asks for.
+* **Root cause:** inventorySetQuantities needs a location id, which needs read_locations; the profile omits it.
+* **Fix:** Add read_locations to the Shopify profile's Scopes. The adapter adds it today, so behaviour is already correct.
+* **Links:** module `integrations/commerce provider.go (connect owner)`
+
+### BUG-0672
+
+**Inventory push loses a stock change that lands while the push runs** · 2026-12-04 · connect · **S2** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** After an ops resync, a Daraz order imported during the inventory push left Daraz showing 5 while owletly had 4 available. It stayed wrong until the reconcile (every 30 minutes), which is an oversell window. Caught as a flaky TestConnect step l.
+* **Root cause:** PushInventory reads the dirty links and their quantities. linkPushed then set push_dirty=false without conditions, wiping a newer dirty mark from a reservation. The push that reservation scheduled found nothing dirty, or was merged into the running job when both fell in the same debounce bucket.
+* **Fix:** store.go linkPushed(seenAt): clears the dirty flag only when the link's updated_at is still the one the push read. sync.go pushAgainIfDirty: queues a follow-up push when a link of the batch is still dirty. Regression test: connect/push_race_integration_test.go TestInventoryPushKeepsAChangeThatLandedDuringIt.
+* **Links:** module `connect`
+
+### BUG-0673
+
+**A paid channel order cancelled on the channel before payout stays owed in clearing, and sales shows its total as refund due** · 2026-12-04 · connect (+ books, contracts) · **S2** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** A Shopify order paid by the buyer and then cancelled on Shopify (Shopify refunds the buyer itself) stayed in the clearing account and the clearing view forever. The sales order showed refund_due_minor equal to the full total, so the owner could refund the buyer a second time.
+* **Root cause:** syncOrderStatus cancelled the sales order but never reversed the channel payment it had recorded (Dr clearing / Cr customer advances). Payouts skip cancelled orders, so nothing ever cleared it, and no port existed to refund a recorded payment.
+* **Fix:** New books-owned port contracts.PaymentRefunds.RefundRecordedPayment: finds the payment by method and reference and refunds it from the same money account as an outbound payment refund_of it, source connect, idempotent per refund reference. connect settlement.go refundChannelMoney: called on a cancelled or refunded order with payment_status refunded that no payout has settled yet; marks the order link settlement 'refunded' (migration 0005_channel_refunds.sql). Sales drops paid back to 0 automatically. Tests: books/port_refunds_integration_test.go TestRefundRecordedPayment, connect/e2e_regressions_integration_test.go TestConnectChannelRefundBeforePayout, and step e of the E2E scenario.
+* **Links:** module `connect (+ books, contracts)`
+
+### BUG-0674
+
+**Concurrent UpsertByPhone of a new phone: every caller that lost the insert race fails with 'contact not found'** · 2026-12-04 · crm · **S3** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** When a channel order was imported by its webhook job and by the poll at the same moment, sales logged 'contact upsert failed'. The order kept contact_id null for good: no crm history or stats, and the disconnect erasure would treat it like a masked buyer.
+* **Root cause:** In crm/service.go upsertByPhone, `ok, err := s.insertNew(...)` shadowed err. The re-read after losing the insert race assigned to the inner err, so the outer err still held the first lookup's NotFound and was returned.
+* **Fix:** Use a separate variable (ierr), so the re-read assigns the outer err. Regression test: crm/upsert_race_integration_test.go TestUpsertByPhoneConcurrentNewPhone (8 concurrent callers x 10 rounds, one contact per phone).
+* **Links:** module `crm`
+
+### BUG-0675
+
+**GET /v1/connect/connections/{id}/webhooks answers 200 [] for unknown or other-workspace connections** · 2026-12-04 · connect · **S4** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** The demo tenant got 200 with an empty list for another workspace's connection. /links, /runs and /health answer 404. No data leaked, because the rows are under forced RLS.
+* **Root cause:** listWebhooks did not load the connection before listing the inbox.
+* **Fix:** http.go listWebhooks calls getConn first, so the answer is 404 like the other sub-routes. Regression test: connect/e2e_regressions_integration_test.go TestConnectSubResourcesOfUnknownConnection; the E2E isolation step also checks it.
+* **Links:** module `connect`
+
+### BUG-0676
+
+**connect module colour is owlKEEPER teal (#239588) although its product is owletly; the brand E2E did not know the module** · 2026-12-04 · connect (manifest), e2e · **S4** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** `make e2e` failed TestOwletlyBrand: 'module connect is not in the product map (D-662)'. Once connect was added, the colour check failed too.
+* **Root cause:** connect/module.go set Color #239588. The brand test's product map predates the connect module.
+* **Fix:** Color #0E2E32, the owletly product colour. Added connect to the product map in e2e/brand_test.go. New unit test modules/all/brand_colours_test.go TestModulesWearTheirProductColour checks every module's colour against its product.
+* **Links:** module `connect (manifest), e2e`
+
+### BUG-0677
+
+**The simulator could not simulate a non-final payout or show a channel's own stock over HTTP** · 2026-12-04 · connect (http.go simulate) · **S3** · Fixed
+
+* **Found by:** end-to-end verification agent
+* **Symptom:** 'Booked only when final' and 'both channels receive the new quantity' could not be shown black-box: action payout always created an already-paid payout, and channel stock was visible to white-box tests only.
+* **Root cause:** The simulate handler exposed only order, status, payout (always paid) and auto_orders.
+* **Fix:** The payout action accepts `status` (scheduled, in_transit or paid; default paid). New action `payout_status` {external_payout_id, status}; like a real payout status change it sends no webhook. New read-only action `inventory` {external_variant_ids, 1 to 100}. Simulator mode only. SDK SimulateInput updated, including the missing fulfilled_by_channel, with a vitest case. Test: connect/simulate_levers_integration_test.go TestConnectSimulateLevers.
+* **Links:** module `connect (http.go simulate)`
+
+### BUG-0678
+
+**Private replies were sent without Meta's limit (one per comment, within 7 days)** · 2026-12-04 · closer · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** closer's delivery path marked every outbound message with a comment id as free (mode = ModeFree). A reprocessed agent turn, a second human reply or a contracts.Messenger.ReplyToComment call from another module could send a second private reply, or one more than 7 days after the comment. Meta refuses these and repeated violations put the Page at risk.
+* **Root cause:** deliver.go treated `ob.CommentID != ""` like the sandbox and skipped every policy check.
+* **Fix:** New PrivateReplyRule in domain.go, plus a store lookup (an earlier non-failed outbound with the same payload comment_id; the time the comment arrived). Delivery now refuses with 422 private_reply_used or private_reply_window_closed, and the agent job makes these permanent instead of retrying. Covered by TestPrivateReplyRule and TestPrivateReplyPolicyEnforced.
+* **Links:** module `closer`
+
+### BUG-0679
+
+**Default Graph API version v21.0 expires on 2027-01-21** · 2026-12-04 · integrations/channel, integrations/ads (closer and pulse defaults) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** From 2027-01-21 every Messenger, Instagram and WhatsApp send, and pulse's Meta ad-spend sync, would fail on the expired version for every tenant on the default setting.
+* **Root cause:** channel.DefaultGraphVersion and ads.DefaultGraphVersion were still v21.0 (Graph changelog: v21.0 expires 2027-01-21).
+* **Fix:** Both now pin v26.0 (channel.MetaGraphVersion), the version the meta_catalog profile already used; tests updated. Tenants that explicitly saved v21.0 in settings need an operator change.
+* **Links:** module `integrations/channel, integrations/ads (closer and pulse defaults)`
+
+### BUG-0680
+
+**The agent job retried policy refusals six times** · 2026-12-04 · closer · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A turn refused for outside_messaging_window was retried until all 6 attempts were spent, though it could never succeed (wasted jobs, noisy errors).
+* **Root cause:** runAgentJob made only not-found errors permanent.
+* **Fix:** outside_messaging_window, private_reply_used and private_reply_window_closed are now jobs.Permanent.
+* **Links:** module `closer`
+
+### BUG-0681
+
+**One page token and one WhatsApp number per tenant** · 2026-12-04 · closer · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A workspace with several Pages shared the single pasted meta_page_access_token (closer.md §12 limitation).
+* **Root cause:** Credentials existed only as tenant settings.
+* **Fix:** One-click connect stores a sealed token per page, Instagram account and number. accountProvider sends with the conversation's own asset token and falls back to the pasted settings.
+* **Links:** module `closer`
+
+### BUG-0682
+
+> **Status 2026-12-05:** Fixed (SDK typecheck passes) (confirmed by the run-5 final verification).
+
+**SDK typecheck fails in connect.test.ts** · 2026-12-04 · packages/sdk (connect, other engineer) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `npm run typecheck` reports TS2532 'Object is possibly undefined' at connect.test.ts lines 118 and 119.
+* **Root cause:** The other engineer's in-progress test file indexes m.calls[n] without optional chaining (the same pattern I fixed in my own connectMeta.test.ts).
+* **Fix:** Not mine to edit: use m.calls[n]?.init.body.
+* **Links:** module `packages/sdk (connect, other engineer)`
+
+### BUG-0683
+
+**Channel tax on orders whose lines net to zero fails the import permanently** · 2026-12-04 · sales · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A channel order with free or fully discounted items and taxed shipping lands in connect as failed with "invalid_tax: the channel charged tax on an order without amounts". Retries fail the same way, stock is never reserved and the money is never recorded. Seen live on demo order #SH-9034 (total 110.00 = 50.00 tax + 60.00 shipping).
+* **Root cause:** allocateChannelTax spread the tax over the lines by amount and returned invalid_tax when every line weighed 0. For inclusive tax, the pricing check (tax must not exceed the taxable amount) also refused it.
+* **Fix:** Exclusive tax: the first line carries the whole tax at 0 bp. Inclusive tax with zero net lines: ImportOrder takes the tax out of the shipping price and charges it as exclusive; the total is unchanged, and the import is refused only if the shipping cannot hold the tax. Tests: TestAllocateChannelTax (zero lines, no lines) and TestImportOrderCODVerificationAndChannelTax (free item exclusive and inclusive, fully discounted inclusive, tax larger than shipping refused). Docs: sales.md and connect.md.
+* **Links:** module `sales`
+
+### BUG-0684
+
+**Channel fee booked twice when the payout posts before the order imports** · 2026-12-04 · connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An order fails to import (for example an unlinked listing) while its payout posts. The payout books the order's fee line in full, because nothing was booked per order yet. When the import later succeeds, bookOrderFee books the same fee again. Result: platform fees (6330) overstated by the fee, and the clearing account short by it. Latent in production: it needs an adapter that both reports ExternalOrder.ChannelFee and lists per-order fee lines in payouts. Only the simulator does today; it becomes S2 when such an adapter lands.
+* **Root cause:** bookOrderFee only checked fee_entry_id on the order link, and prebookedFees only nets out fees booked before the posting. Neither handled the payout arriving first. The posting also read prebooked fees in a separate read transaction before posting, so a concurrent fee booking could slip in between.
+* **Fix:** New feeBookedByPayout check: a posted payout's fee line for the order counts as the booking (fee_entry_id is never cleared, so a link still without one cannot have been netted out). bookOrderFee and the payout posting both take pg_advisory_xact_lock('connect:fees:<conn>') and post to books inside that transaction. A payout that is reversed and fails no longer covers the fee, so the order then books it. Test: TestConnectLateImportAfterPayout (verified to fail without the fix).
+* **Links:** module `connect`
+
+### BUG-0685
+
+**Order imported after its payout stays unsettled (clearing shows it owed; it could be settled by hand twice)** · 2026-12-04 · connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An order imported after the payout that paid it out has settled_at NULL. The clearing view can list it as owed, and POST …/clearing/settle would accept it, booking the money a second time (Dr bank).
+* **Root cause:** settleOrderLinks only updates links that exist when the payout posts. A link created or imported later never looked at posted payouts.
+* **Fix:** settleFromPostedPayouts runs in the import transaction and settles the link from the posted payout's sale line. Covered by TestConnectLateImportAfterPayout in two cases: a failed import fixed later, and an order first pulled after its payout (orders stream switched off). A manual settle of it answers 422 nothing_to_settle.
+* **Links:** module `connect`
+
+### BUG-0686
+
+> **Status 2026-12-05:** Fixed (run 5: variants restored with prices after restart).
+
+**After a core restart, simulated variants published earlier come back at price 0** · 2026-12-04 · connect (commerce simulator) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Simulator mode only: after owletly-core restarts, a demo order for a variant published before the restart has unit price 0 (the order total is only shipping plus tax), although the link shows the channel price (for example 3,250.00). Demo money figures are wrong until the product is re-published.
+* **Root cause:** The simulator keeps published listings in memory. variantFor rehydrates an unknown variant id as a 'Rehydrated listing' with money.Zero.
+* **Fix:** Not fixed. Options: re-publish linked 'published' listings on start, or carry the price in the rehydration path. Since the B1 fix these orders import (with 0 bp channel tax) instead of failing.
+* **Links:** module `connect (commerce simulator)`
+
+### BUG-0687
+
+**Run 1 bugs closed by run 2 (implemented by the interrupted attempt; re-verified this session)** · 2026-12-04 · connect, commerce, sales, shield, payments · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** From run 1's report, each now fixed: - payouts booked once regardless of status (S2) - ExternalOrder.Tax dropped (S3) - shop_domain lower-cased for every platform (S3) - AppCredentials.Extra never filled (S3) - per-connection Config.Region and settings not passed (S3) - stock pushed to FBA, and a permanent push failure pausing the product everywhere (S2) - Whop fees stuck in clearing (S3) - Daraz process-registry workaround (S4) - Whop profile with the wrong API version and placeholder scopes (S3) - Shopify profile missing read_locations (S3) - shield auto-dispatch booking couriers for channel-fulfilled orders (S2) - sales dropping unknown source keys during rolling deploys (S3) - shopify.go not gofmt-clean (S4) - payments merchant credentials stored in plaintext (S2) - Shopify privacy webhooks only recorded (S3) - AliExpress place-order and tracking with no routes (S3) - no crm erase port (S3)
+* **Root cause:** See run 1's report.
+* **Fix:** See the decisions list. Each fix has the tests named in kb/architecture/modules/connect.md §12.
+* **Links:** module `connect, commerce, sales, shield, payments`
+
+### BUG-0688
+
+**MCP server unusable in the full app (503 'API-key authentication is not available')** · 2026-12-04 · connect / identity (open platform) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Every /mcp request on the running stack answered 503, although the integration tests passed.
+* **Root cause:** ops decorates the httpx.Authenticator port with maintenanceAuthenticator, so the structural assertion for identity's AuthenticateAPIKeyScopes failed. The module tests did not include ops.
+* **Fix:** identity now provides APIKeyScopesFunc as its own port, which /mcp resolves first. Added TestMCPWithOpsDecoratedAuthenticator (identity + ops + connect).
+* **Links:** module `connect / identity (open platform)`
+
+### BUG-0689
+
+**MCP stock and order tools could not act on products with variants** · 2026-12-04 · connect (MCP tools) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** adjust_stock on demo product DT-PNJ-002 returned variant_required, and search_products gave the assistant no variant ids to use instead.
+* **Root cause:** search_products returned templates only, and SKU resolution ignored variants.
+* **Fix:** search_products now lists variants with their own variant_id and availability; create_manual_order resolves variant SKUs; tool descriptions say to use the variant_id. Test added in TestMCPServer.
+* **Links:** module `connect (MCP tools)`
+
+### BUG-0690
+
+**list_conversations_awaiting_reply returned an empty last_message** · 2026-12-04 · connect (MCP tools) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The last customer message was always blank.
+* **Root cause:** closer stores message direction as 'in'/'out', not 'inbound'.
+* **Fix:** The tool accepts 'in'. Covered by TestMCPInboxTools.
+* **Links:** module `connect (MCP tools)`
+
+### BUG-0691
+
+**sales_summary text showed GMV in exponent notation (2.53936e+07)** · 2026-12-04 · connect (MCP tools) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The summary line was hard to read for the model and the user.
+* **Root cause:** JSON numbers were decoded as float64 and printed with %v.
+* **Fix:** Numbers are formatted with numText.
+* **Links:** module `connect (MCP tools)`
+
+### BUG-0692
+
+**TestMigrationsIdempotent hard-coded the migration count** · 2026-12-04 · platform/migrate (test) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** make test failed after identity got migration 0002_api_key_scopes.
+* **Root cause:** The test expected exactly 3 migrations (platform, identity 0001, testmod).
+* **Fix:** Expected count updated to 4, with a comment listing the migrations.
+* **Links:** module `platform/migrate (test)`
+
+### BUG-0693
+
+> **Status 2026-12-05:** Superseded by BUG-0708 (confirmed by the run-5 final verification).
+
+**Closer tags late human replies POST_PURCHASE_UPDATE even when unrelated to a purchase** · 2026-12-04 · closer (OutboundRule) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A human Messenger reply sent 8 days after the customer's last message ("Sorry for the wait") is accepted and sent with the POST_PURCHASE_UPDATE message tag.
+* **Root cause:** OutboundRule returns ModeTag POST_PURCHASE_UPDATE for every non-marketing message outside the HUMAN_AGENT 7-day window, whatever the content. This likely conflicts with Meta's message-tag policy, which limits that tag to purchase updates.
+* **Fix:** Not changed: closer is not my module. Suggestion: refuse outside_messaging_window unless the message is a real order update (or let the caller declare that purpose), and add a test for it.
+* **Links:** module `closer (OutboundRule)`
+
+### BUG-0694
+
+> **Status 2026-12-05:** Fixed (run 4: in-place reconnect, BUG-0739 family).
+
+**No in-place reconnect for a connection the platform stopped accepting** · 2026-12-05 · connect (Go API) · **S3** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Re-consenting to the same platform account while its errored connection exists is refused with 409 account_already_connected. The only way back is to disconnect, which erases channel-only CRM contacts and resets listing links and settings.
+* **Root cause:** createConnection always inserts a new row. The unique index on connections (account, while not disconnected) rejects it, and no endpoint rebinds new credentials to the existing connection.
+* **Fix:** The console's Reconnect dialog asks for the consent page first, then disconnects, and states the cost. Backend fix needed: POST /connections/{id}/reconnect (or Start with connection_id) that re-seals credentials on the existing connection and keeps links, settings and contacts.
+* **Links:** module `connect (Go API)`
+
+### BUG-0695
+
+> **Status 2026-12-05:** Fixed (run 4: console CSP allows the Meta SDK origins).
+
+**Production CSP blocks the live Meta JS SDK** · 2026-12-05 · apps/console vite.config.ts (console app config, not my files) · **S2** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** In live mode, 'Connect Facebook & Instagram' and 'Connect WhatsApp' need https://connect.facebook.net/en_US/sdk.js and the facebook.com login and xd frames. The production CSP is script-src 'self', connect-src 'self', with no frame-src, so the SDK cannot load and the button shows 'Facebook’s sign-in could not load'.
+* **Root cause:** The CSP plugin in vite.config.ts predates Meta connect.
+* **Fix:** Add connect.facebook.net to script-src, and www.facebook.com, web.facebook.com and business.facebook.com to frame-src and connect-src. The rest of the live path is implemented in apps/console/src/modules/connect/lib/metaSdk.ts.
+* **Links:** module `apps/console vite.config.ts (console app config, not my files)`
+
+### BUG-0696
+
+> **Status 2026-12-05:** Superseded by BUG-0739 (confirmed by the run-5 final verification).
+
+**Simulated Shopify order refused on import: invalid_tax** · 2026-12-05 · connect (Go) / commerce simulator · **S3** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Seeded Shopify order #SH-9034 stays 'Not imported yet' with import_error 'invalid_tax: the channel charged tax on an order without amounts'.
+* **Root cause:** The simulator produced an order the importer refuses (tax on an order whose lines carry no amounts). Either a simulator or importer edge case.
+* **Fix:** Shown as-is in the Orders tab. Backend to decide whether the simulator should never emit it or the importer should accept it.
+* **Links:** module `connect (Go) / commerce simulator`
+
+### BUG-0697
+
+> **Status 2026-12-05:** Fixed (run 4: sync runs carry error text).
+
+**Failed sync runs carry no error text** · 2026-12-05 · connect (Go API) · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Failed or partial orders_pull and webhook runs have error_code 'items_failed' and an empty error, so the sync log cannot say why.
+* **Root cause:** The per-item reason is stored only on the order link (import_error), not on the run.
+* **Fix:** The run drawer shows the detail JSON and links to the Orders tab ('See orders not imported yet'). Backend could copy the first item's error into the run's error.
+* **Links:** module `connect (Go API)`
+
+### BUG-0698
+
+> **Status 2026-12-05:** Fixed (2026-12-05: Shopify shop field accepts store name, myshopify.com address or admin link, with a plain error).
+
+**Shopify shop_domain field error message is only an example** · 2026-12-05 · connect (Go API) · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** POST /connections with an invalid Shopify shop answers field shop_domain with message 'your-shop.myshopify.com' instead of a sentence.
+* **Root cause:** The message slot holds the example.
+* **Fix:** The console words it as 'That address is not valid here. For example: …'. Backend could send a sentence.
+* **Links:** module `connect (Go API)`
+
+### BUG-0699
+
+> **Status 2026-12-05:** Fixed (2026-12-05: the http/private-address WooCommerce exception needs OWLETLY_ENV dev or test).
+
+**Simulator accepts http and private-IP WooCommerce shop addresses** · 2026-12-05 · connect (Go API, simulator mode) · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** POST /connections with shop_domain 'http://…' or 'https://10.0.0.5' succeeds in simulator mode, although the platform's own gate says the shop must be served over HTTPS.
+* **Root cause:** This is the documented dev exception to the SSRF guard (D-831), but it also skips the https rule for the start request.
+* **Fix:** The console rejects non-https addresses before calling the API. Behaviour in live mode is unchanged.
+* **Links:** module `connect (Go API, simulator mode)`
+
+### BUG-0700
+
+**Webhook replay reported success when the webhook was ignored** · 2026-12-05 · ops (apps/ops connect pages, my own build) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** After Replay, the drawer said the platform's object was pulled again and processed, but connect answered status `ignored` with `connection not syncing` (the webhook belonged to a disconnected WooCommerce connection).
+* **Root cause:** The UI treated a 200 from the action as success and did not read the returned inbox row.
+* **Fix:** `parseReplay` / `replaySentence` in lib/connect.ts read the `{webhook}` answer and show state, topic, platform and which connection it is; covered by unit and page tests.
+* **Links:** module `ops (apps/ops connect pages, my own build)`
+
+### BUG-0701
+
+**Connections filter offered 'Disconnected', which can never match** · 2026-12-05 · ops (apps/ops connect pages) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Choosing 'Disconnected' always showed an empty table.
+* **Root cause:** `connect.health_rows` (migration 0001) filters `WHERE c.status <> 'disconnected'`, so the health check never reports disconnected connections.
+* **Fix:** Removed the option and added the line 'Disconnected connections are not listed.' Reported as an API gap.
+* **Links:** module `ops (apps/ops connect pages)`
+
+### BUG-0702
+
+**An sr-only table header widens the page on phones** · 2026-12-05 · ui (packages/ui DataTable) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** At 375 px the Meta and Open platform tabs scrolled sideways (page 706 px wide).
+* **Root cause:** `<span className="sr-only">Actions</span>` is absolutely positioned and DataTable's `overflow-x-auto` scroll div is not positioned, so the span escapes the clip and stretches the document. Other ops tables that use the same header (for example JobsTable) are probably affected too; not checked.
+* **Fix:** In the connect pages: an `SrOnlyHeader` helper (relative wrapper) in pages/connect/shared.tsx, and single-column grids set to `grid-cols-1`. Root fix for the UI owner: add `relative` to DataTable's scroll div.
+* **Links:** module `ui (packages/ui DataTable)`
+
+### BUG-0703
+
+**Platform cards and grids overflowed at 375 px** · 2026-12-05 · ops (apps/ops connect pages) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Page 403 px wide on Platforms.
+* **Root cause:** Implicit grid tracks default to `auto`, so the long unbreakable flag key `connect.google_merchant.enabled` widened the card.
+* **Fix:** `grid-cols-1` (minmax(0,1fr)) on single-column grids and `break-all` on the mono flag key.
+* **Links:** module `ops (apps/ops connect pages)`
+
+### BUG-0704
+
+**Daraz COD orders say both 'Paid in advance' and 'To collect on delivery'** · 2026-12-05 · sales (console order list/detail; sales import model) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** On Daraz orders paid cash on delivery (Daraz collects; payment_status cod), the order detail showed 'Paid in advance (Daraz)' and also 'To collect on delivery ৳X', and the list showed 'COD'. That tells the owner their courier collects money that Daraz actually collects.
+* **Root cause:** ImportOrder stores platform-collected orders as payment_method prepaid with provider daraz, paid 0 and due equal to the total until the channel confirms payment. The console read due_minor as money the courier collects.
+* **Fix:** Console: the payment line now says 'Daraz collects it from the buyer and pays you out' (or 'Collected by Daraz' once paid); the totals row says 'Daraz collects · not your courier'; the list says 'Daraz collects'. The backend presentation of due on platform-collected orders is still open (see questions).
+* **Links:** module `sales (console order list/detail; sales import model)`
+
+### BUG-0705
+
+> **Status 2026-12-05:** Fixed (run 4: simulator state persisted; run 5: flushed on exit, file lock).
+
+**Simulated channel forgets orders and listings after owletly-core restarts** · 2026-12-05 · connect / integrations/commerce simulator · **S3** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Ready to ship on Daraz orders imported before the :8080 restart answers 404 not_found 'channel object not found'. New simulated orders after the restart carry 'Rehydrated listing' lines priced ৳0.
+* **Root cause:** The commerce Simulator keeps accounts, orders and listings in memory (simulator.go `accounts` map), so a restart drops them and listings come back without their prices.
+* **Fix:** Console maps this 404 to a plain explanation ('The simulated Daraz no longer knows this order… create a new test order'). The simulator would need to persist or rehydrate its orders and prices (Go engineer).
+* **Links:** module `connect / integrations/commerce simulator`
+
+### BUG-0706
+
+> **Status 2026-12-05:** Fixed (run 4: queued ready-to-ship handled).
+
+**Apps & channels Orders tab misreads a 202 'queued' ready-to-ship answer** · 2026-12-05 · console connect (modules/connect/pages/detail/Orders.tsx, not mine) · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** When Daraz is temporarily unavailable, POST ready-to-ship answers 202 {queued, order}. The Orders tab treats the body as an OrderLink, so its toast says '<channel> picks it up from here' instead of saying the request was queued.
+* **Root cause:** The SDK types readyToShip as returning OrderLink, but the 202 body is {queued: true, order}.
+* **Fix:** Handled in my Sales order card. The connect tab and the SDK return type should be updated by their owners.
+* **Links:** module `console connect (modules/connect/pages/detail/Orders.tsx, not mine)`
+
+### BUG-0707
+
+**Catalog landing link was one single-use checkout link shared publicly** · 2026-12-05 · connect · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After the first Meta or Google catalog buyer placed an order, every later shopper who clicked the same product landed on that buyer's order page (order number, lines, totals, delivery district, tracking, payment method, plus a status token). The link also died after 90 days. Every variant pointed at the first variant's checkout. Not yet live: gates F-2 and F-5 are closed.
+* **Root cause:** publishOne put contracts.Links.IssueOrderLink(cart of vars[0]) into ListingInput.CheckoutURL. Checkout cart links are MaxUses 1 and treated as 'submitted' after the first order, and are never reused (the code comment saying they were reused was wrong). The submitted-link view shows that order's status.
+* **Fix:** Stable landing links in connect (landing.go, migration 0007): /public/v1/connect/l/{slug}?v= issues a fresh 48 h checkout link per visit (303). VariantInput.CheckoutURL gives each variant its own link in the Google and Meta adapters. A sweep re-publishes legacy listings. Per-address rate limit. Tests: TestCatalogLandingLinks and the two adapter tests.
+* **Links:** module `connect`
+
+### BUG-0708
+
+**Late Messenger/Instagram messages tagged POST_PURCHASE_UPDATE regardless of content; AI and API keys used HUMAN_AGENT** · 2026-12-05 · closer · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Outside 24 h every non-marketing message was tagged POST_PURCHASE_UPDATE: vouchers, other modules' notices, late AI replies, human replies after 7 days. Meta rejects that tag with error 100 since 2026-04-27, and it was a policy risk before. MCP and API-key replies got HUMAN_AGENT.
+* **Root cause:** OutboundRule fell back to POST_PURCHASE_UPDATE for any transactional purpose, and SendHuman always set Human=true.
+* **Fix:** OutboundRule takes a kind (person, order update or automated) and refuses with clear messages. Order notifications are marked OrderUpdate. SendHuman is human only for a user session. Tests: TestOutboundRule, TestMessagingPolicyOutsideTheWindow, TestMCPInboxTools.
+* **Links:** module `closer`
+
+### BUG-0709
+
+**'Sync now' and ops resync silently dropped while the stream's job was running or retrying** · 2026-12-05 · platform/jobs + connect · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The owner clicked Sync now and got 202 queued, but nothing ran after the current run. A retrying stream waited for its backoff (up to an hour). A full resync requested mid-run lost its cursor reset.
+* **Root cause:** The unique-key insert ON CONFLICT DO NOTHING returned the active job id. The running job's cursor save overwrote the reset done at request time.
+* **Fix:** Job.Coalesce (rerun_payload / rerun_at, platform migration 0002), used by connect's Resync. connJob.Full resets the cursor when the run starts. Tests: TestCoalescedRerun, TestResyncWhileRunningQueuesOneFollowUp.
+* **Links:** module `platform/jobs + connect`
+
+### BUG-0710
+
+**Audit log recorded the Facebook user's id and name for Meta logins** · 2026-12-05 · closer · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The closer.meta_login.connected and closer.meta_login.disconnected audit entries carry the person's Facebook id and name. The audit log is append-only, so a data deletion request cannot erase them.
+* **Root cause:** The audits used loginView, which includes ExternalID and Name.
+* **Fix:** loginAuditView blanks both for Facebook logins (a WhatsApp WABA id is kept because it belongs to the business). Erasure scrubs the login before its disconnect audit is written. TestMetaDataDeletionCallback asserts the user id appears nowhere. Rows written before 2026-12-04 remain.
+* **Links:** module `closer`
+
+### BUG-0711
+
+**connect.rewrap_secrets did not cover closer's Meta tokens and PINs or payments credentials** · 2026-12-05 · connect / closer / payments · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After a vault key rotation, dropping the old key would make WhatsApp PINs and the tokens of assets awaiting re-authorisation unreadable. Payments needed a separate action.
+* **Root cause:** The rewrap only knew connect's own tables.
+* **Fix:** New ports MetaSealedSecrets and PaymentsSealedSecrets; one action re-wraps everything and fails if anything is unreadable. Test: TestRewrapSecretsCoversEveryModule.
+* **Links:** module `connect / closer / payments`
+
+### BUG-0712
+
+**The Meta app was configured in two places that could drift** · 2026-12-05 · closer / connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Closer settings held the app for one-click connect and webhooks, while connect's app credentials held it for the catalog. The two could hold different secrets.
+* **Root cause:** Each module carried its own copy of the app configuration.
+* **Fix:** contracts.MetaApp from connect's meta_catalog app credentials, overlaid in closer's settings, and the handshake accepts its verify token. Test: TestOneMetaAppConfiguration.
+* **Links:** module `closer / connect`
+
+### BUG-0713
+
+**No Meta data deletion callback (App Review blocker)** · 2026-12-05 · closer · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Facebook Login App Review needs a deletion callback or an instructions URL; only a gap note existed.
+* **Root cause:** The callback had not been built.
+* **Fix:** Data deletion and deauthorize callbacks, the erasure job and the status page (migration 0005). Tests: TestParseSignedRequest, TestMetaDataDeletionCallback.
+* **Links:** module `closer`
+
+### BUG-0714
+
+**AI listing writer was synchronous for up to 10 products × 8 connections × 2 languages** · 2026-12-05 · connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With an LLM, one HTTP request could run for minutes (60 s brain timeout per product), and there was no progress.
+* **Root cause:** GenerateDrafts looped over every product inside the request.
+* **Fix:** Listing jobs (migration 0008, /listing-jobs, resumable, per-product errors). Tests: TestListingDraftJobs and an e2e step.
+* **Links:** module `connect`
+
+### BUG-0715
+
+**/mcp had no limit before authentication** · 2026-12-05 · connect (open platform) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Floods and key guessing each cost an API-key lookup in the database.
+* **Root cause:** Only the per-key limiter existed, and it runs after authentication.
+* **Fix:** Per-address limit mcp_ip_rate_per_minute (default 300), checked before the key. Test: TestOpenPlatformHealthAndMCPLimiter; verified live with curl.
+* **Links:** module `connect (open platform)`
+
+### BUG-0716
+
+**Production CSP blocks the live Meta JS SDK (BUG-0695)** · 2026-12-05 · apps/console vite.config.ts / CSP · **S2** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** In live mode 'Connect Facebook & Instagram' and 'Connect WhatsApp' could not load the Facebook SDK or Meta's dialog frames.
+* **Root cause:** The CSP set script-src and connect-src to 'self' only and had no frame-src.
+* **Fix:** New src/csp.ts policy with the Meta sources; vite plugin uses it; unit test plus a browser check of the built page.
+* **Links:** module `apps/console vite.config.ts / CSP`
+
+### BUG-0717
+
+**Menu popups render in-flow inside page frames that use the [&_.owletly-scroll]:relative workaround** · 2026-12-05 · packages/ui Menu + console page frames (connect, developer, stock, live, pulse, payments, shield, billing) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Opening a 'More' or row-actions menu pushed and squashed the page layout instead of floating. Examples: the connection header's 'Sync now' button dropped down; a stock Warehouses card's title collapsed into a narrow column. Confirmed with computed position 'relative' and screenshots 18 and 19.
+* **Root cause:** The frame selector `.frame .owletly-scroll { position: relative }` is more specific than Menu's `.absolute`, and the Menu popup carries the owletly-scroll class.
+* **Fix:** Removed the workaround from the ConnectPage and DeveloperPage frames (DataTable now clips its own sr-only text). Menu popup uses `absolute!`. Test added.
+* **Links:** module `packages/ui Menu + console page frames (connect, developer, stock, live, pulse, payments, shield, billing)`
+
+### BUG-0718
+
+**An sr-only table header widens the page on phones: root fix (BUG-0702)** · 2026-12-05 · packages/ui DataTable · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Pages scrolled sideways at 375 px unless each page frame worked around it.
+* **Root cause:** DataTable's overflow-x-auto scroller was not positioned, so absolutely positioned sr-only text escaped its clipping.
+* **Fix:** Added `relative` to the scroller and removed the console connect and developer workarounds. 16 screens checked at 375 px.
+* **Links:** module `packages/ui DataTable`
+
+### BUG-0719
+
+**'Hand to courier' offered on channel-fulfilled marketplace orders** · 2026-12-05 · sales console (OrderDetail) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** On a Daraz order the primary header action was 'Hand to courier', which marks the order dispatched with a courier although Daraz ships it.
+* **Root cause:** The header offered every allowed transition, whoever ships the order.
+* **Fix:** courierHandOff() hides the dispatched transition for fulfilled_by_channel orders; an explanation links to 'Packed, ready to ship'.
+* **Links:** module `sales console (OrderDetail)`
+
+### BUG-0720
+
+**Daraz order totals and payment lines misread channel money** · 2026-12-05 · sales console (OrderDetail, order list) · **S3** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Paid Daraz orders showed 'Advance delivery charge paid' and 'Paid in advance'. A delivered COD order showed 'Daraz collects on delivery ৳0'. If the backend shows due as 0, the list would say 'Paid' and the totals 'Daraz collects ৳0'.
+* **Root cause:** Platform payments are imported as prepaid (advance_paid = paid), and the UI read due_minor and cod_collected_minor as buyer-to-shop money.
+* **Fix:** channelCollection() works from total minus paid with COD detection. A header badge reads 'Daraz collects cash on delivery'. Totals show what the channel collects, what was recorded from it, and 'Due from the buyer to you ৳0'. The list checks platform-collected first.
+* **Links:** module `sales console (OrderDetail, order list)`
+
+### BUG-0721
+
+**Long channel titles pushed the Listings row actions out of view** · 2026-12-05 · console connect Listings tab · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** At 1024 and 1280 px the action column (Confirm, Write with AI) sat off-screen inside the table's scroller (table 1072 px wide in a 958 px container).
+* **Root cause:** `truncate` never engaged because the cells had no width bound.
+* **Fix:** Responsive max-widths on the listing and product cells, with the full text in a title attribute.
+* **Links:** module `console connect Listings tab`
+
+### BUG-0722
+
+**MCP address ignored a relative or path-prefixed API base** · 2026-12-05 · console developer (lib/mcp.ts) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** With an API base such as '/api' or 'https://host/core', the copy-paste MCP URL pointed at the page origin root instead of where the API lives.
+* **Root cause:** Only absolute API bases were used; the path prefix was dropped.
+* **Fix:** Robust URL resolution, with tests.
+* **Links:** module `console developer (lib/mcp.ts)`
+
+### BUG-0723
+
+**Console dev server did not proxy /mcp** · 2026-12-05 · apps/console vite.config.ts · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The Developer page's curl check against the dev server returned Vite's page fallback instead of reaching core.
+* **Root cause:** The proxy list lacked /mcp.
+* **Fix:** Added /mcp; checked it returns core's JSON-RPC 401.
+* **Links:** module `apps/console vite.config.ts`
+
+### BUG-0724
+
+**Settings said API keys were 'Coming online' although the Developer page exists** · 2026-12-05 · console SettingsPage · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Owners were not sent to the scoped-keys page.
+* **Root cause:** Placeholder written before the open platform existed.
+* **Fix:** Link to /developer; phone alignment fixed for the trailing elements.
+* **Links:** module `console SettingsPage`
+
+### BUG-0725
+
+**Section deep links (#app-<platform>, #cx-meta-reviews) did not scroll** · 2026-12-05 · ops (apps/ops connect pages) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** Links like /connect?tab=apps#app-daraz from a platform card opened the tab at the top.
+* **Root cause:** react-router does not scroll to hashes, and ConnectPage had no handler.
+* **Fix:** ConnectPage scrolls to the hash target once the tab has rendered (requestAnimationFrame, cancelled on change).
+* **Links:** module `ops (apps/ops connect pages)`
+
+### BUG-0726
+
+**Platforms tab 5 px too wide at 375 px** · 2026-12-05 · ops (apps/ops connect pages, my own build this run) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The page scrolled sideways on phones: the nowrap '<long platform name> API docs' link was 343 px wide.
+* **Root cause:** buttonClass is whitespace-nowrap and the visible label held the full profile name, e.g. 'Meta catalog (Facebook & Instagram Shops)'.
+* **Fix:** The visible label is 'API docs'; the platform name moved into aria-label.
+* **Links:** module `ops (apps/ops connect pages, my own build this run)`
+
+### BUG-0727
+
+**Long run-detail chips overflowed the run card at 375 px** · 2026-12-05 · ops (apps/ops connect pages, my own build this run) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** 'external order id: daraz-bdt-…' was cut off at the card's edge in the drawer.
+* **Root cause:** Badge is h-5, shrink-0 and whitespace-nowrap, and @owletly/ui cn() does not resolve conflicting utilities, so a plain whitespace-normal lost to it.
+* **Fix:** Tailwind v4 important modifiers on these chips (h-auto!, shrink!, whitespace-normal!, break-all). Verified: 0 run items wider than their box.
+* **Links:** module `ops (apps/ops connect pages, my own build this run)`
+
+### BUG-0728
+
+**Disconnected connection showed 'Registered 4 h ago' for platform webhooks** · 2026-12-05 · ops (apps/ops connect pages, my own build this run) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** The drawer of a disconnected connection read as if the platform still delivered webhooks.
+* **Root cause:** webhooks_at is kept after a disconnect.
+* **Fix:** For a disconnected connection the drawer says 'Not in use: the connection is disconnected'.
+* **Links:** module `ops (apps/ops connect pages, my own build this run)`
+
+### BUG-0729
+
+> **Status 2026-12-05:** Fixed (cn() uses tailwind-merge) (confirmed by the run-5 final verification).
+
+**@owletly/ui cn() does not resolve conflicting Tailwind utilities** · 2026-12-05 · ui (packages/ui lib/cn.ts, not mine) · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** A className passed to Badge (and other components) cannot override base utilities such as whitespace-nowrap or h-5 without the ! modifier.
+* **Root cause:** cn is a plain joiner, on purpose (no tailwind-merge).
+* **Fix:** Worked around with important modifiers. The UI owner may want to document this or offer a wrapping variant of Badge.
+* **Links:** module `ui (packages/ui lib/cn.ts, not mine)`
+
+### BUG-0730
+
+**Connect Orders tab misread a 202 'queued' ready-to-ship as done (BUG-0706)** · 2026-12-05 · console connect (pages/detail/Orders.tsx) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** When the channel was temporarily unavailable, the toast said '<channel> picks it up from here' although nothing had happened yet.
+* **Root cause:** The 202 body {queued, order} was read as an OrderLink.
+* **Fix:** Use isReadyToShipQueued / readyToShipLink, show a 'Queued: waiting for <Channel>' state, and poll until rts_at or tracking appears.
+* **Links:** module `console connect (pages/detail/Orders.tsx)`
+
+### BUG-0731
+
+**Connect Orders tab said 'Daraz collected it (daraz cod)' on unpaid COD orders** · 2026-12-05 · console connect (pages/detail/Orders.tsx paymentText) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** A Daraz COD order still awaiting delivery read as already collected, the same confusion as BUG-0704 on the sales side.
+* **Root cause:** paymentText treated every platform-collected order as already collected.
+* **Fix:** COD that is not paid reads '<Channel> collects cash on delivery'.
+* **Links:** module `console connect (pages/detail/Orders.tsx paymentText)`
+
+### BUG-0732
+
+**Orders table clipped the Total column at 375 px** · 2026-12-05 · console connect (pages/detail/Orders.tsx) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** With the new Dismiss and ready-to-ship actions in the 'In owletly' column, the Total column was cut off and needed sideways scrolling inside the card.
+* **Root cause:** The Total column still showed on phones.
+* **Fix:** On phones the total moves under the order number, and the Total column is hidden below md.
+* **Links:** module `console connect (pages/detail/Orders.tsx)`
+
+### BUG-0733
+
+**'Buyer pays Daraz' shown on merchant-collected orders** · 2026-12-05 · console sales (components/Marketplace.tsx) · **S4** · Fixed
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** An order the merchant collects showed the label 'Buyer pays Daraz'.
+* **Root cause:** The label assumed the platform always collects.
+* **Fix:** The label now reads 'Buyer pays you' when platform_collected is false.
+* **Links:** module `console sales (components/Marketplace.tsx)`
+
+### BUG-0734
+
+> **Status 2026-12-05:** Fixed (run 5 UI fixer: toast lift) (confirmed by the run-5 final verification).
+
+**Toast covers the sticky 'Save changes' bar** · 2026-12-05 · packages/ui Toast (not my file) · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** For about 5 s after a save on the connection Settings tab, the 'Settings saved' toast sits over the sticky Save button, so a second save needs the toast dismissed first. Found when the browser walk's click timed out.
+* **Root cause:** The toast region is fixed bottom-right with pointer events on each toast; the sticky form bar is also bottom-right.
+* **Fix:** Not fixed (not my ownership). Suggest offsetting the toast stack above sticky action bars or placing it top-right on desktop.
+* **Links:** module `packages/ui Toast (not my file)`
+
+### BUG-0735
+
+> **Status 2026-12-05:** Fixed (TestRun5DarazCODIsChannelCollected) (confirmed by the run-5 final verification).
+
+**Simulator lever payment_method 'cod' makes a Daraz order merchant-collected** · 2026-12-05 · integrations/commerce simulator (Go) · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** POST /connections/{daraz}/simulate {order:{payment_method:'cod'}} imports an order with platform_collected false, due_minor = total and channel_due_minor 0, while fulfilled_by_channel is true. Sales then shows 'To collect on delivery' for an order Daraz ships. Example: test order #DA-3240 (SO-2026-000178).
+* **Root cause:** simulator.go newOrder sets collected = (method != 'cod') for any platform when payment_method is passed; the Daraz default (daraz_cod) is platform-collected.
+* **Fix:** Not fixed (Go). Suggest keeping Daraz COD platform-collected, or refusing payment_method 'cod' on channels that always collect. The UI shows the data faithfully.
+* **Links:** module `integrations/commerce simulator (Go)`
+
+### BUG-0736
+
+> **Status 2026-12-05:** Fixed (runs name number and external id) (confirmed by the run-5 final verification).
+
+**Webhook runs give the raw external order id as the failed item's ref** · 2026-12-05 · connect (Go, run item_errors) · **S4** · Open
+
+* **Found by:** UI build agent (browser + test verification)
+* **Symptom:** A failed webhook run's item shows 'daraz-bdt-771fc6ab1d-O-mx972c1z-2' instead of '#DA-7921', while order pulls are documented with numbers like '#DA-1001'.
+* **Root cause:** The webhook import path sets ref to the external order id.
+* **Fix:** Not fixed (Go). Suggest using external_number when known. The console shows whatever ref it receives.
+* **Links:** module `connect (Go, run item_errors)`
+
+### BUG-0737
+
+**A merchant could hand a channel-fulfilled order to a courier** · 2026-12-05 · sales · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** POST /v1/sales/orders/{id}/transition {to: dispatched, courier, tracking_id} succeeded for a Daraz-delivered or Amazon FBA order. Only shield's booking path refused it, so the same parcel could be shipped twice.
+* **Root cause:** transition() checked only the state machine and never looked at source.marketplace.fulfilled_by_channel.
+* **Fix:** transitionOpts.Merchant is set by the HTTP handlers; merchantMayMove refuses → dispatched with 409 channel_fulfilled (with the platform). The Orders port (channel sync, shield) and forced transitions are unchanged. Tests: TestChannelFulfilledOrderRefusesMerchantDispatch, TestConnectDarazCODImport, E2E TestConnect.
+* **Links:** module `sales`
+
+### BUG-0738
+
+**Platform-collected orders showed the full total as due from the buyer (Daraz COD showed 'prepaid' and 'to collect')** · 2026-12-05 · sales / connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A Daraz COD order had payment_method prepaid and due_minor equal to the total. Snapshot Totals.Due, which is shield's courier COD amount, also carried it for platform-collected orders whose payment was not yet recorded.
+* **Root cause:** amountDue ignored source.marketplace.platform_collected. connect did not pass on how the buyer pays the channel.
+* **Fix:** buyerDue() returns 0 for platform-collected orders, and the new channel_due_minor shows what the channel owes. MarketplaceRef.PaymentMethod is filled by connect (cod for Daraz COD). Tests: TestPlatformCollectedCODOwesNothingFromTheBuyer, TestConnectDarazCODImport, E2E TestConnect.
+* **Links:** module `sales / connect`
+
+### BUG-0739
+
+**An inclusive channel tax partly inside the shipping failed the import with invalid_tax** · 2026-12-05 · sales (marketplace import) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Example: a 10.00 item plus 100.00 shipping, total 110.00, including 50.00 tax, failed with 'the channel's tax does not fit the line amount' and stayed a failed import (BUG-0696 family).
+* **Root cause:** The run-2 fix moved the tax out of the shipping only when the lines netted to zero; otherwise the whole inclusive tax was spread over the lines, which could not hold it.
+* **Fix:** When an inclusive tax is larger than the items, the order is kept tax-exclusive with the shipping reduced by the tax (source.marketplace.shipping_tax_minor). invalid_tax now only means a tax larger than the items and the shipping together. Test: TestChannelTaxPartlyInShippingImports (which also covers the BUG-0696 order shape).
+* **Links:** module `sales (marketplace import)`
+
+### BUG-0740
+
+**Failed sync runs carried no error text (BUG-0697)** · 2026-12-05 · connect · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Runs whose items all failed were stored as failed / items_failed with an empty error, so neither the owner nor ops could see why.
+* **Root cause:** finish() set an error only when the whole run failed; per-item failures only incremented a counter.
+* **Fix:** runRec.itemFailed keeps the first five item errors (detail.item_errors), and failed / partial runs get 'n of m items failed: code message (ref)' with the first item's code. Test: TestConnectOrderLinksDismissAndRunErrors.
+* **Links:** module `connect`
+
+### BUG-0741
+
+**Webhook processing and replay said 'processed' when nothing was processed** · 2026-12-05 · connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An order webhook for an order the channel no longer has (GetOrder 404) ended 'processed'. A webhook whose order import failed also ended 'processed' with no note, so the ops replay result could mislead (the server side of BUG-0700).
+* **Root cause:** processTopic returned nil for a 404 and swallowed item failures.
+* **Fix:** webhookOutcome: 'ignored' with 'the channel no longer has this order' / 'connection disconnected', and 'processed' with 'order not imported: code: message'. The replay action answers {webhook, outcome, note}. Tests: TestConnectWebhookSecurity (updated); curl check on the stack.
+* **Links:** module `connect`
+
+### BUG-0742
+
+**No in-place reconnect for a connection the platform stopped accepting (BUG-0694)** · 2026-12-05 · connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For reconnect_required or app_uninstalled the console had to create a new connection and disconnect the old one. That erased channel-only buyers and lost links, cursors and order links.
+* **Root cause:** There was no API to renew a connection's credentials.
+* **Fix:** POST /v1/connect/connections/{id}/reconnect, with the same account enforced at the callback (oauth_states.reconnect_connection_id) and an api_key variant for Whop. Tests: TestConnectInPlaceReconnect, TestConnectReconnectAPIKey, TestSimulatorReconnectConsent.
+* **Links:** module `connect`
+
+### BUG-0743
+
+**The commerce simulator forgot orders, listings and prices after a restart (BUG-0705, BUG-0686)** · 2026-12-05 · integrations/commerce (simulator) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After an owletly-core restart, ready-to-ship on earlier Daraz orders answered 404 'channel object not found', and published variants came back at ৳0.
+* **Root cause:** All simulator state lived in memory, and the cursor epoch changed on every restart.
+* **Fix:** simulator_state.go writes JSON files per account plus the epoch under OWLETLY_SIM_STATE_DIR (dev only). Test: TestSimulatorStateSurvivesRestart; verified live (ready-to-ship after a restart returned the order link).
+* **Links:** module `integrations/commerce (simulator)`
+
+### BUG-0744
+
+**A Meta data deletion request did not reach the person's Meta catalog connection** · 2026-12-05 · closer / connect · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Operators had to find and disconnect catalog connections by hand (a privacy and App Review gap, noted in D-864).
+* **Root cause:** connect kept no reference to the Facebook user who granted a meta_catalog connection.
+* **Fix:** The adapter reads GET /me; connect stores closer's user hash; the erasure job flags matching catalogs (catalog_flagged); ops resolves them with connect.resolve_privacy_review. Tests: TestConnectMetaCatalogPrivacyReview, TestMetaDeletionFlagsCatalogConnections, and the Meta catalog adapter test.
+* **Links:** module `closer / connect`
+
+### BUG-0745
+
+**Ops could not see disconnected connections, app credentials, Meta state or API keys without rebuilding them from audit entries** · 2026-12-05 · ops / connect · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The ops console had no filter for disconnected connections (BUG-0701) and labelled its rebuilt views 'From the audit log' (D-869).
+* **Root cause:** No read APIs existed for these.
+* **Fix:** The ops connect read routes (audited, paged). Tests: TestOpsConnectReads, TestConnectOpsReadPort.
+* **Links:** module `ops / connect`
+
+### BUG-0746
+
+**open_platform.mcp_ip_rate_per_minute could be set per workspace** · 2026-12-05 · connect / platform settings · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A tenant-layer value was accepted, although this limit runs before any workspace is known.
+* **Root cause:** The settings store had no notion of global-only keys.
+* **Fix:** Schema annotation "x-global-only" enforced in settings.Store.Validate (422 settings_invalid / global_only). Tests: TestGlobalOnlySettings, TestOpenPlatformIPLimitIsGlobalOnly; curl check on the stack.
+* **Links:** module `connect / platform settings`
+
+### BUG-0747
+
+**The MCP endpoint was announced as the relative path /mcp** · 2026-12-05 · connect (open platform) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /v1/connect/mcp/tools answered endpoint '/mcp', which an assistant cannot resolve (and the console dev proxy does not forward /mcp).
+* **Root cause:** The path was hard-coded.
+* **Fix:** Config.APIBaseURL() (OWLETLY_PUBLIC_API_URL, dev fallback http://localhost:<port>) plus endpoint_path. Tests: TestOpenPlatformIPLimitIsGlobalOnly, TestPublicAPIURLAndSimStateDir.
+* **Links:** module `connect (open platform)`
+
+### BUG-0748
+
+**Connect order links stopped at 100, with no order_id filter and no way to dismiss a failed import** · 2026-12-05 · connect · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The console could not page past 100 order links or find one sales order's link. Failed imports the simulator forgot stayed failed forever.
+* **Root cause:** There was no query parameter for either, and no dismiss API.
+* **Fix:** Keyset paging with next_cursor, the order_id filter, POST /order-links/{id}/dismiss and the action connect.dismiss_import. Test: TestConnectOrderLinksDismissAndRunErrors.
+* **Links:** module `connect`
+
+### BUG-0749
+
+> **Status 2026-12-05:** Fixed (SDK ReadyToShipResult) (confirmed by the run-5 final verification).
+
+**The SDK typed readyToShip's answer as OrderLink although 202 returns {queued, order} (BUG-0706)** · 2026-12-05 · packages/sdk (connect) · **S4** · In progress
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Callers misread a queued answer.
+* **Root cause:** The return type was wrong.
+* **Fix:** ReadyToShipResult with isReadyToShipQueued and readyToShipLink, kept non-breaking. The console's connect Orders tab (Orders.tsx, owned by the UI engineers) still reads the answer as a plain OrderLink.
+* **Links:** module `packages/sdk (connect)`
+
+### BUG-0750
+
+**data-model.md totals and the closer / connect rows were stale** · 2026-12-05 · kb (data-model) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The doc said 155 tables / 55 migrations; closer was listed with 9 tables / 3 migrations and connect with 15 tables / 2 migrations.
+* **Root cause:** Earlier runs added tables without updating the schema map.
+* **Fix:** Recounted from the migration files: 181 tables, 70 migrations (157 forced RLS, 6 fenced, 18 none). Added the §4.17 rows (the open-platform tables, mcp_usage, landing_links, listing_jobs, the run-4 columns), the closer Meta tables and the platform.jobs rerun columns.
+* **Links:** module `kb (data-model)`
+
+### BUG-0751
+
+**The OAuth/key-grant callback was not bound to the browser or user that started it, so consent phishing put a victim's store into the attacker's workspace** · 2026-12-05 · connect · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** A callback without any session or cookie created the connection in the workspace the state belonged to. Anyone could start a flow for someone else's shop and send the genuine consent link.
+* **Root cause:** Callback resolved the tenant from the state alone and called createConnection straight away. Nothing tied the round trip to the starting user agent or actor. The 0010 columns existed but were never used.
+* **Fix:** consent.go: Start and reconnect set the binding cookie (digest stored in bind_hash). The callback completes only with that cookie; otherwise it parks the grant sealed (sealed_pending) and redirects to ?connect=confirm&confirm=<token>. Added POST /v1/connect/consent/{pending,confirm,decline}, usable only by the starting actor in the starting workspace, single use, 15 minutes. WooCommerce key POSTs are parked and the first browser return settles them; a failed key POST answers 422. Expired grants are dropped on Start and in the prune job. Tests: TestConsentBindingRefusesAnotherBrowser, TestConsentBindingDeclineAndExpiry, TestConsentBindingReconnect, TestConsentBindingKeyGrantReturn, plus the E2E TestConnect cookieless check.
+* **Links:** module `connect`
+
+### BUG-0752
+
+**A scoped API key could mint broader keys with no creator binding, escaping both the scope limit and the MCP creator check** · 2026-12-05 · identity · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** A read+write admin key created a write + mcp:write + webhooks:manage key with created_by null. That key passed connect.webhook.manage and survived revocation of its parent.
+* **Root cause:** CreateKey never compared the requested scopes or roles with the calling key's own, and set CreatedBy only for user principals.
+* **Fix:** withinKey requires requested scopes to be a subset of the caller's (403 scope_exceeds_key) and role permissions a subset of the caller's (403 role_exceeds_key). The child inherits created_by and records created_by_key (migration 0003, FK and index). RevokeKey cascades through a recursive CTE and evicts every revoked key from the cache. Test: TestAPIKeyCannotMintBroaderKey.
+* **Links:** module `identity`
+
+### BUG-0753
+
+**SSRF and Meta webhook-secret dev exceptions followed the integrations mode, not the environment, so simulator-mode staging accepted private-network webhook endp** · 2026-12-05 · connect / closer / platform config · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** With OWLETLY_ENV=prod and the simulator, endpoints such as http://169.254.169.254/ were accepted, and /hooks/closer/meta and the data-deletion route verified signatures made with "owletly-simulator-meta-app-secret".
+* **Root cause:** openPlatform.devException() and closer webhookSecret checked only Integr.Simulated().
+* **Fix:** Added Config.DevExceptions() (dev/test plus simulator), used by devException(). closer webhookSecret returns SimulatorAppSecret only under DevExceptions; otherwise it derives an HMAC of OWLETLY_LINK_SECRET. Tests: TestDevExceptionsNeedDevOrTest, TestStagingKeepsTheWebhookSSRFGuard, TestStagingRefusesTheSimulatorMetaSecret.
+* **Links:** module `connect / closer / platform config`
+
+### BUG-0754
+
+**API-key and webhook signing secrets were stored in plaintext in platform.idempotency_keys for 24 h and could be replayed** · 2026-12-05 · platform/httpx (idempotency) / identity / connect / ops · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** After a create sent with an Idempotency-Key (the SDK always sends one), response_body held owletly_sk_… and whsec_… values, and a repeat returned the secret again.
+* **Root cause:** The Idempotency middleware stored every non-5xx body verbatim and had no way for a handler to opt out.
+* **Fix:** Added httpx.NoReplay(w, r): it sets no-store, the middleware stores no body (marker only), and a replay answers 409 idempotent_secret_not_replayable. Applied to API-key create, webhook create and rotate-secret, login, signup, switch-tenant, invite (temporary password), ops createTenant (temporary password), and ops runAction when the result carries a secret. Platform migration 0003 scrubs existing rows. Tests: TestIdempotencyNeverStoresSecrets, TestAPIKeySecretIsNotKeptForReplay, TestWebhookSecretIsNotKeptForReplay.
+* **Links:** module `platform/httpx (idempotency) / identity / connect / ops`
+
+### BUG-0755
+
+**'Packed, ready to ship' offered on Daraz orders already returned or cancelled on the channel** · 2026-12-05 · console connect (pages/detail/Orders.tsx canAskReady) and sales (lib/marketplace.ts canMarkReady) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The Orders tab of Dhaka Threads on Daraz showed the ready-to-ship button on #DA-4320 and #DA-8171, whose channel status is Returned.
+* **Root cause:** canAskReady checked only the import state, the order id and whether the channel had already answered. It never looked at external_status, and the server does not refuse either.
+* **Fix:** Hide the button when external_status is shipped, delivered, cancelled, returned or refunded, in both helpers. Tests in connect lib.test.ts and sales marketplace.test.ts.
+* **Links:** module `console connect (pages/detail/Orders.tsx canAskReady) and sales (lib/marketplace.ts canMarkReady)`
+
+### BUG-0756
+
+**The console ignored ?connect=confirm returns from consent binding** · 2026-12-05 · console connect (pages/Home.tsx, pages/ConnectionDetail.tsx, new components/ConsentConfirmDialog.tsx) · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** After the Go fix, a consent that came back without the binding cookie (approved in another browser or device, or with the API on another origin) landed on Apps & channels with nothing connected and no question. Separately, console typecheck broke for a few minutes while the SDK briefly typed 'confirm' as a ConnectReturn variant.
+* **Root cause:** There was no UI for the new pending, confirm and decline API.
+* **Fix:** ConsentConfirmDialog on the Apps home and on the connection page (reconnect); 'confirm' stripped from the URL; problem texts for not_the_starter, consent_expired and consent_answered. Five tests in connect pages.test.tsx plus a stubbed browser check.
+* **Links:** module `console connect (pages/Home.tsx, pages/ConnectionDetail.tsx, new components/ConsentConfirmDialog.tsx)`
+
+### BUG-0757
+
+**No words for a lost one-time secret on a repeated create, and the new key or endpoint was not listed** · 2026-12-05 · console developer (lib/problem.tsx, CreateKeyDialog, EndpointDialog) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** A create replayed after a lost answer gets 409 idempotent_secret_not_replayable (new Go behaviour). The dialog showed a generic error and the list did not show the key that now exists.
+* **Root cause:** The problem code did not exist before run 5.
+* **Fix:** Text that says to revoke the key or rotate the endpoint's secret; both lists refresh on that code; texts for scope_exceeds_key and role_exceeds_key. Tests in developer lib.test.ts and pages.test.tsx.
+* **Links:** module `console developer (lib/problem.tsx, CreateKeyDialog, EndpointDialog)`
+
+### BUG-0758
+
+**Ready to ship ignored the server's own pending and refused state (known gap)** · 2026-12-05 · console connect (lib/rtsQueue.ts rtsState, pages/detail/Orders.tsx) and sales (components/Marketplace.tsx) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** A request queued on another device, or after the 15-minute marker lapsed, offered the button again. A request the channel refused for good was not shown.
+* **Root cause:** The waiting state came only from a sessionStorage marker in this tab.
+* **Fix:** rtsState prefers `rts_at`/`channel_tracking`, then `rts_error`, then `rts_requested_at`, and falls back to the marker. Waiting and refused states are shown in the Orders tab and on the sales card. Tests added; browser check with stubs.
+* **Links:** module `console connect (lib/rtsQueue.ts rtsState, pages/detail/Orders.tsx) and sales (components/Marketplace.tsx)`
+
+### BUG-0759
+
+**Disconnecting and connecting the same channel account again re-imported open orders as duplicate sales orders** · 2026-12-05 · connect · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** After disconnect and connect of the same account, every open order of the last 30 days got a second sales order, a second reservation with no expiry and a second invoice, and the money was split between two clearing accounts.
+* **Root cause:** createConnection always inserted a new connection (connections_account_uidx excludes disconnected rows). Order links and sales idempotency are keyed per connection, so the new connection did not know the old orders.
+* **Fix:** New services/core/internal/modules/connect/revive.go: createConnection looks up the most recent disconnected connection of the same platform and account in the same workspace and mode, and revives it (new credentials, consent, capabilities and settings; connected_at = now; cursors, links, payouts and clearing kept). A concurrent revival or another workspace's live connection gets 409 account_already_connected. reconnect.go and SDK messages and docs updated. Test: TestConnectAgainRevivesTheDisconnectedConnection.
+* **Links:** module `connect`
+
+### BUG-0760
+
+**Amazon marketplace-facilitator tax booked as the merchant's output tax and expensed again from the settlement** · 2026-12-05 · integrations/commerce (amazon), sales, connect · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** US sales tax (and UK/EU deemed-supplier VAT) went into the workspace's VAT output, and the withheld amount was posted Dr misc 6900 from the payout.
+* **Root cause:** amazon.go mapped every TAX breakdown to ExternalOrder.Tax with no remittance check; amazon_finance.go did not parse ItemTaxWithheldList, so the withheld tax fell into adjustments.
+* **Fix:** amazon.go asks for includedData TAX, parses tax.taxCollections at order and item level (Amazon.com fallback) and calls the new ExternalOrder.RemitTax (types.go). sales ImportOrderInput.TaxRemittedByChannel imports the order untaxed (CHANNEL_REMITTED) and records source.marketplace.channel_remitted_tax_minor. connect passes it through. amazon_finance.go nets ItemTaxWithheldList out of sale and refund amounts. The simulator gains tax_remitted_by_channel. Tests: TestAmazonMarketplaceFacilitatorTaxIsNotTheSellers, TestAmazonFacilitatorOrderWithoutTaxIsStillTheChannels, TestRemitTaxInclusiveAndExclusive, TestAmazonPayoutNetsWithheldTax, TestConnectMarketplaceFacilitatorTaxIsNotTheMerchants.
+* **Links:** module `integrations/commerce (amazon), sales, connect`
+
+### BUG-0761
+
+**Partial channel refunds never booked: refunded money stuck in clearing, revenue and invoice unchanged** · 2026-12-05 · connect, books, commerce adapters · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** For a Shopify, WooCommerce or Whop order partially refunded on the channel, the payout's refund line left the refunded amount as a debit in clearing for good, and the invoice and revenue kept the full sale. A partially refunded order imported that way never had its payment recorded at all. (The 2320 part of the finding had already been fixed.)
+* **Root cause:** Only payment_status 'refunded' was handled (refundChannelMoney), and adapters did not report refunded amounts.
+* **Fix:** Adapters report ExternalOrder.Refunded (Shopify totalRefundedSet, WooCommerce refunds, Whop refunded_amount). connect/reductions.go applies the unapplied reduction: payment refunded by the amount (PaymentRefunds), order lowered before dispatch (MarketplaceOrderReducer) or invoice credited after (new books OrderCredits port, port_credits.go). books port_refunds.go re-applies the rest of the payment to the invoice. partially_refunded counts as paid when recording the payment. order_links.reduced_minor (migration 0011) is used by the clearing view and settlement. Simulator gains a `refund` lever with partial-refund payouts. Tests: TestConnectPartialRefundsAreBookedPerOrder, TestCreditOrderAfterAPartialChannelRefund, TestAdaptersReportTheRefundedAmount.
+* **Links:** module `connect, books, commerce adapters`
+
+### BUG-0762
+
+**Daraz partially cancelled items stayed reserved, were committed at dispatch and stayed owed** · 2026-12-05 · connect, sales · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** An item Daraz cancelled while the rest of the order shipped was still reserved, then committed at dispatch (on-hand down, COGS booked). The order, invoice, payment and clearing kept the old total.
+* **Root cause:** For a known order, syncOrderStatus only synced payment and status; nothing applied changes to lines or total.
+* **Fix:** applyChannelReduction runs in syncOrderStatus before the status walk. Before dispatch, the new sales port contracts.MarketplaceOrderReducer (sales/marketplace_reduce.go) drops lines to the channel's live quantities, scales the channel tax, turns any remaining difference into discount, and re-reserves without expiry so the removed stock is released. The recorded payment is refunded by the difference. The payment recorded later uses the imported total minus reductions. Simulator gains a `cancel_line` lever. Tests: TestConnectChannelCancelledItemsLeaveTheOrder, TestReduceImportedOrder.
+* **Links:** module `connect, sales`
+
+### BUG-0763
+
+**Report-cache epoch bumped before the caller's commit** · 2026-12-05 · books · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** A report computed between books returning and connect committing was cached with the old figures.
+* **Root cause:** books s.tx bumped the epoch when its own function returned.
+* **Fix:** Already fixed by an earlier attempt: db.AfterCommit registers the bump on the caller's transaction (books/service.go, platform/db/db.go). I checked it: TestReportCacheBumpWaitsForTheCallersCommit passes and fails when the fix is disabled. No change needed.
+* **Links:** module `books`
+
+### BUG-0764
+
+**Clearing view hid unpaid orders when the clearing balance was negative** · 2026-12-05 · connect · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** With balance −10,220.00, outstanding was 0 and orders []; a genuinely unpaid order disappeared.
+* **Root cause:** FIFO capped at max(balance, 0) even for channels whose payouts list their orders.
+* **Fix:** The code fix was already present (settlement.go: per-order channels list every unsettled order; a negative balance shows as unexplained_minor). I added the missing regression test TestClearingViewKeepsUnpaidOrdersWhenTheBalanceIsNegative (fails on the old branch) and updated the clearing docs.
+* **Links:** module `connect`
+
+### BUG-0765
+
+**Shopify shop/redact and customers/redact were answered 200 'ignored' once owletly had disconnected the shop** · 2026-12-05 · connect (webhooks) · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** After an owletly disconnect (which uninstalls the app), Shopify's shop/redact 48 hours later, and customers/redact months later, were acknowledged with nothing recorded. Order snapshots of buyers who were also the merchant's own contacts kept their name, phone, email and address.
+* **Root cause:** Ingest routed every topic through connect.route_account, which excludes disconnected connections. The run 5 function route_account_any had never been wired into Go. The simulator could not send privacy webhooks after an uninstall.
+* **Fix:** Compliance topics go through new route_account_all (every connection, every workspace, disconnected included; migration 0012) and app/uninstalled through route_account_any. Any copy that cannot be stored makes the answer non-2xx. An unknown shop is logged. The simulator sends privacy webhooks after an uninstall. Test: TestComplianceWebhooksReachDisconnectedConnections.
+* **Links:** module `connect (webhooks)`
+
+### BUG-0766
+
+**Amazon buyer PII kept indefinitely with pii_role on (SP-API DPP 30-day limit)** · 2026-12-05 · connect / integrations/commerce (amazon) · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** With pii_role=true, buyer name, email, phone and address were stored in sales and crm forever.
+* **Root cause:** No retention job existed, and the adapter's PII gate checked only the role flag.
+* **Fix:** connect/retention.go: job connect.pii_retention, queued by the tick through pii_retention_due. It redacts orders 30 days after closed_at (90 days after placement without a final status), including disconnected connections, erases Amazon-only contacts, sets pii_redacted_at and audits connect.privacy.retention. New columns via migration 0012. Profile.PIIRetentionDays=30. amzPIIAllowed requires Config.PIIRetentionDays within 1..30. Tests: TestAmazonBuyerDataRetention, TestAmazonSearchOrders (retention gate).
+* **Links:** module `connect / integrations/commerce (amazon)`
+
+### BUG-0767
+
+**Shopify orders with more than 100 line items imported truncated, the gap booked as shipping** · 2026-12-05 · integrations/commerce (shopify) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Order lines past 100 were missing and their value appeared as shipping.
+* **Root cause:** lineItems(first:100) was never paginated, and balanceOrder put the gap into shipping.
+* **Fix:** Already fixed before this batch: completeLines reads follow-up pages, and LinesIncomplete makes Validate refuse the order. Test: TestShopifyTestOrdersAndLongOrders. Checked here; no change needed.
+* **Links:** module `integrations/commerce (shopify)`
+
+### BUG-0768
+
+**closer messaging_window_hours could be raised to 168, so automated messages went out untagged past Meta's 24 hours** · 2026-12-05 · closer · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** With the window set to 48, AI replies and order notices sent 24 to 48 hours after the customer's last message used free-form mode instead of a tag or template.
+* **Root cause:** The schema allowed 1..168 and WindowOpen honoured any value.
+* **Fix:** Schema maximum MaxMessagingWindowH (24). WindowOpen and the settings loader ignore values above 24. Migration closer 0007 lowers stored layers. Test: TestOutboundRule (WindowOpen assertions).
+* **Links:** module `closer`
+
+### BUG-0769
+
+**Concurrent token refresh with rotating refresh tokens marked healthy connections reconnect_required** · 2026-12-05 · connect (service.refresh) · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** When the refresh window opened, parallel jobs spent the same refresh token. The losers got invalid_grant, the connection went to error and syncing stopped.
+* **Root cause:** refresh() had no per-connection lock and did not re-read the credential, and the simulator did not rotate refresh tokens, so no test could see the race.
+* **Fix:** Advisory xact lock per connection, credential re-read under it, the stored grant used when it is newer, markError only for the stored token inside the lock. The simulator rotates refresh tokens per consent chain. Test: TestConcurrentTokenRefreshKeepsConnectionHealthy (confirmed to fail on the old code).
+* **Links:** module `connect (service.refresh)`
+
+### BUG-0770
+
+**Fulfillment pushes and supplier order placement were one-shot jobs, lost on pause, kill, platform flag or an outage of about 4 minutes** · 2026-12-05 · connect (sync, sourcing, jobs) · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Channels never received tracking for orders dispatched while the connection was paused or during an outage. Sourcing orders stayed 'confirmed' for good with no error.
+* **Root cause:** A gate skip was treated as done and dead jobs were never re-queued. The run 5 columns fulfillment_due_at, fulfillment_retry_at and fulfillment_error had no writers. No sweep or Resync stream existed for these.
+* **Fix:** markFulfillmentDue at dispatch; PushFulfillment records error and retry_at; tick sweep catchup_due → connect.catch_up; re-armed on resume, un-kill and reconnect; Resync streams fulfillment and sourcing. Sourcing orders get place_retry_at, a 'waiting' error and the same sweep. Tests: TestFulfillmentPushIsCaughtUp, TestSourcingPlacementIsCaughtUp.
+* **Links:** module `connect (sync, sourcing, jobs)`
+
+### BUG-0771
+
+**Commerce simulator state was never flushed on exit, and the CLI seed and the server kept diverging copies** · 2026-12-05 · integrations/commerce (simulator), integrations hub, platform/app · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Up to the last 2 seconds of changes were lost on exit. The server never saw the CLI's listings and orders (push failures, ready-to-ship 404) and overwrote the CLI's file.
+* **Root cause:** Close and Flush were never called by the hub or the app. Each process cached an account forever and rewrote the file whenever its own hash changed.
+* **Fix:** A file lock on the state directory around every simulator critical section, reload when another process changed the file, write-through of touched accounts. Hub.Close is called from App.Close. Tests: TestSimulatorProcessesShareState, TestSimulatorStateSurvivesRestart.
+* **Links:** module `integrations/commerce (simulator), integrations hub, platform/app`
+
+### BUG-0772
+
+**Payments: a 4096-bit key could not be saved once sealed, and one failing workspace stopped the sealing sweep** · 2026-12-05 · payments, platform/vault · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** A 3,272-character Nagad key got 400 'maxLength: got 4,496, want 4,096'. One over-long ops-editor value made payments.seal_credentials and connect.rewrap_secrets fail for every workspace after it.
+* **Root cause:** maxLength was validated on the sealed value, and the sweep returned on the first error.
+* **Fix:** vault.SealedLen sizes the schema; the plaintext limit is checked before sealing with a too_long field error; the sweep continues and returns joined errors plus SealResult.failed. Tests: TestLongSecretsAndSweepPastFailures, TestSealedLen.
+* **Links:** module `payments, platform/vault`
+
+### BUG-0773
+
+**Merchant could add tracking to, or mark delivered, a channel-fulfilled marketplace order** · 2026-12-05 · sales · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Daraz-delivery and FBA orders accepted a hand-entered tracking number or delivery that contradicts what the channel reports.
+* **Root cause:** merchantMayMove covered only → dispatched, and attachTracking had no notion of who was calling.
+* **Fix:** 409 channel_fulfilled for merchant → delivered and for the merchant's POST /orders/{id}/tracking; the Orders port (connect) is unaffected. Test: TestChannelFulfilledOrderRefusesMerchantDispatch (extended).
+* **Links:** module `sales`
+
+### BUG-0774
+
+**Ops could not list a connection's failed order links or connections across workspaces** · 2026-12-05 · connect ops reads, ops · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Ops could not dismiss a failed import at the owner's request, and could not see disconnected connections globally.
+* **Root cause:** No ConnectOps method existed; the run 5 function ops_connection_rows had no caller.
+* **Fix:** ConnectOps.OpsOrderLinks and OpsAllConnections; ops routes GET /ops/v1/tenants/{tid}/connect/connections/{cid}/order-links (audited) and GET /ops/v1/connect/connections; SDK ops.connectOrderLinks and connectConnections. Tests: TestOpsOrderLinksAndAllConnections, TestOpsConnectReads.
+* **Links:** module `connect ops reads, ops`
+
+### BUG-0775
+
+**A null for a stale platform-wide setting in a workspace layer was stored and hid the platform value** · 2026-12-05 · platform/settings · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Clearing open_platform.mcp_ip_rate_per_minute in a workspace with null stored the null, so the workspace's effective settings lost the platform-wide value.
+* **Root cause:** Explicit nulls are stored on purpose for ordinary keys; global-only paths were not special-cased.
+* **Fix:** SetTx drops nulls on global-only paths in workspace layers (dropGlobalOnlyNulls); the error message says that null clears. Tests: TestStaleGlobalOnlySettingClearedWithNull, TestGlobalOnlySettings.
+* **Links:** module `platform/settings`
+
+### BUG-0776
+
+**Owner runs had no status filter, the 'not imported' count was not exact, and webhook runs named failed orders by raw external id** · 2026-12-05 · connect · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The console counted the first page of failed imports, could not list only failed runs, and could not link a failed item to its order link.
+* **Root cause:** listRuns had no status parameter, Health had no order counters, and itemFailed took only the object id.
+* **Fix:** GET /connections/{id}/runs?status= (400 on an invalid value); Health.failed_imports, fulfillments_due, fulfillment_errors and rts_pending; orderFailed names '<number> (<id>)' with order_link_id. Test: TestRunsFilterCountsAndWebhookRefs.
+* **Links:** module `connect`
+
+### BUG-0777
+
+**The ready-to-ship 'queued' state existed only in the browser** · 2026-12-05 · connect (shipping) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** After a reload, or for another user, a queued ready-to-ship request was invisible until it succeeded or silently died.
+* **Root cause:** The run 5 columns rts_requested_at and rts_error had no writers.
+* **Fix:** setRTSQueued and setRTSFailed in ReadyToShip and runReadyToShip (IsLastAttempt); computed OrderLink.rts_pending; SDK fields. Test: TestReadyToShipPendingIsServerSide.
+* **Links:** module `connect (shipping)`
+
+### BUG-0778
+
+**Simulated variants published before persistence came back at price 0** · 2026-12-05 · integrations/commerce (simulator), connect · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** An inventory push to an unknown variant id created a 'Rehydrated listing' stub at price 0, so simulated buyers' orders came in at 0.
+* **Root cause:** The simulator had no source for the lost listing data.
+* **Fix:** Stubs are marked rehydrated (persisted). SimControl.RestoreListings recreates them from connect's listing_links once per connection per process (connect.restoreSim). Test: TestSimulatorRestoreListings.
+* **Links:** module `integrations/commerce (simulator), connect`
+
+### BUG-0779
+
+**E2E TestConnect expected the old books payment reference format** · 2026-12-05 · services/core/e2e · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** make e2e failed at d_order_imported_once with 'want shopify:<ext>' while the code now books 'shopify:<conn tag>:<ext>'.
+* **Root cause:** The run 5 money fix changed paymentRef to a per-connection format without updating the e2e expectation.
+* **Fix:** The e2e computes the per-connection tag; runbooks/e2e.md updated. make e2e green.
+* **Links:** module `services/core/e2e`
+
+### BUG-0780
+
+**Console offered Mark delivered / Add tracking on channel-fulfilled orders that the server refuses** · 2026-12-05 · apps/console sales (pages/OrderDetail.tsx) · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** On a Daraz-delivery or FBA order, the order page showed 'Mark delivered' (once dispatched) and 'Add tracking' / 'Change tracking' in the menu and the Delivery card. Every click got 409 channel_fulfilled.
+* **Root cause:** The 2026-12-05 sales guard (merchantMayMove, errChannelTracks) refuses → delivered and tracking for fulfilled_by_channel orders. The console only filtered → dispatched (BUG-0719).
+* **Fix:** The moves filter now also drops 'delivered' when channelShips; the tracking menu item is hidden; DeliveryCard gets trackedBy and shows 'From <channel>' instead of the button. Console tsc, eslint, 421 vitest tests and the build pass.
+* **Links:** module `apps/console sales (pages/OrderDetail.tsx)`
+
+### BUG-0781
+
+**Retired name left in living research data and file references garbled by the mechanical rename** · 2026-12-05 · kb (legal, product, README) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The retired-name search found 'Sola's billing system' (legal Q10) and three 'Sola' strings in decision-bank-v0.3.json. README.md, kb/README.md, roadmap.md, prd-v2.md and evaluation-v1.md named `Project OWLETLY Draft.docx` / `PRD v2.docx`, which do not exist. prd-v2's header said 'Owletly is now owletly … internal identifiers keep the old code name on purpose', which ADR-0024 made false. The glossary and event-catalog headers had the same garble (the event catalog said the NATS stream kept the old code name). evaluation-v1 pointed at brand/source/sola-*.png, which moved to brand/legacy-sola/.
+* **Root cause:** The v0.5.1 mechanical replace missed punctuation-adjacent forms and also rewrote file names and sentences that were about the rename.
+* **Fix:** Rename applied to the four leftovers. File names restored inside sentences about the rename. prd-v2, glossary and event-catalog headers rewritten as accurate rename notes. Brand path corrected. kb/README.md now says the decision bank was renamed mechanically.
+* **Links:** module `kb (legal, product, README)`
+
+### BUG-0782
+
+**Architecture contract §8 table split by a blank line** · 2026-12-05 · kb/architecture/00-architecture-contract.md · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The `commerce` row rendered as a stray paragraph after the integrations table, without its header.
+* **Root cause:** An earlier run added the row after an empty line.
+* **Fix:** Removed the blank line. Also added the 7 ports missing from §7: ConnectOps, MetaApp, MetaCatalogReview, MetaChannels, MetaPrivacy, Meta/PaymentsSealedSecrets and APIKeyDirectory.
+* **Links:** module `kb/architecture/00-architecture-contract.md`
+
+### BUG-0783
+
+**Stale counts and index across the KB** · 2026-12-05 · kb (README, overview, data-model, event-catalog, root README) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** kb/README did not list 12 files (ADR-0025, connect.md, open-platform.md, 8 platform docs, the connect runbook). Its 'Next free number' said 0024 although 0024 and 0025 exist, and it still said '24 files / 16 modules / 155 tables / 149 events'. event-catalog said 166 published types and 128 consumed patterns, with 'connect consumes 7'. data-model's header said 155 tables and 55 migrations although its own table totals 181. The overview's §10 counts predated connect.
+* **Root cause:** Connect docs were written per run, but nobody re-derived the indexes or totals.
+* **Fix:** Re-derived from `owletly modules --json`, the migration files and the dev database: 17 modules, 181 tables in 18 schemas, 76 migrations, 167 published types, 170 consumed patterns, 87/376/58/92. Updated every index and count.
+* **Links:** module `kb (README, overview, data-model, event-catalog, root README)`
+
+### BUG-0784
+
+**connect.md cited a test that does not exist** · 2026-12-05 · kb/architecture/modules/connect.md §8 · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** `TestAmazonSearchOrders` was cited as covering the Amazon PII-role binding.
+* **Root cause:** The test name was never updated after the test was renamed.
+* **Fix:** Now cites TestAmazonListOrdersPagesAndMaps, which asserts BUYER is requested only with PIIRetentionDays within 1..30.
+* **Links:** module `kb/architecture/modules/connect.md §8`
+
+### BUG-0785
+
+**Docs findings: open-platform console path, security.md CSP, Meta Marketing API lifetime** · 2026-12-05 · kb (open-platform.md, security.md, integrations/meta.md) + Go comments · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The three findings were confirmed as reported.
+* **Root cause:** The docs predated the shipped console Developer area and CSP. The Meta pin rationale used a Graph API date.
+* **Fix:** open-platform §4.3 and §10 rewritten. security.md §2.1.1 added and its T row, §12 and §13 updated. meta.md §2 now has the two-family lifetime table; comments in ads/meta.go and channel/graph.go corrected. The Meta version guard is not built (see remaining gaps).
+* **Links:** module `kb (open-platform.md, security.md, integrations/meta.md) + Go comments`
+
+### BUG-0786
+
+> **Status 2026-12-05:** Fixed (2026-12-05: Consumes de-duplicated, connect 0.5.0).
+
+**connect manifest Consumes lists four event types twice** · 2026-12-05 · connect (module.go: consumedEvents + openPlatformConsumes) · **S4** · Open
+
+* **Found by:** adversarial review agent
+* **Symptom:** `owletly modules --json` lists stock.move.completed, stock.product.updated, sales.order.dispatched and sales.order.tracking_attached twice: 48 entries, 44 distinct. The ops events view and the totals count them twice.
+* **Root cause:** The sync engine and the outbound webhooks each append their own list and nobody removes duplicates.
+* **Fix:** Not changed (connect owner). The event catalog documents 48 entries / 44 distinct. Suggested fix: dedupe in Manifest().
+* **Links:** module `connect (module.go: consumedEvents + openPlatformConsumes)`
+
+### BUG-0787
+
+> **Status 2026-12-05:** Fixed (2026-12-05: 17 stale rows closed).
+
+**bugs.md lists several bugs as Open that later runs fixed** · 2026-12-05 · kb/logbook/bugs.md (orchestrator-owned) · **S4** · Open
+
+* **Found by:** adversarial review agent
+* **Symptom:** Index rows still say Open or In progress for items this run verified as fixed: BUG-0658 (edu tests pass), 0664 (Google landing links), 0665 (push failure pauses only that listing), 0666 / 0668 (hub tests pass), 0667 (shopify.go gofmt-clean), 0669 (payouts by status), 0670 (channel tax imported), 0671 (read_locations in the Shopify scopes), 0682 (SDK typecheck passes), 0693 (closed by BUG-0708), 0696 (closed by BUG-0739), 0729 (cn() uses tailwind-merge), 0734 (toast lift, per the UI fixer), 0735 (TestRun5DarazCODIsChannelCollected), 0736 (runs name 'number (external id)'), 0749 (SDK ReadyToShipResult).
+* **Root cause:** Fixes landed in later runs without status updates.
+* **Fix:** The orchestrator should set these to Fixed or Superseded. I did not edit bugs.md, as instructed.
+* **Links:** module `kb/logbook/bugs.md (orchestrator-owned)`
+
+### BUG-0788
+
+**A disconnect erasure running while the owner reconnects erases the buyers and overwrites the cancellation** · 2026-12-05 · connect · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The owner disconnects, then reconnects the same account while the disconnect-erasure job is running. The buyers who came only from that channel are erased anyway, and the privacy request shows 'completed' even though the reconnect had cancelled it.
+* **Root cause:** ProcessPrivacy read the request and the connection without locks, erased in separate transactions, and then ran an unconditional UPDATE to status 'completed'. A revive that committed between the check and that final UPDATE was overwritten.
+* **Fix:** processDisconnectErasure (privacy.go) runs the whole erasure in one transaction. It locks the connection FOR SHARE and then the request FOR UPDATE, the same order as reviveConnection, and joins the crm and sales calls to that transaction. Regression test: TestDisconnectErasureWaitsForAConcurrentRevive.
+* **Links:** module `connect`
+
+### BUG-0789
+
+**Connect Start fails with 'Failed to fetch' when the console's origin is missing from OWLETLY_CORS_CREDENTIAL_ORIGINS** · 2026-12-05 · sdk (packages/sdk client) / connect · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** With the console on its own origin and the credential-origins setting unset (the prod default), the Connect and Reconnect buttons fail with a network error and the owner cannot connect a channel. The docs promised a fallback to owner confirmation.
+* **Root cause:** startConnect and reconnect always send credentials 'include' to a cross-origin API. The browser refuses the credentialed preflight when the response lacks Access-Control-Allow-Credentials, so fetch throws before the request is sent.
+* **Fix:** client.ts repeats a credentialed call once with 'same-origin' after a network error that is not a timeout or an abort. Test in client.test.ts; verified in a real browser (:5174 → :8080: ERR_FAILED, then 201).
+* **Links:** module `sdk (packages/sdk client) / connect`
+
+### BUG-0790
+
+**Root typecheck fails: console privacy status map lacks 'cancelled'** · 2026-12-05 · apps/console (modules/connect/pages/detail/Privacy.tsx; another engineer's file) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** npm run typecheck exits 2 with Privacy.tsx(19,7) TS2741: Property 'cancelled' is missing in the Record<'received'\|'export_ready'\|'completed'\|'failed'\|'cancelled', …> look-up.
+* **Root cause:** packages/sdk/src/modules/connect.ts (another engineer, run 6) added status 'cancelled' to privacy requests (a disconnect erasure overtaken by a reconnect). The console's status-to-label map was not extended.
+* **Fix:** Add a cancelled entry to the map in Privacy.tsx, e.g. {label: 'Cancelled', tone: 'neutral'}, with wording for 'nothing was erased'. This is the console engineer's file; I did not edit it.
+* **Links:** module `apps/console (modules/connect/pages/detail/Privacy.tsx; another engineer's file)`
+
+### BUG-0791
+
+**apps/console/src/csp.ts header comment is stale after the move to deploy/web** · 2026-12-05 · apps/console (src/csp.ts; not my file) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The comment says 'vite.config.ts injects it' and 'Dev has none: Vite's HMR preamble is inline'. deploy/web/vite.ts now injects it, and dev sends the header CSP plus the hot-reload additions.
+* **Root cause:** The policy moved to deploy/web/headers.ts, which imports consoleDirectives. Only the comment in csp.ts is out of date; the policy and its pin test are unchanged.
+* **Fix:** Reword the comment to point at deploy/web/headers.ts and kb/runbooks/web-hosting.md (console engineer).
+* **Links:** module `apps/console (src/csp.ts; not my file)`
+
+### BUG-0792
+
+**Name-casing scanner pointed to the wrong inventory section after --apply** · 2026-12-05 · kb/product/tools/name_casing_scan.py · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After --apply the tool printed 'run the checks in inventory §6', but §6 is 'Found while counting'.
+* **Root cause:** The message was written before the inventory's sections were final; the checks live in §5.4.
+* **Fix:** Message now says '§5.4'.
+* **Links:** module `kb/product/tools/name_casing_scan.py`
+
+### BUG-0793
+
+**Inventory miscounted documentation code-span hits** · 2026-12-05 · kb/product/name-casing-inventory.md · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** §4.10 said 6 of the 14 capitalised D-k hits were Mermaid labels.
+* **Root cause:** 5 are Mermaid labels (ADR-0021 2, ADR-0022, sslcommerz.md, stripe-bd-cardholders.md); the 6th is a shell comment in runbooks/e2e.md.
+* **Fix:** Breakdown corrected with per-file numbers.
+* **Links:** module `kb/product/name-casing-inventory.md`
+
+### BUG-0794
+
+**Roadmap and ADR-0025 said nothing warns before a Meta Marketing API version expires** · 2026-12-05 · kb/product/roadmap.md §3.8, kb/adr/0025 · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Docs said 'no warning yet', but closer now registers job closer.meta_api_versions (warnings 90/30/7 days before expiry).
+* **Root cause:** The guard was built in this pass after those docs were written.
+* **Fix:** Roadmap row updated; ADR-0025 dated note added.
+* **Links:** module `kb/product/roadmap.md §3.8, kb/adr/0025`
+
+### BUG-0795
+
+**Root README still has three sentences garbled by the mechanical rename** · 2026-12-05 · README.md (root) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Line 197: 'The code name stays in internal identifiers on purpose … `OWLETLY_*`' and 'issued `OWLETLY-…` numbers never change'. Line 258: 'the 16 modules'. Line 263: 'the npm names keep the code name'.
+* **Root cause:** The v0.5.1 mechanical rename rewrote sentences about the former name; connect added a 17th module.
+* **Fix:** Proposed replacement for line 197: 'Everything was renamed, in two steps: v0.5 renamed what people see, and v0.5.1 (ADR-0024) every internal identifier too (Go module path, schemas, OWLETLY_*, owletly-core, owletly-brain, @owletly/*, event subjects, headers); module ids never change with the brand. New platform invoices are numbered OWL-BD-… / OWL-INT-…; invoice numbers already issued (SOLA-BD-…, SOLA-INT-…) never change.' Line 258: 'the 17 modules'. Line 263: drop 'the npm names keep the code name'.
+* **Links:** module `README.md (root)`
+
+### BUG-0796
+
+**Six KB links still point to the pre-rename ADR-0011 filename** · 2026-12-05 · kb/changelog.md, kb/decisions/decision-log.md, kb/logbook/incidents/README.md · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Links to adr/0011-sola-brain-ai-service.md do not resolve; the file is now adr/0011-owletly-brain-ai-service.md.
+* **Root cause:** Records kept their link text when ADR-0011 was renamed in v0.5.1.
+* **Fix:** Point the link targets (not the record text) at 0011-owletly-brain-ai-service.md: changelog.md:422 and :537, decision-log.md:40, :66, :67, incidents/README.md:60.
+* **Links:** module `kb/changelog.md, kb/decisions/decision-log.md, kb/logbook/incidents/README.md`
+
+### BUG-0797
+
+**Resuming a paused connection left owed shipments and supplier orders waiting for the next tick** · 2026-12-05 · connect · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After the owner resumed a paused store, the tracking of orders dispatched during the pause reached the channel only after up to 30 seconds (the next connect.tick). Found by the new E2E step n (it took 18 to 20 seconds and was timing-dependent).
+* **Root cause:** rearmDue only reset fulfillment_retry_at and place_retry_at. The connect.catch_up job was queued only by the 30-second tick sweep (catchup_due).
+* **Fix:** service.rearmDue(ctx, tx, tid, connID, now) queues JobCatchUp (enqueueRequested, coalesced, in the same transaction) for 'fulfillment' and 'sourcing' when rows were re-armed. It is used by resume, ops un-kill and in-place reconnect. Regression test TestResumeQueuesTheCatchUpAtOnce.
+* **Links:** module `connect`
+
+### BUG-0798
+
+**E2E steps n and p asserted the wrong contract** · 2026-12-05 · e2e (connect_test.go) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Step n waited for fulfillment_due_at to clear after the push. Step p expected an order still waiting to ship to lose its buyer data as soon as customers/redact arrived.
+* **Root cause:** fulfillment_due_at is a record of when the shipment became owed; a shipment is owed while due_at is set and pushed_at is not. Sales' redaction rule keeps what the courier needs until the order finishes.
+* **Fix:** Step n now asserts pushed_at, no error, the store showing the order shipped, health.fulfillments_due 0 and exactly one push run. Step p asserts no pii_erased_at, cancels the order, then asserts the erasure, with the total unchanged.
+* **Links:** module `e2e (connect_test.go)`
+
+### BUG-0799
+
+**Ready to ship queued by the server showed as refused** · 2026-12-05 · console connect (lib/rtsQueue.ts rtsState; pages/detail/Orders.tsx) and sales (components/Marketplace.tsx) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After a 202 (the channel did not answer), on every device the Orders tab and the order's marketplace card said 'Daraz did not take “ready to ship”: waiting for Daraz: …' and offered 'Packed, ready to ship' again, while connect's job was still retrying.
+* **Root cause:** `rtsState` returned failed whenever `rts_error` was set, before it looked at `rts_requested_at`. connect `setRTSQueued` writes both fields, the waiting reason included. The earlier test used a stub without `rts_error`.
+* **Fix:** Waiting whenever `rts_requested_at` is set, with the reason shown as 'Last answer from <channel>'. Failed only without it, with a `gaveUp` wording for 'gave up after retries'. Regression tests added; they fail with the old check order.
+* **Links:** module `console connect (lib/rtsQueue.ts rtsState; pages/detail/Orders.tsx) and sales (components/Marketplace.tsx)`
+
+### BUG-0800
+
+**A shipment's refused tracking said owletly retries by itself** · 2026-12-05 · console connect (pages/detail/Orders.tsx trackingOwed / MerchantShipping) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A tracking push the channel refused (no `fulfillment_retry_at`) read 'Tracking not sent yet — owletly retries by itself', so the owner never fixed it.
+* **Root cause:** `trackingOwed` ignored `fulfillment_retry_at`, which is null after a refusal (connect `setFulfillmentRetry`).
+* **Fix:** `retrying = Boolean(fulfillment_retry_at)`. A refusal says what to do: fix the tracking number, or Sync now. Also shown on phones.
+* **Links:** module `console connect (pages/detail/Orders.tsx trackingOwed / MerchantShipping)`
+
+### BUG-0801
+
+**Privacy tab broke on status cancelled** · 2026-12-05 · console connect (pages/detail/Privacy.tsx) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Console typecheck failed against the updated SDK. A cancelled disconnect erasure would have shown a red error and 'Overdue'.
+* **Root cause:** The STATUS map and the overdue check did not know migration 0013's `cancelled` status.
+* **Fix:** Cancelled status, date, a muted 'nothing was erased' sentence, and 'Nothing erased'.
+* **Links:** module `console connect (pages/detail/Privacy.tsx)`
+
+### BUG-0802
+
+**Demo simulator orders come in at ৳0 per line: rehydrated stubs are never restored (NOT console: for the Go engineer)** · 2026-12-05 · integrations/commerce simulator (simulator.go RestoreListings, simulator_state.go) / connect restoreSim · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Every simulated order on the demo workspace's Daraz (daraz-bdt-771fc6ab1d) and Shopify (shopify-bdt-b7fd0ca514) accounts has lines at ৳0 titled 'Rehydrated listing'; the total is only the ৳60 delivery. Seen on #DA-5005 and #SH-2140 today; the Daraz links carry prices of 42000 to 325000. No 'simulator listings restored from links' line appears in core.log since the 15:12 restart.
+* **Root cause:** Likely cause (not confirmed): services/core/tmp/commerce-sim/daraz/daraz-bdt-771fc6ab1d.json holds the stubs (listing '-L-r…', price 0) WITHOUT the `rehydrated` flag, probably written before the flag existed. `RestoreListings` skips a variant when `known && !old.rehydrated` (simulator.go ~line 1620), so the stubs look like real variants and are never replaced. The Shopify account's links themselves were also imported as 'Rehydrated listing' with price 0.
+* **Fix:** Not fixed (not my ownership). Suggestion: also treat a known variant on a '-L-r' stub listing with price 0 as rehydrated when restoring, or migrate state files that lack the flag.
+* **Links:** module `integrations/commerce simulator (simulator.go RestoreListings, simulator_state.go) / connect restoreSim`
+
+### BUG-0803
+
+**Audited ops tenant reads sent (and possibly audited) twice per action in dev** · 2026-12-05 · apps/ops (lib/paged.ts, pages/connect/data.ts and 13 other read sites) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With React StrictMode in dev, opening the connection drawer's imports sent GET …/connections/{cid}/order-links twice, and the same happened to every other read that sends the access reason. If tenant_read_audit_window_seconds is 0, that means two ops.tenant_data.viewed rows for one action.
+* **Root cause:** React Query v5 cancels an in-flight fetch (revert) when the last observer unsubscribes and the queryFn has read context.signal, then refetches on remount. useOwletlyQuery and usePaged always read the signal, and StrictMode's dev mount, unmount, mount does exactly that. The first request was aborted in the browser after the server had already served and audited it.
+* **Fix:** useAuditedQuery (lib/audited.ts) and useAuditedPaged (lib/paged.ts) never read the signal, so the remount joins the in-flight fetch. All 23 reads that send the reason were converted, and audited.scan.test.ts keeps it that way.
+* **Links:** module `apps/ops (lib/paged.ts, pages/connect/data.ts and 13 other read sites)`
+
+### BUG-0804
+
+**csp.ts header comment described the pre-deploy/web setup** · 2026-12-05 · apps/console/src/csp.ts · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The comment said vite.config.ts injects the meta tag, that dev has no CSP, and warned the host about COOP. All three stopped being true once deploy/web/headers.ts became the single source of truth.
+* **Root cause:** The comment was never updated when deploy/web took over header generation.
+* **Fix:** Rewrote the header to describe headers.ts as the source of truth and where the policy goes. A guard test was added to deploy/web/headers.test.ts.
+* **Links:** module `apps/console/src/csp.ts`
+
+### BUG-0805
+
+**KeyValue cut labels off on narrow rows** · 2026-12-05 · packages/ui/src/components/KeyValue.tsx · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** On the connect Overview at 375 px, labels showed as 'Updates from Da…' and 'Books clearing a…'.
+* **Root cause:** A fixed grid-cols-[minmax(112px,40%)_1fr] row with a truncate label: about 120 px for the label inside a 301 px card body.
+* **Fix:** The row now wraps: the label is beside the value while both fit and above it when they do not. Labels wrap and never truncate.
+* **Links:** module `packages/ui/src/components/KeyValue.tsx`
+
+### BUG-0806
+
+**Demo simulator orders come in at ৳0 per line: rehydrated stubs are never restored (BUG-0802)** · 2026-12-05 · integrations/commerce simulator (simulator.go, simulator_state.go) / connect restoreSim (service.go) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Every simulated order on the demo Daraz (daraz-bdt-771fc6ab1d) and Shopify (shopify-bdt-b7fd0ca514) accounts had lines at ৳0 titled 'Rehydrated listing'; the total was only the ৳60 delivery.
+* **Root cause:** Two causes. (a) The state file held price-0 stubs on '-L-r…' listings without the `rehydrated` flag (written before the flag existed); RestoreListings skips `known && !rehydrated`, so they looked like real variants and were never replaced (Daraz). (b) A catalog pull had re-read connect's Shopify links from the stubs (title 'Rehydrated listing', price 0, listing id '-L-r…'), so restoreSim restored the stubs from links that themselves said price 0; restoring into the stub's own listing also kept the stub title. A smaller issue: a restored multi-variant listing was named after its first link ('… (L)' on an XL order).
+* **Fix:** Flagless stubs are detected when the state file is read (price 0 on a '-L-r' listing); RestoreListings renames a stub listing it restores into; restoreSim names listings and variants from the linked owletly product and, for links re-read from stubs, takes the product's price (QuotePrice, else base price) and repairs the link. Regression tests: commerce TestSimulatorRestoresStubsSavedWithoutTheFlag, TestSimulatorRestoreIntoTheStubListing; connect TestSimulatedOrdersUseTheLinkedProductPrice, TestRestoredListingTakesTheTemplateName.
+* **Links:** module `integrations/commerce simulator (simulator.go, simulator_state.go) / connect restoreSim (service.go)`
+
+### BUG-0807
+
+**nginx sent max-age=31536000 for hashed assets instead of the documented public, max-age=31536000, immutable** · 2026-12-05 · deploy/web (hosts.ts, hosts/*/nginx.conf) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Hashed assets were served with `Cache-Control: max-age=31536000` plus an Expires header; no `public` and no `immutable`, so browsers could still revalidate them. index.html sent no-cache plus an Expires header.
+* **Root cause:** The nginx locations used `expires 1y` and `expires epoch`. `expires` cannot write `immutable`, and adding `add_header` inside a location would drop the server-level security headers.
+* **Fix:** One server-level `add_header Cache-Control $owletly_cache_control;` (no `always`). The /assets/ location sets the variable to the asset value; everywhere else it stays `no-cache`. No `expires` anywhere.
+* **Links:** module `deploy/web (hosts.ts, hosts/*/nginx.conf)`
+
+### BUG-0808
+
+**Caddy served index.html under the year-long immutable header for a missing /assets/ file** · 2026-12-05 · deploy/web (hosts.ts, hosts/*/Caddyfile) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /assets/missing.js returned 200 text/html (index.html) with `Cache-Control: public, max-age=31536000, immutable`. This breaks the rule that HTML revalidates, and a browser or CDN could keep that HTML at that URL for a year (e.g. after a rollback).
+* **Root cause:** Caddy's `header` directive runs before `try_files`, so the /assets/* Cache-Control was set before the SPA fallback rewrote the request to /index.html.
+* **Fix:** Three separate `handle` blocks: /_headers (respond 404), /assets/* (`@hashed file` sets Cache-Control, `@missing not file` gets `respond 404`, then file_server), and the SPA fallback (no-cache). The 404 is a respond, not a file_server error, because the deferred security header block is skipped on Caddy's bare error response; checked by serving it in docker.
+* **Links:** module `deploy/web (hosts.ts, hosts/*/Caddyfile)`
+
+### BUG-0809
+
+**Audited tenant reads polled and wrote audit rows with no operator action** · 2026-12-05 · apps/ops (lib/audited.ts, lib/paged.ts, TenantDetailPage, BillingPanel, EventsPage, JobsPage) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With a tenant page left open, the tenant, billing and invoice-event reads ran every 30 s, and the tenant-filtered events and jobs lists every 20 s and 30 s. Each one could write an `ops.tenant_data.viewed` audit row (the server only dedupes within its window).
+* **Root cause:** Callers passed `refetchInterval` to useAuditedQuery and useAuditedPaged. React Query also refetches stale queries on reconnect by default, which the hooks did not turn off.
+* **Fix:** The hooks now always disable refetchInterval, refetchIntervalInBackground, refetchOnWindowFocus and refetchOnReconnect for audited reads; only `audited: false` (no tenant, no reason sent) may poll. Visible Refresh buttons were added, and paged refresh reads only the first page. A scan test guards new call sites.
+* **Links:** module `apps/ops (lib/audited.ts, lib/paged.ts, TenantDetailPage, BillingPanel, EventsPage, JobsPage)`
+
+### BUG-0810
+
+**A changed access reason did not cause a new audited read for AuditTrail, SettingsTab and OpenPlatformTab** · 2026-12-05 · apps/ops (components/AuditTrail.tsx, pages/module/SettingsTab.tsx, pages/connect/OpenPlatformTab.tsx) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** After the operator changed the access reason, these views kept showing cached data. The next read only happened later, so it was recorded under whatever reason was current then, and no read was recorded for the change itself.
+* **Root cause:** The query keys left out the reason they send (`opsKeys.audit({...})` and `opsKeys.settings(id, scope)`).
+* **Fix:** `auditedKey(key, sentReason)` adds the reason the read sends to the key. The save code uses the same key; platform-wide reads keep the plain key.
+* **Links:** module `apps/ops (components/AuditTrail.tsx, pages/module/SettingsTab.tsx, pages/connect/OpenPlatformTab.tsx)`
 
 ---
 

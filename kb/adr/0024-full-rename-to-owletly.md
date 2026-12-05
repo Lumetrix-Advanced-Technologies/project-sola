@@ -87,3 +87,10 @@ search for the former name outside the records finds only sentences about the re
 
 Supersedes the "kept on purpose" list of [ADR-0023 §6](0023-rebrand-to-owletly.md) and D-664. Decisions: D-735 to
 D-738 (founders' answers to report items B-02 to B-05).
+
+**Note (2026-12-05, BUG-0650).** The Word edition of PRD v2 no longer keeps the former name: it is generated from
+[`kb/product/prd-v2.md`](../product/prd-v2.md) as `owletly PRD v2.docx` at the repository root by
+`kb/product/tools/prd_docx.py`, and the hand-made `Project SOLA PRD v2.docx` was removed. `Project SOLA Draft.docx`,
+the founders' original input, stays unchanged as a record, like the repository and the checkout folder. How the name
+is capitalised is still open (founders' question B-01); [`name-casing-inventory.md`](../product/name-casing-inventory.md)
+counts every spelling and lists the change each answer needs.

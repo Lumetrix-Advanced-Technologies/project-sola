@@ -2,7 +2,7 @@
 
 > **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The full rename of 2026-12-04 (D-738) changed credential and signature identifiers before launch: API keys start `owletly_sk_`, the JWT issuer is `owletly`, webhook headers are `X-Owletly-*`, settings are `OWLETLY_*`, events use stream `OWLETLY`. Development keys, sessions and signatures made before the rename stopped working; no merchant credential existed yet. Secret-scanning rules match `owletly_sk_`.
 
-> Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18 · Payment rails added 2026-12-02 (§4.2, §6.1, §7, §12, §13; ADR-0021) · Rebrand notes 2026-12-04 (§3.3, §8, §12; ADR-0023)
+> Status: **Living** · Owner: Architecture / Security reviewer · Created 2026-11-18 · Payment rails added 2026-12-02 (§4.2, §6.1, §7, §12, §13; ADR-0021) · Rebrand notes 2026-12-04 (§3.3, §8, §12; ADR-0023) · owletly connect 2026-12-04 / 05 (§2.1.1 the console CSP as built, §3.6 open platform, §3.7 consent binding, §4.1, §12, §13; ADR-0025) · Host security headers 2026-12-05 (§2.1.1, §2.2, §2.3, §4.3, §12, §13; `deploy/web`, [web-hosting runbook](../runbooks/web-hosting.md)) · Minor fixes 2026-12-05 (§3.7 consoles on another origin, credentialed CORS; §5 the Meta user hash keyed with the pepper; §13)
 > Binding rules are in the contract (§5 PII, §10 auth, §13 security bar) and ADR-0003, 0010, 0013, 0018;
 > this document explains them, adds the threat model and sets the defaults module teams implement.
 > Target standard: OWASP ASVS Level 2 (PRD v2 §8.3).
@@ -80,11 +80,75 @@ Legend — **S**poofing, **T**ampering, **R**epudiation, **I**nformation disclos
 | | Threat | Mitigation |
 |---|---|---|
 | S | Stolen access token replayed | Short-lived access tokens, refresh rotation, logout revokes refresh (§3.1); MFA for owners (H1) |
-| T | XSS injects script via customer-supplied text (chat messages, names, addresses) rendered in the inbox | React escaping by default; **no `dangerouslySetInnerHTML` for user/LLM content**; strict CSP (`script-src 'self'`); Markdown rendering only through a sanitiser |
+| T | XSS injects script via customer-supplied text (chat messages, names, addresses) rendered in the inbox | React escaping by default; **no `dangerouslySetInnerHTML` for user/LLM content**; CSP with no inline script and no eval, whose only third-party script is Meta's JS SDK for live Meta connect (§2.1.1); Markdown rendering only through a sanitiser |
 | R | Merchant denies changing a price or overriding Shield | Audit log with actor, before/after (§10) |
 | I | Token in `localStorage` exfiltrated by XSS | Access token kept in memory; refresh token in `HttpOnly; Secure; SameSite=Strict` cookie scoped to the refresh path (§3.1) |
 | D | Expensive list/report queries | Cursor pagination max 200, per-tenant rate limits (§9), read replica for reports |
 | E | UI hides a button but API allows the action | Every endpoint enforces RBAC server-side (`httpx.Require`); UI checks are cosmetic |
+
+#### 2.1.1 The console's Content-Security-Policy and the host headers (as built, 2026-12-05)
+
+The policy lives in `apps/console/src/csp.ts` (`consoleDirectives`, pinned by `src/csp.test.ts`). The security headers
+of all three apps come from **one source of truth, `deploy/web/headers.ts`** (§2.1.2), which sends this policy twice: as
+a `<meta http-equiv="Content-Security-Policy">` tag in production builds and as the `Content-Security-Policy` header
+(plus `frame-ancestors 'none'`). Directives:
+
+| Directive | Sources |
+|---|---|
+| `default-src` | `'self'` |
+| `script-src` | `'self'`, **`https://connect.facebook.net/en_US/`** (the Facebook JS SDK: `sdk.js` and its own hashed follow-up bundle) |
+| `style-src` | `'self'`, `'unsafe-inline'`, `https://fonts.googleapis.com` |
+| `font-src` | `'self'`, `https://fonts.gstatic.com` |
+| `img-src` | `'self'`, `data:`, `blob:` (a blocked SDK log pixel does not break the login) |
+| `connect-src` | `'self'`, the API origin when it is cross-origin (`VITE_OWLETLY_API_URL` at build time), `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com`, `https://graph.facebook.com`, `https://connect.facebook.net` |
+| `frame-src` | `'self'`, `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com` (Meta's dialog in an iframe on some phones and in-app browsers) |
+| `base-uri` · `form-action` · `object-src` | `'self'` · `'self'` · `'none'` |
+
+**Why Meta is allowed.** Live Meta connect (Facebook Login for Business, WhatsApp Embedded Signup v4;
+[integrations/meta.md](integrations/meta.md) §4-§5) only runs through Meta's JS SDK (`connect/lib/metaSdk.ts`). The
+Meta sources are on by default (`consolePolicy({meta})`); a build without Meta connect can drop them. **Accepted risk:**
+every production console page trusts Meta's SDK bundle on the console origin, so a compromised or malicious bundle at
+`connect.facebook.net/en_US/` could run script with the merchant's in-memory access token in reach. Mitigations: the path
+source admits nothing outside `/en_US/`, no inline script or eval is allowed, the access token is memory-only and the
+refresh token is an `HttpOnly` cookie (§3.1). Loading the SDK only on the Apps & channels pages (a separate document)
+would narrow it; not built.
+
+**What a meta tag cannot carry.** `frame-ancestors`, `report-uri` / `report-to` and `sandbox` are ignored in a meta
+policy, and COOP is a header, so the host (edge, ADR-0018) sends them: `frame-ancestors 'none'` and `X-Frame-Options:
+DENY` (clickjacking), and `Cross-Origin-Opener-Policy: same-origin-allow-popups` — **never `same-origin`**, which cuts
+the console off from Meta's popup. Since 2026-12-05 the repository carries them (§2.1.2); which host serves them in
+production is still open (a founders' question).
+
+#### 2.1.2 Security headers of the console, ops and checkout (`deploy/web`, 2026-12-05)
+
+`deploy/web/headers.ts` holds every app's header set; it is host-agnostic
+([`runbooks/web-hosting.md`](../runbooks/web-hosting.md)):
+
+* `vite dev` and `vite preview` send the headers (`deploy/web/vite.ts`), so local pages behave as in production (dev's
+  CSP adds only `'unsafe-inline'` script for React Fast Refresh's preamble and `ws:` / `wss:` for HMR; preview sends the
+  production set without HSTS).
+* `vite build` injects the meta-tag CSP into `index.html` (a host without headers still gets a strict policy) and writes
+  `dist/_headers` (Netlify / Cloudflare Pages); `OWLETLY_EDGE_OUT=<dir>` also writes nginx, Caddy and Envoy configs for
+  that build. Reference configs for the production hosts are in `deploy/web/hosts/<app>/`.
+* The header CSP is always the meta CSP plus `frame-ancestors` (browsers enforce both): `deploy/web/headers.test.ts`
+  fails if they drift apart, if an app's `vite.config.ts` sets a policy of its own, or if `frame-ancestors` or COOP
+  changes for an app.
+
+| Header | console | ops | checkout |
+|---|---|---|---|
+| CSP (meta and header) | §2.1.1 | same-origin, Google Fonts, the API origin when cross-origin | adds `'wasm-unsafe-eval'`, `worker-src blob:` (model-viewer decoders), `img-src` / `connect-src https: blob: data:` (merchant assets, try.md §10) |
+| `frame-ancestors` (header) · `X-Frame-Options` | `'none'` · `DENY` | `'none'` · `DENY` | `'none'` · `DENY` (shopper pages open top-level from chats; a framed "Confirm order" is a clickjacking target) |
+| `Cross-Origin-Opener-Policy` | `same-origin-allow-popups` (Meta's login popup) | `same-origin` | `same-origin` (payments leave by top-level redirect) |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | `same-origin` | `no-referrer` (the link token is in the path, §4.3) |
+| `Permissions-Policy` | camera, microphone, geolocation, payment, sensors, USB / serial / HID / MIDI, display capture, topics, XR off | same | same, `xr-spatial-tracking=(self)` (the try page's AR) |
+| `X-Content-Type-Options` | `nosniff` | `nosniff` | `nosniff` |
+| `X-Robots-Tag` | — | `noindex, nofollow` | `noindex, nofollow` |
+| `Strict-Transport-Security` (production host only) | `max-age=31536000; includeSubDomains` | same | same |
+
+Verified 2026-12-05 with `vite preview` + `curl -I` (header CSP = meta CSP + `frame-ancestors`, byte for byte) and a
+browser: the console signs in with no CSP violation; the Facebook SDK script, Meta's dialog frame and Graph calls pass
+while other origins are refused; a cross-origin popup opened by the console keeps `window.opener` (ops' does not);
+framing the console from another origin is refused. The generated Caddyfile served a console build with every header.
 
 ### 2.2 `apps/ops` (operations control plane SPA)
 
@@ -242,6 +306,130 @@ non-superuser, non-`BYPASSRLS`, and own no tables in module schemas (ADR-0003 Co
   `OWLETLY_KB_DIR`, only `.md` and image files served (ADR-0020).
 * Two-person rule (procedural) for global kill switches outside an incident and for pepper rotation.
 
+### 3.6 Open platform: API-key scopes, outbound webhooks, MCP
+
+Design and API: [open-platform.md](open-platform.md) (ADR-0025 §6).
+
+**API-key scopes** (identity `scopes.go`). A key carries roles (what) and scopes (where): `read`, `write` (implies
+`read`), `webhooks:manage`, `mcp:read`, `mcp:write` (implies `mcp:read`).
+
+* REST: the key's principal holds only the permissions its scopes leave of its roles, and never the owner wildcard,
+  so every `httpx.Require` route enforces scopes (`read` = the read-only permissions; webhook endpoint changes need
+  `webhooks:manage`; an MCP-only key reaches no `/v1` route). Owner-only permissions never travel on a scoped key.
+* `/mcp` checks `mcp:read` / `mcp:write` itself and authorises tools with the key's role permissions **intersected
+  with its creator's current ones**: demoting the creator narrows the key, disabling or removing the creator stops it.
+* Keys created before scopes keep the full set (dev-era compatibility); new keys default to `read` + `write`.
+* **A key that creates keys never creates more than itself** (2026-12-05 review): the new key's scopes must be scopes
+  the calling key has (`403 scope_exceeds_key`) and its roles may grant only permissions the calling key's roles grant
+  (`403 role_exceeds_key`; owner keys still need an owner). It inherits the calling key's creator (`created_by`, so
+  the MCP narrowing to that person applies) and records `created_by_key`; **revoking a key revokes every key it
+  created**, transitively (identity migration 0003). Before, a `read`+`write` admin key handed to an integration could
+  mint a `webhooks:manage` + `mcp:write` key with no creator that survived the revocation of its parent.
+* **Secrets shown once stay shown once** (`httpx.NoReplay`, 2026-12-05 review). The idempotency layer stores responses
+  for 24 h in `platform.idempotency_keys` (a platform table without RLS, in every backup) and replays them for a
+  repeated `Idempotency-Key`. A handler whose answer carries a one-time secret marks it: the response goes out with
+  `Cache-Control: no-store`, only "this request ran" is stored (no body), and a repeat answers `409
+  idempotent_secret_not_replayable` — never the secret, never a second key. Marked: API-key create, webhook endpoint
+  create and rotate-secret, login / signup / switch-tenant (session tokens), invites and ops tenant provisioning with a
+  temporary password, ops actions whose result holds one. Platform migration 0003 scrubbed the rows stored before.
+
+**Outbound webhooks.** Secrets are 32 random bytes (`whsec_…`), shown once (`Cache-Control: no-store`), sealed by
+the vault per tenant and endpoint, never returned, logged or audited (only the `••••` hint); rotation keeps the
+previous secret signing for 24 h. Signature `X-Owletly-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<raw
+body>")>`; receivers compare in constant time with a 5-minute window and dedupe on `X-Owletly-Event-Id`. Endpoint URLs
+pass the SSRF guard (https, public addresses only, no credentials, no internal host names; re-checked when dialling
+against DNS rebinding; **redirects are never followed**); http / private receivers only with the development
+exception, which needs `OWLETLY_ENV` dev or test **and** the simulator (`Config.DevExceptions`): a simulator-mode
+staging deployment (`OWLETLY_ENV=prod`, D-026) keeps the full guard (2026-12-05 review: it gated on the mode alone, so
+any staging owner could probe the VPC through test deliveries). Payloads
+are allowlisted projections of domain events: no names, phones, e-mails, addresses, phone HMACs or free text. The
+audit log stores an endpoint's host, never its path or query (receivers put capability tokens there). Sustained
+failure disables the endpoint and tells the owner.
+
+**MCP server.** Bearer `owletly_sk_` only (no cookies, no JWT); a present `Origin` must be an allowed console origin
+(DNS rebinding); POST only, 1 MiB bodies, no batches, no sessions; per-key rate limit (`mcp_rate_per_minute`, 429 +
+`Retry-After`). Tools run owletly's own REST routes in process with the key as principal (`Roles` empty, permissions
+as above), so module guards (enablement, kill switches, ops maintenance), RBAC, validation, idempotency and module
+audits apply unchanged; the inner routing context is rebuilt, so the outer request cannot steer it. Write calls (and
+refused write attempts) are audited `connect.mcp.tool_called` with the key as actor, without inputs. Results never
+carry full phone numbers or street addresses. Tool descriptions are server-authored; a model calling a write tool
+still needs the client's own confirmation (MCP "human in the loop"). Threat: a prompt-injected assistant with an
+`mcp:write` key can act within the key's roles — mitigations: least-privilege roles and `mcp:read` keys for
+read-only assistants, the audit trail, idempotency keys, the flag `connect.open_platform.mcp` and key revocation.
+**Since 2026-12-04:** a **pre-authentication limit per client address** (`mcp_ip_rate_per_minute`, global, default 300;
+429 + `Retry-After` before the key is even looked up: key guessing and floods cost no database work; behind a proxy the
+address comes from `X-Real-IP` / `X-Forwarded-For` only when the TCP peer is loopback or private), and **usage counters**
+per workspace, key and hour (`connect.mcp_usage`, forced RLS: requests, tool calls, errors, refusals, rate limiting —
+never inputs or outputs) in the ops health next to failing and disabled webhook endpoints (host only). A reply sent
+through an API key — an AI assistant over MCP included — is **automated** for Meta's policy: never tagged
+`HUMAN_AGENT` (§4.1).
+
+| Control | Test |
+|---|---|
+| Scopes narrow REST permissions; owner wildcard dropped; creator RBAC on MCP | identity `TestAPIKeyScopesAreEnforced`, `TestAPIKeyCreatorRBAC` |
+| Webhook signing (valid, tampered, stale, rotated), SSRF refusal, secrets sealed and shown once | connect `TestWebhookSignatureRoundTrip`, `TestOpenPlatformWebhooks` |
+| Payload allowlist has no PII fields; types exist in the event catalog | `TestWebhookProjectionMinimisesPII`, `TestWebhookCatalogMatchesTheEventCatalog` |
+| MCP auth, scopes, origin, header / version validation, rate limit, audit, masking | `TestMCPServer`, `TestMCPWithOpsDecoratedAuthenticator` |
+| Forced RLS + tenant isolation of endpoints, deliveries, drafts | `TestOpenPlatformAuthzAndIsolation` |
+| Pre-authentication MCP limit per address; usage counters (forced RLS); health shows endpoint hosts only | `TestOpenPlatformHealthAndMCPLimiter` |
+| Listing jobs and landing links: forced RLS, isolation | `TestListingDraftJobs`, `TestCatalogLandingLinks` |
+| A key creates keys only within its own scopes and roles, inherits its creator, is revoked with its parent | identity `TestAPIKeyCannotMintBroaderKey` |
+| One-time secrets never stored or replayed by the idempotency layer | httpx `TestIdempotencyNeverStoresSecrets`, identity `TestAPIKeySecretIsNotKeptForReplay`, connect `TestWebhookSecretIsNotKeptForReplay` |
+| Staging (`OWLETLY_ENV=prod` + simulator) keeps the SSRF guard and refuses the public simulator Meta secret | config `TestDevExceptionsNeedDevOrTest`, connect `TestStagingKeepsTheWebhookSSRFGuard`, `TestStagingRefusesTheSimulatorMetaSecret` |
+
+### 3.7 Connect consent binding (OAuth and key-grant callbacks)
+
+Threat (2026-12-05 review, consent phishing): the OAuth callback found the workspace from the `state` alone. Anyone
+could start a connection for someone else's shop (`POST /v1/connect/connections {shop_domain: victim-shop}`), send the
+genuine consent link (shopify.com, facebook.com, the victim's own wp-admin) to the shop owner, and receive the shop —
+its orders with buyer names, phones and addresses, and write access to its prices and stock — in their own workspace
+once the owner approved. The consent screen names only the owletly app; Facebook Login continues silently for a person
+who granted the app before.
+
+Control (`modules/connect/consent.go`):
+
+* **Binding cookie.** Start (`POST /connections`, `POST /connections/{id}/reconnect`) sets
+  `owletly_connect_<16 hex of the state hash>` = a random nonce: HttpOnly, SameSite=Lax (sent on the platform's
+  top-level redirect back), `Secure` when the callback is https, `Path` = the callback path, 15 minutes. Only the
+  nonce's digest is stored (`oauth_states.bind_hash`). The callback reads and expires it.
+* **A console on another origin** (2026-12-05 minor fixes; `VITE_OWLETLY_API_URL` ≠ the callback's origin): the SDK
+  calls Start (and reconnect) — only these — with `credentials: 'include'`; the API answers **credentialed CORS**
+  (`Access-Control-Allow-Credentials: true`, the exact origin, never `*`) only to `OWLETLY_CORS_CREDENTIAL_ORIGINS`
+  (exact origins; `*`, paths and, in prod, http refused at start-up; unset in prod = none); and the cookie is
+  `SameSite=None; Secure` when the Start came from another **site** (`Sec-Fetch-Site: cross-site`, or an `Origin`
+  other than the callback's for browsers without fetch metadata) and the callback is https, still HttpOnly and scoped
+  to the callback path. Why this is safe: the API authenticates by bearer token, never by cookie, and the binding
+  cookie is the only cookie it sets; it is path-scoped to the callback, so no `/v1` request carries it, and it is
+  useless without the state (single use, 15 minutes) and the platform's code. A credentialed origin can read Start's
+  answer (the authorise URL) only with the owner's bearer token, which it already holds. Browsers that block
+  third-party cookies drop a cross-*site* cookie: the callback then parks the grant (below) — the control fails safe.
+* **Callback with the cookie** (the starting browser): the connection is created or renewed at once, as before.
+* **Callback without it** (another browser or device, a blocked cookie, a cross-site console in a browser that blocks
+  third-party cookies, a console origin missing from `OWLETLY_CORS_CREDENTIAL_ORIGINS`): the code is still
+  exchanged (codes are short-lived), but the grant is **parked**, sealed by the vault (`oauth_states.sealed_pending`,
+  purpose `connect:pending:<state id>`), and the browser goes to the console with `?connect=confirm&confirm=<one-time
+  token>` (digest in `confirm_hash`). Nothing exists until the signed-in **starter** confirms: `POST
+  /v1/connect/consent/confirm {confirm}` (or `/pending` to show "Connect <account> to this workspace?", `/decline`).
+  The token is looked up under RLS (another workspace: 404) and only the actor that started the request may use it
+  (`403 not_the_starter`); single use; 15 minutes (`409 consent_expired`). A phished shop owner lands in their own
+  console, where the token resolves to nothing.
+* **WooCommerce** posts its keys server-to-server (no browser, no cookie): they are always parked. The **first**
+  browser that returns from WooCommerce settles the request — with the cookie it completes it, without it it receives
+  the confirmation token — and any later return is refused (`409 state_used`). Residual risk: WooCommerce's flow
+  carries no secret through the browser, so a starter who knows the state and returns in the instant between the key
+  POST and the shop owner's own redirect would win; the window is the shop owner's redirect latency, and nothing the
+  workspace can read (no audit row, no API) shows when the keys arrived. A return before the keys arrive ends the
+  request (`keys_not_received`), so the state cannot be polled.
+* Unanswered grants are dropped after 15 minutes (on the next Start, the retention sweep, or any confirm attempt).
+
+| Control | Test |
+|---|---|
+| No connection from a callback without the starting browser's cookie; another workspace / another actor cannot confirm; single use; the starter confirms | connect `TestConsentBindingRefusesAnotherBrowser` |
+| Decline and expiry drop the parked grant | `TestConsentBindingDeclineAndExpiry` |
+| Reconnect bound the same way | `TestConsentBindingReconnect` |
+| Key-grant return: first browser settles it, later returns refused | `TestConsentBindingKeyGrantReturn` |
+| The browser flow carries the cookie end to end; a cookieless callback asks to confirm | E2E `TestConnect` |
+
 ## 4. Inbound authenticity
 
 ### 4.1 Meta webhooks (Messenger, Instagram, WhatsApp, live comments)
@@ -252,6 +440,20 @@ Binding in ADR-0013: read the raw body once (size-limited, 1 MB), compute
 `owletly_webhook_signature_failures_total{module,channel}`, nothing parsed. The subscription handshake answers
 `hub.challenge` only when `hub.verify_token` matches (constant time). After verification: dedupe by
 message/comment id, persist, enqueue, `200` (target p99 ≤ 500 ms).
+
+Since 2026-12-04 the app secret and verify token come from **owletly's one Meta app** in connect's app credentials
+(`meta_catalog`; sealed by the vault; closer's settings are the development fallback). With no app secret configured,
+simulator mode verifies with the simulated app's secret — which is in the public source — **only in `OWLETLY_ENV` dev
+or test**; a simulator-mode staging deployment (`OWLETLY_ENV=prod`) uses a secret derived from its own
+`OWLETLY_LINK_SECRET`, so nobody can sign Meta webhooks, data-deletion or deauthorize requests for it from the source
+(2026-12-05 review; `TestStagingRefusesTheSimulatorMetaSecret`). **Signed requests** (Meta's Data
+Deletion Request Callback and Deauthorize Callback, `/public/v1/closer/meta/data-deletion` and `/deauthorize`): the
+form field `signed_request` is verified as HMAC-SHA256 of the encoded payload with the app secret, in constant time,
+before anything is parsed further; only `"algorithm": "HMAC-SHA256"` is accepted; any failure is a bare 400
+`invalid_signed_request`; 30 requests a minute per address. The app-scoped user id is personal data: only an HMAC of it
+is stored ([meta.md](integrations/meta.md) §12.1). Outbound policy: outside 24 hours Messenger / Instagram accept only a
+person's reply (`HUMAN_AGENT`, 7 days); `POST_PURCHASE_UPDATE` is retired by Meta (error 100 since 2026-04-27) and owletly
+no longer sends it (`OutboundRule`, `TestMessagingPolicyOutsideTheWindow`).
 
 ### 4.2 Other providers (wallets, couriers, telephony, simulators)
 
@@ -289,7 +491,8 @@ token   = payload + "." + base64url( HMAC-SHA256( OWLETLY_LINK_SECRET[kid], payl
   through `/public/v1/checkout/...` with the token; PII it displays is masked (e.g. `01•••••5678`).
 * Rotation: new `kid` for new links; old keys kept for verification until the longest TTL passes.
 * Headers on checkout: `Referrer-Policy: no-referrer`, `Cache-Control: no-store` for API responses, strict
-  CSP, no third-party scripts or analytics tags.
+  CSP, no third-party scripts or analytics tags; the shopper pages are never framed (`frame-ancestors 'none'`) and
+  are not indexed (`deploy/web/headers.ts`, §2.1.2).
 * A link is not a login: it authorises only the actions of its purpose on its `ref`.
 
 ## 5. Phone pseudonymisation
@@ -310,6 +513,17 @@ Binding in ADR-0010 and contract §5:
   SEV2 incident.
 * HMAC is pseudonymisation, not anonymisation: network rows remain personal data for retention and
   data-subject requests (§6).
+* **The same pepper keys the Meta user hash** (2026-12-05 minor fixes): the hash of an app-scoped Facebook user id
+  that matches a Meta data deletion request to that person's Meta catalog connections
+  (`connect.connections.meta_user_hash`, `closer.meta_data_deletions.user_hash`) is
+  `hex(HMAC-SHA256(OWLETLY_PII_PEPPER, "owletly:meta:user:v1|" + id))` — the purpose label keeps it apart from the
+  phone hashes. Chosen over a vault-derived key because ADR-0010 already makes the pepper *the* server-side key for
+  pseudonymous identifiers (per environment, never in the database, its own rotation procedure), while the vault keys
+  seal secrets and rotate on their own schedule (a rotation would have to re-key every hash). Before, it was keyed
+  with the Meta app secret, so rotating that secret broke the matching; requests also store the legacy app-secret
+  hash (`legacy_user_hash`) so catalogs connected before 2026-12-05 are still matched while that secret is
+  configured ([meta.md §12.1](integrations/meta.md)). A pepper rotation must re-derive these hashes from the next
+  catalog reconnect (the id is not stored): until then such catalogs are matched by hand.
 
 ## 6. Data protection
 
@@ -344,6 +558,8 @@ Binding in ADR-0010 and contract §5:
 | `platform.outbox` published rows, `platform.jobs` finished rows | 7–30 days (runbooks) |
 | Idempotency keys | 24 h |
 | Application logs | 30 days hot, 1 year archived, PII-redacted |
+| Marketplace buyer data under a platform policy (Amazon SP-API Data Protection Policy) | **30 days after the order closes** (delivered, cancelled, returned, refunded; 90 days after it was placed without a final status), every connection including disconnected ones: the order snapshot's buyer data and the crm contacts that came only from that marketplace are erased (connect `retention.go`, binding; the Amazon PII role is used only with it in force, [amazon.md](integrations/amazon.md) §4) |
+| Channel order data after a platform's compliance request (Shopify shop/redact, customers/redact) | erased on the request, also for disconnected connections and every workspace the shop was connected from ([connect.md](modules/connect.md) §8) |
 
 ### 6.4 Logging redaction
 
@@ -359,6 +575,12 @@ for the network ledger. Erasure: tenant tables delete or anonymise the contact; 
 `phone_hmac` are deleted on a verified request; assessments keep only non-identifying snapshots. A
 personal-data breach is at least SEV2 (incident README).
 
+**Meta data deletion requests** (Facebook users who connected owletly to their Pages / WhatsApp, 2026-12-04): the
+person's Facebook tokens, PINs, name and id are erased in every workspace and the assets they connected are
+disconnected; the businesses' own records (conversations, orders) stay with the business; a public status page per
+confirmation code explains both ([meta.md](integrations/meta.md) §12.1). The audit log never records a person's
+Facebook id or name for Meta logins (it is append-only, so that cannot be undone later).
+
 ### 6.6 Residency
 
 Single logical region per tenant; Bangladesh-hosted deployment option in H1 (PRD v2 §8.5). Network pseudonyms
@@ -372,7 +594,8 @@ never cross a country pack's border without that pack's rules.
 | `OWLETLY_PII_PEPPER` | secret manager → env | on compromise or yearly, via `pepper_version` (ADR-0010) |
 | `OWLETLY_LINK_SECRET` | secret manager → env | `kid`-based, 90 days (designed; **payments and billing links** — payment return links, invoice pay and return links, simulator tokens — derive their keys from this one secret with no `kid` overlap yet, so changing it invalidates them: rotate as a planned change, [`payments.md`](../runbooks/payments.md) §6) |
 | `OWLETLY_BRAIN_API_KEY`, `ANTHROPIC_API_KEY` | secret manager → env (brain) | 90 days / provider policy |
-| Provider credentials (Meta app secret, courier/wallet keys, merchants' own bKash credentials) | per-tenant module settings marked secret, encrypted at rest by the settings store | on merchant request or compromise |
+| Provider credentials (courier/wallet keys, merchants' own bKash credentials) | per-tenant module settings marked secret, encrypted at rest by the settings store (payments' credentials sealed by `platform/vault`) | on merchant request or compromise |
+| **owletly's app secrets at platforms** (Meta app secret and verify token, Shopify / Daraz / Amazon / Google / Whop / AliExpress client and webhook secrets) and **merchants' platform tokens** (connect credentials, closer's Meta login / asset tokens and WhatsApp PINs, webhook-endpoint secrets) | `platform/vault` (AES-256-GCM envelope, `OWLETLY_VAULT_KEY`); app secrets are read from `OWLETLY_CONNECT_*` variables by `connect.set_app_credentials`, never typed into ops | **vault key rotation**: move the key to `OWLETLY_VAULT_OLD_KEYS`, set a new `OWLETLY_VAULT_KEY`, restart, run **`connect.rewrap_secrets`** — since 2026-12-04 it re-wraps every sealed value of connect, closer and payments and fails if one cannot be opened — then drop the old key ([runbooks/connect.md](../runbooks/connect.md) §11) |
 | **The team's platform payment credentials** (Stripe secret key and webhook secrets on the Lumetrix account; the bKash and Nagad merchant accounts on the patiHash account; **merchants' own SSLCommerz store passwords are tenant settings, masked on every read, never the team's**) | **global** module settings of `payments` and `billing`, secret, ops-managed, masked, never visible to a merchant (`payments` ignores a tenant override of `stripe.*`) | Stripe: roll the endpoint secret with an overlap window and write `whsec_new,whsec_old`; roll the API key; every change is audited; a compromise is an incident, SEV2 at least (revoke at Stripe first; [`payments.md`](../runbooks/payments.md) §6) |
 | DB, NATS, Redis credentials | secret manager | 90 days |
 
@@ -439,7 +662,7 @@ settings, tunable in ops; responses `429` with `Retry-After`.
 | `/ops/v1/*` | operator | 300 req/min |
 | `/hooks/*` | none (verified providers; body cap 1 MB) | edge coarse IP limit only — never drop verified webhooks |
 | owletly-brain LLM calls | contact / tenant | 20 messages/min per contact; daily token budget per tenant (ai.md §7) |
-| Outbound messages (closer) | contact / page | Meta policy limits (24-hour window, templates) modelled as settings |
+| Outbound messages (closer) | contact / page | Meta policy limits (24-hour window, templates) modelled as settings; the window setting `messaging_window_hours` is capped at Meta's 24 hours (schema maximum and code: a wider stored value is ignored, closer migration 0007 brings old layers down; 2026-12-05) |
 
 Abuse signals feed Shield (velocity) and ops metrics; repeated signature failures alert (ADR-0013).
 
@@ -483,9 +706,18 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | problem+json without internals; tenant from credential only | httpx tests | Platform |
 | Rate limits return 429 + Retry-After; proxy headers trusted only from LB CIDR | httpx tests | Platform |
 | Facts-only validator rejects unsupported numbers/URLs (bn + en digits) | brain pytest | AI |
-| The agent never names the vendor (owletly, the owl products, Owletly) to a shopper (`vendor_named`) | `test_guardrail_rejects_vendor_name` (brain), `TestPersonaNameSpeaksForTheShop` (closer) | AI, Closer |
+| The agent never names the vendor (owletly, Owletly, the owl products) to a shopper (`vendor_named`) | `test_guardrail_rejects_vendor_name` (brain), `TestPersonaNameSpeaksForTheShop` (closer) | AI, Closer |
 | Shopper pages carry no owletly mascot, colour or name beyond the optional footer, and never say Owletly | `apps/checkout/src/lib/merchant.test.ts` | Checkout |
 | Content tables are read-only and drafts invisible to workspaces; quiz keys never leave the server | edu `TestContentRLSAndDrafts`, `TestPublicQuizHidesAnswers` | Edu |
+| Commerce platform webhooks verified on the raw body (forged, tampered, replayed, unknown account) before anything is stored; privacy decoders return ids only | connect `TestConnectWebhookSecurity`, commerce per-adapter contract tests | Connect |
+| Connect consent binding: a callback from another browser parks the grant; only the starter in the starting workspace confirms; key grants always parked | connect `TestConsentBindingRefusesAnotherBrowser`, `TestConsentBindingDeclineAndExpiry`, `TestConsentBindingReconnect`, `TestConsentBindingKeyGrantReturn` | Connect |
+| A console on another origin binds consent: credentialed CORS to the configured console origins only (never `*`), the cookie `SameSite=None; Secure` only for a cross-site Start, still HttpOnly and callback-scoped; the SDK sends credentials only on Start / reconnect | connect `TestCrossOriginConsentBinding`, httpx `TestCORSCredentialsOnlyForConsoleOrigins`, config `TestCORSCredentialOrigins`, `TestCORSCredentialOriginsProdDefault`, SDK `client.test.ts`, `connect.test.ts` | Connect, Platform, SDK |
+| The Meta user hash survives a Meta app-secret rotation (pepper-keyed, legacy fallback) | closer `TestMetaUserHashSurvivesAppSecretRotation` | Closer |
+| Tokens and secrets sealed by the vault and re-sealed by the platform-wide rewrap; never returned or logged | vault `vault_test.go`, connect `TestConnectAppCredentialsAndRewrap`, `TestRewrapSecretsCoversEveryModule`, payments `TestStoredCredentialsAreSealedBySweep` | Platform, Connect |
+| An API key cannot create a broader key; revoking a key revokes the keys it created; one-time secrets never stored for idempotent replay | identity `scopes_test.go`, connect `TestWebhookSecretIsNotKeptForReplay`, httpx integration tests | Identity, Platform |
+| Merchant URLs (WooCommerce shops, outbound webhook endpoints) pass the SSRF guard outside dev / test | connect `TestStagingKeepsTheWebhookSSRFGuard`, commerce `TestSSRFGuard`, `TestWooRegisteredAndSSRFGuard` | Connect |
+| The console's CSP admits only Meta's SDK as third-party script | `apps/console/src/csp.test.ts` | Frontend |
+| Host headers of the console, ops and checkout: header CSP = meta CSP + `frame-ancestors 'none'` (no drift), COOP per app (console `same-origin-allow-popups`), HSTS on the production host, host configs (`_headers`, nginx, Caddy, Envoy) carry the same set | `deploy/web/headers.test.ts` (ops workspace tests) | Frontend |
 | Prompt-injection red-team set passes | brain evaluation harness | AI |
 | Audit log immutability | platform migration test | Platform |
 | KB path traversal | ops tests | Ops |
@@ -503,4 +735,9 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | LLM provider data handling | confirm zero-retention / no-training terms before enabling LLM for tenants |
 | Telephony disclosure, calling-hours and opt-out rules | confirm with the licensed telephony partner |
 | Payments (ADR-0021): no sandbox or test-mode run of the bKash, Nagad, SSLCommerz and Stripe adapters; webhook fixtures are hand-built, not recorded; SAQ A applicability not confirmed by a QSA; chargeback liability, tax and licensing are counsel items | live rails stay gated (`payments.live_mode`, `billing.live_mode`, `live_enabled`); [`payments.md`](../runbooks/payments.md) §9 is the sandbox run |
+| owletly connect (ADR-0025): no adapter has run against a real platform; the Meta connect flows are unproven against Meta; platform app reviews may require scope or data changes | live per platform only after its gate (F-1..F-6) and a sandbox run; [`runbooks/connect.md`](../runbooks/connect.md) §10 |
+| The console trusts Meta's JS SDK bundle on its origin (CSP `script-src` path source) | accepted for live Meta connect; narrow by loading the SDK only on the Apps & channels pages (§2.1.1) |
+| `frame-ancestors` / COOP cannot be set by the console's meta-tag CSP | since 2026-12-05 generated for every host (`deploy/web`, §2.1.2; Netlify / Cloudflare Pages `_headers` in each build); the production host is not chosen yet: deploy it with one of these configs and check it with [web-hosting runbook](../runbooks/web-hosting.md) §4 |
+| No CSP violation reporting (`report-to`) | no collecting endpoint yet |
+| One Meta API version pin serves Graph (about 2 years) and Marketing API calls (about 12-13 months); settings accept any version | yearly move of the pin; a version-expiry guard is not built ([meta.md §2](integrations/meta.md)) |
 | `payments` card redaction is a module logger and request guard, not a platform-wide request / response log filter | a future module that handles card-like strings would need the same guard; revisit with the platform logger |

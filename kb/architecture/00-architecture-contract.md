@@ -1,6 +1,6 @@
 # owletly — Architecture Contract (binding)
 
-> Status: **Accepted** · Owner: Platform · Created 2026-11-17
+> Status: **Accepted** · Owner: Platform · Created 2026-11-17 · Last amended 2026-12-05 (ADR-0025 owletly connect: product map, tiers, the connect ports of §7, the `commerce` kind, official APIs only and the vault in §8, secrets never replayed by `Idempotency-Key` in §10, channel-fulfilled marketplace orders)
 > This document is the single source of truth every engineer (human or agent) builds against.
 > Changing anything here requires a new ADR in `kb/adr/` and an entry in `kb/decisions/decision-log.md`.
 
@@ -17,7 +17,7 @@ D-661, D-662 (founders, 2026-12-03); [ADR-0023](../adr/0023-rebrand-to-owletly.m
 
 | Brand product | Colour | Technical module id(s) | Manifest `Product` | Scope |
 |---|---|---|---|---|
-| **owletly** (parent / platform) | ink `#0E2E32`, owl teal `#239588` | `identity`, `ops` ("owletly ops"), `payments`, `billing` | `owletly` | tenants, companies, users, RBAC, API keys, control plane; shopper → merchant online payments (`payments`, Flow B) and merchant → owletly subscriptions (`billing`, Flow A), [ADR-0021](../adr/0021-payment-providers.md) |
+| **owletly** (parent / platform) | ink `#0E2E32`, owl teal `#239588` | `identity`, `ops` ("owletly ops"), `payments`, `billing`, `connect` ("owletly connect" → *Apps & channels*) | `owletly` | tenants, companies, users, RBAC, API keys, control plane; shopper → merchant online payments (`payments`, Flow B) and merchant → owletly subscriptions (`billing`, Flow A), [ADR-0021](../adr/0021-payment-providers.md); every store, marketplace and catalog the business sells on (Shopify, WooCommerce, Daraz, Amazon, Whop, Meta catalog, Google Merchant Center, AliExpress sourcing), one stock pool, channel orders and money into sales and books (`connect`, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md)) |
 | **owlERP** · business, stock and accounts | green `#228041` | `books`, `stock`, `shield`, `pulse` | `erp` | double-entry ledger, chart of accounts, journals, taxes/VAT, invoices, credit notes, payments, FX, reports (`books`); catalog (incl. seasonal/event pricing), warehouses, locations, stock moves, reservations, lots/serials, reorder rules, purchase orders (`stock`); delivery and COD safety: COD fraud scoring, courier telemetry, Bengali voice confirmation, advance-fee gateway, courier booking/dispatch (`shield`); ad attribution (Meta), net realized profit, KPIs (`pulse`) |
 | **owlKEEPER** · AI sales agent ("Your AI shopkeeper that never sleeps.") | owl teal `#239588` | `crm`, `sales`, `closer`, `checkout`, `play` | `keeper` | contacts/pipeline (CRM), quote→order→invoice (sales), AI sales agent + omnichannel inbox (closer), mobile checkout pages (checkout), in-chat games and vouchers (play) |
 | **owlLIVE** · live selling | blue `#2450D3` | `live` | `live` | live-stream sessions, comment code parser, timed stock locks, private checkout links |
@@ -184,13 +184,13 @@ type Deps struct {
 }
 ```
 
-Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16 since ADR-0023):
+Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16 since ADR-0023, 17 since ADR-0025):
 
 | Tier | Modules |
 |---|---|
 | `platform` (always on, exempt from tenant enablement) | `identity`, `ops`, `billing` |
 | `core` | `books`, `stock`, `crm`, `sales`, `payments` |
-| `suite` | `closer`, `checkout`, `shield`, `live`, `pulse`, `edu` |
+| `suite` | `closer`, `checkout`, `shield`, `live`, `pulse`, `edu`, `connect` |
 | `extension` | `try`, `play` |
 
 `payments` (core, Flow B: attempts, refunds, settlements, disputes, `/hooks/payments/{provider}`) and `billing`
@@ -198,6 +198,9 @@ Registered modules by tier (`internal/modules/all/all.go`; 15 since ADR-0021, 16
 added by [ADR-0021](../adr/0021-payment-providers.md); both depend on `identity` and reach tenant data only through
 `contracts.Workspace`. `edu` (owlEDU, suite) was added by [ADR-0023](../adr/0023-rebrand-to-owletly.md); it depends on `identity`, holds global
 course content next to per-tenant progress ([`modules/edu.md`](modules/edu.md) §4) and is authored from ops through `contracts.Academy`.
+`connect` (owletly connect, suite, [ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md)) depends on `identity`, `stock`, `sales` and
+`books` (seed order only; every port is resolved lazily) and reaches them, `crm` and `checkout` only through `contracts`
+([`modules/connect.md`](modules/connect.md)).
 
 Rules:
 1. A module **never imports another module's package**. Cross-module calls go through `internal/contracts`
@@ -264,6 +267,8 @@ Interfaces + DTOs (names are binding; methods may be extended, not renamed):
 | `contracts.Inventory` | stock | `Reserve(ReserveRequest{Ref, Lines, TTL}) (Reservation, error)`, `Release(ref)`, `Commit(ref)` (reservation → outgoing stock move), `Available(productID, warehouseID)` |
 | `contracts.Ledger` | books | `Post(JournalEntryInput) (JournalEntryID, error)` (must balance), `AccountByCode(code)` |
 | `contracts.Invoicing` | books | `InvoiceFromOrder(OrderSnapshot) (InvoiceRef, error)`, `RecordPayment(PaymentInput)` |
+| `contracts.PaymentRefunds` | books | `RefundRecordedPayment(RecordedRefundInput{Method, Reference, Amount, RefundReference, RefundedAt, Reason}) (PaymentRef, error)` — money a channel collected (a recorded payment) and paid back to the buyer itself: an outbound refund of it from the same money account, idempotent per refund reference (connect, 2026-12-04) |
+| `contracts.OrderCredits` | books | `CreditOrder(OrderCreditInput{OrderID, Amount, Reference, Reason, CreditedAt}) (OrderCreditResult, error)` — a channel lowered an invoiced order (partial refund, items cancelled after dispatch): the order's invoice credited by the amount, idempotent per reference; 409 `order_not_invoiced` before the invoice (connect, 2026-12-05) |
 | `contracts.Orders` | sales | `CreateOrder(CreateOrderInput)`, `GetOrder(id)`, `Transition(id, toStatus, reason)`, `AttachTracking(id, courier, trackingID)` |
 | `contracts.Contacts` | crm | `UpsertByPhone`, `UpsertByChannelIdentity(channel, externalID, profile)`, `GetContact(id)` |
 | `contracts.Risk` | shield | `Assess(AssessInput) (Assessment, error)` |
@@ -273,6 +278,19 @@ Interfaces + DTOs (names are binding; methods may be extended, not renamed):
 | `contracts.Payments` | payments | `ListProviders(tenantID) ([]PaymentProviderStatus{Name, Available, Enabled, Ready, Default, Mode, Methods, Reason}, error)`, `CreatePayment(tenantID, PaymentRequest{Purpose, RefType, RefID, Amount, Description, Customer, ReturnURL, CancelURL, Provider, IdempotencyKey}) (PaymentAttempt{ID, Status, Provider, NextAction, ExpiresAt, …}, error)`, `GetAttempt(tenantID, attemptID)`, `Refund(tenantID, attemptID, amount, reason) (PaymentRefund, error)`; typed errors `ErrProviderUnavailable`, `ErrProviderDisabled` (503), `ErrAmountMismatch`, … — Flow B (ADR-0021) |
 | `contracts.Billing` | billing | `Subscription(tenantID) (SubscriptionSummary{Plan, Status, Rail, Collection, Currency, Amount, Interval, CurrentPeriodEnd, TrialEnd, PastDueSince, LegalIssuer, …}, error)`, `Entitlements(tenantID) (Entitlements{Plan, Status, Modules, Limits}, error)`; platform-wide, for ops only (callers must authorise; no `tenantID`): `Revenue(RevenueQuery) (RevenueReport, error)` and `TaxSummary(TaxSummaryQuery) (TaxSummary, error)` — owletly's own revenue per settlement account and holder entity and the VAT / GST on its invoices (ADR-0022) — Flow A (ADR-0021) |
 | `contracts.TaxRegimes` | books | `Workspace(tenantID) (WorkspaceTax{Country, Regime taxpack.Regime, Configured, RegistrationStatus, RegistrationID, ChargesTax, DefaultSalesCode, DefaultPurchaseCode, PricesInclusive, DocumentTitle, Warnings, …}, error)` — the tenant's country-locked tax regime (operator rate overrides applied) and the registration it declared; `Registry(tenantID or uuid.Nil) (*taxpack.Registry, error)` — the effective registry for platform callers such as billing, which taxes by the issuing entity's country. Callers without the port use `taxpack.Builtin()` (ADR-0022) |
+| ~~`contracts.Connect`~~ | connect | **Removed 2026-12-05** (it had no cross-module caller): owlKEEPER's agent answers from owletly's one stock pool and checkout, never "where else this is listed" (facts-only guardrail; [connect.md](modules/connect.md) §5 Ports). Where a product is listed stays inside connect (console, MCP tool `list_product_listings`). A future caller asks connect for a port shaped to its need (ADR-0025) |
+| `contracts.Orders.ImportOrder` | sales | `ImportOrder(ImportOrderInput{Source MarketplaceRef, Customer, ShippingAddress, Lines []ImportLine, Currency, DeliveryFee, Discount, Payment, Tax, TaxInclusive}) (ImportOrderResult{Order, Created, Oversold}, error)` — idempotent per (connection, external order id), channel prices and the channel's tax kept as charged (ADR-0025) |
+| `contracts.OrderRedaction` | sales | `RedactOrders(tenantID, orderIDs, reason) (erased, scheduled int, err)` — customer data of specific orders erased (finished at once, in-flight when they finish); separate port (connect privacy requests, 2026-12-04) |
+| `contracts.MarketplaceOrderReducer` | sales | `ReduceImportedOrder(tenantID, orderID, ReduceImportInput{Lines, Total, Reason}) (OrderSnapshot, error)` — a channel lowered an imported order before dispatch: lines down to the channel's live quantities (stock released, reservation without expiry), total down to the channel's (rest as discount); separate port (connect, 2026-12-05) |
+| `contracts.ChannelContactErasure` | crm | `EraseChannelContacts(tenantID, EraseChannelContactsInput{OrderIDs, Reason}) (EraseChannelContactsResult{Erased, Kept}, error)` — erases the contacts that came only from those channel orders (crm data-subject erasure); separate port (connect disconnect / privacy, 2026-12-04) |
+| `contracts.Ledger.EnsureAccount` | books | `EnsureAccount(tenantID, AccountSpec{Code, Name, Type, Subtype, ParentCode, Reconcilable}) (Account, error)` — per-connection clearing accounts `1158.<n>` (connect, 2026-12-04) |
+| `contracts.ConnectOps` | connect | `OpsPlatforms`, `OpsAppCredentials` (hints only), `OpsConnections(tenantID, includeDisconnected)`, `OpsConnection`, `OpsSyncRuns`, `OpsWebhooks`, `OpsOrderLinks`, `OpsAllConnections(ConnectOpsQuery)`, `OpsPrivacyReviews(ref, limit)` — read-only views for ops, JSON passed through; never a token, a secret or buyer contact details; ops audits every per-workspace read (connect, 2026-12-05) |
+| `contracts.MetaApp` | connect | `MetaAppConfig() (MetaAppConfig, ok, error)` — owletly's one Meta app (from the `meta_catalog` app credentials) and the public origin, for closer (2026-12-04) |
+| `contracts.MetaCatalogReview` | connect | `FlagMetaCatalogUser(userHash, ref) ([]ConnectionRef, error)` — flags the Meta catalog connections a Facebook user granted when Meta asks to delete that user's data (closer's HMAC of the user, never the id) |
+| `contracts.MetaChannels` | closer | `MetaStatus`, `StartMetaConnect`, `CompleteFacebook`, `CompleteWhatsApp`, `ResubscribeMeta`, `CheckMetaTokens`, `DisconnectMeta`, `SimulateMetaInbound` — Meta one-click connect behind connect's `/v1/connect/meta/*`; no method returns a token (2026-12-04) |
+| `contracts.MetaPrivacy` | closer | `MetaUserHash(appScopedUserID)`, `MetaDataDeletions(MetaDataDeletionQuery)` — Meta data deletion requests for connect and ops (no tenant argument: platform-wide reads, ids and counters only) |
+| `contracts.MetaSealedSecrets`, `contracts.PaymentsSealedSecrets` | closer, payments | `RewrapSealed() (SealedRewrap, error)` (both are `contracts.SealedSecrets`) — re-seal the module's vault-sealed values under the current key, for `connect.rewrap_secrets` (platform-wide, no tenant argument) |
+| `contracts.APIKeyDirectory` | identity | `WorkspaceAPIKeys(tenantID) ([]APIKeySummary, error)` — name, prefix, scopes, roles, creator, last use, revocation; never the secret (ops, 2026-12-05) |
 | `contracts.Academy` | edu | owlEDU authoring port, used by ops for platform administrators only (the caller authorises; no `tenantID`): `ListCourses`, `GetCourse`, `CreateCourse` / `UpdateCourse` / `DeleteCourse`, `GetLesson`, `CreateLesson` / `UpdateLesson` / `DeleteLesson`, `ReorderCourses`, `ReorderLessons`, `Stats`, `InstallStarter(overwrite)` — global bilingual content; deleting content with progress is refused (`409 has_progress`) (ADR-0023, D-674) |
 
 All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the first two arguments. The platform-wide reports `Billing.Revenue` and `Billing.TaxSummary` and the global-content port `Academy` are the exceptions: the reports read every tenant's invoices for platform administrators only (ADR-0022), `Academy` acts on content shared by all workspaces, and in both cases the caller (ops) must authorise.
@@ -282,6 +300,9 @@ All port methods take `ctx context.Context` and `tenantID uuid.UUID` as the firs
 `draft → pending_verification → (voice_confirming | advance_required) → ready_for_dispatch → dispatched →
 delivered | refused | returned`; plus `cancelled` from any pre-dispatch state. `confirmed` timestamp set on leaving draft.
 Transitions are validated by a state machine in `sales`; every transition emits `sales.order.<status>`.
+Marketplace orders the channel ships itself (ADR-0025, `source.marketplace.fulfilled_by_channel`): the merchant may not
+move them to `dispatched` or `delivered` nor attach tracking (409 `channel_fulfilled`); connect moves them through the
+`Orders` port from the channel's statuses.
 
 ## 8. Integrations (`internal/integrations/<kind>`)
 
@@ -293,13 +314,18 @@ memory or `platform`-agnostic tables owned by the consuming module), and live ad
 | `courier` | steadfast, pathao, redx | `CreateParcel`, `Track`, `CustomerHistory(phone)` |
 | `wallet` | bkash (tokenized checkout), nagad | `CreatePayment`, `ExecutePayment`/`Verify`, webhook parse |
 | `telephony` | sip/pstn gateway (generic HTTP) | `PlaceCall(CallRequest)`, result webhook parse |
-| `channel` | messenger, instagram, whatsapp (Cloud API) | `VerifySignature`, `ParseWebhook`, `Send`, `PrivateReply(commentID)` |
-| `ads` | meta marketing API | `Spend(adAccount, from, to)` per campaign/ad |
+| `channel` | messenger, instagram, whatsapp (Cloud API); Meta connect onboarding (Facebook Login for Business, WhatsApp Embedded Signup v4; ADR-0025) | `VerifySignature`, `ParseWebhook`, `Send`, `PrivateReply(commentID)`; `MetaGraph` (`ExchangeCode`, `LongLived`, `DebugToken`, `Pages`, `SubscribePage`, `PhoneNumbers`, `SubscribeWABA`, `RegisterPhone`) |
+| `ads` | meta marketing API; Meta Conversions API (ADR-0025) | `Spend(adAccount, from, to)` per campaign/ad; `SendEvents` (CAPI, hashed customer data, `event_id` dedup) |
 | `brain` | owletly-brain HTTP | `Understand`, `Reply`, `Embed`, `VoiceScript` (+ local heuristic fallback) |
 | `payment` (owner `payments`; `billing` also uses it) | bkash (wraps the `wallet` kind's tokenized-checkout client), nagad (wraps the wallet kind's Nagad client; no refund API: manual refunds), sslcommerz (the merchant's own store; the Bangladesh card contingency, **dormant**, v0.4: raw HTTPS, hosted redirect only, notifications are hints verified through its Order Validation API), stripe (raw HTTPS: Checkout Sessions, Billing, Connect onboarding of the merchant's own full account, no application fee) | `CreatePayment` → `Attempt{NextAction{redirect\|none, URL}}`, `Retrieve` (pull-to-verify), `Capture`, `Void`, `Refund`, `ParseWebhook` (signature verified **before** parsing; bKash callbacks are unsigned hints, D-057), `ListSettlements`; Flow A `CreateCustomer`, `CreateSubscriptionCheckout`, `RetrieveSubscription`, `CancelSubscription`, `CustomerPortal`; `Capabilities{AuthCapture, Recurring, ThreeDS, RefundPartial, Currencies, …}`; idempotency keys `owletly:<tenant>:<purpose>:<ref>:<attempt>[:<op>]`; Connect onboarding via `payment.AsAccounts` ([ADR-0021](../adr/0021-payment-providers.md)) |
+| `commerce` (owner `connect`) | shopify (GraphQL Admin API 2026-10), woocommerce (REST wc/v3), daraz (Open Platform), amazon (SP-API: Orders v2026-01-01, Listings, FBA Inventory, Finances), whop (API v1, Api-Version-Date pinned), google_merchant (Merchant API v1), aliexpress (dropshipping); meta_catalog by the Meta engineer | `Provider{Account, ListListings, UpsertListing (Category, Attributes, CheckoutURL), SetListingStatus, SetInventory, GetInventory, ListOrders, GetOrder, CreateFulfillment, ListPayouts, SearchOffers, GetOffer, PlaceSourcingOrder, GetSourcingOrder, Revoke}` gated by declared `Capabilities`; `Authorizer{AuthorizeURL, Exchange, Refresh}` (OAuth 2.0 / 2.1 + PKCE, key grant); `WebhookVerifier` (raw body, constant time, replay window; `WebhookRequest.ClientID`); optional `WebhookRegistrar.EnsureWebhooks` and `PrivacyDecoder`; per-connection `Config.Settings` / `Region` from `Profile.Settings`; normalised types with integer minor units (`ExternalOrder.Tax`, `ChannelFee`; `Listing.Issues`; `Variant.ChannelHeld`); one shared simulator plays every profile ([ADR-0025](../adr/0025-owletly-connect-commerce-platforms.md), [`integrations/README.md`](integrations/README.md)) |
 
 `integrations.Hub` selects simulator vs live per `OWLETLY_INTEGRATIONS_MODE` and per-tenant module settings.
-Credentials are never logged; ops shows them masked. Payment simulators (one per provider name, mimicking its
+Credentials are never logged; ops shows them masked. **Official platform APIs only** (ADR-0013, extended to every
+platform by ADR-0025 / D-743): no scraping, no automated seller-centre sessions. **Third-party tokens and secrets are
+sealed** by `internal/platform/vault` (AES-256-GCM envelope, `OWLETLY_VAULT_KEY` with key ids, previous keys
+decrypt-only, a purpose bound to the tenant and record) before they are stored, and are never returned to a client,
+logged or put in an event; `connect.rewrap_secrets` re-seals every module's values under a new key (ADR-0025). Payment simulators (one per provider name, mimicking its
 capabilities) host a TEST page at `<OWLETLY_PUBLIC_BASE_URL>/pay/sim/<token>` and deliver webhooks signed with a key
 derived from `OWLETLY_LINK_SECRET` to `POST /hooks/<owner>/simulator`. Live payment credentials are refused unless
 `live_enabled` is set, which happens only after the ADR-0021 counsel items and sandbox run for that rail are closed.
@@ -325,7 +351,10 @@ Deterministic rule-based fallback always works offline; Claude is used when `ANT
 - Auth: `Authorization: Bearer <jwt>` (claims `sub`, `tid` tenant, `roles`, `pa` platform-admin bool) or
   `Authorization: Bearer owletly_sk_<...>` API keys. Tenant always comes from the credential, never from the URL/body.
 - Pagination: `?limit=` (default 50, max 200) & `?cursor=` (opaque) → `{data: [...], next_cursor}`.
-- `POST` that creates resources honours `Idempotency-Key` (stored in `platform.idempotency_keys`, 24h).
+- `POST` that creates resources honours `Idempotency-Key` (stored in `platform.idempotency_keys`, 24h). A response
+  carrying a secret shown once (API key, webhook signing secret, session token, temporary password) calls
+  `httpx.NoReplay(w, r)`: `Cache-Control: no-store`, its body is never stored, and a repeat answers
+  `409 idempotent_secret_not_replayable` (2026-12-05).
 - Module guard middleware returns `403 module_disabled` when the tenant has the module off and
   `503 module_killed` when a kill switch is engaged.
 - RBAC: `httpx.Require("books.journal.post")`. Roles: `owner` (all), `admin`, `accountant`, `sales`,

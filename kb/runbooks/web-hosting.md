@@ -1,0 +1,144 @@
+# Runbook — Hosting the web apps (console, ops, checkout)
+
+> Status: **Living** · Owner: Platform / Frontend · Created 2026-12-05 · Design: [ADR-0016](../adr/0016-frontend-react-vite-three-apps.md)
+> (three static SPAs), [ADR-0018](../adr/0018-edge-and-ingress.md) (thin edge: TLS, routing, HSTS) ·
+> Policy and threat model: [`security.md`](../architecture/security.md) §2.1.1 · Code: `deploy/web/`
+
+The three apps are static Vite builds (`apps/<app>/dist`). What a host must add is a set of **response headers**:
+the CSP (with `frame-ancestors`, which a meta tag cannot carry), the opener policy, nosniff, referrer and
+permissions policies and HSTS. The production host is **not chosen yet** (founders' question), so the headers are
+host-agnostic: one source of truth, rendered for each kind of host.
+
+Contents: 1 What each app sends · 2 Where the headers come from · 3 Build and pick a host (3.1 Validate the host
+configs) · 4 Verify a deploy · 5 Change a policy · 6 Limitations
+
+---
+
+## 1. What each app sends
+
+| | console (`app.owletly.com`) | ops (`ops.owletly.com`) | checkout (`pay.owletly.com`, shopper pages) |
+|---|---|---|---|
+| CSP | `apps/console/src/csp.ts` (Meta's JS SDK for live Meta connect) | same-origin, Google Fonts | merchant images and 3D assets over https, `'wasm-unsafe-eval'` + blob: workers (model-viewer) |
+| `frame-ancestors` / `X-Frame-Options` | `'none'` / `DENY` | `'none'` / `DENY` | `'none'` / `DENY`: opened from chats as top-level pages, never embedded; a framed "Confirm order" is a clickjacking target |
+| `Cross-Origin-Opener-Policy` | **`same-origin-allow-popups`**: Facebook Login for Business and WhatsApp Embedded Signup open Meta's dialog in a popup that must keep its opener. **Never `same-origin`.** | `same-origin` | `same-origin` (payments leave by top-level redirect, never a popup) |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` | `same-origin` | `no-referrer` (the link token is in the path) |
+| `Permissions-Policy` | camera, microphone, location, payment, devices, topics off | same | same, `xr-spatial-tracking=(self)` for the try page's AR |
+| also | `X-Content-Type-Options: nosniff`; HSTS `max-age=31536000; includeSubDomains` (production only) | + `X-Robots-Tag: noindex, nofollow` | + `X-Robots-Tag: noindex, nofollow` |
+| caching | `/assets/*` (content-hashed): `public, max-age=31536000, immutable`; everything else (index.html, deep links): `no-cache` (revalidates on every use) | same | same |
+
+Caching is the same on every host config (`ASSET_CACHE`, `HTML_CACHE` in `deploy/web/headers.ts`), with one exception:
+Netlify and Cloudflare Pages join the values of every `_headers` rule that matches a path, and a rule cannot leave
+`/assets/` out, so `_headers` sets Cache-Control on `/assets/*` only and index.html keeps the host's default,
+`public, max-age=0, must-revalidate`, which revalidates on every use too. Where the config serves the files itself
+(nginx, Caddy), a missing hashed file is a plain 404: never index.html, and the 404 is not cached.
+
+The API (`api.owletly.com`, owletly-core) sets its own headers; this runbook is only the static apps.
+
+## 2. Where the headers come from
+
+`deploy/web/headers.ts` is the **one source of truth** (`POLICIES`, `securityHeaders(app, {stage, apiOrigin})`):
+
+| Where | What | Code |
+|---|---|---|
+| `npm run dev -w @owletly/<app>` | every response carries the headers; the CSP is the production one plus `'unsafe-inline'` script (React Fast Refresh's preamble) and `ws:` / `wss:` (HMR). `OWLETLY_DEV_CSP=off` drops only the dev CSP | `deploy/web/vite.ts` |
+| `npm run build -w @owletly/<app>` | the CSP as `<meta http-equiv>` in `index.html` (a host without headers still gets a strict policy) and **`dist/_headers`** (Netlify / Cloudflare Pages) with the production set | `deploy/web/vite.ts`, `hosts.ts` |
+| `OWLETLY_EDGE_OUT=<dir>` at build time | also writes `<dir>/<app>/{_headers,nginx.conf,Caddyfile,envoy.yaml}` for **this** build (its API origin); `OWLETLY_EDGE_DOMAIN` overrides the host name | `deploy/web/vite.ts` |
+| `npm run preview -w @owletly/<app>` | the production set without HSTS (plain http) | `deploy/web/vite.ts` |
+| `deploy/web/hosts/<app>/` | reference configs for the production hosts with the API on `https://api.owletly.com` | generated; checked by `deploy/web/headers.test.ts` |
+
+Browsers enforce the meta policy **and** the header policy, so the header CSP must stay the meta CSP plus
+`frame-ancestors`: `deploy/web/headers.test.ts` (run with the ops workspace's tests) fails if they drift apart, if an
+app's `vite.config.ts` sets a policy of its own, if `frame-ancestors` or the COOP of an app changes, or if a reference
+file in `deploy/web/hosts/` no longer matches the generator.
+
+## 3. Build and pick a host
+
+1. Build with the production API origin (it goes into the console's and ops' `connect-src`):
+   `VITE_OWLETLY_API_URL=https://api.owletly.com OWLETLY_EDGE_OUT=/tmp/edge npm run build -w @owletly/console`
+   (the same for `@owletly/ops` and `@owletly/checkout`). Without `VITE_OWLETLY_API_URL` the apps call the API on their
+   own origin (`/v1`, `/public`, `/ops`), so the host must route those paths to owletly-core.
+2. Publish `apps/<app>/dist` and add the headers with **one** of:
+
+| Host | What to do |
+|---|---|
+| **Cloudflare Pages** | publish `dist/` as it is: `_headers` is read, never served; the SPA fallback to `index.html` is automatic |
+| **Netlify** | publish `dist/`; `_headers` is read. Add a `_redirects` line `/*  /index.html  200` for the SPA's deep links |
+| **nginx** | `nginx.conf` from `OWLETLY_EDGE_OUT` (or `deploy/web/hosts/<app>/nginx.conf`): one `server` block; point `root` at the dist and the certificate lines at yours. Headers are set once at server level with `always`; never add an `add_header` inside a `location` (nginx would drop the inherited ones). Cache-Control is a server-level `add_header` too, of `$owletly_cache_control`, which each `location` sets (`expires` cannot write `immutable`) |
+| **Caddy** | `Caddyfile` (one site per app; Caddy gets the certificate itself) |
+| **Envoy** (ADR-0018 edge) | `envoy.yaml`: one virtual host to paste under `route_config.virtual_hosts`; define the cluster `owletly-<app>-static` (object storage, a CDN or nginx serving `dist/` with the SPA fallback, but a 404 for a missing file under `/assets/`: the `/assets/` route adds the year-long Cache-Control to whatever the cluster answers) |
+| **Object storage + CDN** (S3 + CloudFront, GCS + Cloud CDN) | a response-headers policy with the values of `dist/_headers`, `index.html` as the 404 / SPA document, and Cache-Control `no-cache` on everything outside `/assets/` |
+
+3. The ops host stays behind the VPN / zero-trust proxy / IP allow-list (ADR-0018); the headers do not replace that.
+
+### 3.1 Validate the host configs
+
+`deploy/web/validate.sh` checks the generated nginx, Caddy and Envoy configs with the servers themselves, each in its
+official docker image (needs docker and openssl; nothing is served, the containers run with `--network none`):
+
+| File | Check | How |
+|---|---|---|
+| `nginx.conf` | `nginx -t` (`nginx:1.30-alpine`) | the server block as `conf.d/default.conf`; a throwaway self-signed certificate is mounted at its `ssl_certificate` / `ssl_certificate_key` paths |
+| `Caddyfile` | `caddy validate` (`caddy:2.11-alpine`) | adapts and provisions the site; `caddy fmt` must leave the file unchanged |
+| `envoy.yaml` | `envoy --mode validate` (`envoyproxy/envoy:v1.40-latest`) | the virtual host inside a minimal bootstrap: one listener, a static cluster for each cluster its routes name |
+
+```bash
+deploy/web/validate.sh              # the reference configs in deploy/web/hosts/<app>/
+deploy/web/validate.sh /tmp/edge    # what OWLETLY_EDGE_OUT=/tmp/edge wrote for a build
+OWLETLY_VALIDATE_VERBOSE=1 deploy/web/validate.sh   # every tool's full output
+```
+
+It prints one `ok` or `FAIL` line per check and exits 1 when any fails. A warning fails too (the three servers exit 0
+on one; a generated config should need none). `OWLETLY_NGINX_IMAGE`, `OWLETLY_CADDY_IMAGE` and `OWLETLY_ENVOY_IMAGE`
+pick other images, e.g. the version the production host runs. Run it after every policy change (§5) and before
+deploying configs from `OWLETLY_EDGE_OUT`. On 2026-12-05 all 12 checks passed for `deploy/web/hosts/` (nginx 1.30.8,
+Caddy 2.11.9, Envoy 1.40.2), with no warning. After the caching fix the same day all 12 passed again, and the nginx and
+Caddy reference configs of all three apps were also served from those images over a throwaway dist: `/`, a deep link
+and `/index.html` sent `no-cache`, a hashed file `public, max-age=31536000, immutable`, a missing hashed file and
+`/_headers` a 404 with no Cache-Control, and every response the full §1 header set (by hand; validate.sh does not
+serve, §6).
+
+## 4. Verify a deploy
+
+```bash
+for h in app.owletly.com ops.owletly.com pay.owletly.com; do echo "== $h"; curl -sI "https://$h/" | grep -iE \
+  'content-security-policy|cross-origin-opener-policy|x-frame-options|x-content-type-options|referrer-policy|permissions-policy|strict-transport-security|x-robots-tag'; done
+curl -sI https://app.owletly.com/assets/<a hashed file>.js | grep -i cache-control   # public, max-age=31536000, immutable
+curl -sI https://app.owletly.com/apps/meta | grep -i cache-control  # no-cache (Netlify / Cloudflare Pages: public, max-age=0, must-revalidate)
+curl -so /dev/null -w '%{http_code}\n' https://app.owletly.com/assets/missing.js   # 404 (nginx, Caddy; Envoy: what the cluster answers)
+curl -sI https://app.owletly.com/apps/meta | grep -i content-security-policy      # deep links carry the headers too
+curl -so /dev/null -w '%{http_code}\n' https://app.owletly.com/_headers            # 404 (nginx, Caddy, Envoy)
+```
+
+- The CSP header must equal the `<meta http-equiv="Content-Security-Policy">` in the served `index.html` plus
+  `; frame-ancestors 'none'`.
+- Console in a browser: sign in, open *Apps & channels*; the console's devtools show **no** CSP violation. With live
+  Meta connect, *Connect with Facebook* opens Meta's popup and the console receives the result (COOP keeps the opener).
+- Framing the console from another origin is refused (`frame-ancestors 'none'`).
+
+Locally: `npm run build -w @owletly/console && npm run preview -w @owletly/console`, then `curl -I http://localhost:5173/`.
+
+## 5. Change a policy
+
+1. Edit `deploy/web/headers.ts` (ops, checkout, every non-CSP header) or `apps/console/src/csp.ts` (the console's CSP,
+   pinned by `src/csp.test.ts`). Never put a policy into a `vite.config.ts`.
+2. `cd apps/ops && npx vitest run ../../deploy/web -u` refreshes `deploy/web/hosts/`; review that diff like code, and
+   run `deploy/web/validate.sh` (§3.1).
+3. Rebuild and redeploy every host that serves the app (the `_headers` file travels with `dist/`; nginx, Caddy and
+   Envoy configs are deployed separately: copy the new ones).
+4. Record the change in `security.md` §2.1.1.
+
+Allowing a new third party (a script, a frame, an API) is a security decision: update the threat model first.
+
+## 6. Limitations
+
+- No CSP violation reports (`report-to`): no endpoint collects them yet.
+- HSTS without `preload`: joining the preload list commits every subdomain of `owletly.com` to https; a founders'
+  decision.
+- `deploy/web/validate.sh` proves the configs load (§3.1), not that a running server sends the headers: that is §4
+  against the real host. It is run by hand (no CI yet), and needs docker.
+- On Netlify and Cloudflare Pages the SPA fallback also answers a request for a missing file under `/assets/` with
+  index.html, which then gets the `/assets/*` rule's year-long Cache-Control. Their deploys are atomic, so a page
+  never asks for a chunk its own build lacks; only a tab left open on an older build can (after a deploy or a
+  rollback). The nginx and Caddy configs answer it with a 404 instead; behind Envoy it is the cluster's job (§3).
+- `deploy/` is not an npm workspace: `deploy/web` is type-checked and tested through the ops workspace
+  (`apps/ops/tsconfig.json`, `apps/ops/vitest.config.ts`) and linted with `npx eslint --max-warnings=0 deploy`.
