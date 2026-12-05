@@ -11,6 +11,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/books"
 	"github.com/patihash/owletly/core/internal/modules/checkout"
 	"github.com/patihash/owletly/core/internal/modules/closer"
+	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/modules/crm"
 	"github.com/patihash/owletly/core/internal/modules/edu"
 	"github.com/patihash/owletly/core/internal/modules/identity"
@@ -44,5 +45,6 @@ func Modules() []module.Module {
 		ops.New(),
 		billing.New(),
 		edu.New(),
+		connect.New(),
 	}
 }

@@ -1,0 +1,4 @@
+{"aliexpress_trade_ds_order_get_response":{"result":{"order_status":"WAIT_BUYER_ACCEPT_GOODS","logistics_status":"SELLER_SEND_GOODS","gmt_create":"2026-12-02 10:00:00","order_paidtime_string":"2026-12-02 10:05:00","order_amount":{"amount":"7.61","currency_code":"USD"},"user_order_amount":{"amount":"7.61","currency_code":"USD"},
+  "child_order_list":{"aeop_child_order_info":[{"product_id":1005001234567890,"product_name":"Cotton tote bag with print","product_count":1,"sku_id":"12000012345678901","end_reason":"","product_price":{"amount":"4.12","currency_code":"USD"}}]},
+  "logistics_info_list":{"aeop_order_logistics_info":[{"logistics_no":"LP00123456789","logistics_service":"CAINIAO_STANDARD"}]},
+  "store_info":{"store_id":1100123456,"store_name":"Green Bags Factory Store","store_url":"https://www.aliexpress.com/store/1100123456"}},"request_id":"2101e9d216553891413316154"}}

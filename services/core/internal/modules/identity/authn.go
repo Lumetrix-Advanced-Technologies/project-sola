@@ -91,8 +91,26 @@ func (a authenticator) state(ctx context.Context, userID, tenantID uuid.UUID) (m
 }
 
 func (a authenticator) apiKey(ctx context.Context, secret string) (httpx.Principal, error) {
+	k, err := a.resolveKey(ctx, secret)
+	if err != nil {
+		return httpx.Principal{}, err
+	}
+	return a.keyPrincipal(ctx, k), nil
+}
+
+// keyPrincipal is the REST principal of a resolved key: its scopes narrow its roles' permissions (scopes.go).
+func (a authenticator) keyPrincipal(ctx context.Context, k keyState) httpx.Principal {
+	a.touch(ctx, k.ID, k.TenantID)
+	id := k.ID
+	perms, roles := a.s.restGrant(k.Roles, k.Scopes)
+	return httpx.Principal{TenantID: k.TenantID, Roles: roles, APIKeyID: &id, Name: "api key: " + k.Name, Permissions: perms}
+}
+
+// resolveKey checks the key's format, finds it (cached 60 s) and refuses revoked keys and workspaces with API keys
+// switched off.
+func (a authenticator) resolveKey(ctx context.Context, secret string) (keyState, error) {
 	if err := auth.ValidateAPIKeyFormat(secret); err != nil {
-		return httpx.Principal{}, apperr.Unauthorized("invalid API key")
+		return keyState{}, apperr.Unauthorized("invalid API key")
 	}
 	hash := auth.HashAPIKey(secret)
 	var k keyState
@@ -107,22 +125,19 @@ func (a authenticator) apiKey(ctx context.Context, secret string) (httpx.Princip
 			return err
 		})
 		if err != nil {
-			return httpx.Principal{}, err
+			return keyState{}, err
 		}
 		if b, err := json.Marshal(k); err == nil {
 			_ = a.s.d.Cache.Set(ctx, keyCacheKey(hash), b, keyTTL)
 		}
 	}
 	if !k.Found || k.Revoked {
-		return httpx.Principal{}, apperr.Unauthorized("invalid or revoked API key")
+		return keyState{}, apperr.Unauthorized("invalid or revoked API key")
 	}
 	if !a.s.d.Flags.Enabled(ctx, k.TenantID, FlagAPIKeys) {
-		return httpx.Principal{}, apperr.Unauthorized("API keys are disabled for this workspace")
+		return keyState{}, apperr.Unauthorized("API keys are disabled for this workspace")
 	}
-	a.touch(ctx, k.ID, k.TenantID)
-	id := k.ID
-	return httpx.Principal{TenantID: k.TenantID, Roles: k.Roles, APIKeyID: &id, Name: "api key: " + k.Name,
-		Permissions: a.s.rbac.ForRoles(k.Roles)}, nil
+	return k, nil
 }
 
 // touch records last_used_at at most every 5 minutes per key.

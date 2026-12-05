@@ -1,0 +1,27 @@
+{
+  "data": {
+    "shopifyPaymentsAccount": {
+      "payouts": {
+        "pageInfo": { "hasNextPage": false, "endCursor": "cDE=" },
+        "nodes": [
+          { "id": "gid://shopify/ShopifyPaymentsPayout/512467833", "issuedAt": "2026-12-01T00:00:00Z", "status": "PAID",
+            "transactionType": "DEPOSIT", "net": { "amount": "85.20", "currencyCode": "USD" },
+            "summary": {
+              "adjustmentsFee": { "amount": "0.10", "currencyCode": "USD" }, "adjustmentsGross": { "amount": "-1.50", "currencyCode": "USD" },
+              "chargesFee": { "amount": "3.20", "currencyCode": "USD" }, "chargesGross": { "amount": "100.00", "currencyCode": "USD" },
+              "refundsFee": { "amount": "0.00", "currencyCode": "USD" }, "refundsFeeGross": { "amount": "-10.00", "currencyCode": "USD" },
+              "reservedFundsFee": { "amount": "0.00", "currencyCode": "USD" }, "reservedFundsGross": { "amount": "0.00", "currencyCode": "USD" },
+              "retriedPayoutsFee": { "amount": "0.00", "currencyCode": "USD" }, "retriedPayoutsGross": { "amount": "0.00", "currencyCode": "USD" } } },
+          { "id": "gid://shopify/ShopifyPaymentsPayout/512467834", "issuedAt": "2026-12-03T00:00:00Z", "status": "SCHEDULED",
+            "transactionType": "DEPOSIT", "net": { "amount": "40.00", "currencyCode": "USD" },
+            "summary": {
+              "adjustmentsFee": { "amount": "0.00", "currencyCode": "USD" }, "adjustmentsGross": { "amount": "0.00", "currencyCode": "USD" },
+              "chargesFee": { "amount": "1.30", "currencyCode": "USD" }, "chargesGross": { "amount": "41.30", "currencyCode": "USD" },
+              "refundsFee": { "amount": "0.00", "currencyCode": "USD" }, "refundsFeeGross": { "amount": "0.00", "currencyCode": "USD" },
+              "reservedFundsFee": { "amount": "0.00", "currencyCode": "USD" }, "reservedFundsGross": { "amount": "0.00", "currencyCode": "USD" },
+              "retriedPayoutsFee": { "amount": "0.00", "currencyCode": "USD" }, "retriedPayoutsGross": { "amount": "0.00", "currencyCode": "USD" } } }
+        ]
+      }
+    }
+  }
+}

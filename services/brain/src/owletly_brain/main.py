@@ -1,7 +1,8 @@
 """owletly-brain HTTP service (contract §9). Run: ``uvicorn owletly_brain.main:create_app --factory --port 8090``.
 
 Routes: ``GET /healthz`` · ``GET /readyz`` · ``GET /v1/info`` · ``POST /v1/understand`` ·
-``POST /v1/reply`` · ``POST /v1/embed`` · ``POST /v1/voice/script`` · ``POST /v1/stt`` · ``POST /v1/tts``.
+``POST /v1/reply`` · ``POST /v1/embed`` · ``POST /v1/voice/script`` · ``POST /v1/stt`` · ``POST /v1/tts`` ·
+``POST /v1/listing/write`` (the AI listing writer, :mod:`owletly_brain.listing`).
 
 Errors are RFC 9457 ``application/problem+json`` in the exact shape owletly-core emits
 (``type: urn:owletly:problem:<code>``, ``title`` = HTTP status text, ``status``, ``detail``, ``code``,
@@ -35,6 +36,7 @@ from .embed import Embedder, build_embedder
 from .entities import _COLORS, _NUMBER_WORDS
 from .intents import INTENTS, pattern_counts
 from .lexicon import lexicon_sizes
+from .listing import write_listings
 from .nlu import understand
 from .providers import (
     LLMProvider,
@@ -50,6 +52,9 @@ from .schemas import (
     EmbedResponse,
     EntitiesOut,
     IntentScore,
+    ListingDraftOut,
+    ListingWriteRequest,
+    ListingWriteResponse,
     ReplyRequest,
     ReplyResponse,
     STTJsonRequest,
@@ -466,6 +471,35 @@ def create_app(
                 raise _too_long(f"texts.{i}", settings.max_text_chars)
         vectors = await run_in_threadpool(embedder.embed, req.texts, input_type=req.input_type)
         return EmbedResponse(model=embedder.model, dim=embedder.dim, vectors=vectors)
+
+    @app.post(
+        "/v1/listing/write", response_model=ListingWriteResponse, dependencies=guarded, tags=["listing"]
+    )
+    async def listing_write_ep(req: ListingWriteRequest) -> ListingWriteResponse:
+        if req.mode == "llm" and not llm.available:
+            raise ProblemError(
+                501, "provider_not_configured", "no LLM provider is configured (set ANTHROPIC_API_KEY)"
+            )
+        product = req.product.model_dump(exclude_none=True)
+        result = await write_listings(
+            product,
+            list(req.channels),
+            list(req.languages),
+            llm,
+            mode="template" if req.mode == "template" else "auto",
+            tone=req.tone or "neutral",
+        )
+        if result.guardrail_violations:
+            log.warning(
+                json.dumps({"msg": "listing drafts rejected", "violations": result.guardrail_violations[:10]})
+            )
+        return ListingWriteResponse(
+            drafts=[ListingDraftOut(**d.as_dict()) for d in result.drafts],
+            provider=result.provider,
+            model=result.model,
+            fallback_reason=result.fallback_reason,
+            guardrail_violations=result.guardrail_violations,
+        )
 
     @app.post("/v1/voice/script", response_model=VoiceScriptResponse, dependencies=guarded, tags=["voice"])
     async def voice_script_ep(req: VoiceScriptRequest) -> VoiceScriptResponse:

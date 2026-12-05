@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
@@ -79,8 +80,23 @@ func (s *service) tx(ctx context.Context, tid uuid.UUID, fn func(ctx context.Con
 	}
 	mark := &postMark{}
 	ctx = context.WithValue(ctx, postMarkKey{}, mark)
-	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error { return fn(withTx(ctx, tx), tx) })
-	if err == nil && mark.posted.Load() {
+	// a caller's transaction (connect posting a payout inside its own, db.WithTx): the bump waits for THAT commit
+	// (2026-12-05 review: it ran when this function returned, before the caller committed)
+	outer := db.InTx(ctx)
+	err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		tctx := withTx(ctx, tx)
+		if err := fn(tctx, tx); err != nil {
+			return err
+		}
+		if outer && mark.posted.Load() {
+			bg := context.WithoutCancel(ctx)
+			if !db.AfterCommit(tctx, func() { s.bumpReportEpoch(bg, tid) }) {
+				outer = false
+			}
+		}
+		return nil
+	})
+	if err == nil && !outer && mark.posted.Load() {
 		s.bumpReportEpoch(context.WithoutCancel(ctx), tid)
 	}
 	return err

@@ -3,6 +3,7 @@ package payments
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/countrypack"
 	"github.com/patihash/owletly/core/internal/platform/settings"
+	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
 // Settings are the payments module settings (tenant layer over the global layer over the defaults). The
@@ -159,8 +161,14 @@ func anyList(ss []string) []any {
 	return out
 }
 
+// maxSecretLen is the longest provider secret a merchant may store (a 4096-bit RSA private key in PEM is about 3,300
+// characters). The schema limit is the sealed form's (vault.SealedLen): the plaintext limit is checked before the
+// value is sealed (sealLayer), so a valid key is never refused because sealing made it longer (2026-12-05 review).
+const maxSecretLen = 4096
+
 func secret(desc string) map[string]any {
-	return map[string]any{"type": "string", "maxLength": 4096, "writeOnly": true, "format": "password", "description": desc}
+	return map[string]any{"type": "string", "maxLength": vault.SealedLen(maxSecretLen), "writeOnly": true, "format": "password",
+		"description": desc + fmt.Sprintf(" (at most %d characters; stored sealed)", maxSecretLen)}
 }
 
 func str(maxLen int, desc string) map[string]any {
@@ -217,7 +225,7 @@ func settingsSchema() map[string]any {
 						"description": "The merchant's own SSLCommerz store (Visa / Mastercard for Bangladeshi shoppers). Only while the operator has switched the Bangladesh card contingency on (payments.bd_card_contingency). Shoppers pay the merchant on SSLCommerz's hosted page and SSLCommerz settles to the merchant's own bank account under the merchant's own agreement; Owletly never holds the money and takes no cut.",
 						"properties": map[string]any{
 							"store_id":     map[string]any{"type": "string", "maxLength": 30, "pattern": "^[A-Za-z0-9_.\\-]*$", "description": "SSLCommerz store id"},
-							"store_passwd": map[string]any{"type": "string", "maxLength": 30, "writeOnly": true, "format": "password", "description": "SSLCommerz store password (write-only; masked in every response)"},
+							"store_passwd": map[string]any{"type": "string", "maxLength": 1024, "writeOnly": true, "format": "password", "description": "SSLCommerz store password (write-only; masked in every response; stored sealed; at most 30 characters)"},
 							"channels": map[string]any{"type": "string", "enum": []any{ChannelsAuto, ChannelsCards, ChannelsAll},
 								"description": "auto (default) = cards only while Owletly's direct bKash or Nagad can take payments, every channel of the store (cards and wallets) once both are off; cards = Visa / Mastercard / Amex only; all = every channel the store has at SSLCommerz."},
 							"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
@@ -266,6 +274,9 @@ func (s Settings) validate() error {
 	if s.PlatformFeeBps != 0 {
 		fes = append(fes, apperr.Field("platform_fee_bps", "d587_no_platform_fee", PlatformFeeRule))
 	}
+	if p := s.Credentials.SSLCommerz.StorePasswd; !isSealed(p) && len(p) > 30 { // the schema allows the sealed form
+		fes = append(fes, apperr.Field("credentials.sslcommerz.store_passwd", "too_long", "at most 30 characters"))
+	}
 	if d := strings.TrimSpace(s.StatementDescriptor); d != "" {
 		if len(d) < 5 || !hasLetter.MatchString(d) {
 			fes = append(fes, apperr.Field("statement_descriptor", "invalid", "5–22 characters with at least one letter"))
@@ -286,6 +297,7 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 	if err := s.d.Settings.Decode(ctx, tenantID, ModuleID, &cfg); err != nil {
 		return Settings{}, err
 	}
+	s.openCredentials(tenantID, &cfg)
 	platform, err := s.platformStripe(ctx)
 	if err != nil {
 		return Settings{}, err
@@ -307,6 +319,7 @@ func (s *service) platformStripe(ctx context.Context) (StripePlatform, error) {
 	if err := s.d.Settings.Decode(ctx, uuid.Nil, ModuleID, &g); err != nil {
 		return StripePlatform{}, err
 	}
+	s.openStripe(&g.Stripe)
 	g.Stripe.Mode = strings.ToLower(strings.TrimSpace(g.Stripe.Mode))
 	if g.Stripe.Mode == "" {
 		g.Stripe.Mode = "test"
@@ -508,7 +521,7 @@ func (s *service) UpdateSettings(ctx context.Context, tenantID uuid.UUID, patch 
 		return SettingsView{}, err
 	}
 	_, touchedList := patch["providers_enabled"]
-	setsStore := writesCredentials(patch, layer, countrypack.ProviderSSLCommerz)
+	setsStore := writesCredentials(patch, s.openedCopy(tenantID, layer), countrypack.ProviderSSLCommerz)
 	if touchedList || setsStore {
 		prof, err := s.profile(ctx, tenantID)
 		if err != nil {
@@ -528,6 +541,10 @@ func (s *service) UpdateSettings(ctx context.Context, tenantID uuid.UUID, patch 
 		if setsStore && !pack.OffersProvider(countrypack.ProviderSSLCommerz) {
 			return SettingsView{}, providerUnavailable(countrypack.ProviderSSLCommerz, pack)
 		}
+	}
+	// secrets are stored sealed (the write-only API is unchanged)
+	if _, err := sealLayer(s.d.Vault, tenantID, next); err != nil {
+		return SettingsView{}, err
 	}
 	if _, err := s.d.Settings.Set(ctx, &tenantID, ModuleID, next, actor); err != nil {
 		return SettingsView{}, err
@@ -623,7 +640,7 @@ func writesCredentials(patch, stored map[string]any, provider string) bool {
 	old, _ := oldCreds[provider].(map[string]any)
 	for _, k := range storeCredentialKeys[provider] {
 		v, ok := m[k].(string)
-		if !ok || strings.TrimSpace(v) == "" || strings.HasPrefix(v, "•") {
+		if !ok || strings.TrimSpace(v) == "" || strings.HasPrefix(v, "•") || isSealed(v) { // sealed = the stored value, restored
 			continue
 		}
 		if ov, ok := old[k].(string); ok && ov == v {

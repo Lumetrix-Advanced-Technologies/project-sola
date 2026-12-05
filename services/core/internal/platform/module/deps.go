@@ -24,6 +24,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/sysinfo"
 	"github.com/patihash/owletly/core/internal/platform/telemetry"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
+	"github.com/patihash/owletly/core/internal/platform/vault"
 )
 
 // Deps are the platform services handed to Module.Init (contract §4).
@@ -43,6 +44,9 @@ type Deps struct {
 	Clock    clock.Clock       // Now() — injectable for tests (Asia/Dhaka helpers in clock)
 	Config   config.Config
 	Metrics  *telemetry.Metrics
+	// Vault seals third-party tokens and secrets (ADR-0025, D-745): Seal/Open bound to (tenant, purpose). Never log
+	// or return what it opens.
+	Vault *vault.Vault
 
 	// Platform is for platform-tier modules (identity, ops) ONLY. Business
 	// modules must not use it: cross-tenant access belongs to ops.

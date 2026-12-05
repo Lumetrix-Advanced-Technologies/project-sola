@@ -20,6 +20,10 @@ const (
 	PayNagad = "nagad"
 	PayBank  = "bank"
 	PayCard  = "card"
+	// PayPlatform is money a marketplace / store platform collected for the merchant (it reaches the bank in the
+	// platform's payout); recorded against the connection's clearing account (PaymentInput.AccountCode). Added
+	// 2026-12-04 by books for connect (D-742).
+	PayPlatform = "platform"
 )
 
 // InvoiceRef identifies an invoice created from an order.
@@ -49,6 +53,9 @@ type PaymentInput struct {
 	Reference  string       `json:"reference"`
 	ReceivedAt time.Time    `json:"received_at"`
 	Memo       string       `json:"memo,omitempty"`
+	// AccountCode overrides the money account (default: the method's account). Must be an active asset account.
+	// Added 2026-12-04 by books (additive; connect's clearing accounts).
+	AccountCode string `json:"account_code,omitempty"`
 }
 
 // PaymentRef identifies a recorded payment.

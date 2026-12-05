@@ -1,0 +1,9 @@
+{
+  "name": "accounts/123456/products/en~GB~DT-CUSHION", "offerId": "DT-CUSHION", "contentLanguage": "en", "feedLabel": "GB",
+  "productAttributes": {"title": "Nakshi kantha cushion", "price": {"amountMicros": "6670000", "currencyCode": "GBP"}},
+  "productStatus": {"destinationStatuses": [{"reportingContext": "SHOPPING_ADS", "disapprovedCountries": ["GB"]}],
+    "itemLevelIssues": [
+      {"code": "image_too_small", "severity": "DEMOTED", "resolution": "merchant_action", "attribute": "image link", "description": "Image too small", "applicableCountries": ["GB"]},
+      {"code": "missing_attribute_link", "severity": "DISAPPROVED", "resolution": "merchant_action", "attribute": "link", "description": "Missing value [link]", "documentation": "https://support.google.com/merchants/answer/6324416", "applicableCountries": ["GB"]}
+    ]}
+}

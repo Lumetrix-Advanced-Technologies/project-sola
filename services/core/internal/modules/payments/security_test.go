@@ -55,8 +55,18 @@ func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	stored := layer["credentials"].(map[string]any)["bkash"].(map[string]any)
-	if stored["app_secret"] != appSecret || stored["password"] != password || stored["username"] != "merchant02" {
-		t.Fatalf("round trip lost secrets: %+v", stored)
+	if stored["username"] != "merchant02" {
+		t.Fatalf("round trip %+v", stored)
+	}
+	// secrets are stored sealed by the vault (bound to the workspace and the setting), never in plaintext
+	for k, want := range map[string]string{"app_secret": appSecret, "password": password, "app_key": appKey} {
+		sv, _ := stored[k].(string)
+		if !strings.HasPrefix(sv, "owv1.") || strings.Contains(sv, want) {
+			t.Fatalf("%s stored as %q", k, sv)
+		}
+		if got, err := h.env.Deps.Vault.OpenString(bd, "payments:credentials.bkash."+k, sv); err != nil || got != want {
+			t.Fatalf("round trip lost %s: %v", k, err)
+		}
 	}
 	// the audit trail names keys only
 	var after string

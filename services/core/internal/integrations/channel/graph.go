@@ -40,7 +40,7 @@ import (
 // Defaults.
 const (
 	DefaultGraphBase    = "https://graph.facebook.com"
-	DefaultGraphVersion = "v21.0"
+	DefaultGraphVersion = MetaGraphVersion // v26.0 (meta_connect.go); Graph API lifetimes (meta.md §2)
 )
 
 // Credential keys understood by the live adapters (ikit.Config.Credentials).

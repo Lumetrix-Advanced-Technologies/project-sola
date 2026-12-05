@@ -1,0 +1,1 @@
+{"error":{"code":429,"message":"Quota per minute exceeded. Please distribute your requests over a longer time period.","status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"quotaExceeded","domain":"merchantapi.googleapis.com"}]}}

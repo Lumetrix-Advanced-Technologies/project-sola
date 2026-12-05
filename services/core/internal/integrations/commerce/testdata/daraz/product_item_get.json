@@ -1,0 +1,17 @@
+{
+  "code": "0",
+  "data": {
+    "created_time": "1764820800000", "updated_time": "1764820800000",
+    "images": "[\"https://static-01.daraz.com.bd/p/panjabi-1.jpg\", \"https://static-01.daraz.com.bd/p/panjabi-2.jpg\"]",
+    "skus": [
+      { "Status": "active", "quantity": 4, "SellerSku": "PJ-01", "ShopSku": "5001_BD-1001", "Url": "https://www.daraz.com.bd/products/i5001.html",
+        "special_price": 0, "price": 1200, "Available": 4, "SkuId": 1001, "color_family": "White", "size": "M" },
+      { "Status": "active", "quantity": 2, "SellerSku": "PJ-01-L", "ShopSku": "5001_BD-1004", "Url": "https://www.daraz.com.bd/products/i5001.html",
+        "special_price": 1100, "price": 1300, "Available": 2, "SkuId": 1004, "color_family": "White", "size": "L" }
+    ],
+    "item_id": "5001", "primary_category": "10002019",
+    "attributes": { "name": "Cotton panjabi", "description": "<p>Eid collection</p>", "brand": "No Brand" },
+    "status": "Active"
+  },
+  "request_id": "0ba2887315178178017221014"
+}

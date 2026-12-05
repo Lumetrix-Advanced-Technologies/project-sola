@@ -252,11 +252,11 @@ func (store) insertCompanyIfMissing(ctx context.Context, tx pgx.Tx, id uuid.UUID
 
 // --- API keys ----------------------------------------------------------------------
 
-const keyCols = `id, name, prefix, roles, created_by, created_at, last_used_at, revoked_at`
+const keyCols = `id, name, prefix, roles, scopes, created_by, created_by_key, created_at, last_used_at, revoked_at`
 
 func scanKey(row pgx.Row) (APIKeyView, error) {
 	var k APIKeyView
-	err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.Roles, &k.CreatedBy, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt)
+	err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.Roles, &k.Scopes, &k.CreatedBy, &k.CreatedByKey, &k.CreatedAt, &k.LastUsedAt, &k.RevokedAt)
 	return k, err
 }
 
@@ -278,26 +278,48 @@ func (store) listKeys(ctx context.Context, tx pgx.Tx) ([]APIKeyView, error) {
 }
 
 func (store) insertKey(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, k APIKeyView, hash string) error {
-	_, err := tx.Exec(ctx, `INSERT INTO identity.api_keys (id, tenant_id, name, prefix, key_hash, roles, created_by, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`, k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.CreatedBy, k.CreatedAt)
+	_, err := tx.Exec(ctx, `INSERT INTO identity.api_keys (id, tenant_id, name, prefix, key_hash, roles, scopes, created_by, created_by_key, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, k.ID, tenantID, k.Name, k.Prefix, hash, k.Roles, k.Scopes, k.CreatedBy, k.CreatedByKey, k.CreatedAt)
 	return err
 }
 
-// revokeKey revokes one key, returning its hash ("" when not found or already revoked).
-func (store) revokeKey(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) (string, error) {
-	var hash string
-	err := tx.QueryRow(ctx, `UPDATE identity.api_keys SET revoked_at=$2 WHERE id=$1 AND revoked_at IS NULL RETURNING key_hash`, id, now).Scan(&hash)
+// keyByID loads one key of the current tenant (ok=false when not found).
+func (store) keyByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (APIKeyView, bool, error) {
+	k, err := scanKey(tx.QueryRow(ctx, `SELECT `+keyCols+` FROM identity.api_keys WHERE id=$1`, id))
 	if errors.Is(err, pgx.ErrNoRows) {
-		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.api_keys WHERE id=$1)`, id).Scan(&exists); err != nil {
-			return "", err
-		}
-		if !exists {
-			return "", apperr.NotFound("api key", id)
-		}
-		return "", nil
+		return k, false, nil
 	}
-	return hash, err
+	return k, err == nil, err
+}
+
+// revokeKey revokes one key and every key created by it (created_by_key, transitively), returning the hashes it
+// revoked (none when the key was already revoked and nothing under it is active).
+func (store) revokeKey(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) ([]string, error) {
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM identity.api_keys WHERE id=$1)`, id).Scan(&exists); err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, apperr.NotFound("api key", id)
+	}
+	rows, err := tx.Query(ctx, `WITH RECURSIVE tree(id) AS (
+			SELECT $1::uuid
+			UNION SELECT k.id FROM identity.api_keys k JOIN tree t ON k.created_by_key = t.id
+		)
+		UPDATE identity.api_keys SET revoked_at=$2 WHERE id IN (SELECT id FROM tree) AND revoked_at IS NULL RETURNING key_hash`, id, now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
 }
 
 // revokeAllKeys revokes every active key of the current tenant, returning their hashes.
@@ -318,21 +340,23 @@ func (store) revokeAllKeys(ctx context.Context, tx pgx.Tx, now time.Time) ([]str
 	return out, rows.Err()
 }
 
-// keyState is the cached resolution of an API key hash.
+// keyState is the cached resolution of an API key hash. Scopes nil = an entry cached before scopes existed (full).
 type keyState struct {
-	Found    bool      `json:"found"`
-	ID       uuid.UUID `json:"id"`
-	TenantID uuid.UUID `json:"tenant_id"`
-	Name     string    `json:"name"`
-	Roles    []string  `json:"roles"`
-	Revoked  bool      `json:"revoked"`
+	Found     bool       `json:"found"`
+	ID        uuid.UUID  `json:"id"`
+	TenantID  uuid.UUID  `json:"tenant_id"`
+	Name      string     `json:"name"`
+	Roles     []string   `json:"roles"`
+	Scopes    []string   `json:"scopes"`
+	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
+	Revoked   bool       `json:"revoked"`
 }
 
 // keyByHash resolves a key across tenants (platform tx).
 func (store) keyByHash(ctx context.Context, tx pgx.Tx, hash string) (keyState, error) {
 	var k keyState
-	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, revoked_at IS NOT NULL FROM identity.api_keys WHERE key_hash=$1`, hash).
-		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Revoked)
+	err := tx.QueryRow(ctx, `SELECT id, tenant_id, name, roles, scopes, created_by, revoked_at IS NOT NULL FROM identity.api_keys WHERE key_hash=$1`, hash).
+		Scan(&k.ID, &k.TenantID, &k.Name, &k.Roles, &k.Scopes, &k.CreatedBy, &k.Revoked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return k, nil
 	}

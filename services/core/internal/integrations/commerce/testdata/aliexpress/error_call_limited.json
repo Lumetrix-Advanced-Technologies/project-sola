@@ -1,0 +1,1 @@
+{"error_response":{"type":"ISV","code":"7","msg":"App Call Limited","sub_code":"accesscontrol.limited-by-app-access-count","sub_msg":"This ban will last for 6 more seconds","request_id":"2140e3f516553891413316148"}}

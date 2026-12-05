@@ -1,0 +1,29 @@
+{
+  "code": "0",
+  "data": {
+    "count": "2",
+    "countTotal": "3",
+    "orders": [
+      {
+        "voucher_platform": "200.00", "voucher": "300.00", "warehouse_code": "dropshipping", "order_number": "211234567890123",
+        "voucher_seller": "100.00", "cash_payment_fee": "0.00", "created_at": "2026-12-04T10:58:00+06:00", "voucher_code": "",
+        "gift_option": "false", "shipping_fee_discount_platform": "0.00", "customer_last_name": "Islam", "promised_shipping_times": "",
+        "updated_at": "2026-12-04T11:00:00+06:00", "price": "3600.00", "shipping_fee_original": "60.00", "payment_method": "COD",
+        "address_updated_at": "null", "buyer_note": "red colour please", "customer_first_name": "Rafiq", "shipping_fee_discount_seller": "0.00",
+        "shipping_fee": "60.00", "items_count": "3", "delivery_info": "", "statuses": ["pending", "canceled"],
+        "address_billing": { "country": "Bangladesh", "address3": "Dhaka", "phone": "017****001", "address2": "", "city": "Dhaka - North",
+          "address1": "House 12, Road 5, Banani", "post_code": "1213", "phone2": "", "address4": "Dhaka", "last_name": "Islam", "address5": "Banani", "first_name": "Rafiq" },
+        "extra_attributes": "null", "order_id": "211234567890123", "remarks": "", "gift_message": "",
+        "address_shipping": { "country": "Bangladesh", "address3": "Dhaka", "phone": "017****001", "address2": "", "city": "Dhaka - North",
+          "address1": "House 12, Road 5, Banani", "post_code": "1213", "phone2": "", "last_name": "Islam", "address5": "Banani", "address4": "Dhaka", "first_name": "Rafiq" }
+      },
+      {
+        "order_number": "211234567890124", "order_id": "211234567890124", "created_at": "2026-11-28T09:00:00+06:00",
+        "updated_at": "2026-12-01T16:00:00+06:00", "price": "850.00", "shipping_fee": "0.00", "payment_method": "MIXEDCARD",
+        "statuses": ["delivered"], "customer_first_name": "Sadia", "customer_last_name": "",
+        "address_shipping": { "country": "Bangladesh", "phone": "018****002", "address1": "Agrabad", "city": "Chattogram", "first_name": "Sadia", "last_name": "" }
+      }
+    ]
+  },
+  "request_id": "0ba2887315178178017221014"
+}

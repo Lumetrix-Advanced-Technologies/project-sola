@@ -138,6 +138,9 @@ const (
 	MethodNagad      = "nagad"
 	MethodCODCourier = "cod_courier"
 	MethodCard       = "card"
+	// MethodPlatform: collected by a store / marketplace platform (owletly connect, D-742); the money account is the
+	// connection's clearing account. Added 2026-12-04.
+	MethodPlatform = "platform"
 )
 
 // MethodLabel is a payment method as merchants write it ("bKash", "Cash on delivery").
@@ -155,6 +158,8 @@ func MethodLabel(m string) string {
 		return "Cash on delivery"
 	case MethodCard:
 		return "Card"
+	case MethodPlatform:
+		return "Collected by the sales channel"
 	}
 	return m
 }
@@ -187,7 +192,7 @@ func NormalizeMethod(m string) string {
 	switch m {
 	case "cod", "courier", "cod_courier":
 		return MethodCODCourier
-	case "cash", "bank", "bkash", "nagad", "card":
+	case "cash", "bank", "bkash", "nagad", "card", MethodPlatform:
 		return m
 	case "bank_transfer":
 		return MethodBank

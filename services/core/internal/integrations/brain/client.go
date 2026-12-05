@@ -17,6 +17,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -242,6 +243,10 @@ type HTTPClient struct {
 	http    *http.Client
 	log     *slog.Logger
 	local   *Heuristic
+
+	llmMu sync.Mutex // ListingLLM's cached answer
+	llmAt time.Time
+	llmOn bool
 }
 
 // New returns a client for baseURL ("" = heuristics only). timeout bounds

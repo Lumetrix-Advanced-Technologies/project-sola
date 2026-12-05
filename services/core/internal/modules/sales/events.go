@@ -157,7 +157,7 @@ func toSnapshot(o *Order, redact bool, maxLines int) contracts.OrderSnapshot {
 		Notes: o.Notes, ConfirmedAt: o.ConfirmedAt, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, Version: o.Version,
 		Totals: contracts.OrderTotals{Subtotal: amt(o.SubtotalMinor), Discount: amt(o.DiscountMinor), Tax: amt(o.TaxMinor),
 			Delivery: amt(o.DeliveryChargeMinor), Total: amt(o.TotalMinor), Paid: amt(o.PaidMinor),
-			Due: amt(amountDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor))}}
+			Due: amt(o.buyerDue())}}
 	if redact {
 		snap.Customer = contracts.Customer{}
 		snap.ShippingAddress = redactedAddress(o.ShippingAddress)
@@ -186,7 +186,7 @@ func (s *service) buildOrderEvent(o *Order, from *contracts.OrderStatus, reason 
 		Currency: o.Currency, VATInclusive: o.VATInclusive, PaymentMethod: o.PaymentMethod, ItemsTotalMinor: o.ItemsTotalMinor,
 		SubtotalMinor: o.SubtotalMinor, DiscountMinor: o.DiscountMinor, VoucherDiscountMinor: o.VoucherDiscountMinor,
 		TaxMinor: o.TaxMinor, DeliveryChargeMinor: o.DeliveryChargeMinor, TotalMinor: o.TotalMinor, PaidMinor: o.PaidMinor,
-		AdvancePaidMinor: o.AdvancePaidMinor, DueMinor: amountDue(o.Status, o.TotalMinor, o.PaidMinor, o.CODCollectedMinor), Taxes: taxSummary(o.Lines, o.VATInclusive),
+		AdvancePaidMinor: o.AdvancePaidMinor, DueMinor: o.buyerDue(), Taxes: taxSummary(o.Lines, o.VATInclusive),
 		ReservationRef: strPtr(o.ReservationRef), VoucherApplied: o.VoucherCode != "", Courier: strPtr(o.Courier),
 		TrackingID: strPtr(o.TrackingID), Attribution: attributionOf(o), DeliveryZone: o.DeliveryZone,
 		ShippingDistrict: o.ShippingAddress.District, HasPreOrder: o.HasPreOrder, ConfirmedAt: o.ConfirmedAt,

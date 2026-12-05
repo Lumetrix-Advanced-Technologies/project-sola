@@ -31,6 +31,16 @@ type Simulator struct {
 	overrides map[string][]SpendRow
 	queries   []string
 	failures  map[string]error
+	events    []SentEvent         // Conversions API events received (SendEvents)
+	seen      map[string]struct{} // dataset|event_name|event_id: Meta deduplicates on these
+}
+
+// SentEvent is a Conversions API event the simulator received.
+type SentEvent struct {
+	DatasetID     string      `json:"dataset_id"`
+	TestEventCode string      `json:"test_event_code,omitempty"`
+	Event         ServerEvent `json:"event"`
+	Duplicate     bool        `json:"duplicate"` // same (dataset, event_name, event_id) seen before: Meta counts it once
 }
 
 // NewSimulator builds a simulator.
@@ -43,13 +53,13 @@ func NewSimulator(cfg ikit.Config) *Simulator {
 	if name == "" {
 		name = ikit.SimulatorName
 	}
-	return &Simulator{name: name, clk: clk, overrides: map[string][]SpendRow{}, failures: map[string]error{}}
+	return &Simulator{name: name, clk: clk, overrides: map[string][]SpendRow{}, failures: map[string]error{}, seen: map[string]struct{}{}}
 }
 
 // Name implements Provider.
 func (s *Simulator) Name() string { return s.name }
 
-// FailWith makes op ("campaigns", "spend") fail until cleared with nil.
+// FailWith makes op ("campaigns", "spend", "events") fail until cleared with nil.
 func (s *Simulator) FailWith(op string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -151,6 +161,35 @@ func (s *Simulator) Spend(ctx context.Context, adAccountID string, from, to time
 	}
 	return out, nil
 }
+
+// SendEvents implements EventSender: validates like Meta (7-day window, documented action sources, hashed customer
+// data only), records every event and reports duplicates the way Meta deduplicates them (event_name + event_id).
+func (s *Simulator) SendEvents(_ context.Context, datasetID string, events []ServerEvent, testEventCode string) (EventsResult, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.failures["events"]; err != nil {
+		return EventsResult{}, err
+	}
+	if err := validateBatch(datasetID, events, s.clk.Now()); err != nil {
+		return EventsResult{}, err
+	}
+	for _, e := range events {
+		key := datasetID + "|" + e.EventName + "|" + e.EventID
+		_, dup := s.seen[key]
+		s.seen[key] = struct{}{}
+		s.events = append(s.events, SentEvent{DatasetID: datasetID, TestEventCode: testEventCode, Event: e, Duplicate: dup})
+	}
+	return EventsResult{EventsReceived: len(events), FBTraceID: fmt.Sprintf("sim-trace-%d", len(s.events))}, nil
+}
+
+// Events returns every Conversions API event received, in order.
+func (s *Simulator) Events() []SentEvent {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]SentEvent(nil), s.events...)
+}
+
+var _ EventSender = (*Simulator)(nil)
 
 // AsSimulator returns p as *Simulator (tests).
 func AsSimulator(p Provider) (*Simulator, error) {

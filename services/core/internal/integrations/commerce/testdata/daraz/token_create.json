@@ -1,0 +1,13 @@
+{
+  "access_token": "50000601c30atpedfgu3LVvik87Ixlsvle3mSoB7701ceb156fPunYZ43GBg",
+  "country": "bd",
+  "refresh_token": "500016000300bwa2WteaQyfwBMnPxurcA0mXGhQdTt18356663CfcDTYpWoi",
+  "account_id": "7063844",
+  "code": "0",
+  "user_info": { "country": "BD", "user_id": "1001", "seller_id": "1001", "short_code": "BD1ABCD" },
+  "account_platform": "seller_center",
+  "refresh_expires_in": "2592000",
+  "expires_in": "604800",
+  "request_id": "0ba2887315178178017221014",
+  "account": "seller@example.com"
+}

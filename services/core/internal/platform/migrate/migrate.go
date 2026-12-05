@@ -400,3 +400,56 @@ func Pending(st []FileStatus) int {
 	}
 	return n
 }
+
+// Unknown lists the applied migrations this binary does not embed ("sales 0007_marketplace_v2"): a newer release has
+// migrated the database, so this process is an OLD worker or API server of a rolling deploy (BUG-0657, 2026-12-05).
+// Such a process must not consume jobs or events: it would re-save rows with its older structs (BUG-0657: an old
+// worker re-marshalled sales orders without source.marketplace). q runs as owletly_app (SELECT on
+// platform.schema_migrations) or as the owner. A database not migrated at all, or one with pending migrations of
+// this binary, is not "ahead". Module names compare as stored.
+func Unknown(ctx context.Context, q interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}, srcs []Source) ([]string, error) {
+	known := map[string]map[int]bool{}
+	for _, src := range srcs {
+		files, err := Load(src)
+		if err != nil {
+			return nil, err
+		}
+		m := map[int]bool{}
+		for _, f := range files {
+			m[f.Version] = true
+		}
+		known[src.Module] = m
+	}
+	neverMigrated := func(err error) bool {
+		var pg *pgconn.PgError
+		return errors.As(err, &pg) && pg.Code == "42P01"
+	}
+	rows, err := q.Query(ctx, `SELECT module, version, name FROM platform.schema_migrations ORDER BY module, version`)
+	if neverMigrated(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("migrate: read applied migrations: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var mod, name string
+		var v int
+		if err := rows.Scan(&mod, &v, &name); err != nil {
+			return nil, err
+		}
+		if !known[mod][v] {
+			out = append(out, fmt.Sprintf("%s %04d_%s", mod, v, name))
+		}
+	}
+	if err := rows.Err(); err != nil {
+		if neverMigrated(err) { // never migrated: nothing is ahead
+			return nil, nil
+		}
+		return nil, err
+	}
+	return out, nil
+}

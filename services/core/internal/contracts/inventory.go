@@ -86,4 +86,8 @@ type Inventory interface {
 
 	// GetReservation returns the reservation for ref (any status) or ErrReservationNotFound.
 	GetReservation(ctx context.Context, tenantID uuid.UUID, ref string) (Reservation, error)
+
+	// AvailableMany is Available for several products read in ONE snapshot (warehouseID nil = all warehouses);
+	// unknown products are absent from the map. Added 2026-12-04 by stock for connect's inventory push (additive).
+	AvailableMany(ctx context.Context, tenantID uuid.UUID, productIDs []uuid.UUID, warehouseID *uuid.UUID) (map[uuid.UUID]qty.Qty, error)
 }

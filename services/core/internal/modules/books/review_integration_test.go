@@ -19,6 +19,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -814,3 +815,30 @@ func TestReviewLedgerPortRejectsOverlongSourceRef(t *testing.T) {
 
 // errorsAs keeps errors imported for helpers below.
 var _ = errors.As
+
+// TestReportCacheBumpWaitsForTheCallersCommit: a posting made inside a CALLER's transaction (connect posts payouts
+// and settlements with db.WithTx) bumps the report epoch only once that transaction commits (2026-12-05 review: the
+// bump ran when books returned, so a report computed before the caller's commit was cached with the old figures).
+func TestReportCacheBumpWaitsForTheCallersCommit(t *testing.T) {
+	e := newTestEnv(t)
+	e.company(t)
+	from := NewDate(2020, 1, 1)
+	if err := e.Deps.DB.InTenantTx(e.ctx, e.Tenant, func(tx pgx.Tx) error {
+		ctx := db.WithTx(e.ctx, tx)
+		if err := e.s.tx(ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+			_, err := e.s.postTx(ctx, tx, e.Tenant, PostInput{JournalCode: "MISC", Date: e.today(), Memo: "caller's tx",
+				Lines: []PostLine{{AccountCode: "6900", Debit: 70000}, {AccountCode: "1101", Credit: 70000}}})
+			return err
+		}); err != nil {
+			return err
+		}
+		// books returned; the caller has not committed: a dashboard request meanwhile caches what it sees
+		_, err := e.s.TrialBalance(context.Background(), e.Tenant, uuid.Nil, from, e.today(), true)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.balance(t, "6900", Date{}); got != 70000 {
+		t.Fatalf("trial balance after the caller's commit shows 6900 = %d (stale cache), want 70000", got)
+	}
+}

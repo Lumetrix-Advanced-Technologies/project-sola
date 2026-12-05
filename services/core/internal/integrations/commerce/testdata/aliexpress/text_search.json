@@ -1,0 +1,4 @@
+{"aliexpress_ds_text_search_response":{"code":"0","msg":"success","request_id":"2101e9d216553891413316150","data":{"totalCount":45,"pageIndex":1,"pageSize":20,"products":{"selection_search_product":[
+  {"itemId":"1005001234567890","title":"Cotton tote bag with print","itemMainPic":"//ae01.alicdn.com/kf/S1234tote.jpg","itemUrl":"https://www.aliexpress.com/item/1005001234567890.html","salePrice":"4.12","salePriceCurrency":"USD","targetSalePrice":"4.12","targetSalePriceCurrency":"USD","originalPrice":"6.00","discount":"31%","orders":"1200","evaluateRate":"97.1%","type":"search"},
+  {"itemId":"1005009876543210","title":"Jute shopping bag","itemMainPic":"https://ae01.alicdn.com/kf/S9876jute.jpg","itemUrl":"https://www.aliexpress.com/item/1005009876543210.html","salePrice":"2.50","salePriceCurrency":"USD","type":"recommend"}
+]}}}}

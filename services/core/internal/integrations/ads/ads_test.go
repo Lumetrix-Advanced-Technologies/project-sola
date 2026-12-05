@@ -66,7 +66,7 @@ func TestMetaCampaignsPagingAndHeaders(t *testing.T) {
 		if strings.Contains(r.URL.RawQuery, "EAAB") || r.URL.Query().Get("access_token") != "" {
 			t.Errorf("token leaked into the URL: %s", r.URL.RawQuery)
 		}
-		if r.URL.Path != "/v21.0/act_1234567890/campaigns" {
+		if r.URL.Path != "/v26.0/act_1234567890/campaigns" {
 			t.Errorf("path %s", r.URL.Path)
 		}
 		if r.URL.Query().Get("after") == "" {
@@ -98,7 +98,7 @@ func TestMetaCampaignsPagingAndHeaders(t *testing.T) {
 
 func TestMetaSpendInsights(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v21.0/act_555000111/insights" {
+		if r.URL.Path != "/v26.0/act_555000111/insights" {
 			t.Errorf("path %s", r.URL.Path)
 		}
 		q := r.URL.Query()

@@ -1,0 +1,28 @@
+{
+  "data": [
+    {
+      "id": "pay_Digital01", "account_id": "biz_DhakaThreads01", "status": "paid", "substatus": "succeeded", "currency": "usd",
+      "total": {"amount": "27.00", "currency": "usd", "decimals": 2, "display_decimals": 2},
+      "subtotal": {"amount": "29.00", "currency": "usd", "decimals": 2, "display_decimals": 2},
+      "amount_after_fees": {"amount": "25.89", "currency": "usd", "decimals": 2, "display_decimals": 2},
+      "tax_amount": null, "tax_behavior": null, "payment_method_type": "card",
+      "created_at": "2026-12-01T09:00:00Z", "updated_at": "2026-12-01T09:00:05Z", "paid_at": "2026-12-01T09:00:04Z",
+      "product_id": "prod_Course01", "variant_id": "plan_Course01a", "membership_id": "mem_Buyer01", "billing_reason": "one_time",
+      "customer_email": "rina@example.com", "user": {"id": "user_Rina01", "name": "Rina Akter", "username": "rina"},
+      "shipping_address": null,
+      "line_items": [{"id": "li_01", "label": "Saree draping masterclass", "product_id": "prod_Course01", "variant_id": "plan_Course01a", "sku": "SAREE-COURSE", "quantity": 1, "subtotal": {"amount": "29.00", "currency": "usd", "decimals": 2, "display_decimals": 2}, "discount_amount": {"amount": "2.00", "currency": "usd", "decimals": 2, "display_decimals": 2}}]
+    },
+    {
+      "id": "pay_Physical02", "account_id": "biz_DhakaThreads01", "status": "paid", "substatus": "succeeded", "currency": "usd",
+      "total": {"amount": "33.00", "currency": "usd", "decimals": 2, "display_decimals": 2},
+      "subtotal": {"amount": "30.00", "currency": "usd", "decimals": 2, "display_decimals": 2},
+      "tax_amount": {"amount": "3.00", "currency": "usd", "decimals": 2, "display_decimals": 2}, "tax_behavior": "exclusive",
+      "payment_method_type": "apple_pay",
+      "created_at": "2026-12-02T10:00:00Z", "updated_at": "2026-12-02T10:00:03Z", "paid_at": "2026-12-02T10:00:02Z",
+      "customer_email": null, "user": {"id": "user_Tom02", "name": null, "username": "tomk"},
+      "shipping_address": {"name": "Tom K", "line1": "5 Market St", "line2": null, "city": "Austin", "state": "TX", "postal_code": "78701", "country": "US"},
+      "line_items": [{"id": "li_02", "label": "Kantha cushion kit", "product_id": "prod_Kit04", "variant_id": "plan_Kit04a", "sku": "KIT-CUSH", "quantity": 3, "subtotal": {"amount": "30.00", "currency": "usd", "decimals": 2, "display_decimals": 2}, "discount_amount": null}]
+    }
+  ],
+  "page_info": {"end_cursor": "cursor_pay_2", "has_next_page": true, "has_previous_page": false, "start_cursor": "cursor_pay_1"}
+}

@@ -1,0 +1,14 @@
+{
+  "code": "0",
+  "data": [
+    { "subtotal2": "8300.00", "subtotal1": "8300.00", "shipment_fee_credit": "300.00", "payout": "8300.00 BDT", "item_revenue": "10000.00",
+      "created_at": "2026-12-02 00:09:18", "other_revenue_total": "0", "fees_total": "-1200.00", "refunds": "-500.00", "guarantee_deposit": "0",
+      "fees_on_refunds_total": "0", "updated_at": "2026-12-02 09:00:00", "closing_balance": "0.00", "paid": "1", "opening_balance": "0.00",
+      "statement_number": "BD1ABCD-2026-48001", "shipment_fee": "-300.00" },
+    { "subtotal2": "4000.00", "subtotal1": "4000.00", "shipment_fee_credit": "0", "payout": "4000.00 BDT", "item_revenue": "4500.00",
+      "created_at": "2026-12-03 00:05:00", "other_revenue_total": "0", "fees_total": "-500.00", "refunds": "0", "guarantee_deposit": "0",
+      "fees_on_refunds_total": "0", "updated_at": "2026-12-03 00:05:00", "closing_balance": "4000.00", "paid": "0", "opening_balance": "0.00",
+      "statement_number": "BD1ABCD-2026-48002", "shipment_fee": "0" }
+  ],
+  "request_id": "0ba2887315178178017221014"
+}

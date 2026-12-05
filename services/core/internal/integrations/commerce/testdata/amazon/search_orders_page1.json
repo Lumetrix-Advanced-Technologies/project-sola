@@ -1,0 +1,63 @@
+{
+  "orders": [
+    {
+      "orderId": "202-1234567-1234567",
+      "createdTime": "2026-12-01T10:30:00Z",
+      "lastUpdatedTime": "2026-12-01T14:45:00Z",
+      "programs": ["PRIME"],
+      "salesChannel": {"channelName": "AMAZON", "marketplaceId": "A1F83G8C2ARO7P", "marketplaceName": "Amazon.co.uk"},
+      "recipient": {"deliveryAddress": {"city": "London", "stateOrRegion": "Greater London", "postalCode": "E1 6AN", "countryCode": "GB", "addressType": "RESIDENTIAL"}},
+      "proceeds": {
+        "grandTotal": {"amount": "36.97", "currencyCode": "GBP"},
+        "breakdowns": [
+          {"type": "ITEM", "subtotal": {"amount": "34.98", "currencyCode": "GBP"}},
+          {"type": "SHIPPING", "subtotal": {"amount": "3.99", "currencyCode": "GBP"}},
+          {"type": "DISCOUNT", "subtotal": {"amount": "-2.00", "currencyCode": "GBP"}}
+        ]
+      },
+      "fulfillment": {"fulfillmentStatus": "UNSHIPPED", "fulfilledBy": "MERCHANT", "fulfillmentServiceLevel": "STANDARD"},
+      "orderItems": [
+        {
+          "orderItemId": "12345678901234",
+          "quantityOrdered": 2,
+          "product": {"asin": "B0TESTASIN1", "title": "Jamdani cotton scarf", "sellerSku": "DT-SCARF-RED", "condition": {"conditionType": "NEW", "conditionSubtype": "NEW"}, "price": {"unitPrice": {"amount": "17.49", "currencyCode": "GBP"}}},
+          "proceeds": {
+            "proceedsTotal": {"amount": "36.97", "currencyCode": "GBP"},
+            "breakdowns": [
+              {"type": "ITEM", "subtotal": {"amount": "34.98", "currencyCode": "GBP"}},
+              {"type": "SHIPPING", "subtotal": {"amount": "3.99", "currencyCode": "GBP"}},
+              {"type": "DISCOUNT", "subtotal": {"amount": "-2.00", "currencyCode": "GBP"}}
+            ]
+          },
+          "fulfillment": {"quantityFulfilled": 0, "quantityUnfulfilled": 2}
+        }
+      ]
+    },
+    {
+      "orderId": "202-7654321-7654321",
+      "createdTime": "2026-12-02T08:00:00Z",
+      "lastUpdatedTime": "2026-12-02T09:15:00Z",
+      "salesChannel": {"channelName": "AMAZON", "marketplaceId": "A1F83G8C2ARO7P", "marketplaceName": "Amazon.co.uk"},
+      "proceeds": {
+        "grandTotal": {"amount": "24.00", "currencyCode": "GBP"},
+        "breakdowns": [
+          {"type": "ITEM", "subtotal": {"amount": "20.00", "currencyCode": "GBP"}},
+          {"type": "TAX", "subtotal": {"amount": "4.00", "currencyCode": "GBP"}}
+        ]
+      },
+      "fulfillment": {"fulfillmentStatus": "SHIPPED", "fulfilledBy": "AMAZON"},
+      "orderItems": [
+        {
+          "orderItemId": "22222222222222",
+          "quantityOrdered": 3,
+          "product": {"asin": "B0TESTASIN2", "title": "Nakshi kantha cushion", "sellerSku": "DT-CUSHION", "price": {"unitPrice": {"amount": "6.67", "currencyCode": "GBP"}}},
+          "proceeds": {"proceedsTotal": {"amount": "24.00", "currencyCode": "GBP"}, "breakdowns": [{"type": "ITEM", "subtotal": {"amount": "20.00", "currencyCode": "GBP"}}, {"type": "TAX", "subtotal": {"amount": "4.00", "currencyCode": "GBP"}}]}
+        }
+      ],
+      "packages": [
+        {"packageReferenceId": "1", "createdTime": "2026-12-02T09:00:00Z", "packageStatus": {"status": "DELIVERED", "detailedStatus": "DELIVERED"}, "carrier": "Amazon Logistics", "shipTime": "2026-12-02T09:10:00Z", "trackingNumber": "QA1234567890"}
+      ]
+    }
+  ],
+  "pagination": {"nextToken": "2YgYW55IGNhcm5hbCBwbGVhc3VyZS4"}
+}

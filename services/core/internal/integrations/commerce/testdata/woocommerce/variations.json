@@ -1,0 +1,6 @@
+[
+  { "id": 23, "sku": "TEA-S", "price": "33.34", "regular_price": "40.00", "sale_price": "33.34", "manage_stock": true, "stock_quantity": 12,
+    "date_modified_gmt": "2026-12-04T05:00:00", "attributes": [ { "id": 0, "name": "Size", "option": "Small" } ] },
+  { "id": 24, "sku": "TEA-L", "price": "60.00", "regular_price": "60.00", "sale_price": "", "manage_stock": "parent", "stock_quantity": null,
+    "date_modified_gmt": "2026-12-04T05:00:00", "attributes": [ { "id": 0, "name": "Size", "option": "Large" } ] }
+]

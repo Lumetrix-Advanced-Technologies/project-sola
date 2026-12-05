@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go"
 
 	"github.com/patihash/owletly/core/internal/integrations/brain"
@@ -21,6 +22,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/migrate"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/sysinfo"
 	"github.com/patihash/owletly/core/internal/platform/telemetry"
@@ -127,6 +129,13 @@ func New(ctx context.Context, cfg config.Config, opts Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if hub := a.Deps.Integr; hub != nil { // closed before the database (closers run last-in, first-out)
+		a.closers = append(a.closers, func() {
+			if err := hub.Close(); err != nil {
+				a.Log.Warn("integrations: close", "err", err)
+			}
+		})
+	}
 	a.addProbes()
 	ok = true
 	return a, nil
@@ -162,6 +171,66 @@ func (a *App) addProbes() {
 		}
 	}
 	a.System.Add(brainProbe)
+	// BUG-0657 (2026-12-05): a database a newer release has migrated makes this process an old one of a rolling
+	// deploy: not ready (the load balancer drains it) and its worker stops (RunWorker)
+	a.System.Add(sysinfo.Probe{Name: "schema", Critical: true, Check: func(ctx context.Context) error {
+		ahead, err := a.SchemaAhead(ctx)
+		if err != nil {
+			return err
+		}
+		if len(ahead) > 0 {
+			return errSchemaAhead(ahead)
+		}
+		return nil
+	}})
+}
+
+// SchemaAhead lists the applied migrations this binary does not embed (migrate.Unknown): non-empty when a newer
+// release has migrated the database (BUG-0657).
+func (a *App) SchemaAhead(ctx context.Context) ([]string, error) {
+	var out []string
+	err := a.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		var err error
+		out, err = migrate.Unknown(ctx, tx, migrate.Sources(a.Registry.Modules()))
+		return err
+	})
+	return out, err
+}
+
+func errSchemaAhead(ahead []string) error {
+	list := ahead
+	if len(list) > 5 {
+		list = append(append([]string{}, list[:5]...), fmt.Sprintf("and %d more", len(ahead)-5))
+	}
+	return fmt.Errorf("the database schema is newer than this binary (%s): this is an old process of a rolling deploy; "+
+		"stop it and start the new release (runbooks/connect.md §21)", strings.Join(list, ", "))
+}
+
+// schemaGuardInterval is how often a running worker re-checks for a newer schema (a migration applied by the next
+// release while this worker runs).
+var schemaGuardInterval = 30 * time.Second
+
+// watchSchema returns an error (stopping the worker) as soon as the database schema is newer than this binary.
+func (a *App) watchSchema(ctx context.Context) error {
+	t := time.NewTicker(schemaGuardInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+			ahead, err := a.SchemaAhead(ctx)
+			if err != nil {
+				if ctx.Err() == nil {
+					a.Log.Warn("worker: schema check failed", "err", err)
+				}
+				continue
+			}
+			if len(ahead) > 0 {
+				return errSchemaAhead(ahead)
+			}
+		}
+	}
 }
 
 // Init initialises every module (topological order), registers event
@@ -182,7 +251,8 @@ func (a *App) Init(ctx context.Context) error {
 // NewHandler builds the full HTTP router for d (module mounts + middleware).
 // root registers extra root routes (may be nil).
 func NewHandler(d *module.Deps, root func(chi.Router)) http.Handler {
-	return httpx.NewRouter(httpx.RouterConfig{
+	var h http.Handler
+	h = httpx.NewRouter(httpx.RouterConfig{
 		Registry:    d.Platform.Registry,
 		Authn:       Authenticator(d),
 		Guard:       Guard(d),
@@ -192,8 +262,34 @@ func NewHandler(d *module.Deps, root func(chi.Router)) http.Handler {
 		Log:         d.Log,
 		Metrics:     d.Metrics,
 		CORSOrigins: d.Config.CORSOrigins,
-		Root:        root,
+		// the console's origins only: connect's consent-binding cookie on a cross-origin Start (connect.md §10)
+		CORSCredentialOrigins: d.Config.CORSCredentialOrigins,
+		Root: func(r chi.Router) {
+			if root != nil {
+				root(r)
+			}
+			moduleRootRoutes(d, r, func() http.Handler { return h })
+		},
 	})
+	return h
+}
+
+// rootRouter is implemented by a module that serves a route outside /v1, /public and /hooks, authenticating it
+// itself (connect's MCP server at /mcp, ADR-0025 §6). self returns the finished router so the route can call the
+// module APIs in process.
+type rootRouter interface {
+	RootRoutes(r chi.Router, self func() http.Handler)
+}
+
+func moduleRootRoutes(d *module.Deps, r chi.Router, self func() http.Handler) {
+	if d.Platform == nil || d.Platform.Registry == nil {
+		return
+	}
+	for _, m := range d.Platform.Registry.Modules() {
+		if rr, ok := m.(rootRouter); ok {
+			rr.RootRoutes(r, self)
+		}
+	}
 }
 
 // Handler returns the HTTP handler (after Init).
@@ -258,6 +354,16 @@ func (a *App) RunWorker(ctx context.Context) error {
 	if !a.inited {
 		return errors.New("app: Init must be called before RunWorker")
 	}
+	// BUG-0657: an old worker of a rolling deploy must not consume jobs or events once the next release migrated the
+	// database (it would re-save rows with its older structs): refuse to start, and stop when it happens
+	if ahead, err := a.SchemaAhead(ctx); err != nil {
+		return fmt.Errorf("worker: schema check: %w", err)
+	} else if len(ahead) > 0 {
+		return fmt.Errorf("worker: refusing to start: %w", errSchemaAhead(ahead))
+	}
+	// one component failing stops the others (before, the worker waited for the caller's cancellation)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	var wg sync.WaitGroup
 	errc := make(chan error, 8)
 	run := func(name string, fn func(context.Context) error) {
@@ -270,6 +376,7 @@ func (a *App) RunWorker(ctx context.Context) error {
 			}
 		}()
 	}
+	run("schema_guard", a.watchSchema)
 	run("relay", a.Deps.Platform.Relay.Run)
 	run("jobs", func(ctx context.Context) error {
 		return a.Deps.Jobs.Run(ctx, a.Config.WorkerConcurrency, a.Config.ShutdownTimeout)
@@ -285,6 +392,7 @@ func (a *App) RunWorker(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 	case first = <-errc:
+		cancel()
 	}
 	wg.Wait()
 	return first

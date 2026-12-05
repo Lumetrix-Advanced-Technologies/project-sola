@@ -186,3 +186,53 @@ class TTSRequest(_In):
     ssml: str | None = None
     language: str = "bn"
     voice: str | None = None
+
+
+# ------------------------------------------------------------------------------- listing ------
+ListingChannel = Literal[
+    "shopify", "woocommerce", "daraz", "amazon", "meta_catalog", "google_merchant", "whop"
+]
+ListingLanguage = Literal["en", "bn"]
+
+
+class ListingVariantIn(_In):
+    label: str | None = Field(None, max_length=200)
+    attributes: dict[str, str] = Field(default_factory=dict)
+
+
+class ListingProductIn(_In):
+    name: str = Field(..., min_length=1, max_length=300)
+    name_bn: str | None = Field(None, max_length=300)
+    description: str | None = Field(None, max_length=20000)
+    sku: str | None = Field(None, max_length=100)
+    brand: str | None = Field(None, max_length=120)
+    category: str | None = Field(None, max_length=200)
+    attributes: dict[str, str] = Field(default_factory=dict)
+    variants: list[ListingVariantIn] = Field(default_factory=list, max_length=200)
+
+
+class ListingWriteRequest(_In):
+    product: ListingProductIn
+    channels: list[ListingChannel] = Field(..., min_length=1, max_length=10)
+    languages: list[ListingLanguage] = Field(default_factory=lambda: ["en"], min_length=1, max_length=2)
+    mode: Literal["auto", "template", "llm"] = "auto"
+    tone: Literal["neutral", "friendly", "premium"] | None = None
+
+
+class ListingDraftOut(BaseModel):
+    channel: str
+    language: str
+    title: str
+    bullets: list[str]
+    description: str
+    category_hint: str = ""
+    attributes: dict[str, str] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ListingWriteResponse(BaseModel):
+    drafts: list[ListingDraftOut]
+    provider: str
+    model: str | None = None
+    fallback_reason: str | None = None
+    guardrail_violations: list[str] = Field(default_factory=list)

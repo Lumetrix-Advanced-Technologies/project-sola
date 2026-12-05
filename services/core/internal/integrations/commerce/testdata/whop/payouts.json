@@ -1,0 +1,8 @@
+{
+  "data": [
+    {"id":"wdrl_Pending03","object":"payout","amount":"50.00","fee_amount":"0.25","markup_fee":"0.0","net_amount":"49.75","fee_paid_by":"self","currency":"usd","status":"processing","status_detail":"in_transit","speed":"standard","source":"automatic","created_at":"2026-12-03T00:00:00Z","estimated_arrival":"2026-12-05T00:00:00Z"},
+    {"id":"wdrl_Done02","object":"payout","amount":"100.00","fee_amount":"1.00","markup_fee":"0.50","net_amount":"98.50","fee_paid_by":"self","currency":"usd","status":"completed","status_detail":"paid","speed":"standard","source":"automatic","created_at":"2026-11-20T00:00:00Z","estimated_arrival":"2026-11-22T00:00:00Z"},
+    {"id":"wdrl_Failed01","object":"payout","amount":"10.00","fee_amount":"0.25","markup_fee":"0.0","net_amount":"9.75","fee_paid_by":"self","currency":"usd","status":"failed","status_detail":"failed","speed":"standard","source":"api","created_at":"2026-11-10T00:00:00Z"}
+  ],
+  "page_info": {"end_cursor": null, "has_next_page": false, "has_previous_page": false, "start_cursor": null}
+}

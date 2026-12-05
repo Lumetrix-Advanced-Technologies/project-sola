@@ -61,6 +61,9 @@ type priceLineInput struct {
 	Tracked     bool
 	WarehouseID *uuid.UUID
 	Note        string
+	// TaxOverride is a tax amount fixed by someone else (a marketplace channel's own tax on an imported order):
+	// used as is instead of the rate's computation (nil = compute from TaxRateBP).
+	TaxOverride *int64
 }
 
 type pricingInput struct {
@@ -243,6 +246,12 @@ func computePricing(in pricingInput) (pricing, error) {
 		tax, err := lineTax(taxable, l.TaxRateBP, in.Settings.VATInclusive, cur, in.Settings.RoundingMode)
 		if err != nil {
 			return pricing{}, apperr.Unprocessable("amount_overflow", "tax amount is too large").Wrap(err)
+		}
+		if l.TaxOverride != nil {
+			tax = *l.TaxOverride
+			if tax < 0 || (in.Settings.VATInclusive && tax > taxable) {
+				return pricing{}, apperr.Unprocessable("invalid_tax", "the channel's tax does not fit the line amount")
+			}
 		}
 		l.Tax = tax
 		if l.TaxCode == "" {

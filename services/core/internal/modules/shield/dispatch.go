@@ -163,6 +163,9 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 	if existing != nil {
 		return *existing, nil
 	}
+	if channelFulfilled(o) { // Daraz logistics, Amazon FBA: the channel ships it (owletly connect ready-to-ship)
+		return Shipment{}, errChannelFulfilled
+	}
 	switch o.Status {
 	case contracts.StatusReadyForDispatch:
 	case contracts.StatusDispatched: // re-booking after a cancelled parcel
@@ -283,6 +286,14 @@ func (s *service) scheduleTrack(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 	return err
 }
 
+// errChannelFulfilled refuses a courier booking for a marketplace order the channel ships itself.
+var errChannelFulfilled = apperr.Conflict("channel_fulfilled", "this marketplace order is shipped by the channel's own logistics; mark it ready to ship in owletly connect instead of booking a courier")
+
+// channelFulfilled reports whether a marketplace channel ships the order itself (contracts.MarketplaceRef).
+func channelFulfilled(o contracts.OrderSnapshot) bool {
+	return o.Source.Marketplace != nil && o.Source.Marketplace.FulfilledByChannel
+}
+
 // runBookParcel is the auto-dispatch job (shield.book_parcel).
 func (s *service) runBookParcel(ctx context.Context, j jobs.Job) error {
 	var p bookJob
@@ -294,8 +305,8 @@ func (s *service) runBookParcel(ctx context.Context, j jobs.Job) error {
 	switch {
 	case err == nil:
 		return nil
-	case apperr.HasCode(err, "not_ready_for_dispatch"), apperr.IsNotFound(err):
-		return nil // cancelled or booked by hand meanwhile
+	case apperr.HasCode(err, "not_ready_for_dispatch"), apperr.IsNotFound(err), apperr.HasCode(err, errChannelFulfilled.Code):
+		return nil // cancelled or booked by hand meanwhile; or the channel ships it
 	case apperr.From(err).Kind == apperr.KindInvalid, apperr.HasCode(err, "phone_required"), apperr.HasCode(err, "integration_not_configured"):
 		s.d.Log.Warn("shield: auto-dispatch impossible; book the parcel by hand", "order", p.OrderID, "err", err)
 		return jobs.Permanent(err)

@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/cache"
@@ -191,6 +192,47 @@ func TestIdempotencyReplayKeepsHandlerHeaders(t *testing.T) {
 	}
 	if second.Header().Get(httpx.HeaderRequestID) != "" {
 		t.Errorf("per-request header X-Request-ID must not be replayed: %v", second.Header())
+	}
+}
+
+// Regression (2026-12-05 review): a response carrying a one-time secret (httpx.NoReplay) is never stored by the
+// idempotency layer — its body sat in plaintext in platform.idempotency_keys for 24 h and was replayed — while a
+// repeat with the same key still does not run twice.
+func TestIdempotencyNeverStoresSecrets(t *testing.T) {
+	d := testkit.NewDB(t)
+	runs := 0
+	h := httpx.Idempotency(d, nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		runs++
+		httpx.NoReplay(w, r)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"api_key":{"id":"k1"},"secret":"owletly_sk_supersecretvalue"}`))
+	}))
+	do := func() *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/identity/api-keys", strings.NewReader(`{"name":"zap"}`))
+		req.Header.Set(httpx.HeaderIdempotencyKey, "secret-1")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	first := do()
+	if first.Code != http.StatusCreated || !strings.Contains(first.Body.String(), "owletly_sk_") || first.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("first answer %d %v %s", first.Code, first.Header(), first.Body)
+	}
+	var stored int
+	if err := d.InPlatformReadTx(context.Background(), func(tx pgx.Tx) error {
+		return tx.QueryRow(context.Background(), `SELECT count(*) FROM platform.idempotency_keys
+			WHERE response_body IS NOT NULL AND position(convert_to('owletly_sk_', 'UTF8') IN response_body) > 0`).Scan(&stored)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stored != 0 {
+		t.Fatalf("the secret was stored in platform.idempotency_keys (%d rows)", stored)
+	}
+	second := do()
+	if runs != 1 || second.Code != http.StatusConflict || strings.Contains(second.Body.String(), "owletly_sk_") ||
+		!strings.Contains(second.Body.String(), "idempotent_secret_not_replayable") {
+		t.Fatalf("replay of a secret: runs=%d %d %s", runs, second.Code, second.Body)
 	}
 }
 

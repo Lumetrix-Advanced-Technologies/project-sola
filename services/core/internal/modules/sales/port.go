@@ -150,7 +150,7 @@ func (p ordersPort) AttachTracking(ctx context.Context, tenantID, orderID uuid.U
 	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
 		return err
 	}
-	_, err := p.s.attachTracking(ctx, tenantID, orderID, courier, trackingID)
+	_, err := p.s.attachTracking(ctx, tenantID, orderID, courier, trackingID, false)
 	return err
 }
 
@@ -164,4 +164,12 @@ func (p ordersPort) UpdateShippingAddress(ctx context.Context, tenantID, orderID
 		return contracts.OrderSnapshot{}, err
 	}
 	return toSnapshot(&o, false, 0), nil
+}
+
+// ImportOrder implements contracts.Orders (owletly connect; marketplace.go).
+func (p ordersPort) ImportOrder(ctx context.Context, tenantID uuid.UUID, in contracts.ImportOrderInput) (contracts.ImportOrderResult, error) {
+	if err := p.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return contracts.ImportOrderResult{}, err
+	}
+	return p.s.importOrder(ctx, tenantID, in)
 }

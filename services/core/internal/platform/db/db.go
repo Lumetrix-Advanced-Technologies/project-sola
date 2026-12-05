@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -140,6 +141,42 @@ type txState struct {
 	tx       pgx.Tx
 	tenantID uuid.UUID
 	platform bool
+	mu       sync.Mutex
+	after    []func()
+}
+
+// AfterCommit registers fn to run once the transaction ctx carries (see WithTx) has COMMITTED; it never runs when
+// that transaction rolls back. It reports false (and does not register fn) when ctx carries no transaction opened
+// by this package: the caller then runs fn itself after its own commit.
+//
+// 2026-12-05 review: books bumped its report cache epoch "after commit" when its own function returned, but a caller
+// (connect posting a payout inside its transaction) had not committed yet; a report computed in between was cached
+// under the new epoch with the old figures.
+func AfterCommit(ctx context.Context, fn func()) bool {
+	st, ok := ctx.Value(txKey{}).(*txState)
+	if !ok || st == nil {
+		return false
+	}
+	st.mu.Lock()
+	st.after = append(st.after, fn)
+	st.mu.Unlock()
+	return true
+}
+
+// InTx reports whether ctx carries a transaction opened by this package (see WithTx).
+func InTx(ctx context.Context) bool {
+	st, ok := ctx.Value(txKey{}).(*txState)
+	return ok && st != nil
+}
+
+func (st *txState) committed() {
+	st.mu.Lock()
+	fns := st.after
+	st.after = nil
+	st.mu.Unlock()
+	for _, fn := range fns {
+		fn()
+	}
 }
 
 // WithTx returns a context carrying tx so that nested InTenantTx calls for
@@ -231,12 +268,18 @@ func (d *DB) tenantTx(ctx context.Context, tenantID uuid.UUID, opts pgx.TxOption
 	if tx, ok := joinable(ctx, tenantID, false); ok {
 		return fn(tx)
 	}
-	return d.run(ctx, opts, func(tx pgx.Tx) error {
+	var t *trackedTx
+	err := d.run(ctx, opts, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT set_config('app.tenant_id', $1, true)", tenantID.String()); err != nil {
 			return fmt.Errorf("db: set tenant: %w", err)
 		}
-		return fn(track(tx, tenantID, false))
+		t = track(tx, tenantID, false)
+		return fn(t)
 	})
+	if err == nil && t != nil {
+		t.state.committed()
+	}
+	return err
 }
 
 // InPlatformTx runs fn with RLS bypassed (app.bypass_rls=on). PLATFORM/OPS
@@ -245,12 +288,18 @@ func (d *DB) InPlatformTx(ctx context.Context, fn TxFunc) error {
 	if tx, ok := joinable(ctx, uuid.Nil, true); ok {
 		return fn(tx)
 	}
-	return d.run(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	var t *trackedTx
+	err := d.run(ctx, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT set_config('app.bypass_rls', 'on', true)"); err != nil {
 			return fmt.Errorf("db: set bypass: %w", err)
 		}
-		return fn(track(tx, uuid.Nil, true))
+		t = track(tx, uuid.Nil, true)
+		return fn(t)
 	})
+	if err == nil && t != nil {
+		t.state.committed()
+	}
+	return err
 }
 
 // InPlatformReadTx is InPlatformTx with a READ ONLY transaction that reads one snapshot (REPEATABLE READ).

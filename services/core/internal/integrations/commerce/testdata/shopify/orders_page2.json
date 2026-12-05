@@ -1,0 +1,31 @@
+{
+  "data": {
+    "orders": {
+      "pageInfo": { "hasNextPage": false, "endCursor": "eyJsYXN0X2lkIjoxMDAzfQ" },
+      "nodes": [
+        {
+          "id": "gid://shopify/Order/1003", "name": "#1003",
+          "createdAt": "2026-12-04T05:40:00Z", "updatedAt": "2026-12-04T05:45:00Z", "processedAt": null,
+          "cancelledAt": "2026-12-04T05:45:00Z", "cancelReason": "CUSTOMER", "test": false,
+          "displayFinancialStatus": "REFUNDED", "displayFulfillmentStatus": "UNFULFILLED",
+          "currencyCode": "BDT", "taxesIncluded": false, "paymentGatewayNames": ["SSLCOMMERZ"],
+          "note": null, "email": null, "phone": null,
+          "totalPriceSet": { "shopMoney": { "amount": "1200.00", "currencyCode": "BDT" } },
+          "totalShippingPriceSet": { "shopMoney": { "amount": "0.00", "currencyCode": "BDT" } },
+          "totalTaxSet": { "shopMoney": { "amount": "0.00", "currencyCode": "BDT" } },
+          "totalDiscountsSet": { "shopMoney": { "amount": "0.00", "currencyCode": "BDT" } },
+          "customer": null, "shippingAddress": null,
+          "lineItems": { "nodes": [
+            { "id": "gid://shopify/LineItem/9003", "sku": "TS-L", "title": "Cotton tee", "quantity": 1,
+              "variant": { "id": "gid://shopify/ProductVariant/7003" }, "product": { "id": "gid://shopify/Product/6001" },
+              "originalUnitPriceSet": { "shopMoney": { "amount": "1200.00", "currencyCode": "BDT" } },
+              "totalDiscountSet": { "shopMoney": { "amount": "0.00", "currencyCode": "BDT" } } }
+          ] },
+          "fulfillments": []
+        }
+      ]
+    }
+  },
+  "extensions": { "cost": { "requestedQueryCost": 152, "actualQueryCost": 12,
+    "throttleStatus": { "maximumAvailable": 2000.0, "currentlyAvailable": 1955, "restoreRate": 100.0 } } }
+}

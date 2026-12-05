@@ -6,7 +6,7 @@
 // books.mark_entry_reversed), nothing posts into a locked period. Go validates the same rules first so callers
 // get clean problem codes.
 //
-// Ports provided: contracts.Ledger, contracts.Invoicing, contracts.TaxRegimes (country-locked tax, tax.go). Events: event catalog §3.6 (published) and §4
+// Ports provided: contracts.Ledger, contracts.Invoicing, contracts.PaymentRefunds (connect, 2026-12-04), contracts.TaxRegimes (country-locked tax, tax.go). Events: event catalog §3.6 (published) and §4
 // (consumed). Module doc: kb/architecture/modules/books.md.
 package books
 
@@ -119,6 +119,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	p := &portImpl{s: m.svc}
 	ports.ProvideAs[contracts.Ledger](d.Ports, ModuleID, p)
 	ports.ProvideAs[contracts.Invoicing](d.Ports, ModuleID, p)
+	ports.ProvideAs[contracts.PaymentRefunds](d.Ports, ModuleID, p) // connect: a channel paid the buyer back (2026-12-04)
+	ports.ProvideAs[contracts.OrderCredits](d.Ports, ModuleID, p)   // connect: a channel lowered an invoiced order (2026-12-05)
 	ports.ProvideAs[contracts.TaxRegimes](d.Ports, ModuleID, taxPort{s: m.svc})
 	if d.Jobs != nil {
 		d.Jobs.Register(JobIntegrityDaily, m.svc.integrityJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))

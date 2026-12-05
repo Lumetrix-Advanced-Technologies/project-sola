@@ -40,8 +40,9 @@ type service struct {
 	st store
 	m  metrics
 
-	simMu sync.Mutex
-	sims  map[string]*channel.Simulator // sandbox simulators per channel (never a live adapter)
+	simMu   sync.Mutex
+	sims    map[string]*channel.Simulator // sandbox simulators per channel (never a live adapter)
+	metaSim *channel.MetaSimulator        // Meta connect simulator (simulator mode)
 }
 
 func newService(d *module.Deps) *service {

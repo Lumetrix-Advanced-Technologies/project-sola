@@ -145,6 +145,8 @@ func (s Settings) methodAccount(method string) string {
 		return s.CODReceivableAccountCode
 	case MethodCard:
 		return "1155"
+	case MethodPlatform:
+		return PlatformClearingCode // connect passes the connection's own clearing account
 	}
 	return "1110"
 }

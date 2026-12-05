@@ -136,6 +136,10 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	}
 	ports.ProvideAs[httpx.Authenticator](d.Ports, ModuleID, authenticator{s: m.svc})
 	ports.ProvideAs[contracts.Workspace](d.Ports, ModuleID, workspace{s: m.svc})
+	ports.ProvideAs[contracts.APIKeyDirectory](d.Ports, ModuleID, apiKeyDirectory{s: m.svc})
+	// API-key scopes for surfaces outside the REST router (connect's MCP server): a port of its own, because other
+	// modules decorate the httpx.Authenticator port (ops' maintenance guard) and hide its extra methods
+	ports.ProvideAs[APIKeyScopesFunc](d.Ports, ModuleID, authenticator{s: m.svc}.AuthenticateAPIKeyScopes)
 	return nil
 }
 

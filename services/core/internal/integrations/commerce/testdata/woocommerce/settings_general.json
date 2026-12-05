@@ -1,0 +1,6 @@
+[
+  { "id": "woocommerce_store_address", "label": "Address line 1", "type": "text", "default": "", "value": "House 7, Road 3" },
+  { "id": "woocommerce_default_country", "label": "Country and state", "type": "select", "default": "US:CA", "value": "BD:BD-13" },
+  { "id": "woocommerce_currency", "label": "Currency", "type": "select", "default": "USD", "value": "BDT" },
+  { "id": "woocommerce_price_num_decimals", "label": "Number of decimals", "type": "number", "default": "2", "value": "2" }
+]

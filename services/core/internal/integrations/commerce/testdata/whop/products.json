@@ -1,0 +1,7 @@
+{
+  "data": [
+    {"id":"prod_Course01","title":"Saree draping masterclass","description":"Six video lessons","visibility":"visible","route":"saree-masterclass","created_at":"2026-10-01T00:00:00Z","updated_at":"2026-11-30T10:00:00Z","marketplace_status":"not_available"},
+    {"id":"prod_Club02","title":"Weavers club","description":"Monthly membership","visibility":"hidden","route":"weavers-club","created_at":"2026-10-02T00:00:00Z","updated_at":"2026-11-30T11:00:00Z"}
+  ],
+  "page_info": {"end_cursor":"cursor_products_2","has_next_page":true,"has_previous_page":false,"start_cursor":"cursor_products_1"}
+}

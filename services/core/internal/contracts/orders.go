@@ -38,6 +38,36 @@ type OrderSource struct {
 	CheckoutLinkID *uuid.UUID `json:"checkout_link_id,omitempty"`
 	AdID           string     `json:"ad_id,omitempty"` // pulse attribution
 	PostID         string     `json:"post_id,omitempty"`
+	// Marketplace is set on orders imported from a connected channel (channel "marketplace", ADR-0025 §2).
+	// Added 2026-12-04 by sales for connect (additive).
+	Marketplace *MarketplaceRef `json:"marketplace,omitempty"`
+}
+
+// MarketplaceRef identifies where a marketplace order came from. (Connection, ExternalOrderID) is unique per
+// tenant: importing the same channel order twice returns the first order (Orders.ImportOrder).
+type MarketplaceRef struct {
+	ConnectionID    uuid.UUID `json:"connection_id"`
+	Platform        string    `json:"platform"` // commerce platform id: shopify, daraz, amazon, ...
+	ExternalOrderID string    `json:"external_order_id"`
+	ExternalNumber  string    `json:"external_number,omitempty"`
+	// PlatformCollected: the channel collects the buyer's money and pays the merchant out; owletly records it and
+	// never holds it (D-587, D-742). Such orders are never cash on delivery for the merchant's courier.
+	PlatformCollected bool `json:"platform_collected"`
+	// FulfilledByChannel: the channel ships the order itself (Daraz logistics, Amazon FBA); owletly books no courier,
+	// and the merchant cannot move it to dispatched (409 channel_fulfilled): the channel's status sync does.
+	FulfilledByChannel bool `json:"fulfilled_by_channel"`
+	// PaymentMethod is how the buyer pays the CHANNEL (added 2026-12-05): "cod" = the channel collects cash on
+	// delivery (a Daraz COD order), otherwise the channel's gateway or method name. With PlatformCollected the
+	// merchant is owed nothing by the buyer (sales due_minor 0): the channel owes it (channel_due_minor) and pays it
+	// out through the connection's clearing account.
+	PaymentMethod string `json:"payment_method,omitempty"`
+	// ShippingTaxMinor is the part of an inclusive channel tax that could not sit in the items and was taken out of
+	// the shipping price (added 2026-12-05, sales importOrder): the order is then kept tax-exclusive — the whole tax
+	// on top of the lines and the shipping net of it — so the total and the tax equal the channel's. 0 otherwise.
+	ShippingTaxMinor int64 `json:"shipping_tax_minor,omitempty"`
+	// ChannelRemittedTaxMinor is tax the channel charged the buyer and remits itself (Amazon marketplace facilitator,
+	// ImportOrderInput.TaxRemittedByChannel; added 2026-12-05): recorded for reference, outside the order's amounts.
+	ChannelRemittedTaxMinor int64 `json:"channel_remitted_tax_minor,omitempty"`
 }
 
 // CreateOrderInput creates an order. IdempotencyKey makes creation
@@ -204,4 +234,99 @@ type Orders interface {
 	// prepaid); 422 order_not_draft otherwise. Used when a shopper falls back from an online payment to cash on
 	// delivery.
 	SetPaymentMethod(ctx context.Context, tenantID, orderID uuid.UUID, method, reason string) (OrderSnapshot, error)
+
+	// Added by sales 2026-12-04 for connect (additive; ADR-0025 §2).
+
+	// ImportOrder records an order placed on a connected channel, idempotently per (Source.ConnectionID,
+	// Source.ExternalOrderID): a second import returns the first order with Created=false and changes nothing.
+	// The channel's prices are kept as sold (no catalog re-quote, no price_changed), the order gets channel
+	// "marketplace", skips COD verification (the channel verified the buyer) and lands in ready_for_dispatch with
+	// its stock reserved. When the stock cannot be reserved the order is STILL recorded (the channel sold it) with
+	// no reservation and Oversold lists its stock-tracked products, so the caller runs its oversell guard.
+	// Payment, when set, is the money the channel already collected (recorded idempotently by its DedupeKey).
+	ImportOrder(ctx context.Context, tenantID uuid.UUID, in ImportOrderInput) (ImportOrderResult, error)
+}
+
+// ImportLine is one line of a marketplace order, as sold on the channel.
+type ImportLine struct {
+	ProductID   uuid.UUID    `json:"product_id"` // the owletly product (a variant, or a standalone product)
+	Qty         qty.Qty      `json:"qty"`
+	UnitPrice   money.Amount `json:"unit_price"` // the channel's price (tax as the workspace prices: inclusive by default)
+	Discount    money.Amount `json:"discount"`   // total line discount
+	WarehouseID *uuid.UUID   `json:"warehouse_id,omitempty"`
+	Note        string       `json:"note,omitempty"`
+}
+
+// ImportOrderInput is a marketplace order to record (Orders.ImportOrder).
+type ImportOrderInput struct {
+	Source          MarketplaceRef `json:"source"`
+	ContactID       *uuid.UUID     `json:"contact_id,omitempty"`
+	Customer        Customer       `json:"customer"`         // phone optional (channels may withhold it)
+	ShippingAddress Address        `json:"shipping_address"` // may be incomplete for channel-fulfilled orders
+	Lines           []ImportLine   `json:"lines"`
+	Currency        string         `json:"currency"`
+	DeliveryFee     money.Amount   `json:"delivery_fee"` // what the buyer paid for shipping
+	Discount        money.Amount   `json:"discount"`     // order-level discount
+	Notes           string         `json:"notes,omitempty"`
+	PlacedAt        time.Time      `json:"placed_at"`
+	// Payment is money the channel already collected (Kind prepaid, Method = the platform). nil = none yet.
+	Payment *OrderPayment `json:"payment,omitempty"`
+	// Tax is the tax the channel charged the buyer (added 2026-12-04, additive). Zero = the channel reported none:
+	// the workspace's own tax rates apply to the channel prices (inclusive). Positive = the channel's tax is kept as
+	// charged: allocated over the lines (proportionally to their amounts after discounts) and recorded as the
+	// order's tax lines, so the order total equals the channel total.
+	Tax money.Amount `json:"tax"`
+	// TaxInclusive: the line prices already contain Tax (lines − discount + delivery = total). false = Tax is added on
+	// top (tax-exclusive channels such as US Shopify stores).
+	TaxInclusive bool `json:"tax_inclusive"`
+	// TaxRemittedByChannel (added 2026-12-05, additive): the channel collects and remits the tax on this order itself
+	// (Amazon marketplace facilitator / deemed supplier). The amounts are net of it and none of it is the
+	// workspace's tax: every line is untaxed (0 bp, code CHANNEL_REMITTED) instead of carrying the workspace's rates.
+	// Tax must be zero; Source.ChannelRemittedTaxMinor records the amount.
+	TaxRemittedByChannel bool `json:"tax_remitted_by_channel,omitempty"`
+}
+
+// OrderRedaction is provided by sales (added 2026-12-04 for connect's privacy requests; a separate port so existing
+// Orders fakes are unaffected): the customer data of specific orders is erased (name, phone, email, address and
+// notes), at once for finished orders and when they reach a final status for orders still in flight (the courier
+// needs the address). Lines, amounts and statuses stay (books).
+type OrderRedaction interface {
+	// RedactOrders returns how many orders were erased now and how many are scheduled. Idempotent.
+	RedactOrders(ctx context.Context, tenantID uuid.UUID, orderIDs []uuid.UUID, reason string) (erased, scheduled int, err error)
+}
+
+// MarketplaceOrderReducer is provided by sales (added 2026-12-05 for connect; a separate port so existing Orders
+// fakes are unaffected). A channel lowered an imported order before it was dispatched: items cancelled on the
+// channel (a Daraz item cancelled while the rest still ships), an order edited or partly refunded on the channel.
+type MarketplaceOrderReducer interface {
+	// ReduceImportedOrder brings a marketplace order that is not dispatched yet down to what the channel still sells:
+	// each line drops to the channel's live quantity of its product (lines the channel cancelled leave; quantities
+	// never rise; line discounts and the channel's tax shrink in proportion) and the total to Total (what is still
+	// above it becomes order discount). The stock of the removed quantities is released (the order's reservation is
+	// made again, without expiry). Idempotent: an order already at or under Total with no line above the channel's
+	// quantity is returned unchanged. 409 not_editable once the order is dispatched (books credits it instead).
+	ReduceImportedOrder(ctx context.Context, tenantID, orderID uuid.UUID, in ReduceImportInput) (OrderSnapshot, error)
+}
+
+// ReduceImportInput is what the channel still sells.
+type ReduceImportInput struct {
+	// Lines are the channel's live lines by product (quantities of one product are summed). nil = the lines stay.
+	Lines []ReduceLine `json:"lines,omitempty"`
+	// Total is what the channel still sells the order for (the order currency); zero = no total change.
+	Total  money.Amount `json:"total"`
+	Reason string       `json:"reason,omitempty"`
+}
+
+// ReduceLine is one product's live quantity on the channel.
+type ReduceLine struct {
+	ProductID uuid.UUID `json:"product_id"`
+	Qty       qty.Qty   `json:"qty"`
+}
+
+// ImportOrderResult is the outcome of Orders.ImportOrder.
+type ImportOrderResult struct {
+	Order   OrderSnapshot `json:"order"`
+	Created bool          `json:"created"`
+	// Oversold lists the stock-tracked products of an order whose stock could not be reserved (oversell).
+	Oversold []uuid.UUID `json:"oversold,omitempty"`
 }

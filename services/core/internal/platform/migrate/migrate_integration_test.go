@@ -6,6 +6,8 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/migrate"
@@ -31,14 +33,16 @@ func TestMigrationsIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second Up: %v", err)
 	}
-	if len(res.Applied) != 0 || res.Skipped != 3 {
-		t.Fatalf("second Up applied %d skipped %d; want 0 and 3", len(res.Applied), res.Skipped)
+	// platform 0001 + 0002 (coalesced job re-runs) + 0003 (idempotency secret purge), identity 0001 + 0002 (API-key
+	// scopes) + 0003 (keys created by keys), testmod 0001
+	if len(res.Applied) != 0 || res.Skipped != 7 {
+		t.Fatalf("second Up applied %d skipped %d; want 0 and 7", len(res.Applied), res.Skipped)
 	}
 	st, err := r.Status(ctx, srcs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if migrate.Pending(st) != 0 || len(st) != 3 {
+	if migrate.Pending(st) != 0 || len(st) != 7 {
 		t.Fatalf("status = %+v", st)
 	}
 	for _, s := range st {
@@ -94,5 +98,43 @@ func TestLoadRejectsBadNames(t *testing.T) {
 		"migrations/0002_b.sql": {Data: []byte("b")}, "migrations/0001_a.sql": {Data: []byte("a")}}})
 	if err != nil || len(files) != 2 || files[0].Version != 1 {
 		t.Fatalf("nested migrations dir: %v %+v", err, files)
+	}
+}
+
+// BUG-0657: a process detects a database migrated by a newer release (applied migrations it does not embed).
+func TestUnknownMigrationsMeanANewerRelease(t *testing.T) {
+	ctx := context.Background()
+	mods := []module.Module{identity.New(), testmod.New()}
+	database := testkit.NewDB(t, mods...)
+	owner, err := db.Open(ctx, testkit.URL(database), db.Options{Admin: true, MaxConns: 1, Log: testkit.Logger()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close()
+	srcs := migrate.Sources(testkit.Registry(t, mods...).Modules())
+	if got, err := migrate.Unknown(ctx, owner.Pool(), srcs); err != nil || len(got) != 0 {
+		t.Fatalf("a database of this binary is ahead: %v %v", got, err)
+	}
+	// the next release adds identity 0099 and a new module's first migration
+	if _, err := owner.Pool().Exec(ctx, `INSERT INTO platform.schema_migrations (module, version, name, checksum, applied_at, duration_ms)
+		VALUES ('identity', 99, 'next_release', '', now(), 1), ('future', 1, 'init', '', now(), 1)`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := migrate.Unknown(ctx, owner.Pool(), srcs)
+	if err != nil || strings.Join(got, ",") != "future 0001_init,identity 0099_next_release" {
+		t.Fatalf("unknown migrations %v %v", got, err)
+	}
+	// the runtime role can run the check (readiness probe, worker guard)
+	if err := database.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		got, err = migrate.Unknown(ctx, tx, srcs)
+		return err
+	}); err != nil || len(got) != 2 {
+		t.Fatalf("as owletly_app: %v %v", got, err)
+	}
+	// a binary with pending migrations (older database) is not "ahead"
+	extra := migrate.Source{Module: "extra", FS: fstest.MapFS{"0001_init.sql": {Data: []byte(`SELECT 1`)}}}
+	if got, _ := migrate.Unknown(ctx, owner.Pool(), append(srcs, extra, migrate.Source{Module: "future", FS: fstest.MapFS{
+		"0001_init.sql": {Data: []byte(`SELECT 1`)}}}, migrate.Source{Module: "identity2"})); strings.Join(got, ",") != "identity 0099_next_release" {
+		t.Fatalf("pending migrations reported as ahead: %v", got)
 	}
 }

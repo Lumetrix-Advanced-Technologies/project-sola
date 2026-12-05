@@ -25,6 +25,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
@@ -52,7 +53,7 @@ func objectSchema(required []any, props map[string]any) map[string]any {
 }
 
 func actionSpecs() []module.ActionSpec {
-	return []module.ActionSpec{
+	out := []module.ActionSpec{
 		{Key: ActionPauseAll, Title: "Pause the AI agent (all conversations)",
 			Description: "Stops every AI reply for this workspace immediately. Inbound messages are still stored and shown in the inbox " +
 				"for human agents. Use when the agent misbehaves or during a stock / pricing incident.",
@@ -81,6 +82,7 @@ func actionSpecs() []module.ActionSpec {
 				"recipient_id": map[string]any{"type": "string", "maxLength": 64},
 			})},
 	}
+	return append(out, metaActionSpecs()...)
 }
 
 // Manifest implements module.Module.
@@ -106,11 +108,16 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: FlagVoiceNotes, Description: "Transcribe customer voice notes with owletly-brain speech-to-text (off or unconfigured: ask the customer to type)", Default: true},
 			{Key: FlagImageMatch, Description: "Match customer photos to catalog products (needs an image matcher in owletly-brain; off: ask for the product code)", Default: false},
 			{Key: FlagBroadcasts, Description: "Allow broadcasts and automatic re-engagement drafts", Default: true},
+			{Key: FlagMetaConnect, Description: "One-click Meta connect (ADR-0025 §4): owners may connect Facebook Pages, Instagram accounts " +
+				"(Facebook Login for Business) and WhatsApp numbers (Embedded Signup v4). Off: new connects are refused (503); connected " +
+				"accounts keep working. Meta catalog sync is connect's flag connect.meta_catalog.enabled.", Default: true},
+			{Key: FlagCAPI, Description: "Send Conversions API events (Purchase, InitiateCheckout, LeadSubmitted) for orders and chats that came " +
+				"from Meta, as each workspace's capi_mode allows. Off: events are recorded as skipped.", Default: true},
 		},
 		Actions:      actionSpecs(),
 		Publishes:    publishedEvents(),
 		Consumes:     consumedEvents(),
-		Integrations: []string{"channel.messenger", "channel.instagram", "channel.whatsapp", "brain.owletly-brain"},
+		Integrations: []string{"channel.messenger", "channel.instagram", "channel.whatsapp", "channel.meta_connect", "ads.meta", "brain.owletly-brain"},
 		Metrics: []string{"closer_messages_total", "closer_agent_turns_total", "closer_handoffs_total", "closer_webhooks_total",
 			"closer_brain_fallback_total", "closer_guardrail_rejections_total", "closer_broadcast_messages_total", "closer_orders_total",
 			"closer_agent_turn_seconds"},
@@ -127,7 +134,18 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobAgentTurn, m.svc.runAgentJob, jobs.WithMaxAttempts(6), jobs.WithTimeout(2*time.Minute))
 	d.Jobs.Register(JobBroadcastSend, m.svc.runBroadcastJob, jobs.WithMaxAttempts(8), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobRetention, m.svc.runRetentionJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
+	d.Jobs.Register(JobMetaSweep, m.svc.runMetaSweep, jobs.WithMaxAttempts(3), jobs.WithTimeout(2*time.Minute))
+	d.Jobs.Every(JobMetaSweep, time.Hour)
+	d.Jobs.Register(JobMetaCheck, m.svc.runMetaCheck, jobs.WithMaxAttempts(4), jobs.WithTimeout(5*time.Minute))
+	d.Jobs.Register(JobCAPISend, m.svc.runCAPIJob, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
+	// Meta API version guard (meta.md §2): daily warnings 90 / 30 / 7 days before a version in use expires
+	d.Jobs.Register(JobMetaAPIVersions, m.svc.runMetaAPIVersions, jobs.WithMaxAttempts(3), jobs.WithTimeout(time.Minute))
+	d.Jobs.Every(JobMetaAPIVersions, 24*time.Hour)
+	m.svc.registerDataDeletion()
 	ports.ProvideAs[contracts.Messenger](d.Ports, ModuleID, messengerPort{s: m.svc})
+	ports.ProvideAs[contracts.MetaChannels](d.Ports, ModuleID, contracts.MetaChannels(m.svc))
+	ports.ProvideAs[contracts.MetaSealedSecrets](d.Ports, ModuleID, metaSealed{s: m.svc})
+	ports.ProvideAs[contracts.MetaPrivacy](d.Ports, ModuleID, metaPrivacy{s: m.svc})
 	return nil
 }
 
@@ -147,6 +165,9 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 
 // Health implements module.HealthChecker.
 func (m *Module) Health(ctx context.Context) module.Health { return m.svc.health(ctx) }
+
+// MetaSimulator returns the Meta connect simulator of this module (simulator mode; tests and dev tooling).
+func (m *Module) MetaSimulator() *channel.MetaSimulator { return m.svc.metaSimulator() }
 
 // Seed implements module.Seeder (demo tenant "Dhaka Threads Ltd.").
 func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) error {

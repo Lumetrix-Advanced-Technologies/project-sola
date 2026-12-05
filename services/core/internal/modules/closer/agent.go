@@ -68,8 +68,9 @@ func (s *service) runAgentJob(ctx context.Context, j jobs.Job) error {
 		return nil
 	case errors.Is(err, errBusy):
 		return jobs.RetryAfter(err, 2*time.Second)
-	case apperr.IsNotFound(err):
-		return jobs.Permanent(err)
+	case apperr.IsNotFound(err), apperr.HasCode(err, CodePrivateReplyUsed), apperr.HasCode(err, CodePrivateReplyExpired),
+		apperr.HasCode(err, "outside_messaging_window"):
+		return jobs.Permanent(err) // Meta's messaging policy refuses it: a retry cannot succeed
 	}
 	return err
 }
@@ -104,6 +105,7 @@ type turn struct {
 	inFlags    []string
 	outFlags   []string
 	events     []pendingEvent
+	linkIssued string // cart key of a checkout link issued in this turn (Conversions API InitiateCheckout)
 }
 
 type pendingEvent struct {
@@ -350,7 +352,7 @@ func (t *turn) transcribe(ctx context.Context) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	prov, _, err := t.s.provider(t.cfg, t.conv.Channel, t.conv.Sandbox)
+	prov, _, err := t.s.accountProvider(ctx, t.tid, t.cfg, t.conv.Channel, t.conv.AccountID, t.conv.Sandbox)
 	if err != nil {
 		return "", false
 	}
@@ -1212,6 +1214,7 @@ func (t *turn) sendLink(ctx context.Context) {
 		now := t.now
 		c.CheckoutURL, c.CheckoutSentAt, c.CheckoutCartKey = url, &now, key
 		inc(t.s.m.orders, "checkout_link")
+		t.linkIssued = key
 	}
 	t.checkout = c.CheckoutURL
 	t.facts["checkout_url"] = c.CheckoutURL
@@ -1577,6 +1580,11 @@ func (t *turn) send(ctx context.Context) (Message, error) {
 			}
 			for _, e := range t.events {
 				if err := t.s.publish(ctx, tx, t.tid, e.typ, e.subject, e.data); err != nil {
+					return err
+				}
+			}
+			if t.linkIssued != "" {
+				if err := t.s.checkoutCAPI(ctx, tx, t.tid, t.cfg, *cur, t.linkIssued, t.checkoutValue()); err != nil {
 					return err
 				}
 			}

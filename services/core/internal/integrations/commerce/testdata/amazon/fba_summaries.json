@@ -1,0 +1,9 @@
+{
+  "payload": {
+    "granularity": {"granularityType": "Marketplace", "granularityId": "A1F83G8C2ARO7P"},
+    "inventorySummaries": [
+      {"asin": "B0TESTASIN2", "fnSku": "X00TEST002", "sellerSku": "DT-CUSHION", "condition": "NewItem", "inventoryDetails": {"fulfillableQuantity": 37, "inboundWorkingQuantity": 0, "inboundShippedQuantity": 10, "inboundReceivingQuantity": 0}, "lastUpdatedTime": "2026-12-04T01:00:00Z", "productName": "Nakshi kantha cushion", "totalQuantity": 47}
+    ]
+  },
+  "pagination": {}
+}

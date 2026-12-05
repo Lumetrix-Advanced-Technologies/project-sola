@@ -19,11 +19,11 @@ import (
 
 func publishedEvents() []string {
 	return []string{EvConversationStarted, EvConversationAttributed, EvConversationHandedOff, EvConversationClosed, EvQuoteSent,
-		EvBrainDegraded, EvBrainRecovered, EvAccountConnected, EvAccountDisconnected, EvAccountNeedsAttention}
+		EvBrainDegraded, EvBrainRecovered, EvAccountConnected, EvAccountDisconnected, EvAccountNeedsAttention, EvMetaAPIVersionWarned}
 }
 
 func consumedEvents() []string {
-	return []string{EvOrderPending, EvOrderDispatched, EvOrderDelivered, EvOrderCancelled, EvOrderRefused, EvOrderReturned,
+	return []string{EvOrderPending, EvOrderReady, EvOrderDispatched, EvOrderDelivered, EvOrderCancelled, EvOrderRefused, EvOrderReturned,
 		EvSeasonStarting, EvContactMerged, EvContactArchived, EvVoucherIssued}
 }
 
@@ -31,6 +31,7 @@ func (s *service) subscriptions() []events.Subscription {
 	return []events.Subscription{
 		{Name: "on_order", Types: []string{EvOrderPending, EvOrderDispatched, EvOrderDelivered, EvOrderCancelled, EvOrderRefused,
 			EvOrderReturned}, Handler: s.onOrder},
+		{Name: "capi_purchase", Types: []string{EvOrderPending, EvOrderReady}, Handler: s.onOrderCAPI},
 		{Name: "season_reengage", Types: []string{EvSeasonStarting}, Handler: s.onSeasonStarting},
 		{Name: "repoint_contact", Types: []string{EvContactMerged}, Handler: s.onContactMerged},
 		{Name: "erase_contact", Types: []string{EvContactArchived}, Handler: s.onContactArchived},
@@ -131,7 +132,7 @@ func (s *service) onOrder(ctx context.Context, e events.Event) error {
 		return nil
 	}
 	ob := outbound{ConvID: conv.ID, Sender: SenderSystem, Body: text, Purpose: contracts.PurposeTransactional, TextProvider: "closer",
-		IdempotencyKey: "notify:" + d.OrderID.String() + ":" + status}
+		IdempotencyKey: "notify:" + d.OrderID.String() + ":" + status, OrderUpdate: true}
 	if cfg.OrderUpdateTemplate != "" {
 		ob.Template, ob.TemplateLang, ob.TemplateParams = cfg.OrderUpdateTemplate, cfg.WhatsAppTemplateLanguage, []string{text}
 	}

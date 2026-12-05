@@ -61,6 +61,27 @@ type Contact struct {
 // ErrContactNotFound is the sentinel for unknown contacts (404).
 var ErrContactNotFound = apperr.NotFound("contact", nil)
 
+// ChannelContactErasure is provided by crm (added 2026-12-04 for connect; a separate port so existing Contacts fakes
+// are unaffected). It erases the contacts that came ONLY from a set of channel orders: contacts whose every known
+// order (crm.order_facts) is in OrderIDs and that have no other footprint (no messaging identity, deal, activity or
+// manual edit). Erasure is crm's data-subject erasure (Anonymize: crm.contact.archived reason erasure, which sales
+// honours on the contacts' orders). Contacts with any other relationship are kept and counted.
+type ChannelContactErasure interface {
+	EraseChannelContacts(ctx context.Context, tenantID uuid.UUID, in EraseChannelContactsInput) (EraseChannelContactsResult, error)
+}
+
+// EraseChannelContactsInput selects the channel's orders (sales order ids).
+type EraseChannelContactsInput struct {
+	OrderIDs []uuid.UUID `json:"order_ids"`
+	Reason   string      `json:"reason"` // audit reason, e.g. "connect disconnect" / "shopify customers/redact"
+}
+
+// EraseChannelContactsResult counts what happened.
+type EraseChannelContactsResult struct {
+	Erased []uuid.UUID `json:"erased"`
+	Kept   int         `json:"kept"` // contacts of those orders with another relationship (left alone)
+}
+
 // Contacts is provided by crm.
 type Contacts interface {
 	UpsertByPhone(ctx context.Context, tenantID uuid.UUID, in UpsertContactInput) (Contact, error)
