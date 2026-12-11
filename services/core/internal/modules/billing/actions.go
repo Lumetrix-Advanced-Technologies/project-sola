@@ -25,7 +25,7 @@ func objectSchema(required []any, props map[string]any) map[string]any {
 var uuidProp = map[string]any{"type": "string", "format": "uuid"}
 
 func actionSpecs() []module.ActionSpec {
-	return append(append(baseActionSpecs(), moduleActionSpecs()...), withholdingActionSpecs()...)
+	return append(append(append(baseActionSpecs(), moduleActionSpecs()...), withholdingActionSpecs()...), tokenActionSpecs()...)
 }
 
 func baseActionSpecs() []module.ActionSpec {
@@ -123,6 +123,9 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		return out, err
 	}
 	if out, ok, err := s.runWithholdingAction(ctx, call); ok { // withholding.go (P2-07)
+		return out, err
+	}
+	if out, ok, err := s.runTokenAction(ctx, call); ok { // tokens_actions.go (ADR-0027)
 		return out, err
 	}
 	if call.Key == ActionRunDunning {

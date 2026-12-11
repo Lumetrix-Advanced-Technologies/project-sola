@@ -53,6 +53,16 @@ export function isActivePath(pathname: string, to: string): boolean {
 }
 
 /**
+ * The one entry of a list that is active: the most specific path that matches (on /billing/tokens, "Action tokens", not
+ * "Plan & billing" as well), or null.
+ */
+export function activeOf(pathname: string, tos: readonly string[]): string | null {
+  let best: string | null = null
+  for (const to of tos) if (isActivePath(pathname, to) && (best === null || to.length > best.length)) best = to
+  return best
+}
+
+/**
  * Sidebar entries of the owletly parent's modules (payments, then plan & billing): the shell lists them, with workspace settings, in
  * an "owletly" section at the foot of the sidebar. Palette-only entries are left to the command palette.
  */

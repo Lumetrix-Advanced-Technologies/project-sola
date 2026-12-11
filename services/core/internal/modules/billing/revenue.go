@@ -659,5 +659,9 @@ func (s *service) revenue(ctx context.Context, q contracts.RevenueQuery) (contra
 	if err != nil {
 		return contracts.RevenueReport{}, err
 	}
-	return buildRevenue(q, cfg, f, s.now()), nil
+	rep := buildRevenue(q, cfg, f, s.now())
+	if rep.Tokens, err = s.tokenRevenue(ctx, q); err != nil {
+		return contracts.RevenueReport{}, err
+	}
+	return rep, nil
 }

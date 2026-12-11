@@ -108,5 +108,5 @@ fi
 set_once OWLETLY_MAIL_BOUNCE_URL "pop3s://no-reply%40$domain@mail.$domain:995"
 if [ -n "$(get OWLETLY_SMTP_PASSWORD || true)" ]; then set_once OWLETLY_MAIL_BOUNCE_PASSWORD "$(get OWLETLY_SMTP_PASSWORD)"; fi
 echo
-echo "next: restart core (compose.sh up -d core-api core-worker), publish the DNS records:"
-echo "      deploy/mail/dns-records.sh --domain $domain --ipv4 <server IPv4> --from-container"
+echo "next (deploy/prod/setup.sh mail does both): restart core (compose.sh up -d core-api), then publish the DNS records"
+echo "      at Spaceship: deploy/prod/dns.sh --from-container"

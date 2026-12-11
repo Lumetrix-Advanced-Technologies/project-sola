@@ -52,6 +52,7 @@ def test_defaults_without_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ("OWLETLY_BRAIN_DEFAULT_LANGUAGE", "hindi"),
         ("OWLETLY_BRAIN_MIXED_MINORITY_SHARE", "0.9"),
         ("OWLETLY_BRAIN_LLM_MAX_TOKENS", "10"),
+        ("OWLETLY_BRAIN_LLM_REPLY_PROMPT", "freestyle"),
     ],
 )
 def test_invalid_env_fails_fast(monkeypatch: pytest.MonkeyPatch, key: str, value: str) -> None:

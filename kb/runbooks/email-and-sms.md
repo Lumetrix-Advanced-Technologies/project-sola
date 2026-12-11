@@ -3,7 +3,9 @@
 > Status: **Living** · Owner: the notifications engineer with ops · Created 2026-12-07 · Module:
 > [`notify`](../architecture/modules/notify.md) · Design: [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md) §3 ·
 > Founders: P2-12 (self-managed, sovereign), A-27 (send in the alpha), A-19 (feedback button), A-20 (on duty 10:00-22:00
-> Dhaka), B-01 ("Lumetrix · Owletly team") · Related: [deploy](deploy.md) §3.3, [accounts-and-secrets](accounts-and-secrets.md)
+> Dhaka), B-01 ("Lumetrix · Owletly team"), D-1126 (2026-12-11: the team phase sends by **email and the alpha-only
+> Android phone**), D-1127 (owletly.com's DNS at Spaceship) · Set-up reviewed 2026-12-11: the guided installer's `mail`
+> and `sms-phone` steps (`deploy/prod/setup.sh`, [deploy](deploy.md) §1.4) · Related: [deploy](deploy.md) §3.3, [accounts-and-secrets](accounts-and-secrets.md)
 > §4.11-4.12 and S19, [backups](backups.md), [alpha](alpha.md), [kill-switch](kill-switch.md)
 
 Contents: 1 The model · 2 Mail server set-up · 3 DNS checklist · 4 SMS routes · 5 The alpha's Android phone · 6 Settings
@@ -42,14 +44,17 @@ Prerequisites (one-time, outside the repo):
    and Caddy must have obtained the certificate (`deploy/prod/compose.sh logs caddy | grep mail.`) before the mail
    server starts.
 
-Set-up (about ten minutes):
+Set-up (about ten minutes). **The guided installer does it** (2026-12-11): its `mail` step, or
+`deploy/prod/setup.sh mail` later, checks port 25, the reverse DNS and Caddy's certificate (and waits, saying what to
+fix, while one is missing), then runs the commands below, points the gate and Alertmanager at the server as `alerts@`
+and prints the DNS table again with the DKIM row for Spaceship. By hand:
 
 ```sh
 deploy/prod/compose.sh --profile mail up -d mail          # it waits up to 120 s for its first account…
 deploy/mail/setup.sh                                       # …which this creates (run it right away; idempotent)
 deploy/prod/compose.sh --profile mail up -d --force-recreate mail   # load the new DKIM key (a NEW container is needed)
 deploy/prod/compose.sh up -d core-api core-worker          # core picks up OWLETLY_SMTP_* and OWLETLY_MAIL_BOUNCE_*
-deploy/mail/dns-records.sh --domain owletly.com --ipv4 <VPS IPv4> --from-container   # the records to publish (§3)
+deploy/prod/dns.sh --from-container                        # every record to add at Spaceship, DKIM included (§3)
 ```
 
 **Sender-spoof protection is on** (`SPOOF_PROTECTION=1` in `deploy/prod/mail/compose.yml`, 2026-12-07): every login
@@ -79,12 +84,17 @@ day); keep `limits.email_global_per_minute` at 30; watch DMARC reports at `postm
 changing `OWLETLY_SMTP_URL` only — a founders' decision (sovereignty).
 
 RAM: the mail server measured about 40 MB idle (docker-mailserver v17 with antivirus, Amavis, SpamAssassin and Rspamd
-off); its limit is 384 MB (`OWLETLY_MAIL_MEM`). Backups include its three volumes (`/files/mail` in the backup service).
+off; 74 MB in the 8 GB installer rehearsal of 2026-12-11); its limit is 256 MB in the small server profile and 384 MB in
+the large one (`OWLETLY_MAIL_MEM`, [deploy](deploy.md) §4). Backups include its three volumes (`/files/mail` in the backup service).
 
 ## 3. DNS checklist
 
-`deploy/mail/dns-records.sh --domain owletly.com --ipv4 <IP> [--ipv6 <IP>] --from-container [--check]` prints (and with
-`--check` verifies with `dig`):
+owletly.com's DNS is at **Spaceship** (D-1127). `deploy/prod/dns.sh --from-container` prints every record of the server
+(web, CAA and these mail records) as rows for Spaceship's panel (Advanced DNS → DNS records → Custom records; Host
+without the domain, `@` for the domain; TXT values typed **without quotes**, one value even for the 2048-bit DKIM key);
+`--check` verifies them against 1.1.1.1 and prints the row to add for each one missing ([deploy](deploy.md) §1.5).
+`deploy/mail/dns-records.sh --domain owletly.com --ipv4 <IP> [--ipv6 <IP>] --from-container [--check]` still prints the
+mail records alone, in zone-file form:
 
 | Record | Name | Value | Why |
 |---|---|---|---|
@@ -95,12 +105,13 @@ off); its limit is 384 MB (`OWLETLY_MAIL_MEM`). Backups include its three volume
 | TXT (DKIM) | `owl1._domainkey` | `v=DKIM1; h=sha256; k=rsa; p=…` | signatures by the server (selector `owl1`) |
 | TXT (DMARC) | `_dmarc` | `v=DMARC1; p=none; rua=mailto:dmarc@owletly.com; adkim=s; aspf=s; fo=1` | alignment, reports to our own mailbox |
 | TXT (MTA-STS) | `_mta-sts` | `v=STSv1; id=<yyyymmdd01>` | senders must use TLS to us |
-| A | `mta-sts` | the VPS | serves the policy (`deploy/mail/mta-sts.caddy`, needs adding to the Caddyfile) |
+| A | `mta-sts` | the VPS | serves the policy: the production Caddyfile has the `mta-sts.` site since 2026-12-11 (`OWLETLY_MTA_STS_MODE` testing → enforce) |
 | TXT (TLS-RPT) | `_smtp._tls` | `v=TLSRPTv1; rua=mailto:tls-reports@owletly.com` | TLS failure reports |
 | PTR | the IP | `mail.owletly.com.` | set in the VPS panel |
 
 Policy steps: DMARC `p=none` → after 2-4 weeks of clean reports `p=quarantine` (re-run with `--dmarc-policy
-quarantine`); MTA-STS `testing` → `enforce` after two clean weeks of TLS-RPT (bump the `id`). DKIM rotation yearly:
+quarantine`); MTA-STS `testing` → `enforce` after two clean weeks of TLS-RPT (`OWLETLY_MTA_STS_MODE=enforce` in `.env`,
+`compose.sh up -d caddy`, and a new `id` with `deploy/prod/dns.sh --mta-sts-id <yyyymmdd>02`). DKIM rotation yearly:
 `setup.sh --selector owl2`, publish `owl2`, switch, retire `owl1` after a week.
 
 ## 4. SMS routes
@@ -135,20 +146,46 @@ Sending A2P SMS from a SIM is not a lawful business route in Bangladesh (CF-10):
 `owletly alpha graduate` is blocked while it is configured. Keep the volume tiny (it is also limited by the SIM's own
 operator).
 
-1. On the phone: install "SMS Gateway for Android" (docs.sms-gate.app) and the WireGuard app; in the gateway, enable
-   **Local server** (port 8080), set a username and a long password, and under Settings → Webhooks set a signing key.
-2. On the server: `deploy/prod/compose.sh --profile sms build sms-gateway`, then
-   `deploy/prod/compose.sh --profile sms run --rm sms-gateway init <public name or IP of the VPS>`: it creates the keys
-   once (volume `sms_data`) and prints the phone's WireGuard configuration and a QR code — import it in the WireGuard
-   app (keep it private). Open UDP 51820 in the firewall.
-3. `deploy/prod/compose.sh --profile sms up -d sms-gateway` (about 3 MB of RAM).
-4. In `deploy/prod/.env`: `OWLETLY_SMS_ANDROID_URL=http://sms-gateway:8085`, `OWLETLY_SMS_ANDROID_USERNAME`,
-   `_PASSWORD`, `_WEBHOOK_KEY` (the phone's signing key), optionally `_SIM` (1-3); restart core.
-5. Register the receipts and replies: `deploy/prod/compose.sh --profile sms run --rm -e OWLETLY_SMS_ANDROID_USERNAME=…
-   -e OWLETLY_SMS_ANDROID_PASSWORD=… sms-gateway register-webhooks https://api.<domain>/hooks/notify/sms/android`.
-6. Test: `notify.send_test {channel: sms, to: <your number>}`.
+**D-1126 (2026-12-11): the team phase uses both routes** — email (§2) for everyone, and this phone for real SMS to the
+team's own numbers. The guided installer sets it up step by step: `sudo deploy/prod/setup.sh sms-phone` (about 15
+minutes with the phone in hand). What you need: an Android phone the team owns (Android 5 or later), its own SIM with
+an SMS bundle, Wi-Fi or mobile data, and a charger — the phone stays on, plugged in, at someone's desk.
 
-Remove it before graduation: unset the four variables, `compose.sh --profile sms down`, delete the `sms_data` volume.
+On the **server** (`setup.sh sms-phone`), and on the **phone**, in this order:
+
+1. Server: it explains the alpha-only rule, opens **UDP 51820** in the firewall, builds the small tunnel image locally
+   (`owletly-local/owletly-sms-tunnel:1`, never pulled; about 5 MB of memory) and prints a **WireGuard QR code**.
+2. Phone: install **SMS Gateway for Android** (sms-gate.app, from Google Play or its GitHub releases) and the official
+   **WireGuard** app. Grant the gateway the SMS and phone permissions it asks for.
+3. Phone, WireGuard: **+ → Scan from QR code** → scan the code on the server's screen → name the tunnel `owletly` → turn
+   it **on**. The QR code is the phone's private key: do not photograph it or send it anywhere.
+4. Phone, SMS Gateway: **Settings → Local server: ON, port 8080**; note the **user name** and set a long **password**
+   (the app shows both on its home screen once the server runs). Then **Settings → Webhooks → Signing key**: type a
+   long random key (for example 32 letters and digits from the password manager).
+5. Phone, Android settings: **battery optimisation OFF** for both apps (Settings → Apps → each app → Battery →
+   Unrestricted), so Android never stops the tunnel or the gateway at night.
+6. Server: type the gateway's user name, password and signing key when asked (hidden; they go only into
+   `deploy/prod/.env` as `OWLETLY_SMS_ANDROID_USERNAME`, `_PASSWORD`, `_WEBHOOK_KEY`, with
+   `OWLETLY_SMS_ANDROID_URL=http://sms-gateway:8085`). It starts the tunnel, restarts owletly-core and registers the
+   receipts and STOP replies webhook (`https://api.<domain>/hooks/notify/sms/android`). If the phone is not reachable
+   yet (tunnel off), it says so: turn the tunnel on and run `setup.sh sms-phone` again (idempotent).
+7. Test: ops → Modules → notify → `notify.send_test {channel: sms, to: <a team member's own number>}`; the delivery log
+   shows `sent`, then `delivered` once the phone's receipt arrives. `deploy/prod/doctor.sh` flags the route as
+   alpha-only every time it runs.
+
+By hand, the same: `compose.sh --profile sms build sms-gateway`; `compose.sh --profile sms run --rm sms-gateway init
+<server IP>`; `sudo ufw allow 51820/udp`; the four variables in `.env`; `compose.sh --profile sms up -d sms-gateway`;
+`compose.sh up -d core-api`; then register the webhooks with the credentials in the shell's environment and passed BY
+NAME only (never `-e NAME=value`: any local user reads a running command's arguments, and a typed value lands in the
+shell history): `read -r -p 'gateway user: ' OWLETLY_SMS_ANDROID_USERNAME; read -rs -p 'gateway password: '
+OWLETLY_SMS_ANDROID_PASSWORD; export OWLETLY_SMS_ANDROID_USERNAME OWLETLY_SMS_ANDROID_PASSWORD`, then `compose.sh --profile
+sms run --rm -e OWLETLY_SMS_ANDROID_USERNAME -e OWLETLY_SMS_ANDROID_PASSWORD sms-gateway register-webhooks
+https://api.<domain>/hooks/notify/sms/android`, then `unset OWLETLY_SMS_ANDROID_PASSWORD`. Inside the tunnel the
+credentials reach curl as a config on its standard input, never as an argument (review 2026-12-11).
+
+**Remove it before graduation**: `sudo deploy/prod/setup.sh sms-phone --remove` (unsets the variables, removes the
+tunnel and its `sms_data` volume, closes UDP 51820, restarts core). `gen-secrets.sh --check` refuses the route with
+`OWLETLY_INTEGRATIONS_MODE=live`, so a live deploy stops before anything changes if it is still set.
 
 ## 6. Settings and variables
 
@@ -232,7 +269,8 @@ invitation timeout, attempts, feedback addresses and digest hour, retention. Fla
 
 ## 12. Graduation (alpha → live)
 
-`owletly alpha graduate` refuses while the Android route is configured (live gate `notify.android_gateway_off`) and
+`owletly alpha graduate` refuses while the Android route is configured (live gate `notify.android_gateway_off`; remove it
+with `sudo deploy/prod/setup.sh sms-phone --remove`, §5) and
 reports whether a real mail server and a licensed SMS route exist. It purges notify's platform rows and every
 suppression. The mail server, its mailboxes and DKIM key stay (the same hosts and domain carry into the live epoch,
 ADR-0026 §1); rotate the `no-reply@` password (SMTP and bounce reader) with the other secrets.

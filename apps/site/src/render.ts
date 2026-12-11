@@ -135,7 +135,7 @@ function landing(): Html {
       <h1>The premium business operating system for shops that sell in conversations.</h1>
       <p class="lede">Owletly brings your chats, orders, stock, delivery and books into one calm place, with an AI shopkeeper that never sleeps.</p>
       <p class="lede-bn" lang="bn">আপনার এআই দোকানদার, যে কখনো ঘুমায় না।</p>
-      <div class="actions">
+      <div class="hero-actions">
         <a class="btn btn-primary" href="${WAITLIST_HREF}">Join the waitlist</a>
         <a class="btn btn-ghost" href="#products">See the products</a>
       </div>

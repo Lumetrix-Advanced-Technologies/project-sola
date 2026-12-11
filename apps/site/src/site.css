@@ -388,7 +388,7 @@ a:focus-visible,
   font-size: 1.0625rem;
 }
 
-.actions {
+.hero-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -942,15 +942,27 @@ mark.todo {
   border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
-/* ── pricing (src/pricing/page.ts; the selection and currency rules are generated into assets/pricing-<hash>.css) ── */
+/* ── pricing (src/pricing/page.ts; the currency rules are generated into assets/pricing-<hash>.css) ── */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
 .price-hero {
-  padding: 64px 0 24px;
+  padding: 64px 0 32px;
 }
 
 .price-hero h1 {
   margin-top: 10px;
   font-size: clamp(2rem, 1.4rem + 2.6vw, 3.25rem);
-  max-width: 18ch;
+  max-width: 20ch;
 }
 
 .price-hero .section-lede {
@@ -962,11 +974,57 @@ mark.todo {
   max-width: 44rem;
 }
 
-.cfg-section {
-  padding: 24px 0 72px;
+/* the three ways to pay */
+.steps {
+  list-style: none;
+  counter-reset: step;
+  margin: 40px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
 }
 
-.cfg-top {
+.steps li {
+  counter-increment: step;
+  position: relative;
+  padding: 22px 22px 22px 64px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 20px;
+  top: 20px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font: 600 0.9375rem/1 var(--font-display);
+}
+
+.steps h2 {
+  font-size: 1.125rem;
+  letter-spacing: -0.01em;
+}
+
+.steps p {
+  margin-top: 6px;
+  color: var(--fg-subtle);
+  font-size: 0.9375rem;
+}
+
+.price-products {
+  padding: 24px 0 64px;
+}
+
+.price-top {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
@@ -974,8 +1032,17 @@ mark.todo {
   gap: 16px 24px;
 }
 
-.cfg-top h2 {
-  font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem);
+.price-top h2,
+.price-actions h2,
+.price-packs h2,
+.bundles h2 {
+  font-size: clamp(1.75rem, 1.3rem + 1.8vw, 2.5rem);
+}
+
+.tax-line {
+  margin-top: 12px;
+  color: var(--fg-subtle);
+  font-size: 0.9375rem;
 }
 
 /* the currency switch: radios styled as one segmented control */
@@ -998,8 +1065,7 @@ mark.todo {
   color: var(--fg-subtle);
 }
 
-.cur-switch input,
-.mod-check {
+.cur-switch input {
   position: absolute;
   opacity: 0;
   width: 1px;
@@ -1041,300 +1107,305 @@ mark.todo {
   }
 }
 
-.cfg-grid {
-  display: grid;
-  gap: 24px;
-  margin-top: 28px;
-  grid-template-columns: minmax(0, 1fr);
+/* one product: its name in its colour, then its tiers as the founder's table (plan, price, includes) */
+.product {
+  margin-top: 40px;
+  --p-text: var(--accent-strong);
 }
 
-@media (min-width: 60rem) {
-  .cfg-grid {
-    grid-template-columns: minmax(0, 1fr) 22rem;
-    align-items: start;
-  }
+.product-keeper {
+  --p-text: var(--p-keeper-text);
+}
+.product-erp {
+  --p-text: var(--p-erp-text);
+}
+.product-live {
+  --p-text: var(--p-live-text);
+}
+.product-xr {
+  --p-text: var(--p-xr-text);
+}
+.product-edu {
+  --p-text: var(--p-edu-text);
 }
 
-.cfg-mods .group-title {
-  margin: 28px 0 12px;
-  padding: 0;
-  font: 600 0.8125rem/1.3 var(--font-display);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.product-head h3 {
+  font-size: 1.5rem;
+  color: var(--p-text);
+}
+
+.product-head p {
+  margin-top: 6px;
+  max-width: 48rem;
   color: var(--fg-subtle);
 }
 
-.cfg-mods > .group-title:first-child {
-  margin-top: 0;
+.product-head .needs {
+  color: var(--fg-muted);
+  font-weight: 500;
 }
 
-.mod-group {
-  margin: 28px 0 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-
-.mod-group > .group-title {
-  float: left;
+.tiers,
+.actions,
+.packs {
   width: 100%;
-  margin-top: 0;
+  margin-top: 16px;
+  border-collapse: separate;
+  border-spacing: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  font-size: 0.9375rem;
+  overflow: hidden;
 }
 
-.mod-group > .mods {
-  clear: both;
+.tiers th,
+.tiers td,
+.actions th,
+.actions td,
+.packs th,
+.packs td {
+  padding: 14px 18px;
+  text-align: left;
+  vertical-align: top;
+  border-top: 1px solid var(--line);
 }
 
-.mods {
+.tiers thead th,
+.actions thead th,
+.packs thead th {
+  border-top: 0;
+  padding-block: 10px;
+  background: var(--surface-2);
+  color: var(--fg-subtle);
+  font: 600 0.8125rem/1.3 var(--font-display);
+  letter-spacing: 0.02em;
+}
+
+.tiers tbody th {
+  width: 22%;
+  font: 600 1rem/1.35 var(--font-display);
+}
+
+.tiers .tier-price {
+  width: 22%;
+  font: 600 1rem/1.35 var(--font-display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tiers .is-popular th,
+.tiers .is-popular td {
+  background: color-mix(in srgb, var(--accent-soft) 45%, transparent);
+}
+
+.popular {
+  display: inline-flex;
+  margin-top: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font: 600 0.75rem/1.4 var(--font-display);
+  white-space: nowrap;
+}
+
+.inc {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 10px;
+  gap: 4px;
+  color: var(--fg-muted);
 }
 
-.mod-item {
+.inc li {
   position: relative;
+  padding-left: 16px;
 }
 
-/* one module: --on (0 or 1) drives the selected look, set by its checkbox or by a pick that brings it (generated) */
-.mod {
-  --on: 0;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 14px;
-  padding: 16px 18px;
-  border-radius: 16px;
-  border: 1px solid color-mix(in srgb, var(--accent) calc(var(--on) * 100%), var(--line));
-  background: color-mix(in srgb, var(--accent-soft) calc(var(--on) * 55%), var(--surface));
-  box-shadow: var(--shadow);
-  transition: border-color 160ms var(--ease), background-color 160ms var(--ease);
-}
-
-label.mod {
-  cursor: pointer;
-}
-
-.mod-check:checked + .mod,
-.mod-core {
-  --on: 1;
-}
-
-.mod-check:focus-visible + .mod {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-@media (hover: hover) {
-  label.mod:hover {
-    border-color: color-mix(in srgb, var(--accent) calc(40% + var(--on) * 60%), var(--line));
-  }
-}
-
-.mod-box {
-  grid-row: 1 / span 2;
-  width: 22px;
-  height: 22px;
-  margin-top: 1px;
-  border-radius: 7px;
-  border: 1.5px solid color-mix(in srgb, var(--accent-fill) calc(var(--on) * 100%), var(--line-strong));
-  background: color-mix(in srgb, var(--accent-fill) calc(var(--on) * 100%), transparent);
-  position: relative;
-  transition: background-color 160ms var(--ease), border-color 160ms var(--ease);
-}
-
-.mod-box::after {
+.inc li::before {
   content: '';
   position: absolute;
-  left: 6px;
-  top: 2px;
+  left: 2px;
+  top: 0.62em;
   width: 6px;
-  height: 11px;
-  border: solid var(--on-accent);
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg) scale(var(--on));
-  opacity: var(--on);
-  transition: transform 160ms var(--ease), opacity 160ms var(--ease);
-}
-
-.mod-box.is-off {
-  background: var(--sunken);
-  border-style: dashed;
-}
-
-.mod-body {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-}
-
-.mod-head {
-  font: 600 1.0625rem/1.3 var(--font-display);
-  letter-spacing: -0.01em;
-}
-
-.mod-suite {
-  font-weight: 500;
-  color: var(--accent-strong);
-}
-
-.mod-desc {
-  color: var(--fg-subtle);
-  font-size: 0.9375rem;
-}
-
-.mod-needs {
-  color: var(--fg-muted);
-}
-
-.mod-req {
-  display: none;
-  align-self: start;
-  margin-top: 4px;
-  padding: 2px 10px;
+  height: 6px;
   border-radius: 999px;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--accent-strong);
-  background: var(--accent-soft);
+  background: var(--p-text);
 }
 
-.mod-price {
-  grid-column: 2;
-  font: 600 1rem/1.3 var(--font-display);
+.num {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.mod-price .per,
-.tot-amount .per,
-.bundle-price .per {
-  font: 400 0.875rem/1 var(--font-body);
-  color: var(--fg-subtle);
-}
-
-.mod-soon {
-  opacity: 0.78;
-}
-
-.mod-price .soon {
-  margin-right: 10px;
-  padding: 2px 10px;
+.soon {
+  display: inline-flex;
+  padding: 1px 8px;
   border-radius: 999px;
-  font: 600 0.75rem/1.4 var(--font-body);
-  color: var(--fg-muted);
   border: 1px solid var(--line-strong);
+  color: var(--fg-muted);
+  font: 500 0.75rem/1.5 var(--font-body);
+  vertical-align: 1px;
+  white-space: nowrap;
 }
 
-@media (min-width: 40rem) {
-  .mod {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: start;
+.soon-list {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+  color: var(--fg-subtle);
+  font-size: 0.9375rem;
+}
+
+.soon-list strong {
+  color: var(--fg);
+}
+
+/* on a phone a table row becomes a card: the plan, its price, then what it includes */
+@media (max-width: 40rem) {
+  .tiers thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .mod-price {
-    grid-column: 3;
-    grid-row: 1;
+  .tiers tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    border-top: 1px solid var(--line);
+  }
+  .tiers tbody tr:first-child {
+    border-top: 0;
+  }
+  .tiers th,
+  .tiers td {
+    border-top: 0;
+  }
+  .tiers tbody th,
+  .tiers .tier-price {
+    width: auto;
+    padding-bottom: 4px;
+  }
+  .tiers .tier-price {
     text-align: right;
-    white-space: nowrap;
+  }
+  .tiers td:last-child {
+    grid-column: 1 / -1;
+    padding-top: 4px;
   }
 }
 
-/* the total: sticky beside the list on a laptop, at the bottom of the screen on a phone */
-.summary {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
-  display: grid;
-  gap: 10px;
-  padding: 20px;
-  margin-inline: -16px;
-  border-radius: 20px 20px 0 0;
-  background: var(--band);
-  color: var(--on-band);
-  box-shadow: 0 -12px 32px -18px rgb(14 46 50 / 0.45);
+.table-wrap {
+  margin-top: 24px;
+  overflow-x: auto;
+  border-radius: 16px;
 }
 
-@media (min-width: 60rem) {
-  .summary {
-    top: 88px;
-    bottom: auto;
-    margin-inline: 0;
-    padding: 28px;
-    border-radius: 24px;
-    box-shadow: var(--shadow-lift);
-  }
+.table-wrap .actions,
+.table-wrap .packs {
+  margin-top: 0;
 }
 
-.summary h3 {
-  font: 600 0.8125rem/1.3 var(--font-display);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--on-band) 70%, transparent);
+.price-actions,
+.price-packs {
+  padding: 72px 0;
 }
 
-.tot {
-  display: none;
+.price-actions {
+  background: var(--surface-2);
+  border-block: 1px solid var(--line);
 }
 
-.tot-amount {
-  font: 600 clamp(2rem, 1.6rem + 1.4vw, 2.5rem)/1.1 var(--font-display);
-  letter-spacing: -0.03em;
+.price-actions .section-lede,
+.price-packs .section-lede {
+  margin-top: 12px;
+  max-width: 46rem;
+}
+
+.actions {
+  min-width: 40rem;
+}
+
+.actions tbody th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.actions td:last-child {
+  color: var(--fg-subtle);
+}
+
+/* The unit under a price: "per customer conversation" (founders, 2026-12-12: never a per-reply price). */
+.actions .per-unit {
+  display: block;
+  margin-top: 2px;
+  color: var(--fg-subtle);
+  font-size: 0.8125rem;
+  white-space: normal;
+}
+
+.packs {
+  min-width: 28rem;
+}
+
+.packs tbody th {
+  font: 600 1rem/1.35 var(--font-display);
   font-variant-numeric: tabular-nums;
 }
 
-.summary .per,
-.summary .tax,
-.summary .fine,
-.tot-year {
-  color: color-mix(in srgb, var(--on-band) 76%, transparent);
+.two {
+  display: grid;
+  gap: 16px;
+  margin-top: 28px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
 }
 
-.tot-bundle {
-  margin-top: 6px;
-  color: #8fdccf;
-  font-weight: 600;
+.never,
+.at-zero {
+  padding: 22px 24px;
+  border-radius: 18px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.never h3,
+.at-zero h3 {
+  font-size: 1.125rem;
+}
+
+.never ul,
+.at-zero ul {
+  margin: 12px 0 0;
+  padding-left: 1.1em;
+  display: grid;
+  gap: 6px;
+  color: var(--fg-muted);
   font-size: 0.9375rem;
 }
 
-.tot-year {
-  margin-top: 4px;
+.at-zero p {
+  margin-top: 12px;
+  color: var(--fg-subtle);
   font-size: 0.9375rem;
 }
 
-.summary .tax,
-.summary .fine {
+.price-packs .fine,
+.price-notes .fine {
+  margin-top: 16px;
+  max-width: 52rem;
+  color: var(--fg-subtle);
   font-size: 0.875rem;
 }
 
-.summary .fine a {
+.price-notes .fine a {
   color: inherit;
 }
 
-.summary .btn-primary {
-  margin-top: 6px;
-  background: #4bb5a7;
-  color: #0e2e32;
-}
-
-.tot-fallback {
-  display: none;
-  font-size: 0.9375rem;
-}
-
-@supports not selector(:has(*)) {
-  .tots {
-    display: none;
-  }
-  .tot-fallback {
-    display: block;
-  }
-}
-
-@media (max-width: 59.99rem) {
-  .summary .fine,
-  .summary .tax {
-    display: none;
-  }
+.price-cta {
+  margin-top: 40px;
 }
 
 .bundles {
@@ -1343,8 +1414,8 @@ label.mod {
   border-block: 1px solid var(--line);
 }
 
-.bundles h2 {
-  font-size: clamp(1.75rem, 1.3rem + 1.8vw, 2.5rem);
+.bundles .section-lede {
+  margin-top: 12px;
 }
 
 .bundle-cards {
@@ -1401,6 +1472,11 @@ label.mod {
 .bundle-price .now {
   font: 600 1.5rem/1.2 var(--font-display);
   letter-spacing: -0.02em;
+}
+
+.bundle-price .per {
+  color: var(--fg-subtle);
+  font: 400 0.9375rem/1 var(--font-body);
 }
 
 .bundle-price s {

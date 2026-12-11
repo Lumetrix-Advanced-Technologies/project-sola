@@ -46,8 +46,9 @@ import {
 } from '../../lib/desk'
 import { listOf } from '../../lib/monthEnd'
 import { shortId } from '../../lib/format'
+import { TokenGrantsDesk } from './TokenGrantsDesk'
 
-const TABS = ['withholding', 'refunds'] as const
+const TABS = ['withholding', 'refunds', 'tokens'] as const
 type DeskTab = (typeof TABS)[number]
 
 /**
@@ -78,7 +79,7 @@ export function BillingDeskPage() {
       >
         <PageHeader
           title="Billing desk"
-          description="Owletly’s own billing queues that wait for a person: VAT withholding declarations and certificates, and refunds the providers could not make."
+          description="Owletly’s own billing queues that wait for a person: VAT withholding declarations and certificates, refunds the providers could not make, and token grants waiting for a second operator."
           actions={
             <Link to="/modules/billing?tab=settings" className={buttonClass({ variant: 'secondary', size: 'sm' })}>
               Billing settings
@@ -90,6 +91,7 @@ export function BillingDeskPage() {
             items={[
               { value: 'withholding', label: 'VAT withholding' },
               { value: 'refunds', label: 'Refunds' },
+              { value: 'tokens', label: 'Token grants' },
             ]}
           />
         </PageHeader>
@@ -98,6 +100,9 @@ export function BillingDeskPage() {
         </TabPanel>
         <TabPanel value="refunds">
           <RefundsDesk />
+        </TabPanel>
+        <TabPanel value="tokens">
+          <TokenGrantsDesk />
         </TabPanel>
       </Tabs>
     </PageContainer>

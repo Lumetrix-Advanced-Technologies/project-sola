@@ -25,11 +25,17 @@ ok() { printf 'ok    %s\n' "$*"; }
 bad() { printf 'FAIL  %s\n' "$*"; failed=1; }
 
 curl_opts=(-sS -m 20 -o "$body" -D "$hdrs" -w '%{http_code}' -b "$jar" -c "$jar")
-for h in "" www. app. ops. pay. api. auth. mon.; do curl_opts+=(--resolve "${h}${domain}:${port}:${addr}"); done
+for h in "" www. app. ops. pay. api. auth. mon. mta-sts.; do curl_opts+=(--resolve "${h}${domain}:${port}:${addr}"); done
+# a rehearsal's Caddy issues from its own CA (OWLETLY_CADDY_GLOBAL=local_certs): trust exactly that CA, read from Caddy
+if [ -z "${OWLETLY_SMOKE_CACERT:-}" ] && [ "$(get OWLETLY_CADDY_GLOBAL)" = local_certs ]; then
+  OWLETLY_SMOKE_CACERT="$(mktemp)"
+  "$here/compose.sh" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt >"$OWLETLY_SMOKE_CACERT" 2>/dev/null || true
+fi
 [ -n "${OWLETLY_SMOKE_CACERT:-}" ] && curl_opts+=(--cacert "$OWLETLY_SMOKE_CACERT")
 
 url() { printf 'https://%s%s%s' "$1" "$domain" "$port_suffix"; }
-fetch() { curl "${curl_opts[@]}" "$@" 2>/dev/null || echo 000; }
+# the status code; curl's -w already prints 000 when it cannot connect
+fetch() { local c; c="$(curl "${curl_opts[@]}" "$@" 2>/dev/null)" || true; printf '%s' "${c:-000}"; }
 header() { grep -i "^$1:" "$hdrs" | head -n 1 | cut -d: -f2- | sed 's/^ //; s/\r$//'; }
 
 expect() { # description, want status, url, [grep pattern in body]
@@ -54,6 +60,7 @@ if [[ "$csp" == *"frame-ancestors 'none'"* ]]; then ok "checkout sends its CSP h
 if [ "$(header strict-transport-security)" = "max-age=31536000; includeSubDomains" ]; then ok "checkout sends HSTS"; else bad "checkout HSTS missing"; fi
 expect "checkout reaches core's public API on its own origin" 404 "$(url pay.)/public/v1/no-such-route" '"type"'
 expect "gate sign-in page" 200 "$(url auth.)/" 'Authelia\|authelia'
+expect "MTA-STS policy for the mail server (RFC 8461)" 200 "$(url mta-sts.)/.well-known/mta-sts.txt" "mx: mail.$domain"
 for h in app. ops. mon.; do
   code="$(fetch -H 'Accept: text/html' "$(url "$h")/")"
   loc="$(header location)"

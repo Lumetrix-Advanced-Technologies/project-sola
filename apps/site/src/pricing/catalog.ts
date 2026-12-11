@@ -4,6 +4,10 @@
  * the catalogue is read at BUILD time: from the API named by OWLETLY_PRICING_API when it is set (a local preview against
  * a running owletly-core), otherwise from the committed snapshot of that endpoint (catalog.snapshot.json).
  *
+ * Since 2026-12-11 the page shows pricing v2 (ADR-0027, founders D-1124): products with their tiers (Free start, Pay as
+ * you go, monthly plans), the metered actions priced in action tokens, token packs and bundles of plans. The v1 module
+ * prices the endpoint still carries are not read: they are retired when the founders approve v2.
+ *
  * The release builds owletly.com from the committed snapshot (deploy/prod/web.Dockerfile sets no OWLETLY_PRICING_API),
  * and ops → Pricing compares its catalogue with that same snapshot (apps/ops/src/lib/publicPricing.ts). So a price change
  * or the founders' approval recorded in ops reaches the public page only through the refresh flow
@@ -12,6 +16,7 @@
  * fails while it does.
  *
  * Prices are monthly, tax-inclusive, in minor units of the view's currency (P2-05). Nothing here is fetched by a visitor.
+ * The snapshot stores the parsed views under the endpoint's own field names, so it parses again unchanged.
  */
 import { readFileSync } from 'node:fs'
 
@@ -21,47 +26,102 @@ export type PricingCurrency = (typeof PRICING_CURRENCIES)[number]
 
 export const SNAPSHOT_PATH = new URL('./catalog.snapshot.json', import.meta.url)
 
-export type ModuleKind = 'core' | 'paid' | 'free'
+export type TierKind = 'free' | 'payg' | 'plan' | 'add_on'
+export type Availability = 'available' | 'coming_soon'
+export type PricingStatus = 'proposal' | 'approved'
 
-export interface PricedModule {
+/** A metered action priced for the view's country (tokens) and currency (`price_minor` at the smallest pack). */
+export interface PricedAction {
   code: string
   name: string
-  description: string
-  /** Owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR. */
-  suite: string
-  kind: ModuleKind
-  availability: 'available' | 'coming_soon'
-  /** Catalogue codes added with this one (the inbox needs checkout). */
-  requires: string[]
+  tokens: number
+  unit: string
+  definition: string
+  availability: Availability
+  at_zero: string
+  extra_tokens: number
+  extra_unit: string
+  price_minor: number
+  /**
+   * The cheaper action this one replaces in the same customer conversation (`ai_chat` supersedes `auto_reply`: a
+   * conversation is charged at the highest type used in it, never both; founders, 2026-12-12). Empty for the others.
+   */
+  supersedes: string
+}
+
+export interface PricedTier {
+  code: string
+  kind: TierKind
+  name: string
+  recommended: boolean
   monthly_minor: number
   yearly_minor: number
+  tokens_per_period: number
+  free_start_tokens: number
+  /** What the tokens are worth, written for Bangladesh ("1,000 AI chats and 50 confirmation calls …"). */
+  equivalent: string
+  seats: number | null
+  features: string[]
   limits: Record<string, number>
+  /** An add-on's unit ("outlet"). */
+  per: string
+}
+
+export interface PricedProduct {
+  code: string
+  name: string
+  suite: string
+  summary: string
+  availability: Availability
+  requires_product: string
+  tiers: PricedTier[]
+}
+
+export interface PricedPack {
+  code: string
+  tokens: number
+  price_minor: number
+  per_1000_minor: number
+  expiry_days: number
 }
 
 export interface PricedBundle {
   code: string
   name: string
   description: string
-  modules: string[]
+  tiers: string[]
   monthly_minor: number
   list_minor: number
   saving_minor: number
 }
 
-/** One currency's catalogue (CatalogView). */
+export interface TokenInfo {
+  name: string
+  name_bn: string
+  what: string
+  /** The smallest pack's price per 1,000 tokens. */
+  list_price_per_1000_minor: number
+}
+
+/** One currency's catalogue (CatalogView, v2 part). */
 export interface CatalogView {
   currency: string
   country: string
-  /** proposal: prices not approved by the founders yet (shown as proposed, page not indexed). */
-  status: 'proposal' | 'approved'
+  /** proposal: prices not approved by the founders yet (shown as proposed, page not indexed). The endpoint's name. */
+  pricing_status: PricingStatus
   note: string
-  /** A yearly selection costs this many months. */
+  /** A yearly plan costs this many months. */
   annual_months: number
   tax_inclusive: boolean
   tax_label: string
   issuer: string
-  modules: PricedModule[]
-  bundles: PricedBundle[]
+  token: TokenInfo
+  actions: PricedAction[]
+  products: PricedProduct[]
+  packs: PricedPack[]
+  /** Bundles of plan tiers (the endpoint's `tier_bundles`; its `bundles` are v1's module bundles). */
+  tier_bundles: PricedBundle[]
+  never_metered: string[]
 }
 
 export interface PricingData {
@@ -81,38 +141,104 @@ function str(o: Obj, k: string, where: string, required = true): string {
   throw new Error(`pricing: ${where}.${k} must be a string`)
 }
 
-function int(o: Obj, k: string, where: string): number {
+function int(o: Obj, k: string, where: string, required = true): number {
   const v = o[k]
   if (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0) return v
-  throw new Error(`pricing: ${where}.${k} must be a whole number of minor units`)
+  if (!required && (v === undefined || v === null)) return 0
+  throw new Error(`pricing: ${where}.${k} must be a whole number`)
 }
 
 function strings(o: Obj, k: string, where: string): string[] {
   const v = o[k] ?? []
   if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return v as string[]
-  throw new Error(`pricing: ${where}.${k} must be a list of codes`)
+  throw new Error(`pricing: ${where}.${k} must be a list of strings`)
 }
 
-function parseModule(raw: unknown, where: string): PricedModule {
+function list(o: Obj, k: string, where: string): unknown[] {
+  const v = o[k]
+  if (Array.isArray(v)) return v
+  throw new Error(`pricing: ${where} has no ${k}`)
+}
+
+function availability(o: Obj, where: string): Availability {
+  const a = str(o, 'availability', where, false) || 'available'
+  if (a !== 'available' && a !== 'coming_soon') throw new Error(`pricing: ${where}.availability "${a}"`)
+  return a
+}
+
+function numbers(o: Obj, k: string): Record<string, number> {
+  const out: Record<string, number> = {}
+  const v = o[k]
+  if (isObj(v)) for (const [key, n] of Object.entries(v)) if (typeof n === 'number') out[key] = n
+  return out
+}
+
+function parseAction(raw: unknown, where: string): PricedAction {
   if (!isObj(raw)) throw new Error(`pricing: ${where} is not an object`)
-  const kind = str(raw, 'kind', where)
-  if (kind !== 'core' && kind !== 'paid' && kind !== 'free') throw new Error(`pricing: ${where}.kind "${kind}" is not core, paid or free`)
-  const availability = str(raw, 'availability', where)
-  if (availability !== 'available' && availability !== 'coming_soon') throw new Error(`pricing: ${where}.availability "${availability}"`)
-  const limits: Record<string, number> = {}
-  if (isObj(raw.limits)) for (const [k, v] of Object.entries(raw.limits)) if (typeof v === 'number') limits[k] = v
+  const tokens = int(raw, 'tokens', where)
+  if (tokens < 1) throw new Error(`pricing: ${where}.tokens must be at least 1`)
   return {
     code: str(raw, 'code', where),
     name: str(raw, 'name', where),
-    description: str(raw, 'description', where, false),
-    suite: str(raw, 'suite', where),
-    kind,
-    availability,
-    requires: strings(raw, 'requires', where),
-    monthly_minor: int(raw, 'monthly_minor', where),
-    yearly_minor: int(raw, 'yearly_minor', where),
-    limits,
+    tokens,
+    unit: str(raw, 'unit', where, false),
+    definition: str(raw, 'definition', where, false),
+    availability: availability(raw, where),
+    at_zero: str(raw, 'at_zero', where, false),
+    extra_tokens: int(raw, 'extra_tokens', where, false),
+    extra_unit: str(raw, 'extra_unit', where, false),
+    price_minor: int(raw, 'price_minor', where),
+    supersedes: str(raw, 'supersedes', where, false),
   }
+}
+
+const KINDS: TierKind[] = ['free', 'payg', 'plan', 'add_on']
+
+function parseTier(raw: unknown, where: string): PricedTier {
+  if (!isObj(raw)) throw new Error(`pricing: ${where} is not an object`)
+  const kind = str(raw, 'kind', where) as TierKind
+  if (!KINDS.includes(kind)) throw new Error(`pricing: ${where}.kind "${kind}" is not free, payg, plan or add_on`)
+  const monthly = int(raw, 'monthly_minor', where)
+  if ((kind === 'free' || kind === 'payg') && monthly !== 0) throw new Error(`pricing: ${where}: a ${kind} tier has no monthly fee`)
+  const seats = raw.seats
+  return {
+    code: str(raw, 'code', where),
+    kind,
+    name: str(raw, 'name', where),
+    recommended: raw.recommended === true,
+    monthly_minor: monthly,
+    yearly_minor: int(raw, 'yearly_minor', where),
+    tokens_per_period: int(raw, 'tokens_per_period', where, false),
+    free_start_tokens: int(raw, 'free_start_tokens', where, false),
+    equivalent: str(raw, 'equivalent', where, false),
+    seats: typeof seats === 'number' && Number.isSafeInteger(seats) && seats >= 0 ? seats : null,
+    features: strings(raw, 'features', where),
+    limits: numbers(raw, 'limits'),
+    per: str(raw, 'per', where, false),
+  }
+}
+
+function parseProduct(raw: unknown, where: string): PricedProduct {
+  if (!isObj(raw)) throw new Error(`pricing: ${where} is not an object`)
+  const tiers = list(raw, 'tiers', where).map((t, i) => parseTier(t, `${where}.tiers[${i}]`))
+  if (!tiers.length) throw new Error(`pricing: ${where} has no tiers`)
+  return {
+    code: str(raw, 'code', where),
+    name: str(raw, 'name', where),
+    suite: str(raw, 'suite', where, false),
+    summary: str(raw, 'summary', where, false),
+    availability: availability(raw, where),
+    requires_product: str(raw, 'requires_product', where, false),
+    tiers,
+  }
+}
+
+function parsePack(raw: unknown, where: string): PricedPack {
+  if (!isObj(raw)) throw new Error(`pricing: ${where} is not an object`)
+  const tokens = int(raw, 'tokens', where)
+  const price = int(raw, 'price_minor', where)
+  if (tokens < 1 || price < 1) throw new Error(`pricing: ${where}: a pack has tokens and a price`)
+  return { code: str(raw, 'code', where), tokens, price_minor: price, per_1000_minor: int(raw, 'per_1000_minor', where), expiry_days: int(raw, 'expiry_days', where, false) || 365 }
 }
 
 function parseBundle(raw: unknown, where: string): PricedBundle {
@@ -121,7 +247,7 @@ function parseBundle(raw: unknown, where: string): PricedBundle {
     code: str(raw, 'code', where),
     name: str(raw, 'name', where),
     description: str(raw, 'description', where, false),
-    modules: strings(raw, 'modules', where),
+    tiers: strings(raw, 'tiers', where),
     monthly_minor: int(raw, 'monthly_minor', where),
     list_minor: int(raw, 'list_minor', where),
     saving_minor: int(raw, 'saving_minor', where),
@@ -133,39 +259,56 @@ export function parseCatalog(raw: unknown): CatalogView {
   if (!isObj(raw)) throw new Error('pricing: the catalogue is not an object')
   const currency = str(raw, 'currency', 'catalog')
   const where = `catalog(${currency})`
-  const status = str(raw, 'status', where)
-  if (status !== 'proposal' && status !== 'approved') throw new Error(`pricing: ${where}.status "${status}"`)
-  if (!Array.isArray(raw.modules) || !Array.isArray(raw.bundles)) throw new Error(`pricing: ${where} has no modules or bundles`)
-  const modules = raw.modules.map((m, i) => parseModule(m, `${where}.modules[${i}]`))
-  const codes = new Set(modules.map((m) => m.code))
-  for (const m of modules)
-    for (const r of m.requires) if (!codes.has(r)) throw new Error(`pricing: ${where}: ${m.code} requires unknown module ${r}`)
-  if (!modules.some((m) => m.kind === 'core')) throw new Error(`pricing: ${where} has no core module`)
+  const status = str(raw, 'pricing_status', where, false)
+  if (status !== 'proposal' && status !== 'approved') throw new Error(`pricing: ${where}.pricing_status "${status}" (the v2 catalogue is missing or invalid)`)
+  const products = list(raw, 'products', where).map((p, i) => parseProduct(p, `${where}.products[${i}]`))
+  if (!products.length) throw new Error(`pricing: ${where} has no products`)
+  const actions = list(raw, 'actions', where).map((a, i) => parseAction(a, `${where}.actions[${i}]`))
+  const packs = list(raw, 'packs', where).map((p, i) => parsePack(p, `${where}.packs[${i}]`))
+  const bundles = (Array.isArray(raw.tier_bundles) ? raw.tier_bundles : []).map((b, i) => parseBundle(b, `${where}.tier_bundles[${i}]`))
+  const tiers = new Set(products.flatMap((p) => p.tiers.map((t) => t.code)))
+  for (const b of bundles) for (const t of b.tiers) if (!tiers.has(t)) throw new Error(`pricing: ${where}: bundle ${b.code} names unknown tier ${t}`)
+  for (const p of products) if (p.requires_product && !products.some((x) => x.code === p.requires_product)) throw new Error(`pricing: ${where}: ${p.code} requires unknown product ${p.requires_product}`)
+  for (const a of actions) if (a.supersedes && !actions.some((x) => x.code === a.supersedes && x.code !== a.code)) throw new Error(`pricing: ${where}: action ${a.code} supersedes unknown action ${a.supersedes}`)
+  const token = isObj(raw.token) ? raw.token : {}
   const annual = raw.annual_months
   return {
     currency,
     country: str(raw, 'country', where),
-    status,
+    pricing_status: status,
     note: str(raw, 'note', where, false),
     annual_months: typeof annual === 'number' && annual >= 1 && annual <= 12 ? annual : 12,
     tax_inclusive: raw.tax_inclusive === true,
     tax_label: str(raw, 'tax_label', where, false),
     issuer: str(raw, 'issuer', where),
-    modules,
-    bundles: raw.bundles.map((b, i) => parseBundle(b, `${where}.bundles[${i}]`)),
+    token: {
+      name: str(token, 'name', `${where}.token`, false) || 'action token',
+      name_bn: str(token, 'name_bn', `${where}.token`, false),
+      what: str(token, 'what', `${where}.token`, false),
+      list_price_per_1000_minor: int(token, 'list_price_per_1000_minor', `${where}.token`, false),
+    },
+    actions,
+    products,
+    packs,
+    tier_bundles: bundles,
+    never_metered: Array.isArray(raw.never_metered) ? raw.never_metered.filter((s): s is string => typeof s === 'string') : [],
   }
 }
 
-/** The page's data: every currency of PRICING_CURRENCIES present once, with the same modules in the same order. */
+/** The tier codes of a view, product by product, in catalogue order. */
+const tierCodes = (v: CatalogView) => v.products.map((p) => `${p.code}:${p.tiers.map((t) => t.code).join('/')}`).join(',')
+
+/** The page's data: every currency of PRICING_CURRENCIES present once, with the same products and tiers in the same order. */
 export function parsePricing(raw: unknown): PricingData {
   if (!isObj(raw) || !Array.isArray(raw.catalogs)) throw new Error('pricing: expected {source, fetched_at, catalogs[]}')
   const catalogs = raw.catalogs.map(parseCatalog)
   const order = PRICING_CURRENCIES.filter((c) => catalogs.some((v) => v.currency === c))
   if (order.length === 0) throw new Error(`pricing: none of ${PRICING_CURRENCIES.join(', ')} is in the catalogue`)
   const sorted = order.map((c) => catalogs.find((v) => v.currency === c)!)
-  const codes = sorted[0]!.modules.map((m) => m.code).join(',')
-  for (const v of sorted)
-    if (v.modules.map((m) => m.code).join(',') !== codes) throw new Error(`pricing: the ${v.currency} catalogue lists other modules than ${sorted[0]!.currency}`)
+  const codes = tierCodes(sorted[0]!)
+  for (const v of sorted) if (tierCodes(v) !== codes) throw new Error(`pricing: the ${v.currency} catalogue lists other products or tiers than ${sorted[0]!.currency}`)
+  const packs = sorted[0]!.packs.map((p) => p.code).join(',')
+  for (const v of sorted) if (v.packs.map((p) => p.code).join(',') !== packs) throw new Error(`pricing: the ${v.currency} catalogue sells other packs than ${sorted[0]!.currency}`)
   return { source: typeof raw.source === 'string' ? raw.source : '', fetched_at: typeof raw.fetched_at === 'string' ? raw.fetched_at : '', catalogs: sorted }
 }
 
@@ -212,29 +355,43 @@ export function pricingDiff(published: PricingData, live: PricingData): string[]
       continue
     }
     const before = out.length
-    if (x.status !== y.status) out.push(`${currency}: status ${x.status} in the snapshot, ${y.status} in the catalogue`)
+    if (x.pricing_status !== y.pricing_status) out.push(`${currency}: status ${x.pricing_status} in the snapshot, ${y.pricing_status} in the catalogue`)
     if (x.annual_months !== y.annual_months) out.push(`${currency}: a year costs ${x.annual_months} months in the snapshot, ${y.annual_months} in the catalogue`)
     if (x.tax_label !== y.tax_label || x.tax_inclusive !== y.tax_inclusive) out.push(`${currency}: tax "${x.tax_label}" in the snapshot, "${y.tax_label}" in the catalogue`)
     if (x.issuer !== y.issuer) out.push(`${currency}: issuer "${x.issuer}" in the snapshot, "${y.issuer}" in the catalogue`)
-    const items = (kind: string, xs: Array<{ code: string; monthly_minor: number }>, ys: Array<{ code: string; monthly_minor: number }>, extra = (_c: string) => '') => {
+    const items = <T extends { code: string }>(kind: string, xs: T[], ys: T[], diff: (m: T, n: T) => string) => {
       for (const m of xs) {
         const n = ys.find((o) => o.code === m.code)
-        if (!n) out.push(`${currency} ${kind}${m.code}: in the snapshot, not in the catalogue`)
-        else if (n.monthly_minor !== m.monthly_minor) out.push(`${currency} ${kind}${m.code}: ${m.monthly_minor} in the snapshot, ${n.monthly_minor} in the catalogue (minor units a month)`)
+        if (!n) out.push(`${currency} ${kind} ${m.code}: in the snapshot, not in the catalogue`)
         else {
-          const e = extra(m.code)
-          if (e) out.push(`${currency} ${kind}${m.code}: ${e}`)
+          const d = diff(m, n)
+          if (d) out.push(`${currency} ${kind} ${m.code}: ${d}`)
         }
       }
-      for (const n of ys) if (!xs.some((m) => m.code === n.code)) out.push(`${currency} ${kind}${n.code}: in the catalogue, not in the snapshot`)
+      for (const n of ys) if (!xs.some((m) => m.code === n.code)) out.push(`${currency} ${kind} ${n.code}: in the catalogue, not in the snapshot`)
     }
-    items('', x.modules, y.modules, (code) => {
-      const m = x.modules.find((o) => o.code === code)!
-      const n = y.modules.find((o) => o.code === code)!
-      return m.availability !== n.availability ? `${m.availability} in the snapshot, ${n.availability} in the catalogue` : ''
-    })
-    items('bundle ', x.bundles, y.bundles)
-    if (out.length === before && JSON.stringify(x) !== JSON.stringify(y)) out.push(`${currency}: names, descriptions, requirements or limits differ`)
+    const tiers = (v: CatalogView) => v.products.flatMap((p) => p.tiers.map((t) => ({ ...t, availability: p.availability })))
+    items('tier', tiers(x), tiers(y), (m, n) =>
+      m.monthly_minor !== n.monthly_minor
+        ? `${m.monthly_minor} in the snapshot, ${n.monthly_minor} in the catalogue (minor units a month)`
+        : m.tokens_per_period !== n.tokens_per_period
+          ? `${m.tokens_per_period} tokens a month in the snapshot, ${n.tokens_per_period} in the catalogue`
+          : m.availability !== n.availability
+            ? `${m.availability} in the snapshot, ${n.availability} in the catalogue`
+            : '',
+    )
+    items('pack', x.packs, y.packs, (m, n) =>
+      m.price_minor !== n.price_minor || m.tokens !== n.tokens ? `${m.tokens} tokens for ${m.price_minor} in the snapshot, ${n.tokens} for ${n.price_minor} in the catalogue` : '',
+    )
+    items('action', x.actions, y.actions, (m, n) =>
+      m.tokens !== n.tokens || m.price_minor !== n.price_minor
+        ? `${m.tokens} tokens (${m.price_minor}) in the snapshot, ${n.tokens} (${n.price_minor}) in the catalogue`
+        : m.availability !== n.availability
+          ? `${m.availability} in the snapshot, ${n.availability} in the catalogue`
+          : '',
+    )
+    items('bundle', x.tier_bundles, y.tier_bundles, (m, n) => (m.monthly_minor !== n.monthly_minor ? `${m.monthly_minor} in the snapshot, ${n.monthly_minor} in the catalogue (minor units a month)` : ''))
+    if (out.length === before && JSON.stringify(x) !== JSON.stringify(y)) out.push(`${currency}: names, descriptions, features or limits differ`)
   }
   return out
 }

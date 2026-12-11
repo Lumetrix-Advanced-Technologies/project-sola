@@ -167,10 +167,10 @@ func init() {
 
 	register(tmpl{ID: TplFeedbackForward, Category: CatTeam, Channels: emailOnly, Required: []string{"text", "feedback_id"},
 		Subject: both("[Feedback · {{.severity}}] {{.excerpt}}", "[Feedback · {{.severity}}] {{.excerpt}}"),
-		Body:    both("New {{.kind}} from {{.user}} ({{.user_email}}) in {{.workspace}}.\n\nSeverity: {{.severity}}\nApp: {{.app}} {{.app_version}}\nPage: {{.page_url}}\nScreenshot: see ops\n\n{{.text}}\n\nReference: {{.feedback_id}}", ""),
+		Body:    both("New {{.kind}} from {{.user}} ({{.user_email}}) in {{.workspace}}.\n\nSeverity: {{.severity}}\nApp: {{.app}} {{.app_version}}\nPage: {{.page_url}}\nScreenshot: see ops\n{{if .triage}}{{.triage}}\n{{end}}\n{{.text}}\n\nReference: {{.feedback_id}}", ""),
 		Action:  both("Triage in ops", "")})
 	register(tmpl{ID: TplFeedbackDigest, Category: CatTeam, Channels: emailOnly, Required: []string{"open", "date"},
-		Subject: both("Owletly feedback: {{.open}} open report(s), {{.date}}", ""),
+		Subject: both("Owletly feedback{{if .team}} · {{.team}}{{end}}: {{.open}} open report(s), {{.date}}", ""),
 		Body:    both("Open reports: {{.open}} ({{.new_24h}} new in the last 24 hours, {{.blockers}} blocker(s)).\n\n{{.lines}}", ""),
 		Action:  both("Triage in ops", "")})
 	register(tmpl{ID: TplFeedbackResolved, Category: CatFeedback, Channels: emailOnly, Required: []string{"status_label"},

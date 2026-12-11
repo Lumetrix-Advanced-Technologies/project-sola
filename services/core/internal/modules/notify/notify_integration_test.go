@@ -665,7 +665,8 @@ func TestFeedbackSubmitScreenshotForwardTriage(t *testing.T) {
 	if rec := h.env.Do(t, "POST", "/v1/notify/feedback", tok, map[string]any{"text": "", "app": "console"}); rec.Code != 400 {
 		t.Fatalf("empty text %d", rec.Code)
 	}
-	// forwarding: one team email + the chat
+	// forwarding: one team email + the chat (after the automatic triage, which queues it)
+	h.env.RunJobs(t, JobTriageFeedback)
 	h.env.RunJobs(t, JobForwardFeedback)
 	h.env.RunJobs(t, JobDeliver)
 	var fwd *Message
@@ -688,7 +689,7 @@ func TestFeedbackSubmitScreenshotForwardTriage(t *testing.T) {
 	}
 	// ops: list, triage (BUG ref), notify the author
 	d := desk{h.m.svc}
-	p, err := d.ListFeedback(h.ctx, contracts.FeedbackQuery{Status: []string{"new"}})
+	p, err := d.ListFeedback(h.ctx, contracts.FeedbackQuery{Status: []string{"triaged"}})
 	if err != nil || len(p.Data) != 1 || !p.Data[0].HasScreenshot {
 		t.Fatalf("ops list %+v %v", p, err)
 	}

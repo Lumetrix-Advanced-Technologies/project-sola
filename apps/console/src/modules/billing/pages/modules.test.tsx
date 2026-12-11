@@ -261,3 +261,59 @@ describe('<Billing> with modules and refunds', () => {
     expect(screen.getByText('Being refunded')).toBeInTheDocument()
   })
 })
+
+describe('<Billing> with bought plans (D-1130: the v2 prices are on sale)', () => {
+  it('lists the plans and extra seats the workspace pays for, leads to the plan picker and names a pack refund', async () => {
+    const refund: BillingRefund = {
+      id: 'r2',
+      invoice_id: 'inv5',
+      reason: 'pack_unused',
+      provider: 'bkash',
+      payment_ref: 'TRX9',
+      amount_minor: 90000,
+      currency: 'BDT',
+      status: 'pending',
+      created_at: '2026-12-11T00:00:00Z',
+      updated_at: '2026-12-11T00:00:00Z',
+    }
+    const tiers: Catalog = {
+      ...catalog,
+      pricing_status: 'approved',
+      products: [
+        {
+          code: 'keeper',
+          name: 'owlKEEPER',
+          availability: 'available',
+          tiers: [{ code: 'keeper', kind: 'plan', name: 'Keeper', monthly_minor: 129000, yearly_minor: 1290000, tokens_per_period: 16500, seats: 3, entitlements: [], features: [] }],
+        },
+      ],
+    }
+    const s = sub({
+      amount: { minor: 167000, currency: 'BDT' },
+      items: [
+        { code: 'tier_keeper', status: 'active', unit_amount_minor: 129000, currency: 'BDT', source: 'checkout', added_at: '2026-12-07T00:00:00Z' },
+        { code: 'tier_extra_seat', status: 'active', unit_amount_minor: 38000, currency: 'BDT', source: 'checkout', added_at: '2026-12-07T00:00:00Z', quantity: 2 },
+      ],
+      switched_off: [],
+    })
+    const { client } = api(OWNER, s, [
+      ({ path }) => (path === '/v1/billing/catalog' ? { body: tiers } : undefined),
+      ({ path }) => (path === '/v1/billing/refunds' ? { body: { data: [refund] } } : undefined),
+    ])
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    const list = await screen.findByRole('list', { name: 'Plans you pay for' })
+    expect(await within(list).findByText('owlKEEPER · Keeper')).toBeInTheDocument()
+    expect(within(list).getByText('Extra seats × 2')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Your plans' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Change plans/ })).toHaveAttribute('href', '/billing/products')
+    expect(screen.queryByRole('link', { name: /Change modules/ })).toBeNull()
+    expect(await screen.findByText('Unused token pack, refunded on your request')).toBeInTheDocument()
+  })
+
+  it('a workspace without modules or plans is led to the plans, not the old module list', async () => {
+    const s = sub({ plan: 'trial', plan_name: 'Free trial', status: 'trialing', amount: { minor: 0, currency: 'BDT' }, items: [] })
+    const { client } = api(OWNER, s)
+    renderAt(<Billing />, { path: '/billing', client, roles: OWNER.roles })
+    expect(await screen.findByRole('link', { name: /Choose plans/ })).toHaveAttribute('href', '/billing/products')
+  })
+})

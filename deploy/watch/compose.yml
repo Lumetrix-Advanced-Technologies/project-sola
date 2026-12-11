@@ -1,5 +1,8 @@
 # The WATCH VPS (ADR-0026 §2): a small server at ANOTHER provider that sees the core server from outside, so the person
 # on duty hears about it when the whole server, its network or its provider is down (kb/runbooks/monitoring.md §4).
+# OPTIONAL since 2026-12-11 (D-1122, cost-friendly): the default outside view is Healthchecks.io's free plan
+# (deploy/prod/setup.sh watch; kb/runbooks/deploy.md §3.6). Run this when the alpha should not depend on a third party
+# for alerting, and point OWLETLY_HEARTBEAT_URL at its push monitor instead.
 # Uptime Kuma: HTTPS checks of the public addresses, a push monitor for the core's heartbeat, Telegram / email
 # notifications, 10:00-22:00 Dhaka escalation by hand. About 100-150 MB of memory; its UI stays on 127.0.0.1 (reach it
 # with `ssh -L 3001:127.0.0.1:3001 <watch>`).

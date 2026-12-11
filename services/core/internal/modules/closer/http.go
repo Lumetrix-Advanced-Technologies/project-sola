@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/integrations/channel"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
@@ -234,6 +235,9 @@ func (m *Module) sendMessage(w http.ResponseWriter, r *http.Request) error {
 	}
 	msg, err := m.svc.SendHuman(r.Context(), tid, id, userIDPtr(r), in)
 	if err != nil {
+		if contracts.IsTokensExhausted(err) { // action tokens (usage.go): 422, the paused template stays failed in the thread
+			return err
+		}
 		if msg.ID != uuid.Nil && msg.Status == MsgFailed { // stored but the provider refused: report the failed message
 			return httpx.JSON(w, http.StatusBadGateway, map[string]any{"message": msg, "error": apperr.From(err).Message,
 				"code": apperr.From(err).Code})

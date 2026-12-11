@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { captureFeedbackContext, notify, notifyKeys, screenshotProblem, MAX_SCREENSHOT_BYTES } from './notify'
+import { NOTIFY_ACTIONS, captureFeedbackContext, createErrorTrail, notify, notifyKeys, screenshotProblem, unreadFeedback, MAX_SCREENSHOT_BYTES } from './notify'
 
 type Call = { url: string; init: RequestInit }
 
@@ -84,5 +84,67 @@ describe('notify feedback', () => {
     expect(m.calls[0]!.url).toBe('/v1/notify/messages?channel=sms&status=failed&limit=20')
     expect(notifyKeys.messages({ channel: 'email' })).toEqual(['notify', 'messages', 'email', '', '', ''])
     expect(notify.screenshotPath('a b')).toBe('/v1/notify/feedback/a%20b/screenshot')
+  })
+})
+
+describe('automatic feedback triage (D-1127)', () => {
+  it('sends the recent errors with a report, reads the acknowledgement and clears the unread updates', async () => {
+    const ack = { code: 'received', message: 'Thanks, we got your report.', at: '2026-12-11T04:00:00Z', unread: true }
+    const m = mockFetch(() => json({ id: 'f1', status: 'new', created_at: 'x', screenshot_upload: '/s', ack, kind: 'bug', severity: 'high', area: 'sales', team: 'keeper' }, 201))
+    const c = createClient({ baseUrl: '', fetch: m.fetch })
+    const created = await notify.sendFeedback(c, { text: 'bKash charged twice', app: 'console', context: { recent_errors: [{ kind: 'api', status: 500, route: '/v1/sales/orders/1' }] } })
+    expect(created.ack?.message).toContain('we got your report')
+    expect(created.team).toBe('keeper')
+    expect(JSON.parse(String(m.calls[0]!.init.body)).context.recent_errors[0]).toEqual({ kind: 'api', status: 500, route: '/v1/sales/orders/1' })
+    await notify.markFeedbackSeen(c)
+    expect(m.calls[1]!.url).toBe('/v1/notify/feedback/seen')
+    expect(m.calls[1]!.init.method).toBe('POST')
+    expect(unreadFeedback([{ update: { ...ack, code: 'received' } }, { update: { ...ack, unread: false, code: 'fixed' } }, {}])).toBe(1)
+    expect(NOTIFY_ACTIONS.feedbackClusters).toBe('notify.feedback_clusters')
+    expect(NOTIFY_ACTIONS.feedbackClusterUpdate).toBe('notify.feedback_cluster_update')
+  })
+
+  it('records failed calls (faults, not answers) with their request id and path only, and script errors', async () => {
+    let t = 0
+    const trail = createErrorTrail(3, () => new Date(Date.UTC(2026, 11, 11, 4, 0, t++)))
+    const answers: Response[] = [
+      new Response(JSON.stringify({ code: 'internal' }), { status: 500, headers: { 'X-Request-ID': 'req-1', 'content-type': 'application/problem+json' } }),
+      new Response('{}', { status: 404 }),
+      new Response('{}', { status: 200 }),
+      new Response('nope', { status: 422 }),
+    ]
+    const inner = vi.fn(async () => answers.shift()!)
+    const f = trail.fetch(inner as unknown as typeof fetch)
+    const first = await f('https://api.owletly.com/v1/sales/orders/9?q=rahim@example.com', { method: 'post' })
+    expect(first.status).toBe(500)
+    expect(await first.json()).toEqual({ code: 'internal' }) // the body is still readable by the caller
+    await f('/v1/crm/contacts/x')
+    await f('/v1/ok')
+    await f(new URL('https://api.owletly.com/v1/stock/products'), { method: 'PUT' })
+    const failing = vi.fn(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    await expect(trail.fetch(failing as unknown as typeof fetch)('/v1/pulse')).rejects.toThrow('Failed to fetch')
+    const listeners: Record<string, (e: Event) => void> = {}
+    const stop = trail.listen({ addEventListener: (k: string, fn: (e: Event) => void) => (listeners[k] = fn), removeEventListener: (k: string) => delete listeners[k] } as never)
+    listeners.error!({ message: 'x is undefined' } as unknown as Event)
+    stop()
+    expect(listeners.error).toBeUndefined()
+    const recent = trail.recent()
+    expect(recent).toHaveLength(3) // the ring keeps the last three
+    expect(recent[0]).toMatchObject({ kind: 'api', status: 422, method: 'PUT', route: '/v1/stock/products' })
+    expect(recent[1]).toMatchObject({ kind: 'api', method: 'GET', route: '/v1/pulse', message: 'network error' })
+    expect(recent[2]).toMatchObject({ kind: 'script', message: 'x is undefined' })
+    trail.clear()
+    expect(trail.recent()).toEqual([])
+  })
+
+  it('keeps the 500 with its code, request id and the path without the query', async () => {
+    const trail = createErrorTrail()
+    const inner = vi.fn(async () => new Response(JSON.stringify({ code: 'internal' }), { status: 503, headers: { 'X-Request-ID': 'req-9' } }))
+    await trail.fetch(inner as unknown as typeof fetch)('https://api.owletly.com/v1/sales/orders/9?email=rahim@example.com', { method: 'post' })
+    const [e] = trail.recent()
+    expect(e).toMatchObject({ kind: 'api', status: 503, code: 'internal', request_id: 'req-9', method: 'POST', route: '/v1/sales/orders/9' })
+    expect(JSON.stringify(e)).not.toContain('rahim')
   })
 })

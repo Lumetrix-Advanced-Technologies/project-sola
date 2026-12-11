@@ -217,8 +217,10 @@ func (s *service) ListConversations(ctx context.Context, tenantID uuid.UUID, f C
 	var out []Conversation
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		out, err = s.st.listConversations(ctx, tx, f, limit)
-		return err
+		if out, err = s.st.listConversations(ctx, tx, f, limit); err != nil {
+			return err
+		}
+		return s.st.setBilledTypes(ctx, tx, out)
 	})
 	for i := range out {
 		s.decorate(&out[i], cfg)
@@ -235,7 +237,12 @@ func (s *service) GetConversation(ctx context.Context, tenantID, id uuid.UUID) (
 	var c Conversation
 	err = s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
-		c, err = s.st.getConversation(ctx, tx, id, false)
+		if c, err = s.st.getConversation(ctx, tx, id, false); err != nil {
+			return err
+		}
+		one := []Conversation{c}
+		err = s.st.setBilledTypes(ctx, tx, one)
+		c = one[0]
 		return err
 	})
 	s.decorate(&c, cfg)

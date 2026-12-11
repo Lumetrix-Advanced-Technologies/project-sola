@@ -84,7 +84,7 @@ func (s *service) candidates(ctx context.Context, cfg Settings, now time.Time) (
 			   OR (s.status = 'active' AND (s.collection = 'owletly_managed' OR s.provider_subscription_id IS NULL)
 			       AND s.current_period_end <= $1)
 			   OR EXISTS (SELECT 1 FROM billing.invoices i WHERE i.tenant_id = s.tenant_id AND i.status = 'open'
-			              AND ((i.kind = 'renewal' AND i.due_at <= $1) OR (i.kind IN ('subscribe', 'upgrade') AND i.issued_at <= $3)))
+			              AND ((i.kind = 'renewal' AND i.due_at <= $1) OR (i.kind IN ('subscribe', 'upgrade', 'tokens') AND i.issued_at <= $3)))
 			ORDER BY s.tenant_id LIMIT 10000`, now, now.Add(reminder), now.Add(-ttl))
 		if err != nil {
 			return err
@@ -568,7 +568,7 @@ func (s *service) sweepExpired(ctx context.Context, cfg Settings, tenantID uuid.
 	ttl := time.Duration(cfg.CheckoutInvoiceTTLDays) * 24 * time.Hour
 	expired := false
 	err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
-		for _, kind := range []string{KindSubscribe, KindUpgrade} {
+		for _, kind := range []string{KindSubscribe, KindUpgrade, KindTokens} {
 			open, err := s.st.openInvoices(ctx, tx, tenantID, kind)
 			if err != nil {
 				return err
@@ -593,6 +593,11 @@ func (s *service) sweepExpired(ctx context.Context, cfg Settings, tenantID uuid.
 			return err
 		}
 		open = append(open, ups...)
+		packs, err := s.st.openInvoices(t.ctx, t.tx, tenantID, KindTokens) // unpaid token packs (ADR-0027)
+		if err != nil {
+			return err
+		}
+		open = append(open, packs...)
 		open = slices.DeleteFunc(open, func(i Invoice) bool { return now.Before(i.IssuedAt.Add(ttl)) })
 		for _, inv := range open {
 			if err := t.voidInvoice(inv, "expired"); err != nil {

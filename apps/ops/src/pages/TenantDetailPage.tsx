@@ -42,6 +42,7 @@ import { NO_PERMISSION, useAccessReason, useCan } from '../lib/access'
 import { count } from '../lib/format'
 import { TenantStatusBadge, jobStatusLabel } from '../lib/status'
 import { BillingPanel } from './tenant/BillingPanel'
+import { TokensPanel } from './tenant/TokensPanel'
 import { ConnectPanel } from './tenant/ConnectPanel'
 import { PaymentProvidersCard } from './tenant/PaymentProvidersCard'
 
@@ -239,6 +240,8 @@ function TenantBody({ t, refresh }: { t: TenantDetail; refresh: ReactNode }) {
           </section>
 
           <BillingPanel t={t} />
+
+          <TokensPanel t={t} />
 
           <ConnectPanel t={t} />
 

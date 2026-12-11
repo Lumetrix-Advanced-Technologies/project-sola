@@ -51,8 +51,8 @@ const (
 
 // Feedback statuses, kinds, severities and apps.
 var (
-	FeedbackStatuses   = []string{"new", "triaged", "in_progress", "resolved", "wont_fix", "duplicate"}
-	FeedbackKinds      = []string{"bug", "idea", "question", "other"}
+	FeedbackStatuses   = []string{"new", "triaged", "in_progress", "fixed", "released", "resolved", "wont_fix", "duplicate"}
+	FeedbackKinds      = []string{"bug", "idea", "question", "praise", "other"}
 	FeedbackSeverities = []string{"low", "normal", "high", "blocker"}
 	FeedbackApps       = []string{"console", "ops", "checkout", "api"}
 )

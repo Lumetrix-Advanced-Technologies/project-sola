@@ -1,0 +1,318 @@
+{
+  "spec": "owletly.pricing",
+  "version": 2,
+  "status": "approved",
+  "proposed_by": "Engineering (billing)",
+  "proposed_on": "2026-12-11",
+  "approved_by": "Founders (answers in chat, 2026-12-11: D-1130 to D-1136; pricing fixes in chat, 2026-12-12)",
+  "approved_on": "2026-12-12",
+  "note": "APPROVED by the founders on 2026-12-11 (Q-T1 to Q-T7, D-1130 to D-1136) and fixed by them on 2026-12-12 (v2.2): a customer conversation is an auto-reply (rules and templates, no AI model: 3 tokens) or an AI chat (an AI model replied: 15 tokens), charged at the highest type used in it, never both; SMS 8 tokens in Bangladesh (Tk 0.80; Owletly pays Tk 0.31-0.64 an SMS, so 5 tokens could lose money); no per-reply price is quoted. 2026-12-11: BDT as proposed; USD and AUD moved closer to foreign tools (D-1135, researched 2026-12-11); plan tokens roll over once (D-1131); packs valid 365 days (D-1132); an untouched pack is refundable within 3 business days (D-1133); extra seats Tk 190 / US$4 / A$6 from the highest tier (D-1134); pilot 50 % off the plan fee for 6 months, packs at list price (D-1136). Nothing is charged while billing is in alpha or pilot mode (the alpha plan, catalog.pilot.charging off, test mode). Design: kb/adr/0027-action-tokens.md. Reasoning and sources: kb/product/pricing.md (v2.2). All prices are monthly unless stated, tax-inclusive, in minor units (paisa, cents).",
+  "decisions": ["D-587", "D-746", "D-1049", "D-1058", "D-1059", "D-1060", "D-1084", "D-1086", "D-1104", "D-1120", "D-1121", "D-1123", "D-1124", "D-1125", "D-1130", "D-1131", "D-1132", "D-1133", "D-1134", "D-1135", "D-1136"],
+
+  "currencies": {
+    "BDT": {"minor_per_major": 100, "tax_included": "VAT 5 % (IT-enabled services; P1-03 / D-1049, not adviser-verified: CF-01, CF-04)", "rails": ["bkash", "nagad"]},
+    "USD": {"minor_per_major": 100, "tax_included": "none collected outside Australia (export / local reverse charge)", "rails": ["stripe"]},
+    "AUD": {"minor_per_major": 100, "tax_included": "GST 10 %; exports GST-free", "rails": ["stripe"]}
+  },
+  "country_currency": {"BD": "BDT", "AU": "AUD", "default": "USD"},
+  "annual_months": 10,
+
+  "token": {
+    "name": "action token",
+    "name_bn": "অ্যাকশন টোকেন",
+    "what_it_is": "A prepaid unit of Owletly's own metered services. Not money: not transferable between workspaces, not redeemable for cash, not usable for anything but Owletly's own services, never used to pay a merchant or a shopper (D-587).",
+    "list_price_per_1000": {"BDT": 10000, "USD": 600, "AUD": 900},
+    "explain_bdt": "10 tokens = Tk 1 at the smallest pack; bigger packs give more tokens per taka."
+  },
+
+  "actions": [
+    {"code": "ai_chat", "name": "AI chat", "tokens": 15, "unit": "customer conversation", "supersedes": "auto_reply",
+     "definition": "One customer conversation in which an AI model (Gemma or another) wrote at least one reply: one customer, up to 24 hours or 20 replies, from the agent's first reply; then a new conversation starts. Charged at the highest type used in it, never both: a conversation that began as an auto-reply pays only the difference (3 + 12 = 15). A conversation answered only by templates is an auto-reply, never an AI chat.",
+     "metered_by": ["closer", "live"], "reserve": false,
+     "at_zero": "the AI model stops: replies fall back to auto-replies while the balance pays for them, then each new conversation gets a short holding reply and goes to the merchant's team (their quick replies are one click away); orders keep working"},
+    {"code": "auto_reply", "name": "Auto-reply", "tokens": 3, "unit": "customer conversation",
+     "definition": "One customer conversation answered by rules and templates only, no AI model: one customer, up to 24 hours or 20 replies, from the agent's first reply; then a new conversation starts. If an AI model replies later in the same conversation it becomes an AI chat and only the difference is charged, never both.",
+     "metered_by": ["closer"], "reserve": false,
+     "at_zero": "a conversation already paid for keeps its auto-replies (an order in progress completes); a new conversation gets a short holding reply and goes to the merchant's team; orders keep working"},
+    {"code": "ai_draft", "name": "AI draft", "tokens": 10, "unit": "draft",
+     "definition": "One AI-written draft for the merchant to approve: a listing text, a product description, a suggested reply. Template drafts are free.",
+     "metered_by": ["connect", "stock", "closer"], "reserve": false, "availability": "coming_soon",
+     "availability_note": "D-1105: templates first, an AI model later.",
+     "at_zero": "template drafts only"},
+    {"code": "confirmation_call", "name": "Confirmation call", "tokens": 30, "unit": "answered call (up to 2 minutes)",
+     "definition": "One answered order-confirmation call to a shopper (AI voice or the dialer), up to 2 minutes. Unanswered, busy and failed attempts are free.",
+     "extra": {"code": "call_extra_minute", "tokens": 15, "unit": "each started minute after the first 2"},
+     "metered_by": ["shield"], "reserve": true, "reserve_tokens": 30,
+     "availability": "coming_soon", "availability_note": "Needs a licensed telephony trunk (IPTSP, CF-11, Q-8); until then the manual call queue in the console is free.",
+     "at_zero": "calls pause; orders needing a call go to the manual call queue"},
+    {"code": "sms", "name": "SMS", "tokens": 8, "unit": "SMS segment",
+     "definition": "One SMS segment to a shopper (160 Latin characters, 70 Bangla; long messages count per segment), numeric sender.",
+     "metered_by": ["notify", "shield", "checkout"], "reserve": false,
+     "country_tokens": {"BD": 8, "AU": 10, "default": 20},
+     "availability": "coming_soon", "availability_note": "Needs a BTRC-licensed aggregator (CF-10); the alpha's Android route is alpha-only (D-1126).",
+     "at_zero": "shopper SMS pause; email and in-chat messages continue"},
+    {"code": "sms_branded", "name": "Branded SMS", "tokens": 8, "unit": "SMS segment",
+     "definition": "As sms, sent under the merchant's registered sender name (masking); never cheaper than sms.",
+     "metered_by": ["notify"], "reserve": false,
+     "country_tokens": {"BD": 8, "AU": 10, "default": 20},
+     "availability": "coming_soon", "at_zero": "as sms"},
+    {"code": "whatsapp_utility", "name": "WhatsApp update", "tokens": 6, "unit": "template message",
+     "definition": "One WhatsApp utility or authentication template message outside a free window (order updates, codes). Replies inside the customer's 24-hour window are free from Meta and covered by the AI chat.",
+     "metered_by": ["closer", "notify"], "reserve": false,
+     "pass_through": {"source": "Meta WhatsApp Business Platform rate card (per delivered message, per country)", "markup_bps": 2500, "rounding": "up to a whole token", "bd_meta_rate_usd": 0.0037, "au_meta_rate_aud": 0.0148, "us_meta_rate_usd": 0.0034, "default_basis": "Germany EUR 0.0456 (one of the dearest rates) at an assumed EUR 1 = US$1.20", "rate_card_date": "2026-10-01"},
+     "country_tokens": {"BD": 6, "AU": 3, "US": 1, "default": 12},
+     "at_zero": "template messages pause; replies inside the 24-hour window continue (AI or person)"},
+    {"code": "whatsapp_marketing", "name": "WhatsApp promotion", "tokens": 112, "unit": "template message",
+     "definition": "One WhatsApp marketing template message (offers, broadcasts).",
+     "metered_by": ["closer", "play"], "reserve": true,
+     "pass_through": {"source": "Meta WhatsApp Business Platform rate card", "markup_bps": 2500, "rounding": "up to a whole token", "bd_meta_rate_usd": 0.0732, "au_meta_rate_aud": 0.1095, "us_meta_rate_usd": 0.025, "default_basis": "Germany EUR 0.1131 (one of the dearest rates) at an assumed EUR 1 = US$1.20", "rate_card_date": "2026-10-01"},
+     "country_tokens": {"BD": 112, "AU": 16, "US": 6, "default": 29},
+     "at_zero": "broadcasts pause (never half-sent: a broadcast reserves its tokens before it starts)"},
+    {"code": "shield_full_check", "name": "Full Shield check", "tokens": 10, "unit": "order",
+     "definition": "The full Shield check for one COD order: when Shield routes the order beyond the basic check (to a confirmation, or the advance-fee gate). Charged once per order on Pay as you go (full_shield_per_check), however often the order is re-assessed; an order Shield approves at once costs nothing; included without metering on plans that list full_shield.",
+     "metered_by": ["shield"], "reserve": false, "metered_only_without_feature": "full_shield",
+     "at_zero": "orders are never blocked: Shield keeps checking them, and checks made while the balance is zero are not charged"},
+    {"code": "live_session", "name": "Live session", "tokens": 300, "unit": "live (up to 4 hours)",
+     "definition": "One owlLIVE selling session with comment-to-order and private checkout links. Included without metering on the Live plan; one session a month is free.",
+     "metered_by": ["live"], "reserve": true, "reserve_tokens": 300, "metered_only_without_feature": "live_unlimited",
+     "at_zero": "a new session cannot start; a running session is never stopped"}
+  ],
+
+  "never_metered": [
+    "taking, confirming and shipping orders (checkout pages, order links, order import from channels)",
+    "stock and catalog sync between channels (it protects against overselling)",
+    "the basic fraud check",
+    "replies typed by the merchant's staff, the saved quick replies they send with one click, and human handover",
+    "API and MCP actions by the merchant's own tools and AI assistants (rate limits apply)",
+    "email to shoppers and staff (self-hosted, fair use)",
+    "Owletly's own messages to the merchant (sign-in codes, billing and low-balance notices)",
+    "owlEDU, try-on and 3D views, reports, books and stock work"
+  ],
+
+  "buckets": {
+    "consumption_order": ["free_start", "grant", "plan", "pack"],
+    "within_source": "the bucket that expires first, then the oldest",
+    "free_start_expiry_days": 90,
+    "plan_expiry": "the end of the period the tokens were granted for, unless they roll over (plan_rollover)",
+    "plan_rollover": {"enabled": true, "cap_months": 1, "rule": "D-1131: when a plan period ends and the workspace still holds a plan of that product, the period's unused plan tokens carry over ONCE into a rollover bucket, at most cap_months x the monthly allowance of the plan held then (tokens_per_period x quantity); the rest expire. Rolled-over tokens are spent before the new period's plan tokens and expire at the end of the following period (one month after the period they came from ended); they never roll over again. A plan that ended (cancelled, downgraded to Free start or Pay as you go, a pilot that lapsed) carries nothing over. Value: rolled-over tokens of a paid period carry the token share of that period's net plan fee (at most the biggest pack's net price per token): that share moves to deferred revenue and is recognised when they are spent (usage) or expire (breakage)."},
+    "pack_expiry_days": 365,
+    "grant_expiry": "set by the operator (default 90 days)",
+    "yearly_plans_grant": "monthly (one month's allowance at the start of each month of the year)",
+    "overdraft": "none, except that an action already started completes (bounded by one action's tokens); the shortfall is taken from the next tokens added",
+    "transferable": false,
+    "cash_redeemable": false
+  },
+
+  "balance_notices": {
+    "low_when": "balance below 20 % of the period's allowance plus packs, or below 1,500 tokens (about 100 AI chats), whichever is higher",
+    "low_percent": 20,
+    "low_floor_tokens": 1500,
+    "notices": ["tokens_low (info)", "tokens_empty (warning)", "pack_expiring (info, 14 days before)", "plan_tokens_unused (info, 3 days before period end, only when over half is unused)"],
+    "channels": ["in-app", "email"],
+    "charged": false
+  },
+
+  "modes": {
+    "setting": "tokens.mode",
+    "values": {"off": "nothing metered (today)", "shadow": "metered, shown and warned about, nothing refused (the alpha and the first paid weeks; same rule as usage D-1010)", "enforce": "metered actions stop at zero as listed under at_zero"},
+    "default": "off"
+  },
+
+  "products": [
+    {
+      "code": "keeper", "name": "owlKEEPER", "suite": "owlKEEPER",
+      "summary": "Sell in chat: one inbox for Messenger, Instagram and WhatsApp, an AI sales agent, order pages and COD safety.",
+      "tiers": [
+        {"code": "keeper_free", "kind": "free", "name": "Free start", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "free_start_tokens": 1500, "free_start_equivalent": "100 AI chats (or 500 auto-reply conversations), once",
+         "tokens_per_period": 0, "seats": 1,
+         "entitlements": ["checkout", "closer"],
+         "features": ["order_page", "ai_inbox_messenger_instagram", "quick_replies", "basic_fraud_check"],
+         "limits": {}},
+        {"code": "keeper_payg", "kind": "payg", "name": "Pay as you go", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "tokens_per_period": 0, "seats": 2,
+         "entitlements": ["checkout", "closer", "shield"],
+         "features": ["order_page", "ai_inbox_messenger_instagram", "quick_replies", "basic_fraud_check", "full_shield_per_check", "confirmation_calls"],
+         "price_examples_bdt": {"ai_chat": "Tk 1.50", "auto_reply": "Tk 0.30", "confirmation_call": "Tk 3", "shield_full_check": "Tk 1"},
+         "limits": {}},
+        {"code": "keeper", "kind": "plan", "name": "Keeper", "recommended": true, "prices": {"BDT": 129000, "USD": 6900, "AUD": 10500},
+         "tokens_per_period": 16500, "equivalent": "1,000 AI chats and 50 confirmation calls (about Tk 1.29 per AI chat)",
+         "seats": 3,
+         "entitlements": ["checkout", "closer", "shield"],
+         "features": ["order_page", "ai_inbox_messenger_instagram", "quick_replies", "basic_fraud_check", "full_shield", "confirmation_calls", "advance_fee_gate"],
+         "limits": {}},
+        {"code": "keeper_pro", "kind": "plan", "name": "Keeper Pro", "prices": {"BDT": 299000, "USD": 16900, "AUD": 25900},
+         "tokens_per_period": 51000, "equivalent": "3,000 AI chats and 200 confirmation calls (about Tk 1.00 per AI chat)",
+         "seats": 5,
+         "entitlements": ["checkout", "closer", "shield", "play"],
+         "features": ["order_page", "ai_inbox_messenger_instagram", "whatsapp_cloud_api", "quick_replies", "basic_fraud_check", "full_shield", "confirmation_calls", "advance_fee_gate", "vouchers_and_games", "priority_support"],
+         "limits": {}}
+      ]
+    },
+    {
+      "code": "erp", "name": "owlERP", "suite": "owlERP",
+      "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
+      "tiers": [
+        {"code": "erp_free", "kind": "free", "name": "Free start", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "free_start_tokens": 500, "free_start_equivalent": "62 SMS or 50 full Shield checks, once",
+         "tokens_per_period": 0, "seats": 1,
+         "entitlements": ["base"],
+         "features": ["orders", "stock", "customers", "books", "online_payments_to_own_accounts", "basic_fraud_check"],
+         "limits": {"products": 100, "locations": 1}},
+        {"code": "erp_payg", "kind": "payg", "name": "Pay as you go", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "tokens_per_period": 0, "seats": 2,
+         "entitlements": ["base", "shield"],
+         "features": ["orders", "stock", "customers", "books", "online_payments_to_own_accounts", "basic_fraud_check", "full_shield_per_check", "shopper_sms"],
+         "limits": {"products": 100, "locations": 1}},
+        {"code": "erp", "kind": "plan", "name": "ERP", "recommended": true, "prices": {"BDT": 99000, "USD": 3900, "AUD": 5900},
+         "tokens_per_period": 2000, "equivalent": "250 SMS (full Shield checks are included, not metered)",
+         "seats": 3,
+         "entitlements": ["base", "shield", "pulse"],
+         "features": ["orders", "stock", "customers", "books", "online_payments_to_own_accounts", "basic_fraud_check", "full_shield", "profit", "vat_reports", "suppliers_and_purchases"],
+         "limits": {"locations": 1}},
+        {"code": "erp_pro", "kind": "plan", "name": "ERP Pro", "prices": {"BDT": 249000, "USD": 9900, "AUD": 14900},
+         "tokens_per_period": 5000, "seats": 10,
+         "entitlements": ["base", "shield", "pulse", "pos"],
+         "features": ["orders", "stock", "customers", "books", "online_payments_to_own_accounts", "basic_fraud_check", "full_shield", "profit", "vat_reports", "suppliers_and_purchases", "branches_and_warehouses", "approvals", "pos_one_outlet_when_available", "priority_support"],
+         "limits": {"locations": 3, "pos_outlets_included": 1}}
+      ]
+    },
+    {
+      "code": "connect", "name": "Owletly connect", "suite": "Owletly",
+      "summary": "One stock and one order list across WooCommerce, Shopify, Daraz, Meta and more.",
+      "tiers": [
+        {"code": "connect_free", "kind": "free", "name": "Free start", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "tokens_per_period": 0, "seats": 1, "entitlements": ["connect"],
+         "features": ["stock_sync", "order_import"], "limits": {"channels": 1, "synced_products": 50}},
+        {"code": "connect_payg", "kind": "payg", "name": "Pay as you go", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "tokens_per_period": 0, "seats": 1, "entitlements": ["connect"],
+         "features": ["stock_sync", "order_import", "ai_drafts_per_draft"], "limits": {"channels": 1, "synced_products": 50},
+         "note": "Same as Free start until the AI listing writer ships (ai_draft is coming soon); sync is never metered."},
+        {"code": "connect", "kind": "plan", "name": "Connect", "recommended": true, "prices": {"BDT": 99000, "USD": 3900, "AUD": 5900},
+         "tokens_per_period": 2000, "seats": 3, "entitlements": ["connect"],
+         "features": ["stock_sync", "order_import", "ai_drafts_per_draft"], "limits": {"channels": 3}},
+        {"code": "connect_pro", "kind": "plan", "name": "Connect Pro", "prices": {"BDT": 199000, "USD": 9900, "AUD": 14900},
+         "tokens_per_period": 5000, "seats": 5, "entitlements": ["connect"],
+         "features": ["stock_sync", "order_import", "ai_drafts_per_draft", "marketplaces", "settlement_import_and_reconciliation"], "limits": {}}
+      ]
+    },
+    {
+      "code": "live", "name": "owlLIVE", "suite": "owlLIVE",
+      "summary": "Live selling with comment-to-order, stock locks and private checkout links.",
+      "requires_product": "keeper",
+      "tiers": [
+        {"code": "live_free", "kind": "free", "name": "Free start", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "tokens_per_period": 0, "seats": 1, "entitlements": ["live"],
+         "features": ["comment_to_order"], "limits": {"free_live_sessions_per_month": 1}},
+        {"code": "live_payg", "kind": "payg", "name": "Pay as you go", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "tokens_per_period": 0, "seats": 1, "entitlements": ["live"],
+         "features": ["comment_to_order", "live_session_per_session"], "limits": {"free_live_sessions_per_month": 1},
+         "price_examples_bdt": {"live_session": "Tk 30"}},
+        {"code": "live", "kind": "plan", "name": "Live", "recommended": true, "prices": {"BDT": 79000, "USD": 3900, "AUD": 5900},
+         "tokens_per_period": 5000, "equivalent": "about 330 AI chats for questions in comments and Messenger", "seats": 3, "entitlements": ["live"],
+         "features": ["comment_to_order", "live_unlimited"], "limits": {}}
+      ]
+    },
+    {
+      "code": "xr", "name": "owlXR", "suite": "owlXR",
+      "summary": "3D, 360 and try-on views of products on shopper pages.",
+      "tiers": [
+        {"code": "xr_free", "kind": "free", "name": "Free start", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "tokens_per_period": 0, "seats": 1, "entitlements": ["try"],
+         "features": ["viewer_3d", "share_links"], "limits": {"products_with_3d": 3}},
+        {"code": "xr", "kind": "plan", "name": "XR", "recommended": true, "prices": {"BDT": 79000, "USD": 2900, "AUD": 4500},
+         "tokens_per_period": 0, "seats": 3, "entitlements": ["try"],
+         "features": ["viewer_3d", "share_links", "face_and_wrist_ar_when_available", "conversion_reports"], "limits": {}}
+      ],
+      "note": "No Pay as you go tier: owlXR has no metered action today (assets are hosted by the merchant, views are rendered in the shopper's browser). A future AI 3D build would be its first metered action."
+    },
+    {
+      "code": "edu", "name": "owlEDU", "suite": "owlEDU",
+      "summary": "Lessons and quizzes for the owner and staff. Free on every plan; switch it off if not needed (B-10).",
+      "tiers": [
+        {"code": "edu_free", "kind": "free", "name": "Free", "prices": {"BDT": 0, "USD": 0, "AUD": 0},
+         "tokens_per_period": 0, "seats": null, "entitlements": ["edu"], "optional": true,
+         "features": ["lessons", "quizzes", "staff_progress"], "limits": {}}
+      ]
+    },
+    {
+      "code": "pos", "name": "owlERP POS", "suite": "owlERP", "availability": "coming_soon",
+      "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
+      "tiers": [
+        {"code": "pos_outlet", "kind": "add_on", "name": "POS outlet", "per": "outlet", "prices": {"BDT": 69000, "USD": 3900, "AUD": 5900},
+         "tokens_per_period": 0, "seats": 0, "entitlements": ["pos"], "requires_tier": ["erp", "erp_pro"],
+         "features": ["pos", "offline_sales", "cash_sessions"], "limits": {"pos_outlets": 1}}
+      ]
+    }
+  ],
+
+  "add_ons": [
+    {"code": "extra_seat", "name": "Extra seat", "per": "seat", "prices": {"BDT": 19000, "USD": 400, "AUD": 600}}
+  ],
+
+  "seat_rule": "a workspace's seats are the highest seat count among its tiers (Free start 1) plus extra seats bought; seats are not summed across products",
+  "token_rule": "tokens_per_period are summed across the workspace's plans into one balance; free_start_tokens are granted once per workspace per product, the first time that product is started",
+
+  "bundles": [
+    {"code": "business", "name": "Owletly Business", "tiers": ["keeper", "erp", "connect"],
+     "prices": {"BDT": 299000, "USD": 12900, "AUD": 19500},
+     "list": {"BDT": 327000, "USD": 14700, "AUD": 22300},
+     "description": "Keeper, ERP and Connect: sell in chat and on every channel from one stock, with books and COD safety."},
+    {"code": "business_pro", "name": "Owletly Business Pro", "tiers": ["keeper_pro", "erp_pro", "connect_pro"],
+     "prices": {"BDT": 649000, "USD": 31900, "AUD": 48900},
+     "list": {"BDT": 747000, "USD": 36700, "AUD": 55700},
+     "description": "Keeper Pro, ERP Pro and Connect Pro: for growing teams, several channels and branches."}
+  ],
+  "bundle_rule": "a bundle applies when the selection contains every tier it names (the best saving wins); its tokens and seats are those of its tiers (seats by seat_rule)",
+
+  "packs": [
+    {"code": "pack_1k",   "tokens": 1000,   "prices": {"BDT": 10000,  "USD": 600,   "AUD": 900}},
+    {"code": "pack_5k",   "tokens": 5000,   "prices": {"BDT": 47500,  "USD": 2850,  "AUD": 4300}},
+    {"code": "pack_10k",  "tokens": 10000,  "prices": {"BDT": 90000,  "USD": 5400,  "AUD": 8100}},
+    {"code": "pack_25k",  "tokens": 25000,  "prices": {"BDT": 215000, "USD": 12900, "AUD": 19500}},
+    {"code": "pack_50k",  "tokens": 50000,  "prices": {"BDT": 415000, "USD": 24900, "AUD": 37500}},
+    {"code": "pack_100k", "tokens": 100000, "prices": {"BDT": 800000, "USD": 48000, "AUD": 72000}}
+  ],
+  "pack_rule": "Packs need no plan (Pay as you go). Tax is charged when a pack is bought (prices include it). Valid 365 days from purchase (D-1132). An untouched pack is refundable on request within 3 business days of purchase (D-1133, refunds). Pilot workspaces pay list price (D-1136).",
+
+  "upgrades": {
+    "rule": "like Claude's (P2-09 / D-1060): an upgrade starts at once with a prorated charge and a prorated top-up of the period's tokens ((new - old) x the rest of the period / the period, rounded up); a downgrade starts at the period end; the current period's tokens stay until they expire",
+    "free_or_payg_to_plan": "the plan starts at once; Free start and pack tokens are kept"
+  },
+
+  "refunds": {
+    "unused_tokens": "not refundable and not exchangeable for cash, except where the law requires a refund (for example a major failure under the Australian Consumer Law, or Bangladeshi consumer law where it applies)",
+    "duplicate_payments": "refunded to the paying wallet or card unless the merchant asks in writing for a credit (P2-09 / D-1060, billing.md section 3.12)",
+    "unused_pack_refund_business_days": 3,
+    "unused_pack_refund": "D-1133: a pack from which no token was used (none spent, adjusted or expired: its tokens left equal the tokens bought) is refunded in full on the owner's request made within 3 business days of its purchase (the payment time). Business days are counted in the workspace's country and time zone from the day after the purchase: Bangladesh Sunday to Thursday, everywhere else Monday to Friday, less the public holidays listed in public_holidays for that country; the request is in time until the end of the third business day. The refund goes back to the wallet or card that paid (a Nagad refund is made by an operator in the Nagad panel); the pack's tokens leave the balance when the request is accepted.",
+    "weekend_days": {"BD": ["fri", "sat"], "default": ["sat", "sun"]},
+    "public_holidays": {},
+    "plan_downgrade_or_cancel": "no refund of the running period; it runs to its end"
+  },
+
+  "ops": {
+    "grant": {"action": "billing.grant_tokens", "fields": ["tenant_id", "tokens", "kind", "reason", "expires_at"], "kinds": ["goodwill", "compensation", "alpha", "pilot", "correction"], "reason_required": true, "second_approver_above_tokens": 50000},
+    "adjust": {"action": "billing.adjust_tokens", "fields": ["tenant_id", "bucket_id", "tokens", "reason"], "note": "negative corrections only from an existing bucket; never below zero; audited"},
+    "alpha": "alpha workspaces (A-27) get an ops grant of 100,000 tokens a month, kind alpha, never invoiced, so the meter is exercised",
+    "pilot": "pilot workspaces (Q-7, D-1136) get their plans' tokens; the plan fee follows catalog.pilot: free while charging is off (CF-24), then 50 % off the plan fee (plans, add-ons and extra seats) for 6 months from enrolment; token packs always at list price"
+  },
+
+  "accounting": {
+    "pack_purchase": "cash in; tax payable; the net amount to deferred revenue (prepaid tokens) at value per token = net paid / tokens of the bucket",
+    "consumption": "deferred revenue to usage revenue at the consuming bucket's value per token",
+    "expiry": "the remaining value of an expired paid bucket to revenue (breakage) on the expiry date",
+    "plan_fee": "recognised over the plan's period; plan tokens carry no separate value while their period runs",
+    "plan_rollover": "at the period end the rolled-over tokens of a paid period take the token share of the period's net plan fee (net fee x carried / tokens granted for the period, at most carried x the biggest pack's net price per token): it moves to deferred revenue (prepaid tokens) and is recognised when they are spent (usage) or expire (breakage); tokens of an unpaid period (pilot before charging, alpha, an operator's tier, a v1 module subscription) carry no value",
+    "free_and_grants": "zero value: no revenue; reported as promotional tokens (count and the list-price equivalent)",
+    "reports": "Owletly's own revenue reports (billing.md section 3.7) show prepaid-token liability, usage revenue and breakage per currency and settlement holder"
+  },
+
+  "invariants": [
+    "D-587: tokens pay only for Owletly's own services; Owletly never holds buyer money; tokens are not stored value, not transferable, not cash-redeemable",
+    "D-746: metering records action codes, counts and ids, never message content; usage data is not used for AI training or a shared network",
+    "Order taking, checkout, stock sync and the basic fraud check never stop because of a zero balance",
+    "Issuer on invoices and pages: 'Lumetrix · Owletly team'; the name is written 'Owletly'"
+  ],
+
+  "replaces": "the per-module price list of 2026-12-07 (setting catalog, kb/product/pricing.md v1). Catalogue modules stay the entitlement unit: each tier lists the modules it switches on."
+}

@@ -123,7 +123,11 @@ func sampleData() map[string]string {
 		"number": "OWL-BD-2026-000001", "amount": "BDT 1,500.00", "title": "Hello", "body": "World", "text": "It broke",
 		"feedback_id": "f1", "open": "2", "date": "2026-12-07", "status_label": "resolved", "links_paused": "2",
 		"action_url": "https://app.owletly.com/apps/channels", "security_email": "security@owletly.com", "server": "smtp",
-		"locked_until": "2026-12-08 14:05 UTC"}
+		"locked_until": "2026-12-08 14:05 UTC",
+		// automatic feedback triage (feedback_templates.go)
+		"severity": "HIGH", "team": "owlKEEPER", "area": "Orders and sales", "cluster_id": "c1", "message": "Thanks, we got your report.",
+		"excerpt": "It broke", "reasons": "money", "reports": "3", "workspaces": "2", "app": "console", "app_version": "v0.7.0",
+		"page": "/sales/orders", "short_ref": "0000c1"}
 }
 
 func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {

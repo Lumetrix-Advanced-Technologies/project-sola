@@ -7,7 +7,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from owletly_brain.config import Settings
+from owletly_brain.config import LANGUAGES, Settings
 
 from .conftest import FakeLLM
 
@@ -151,7 +151,7 @@ def test_reply_llm_mode_without_provider_is_501(client: TestClient) -> None:
 
 
 def test_reply_guardrail_rejects_invented_price_over_http(make_client) -> None:
-    c = make_client(llm=FakeLLM(reply="Dam matro 650 taka apu!"))
+    c = make_client(Settings(llm_languages=LANGUAGES), llm=FakeLLM(reply="Dam matro 650 taka apu!"))
     facts = {"product": {"name": "Cotton Kurti", "price_minor": 85000}}
     body = c.post(
         "/v1/reply", json={"intent": "price_inquiry", "language": "banglish", "facts": facts}
@@ -164,13 +164,16 @@ def test_reply_guardrail_rejects_invented_price_over_http(make_client) -> None:
 
 
 def test_reply_grounded_llm_output_is_returned(make_client) -> None:
-    c = make_client(llm=FakeLLM(reply="Ji apu, dam 850 taka. Order korben?"))
+    c = make_client(
+        Settings(llm_languages=LANGUAGES),
+        llm=FakeLLM(reply="Ji apu, Cotton Kurti er dam 850 taka. Order korben?"),
+    )
     facts = {"product": {"name": "Cotton Kurti", "price_minor": 85000}}
     body = c.post(
         "/v1/reply", json={"intent": "price_inquiry", "language": "banglish", "facts": facts}
     ).json()
     assert body == {
-        "text": "Ji apu, dam 850 taka. Order korben?",
+        "text": "Ji apu, Cotton Kurti er dam 850 taka. Order korben?",
         "provider": "fake",
         "language": "banglish",
         "model": "fake-model-1",

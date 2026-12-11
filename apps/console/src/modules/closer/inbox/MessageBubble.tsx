@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Check, CheckCheck, Clock, FileText, Image as ImageIcon, Link2, Mic, MousePointerClick, Video } from 'lucide-react'
 import type { Message, QuickReplyButton } from '@owletly/sdk/modules/closer'
 import { Badge, OwlDot, Tooltip, cn, formatDateTime } from '@owletly/ui'
-import { flagLabel, intentLabel, languageLabel } from '../lib/labels'
+import { billingFlagHint, billingFlags, flagLabel, intentLabel, languageLabel } from '../lib/labels'
 import { langOf, shortUrl, splitLinks } from '../lib/text'
 
 /** Who wrote it, as the merchant reads it. */
@@ -116,6 +116,25 @@ export function UnderstandingChips({ m, className }: { m: Pick<Message, 'intent'
   )
 }
 
+/**
+ * Billing chips under one of the agent's replies (2026-12-12): the reply that opened a customer conversation says what
+ * the conversation is charged as ("Auto-reply conversation" / "AI chat conversation"), an AI reply that upgraded one says
+ * so, and the holding reply sent at a zero balance is named.
+ */
+export function BillingChips({ m, className }: { m: Pick<Message, 'direction' | 'flags'>; className?: string }) {
+  const flags = billingFlags(m)
+  if (!flags.length) return null
+  return (
+    <div className={cn('mt-1 flex flex-wrap items-center justify-end gap-1', className)}>
+      {flags.map((f) => (
+        <Badge key={f} tone={f === 'tokens_exhausted' ? 'degraded' : f === 'auto_reply' ? 'neutral' : 'accent'} title={billingFlagHint(f)}>
+          {flagLabel(f)}
+        </Badge>
+      ))}
+    </div>
+  )
+}
+
 export interface MessageBubbleProps {
   m: Message
   teamName?: (id: string) => string | undefined
@@ -214,6 +233,7 @@ export function MessageBubble({ m, teamName, showUnderstanding = true, onQuickRe
       </div>
       {m.status === 'failed' && m.error ? <p className="px-1 text-2xs text-down">{m.error}</p> : null}
       {showUnderstanding && !out ? <UnderstandingChips m={m} className="px-0.5" /> : null}
+      {out ? <BillingChips m={m} className={cn('px-0.5', !right && 'justify-start')} /> : null}
     </div>
   )
 }

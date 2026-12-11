@@ -31,7 +31,9 @@ import (
 //	                            Shopify order paid then cancelled on Shopify: the money leaves the clearing account
 //	                            again (books refund) and nothing is left "to refund" on the order
 //	f_oversell_pauses_everywhere Shopify and Daraz sell the last unit at once: both orders are recorded, the product is
-//	                            paused on every channel (pushed 0) and an alert opens; the owner restocks and resumes
+//	                            paused on every channel (pushed 0) and an alert opens; the Shopify order (earlier on
+//	                            its channel) keeps the unit and the Daraz order waits for the owner's last-unit
+//	                            approval; the owner restocks and resumes
 //	g_payout_reaches_books      a Shopify payout in transit is recorded but not booked; once paid it is booked exactly
 //	                            once (Dr bank / Dr fees / Cr the connection's clearing account) however often it is read
 //	h_cod_and_channel_fulfilled a merchant-shipped COD order goes through shield (auto-approve, auto-dispatch, tracking
@@ -828,13 +830,20 @@ func (x *connectRun) oversell(t *testing.T) {
 		variants[i] = x.link(t, c.ID, x.pLast.ID).Get("external_variant_id").Str()
 	}
 	answers := make([]*Res, 2)
+	// both orders reach owletly at once; the Shopify buyer ordered 30 s earlier on Shopify, so the last-unit tie-break
+	// (earlier channel time, lastunit.go) is decided by the scenario and not by which request the server ran first by a
+	// millisecond: Shopify keeps the unit and the Daraz order waits for the owner's approval (a marketplace is never
+	// cancelled automatically). Step g relies on the Shopify order staying paid; the automatic cancellation of a losing
+	// Shopify order is covered by connect's TestLastUnitDecisions.
+	placedAgo := []int{30, 0}
 	var wg sync.WaitGroup
 	for i := range conns {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
 			answers[i] = x.c.call(http.MethodPost, "/v1/connect/connections/"+conns[i].ID+"/simulate", map[string]any{"action": "order",
-				"order": map[string]any{"lines": line(variants[i], 1), "phone": Phone(1), "name": fmt.Sprintf("Last unit buyer %d %s", i, x.e.RunID)}}, nil)
+				"order": map[string]any{"lines": line(variants[i], 1), "phone": Phone(1), "name": fmt.Sprintf("Last unit buyer %d %s", i, x.e.RunID),
+					"placed_seconds_ago": placedAgo[i]}}, nil)
 		}(i)
 	}
 	wg.Wait()
@@ -869,6 +878,17 @@ func (x *connectRun) oversell(t *testing.T) {
 	})
 	x.alertID = alert.Get("id").Str()
 	Eq(t, nil, "listings paused by the guard", alert.Get("links_paused").Int(), int64(2))
+	// the last-unit contest: the Shopify order (earlier on its channel) keeps the unit; the Daraz order waits for the owner
+	var lu J
+	x.e.Eventually(t, "the last-unit decision for the product", func() (*Res, bool) {
+		r := x.c.Get(t, "/v1/connect/last-unit").Expect(t, 200)
+		d, ok := r.J.Get("data").Find(func(d J) bool { return d.Get("product_id").Str() == x.pLast.ID })
+		lu = d
+		return r, ok
+	})
+	Check(t, nil, lu.Get("loser_order_id").Str() == orders[1] && lu.Get("winner_order_id").Str() == orders[0] &&
+		lu.Get("action").Str() == "owner_approval" && lu.Get("status").Str() == "pending_approval",
+		"want the Daraz order waiting for the owner and the Shopify order keeping the unit: %s", lu)
 	Check(t, nil, alert.Get("order_id").Str() == orders[0] || alert.Get("order_id").Str() == orders[1], "the alert names the oversold order: %s", alert)
 	for _, c := range conns {
 		l := x.link(t, c.ID, x.pLast.ID)

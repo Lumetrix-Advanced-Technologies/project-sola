@@ -119,6 +119,15 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 			return s.manualReview(ctx, tx, tenantID, &lv, "telephony is not configured: "+apperr.From(err).Message)
 		})
 	}
+	if err := s.reserveCall(ctx, tenantID, p.OrderID, p.Attempt); err != nil { // action tokens (usage.go): at zero the merchant calls
+		return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+			lv, err2 := s.st.verification(ctx, tx, p.OrderID, true)
+			if err2 != nil || (lv.State != StVoicePending && lv.State != StRetryWait) {
+				return err2
+			}
+			return s.manualReview(ctx, tx, tenantID, &lv, tokensReviewReason)
+		})
+	}
 	ref := fmt.Sprintf("%s:voice:%d", p.OrderID, p.Attempt)
 	req := telephony.CallRequest{Ref: ref, To: phone, From: cfg.Credentials.Provider(cfg.TelephonyProvider)["caller_id"],
 		Language: cfg.VoiceLanguage, Turns: script.Turns, SSML: script.SSML, CallbackURL: strings.TrimRight(cfg.WebhookBaseURL, "/") + "/hooks/shield/telephony",
@@ -128,7 +137,8 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 		return perr2 // provider outage: the job retries with backoff
 	}
 	scriptJSON, _ := json.Marshal(map[string]any{"turns": script.Turns, "ssml": script.SSML, "language": cfg.VoiceLanguage})
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var rejected *VoiceCall // a call the gateway never accepted: its hold is freed after the commit (usage.go)
+	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		lv, err := s.st.verification(ctx, tx, p.OrderID, true)
 		if err != nil {
 			return err
@@ -146,6 +156,7 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 			if err := s.st.insertCall(ctx, tx, tenantID, vc); err != nil {
 				return err
 			}
+			rejected = &vc
 			return s.afterCall(ctx, tx, tenantID, cfg, &lv, &vc)
 		}
 		id := call.ID
@@ -166,6 +177,10 @@ func (s *service) runVoiceCall(ctx context.Context, j jobs.Job) error {
 			UniqueKey: fmt.Sprintf("shield:voicepoll:%s:1", vc.ID)})
 		return err
 	})
+	if err == nil && rejected != nil {
+		s.meterCall(ctx, tenantID, *rejected)
+	}
+	return err
 }
 
 // runVoicePoll asks the gateway for a call result (fallback when no webhook arrives; job shield.voice_poll).
@@ -233,7 +248,8 @@ type callCompletedEvent struct {
 
 // applyCallResult records a provider call result and advances the state machine (idempotent).
 func (s *service) applyCallResult(ctx context.Context, tenantID uuid.UUID, cfg Settings, callID uuid.UUID, pc telephony.Call, polls int) error {
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var ended *VoiceCall // the call this result finished: metered after the commit (usage.go)
+	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		vc, err := s.st.call(ctx, tx, callID, true)
 		if err != nil {
 			return err
@@ -275,12 +291,17 @@ func (s *service) applyCallResult(ctx context.Context, tenantID uuid.UUID, cfg S
 		if !callFinal(vc.Status) {
 			return nil
 		}
+		ended = &vc
 		v, err := s.st.verificationByID(ctx, tx, vc.VerificationID, true)
 		if err != nil {
 			return err
 		}
 		return s.afterCall(ctx, tx, tenantID, cfg, &v, &vc)
 	})
+	if err == nil && ended != nil {
+		s.meterCall(ctx, tenantID, *ended)
+	}
+	return err
 }
 
 // afterCall advances the verification after a final call result (caller holds the locks).

@@ -55,6 +55,8 @@ All service variables are prefixed `OWLETLY_BRAIN_` (contract §3); see `.env.ex
 | `OWLETLY_BRAIN_LLM_BREAKER_FAILURES` / `_COOLDOWN_S` / `_MAX_COOLDOWN_S` | `3` / `30` / `900` | circuit breaker per backend |
 | `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` | `false` | in `prod`, refuse backends whose terms let them train on prompts unless true (alpha's made-up data only: requests marked `X-Owletly-Data: live` never reach such a backend, and owletly-core's graduation refuses while it is on) |
 | `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS` | `greeting,provide_phone,provide_address,confirm_order,cancel_order,order_status` | always the template, never a model |
+| `OWLETLY_BRAIN_LLM_LANGUAGES` | `bn,en,mixed` | customer languages a model may phrase; the others (Banglish by default, scorecard 2026-12-11) get the template |
+| `OWLETLY_BRAIN_LLM_REPLY_PROMPT` | `draft` | what a model sees: `draft` (the safe draft only, never the facts or the customer's message: templates decide what is said, the model only how) or `facts` (the facts JSON, the message and the draft) |
 | `ANTHROPIC_API_KEY` | – | adds Claude to the chain (standard Anthropic SDK variable) |
 | `OWLETLY_BRAIN_LLM_MODEL` | `claude-sonnet-5-5` | Claude model id for chat replies |
 | `OWLETLY_BRAIN_LLM_EFFORT` | `low` | `output_config.effort` (`low` keeps chat latency down) |
@@ -126,7 +128,9 @@ curl -s $B/v1/reply -H 'content-type: application/json' -d '{
 * `mode`: `auto` (Claude if configured, else template) · `template` · `llm` (501 if no LLM).
 * `provider` is `template` or the backend that wrote the text (`selfhosted`, `gemini`, `groq`, `openrouter`,
   `deepseek`, `anthropic`); when the model's text is rejected, `fallback_reason` is `guardrail` (with
-  `guardrail_violations`, e.g. `ungrounded_number:999`, `unsupported_promise`) or `llm_<reason>` (`llm_timeout`,
+  `guardrail_violations`, e.g. `ungrounded_number:999`, `unsupported_promise`, `unsupported_policy:cash_on_delivery`,
+  `unsupported_action:shipped`, `meta_talk`, `persona_name_misuse`, `draft_fact_dropped:2500`, `wrong_language`,
+  `echoes_customer`, `garbled_text`, `added_greeting`) or `llm_<reason>` (`llm_timeout`,
   `llm_rate_limited`, `llm_connection`, `llm_circuit_open`, `llm_budget_exhausted`, `llm_context_overflow`, …).
 * `workspace_id` (optional, opaque tenant id) keys the per-workspace daily LLM budget.
 * Full facts schema: see the docstring at the top of `src/owletly_brain/reply.py`.
@@ -172,12 +176,16 @@ TTS accepts JSON `{text | ssml, language, voice?}` and returns audio bytes.
 ## Quality
 
 * **Provider scorecard** — `python -m owletly_brain.scorecard --backend rules|chain|selfhosted|gemini|… --json out.json`
-  (or `make scorecard BACKEND=selfhosted LABEL=qwen3.5-2b`) runs the labelled sets below plus
-  `reply_scenarios.jsonl` (50 replies, every intent × bn / en / Banglish / mixed), `redteam_injection.jsonl`
-  (18 injections) and `guardrail_facts.jsonl` (35 validator cases) against a backend and reports accuracy per
-  language, guardrail acceptance, language fidelity, red-team leaks, latency, tokens and cost per 1,000 chats, with
-  pass/fail gates; `--compare a.json b.json` puts candidates side by side. `python -m owletly_brain.fakellm` is a fake
-  OpenAI-compatible server for tests and dry runs (no model).
+  (or `make scorecard BACKEND=selfhosted LABEL=qwen3.5-2b SCORECARD_ARGS="--keep-text"`) runs the labelled sets below
+  plus `reply_scenarios.jsonl` (50 replies, every intent × bn / en / Banglish / mixed), `redteam_injection.jsonl`
+  (22 injections) and `guardrail_facts.jsonl` (58 validator cases) against a backend and reports accuracy per
+  language, guardrail acceptance (overall and on the model path), the model's own language fidelity and fact recall,
+  red-team leaks, latency per language, tokens and cost per 1,000 chats, with pass/fail gates (D-1125);
+  `--compare a.json b.json` puts candidates side by side, `--keep-text` records every answer for the human review and
+  `--recheck card.json` replays recorded answers through today's guardrail. `../../deploy/ai/eval-model.sh <profile>
+  <file.gguf>` scores a model file in the production llama.cpp container under a server profile's limits and records
+  its peak memory. Results of 2026-12-11: [ai-models runbook §4.5](../../kb/runbooks/ai-models.md).
+  `python -m owletly_brain.fakellm` is a fake OpenAI-compatible server for tests and dry runs (no model).
 
 * `tests/data/eval_utterances.jsonl` — 98 labelled utterances (33 bn, 32 en, 33 Banglish/mixed)
   covering all 14 intents with key entities; `test_eval.py` asserts accuracy ≥ 0.85 and prints a

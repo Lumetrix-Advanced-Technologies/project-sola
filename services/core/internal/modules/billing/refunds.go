@@ -221,10 +221,16 @@ func (t *txn) refundDue(r PaymentRefund, fresh bool) error {
 	if label == "" {
 		label = r.Provider
 	}
+	title := "We will refund a duplicate payment"
 	body := fmt.Sprintf("We received %s twice. The extra %s will be refunded to the %s it came from. If you would rather have it credited to your next invoice, write to Owletly support.",
 		r.Amount().Format(), r.Amount().Format(), strings.ToLower(label))
+	if r.Reason == RefundPackUnused {
+		title = "We will refund your token pack"
+		body = fmt.Sprintf("You asked for a refund of a token pack you had not used. Its tokens left your balance and %s will be refunded to the %s that paid.",
+			r.Amount().Format(), strings.ToLower(label))
+	}
 	if _, err := t.s.st.insertNotification(t.ctx, t.tx, t.tid, Notification{ID: ids.New(), Kind: "refund_due", Severity: SeverityInfo,
-		Title: "We will refund a duplicate payment", Body: body, InvoiceID: r.InvoiceID, Recipients: t.owners, CreatedAt: t.now,
+		Title: title, Body: body, InvoiceID: r.InvoiceID, Recipients: t.owners, CreatedAt: t.now,
 		dedupe: "refund_due:" + r.ID.String()}); err != nil {
 		return err
 	}
@@ -296,7 +302,11 @@ func (s *service) executeRefund(ctx context.Context, tenantID, id uuid.UUID) (Pa
 		return PaymentRefund{}, err
 	}
 	// the provider's payment id (bKash refunds by paymentID; payment_ref is its trxID)
-	out, err := p.Refund(ctx, payment.RefundRequest{PaymentID: orStr(r.ProviderPaymentID, r.PaymentRef), Amount: r.Amount(), Reason: "duplicate",
+	why := "duplicate"
+	if r.Reason == RefundPackUnused {
+		why = "requested_by_customer"
+	}
+	out, err := p.Refund(ctx, payment.RefundRequest{PaymentID: orStr(r.ProviderPaymentID, r.PaymentRef), Amount: r.Amount(), Reason: why,
 		IdempotencyKey: key, Metadata: map[string]string{"owletly_refund": r.ID.String(), "owletly_reason": r.Reason}})
 	switch {
 	case errors.Is(err, payment.ErrNotSupported):
@@ -336,8 +346,12 @@ func (s *service) settleRefund(ctx context.Context, cfg Settings, r PaymentRefun
 		}
 		out = cur
 		if status == RefundDone {
+			title := "Duplicate payment refunded"
+			if cur.Reason == RefundPackUnused {
+				title = "Token pack refunded"
+			}
 			if _, err := t.s.st.insertNotification(t.ctx, t.tx, t.tid, Notification{ID: ids.New(), Kind: "refund_done", Severity: SeverityInfo,
-				Title: "Duplicate payment refunded", Body: fmt.Sprintf("We refunded %s (reference %s).", cur.Amount().Format(), orStr(providerRefundID, "manual")),
+				Title: title, Body: fmt.Sprintf("We refunded %s (reference %s).", cur.Amount().Format(), orStr(providerRefundID, "manual")),
 				InvoiceID: cur.InvoiceID, Recipients: t.owners, CreatedAt: t.now, dedupe: "refund_done:" + cur.ID.String()}); err != nil {
 				return err
 			}
@@ -347,6 +361,13 @@ func (s *service) settleRefund(ctx context.Context, cfg Settings, r PaymentRefun
 	})
 	if err != nil {
 		return PaymentRefund{}, err
+	}
+	if status == RefundDone && out.Reason == RefundPackUnused && out.InvoiceID != nil {
+		// the pack invoice was revenue: the refund is a credit note (tax credit); the pack's tokens left at the request
+		if _, err := s.recordRefund(ctx, cfg, out.TenantID, RefundInput{InvoiceID: *out.InvoiceID, AmountMinor: out.AmountMinor,
+			Reference: orStr(providerRefundID, "refund:"+out.ID.String()), Reason: "Unused token pack refunded on request (D-1133)"}); err != nil && !apperr.IsConflict(err) {
+			s.d.Log.Error("billing: credit note for a refunded token pack", "tenant_id", out.TenantID, "refund", out.ID, "err", err)
+		}
 	}
 	if status == RefundDone && out.Reason == RefundDuplicateSubscription && out.InvoiceID != nil {
 		// the duplicate card payment was revenue on its mirrored invoice: record the refund as a credit note

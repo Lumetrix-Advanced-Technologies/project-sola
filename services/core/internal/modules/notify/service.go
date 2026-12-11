@@ -64,6 +64,7 @@ type service struct {
 	sent     *prometheus.CounterVec
 	feedback *prometheus.CounterVec
 	bounces  *prometheus.CounterVec
+	tri      *triageState // automatic feedback triage (triage_service.go), set by Init
 }
 
 func newService(d *module.Deps, tr *transports) *service {

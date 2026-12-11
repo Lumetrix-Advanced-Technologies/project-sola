@@ -1,21 +1,24 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, ImageIcon, MessageSquareText, RefreshCw } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyClient, useSession } from '@owletly/sdk/react'
-import { Badge, Button, Checkbox, DataTable, DateTime, Drawer, Field, IconButton, Input, PageContainer, PageHeader, Select, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
+import { Badge, Button, Checkbox, DataTable, DateTime, Drawer, Field, IconButton, Input, PageContainer, PageHeader, Select, TabList, Tabs, Textarea, Tooltip, useToast, type Column } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useAccessReason, useCan } from '../../lib/access'
+import { FeedbackBoard } from './FeedbackBoard'
 import {
   FEEDBACK_STATUSES,
   KIND_LABEL,
   OPEN_STATUSES,
+  REASON_LABEL,
   SEVERITY_LOOK,
   feedbackApi,
   isBugRef,
   statusLook,
   triageDiff,
+  withoutScreenSize,
   type FeedbackItem,
   type FeedbackSeverity,
   type FeedbackStatus,
@@ -32,11 +35,52 @@ const STATUS_FILTERS = [
 const SEVERITY_FILTERS = [{ value: '', label: 'Every severity' }, ...Object.entries(SEVERITY_LOOK).map(([value, l]) => ({ value, label: l.label }))]
 
 /**
- * ops → Feedback: the testers’ in-app reports (A-19) from every workspace, for the person who sorts them daily. Triage
- * sets the status, the assignee, the BUG-NNNN of kb/logbook/bugs.md and a note, and may tell the submitter. Opening a
- * screenshot is an audited view of that workspace's data with the operator's access reason.
+ * ops → Feedback: the testers’ in-app reports (A-19) from every workspace. Owletly sorts them itself (D-1127, no named
+ * sorter): the Board (default) shows the clusters of similar reports for a person to override and move to fixed and
+ * released; Reports lists every report, where triage sets the status, the assignee, the BUG-NNNN of kb/logbook/bugs.md
+ * and a note, and may tell the submitter. Opening a screenshot is an audited view of that workspace's data with the
+ * operator's access reason. ?view=reports opens the list; ?cluster=<id> (the on-call alert's link) opens a cluster.
  */
 export function FeedbackPage() {
+  const [params, setParams] = useSearchParams()
+  const view = params.get('view') === 'reports' ? 'reports' : 'board'
+  const clusterId = params.get('cluster')
+  const go = (next: { view?: string; cluster?: string | null }) => {
+    const p = new URLSearchParams(params)
+    if (next.view !== undefined) {
+      if (next.view === 'board') p.delete('view')
+      else p.set('view', next.view)
+    }
+    if (next.cluster !== undefined) {
+      if (next.cluster) p.set('cluster', next.cluster)
+      else p.delete('cluster')
+    }
+    setParams(p, { replace: true })
+  }
+  return (
+    <PageContainer width="wide">
+      <Tabs value={view} onValueChange={(v) => go({ view: v, cluster: null })}>
+        <PageHeader
+          title="Feedback"
+          description="What testers report from the console, ops and checkout, in Bangla or English. Owletly sorts every report on arrival — area, kind, severity, the owning team, similar reports grouped — tells the tester, and alerts on-call for high ones. Override what it decided and move clusters to fixed and released."
+        >
+          <TabList
+            aria-label="Feedback view"
+            className="mt-2 border-b-0"
+            items={[
+              { value: 'board', label: 'Board' },
+              { value: 'reports', label: 'Reports' },
+            ]}
+          />
+        </PageHeader>
+        {view === 'board' ? <FeedbackBoard clusterId={clusterId} onOpenCluster={(id) => go({ cluster: id })} /> : <FeedbackReports onOpenCluster={(id) => go({ view: 'board', cluster: id })} />}
+      </Tabs>
+    </PageContainer>
+  )
+}
+
+/** Every report, newest first (the audited feedback desk). */
+function FeedbackReports({ onOpenCluster }: { onOpenCluster: (id: string) => void }) {
   const can = useCan()
   const { byId } = useTenantLookup()
   const [status, setStatus] = useState('open')
@@ -60,7 +104,7 @@ export function FeedbackPage() {
       header: 'Report',
       cell: (f) => (
         <span className="flex min-w-0 flex-col">
-          <span className="line-clamp-2 text-fg">{f.text}</span>
+          <span className="line-clamp-2 text-fg">{withoutScreenSize(f.text)}</span>
           <span className="text-xs text-fg-subtle">
             {KIND_LABEL[f.kind] ?? f.kind} · {f.app}
             {f.has_screenshot ? ' · screenshot' : ''}
@@ -89,19 +133,9 @@ export function FeedbackPage() {
   ]
 
   return (
-    <PageContainer width="wide">
-      <PageHeader
-        title="Feedback"
-        description="What testers report from the console, ops and checkout, in Bangla or English. Sort the new ones daily: set a status, an owner and the bug it became."
-        actions={
-          <Tooltip content="Read the newest reports again">
-            <IconButton aria-label="Refresh feedback" loading={list.isFetching} onClick={() => void list.refresh()}>
-              <RefreshCw />
-            </IconButton>
-          </Tooltip>
-        }
-      >
-        <div className="mt-4 flex flex-wrap items-end gap-3 pb-4">
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex flex-wrap items-end gap-3">
           <Field label="Status" className="w-64">
             <Select size="sm" value={status} onChange={(e) => setStatus(e.target.value)} options={STATUS_FILTERS} />
           </Field>
@@ -109,7 +143,12 @@ export function FeedbackPage() {
             <Select size="sm" value={severity} onChange={(e) => setSeverity(e.target.value)} options={SEVERITY_FILTERS} />
           </Field>
         </div>
-      </PageHeader>
+        <Tooltip content="Read the newest reports again">
+          <IconButton aria-label="Refresh feedback" loading={list.isFetching} onClick={() => void list.refresh()}>
+            <RefreshCw />
+          </IconButton>
+        </Tooltip>
+      </div>
       {!can('ops.incident.read') ? (
         <p className="text-sm text-fg-subtle">{NO_PERMISSION}</p>
       ) : list.isError ? (
@@ -129,20 +168,45 @@ export function FeedbackPage() {
           empty={status === 'open' ? 'No open report. Nothing to sort.' : 'No report here.'}
         />
       )}
-      <FeedbackDrawer item={open} workspace={open?.tenant_id ? (byId.get(open.tenant_id)?.name ?? shortId(open.tenant_id)) : 'Ops'} onClose={() => setOpenId(null)} />
-    </PageContainer>
+      <FeedbackDrawer
+        item={open}
+        workspace={open?.tenant_id ? (byId.get(open.tenant_id)?.name ?? shortId(open.tenant_id)) : 'Ops'}
+        onClose={() => setOpenId(null)}
+        onOpenCluster={onOpenCluster}
+      />
+    </div>
   )
 }
 
-function FeedbackDrawer({ item, workspace, onClose }: { item: FeedbackItem | null; workspace: string; onClose: () => void }) {
+function FeedbackDrawer({ item, workspace, onClose, onOpenCluster }: { item: FeedbackItem | null; workspace: string; onClose: () => void; onOpenCluster: (id: string) => void }) {
   return (
     <Drawer open={item !== null} onClose={onClose} title={item ? `${KIND_LABEL[item.kind] ?? 'Report'} from ${item.user_name || item.user_email}` : ''} description={item ? `${workspace} · ${item.app} ${item.app_version}` : undefined}>
-      {item ? <FeedbackDetail key={item.id} item={item} onDone={onClose} /> : null}
+      {item ? <FeedbackDetail key={item.id} item={item} onDone={onClose} onOpenCluster={onOpenCluster} /> : null}
     </Drawer>
   )
 }
 
-function FeedbackDetail({ item, onDone }: { item: FeedbackItem; onDone: () => void }) {
+/** How Owletly sorted the report (D-1127), with a way to its cluster on the board. */
+function AutoTriage({ item, onOpenCluster }: { item: FeedbackItem; onOpenCluster: (id: string) => void }) {
+  if (!item.triage_source || item.triage_source === 'pending') return <p className="text-xs text-fg-subtle">Not sorted yet: the automatic triage reaches it within minutes.</p>
+  return (
+    <div className="flex flex-col gap-1.5 rounded-md border border-line px-3 py-2.5 text-xs text-fg-muted">
+      <span>
+        {item.triage_source === 'human' ? 'Sorted by a person' : 'Sorted automatically'}: {KIND_LABEL[item.kind] ?? item.kind} in{' '}
+        <span className="text-fg">{item.area_label || item.area || 'general'}</span> for the <span className="text-fg">{item.team_label || item.team || 'platform'}</span> team
+        {item.reported_severity && item.reported_severity !== item.severity ? ` (the tester said ${item.reported_severity})` : ''}.
+      </span>
+      {item.severity_reasons?.length ? <span>Why {item.severity}: {item.severity_reasons.map((r) => REASON_LABEL[r] ?? r).join(', ')}.</span> : null}
+      {item.cluster_id ? (
+        <button type="button" className="self-start text-fg underline" onClick={() => onOpenCluster(item.cluster_id!)}>
+          {item.duplicate_of ? 'A duplicate: open its cluster' : 'Open its cluster on the board'}
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
+function FeedbackDetail({ item, onDone, onOpenCluster }: { item: FeedbackItem; onDone: () => void; onOpenCluster: (id: string) => void }) {
   const can = useCan()
   const canManage = can('ops.incident.manage')
   const client = useOwletlyClient()
@@ -175,7 +239,7 @@ function FeedbackDetail({ item, onDone }: { item: FeedbackItem; onDone: () => vo
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5 p-5">
       <div className="flex flex-wrap gap-1.5">
         <Badge tone={(SEVERITY_LOOK[item.severity] ?? SEVERITY_LOOK.normal!).tone}>{SEVERITY_LOOK[item.severity]?.label ?? item.severity}</Badge>
         <Badge tone={statusLook(item.status).tone}>{statusLook(item.status).label}</Badge>
@@ -200,6 +264,7 @@ function FeedbackDetail({ item, onDone }: { item: FeedbackItem; onDone: () => vo
           <dd className="break-words text-xs text-fg-muted">{item.user_agent || '—'}</dd>
         </div>
       </dl>
+      <AutoTriage item={item} onOpenCluster={onOpenCluster} />
       {item.has_screenshot ? <Screenshot id={item.id} tenant={Boolean(item.tenant_id)} /> : null}
       <form
         className="flex flex-col gap-3 border-t border-line pt-4"

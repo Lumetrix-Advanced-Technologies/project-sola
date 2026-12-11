@@ -8,7 +8,8 @@
 #   ALPHA_SSH_KNOWN_HOSTS  the server's host key line(s): `ssh-keyscan -t ed25519 <host>`, checked by a key holder
 #   GHCR_READ_USER, GHCR_READ_TOKEN   a classic PAT with read:packages only (while the packages are private)
 #
-# What it does: syncs deploy/ of that tag to /opt/owletly/deploy (never the server's .env, gate accounts or history),
+# What it does: syncs deploy/ of that tag to /opt/owletly/deploy (never the server's .env, gate accounts, history or the
+# guided installer's answers in prod/.setup/),
 # logs the server in to GHCR, then runs deploy/prod/deploy.sh <tag>: pull, verify the cosign signatures, backup,
 # migrate, restart, smoke test.
 name: deploy alpha
@@ -59,7 +60,7 @@ jobs:
         run: |
           rsync -az --delete \
             --exclude 'prod/.env' --exclude 'prod/.env.*' --exclude 'prod/gate/accounts/' \
-            --exclude 'prod/rehearsal/' --exclude 'prod/.deploy-history' \
+            --exclude 'prod/rehearsal/' --exclude 'prod/.deploy-history' --exclude 'prod/.setup/' \
             deploy/ alpha:/opt/owletly/deploy/
       - name: registry login on the server
         env:

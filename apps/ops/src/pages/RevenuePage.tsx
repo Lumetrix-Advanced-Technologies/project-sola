@@ -40,6 +40,8 @@ import {
   useToast,
 } from "@owletly/ui";
 import { MonthEndPanel } from "../components/MonthEndPanel";
+import { TokenRevenueSection } from "../components/TokenRevenueSection";
+import { tokenRevenueOf } from "../lib/tokens";
 import { FxRatesPanel } from "../components/FxRatesPanel";
 import { MonthlyColumns } from "../components/MonthlyColumns";
 import {
@@ -289,6 +291,7 @@ export function RevenuePage() {
             }
           />
           <TaxByRegime rows={q.data.tax_by_regime} />
+          <TokenRevenueSection tokens={tokenRevenueOf(q.data)} />
           <MonthEndPanel />
           <FxRatesPanel
             reportingCurrency={q.data.reporting_currency}

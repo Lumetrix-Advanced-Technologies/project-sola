@@ -1,9 +1,13 @@
 # Owletly self-hosted language model: llama.cpp's OpenAI-compatible server on CPU, for owletly-brain's
 # `selfhosted` backend (kb/runbooks/ai-models.md). It is private: no published port, only the brain reaches it.
 #
+# Scorecard of 2026-12-11 (D-1125, ai-models.md §4.5): on the small server (VPS-2, 8 GB) NO model passed: leave
+# OWLETLY_AI_PROFILE empty and the brain answers with rules and templates. On the upgrade path (VPS-4, 24 GB) Gemma 4
+# E2B with profiles/vps-16gb.env passed the reply gates. Score any change: deploy/ai/eval-model.sh <profile> <file>.
+#
 #   docker network create owletly            # once, or reuse the private network of the main stack (OWLETLY_NETWORK)
-#   deploy/ai/fetch-model.sh qwen3.5-2b-q4km  # an APPROVED model file into $OWLETLY_MODELS_DIR (never into Git)
-#   docker compose --env-file deploy/ai/profiles/vps-8gb.env -f deploy/ai/compose.ai.yml up -d llm
+#   deploy/ai/fetch-model.sh gemma-4-e2b-q4   # an APPROVED model file into $OWLETLY_MODELS_DIR (never into Git)
+#   docker compose --env-file deploy/ai/profiles/vps-16gb.env -f deploy/ai/compose.ai.yml up -d llm
 #   (on the production stack: deploy/prod/compose.sh ai up -d llm, with OWLETLY_AI_PROFILE in deploy/prod/.env)
 #
 # then on owletly-brain:  OWLETLY_BRAIN_SELFHOSTED_BASE_URL=http://llm:8080/v1  OWLETLY_BRAIN_SELFHOSTED_MODEL=owletly-local
@@ -50,7 +54,13 @@ services:
       LLAMA_ARG_THREADS: ${OWLETLY_LLM_THREADS:-3}
       # The system prompt is identical for every reply: reuse its KV cache instead of re-reading it on CPU.
       LLAMA_ARG_CACHE_PROMPT: "true"
-      LLAMA_ARG_CACHE_REUSE: "256"
+      LLAMA_ARG_CACHE_REUSE: "256" # KV shifting; llama.cpp turns it off itself for hybrid models (Qwen3.5)
+      # The host-RAM prompt cache defaults to 8 GiB: unbounded it grows to the container's memory limit, and the kernel
+      # then evicts the memory-mapped weights (scorecard 2026-12-11: Qwen3.5-2B peaked at 2,530 of 2,560 MB; one cache
+      # entry is 84 MiB even for the 0.8B). The slots keep the shared system prompt; this cache only adds a few more.
+      LLAMA_ARG_CACHE_RAM: ${OWLETLY_LLM_CACHE_RAM_MB:-256}
+      # Hybrid models (Qwen3.5) cannot roll their state back: checkpoints make prefix reuse possible (default 32/slot)
+      LLAMA_ARG_CTX_CHECKPOINTS: ${OWLETLY_LLM_CTX_CHECKPOINTS:-4}
       LLAMA_ARG_JINJA: "true" # the model's own chat template
       LLAMA_ARG_REASONING: "off" # no thinking: on a CPU it costs seconds and the guardrail needs short answers
       LLAMA_ARG_UI: "false" # no built-in chat app

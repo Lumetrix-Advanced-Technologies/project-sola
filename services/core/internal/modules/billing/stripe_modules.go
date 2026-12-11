@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -55,6 +56,49 @@ func splitCodes(s string) []string {
 
 // stripeModules is the configurator on the card rail.
 func (s *service) stripeModules(ctx context.Context, cfg Settings, sub Subscription, in ModulesInput) (ModulesResult, error) {
+	return s.stripeSelection(ctx, cfg, sub, in, nil)
+}
+
+// metaCodes lists a quote's billed codes for the card subscription's metadata: an add-on bought in a number carries it
+// ("tier_extra_seat*3").
+func metaCodes(q Quote) string {
+	var out []string
+	for _, l := range q.Lines {
+		if l.Kind == ModuleFree {
+			continue
+		}
+		if l.Quantity > 1 {
+			out = append(out, fmt.Sprintf("%s*%d", l.Code, l.Quantity))
+		} else {
+			out = append(out, l.Code)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
+// splitQuantities splits metadata codes into codes and quantities ("tier_extra_seat*3" → tier_extra_seat, 3).
+func splitQuantities(s string) ([]string, map[string]int) {
+	qty := map[string]int{}
+	var codes []string
+	for _, c := range splitCodes(s) {
+		n := 1
+		if i := strings.LastIndexByte(c, '*'); i > 0 {
+			if v, err := strconv.Atoi(c[i+1:]); err == nil && v > 0 && v <= 1000 {
+				n = v
+			}
+			c = c[:i]
+		}
+		if !slices.Contains(codes, c) {
+			codes = append(codes, c)
+		}
+		qty[c] = n
+	}
+	return codes, qty
+}
+
+// stripeSelection is the configurator on the card rail for a module selection or, with pre, a priced tier selection
+// (tiers_sale.go).
+func (s *service) stripeSelection(ctx context.Context, cfg Settings, sub Subscription, in ModulesInput, pre *Quote) (ModulesResult, error) {
 	if isWalletRail(sub.Rail) { // a Bangladeshi workspace reaches the card through cardModules (contingency.go)
 		return ModulesResult{}, apperr.Unprocessable("provider_not_on_rail", "choose your modules with bKash or Nagad, or by card while it is offered")
 	}
@@ -90,9 +134,11 @@ func (s *service) stripeModules(ctx context.Context, cfg Settings, sub Subscript
 		}
 		interval = sub.Interval
 	}
-	q, err := cfg.Catalog.quote(QuoteInput{Modules: in.Modules, SwitchOff: in.SwitchOff, Currency: sub.Currency, Interval: interval,
-		Pilot: sub.pilotAt(now)})
-	if err != nil {
+	var q Quote
+	if pre != nil {
+		q = *pre
+	} else if q, err = cfg.Catalog.quote(QuoteInput{Modules: in.Modules, SwitchOff: in.SwitchOff, Currency: sub.Currency, Interval: interval,
+		Pilot: sub.pilotAt(now)}); err != nil {
 		return ModulesResult{}, err
 	}
 	if q.PriceMinor == 0 {
@@ -117,9 +163,13 @@ func (s *service) stripeModules(ctx context.Context, cfg Settings, sub Subscript
 	} else if id != "" {
 		taxRates = []string{id}
 	}
-	price := payment.Price{Code: PlanModules, Name: "Owletly modules: " + strings.Join(q.Codes(), ", "),
+	label := "Owletly modules: "
+	if anyTierItem(q.Codes()) {
+		label = "Owletly plans: "
+	}
+	price := payment.Price{Code: PlanModules, Name: label + strings.Join(q.Codes(), ", "),
 		Amount: (PlanPrice{AmountMinor: q.PriceMinor}).amount(sub.Currency), Interval: interval, IntervalCount: 1}
-	meta := map[string]string{"owletly_plan": PlanModules, metaModules: strings.Join(q.Codes(), ","), metaSwitchOff: optedOut}
+	meta := map[string]string{"owletly_plan": PlanModules, metaModules: metaCodes(q), metaSwitchOff: optedOut}
 	if sub.Contingency != "" { // keep the contingency marker on the card subscription (cardSwitchPending, tax)
 		meta[metaContingency], meta[metaCountry] = sub.Contingency, countrypack.CodeBD
 	}
@@ -131,7 +181,7 @@ func (s *service) stripeModules(ctx context.Context, cfg Settings, sub Subscript
 		if err := s.saveOptedOut(ctx, cfg, sub, optedOut); err != nil {
 			return ModulesResult{}, err
 		}
-		key := "modules:" + truncate(strings.Join(q.Codes(), "+"), 200)
+		key := "modules:" + truncate(strings.ReplaceAll(metaCodes(q), ",", "+"), 200)
 		url, err := s.openSubscriptionCheckout(ctx, cfg, sub, p, price, key, trial, meta, taxRates)
 		if err != nil {
 			return ModulesResult{}, err
@@ -151,10 +201,16 @@ func (s *service) stripeModules(ctx context.Context, cfg Settings, sub Subscript
 	}); err != nil {
 		return ModulesResult{}, err
 	}
-	want := q.Codes()
+	want, wantQty := q.Codes(), lineQuantities(q)
 	if sub.modular() {
 		billed := codesOf(items, ItemActive, ItemRemoving)
 		chg.Added = minus(want, billed)
+		have := quantities(items)
+		for _, c := range want {
+			if slices.Contains(billed, c) && have[c] != wantQty[c] {
+				chg.Added = append(chg.Added, c) // more or fewer extra seats: at once, prorated by Stripe
+			}
+		}
 		chg.Removed = minus(codesOf(items, ItemActive), want)
 		chg.Restored = minus(codesOf(items, ItemRemoving), minus(codesOf(items, ItemRemoving), want))
 	} else {
@@ -277,7 +333,7 @@ func (s *service) saveOptedOut(ctx context.Context, cfg Settings, sub Subscripti
 // a later immediate change adds modules; removing items whose period has rolled over are dropped. adopted: the subscription just became current (its modules replace
 // the items). Reports whether anything changed.
 func (t *txn) syncProviderItems(prev Subscription, ps payment.Subscription, adopted bool) (bool, error) {
-	want := splitCodes(ps.Metadata[metaModules])
+	want, wantQty := splitQuantities(ps.Metadata[metaModules])
 	if len(want) == 0 {
 		return false, nil
 	}
@@ -304,10 +360,13 @@ func (t *txn) syncProviderItems(prev Subscription, ps payment.Subscription, adop
 			// the item is priced in the subscription's currency from now on, like a module added by the card
 			reprice := adopted && !strings.EqualFold(it.Currency, prev.Currency)
 			if reprice {
-				m, _ := t.cfg.Catalog.module(it.Code)
-				it.UnitAmountMinor, it.Currency, it.Source = m.Prices[prev.Currency]*t.cfg.Catalog.months(prev.Interval), prev.Currency, SourceProvider
+				it.UnitAmountMinor, it.Currency, it.Source = t.cfg.itemListMinor(it.Code, prev.Currency, prev.Interval, wantQty[it.Code]), prev.Currency, SourceProvider
 			}
-			if it.Status != ItemActive || reprice {
+			requantity := max(it.Quantity, 1) != wantQty[it.Code]
+			if requantity {
+				it.Quantity, it.UnitAmountMinor = wantQty[it.Code], t.cfg.itemListMinor(it.Code, prev.Currency, prev.Interval, wantQty[it.Code])
+			}
+			if it.Status != ItemActive || reprice || requantity {
 				it.Status, it.RemoveAt = ItemActive, nil
 				if err := t.s.st.putItem(t.ctx, t.tx, t.tid, prev.ID, it, t.now); err != nil {
 					return false, err
@@ -342,9 +401,8 @@ func (t *txn) syncProviderItems(prev Subscription, ps payment.Subscription, adop
 		if _, ok := have[code]; ok {
 			continue
 		}
-		m, _ := t.cfg.Catalog.module(code)
-		if err := t.s.st.putItem(t.ctx, t.tx, t.tid, prev.ID, Item{Code: code, Status: ItemActive, UnitAmountMinor: m.Prices[prev.Currency] *
-			t.cfg.Catalog.months(prev.Interval), Currency: prev.Currency, Source: SourceProvider, AddedAt: t.now}, t.now); err != nil {
+		if err := t.s.st.putItem(t.ctx, t.tx, t.tid, prev.ID, Item{Code: code, Status: ItemActive, UnitAmountMinor: t.cfg.itemListMinor(code,
+			prev.Currency, prev.Interval, wantQty[code]), Currency: prev.Currency, Source: SourceProvider, AddedAt: t.now, Quantity: wantQty[code]}, t.now); err != nil {
 			return false, err
 		}
 		changed = true

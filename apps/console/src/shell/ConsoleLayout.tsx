@@ -25,13 +25,17 @@ import {
   useCommandShortcut,
   productOf,
   useTheme,
+  useToast,
   feedbackSender,
   type CommandItem,
 } from '@owletly/ui'
+import { notifyKeys, type FeedbackCreated } from '@owletly/sdk/modules/notify'
 import { MODULES } from '../modules'
 import { THEME_KEY } from '../app/owletly'
 import { BUILD } from '../app/alpha'
-import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
+import { errorTrail } from '../app/errorTrail'
+import { FeedbackUpdates } from './FeedbackUpdates'
+import { activeOf, allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 import { PaletteContext } from './palette'
 import { productClass } from './productStyle'
 import { pageTitle } from './title'
@@ -39,6 +43,7 @@ import { TenantSwitcher } from './TenantSwitcher'
 import { lockedModules, moduleOfPath, unlocksOf } from './locked'
 import { ModuleLocked } from './ModuleLocked'
 import { BillingBanner } from '../modules/billing/components/BillingBanner'
+import { TokenBanner } from '../modules/billing/components/TokenBanner'
 import { LearnTip } from '../modules/edu/components/LearnTip'
 import { canReadBilling } from '../modules/payments/lib/access'
 
@@ -71,6 +76,7 @@ function Sidebar() {
   const { pathname } = useLocation()
   const { billing, locked } = useMe()
   const parent = PLATFORM_ENTRIES.filter((e) => e.moduleId !== 'billing' || billing)
+  const parentTos = parent.map((e) => e.to)
   return (
     <>
       <SidebarHeader>
@@ -114,7 +120,7 @@ function Sidebar() {
                 to={item.to}
                 icon={<Icon />}
                 label={item.label}
-                active={isActivePath(pathname, item.to)}
+                active={activeOf(pathname, parentTos) === item.to}
                 badge={locked.has(item.moduleId) ? <LockBadge moduleId={item.moduleId} /> : undefined}
               />
             )
@@ -198,9 +204,18 @@ export function ConsoleLayout() {
   const session = useSession()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [theme, , toggleTheme] = useTheme(THEME_KEY)
-  // A-19: testers report from where they are (POST /v1/notify/feedback; email and copy when it fails)
+  const { toast } = useToast()
+  // A-19: testers report from where they are (POST /v1/notify/feedback; email and copy when it fails). D-1127: the
+  // report carries the console's recent errors, Owletly sorts it at once and the acknowledgement shows here and in
+  // "Your reports"
   const sendFeedback = feedbackSender({
-    post: (path, body) => client.post(path, body, { idempotencyKey: true }),
+    post: async (path, body) => {
+      const recent = errorTrail.recent()
+      const res = await client.post<FeedbackCreated>(path, recent.length ? { ...body, context: { recent_errors: recent } } : body, { idempotencyKey: true })
+      void qc.invalidateQueries({ queryKey: notifyKeys.myFeedback() })
+      if (res?.ack?.message) toast({ tone: 'ok', title: 'Report sorted', description: res.ack.message })
+      return res
+    },
     putImage: (path, image) => client.put(path, image, { headers: { 'Content-Type': image.type } }),
   })
   const pageKey = usePageKey()
@@ -267,6 +282,7 @@ export function ConsoleLayout() {
               <Search />
             </IconButton>
             <FeedbackButton app="console" build={BUILD} workspaceId={session?.claims.tid ?? null} send={sendFeedback} />
+            <FeedbackUpdates />
             <Tooltip content={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
               <IconButton aria-label="Switch theme" onClick={toggleTheme}>
                 {theme === 'dark' ? <Sun /> : <Moon />}
@@ -277,6 +293,7 @@ export function ConsoleLayout() {
         }
       >
         <BillingBanner />
+        <TokenBanner />
         <LearnTip />
         <PageTransition transitionKey={lockedHere ? `locked:${lockedHere}` : pageKey}>{lockedHere ? <ModuleLocked moduleId={lockedHere} /> : <Outlet />}</PageTransition>
       </AppShell>

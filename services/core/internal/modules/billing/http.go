@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -69,6 +70,8 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Get("/refunds", httpx.H(m.getRefunds))
 	// usage of the limits (usage.go, P2-14: counted and warned about, never enforced yet)
 	r.With(read).Get("/usage", httpx.H(m.getUsage))
+	// action tokens (tokens_http.go, ADR-0027)
+	m.tokenRoutes(r)
 }
 
 func (m *Module) getCatalog(w http.ResponseWriter, r *http.Request) error {
@@ -473,7 +476,17 @@ func (m *Module) publicQuote(w http.ResponseWriter, r *http.Request) error {
 	} else {
 		q := r.URL.Query()
 		in = PublicQuoteInput{Modules: splitCodes(q.Get("modules")), SwitchOff: splitCodes(q.Get("switch_off")), Country: q.Get("country"),
-			Currency: q.Get("currency"), Interval: q.Get("interval"), Consumer: q.Get("consumer") == "true"}
+			Currency: q.Get("currency"), Interval: q.Get("interval"), Consumer: q.Get("consumer") == "true", Tiers: splitCodes(q.Get("tiers"))}
+		// extra seats and outlets with tiers (D-1134); a value that is not a number is the quote's 400
+		for key, dst := range map[string]*int{"extra_seats": &in.ExtraSeats, "outlets": &in.Outlets} {
+			if raw := q.Get(key); raw != "" {
+				n, err := strconv.Atoi(raw)
+				if err != nil {
+					return apperr.Invalid("invalid "+key, apperr.Field(key, "invalid", "a whole number"))
+				}
+				*dst = n
+			}
+		}
 	}
 	out, err := m.svc.publicQuote(r.Context(), in)
 	if err != nil {

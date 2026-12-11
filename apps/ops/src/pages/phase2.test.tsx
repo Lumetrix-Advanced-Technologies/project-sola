@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { actionCalls, fakeCore, opsAction, opsMe, renderOps, stubDialogs, type Handler } from '../test/alphaHarness'
-import { CATALOG, publishedOf } from '../test/fixtures'
-import { parseCatalogSetting } from '../lib/catalog'
+import { CATALOG, PRICING, publishedOf } from '../test/fixtures'
+import { parsePricingSetting, type PricingV2 } from '../lib/pricingV2'
 import { PricingPage } from './pricing/PricingPage'
 import { BillingDeskPage } from './billing/BillingDeskPage'
 import { FeedbackPage } from './feedback/FeedbackPage'
@@ -34,20 +34,21 @@ afterEach(() => vi.unstubAllGlobals())
 
 // ── Pricing (P2a/P2b: proposal prices, audited, founders' approval) ─────────────────────────────
 
-function billingSettings(catalog: Record<string, unknown>): Handler {
+function billingSettings(catalog: Record<string, unknown>, pricing: Record<string, unknown> | null = PRICING): Handler {
+  const values = pricing ? { catalog, pricing } : { catalog }
   return ({ path, method, body }) => {
     if (path !== '/ops/v1/modules/billing/settings') return undefined
     if (method === 'PATCH') return { body: { module_id: 'billing', effective: (body as { values: unknown }).values, global_meta: { exists: true, version: 5 } } }
-    return { body: { module_id: 'billing', tenant_id: null, schema: { type: 'object' }, defaults: {}, global: { catalog }, tenant: null, effective: { catalog }, global_meta: { exists: true, version: 4 }, tenant_meta: { exists: false, version: 0 }, secrets: [], secret_paths: [], tenant_overrides: 0, global_only: true } }
+    return { body: { module_id: 'billing', tenant_id: null, schema: { type: 'object' }, defaults: {}, global: values, tenant: null, effective: values, global_meta: { exists: true, version: 4 }, tenant_meta: { exists: false, version: 0 }, secrets: [], secret_paths: [], tenant_overrides: 0, global_only: true } }
   }
 }
 const patches = (calls: ReturnType<typeof fakeCore>['calls']) => calls.filter((c) => c.method === 'PATCH' && c.path === '/ops/v1/modules/billing/settings')
 type Saved = { values: { catalog: typeof CATALOG & { approved_by?: string; approved_on?: string; modules: Array<{ code: string; prices?: Record<string, number> }> } }; reason: string; expected_version: number }
 
-describe('ops → Pricing', () => {
+describe('ops → Pricing, module prices (v1)', () => {
   it('shows the proposal per currency; free modules have no price and coming-soon modules are marked', async () => {
     const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])
-    renderOps(<PricingPage />, { core, path: '/pricing' })
+    renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
     expect(await screen.findByText('Proposal, not approved')).toBeInTheDocument()
     const modules = screen.getAllByRole('table')[0]!
     expect(within(modules).getByRole('columnheader', { name: 'BDT a month' })).toBeInTheDocument()
@@ -61,7 +62,7 @@ describe('ops → Pricing', () => {
   it('saves an edited price as an audited settings write with the reason and the version read', async () => {
     const user = userEvent.setup()
     const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])
-    renderOps(<PricingPage />, { core, path: '/pricing' })
+    renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
     const input = await screen.findByLabelText('owlKEEPER Checkout in BDT a month')
     await waitFor(() => expect(input).toBeEnabled())
     await user.clear(input)
@@ -89,7 +90,7 @@ describe('ops → Pricing', () => {
     const user = userEvent.setup()
     const approved = { ...CATALOG, status: 'approved', approved_by: 'Founders (A, B)', approved_on: '2026-12-07' }
     const core = fakeCore([opsMe(ALL), billingSettings(approved), noAudit])
-    renderOps(<PricingPage />, { core, path: '/pricing' })
+    renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
     expect(await screen.findByText('Approved by the founders')).toBeInTheDocument()
     expect(screen.getByText('Founders (A, B), 2026-12-07')).toBeInTheDocument()
     const input = screen.getByLabelText('owlERP Shield in AUD a month')
@@ -110,7 +111,7 @@ describe('ops → Pricing', () => {
   it('records the founders’ approval: who and when are required', async () => {
     const user = userEvent.setup()
     const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])
-    renderOps(<PricingPage />, { core, path: '/pricing' })
+    renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
     await user.click(await screen.findByRole('button', { name: 'Record the founders’ approval…' }))
     const dlg = await screen.findByRole('dialog', { name: 'Record the founders’ approval' })
     await user.type(within(dlg).getByLabelText(/^Reason/), 'Founders approved the list')
@@ -127,7 +128,7 @@ describe('ops → Pricing', () => {
   it('refuses a bundle priced above its modules’ sum and an unreadable price, before saving', async () => {
     const user = userEvent.setup()
     const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])
-    renderOps(<PricingPage />, { core, path: '/pricing' })
+    renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
     const bundle = await screen.findByLabelText('Social seller in BDT a month')
     await waitFor(() => expect(bundle).toBeEnabled())
     await user.clear(bundle)
@@ -143,47 +144,132 @@ describe('ops → Pricing', () => {
 
   it('a read-only operator sees the prices but cannot change them', async () => {
     const core = fakeCore([opsMe(['ops.settings.read']), billingSettings(CATALOG), noAudit])
-    renderOps(<PricingPage />, { core, path: '/pricing' })
+    renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
     expect(await screen.findByLabelText('owlKEEPER Checkout in BDT a month')).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Record the founders’ approval…' })).toBeDisabled()
   })
 
-  // Review 2 (S3): the page told the operator that the public pricing page "is indexed and shows them as final" once
-  // the approval was recorded. owletly.com/pricing is pre-rendered from a committed snapshot when the site is released,
-  // so it kept the old prices, the "Proposed prices" note and its noindex, invisibly to the operator.
-  it('says owletly.com/pricing follows a released snapshot, not this catalogue, and lists what it still shows differently', async () => {
-    const approved = { ...CATALOG, status: 'approved', approved_by: 'Founders (A, B)', approved_on: '2026-12-08' }
-    const base = parseCatalogSetting({ catalog: CATALOG })!
-    // the released page: the proposal, with the old checkout price in taka
-    const page = publishedOf({ ...base, modules: base.modules.map((m) => (m.code === 'checkout' ? { ...m, prices: { ...m.prices, BDT: 89_000 } } : m)) })
-    const core = fakeCore([opsMe(ALL), billingSettings(approved), noAudit])
-    renderOps(<PricingPage published={page} />, { core, path: '/pricing' })
-    expect(await screen.findByText('Approved by the founders')).toBeInTheDocument()
-    expect(screen.queryByText(/public pricing page is indexed and shows them as final/)).not.toBeInTheDocument()
-    const card = screen.getByRole('region', { name: 'owletly.com/pricing' })
-    expect(within(card).getByText('Behind this catalogue')).toBeInTheDocument()
-    expect(within(card).getByText(/does not read this catalogue/)).toBeInTheDocument()
-    expect(within(card).getByText(/and shows the prices as proposed and is not indexed/)).toBeInTheDocument()
-    expect(within(card).getByText(/^owlKEEPER Checkout \(BDT\): .*890 on the page, .*990 here\.$/)).toBeInTheDocument()
-    expect(within(card).getByText(/Approval: the page still shows the prices as proposed/)).toBeInTheDocument()
-    expect(within(card).getByText(/pricing:snapshot/)).toBeInTheDocument()
+  it('says so when per-module billing is not configured', async () => {
+    const core = fakeCore([opsMe(ALL), billingSettings({ ...CATALOG, modules: [] }), noAudit])
+    renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
+    expect(await screen.findByText(/Per-module billing is not configured/)).toBeInTheDocument()
+  })
+})
+
+// ── Pricing v2 (ADR-0027: tiers, packs, actions; founders D-1121, D-1124) ─────────────────────────
+type SavedV2 = { values: { pricing: PricingV2 }; reason: string; expected_version: number }
+const v2 = parsePricingSetting({ pricing: PRICING })!
+
+describe('ops → Pricing, plans and tokens (v2)', () => {
+  it('opens on the v2 prices: each product’s tiers per currency, Free start and Pay as you go at no fee, packs, bundles and action tokens', async () => {
+    const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])
+    renderOps(<PricingPage published={publishedOf(v2)} />, { core, path: '/pricing' })
+    expect(await screen.findByRole('tab', { name: 'Plans and tokens', selected: true })).toBeInTheDocument()
+    expect(await screen.findByText('Proposal, not approved')).toBeInTheDocument()
+    const keeper = screen.getByRole('table', { name: 'owlKEEPER tiers' })
+    expect(within(keeper).getAllByText('No fee')).toHaveLength(6) // Free start and Pay as you go, three currencies each
+    expect(within(keeper).getByText('1,500 once')).toBeInTheDocument()
+    expect(screen.getByLabelText('owlKEEPER Keeper in BDT a month')).toHaveValue('1290')
+    expect(screen.getByLabelText('owlKEEPER Keeper tokens a month')).toHaveValue('16500')
+    expect(screen.getByLabelText('1,000-token pack in AUD')).toHaveValue('4.50')
+    expect(screen.getByLabelText('Owletly Business in USD a month')).toHaveValue('45')
+    expect(screen.getByLabelText('AI chat tokens')).toHaveValue('15')
+    // 2026-12-12: the auto-reply (3) and the AI chat it is replaced by, per customer conversation; no Zatiq anchor
+    expect(screen.getByLabelText('Auto-reply tokens')).toHaveValue('3')
+    const actions = screen.getByRole('table', { name: 'Metered actions' })
+    expect(within(actions).getByText('replaces Auto-reply in the same conversation')).toBeInTheDocument()
+    expect(within(actions).getAllByText('per customer conversation')).toHaveLength(2)
+    expect(screen.getByLabelText('SMS tokens')).toHaveValue('8')
+    expect(document.body.textContent).not.toMatch(/Zatiq/)
+    // the plan's tokens are dearer than the biggest pack's but it sells features: a warning, not a refusal
+    expect(within(screen.getByRole('table', { name: 'owlERP tiers' })).getAllByText(/its fee also pays for features/).length).toBeGreaterThan(0)
   })
 
-  it('a page built from this catalogue reads as up to date; an unreadable snapshot says so', async () => {
+  it('saves edited prices and tokens as one audited write of the whole pricing setting, with the reason and the version read', async () => {
+    const user = userEvent.setup()
     const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])
-    renderOps(<PricingPage published={publishedOf(parseCatalogSetting({ catalog: CATALOG })!)} />, { core, path: '/pricing' })
-    const card = await screen.findByRole('region', { name: 'owletly.com/pricing' })
-    expect(within(card).getByText('Matches this catalogue')).toBeInTheDocument()
+    renderOps(<PricingPage published={publishedOf(v2)} />, { core, path: '/pricing' })
+    const keeper = await screen.findByLabelText('owlKEEPER Keeper in BDT a month')
+    await waitFor(() => expect(keeper).toBeEnabled())
+    await user.clear(keeper)
+    await user.type(keeper, '1390')
+    const chat = screen.getByLabelText('AI chat tokens')
+    await user.clear(chat)
+    await user.type(chat, '12')
+    expect(screen.getByText('2 values changed, not saved.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save pricing…' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Save pricing v2?' })
+    const list = within(dlg).getByRole('list', { name: 'Pricing changes' })
+    expect(within(list).getByText(/15 → 12 tokens/)).toBeInTheDocument()
+    await user.click(within(dlg).getByRole('button', { name: 'Save pricing' }))
+    expect(await within(dlg).findByText(/Give a reason/)).toBeInTheDocument()
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'D-1121 price review')
+    await user.click(within(dlg).getByRole('button', { name: 'Save pricing' }))
+    await waitFor(() => expect(patches(core.calls)).toHaveLength(1))
+    const sent = patches(core.calls)[0]!.body as SavedV2
+    expect(sent.reason).toBe('D-1121 price review')
+    expect(sent.expected_version).toBe(4)
+    expect(Object.keys(sent.values)).toEqual(['pricing'])
+    expect(sent.values.pricing.status).toBe('proposal')
+    expect(sent.values.pricing.products[0]!.tiers.find((t) => t.code === 'keeper')!.prices).toEqual({ BDT: 139_000, USD: 2_900, AUD: 4_500 })
+    expect(sent.values.pricing.actions.find((a) => a.code === 'ai_chat')!.tokens).toBe(12)
+    // fields the page does not edit are sent as read
+    expect((sent.values.pricing as Record<string, unknown>).buckets).toEqual(PRICING.buckets)
+  })
+
+  it('refuses a bundle above its plans and an unreadable price before saving; records the founders’ approval', async () => {
+    const user = userEvent.setup()
+    const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])
+    renderOps(<PricingPage published={publishedOf(v2)} />, { core, path: '/pricing' })
+    const bundle = await screen.findByLabelText('Owletly Business in BDT a month')
+    await waitFor(() => expect(bundle).toBeEnabled())
+    await user.clear(bundle)
+    await user.type(bundle, '2500')
+    expect(await screen.findByText(/At most its plans’ sum/)).toBeInTheDocument()
+    expect(screen.getByText('Fix the marked values to save.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save pricing…' })).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Discard' }))
+    await user.click(screen.getByRole('button', { name: 'Record the founders’ approval…' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Record the founders’ approval of pricing v2' })
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'Founders approved v2')
+    await user.type(within(dlg).getByLabelText(/^Approved by/), 'Founders (A, B)')
+    await user.clear(within(dlg).getByLabelText(/^Approved on/))
+    await user.type(within(dlg).getByLabelText(/^Approved on/), '2026-12-12')
+    await user.click(within(dlg).getByRole('button', { name: 'Record approval' }))
+    await waitFor(() => expect(patches(core.calls)).toHaveLength(1))
+    expect((patches(core.calls)[0]!.body as SavedV2).values.pricing).toMatchObject({ status: 'approved', approved_by: 'Founders (A, B)', approved_on: '2026-12-12' })
+  })
+
+  it('a read-only operator sees the prices but cannot change them; not configured says so', async () => {
+    const core = fakeCore([opsMe(['ops.settings.read']), billingSettings(CATALOG), noAudit])
+    renderOps(<PricingPage published={publishedOf(v2)} />, { core, path: '/pricing' })
+    expect(await screen.findByLabelText('owlKEEPER Keeper in BDT a month')).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Record the founders’ approval…' })).toBeDisabled()
+    cleanup()
+    renderOps(<PricingPage />, { core: fakeCore([opsMe(ALL), billingSettings(CATALOG, null), noAudit]), path: '/pricing' })
+    expect(await screen.findByText(/Pricing v2 is not configured/)).toBeInTheDocument()
+  })
+
+  // Review 2 (S3): owletly.com/pricing is pre-rendered from a committed snapshot when the site is released, so it can be
+  // behind what ops approved; the card says how.
+  it('says owletly.com/pricing follows a released snapshot, not these prices, and lists what it still shows differently', async () => {
+    const approved = { ...PRICING, status: 'approved', approved_by: 'Founders (A, B)', approved_on: '2026-12-12' }
+    const page = publishedOf({ ...v2, packs: v2.packs.map((k) => (k.code === 'pack_1k' ? { ...k, prices: { ...k.prices, BDT: 12_000 } } : k)) })
+    const core = fakeCore([opsMe(ALL), billingSettings(CATALOG, approved), noAudit])
+    renderOps(<PricingPage published={page} />, { core, path: '/pricing' })
+    expect(await screen.findByText('Approved by the founders')).toBeInTheDocument()
+    const card = screen.getByRole('region', { name: 'owletly.com/pricing' })
+    expect(within(card).getByText('Behind these prices')).toBeInTheDocument()
     expect(within(card).getByText(/and shows the prices as proposed and is not indexed/)).toBeInTheDocument()
+    expect(within(card).getByText(/^1,000-token pack \(BDT\): .*120 on the page, .*100 here\.$/)).toBeInTheDocument()
+    expect(within(card).getByText(/Approval: the page still shows the prices as proposed/)).toBeInTheDocument()
+    expect(within(card).getByText(/pricing:snapshot/)).toBeInTheDocument()
+    cleanup()
+    renderOps(<PricingPage published={publishedOf(v2)} />, { core: fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit]), path: '/pricing' })
+    expect(within(await screen.findByRole('region', { name: 'owletly.com/pricing' })).getByText('Matches these prices')).toBeInTheDocument()
     cleanup()
     renderOps(<PricingPage published={null} />, { core: fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit]), path: '/pricing' })
     expect(within(await screen.findByRole('region', { name: 'owletly.com/pricing' })).getByText('Snapshot unreadable')).toBeInTheDocument()
-  })
-
-  it('says so when per-module billing is not configured', async () => {
-    const core = fakeCore([opsMe(ALL), billingSettings({ ...CATALOG, modules: [] }), noAudit])
-    renderOps(<PricingPage />, { core, path: '/pricing' })
-    expect(await screen.findByText(/Per-module billing is not configured/)).toBeInTheDocument()
   })
 })
 
@@ -313,7 +399,7 @@ describe('ops → Feedback', () => {
   it('lists the open reports and triages one: only what changed, the bug number as the bug log writes it', async () => {
     const user = userEvent.setup()
     const core = feedbackCore()
-    renderOps(<FeedbackPage />, { core, path: '/feedback' })
+    renderOps(<FeedbackPage />, { core, path: '/feedback?view=reports' })
     const table = await screen.findByRole('table', { name: 'Feedback reports' })
     expect(await within(table).findByText('Checkout link shows the wrong total')).toBeInTheDocument()
     expect(core.calls.find((c) => c.path === '/ops/v1/feedback')!.query.get('status')).toBe('new,triaged,in_progress')
@@ -344,7 +430,7 @@ describe('ops → Feedback', () => {
     })
     vi.stubGlobal('fetch', shot)
     const objectUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:shot')
-    renderOps(<FeedbackPage />, { core: feedbackCore(), path: '/feedback' })
+    renderOps(<FeedbackPage />, { core: feedbackCore(), path: '/feedback?view=reports' })
     await user.click(await screen.findByText('Checkout link shows the wrong total'))
     const drawer = await screen.findByRole('dialog', { name: 'Bug from Rahim' })
     await user.click(within(drawer).getByRole('button', { name: 'Show screenshot' }))
@@ -361,7 +447,7 @@ describe('ops → Feedback', () => {
 
   it('a support-only operator reads reports but cannot triage', async () => {
     const user = userEvent.setup()
-    renderOps(<FeedbackPage />, { core: feedbackCore(['ops.incident.read']), path: '/feedback' })
+    renderOps(<FeedbackPage />, { core: feedbackCore(['ops.incident.read']), path: '/feedback?view=reports' })
     await user.click(await screen.findByText('Checkout link shows the wrong total'))
     const drawer = await screen.findByRole('dialog', { name: 'Bug from Rahim' })
     expect(within(drawer).getByLabelText('Status')).toBeDisabled()

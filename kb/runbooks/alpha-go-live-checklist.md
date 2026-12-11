@@ -1,11 +1,36 @@
 # Runbook — Alpha go-live checklist (Singapore VPS) and graduation to live
 
-> Status: **Living** · Owner: Release engineering · Created 2026-12-07 · Decisions: founders' answers of 2026-12-07
+> Status: **Living** · Owner: Release engineering · Created 2026-12-07 · Reviewed 2026-12-11 ("Alpha in 10 steps", the
+> guided installer, D-1122 to D-1127) · Decisions: founders' answers of 2026-12-07
 > (A-01 option 2, A-02, A-09, A-13, A-14, A-16, A-19, A-20, A-21, A-22, A-23, A-27, B-01, NEW-1, NEW-2, NEW-14, NEW-15,
-> NEW-25, P2-12, Q-3; "Nagad only for our subscriptions"), [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md)
+> NEW-25, P2-12, Q-3; "Nagad only for our subscriptions") and of 2026-12-11 (D-1122 cost- and user-friendly set-up,
+> D-1123 Nagad only for Owletly's own billing, D-1126 SMS by email and the alpha phone, D-1127 accounts as we go,
+> owletly.com at Spaceship, teams name admins and on-call, automatic feedback sorting, in-house and pilot testers), [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md)
 > · Accounts first: [accounts and secrets](accounts-and-secrets.md) · The manuals this checklist sequences:
 > [deploy](deploy.md), [alpha](alpha.md), [email and SMS](email-and-sms.md), [backups](backups.md),
 > [monitoring](monitoring.md), [AI models](ai-models.md), [kill switch](kill-switch.md), [incident response](incident-response.md)
+
+## Alpha in 10 steps
+
+The short version (D-1122). Each step is one command or one page; the sections below hold the details and the
+evidence to keep. Accounts are opened as each step needs them (D-1127).
+
+| # | Step | Command or place | Done when |
+|---|---|---|---|
+| 1 | **Rent the server**: OVHcloud **VPS-2** (8 GB) in Singapore, Ubuntu 24.04; set its reverse DNS to `mail.owletly.com` | OVHcloud panel (Lumetrix account, two-step login) | you can `ssh root@<ip>` |
+| 2 | **Two key holders' SSH keys** (A-16): each makes `ssh-keygen -t ed25519` on their own device | their laptops | two `.pub` files |
+| 3 | **Run the installer** on the server, as root: it asks for the domain, both holders' emails and keys, an optional SMTP relay and the alert channel; provisions, writes every secret, prints the DNS records, starts Owletly and creates both key holders as admins | `git clone <repository> /opt/owletly && /opt/owletly/deploy/prod/setup.sh` (a read-only deploy key or token while the repository is private; `--dry-run` first to see every step) | it prints "done" ([deploy §1.4](deploy.md#14-the-guided-installer-deployprodsetupsh-d-1122)) |
+| 4 | **DNS at Spaceship**: add the rows the installer printed (A records, CAA, mail records) | Spaceship → Advanced DNS → Custom records; `deploy/prod/dns.sh --check` | every row `ok` |
+| 5 | **Check it**: certificates, DNS, ports, memory, backups, in plain words | `deploy/prod/doctor.sh` | no FAIL |
+| 6 | **Email** (D-1126): the own mail server once port 25 and the reverse DNS work; then the DKIM row at Spaceship | `deploy/prod/setup.sh mail`; ops → `notify.send_test` | a test mail lands in a Gmail inbox, not spam |
+| 7 | **Outside view and backups**: a free Healthchecks.io check (1 minute, grace 3) and a Backblaze B2 bucket | `deploy/prod/setup.sh watch` and `deploy/prod/setup.sh offsite` | the check is green; "off-site yes"; the Caddy-stopped drill alerted within 5 minutes |
+| 8 | **SMS for the team phase** (optional, alpha only): the team's Android phone | `deploy/prod/setup.sh sms-phone` ([email and SMS §5](email-and-sms.md#5-the-alphas-android-phone-alpha-only)) | `notify.send_test` SMS reaches a team phone |
+| 9 | **People**: the in-house testers' gate accounts and workspaces, the demo shop; the teams name the admins (at most 3) and the on-call pair (D-1127) | §5 below | each tester signs in |
+| 10 | **Walk and go**: the acceptance walk, one restore test, the off-switch rehearsed; C1 says go. Friendly pilot shops only after their tester agreement | §7 below | Phase A starts |
+
+Releases after that: tag, then Actions → **deploy alpha** (§3). Before graduation: `setup.sh sms-phone --remove` (§10).
+
+---
 
 This is the **order of work** to stand the internal alpha up on the Singapore VPS once the accounts exist, to run it,
 and later to graduate the same hosts to live. It does not repeat the manuals: every step names the command and the
@@ -13,8 +38,9 @@ check that proves it worked, and links the section that explains it. Tick the bo
 team's tracker) and keep the evidence lines (dates, versions, outputs) — they are the Genesis gate evidence (A-23).
 
 **People.** C1 = the founder at Lumetrix, C2 = the second key holder (A-16); they hold every secret and approve every
-deploy. **On-call** = the named primary and backup, 10:00-22:00 Dhaka (A-20). **Sorter** = the person who triages
-feedback daily (A-19). **Eng** = whoever runs the commands with C1 watching. The public name is always
+deploy. **On-call** = the primary and backup the teams name, 10:00-22:00 Dhaka (A-20, D-1127). Feedback is **sorted
+automatically in the app** (D-1127: no named sorter); the on-call acknowledges blockers. **Testers** = in-house testers
+first, then the friendly pilot businesses (D-1127). **Eng** = whoever runs the commands with C1 watching. The public name is always
 "Lumetrix · Owletly team" (B-01); patiHash appears in no public text, account name or email.
 
 **Everything was rehearsed** on a workstation on 2026-12-07 with the same images, scripts and compose files
@@ -29,13 +55,15 @@ walk) · 8 Running the alpha · 9 What the rehearsal proved · 10 Graduation to 
 
 ## 0. Before you start
 
-- [ ] Every "alpha" account of [accounts and secrets §0 and §2](accounts-and-secrets.md#0-this-week--what-lumetrix-opens-one-screen)
-      exists in **Lumetrix's** name with two-step login on, and is recorded in the Bitwarden organisation: the
-      owletly.com registrar (A3), Cloudflare DNS (A4, DNS only), the **OVHcloud core VPS** in Singapore (A5), the
-      **watch VPS at another provider** (A6), SSH keys (A7), Bitwarden (A8), the GitHub organisation with the repository
-      transferred (A9), the backup bucket (A10), the Telegram bot and alerts group (A11).
-- [ ] The founders have named: the 2-3 operators (A-13, at most 3), on-call primary and backup (A-20), the sorter
-      (A-19), the team testers for Phase A and the 3-5 friendly shops for Phase B (A-02).
+- [ ] The "alpha" accounts of [accounts and secrets §0 and §2](accounts-and-secrets.md#0-this-week--what-lumetrix-opens-one-screen)
+      are opened **as each step needs them** (D-1127), in **Lumetrix's** name with two-step login on, and recorded in the
+      Bitwarden organisation: owletly.com at **Spaceship** (A3; its DNS stays there, A4), the **OVHcloud VPS-2** in
+      Singapore (A5), SSH keys (A7), Bitwarden (A8), the GitHub organisation (A9, needed for registry releases; the first
+      install can build its images on the server), the backup bucket (A10, Backblaze B2), the Telegram bot and alerts
+      group (A11), **Healthchecks.io** (A6, free; no watch VPS).
+- [ ] The teams have named: the 2-3 operators (A-13, at most 3), on-call primary and backup (A-20, D-1127), the
+      in-house testers for Phase A and the friendly pilot businesses for Phase B (A-02, D-1127). No sorter: feedback is
+      sorted in the app.
 - [ ] The release to deploy is merged on the default branch, CI is green, and **the rehearsal passed on that commit**:
       `deploy/prod/rehearse.sh up && rehearse.sh check && rehearse.sh walk && rehearse.sh e2e && rehearse.sh down` (about
       45-60 minutes on a 16 GB workstation; record the date and the commit).
@@ -46,10 +74,13 @@ walk) · 8 Running the alpha · 9 What the rehearsal proved · 10 Graduation to 
       `deploy/prod/.env.brain`. [accounts and secrets §1.2](accounts-and-secrets.md#12-custody-a-16-and-where-values-live)
       still names `/etc/owletly/core.env` — the deploy runbook is what the scripts do; read that row as this file.
 
-## 1. The server (C1 + Eng, about an hour)
+## 1. The server (C1 + Eng, about an hour with the installer)
 
-[deploy §1](deploy.md#1-the-server). Proposal: OVHcloud **VPS-4** (8 vCores, 24 GB; room for the local model and the mail
-server) or VPS-2 (8 GB) without a local model ([deploy §4](deploy.md#4-memory-measured-and-sizing)).
+[deploy §1](deploy.md#1-the-server). **OVHcloud VPS-2** (4 vCores, 8 GB, the `small` profile; D-1122); VPS-4 (24 GB)
+is the upgrade path when the measured need appears ([deploy §4](deploy.md#4-memory-and-server-profiles-d-1122)). The guided
+installer (`deploy/prod/setup.sh`, [deploy §1.4](deploy.md#14-the-guided-installer-deployprodsetupsh-d-1122)) does the
+provisioning below, the secrets of §4, the DNS list of §2, the first deploy and the first admins of §5.1 in one run;
+the boxes stay as the record of what was checked.
 
 - [ ] Order Ubuntu 24.04 LTS in Singapore. Note its IPv4 (and IPv6) in Bitwarden.
 - [ ] In the provider's panel set the **reverse DNS (PTR)** of the IPv4 (and IPv6) to `mail.owletly.com`.
@@ -57,24 +88,26 @@ server) or VPS-2 (8 GB) without a local model ([deploy §4](deploy.md#4-memory-m
       If not, open the provider ticket now ([email and SMS §2](email-and-sms.md#2-mail-server-set-up-once-on-the-core-vps)).
 - [ ] Each key holder has an ed25519 key; make the **CI deploy key** (its own key pair, no passphrase, private half only
       in the GitHub `alpha` environment).
-- [ ] As root, copy `deploy/prod/provision.sh` and the public keys to the server, look first, then run:
-      ```bash
-      ./provision.sh --dry-run --deploy-keys deploy-and-holders.pub --admin <c1> --admin-keys c1.pub --admin <c2> --admin-keys c2.pub --mail [--ssh-from <CIDRs>]
-      ./provision.sh            --deploy-keys deploy-and-holders.pub --admin <c1> --admin-keys c1.pub --admin <c2> --admin-keys c2.pub --mail [--ssh-from <CIDRs>]
-      ```
+- [ ] As root on the server: `git clone <repository> /opt/owletly`, look first with
+      `/opt/owletly/deploy/prod/setup.sh --dry-run`, then run `/opt/owletly/deploy/prod/setup.sh` and answer its
+      questions (the domain, both key holders' emails and `.pub` keys, an SMTP relay or none, the alert email/Telegram).
+      It runs `provision.sh` with the holders' keys and `--mail` (by hand: [deploy §1.2](deploy.md#12-provisioning-once-then-whenever-the-script-changes)).
 - [ ] Check: `ssh deploy@<ip>` works with a key and `ssh root@<ip>` is refused; `sudo ufw status` lists 22 (or your
       CIDRs), 80, 443 and 25/465/587/993; `systemctl is-active fail2ban unattended-upgrades docker`; `swapon --show`.
-- [ ] Watch VPS (another provider, ~€5/month): Ubuntu, the same keys, Docker; it needs no mail ports.
+- [ ] No watch VPS (D-1122): the outside view is Healthchecks.io's free plan (§6.3). The watch VPS stays an option.
 
-## 2. DNS (C1, Cloudflare, "DNS only" — never proxied)
+## 2. DNS (C1, at Spaceship, where owletly.com is registered: D-1127)
 
-[deploy §1.2 step 4](deploy.md#12-provisioning-once-then-whenever-the-script-changes). TTL 300 while setting up.
+[deploy §1.5](deploy.md#15-dns-at-spaceship-d-1127-and-cloudflare-later). TTL 300 while setting up (Spaceship allows
+60-3600 s).
 
-- [ ] A (and AAAA) for `owletly.com`, `www`, `app`, `ops`, `pay`, `api`, `auth`, `mon`, `mail` → the core VPS.
-- [ ] Check from anywhere: `for h in "" www. app. ops. pay. api. auth. mon. mail.; do dig +short ${h}owletly.com; done`
-      prints the VPS address nine times.
-- [ ] No HSTS preload (NEW-25). The mail records (MX, SPF, DKIM, DMARC, MTA-STS, TLS-RPT) come in §6.1, after the mail
-      server made its DKIM key.
+- [ ] The installer prints the table (`deploy/prod/dns.sh` again any time): in Spaceship → Advanced DNS → DNS records →
+      Custom records, add the A (and AAAA) records for `@`, `www`, `app`, `ops`, `pay`, `api`, `auth`, `mon`, `mail`,
+      `mta-sts`, the three CAA records (Let's Encrypt only, no wildcard, iodef to security@) and the mail records;
+      delete Spaceship's parking or forwarding records for `@` and `www` first. TXT values without quotes.
+- [ ] `deploy/prod/dns.sh --check` prints `ok` for every row (the DKIM row comes in §6.1, after the mail server made
+      its key; the PTR is set in OVHcloud's panel).
+- [ ] No HSTS preload (NEW-25). Moving the DNS to Cloudflare later is optional ([deploy §1.5](deploy.md#15-dns-at-spaceship-d-1127-and-cloudflare-later)).
 
 ## 3. Images and the deploy workflow (C1 in GitHub)
 
@@ -91,6 +124,10 @@ server) or VPS-2 (8 GB) without a local model ([deploy §4](deploy.md#4-memory-m
       their tags in the organisation's packages.
 
 ## 4. Secrets and the first deploy (C1 + C2 at the server, Eng typing)
+
+The installer's `secrets` and `start` steps did this (with the images from the registry when a release tag exists, or
+built on the server for the very first install: [deploy §1.4](deploy.md#14-the-guided-installer-deployprodsetupsh-d-1122)).
+Check the boxes against what it printed; by hand:
 
 - [ ] Run **deploy alpha** once (Actions → deploy alpha → the tag, confirm `deploy`; C2 approves). It copies `deploy/`
       to `/opt/owletly/deploy` and then stops at the settings check (`.env does not exist`): expected on the first run.
@@ -129,6 +166,9 @@ gate account **and** an Owletly account. Pass every password and setup key priva
 (A-27) — except the invitation emails Owletly sends itself once mail works (§6.1).
 
 ### 5.1 Operators (A-13: at most three, two-step login everywhere)
+
+The installer's `admins` step made the **two key holders** the first operators (a gate account with its TOTP QR code,
+and an Owletly operator); a third operator the teams name (D-1127) is added by hand:
 
 - [ ] Gate account per operator: `deploy/prod/gate/user.sh add <name> <email> admins "<Display Name>"` (prints a
       one-time gate password once) and `deploy/prod/gate/user.sh totp <name>` (prints the otpauth URI once: show it as a
@@ -171,19 +211,17 @@ For each tester (Phase B: only after the shop signed the tester agreement, A-21)
 ### 6.1 Self-hosted email (P2-12, A-27)
 
 [email and SMS §2-§3](email-and-sms.md#2-mail-server-set-up-once-on-the-core-vps). Preconditions: PTR set, port 25 open,
-Caddy already holds the certificate of `mail.owletly.com` (`deploy/prod/compose.sh logs caddy | grep mail.owletly.com`).
+Caddy already holds the certificate of `mail.owletly.com`. The installer's `mail` step checks all three and waits
+(pending, nothing breaks) until they are true; then **`deploy/prod/setup.sh mail`** does the boxes below in one run.
 
-- [ ] ```bash
-      deploy/prod/compose.sh --profile mail up -d mail
-      deploy/mail/setup.sh                                           # mailboxes, aliases, DKIM key, core's SMTP settings
-      deploy/prod/compose.sh --profile mail up -d --force-recreate mail
-      deploy/prod/compose.sh up -d core-api core-worker              # core reads OWLETLY_SMTP_* and OWLETLY_MAIL_BOUNCE_*
-      deploy/mail/dns-records.sh --domain owletly.com --ipv4 <VPS IPv4> --from-container
-      ```
-- [ ] Publish the printed MX, SPF, DKIM (`owl1._domainkey`), DMARC, MTA-STS and TLS-RPT records in Cloudflare; then
-      `deploy/mail/dns-records.sh … --check`.
+- [ ] `deploy/prod/setup.sh mail` → "ok" for port 25, the reverse DNS and the certificate; it starts the mail server,
+      runs `deploy/mail/setup.sh` (mailboxes, aliases, the DKIM key, core's SMTP settings), recreates the server, points
+      the gate and Alertmanager at it as `alerts@`, restarts them and core, and prints the table again with the DKIM row.
+      By hand: [email and SMS §2](email-and-sms.md#2-mail-server-set-up-once-on-the-core-vps).
+- [ ] Add the DKIM row (`owl1._domainkey`, one TXT value without quotes) at Spaceship; then `deploy/prod/dns.sh --check`
+      (or `deploy/prod/doctor.sh`) shows every mail record `ok`.
 - [ ] Move the team mailboxes' first passwords from `deploy/prod/.env.mail` into Bitwarden, then delete that file.
-- [ ] Point the gate and Alertmanager at the mail server **by the certificate's name** (the server answers as
+- [ ] (done by `setup.sh mail`) Point the gate and Alertmanager at the mail server **by the certificate's name** (the server answers as
       `mail.owletly.com` on the networks the gate and Alertmanager use): in `deploy/prod/.env`
       `OWLETLY_GATE_SMTP_ADDRESS=submission://mail.owletly.com:587`, `OWLETLY_GATE_SMTP_USERNAME`/`_PASSWORD` (the `alerts@`
       mailbox), `OWLETLY_ALERT_EMAIL_TO=<on-call addresses>`, `OWLETLY_ALERT_SMTP_SMARTHOST=mail.owletly.com:587`,
@@ -194,29 +232,38 @@ Caddy already holds the certificate of `mail.owletly.com` (`deploy/prod/compose.
       and an Outlook address you own>}`; a mail-tester.com score of 9/10 or better. Warm up slowly: invitations, resets
       and alerts only in weeks 1-2.
 
-### 6.2 SMS
+### 6.2 SMS: both routes for the team phase (D-1126)
 
-- [ ] Nothing to do for the team phase: with no route configured, SMS go to the **simulator** (nothing leaves the
-      server) and phone verification answers `409 sms_not_available`; owners get email.
-- [ ] Only if the founders want real SMS during the team phase: the alpha-only Android phone route
-      ([email and SMS §5](email-and-sms.md#5-the-alphas-android-phone-alpha-only)) — legally an internal stopgap (CF-10),
-      to the team's own verified numbers; graduation refuses while it is configured. A licensed aggregator (SSL Wireless,
-      Alpha SMS) needs the Bangladeshi entity and is a launch item.
+- [ ] **Email** (§6.1) reaches owners and testers: invitations, resets, alerts.
+- [ ] **The alpha-only Android phone**: `deploy/prod/setup.sh sms-phone` and the phone steps of
+      [email and SMS §5](email-and-sms.md#5-the-alphas-android-phone-alpha-only) (WireGuard QR code, the gateway app's
+      local server, its webhook signing key); then ops → `notify.send_test {channel: sms, to: <a team member's own
+      number>}`. Legally an internal stopgap (CF-10): only the team's and testers' own verified numbers, never shoppers;
+      owletly-core refuses it in live mode, `gen-secrets.sh --check` refuses it with live mode, and graduation refuses
+      while it is configured (§10 step 5: `setup.sh sms-phone --remove`).
+- [ ] Without the phone route, SMS go to the **simulator** (nothing leaves the server) and phone verification answers
+      `409 sms_not_available`. A licensed aggregator (SSL Wireless, Alpha SMS) needs the Bangladeshi entity and is a
+      launch item.
 
 ### 6.3 Alerts and the outside view (A-20)
 
 - [ ] Telegram: send a test from Alertmanager (`deploy/prod/compose.sh exec alertmanager amtool alert add Test
       severity=critical --alertmanager.url=http://localhost:9093/alertmanager`); it reaches the alerts group at any hour;
       warnings only 10:00-22:00 Dhaka ([monitoring §3](monitoring.md#3-alerts)).
-- [ ] Watch VPS: `docker compose -f deploy/watch/compose.yml up -d`; in Uptime Kuma (SSH tunnel to 127.0.0.1:3001) the
-      HTTPS monitors and the push monitor of [monitoring §4](monitoring.md#4-the-outside-view-the-watch-vps); put the push
-      URL in `OWLETLY_HEARTBEAT_URL` and `deploy/prod/compose.sh up -d heartbeat`.
-- [ ] **Drill**: stop `caddy` for 6 minutes; the watch VPS must alert on-call within 5 minutes (ADR-0026 confirmation).
-      Record the time it took.
+- [ ] Outside heartbeat, free (D-1122; [deploy §3.6](deploy.md#36-the-outside-view-without-a-second-vps-d-1122)): a
+      Healthchecks.io account (Lumetrix role address), a check with period 1 minute and grace 3 minutes, its Email and
+      Telegram integrations; then `deploy/prod/setup.sh watch` with the ping URL. The check turns green within two
+      minutes. Optional: an UptimeRobot keyword monitor on `https://api.owletly.com/healthz` ("ok", 5 minutes).
+- [ ] **Drill**: `deploy/prod/compose.sh stop caddy` for 6 minutes; Healthchecks.io must alert on-call within 5 minutes
+      (ADR-0026 confirmation; the heartbeat checks the API through Caddy since 2026-12-11). Record the time it took, then
+      `deploy/prod/compose.sh start caddy`. (The watch VPS of [monitoring §4](monitoring.md#4-the-outside-view-the-watch-vps)
+      stays an option.)
 - [ ] Grafana at `https://mon.owletly.com` (gate, admins with TOTP): the overview dashboard shows every service.
 
 ### 6.4 Backups (A-22: nightly, encrypted, 14 days, one restore test before the shops)
 
+- [ ] Off-site bucket: a private Backblaze B2 bucket and an application key limited to it (first 10 GB free), then
+      `deploy/prod/setup.sh offsite` → its first backup says "off-site yes" (Cloudflare R2 or any S3 work the same way).
 - [ ] `deploy/prod/compose.sh run --rm backup backup` → "backup done … off-site yes".
 - [ ] `deploy/prod/compose.sh run --rm restore-test` → "restore test passed" (row counts equal, forced RLS as dumped,
       tenant isolation on the copy). Record the date: this is the restore A-23 asks for, and must be repeated **before
@@ -225,7 +272,10 @@ Caddy already holds the certificate of `mail.owletly.com` (`deploy/prod/compose.
 
 ### 6.5 AI (A-11, A-22)
 
-- [ ] Nothing to do to start: the brain answers with rules and templates, offline, at no cost.
+- [ ] Nothing to do to start: the brain answers with rules and templates, offline, at no cost. On the small server
+      the local model is **off by default** (D-1122); its profile leaves exactly the `vps-8gb` model's 2.5 GB free
+      ([deploy §4.1](deploy.md#41-the-profiles)), so it is turned on only if the scorecard picks a model that fits it
+      (D-1125); a bigger one means the large profile first.
 - [ ] A self-hosted model only after the founders approve the exact model file and the scorecard passes
       ([AI models §2-§4](ai-models.md#2-turn-it-on)): `OWLETLY_AI_PROFILE`, `deploy/ai/fetch-model.sh`, `deploy/prod/.env.brain`.
       A paid or free API key only with a spend cap and a recorded "no training on our data" term.
@@ -267,7 +317,8 @@ after: no open S1/S2 bug, the restore test repeated, the off-switch rehearsed, e
 | When | Who | What |
 |---|---|---|
 | Every release | Eng + C2 approves | tag → release workflow → **deploy alpha**; `deploy.sh` backs up first and rolls back with `deploy.sh --rollback` ([deploy §6](deploy.md#6-deploy-roll-back-smoke)) |
-| 10:00 Dhaka daily | Sorter | the feedback digest at `support@`; triage with `notify.feedback_triage` (BUG-NNNN in [bugs](../logbook/bugs.md)); blockers acknowledged within the hour ([email and SMS §10](email-and-sms.md#10-feedback-triage-a-19-a-20)) |
+| 10:00 Dhaka daily | On-call | feedback is sorted automatically in the app (D-1127); the digest at `support@`; real bugs get a BUG-NNNN in [bugs](../logbook/bugs.md) with `notify.feedback_triage`; blockers acknowledged within the hour ([email and SMS §10](email-and-sms.md#10-feedback-triage-a-19-a-20)) |
+| Any time something looks wrong | On-call | `deploy/prod/doctor.sh`: every problem with its fix in plain words |
 | 10:00-22:00 Dhaka | On-call | Telegram and email alerts ([monitoring §3](monitoring.md#3-alerts)); [incident response](incident-response.md); the off-switch ([kill switch](kill-switch.md)) |
 | Nightly (automatic) | — | backup to the server and off-site, 14 days; weekly restore test; alerts if either is missing |
 | Weekly | C1 | `cli alpha status` (alpha rows, live gates), disk and memory on Grafana, the gate's account list (`user.sh list`), the access list (`cli allowlist list`) |
@@ -275,7 +326,19 @@ after: no open S1/S2 bug, the restore test repeated, the off-switch rehearsed, e
 | Someone leaves | Operator | `cli allowlist remove`, `gate/user.sh disable`; for an operator also `identity.disable_user` |
 | Every 90 days | C1 + C2 | the rotation calendar of [accounts and secrets §5](accounts-and-secrets.md#5-rotation-calendar) |
 
-## 9. What the rehearsal proved (2026-12-07) and what it could not
+## 9. What the rehearsals proved (2026-12-07, 2026-12-11) and what they could not
+
+**The installer, 2026-12-11** ([deploy §7.2](deploy.md#72-the-installer-in-an-8-gb-vm-deployprodtestsinstaller-vmsh)):
+`deploy/prod/setup.sh` on a fresh Ubuntu 24.04 with systemd, capped at **8 GB**, with options only: provisioning for real,
+secrets, the Spaceship table, a stop at the images step and a resume after loading them, the stack healthy, both key
+holders as gate admins (TOTP QR codes) and Owletly operators, the own mail server with its mailboxes and DKIM key;
+re-runs changed nothing. The signed-in smoke test passed as the installer's first admin; a backup and a restore test
+passed; with Caddy stopped the heartbeat stopped pinging. The stack used about **1.05 GB** idle (the VM 2.5 GiB with page
+cache), so the small server has room for the vps-8gb model. Not provable there: Let's Encrypt, Spaceship's DNS, the
+reverse DNS and port 25 to the world, WireGuard to a real phone — the first install on the VPS proves those (§1-§2,
+§6), with `deploy/prod/doctor.sh` saying what is missing.
+
+**The stack, 2026-12-07:**
 
 On this workstation, the production compose under its own project (`owletly-rehearsal`), loopback ports and the
 reserved domain `owletly.test`, Caddy's local CA, images built from the release commit:
@@ -323,8 +386,8 @@ a workstation copy first (ADR-0026: "rehearsed once on a disposable copy before 
        on the live gates — keep its output as the record of what the alpha held.
 4. [ ] **Final backup**: `deploy/prod/compose.sh run --rm backup backup`. Keep alpha backups only as long as the tester
        notice allows, then delete the restic repositories (local and off-site). They are never restored into live.
-5. [ ] **Remove alpha-only parts**: the Android SMS route if it was used (unset `OWLETLY_SMS_ANDROID_*`,
-       `compose.sh --profile sms down`, delete the `sms_data` volume); revoke every tester gate account
+5. [ ] **Remove alpha-only parts**: the Android SMS route if it was used (`deploy/prod/setup.sh sms-phone --remove`:
+       unsets `OWLETLY_SMS_ANDROID_*`, removes the tunnel and its `sms_data` volume, closes UDP 51820; D-1126); revoke every tester gate account
        (`gate/user.sh remove`).
 6. [ ] **Drop the data plane**: `deploy/prod/compose.sh down`, then
        `docker volume rm owletly_pg_data owletly_nats_data owletly_sim_state owletly_gate_data` (Redis keeps nothing).

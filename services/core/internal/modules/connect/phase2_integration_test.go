@@ -136,6 +136,11 @@ func TestLastUnitDecisions(t *testing.T) {
 	if o, err := sh.(commerce.Provider).GetOrder(w.ctx, sLate); err != nil || o.Status != commerce.OrderCancelled {
 		t.Fatalf("the declined order on Shopify %v %v", o.Status, err)
 	}
+	// Shopify restocks the cancelled order's unit; owletly pushes its own 0 again at once (no reconcile wait), so the
+	// last unit is not offered on Shopify a second time
+	if n, _ := sh.ChannelAvailable(sA.ExternalVariantID); n != 0 {
+		t.Fatalf("Shopify offers %d after cancelling the losing order, want 0", n)
+	}
 	if so := salesOf(dz, dFirst); so.Status == contracts.StatusCancelled || so.ReservationRef == "" {
 		t.Fatalf("the first order lost its unit %+v", so.Status)
 	}
@@ -162,6 +167,9 @@ func TestLastUnitDecisions(t *testing.T) {
 	}
 	if a := w.available(b); a != qty.Int(0) {
 		t.Fatalf("available after the swap %s", a)
+	}
+	if n, _ := sh.ChannelAvailable(sB.ExternalVariantID); n != 0 {
+		t.Fatalf("Shopify offers %d after cancelling the order that held the unit, want 0", n)
 	}
 
 	// 3. the Daraz order loses (Shopify placed earlier): cancelling on Daraz hurts the seller rating → owner approval

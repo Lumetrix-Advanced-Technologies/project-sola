@@ -7,6 +7,8 @@ IMAGE   ?= owletly-brain:dev
 
 BACKEND ?= rules
 LABEL   ?= $(BACKEND)
+# extra scorecard flags, e.g. SCORECARD_ARGS="--prompt draft --keep-text" (kb/runbooks/ai-models.md §4)
+SCORECARD_ARGS ?=
 
 .PHONY: venv lint fmt test eval scorecard fake-llm run docker-build clean
 
@@ -33,9 +35,10 @@ eval: venv
 	$(BIN)/python -m owletly_brain.evaluation tests/data/*_utterances.jsonl
 
 # Provider scorecard (kb/runbooks/ai-models.md §4): BACKEND=rules|chain|selfhosted|gemini|groq|openrouter|deepseek|anthropic
+# A model file in the profile-limited llama.cpp container: ../../deploy/ai/eval-model.sh <profile> <file.gguf> [label]
 scorecard: venv
 	mkdir -p out
-	$(BIN)/python -m owletly_brain.scorecard --backend $(BACKEND) --label $(LABEL) --json out/$(LABEL).json --md out/$(LABEL).md
+	$(BIN)/python -m owletly_brain.scorecard --backend $(BACKEND) --label $(LABEL) --json out/$(LABEL).json --md out/$(LABEL).md $(SCORECARD_ARGS)
 
 # Fake OpenAI-compatible LLM on :8091 (tests and dry runs; never in prod)
 fake-llm: venv

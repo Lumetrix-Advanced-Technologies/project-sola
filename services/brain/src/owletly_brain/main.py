@@ -465,6 +465,9 @@ def create_app(
                 mode="template" if req.mode == "template" else "auto",
                 # an explicit mode=llm asks for the model even on fast-path intents
                 template_intents=() if req.mode == "llm" else settings.llm_template_intents,
+                prompt=settings.llm_reply_prompt,
+                # an explicit mode=llm asks for the model in every language too
+                model_languages=None if req.mode == "llm" else settings.llm_languages,
             )
         if result.fallback_reason:
             log.warning(

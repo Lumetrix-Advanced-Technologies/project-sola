@@ -28,6 +28,9 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 	if s == nil {
 		s = newService(d)
 	}
+	if err := s.seedTokens(ctx, d, tenantID); err != nil {
+		return err
+	}
 	if cur, err := s.read(ctx, tenantID); err == nil && !untouchedTrial(cur) {
 		return nil
 	} else if err != nil && !apperr.IsNotFound(err) {
@@ -124,4 +127,20 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 // untouchedTrial is a subscription only the trial start ever wrote.
 func untouchedTrial(s Subscription) bool {
 	return s.Status == StatusTrialing && s.Version == 1 && s.ProviderCustomerID == "" && s.ProviderSubscriptionID == ""
+}
+
+// seedTokens puts the demo workspace's action-token meter in shadow mode (ADR-0027: metered and shown, never refused) unless
+// an operator already set its tokens settings, so the console shows a balance, tiers and use. Idempotent; the tiers and
+// grants follow on the first metered call (or the hourly grant job).
+func (s *service) seedTokens(ctx context.Context, d *module.Deps, tenantID uuid.UUID) error {
+	cur, err := d.Settings.Get(ctx, &tenantID, ModuleID)
+	if err != nil {
+		return err
+	}
+	if _, set := cur["tokens"]; set {
+		return nil
+	}
+	cur["tokens"] = map[string]any{"mode": "shadow"}
+	_, err = d.Settings.Set(ctx, &tenantID, ModuleID, cur, "seed")
+	return err
 }

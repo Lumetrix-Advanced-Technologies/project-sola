@@ -120,7 +120,7 @@ func (t *txn) issueLines(sub Subscription, kind, planCode string, lines []Invoic
 		PlanCode: planCode, PeriodStart: start, PeriodEnd: end, AmountMinor: amount, Currency: sub.Currency,
 		Lines:  slices.Clone(lines),
 		Status: InvoiceOpen, IssuedAt: t.now, DueAt: dueAt, LegalIssuer: is, Provider: sub.Rail, CreatedAt: t.now, UpdatedAt: t.now}
-	if err := t.applyTax(&inv, sub.Contingency != "", kind == KindSubscribe || kind == KindUpgrade, provider); err != nil {
+	if err := t.applyTax(&inv, sub.Contingency != "", kind == KindSubscribe || kind == KindUpgrade || kind == KindTokens, provider); err != nil {
 		return Invoice{}, err
 	}
 	number, err := t.s.st.nextNumber(t.ctx, t.tx, t.cfg.prefix(sub.Rail), is.numberYear(t.now))
@@ -181,6 +181,11 @@ func (s *service) payInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID,
 		// the provider waits for the owner to confirm this renewal (3-D Secure): its hosted invoice page is where that
 		// happens (BUG-0567), not the card portal
 		return PayResult{Invoice: s.decorate(cfg, inv)[0], NextAction: NextAction{Type: NextRedirect, URL: inv.ActionURL}}, nil
+	}
+	if inv.Kind == KindTokens {
+		if err := s.packSaleErr(ctx, cfg, tenantID); err != nil {
+			return PayResult{}, err
+		}
 	}
 	name := accountOf(inv)
 	if inv.Kind != KindProvider {
@@ -521,6 +526,10 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 			next = prev // applied and announced
 		}
 		switch {
+		case inv.Kind == KindTokens: // a token pack (ADR-0027): its bucket starts now; the subscription is unchanged
+			if err := t.grantPack(inv); err != nil {
+				return err
+			}
 		case inv.PlanCode == PlanModules && (inv.Kind == KindSubscribe || inv.Kind == KindUpgrade):
 		case inv.Kind == KindSubscribe:
 			interval := IntervalMonth
@@ -561,6 +570,9 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 			if err := s.announce(t, prev, saved, "payment"); err != nil {
 				return err
 			}
+		}
+		if inv.Kind != KindTokens { // the v2 tiers follow the subscription (plan tokens start with a paid plan)
+			t.later(func(ctx context.Context) { s.resyncTiers(ctx, tenantID) })
 		}
 		id := inv.ID
 		if err := t.notify("invoice_paid", SeverityInfo, "Payment received",

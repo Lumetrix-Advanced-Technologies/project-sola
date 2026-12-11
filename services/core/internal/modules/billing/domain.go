@@ -102,6 +102,9 @@ const (
 	// KindUpgrade: the prorated charge for modules added during a paid period (P2-09 "like Claude's"): the modules
 	// start when it is paid; unpaid ones are voided after checkout_invoice_ttl_days, without dunning. Added 2026-12-07.
 	KindUpgrade = "upgrade"
+	// KindTokens is a token pack (ADR-0027): paid → a pack bucket of action tokens; unpaid → voided after
+	// checkout_invoice_ttl_days, without dunning.
+	KindTokens = "tokens"
 )
 
 // Dunning event kinds.
@@ -243,6 +246,10 @@ type InvoiceLine struct {
 	NetMinor        int64  `json:"net_minor,omitempty"`
 	TaxMinor        int64  `json:"tax_minor,omitempty"`
 	GrossMinor      int64  `json:"gross_minor,omitempty"`
+	// Tokens are the action tokens a token-pack line buys (invoice kind tokens, ADR-0027). Added 2026-12-11.
+	Tokens int64 `json:"tokens,omitempty"`
+	// Units of an add-on tier bought in a number (extra seats, POS outlets; tiers_sale.go). Added 2026-12-11.
+	Units int `json:"units,omitempty"`
 }
 
 // Invoice is a platform invoice (Owletly → merchant).

@@ -68,7 +68,7 @@ func (m *Module) Manifest() module.Manifest {
 		Name:      "Owletly · Billing",
 		Tagline:   "Your Owletly plan, subscription and invoices",
 		Color:     "#0E2E32",
-		Version:   "0.3.0",
+		Version:   "0.4.1",
 		Tier:      module.TierPlatform,
 		DependsOn: []string{"identity"},
 		Permissions: []module.Permission{
@@ -76,7 +76,7 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermManage, Description: "Buy, change or cancel the Owletly plan and pay Owletly invoices (owner only)"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
-		Flags: []module.FlagSpec{
+		Flags: append([]module.FlagSpec{
 			{Key: FlagSuspendOnNonpayment, Default: true,
 				Description: "Suspend a workspace when its invoice is still unpaid after the dunning reminders and grace_days (tenant_suspended). Off: dunning stops at grace."},
 			{Key: FlagEnforceEntitlements, Default: false,
@@ -91,13 +91,14 @@ func (m *Module) Manifest() module.Manifest {
 				Description: "Kill switch: refund money paid twice (a duplicate card subscription, a wallet payment on an invoice already closed) to the paying card or wallet automatically (P2-09). Off (per workspace or globally): refunds wait for an operator (billing.resolve_refund)."},
 			{Key: FlagBDCardContingency, Default: false,
 				Description: "Bangladesh card contingency, subscription side (D-585 / D-586): on (globally or per workspace) = Bangladeshi workspaces may also pay their Owletly subscription by Visa / Mastercard through Stripe Billing on the team's Stripe account; the subscription then moves to the card rail (issuer and holder Lumetrix, USD, international invoice sequence, GST export only with evidence, else held for review) until it ends. Use when bKash or Nagad rejects Owletly. Off = dormant: Bangladeshi workspaces never see the card; running card subscriptions continue. Live mode: refused unless setting bd_card_contingency_counsel_cleared is true. " + CounselWarning},
-		},
+		}, tokenFlagSpecs()...),
 		Actions:      actionSpecs(),
 		Publishes:    publishedEvents(),
-		Consumes:     []string{eventTenantCreated},
+		Consumes:     []string{eventTenantCreated, eventShieldAssessed, eventLiveStarted},
 		Integrations: []string{"payment.bkash", "payment.nagad", "payment.stripe"},
 		Metrics: []string{"billing_invoices_issued_total", "billing_invoices_paid_total", "billing_payments_failed_total",
-			"billing_webhooks_total", "billing_subscription_transitions_total", "billing_subscriptions", "billing_mrr_minor"},
+			"billing_webhooks_total", "billing_subscription_transitions_total", "billing_subscriptions", "billing_mrr_minor",
+			"billing_tokens_metered_total"},
 	}
 }
 
@@ -118,6 +119,17 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Every(JobVDSAlerts, 6*time.Hour)
 	d.Jobs.Register(JobUsage, m.svc.runUsageJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute)) // usage.go (P2-14: warn first)
 	d.Jobs.Every(JobUsage, UsageInterval)
+	// action tokens (ADR-0027): the optional metering port and its jobs (tokens*.go)
+	ports.ProvideAs[contracts.Tokens](d.Ports, ModuleID, tokensPort{s: m.svc})
+	d.Jobs.Register(JobTokensGrant, m.svc.runTokensGrantJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
+	d.Jobs.Every(JobTokensGrant, TokensInterval)
+	d.Jobs.Register(JobTokensExpire, m.svc.runTokensExpireJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
+	d.Jobs.Every(JobTokensExpire, TokensInterval)
+	d.Jobs.Register(JobTokensLow, m.svc.runTokensLowJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
+	d.Jobs.Every(JobTokensLow, TokensInterval)
+	d.Jobs.Register(JobTokensSweep, m.svc.runTokensSweepJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
+	d.Jobs.Every(JobTokensSweep, TokensSweepEvery)
+	d.Jobs.Register(JobTokensRetry, m.svc.runTokensRetry, jobs.WithMaxAttempts(10), jobs.WithTimeout(time.Minute))
 	return nil
 }
 
@@ -139,7 +151,10 @@ func (m *Module) Subscriptions() []events.Subscription {
 			}
 			_, err := m.svc.start(ctx, e.TenantID, "tenant_created")
 			return err
-		}}}
+		}},
+		// action tokens (ADR-0027): a full Shield check is metered after the fact (tokens_jobs.go)
+		{Name: "meter_shield_check", Types: []string{eventShieldAssessed}, Handler: m.svc.onShieldAssessed},
+		{Name: "meter_live_session", Types: []string{eventLiveStarted}, Handler: m.svc.onLiveStarted}}
 }
 
 var errNoTenant = errors.New("billing: identity.tenant.created without a tenant")
@@ -191,6 +206,13 @@ func (m *Module) Health(ctx context.Context) module.Health {
 			degrade("bd_wallets_missing_credentials", missing)
 		}
 		details["tax_setup_warnings"] = taxSetupWarnings(cfg) // informational: never degrades health
+		_, pricingWarnings := cfg.Pricing.validate(nil)
+		perr := cfg.pricingErr()
+		details["tokens"] = map[string]any{"mode": cfg.Tokens.Mode, "metering_switch": s.d.Flags.Enabled(ctx, uuid.Nil, FlagTokensMetering),
+			"catalog_status": cfg.Pricing.Status, "catalog_valid": perr == nil, "catalog_warnings": pricingWarnings}
+		if perr != nil { // token features answer 503 (metering fails open); v1 billing is unaffected
+			degrade("pricing_invalid", perr.Error())
+		}
 		g := s.cardGate(ctx, cfg)
 		details["bd_card_contingency"] = map[string]any{ // informational: the dormant contingency never degrades health
 			"switch_global": s.d.Flags.Enabled(ctx, uuid.Nil, FlagBDCardContingency), "currency": cfg.cardCurrency(),

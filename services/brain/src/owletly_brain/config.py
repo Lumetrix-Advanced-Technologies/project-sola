@@ -358,6 +358,12 @@ class Settings:
     # Intents always answered by the deterministic template, never by a model (ai.md §7.2 fast paths): the
     # template is already exact, and a CPU-served model would only add seconds and risk.
     llm_template_intents: tuple[str, ...] = DEFAULT_TEMPLATE_INTENTS
+    # What a model sees to phrase a reply (reply.py): "facts" = the facts JSON and the safe draft; "draft" = the safe
+    # draft only (the templates decide what is said, the model only how). Scorecard 2026-12-11 (D-1125).
+    llm_reply_prompt: str = "draft"
+    # Customer languages a model may phrase; the others get the template. Banglish stays on templates: Gemma 4 E2B either
+    # copied the Banglish template or broke its grammar ("Apni bujhte perechi"), scorecard 2026-12-11 (D-1125).
+    llm_languages: tuple[str, ...] = ("bn", "en", "mixed")
 
     # --- Embeddings ----------------------------------------------------------------------------
     embed_provider: str = "hash"  # hash | e5 | auto
@@ -431,6 +437,8 @@ class Settings:
             llm_template_intents=_intent_list(
                 _env("OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS", ",".join(DEFAULT_TEMPLATE_INTENTS))
             ),
+            llm_reply_prompt=_env("OWLETLY_BRAIN_LLM_REPLY_PROMPT", "draft").lower(),
+            llm_languages=_intent_list(_env("OWLETLY_BRAIN_LLM_LANGUAGES", "bn,en,mixed")),
             embed_provider=_env("OWLETLY_BRAIN_EMBED_PROVIDER", "hash").lower(),
             embed_model=_env("OWLETLY_BRAIN_EMBED_MODEL", "intfloat/multilingual-e5-small"),
             stt_provider=_env("OWLETLY_BRAIN_STT_PROVIDER", "none").lower(),
@@ -462,6 +470,13 @@ class Settings:
         unknown_intents = [i for i in self.llm_template_intents if i not in INTENTS]
         if unknown_intents:
             raise ValueError(f"OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS: unknown intent(s) {unknown_intents}")
+        bad_languages = [lang for lang in self.llm_languages if lang not in LANGUAGES]
+        if bad_languages:
+            raise ValueError(
+                f"OWLETLY_BRAIN_LLM_LANGUAGES: unknown language(s) {bad_languages}; known: {LANGUAGES}"
+            )
+        if self.llm_reply_prompt not in ("facts", "draft"):
+            raise ValueError("OWLETLY_BRAIN_LLM_REPLY_PROMPT must be facts|draft")
         if self.llm_deadline_s <= 0:
             raise ValueError("OWLETLY_BRAIN_LLM_DEADLINE_S must be > 0")
         if (

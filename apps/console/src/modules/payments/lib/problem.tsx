@@ -42,7 +42,7 @@ export const PROBLEM_TEXT: Record<string, string> = {
   vds_not_applicable: 'This invoice was not issued with VAT deducted at source.',
   tax_unavailable: 'Tax could not be calculated right now, so no invoice was issued. Try again in a little while.',
   // per-module billing (2026-12-07)
-  plan_managed_by_owletly: 'Your workspace is on a plan Owletly’s team manages (the alpha). Ask them to change your modules.',
+  plan_managed_by_owletly: 'Your workspace is on a plan Owletly’s team manages (the alpha), so nothing is charged. Ask them to change your plans or modules.',
   interval_change_at_renewal: 'Monthly or yearly can change only when your current period renews. Keep the same billing period for now.',
   module_not_available: 'That module is not sold yet.',
   module_not_optional: 'Only free modules can be switched off.',
@@ -53,6 +53,19 @@ export const PROBLEM_TEXT: Record<string, string> = {
   modules_not_on_card_contingency: 'Modules cannot be bought by card from Bangladesh. Pay with bKash or Nagad.',
   payment_declined: 'Your card was declined, so nothing changed. Update the card in the Stripe portal and try again.',
   stripe_link_disabled: 'Linking an existing Stripe account is switched off for now. Create a new Stripe account instead, or try later.',
+  // product plans and action tokens (2026-12-11: the founders approved the prices, D-1130)
+  tiers_not_on_sale: 'Owletly is revising its prices, so plans cannot be bought right now. Nothing was charged; a token pack still works.',
+  tiers_by_card_not_offered: 'Plans are paid with bKash or Nagad in Bangladesh. Pick one of them.',
+  tiers_and_modules: 'Pick product plans or modules, not both.',
+  tokens_not_metered: 'Action tokens are not in use for your workspace yet, so packs are not on sale. Nothing was charged.',
+  pricing_not_approved: 'Owletly is revising its prices, so token packs cannot be bought right now. Nothing was charged.',
+  pack_used: 'Some of this pack’s tokens were already used, so it can no longer be refunded on request.',
+  refund_window_passed: 'The 3 business days to ask for a refund of this pack have passed.',
+  pack_refund_not_offered: 'Refunds of unused packs on request are not offered right now. Contact Owletly support.',
+  not_a_pack: 'Only a token pack you bought can be refunded this way.',
+  vds_refund_manual: 'This pack was paid with VAT deducted at source, so Owletly support refunds it by hand. Contact them.',
+  pack_refund_requested: 'A refund of this pack is already on its way.',
+  invoice_not_paid: 'This pack’s invoice is not paid yet, so there is nothing to refund.',
 }
 
 /** Plain sentence for a problem+json error. */

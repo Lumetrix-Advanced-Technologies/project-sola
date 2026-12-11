@@ -29,6 +29,6 @@ if (check) {
   }
 } else {
   writeFileSync(SNAPSHOT_PATH, `${JSON.stringify(live, null, 2)}\n`)
-  const statuses = live.catalogs.map((c) => `${c.currency} ${c.status}`).join(', ')
+  const statuses = live.catalogs.map((c) => `${c.currency} ${c.pricing_status}`).join(', ')
   console.log(`pricing snapshot: ${live.catalogs.length} currencies (${statuses}) from ${api} → ${fileURLToPath(SNAPSHOT_PATH)}`)
 }

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { ArrowLeft, CalendarClock, Check, CircleDot, ExternalLink, Gift, Lock, Plus, Sparkles, TriangleAlert, Wallet } from 'lucide-react'
+import { ArrowLeft, CalendarClock, Check, CircleDot, ExternalLink, Gift, Layers, Lock, Plus, Sparkles, TriangleAlert, Wallet } from 'lucide-react'
 import { keepPreviousData, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { identityKeys, newIdempotencyKey, type ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
@@ -64,7 +64,7 @@ export function Component() {
         sub.data ? (
           <span className="flex flex-wrap items-center gap-2">
             <ModeBadge mode={sub.data.provider_mode} withHint />
-            {catalog.data?.status === 'proposal' ? <Badge tone="degraded">Proposed prices</Badge> : null}
+            {catalog.data?.status === 'proposal' && catalog.data.pricing_status !== 'approved' ? <Badge tone="degraded">Prices under review</Badge> : null}
           </span>
         ) : null
       }
@@ -235,7 +235,9 @@ function Configurator({ catalog, sub, owner }: { catalog: Catalog; sub: Subscrip
           ))}
           {catalog.status === 'proposal' ? (
             <p className="text-xs text-fg-subtle">
-              These prices are a proposal and may change before Owletly starts charging for them. You are told before any change applies to you.
+              {catalog.pricing_status === 'approved'
+                ? 'Per-module prices may change; Owletly’s prices are the plans per product. You are told before any change applies to you.'
+                : 'These prices may change before Owletly starts charging for them. You are told before any change applies to you.'}
             </p>
           ) : null}
         </div>
@@ -428,6 +430,18 @@ function Notices({
     out.push(
       <Callout key="pilot" icon={<Gift />} tone="ok" title="Pilot pricing">
         Pilot terms apply to this workspace; the summary shows them.
+      </Callout>,
+    )
+  }
+  // the founders approved the plans per product (D-1130): they are Owletly's prices; modules stay for who pays per module
+  if (catalog.pricing_status === 'approved' && catalog.products?.length) {
+    out.push(
+      <Callout key="plans" icon={<Layers />} tone="info" title="Owletly now sells a plan per product">
+        Each product has a Free start, Pay as you go and monthly plans with action tokens included.{' '}
+        <Link to="/billing/products" className="underline underline-offset-4">
+          Compare plans
+        </Link>
+        . Your modules keep working as they are.
       </Callout>,
     )
   }

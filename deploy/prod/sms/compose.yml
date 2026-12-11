@@ -13,10 +13,14 @@
 # the server; it answers nothing to packets without a known key. SIM sending is not a lawful business route in
 # Bangladesh (CF-10): the notify module refuses this route in live mode, ships it only for the internal alpha, to
 # the team's and testers' own verified numbers, and `owletly alpha graduate` blocks while it is configured.
-# Profile `sms`: `deploy/prod/compose.sh --profile sms up -d sms-gateway`.
+# Profile `sms`: `deploy/prod/setup.sh sms-phone` sets it up step by step (and `--remove` takes it away before
+# graduation); by hand: `deploy/prod/compose.sh --profile sms up -d sms-gateway`.
 services:
   sms-gateway:
-    image: ${OWLETLY_IMAGE_PREFIX}/owletly-sms-tunnel:${OWLETLY_VERSION}
+    # built on the server from deploy/sms (deploy/prod/setup.sh sms-phone), never pulled and never a release image: a
+    # fixed local name, so a new release (OWLETLY_VERSION) does not orphan it and deploy.sh never tries to pull it
+    image: owletly-local/owletly-sms-tunnel:1
+    pull_policy: build
     build:
       context: ../sms
     profiles: [sms]

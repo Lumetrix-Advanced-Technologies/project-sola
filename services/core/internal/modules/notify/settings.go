@@ -47,6 +47,16 @@ type Settings struct {
 		PerUserPerHour   int    `json:"per_user_per_hour"`
 		ForwardChat      bool   `json:"forward_chat"`
 		ScreenshotWindow int    `json:"screenshot_window_minutes"`
+		// automatic triage (D-1127, triage.go)
+		OncallTo                   string                  `json:"oncall_to"`
+		OncallPhones               []string                `json:"oncall_phones"`
+		Teams                      map[string]FeedbackTeam `json:"teams"`
+		Routing                    map[string]string       `json:"routing"`
+		ClusterSimilarityPercent   int                     `json:"cluster_similarity_percent"`
+		DuplicateSimilarityPercent int                     `json:"duplicate_similarity_percent"`
+		CrossAreaSimilarityPercent int                     `json:"cross_area_similarity_percent"`
+		ClusterWindowDays          int                     `json:"cluster_window_days"`
+		WidespreadReporters        int                     `json:"widespread_reporters"`
 	} `json:"feedback"`
 	Retention struct {
 		MessagesDays    int `json:"messages_days"`
@@ -135,6 +145,20 @@ var settingsSchema = map[string]any{
 				"per_user_per_hour":         integer("Reports one person may send per hour.", 1, 200),
 				"forward_chat":              map[string]any{"type": "boolean", "description": "Also post each report to the team chat (Telegram / Slack, when the server configures one)."},
 				"screenshot_window_minutes": integer("How long after sending a report its author may attach the screenshot.", 1, 1440),
+				// automatic triage (D-1127: no named sorter)
+				"oncall_to": str("The on-call alert address: high-severity clusters are escalated here at once (a team's own oncall_to wins; empty = forward_to).",
+					map[string]any{"pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`, "maxLength": 254}),
+				"oncall_phones": map[string]any{"type": "array", "maxItems": 4, "uniqueItems": true,
+					"description": "On-call phones texted for critical escalations only (a blocker, or a security or data-loss report), any hour; high ones go by email and chat.",
+					"items":       map[string]any{"type": "string", "pattern": `^\+?[0-9 -]{8,20}$`}},
+				"teams": feedbackTeamsSchema(),
+				"routing": map[string]any{"type": "object", "description": "Send an area to another team than its product's (area → team).",
+					"propertyNames": map[string]any{"enum": areaEnum()}, "additionalProperties": map[string]any{"type": "string", "enum": teamEnum()}},
+				"cluster_similarity_percent":    integer("How similar (local text similarity, %) a report must be to join a cluster of the same area and kind.", 20, 95),
+				"duplicate_similarity_percent":  integer("Above this similarity (%) a report is a duplicate of an earlier one.", 50, 100),
+				"cross_area_similarity_percent": integer("Similarity (%) a report needs to join a cluster of another area.", 30, 100),
+				"cluster_window_days":           integer("Reports join open clusters seen within this many days.", 1, 365),
+				"widespread_reporters":          integer("A problem reported by this many different testers is at least high severity.", 2, 100),
 			}},
 		"retention": map[string]any{"type": "object", "additionalProperties": false, "x-global-only": true,
 			"properties": map[string]any{
@@ -160,7 +184,10 @@ func settingsDefaults() map[string]any {
 		"invitation_timeout_seconds": 15,
 		"max_attempts":               8,
 		"feedback": map[string]any{"forward_to": "support@owletly.com", "digest_to": "support@owletly.com", "digest_hour_dhaka": 10,
-			"max_screenshot_kb": 2048, "per_user_per_hour": 20, "forward_chat": true, "screenshot_window_minutes": 60},
+			"max_screenshot_kb": 2048, "per_user_per_hour": 20, "forward_chat": true, "screenshot_window_minutes": 60,
+			"oncall_to": "", "oncall_phones": []any{}, "teams": map[string]any{}, "routing": map[string]any{},
+			"cluster_similarity_percent": 45, "duplicate_similarity_percent": 85, "cross_area_similarity_percent": 70,
+			"cluster_window_days": 30, "widespread_reporters": 3},
 		"retention": map[string]any{"messages_days": 180, "feedback_days": 365, "screenshots_days": 90},
 	}
 }

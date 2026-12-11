@@ -11,7 +11,7 @@
 
 Contents: 1 The model in one page · 2 Simulator and the TEST page · 3 Enable bKash for a Bangladesh merchant (3.1 Nagad, 3.2 if bKash or Nagad rejects us — the card contingency, 3.3 operator procedure: bKash or Nagad rejects owletly) · 4 Connect Stripe for an international merchant ·
 5 Test versus live · 6 Webhook endpoints, secrets and rotation · 7 Day-to-day operations (reconciliation, refunds, disputes, settlements; 7.1 advance fees) ·
-8 Kill flags and kill switches · 9 Sandbox run (the live gate) · 10 Billing: dunning, suspension, reactivation, manual reconciliation (10.1 tax on owletly's invoices, 10.2 revenue by settlement account and holder, 10.3 bKash rules, 10.4 Nagad, 10.5 card contingency for owletly's subscription, 10.6 refunds, module changes and month-end rates) ·
+8 Kill flags and kill switches · 9 Sandbox run (the live gate) · 10 Billing: dunning, suspension, reactivation, manual reconciliation (10.1 tax on owletly's invoices, 10.2 revenue by settlement account and holder, 10.3 bKash rules, 10.4 Nagad, 10.5 card contingency for owletly's subscription, 10.6 refunds, module changes and month-end rates, 10.7 action tokens: tiers, rollover, pack refunds) ·
 11 Health, metrics and troubleshooting · 12 Limitations
 
 ---
@@ -594,6 +594,49 @@ module change can be retried at once after the card is fixed.
 | `revenue_unbalanced` | a defect: report it, do not close |
 
 A closed month never changes: its rates are frozen, and an invoice voided later is reversed in the month it is voided (revenue figures `voided_*`).
+
+### 10.7 Action tokens (billing 0.4, 2026-12-11; ADR-0027, D-1124; prices approved D-1130 to D-1136)
+
+Owletly's metered services (customer conversations answered by the agent — an **auto-reply**, 3 tokens, when only rules and
+templates answered, an **AI chat**, 15 tokens, when an AI model wrote a reply; one customer, up to 24 hours or 20 replies, charged
+at the highest type used, never both: founders, 2026-12-12 — WhatsApp template messages, full Shield checks, live sessions beyond
+the free one a month; later confirmation calls, SMS (8 tokens in Bangladesh) and AI drafts, listed as coming soon)
+are paid in prepaid **action tokens**: one balance per workspace, spent in the order free start → ops grants → plan → packs. Tokens
+pay only for Owletly's own services: never money, never transferable, no cash value (D-587). Design: [`billing.md`](../architecture/modules/billing.md)
+§3.14; prices: [`pricing-v2.json`](../product/pricing-v2.json) (**approved** by the founders on 2026-12-11 and fixed by them on 2026-12-12; [`pricing.md`](../product/pricing.md) §8, §8.1).
+Order taking, checkout, stock sync and the basic fraud check never use tokens, whatever the balance. Unused plan tokens roll over
+once (up to one month's allowance, spent first, then they end); packs last 365 days; an untouched pack is refundable within 3
+business days. **The alpha charges nothing** (its admin-only plan never buys) and **neither does the pilot while
+`catalog.pilot.charging` is off** (CF-24); in test mode only sandbox money moves.
+
+| Situation | Do this |
+|---|---|
+| Start metering (alpha) | setting `tokens.mode` = `shadow` (globally, or per workspace in ops → settings → billing for that workspace): metered, shown and warned about, **nothing refused**. Alpha workspaces then get 100,000 tokens a month; the first metered call of a workspace gives its products' Free start tokens |
+| Enforce for a workspace (a pilot, after the counsel items CF-T1 to CF-T4) | `tokens.mode` = `enforce` for that workspace only. At zero conversations already paid for keep answering; a new conversation is answered with auto-replies (templates, no AI model) while the balance pays 3 tokens, then gets a holding reply and goes to the team; WhatsApp templates outside the 24-hour window pause (a person's send answers 422 `tokens_exhausted`), template broadcasts do not start and confirmation calls go to the manual call queue (once calls are metered); orders, checkout, stock sync and the basic check never stop, and a running live session is never stopped (its shortfall is a debt) |
+| A merchant asks why a conversation cost 15 tokens (or 3) | `billing.token_statement` (or the merchant's Billing → statement): a conversation's rows share one action id `msg:<inbound>` and carry `billed` (`auto_reply` or `ai_chat`); an AI chat that began as an auto-reply has an auto-reply row (3) and a row marked `upgrade` (12): 15 in all, never 18. The inbox shows the same label (`billed_type`). A conversation is an AI chat only when an AI model wrote one of its replies; the AI model runs only with closer's `llm_enabled` on |
+| `auto_reply` charges fail with "unknown action" in the logs | the workspace or the platform has a stored `pricing` override saved before the 2026-12-12 fixes (it has no `auto_reply` and the old SMS price): template conversations then go unmetered (closer fails open). Remove the override in ops → settings → billing (the default is `pricing-v2.json` v2.2) or add the action to it, recording the founders' approval |
+| Stop metering now (incident) | flag `billing.tokens_metering` off (global or per workspace): every action proceeds free. One action only: flag `billing.meter.<action>` off, or add it to `tokens.unmetered_actions` |
+| A merchant is out of tokens and should not be | `billing.grant_tokens {tokens, kind: compensation \| goodwill \| pilot, reason}` (tenant). Above 50,000 tokens (counting the operators' other grants to the workspace in the last 24 hours) it waits: a **second** operator runs `billing.approve_token_grant {request_id, decision: approve}` (`billing.list_token_grants` lists them) |
+| A grant or a Free start was wrong | `billing.adjust_tokens {bucket_id, tokens: -n, reason}` (dangerous; removals only, never below zero: tokens are added with `billing.grant_tokens`). Find the bucket with `billing.token_statement`. The merchant's own statement shows "Owletly team" and a neutral reason, never your name or your reason |
+| A merchant wants an **untouched** pack refunded (D-1133) | the owner asks in the console (`POST /v1/billing/tokens/buckets/{id}/refund`) or writes to support: run `billing.refund_pack {bucket_id, reason: "owner's email <ref>"}` (tenant; find the bucket with `billing.token_statement`). It works only while **no token of the pack was used** and within **3 business days** of the payment, counted in the workspace's country and time zone from the next day (Bangladesh Sunday to Thursday, elsewhere Monday to Friday, less `pricing.refunds.public_holidays`); else 422 `pack_used` or `refund_window_passed`. The tokens leave at once; the refund (reason `pack_unused`) runs by job `billing.refund`: bKash and Stripe by API; **Nagad: refund in the Nagad merchant panel, then `billing.resolve_refund {refund_id, resolution: refunded, reference}`**. The credit note is recorded when the refund completes (`billing.list_refunds` shows what waits) |
+| Keep the Bangladeshi refund calendar | add the year's public holidays to `pricing.refunds.public_holidays.BD` (`YYYY-MM-DD`, ops → settings → billing → pricing; an edit of `pricing` other than prices keeps it approved only if you record the approval again: ops.md §9.1). Empty = only the Friday-Saturday weekend is skipped |
+| A merchant wants a used pack refunded | packs are not refundable except where the law requires (and an untouched one within 3 business days, above): refund on the provider (bKash / Stripe; Nagad in its panel), then `billing.record_refund` on the pack's invoice — the refund follows its amount: its net buys back the tokens it paid for at the pack's price (at most what is left) and reverses that much deferred revenue; a refund beyond the unspent value (tokens spent, a pack expired) reverses revenue already recognised (the revenue report's `revenue_reversed_minor`). A partial goodwill refund therefore keeps the rest of the pack |
+| Put a pilot on a plan's tokens | `billing.set_tiers {tiers: ["keeper"], reason}` (no fee: an operator's tiers are never charged; the workspace buys tiers itself in Billing, at 50 % for 6 months once pilot charging starts, D-1136) |
+| A workspace bought product tiers | it holds them as subscription items `tier_<tier>` (ops → tenant → billing; `extra_seat` with a quantity); invoices carry one line per tier; renewals, dunning and refunds as for modules. A dearer change starts at once with a prorated `upgrade` invoice, a cheaper one at the period end. Plan tokens follow the tiers (`billing.token_statement`); a product dropped falls back to its Free start |
+| Rolled-over plan tokens | at each plan period end the expiry job carries the unused plan tokens (at most one month of the plan held) into a `rollover:` bucket that ends with the next period; the rest expires. Audit `billing.tokens.rolled_over`. Tokens of a paid period carry their share of the plan fee as deferred revenue (the revenue report's `tokens.deferred_in_minor`) |
+| Map every workspace's subscription onto tiers | `billing.migrate_to_tiers {dry_run: true}` to see the changes, then without `dry_run` (the hourly job also maps new and changed workspaces) |
+| Health `pricing_invalid` | the `pricing` setting breaks a rule (field list in the error): token endpoints, pack checkout and tier quotes answer 503 and metering fails open; v1 billing is unaffected. Fix the setting (or reset it to the default) |
+| Charges "fail open" in the logs | billing could not meter (database, settings); the actions proceeded and the charges were queued (job `billing.tokens_retry`, applied once). Beyond `tokens.daily_fail_open_cap` (3,000 tokens per workspace and day) an enforcing workspace is refused |
+
+Buying a pack (owner, console Billing → Action tokens, or `POST /v1/billing/tokens/packs/{code}/checkout {provider}`): an invoice of
+kind `tokens` from "Lumetrix · Owletly team", tax-inclusive, paid by **bKash or Nagad** in Bangladesh (Nagad only for Owletly's own
+billing, D-1123) or by card elsewhere; the tokens arrive when the payment is verified (pull-to-verify, as every invoice). An unpaid
+pack invoice is voided after `checkout_invoice_ttl_days`. Packs are on sale only while the workspace's tokens are metered (422
+`tokens_not_metered`) and, with real money, only at approved prices (recorded since 2026-12-11; an unapproved edit in Ops →
+Pricing brings back 422 `pricing_not_approved`, and the same gate refuses paying an open pack invoice). Pilots pay list price.
+Migration 0073 removed `pricing` overrides stored before the approval (their values are in the audit log, action
+`billing.settings.pricing_superseded`): re-apply an edit only on purpose. Revenue: packs are deferred revenue until spent (usage revenue) or expired
+(breakage); the ops revenue report shows the liability per holder and settlement account (`tokens`).
 
 ## 11. Health, metrics and troubleshooting
 

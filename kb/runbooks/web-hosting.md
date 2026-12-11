@@ -63,13 +63,18 @@ catalogue, `GET /public/v1/billing/catalog?currency=BDT|USD|AUD`, read **once pe
 `OWLETLY_PRICING_API` when it is set (a local preview; a failed read stops the build), otherwise from the committed
 snapshot `apps/site/src/pricing/catalog.snapshot.json`. **The release builds from the committed snapshot**
 (`deploy/prod/web.Dockerfile` sets no `OWLETLY_PRICING_API`), and ops → Pricing compares its catalogue with that same
-snapshot (it is built into the same image from the same commit). Visitors fetch nothing. The
-configurator is HTML and CSS only (the policy allows no script): each paid module is a checkbox, the currency a radio
-group, and the build pre-computes the total of every distinct selection (a pick and what it requires) with the same rule
-as billing's quote (core modules, the picks and their requirements, the one bundle with the largest saving, yearly =
-`annual_months` months); a generated stylesheet (`assets/pricing-<hash>.css`) shows the total whose selection matches
-the checked boxes using `:has()`, and a browser without `:has()` sees the per-module prices and a note. owlEDU is listed
-as free and optional. While the catalogue's `status` is `proposal` the page says "Proposed prices" and carries `noindex`,
+snapshot (it is built into the same image from the same commit). Visitors fetch nothing. Since
+2026-12-11 the page shows **pricing v2** (ADR-0027, founders D-1121 and D-1124; the v1 module prices the endpoint still
+carries are not read): for each product a table like the founder's owlKEEPER table (Free start, Pay as you go, the
+monthly plans: price and what each includes: tokens and what they buy, seats, limits, what it adds), what each metered
+action costs in tokens and money per market (coming-soon actions marked), the token packs with their price per 1,000,
+the bundles of plans, what never uses tokens and what happens at zero, and the token rules (a prepayment for Owletly's
+own services: not money, not transferable, no cash value; tax charged when tokens are bought). The founder's equivalents
+("1,000 AI chats and 50 confirmation calls …") are shown in taka; other currencies get a plain count of AI chats. The
+page is HTML and CSS only (the policy allows no script): the currency is a radio group and a generated stylesheet
+(`assets/pricing-<hash>.css`) shows the chosen currency's prices using `:has()` (a browser without it sees taka); the
+console's plan picker quotes a selection live. owlEDU is listed as free and optional. While the catalogue's
+`pricing_status` is `proposal` the page says "Proposed prices" and carries `noindex`,
 like the legal drafts; the page loses the note and is indexed only from the release whose snapshot carries the
 founders' approval. The per-market tax note comes from each catalogue's own label: "includes VAT 5%" / "includes GST
 10%" where the price carries the tax (P2-05), and for the international (USD) view a GST-free export to a business,
@@ -80,7 +85,7 @@ never claims a customer's own country tax is included. `robots.txt` blocks nothi
 **Pricing snapshot refresh** (review 2: the public page used to fall behind the catalogue invisibly). A price change or
 the founders' approval recorded in ops → Pricing changes what the console quotes at once, but owletly.com/pricing only
 with a site release. Ops → Pricing shows a card "owletly.com/pricing" with the date and status of the snapshot this
-release was built from, "Matches this catalogue" or "Behind this catalogue", and what differs. To publish:
+release was built from, "Matches these prices" or "Behind these prices", and what differs. To publish:
 
 1. `OWLETLY_PRICING_API=https://api.owletly.com npm run pricing:snapshot -w @owletly/site` (the answer is parsed with the
    page's own rules before anything is written, so a broken answer never replaces a good snapshot);

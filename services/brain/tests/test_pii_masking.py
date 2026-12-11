@@ -43,7 +43,11 @@ def run(coro: Any) -> Any:
 
 
 def test_no_name_phone_or_address_reaches_the_model() -> None:
-    llm = FakeLLM(reply="Thank you [CUSTOMER_NAME]! We will call [PHONE_A] and deliver to [ADDRESS_A].")
+    # a faithful rephrasing keeps the draft's facts (1 Cotton Kurti, total 910): draft_fact_dropped, 2026-12-11
+    llm = FakeLLM(
+        reply="Thank you [CUSTOMER_NAME]! Your 1 Cotton Kurti, total 910 taka: we will call [PHONE_A] "
+        "and deliver to [ADDRESS_A]."
+    )
     message = "amar nam Rahima Akter, phone 01712345678, ar bikolpo ০১৮১৯-০০০১১১. Thikana: House 12, Road 5, Dhanmondi, Dhaka"
     result = run(
         generate_reply(
@@ -53,6 +57,7 @@ def test_no_name_phone_or_address_reaches_the_model() -> None:
             persona={"name": "Nupur"},
             message=message,
             llm=llm,
+            prompt="facts",  # the prompt that carries the facts and the message (the draft prompt carries neither)
         )
     )
     assert llm.calls, "the model was not asked"
@@ -88,3 +93,16 @@ def test_mask_is_reversible_and_keeps_other_facts() -> None:
         == "Hi Rahima Akter, 01712345678 / 01819000111"
     )
     assert FACTS["customer_name"] == "Rahima Akter", "the caller's facts were changed"
+
+
+def test_the_default_draft_prompt_carries_no_personal_data_either() -> None:
+    llm = FakeLLM(reply="Thank you [CUSTOMER_NAME]! Your 1 Cotton Kurti, total 910 taka.")
+    message = "amar nam Rahima Akter, phone 01712345678. Thikana: House 12, Road 5, Dhanmondi, Dhaka"
+    run(
+        generate_reply(
+            intent="order_intent", language="en", facts=FACTS, persona={}, message=message, llm=llm
+        )
+    )
+    prompt = llm.calls[0]["system"] + llm.calls[0]["user"]
+    for secret in SECRETS:
+        assert secret not in prompt, f"{secret!r} reached the model"

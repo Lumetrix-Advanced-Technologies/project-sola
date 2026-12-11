@@ -63,7 +63,7 @@ type FeedbackDesk interface {
 
 // FeedbackQuery filters the ops list (newest first).
 type FeedbackQuery struct {
-	Status   []string   `json:"status,omitempty"`   // new | triaged | in_progress | resolved | wont_fix | duplicate
+	Status   []string   `json:"status,omitempty"`   // new | triaged | in_progress | fixed | released | resolved | wont_fix | duplicate
 	Severity string     `json:"severity,omitempty"` // low | normal | high | blocker
 	TenantID *uuid.UUID `json:"tenant_id,omitempty"`
 	Limit    int        `json:"limit,omitempty"` // default 50, max 200
@@ -76,14 +76,17 @@ type FeedbackPage struct {
 	NextCursor string         `json:"next_cursor,omitempty"`
 }
 
-// FeedbackItem is one report.
+// FeedbackItem is one report. Since 2026-12-11 (D-1127, automatic in-app sorting) notify triages every report itself:
+// Kind and Severity are the triaged values (ReportedKind and ReportedSeverity what the tester chose), Area the module
+// or page it concerns, Team the owning team's queue, ClusterID the group of similar reports, DuplicateOf a near-copy
+// of an earlier report. Statuses: new → triaged → in_progress → fixed → released, or resolved | wont_fix | duplicate.
 type FeedbackItem struct {
 	ID            uuid.UUID  `json:"id"`
 	TenantID      *uuid.UUID `json:"tenant_id,omitempty"` // nil: an operator wrote it from ops
 	UserID        uuid.UUID  `json:"user_id"`
 	UserName      string     `json:"user_name"`
 	UserEmail     string     `json:"user_email"`
-	Kind          string     `json:"kind"`     // bug | idea | question | other
+	Kind          string     `json:"kind"`     // bug | idea | question | praise | other
 	Severity      string     `json:"severity"` // low | normal | high | blocker
 	Text          string     `json:"text"`
 	PageURL       string     `json:"page_url"`
@@ -101,16 +104,50 @@ type FeedbackItem struct {
 	ForwardedAt   *time.Time `json:"forwarded_at,omitempty"`
 	CreatedAt     time.Time  `json:"created_at"`
 	UpdatedAt     time.Time  `json:"updated_at"`
+
+	// automatic triage (2026-12-11)
+	ReportedKind     string         `json:"reported_kind,omitempty"`
+	ReportedSeverity string         `json:"reported_severity,omitempty"`
+	Area             string         `json:"area,omitempty"`
+	AreaLabel        string         `json:"area_label,omitempty"` // "Orders and sales"
+	Team             string         `json:"team,omitempty"`
+	TeamLabel        string         `json:"team_label,omitempty"`       // "owlKEEPER"
+	SeverityReasons  []string       `json:"severity_reasons,omitempty"` // security | data_loss | money | blocked | reported_blocker | widespread
+	ClusterID        *uuid.UUID     `json:"cluster_id,omitempty"`
+	DuplicateOf      *uuid.UUID     `json:"duplicate_of,omitempty"`
+	Similarity       float64        `json:"similarity,omitempty"`
+	TriageSource     string         `json:"triage_source,omitempty"` // pending | auto | human
+	Context          map[string]any `json:"context,omitempty"`       // versions, recent errors (codes and request ids only)
+	AutoTriagedAt    *time.Time     `json:"auto_triaged_at,omitempty"`
+	FixedAt          *time.Time     `json:"fixed_at,omitempty"`
+	ReleasedAt       *time.Time     `json:"released_at,omitempty"`
+	ReleasedIn       string         `json:"released_in,omitempty"`
+	// Update is the latest in-app update the tester sees (the acknowledgement, then each status change).
+	Update *FeedbackUpdate `json:"update,omitempty"`
+}
+
+// FeedbackUpdate is the latest in-app update on a report, in the tester's language.
+type FeedbackUpdate struct {
+	Code    string    `json:"code"` // received | in_progress | fixed | released | resolved | wont_fix | duplicate
+	Message string    `json:"message"`
+	At      time.Time `json:"at"`
+	Unread  bool      `json:"unread"`
 }
 
 // FeedbackTriage changes a report (nil = unchanged). NotifySubmitter emails the person who wrote it when the status
-// becomes resolved, wont_fix or duplicate.
+// becomes resolved, wont_fix or duplicate; fixed and released are always told (in the app, and by email unless the
+// person turned feedback email off). Kind, Severity, Area and Team override the automatic triage.
 type FeedbackTriage struct {
 	Status          *string `json:"status,omitempty"`
 	Assignee        *string `json:"assignee,omitempty"`
 	BugRef          *string `json:"bug_ref,omitempty"`
 	Note            *string `json:"note,omitempty"`
 	NotifySubmitter bool    `json:"notify_submitter,omitempty"`
+	Kind            *string `json:"kind,omitempty"`
+	Severity        *string `json:"severity,omitempty"`
+	Area            *string `json:"area,omitempty"`
+	Team            *string `json:"team,omitempty"`
+	ReleasedIn      *string `json:"released_in,omitempty"` // the version the fix shipped in (status released)
 }
 
 // FeedbackScreenshot is an uploaded screenshot (PNG, JPEG or WebP).

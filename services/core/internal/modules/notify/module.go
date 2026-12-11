@@ -12,13 +12,16 @@
 //     disabled-webhook alerts, privacy-request confirmations, billing's invoice, overdue, suspension and failed-payment
 //     reminders (event consumers), anything another module asks through contracts.Notifier. Owners choose channels
 //     and quiet hours per workspace (/v1/notify/preferences); SMS needs a verified number.
-//   - Feedback: POST /v1/notify/feedback (+ an optional screenshot), stored per workspace, copied to the team by
-//     email and chat, triaged in ops (contracts.FeedbackDesk, actions notify.feedback_list / feedback_triage), a
-//     daily digest for the person sorting reports.
+//   - Feedback: POST /v1/notify/feedback (+ an optional screenshot), stored per workspace, sorted automatically
+//     (D-1127: area, kind, severity rules, the owning team, duplicates and clusters by local text similarity, context,
+//     the tester's in-app and email acknowledgement, on-call escalation of high-severity clusters), copied to the team
+//     by email and chat, overridden on ops' triage board (contracts.FeedbackDesk, actions notify.feedback_*), a daily
+//     digest of new clusters per team.
 //
 // Layout: module.go · domain.go · settings.go · templates.go · transport.go · service.go (queue, delivery,
 // invitations, notifier) · prefs.go · receipts.go (bounces, receipts, opt-outs) · consumers.go · feedback.go ·
-// jobs.go · actions.go · http.go. Module doc: kb/architecture/modules/notify.md; runbook:
+// feedback_templates.go · triage.go (rules, similarity) · triage_service.go (job, clusters, escalation) ·
+// triage_actions.go · jobs.go · actions.go · http.go. Module doc: kb/architecture/modules/notify.md; runbook:
 // kb/runbooks/email-and-sms.md.
 package notify
 
@@ -74,12 +77,14 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: FlagEmail, Default: true, Description: "Email sending. Off (globally or for one workspace) holds every queued email until it is back on; invitations then fall back to showing the one-time password."},
 			{Key: FlagSMS, Default: true, Description: "SMS sending. Off holds queued SMS and refuses new phone verifications."},
 			{Key: FlagFeedback, Default: true, Description: "The in-app \"Send feedback\" button (A-19)."},
+			{Key: FlagFeedbackAutoTriage, Default: true, Description: "Automatic feedback triage (D-1127): area, kind, severity, team, clusters, the tester's acknowledgement and on-call escalation. Off: reports stay new and are only copied to the team."},
 		},
 		Actions:      actionSpecs(),
-		Publishes:    []string{EventMessageFailed, EventFeedbackSubmitted},
+		Publishes:    []string{EventMessageFailed, EventFeedbackSubmitted, EventFeedbackTriaged, EventFeedbackEscalated},
 		Consumes:     consumedEvents(),
 		Integrations: []string{"email.smtp", "sms.sslwireless", "sms.alphasms", "sms.twilio", "sms.android", "chat.telegram", "chat.slack"},
-		Metrics:      []string{"notify_messages_total", "notify_feedback_total", "notify_bounces_total"},
+		Metrics: []string{"notify_messages_total", "notify_feedback_total", "notify_bounces_total", "notify_feedback_triaged_total",
+			"notify_feedback_escalations_total"},
 	}
 }
 
@@ -99,8 +104,17 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 		return err
 	}
 	m.svc = newService(d, tr)
+	var oncall []messaging.ChatForwarder
+	if m.mc == nil { // tests set their own
+		oncall = oncallChatFromEnv()
+	}
+	m.svc.tri = newTriageState(d, oncall)
 	d.Jobs.Register(JobDeliver, m.svc.runDeliver, jobs.WithMaxAttempts(8), jobs.WithTimeout(2*time.Minute))
 	d.Jobs.Register(JobForwardFeedback, m.svc.runForwardFeedback, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobTriageFeedback, m.svc.runTriageFeedback, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobEscalateFeedback, m.svc.runEscalateFeedback, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobTriageSweep, m.svc.runTriageSweep, jobs.WithMaxAttempts(3), jobs.WithTimeout(time.Minute))
+	d.Jobs.Every(JobTriageSweep, 10*time.Minute)
 	d.Jobs.Register(JobDigest, m.svc.runDigest, jobs.WithMaxAttempts(3), jobs.WithTimeout(time.Minute))
 	d.Jobs.Every(JobDigest, time.Hour)
 	d.Jobs.Register(JobMaintenance, m.svc.runMaintenance, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))

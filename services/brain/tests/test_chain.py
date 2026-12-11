@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from owletly_brain.config import BackendSpec, Settings
+from owletly_brain.config import LANGUAGES, BackendSpec, Settings
 from owletly_brain.main import create_app
 from owletly_brain.providers.chain import ProviderChain, build_chain, current_scope, llm_scope
 from owletly_brain.providers.llm import LLMError, LLMResult, NoLLM, build_llm_provider
@@ -388,6 +388,7 @@ def reply_body(**kw: Any) -> dict[str, Any]:
 
 
 def selfhosted_settings(base_url: str, **kw: Any) -> Settings:
+    kw.setdefault("llm_languages", LANGUAGES)  # these tests send Banglish; the default leaves it to templates
     return Settings(llm_backends=(spec("selfhosted", base_url=base_url, model="fake-local-1"),), **kw)
 
 
@@ -434,13 +435,14 @@ def test_rate_limited_server_falls_through_to_the_next_backend(fake_llm_server: 
     app.state.config.fail_status = 429
     app.state.config.retry_after = 30
     settings = Settings(
+        llm_languages=LANGUAGES,
         llm_backends=(
             spec("gemini", base_url=base_url),
             spec("groq", base_url="https://groq.example.test/v1"),
-        )
+        ),
     )
     groq = FakeLLM("Ji, Jamdani Saree er dam 2500 taka.")
-    with TestClient(create_app(llm=build_chain(settings, providers={"groq": groq}))) as c:
+    with TestClient(create_app(settings, llm=build_chain(settings, providers={"groq": groq}))) as c:
         r = c.post("/v1/reply", json=reply_body()).json()
     assert r["provider"] == "groq" and r["text"] == "Ji, Jamdani Saree er dam 2500 taka."
 
@@ -470,7 +472,7 @@ def test_template_intents_never_call_the_model(make_client: Any) -> None:
     """ai.md §7.2: phone/address capture, confirmations, cancellations and order status are answered by the exact
     templates (no CPU spent on a model that could only make them worse)."""
     llm = FakeLLM("Ji apu, Jamdani Saree er dam 2500 taka.")
-    c = make_client(Settings(), llm=llm)
+    c = make_client(Settings(llm_languages=LANGUAGES), llm=llm)
     r = c.post("/v1/reply", json=reply_body(intent="provide_phone", facts={"phone": "+8801712345678"})).json()
     assert r["provider"] == "template" and r["fallback_reason"] is None and llm.calls == []
     r = c.post("/v1/reply", json=reply_body()).json()
@@ -531,7 +533,9 @@ def test_live_data_never_reaches_a_training_backend() -> None:
 def test_reply_endpoint_honours_the_live_data_header() -> None:
     trains = ScriptedLLM("gemini", [])
     safe = FakeLLM("Ji, Jamdani Saree er dam 2500 taka.")
-    settings = Settings(llm_backends=(spec("gemini", data_policy="may_train"), spec("groq")))
+    settings = Settings(
+        llm_backends=(spec("gemini", data_policy="may_train"), spec("groq")), llm_languages=LANGUAGES
+    )
     with TestClient(
         create_app(settings, llm=build_chain(settings, providers={"gemini": trains, "groq": safe}))
     ) as c:

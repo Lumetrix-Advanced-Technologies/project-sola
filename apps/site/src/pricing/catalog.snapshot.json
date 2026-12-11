@@ -1,737 +1,2189 @@
 {
   "source": "http://localhost:8080",
-  "fetched_at": "2026-12-07T11:12:54.827Z",
+  "fetched_at": "2026-12-11T17:34:56.930Z",
   "catalogs": [
     {
       "currency": "BDT",
       "country": "BD",
-      "status": "proposal",
+      "pricing_status": "approved",
       "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
       "annual_months": 10,
       "tax_inclusive": true,
       "tax_label": "includes VAT 5%",
       "issuer": "Lumetrix · Owletly team",
-      "modules": [
+      "token": {
+        "name": "action token",
+        "name_bn": "অ্যাকশন টোকেন",
+        "what": "A prepaid unit of Owletly's own metered services. Not money: not transferable between workspaces, not redeemable for cash, not usable for anything but Owletly's own services, never used to pay a merchant or a shopper (D-587).",
+        "list_price_per_1000_minor": 10000
+      },
+      "actions": [
         {
-          "code": "base",
-          "name": "Owletly base",
-          "name_bn": "Owletly বেস",
-          "description": "What every shop needs: orders and sales, products and stock, customers, books and online payments into your own accounts; 3 seats.",
-          "suite": "Owletly",
-          "kind": "core",
+          "code": "ai_chat",
+          "name": "AI chat",
+          "tokens": 15,
+          "unit": "customer conversation",
+          "definition": "One customer conversation in which an AI model (Gemma or another) wrote at least one reply: one customer, up to 24 hours or 20 replies, from the agent's first reply; then a new conversation starts. Charged at the highest type used in it, never both: a conversation that began as an auto-reply pays only the difference (3 + 12 = 15). A conversation answered only by templates is an auto-reply, never an AI chat.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "books",
-            "stock",
-            "crm",
-            "sales",
-            "payments"
-          ],
-          "monthly_minor": 149000,
-          "yearly_minor": 1490000,
-          "limits": {
-            "seats": 3
-          }
+          "at_zero": "the AI model stops: replies fall back to auto-replies while the balance pays for them, then each new conversation gets a short holding reply and goes to the merchant's team (their quick replies are one click away); orders keep working",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 150,
+          "supersedes": "auto_reply"
         },
         {
-          "code": "checkout",
-          "name": "owlKEEPER Checkout",
-          "name_bn": "owlKEEPER চেকআউট",
-          "description": "Checkout pages, payment links and advance fees on your own bKash, Nagad or card account.",
+          "code": "auto_reply",
+          "name": "Auto-reply",
+          "tokens": 3,
+          "unit": "customer conversation",
+          "definition": "One customer conversation answered by rules and templates only, no AI model: one customer, up to 24 hours or 20 replies, from the agent's first reply; then a new conversation starts. If an AI model replies later in the same conversation it becomes an AI chat and only the difference is charged, never both.",
+          "availability": "available",
+          "at_zero": "a conversation already paid for keeps its auto-replies (an order in progress completes); a new conversation gets a short holding reply and goes to the merchant's team; orders keep working",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 30,
+          "supersedes": ""
+        },
+        {
+          "code": "ai_draft",
+          "name": "AI draft",
+          "tokens": 10,
+          "unit": "draft",
+          "definition": "One AI-written draft for the merchant to approve: a listing text, a product description, a suggested reply. Template drafts are free.",
+          "availability": "coming_soon",
+          "at_zero": "template drafts only",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 100,
+          "supersedes": ""
+        },
+        {
+          "code": "confirmation_call",
+          "name": "Confirmation call",
+          "tokens": 30,
+          "unit": "answered call (up to 2 minutes)",
+          "definition": "One answered order-confirmation call to a shopper (AI voice or the dialer), up to 2 minutes. Unanswered, busy and failed attempts are free.",
+          "availability": "coming_soon",
+          "at_zero": "calls pause; orders needing a call go to the manual call queue",
+          "extra_tokens": 15,
+          "extra_unit": "each started minute after the first 2",
+          "price_minor": 300,
+          "supersedes": ""
+        },
+        {
+          "code": "sms",
+          "name": "SMS",
+          "tokens": 8,
+          "unit": "SMS segment",
+          "definition": "One SMS segment to a shopper (160 Latin characters, 70 Bangla; long messages count per segment), numeric sender.",
+          "availability": "coming_soon",
+          "at_zero": "shopper SMS pause; email and in-chat messages continue",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 80,
+          "supersedes": ""
+        },
+        {
+          "code": "sms_branded",
+          "name": "Branded SMS",
+          "tokens": 8,
+          "unit": "SMS segment",
+          "definition": "As sms, sent under the merchant's registered sender name (masking); never cheaper than sms.",
+          "availability": "coming_soon",
+          "at_zero": "as sms",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 80,
+          "supersedes": ""
+        },
+        {
+          "code": "whatsapp_utility",
+          "name": "WhatsApp update",
+          "tokens": 6,
+          "unit": "template message",
+          "definition": "One WhatsApp utility or authentication template message outside a free window (order updates, codes). Replies inside the customer's 24-hour window are free from Meta and covered by the AI chat.",
+          "availability": "available",
+          "at_zero": "template messages pause; replies inside the 24-hour window continue (AI or person)",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 60,
+          "supersedes": ""
+        },
+        {
+          "code": "whatsapp_marketing",
+          "name": "WhatsApp promotion",
+          "tokens": 112,
+          "unit": "template message",
+          "definition": "One WhatsApp marketing template message (offers, broadcasts).",
+          "availability": "available",
+          "at_zero": "broadcasts pause (never half-sent: a broadcast reserves its tokens before it starts)",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 1120,
+          "supersedes": ""
+        },
+        {
+          "code": "shield_full_check",
+          "name": "Full Shield check",
+          "tokens": 10,
+          "unit": "order",
+          "definition": "The full Shield check for one COD order: when Shield routes the order beyond the basic check (to a confirmation, or the advance-fee gate). Charged once per order on Pay as you go (full_shield_per_check), however often the order is re-assessed; an order Shield approves at once costs nothing; included without metering on plans that list full_shield.",
+          "availability": "available",
+          "at_zero": "orders are never blocked: Shield keeps checking them, and checks made while the balance is zero are not charged",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 100,
+          "supersedes": ""
+        },
+        {
+          "code": "live_session",
+          "name": "Live session",
+          "tokens": 300,
+          "unit": "live (up to 4 hours)",
+          "definition": "One owlLIVE selling session with comment-to-order and private checkout links. Included without metering on the Live plan; one session a month is free.",
+          "availability": "available",
+          "at_zero": "a new session cannot start; a running session is never stopped",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 3000,
+          "supersedes": ""
+        }
+      ],
+      "products": [
+        {
+          "code": "keeper",
+          "name": "owlKEEPER",
           "suite": "owlKEEPER",
-          "kind": "paid",
+          "summary": "Sell in chat: one inbox for Messenger, Instagram and WhatsApp, an AI sales agent, order pages and COD safety.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "checkout"
-          ],
-          "monthly_minor": 99000,
-          "yearly_minor": 990000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "keeper_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 1500,
+              "equivalent": "100 AI chats (or 500 auto-reply conversations), once",
+              "seats": 1,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 2,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield_per_check",
+                "confirmation_calls"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper",
+              "kind": "plan",
+              "name": "Keeper",
+              "recommended": true,
+              "monthly_minor": 129000,
+              "yearly_minor": 1290000,
+              "tokens_per_period": 16500,
+              "free_start_tokens": 0,
+              "equivalent": "1,000 AI chats and 50 confirmation calls (about Tk 1.29 per AI chat)",
+              "seats": 3,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield",
+                "confirmation_calls",
+                "advance_fee_gate"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper_pro",
+              "kind": "plan",
+              "name": "Keeper Pro",
+              "recommended": false,
+              "monthly_minor": 299000,
+              "yearly_minor": 2990000,
+              "tokens_per_period": 51000,
+              "free_start_tokens": 0,
+              "equivalent": "3,000 AI chats and 200 confirmation calls (about Tk 1.00 per AI chat)",
+              "seats": 5,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "whatsapp_cloud_api",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield",
+                "confirmation_calls",
+                "advance_fee_gate",
+                "vouchers_and_games",
+                "priority_support"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
-          "code": "closer",
-          "name": "owlKEEPER Inbox & AI agent",
-          "name_bn": "owlKEEPER ইনবক্স ও এআই এজেন্ট",
-          "description": "One inbox for Messenger, Instagram and WhatsApp with an AI sales agent that answers, quotes and closes orders; 1,000 AI conversations a month.",
-          "suite": "owlKEEPER",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [
-            "checkout"
-          ],
-          "modules": [
-            "closer"
-          ],
-          "monthly_minor": 299000,
-          "yearly_minor": 2990000,
-          "limits": {
-            "ai_conversations": 1000
-          }
-        },
-        {
-          "code": "shield",
-          "name": "owlERP Shield",
-          "name_bn": "owlERP শিল্ড",
-          "description": "Cash-on-delivery risk scoring, order verification and courier booking; 1,000 checks a month.",
+          "code": "erp",
+          "name": "owlERP",
           "suite": "owlERP",
-          "kind": "paid",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "shield"
-          ],
-          "monthly_minor": 199000,
-          "yearly_minor": 1990000,
-          "limits": {
-            "shield_checks": 1000
-          }
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "erp_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 500,
+              "equivalent": "62 SMS or 50 full Shield checks, once",
+              "seats": 1,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check"
+              ],
+              "limits": {
+                "locations": 1,
+                "products": 100
+              },
+              "per": ""
+            },
+            {
+              "code": "erp_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 2,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield_per_check",
+                "shopper_sms"
+              ],
+              "limits": {
+                "locations": 1,
+                "products": 100
+              },
+              "per": ""
+            },
+            {
+              "code": "erp",
+              "kind": "plan",
+              "name": "ERP",
+              "recommended": true,
+              "monthly_minor": 99000,
+              "yearly_minor": 990000,
+              "tokens_per_period": 2000,
+              "free_start_tokens": 0,
+              "equivalent": "250 SMS (full Shield checks are included, not metered)",
+              "seats": 3,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield",
+                "profit",
+                "vat_reports",
+                "suppliers_and_purchases"
+              ],
+              "limits": {
+                "locations": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "erp_pro",
+              "kind": "plan",
+              "name": "ERP Pro",
+              "recommended": false,
+              "monthly_minor": 249000,
+              "yearly_minor": 2490000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 10,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield",
+                "profit",
+                "vat_reports",
+                "suppliers_and_purchases",
+                "branches_and_warehouses",
+                "approvals",
+                "pos_one_outlet_when_available",
+                "priority_support"
+              ],
+              "limits": {
+                "locations": 3,
+                "pos_outlets_included": 1
+              },
+              "per": ""
+            }
+          ]
         },
         {
           "code": "connect",
           "name": "Owletly connect",
-          "name_bn": "Owletly কানেক্ট",
-          "description": "Sell on WooCommerce, Shopify, Daraz, Meta and more from one stock and one order list.",
           "suite": "Owletly",
-          "kind": "paid",
+          "summary": "One stock and one order list across WooCommerce, Shopify, Daraz, Meta and more.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "connect"
-          ],
-          "monthly_minor": 249000,
-          "yearly_minor": 2490000
-        },
-        {
-          "code": "pulse",
-          "name": "owlERP Profit",
-          "name_bn": "owlERP প্রফিট",
-          "description": "Profit per order, product and channel, with daily insights.",
-          "suite": "owlERP",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [],
-          "modules": [
-            "pulse"
-          ],
-          "monthly_minor": 99000,
-          "yearly_minor": 990000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "connect_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "stock_sync",
+                "order_import"
+              ],
+              "limits": {
+                "channels": 1,
+                "synced_products": 50
+              },
+              "per": ""
+            },
+            {
+              "code": "connect_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft"
+              ],
+              "limits": {
+                "channels": 1,
+                "synced_products": 50
+              },
+              "per": ""
+            },
+            {
+              "code": "connect",
+              "kind": "plan",
+              "name": "Connect",
+              "recommended": true,
+              "monthly_minor": 99000,
+              "yearly_minor": 990000,
+              "tokens_per_period": 2000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 3,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft"
+              ],
+              "limits": {
+                "channels": 3
+              },
+              "per": ""
+            },
+            {
+              "code": "connect_pro",
+              "kind": "plan",
+              "name": "Connect Pro",
+              "recommended": false,
+              "monthly_minor": 199000,
+              "yearly_minor": 1990000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 5,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft",
+                "marketplaces",
+                "settlement_import_and_reconciliation"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "live",
           "name": "owlLIVE",
-          "name_bn": "owlLIVE",
-          "description": "Live selling with comment-to-order and live codes.",
           "suite": "owlLIVE",
-          "kind": "paid",
+          "summary": "Live selling with comment-to-order, stock locks and private checkout links.",
           "availability": "available",
-          "requires": [
-            "closer"
-          ],
-          "modules": [
-            "live"
-          ],
-          "monthly_minor": 199000,
-          "yearly_minor": 1990000
+          "requires_product": "keeper",
+          "tiers": [
+            {
+              "code": "live_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "comment_to_order"
+              ],
+              "limits": {
+                "free_live_sessions_per_month": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "live_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "comment_to_order",
+                "live_session_per_session"
+              ],
+              "limits": {
+                "free_live_sessions_per_month": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "live",
+              "kind": "plan",
+              "name": "Live",
+              "recommended": true,
+              "monthly_minor": 79000,
+              "yearly_minor": 790000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "about 330 AI chats for questions in comments and Messenger",
+              "seats": 3,
+              "features": [
+                "comment_to_order",
+                "live_unlimited"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
-          "code": "play",
-          "name": "owlKEEPER Vouchers & games",
-          "name_bn": "owlKEEPER ভাউচার ও গেম",
-          "description": "Vouchers, spin-to-win and loyalty games for your customers.",
-          "suite": "owlKEEPER",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [],
-          "modules": [
-            "play"
-          ],
-          "monthly_minor": 79000,
-          "yearly_minor": 790000
-        },
-        {
-          "code": "try",
-          "name": "owlXR Try-on & 3D",
-          "name_bn": "owlXR ট্রাই-অন ও থ্রিডি",
-          "description": "Virtual try-on and 3D product views on your shopper pages.",
+          "code": "xr",
+          "name": "owlXR",
           "suite": "owlXR",
-          "kind": "paid",
+          "summary": "3D, 360 and try-on views of products on shopper pages.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "try"
-          ],
-          "monthly_minor": 149000,
-          "yearly_minor": 1490000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "xr_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "viewer_3d",
+                "share_links"
+              ],
+              "limits": {
+                "products_with_3d": 3
+              },
+              "per": ""
+            },
+            {
+              "code": "xr",
+              "kind": "plan",
+              "name": "XR",
+              "recommended": true,
+              "monthly_minor": 79000,
+              "yearly_minor": 790000,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 3,
+              "features": [
+                "viewer_3d",
+                "share_links",
+                "face_and_wrist_ar_when_available",
+                "conversion_reports"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "edu",
-          "name": "owlEDU Academy",
-          "name_bn": "owlEDU একাডেমি",
-          "description": "Short lessons and quizzes for you and your staff, with progress for owners. Free on every plan; switch it off if you do not need it.",
+          "name": "owlEDU",
           "suite": "owlEDU",
-          "kind": "free",
+          "summary": "Lessons and quizzes for the owner and staff. Free on every plan; switch it off if not needed (B-10).",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "edu"
-          ],
-          "monthly_minor": 0,
-          "yearly_minor": 0
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "edu_free",
+              "kind": "free",
+              "name": "Free",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": null,
+              "features": [
+                "lessons",
+                "quizzes",
+                "staff_progress"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "pos",
-          "name": "owlERP POS & branches",
-          "name_bn": "owlERP পিওএস ও শাখা",
-          "description": "Point of sale for physical stores with several branches, offline sales and cash sessions (Phase 3).",
+          "name": "owlERP POS",
           "suite": "owlERP",
-          "kind": "paid",
+          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
           "availability": "coming_soon",
-          "requires": [],
-          "modules": [
-            "stock"
-          ],
-          "monthly_minor": 199000,
-          "yearly_minor": 1990000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "pos_outlet",
+              "kind": "add_on",
+              "name": "POS outlet",
+              "recommended": false,
+              "monthly_minor": 69000,
+              "yearly_minor": 690000,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 0,
+              "features": [
+                "pos",
+                "offline_sales",
+                "cash_sessions"
+              ],
+              "limits": {
+                "pos_outlets": 1
+              },
+              "per": "outlet"
+            }
+          ]
         }
       ],
-      "bundles": [
+      "packs": [
         {
-          "code": "social_seller",
-          "name": "Social seller",
-          "name_bn": "সোশ্যাল সেলার",
-          "description": "Inbox & AI agent, checkout and shield: sell in chat and ship cash on delivery safely.",
-          "modules": [
-            "checkout",
-            "closer",
-            "shield"
-          ],
-          "monthly_minor": 479000,
-          "list_minor": 597000,
-          "saving_minor": 118000
+          "code": "pack_1k",
+          "tokens": 1000,
+          "price_minor": 10000,
+          "per_1000_minor": 10000,
+          "expiry_days": 365
         },
         {
-          "code": "multichannel",
-          "name": "Multichannel seller",
-          "name_bn": "মাল্টিচ্যানেল সেলার",
-          "description": "Connect, checkout, shield and profit: one stock across every channel.",
-          "modules": [
-            "connect",
-            "checkout",
-            "shield",
-            "pulse"
-          ],
-          "monthly_minor": 499000,
-          "list_minor": 646000,
-          "saving_minor": 147000
+          "code": "pack_5k",
+          "tokens": 5000,
+          "price_minor": 47500,
+          "per_1000_minor": 9500,
+          "expiry_days": 365
         },
         {
-          "code": "suite",
-          "name": "Owletly suite",
-          "name_bn": "Owletly স্যুট",
-          "description": "Every product available today.",
-          "modules": [
-            "checkout",
-            "closer",
-            "shield",
-            "connect",
-            "pulse",
-            "live",
-            "play",
-            "try"
-          ],
-          "monthly_minor": 849000,
-          "list_minor": 1372000,
-          "saving_minor": 523000
+          "code": "pack_10k",
+          "tokens": 10000,
+          "price_minor": 90000,
+          "per_1000_minor": 9000,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_25k",
+          "tokens": 25000,
+          "price_minor": 215000,
+          "per_1000_minor": 8600,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_50k",
+          "tokens": 50000,
+          "price_minor": 415000,
+          "per_1000_minor": 8300,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_100k",
+          "tokens": 100000,
+          "price_minor": 800000,
+          "per_1000_minor": 8000,
+          "expiry_days": 365
         }
+      ],
+      "tier_bundles": [
+        {
+          "code": "business",
+          "name": "Owletly Business",
+          "description": "Keeper, ERP and Connect: sell in chat and on every channel from one stock, with books and COD safety.",
+          "tiers": [
+            "keeper",
+            "erp",
+            "connect"
+          ],
+          "monthly_minor": 299000,
+          "list_minor": 327000,
+          "saving_minor": 28000
+        },
+        {
+          "code": "business_pro",
+          "name": "Owletly Business Pro",
+          "description": "Keeper Pro, ERP Pro and Connect Pro: for growing teams, several channels and branches.",
+          "tiers": [
+            "keeper_pro",
+            "erp_pro",
+            "connect_pro"
+          ],
+          "monthly_minor": 649000,
+          "list_minor": 747000,
+          "saving_minor": 98000
+        }
+      ],
+      "never_metered": [
+        "taking, confirming and shipping orders (checkout pages, order links, order import from channels)",
+        "stock and catalog sync between channels (it protects against overselling)",
+        "the basic fraud check",
+        "replies typed by the merchant's staff, the saved quick replies they send with one click, and human handover",
+        "API and MCP actions by the merchant's own tools and AI assistants (rate limits apply)",
+        "email to shoppers and staff (self-hosted, fair use)",
+        "Owletly's own messages to the merchant (sign-in codes, billing and low-balance notices)",
+        "owlEDU, try-on and 3D views, reports, books and stock work"
       ]
     },
     {
       "currency": "USD",
       "country": "US",
-      "status": "proposal",
+      "pricing_status": "approved",
       "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
       "annual_months": 10,
       "tax_inclusive": true,
       "tax_label": "GST-free export",
       "issuer": "Lumetrix · Owletly team",
-      "modules": [
+      "token": {
+        "name": "action token",
+        "name_bn": "অ্যাকশন টোকেন",
+        "what": "A prepaid unit of Owletly's own metered services. Not money: not transferable between workspaces, not redeemable for cash, not usable for anything but Owletly's own services, never used to pay a merchant or a shopper (D-587).",
+        "list_price_per_1000_minor": 600
+      },
+      "actions": [
         {
-          "code": "base",
-          "name": "Owletly base",
-          "name_bn": "Owletly বেস",
-          "description": "What every shop needs: orders and sales, products and stock, customers, books and online payments into your own accounts; 3 seats.",
-          "suite": "Owletly",
-          "kind": "core",
+          "code": "ai_chat",
+          "name": "AI chat",
+          "tokens": 15,
+          "unit": "customer conversation",
+          "definition": "One customer conversation in which an AI model (Gemma or another) wrote at least one reply: one customer, up to 24 hours or 20 replies, from the agent's first reply; then a new conversation starts. Charged at the highest type used in it, never both: a conversation that began as an auto-reply pays only the difference (3 + 12 = 15). A conversation answered only by templates is an auto-reply, never an AI chat.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "books",
-            "stock",
-            "crm",
-            "sales",
-            "payments"
-          ],
-          "monthly_minor": 1900,
-          "yearly_minor": 19000,
-          "limits": {
-            "seats": 3
-          }
+          "at_zero": "the AI model stops: replies fall back to auto-replies while the balance pays for them, then each new conversation gets a short holding reply and goes to the merchant's team (their quick replies are one click away); orders keep working",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 9,
+          "supersedes": "auto_reply"
         },
         {
-          "code": "checkout",
-          "name": "owlKEEPER Checkout",
-          "name_bn": "owlKEEPER চেকআউট",
-          "description": "Checkout pages, payment links and advance fees on your own bKash, Nagad or card account.",
+          "code": "auto_reply",
+          "name": "Auto-reply",
+          "tokens": 3,
+          "unit": "customer conversation",
+          "definition": "One customer conversation answered by rules and templates only, no AI model: one customer, up to 24 hours or 20 replies, from the agent's first reply; then a new conversation starts. If an AI model replies later in the same conversation it becomes an AI chat and only the difference is charged, never both.",
+          "availability": "available",
+          "at_zero": "a conversation already paid for keeps its auto-replies (an order in progress completes); a new conversation gets a short holding reply and goes to the merchant's team; orders keep working",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 1,
+          "supersedes": ""
+        },
+        {
+          "code": "ai_draft",
+          "name": "AI draft",
+          "tokens": 10,
+          "unit": "draft",
+          "definition": "One AI-written draft for the merchant to approve: a listing text, a product description, a suggested reply. Template drafts are free.",
+          "availability": "coming_soon",
+          "at_zero": "template drafts only",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 6,
+          "supersedes": ""
+        },
+        {
+          "code": "confirmation_call",
+          "name": "Confirmation call",
+          "tokens": 30,
+          "unit": "answered call (up to 2 minutes)",
+          "definition": "One answered order-confirmation call to a shopper (AI voice or the dialer), up to 2 minutes. Unanswered, busy and failed attempts are free.",
+          "availability": "coming_soon",
+          "at_zero": "calls pause; orders needing a call go to the manual call queue",
+          "extra_tokens": 15,
+          "extra_unit": "each started minute after the first 2",
+          "price_minor": 18,
+          "supersedes": ""
+        },
+        {
+          "code": "sms",
+          "name": "SMS",
+          "tokens": 20,
+          "unit": "SMS segment",
+          "definition": "One SMS segment to a shopper (160 Latin characters, 70 Bangla; long messages count per segment), numeric sender.",
+          "availability": "coming_soon",
+          "at_zero": "shopper SMS pause; email and in-chat messages continue",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 12,
+          "supersedes": ""
+        },
+        {
+          "code": "sms_branded",
+          "name": "Branded SMS",
+          "tokens": 20,
+          "unit": "SMS segment",
+          "definition": "As sms, sent under the merchant's registered sender name (masking); never cheaper than sms.",
+          "availability": "coming_soon",
+          "at_zero": "as sms",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 12,
+          "supersedes": ""
+        },
+        {
+          "code": "whatsapp_utility",
+          "name": "WhatsApp update",
+          "tokens": 1,
+          "unit": "template message",
+          "definition": "One WhatsApp utility or authentication template message outside a free window (order updates, codes). Replies inside the customer's 24-hour window are free from Meta and covered by the AI chat.",
+          "availability": "available",
+          "at_zero": "template messages pause; replies inside the 24-hour window continue (AI or person)",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 0,
+          "supersedes": ""
+        },
+        {
+          "code": "whatsapp_marketing",
+          "name": "WhatsApp promotion",
+          "tokens": 6,
+          "unit": "template message",
+          "definition": "One WhatsApp marketing template message (offers, broadcasts).",
+          "availability": "available",
+          "at_zero": "broadcasts pause (never half-sent: a broadcast reserves its tokens before it starts)",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 3,
+          "supersedes": ""
+        },
+        {
+          "code": "shield_full_check",
+          "name": "Full Shield check",
+          "tokens": 10,
+          "unit": "order",
+          "definition": "The full Shield check for one COD order: when Shield routes the order beyond the basic check (to a confirmation, or the advance-fee gate). Charged once per order on Pay as you go (full_shield_per_check), however often the order is re-assessed; an order Shield approves at once costs nothing; included without metering on plans that list full_shield.",
+          "availability": "available",
+          "at_zero": "orders are never blocked: Shield keeps checking them, and checks made while the balance is zero are not charged",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 6,
+          "supersedes": ""
+        },
+        {
+          "code": "live_session",
+          "name": "Live session",
+          "tokens": 300,
+          "unit": "live (up to 4 hours)",
+          "definition": "One owlLIVE selling session with comment-to-order and private checkout links. Included without metering on the Live plan; one session a month is free.",
+          "availability": "available",
+          "at_zero": "a new session cannot start; a running session is never stopped",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 180,
+          "supersedes": ""
+        }
+      ],
+      "products": [
+        {
+          "code": "keeper",
+          "name": "owlKEEPER",
           "suite": "owlKEEPER",
-          "kind": "paid",
+          "summary": "Sell in chat: one inbox for Messenger, Instagram and WhatsApp, an AI sales agent, order pages and COD safety.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "checkout"
-          ],
-          "monthly_minor": 1200,
-          "yearly_minor": 12000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "keeper_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 1500,
+              "equivalent": "100 AI chats (or 500 auto-reply conversations), once",
+              "seats": 1,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 2,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield_per_check",
+                "confirmation_calls"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper",
+              "kind": "plan",
+              "name": "Keeper",
+              "recommended": true,
+              "monthly_minor": 6900,
+              "yearly_minor": 69000,
+              "tokens_per_period": 16500,
+              "free_start_tokens": 0,
+              "equivalent": "1,000 AI chats and 50 confirmation calls (about Tk 1.29 per AI chat)",
+              "seats": 3,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield",
+                "confirmation_calls",
+                "advance_fee_gate"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper_pro",
+              "kind": "plan",
+              "name": "Keeper Pro",
+              "recommended": false,
+              "monthly_minor": 16900,
+              "yearly_minor": 169000,
+              "tokens_per_period": 51000,
+              "free_start_tokens": 0,
+              "equivalent": "3,000 AI chats and 200 confirmation calls (about Tk 1.00 per AI chat)",
+              "seats": 5,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "whatsapp_cloud_api",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield",
+                "confirmation_calls",
+                "advance_fee_gate",
+                "vouchers_and_games",
+                "priority_support"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
-          "code": "closer",
-          "name": "owlKEEPER Inbox & AI agent",
-          "name_bn": "owlKEEPER ইনবক্স ও এআই এজেন্ট",
-          "description": "One inbox for Messenger, Instagram and WhatsApp with an AI sales agent that answers, quotes and closes orders; 1,000 AI conversations a month.",
-          "suite": "owlKEEPER",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [
-            "checkout"
-          ],
-          "modules": [
-            "closer"
-          ],
-          "monthly_minor": 3900,
-          "yearly_minor": 39000,
-          "limits": {
-            "ai_conversations": 1000
-          }
-        },
-        {
-          "code": "shield",
-          "name": "owlERP Shield",
-          "name_bn": "owlERP শিল্ড",
-          "description": "Cash-on-delivery risk scoring, order verification and courier booking; 1,000 checks a month.",
+          "code": "erp",
+          "name": "owlERP",
           "suite": "owlERP",
-          "kind": "paid",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "shield"
-          ],
-          "monthly_minor": 2500,
-          "yearly_minor": 25000,
-          "limits": {
-            "shield_checks": 1000
-          }
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "erp_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 500,
+              "equivalent": "62 SMS or 50 full Shield checks, once",
+              "seats": 1,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check"
+              ],
+              "limits": {
+                "locations": 1,
+                "products": 100
+              },
+              "per": ""
+            },
+            {
+              "code": "erp_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 2,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield_per_check",
+                "shopper_sms"
+              ],
+              "limits": {
+                "locations": 1,
+                "products": 100
+              },
+              "per": ""
+            },
+            {
+              "code": "erp",
+              "kind": "plan",
+              "name": "ERP",
+              "recommended": true,
+              "monthly_minor": 3900,
+              "yearly_minor": 39000,
+              "tokens_per_period": 2000,
+              "free_start_tokens": 0,
+              "equivalent": "250 SMS (full Shield checks are included, not metered)",
+              "seats": 3,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield",
+                "profit",
+                "vat_reports",
+                "suppliers_and_purchases"
+              ],
+              "limits": {
+                "locations": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "erp_pro",
+              "kind": "plan",
+              "name": "ERP Pro",
+              "recommended": false,
+              "monthly_minor": 9900,
+              "yearly_minor": 99000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 10,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield",
+                "profit",
+                "vat_reports",
+                "suppliers_and_purchases",
+                "branches_and_warehouses",
+                "approvals",
+                "pos_one_outlet_when_available",
+                "priority_support"
+              ],
+              "limits": {
+                "locations": 3,
+                "pos_outlets_included": 1
+              },
+              "per": ""
+            }
+          ]
         },
         {
           "code": "connect",
           "name": "Owletly connect",
-          "name_bn": "Owletly কানেক্ট",
-          "description": "Sell on WooCommerce, Shopify, Daraz, Meta and more from one stock and one order list.",
           "suite": "Owletly",
-          "kind": "paid",
+          "summary": "One stock and one order list across WooCommerce, Shopify, Daraz, Meta and more.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "connect"
-          ],
-          "monthly_minor": 2900,
-          "yearly_minor": 29000
-        },
-        {
-          "code": "pulse",
-          "name": "owlERP Profit",
-          "name_bn": "owlERP প্রফিট",
-          "description": "Profit per order, product and channel, with daily insights.",
-          "suite": "owlERP",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [],
-          "modules": [
-            "pulse"
-          ],
-          "monthly_minor": 1200,
-          "yearly_minor": 12000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "connect_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "stock_sync",
+                "order_import"
+              ],
+              "limits": {
+                "channels": 1,
+                "synced_products": 50
+              },
+              "per": ""
+            },
+            {
+              "code": "connect_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft"
+              ],
+              "limits": {
+                "channels": 1,
+                "synced_products": 50
+              },
+              "per": ""
+            },
+            {
+              "code": "connect",
+              "kind": "plan",
+              "name": "Connect",
+              "recommended": true,
+              "monthly_minor": 3900,
+              "yearly_minor": 39000,
+              "tokens_per_period": 2000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 3,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft"
+              ],
+              "limits": {
+                "channels": 3
+              },
+              "per": ""
+            },
+            {
+              "code": "connect_pro",
+              "kind": "plan",
+              "name": "Connect Pro",
+              "recommended": false,
+              "monthly_minor": 9900,
+              "yearly_minor": 99000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 5,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft",
+                "marketplaces",
+                "settlement_import_and_reconciliation"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "live",
           "name": "owlLIVE",
-          "name_bn": "owlLIVE",
-          "description": "Live selling with comment-to-order and live codes.",
           "suite": "owlLIVE",
-          "kind": "paid",
+          "summary": "Live selling with comment-to-order, stock locks and private checkout links.",
           "availability": "available",
-          "requires": [
-            "closer"
-          ],
-          "modules": [
-            "live"
-          ],
-          "monthly_minor": 2500,
-          "yearly_minor": 25000
+          "requires_product": "keeper",
+          "tiers": [
+            {
+              "code": "live_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "comment_to_order"
+              ],
+              "limits": {
+                "free_live_sessions_per_month": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "live_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "comment_to_order",
+                "live_session_per_session"
+              ],
+              "limits": {
+                "free_live_sessions_per_month": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "live",
+              "kind": "plan",
+              "name": "Live",
+              "recommended": true,
+              "monthly_minor": 3900,
+              "yearly_minor": 39000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "about 330 AI chats for questions in comments and Messenger",
+              "seats": 3,
+              "features": [
+                "comment_to_order",
+                "live_unlimited"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
-          "code": "play",
-          "name": "owlKEEPER Vouchers & games",
-          "name_bn": "owlKEEPER ভাউচার ও গেম",
-          "description": "Vouchers, spin-to-win and loyalty games for your customers.",
-          "suite": "owlKEEPER",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [],
-          "modules": [
-            "play"
-          ],
-          "monthly_minor": 900,
-          "yearly_minor": 9000
-        },
-        {
-          "code": "try",
-          "name": "owlXR Try-on & 3D",
-          "name_bn": "owlXR ট্রাই-অন ও থ্রিডি",
-          "description": "Virtual try-on and 3D product views on your shopper pages.",
+          "code": "xr",
+          "name": "owlXR",
           "suite": "owlXR",
-          "kind": "paid",
+          "summary": "3D, 360 and try-on views of products on shopper pages.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "try"
-          ],
-          "monthly_minor": 1900,
-          "yearly_minor": 19000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "xr_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "viewer_3d",
+                "share_links"
+              ],
+              "limits": {
+                "products_with_3d": 3
+              },
+              "per": ""
+            },
+            {
+              "code": "xr",
+              "kind": "plan",
+              "name": "XR",
+              "recommended": true,
+              "monthly_minor": 2900,
+              "yearly_minor": 29000,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 3,
+              "features": [
+                "viewer_3d",
+                "share_links",
+                "face_and_wrist_ar_when_available",
+                "conversion_reports"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "edu",
-          "name": "owlEDU Academy",
-          "name_bn": "owlEDU একাডেমি",
-          "description": "Short lessons and quizzes for you and your staff, with progress for owners. Free on every plan; switch it off if you do not need it.",
+          "name": "owlEDU",
           "suite": "owlEDU",
-          "kind": "free",
+          "summary": "Lessons and quizzes for the owner and staff. Free on every plan; switch it off if not needed (B-10).",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "edu"
-          ],
-          "monthly_minor": 0,
-          "yearly_minor": 0
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "edu_free",
+              "kind": "free",
+              "name": "Free",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": null,
+              "features": [
+                "lessons",
+                "quizzes",
+                "staff_progress"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "pos",
-          "name": "owlERP POS & branches",
-          "name_bn": "owlERP পিওএস ও শাখা",
-          "description": "Point of sale for physical stores with several branches, offline sales and cash sessions (Phase 3).",
+          "name": "owlERP POS",
           "suite": "owlERP",
-          "kind": "paid",
+          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
           "availability": "coming_soon",
-          "requires": [],
-          "modules": [
-            "stock"
-          ],
-          "monthly_minor": 2500,
-          "yearly_minor": 25000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "pos_outlet",
+              "kind": "add_on",
+              "name": "POS outlet",
+              "recommended": false,
+              "monthly_minor": 3900,
+              "yearly_minor": 39000,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 0,
+              "features": [
+                "pos",
+                "offline_sales",
+                "cash_sessions"
+              ],
+              "limits": {
+                "pos_outlets": 1
+              },
+              "per": "outlet"
+            }
+          ]
         }
       ],
-      "bundles": [
+      "packs": [
         {
-          "code": "social_seller",
-          "name": "Social seller",
-          "name_bn": "সোশ্যাল সেলার",
-          "description": "Inbox & AI agent, checkout and shield: sell in chat and ship cash on delivery safely.",
-          "modules": [
-            "checkout",
-            "closer",
-            "shield"
-          ],
-          "monthly_minor": 5900,
-          "list_minor": 7600,
-          "saving_minor": 1700
+          "code": "pack_1k",
+          "tokens": 1000,
+          "price_minor": 600,
+          "per_1000_minor": 600,
+          "expiry_days": 365
         },
         {
-          "code": "multichannel",
-          "name": "Multichannel seller",
-          "name_bn": "মাল্টিচ্যানেল সেলার",
-          "description": "Connect, checkout, shield and profit: one stock across every channel.",
-          "modules": [
-            "connect",
-            "checkout",
-            "shield",
-            "pulse"
-          ],
-          "monthly_minor": 5900,
-          "list_minor": 7800,
-          "saving_minor": 1900
+          "code": "pack_5k",
+          "tokens": 5000,
+          "price_minor": 2850,
+          "per_1000_minor": 570,
+          "expiry_days": 365
         },
         {
-          "code": "suite",
-          "name": "Owletly suite",
-          "name_bn": "Owletly স্যুট",
-          "description": "Every product available today.",
-          "modules": [
-            "checkout",
-            "closer",
-            "shield",
-            "connect",
-            "pulse",
-            "live",
-            "play",
-            "try"
-          ],
-          "monthly_minor": 9900,
-          "list_minor": 17000,
-          "saving_minor": 7100
+          "code": "pack_10k",
+          "tokens": 10000,
+          "price_minor": 5400,
+          "per_1000_minor": 540,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_25k",
+          "tokens": 25000,
+          "price_minor": 12900,
+          "per_1000_minor": 516,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_50k",
+          "tokens": 50000,
+          "price_minor": 24900,
+          "per_1000_minor": 498,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_100k",
+          "tokens": 100000,
+          "price_minor": 48000,
+          "per_1000_minor": 480,
+          "expiry_days": 365
         }
+      ],
+      "tier_bundles": [
+        {
+          "code": "business",
+          "name": "Owletly Business",
+          "description": "Keeper, ERP and Connect: sell in chat and on every channel from one stock, with books and COD safety.",
+          "tiers": [
+            "keeper",
+            "erp",
+            "connect"
+          ],
+          "monthly_minor": 12900,
+          "list_minor": 14700,
+          "saving_minor": 1800
+        },
+        {
+          "code": "business_pro",
+          "name": "Owletly Business Pro",
+          "description": "Keeper Pro, ERP Pro and Connect Pro: for growing teams, several channels and branches.",
+          "tiers": [
+            "keeper_pro",
+            "erp_pro",
+            "connect_pro"
+          ],
+          "monthly_minor": 31900,
+          "list_minor": 36700,
+          "saving_minor": 4800
+        }
+      ],
+      "never_metered": [
+        "taking, confirming and shipping orders (checkout pages, order links, order import from channels)",
+        "stock and catalog sync between channels (it protects against overselling)",
+        "the basic fraud check",
+        "replies typed by the merchant's staff, the saved quick replies they send with one click, and human handover",
+        "API and MCP actions by the merchant's own tools and AI assistants (rate limits apply)",
+        "email to shoppers and staff (self-hosted, fair use)",
+        "Owletly's own messages to the merchant (sign-in codes, billing and low-balance notices)",
+        "owlEDU, try-on and 3D views, reports, books and stock work"
       ]
     },
     {
       "currency": "AUD",
       "country": "AU",
-      "status": "proposal",
+      "pricing_status": "approved",
       "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
       "annual_months": 10,
       "tax_inclusive": true,
       "tax_label": "includes GST 10%",
       "issuer": "Lumetrix · Owletly team",
-      "modules": [
+      "token": {
+        "name": "action token",
+        "name_bn": "অ্যাকশন টোকেন",
+        "what": "A prepaid unit of Owletly's own metered services. Not money: not transferable between workspaces, not redeemable for cash, not usable for anything but Owletly's own services, never used to pay a merchant or a shopper (D-587).",
+        "list_price_per_1000_minor": 900
+      },
+      "actions": [
         {
-          "code": "base",
-          "name": "Owletly base",
-          "name_bn": "Owletly বেস",
-          "description": "What every shop needs: orders and sales, products and stock, customers, books and online payments into your own accounts; 3 seats.",
-          "suite": "Owletly",
-          "kind": "core",
+          "code": "ai_chat",
+          "name": "AI chat",
+          "tokens": 15,
+          "unit": "customer conversation",
+          "definition": "One customer conversation in which an AI model (Gemma or another) wrote at least one reply: one customer, up to 24 hours or 20 replies, from the agent's first reply; then a new conversation starts. Charged at the highest type used in it, never both: a conversation that began as an auto-reply pays only the difference (3 + 12 = 15). A conversation answered only by templates is an auto-reply, never an AI chat.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "books",
-            "stock",
-            "crm",
-            "sales",
-            "payments"
-          ],
-          "monthly_minor": 2900,
-          "yearly_minor": 29000,
-          "limits": {
-            "seats": 3
-          }
+          "at_zero": "the AI model stops: replies fall back to auto-replies while the balance pays for them, then each new conversation gets a short holding reply and goes to the merchant's team (their quick replies are one click away); orders keep working",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 13,
+          "supersedes": "auto_reply"
         },
         {
-          "code": "checkout",
-          "name": "owlKEEPER Checkout",
-          "name_bn": "owlKEEPER চেকআউট",
-          "description": "Checkout pages, payment links and advance fees on your own bKash, Nagad or card account.",
+          "code": "auto_reply",
+          "name": "Auto-reply",
+          "tokens": 3,
+          "unit": "customer conversation",
+          "definition": "One customer conversation answered by rules and templates only, no AI model: one customer, up to 24 hours or 20 replies, from the agent's first reply; then a new conversation starts. If an AI model replies later in the same conversation it becomes an AI chat and only the difference is charged, never both.",
+          "availability": "available",
+          "at_zero": "a conversation already paid for keeps its auto-replies (an order in progress completes); a new conversation gets a short holding reply and goes to the merchant's team; orders keep working",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 2,
+          "supersedes": ""
+        },
+        {
+          "code": "ai_draft",
+          "name": "AI draft",
+          "tokens": 10,
+          "unit": "draft",
+          "definition": "One AI-written draft for the merchant to approve: a listing text, a product description, a suggested reply. Template drafts are free.",
+          "availability": "coming_soon",
+          "at_zero": "template drafts only",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 9,
+          "supersedes": ""
+        },
+        {
+          "code": "confirmation_call",
+          "name": "Confirmation call",
+          "tokens": 30,
+          "unit": "answered call (up to 2 minutes)",
+          "definition": "One answered order-confirmation call to a shopper (AI voice or the dialer), up to 2 minutes. Unanswered, busy and failed attempts are free.",
+          "availability": "coming_soon",
+          "at_zero": "calls pause; orders needing a call go to the manual call queue",
+          "extra_tokens": 15,
+          "extra_unit": "each started minute after the first 2",
+          "price_minor": 27,
+          "supersedes": ""
+        },
+        {
+          "code": "sms",
+          "name": "SMS",
+          "tokens": 10,
+          "unit": "SMS segment",
+          "definition": "One SMS segment to a shopper (160 Latin characters, 70 Bangla; long messages count per segment), numeric sender.",
+          "availability": "coming_soon",
+          "at_zero": "shopper SMS pause; email and in-chat messages continue",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 9,
+          "supersedes": ""
+        },
+        {
+          "code": "sms_branded",
+          "name": "Branded SMS",
+          "tokens": 10,
+          "unit": "SMS segment",
+          "definition": "As sms, sent under the merchant's registered sender name (masking); never cheaper than sms.",
+          "availability": "coming_soon",
+          "at_zero": "as sms",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 9,
+          "supersedes": ""
+        },
+        {
+          "code": "whatsapp_utility",
+          "name": "WhatsApp update",
+          "tokens": 3,
+          "unit": "template message",
+          "definition": "One WhatsApp utility or authentication template message outside a free window (order updates, codes). Replies inside the customer's 24-hour window are free from Meta and covered by the AI chat.",
+          "availability": "available",
+          "at_zero": "template messages pause; replies inside the 24-hour window continue (AI or person)",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 2,
+          "supersedes": ""
+        },
+        {
+          "code": "whatsapp_marketing",
+          "name": "WhatsApp promotion",
+          "tokens": 16,
+          "unit": "template message",
+          "definition": "One WhatsApp marketing template message (offers, broadcasts).",
+          "availability": "available",
+          "at_zero": "broadcasts pause (never half-sent: a broadcast reserves its tokens before it starts)",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 14,
+          "supersedes": ""
+        },
+        {
+          "code": "shield_full_check",
+          "name": "Full Shield check",
+          "tokens": 10,
+          "unit": "order",
+          "definition": "The full Shield check for one COD order: when Shield routes the order beyond the basic check (to a confirmation, or the advance-fee gate). Charged once per order on Pay as you go (full_shield_per_check), however often the order is re-assessed; an order Shield approves at once costs nothing; included without metering on plans that list full_shield.",
+          "availability": "available",
+          "at_zero": "orders are never blocked: Shield keeps checking them, and checks made while the balance is zero are not charged",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 9,
+          "supersedes": ""
+        },
+        {
+          "code": "live_session",
+          "name": "Live session",
+          "tokens": 300,
+          "unit": "live (up to 4 hours)",
+          "definition": "One owlLIVE selling session with comment-to-order and private checkout links. Included without metering on the Live plan; one session a month is free.",
+          "availability": "available",
+          "at_zero": "a new session cannot start; a running session is never stopped",
+          "extra_tokens": 0,
+          "extra_unit": "",
+          "price_minor": 270,
+          "supersedes": ""
+        }
+      ],
+      "products": [
+        {
+          "code": "keeper",
+          "name": "owlKEEPER",
           "suite": "owlKEEPER",
-          "kind": "paid",
+          "summary": "Sell in chat: one inbox for Messenger, Instagram and WhatsApp, an AI sales agent, order pages and COD safety.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "checkout"
-          ],
-          "monthly_minor": 1900,
-          "yearly_minor": 19000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "keeper_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 1500,
+              "equivalent": "100 AI chats (or 500 auto-reply conversations), once",
+              "seats": 1,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 2,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield_per_check",
+                "confirmation_calls"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper",
+              "kind": "plan",
+              "name": "Keeper",
+              "recommended": true,
+              "monthly_minor": 10500,
+              "yearly_minor": 105000,
+              "tokens_per_period": 16500,
+              "free_start_tokens": 0,
+              "equivalent": "1,000 AI chats and 50 confirmation calls (about Tk 1.29 per AI chat)",
+              "seats": 3,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield",
+                "confirmation_calls",
+                "advance_fee_gate"
+              ],
+              "limits": {},
+              "per": ""
+            },
+            {
+              "code": "keeper_pro",
+              "kind": "plan",
+              "name": "Keeper Pro",
+              "recommended": false,
+              "monthly_minor": 25900,
+              "yearly_minor": 259000,
+              "tokens_per_period": 51000,
+              "free_start_tokens": 0,
+              "equivalent": "3,000 AI chats and 200 confirmation calls (about Tk 1.00 per AI chat)",
+              "seats": 5,
+              "features": [
+                "order_page",
+                "ai_inbox_messenger_instagram",
+                "whatsapp_cloud_api",
+                "quick_replies",
+                "basic_fraud_check",
+                "full_shield",
+                "confirmation_calls",
+                "advance_fee_gate",
+                "vouchers_and_games",
+                "priority_support"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
-          "code": "closer",
-          "name": "owlKEEPER Inbox & AI agent",
-          "name_bn": "owlKEEPER ইনবক্স ও এআই এজেন্ট",
-          "description": "One inbox for Messenger, Instagram and WhatsApp with an AI sales agent that answers, quotes and closes orders; 1,000 AI conversations a month.",
-          "suite": "owlKEEPER",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [
-            "checkout"
-          ],
-          "modules": [
-            "closer"
-          ],
-          "monthly_minor": 5900,
-          "yearly_minor": 59000,
-          "limits": {
-            "ai_conversations": 1000
-          }
-        },
-        {
-          "code": "shield",
-          "name": "owlERP Shield",
-          "name_bn": "owlERP শিল্ড",
-          "description": "Cash-on-delivery risk scoring, order verification and courier booking; 1,000 checks a month.",
+          "code": "erp",
+          "name": "owlERP",
           "suite": "owlERP",
-          "kind": "paid",
+          "summary": "Run the shop: orders, stock, customers, books, profit, COD risk; branches and POS when they ship.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "shield"
-          ],
-          "monthly_minor": 3900,
-          "yearly_minor": 39000,
-          "limits": {
-            "shield_checks": 1000
-          }
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "erp_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 500,
+              "equivalent": "62 SMS or 50 full Shield checks, once",
+              "seats": 1,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check"
+              ],
+              "limits": {
+                "locations": 1,
+                "products": 100
+              },
+              "per": ""
+            },
+            {
+              "code": "erp_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 2,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield_per_check",
+                "shopper_sms"
+              ],
+              "limits": {
+                "locations": 1,
+                "products": 100
+              },
+              "per": ""
+            },
+            {
+              "code": "erp",
+              "kind": "plan",
+              "name": "ERP",
+              "recommended": true,
+              "monthly_minor": 5900,
+              "yearly_minor": 59000,
+              "tokens_per_period": 2000,
+              "free_start_tokens": 0,
+              "equivalent": "250 SMS (full Shield checks are included, not metered)",
+              "seats": 3,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield",
+                "profit",
+                "vat_reports",
+                "suppliers_and_purchases"
+              ],
+              "limits": {
+                "locations": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "erp_pro",
+              "kind": "plan",
+              "name": "ERP Pro",
+              "recommended": false,
+              "monthly_minor": 14900,
+              "yearly_minor": 149000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 10,
+              "features": [
+                "orders",
+                "stock",
+                "customers",
+                "books",
+                "online_payments_to_own_accounts",
+                "basic_fraud_check",
+                "full_shield",
+                "profit",
+                "vat_reports",
+                "suppliers_and_purchases",
+                "branches_and_warehouses",
+                "approvals",
+                "pos_one_outlet_when_available",
+                "priority_support"
+              ],
+              "limits": {
+                "locations": 3,
+                "pos_outlets_included": 1
+              },
+              "per": ""
+            }
+          ]
         },
         {
           "code": "connect",
           "name": "Owletly connect",
-          "name_bn": "Owletly কানেক্ট",
-          "description": "Sell on WooCommerce, Shopify, Daraz, Meta and more from one stock and one order list.",
           "suite": "Owletly",
-          "kind": "paid",
+          "summary": "One stock and one order list across WooCommerce, Shopify, Daraz, Meta and more.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "connect"
-          ],
-          "monthly_minor": 4500,
-          "yearly_minor": 45000
-        },
-        {
-          "code": "pulse",
-          "name": "owlERP Profit",
-          "name_bn": "owlERP প্রফিট",
-          "description": "Profit per order, product and channel, with daily insights.",
-          "suite": "owlERP",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [],
-          "modules": [
-            "pulse"
-          ],
-          "monthly_minor": 1900,
-          "yearly_minor": 19000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "connect_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "stock_sync",
+                "order_import"
+              ],
+              "limits": {
+                "channels": 1,
+                "synced_products": 50
+              },
+              "per": ""
+            },
+            {
+              "code": "connect_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft"
+              ],
+              "limits": {
+                "channels": 1,
+                "synced_products": 50
+              },
+              "per": ""
+            },
+            {
+              "code": "connect",
+              "kind": "plan",
+              "name": "Connect",
+              "recommended": true,
+              "monthly_minor": 5900,
+              "yearly_minor": 59000,
+              "tokens_per_period": 2000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 3,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft"
+              ],
+              "limits": {
+                "channels": 3
+              },
+              "per": ""
+            },
+            {
+              "code": "connect_pro",
+              "kind": "plan",
+              "name": "Connect Pro",
+              "recommended": false,
+              "monthly_minor": 14900,
+              "yearly_minor": 149000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 5,
+              "features": [
+                "stock_sync",
+                "order_import",
+                "ai_drafts_per_draft",
+                "marketplaces",
+                "settlement_import_and_reconciliation"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "live",
           "name": "owlLIVE",
-          "name_bn": "owlLIVE",
-          "description": "Live selling with comment-to-order and live codes.",
           "suite": "owlLIVE",
-          "kind": "paid",
+          "summary": "Live selling with comment-to-order, stock locks and private checkout links.",
           "availability": "available",
-          "requires": [
-            "closer"
-          ],
-          "modules": [
-            "live"
-          ],
-          "monthly_minor": 3900,
-          "yearly_minor": 39000
+          "requires_product": "keeper",
+          "tiers": [
+            {
+              "code": "live_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "comment_to_order"
+              ],
+              "limits": {
+                "free_live_sessions_per_month": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "live_payg",
+              "kind": "payg",
+              "name": "Pay as you go",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "comment_to_order",
+                "live_session_per_session"
+              ],
+              "limits": {
+                "free_live_sessions_per_month": 1
+              },
+              "per": ""
+            },
+            {
+              "code": "live",
+              "kind": "plan",
+              "name": "Live",
+              "recommended": true,
+              "monthly_minor": 5900,
+              "yearly_minor": 59000,
+              "tokens_per_period": 5000,
+              "free_start_tokens": 0,
+              "equivalent": "about 330 AI chats for questions in comments and Messenger",
+              "seats": 3,
+              "features": [
+                "comment_to_order",
+                "live_unlimited"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
-          "code": "play",
-          "name": "owlKEEPER Vouchers & games",
-          "name_bn": "owlKEEPER ভাউচার ও গেম",
-          "description": "Vouchers, spin-to-win and loyalty games for your customers.",
-          "suite": "owlKEEPER",
-          "kind": "paid",
-          "availability": "available",
-          "requires": [],
-          "modules": [
-            "play"
-          ],
-          "monthly_minor": 1500,
-          "yearly_minor": 15000
-        },
-        {
-          "code": "try",
-          "name": "owlXR Try-on & 3D",
-          "name_bn": "owlXR ট্রাই-অন ও থ্রিডি",
-          "description": "Virtual try-on and 3D product views on your shopper pages.",
+          "code": "xr",
+          "name": "owlXR",
           "suite": "owlXR",
-          "kind": "paid",
+          "summary": "3D, 360 and try-on views of products on shopper pages.",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "try"
-          ],
-          "monthly_minor": 2900,
-          "yearly_minor": 29000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "xr_free",
+              "kind": "free",
+              "name": "Free start",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 1,
+              "features": [
+                "viewer_3d",
+                "share_links"
+              ],
+              "limits": {
+                "products_with_3d": 3
+              },
+              "per": ""
+            },
+            {
+              "code": "xr",
+              "kind": "plan",
+              "name": "XR",
+              "recommended": true,
+              "monthly_minor": 4500,
+              "yearly_minor": 45000,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 3,
+              "features": [
+                "viewer_3d",
+                "share_links",
+                "face_and_wrist_ar_when_available",
+                "conversion_reports"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "edu",
-          "name": "owlEDU Academy",
-          "name_bn": "owlEDU একাডেমি",
-          "description": "Short lessons and quizzes for you and your staff, with progress for owners. Free on every plan; switch it off if you do not need it.",
+          "name": "owlEDU",
           "suite": "owlEDU",
-          "kind": "free",
+          "summary": "Lessons and quizzes for the owner and staff. Free on every plan; switch it off if not needed (B-10).",
           "availability": "available",
-          "requires": [],
-          "modules": [
-            "edu"
-          ],
-          "monthly_minor": 0,
-          "yearly_minor": 0
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "edu_free",
+              "kind": "free",
+              "name": "Free",
+              "recommended": false,
+              "monthly_minor": 0,
+              "yearly_minor": 0,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": null,
+              "features": [
+                "lessons",
+                "quizzes",
+                "staff_progress"
+              ],
+              "limits": {},
+              "per": ""
+            }
+          ]
         },
         {
           "code": "pos",
-          "name": "owlERP POS & branches",
-          "name_bn": "owlERP পিওএস ও শাখা",
-          "description": "Point of sale for physical stores with several branches, offline sales and cash sessions (Phase 3).",
+          "name": "owlERP POS",
           "suite": "owlERP",
-          "kind": "paid",
+          "summary": "Point of sale for physical stores and branches (Phase 3). The first outlet is included in ERP Pro.",
           "availability": "coming_soon",
-          "requires": [],
-          "modules": [
-            "stock"
-          ],
-          "monthly_minor": 3900,
-          "yearly_minor": 39000
+          "requires_product": "",
+          "tiers": [
+            {
+              "code": "pos_outlet",
+              "kind": "add_on",
+              "name": "POS outlet",
+              "recommended": false,
+              "monthly_minor": 5900,
+              "yearly_minor": 59000,
+              "tokens_per_period": 0,
+              "free_start_tokens": 0,
+              "equivalent": "",
+              "seats": 0,
+              "features": [
+                "pos",
+                "offline_sales",
+                "cash_sessions"
+              ],
+              "limits": {
+                "pos_outlets": 1
+              },
+              "per": "outlet"
+            }
+          ]
         }
       ],
-      "bundles": [
+      "packs": [
         {
-          "code": "social_seller",
-          "name": "Social seller",
-          "name_bn": "সোশ্যাল সেলার",
-          "description": "Inbox & AI agent, checkout and shield: sell in chat and ship cash on delivery safely.",
-          "modules": [
-            "checkout",
-            "closer",
-            "shield"
+          "code": "pack_1k",
+          "tokens": 1000,
+          "price_minor": 900,
+          "per_1000_minor": 900,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_5k",
+          "tokens": 5000,
+          "price_minor": 4300,
+          "per_1000_minor": 860,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_10k",
+          "tokens": 10000,
+          "price_minor": 8100,
+          "per_1000_minor": 810,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_25k",
+          "tokens": 25000,
+          "price_minor": 19500,
+          "per_1000_minor": 780,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_50k",
+          "tokens": 50000,
+          "price_minor": 37500,
+          "per_1000_minor": 750,
+          "expiry_days": 365
+        },
+        {
+          "code": "pack_100k",
+          "tokens": 100000,
+          "price_minor": 72000,
+          "per_1000_minor": 720,
+          "expiry_days": 365
+        }
+      ],
+      "tier_bundles": [
+        {
+          "code": "business",
+          "name": "Owletly Business",
+          "description": "Keeper, ERP and Connect: sell in chat and on every channel from one stock, with books and COD safety.",
+          "tiers": [
+            "keeper",
+            "erp",
+            "connect"
           ],
-          "monthly_minor": 8900,
-          "list_minor": 11700,
+          "monthly_minor": 19500,
+          "list_minor": 22300,
           "saving_minor": 2800
         },
         {
-          "code": "multichannel",
-          "name": "Multichannel seller",
-          "name_bn": "মাল্টিচ্যানেল সেলার",
-          "description": "Connect, checkout, shield and profit: one stock across every channel.",
-          "modules": [
-            "connect",
-            "checkout",
-            "shield",
-            "pulse"
+          "code": "business_pro",
+          "name": "Owletly Business Pro",
+          "description": "Keeper Pro, ERP Pro and Connect Pro: for growing teams, several channels and branches.",
+          "tiers": [
+            "keeper_pro",
+            "erp_pro",
+            "connect_pro"
           ],
-          "monthly_minor": 8900,
-          "list_minor": 12200,
-          "saving_minor": 3300
-        },
-        {
-          "code": "suite",
-          "name": "Owletly suite",
-          "name_bn": "Owletly স্যুট",
-          "description": "Every product available today.",
-          "modules": [
-            "checkout",
-            "closer",
-            "shield",
-            "connect",
-            "pulse",
-            "live",
-            "play",
-            "try"
-          ],
-          "monthly_minor": 14900,
-          "list_minor": 26400,
-          "saving_minor": 11500
+          "monthly_minor": 48900,
+          "list_minor": 55700,
+          "saving_minor": 6800
         }
+      ],
+      "never_metered": [
+        "taking, confirming and shipping orders (checkout pages, order links, order import from channels)",
+        "stock and catalog sync between channels (it protects against overselling)",
+        "the basic fraud check",
+        "replies typed by the merchant's staff, the saved quick replies they send with one click, and human handover",
+        "API and MCP actions by the merchant's own tools and AI assistants (rate limits apply)",
+        "email to shoppers and staff (self-hosted, fair use)",
+        "Owletly's own messages to the merchant (sign-in codes, billing and low-balance notices)",
+        "owlEDU, try-on and 3D views, reports, books and stock work"
       ]
     }
   ]

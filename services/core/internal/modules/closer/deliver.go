@@ -218,6 +218,12 @@ func (s *service) existingMessage(ctx context.Context, tenantID uuid.UUID, ob ou
 func (s *service) transmit(ctx context.Context, tenantID uuid.UUID, cfg Settings, conv Conversation, msg Message, ob outbound, tag string) (Message, error) {
 	prov, provName, err := s.accountProvider(ctx, tenantID, cfg, conv.Channel, conv.AccountID, conv.Sandbox)
 	var res channel.SendResult
+	metered := templateAction(conv, msg, ob) // action tokens (usage.go): a WhatsApp template outside a broadcast
+	if err == nil && metered != "" {
+		if err = s.reserveTemplate(ctx, tenantID, metered, msg.ID); err != nil {
+			metered = "" // nothing held: the message is not sent (failed with tokens_exhausted)
+		}
+	}
 	if err == nil {
 		om := channel.OutboundMessage{RecipientID: conv.ExternalThreadID, Text: msg.Body, Tag: tag}
 		for _, q := range ob.QuickReplies {
@@ -258,6 +264,9 @@ func (s *service) transmit(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	msg.Status, msg.Error = status, strPtr(errText)
 	if res.MessageID != "" {
 		msg.ProviderMessageID = &res.MessageID
+	}
+	if metered != "" {
+		s.settleTemplate(ctx, tenantID, metered, msg.ID, status == MsgSent)
 	}
 	inc(s.m.messages, DirOut, conv.Channel, msg.Sender)
 	if err != nil {

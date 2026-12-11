@@ -390,14 +390,38 @@ func (s *service) runCancelLosing(ctx context.Context, j jobs.Job) error {
 			}
 		}
 	}
-	return s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+	if err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE connect.last_unit_decisions SET status=$2, cancel_on_channel=$3, error='', updated_at=$4
 			WHERE id=$1`, d.ID, luCancelled, onChannel, s.now()); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, "connect.last_unit.cancelled", "connect.last_unit_decision", d.ID.String(), nil,
 			map[string]any{"loser_order_id": d.LoserOrderID, "cancel_on_channel": onChannel})
-	})
+	}); err != nil {
+		return err
+	}
+	if onChannel == "done" {
+		s.repushAfterChannelCancel(ctx, tid, d)
+	}
+	return nil
+}
+
+// repushAfterChannelCancel corrects the count a channel restores when Owletly cancels the losing order there (Shopify's
+// orderCancel restocks, WooCommerce restocks a cancelled order, the simulator restores its count). Owletly had already
+// pushed the product's quantity (0 while the winner holds the last unit and the oversell guard pauses it), so an event
+// push would skip the unchanged quantity and the channel would offer the unit again until the next reconcile
+// (inventory_reconcile_minutes, default 30): a second oversell. The product's listing on the losing channel forgets the
+// quantity last pushed and is pushed again at once. Best effort: the reconcile still corrects a failure.
+func (s *service) repushAfterChannelCancel(ctx context.Context, tid uuid.UUID, d LastUnitDecision) {
+	if err := s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+		n, err := forgetPushed(ctx, tx, d.LoserConnectionID, d.ProductID, s.now())
+		if err != nil || n == 0 {
+			return err
+		}
+		return s.schedulePush(ctx, tx, tid, d.LoserConnectionID, 0)
+	}); err != nil {
+		s.d.Log.Warn("connect: push again after the channel cancellation", "decision", d.ID, "err", err)
+	}
 }
 
 // failLastUnit records that the losing order was NOT cancelled (neither on its channel nor in owletly) and tells the

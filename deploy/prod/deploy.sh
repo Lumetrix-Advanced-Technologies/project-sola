@@ -8,6 +8,10 @@
 #                                         (deploy.md §6.3): refused when the database already holds migrations that
 #                                         release does not have (the schema stays; migrations are forward-only)
 #
+# OWLETLY_IMAGES=local in the env file (deploy/prod/setup.sh --images build|local: images built on this server or loaded
+# from a file, never on a live server — gen-secrets.sh --check refuses it there) skips the pull and the signature check
+# and refuses to start when an image is missing.
+#
 # Order: settings check → pull (nothing stops if a pull fails) → cosign verification of every owletly image's digest
 # (security.md §11; the verified local images are what `up` runs: --pull never) → on a rollback, the schema check →
 # a backup of the running database → migrations as the owner role (core-migrate, before api and worker) → api, then
@@ -76,13 +80,23 @@ echo "deploy.sh: $previous → $version on $(get OWLETLY_DOMAIN)"
 set_version "$version"
 restore_version() { set_version "$previous"; echo "deploy.sh: kept $previous (the running containers are untouched)" >&2; }
 
-if ! "$compose" pull --quiet; then
+images_source="$(get OWLETLY_IMAGES || true)"
+if [ "${images_source:-registry}" = local ]; then
+  missing="$("$compose" config --images | sort -u | while IFS= read -r img; do
+    case "$img" in "$(get OWLETLY_IMAGE_PREFIX)"/*) docker image inspect "$img" >/dev/null 2>&1 || echo "$img" ;; esac
+  done)"
+  if [ -n "$missing" ]; then
+    restore_version; die "OWLETLY_IMAGES=local but these images are not on this server: $(tr '\n' ' ' <<<"$missing")(deploy/prod/setup.sh --images build)"
+  fi
+  echo "deploy.sh: WARNING local images (OWLETLY_IMAGES=local): not pulled, signatures NOT verified (a rehearsal or a first build only)" >&2
+elif ! "$compose" pull --quiet; then
   restore_version; die "pulling the images of $version failed (registry login? deploy.md §6.1)"
 fi
 
 # Every owletly image is signed keylessly by this repository's release workflow on a version tag (release.yml,
 # security.md §11): a tag re-pushed by anyone else (a leaked registry token, another workflow) has no such signature.
 verify_images() {
+  [ "${images_source:-registry}" = local ] && return 0
   if [ "$(get OWLETLY_VERIFY_SIGNATURES)" = off ]; then
     echo "deploy.sh: WARNING the image signatures are NOT verified (OWLETLY_VERIFY_SIGNATURES=off: a disposable copy only)" >&2
     return 0

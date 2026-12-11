@@ -1,7 +1,9 @@
 # Runbook — Deploying Owletly on one server (the alpha on the production system)
 
 > Status: **Living** · Owner: Platform / infra · Created 2026-12-07 · Reviewed 2026-12-08 (§6.1 signatures, §6.3 rollback
-> rules, §9 one graduation procedure with alpha §10, `cli-owner`) · Design: [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md)
+> rules, §9 one graduation procedure with alpha §10, `cli-owner`) · Reviewed 2026-12-11 (D-1122 cost- and user-friendly
+> set-up: the guided installer §1.4, DNS at Spaceship §1.5, the doctor §1.6, server profiles §4, the free outside view
+> §3.6, SMS by email and the alpha phone §3.3, the installer rehearsed in an 8 GB VM §7.2) · Design: [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md)
 > (alpha on the production deployment, one self-managed VPS in Singapore), [ADR-0018](../adr/0018-edge-and-ingress.md) (thin
 > edge), [ADR-0016](../adr/0016-frontend-react-vite-three-apps.md) · Code: `deploy/prod/`, `services/core/Dockerfile`,
 > `services/brain/Dockerfile`, `.github/workflows/` · Related: [alpha](alpha.md) (core's alpha settings, operators, access
@@ -14,8 +16,19 @@ live later (A-01 option 2, D-1019); **one self-managed VPS in Singapore** behind
 login, A-14 allow-listed testers); self-hosted email and SMS (P2-12, slots below); a self-hosted model or the cheapest
 API (A-11, the AI slot); on-call 10:00-22:00 Dhaka (A-20, monitoring).
 
-Contents: 1 The server · 2 Images · 3 The stack · 4 Memory · 5 Access · 6 Deploy, roll back, smoke · 7 Rehearsal on a
-workstation · 8 CI · 9 Graduation to live · 10 Limitations
+2026-12-11 (D-1121 to D-1127): the set-up is **cost-friendly and user-friendly** (D-1122): the smaller server (8 GB, the
+`small` profile) by default, a **guided installer** of a few commands, a **free outside heartbeat** instead of a second
+VPS, owletly.com's DNS at **Spaceship** (D-1127), and SMS for the team phase by **email and the alpha-only Android
+phone** (D-1126).
+
+> **Start here.** On a fresh Ubuntu 24.04 VPS, as root: `git clone <repository> /opt/owletly && /opt/owletly/deploy/prod/setup.sh`
+> (§1.4). It asks for the domain, the two key holders' SSH keys and emails, an optional SMTP relay and the alert
+> channel, and does the rest. Then `deploy/prod/doctor.sh` (§1.6) says what is still missing, in plain words. The
+> [go-live checklist](alpha-go-live-checklist.md) starts with "Alpha in 10 steps".
+
+Contents: 1 The server (1.4 the guided installer, 1.5 DNS at Spaceship, 1.6 the doctor) · 2 Images · 3 The stack (3.6 the
+outside view) · 4 Memory and server profiles · 5 Access · 6 Deploy, roll back, smoke · 7 Rehearsal on a workstation (7.2 the
+installer in an 8 GB VM) · 8 CI · 9 Graduation to live · 10 Limitations
 
 ---
 
@@ -36,11 +49,17 @@ which the self-hosted mail server needs (P2-12).
 | Akamai (Linode) | Shared 8 GB | 4 / 8 GB | about US$48 | mail ports blocked on new accounts; ticket | |
 | Contabo | Cloud VPS (8 GB) | 4 / 8 GB | from about €5.50 plus a Singapore location fee | open, rate-limited (about 25 mails/minute) | cheapest; slower disks and support |
 
-**Proposal:** OVHcloud (cheapest with port 25 open; VPS-2 for the stack without a local model, VPS-4 with one) for the
-core server, plus the small **watch VPS at a different provider** (ADR-0026 §2; for example Hetzner's smallest) for the
-outside uptime check and the off-site backup copy. Sizing: §4.
+**Decision (D-1122, 2026-12-11):** start on **OVHcloud VPS-2** (4 vCores, 8 GB, 75 GB NVMe, about S$11 a month ex GST:
+the cheapest Singapore VPS with port 25 open) with the **`small` server profile** (§4); move to **VPS-4** (8 vCores,
+24 GB, 200 GB, about S$30) and the `large` profile only when the measured need appears (§4.2). OVHcloud offers an in-place
+upgrade to a bigger model (no downgrade; check at order time). **No second VPS**: the outside view is Healthchecks.io's free plan
+(§3.6) and the off-site backup copy goes to a Backblaze B2 bucket (first 10 GB free; [backups](backups.md) §1); the watch
+VPS of ADR-0026 §2 stays an option (§3.6). Alpha running cost: about **US$9-10 a month** (VPS-2 about US$8.5, domain
+about US$1, backups US$0 under 10 GB) instead of US$30-35.
 
 ### 1.2 Provisioning (once, then whenever the script changes)
+
+The guided installer (§1.4) runs this step for you; this is what it does, and how to do it by hand.
 
 1. Order Ubuntu 24.04 LTS (26.04 when the provider offers it). Set the reverse DNS of its IPv4 to `mail.owletly.com`.
 2. Each key holder makes an ed25519 key; CI gets its own deploy key (§8).
@@ -56,14 +75,13 @@ outside uptime check and the off-site backup copy. Sizing: §4.
    repository (json-file log rotation 20 MB x 5, live-restore); swap (2 GB when none); `vm.overcommit_memory=1`,
    `vm.swappiness=10`; `/var/backups/owletly` (root, 0700). Docker publishes ports through its own iptables chain, ahead
    of ufw: the stack publishes only Caddy's 80/443 (and the mail slot's ports), on purpose.
-4. **DNS** (the DNS provider of owletly.com): A (and AAAA) records for `owletly.com`, `www`, `app`, `ops`, `pay`, `api`,
-   `auth`, `mon` and `mail` → the server. Caddy gets Let's Encrypt certificates by itself once they resolve (HTTP-01 /
-   TLS-ALPN-01, so ports 80 and 443 must be open). MX, SPF, DKIM and DMARC belong to the mail slot (§3.3). No HSTS
-   preload (NEW-25).
+4. **DNS** at Spaceship (§1.5): `deploy/prod/dns.sh` prints every record. Caddy gets Let's Encrypt certificates by
+   itself once the A records resolve (HTTP-01 / TLS-ALPN-01, so ports 80 and 443 must be open). No HSTS preload (NEW-25).
 
 ### 1.3 Secrets and settings: `deploy/prod/.env`
 
-As `deploy` in `/opt/owletly` (the deploy workflow syncs `deploy/` there, §6):
+The installer's `secrets` step (§1.4) does this and sets what it asked (domain, image registry, server profile, alert
+channel, relay, heartbeat). By hand, as `deploy` in `/opt/owletly` (the deploy workflow syncs `deploy/` there, §6):
 
 ```bash
 deploy/prod/gen-secrets.sh --domain owletly.com --image-prefix ghcr.io/<github org, lowercase>
@@ -76,17 +94,114 @@ It writes `deploy/prod/.env` (git-ignored, mode 600) with the per-server setting
 backup and monitoring passwords, Redis and NATS passwords (hex: they go inside URLs), the gate's session, storage and
 reset secrets, Grafana's secret key and `RESTIC_PASSWORD`. It never prints a value. Re-running only adds what is
 missing; `--check` refuses dev values, short or equal secrets, a bad vault key, a localhost domain, mode other than 600,
-and `OWLETLY_ALPHA=1` with live mode. `--rotate` replaces every secret (graduation, §9). Then copy every secret into
+`OWLETLY_ALPHA=1` with live mode, an unknown `OWLETLY_SERVER_PROFILE` (§4), `OWLETLY_IMAGES=local` (images built or
+loaded on the server, §6.1) unless signatures are declared off and never in live mode, and the alpha-only Android SMS
+route with live mode (D-1126). `--rotate` replaces every secret (graduation, §9). Then copy every secret into
 the two-holder password manager (A-16); the root keys (`OWLETLY_VAULT_KEY`, `OWLETLY_PII_PEPPER`, `RESTIC_PASSWORD`)
 also into offline escrow: losing them makes saved platform logins, the fraud network and every backup unrecoverable.
 
-Edit by hand afterwards (all optional at first): `OWLETLY_ACME_EMAIL`, the alert channel (`OWLETLY_ALERT_TELEGRAM_*`,
-`OWLETLY_ALERT_EMAIL_TO` + `OWLETLY_ALERT_SMTP_SMARTHOST`), `OWLETLY_HEARTBEAT_URL` (the watch VPS, [monitoring](monitoring.md)
-§4), the off-site backup (`OWLETLY_BACKUP_REMOTE_REPO`, `OWLETLY_BACKUP_S3_*`, [backups](backups.md) §1),
+Edit by hand afterwards (all optional at first; the installer and its `watch`, `offsite`, `mail` and `sms-phone`
+commands set them): `OWLETLY_ACME_EMAIL`, the alert channel (`OWLETLY_ALERT_TELEGRAM_*`,
+`OWLETLY_ALERT_EMAIL_TO` + `OWLETLY_ALERT_SMTP_SMARTHOST`), `OWLETLY_HEARTBEAT_URL` (Healthchecks.io, §3.6), the off-site
+backup (`OWLETLY_BACKUP_REMOTE_REPO`, `OWLETLY_BACKUP_S3_*`, [backups](backups.md) §1), `OWLETLY_SERVER_PROFILE` (§4),
 `OWLETLY_AI_PROFILE` (§3.4), `OWLETLY_GATE_CONSOLE_POLICY` (§5). The brain's AI settings go in `deploy/prod/.env.brain`
 (§3.4). **The env file is the only source:** `compose.sh` drops any `OWLETLY_*`, `RESTIC_*`, `AWS_*`, `ANTHROPIC_*` and
 `POSTGRES_*` variable of the calling shell first (docker compose would otherwise let a developer's exported dev secrets
 win over the file).
+
+### 1.4 The guided installer: `deploy/prod/setup.sh` (D-1122)
+
+One command on a fresh Ubuntu 24.04 VPS, as root, from a clone of the repository (never `curl … | sh`: you run the
+script you can read, from the commit you chose):
+
+```bash
+git clone <repository> /opt/owletly        # a read-only deploy key or token while the repository is private
+/opt/owletly/deploy/prod/setup.sh           # add --dry-run first to see every step without changing anything
+```
+
+**It asks only for** the domain (`owletly.com`), the **two key holders' emails and SSH public keys** (A-16: a `.pub`
+file or the pasted key; private keys are refused; the fingerprints are shown before anything changes), an **optional
+SMTP relay** (empty = Owletly's own mail server, P2-12), and the **alert channel** (email addresses and/or a Telegram
+group chat id and bot token; optionally the Healthchecks.io ping URL, §3.6). Every question has an option, so
+`--yes` with options asks nothing (the rehearsal does this, §7.2); secrets come from the environment
+(`OWLETLY_SETUP_SMTP_PASSWORD`, `OWLETLY_SETUP_TELEGRAM_TOKEN`), never from the command line.
+
+**What it does, in order** (each step is remembered in `deploy/prod/.setup/done`; a second run skips what is done and
+continues where the first stopped; `--from <step>` redoes a step and the ones after it):
+
+| Step | What | How |
+|---|---|---|
+| `provision` | the server: the `deploy` user (both holders' keys), a sudo account per key holder (named after the email), SSH keys only and no root login, ufw (22, 80, 443; the mail ports with the own mail server), fail2ban, security updates, Docker, cosign, swap, `dig` and `qrencode` | `provision.sh` (§1.2); it warns to check `ssh <holder>@<ip>` in a new terminal before closing the root session |
+| `place` | the stack at `/opt/owletly` owned by `deploy` (copies `deploy/` when the clone is elsewhere; never model files) | rsync |
+| `secrets` | every internal secret (never printed) and the settings: domain, image registry (from the clone's GitHub origin), server profile, alert channel, relay, `OWLETLY_ACME_EMAIL` (holder 1) | `gen-secrets.sh`, then `--check` |
+| `dns` | prints the records for Spaceship (§1.5) and waits until the A records answer with this server's address (Enter to check again, `skip` to go on: Caddy keeps retrying) | `dns.sh --check --web-only` |
+| `images` | `registry` (default when the checkout has a `v*` tag or `--version`): checks access, asks for a `read:packages` token only when the packages are private; `build`: builds the four images here (no release yet; 20-30 minutes on 4 vCPU; unsigned, `OWLETLY_IMAGES=local`); `local`: images loaded with `docker load` (a rehearsal) | `docker manifest inspect`, `compose.sh build` |
+| `start` | pull, verify signatures, migrate, start, smoke test; a smoke failure while certificates wait for DNS is reported and the step still counts | `deploy.sh <version>` (§6) |
+| `admins` | the two key holders as the first admins (A-13): a gate account (one-time password and the TOTP QR code, shown once, with a pause between the two holders) and an Owletly operator (`cli admin create`: emailed when mail works, else shown once) | `gate/user.sh`, `compose.sh run --rm cli` |
+| `mail` | Owletly's own mail server when port 25 is open, the reverse DNS is `mail.<domain>` and Caddy holds `mail.<domain>`'s certificate; otherwise it says what to fix and stays **pending** (nothing breaks: one-time passwords are shown instead) | `setup.sh mail` later finishes it (§3.3) |
+
+Then it prints the next steps: `doctor.sh`, `setup.sh watch`, `setup.sh offsite`, the testers, the CI deploy key.
+
+| Later, one command each | What |
+|---|---|
+| `setup.sh status` | which steps are done; profile, images, mail, heartbeat, off-site, SMS route |
+| `setup.sh mail` | the own mail server (port 25, reverse DNS, mailboxes, DKIM, the gate's and Alertmanager's mail), then the DKIM record for Spaceship ([email and SMS](email-and-sms.md) §2) |
+| `setup.sh watch` | the outside heartbeat URL (Healthchecks.io) and the drill (§3.6) |
+| `setup.sh offsite` | the off-site bucket (Backblaze B2 by default, Cloudflare R2 or any S3), then a first backup that must say "off-site yes" |
+| `setup.sh sms-phone` / `--remove` | the alpha-only Android phone SMS route, step by step (D-1126; [email and SMS](email-and-sms.md) §5); `--remove` before graduation |
+| `setup.sh profile small\|large` | switch the server profile after resizing the VPS (§4.2) |
+
+Options: `--domain`, `--holder EMAIL=KEYFILE` (twice), `--holder-name`, `--smtp-relay host:port --smtp-user`,
+`--own-mail`, `--alert-email`, `--alert-telegram-chat`, `--heartbeat-url`, `--profile small|large`, `--ipv4` (behind
+NAT), `--ssh-from CIDRS`, `--images registry|build|local`, `--version`, `--image-prefix`, `--from STEP`, `--yes`,
+`--dry-run`; for a rehearsal on a `.test` domain only: `--local-certs` (Caddy's own CA) and `--skip-mail-checks`. The
+answers (no secrets) are in `deploy/prod/.setup/answers` (root, mode 600; git-ignored; the deploy workflow never
+syncs over it).
+
+### 1.5 DNS at Spaceship (D-1127), and Cloudflare later
+
+owletly.com is registered at **Spaceship** and its DNS stays there (no second account). `deploy/prod/dns.sh` prints
+every record as a table for Spaceship's panel (**Advanced DNS → DNS records → Custom records → + Add record**), with
+this server's address:
+
+| Records | Host | Value |
+|---|---|---|
+| A (and AAAA when the server has IPv6) | `@`, `www`, `app`, `ops`, `pay`, `api`, `auth`, `mon`, `mail`, `mta-sts` | the server |
+| CAA | `@` | `0 issue "letsencrypt.org"` (only Caddy's CA), `0 issuewild ";"` (no wildcard certificates), `0 iodef "mailto:security@<domain>"` |
+| MX | `@` | `mail.<domain>`, priority 10 |
+| TXT (SPF) | `@` and `mail` | `v=spf1 mx -all`, `v=spf1 a -all` |
+| TXT (DKIM) | `owl1._domainkey` | the mail server's key (after `setup.sh mail`; dns.sh `--from-container`) |
+| TXT (DMARC, MTA-STS, TLS-RPT) | `_dmarc`, `_mta-sts`, `_smtp._tls` | as [email and SMS](email-and-sms.md) §3 |
+| PTR | — | `mail.<domain>`, set in the **VPS provider's** panel, not at Spaceship |
+
+Spaceship's rules (checked 2026-12-11 against its public API schema at docs.spaceship.dev; its help pages refuse
+automated reading): record types A, AAAA, ALIAS, CAA, CNAME, HTTPS, MX, NS, PTR, SRV, SVCB, TLSA, TXT; **Host** is the
+name without the domain and `@` the domain itself; TTL 60-3600 seconds (start at 300 while setting up, raise to 3600
+after a quiet week); a TXT value is one string up to 65,535 characters, typed **without quotes** (the DKIM key fits in
+one record); CAA takes a flag, a tag (`issue`, `issuewild`, `iodef`) and a value; a CNAME at `@` becomes an ALIAS
+(flattening). Owletly needs no CNAME or ALIAS: every name is an A record to the one server. Delete Spaceship's
+parking or forwarding records for `@` and `www` first (two answers split the traffic). `dns.sh --check` asks
+1.1.1.1 and prints, under each missing record, the exact row to add; `--format json` prints the same records as
+Spaceship's API payload (`PUT https://spaceship.dev/api/v1/dns/records/<domain>` with an API key limited to
+`dnsrecords:write`) — **not yet used against the live API**, the panel is the tested path.
+
+**Moving DNS to Cloudflare later** (optional; for example with R2 backups or a hosted gate): create the site in a
+Lumetrix Cloudflare account (free), import `dns.sh --format zone` (DNS → Records → Import and Export), set **every
+record to "DNS only"** (grey cloud: mail and the ACME challenges must reach the server directly), turn DNSSEC off at
+Spaceship if it is on, change the nameservers at Spaceship (Domain → Nameservers → Custom) to Cloudflare's two, wait
+for propagation, run `doctor.sh`, then turn DNSSEC on at Cloudflare. Lower the TTLs to 300 the day before.
+
+### 1.6 The doctor: `deploy/prod/doctor.sh`
+
+Read-only; as root or `deploy`, any time. It checks the settings (`gen-secrets.sh --check`), every container (state,
+health, out-of-memory kills, restart loops), **DNS** as the internet sees it (`dns.sh --check`: web, CAA and, with the
+own mail server, the mail records and the PTR), the **certificates** Caddy serves for every host (issuer and days
+left; a self-made one on a real domain is a failure), **mail** (the server runs, port 25 out, the mailbox passwords
+file still lying around), **ports** (80/443 listening, ufw on with what Owletly needs and warns about anything
+else), **memory** (the server's size for its profile, available memory, swap, containers above 90% of their limit),
+**disk**, **backups** (the last local and off-site backup and restore test, from the metrics), the **outside
+heartbeat** and alert channels, and the **SMS** route (the Android phone is flagged as alpha-only). Every FAIL and WARN
+carries a one-line fix in plain English; the exit status is 1 when anything FAILs. `--only dns,tls` runs some checks.
 
 ## 2. Images
 
@@ -156,6 +271,7 @@ compose project and service as attributes.
 | `auth.owletly.com` | — | the gate's sign-in pages |
 | `mon.owletly.com` | admins (TOTP) | Grafana `/`, VictoriaMetrics `/vm/`, VictoriaLogs `/logs/`, Alertmanager `/alertmanager/` |
 | `mail.owletly.com` | — | 404; only so Caddy holds a certificate for the mail slot's STARTTLS |
+| `mta-sts.owletly.com` | — | `/.well-known/mta-sts.txt`: the mail server's MTA-STS policy (`OWLETLY_MTA_STS_MODE` testing → enforce; 2026-12-11); 404 otherwise |
 
 Core sees the client address as `X-Real-IP` (Caddy's `{remote_host}`; core trusts it only from a private peer).
 Request bodies are capped at 16 MB at the edge (core caps per route). The static apps send exactly the headers and
@@ -174,8 +290,21 @@ volumes, consumers' variables) with an inert placeholder under a profile; `compo
 | consumers | core (its own SMTP settings), `OWLETLY_GATE_SMTP_ADDRESS=submission://mail.<domain>:587`, `OWLETLY_ALERT_SMTP_SMARTHOST=mail.<domain>:587` (the certificate's name; the mail server carries it as an alias on `backend` and on the internal `mail` network, where the gate and Alertmanager are — never on `monitoring`, review 2026-12-08) | core over HTTP `sms-gateway:8085` |
 | backups | mount them under `/files/mail` in the backup service | `/files/sms` |
 
-Provisioning opens the mail ports with `--mail`. Application-to-person SMS to Bangladeshi numbers must go through a
-BTRC-licensed aggregator (ADR-0026 §3, CF-10).
+Provisioning opens the mail ports with `--mail` (the installer passes it unless a relay was given). The installer's
+`mail` step (or `setup.sh mail` later) starts the server once port 25 is open, the reverse DNS is `mail.<domain>` and
+Caddy holds its certificate, creates the mailboxes and the DKIM key (`deploy/mail/setup.sh`), points the gate and
+Alertmanager at it as `alerts@`, and prints the DKIM record for Spaceship. Caddy serves the MTA-STS policy at
+`mta-sts.<domain>` itself (2026-12-11; `OWLETLY_MTA_STS_MODE` testing → enforce).
+
+**SMS for the team phase: both routes (D-1126).** Owners and testers get **email** (the own mail server, or the relay)
+**and**, when the team wants real SMS, the **alpha-only Android phone route**: `deploy/prod/setup.sh sms-phone` opens
+UDP 51820, builds the tunnel image locally (`owletly-local/owletly-sms-tunnel:1`, never pulled, unaffected by releases),
+prints the phone's WireGuard QR code, takes the gateway app's user name, password and webhook signing key (hidden
+input, only into `.env`), starts the tunnel, restarts core and registers the receipts webhook; the step-by-step phone
+set-up is [email and SMS](email-and-sms.md) §5. Application-to-person SMS to Bangladeshi numbers must go through a
+BTRC-licensed aggregator (ADR-0026 §3, CF-10): owletly-core refuses the phone route in live mode, `gen-secrets.sh
+--check` refuses it with live mode before a deploy changes anything, and `owletly alpha graduate` refuses while it is
+configured — `setup.sh sms-phone --remove` takes it away before graduation (§9).
 
 ### 3.4 The AI slot (the AI engineer's `deploy/ai/`)
 
@@ -184,7 +313,9 @@ The model server is its **own compose project** on this stack's backend network:
 then `deploy/prod/compose.sh ai up -d llm` (deploy.sh does it on every deploy when the profile is set). Put the brain's
 AI settings in `deploy/prod/.env.brain` (mode 600, git-ignored), for example `OWLETLY_BRAIN_LLM_CHAIN` and the
 self-hosted model's address `http://llm:8080/v1` (names in [ai-models](ai-models.md)); restart `brain`. Without it the
-brain runs rules and templates, fully offline.
+brain runs rules and templates, fully offline. **On the small server the model is off by default** (D-1122): the small
+profile leaves exactly the `vps-8gb` profile's 2.5 GB free (§4.1), so it is switched on only when the AI engineer's
+scorecard picks a model that fits it (D-1125); a model that needs `vps-16gb` means the large profile first.
 
 ### 3.5 Database roles (BUG-0015, D-055)
 
@@ -198,32 +329,74 @@ statement and 15 s lock timeout on the runtime role and revokes PUBLIC's access 
 `database role check passed` with `session_user owletly_app_login`, `current_user owletly_app` (the start-up check of
 [alpha](alpha.md) §3 refuses anything else in prod).
 
-## 4. Memory (measured) and sizing
+### 3.6 The outside view, without a second VPS (D-1122)
 
-Idle stack in the rehearsal (§7, 2026-12-07, `docker stats`, after sign-ins, a backup and a restore test):
+Monitoring on the monitored box cannot report its own death (ADR-0026 §2). Instead of renting a watch VPS:
 
-| Service | RSS | Limit | | Service | RSS | Limit |
+| | What | Free plan (checked 2026-12-11) | What it ever sees |
+|---|---|---|---|
+| **Healthchecks.io** (default) | the dead-man's switch: the `heartbeat` service GETs its ping URL every minute **only while** owletly-core is ready, the public API answers **through Caddy** (`https://api.<domain>/healthz` on the monitoring network, certificate verified: a stopped Caddy, a broken certificate or routing stops the pings, 2026-12-11) and Alertmanager holds the Watchdog; Healthchecks.io alerts by email and Telegram when the pings stop (period 1 minute, grace 3 minutes: at most about 4 minutes) | Hobbyist: 20 checks, 100 log entries per check, email, Telegram and the other integrations; open source (BSD), so it can be self-hosted later | a bare GET: the time and the server's own public address; no body, no data |
+| **UptimeRobot** (optional second layer, from outside in) | a Keyword monitor on `https://api.<domain>/healthz` ("ok"): DNS, the provider's network, inbound 443 | 50 monitors, 5-minute checks, commercial use allowed (its help page, 2026-09-28); email and app alerts | what any visitor sees |
+
+`deploy/prod/setup.sh watch` writes the ping URL (`OWLETLY_HEARTBEAT_URL`) and restarts the heartbeat; the ADR-0026
+confirmation drill is unchanged: stop Caddy for 6 minutes (`compose.sh stop caddy`), the alert must reach the person
+on duty within 5 minutes; record it. **The watch VPS stays an option** (`deploy/watch/compose.yml`, Uptime Kuma, about
+€5 a month at another provider; [monitoring](monitoring.md) §4): point `OWLETLY_HEARTBEAT_URL` at its push monitor
+instead, for example once the alpha should not depend on a third party for alerting. The off-site backup copy that
+ADR-0026 gave the watch VPS goes to a bucket instead (`setup.sh offsite`; Backblaze B2: first 10 GB free, then about
+US$7 per TB a month, no request charges; Cloudflare R2: 10 GB free, free egress, then about US$18 per TB; both see only
+restic's ciphertext).
+
+## 4. Memory and server profiles (D-1122)
+
+### 4.1 The profiles
+
+`deploy/prod/profiles/<small|large>.env` hold the memory limits and the Postgres settings; `compose.sh` reads the one
+named by `OWLETLY_SERVER_PROFILE` (in `.env`; `small` by default) **before** `.env`, so any value in `.env` wins
+(`OWLETLY_PG_MEM=3g` and the like, per server). The defaults in `compose.yml` are the small profile's.
+
+| | `small` (default, D-1122) | `large` (upgrade path) |
+|---|---|---|
+| Server | OVHcloud VPS-2: 4 vCores, 8 GB (the kernel reports about 7.75 GB), 75 GB | OVHcloud VPS-4: 8 vCores, 24 GB, 200 GB |
+| Postgres | shared_buffers 512MB, effective_cache_size 2GB, maintenance 128MB, 60 connections, limit 1280m | 2GB, 8GB, 512MB, 100 connections, 4g |
+| core-api / core-worker | 512m / 384m | 1g / 1g |
+| brain, Caddy, NATS, backup, mail | 384m, 192m, 128m, 384m, 256m | 512m, 256m, 256m, 1g, 384m |
+| Monitoring | Grafana 512m **without its own alerting engine** (vmalert and Alertmanager alert; about 250 MB in use), VictoriaMetrics 256m (30 days), VictoriaLogs 128m (**7 days, at most 2 GiB** of the small disk); vmalert, the log shipper, Redis and NATS with smaller limits than before (64m, 64m, 160m, 128m: they used 4-21 MB) | Grafana 512m, VictoriaMetrics 512m (90 days), VictoriaLogs 192m (14 days, 5 GiB) |
+| Sum of every limit (mail and SMS included) | **4,848 MiB** | 10,608 MiB (live, with the separate worker) |
+| Local model (`OWLETLY_AI_PROFILE`, the AI engineer's `deploy/ai/profiles/`) | **off** by default; `vps-8gb` (2,560 MiB) fits: 4,848 + 2,560 = 7,408 MiB ≤ 7,424 MiB, leaving about 0.5 GB of the 7.75 GB for the kernel and Docker even with every container at its limit | `vps-16gb` (4,608 MiB): 15.2 GB of 24 |
+
+`deploy/prod/tests/run.sh` checks both sums against the AI engineer's current profile files (read, never edited), so a
+bigger model profile or a raised limit that would overcommit the server fails CI. Turning the model on stays the AI
+engineer's call (the scorecard of [ai-models](ai-models.md), D-1125): set `OWLETLY_AI_PROFILE=vps-8gb` in `.env` once a
+model that fits it passes; otherwise the brain uses the capped API fallback or its templates.
+
+### 4.2 Measured, and when to move up
+
+**Idle, under an 8 GB cap** (2026-12-11, the installer rehearsal of §7.2: the small profile, the mail server on, no
+model; after the installer, a signed-in smoke test, a backup and a restore test; `docker stats`, MiB):
+
+| Service | Use | Limit | | Service | Use | Limit |
 |---|---|---|---|---|---|---|
-| grafana | 300-375 MB | 512 MB | | core-api | 23-30 MB | 512 MB |
-| victoriametrics | 151 MB | 256 MB | | caddy | 26 MB | 256 MB |
-| gate | 133 MB | 256 MB | | core-worker | 24 MB | 512 MB |
-| postgres (256 MB shared_buffers) | 95 MB | 1-2 GB | | alertmanager | 20 MB | 64 MB |
-| brain (no model) | 46 MB | 384 MB | | vmalert | 18 MB | 96 MB |
-| nats | 13 MB | 256 MB | | postgres-exporter | 13 MB | 64 MB |
-| node-exporter | 10 MB | 48 MB | | victorialogs | 10 MB | 192 MB |
-| logship | 9 MB | 96 MB | | blackbox | 9 MB | 48 MB |
-| redis | 4 MB | 192 MB | | backup (idle) / heartbeat | 1 MB / 0.4 MB | 512 / 16 MB |
+| grafana | 339 (225-250 its own, the rest page cache) | 512 | | core-api (role all) | 31 | 512 |
+| victoriametrics | 173 | 256 | | caddy | 33 | 192 |
+| postgres (512MB shared_buffers, fresh) | 99 | 1280 | | alertmanager | 29 | 64 |
+| mail (docker-mailserver) | 74 | 256 | | victorialogs | 28 | 128 |
+| brain (no model) | 51 | 384 | | blackbox | 25 | 48 |
+| gate | 50 | 256 | | vmalert / postgres-exporter | 21 / 19 | 64 / 64 |
+| nats | 19 | 128 | | node-exporter / logship / redis / backup / heartbeat | 13 / 10 / 4 / 1 / 0.4 | 48 / 64 / 160 / 384 / 16 |
 
-**About 1 GB in total** idle, before Postgres fills its buffers. Two limits came from these measurements: the gate was
-OOM-killed at 128 MB during sign-ins (argon2id hashes with 64 MiB), Grafana restarted in a loop at 192 MB.
+**About 1.05 GB for the whole stack**; the 8 GB "VM" (its cgroup: every process, Docker, systemd) used 2.5 GiB of which
+1.4 GiB was reclaimable page cache and 0.94 GiB process memory. Postgres grows toward its 512 MB buffers with data.
+Grafana with its alerting engine on had taken 300-375 MB (2026-12-07); without it, it sat at about 250 MB and met a 256
+or 384 MB limit thousands of times a minute (a Go memory limit did not lower it), so it keeps 512 MB. Earlier lessons
+kept: the gate is OOM-killed at 128 MB during concurrent sign-ins (argon2id at 64 MiB), Grafana restarts in a loop at
+192 MB.
 
-| Server | Postgres (`OWLETLY_PG_SHARED_BUFFERS` / `_EFFECTIVE_CACHE_SIZE` / `_MEM`) | Local model | Mail | Fits |
-|---|---|---|---|---|
-| 4 GB | 512MB / 1536MB / 1g | `vps-4gb` (1.25 GB, sub-1B model) at most | tight | the stack without a model, comfortably |
-| 8 GB (default values) | 1GB / 3GB / 2g | `vps-8gb` (2.5 GB, 2B model) | yes | yes |
-| 16-24 GB | 2GB / 8GB / 4g | `vps-16gb` (4.5 GB, 4B model) | yes | yes, with room |
-
-`OWLETLY_CORE_API_MEM`, `OWLETLY_CORE_WORKER_MEM` and `OWLETLY_PG_MEM` override the larger limits.
+**Move to `large`** (D-1122: when the measured need appears) when one of these holds for days: memory available below
+25% (`MemoryLow` warns at 10%; `doctor.sh` warns at 25%), a container at its limit (`doctor.sh`), the AI engineer's
+chosen model needs `vps-16gb`, or the live epoch with real shops (graduation splits api and worker). How: OVHcloud →
+the VPS → upgrade to VPS-4 (in place, no reinstall; no way back down), then `sudo deploy/prod/setup.sh profile large`
+(it refuses below 22 GB and restarts the stack with the new limits).
 
 ## 5. Access: the sign-in gate (A-13, A-14)
 
@@ -277,6 +450,13 @@ then the access list: `… cli allowlist add <emails> --note "…"` ([alpha](alp
    check with a warning — a disposable copy only (`gen-secrets.sh --check` refuses it in live mode).
 3. The first deploy only: create the first operator and the access list (§5), configure the public addresses (§6.4).
 
+**Images built or loaded on the server** (`OWLETLY_IMAGES=local`; the installer's `--images build` for the very first
+install before any release exists, or `--images local` for a rehearsal): `deploy.sh` neither pulls nor verifies
+signatures (it says so in a warning) and refuses to start when one of the four images is missing; `gen-secrets.sh
+--check` accepts it only with `OWLETLY_VERIFY_SIGNATURES=off` and never in live mode. Move to signed registry releases
+(`OWLETLY_IMAGES=registry`, `OWLETLY_VERIFY_SIGNATURES=on`, an `OWLETLY_IMAGE_PREFIX` of `ghcr.io/<owner>`) with the first
+tagged release.
+
 ### 6.2 Smoke test
 
 `deploy/prod/smoke.sh` checks through Caddy, as a browser: `api.` `/healthz` 200 while `/readyz`, `/metrics` and
@@ -284,7 +464,8 @@ then the access list: `… cli allowlist add <emails> --note "…"` ([alpha](alp
 core's public API on its own origin; the gate's page loads; `app.`, `ops.` and `mon.` send an anonymous visitor to the
 gate (302). With a gate account it signs in (password, TOTP) and loads the console and its hashed assets, the ops app,
 the ops API through the gate (core answers 401: its own sign-in), Grafana, VictoriaMetrics, VictoriaLogs and
-Alertmanager.
+Alertmanager. Since 2026-12-11 it also loads the MTA-STS policy at `mta-sts.` and, on a rehearsal's Caddy CA
+(`OWLETLY_CADDY_GLOBAL=local_certs`), reads that CA from Caddy itself instead of failing every check.
 
 ### 6.3 Roll back
 
@@ -363,6 +544,45 @@ on `127.0.0.1:18081` for the E2E suite; Caddy's root certificate for the service
   simulators keep their state per process, so a separate worker could not refund an advance or deliver a simulated
   webhook (the alpha now runs owletly-core as one process, §3.1).
 
+### 7.2 The installer in an 8 GB "VM" (`deploy/prod/tests/installer-vm.sh`)
+
+`setup.sh` runs as root on a fresh Ubuntu: it is rehearsed in a throwaway **Ubuntu 24.04 container running systemd**,
+privileged, with its own Docker inside and a **memory cap of 8 GB** (the small server), never touching the workstation's
+own stack: its own network namespace, its own Docker and volumes, `/proc/sys/{vm,kernel,fs}` read-only inside (so
+provision.sh's sysctls cannot reach the host kernel; they are reported as ignored), Ubuntu's chrony started with `-x` in
+a container (it never sets the host clock), the host's swap visible so no swap file is made. `up` (build the image, start,
+copy `deploy/` without model files and two key holders' keys), `install` (setup.sh with options only: `owletly.test`,
+`--local-certs`, `--skip-mail-checks`, `--images local`), `images` (`docker save | docker load` of the workstation's
+images: owletly-core, -brain, -backup of the stack rehearsal and owletly-web with the current Caddyfile on top: the
+installer and the deploy files are under test, not the application), `check` (smoke, doctor, memory), `down`.
+
+**Recorded 2026-12-11** (this machine, the dev stack and `supabase_db_rolestash` untouched):
+
+* `install` ran provision.sh for real (apt upgrade, chrony, the deploy user and both key holders' sudo accounts, sshd
+  hardening, ufw with the mail ports, fail2ban, Docker CE from Docker's repository, cosign checked against its pinned
+  sha256), wrote the secrets and printed the Spaceship table, then **stopped at the images step** with "not on this
+  server … load them" (as designed for `--images local`); after `images`, a plain `setup.sh` **resumed there** with the
+  saved answers. The first `start` failed on the container itself (node-exporter's `rslave` mount of `/` needs a shared
+  root mount, which systemd makes on a real machine: the VM's entry point now does it too) and the next run resumed at
+  `start`; then the stack came up healthy, the two key holders became gate admins with TOTP QR codes and Owletly
+  operators, and the mail step started docker-mailserver with Caddy's local certificate, made the six mailboxes, the
+  aliases and the DKIM key and pointed the gate and Alertmanager at it. A third run did nothing ("done earlier" for
+  every step); `--from admins` kept the existing accounts ("exists", "TOTP already set up", "already an operator").
+* `smoke.sh` passed anonymous and **signed in as the installer's first admin with the TOTP it printed** (console, ops,
+  the ops API through the gate, Grafana, VictoriaMetrics, VictoriaLogs, Alertmanager, the MTA-STS policy). A backup and
+  the restore test passed (189 tables). The heartbeat drill: with Caddy stopped it logged "does not answer through Caddy:
+  no ping" within a minute.
+* `doctor.sh` found real problems on the first try and they were fixed: rehearsal certificates flagged as expiring
+  (Caddy's own CA issues 12-hour certificates: a rehearsal now only checks they have not expired), and Grafana at the
+  limit (§4.2). deploy.sh's own smoke failed every check on the local CA (it now reads Caddy's CA in a rehearsal) and
+  printed `000000` for a refused connection (now `000`).
+* Memory under the 8 GB cap: §4.2.
+
+Not provable in a container: the memory the kernel reports (a container sees the host's 15 GB in /proc/meminfo, so the
+installer's and doctor's size checks read the host; the cap itself held), Let's Encrypt, public DNS at Spaceship, the
+reverse DNS and port 25 to the world, and WireGuard (its kernel module would load into the host kernel: the SMS phone
+route is covered by the fake-based tests instead). The first real install on the VPS proves those.
+
 ## 8. CI
 
 | Workflow | When | What |
@@ -378,7 +598,17 @@ required reviewers (the two key holders, A-16). `deploy/prod/tests/run.sh` check
 `--check`, `--rotate`, never printing a value), the gate accounts script, the alert renderer (amtool), the compose model
 (only Caddy publishes, the runtime role, the brain key toggle, the env file beating exported variables, `OWLETLY_ALPHA`
 staying empty), the Caddyfile (fmt, adapt), the gate (validate-config), VictoriaMetrics, vmalert, blackbox, Fluent Bit,
-the dashboards, shellcheck, and `provision.sh --dry-run` on a throwaway Ubuntu.
+the dashboards, shellcheck, and `provision.sh --dry-run` on a throwaway Ubuntu; since 2026-12-11 also the server
+profiles (each sum of limits against the AI engineer's model profiles, `.env` winning over the profile), `deploy.sh` with
+local images, `dns.sh` (the Spaceship table, the zone file, the API payload, `--check` against a fake resolver naming
+each missing row and its fix), `doctor.sh` (a healthy and a broken server with fake tools), `heartbeat.sh` (no ping
+while Caddy is down), and `setup.sh`: an install end to end against fakes (never printing a secret, resuming after a
+failed step, `--from`), its refusals, its `watch`, `offsite`, `sms-phone` (and `--remove`) and `profile` commands, and
+`setup.sh --dry-run` end to end on a throwaway Ubuntu 24.04 with no network. `OWLETLY_TEST_ONLY=<regex>` runs some.
+
+**The CI deploy key** (§8 secrets): after the installer, add its public half to the deploy user:
+`echo '<ci key>.pub contents' | sudo tee -a /home/deploy/.ssh/authorized_keys` (the installer put only the two key
+holders' keys there; `provision.sh --deploy-keys` with all three replaces the file).
 
 ## 9. Graduation to live (ADR-0026 §1)
 
@@ -392,12 +622,16 @@ its live gates. On this stack:
    the fresh data plane below, and `cli alpha status` on it (step 5) must show the platform gates passing.
 2. A final backup (`compose.sh run --rm backup backup`); keep alpha backups only as long as the tester notice allows,
    then delete the restic repositories (a new repository and `RESTIC_PASSWORD` for the live epoch).
-3. Stop the stack: `deploy/prod/compose.sh down` and drop the data plane:
+3. Remove the alpha-only SMS phone route if it was used: `sudo deploy/prod/setup.sh sms-phone --remove` (D-1126;
+   `owletly alpha graduate` and `gen-secrets.sh --check` with live mode both refuse while it is set). Stop the stack:
+   `deploy/prod/compose.sh down` and drop the data plane:
    `docker volume rm owletly_pg_data owletly_nats_data owletly_sim_state owletly_gate_data` (Redis keeps nothing).
 4. `deploy/prod/gen-secrets.sh --rotate` (every secret new; the old file is kept as `.env.rotated-<time>` until the
    smoke test, then destroyed with the old values in the password manager). Set `OWLETLY_INTEGRATIONS_MODE=live`, split owletly-core
    (`OWLETLY_CORE_API_ROLE=api`, `OWLETLY_CORE_WORKER_REPLICAS=1`), empty
-   `OWLETLY_ALPHA=` (compose passes it as it is, never a default), keep every provider gate off.
+   `OWLETLY_ALPHA=` (compose passes it as it is, never a default), keep every provider gate off. Live runs only signed
+   registry images (`OWLETLY_IMAGES=registry`, `OWLETLY_VERIFY_SIGNATURES=on`: `--check` refuses anything else). The
+   live epoch with real shops is the usual moment for the `large` profile (§4.2).
 5. Rebuild the web image for live (`OWLETLY_WEB_META=on` only when F-2 is approved), deploy (§6.1): fresh roles,
    migrations, then the first admins again (§5).
 6. Smoke test, plus: the TEST tools and the simulator webhooks answer 404; no alpha row exists; a backup and a restore
@@ -411,6 +645,13 @@ its live gates. On this stack:
   database (`owletly_outbox_*`, `owletly_jobs_*`). A worker-side `/metrics` (core change) would add job and relay counters.
 - **Images are not pinned by digest** and Python dependencies are not hash-locked (security.md §11): pin digests in
   `compose.yml` and add a lock file before live money.
+- **The outside view depends on a third party** (Healthchecks.io's free plan, §3.6) instead of a second server: it sees
+  only a bare ping; if the founders want it sovereign, self-host Healthchecks (open source) or run the watch VPS.
+- **Spaceship's API** (`dns.sh --format json`) is generated from its published schema but has not been used against the
+  live API; the panel is the tested path. Spaceship's help pages refuse automated reading: the record rules come from
+  its API schema (2026-12-11).
+- **The installer's rehearsal is a container**, not a VM: memory size checks read the host's /proc/meminfo; WireGuard
+  and the outside world (§7.2) are proven only on the VPS.
 - **No edge rate limiting** (stock Caddy has none): core's per-route limits apply ([ADR-0018](../adr/0018-edge-and-ingress.md)).
 - The gate's users file is read-only to the gate: no self-service password change or reset; admins reset with
   `user.sh reset`.

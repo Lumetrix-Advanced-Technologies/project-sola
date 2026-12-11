@@ -44,7 +44,7 @@ func actionSpecs() []module.ActionSpec {
 	for i, s := range FeedbackStatuses {
 		statusEnum[i] = s
 	}
-	return []module.ActionSpec{
+	specs := []module.ActionSpec{
 		{Key: ActionStatus, Title: "Sending status", Scope: module.ScopeGlobal,
 			Description: "Which transports this server uses (SMTP or simulator, SMS routes, bounce reader, chat), and the queue: messages waiting, failed in the last 24 hours. Never shows a secret."},
 		{Key: ActionSendTest, Title: "Send a test message", Scope: module.ScopeGlobal,
@@ -95,6 +95,7 @@ func actionSpecs() []module.ActionSpec {
 				"note":             map[string]any{"type": "string", "maxLength": 2000},
 				"notify_submitter": map[string]any{"type": "boolean", "default": false}})},
 	}
+	return append(specs, triageActionSpecs(statusEnum)...)
 }
 
 // RunAction implements module.ActionRunner.
@@ -103,6 +104,9 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		ctx = audit.WithActor(ctx, call.Actor)
 	}
 	s := m.svc
+	if out, ok, err := s.runTriageAction(ctx, call); ok {
+		return out, err
+	}
 	switch call.Key {
 	case ActionStatus:
 		return s.statusReport(ctx)
@@ -197,7 +201,8 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		for _, f := range p.Data {
 			rows = append(rows, map[string]any{"id": f.ID, "tenant_id": f.TenantID, "created_at": f.CreatedAt, "kind": f.Kind,
 				"severity": f.Severity, "status": f.Status, "app": f.App, "page_url": f.PageURL, "user_email": f.UserEmail,
-				"text": excerpt(f.Text, 280), "has_screenshot": f.HasScreenshot, "assignee": f.Assignee, "bug_ref": f.BugRef})
+				"text": excerpt(f.Text, 280), "has_screenshot": f.HasScreenshot, "assignee": f.Assignee, "bug_ref": f.BugRef,
+				"area": f.Area, "team": f.Team, "cluster_id": f.ClusterID, "duplicate_of": f.DuplicateOf, "triage_source": f.TriageSource})
 		}
 		return map[string]any{"data": rows, "next_cursor": p.NextCursor}, nil
 	case ActionFeedbackTriage:
@@ -311,6 +316,7 @@ func (s *service) purgeAlpha(ctx context.Context, dryRun bool) (map[string]int64
 		for kind, where := range map[string]string{
 			"platform_messages": "notify.messages WHERE tenant_id IS NULL",
 			"platform_feedback": "notify.feedback WHERE tenant_id IS NULL",
+			"feedback_clusters": "notify.feedback_clusters", // platform data spanning workspaces (alpha reports)
 			"suppressions":      "notify.suppressions",
 		} {
 			var n int64

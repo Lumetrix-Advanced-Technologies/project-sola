@@ -369,6 +369,8 @@ type QuoteLine struct {
 	ListMinor   int64  `json:"list_minor"`
 	AmountMinor int64  `json:"amount_minor"`
 	Bundle      string `json:"bundle,omitempty"`
+	// Quantity of an add-on bought in a number (extra seats, POS outlets; tier quotes); 0 or 1 otherwise.
+	Quantity int `json:"quantity,omitempty"`
 }
 
 // QuoteBundle is the bundle a quote applied.

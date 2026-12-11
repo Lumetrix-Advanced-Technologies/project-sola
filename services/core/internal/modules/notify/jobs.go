@@ -16,6 +16,7 @@ type MaintenanceResult struct {
 	Messages     int64 `json:"messages"`
 	Screenshots  int64 `json:"screenshots"`
 	Feedback     int64 `json:"feedback"`
+	Clusters     int64 `json:"feedback_clusters"`
 	Suppressions int64 `json:"suppressions"`
 	PhoneCodes   int64 `json:"phone_codes"`
 	DryRun       bool  `json:"dry_run,omitempty"`
@@ -56,8 +57,14 @@ func (s *service) maintain(ctx context.Context, messagesDays int, dryRun bool) (
 			return err
 		}
 		fbCut := now.Add(-time.Duration(cfg.Retention.FeedbackDays) * day)
-		if err := run(tx, &res.Feedback, `DELETE FROM notify.feedback WHERE created_at < $1 AND status IN ('resolved','wont_fix','duplicate')`,
-			`SELECT count(*) FROM notify.feedback WHERE created_at < $1 AND status IN ('resolved','wont_fix','duplicate')`, fbCut); err != nil {
+		if err := run(tx, &res.Feedback, `DELETE FROM notify.feedback WHERE created_at < $1 AND status IN ('released','resolved','wont_fix','duplicate')`,
+			`SELECT count(*) FROM notify.feedback WHERE created_at < $1 AND status IN ('released','resolved','wont_fix','duplicate')`, fbCut); err != nil {
+			return err
+		}
+		// clusters whose reports are all gone (retention, a deleted workspace)
+		if err := run(tx, &res.Clusters, `DELETE FROM notify.feedback_clusters c WHERE c.updated_at < $1
+			AND NOT EXISTS (SELECT 1 FROM notify.feedback f WHERE f.cluster_id = c.id)`, `SELECT count(*) FROM notify.feedback_clusters c
+			WHERE c.updated_at < $1 AND NOT EXISTS (SELECT 1 FROM notify.feedback f WHERE f.cluster_id = c.id)`, now.Add(-day)); err != nil {
 			return err
 		}
 		if err := run(tx, &res.Suppressions, `DELETE FROM notify.suppressions WHERE expires_at IS NOT NULL AND expires_at < $1`,

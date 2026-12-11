@@ -1,6 +1,7 @@
-# MTA-STS policy for Owletly's mail (RFC 8461; kb/runbooks/email-and-sms.md §3). For the infra owner to import into
-# deploy/prod/caddy/Caddyfile (and to add `mta-sts` to the public hosts with its A record). Start in `testing` mode;
-# switch to `enforce` (and bump the _mta-sts TXT id) after two clean weeks of TLS-RPT reports.
+# MTA-STS policy for Owletly's mail (RFC 8461; kb/runbooks/email-and-sms.md §3). Since 2026-12-11 the production
+# Caddyfile (deploy/prod/caddy/Caddyfile) serves this same site itself and deploy/prod/dns.sh lists the `mta-sts` A
+# record; this copy stays for other Caddy set-ups. Start in `testing` mode; switch to `enforce` (and bump the _mta-sts
+# TXT id) after two clean weeks of TLS-RPT reports.
 mta-sts.{$OWLETLY_DOMAIN} {
 	header -Server
 	header Cache-Control "public, max-age=3600"

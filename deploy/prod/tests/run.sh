@@ -17,12 +17,15 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 pass=0
 fail=0
-t() { # name command...
+t() { # name command...  (OWLETLY_TEST_ONLY=<regex> runs only the matching names)
   local name="$1"; shift
+  if [ -n "${OWLETLY_TEST_ONLY:-}" ] && ! [[ "$name" =~ $OWLETLY_TEST_ONLY ]]; then return 0; fi
   if out="$("$@" 2>&1)"; then pass=$((pass + 1)); printf 'ok    %s\n' "$name"
-  else fail=$((fail + 1)); printf 'FAIL  %s\n' "$name"; printf '%s\n' "$out" | tail -n 25 | sed 's/^/      /'; fi
+  else fail=$((fail + 1)); printf 'FAIL  %s\n' "$name"; printf "%s\n" "$out" | tail -n "${OWLETLY_TEST_TAIL:-25}" | sed "s/^/      /"; fi
 }
 get() { grep -E "^$1=" "$2" | tail -n 1 | cut -d= -f2-; }
+# want_all <text> <fixed string>...: every string is in the text, or say which one is not
+want_all() { local text="$1" w; shift; for w in "$@"; do grep -qF -- "$w" <<<"$text" || { echo "missing: $w"; echo "$text"; return 1; }; done; }
 set_kv() { local tmp; tmp="$(mktemp)"; grep -vE "^$1=" "$3" >"$tmp" || true; echo "$1=$2" >>"$tmp"; cat "$tmp" >"$3"; rm -f "$tmp"; }
 
 # ───────────────────────── gen-secrets.sh ─────────────────────────
@@ -159,6 +162,7 @@ exit 0
 FAKE
   cat >"$d/bin/docker" <<'FAKE'
 #!/bin/sh
+for a in "$@"; do case "$a" in *"${FAKE_MISSING:-no-such-image}"*) exit 1 ;; esac; done
 img="$5"; echo "${img%:*}@sha256:$(printf '%s' "$img" | sha256sum | cut -c1-64)"
 FAKE
   cat >"$d/bin/cosign" <<'FAKE'
@@ -418,7 +422,7 @@ test_caddyfile_valid() {
 test_caddyfile_hsts() {
   local host body
   # shellcheck disable=SC2016 # the literal Caddyfile placeholder, not a shell expansion
-  for host in 'api.{$OWLETLY_DOMAIN}' 'auth.{$OWLETLY_DOMAIN}' 'mon.{$OWLETLY_DOMAIN}'; do
+  for host in 'api.{$OWLETLY_DOMAIN}' 'auth.{$OWLETLY_DOMAIN}' 'mon.{$OWLETLY_DOMAIN}' 'mta-sts.{$OWLETLY_DOMAIN}'; do
     body="$(awk -v h="$host {" '$0 == h {c=1; next} c && /^}/ {exit} c' "$prod/caddy/Caddyfile")"
     [ -n "$body" ] || { echo "no site block $host"; return 1; }
     grep -qF 'header >Strict-Transport-Security "max-age=31536000; includeSubDomains"' <<<"$body" || { echo "$host sends no HSTS"; return 1; }
@@ -440,6 +444,11 @@ test_pricing_page_from_committed_snapshot() {
     || { echo "release.yml has no pricing job running pricing:check"; return 1; }
   awk '/^  images:/{p=1;next} /^  [a-z]/{p=0} p && /^    needs:.*pricing/{f=1} END{exit !f}' "$rel" \
     || { echo "release.yml builds images without waiting for the pricing check"; return 1; }
+}
+# every workflow parses and passes actionlint (as CI's deploy job does): release.yml once failed to parse (2026-12-11:
+# an unquoted ": " in a run line), which only shows when a tag is pushed
+test_workflows_lint() {
+  docker run --rm --network none -v "$repo:/repo:ro" -w /repo rhysd/actionlint:latest -color=false
 }
 test_actions_pinned_by_sha() {
   "$repo/.github/scripts/check-pinned-actions.sh" || return 1
@@ -564,6 +573,491 @@ test_provision_dry_run() {
   done
 }
 
+# ───────────────────────── server profiles (D-1122) ─────────────────────────
+# the sum of the memory limits the stack can take (every service with its replicas, the mail and SMS slots included;
+# one-shots and tools excluded), in MiB
+limits_mib() { # env file → MiB
+  OWLETLY_ENV_FILE="$1" "$prod/compose.sh" --profile mail --profile sms config --format json | python3 -c '
+import json, sys
+d = json.load(sys.stdin)["services"]
+tot = 0
+for n, s in d.items():
+    if s.get("restart") == "no":
+        continue
+    dep = s.get("deploy") or {}
+    lim = int(((dep.get("resources") or {}).get("limits") or {}).get("memory") or 0)
+    assert lim, f"{n} has no memory limit"
+    tot += lim * int(dep.get("replicas", 1))
+print(tot // 1048576)'
+}
+ai_mib() { # deploy/ai/profiles/<name>.env → its model server limit in MiB (the AI engineer's file: read, never edited)
+  local v; v="$(get OWLETLY_LLM_MEMORY "$repo/deploy/ai/profiles/$1.env")"
+  case "$v" in *g) echo $(( ${v%g} * 1024 )) ;; *m) echo "${v%m}" ;; *) echo 0 ;; esac
+}
+test_profiles_fit_their_servers() {
+  local f="$work/p.env" small large ai8 ai16
+  "$gen" --env-file "$f" --domain owletly.com >/dev/null
+  [ "$(get OWLETLY_SERVER_PROFILE "$f")" = small ] || { echo "gen-secrets does not default to the small profile"; return 1; }
+  small="$(limits_mib "$f")" || return 1
+  ai8="$(ai_mib vps-8gb)"
+  # an 8 GB VPS reports about 7.75 GiB: the stack and the vps-8gb model at their limits leave >= 0.5 GiB for the kernel
+  [ $((small + ai8)) -le 7424 ] || { echo "small profile: stack $small MiB + model $ai8 MiB > 7424 MiB (an 8 GB VPS would overcommit)"; return 1; }
+  grep -q 'shared_buffers=512MB' <<<"$(OWLETLY_ENV_FILE="$f" "$prod/compose.sh" config)" || { echo "small profile Postgres settings not applied"; return 1; }
+  set_kv OWLETLY_SERVER_PROFILE large "$f"; set_kv OWLETLY_INTEGRATIONS_MODE live "$f"; set_kv OWLETLY_ALPHA '' "$f"
+  set_kv OWLETLY_CORE_API_ROLE api "$f"; set_kv OWLETLY_CORE_WORKER_REPLICAS 1 "$f"
+  large="$(limits_mib "$f")" || return 1
+  ai16="$(ai_mib vps-16gb)"
+  [ $((large + ai16)) -le 20480 ] || { echo "large profile (live, separate worker): $large + $ai16 MiB > 20 GiB of a 24 GB server"; return 1; }
+  grep -q 'shared_buffers=2GB' <<<"$(OWLETLY_ENV_FILE="$f" "$prod/compose.sh" config)" || { echo "large profile Postgres settings not applied"; return 1; }
+  echo "small $small MiB (+ vps-8gb $ai8), large $large MiB (+ vps-16gb $ai16)" >&2
+  # a value in .env always wins over the profile; an unknown profile is refused
+  set_kv OWLETLY_PG_MEM 3g "$f"
+  OWLETLY_ENV_FILE="$f" "$prod/compose.sh" config --format json | python3 -c '
+import json, sys
+assert json.load(sys.stdin)["services"]["postgres"]["deploy"]["resources"]["limits"]["memory"] == str(3 * 1024 ** 3)' \
+    || { echo ".env did not win over the profile"; return 1; }
+  set_kv OWLETLY_SERVER_PROFILE huge "$f"
+  if OWLETLY_ENV_FILE="$f" "$prod/compose.sh" config >/dev/null 2>&1; then echo "an unknown profile was accepted"; return 1; fi
+  if "$gen" --env-file "$f" --check >/dev/null 2>&1; then echo "gen-secrets --check accepted an unknown profile"; return 1; fi
+  # Grafana's own alerting engine stays off: vmalert and Alertmanager alert (2026-12-11)
+  grep -qF 'GF_UNIFIED_ALERTING_ENABLED: "false"' "$prod/compose.yml" || { echo "Grafana's alerting engine is on"; return 1; }
+}
+test_gen_check_images_and_android() {
+  local f="$work/g7.env"
+  "$gen" --env-file "$f" >/dev/null
+  [ "$(get OWLETLY_IMAGES "$f")" = registry ] || { echo "OWLETLY_IMAGES does not default to registry"; return 1; }
+  cp -p "$f" "$f.case"; set_kv OWLETLY_IMAGES local "$f.case"
+  if "$gen" --env-file "$f.case" --check >/dev/null 2>&1; then echo "local images with signature checks on were accepted"; return 1; fi
+  set_kv OWLETLY_VERIFY_SIGNATURES off "$f.case"
+  "$gen" --env-file "$f.case" --check >/dev/null || { echo "local unsigned images refused in the alpha"; return 1; }
+  set_kv OWLETLY_INTEGRATIONS_MODE live "$f.case"; set_kv OWLETLY_ALPHA '' "$f.case"
+  if "$gen" --env-file "$f.case" --check >/dev/null 2>&1; then echo "local images accepted in live mode"; return 1; fi
+  # D-1126: the Android phone route is alpha-only; a live server with it is refused before anything changes
+  cp -p "$f" "$f.case"; set_kv OWLETLY_INTEGRATIONS_MODE live "$f.case"; set_kv OWLETLY_ALPHA '' "$f.case"
+  set_kv OWLETLY_CORE_API_ROLE api "$f.case"; set_kv OWLETLY_CORE_WORKER_REPLICAS 1 "$f.case"
+  "$gen" --env-file "$f.case" --check >/dev/null || { "$gen" --env-file "$f.case" --check; return 1; }
+  set_kv OWLETLY_SMS_ANDROID_URL http://sms-gateway:8085 "$f.case"
+  local out; out="$("$gen" --env-file "$f.case" --check 2>&1)" && { echo "the Android route was accepted in live mode"; return 1; }
+  grep -q 'alpha-only' <<<"$out" || { echo "no plain reason: $out"; return 1; }
+}
+test_deploy_local_images() {
+  local d="$work/dep4" out
+  deploy_case "$d"
+  printf 'OWLETLY_IMAGES=local\nOWLETLY_VERIFY_SIGNATURES=off\n' >>"$d/.env"
+  dep "$d" v0.7.0 >/dev/null 2>&1 || { cat "$d/calls.log"; return 1; }
+  if grep -qE '^compose pull|^cosign' "$d/calls.log"; then echo "local images were pulled or verified"; return 1; fi
+  grep -q '^compose up -d --no-build --pull never ' "$d/calls.log" || { echo "up did not run"; return 1; }
+  : >"$d/calls.log"
+  if out="$(FAKE_MISSING=owletly-web dep "$d" v0.7.1 2>&1)"; then echo "deployed with an image missing: $out"; return 1; fi
+  grep -q 'not on this server' <<<"$out" || { echo "$out"; return 1; }
+  if grep -q '^compose up' "$d/calls.log"; then echo "up ran with an image missing"; return 1; fi
+  [ "$(grep -E '^OWLETLY_VERSION=' "$d/.env" | cut -d= -f2)" = v0.7.0 ] || return 1
+}
+
+# ───────────────────────── dns.sh (Spaceship) ─────────────────────────
+# a fake dig answering from a table: "TYPE name → answer" lines in $FAKE_DNS (missing = no answer)
+fake_dig() {
+  local d="$1"; mkdir -p "$d"
+  cat >"$d/dig" <<'FAKE'
+#!/usr/bin/env bash
+type="" name="" rev=0
+for a in "$@"; do
+  case "$a" in +*|@*) ;; -x) rev=1 ;; A|AAAA|MX|TXT|CAA|PTR) type="$a" ;; *) name="$a" ;; esac
+done
+[ "$rev" = 1 ] && { type=PTR; name="$(echo "$name" | awk -F. '{print $4"."$3"."$2"."$1".in-addr.arpa"}')"; }
+awk -v k="$type $name" -F ' → ' '$1 == k {print $2}' "$FAKE_DNS"
+FAKE
+  chmod +x "$d/dig"
+}
+dns_table() { # domain ip → a complete fake DNS table for dns.sh's records
+  local h
+  for h in "" www. app. ops. pay. api. auth. mon. mail. mta-sts.; do echo "A ${h}$1 → $2"; done
+  printf 'CAA %s → 0 issue "letsencrypt.org"\nCAA %s → 0 issuewild ";"\nCAA %s → 0 iodef "mailto:security@%s"\n' "$1" "$1" "$1" "$1"
+  echo "MX $1 → 10 mail.$1."
+  echo "TXT $1 → \"v=spf1 mx -all\""
+  echo "TXT mail.$1 → \"v=spf1 a -all\""
+  echo "TXT _dmarc.$1 → \"v=DMARC1; p=none; rua=mailto:dmarc@$1\""
+  echo "TXT _mta-sts.$1 → \"v=STSv1; id=2026121101\""
+  echo "TXT _smtp._tls.$1 → \"v=TLSRPTv1; rua=mailto:tls-reports@$1\""
+  echo "TXT owl1._domainkey.$1 → \"v=DKIM1; h=sha256; k=rsa; \" \"p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx1\" \"23rest\""
+  echo "PTR 7.113.0.203.in-addr.arpa → mail.$1."
+}
+test_dns_records_for_spaceship() {
+  local out dns="$prod/dns.sh" d="$work/dns"
+  out="$("$dns" --domain shop.example --ipv4 203.0.113.7)" || return 1
+  local want
+  for want in 'Advanced DNS → DNS records → Custom records' 'WITHOUT quotes' '3600 (Spaceship' \
+    'A      @                 203.0.113.7' 'A      mta-sts' 'CAA    @                 flag 0, tag issue, value letsencrypt.org' \
+    'MX     @                 mail.shop.example  (priority 10)' 'TXT    @                 v=spf1 mx -all' \
+    'v=DMARC1; p=none; rua=mailto:dmarc@shop.example' 'TXT    _smtp._tls' 'reverse DNS (PTR) of 203.0.113.7'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing in the Spaceship table: $want"; echo "$out"; return 1; }
+  done
+  # the DKIM key from the mail server's file, one value without quotes; the zone and JSON forms carry the same records
+  printf 'owl1._domainkey IN TXT ( "v=DKIM1; h=sha256; k=rsa; "\n  "p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx1"\n  "23rest" )\n' >"$work/owl1.txt"
+  out="$("$dns" --domain shop.example --ipv4 203.0.113.7 --dkim-file "$work/owl1.txt")" || return 1
+  grep -qF 'v=DKIM1; h=sha256; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx123rest' <<<"$out" || { echo "DKIM value wrong: $out"; return 1; }
+  out="$("$dns" --domain shop.example --ipv4 203.0.113.7 --ipv6 2001:db8::7 --format zone)" || return 1
+  for want in '^@ +IN AAAA +2001:db8::7$' '^@ +IN CAA +0 issue "letsencrypt.org"$' '^@ +IN MX +10 mail.shop.example.$'; do
+    grep -qE "$want" <<<"$out" || { echo "zone file lacks $want: $out"; return 1; }
+  done
+  "$dns" --domain shop.example --ipv4 203.0.113.7 --format json | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+items = d["items"]
+assert any(i["type"] == "CAA" and i["tag"] == "issue" and i["flag"] == 0 for i in items)
+assert all(60 <= i["ttl"] <= 3600 for i in items)
+assert {i["name"] for i in items if i["type"] == "A"} >= {"@", "www", "app", "ops", "pay", "api", "auth", "mon", "mail", "mta-sts"}' \
+    || { echo "JSON payload"; return 1; }
+  # --no-mail: no mail records; Spaceship's TTL range enforced; no --ipv4 on a machine without one is an error
+  out="$("$dns" --domain shop.example --ipv4 203.0.113.7 --no-mail)"
+  if grep -qE '^ *[0-9]+  (MX|TXT) ' <<<"$out"; then echo "--no-mail listed mail records"; return 1; fi
+  if "$dns" --domain shop.example --ipv4 203.0.113.7 --ttl 7200 >/dev/null 2>&1; then echo "TTL 7200 accepted"; return 1; fi
+  # --check against a fake resolver: everything present
+  fake_dig "$d"
+  dns_table shop.example 203.0.113.7 >"$work/dns.ok"
+  out="$(FAKE_DNS="$work/dns.ok" OWLETLY_DIG="$d/dig" "$dns" --domain shop.example --ipv4 203.0.113.7 --dkim-file "$work/owl1.txt" --check)" \
+    || { echo "a complete zone failed the check: $out"; return 1; }
+  # www missing, a parking record left on the apex, the PTR not set: each named with its fix
+  grep -v -e '^A www\.' -e '^PTR' "$work/dns.ok" >"$work/dns.bad"; echo "A shop.example → 198.51.100.1" >>"$work/dns.bad"
+  if out="$(FAKE_DNS="$work/dns.bad" OWLETLY_DIG="$d/dig" "$dns" --domain shop.example --ipv4 203.0.113.7 --dkim-file "$work/owl1.txt" --check)"; then
+    echo "an incomplete zone passed"; return 1; fi
+  for want in 'add at Spaceship: A  Host "www"  Value 203.0.113.7' 'delete the other A record(s) of Host "@" (198.51.100.1)' \
+    "set the reverse DNS of 203.0.113.7 to mail.shop.example in the VPS provider's panel" '3 missing'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing: $want"; echo "$out"; return 1; }
+  done
+  # --web-only: only the A/AAAA records the certificates need (the installer waits for these)
+  grep -q '^10 ok, 0 missing$' <<<"$(FAKE_DNS="$work/dns.ok" OWLETLY_DIG="$d/dig" "$dns" --domain shop.example --ipv4 203.0.113.7 --check --web-only)" \
+    || { echo "--web-only did not check exactly the 10 A records"; return 1; }
+}
+
+# ───────────────────────── doctor.sh ─────────────────────────
+doctor_case() { # dir → a stack copy with fake tools; prints nothing
+  local d="$1"
+  rm -rf "$d"; mkdir -p "$d/bin"
+  cp "$prod/doctor.sh" "$prod/dns.sh" "$prod/gen-secrets.sh" "$d/"; mkdir -p "$d/profiles"; cp "$prod/profiles/"*.env "$d/profiles/"
+  "$d/gen-secrets.sh" --env-file "$d/.env" --domain shop.example >/dev/null
+  cat >"$d/bin/compose" <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  "ps -a --format json") printf '{"Service":"core-api","State":"running","Health":"healthy"}\n{"Service":"caddy","State":"running","Health":""}\n{"Service":"core-migrate","State":"exited","Health":""}\n{"Service":"brain","State":"%s","Health":""}\n' "${FAKE_BRAIN:-running}" ;;
+  "ps -q"*) echo abc123 ;;
+  *victoriametrics*) # the newest sample of the asked series
+    q="$*"; ts=""
+    case "$q" in
+      *restore_test*) ts="${FAKE_RESTORE_TS:-}" ;;
+      *remote_last*) ts="${FAKE_REMOTE_TS:-}" ;;
+      *backup_last_success*) ts="${FAKE_BACKUP_TS:-}" ;;
+    esac
+    if [ -n "$ts" ]; then printf '{"status":"success","data":{"result":[{"metric":{},"value":[1,"%s"]}]}}' "$ts"
+    else printf '{"status":"success","data":{"result":[]}}'; fi ;;
+  "logs --since 3m heartbeat") printf '%s\n' "${FAKE_HEARTBEAT_LOG:-}" ;;
+esac
+FAKE
+  # shellcheck disable=SC2016 # the fakes' own code, expanded when they run
+  printf '#!/bin/sh\ncase "$1" in inspect) echo "/owletly-core-api-1 false 0" ;; stats) echo "owletly-core-api-1 12.5%%" ;; esac\n' >"$d/bin/docker"
+  # shellcheck disable=SC2016 # the fake's own code
+  printf '#!/bin/sh\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/sda1 100000000 60000000 ${FAKE_DF_AVAIL:-40000000} 60%% /"\n' >"$d/bin/df"
+  printf 'MemTotal:        %s kB\nMemAvailable:    %s kB\nSwapTotal:       2097148 kB\n' "${FAKE_MEM_TOTAL:-8130000}" "${FAKE_MEM_AVAIL:-5000000}" >"$d/meminfo"
+  chmod +x "$d/bin/"*
+}
+doc() { # dir sections → doctor output (exit status kept)
+  local d="$1"; shift
+  OWLETLY_DOCTOR_COMPOSE="$d/bin/compose" OWLETLY_DOCTOR_DOCKER="$d/bin/docker" OWLETLY_DOCTOR_DF="$d/bin/df" \
+    OWLETLY_DOCTOR_MEMINFO="$d/meminfo" "$d/doctor.sh" --env-file "$d/.env" --ipv4 203.0.113.7 --only "$@"
+}
+test_doctor_explains_problems() {
+  local d="$work/doc" out now; now="$(date +%s)"
+  doctor_case "$d"
+  # healthy: settings, containers, memory, disk, recent backups → exit 0, plain words
+  set_kv OWLETLY_BACKUP_REMOTE_REPO s3:https://s3.eu-central-003.backblazeb2.com/b/owletly "$d/.env"; chmod 600 "$d/.env"
+  out="$(FAKE_BACKUP_TS=$((now - 3600)) FAKE_REMOTE_TS=$((now - 3600)) FAKE_RESTORE_TS=$((now - 86400)) doc "$d" settings,stack,memory,disk,backups,sms)" \
+    || { echo "a healthy server failed: $out"; return 1; }
+  for want in 'ok    every secret and setting is valid' 'ok    core-api healthy' 'ok    8 GB of memory for the small profile' \
+    'ok    last backup 1 hours ago' 'ok    off-site copy 1 hours ago' 'ok    SMS go to the simulator'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing: $want"; echo "$out"; return 1; }
+  done
+  # problems: a stopped container, memory almost gone, a full disk, no backup for two days, no off-site copy,
+  # the Android route on, no heartbeat → FAIL/WARN each with a fix, exit 1
+  set_kv OWLETLY_BACKUP_REMOTE_REPO '' "$d/.env"; set_kv OWLETLY_SMS_ANDROID_URL http://sms-gateway:8085 "$d/.env"; chmod 600 "$d/.env"
+  doctor_case_mem() { printf 'MemTotal:        8130000 kB\nMemAvailable:    400000 kB\nSwapTotal:       0 kB\n' >"$d/meminfo"; }
+  doctor_case_mem
+  if out="$(FAKE_BRAIN=exited FAKE_DF_AVAIL=5000000 FAKE_BACKUP_TS=$((now - 2 * 86400)) doc "$d" stack,memory,disk,backups,watch,sms)"; then
+    echo "a broken server passed: $out"; return 1; fi
+  for want in 'FAIL  brain is exited' 'fix: deploy/prod/compose.sh logs --tail 50 brain' 'FAIL  only 4% of memory is available' \
+    'WARN  no swap' 'FAIL  only 5% (4 GB) of the disk is free' 'FAIL  the last backup is 48 hours old' \
+    'WARN  no off-site copy' 'fix: deploy/prod/setup.sh offsite' 'WARN  no outside heartbeat' 'fix: deploy/prod/setup.sh watch' \
+    'WARN  the Android phone route is ON' 'deploy/prod/setup.sh sms-phone --remove'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing: $want"; echo "$out"; return 1; }
+  done
+  # a 4 GB server under the small profile; a heartbeat that stopped pinging
+  printf 'MemTotal:        4000000 kB\nMemAvailable:    3000000 kB\nSwapTotal:       0 kB\n' >"$d/meminfo"
+  set_kv OWLETLY_HEARTBEAT_URL https://hc-ping.com/x "$d/.env"; chmod 600 "$d/.env"
+  out="$(FAKE_HEARTBEAT_LOG='heartbeat-1  | heartbeat: https://api.shop.example/healthz does not answer through Caddy (stopped, certificate or routing): no ping' doc "$d" memory,watch)" && return 1
+  for want in 'FAIL  4 GB of memory, less than the small profile needs' 'fix: resize the VPS to at least 8 GB' 'FAIL  the heartbeat is not pinging'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing: $want"; echo "$out"; return 1; }
+  done
+  # the small profile is the minimum: its fix never says "switch to the small profile" (review 2026-12-11)
+  if grep -qF 'setup.sh profile small' <<<"$out"; then echo "the small profile told to switch to itself: $out"; return 1; fi
+  # an 8 GB server under the large profile: resize, or the small profile
+  printf 'MemTotal:        8130000 kB\nMemAvailable:    6000000 kB\nSwapTotal:       2000000 kB\n' >"$d/meminfo"
+  set_kv OWLETLY_SERVER_PROFILE large "$d/.env"; chmod 600 "$d/.env"
+  out="$(doc "$d" memory)" && return 1
+  want_all "$out" 'FAIL  8 GB of memory, less than the large profile needs' 'resize the VPS to 24 GB' 'deploy/prod/setup.sh profile small' || return 1
+  set_kv OWLETLY_SERVER_PROFILE small "$d/.env"; chmod 600 "$d/.env"
+  # DNS through dns.sh against a fake resolver
+  fake_dig "$d/dnsbin"
+  dns_table shop.example 203.0.113.7 | grep -v '^A app\.' >"$d/zone"
+  out="$(FAKE_DNS="$d/zone" OWLETLY_DIG="$d/dnsbin/dig" doc "$d" dns)" && { echo "a missing app. record passed"; return 1; }
+  for want in 'FAIL  A app.shop.example → nothing (want 203.0.113.7)' 'fix: add at Spaceship: A  Host "app"'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing: $want"; echo "$out"; return 1; }
+  done
+}
+
+# ───────────────────────── heartbeat.sh ─────────────────────────
+test_heartbeat_checks_the_edge() {
+  local d="$work/hb" out
+  mkdir -p "$d"
+  # a fake wget: core ready, the Watchdog held; the public URL answers unless FAKE_EDGE_DOWN; logs every URL
+  cat >"$d/wget" <<'FAKE'
+#!/bin/sh
+for a in "$@"; do last="$a"; done
+echo "$*" >>"$HB_LOG"
+case "$last" in
+  *readyz) exit 0 ;;
+  *healthz) [ -z "${FAKE_EDGE_DOWN:-}" ] ;;
+  *alerts*) echo '[{"labels":{"alertname":"Watchdog"}}]' | sed 's/"labels":{"alertname"/"alertname"/' ;;
+  *) exit 0 ;;
+esac
+FAKE
+  chmod +x "$d/wget"
+  run_hb() { HB_LOG="$d/log" PATH="$d:$PATH" OWLETLY_HEARTBEAT_ONCE=1 OWLETLY_HEARTBEAT_URL=https://hc-ping.com/abc \
+    OWLETLY_HEARTBEAT_PUBLIC_URL=https://api.shop.example/healthz "$@" sh "$prod/monitoring/heartbeat.sh"; }
+  : >"$d/log"; out="$(run_hb env)"
+  grep -q 'hc-ping.com/abc' "$d/log" || { echo "no ping with everything up: $out $(cat "$d/log")"; return 1; }
+  grep -q -- '--no-check-certificate' "$d/log" && { echo "the certificate check was off on a server"; return 1; }
+  : >"$d/log"; out="$(run_hb env FAKE_EDGE_DOWN=1)"
+  if grep -q 'hc-ping.com' "$d/log"; then echo "pinged while Caddy was down"; return 1; fi
+  grep -q 'does not answer through Caddy' <<<"$out" || { echo "$out"; return 1; }
+  : >"$d/log"; run_hb env OWLETLY_HEARTBEAT_INSECURE=1 >/dev/null
+  grep -q -- '--no-check-certificate .*healthz' "$d/log" || { echo "a rehearsal's local CA not trusted"; return 1; }
+}
+
+# ───────────────────────── setup.sh (the guided installer) ─────────────────────────
+# A fake server layout: the real setup.sh, gen-secrets.sh, dns.sh and profiles; fakes for provision.sh, compose.sh,
+# deploy.sh and gate/user.sh that log their calls. OWLETLY_SETUP_TEST=1 lets it run without root.
+setup_case() { # dir
+  local d="$1"
+  rm -rf "$d"; mkdir -p "$d/deploy/prod/gate" "$d/deploy/mail" "$d/keys"
+  cp "$prod/setup.sh" "$prod/gen-secrets.sh" "$prod/dns.sh" "$d/deploy/prod/"
+  mkdir -p "$d/deploy/prod/profiles"; cp "$prod/profiles/"*.env "$d/deploy/prod/profiles/"
+  # compose.sh: logs; a backup reports its off-site copy (FAKE_OFFSITE, default yes)
+  # shellcheck disable=SC2016 # the fake's own code
+  # (and whether the Android gateway's password reached its environment: never its command line)
+  printf '#!/bin/sh\necho "compose.sh $*" >>"%s/calls.log"\n[ -z "${OWLETLY_SMS_ANDROID_PASSWORD:-}" ] || echo "env: sms password ${OWLETLY_SMS_ANDROID_PASSWORD}" >>"%s/calls.log"\ncase "$*" in *"backup backup"*) echo "backup done in 1s: off-site ${FAKE_OFFSITE:-yes}" ;; esac\n' "$d" "$d" >"$d/deploy/prod/compose.sh"
+  # shellcheck disable=SC2016 # the fakes' own code, expanded when they run
+  printf '#!/bin/sh\necho "deploy.sh $*" >>"%s/calls.log"\n[ -z "$FAKE_DEPLOY_FAIL" ] || { echo "deploy.sh: boom"; exit 1; }\necho "deploy.sh: $1 is live"\n' "$d" >"$d/deploy/prod/deploy.sh"
+  printf '#!/bin/sh\necho "provision.sh $*" >>"%s/calls.log"\n' "$d" >"$d/provision"
+  # docker: the loaded images are there unless FAKE_NO_IMAGES
+  mkdir -p "$d/bin"
+  # shellcheck disable=SC2016 # the fake's own code
+  printf '#!/bin/sh\n[ -z "$FAKE_NO_IMAGES" ]\n' >"$d/bin/docker"
+  # deploy/mail/setup.sh: core's SMTP settings into .env, the team mailboxes' passwords into .env.mail
+  # shellcheck disable=SC2016 # the fake's own code
+  printf '#!/bin/sh\necho "mail-setup.sh $*" >>"%s/calls.log"\nprintf "OWLETLY_SMTP_URL=smtp://no-reply%%%%40owletly.test@mail.owletly.test:587\\n" >>"$2"\nprintf "alerts@owletly.test=AlertsMailboxPw\\n" >"$2.mail"\n' "$d" >"$d/deploy/mail/setup.sh"
+  cat >"$d/deploy/prod/gate/user.sh" <<FAKE
+#!/bin/sh
+echo "user.sh \$*" >>"$d/calls.log"
+case "\$1" in
+  add) echo "added \$2"; echo "one-time password (shown once, pass it privately): GatePw-\$2" ;;
+  totp) echo "otpauth://totp/Owletly:\$2?secret=JBSWY3DPEHPK3PXP" ;;
+  list) cat "$d/gate-users" 2>/dev/null ;;
+esac
+FAKE
+  chmod +x "$d/deploy/prod/"*.sh "$d/provision" "$d/deploy/prod/gate/user.sh" "$d/deploy/mail/setup.sh" "$d/bin/docker"
+  ssh-keygen -q -t ed25519 -N '' -C ana@lumetrix.example -f "$d/keys/ana" && ssh-keygen -q -t ed25519 -N '' -C rafi -f "$d/keys/rafi"
+}
+inst() { # dir args… → runs the installer non-interactively against the fake layout
+  local d="$1"; shift
+  PATH="$d/bin:$PATH" OWLETLY_DIR="$d" OWLETLY_SETUP_TEST=1 OWLETLY_SETUP_PROVISION="$d/provision" OWLETLY_SETUP_TELEGRAM_TOKEN=123:tg-secret-token \
+    "$d/deploy/prod/setup.sh" --yes --domain owletly.test --local-certs --ipv4 203.0.113.7 \
+    --holder "Ana.Admin@lumetrix.example=$d/keys/ana.pub" --holder "rafi@lumetrix.example=$d/keys/rafi.pub" \
+    --images local --version t1 --alert-email oncall@lumetrix.example --alert-telegram-chat -1001 --skip-mail-checks "$@" </dev/null
+}
+test_setup_installs_and_resumes() {
+  local d="$work/inst" out env
+  setup_case "$d"; env="$d/deploy/prod/.env"
+  out="$(inst "$d" 2>&1)" || { echo "$out"; return 1; }
+  for want in 'provision.sh --deploy-keys' '--admin ana-admin --admin-keys' '--admin rafi --admin-keys' '--mail' \
+    'deploy.sh t1' 'user.sh add ana-admin Ana.Admin@lumetrix.example admins Ana Admin' 'user.sh add rafi rafi@lumetrix.example admins Rafi' \
+    'compose.sh run --rm -T cli admin create --email Ana.Admin@lumetrix.example --name Ana Admin' 'compose.sh run --rm -T cli admin create --email rafi@lumetrix.example'; do
+    grep -qF -- "$want" "$d/calls.log" || { echo "not called: $want"; cat "$d/calls.log"; return 1; }
+  done
+  "$d/deploy/prod/gen-secrets.sh" --env-file "$env" --check >/dev/null || { echo "the installer wrote an invalid .env"; return 1; }
+  [ "$(get OWLETLY_DOMAIN "$env")" = owletly.test ] && [ "$(get OWLETLY_SERVER_PROFILE "$env")" = small ] \
+    && [ "$(get OWLETLY_IMAGES "$env")" = local ] && [ "$(get OWLETLY_VERIFY_SIGNATURES "$env")" = off ] \
+    && [ "$(get OWLETLY_CADDY_GLOBAL "$env")" = local_certs ] && [ "$(get OWLETLY_ALERT_TELEGRAM_CHAT_ID "$env")" = -1001 ] \
+    && [ "$(get OWLETLY_ALERT_TELEGRAM_BOT_TOKEN "$env")" = 123:tg-secret-token ] && [ "$(get OWLETLY_ACME_EMAIL "$env")" = Ana.Admin@lumetrix.example ] \
+    && [ "$(get OWLETLY_GATE_SMTP_SENDER "$env")" = 'Owletly <alerts@owletly.test>' ] || { echo "settings"; cat "$env"; return 1; }
+  # the own mail server: started, set up, the gate and Alertmanager mail through it as alerts@ (D-1126: email)
+  grep -qF 'compose.sh --profile mail up -d mail' "$d/calls.log" && grep -qF 'mail-setup.sh --env-file' "$d/calls.log" \
+    && [ "$(get OWLETLY_GATE_SMTP_ADDRESS "$env")" = submission://mail.owletly.test:587 ] \
+    && [ "$(get OWLETLY_ALERT_SMTP_PASSWORD "$env")" = AlertsMailboxPw ] && [ "$(get OWLETLY_MAIL_CERT_ISSUER "$env")" = local ] \
+    || { echo "mail step"; cat "$d/calls.log"; return 1; }
+  if grep -q 'AlertsMailboxPw' <<<"$out"; then echo "printed a mailbox password"; return 1; fi
+  # the passwords and TOTP of the first admins are shown (once); the Telegram token never is
+  for want in 'gate one-time password: GatePw-ana-admin' 'otpauth://totp/Owletly:rafi'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing: $want"; echo "$out"; return 1; }
+  done
+  if grep -q 'tg-secret-token' <<<"$out"; then echo "printed a secret"; return 1; fi
+  [ "$(stat -c %a "$d/deploy/prod/.setup/answers")" = 600 ] || return 1
+  if grep -q 'tg-secret-token' "$d/deploy/prod/.setup/answers"; then echo "a secret in the answers file"; return 1; fi
+  [ "$(wc -l <"$d/deploy/prod/.setup/done")" = 8 ] || { cat "$d/deploy/prod/.setup/done"; return 1; }
+  grep -qF 'deploy/prod/doctor.sh' <<<"$out" || { echo "no next steps"; return 1; }
+  # a second run changes nothing: every step was done
+  : >"$d/calls.log"
+  out="$(inst "$d" 2>&1)" || { echo "$out"; return 1; }
+  if grep -qE 'provision.sh|deploy.sh|user.sh add' "$d/calls.log"; then echo "a second run redid steps"; cat "$d/calls.log"; return 1; fi
+  grep -qF '== start: done earlier' <<<"$out" || return 1
+  # local images not loaded yet: the images step stops with what to do; a run after loading them goes on
+  setup_case "$d"
+  if out="$(FAKE_NO_IMAGES=1 inst "$d" 2>&1)"; then echo "went on without the images"; return 1; fi
+  want_all "$out" 'not on this server: owletly-local/owletly-core:t1' 'docker load' || return 1
+  if grep -q 'deploy.sh' "$d/calls.log"; then echo "deployed without the images"; return 1; fi
+  inst "$d" >/dev/null 2>&1 || return 1
+  grep -qF 'deploy.sh t1' "$d/calls.log" || return 1
+  # a failed step stops there, and the next run resumes at it (never provisioning again)
+  setup_case "$d"
+  if out="$(FAKE_DEPLOY_FAIL=1 inst "$d" 2>&1)"; then echo "a failed deploy did not stop the installer"; return 1; fi
+  grep -qF 'step start failed' <<<"$out" || { echo "$out"; return 1; }
+  if grep -q 'user.sh add' "$d/calls.log"; then echo "went on after a failed start"; return 1; fi
+  : >"$d/calls.log"
+  out="$(inst "$d" 2>&1)" || { echo "$out"; return 1; }
+  if grep -q 'provision.sh' "$d/calls.log"; then echo "provisioned again on resume"; return 1; fi
+  for want in 'deploy.sh t1' 'user.sh add rafi'; do grep -qF -- "$want" "$d/calls.log" || { cat "$d/calls.log"; return 1; }; done
+  # the own mail server waits (pending, not failed) while port 25 is closed or the reverse DNS is missing
+  setup_case "$d"; fake_dig "$d/dnsbin"; : >"$d/zone"
+  out="$(PATH="$d/bin:$PATH" FAKE_DNS="$d/zone" OWLETLY_DIG="$d/dnsbin/dig" OWLETLY_SETUP_SMTP_PROBE=127.0.0.1:9 OWLETLY_DIR="$d" OWLETLY_SETUP_TEST=1 \
+    OWLETLY_SETUP_PROVISION="$d/provision" "$d/deploy/prod/setup.sh" --yes --domain shop.example --ipv4 203.0.113.7 \
+    --holder "a@x.example=$d/keys/ana.pub" --holder "b@x.example=$d/keys/rafi.pub" --images local --version t1 \
+    --image-prefix owletly-local </dev/null 2>&1)" || { echo "$out"; return 1; }
+  for want in 'WAIT outbound port 25 is blocked' 'WAIT reverse DNS of 203.0.113.7' 'left pending' 'setup.sh mail'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing: $want"; echo "$out"; return 1; }
+  done
+  if grep -q 'profile mail up' "$d/calls.log"; then echo "started the mail server without port 25"; return 1; fi
+  if grep -qx mail "$d/deploy/prod/.setup/done"; then echo "the waiting mail step was marked done"; return 1; fi
+  # --from admins redoes the admins (an existing gate account is kept, not re-added)
+  : >"$d/calls.log"; echo "ana-admin  Ana.Admin@lumetrix.example  [admins]" >"$d/gate-users"
+  inst "$d" --from admins >/dev/null 2>&1 || return 1
+  if grep -q 'user.sh add ana-admin' "$d/calls.log"; then echo "re-added an existing gate account"; return 1; fi
+  grep -qF 'user.sh add rafi' "$d/calls.log" || { cat "$d/calls.log"; return 1; }
+  if grep -q 'deploy.sh' "$d/calls.log"; then echo "--from admins redeployed"; return 1; fi
+}
+# deploy/sms/tunnel.sh register-webhooks: the gateway's user name and password go to curl on its standard input (a
+# config), never in its arguments, which any local user reads from the host's process list (review 2026-12-11)
+test_sms_tunnel_keeps_the_password_off_the_command_line() {
+  local d="$work/tunnel" out
+  rm -rf "$d"; mkdir -p "$d/bin"
+  # shellcheck disable=SC2016 # the fake's own code
+  printf '#!/bin/sh\necho "curl $*" >>"%s/argv.log"\ncat >>"%s/stdin.log"\n' "$d" "$d" >"$d/bin/curl"; chmod +x "$d/bin/curl"
+  out="$(PATH="$d/bin:$PATH" OWLETLY_SMS_ANDROID_USERNAME=sms OWLETLY_SMS_ANDROID_PASSWORD=gw-pass-42 sh "$prod/../sms/tunnel.sh" \
+    register-webhooks https://api.shop.example/hooks/notify/sms/android 2>&1)" || { echo "$out"; return 1; }
+  [ "$(grep -c '^curl ' "$d/argv.log")" = 4 ] || { echo "four webhooks: $(cat "$d/argv.log")"; return 1; }
+  if grep -q 'gw-pass-42' "$d/argv.log"; then echo "the password in curl's arguments"; cat "$d/argv.log"; return 1; fi
+  grep -qF 'user = "sms:gw-pass-42"' "$d/stdin.log" || { echo "the credentials did not reach curl"; cat "$d/stdin.log"; return 1; }
+  # quotes and backslashes are escaped for curl's config, not refused
+  : >"$d/stdin.log"
+  PATH="$d/bin:$PATH" OWLETLY_SMS_ANDROID_USERNAME=sms OWLETLY_SMS_ANDROID_PASSWORD='a"b\c' sh "$prod/../sms/tunnel.sh" \
+    register-webhooks https://api.shop.example/x >/dev/null 2>&1 || return 1
+  grep -qF 'user = "sms:a\"b\\c"' "$d/stdin.log" || { echo "not escaped: $(cat "$d/stdin.log")"; return 1; }
+}
+test_setup_later_commands() {
+  local d="$work/inst3" out env
+  setup_case "$d"; env="$d/deploy/prod/.env"
+  inst "$d" >/dev/null 2>&1 || { echo "install"; return 1; }
+  sub() { PATH="$d/bin:$PATH" OWLETLY_DIR="$d" OWLETLY_SETUP_TEST=1 "$d/deploy/prod/setup.sh" "$@" </dev/null 2>&1; }
+  # watch: the Healthchecks.io ping URL into .env, the heartbeat restarted; never plain http
+  : >"$d/calls.log"
+  out="$(sub watch --yes --heartbeat-url https://hc-ping.com/0f0e)" || { echo "$out"; return 1; }
+  [ "$(get OWLETLY_HEARTBEAT_URL "$env")" = https://hc-ping.com/0f0e ] || { echo "watch: $out"; return 1; }
+  want_all "$(cat "$d/calls.log")" 'compose.sh up -d heartbeat' || return 1
+  grep -qF 'Period 1 minute, Grace 3' <<<"$out" || { echo "no Healthchecks.io guidance: $out"; return 1; }
+  if sub watch --yes --heartbeat-url http://hc-ping.com/x >/dev/null; then echo "a plain-http ping URL was accepted"; return 1; fi
+  # offsite: the bucket into .env (the secret only there), a first backup that must reach it
+  out="$(OWLETLY_SETUP_OFFSITE_SECRET=K005-secret-key sub offsite --yes --offsite-endpoint s3.eu-central-003.backblazeb2.com \
+    --offsite-bucket owletly-backups --offsite-key-id 005abc)" || { echo "$out"; return 1; }
+  [ "$(get OWLETLY_BACKUP_REMOTE_REPO "$env")" = s3:https://s3.eu-central-003.backblazeb2.com/owletly-backups/owletly ] \
+    && [ "$(get OWLETLY_BACKUP_S3_SECRET_ACCESS_KEY "$env")" = K005-secret-key ] || { echo "offsite settings"; return 1; }
+  if grep -q 'K005-secret-key' <<<"$out"; then echo "printed the bucket secret"; return 1; fi
+  if OWLETLY_SETUP_OFFSITE_SECRET=x FAKE_OFFSITE=no sub offsite --yes --offsite-endpoint s3.example.com --offsite-bucket b2b --offsite-key-id k >/dev/null; then
+    echo "a failed off-site copy passed"; return 1; fi
+  # sms-phone (D-1126): the four variables, the tunnel built, initialised and started, core restarted, the receipts
+  # webhook on the public API; the gateway's secrets never printed; --remove takes everything away again
+  : >"$d/calls.log"
+  out="$(OWLETLY_SETUP_SMS_PASSWORD=gw-secret-pass OWLETLY_SETUP_SMS_WEBHOOK_KEY=gw-signing-key sub sms-phone --yes)" || { echo "$out"; return 1; }
+  for want in 'compose.sh --profile sms build sms-gateway' 'compose.sh --profile sms run --rm sms-gateway init 203.0.113.7' \
+    'compose.sh --profile sms up -d sms-gateway' 'compose.sh up -d core-api' 'register-webhooks https://api.owletly.test/hooks/notify/sms/android'; do
+    grep -qF -- "$want" "$d/calls.log" || { echo "not called: $want"; cat "$d/calls.log"; return 1; }
+  done
+  [ "$(get OWLETLY_SMS_ANDROID_URL "$env")" = http://sms-gateway:8085 ] && [ "$(get OWLETLY_SMS_ANDROID_USERNAME "$env")" = sms ] \
+    && [ "$(get OWLETLY_SMS_ANDROID_WEBHOOK_KEY "$env")" = gw-signing-key ] || { echo "sms settings"; return 1; }
+  if grep -qE 'gw-secret-pass|gw-signing-key' <<<"$out"; then echo "printed a gateway secret"; return 1; fi
+  # the gateway's credentials reach register-webhooks through the environment by name, never on a command line (any
+  # local user reads a process's arguments: review 2026-12-11)
+  grep -qF -- '-e OWLETLY_SMS_ANDROID_USERNAME -e OWLETLY_SMS_ANDROID_PASSWORD sms-gateway register-webhooks' <<<"$(grep -F 'register-webhooks' "$d/calls.log")" \
+    || { echo "register-webhooks without the credentials by name"; cat "$d/calls.log"; return 1; }
+  if grep -qE 'gw-secret-pass|gw-signing-key' <<<"$(grep '^compose.sh' "$d/calls.log")"; then echo "a gateway secret on a command line"; cat "$d/calls.log"; return 1; fi
+  grep -qxF 'env: sms password gw-secret-pass' "$d/calls.log" || { echo "the password did not reach compose's environment"; return 1; }
+  want_all "$out" 'ALPHA ONLY' 'sms-phone --remove' || return 1
+  out="$(sub sms-phone --remove)" || { echo "$out"; return 1; }
+  [ -z "$(get OWLETLY_SMS_ANDROID_URL "$env")" ] && [ -z "$(get OWLETLY_SMS_ANDROID_PASSWORD "$env")" ] || { echo "--remove left the route"; return 1; }
+  "$d/deploy/prod/gen-secrets.sh" --env-file "$env" --check >/dev/null || return 1
+  # profile: the large profile needs a 24 GB server
+  printf 'MemTotal: 8130000 kB\n' >"$d/meminfo8"; printf 'MemTotal: 24500000 kB\n' >"$d/meminfo24"
+  if OWLETLY_SETUP_MEMINFO="$d/meminfo8" sub profile large >/dev/null; then echo "large on an 8 GB server"; return 1; fi
+  OWLETLY_SETUP_MEMINFO="$d/meminfo24" sub profile large >/dev/null || return 1
+  [ "$(get OWLETLY_SERVER_PROFILE "$env")" = large ] || { echo "profile not switched"; return 1; }
+  want_all "$(cat "$d/calls.log")" 'compose.sh up -d --no-build --pull never --wait' || return 1
+}
+
+test_setup_refuses_bad_answers() {
+  local d="$work/inst2" out
+  setup_case "$d"
+  # --local-certs on a real domain, one person as both key holders, a private key, an unknown profile
+  out="$(inst "$d" --domain owletly.com 2>&1)" && return 1; grep -q 'rehearsal on a .test domain only' <<<"$out" || { echo "$out"; return 1; }
+  out="$(OWLETLY_DIR="$d" OWLETLY_SETUP_TEST=1 "$d/deploy/prod/setup.sh" --yes --domain owletly.test --local-certs --ipv4 203.0.113.7 \
+    --holder "a@x.example=$d/keys/ana.pub" --holder "A@x.example=$d/keys/rafi.pub" 2>&1)" && return 1
+  grep -q 'two different emails' <<<"$out" || { echo "$out"; return 1; }
+  out="$(OWLETLY_DIR="$d" OWLETLY_SETUP_TEST=1 "$d/deploy/prod/setup.sh" --yes --domain owletly.test --local-certs --ipv4 203.0.113.7 \
+    --holder "a@x.example=$d/keys/ana" --holder "b@x.example=$d/keys/rafi.pub" 2>&1)" && return 1
+  grep -q 'PRIVATE key' <<<"$out" || { echo "$out"; return 1; }
+  out="$(inst "$d" --profile huge 2>&1)" && return 1; grep -q 'profile small|large' <<<"$out" || { echo "$out"; return 1; }
+  out="$(OWLETLY_DIR="$d" OWLETLY_SETUP_TEST=1 "$d/deploy/prod/setup.sh" --yes --domain owletly.test --local-certs --ipv4 203.0.113.7 \
+    --holder "a@x.example=$d/keys/ana.pub" 2>&1)" && return 1
+  grep -q 'two --holder' <<<"$out" || { echo "$out"; return 1; }
+  [ ! -f "$d/calls.log" ] || { echo "a refused install changed something"; cat "$d/calls.log"; return 1; }
+}
+test_setup_dry_run_on_ubuntu() {
+  # the real installer on a throwaway Ubuntu 24.04 (no network, the repository read-only): --dry-run runs end to end
+  # and prints what it would do, including provision.sh's own dry run
+  ssh-keygen -q -t ed25519 -N '' -C a -f "$work/dk1" && ssh-keygen -q -t ed25519 -N '' -C b -f "$work/dk2"
+  local out
+  out="$(docker run --rm --network none -v "$repo/deploy:/opt/src/deploy:ro" -v "$work/dk1.pub:/k1.pub:ro" -v "$work/dk2.pub:/k2.pub:ro" \
+    -e OWLETLY_DIR=/opt/owletly -e OWLETLY_SETUP_SMTP_PASSWORD=relay-secret-pw ubuntu:24.04 bash /opt/src/deploy/prod/setup.sh --dry-run --yes --domain owletly.com \
+    --ipv4 203.0.113.7 --holder ana@lumetrix.example=/k1.pub --holder rafi@lumetrix.example=/k2.pub --version v0.8.0 \
+    --image-prefix ghcr.io/lumetrix --smtp-relay smtp.relay.example:587 --smtp-user owletly 2>&1)" \
+    || { echo "$out" | tail -n 30; return 1; }
+  local want
+  for want in 'DRY RUN' '+ ufw allow 443/tcp' 'AllowUsers deploy ana rafi' '+ (as deploy) /opt/owletly/deploy/prod/gate/user.sh add ana ana@lumetrix.example admins' '+ (as deploy) /opt/owletly/deploy/prod/gen-secrets.sh' \
+    '+ set OWLETLY_SMTP_URL' '+ set OWLETLY_GATE_SMTP_ADDRESS' 'Advanced DNS → DNS records → Custom records' \
+    '+ (as deploy) /opt/owletly/deploy/prod/deploy.sh v0.8.0' 'cli admin create --email ana@lumetrix.example' \
+    'email goes through the relay smtp.relay.example:587'; do
+    grep -qF -- "$want" <<<"$out" || { echo "missing: $want"; echo "$out" | tail -n 60; return 1; }
+  done
+  # a relay: no mail ports opened, no mail records listed
+  if grep -qE 'ufw allow 25/tcp|IN MX|MX +@' <<<"$out"; then echo "mail ports or records with a relay"; return 1; fi
+  if grep -q 'relay-secret-pw' <<<"$out"; then echo "printed the relay password"; return 1; fi
+}
+
 what="${1:-all}"
 if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "gen-secrets: creates a complete mode-600 file and never prints a value" test_gen_creates_valid_private_file
@@ -573,10 +1067,20 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "gen-secrets --rotate: every secret new, settings kept, old file kept 600" test_gen_rotate_replaces_every_secret_keeps_settings
   t "gate/user.sh: add, refuse duplicates and a 4th admin, reset, disable, list without hashes, remove" test_gate_users_lifecycle
   t "GitHub Actions: every action pinned by commit SHA" test_actions_pinned_by_sha
+  t "GitHub Actions: every workflow parses and passes actionlint" test_workflows_lint
   t "owletly-web: pricing page from the committed snapshot; the release checks it before building images" test_pricing_page_from_committed_snapshot
   t "deploy.sh --rollback: back to the running release after a failed deploy; two rollbacks walk back two" test_deploy_rollback_targets
   t "deploy.sh --rollback: refused when the database holds migrations the older release lacks" test_deploy_rollback_refuses_a_newer_schema
   t "deploy.sh: cosign-verifies every owletly image by digest, runs only those (--pull never)" test_deploy_verifies_signatures
+  t "deploy.sh: OWLETLY_IMAGES=local skips pull and signatures, refuses a missing image" test_deploy_local_images
+  t "gen-secrets --check: local images only unsigned and never live; the Android SMS route never live (D-1126)" test_gen_check_images_and_android
+  t "dns.sh: Spaceship table, zone file and API payload; --check names each missing record and its fix" test_dns_records_for_spaceship
+  t "doctor.sh: healthy server passes; each problem is a FAIL or WARN with a plain-English fix" test_doctor_explains_problems
+  t "heartbeat.sh: pings only while the public API answers through Caddy; verifies the certificate" test_heartbeat_checks_the_edge
+  t "setup.sh: installs end to end (fakes), never prints a secret, resumes after a failure, --from redoes" test_setup_installs_and_resumes
+  t "setup.sh: refuses bad answers before changing anything" test_setup_refuses_bad_answers
+  t "setup.sh watch, offsite, sms-phone (and --remove), profile: one command each, secrets never printed" test_setup_later_commands
+  t "sms tunnel: register-webhooks keeps the gateway password off every command line" test_sms_tunnel_keeps_the_password_off_the_command_line
   if [ "${OWLETLY_TEST_CORE_CONFIG:-}" = 1 ]; then
     t "owletly-core's prod config validation accepts the generated secrets" test_core_accepts_generated_secrets
   fi
@@ -587,8 +1091,9 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "alerts: refuse a non-numeric Telegram chat id" test_alerts_refuse_bad_chat_id
   t "alerts: email trusts a private CA only through OWLETLY_ALERT_SMTP_CA_FILE (amtool)" test_alerts_render_email_ca_file
   t "compose: config resolves; only Caddy publishes; runtime role; brain key toggle" test_compose_config
+  t "server profiles: small fits an 8 GB VPS with the vps-8gb model, large a 24 GB one; .env beats the profile" test_profiles_fit_their_servers
   t "Caddyfile: caddy fmt and adapt with the generated app bodies" test_caddyfile_valid
-  t "Caddyfile: api., auth. and mon. send HSTS" test_caddyfile_hsts
+  t "Caddyfile: api., auth., mon. and mta-sts. send HSTS" test_caddyfile_hsts
   t "gate: authelia validate-config" test_gate_config_valid
   t "VictoriaMetrics scrape, vmalert rules, blackbox modules" test_metrics_configs_valid
   t "monitoring: mail, SMS and AI probes follow their settings; Watchdog silent and checked by the heartbeat" test_slot_probes_follow_settings
@@ -598,6 +1103,7 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "Grafana dashboards: JSON, unique uids, datasource" test_dashboards_valid
   t "shellcheck (style) on every script" test_shellcheck
   t "provision.sh --dry-run on a throwaway Ubuntu 24.04" test_provision_dry_run
+  t "setup.sh --dry-run end to end on a throwaway Ubuntu 24.04 (relay mail)" test_setup_dry_run_on_ubuntu
 fi
 echo "deploy/prod/tests: $pass passed, $fail failed"
 [ "$fail" = 0 ]

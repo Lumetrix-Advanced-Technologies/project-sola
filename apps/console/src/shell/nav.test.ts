@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { MODULES } from '../modules'
-import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
+import { activeOf, allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 
 describe('console module registry', () => {
   // connect lives at /apps: the path the API sends the owner back to after a platform's consent (connect's
@@ -45,7 +45,7 @@ describe('console module registry', () => {
     ])
     expect(buildNavGroups(MODULES).flatMap((g) => g.items.map((i) => i.moduleId))).not.toContain('payments')
     const palette = allNavEntries(MODULES).map((e) => e.to)
-    expect(palette).toEqual(expect.arrayContaining(['/billing', '/billing/plans', '/payments/providers', '/payments/transactions', '/edu', '/apps', '/apps/meta', '/developer']))
+    expect(palette).toEqual(expect.arrayContaining(['/billing', '/billing/tokens', '/billing/products', '/billing/plans', '/payments/providers', '/payments/transactions', '/edu', '/apps', '/apps/meta', '/developer']))
   })
 
   it('never shows the retired name in a nav label', () => {
@@ -54,6 +54,14 @@ describe('console module registry', () => {
 
   it('lists every nav entry for the palette', () => {
     expect(allNavEntries(MODULES)).toHaveLength(MODULES.reduce((n, m) => n + m.nav.length, 0))
+  })
+})
+
+describe('activeOf', () => {
+  it('marks only the most specific entry that matches', () => {
+    expect(activeOf('/billing/tokens', ['/payments', '/billing', '/billing/tokens'])).toBe('/billing/tokens')
+    expect(activeOf('/billing/invoices/1', ['/billing', '/billing/tokens'])).toBe('/billing')
+    expect(activeOf('/settings', ['/billing'])).toBeNull()
   })
 })
 

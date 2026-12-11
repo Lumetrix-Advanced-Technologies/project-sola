@@ -32,6 +32,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(httpx.Require(PermMessagesInspect)).Get("/messages", h(m.listMessages))
 	r.Post("/feedback", h(m.postFeedback))
 	r.Get("/feedback", h(m.listMyFeedback))
+	r.Post("/feedback/seen", h(m.feedbackSeen))
 	r.Put("/feedback/{id}/screenshot", h(m.putScreenshot))
 	r.Get("/feedback/{id}/screenshot", h(m.getScreenshot))
 }
@@ -175,8 +176,23 @@ func (m *Module) postFeedback(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// ack: the automatic triage's acknowledgement in the tester's language (D-1127), with where the report went
 	return httpx.Created(w, map[string]any{"id": f.ID, "status": f.Status, "created_at": f.CreatedAt,
-		"screenshot_upload": "/v1/notify/feedback/" + f.ID.String() + "/screenshot"})
+		"screenshot_upload": "/v1/notify/feedback/" + f.ID.String() + "/screenshot", "ack": f.Update,
+		"kind": f.Kind, "severity": f.Severity, "area": f.Area, "team": f.Team})
+}
+
+// feedbackSeen records that the person read the updates on their reports (POST /v1/notify/feedback/seen).
+func (m *Module) feedbackSeen(w http.ResponseWriter, r *http.Request) error {
+	p, err := person(r)
+	if err != nil {
+		return err
+	}
+	n, err := m.svc.markFeedbackSeen(r.Context(), tenantPtr(p.TenantID), p.UserID)
+	if err != nil {
+		return err
+	}
+	return httpx.OK(w, map[string]any{"seen": n})
 }
 
 func (m *Module) listMyFeedback(w http.ResponseWriter, r *http.Request) error {

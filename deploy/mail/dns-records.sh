@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The DNS checklist for Owletly's own mail (kb/runbooks/email-and-sms.md §3): prints the records to publish, in zone-file
-# form, and with --check verifies what DNS answers now (needs `dig`).
+# form, and with --check verifies what DNS answers now (needs `dig`). deploy/prod/dns.sh prints these AND the web and
+# CAA records as rows for Spaceship's panel (where owletly.com's DNS is, D-1127); this script stays for the mail alone.
 #
 #   deploy/mail/dns-records.sh --domain owletly.com --ipv4 203.0.113.7 [--ipv6 2001:db8::7]
 #                              [--dkim-file owl1.txt | --from-container] [--selector owl1] [--dmarc-policy none]

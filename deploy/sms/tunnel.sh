@@ -41,8 +41,11 @@ case "${1:-run}" in
     url="${2:-}"
     [ -n "$url" ] || die "usage: register-webhooks https://api.<domain>/hooks/notify/sms/android"
     [ -n "${OWLETLY_SMS_ANDROID_USERNAME:-}" ] && [ -n "${OWLETLY_SMS_ANDROID_PASSWORD:-}" ] || die "set OWLETLY_SMS_ANDROID_USERNAME and _PASSWORD"
+    # the credentials go to curl as a config on its standard input, never in its arguments (any local user reads a
+    # process's arguments, a container's from the host too); printf is the shell's own, so no process carries them
+    cred="$(printf '%s:%s' "$OWLETLY_SMS_ANDROID_USERNAME" "$OWLETLY_SMS_ANDROID_PASSWORD" | sed 's/[\\"]/\\&/g')"
     for ev in sms:sent sms:delivered sms:failed sms:received; do
-      curl -fsS -u "$OWLETLY_SMS_ANDROID_USERNAME:$OWLETLY_SMS_ANDROID_PASSWORD" -H 'Content-Type: application/json' \
+      printf 'user = "%s"\n' "$cred" | curl -fsS --config - -H 'Content-Type: application/json' \
         -d "{\"url\":\"$url\",\"event\":\"$ev\"}" "http://$phone/webhooks" >/dev/null && echo "registered $ev"
     done
     ;;

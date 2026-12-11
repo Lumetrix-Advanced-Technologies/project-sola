@@ -1,7 +1,8 @@
 # billing — owletly (platform) · Billing module
 
-> Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-07 (per-module billing, upgrades and refunds, AUD month-end rates; Phase 2 P2a-P2e)
-> Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.3.0 · Tier: platform
+> Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-11 (founders' approval of the v2 prices, D-1130 to D-1136: tiers on sale, plan token rollover, pack refunds within 3 business days; action tokens, ADR-0027; before: per-module billing, upgrades and refunds, AUD month-end rates; Phase 2 P2a-P2e)
+> Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.4.1 · Tier: platform
+> Action tokens (2026-12-11, founders' D-1121 to D-1126; prices approved D-1130 to D-1136): [ADR-0027](../../adr/0027-action-tokens.md) (Accepted) · catalogue [`kb/product/pricing-v2.json`](../../product/pricing-v2.json) (v2.1, approved) · §3.14
 > Founders' answers of 2026-12-07: B-10, NEW-7, P2-05, P2-14, P2-09, P2-08, Q-7, P1-03, C-06 (D-1049, D-1058-D-1060, D-1084, D-1086, D-1095, D-1101, D-1104) ·
 > [ADR-0026 §5](../../adr/0026-alpha-on-production-and-sovereign-stack.md) · price proposal: [`kb/product/pricing.md`](../../product/pricing.md)
 > Decision: [ADR-0021](../../adr/0021-payment-providers.md) (Flow A) · Rails: [ADR-0019](../../adr/0019-country-packs.md) country packs ·
@@ -58,16 +59,16 @@ kind's simulator; live credentials additionally need settings `mode=live` **and*
 | | |
 |---|---|
 | Depends on | `identity` (`contracts.Workspace`: profile + country pack, owners) |
-| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`, and since 2026-12-03 `CardContingencyGate` / `CardContingencyDetail` for ops' Bangladesh contingency panel) |
+| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`, and since 2026-12-03 `CardContingencyGate` / `CardContingencyDetail` for ops' Bangladesh contingency panel); since 2026-12-11 the optional **`contracts.Tokens`** (`Charge`, `Reserve`, `Settle`, `Release`, `Balance`; §3.14) |
 | Uses (optional) | `contracts.TaxRegimes` (books: the effective tax registry with operator overrides); falls back to `taxpack.Builtin()` |
-| Consumes | `identity.tenant.created` (starts the trial) |
-| Publishes | `billing.subscription.{started,updated,past_due,suspended,reactivated,cancelled}`, `billing.invoice.{issued,paid,voided}`, `billing.payment.failed`, `billing.credit_note.issued` |
+| Consumes | `identity.tenant.created` (starts the trial), `shield.assessment.completed` (meters a full Shield check, §3.14) |
+| Publishes | `billing.subscription.{started,updated,past_due,suspended,reactivated,cancelled}`, `billing.invoice.{issued,paid,voided}`, `billing.payment.failed`, `billing.credit_note.issued`, `billing.tokens.{granted,low,empty,expired}` |
 | Permissions | `billing.read` (owner, admin, accountant), `billing.manage` (owner only) — see §10 |
-| Flags | `billing.auto_refund` (on; kill switch of automatic refunds, §3.12), `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off), `billing.provider.bkash.enabled` (on), `billing.provider.nagad.enabled` (on) — per-provider kill switches of the Bangladesh rail (2026-12-02); `billing.bd_card_contingency` (**off**; global or per workspace) — the Bangladesh card contingency (2026-12-03, §3.10) |
-| Actions | 0.3: `billing.set_modules`, `billing.enrol_pilot`, `billing.end_pilot`, `billing.migrate_to_modules` (global), `billing.list_refunds` (global), `billing.resolve_refund` (dangerous), `billing.fetch_fx_rates`, `billing.list_fx_proposals`, `billing.review_fx_rates`, `billing.close_month` (dangerous), `billing.list_revenue_months` (all global); earlier: `billing.set_plan`, `billing.extend_trial`, `billing.mark_invoice_paid` (dangerous), `billing.void_invoice` (dangerous), `billing.run_dunning` (global), `billing.sync_from_stripe`, `billing.reactivate_tenant`, `billing.set_fx_rate` (global), `billing.list_fx_rates` (global), `billing.record_refund` (dangerous), `billing.record_vds_certificate`, `billing.review_tax_profile` |
-| Jobs | `billing.sweep` (every hour) → `billing.tenant` (one per workspace needing attention); `billing.refund` (one per refund owed, §3.12); `billing.fx_fetch` (every 6 hours, §3.13); `billing.usage_check` (every hour, §3.11.8) |
+| Flags | `billing.tokens_metering` (on; kill switch of token metering, §3.14) and `billing.meter.<action>` (on; one per metered action: `ai_chat`, `auto_reply`, `ai_draft`, `confirmation_call`, `sms`, `sms_branded`, `whatsapp_utility`, `whatsapp_marketing`, `shield_full_check`, `live_session`), `billing.auto_refund` (on; kill switch of automatic refunds, §3.12), `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off), `billing.provider.bkash.enabled` (on), `billing.provider.nagad.enabled` (on) — per-provider kill switches of the Bangladesh rail (2026-12-02); `billing.bd_card_contingency` (**off**; global or per workspace) — the Bangladesh card contingency (2026-12-03, §3.10) |
+| Actions | 0.4 (§3.14): `billing.grant_tokens`, `billing.approve_token_grant`, `billing.list_token_grants` (global), `billing.adjust_tokens` (dangerous), `billing.set_tiers`, `billing.migrate_to_tiers` (global), `billing.token_statement`; 0.3: `billing.set_modules`, `billing.enrol_pilot`, `billing.end_pilot`, `billing.migrate_to_modules` (global), `billing.list_refunds` (global), `billing.resolve_refund` (dangerous), `billing.fetch_fx_rates`, `billing.list_fx_proposals`, `billing.review_fx_rates`, `billing.close_month` (dangerous), `billing.list_revenue_months` (all global); earlier: `billing.set_plan`, `billing.extend_trial`, `billing.mark_invoice_paid` (dangerous), `billing.void_invoice` (dangerous), `billing.run_dunning` (global), `billing.sync_from_stripe`, `billing.reactivate_tenant`, `billing.set_fx_rate` (global), `billing.list_fx_rates` (global), `billing.record_refund` (dangerous), `billing.record_vds_certificate`, `billing.review_tax_profile` |
+| Jobs | `billing.sweep` (every hour) → `billing.tenant` (one per workspace needing attention); `billing.refund` (one per refund owed, §3.12); `billing.fx_fetch` (every 6 hours, §3.13); `billing.usage_check` (every hour, §3.11.8); tokens (§3.14): `billing.tokens_grant_period`, `billing.tokens_expire`, `billing.tokens_low_check` (hourly), `billing.tokens_reservations` (every 5 minutes), `billing.tokens_retry` (one per fail-open charge) |
 | Integrations | `payment.bkash`, `payment.nagad`, `payment.stripe` (kind owned by `payments`), with the team's PLATFORM credentials |
-| Metrics | `billing_invoices_issued_total{rail,kind}`, `billing_invoices_paid_total{rail}`, `billing_payments_failed_total{rail}`, `billing_webhooks_total{provider,outcome}`, `billing_subscription_transitions_total{to}`, gauges `billing_subscriptions{status}`, `billing_mrr_minor{currency}` (refreshed by health) |
+| Metrics | `billing_invoices_issued_total{rail,kind}`, `billing_invoices_paid_total{rail}`, `billing_payments_failed_total{rail}`, `billing_webhooks_total{provider,outcome}`, `billing_subscription_transitions_total{to}`, `billing_tokens_metered_total{action,outcome}`, gauges `billing_subscriptions{status}`, `billing_mrr_minor{currency}` (refreshed by health) |
 
 ## 3. Domain model
 
@@ -600,6 +601,322 @@ once, a failing counter), `modules/all/usage_integration_test.go` (the real coun
 * The revenue report (`GET /ops/v1/billing/revenue`) defaults to AUD: `total` and `total.by_holder` / `by_account` are the
   converted figures.
 
+### 3.14 Action tokens (0.4, 2026-12-11; ADR-0027; founders' D-1121 to D-1126, approved D-1130 to D-1136)
+
+The founders moved billing to **usage-based action tokens** (D-1124): Owletly sells prepaid tokens and meters every metered
+action; each product offers a Free start, Pay as you go and monthly plans with an included allowance. The design is
+[ADR-0027](../../adr/0027-action-tokens.md) (**Accepted** 2026-12-11: the founders approved the prices, Q-T1 to Q-T7, D-1130 to
+D-1136) and the catalogue is [`pricing-v2.json`](../../product/pricing-v2.json) (v2.1, `status: approved`). Code: `pricing.go`
+(catalogue, validation), `pricing_quote.go` (tier quotes, catalogue views), `tokens.go` (the engine and the port),
+`tokens_store.go`, `tokens_tiers.go` (tiers, grants, the grant job), `tokens_jobs.go` (expiry, notices, sweeper, metering from
+events), `tokens_rollover.go` (plan token rollover, D-1131), `tokens_packs.go`, `tokens_pack_refund.go` and `businessdays.go`
+(the 3-business-day refund of an untouched pack, D-1133), `tiers_sale.go` (product tiers on sale, D-1130), `tokens_http.go`,
+`tokens_actions.go`, `tokens_revenue.go`; migrations `0072_action_tokens.sql`, `0073_pricing_approved.sql`.
+
+**What a token is (D-587).** A prepayment for Owletly's own services only: not money, not stored value, not transferable
+between workspaces, not redeemable for cash, never used to pay a merchant, a shopper or a third party. The catalogue's
+`buckets.transferable` and `cash_redeemable` must stay false (a catalogue saying otherwise is invalid). Metering records action
+codes, counts and opaque ids only, never message content, a phone number or shopper data (D-746); usage data is not used for AI
+training or shared across workspaces.
+
+#### 3.14.1 The catalogue (setting `pricing`, global)
+
+The default is `kb/product/pricing-v2.json`, embedded as `pricing_v2.json` (`TestPricingV2MatchesKB` keeps the copy equal to the
+KB file: copy the KB file over it when the analyst changes it). Its `status` is **`approved`** (`approved_by` the founders,
+`approved_on` 2026-12-11); an operator's price edit makes it a `proposal` again unless the same save records the founders'
+approval (ops.md §9.1). Migration 0073 removed every `pricing` override stored in a billing settings layer before the approval
+(`billing.supersede_pricing_overrides()`: the removed value is kept in the audit log, action
+`billing.settings.pricing_superseded`), so the approved default applies; an operator re-applies an edit deliberately. Read-time rules (`pricingErr`, 503 `billing_settings_invalid` on the token endpoints,
+pack checkout and tier quotes only — **v1 billing never depends on the v2 catalogue**, so a v2 mistake or a v1 module an operator
+removes never stops a renewal; health is `degraded` with `pricing_invalid`): every tier, pack and bundle priced in every
+catalogue currency; free and Pay-as-you-go tiers have no fee; Free start tokens only on a free tier, monthly tokens only on a
+plan; bundles of plan tiers never dearer than their tiers; entitlements are v1 catalogue modules; price examples name known
+actions; at most one free and one Pay-as-you-go tier per product; tokens never transferable or cash-redeemable;
+`buckets.plan_rollover.cap_months` 1..12 when enabled; `refunds.unused_pack_refund_business_days` 0..30; `refunds.weekend_days`
+real days, never a whole week; `refunds.public_holidays` real dates; a **plan whose
+token costs more than the biggest pack's** is invalid when it sells nothing else (same modules, features, limits and seats as its
+product's Pay as you go), else a health warning (`catalog_warnings`: ERP, Connect and Live plans pay for features too; Keeper ≈
+Tk 78 and Keeper Pro ≈ Tk 59 per 1,000 against the biggest pack's Tk 80).
+
+Actions (`pricing.actions`): code, tokens per unit, `country_tokens` for channel actions (SMS BD 8 since the founders' fix of
+2026-12-12 — an SMS costs Owletly Tk 0.31-0.64, so 5 tokens could lose money — AU 10, elsewhere 20; branded SMS BD 8, never
+cheaper than an SMS;
+WhatsApp update BD 6, AU 3, US 1, elsewhere 12; WhatsApp promotion BD 112, AU 16, US 6, elsewhere 29: Meta's 2026-10-01 rate +
+25 % in each market's token, D-1135), `reserve` and `reserve_tokens`, `extra` (a call's minutes after the first two), `availability` (`coming_soon` actions — SMS,
+branded SMS, confirmation calls, AI drafts — are **not metered** until they ship), `metered_only_without_feature` (`full_shield`
+makes the full Shield check free; `live_unlimited` the live session), `supersedes` (2026-12-12: the cheaper action of a
+**conversation pair** this one replaces for the same action id — `ai_chat` (15) supersedes `auto_reply` (3); validated: a
+known action, one level, one dearer action per cheaper one, never cheaper in any country, no extra unit).
+
+#### 3.14.2 Products and tiers of a workspace (`billing.workspace_tiers`)
+
+One tier per product (Free start `free`, Pay as you go `payg`, `plan`, `add_on`). A workspace's tiers are **derived from its
+subscription**. A workspace that **bought tiers** (§3.14.11) holds exactly its tier items (`tiersFromItems`: active, or ending
+with the period; source `purchase`, or `pilot` inside its pilot window; owlERP's and owlEDU's Free start, and the Free start of a
+product a held one needs, owlLIVE → owlKEEPER; a cancelled subscription only Free start tiers). A v1 subscription keeps its fee
+and its module entitlements and is mapped (the migration of existing subscriptions, `deriveTiers`): v1 modules map to products (base, shield, pulse → owlERP; checkout, closer, play →
+owlKEEPER; connect; live; try → owlXR; edu); a **paying** workspace (an active or dunning subscription with a price), a **pilot**
+and the **alpha** hold the plan of each of their products (the cheapest plan entitling its modules; the alpha the dearest plan);
+any other workspace (trial, free, cancelled) the products' Free start. Every workspace holds owlERP and owlEDU. Tiers are derived
+on first use (`ensureTiers`), after every subscription payment while tokens are metered, and hourly by the grant job for new
+workspaces, those whose subscription changed since their tiers were last derived (a re-derivation that changes nothing still
+stamps the derived tiers' `updated_at`, so the set drains), those whose pilot window ended while they hold pilot tiers, and
+every workspace whose plan period ended (re-derived before its next period starts: a plan the subscription no longer pays for
+ends with its period; review 2026-12-11); `billing.migrate_to_tiers {tenant_id?, dry_run}` maps them on demand. A tier set
+by an operator (`billing.set_tiers`) is never changed by the mapping; bought tiers follow their items. A product the workspace
+held but its subscription no longer gives (a tier or module removed at the period end, a cancellation) **falls back to its Free
+start tier** (`withDroppedProducts`, 2026-12-11: before, a dropped product kept its plan and its monthly tokens). Tiers are
+**on sale** since the founders' approval (§3.14.11).
+
+Grants (only while the workspace is metered, `tokens.mode` not `off`): a product started for the first time gets its Free start
+tokens once (unique per workspace and product; 90 days); a plan gets its monthly tokens at each period start (one plan grant
+per **product** and period, whatever tier; expiring with the period, except what rolls over once, §3.14.3; yearly plans also
+grant monthly); a
+plan upgraded within its period gets the prorated difference, rounded up, once per tier and period, and keeps its period; a
+downgrade (or a move to a plan with as many tokens) inside a running period keeps the period's tokens and grants nothing: the new
+plan's tokens start with the next period (review 2026-12-11: a downgrade used to grant the lower plan's allowance on top); alpha workspaces get 100,000 tokens a month (`tokens.alpha_monthly_tokens`, kind `alpha`, never invoiced,
+expiring at the month's end, once per month). Tiers mapped while metering was off (the hourly job maps every workspace whatever
+the mode) get what they owe on the workspace's first metered call (`grantOwed`): each product's Free start and the running
+period's plan tokens, once (the unique keys above make it idempotent). The per-process cache of `ensureTiers` holds only until
+the workspace's next plan period end, and a tier change drops it, so a period that rolled over while metering was paused is
+granted by the first metered call after metering resumes, without a restart.
+
+#### 3.14.3 Buckets, spending, expiry and the ledger
+
+Tokens live in **buckets** (`billing.token_buckets`: source `free_start | grant | plan | pack`, tokens granted and left
+(`CHECK >= 0`), value (the net amount paid, minor units, zero for free start, grants and plan tokens), deferred value left,
+currency, holder and settlement account, expiry, invoice, grant kind, reason). Spending order (`buckets.consumption_order`): free
+start → grants → plan → packs; inside each the bucket that expires first, then the oldest. Every movement is a row of the
+**append-only ledger** (`billing.token_ledger`; triggers refuse UPDATE and DELETE for every role): `grant` (+), `consume` (−),
+`reserve` / `release` (a hold, no bucket), `settle` (−), `expire` (−), `adjust` (− only: removals), `refund` (−), `debt` (the
+shortfall of a started action, no bucket) and `would_refuse` (shadow). A debt is repaid in parts as tokens free up: each
+repayment is a `consume` row of action `overdraft` with action id `<debt row id>:<repayment id>` (review 2026-12-11: a single key
+per debt and bucket made a second partial repayment from the same bucket fail, and with it every later token operation of the
+workspace, pack payments included). A bucket's `tokens_left` is always the sum of its rows (tests check it). Value recognised per
+row is pro rata over what the bucket still holds (the deferred value kept is `floor(left after × value left / left before)`),
+so a bucket's rows add up to its value exactly, also after a partial refund. Expiry (job `billing.tokens_expire`, hourly): Free start 90 days, plan tokens at the period end (after the rollover below), packs 365 days
+(D-1132), ops grants as set (default `tokens.grant_expiry_days` 90); a paid bucket's remaining value becomes breakage.
+
+**Plan token rollover** (founders' D-1131, Q-T2; `buckets.plan_rollover` {`enabled` true, `cap_months` 1}; `tokens_rollover.go`).
+Exactly:
+
+1. *When*: the expiry job reaches a plan bucket at the end of the plan period it was granted for. It first re-derives the
+   workspace's tiers (as the grant job does), so a plan that ended with the period is seen as ended.
+2. *What*: the unused tokens of that product's plan buckets of that period (the period's grant and any upgrade top-up) carry
+   over when the workspace **still holds a plan tier of the product**; a plan that ended (cancelled, moved to Free start or Pay
+   as you go, a lapsed pilot) carries nothing.
+3. *How much*: at most `cap_months` × the monthly allowance of the plan held at that moment (`tokens_per_period` × quantity):
+   Keeper 16,500, Keeper Pro 51,000; a plan moved down inside the period carries at most the lower plan's allowance. The rest
+   expires (breakage when valued).
+4. *Once*: the carried tokens go into one **rollover bucket** (source `plan`, marked by its dedupe key
+   `rollover:<product>:<period start>`, no period of its own) that expires at the end of the following period (one month after
+   the period it came from ended) and never rolls over again. Within the plan source it is spent **before** the new period's
+   tokens (`sortSpending`).
+5. *Ledger*: each source bucket gives its carried tokens with an `adjust` row of action `rollover` (no value); the rollover bucket
+   has its `grant` row. The balance never jumps at the period end. A retried run carries nothing twice (unique dedupe key).
+6. *Value — deferred revenue follows the tokens*: plan tokens carry no value while their period runs (the plan fee is the
+   period's revenue). When the period was **paid** by an invoice line of the tier (a bought or renewed tier, §3.14.11), the
+   carried tokens take the token share of that period's net fee: `net line amount × carried ÷ tokens granted for the period`
+   (a yearly line counts for the share of its year the month covers), at most `carried × the biggest pack's net price per
+   token`, in the invoice's currency, holder and settlement account. That value is booked as deferred revenue (the rollover
+   bucket's grant row, `deferred_in_minor` in the revenue report) and recognised when the tokens are spent (usage) or expire
+   (breakage). An unpaid period (the pilot before charging, the alpha, an operator's tier, a v1 module subscription) carries no
+   value (promotional tokens).
+
+The owner sees rolled-over buckets (`rollover: true`) and the rule in `GET /v1/billing/tokens` (`plan_rollover`, a note); the
+`plan_tokens_unused` notice (3 days before the period end, over half unused) explains the carry-over, and `rollover_expiring`
+warns 3 days before rolled-over tokens end.
+
+#### 3.14.4 Metering: the port `contracts.Tokens`
+
+| Method | Use |
+|---|---|
+| `Charge(tenant, {action, action_id, units, started?})` | a one-step action (a full Shield check, a live session) |
+| `Reserve(tenant, {action, action_id, units, ttl?, hold_id?})` → `Settle(tenant, {action, action_id, units?, extra_units?, hold_action?, hold_id?})` / `Release(tenant, action, hold id)` | an action whose size is known at its end, that must not run half-way (broadcasts, calls) or that may not happen after all (a conversation's turn: held while the agent runs); a hold expires after `ttl` (default 6 h, at most 48 h) and the sweeper (`billing.tokens_reservations`, every 5 minutes) releases it. `hold_id` (2026-12-12): the reservation's own key when one action id is held more than once (a conversation, once per turn: `turn:<inbound>`); `hold_action` / `hold_id` on a settlement name the hold it frees when that is not `(action, action_id)` (the release row is the hold's) |
+| `Balance(tenant)` | `available` (= left − held − debt, never below zero), `left`, `held`, `debt`, `allowance`, `low_at`, `low`, `empty` |
+
+* **Idempotent** per `(tenant, action, action_id)`: a retry returns the first result (`replayed`) and never charges twice (ledger
+  unique on `(tenant, kind, action, action_id, bucket)`); a `Settle` of an action already charged in one step under the same id
+  replays that charge (an AI chat metered before closer held its chats, whose turn is retried). Every token operation of a workspace runs under a per-workspace advisory
+  lock, then the buckets are locked `FOR UPDATE` in spending order: two parallel actions never spend one token (tested with
+  parallel charges).
+* **Conversation pair** (founders, 2026-12-12; `pricing.pair`, `store.conversationPaid`): a customer conversation (an action
+  id of `auto_reply` / `ai_chat`) is charged at the **highest type used in it, never both**. Under the workspace lock every
+  operation of the pair reads what the id was charged (consume, settle, debt and would_refuse rows of both actions; a hold's
+  shadow refusal, reason `hold`, is not a charge): `ai_chat` for an id charged `auto_reply` holds and charges only the
+  difference (15 − 3 = 12; its rows say `upgrade from auto_reply`); `auto_reply` for an id charged `ai_chat`, or either action
+  for an id already charged that action, charges nothing (`replayed`) and frees the caller's hold. `TokenResult.billed` says
+  what the conversation is billed as. Tested with 8 parallel upgrades and an auto-reply racing an AI chat (15 each, never 18).
+* **Modes** (`tokens.mode`, default `off`; per workspace overridable by an operator): `off` nothing metered; `shadow` metered,
+  shown and warned about, never refused (a refusal that enforce would make is a `would_refuse` row); `enforce` refuses with
+  **422 `tokens_exhausted`** (`contracts.IsTokensExhausted`) and writes nothing. **No overdraft**, except that an action already
+  started (`started: true`, a settle beyond its hold, a settle after its hold expired) completes: its shortfall (at most its own
+  tokens) is a `debt` row, repaid first from the next tokens added.
+* **Not metered** (`reason`): `mode_off`; `metering_paused` (flag `billing.tokens_metering` off, globally or per workspace);
+  `unmetered_action` (the kill list `tokens.unmetered_actions`, or flag `billing.meter.<action>` off); `coming_soon`; `included`
+  (the workspace's tiers list the action's `metered_only_without_feature`).
+* **Fail open**: when billing itself fails (not a refusal, not an invalid call) the call answers `fail_open` without an error, the
+  action proceeds and the charge is queued (job `billing.tokens_retry`, unique per action, applied as a started action); bounded by
+  `tokens.daily_fail_open_cap` tokens per workspace and day (3,000, counted per process); beyond it enforce refuses. Callers also
+  fail open on any error other than `tokens_exhausted`.
+
+Where it is called (2026-12-11):
+
+| Action | Caller | At zero (enforce) |
+|---|---|---|
+| `auto_reply` / `ai_chat` (one customer conversation) | closer (`closer/usage.go` `meterConversation` / `conversationFlags` / `settleConversation`, a few lines in `agent.go`; 2026-12-12): a conversation is one customer, up to 24 hours or 20 agent replies, action id `msg:<the inbound message that opened it>`. Before the agent runs, the turn holds under its own id (`turn:<inbound>`, 30 min) an `ai_chat` when the workspace allows the AI model (`llm_enabled`), else an `auto_reply`; in an open auto-reply conversation the upgrade's difference (only when the model may answer); nothing in an open AI chat. Once the reply is stored it is settled as the type it was: an AI model wrote it (the brain names the backend; `template`, closer's and core's own texts are not a model) → `ai_chat`, else `auto_reply` (the AI-chat hold is freed by the settlement). The reply that opens a conversation carries the flag `ai_chat` or `auto_reply`, the model's reply that upgrades one `ai_chat_upgrade`; the conversation API's `billed_type` says what the thread's latest conversation is billed as. `Release` when a person took the thread meanwhile (pre-empted: no reply, no charge; review 2026-12-11); a retried turn that finds its reply settles it. The merchant's sandbox is free. | a conversation already paid for keeps answering at its type (an open auto-reply conversation whose upgrade cannot be paid stays on templates); a new one the balance cannot pay as an AI chat is answered by templates as an auto-reply (the brain in `template` mode: no model is called); when even that cannot be paid, a fixed holding reply ("a member of our team will reply") flagged `tokens_exhausted` and the thread handed to a person (`handoff`, detail `tokens_exhausted`); no quick reply is chosen automatically |
+| `shield_full_check` | billing consumes `shield.assessment.completed` (`tokens_jobs.go` `onShieldAssessed`; review 2026-12-11): only an assessment that **routed** the order (decision `voice_confirm` or `advance_fee`: the full check's verification routing or advance-fee gate) of a workspace whose tiers sell the full check per order (`full_shield_per_check`, Pay as you go) is metered, **once per order** (action id `order:<order id>`: an amended or re-assessed order is not charged again); an order approved at once (the basic check), Free start tiers and plans with `full_shield` cost nothing; the demo seed's are skipped | the check already ran and the order is never blocked: a refused charge leaves it unmetered (no debt). A basic-only fallback (Shield skipping its routing for Free start or at zero) is not built: Shield has one scoring path (§12, a founders' question) |
+| `whatsapp_marketing` | closer broadcasts with a WhatsApp template (`closer/usage.go`): `Reserve` one promotion per recipient before the first message (action id `broadcast:<id>`, 24 h), `Settle` the templates delivered when it finishes or is cancelled (`Release` when none) | the broadcast does not start (status `failed`, `tokens_exhausted`): never half-sent |
+| `whatsapp_utility` (`whatsapp_marketing` when the purpose is marketing) | closer, every WhatsApp **template** sent outside a broadcast (order updates, a person's template outside the 24-hour window, a template another module sends through the Messenger port; `closer/usage.go` `templateAction`, two lines in `deliver.go` `transmit`): `Reserve` one before it goes out (action id `msg:<message id>`, 1 h), `Settle` when the provider accepts it, `Release` when it refuses. Replies inside the window, Messenger, Instagram and the sandbox are free. | the template pauses: the message is stored `failed` with `tokens_exhausted`, a person's send answers **422 `tokens_exhausted`**, an order update is not retried (the order itself is untouched); replies inside the window continue |
+| `confirmation_call` (+ `call_extra_minute`) | shield, each voice-call attempt (`shield/usage.go`, call sites in `voice.go`): `Reserve` before the call is placed (action id `call:<order id>:<attempt>`, never the phone; 2 h), `Settle` when it ends **answered** (confirmed, declined or inconclusive: one call of up to 2 minutes plus one `call_extra_minute` per started minute after that), `Release` when unanswered, busy or failed (free). Today `coming_soon` (no licensed trunk, CF-11): the calls run and nothing is metered until the catalogue makes it available. | the call pauses: no call is placed and the order goes to the **manual call queue** (manual review, reason "no action tokens left for the confirmation call: call the customer yourself…"); the order is never cancelled |
+| `live_session` | billing consumes `live.session.started` (`tokens_jobs.go` `onLiveStarted`, action id `live:<session id>`): tiers with `live_unlimited` are not metered; the workspace's **first metered session of a calendar month (UTC) is free** (recorded as a settled reservation of zero tokens); any other is charged as a started action | a running session is never stopped: the shortfall is a `debt`. Refusing a *new* session at zero needs owlLIVE to `Reserve` before it starts (§12) |
+| `sms`, `sms_branded`, `ai_draft` | `coming_soon`: no shopper SMS sender and no AI draft writer exist yet (Owletly's own SMS to the team is never metered); the port is ready for them (§12) | as `pricing.actions[].at_zero` |
+
+**Order taking, checkout pages, order import, stock sync and the basic fraud check are never metered** and never call the port.
+
+#### 3.14.5 Packs (`POST /v1/billing/tokens/packs/{code}/checkout`, owner)
+
+A pack is an invoice of the new kind **`tokens`** on the workspace's rail, issued by "Lumetrix · Owletly team", tax-inclusive
+(BD VAT 5 %, AU GST 10 %, exports GST-free; strict like a purchase: a held consumer abroad is refused), one line with the pack's
+tokens. Paid by **bKash or Nagad** in Bangladesh (Nagad only for Owletly's own billing, D-1123) and by card elsewhere (a one-off
+Stripe payment, not a subscription); the payer chooses with `provider`. A second checkout of the same pack at the same price
+reuses the open invoice; unpaid ones are voided after `checkout_invoice_ttl_days` without dunning. When the invoice is paid the
+pack's bucket starts (once per invoice): its tokens, valid 365 days, valued at the invoice's net amount, in the settlement
+account that took the money; the owner is told (`tokens_added`). A pack never changes the subscription. Packs are **on sale only
+while the workspace's tokens are metered** (422 `tokens_not_metered`: mode `off` or the kill switch) and, when billing takes real
+money (`liveMoney`), **only at approved prices** (422 `pricing_not_approved` while `pricing.status` is `proposal`); the same gate
+refuses paying an open pack invoice (`POST /v1/billing/invoices/{id}/pay`). Since the founders' approval (D-1130) the gate
+refuses only after an operator's unapproved price edit; **the alpha and the pilot still charge nothing for plans** (the
+admin-only `alpha` plan never buys; `catalog.pilot.charging` stays off, CF-24) and test mode moves only sandbox money. Pilot
+workspaces pay packs at **list price** (D-1136). A **refund** of a pack (`billing.record_refund` on its
+invoice, a credit note) follows the amount refunded (review 2026-12-11): the credit note's net amount buys back
+`floor(net × tokens granted / value)` tokens (at most what is left) and reverses that much deferred revenue; any part beyond the
+tokens' unspent value (tokens already spent, a pack already expired or emptied) is a `refund` row of action `revenue_reversal`
+(no tokens) that reverses revenue already recognised. Tokens already spent stay spent; several partial refunds each take their
+share; the bucket closes (`refunded`) when no token is left.
+
+**Refund of an untouched pack on request** (founders' D-1133, Q-T4: 3 business days, the proposal said 7;
+`tokens_pack_refund.go`, `businessdays.go`). `POST /v1/billing/tokens/buckets/{id}/refund {reason?}` (owner; or ops action
+`billing.refund_pack {bucket_id, reason}` for an operator acting on the owner's written request, same rule):
+
+* *Untouched*: the pack bucket is open, unexpired, its tokens left equal the tokens bought and its ledger holds nothing but its
+  grant (no spend, adjustment, expiry or refund); else 422 `pack_used`. The invoice is paid, not refunded and has no refund on
+  its way (409 `pack_refund_requested`); an invoice paid net of VAT withheld at source is refunded by support with the adviser
+  (422 `vds_refund_manual`).
+* *Window* (`refunds.unused_pack_refund_business_days` 3): counted in the workspace's **local calendar days** (its time zone,
+  Asia/Dhaka in Bangladesh). The purchase day (the day the invoice was paid) is day 0 and never counts; from the next day each
+  **business day** counts once — a day that is not a weekend day of the workspace's country (`refunds.weekend_days`: Bangladesh
+  Friday and Saturday, so **Sunday to Thursday**; every other country Saturday and Sunday, **Monday to Friday**) and not one of
+  its public holidays (`refunds.public_holidays`, an operator-kept calendar per country, `YYYY-MM-DD`; empty by default, so only
+  weekends are skipped until an operator fills it). The request is in time until the **end of the third business day** (local
+  midnight after it, exclusive); else 422 `refund_window_passed` (meta `deadline`). Example: paid Thursday in Dhaka → Sunday,
+  Monday, Tuesday → in time until Tuesday 23:59:59 Dhaka; paid Friday → the same.
+* *Effect*, in one transaction: the pack's tokens leave the balance at once (a `refund` row reversing all its deferred revenue;
+  the bucket closes `refunded`), and Owletly records the refund it owes (`billing.payment_refunds`, reason **`pack_unused`**,
+  the invoice's full amount, the paying provider and payment). Job `billing.refund` executes it on the provider: bKash and
+  Stripe by API; Nagad has no refund API, so the refund waits as `manual_required` until an operator refunds in the Nagad panel
+  and records it (`billing.resolve_refund`, resolution `refunded`). When the money is back the refund is recorded as a **credit
+  note** against the pack invoice (tax credit; Mushak-6.7 in Bangladesh); its pack reversal finds the bucket already closed and
+  moves nothing twice. The owner is told (`refund_due`, then `refund_done`).
+* The workspace's view marks each pack still refundable with `refundable_until`. Any other refund of unused tokens happens only
+  where the law requires it (an operator's `billing.record_refund`) or for a duplicate payment (§3.12).
+
+#### 3.14.6 Notices
+
+In-app (billing notices) and email (notify's `generic_alert`, best effort), never charged, setting `tokens.notify`:
+`tokens_low` when the balance falls below `max(tokens.low_percent of the allowance (this period's plan tokens plus valid packs),
+tokens.low_floor_tokens)` (20 %, 1,500 ≈ 100 AI chats), `tokens_empty` at zero (both at once when a charge crosses, and hourly
+by `billing.tokens_low_check`, once per level and newest bucket), `pack_expiring` 14 days before, `plan_tokens_unused` 3 days
+before a period ends with over half unused (once per bucket); `tokens_added` when a pack is paid. Events `billing.tokens.low` /
+`.empty` go with the notices; `billing.tokens.granted` with every bucket, `billing.tokens.expired` with every expiry.
+
+#### 3.14.7 Owletly's own accounts (revenue report)
+
+`RevenueReport.tokens` (contract addition): per holder × settlement account × currency, from the ledger's value column —
+`deferred_in_minor` (packs paid in the period, net of tax: deferred revenue), `usage_revenue_minor` (recognised as tokens were
+spent, at the spending bucket's value per token), `breakage_minor` (paid tokens expired), `refunded_minor` (deferred revenue
+reversed by refunds: the tokens they bought back), `revenue_reversed_minor` (revenue already recognised that refunds returned:
+the part of a refund beyond its tokens' unspent value; net token revenue = usage + breakage − revenue reversed),
+`liability_minor` (deferred revenue still held at the period end), and token counts; `promotional`: free
+start, grants and plan tokens granted in the period (no value, no revenue); a **rollover** of a paid plan period books its token
+share of the plan fee as deferred revenue (§3.14.3), recognised as usage or breakage. Tax is charged when tokens are bought; spending them
+is not a taxable event (CF-T2). Closed months (§3.13) do not include the token figures yet.
+
+#### 3.14.8 Ops (reason required, audited)
+
+`billing.grant_tokens {tokens, kind, reason, expires_at?}` (kinds goodwill | compensation | alpha | pilot | correction; zero
+value; when the grant plus the operators' other grants to the workspace in the last 24 hours exceed
+`pricing.ops.grant.second_approver_above_tokens` (50,000), so a grant split into pieces too, it waits for a **second operator**:
+`billing.approve_token_grant {request_id, decision, note?}` refuses the requester, 403 `second_approver_required`;
+`billing.list_token_grants`), `billing.refund_pack {bucket_id, reason}` (dangerous; the owner's request for an untouched pack within 3 business days, §3.14.5),
+`billing.adjust_tokens {bucket_id, tokens, reason}` (dangerous; **removals only**: `tokens` is
+negative (schema maximum −1; review 2026-12-11: a positive adjustment added up to 10,000,000 tokens without a second operator),
+tokens are added by a grant; a zero-value bucket only — a paid pack is refunded, 422 `bucket_has_value`; never below zero, 422
+`below_zero`), `billing.set_tiers {tiers, reason}` (one per
+product, 422 `one_tier_per_product`), `billing.migrate_to_tiers {tenant_id?, dry_run?}`, `billing.token_statement {from?, to?,
+limit?}`. Audit actions: `billing.tokens.granted`, `.grant_requested`, `.grant_approved`, `.grant_rejected`, `.adjusted`,
+`.tier_changed`, `.tiers_set`, `.pack_ordered`, `.pack_paid`, `.pack_refunded`, `.pack_refund_requested`, `.rolled_over`;
+`billing.subscription.tiers_scheduled`, `.tiers_changed`; `billing.settings.pricing_superseded` (migration 0073).
+
+#### 3.14.9 API, quotes and the public catalogue
+
+`GET /v1/billing/tokens` (read roles: owner, admin, accountant): mode, balance, currency, catalogue status, tiers held, buckets
+(rolled-over ones `rollover: true`; untouched packs still refundable with `refundable_until`), the last 30 days by action, packs
+priced in the workspace's currency, the spending order and expiry rules, `plan_rollover` and `pack_refund_business_days`.
+`POST /v1/billing/tokens/buckets/{id}/refund` (owner): the refund of an untouched pack (§3.14.5).
+`GET /v1/billing/tokens/usage?from=&to=` (per action and day in the workspace's time zone; default the 30 days to the end of
+today; at most 366 days; a customer conversation counts once, under what it is billed as: the auto-reply rows of a conversation
+upgraded to an AI chat are the AI chat's, the upgrade's rows add tokens without counting it again, a turn's hold refusal is not
+counted), `GET /v1/billing/tokens/statement?from=&to=&limit=` (ledger rows and balance; a conversation's rows carry `billed`,
+`auto_reply` or `ai_chat`, the highest type charged for its action id, and the row that charged an upgrade's difference
+`upgrade: true`, so billing history labels each conversation "Auto-reply" or "AI chat"; also ops' `billing.token_statement`). The workspace's own
+views (the tokens view's buckets and the statement) name **"Owletly team"** as the actor of an operator's grant, correction or
+refund, and show a neutral reason ("granted by the Owletly team (compensation)", "corrected by the Owletly team"); system
+actors show as `system`. The operator's identity and internal reason stay in ops (`billing.token_statement`) and the audit log
+(review 2026-12-11). `POST /v1/billing/quote`
+and `GET|POST /public/v1/billing/quote` accept `tiers` (with `extra_seats`, `outlets`): the selection priced like an invoice
+(bundle, pilot, tax), with `tiers` = {products, tokens per period, Free start tokens, seats (the highest tier's plus extra seats),
+features, modules, `purchasable` true while the catalogue is approved}; errors 400 unknown tier, 422 `one_tier_per_product`,
+`module_not_available` (POS), `tier_requires`, `currency_not_offered`. The catalogues (`GET /v1/billing/catalog`,
+`/public/v1/billing/catalog`) add `pricing_status`, `token`, `actions` (tokens for the country, `price_minor` at the smallest
+pack), `products` with their `tiers`, `packs`, `tier_bundles`, `never_metered` and, for a workspace, `current_tiers`.
+
+#### 3.14.10 Settings
+
+`tokens` {`mode` off | shadow | enforce (off), `low_percent` (20), `low_floor_tokens` (1500), `notify` (true),
+`unmetered_actions` ([]), `daily_fail_open_cap` (3000), `alpha_monthly_tokens` (100000), `grant_expiry_days` (90)}: operators
+may override it per workspace (e.g. shadow for the alpha, enforce for one pilot). `pricing` (global only): the v2 catalogue.
+
+#### 3.14.11 Product tiers on sale (founders' D-1130, 2026-12-11; `tiers_sale.go`)
+
+`POST /v1/billing/subscription/modules {modules: [], tiers, extra_seats?, outlets?, interval?, provider?}` (owner) **buys**
+product tiers through the modular envelope (§3.11): the subscription's plan stays `modules`; its **items carry the tiers**, one
+item per tier with code **`tier_<tier>`** (the prefix keeps item, invoice-line and card-subscription codes unambiguous: `connect`
+and `live` are both a v1 module and a tier), an add-on with its `quantity` (extra seats, POS outlets; migration 0073 adds
+`subscription_items.quantity`); its invoices one line per tier (`units` for an add-on bought in a number); rail, period, renewal
+invoices, dunning, refunds and the card subscription run unchanged. Prices come from the v2 catalogue (`priceOf` prices tier
+items with `quoteTiers`, the pilot discount included), never from the v1 module prices. A selection holds tiers or v1 modules,
+not both (422 `tiers_and_modules`).
+
+* *Buying* (no running paid selection: a trial, the free plan, a cancelled workspace): a `subscribe` invoice with every billed
+  tier (a Pay-as-you-go tier at no cost travels with it, so paying starts exactly the selection), paid by bKash or Nagad in
+  Bangladesh or by card elsewhere (a Stripe subscription priced at the selection, its codes with quantities in
+  `owletly_modules`, e.g. `tier_keeper,tier_extra_seat*3`); the tiers start when it is paid. Nothing to pay (Pay as you go only,
+  or the pilot before charging) starts at once.
+* *During a paid period* ("like Claude's", P2-09): a selection that costs **more** starts at once with the prorated difference (an
+  `upgrade` invoice whose lines are the whole new selection, the charge on the new or changed tiers; on payment the items become
+  exactly the selection, and the plan tokens get the prorated top-up); one that costs the **same or less** starts with the next
+  period (held tiers not wanted `removing`, new ones `scheduled`; fewer extra seats or outlets apply at once, billed less from
+  the next period). A paid v1 module selection or a paying ladder plan moves to tiers at the end of its period.
+* *Entitlements*: the tiers' modules (owlERP's and owlEDU's Free start always), **seats = the highest tier's seats plus extra
+  seats** (D-1134, never summed across products; warned about, never enforced, D-1010), the tiers' other limits (the highest).
+* *Guards kept*: the alpha (admin-only plan) never buys (409 `plan_managed_by_owletly`) and charges nothing; the pilot is free
+  while `catalog.pilot.charging` is off (CF-24) and then pays 50 % of the plan fee for 6 months (D-1136; packs at list price);
+  test mode moves only sandbox money; an unapproved price edit stops the sale (422 `tiers_not_on_sale`). Bangladeshi workspaces
+  pay tiers with bKash or Nagad (422 `tiers_by_card_not_offered`; the card contingency sells v1 modules only).
+* The v1 module selection stays available for existing module subscribers; retiring it from the console is a console change
+  (pricing.md §9).
+
 ## 4. Data (schema `billing`)
 
 | Table | Notes |
@@ -616,12 +933,18 @@ once, a failing counter), `modules/all/usage_integration_test.go` (the real coun
 | `fx_rates` | platform FX table (`from`, `to`, `rate numeric(18,8)`, `as_of`, `source`, `note`, `created_by`); `UNIQUE (from, to, as_of)`; platform-level, no tenant data, no RLS |
 | `provider_tax_rates` | `(provider, mode, key) → provider_id` (Stripe `txr_…`); platform-level, no tenant data, no RLS |
 | `subscriptions.contingency` (0004, 2026-12-03) | `'bd_card'` for a Bangladeshi workspace on the card rail through the contingency (§3.10), else NULL; partial index for ops' count |
-| `subscription_items` (0006, 2026-12-07) | the modules of a modular subscription: code, status (`active`, `removing` + `remove_at`, `scheduled`), list price per interval when added, currency, source (checkout, upgrade, migration, operator, provider); `UNIQUE (tenant_id, code)`; tenant table, forced RLS |
+| `subscription_items` (0006, 2026-12-07) | the modules of a modular subscription: code, status (`active`, `removing` + `remove_at`, `scheduled`), list price per interval when added, currency, source (checkout, upgrade, migration, operator, provider); `UNIQUE (tenant_id, code)`; tenant table, forced RLS. **0073 (2026-12-11):** `quantity` (1..1000, default 1) of an add-on bought in a number; items also carry bought product tiers (code `tier_<tier>`, §3.14.11) |
 | `subscriptions` (0006) | `opted_out text[]` (free modules switched off), `pilot_until`, `checkout_session_id`, `checkout_url`, `checkout_expires_at`, `checkout_amount_minor` (the open checkout reused, BUG-0571) |
 | `invoices.kind` (0006) | + `upgrade` (prorated charge of added modules) |
-| `payment_refunds` (0006) | money owed back (§3.12): reason, provider, payment reference (unique per tenant and provider), amount, status (pending, refunded, manual_required, credit_requested, failed), provider refund id, written request reference; tenant table, forced RLS. **0032 (2026-12-08):** `provider_payment_id` — the provider's id of the payment to refund when it differs from the reference (bKash paymentID vs trxID); NULL = refund by `payment_ref` |
+| `payment_refunds` (0006) | money owed back (§3.12): reason, provider, payment reference (unique per tenant and provider), amount, status (pending, refunded, manual_required, credit_requested, failed), provider refund id, written request reference; tenant table, forced RLS. **0032 (2026-12-08):** `provider_payment_id` — the provider's id of the payment to refund when it differs from the reference (bKash paymentID vs trxID); NULL = refund by `payment_ref`. **0073 (2026-12-11):** reason `pack_unused` (an untouched token pack refunded on request, §3.14.5) |
 | `fx_proposals` (0006) | month-end rates proposed for review (§3.13): month, pair, rate, as_of, source and source detail, status, reviewer; platform-level, no tenant data, no RLS |
 | `revenue_months` (0006) | closed months: reporting currency, totals per holder and account, rates used, who closed it; platform aggregates, no RLS |
+| `workspace_tiers` (0072, 2026-12-11) | the v2 tier a workspace holds of each product (one per product): tier, kind, quantity, source (default, migration, operator, purchase, pilot, alpha), the plan's token period; tenant table, forced RLS (§3.14.2) |
+| `token_buckets` (0072) | one per grant of action tokens: source, product, tier, pack, period, tokens granted / left (≥ 0), value and deferred value left (net of tax), currency, holder, account, expiry, invoice, grant kind, reason, dedupe key, state (open, expired, refunded); unique free start per product, plan per tier and period, pack per invoice; tenant table, forced RLS (§3.14.3) |
+| `token_ledger` (0072) | **append-only** (triggers refuse UPDATE and DELETE): grant, consume, reserve, settle, release, expire, adjust, refund, debt, would_refuse rows with tokens (signed), value, currency, source, mode, actor, reason; unique on (tenant, kind, action, action id, bucket); action codes and opaque ids only (D-746); tenant table, forced RLS |
+| `token_reservations` (0072) | holds of reserve / settle actions: action, action id (unique per workspace), units, tokens, mode, state (held, settled, released, expired), expiry; tenant table, forced RLS |
+| `token_grant_requests` (0072) | ops grants waiting for a second approver: tokens, kind, reason, status, requested / decided by and at, the bucket created; tenant table, forced RLS |
+| `invoices.kind` (0072) | + `tokens` (a token pack; §3.14.5); `lines[].tokens` (JSON) the tokens a pack line buys |
 | `invoices` (0005, 2026-12-03) | `action_required_at` (NULL = not waiting), `action_url` (the provider's hosted invoice page, CHECK absolute http(s), ≤ 2000 chars) — cleared by every write of a non-open invoice; `dunning_events.kind` adds `action_required` (BUG-0567) |
 
 Every tenant table has `tenant_id` and forced RLS. Subscription transitions run in **one platform transaction**
@@ -650,10 +973,13 @@ Tenant (`/v1/billing`, read = `billing.read` + owner / admin / accountant, manag
 | PUT | `/tax-profile` | (owner) merge buyer details / declarations; audited; a declaration change clears an operator review |
 | POST | `/invoices/{id}/vds-certificate` `{certificate_number, certificate_date}` | (owner) record the Mushak-6.6 certificate (422 `vds_not_applicable`) |
 | GET | `/catalog` | (read roles) the module catalogue in the workspace's currency with its tax label and the workspace's modules (`current`, item `status`; on a ladder plan or trial, `current` = the plan entitles every platform module the catalogue module switches on), switched-off free modules, pilot (0.3) |
-| POST | `/quote` `{modules, switch_off?, interval?, provider?}` | (read roles) the selection priced with this workspace's tax and a preview of the change (§3.11.2); `provider: "stripe"` while the card contingency is offered → the card quote (USD, the international issuer, the export tax; §3.10) |
+| POST | `/quote` `{modules, switch_off?, interval?, provider?}` or `{tiers, extra_seats?, outlets?, interval?}` (v2 tiers, §3.14.9) | (read roles) the selection priced with this workspace's tax and a preview of the change (§3.11.2); `provider: "stripe"` while the card contingency is offered → the card quote (USD, the international issuer, the export tax; §3.10) |
 | POST | `/subscription/modules` `{modules, switch_off?, interval?, provider?, tax_profile?}` | (owner) choose the modules (§3.11.2) → `{subscription, quote, change, invoice?, next_action}` |
 | GET | `/refunds` | (read roles) refunds Owletly owes or made to this workspace (§3.12) |
 | GET | `/usage` | (read roles) each limit's use this month (seats now), its limit and state; warned about, never enforced (§3.11.8) |
+| GET | `/tokens` | (read roles) the action-token balance, tiers, buckets, the last 30 days by action and the packs (§3.14.9) |
+| GET | `/tokens/usage?from=&to=` · `/tokens/statement?from=&to=&limit=` | (read roles) use per action and day · the ledger rows |
+| POST | `/tokens/packs/{code}/checkout` `{provider?, tax_profile?}` | (owner) buy a token pack → `{pack, invoice, next_action}` (§3.14.5) |
 
 The checkout / change-plan body accepts an optional `tax_profile` (saved first). Invoice responses carry `net_minor`, `tax_minor`,
 `tax_status`, `tax`, `vds_*`, `amount_due_minor`, `refunded_minor` (and `credit_notes` on the detail read); plans carry
@@ -752,14 +1078,20 @@ forged event, pulled link wins over the event's, replay, `not_waiting`, paid cle
 | `billing.invoice.issued` / `.paid` / `.voided` | invoice lifecycle | `InvoiceEvent`: `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at, reason` |
 | `billing.payment.failed` | a provider attempt failed / mismatched / a Stripe invoice failed | `invoice_id, subscription_id, rail, provider, failure_code, currency, amount_minor` |
 | `billing.credit_note.issued` | a refund was recorded | `credit_note_id, invoice_id, number, invoice_number, rail, currency, amount_minor, tax_minor, off_platform` |
+| `billing.tokens.granted` / `.expired` | a bucket of action tokens started / expired (§3.14) | `bucket_id, source, product, tier, pack, grant_kind, tokens, expires_at, reason` |
+| `billing.tokens.low` / `.empty` | the balance became low / empty (once per level and newest bucket) | `mode, available, low_at, allowance` |
 
 Since 0.2 `InvoiceEvent` also carries `net_minor, tax_minor, tax_status, tax_regime, tax_code, tax_rate_bps, vat_withheld_minor`.
+
+Consumed (0.4): `identity.tenant.created` (the trial), `shield.assessment.completed` (meters `shield_full_check`) and
+`live.session.started` (meters `live_session`); a metering consumer never fails (a billing fault queues the charge).
 
 The section for billing in `kb/architecture/event-catalog.md` is pending (that file is not owned by billing).
 
 ## 8. Settings, flags and actions
 
-Settings are **global only**: billing always reads `defaults ⊕ global` (a tenant override is ignored).
+Settings are **global only**: billing always reads `defaults ⊕ global` (a tenant override is ignored), except `tokens`
+(§3.14.10), which the meter reads per workspace.
 `plans`, `free_plan`, `trial_plan`, `trial_days_default` (14), `trial_end_action` (`downgrade_to_free`),
 `trial_reminder_days` (3), `dunning_schedule_days` ([0, 3, 7]), `grace_days` (7), `payment_terms_days` (0),
 `checkout_invoice_ttl_days` (7), `invoice_prefixes` ({bkash: OWL-BD, stripe: OWL-INT}), `issuer_bd` /
@@ -779,6 +1111,10 @@ required for live use, set with a reason) and `bd_card_contingency_currency` (`U
 source published | simulator, rba_url, bangladesh_bank_url} (§3.13); defaults changed: `tax.rules.BD.domestic_code` VAT5,
 `tax.price_basis.USD` inclusive, `reporting.currency` AUD. Flag `billing.auto_refund` (on).
 2026-12-11: `usage` {warn_percent (80), notify (true)} (§3.11.8).
+2026-12-11 (0.4, §3.14): `pricing` (global only; the v2 catalogue, default `kb/product/pricing-v2.json`) and `tokens` {mode (off),
+low_percent (20), low_floor_tokens (1500), notify (true), unmetered_actions ([]), daily_fail_open_cap (3000), alpha_monthly_tokens
+(100000), grant_expiry_days (90)} — the one billing setting operators may override per workspace; flags `billing.tokens_metering`
+and `billing.meter.<action>` (on).
 2026-12-02: `credentials.nagad.{merchant_id, merchant_number, merchant_private_key, pg_public_key}` (writeOnly, masked) and
 `.base_url` (operator only), `nagad.{max_payment_minor, refund_window_days, source_note, verified_by_adviser}`; flags
 `billing.provider.bkash.enabled` / `billing.provider.nagad.enabled` (on). Health shows `bkash_configured`, `nagad_configured` and
@@ -805,6 +1141,9 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
 | `billing.migrate_to_modules {tenant_id?, dry_run?}` | global; ladder plans → the same modules from the next renewal (§3.11.5) |
 | `billing.list_refunds {status?, limit?}` / `billing.resolve_refund {refund_id, resolution, reference?, written_request_ref?}` | global / **dangerous**; refunds owed (§3.12) |
 | `billing.fetch_fx_rates {month?}` · `billing.list_fx_proposals {month?}` · `billing.review_fx_rates {month, decision, note?}` · `billing.close_month {month, note?}` (**dangerous**) · `billing.list_revenue_months` | global; month-end rates and closing (§3.13) |
+| `billing.grant_tokens {tokens, kind, reason, expires_at?}` · `billing.approve_token_grant {request_id, decision, note?}` · `billing.list_token_grants {status?, limit?}` (global) | (0.4) free action tokens; above 50,000 a second operator approves (§3.14.8) |
+| `billing.adjust_tokens {bucket_id, tokens, reason}` | **dangerous**; removes tokens from a zero-value bucket (negative only), never below zero |
+| `billing.set_tiers {tiers, reason}` · `billing.migrate_to_tiers {tenant_id?, dry_run?}` (global) · `billing.token_statement {from?, to?, limit?}` | v2 tiers by an operator; the mapping of v1 subscriptions; a workspace's ledger |
 
 ## 9. Operations (runbook)
 
@@ -824,6 +1163,10 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
   Stop the notices platform-wide with setting `usage.notify` false; move the warning line with `usage.warn_percent`.
 * **Kill switch**: the module kill switch stops checkout, payments, the sweep (paused, not dead-lettered) and the
   public pay link; verified webhooks keep their dedupe record and are retried by the provider.
+* **Action tokens** (§3.14; [runbook](../../runbooks/payments.md) §10.7): turn metering on per workspace or globally with
+  `tokens.mode` (`shadow` first: nothing is refused), stop it at once with flag `billing.tokens_metering` off (or one action with
+  `billing.meter.<action>` / `tokens.unmetered_actions`); a merchant out of tokens is helped with `billing.grant_tokens` (kind
+  `compensation` or `goodwill`, a reason; above 50,000 a second operator approves).
 
 ## 10. Security and privacy
 
@@ -847,6 +1190,36 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
   authorisation themselves — callers must (contract comment).
 
 ## 11. Testing
+
+**Action tokens (0.4, §3.14)**: `tokens_test.go` (unit: the embedded catalogue equals `kb/product/pricing-v2.json`; the defaults
+are a valid proposal with the founder's owlKEEPER prices; every validation rule; per-country action costs; tier quotes with the
+Business bundle, yearly, extra seats, owlLIVE needing owlKEEPER, the pilot and the errors; the v1 → v2 tier mapping for trial,
+alpha, paying, vouchers, cancelled and pilot workspaces; value recognition adding up without overflow; the spending order; the
+prorated top-up and the low threshold; opaque action ids) and `tokens_integration_test.go` (DB: shadow and enforce, idempotent
+replays, the refusal that writes nothing, the started action's bounded debt repaid by the next grant; the modes, kill list, flags
+and coming-soon actions; spending order, plan expiry without rollover, pack value per token, breakage and the token revenue with
+its liability; parallel charges never spending a token twice; reservations, settle, release, the sweeper, a late settle and a
+settle beyond the balance; FORCED RLS on all five tables, isolation and the append-only ledger even for a platform transaction;
+the API's roles, a pack bought by Nagad through the simulator with its tax-inclusive invoice, bucket, notices, usage, statement
+and refund; grants waiting for a second operator, self-approval refused, adjustments; plan periods, the upgrade top-up and the
+alpha grant; grants owed by tiers mapped while metering was off (Free start, the running plan period) given once metering starts;
+shield checks metered from the event and included with full_shield; owlLIVE sessions metered from the event (the month's first free,
+a redelivery charges nothing, a running session's shortfall is a debt, included with live_unlimited); fail open with the queued
+retry and the daily cap; low and empty notices once; tier quotes and the catalogues). `tokens_conversation_integration_test.go`
+(2026-12-12): a template-only conversation is charged 3, never 15; an upgrade totals 15 (12 charged, the row marked); replays and
+late auto-replies charge nothing; 8 parallel upgrades and an auto-reply racing an AI chat each total 15; at a low balance the
+upgrade needs only 12 and an auto-reply is held when an AI chat cannot be; usage and the statement per conversation. `closer/tokens_integration_test.go`: a
+template conversation is an auto-reply charged once per conversation, again after 24 hours, fails open, hands over at zero and never
+meters the sandbox; with the AI model a template reply is an auto-reply, a model reply upgrades it (`ai_chat_upgrade`) and then
+nothing more is charged, a model's conversation is an AI chat, and at a low balance templates answer without the model; a WhatsApp
+template broadcast reserves one promotion per recipient, settles the templates delivered, is not metered without a template and
+does not start at zero; a person's template outside the window holds and settles one `whatsapp_utility`, a reply inside the
+window is free and at zero the template is not sent (422). `shield/tokens_integration_test.go`: a confirmation call is held before
+it is placed and settled when answered, freed when unanswered; at zero no call is placed and the order waits in manual review;
+a billing failure lets the call go ahead; the action id never carries the phone (`shield/usage_test.go`: extra minutes).
+`e2e/tokens_test.go` (the running stack): the public catalogue's v2 products, actions and packs; a workspace in shadow mode, an
+ops grant, a pack bought with bKash on the TEST page and its tokens arriving. Every test checks that each bucket's
+`tokens_left` equals the sum of its ledger rows.
 
 `services/core/internal/modules/billing/*_test.go` (unit + DB integration through testkit; `contracts.Workspace` is a
 fake that embeds the interface, the payment simulators deliver webhooks into the router in-process):
@@ -956,7 +1329,60 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
    founders approve them (pricing.md §4). Voided invoices reverse in the month voided since 2026-12-08 (§3.7); module purchases
    by card under the Bangladesh card contingency are built since 2026-12-11 (§3.10, §3.11.3).
 
+10. **Action tokens (§3.14) not built yet**: the console's token page, pack purchase, pack refund and tier purchase UI (apps are
+   not billing's; the API and SDK are built), the site's v2 pricing page refreshed to the approved USD / AUD prices (its
+   committed snapshot, `npm run pricing:snapshot -w @owletly/site`); retiring the v1 module selection from the console (the API
+   still sells modules to keep existing module subscribers working); tier sales by card for Bangladeshi workspaces under the card
+   contingency (bKash and Nagad sell them); a Bangladeshi public-holiday calendar for the pack refund window
+   (`pricing.refunds.public_holidays`, empty until an operator fills it: only the Friday-Saturday weekend is skipped); a fewer
+   extra seats change applies at once (seat limits are only warned about);
+   owlLIVE's own `Reserve` before a session starts (so a NEW session is refused at zero; today billing meters sessions from
+   `live.session.started`, never refusing one) and owlLIVE's AI comment replies as `ai_chat`; the callers of shopper `sms` (when a
+   BTRC aggregator exists) and `ai_draft` (connect's listing writer, when an AI model writes drafts); a **basic-only Shield**
+   (shield skipping its verification routing and advance-fee gate for Free start tiers and at a zero balance: today the full
+   check runs for every workspace, charged only on Pay as you go and never at zero, a founders' question, review 2026-12-11);
+   matching an inbound question to the merchant's quick replies at zero (today a fixed holding reply; an automatic quick reply
+   could answer the wrong question); the console's pack buttons showing "not on sale yet" while `pricing_not_approved` or
+   `tokens_not_metered` would refuse them, and ops showing `revenue_reversed_minor` (apps); module entitlement checks in the port
+   (403 `module_not_entitled`: today the platform's module enablement decides); token figures in closed revenue months; auto
+   top-up (no saved payment method); the fail-open daily cap is counted per process. Counsel items CF-T1 to CF-T4 must close
+   before `enforce` with real money.
+
 ## 13. Change history
+
+* 2026-12-12 — **0.4.2: the founders' pricing fixes** (pricing.md §8.1, ADR-0027): catalogue v2.2 (`approved_on` 2026-12-12) —
+  a new action **`auto_reply`** (rules and templates, no AI model: 3 tokens per customer conversation) beside `ai_chat` (15), the
+  pair `ai_chat.supersedes = auto_reply` (a conversation is charged at the highest type used, never both; an upgrade charges only
+  the difference), **SMS 8 tokens** in Bangladesh (branded 8), the AI chat quoted per customer conversation, never per reply.
+  Port: `hold_id` on `Reserve`, `hold_action` / `hold_id` on `Settle`, `billed` in results; usage counts a conversation once
+  under what it is billed as; statement rows carry `billed` and `upgrade`; the public catalogue's actions carry `supersedes`.
+  closer charges each conversation as the type its replies were (§3.14.4). No migration. Tests:
+  `tokens_conversation_integration_test.go`, `tokens_test.go`, `closer/tokens_integration_test.go`.
+
+* 2026-12-11 — **0.4.1: the founders approved the v2 prices** (Q-T1 to Q-T7, D-1130 to D-1136; ADR-0027 Accepted): the catalogue
+  is `approved` (v2.1: BDT unchanged; USD and AUD moved closer to foreign tools, token US$6 / A$9 per 1,000, WhatsApp and SMS
+  per-country token costs re-derived); **plan tokens roll over once** up to one month's allowance of the plan held, spent first,
+  valued from the paid period (§3.14.3, `tokens_rollover.go`); packs valid 365 days; **an untouched pack is refundable on request
+  within 3 business days** (Bangladesh Sunday to Thursday; `POST /v1/billing/tokens/buckets/{id}/refund`, ops
+  `billing.refund_pack`, refund reason `pack_unused`, credit note on completion; §3.14.5); extra seats Tk 190 / US$4 / A$6 from the
+  highest tier; **product tiers on sale** through the modular envelope (items `tier_<tier>` with quantities, purchase, upgrade
+  now, downgrade at the period end, card rail; §3.14.11), the alpha and the pilot before charging still charge nothing; a dropped
+  product falls back to its Free start tier. Migration 0073 (refund reason, item quantity, stored `pricing` overrides
+  superseded). Tests: `pricing_approved_test.go`, `pricing_approved_integration_test.go`.
+* 2026-12-11 — **0.4.0: action tokens** (ADR-0027, Proposed; founders' D-1121 to D-1126; §3.14): the v2 catalogue (setting
+  `pricing` = `kb/product/pricing-v2.json`, validated apart from v1), product tiers derived from the v1 subscription (the migration of
+  existing subscriptions), the optional port `contracts.Tokens` (charge, reserve, settle, release, balance; idempotent; per-workspace
+  lock; modes off / shadow / enforce; bounded overdraft; fail open with a daily cap), the append-only ledger and buckets (migration
+  0072: `workspace_tiers`, `token_buckets`, `token_ledger`, `token_reservations`, `token_grant_requests`, invoice kind `tokens`),
+  Free start, plan, upgrade and alpha grants, packs paid by bKash, Nagad or card with tax-inclusive invoices, pack refunds, expiry with
+  breakage, low / empty / expiring notices, token revenue (deferred, usage, breakage, liability; `RevenueReport.tokens`), ops grants
+  with a second approver above 50,000 and adjustments, tier quotes and the catalogue's products, tiers, packs and actions, jobs, events,
+  flags, the metric `billing_tokens_metered_total`; closer meters the AI chat (hands over at zero) and WhatsApp template broadcasts
+  (reserve / settle; never half-sent) and every other WhatsApp template (`whatsapp_utility`: paused at zero, 422 for a person's
+  send); shield holds and settles confirmation calls (answered = one call plus extra minutes; unanswered free; at zero the order goes
+  to the manual call queue); billing meters full Shield checks from shield's event and owlLIVE sessions from live's (one free a
+  month; `live_unlimited` included). Tests: `tokens_test.go`, `tokens_integration_test.go`, `closer/tokens_integration_test.go`,
+  `shield/tokens_integration_test.go`, `shield/usage_test.go`.
 
 * 2026-12-11 — review gaps (money batch): **usage counters with warn-first limits** (§3.11.8; P2-14): `contracts.UsageCounter`
   implemented by identity (seats), sales (orders), shield (checks) and closer (AI conversations), `GET /v1/billing/usage`, job

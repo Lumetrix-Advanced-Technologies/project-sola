@@ -59,12 +59,14 @@ type Item struct {
 	Source          string     `json:"source"`
 	AddedAt         time.Time  `json:"added_at"`
 	RemoveAt        *time.Time `json:"remove_at,omitempty"`
+	// Quantity of an add-on bought in a number (extra seats, POS outlets; tiers_sale.go); 1 otherwise.
+	Quantity int `json:"quantity,omitempty"`
 }
 
 // --- store ---------------------------------------------------------------------------------------------------------------
 
 func (store) items(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]Item, error) {
-	rows, err := tx.Query(ctx, `SELECT id, code, status, unit_amount_minor, currency, source, added_at, remove_at
+	rows, err := tx.Query(ctx, `SELECT id, code, status, unit_amount_minor, currency, source, added_at, remove_at, quantity
 		FROM billing.subscription_items WHERE tenant_id = $1 ORDER BY added_at, code`, tenantID)
 	if err != nil {
 		return nil, err
@@ -73,7 +75,7 @@ func (store) items(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) ([]Item, 
 	out := []Item{}
 	for rows.Next() {
 		var it Item
-		if err := rows.Scan(&it.ID, &it.Code, &it.Status, &it.UnitAmountMinor, &it.Currency, &it.Source, &it.AddedAt, &it.RemoveAt); err != nil {
+		if err := rows.Scan(&it.ID, &it.Code, &it.Status, &it.UnitAmountMinor, &it.Currency, &it.Source, &it.AddedAt, &it.RemoveAt, &it.Quantity); err != nil {
 			return nil, err
 		}
 		out = append(out, it)
@@ -87,11 +89,11 @@ func (store) putItem(ctx context.Context, tx pgx.Tx, tenantID, subID uuid.UUID, 
 		it.ID = ids.New()
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO billing.subscription_items (id, tenant_id, subscription_id, code, status, unit_amount_minor,
-		currency, source, added_at, remove_at, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)
+		currency, source, added_at, remove_at, created_at, updated_at, quantity) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12)
 		ON CONFLICT (tenant_id, code) DO UPDATE SET subscription_id = EXCLUDED.subscription_id, status = EXCLUDED.status,
 		unit_amount_minor = EXCLUDED.unit_amount_minor, currency = EXCLUDED.currency, source = EXCLUDED.source,
-		added_at = EXCLUDED.added_at, remove_at = EXCLUDED.remove_at, updated_at = EXCLUDED.updated_at`,
-		it.ID, tenantID, subID, it.Code, it.Status, it.UnitAmountMinor, it.Currency, it.Source, it.AddedAt, it.RemoveAt, now)
+		added_at = EXCLUDED.added_at, remove_at = EXCLUDED.remove_at, updated_at = EXCLUDED.updated_at, quantity = EXCLUDED.quantity`,
+		it.ID, tenantID, subID, it.Code, it.Status, it.UnitAmountMinor, it.Currency, it.Source, it.AddedAt, it.RemoveAt, now, min(max(it.Quantity, 1), 1000))
 	return err
 }
 
@@ -226,7 +228,13 @@ func (s *service) entitlementsWith(cfg Settings, sub Subscription, items []Item)
 		}
 		return e
 	}
-	mods, limits := cfg.Catalog.entitledBy(codesOf(items, ItemActive, ItemRemoving), sub.optedOut())
+	codes := codesOf(items, ItemActive, ItemRemoving)
+	if anyTierItem(codes) { // product tiers: their modules; seats from the highest tier plus extra seats (D-1134)
+		tierMods, limits := cfg.Pricing.tierEntitlements(codes, quantities(items))
+		mods, _ := cfg.Catalog.entitledBy(tierMods, sub.optedOut())
+		return contracts.Entitlements{Plan: PlanModules, Status: sub.Status, Modules: mods, Limits: limits}
+	}
+	mods, limits := cfg.Catalog.entitledBy(codes, sub.optedOut())
 	return contracts.Entitlements{Plan: PlanModules, Status: sub.Status, Modules: mods, Limits: limits}
 }
 
@@ -314,6 +322,10 @@ func (s Settings) modularPlan() (Plan, bool) {
 // items are the workspace's items: the modules it holds stay priceable when an operator paused or removed them
 // (QuoteInput.Held).
 func (s Settings) priceOf(sub Subscription, codes []string, at time.Time, items ...Item) (Quote, error) {
+	if anyTierItem(codes) { // product tiers (tiers_sale.go): priced by the v2 catalogue with the items' quantities
+		q, _, err := s.tierQuoteFor(sub, codes, quantities(items), at)
+		return q, err
+	}
 	return s.Catalog.quote(QuoteInput{Modules: codes, SwitchOff: sub.optedOut(), Currency: sub.Currency,
 		Interval: orStr(sub.Interval, IntervalMonth), Pilot: sub.pilotAt(at), Held: heldPrices(items)})
 }
@@ -369,7 +381,7 @@ func moduleLines(q Quote, cfg Settings, rail string, start, end time.Time, note 
 		if note != "" {
 			desc = fmt.Sprintf("%s, %s (%s)", l.Name, note, period)
 		}
-		out = append(out, InvoiceLine{Code: l.Code, ListAmountMinor: l.ListMinor, Description: desc, Quantity: 1,
+		out = append(out, InvoiceLine{Code: l.Code, ListAmountMinor: l.ListMinor, Description: desc, Quantity: 1, Units: l.Quantity,
 			UnitAmountMinor: l.AmountMinor, AmountMinor: l.AmountMinor})
 	}
 	return out
@@ -407,6 +419,10 @@ type ModulesInput struct {
 	// Bangladeshi workspace paying by card under the card contingency while it is offered (contingency.go, cardModules).
 	Provider   string           `json:"provider"`
 	TaxProfile *TaxProfileInput `json:"tax_profile,omitempty"`
+	// Tiers buys (or quotes) v2 product tiers instead of modules (ADR-0027; tiers_sale.go), with extra seats and outlets.
+	Tiers      []string `json:"tiers,omitempty"`
+	ExtraSeats int      `json:"extra_seats,omitempty"`
+	Outlets    int      `json:"outlets,omitempty"`
 }
 
 // Change kinds.
@@ -454,6 +470,9 @@ func (s *service) configureModules(ctx context.Context, tenantID uuid.UUID, in M
 	}
 	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
 		return ModulesResult{}, err
+	}
+	if len(in.Tiers) > 0 || in.ExtraSeats > 0 { // v2 product tiers (tiers_sale.go; on sale once the founders approved them)
+		return s.configureTiers(ctx, cfg, tenantID, in)
 	}
 	modPlan, ok := cfg.modularPlan()
 	if !ok || len(cfg.Catalog.Modules) == 0 {
@@ -657,13 +676,13 @@ func (t *txn) activateModules(prev Subscription, codes []string, q Quote, optedO
 	if _, err := t.s.st.deleteAllItems(t.ctx, t.tx, t.tid); err != nil {
 		return Subscription{}, err
 	}
-	list := map[string]int64{}
+	list, qty := map[string]int64{}, lineQuantities(q)
 	for _, l := range q.Lines {
 		list[l.Code] = l.ListMinor
 	}
 	for _, code := range codes {
 		if err := t.s.st.putItem(t.ctx, t.tx, t.tid, prev.ID, Item{Code: code, Status: ItemActive, UnitAmountMinor: list[code],
-			Currency: prev.Currency, Source: source, AddedAt: t.now}, t.now); err != nil {
+			Currency: prev.Currency, Source: source, AddedAt: t.now, Quantity: qty[code]}, t.now); err != nil {
 			return Subscription{}, err
 		}
 	}
@@ -722,7 +741,7 @@ func (t *txn) scheduleItems(prev Subscription, q Quote, optedOut, source string)
 			continue
 		}
 		if err := t.s.st.putItem(t.ctx, t.tx, t.tid, prev.ID, Item{Code: l.Code, Status: ItemScheduled, UnitAmountMinor: l.ListMinor,
-			Currency: prev.Currency, Source: source, AddedAt: prev.CurrentPeriodEnd}, t.now); err != nil {
+			Currency: prev.Currency, Source: source, AddedAt: prev.CurrentPeriodEnd, Quantity: l.Quantity}, t.now); err != nil {
 			return err
 		}
 	}
@@ -905,10 +924,7 @@ func (t *txn) applyModulesPaid(prev Subscription, inv Invoice) (Subscription, bo
 	codes := lineCodes(inv)
 	switch inv.Kind {
 	case KindSubscribe:
-		q := Quote{Currency: inv.Currency, PriceMinor: inv.priceMinor()}
-		for _, l := range inv.Lines {
-			q.Lines = append(q.Lines, QuoteLine{Code: l.Code, ListMinor: orInt(l.ListAmountMinor, l.AmountMinor), AmountMinor: l.AmountMinor})
-		}
+		q := quoteOfInvoice(inv, func(string) string { return "" })
 		saved, err := t.activateModules(prev, codes, q, prev.OptedOut, intervalOfInvoice(inv), SourceCheckout, "payment")
 		return saved, true, err
 	case KindUpgrade:
@@ -916,6 +932,10 @@ func (t *txn) applyModulesPaid(prev Subscription, inv Invoice) (Subscription, bo
 			t.s.d.Log.Warn("billing: upgrade paid for a subscription no longer on modules; recorded, modules not added",
 				"tenant_id", t.tid, "invoice", inv.Number)
 			return prev, false, nil
+		}
+		if anyTierItem(codes) { // a tier upgrade: its lines are the whole new selection (tiers_sale.go)
+			saved, err := t.replaceTierItems(prev, quoteOfInvoice(inv, func(string) string { return "" }), SourceUpgrade, "tiers_upgraded")
+			return saved, false, err
 		}
 		for _, l := range inv.Lines {
 			if l.Code == "" {

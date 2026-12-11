@@ -70,7 +70,7 @@ say "packages and upgrades"
 run apt-get update -q
 run apt-get -y -q -o Dpkg::Options::=--force-confold upgrade
 run apt-get install -y -q ca-certificates curl gnupg ufw fail2ban unattended-upgrades apt-listchanges \
-  chrony jq rsync git openssl python3
+  chrony jq rsync git openssl python3 dnsutils qrencode iproute2
 
 say "unattended security upgrades (reboot 03:30 Asia/Dhaka = 21:30 UTC, outside the on-call window)"
 write /etc/apt/apt.conf.d/20auto-upgrades 0644 <<'EOF' || true
@@ -240,11 +240,14 @@ run install -d -m 0755 -o deploy -g deploy /opt/owletly
 run install -d -m 0700 -o root -g root /var/backups/owletly
 
 say "done"
+# the guided installer (setup.sh) goes on by itself
+[ -n "${OWLETLY_PROVISION_FROM_SETUP:-}" ] && exit 0
 cat <<EOF
-Next (kb/runbooks/deploy.md §1-§2):
+Next (kb/runbooks/deploy.md §1): deploy/prod/setup.sh, the guided installer, runs this script and everything after it.
+By hand instead:
   1. as deploy: put the repository's deploy/ directory in /opt/owletly (the deploy workflow syncs it), then
      cd /opt/owletly && deploy/prod/gen-secrets.sh --domain owletly.com   (copy the secrets to the password manager)
   2. log in to the registry: echo "\$GHCR_READ_TOKEN" | docker login ghcr.io -u <user> --password-stdin
-  3. DNS A/AAAA records for owletly.com, www, app, ops, pay, api, auth, mon (and mail) → this server
+  3. the DNS records of deploy/prod/dns.sh at the DNS host (Spaceship) → this server
   4. deploy/prod/deploy.sh <version>
 EOF

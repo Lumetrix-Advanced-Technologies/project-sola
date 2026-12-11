@@ -45,6 +45,8 @@ type TaxedQuote struct {
 	Tax        QuoteTax `json:"tax"`
 	// MonthlyMinor is TotalMinor per month (a yearly total / 12, half-even) for display.
 	MonthlyMinor int64 `json:"monthly_minor"`
+	// Tiers: a quote of v2 tiers (ADR-0027): what the selection gives (tokens, seats, features, modules).
+	Tiers *TierQuoteDetail `json:"tiers,omitempty"`
 }
 
 // taxQuote adds the tax of decision dec to q (the invoice's own line rounding).
@@ -102,6 +104,23 @@ func (s *service) quoteForTenant(ctx context.Context, tenantID uuid.UUID, in Mod
 	sub, err := s.ensure(ctx, tenantID)
 	if err != nil {
 		return TenantQuoteResult{}, err
+	}
+	if len(in.Tiers) > 0 { // v2 tiers (ADR-0027): quoted, not sold while the catalogue is a proposal
+		if err := cfg.pricingErr(); err != nil {
+			return TenantQuoteResult{}, err
+		}
+		q, det, err := cfg.Pricing.quoteTiers(cfg.Catalog, TierQuoteInput{Tiers: in.Tiers, Currency: sub.Currency, Interval: in.Interval,
+			Pilot: sub.pilotAt(s.now()), ExtraSeats: in.ExtraSeats, Outlets: in.Outlets})
+		if err != nil {
+			return TenantQuoteResult{}, err
+		}
+		tq, err := s.tenantQuote(ctx, cfg, sub, q)
+		if err != nil {
+			return TenantQuoteResult{}, err
+		}
+		tq.Tiers = &det
+		return TenantQuoteResult{Quote: tq, Preview: ModuleChange{Kind: ChangeNone, Added: det.Tiers, Removed: []string{}, Restored: []string{},
+			SwitchedOff: []string{}, SwitchedOn: []string{}, RenewalMinor: q.PriceMinor}}, nil
 	}
 	// paying by card under the Bangladesh card contingency (while offered): the card quote (contingency.go)
 	if st, card, err := s.cardRequest(ctx, cfg, sub, in.Provider); err != nil {
@@ -178,6 +197,10 @@ type PublicQuoteInput struct {
 	Interval  string   `json:"interval"`
 	// Consumer: price for a consumer instead of a business (the public page assumes a business by default).
 	Consumer bool `json:"consumer"`
+	// Tiers prices v2 product tiers instead of modules (ADR-0027); ExtraSeats and Outlets with them.
+	Tiers      []string `json:"tiers,omitempty"`
+	ExtraSeats int      `json:"extra_seats,omitempty"`
+	Outlets    int      `json:"outlets,omitempty"`
 }
 
 // marketOf resolves a public request's country and currency (country lock: the country's billing rail and currency).
@@ -240,8 +263,19 @@ func (s *service) publicQuote(ctx context.Context, in PublicQuoteInput) (TaxedQu
 	if len(in.Modules) > 40 || len(in.SwitchOff) > 40 {
 		return TaxedQuote{}, apperr.Invalid("too many modules", apperr.Field("modules", "invalid", "at most 40"))
 	}
-	q, err := cfg.Catalog.quote(QuoteInput{Modules: in.Modules, SwitchOff: in.SwitchOff, Currency: cur, Interval: in.Interval})
-	if err != nil {
+	var q Quote
+	var det *TierQuoteDetail
+	if len(in.Tiers) > 0 {
+		if err := cfg.pricingErr(); err != nil {
+			return TaxedQuote{}, err
+		}
+		tq, d, err := cfg.Pricing.quoteTiers(cfg.Catalog, TierQuoteInput{Tiers: in.Tiers, Currency: cur, Interval: in.Interval,
+			ExtraSeats: in.ExtraSeats, Outlets: in.Outlets})
+		if err != nil {
+			return TaxedQuote{}, err
+		}
+		q, det = tq, &d
+	} else if q, err = cfg.Catalog.quote(QuoteInput{Modules: in.Modules, SwitchOff: in.SwitchOff, Currency: cur, Interval: in.Interval}); err != nil {
 		return TaxedQuote{}, err
 	}
 	dec, note, err := s.publicDecision(ctx, cfg, pack, cur, in.Consumer)
@@ -251,6 +285,7 @@ func (s *service) publicQuote(ctx context.Context, in PublicQuoteInput) (TaxedQu
 	rail, _ := railFor(pack)
 	out, err := taxQuote(q, dec, pack.Country, cfg.issuer(rail).Name)
 	out.Tax.Note = note
+	out.Tiers = det
 	return out, err
 }
 
@@ -301,6 +336,36 @@ type CatalogView struct {
 	// Tenant view: the workspace's selection.
 	SwitchedOff []string `json:"switched_off,omitempty"`
 	Pilot       bool     `json:"pilot,omitempty"`
+	// v2 (ADR-0027): action tokens — products with their tiers, metered actions, token packs and bundles of plan tiers,
+	// priced in the view's currency (actions for its country). PricingStatus: approved since the founders' D-1130 (2026-12-11); proposal after an unapproved edit.
+	PricingStatus string            `json:"pricing_status,omitempty"`
+	Token         *TokenUnitView    `json:"token,omitempty"`
+	Actions       []TokenActionView `json:"actions,omitempty"`
+	Products      []ProductView     `json:"products,omitempty"`
+	Packs         []PackView        `json:"packs,omitempty"`
+	TierBundles   []TierBundleView  `json:"tier_bundles,omitempty"`
+	NeverMetered  []string          `json:"never_metered,omitempty"`
+	// Tiers the workspace holds (tenant view only).
+	CurrentTiers []string `json:"current_tiers,omitempty"`
+}
+
+// TokenUnitView is the action token in one currency.
+type TokenUnitView struct {
+	Name             string `json:"name"`
+	NameBN           string `json:"name_bn,omitempty"`
+	What             string `json:"what,omitempty"`
+	ListPricePer1000 int64  `json:"list_price_per_1000_minor"`
+	AnnualMonths     int    `json:"annual_months"`
+}
+
+// withTokens adds the v2 catalogue to a catalogue view.
+func (v *CatalogView) withTokens(tc *TokenCatalogView) {
+	if tc == nil {
+		return
+	}
+	v.PricingStatus = tc.Status
+	v.Token = &TokenUnitView{Name: tc.TokenName, NameBN: tc.TokenNameBN, What: tc.TokenWhat, ListPricePer1000: tc.ListPricePer1000, AnnualMonths: tc.AnnualMonths}
+	v.Actions, v.Products, v.Packs, v.TierBundles, v.NeverMetered = tc.Actions, tc.Products, tc.Packs, tc.Bundles, tc.NeverMetered
 }
 
 func catalogView(cfg Settings, currency, country string, dec taxDecision) CatalogView {
@@ -354,6 +419,9 @@ func (s *service) publicCatalog(ctx context.Context, country, currency string) (
 	rail, _ := railFor(pack)
 	v := catalogView(cfg, cur, pack.Country, dec)
 	v.Issuer = cfg.issuer(rail).Name
+	if cfg.pricingErr() == nil { // the v2 part only while its catalogue is valid (the v1 catalogue never depends on it)
+		v.withTokens(cfg.Pricing.tokenCatalog(cur, pack.Country, nil))
+	}
 	return v, nil
 }
 
@@ -393,6 +461,20 @@ func (s *service) tenantCatalog(ctx context.Context, tenantID uuid.UUID) (Catalo
 	status := map[string]string{}
 	for _, it := range items {
 		status[it.Code] = it.Status
+	}
+	held := map[string]bool{}
+	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
+		ts, err := s.st.tiers(ctx, tx, tenantID, false)
+		for _, t := range ts {
+			held[t.Tier] = true
+			v.CurrentTiers = append(v.CurrentTiers, t.Tier)
+		}
+		return err
+	}); err != nil {
+		return CatalogView{}, err
+	}
+	if cfg.pricingErr() == nil {
+		v.withTokens(cfg.Pricing.tokenCatalog(sub.Currency, prof.Pack.Country, held))
 	}
 	// a ladder plan (a legacy plan, the trial's) has no items: a catalogue module is current when the plan entitles
 	// every platform module it switches on, so the configurator starts from what the workspace already has

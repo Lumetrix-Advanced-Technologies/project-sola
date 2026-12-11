@@ -33,7 +33,8 @@ export const INVOICE_KIND: Record<AnyInvoiceKind, string> = {
   subscribe: 'Plan purchase',
   renewal: 'Renewal',
   provider: 'Card subscription',
-  upgrade: 'Modules added',
+  upgrade: 'Upgrade (rest of the period)',
+  tokens: 'Action tokens',
 }
 
 /** A module's place in the subscription (per-module billing). */
@@ -55,6 +56,13 @@ export const REFUND_STATUS: Record<BillingRefund['status'], { tone: Tone; label:
 export const REFUND_REASON: Record<BillingRefund['reason'], string> = {
   duplicate_subscription: 'Second subscription paid by mistake',
   closed_invoice: 'Invoice paid twice',
+  // D-1133 (2026-12-11): an untouched token pack, refunded on the owner's request within 3 business days
+  pack_unused: 'Unused token pack, refunded on your request',
+}
+
+/** A refund's reason in words (a reason added later reads generically). */
+export function refundReasonText(reason: string): string {
+  return REFUND_REASON[reason] ?? 'Refund'
 }
 
 /** How the workspace pays owletly, in the merchant's words. */

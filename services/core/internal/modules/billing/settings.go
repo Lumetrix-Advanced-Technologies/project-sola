@@ -91,6 +91,11 @@ type Settings struct {
 	Withholding WithholdingSettings `json:"withholding"`
 	// Usage: the warn-first limits (usage.go, P2-14): when the owner is told a limit is near; never enforced yet.
 	Usage UsageSettings `json:"usage"`
+	// Pricing: the v2 catalogue of action tokens (pricing.go, ADR-0027): products and tiers, metered actions, packs and
+	// bundles; default kb/product/pricing-v2.json.
+	Pricing PricingSettings `json:"pricing"`
+	// Tokens: how the meter runs (tokens.go): mode, low-balance notices, the kill list, the fail-open cap.
+	Tokens TokenSettings `json:"tokens"`
 }
 
 // ReportingSettings configure the revenue report.
@@ -477,6 +482,21 @@ func (s Settings) validate() error {
 	return nil
 }
 
+// pricingErr validates the v2 catalogue (setting pricing) against the v1 modules it names. It is checked where tokens,
+// packs and tiers are used, never by the v1 paths: a v2 mistake (or a v1 module an operator removed) stops the token
+// features with 503 billing_settings_invalid but never a renewal.
+func (s Settings) pricingErr() error {
+	var modules []string
+	for _, m := range s.Catalog.Modules {
+		modules = append(modules, m.Code)
+	}
+	if fes, _ := s.Pricing.validate(modules); len(fes) > 0 {
+		return apperr.Unavailable("billing_settings_invalid", "the action-token catalogue (setting pricing) is invalid; fix it in ops").
+			WithMeta("fields", fes)
+	}
+	return nil
+}
+
 // location is the issuer's time zone (invoice number years, dates).
 func (is Issuer) location() *time.Location {
 	if is.Timezone != "" {
@@ -634,7 +654,16 @@ var settingsSchema = map[string]any{
 		"withholding": withholdingSchema(),
 		// usage of the limits, warned about and never enforced yet (usage.go, P2-14, 2026-12-11)
 		"usage": usageSchema(),
+		// action tokens (ADR-0027, 2026-12-11): the v2 catalogue (global) and the meter (overridable per workspace by ops)
+		"pricing": withGlobalOnly(pricingSchema()),
+		"tokens":  tokensSchema(),
 	},
+}
+
+// withGlobalOnly marks a settings object as platform-wide only (no workspace override).
+func withGlobalOnly(m map[string]any) map[string]any {
+	m["x-global-only"] = true
+	return m
 }
 
 // Default limits per plan (hypotheses from PRD v2 §10; editable in ops).
@@ -750,6 +779,8 @@ func settingsDefaults() map[string]any {
 		"fx":                                  fxDefaults(),
 		"withholding":                         withholdingDefaults(),
 		"usage":                               usageDefaults(),
+		"pricing":                             pricingDefaults(),
+		"tokens":                              tokensDefaults(),
 	}
 }
 

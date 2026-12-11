@@ -537,6 +537,15 @@ func markDirtyConnection(ctx context.Context, tx pgx.Tx, connID uuid.UUID, now t
 	return tag.RowsAffected(), err
 }
 
+// forgetPushed marks a product's linked listings on one connection dirty and forgets the quantity last pushed, so the
+// next event push sends owletly's quantity even when it did not change (the channel changed its own count).
+func forgetPushed(ctx context.Context, tx pgx.Tx, connID, productID uuid.UUID, now time.Time) (int64, error) {
+	tag, err := tx.Exec(ctx, `UPDATE connect.listing_links SET push_dirty = true, dirty_since = coalesce(dirty_since, $3),
+		last_pushed_qty = NULL, updated_at = $3 WHERE connection_id = $1 AND product_id = $2 AND status = 'linked' AND NOT channel_held`,
+		connID, productID, now)
+	return tag.RowsAffected(), err
+}
+
 func dirtyLinks(ctx context.Context, tx pgx.Tx, connID uuid.UUID, limit int) ([]Link, error) {
 	return collectLinks(tx.Query(ctx, `SELECT `+linkCols+` FROM connect.listing_links WHERE connection_id = $1 AND push_dirty
 		AND status = 'linked' AND NOT channel_held ORDER BY dirty_since NULLS FIRST, id LIMIT $2`, connID, limit))

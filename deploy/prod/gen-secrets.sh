@@ -67,6 +67,7 @@ SETTINGS=(
   "OWLETLY_IMAGE_PREFIX=ghcr.io/lumetrix"
   "OWLETLY_RELEASE_REPOSITORY="
   "OWLETLY_VERIFY_SIGNATURES=on"
+  "OWLETLY_IMAGES=registry"
   "OWLETLY_VERSION=dev"
   "OWLETLY_ALPHA=1"
   "OWLETLY_INTEGRATIONS_MODE=simulator"
@@ -74,6 +75,7 @@ SETTINGS=(
   "OWLETLY_CORE_WORKER_REPLICAS=0"
   "OWLETLY_WEB_META=off"
   "OWLETLY_SERVER_NAME=core-sg1"
+  "OWLETLY_SERVER_PROFILE=small"
   "OWLETLY_NETWORK=owletly"
   "OWLETLY_AI_PROFILE="
   "OWLETLY_ACME_EMAIL="
@@ -134,9 +136,27 @@ check() { # file → prints problems, returns 1 if any
   if [ "${v:-on}" = off ] && [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ]; then
     problem "OWLETLY_VERIFY_SIGNATURES=off in live mode: only a disposable copy may run unsigned images"
   fi
+  v="$(get OWLETLY_IMAGES "$f")"
+  case "${v:-registry}" in
+    registry) ;;
+    local)
+      [ "$(get OWLETLY_VERIFY_SIGNATURES "$f")" = off ] || problem "OWLETLY_IMAGES=local runs unsigned images: set OWLETLY_VERIFY_SIGNATURES=off to say so"
+      [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ] && problem "OWLETLY_IMAGES=local in live mode: a live server runs only the signed release images" ;;
+    *) problem "OWLETLY_IMAGES must be registry or local" ;;
+  esac
   v="$(get OWLETLY_INTEGRATIONS_MODE "$f")"
   case "$v" in simulator|live) ;; *) problem "OWLETLY_INTEGRATIONS_MODE must be simulator or live";; esac
   if [ "$v" = live ] && [ "$(get OWLETLY_ALPHA "$f")" = 1 ]; then problem "OWLETLY_ALPHA=1 with live mode: graduate first (ADR-0026)"; fi
+  # the team's Android phone sends SMS in the alpha only (D-1126; a SIM is no lawful A2P route in Bangladesh, CF-10):
+  # owletly-core refuses it in live mode too, this stops the deploy before anything changes
+  if [ "$v" = live ] && [ -n "$(get OWLETLY_SMS_ANDROID_URL "$f")" ]; then
+    problem "OWLETLY_SMS_ANDROID_URL is set in live mode: the Android phone route is alpha-only (deploy/prod/setup.sh sms-phone --remove)"
+  fi
+  local sp
+  sp="$(get OWLETLY_SERVER_PROFILE "$f")"
+  if [ -n "$sp" ] && { [[ ! "$sp" =~ ^[a-z0-9-]+$ ]] || [ ! -f "$here/profiles/$sp.env" ]; }; then
+    problem "OWLETLY_SERVER_PROFILE '$sp' has no deploy/prod/profiles/$sp.env (small or large)"
+  fi
   # owletly-core as one process (core-api role all, no core-worker) or split (api + worker); the simulators keep their
   # state in memory per process, so simulator mode needs the one process (rehearsal 2026-12-07)
   local role replicas

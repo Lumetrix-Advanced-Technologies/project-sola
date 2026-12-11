@@ -223,25 +223,47 @@ func (store) savePreferences(ctx context.Context, tx pgx.Tx, id, tenantID, userI
 
 const fbCols = `f.id, f.tenant_id, f.user_id, f.user_name, f.user_email, f.kind, f.severity, f.text, f.page_url, f.app,
 	f.app_version, f.locale, f.user_agent, f.status, f.assignee, f.bug_ref, f.triage_note, f.triaged_by, f.triaged_at,
-	EXISTS (SELECT 1 FROM notify.feedback_screenshots s WHERE s.id = f.id), f.forwarded_at, f.created_at, f.updated_at`
+	EXISTS (SELECT 1 FROM notify.feedback_screenshots s WHERE s.id = f.id), f.forwarded_at, f.created_at, f.updated_at,
+	f.reported_kind, f.reported_severity, f.area, f.team, f.severity_reasons, f.cluster_id, f.duplicate_of, f.similarity,
+	f.triage_source, f.context, f.auto_triaged_at, f.fixed_at, f.released_at, f.released_in, f.tester_update,
+	f.tester_update_at, f.tester_seen_at`
 
 func scanFeedback(row pgx.Row) (contracts.FeedbackItem, error) {
 	var f contracts.FeedbackItem
+	var sim float32
+	var update string
+	var updateAt, seenAt *time.Time
 	err := row.Scan(&f.ID, &f.TenantID, &f.UserID, &f.UserName, &f.UserEmail, &f.Kind, &f.Severity, &f.Text, &f.PageURL, &f.App,
 		&f.AppVersion, &f.Locale, &f.UserAgent, &f.Status, &f.Assignee, &f.BugRef, &f.TriageNote, &f.TriagedBy, &f.TriagedAt,
-		&f.HasScreenshot, &f.ForwardedAt, &f.CreatedAt, &f.UpdatedAt)
+		&f.HasScreenshot, &f.ForwardedAt, &f.CreatedAt, &f.UpdatedAt,
+		&f.ReportedKind, &f.ReportedSeverity, &f.Area, &f.Team, &f.SeverityReasons, &f.ClusterID, &f.DuplicateOf, &sim,
+		&f.TriageSource, &f.Context, &f.AutoTriagedAt, &f.FixedAt, &f.ReleasedAt, &f.ReleasedIn, &update, &updateAt, &seenAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return f, apperr.NotFound("feedback", "")
 	}
+	f.Similarity = float64(sim)
+	if f.Area != "" {
+		f.AreaLabel, f.TeamLabel = areaLabel(f.Area, "en"), teamLabel(f.Team, "en")
+	}
+	f.Update = testerUpdate(f, update, updateAt, seenAt)
 	return f, err
 }
 
 func (store) insertFeedback(ctx context.Context, tx pgx.Tx, f contracts.FeedbackItem) error {
+	reasons := f.SeverityReasons
+	if reasons == nil {
+		reasons = []string{}
+	}
+	fctx := f.Context
+	if fctx == nil {
+		fctx = map[string]any{}
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO notify.feedback (id, tenant_id, user_id, user_name, user_email, kind, severity, text,
-		page_url, app, app_version, locale, user_agent, status, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'new',$14,$14)`,
+		page_url, app, app_version, locale, user_agent, status, created_at, updated_at, reported_kind, reported_severity, area,
+		team, severity_reasons, triage_source, context, tester_update, tester_update_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'new',$14,$14,$15,$16,$17,$18,$19,$20,$21,'received',$14)`,
 		f.ID, f.TenantID, f.UserID, f.UserName, f.UserEmail, f.Kind, f.Severity, f.Text, f.PageURL, f.App, f.AppVersion,
-		f.Locale, f.UserAgent, f.CreatedAt)
+		f.Locale, f.UserAgent, f.CreatedAt, f.ReportedKind, f.ReportedSeverity, f.Area, f.Team, reasons, f.TriageSource, fctx)
 	return err
 }
 
@@ -282,9 +304,15 @@ func (store) listFeedback(ctx context.Context, tx pgx.Tx, q contracts.FeedbackQu
 	return out, rows.Err()
 }
 
-func (store) triageFeedback(ctx context.Context, tx pgx.Tx, f contracts.FeedbackItem, now time.Time) error {
+// triageFeedback saves a person's triage (and its automatic consequences: fixed_at, released_at, the tester's update;
+// update "" keeps the tester's latest update).
+func (store) triageFeedback(ctx context.Context, tx pgx.Tx, f contracts.FeedbackItem, update string, now time.Time) error {
 	_, err := tx.Exec(ctx, `UPDATE notify.feedback SET status=$2, assignee=$3, bug_ref=$4, triage_note=$5, triaged_by=$6,
-		triaged_at=$7, updated_at=$7 WHERE id=$1`, f.ID, f.Status, f.Assignee, f.BugRef, f.TriageNote, f.TriagedBy, now)
+		triaged_at=$7, updated_at=$7, kind=$8, severity=$9, area=$10, team=$11, triage_source=$12, fixed_at=$13, released_at=$14,
+		released_in=$15, tester_update = CASE WHEN $16 = '' THEN tester_update ELSE $16 END,
+		tester_update_at = CASE WHEN $16 = '' THEN tester_update_at ELSE $7 END WHERE id=$1`,
+		f.ID, f.Status, f.Assignee, f.BugRef, f.TriageNote, f.TriagedBy, now, f.Kind, f.Severity, f.Area, f.Team, f.TriageSource,
+		f.FixedAt, f.ReleasedAt, f.ReleasedIn, update)
 	return err
 }
 

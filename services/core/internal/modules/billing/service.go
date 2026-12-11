@@ -41,6 +41,10 @@ type service struct {
 
 	sweepMu   sync.Mutex
 	lastSweep sweepReport
+
+	// tiersKnown caches the workspaces whose v2 tiers exist (they are never all removed): the metering path then skips
+	// the check (tokens_tiers.go).
+	tiersKnown sync.Map // uuid.UUID → struct{}
 }
 
 type metrics struct {
@@ -51,6 +55,7 @@ type metrics struct {
 	transitions *prometheus.CounterVec // to
 	subs        *prometheus.GaugeVec   // status
 	mrr         *prometheus.GaugeVec   // currency
+	tokens      *prometheus.CounterVec // action, outcome (action tokens, ADR-0027)
 }
 
 func newService(d *module.Deps) *service {
@@ -68,6 +73,7 @@ func newService(d *module.Deps) *service {
 			transitions: d.Metrics.Counter(ModuleID, "subscription_transitions_total", "Subscription status transitions", "to"),
 			subs:        d.Metrics.Gauge(ModuleID, "subscriptions", "Subscriptions by status (refreshed by health)", "status"),
 			mrr:         d.Metrics.Gauge(ModuleID, "mrr_minor", "Monthly recurring revenue in minor units by currency (refreshed by health)", "currency"),
+			tokens:      d.Metrics.Counter(ModuleID, "tokens_metered_total", "Metered action-token calls by action and outcome", "action", "outcome"),
 		}
 	}
 	return s

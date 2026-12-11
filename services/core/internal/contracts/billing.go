@@ -330,6 +330,48 @@ type RevenueReport struct {
 	// Reconciliation proves the levels add up (added 2026-12-02).
 	Reconciliation RevenueReconciliation `json:"reconciliation"`
 	Notes          []string              `json:"notes"`
+	// Tokens: prepaid action tokens (ADR-0027 §9, added 2026-12-11): packs sold are deferred revenue until their tokens
+	// are spent (usage revenue) or expire (breakage); unused paid tokens at the period end are a liability.
+	Tokens TokenRevenue `json:"tokens"`
+}
+
+// TokenRevenue is the action-token part of a revenue report.
+type TokenRevenue struct {
+	Rows []TokenRevenueRow `json:"rows"` // holder × account × currency
+	// Promotional: free start, ops grants and plan tokens granted in the period (no value, no revenue).
+	Promotional []TokenPromotionRow `json:"promotional"`
+	Notes       []string            `json:"notes"`
+}
+
+// TokenRevenueRow is one holder × settlement account × currency of the token figures (minor units, net of tax).
+type TokenRevenueRow struct {
+	Holder   string `json:"holder"`
+	Account  string `json:"account"`
+	Currency string `json:"currency"`
+	// DeferredInMinor: packs paid in the period (net of tax) booked to deferred revenue (prepaid tokens).
+	DeferredInMinor int64 `json:"deferred_in_minor"`
+	// UsageRevenueMinor: deferred revenue recognised as tokens were spent in the period.
+	UsageRevenueMinor int64 `json:"usage_revenue_minor"`
+	// BreakageMinor: the remaining value of paid buckets that expired in the period.
+	BreakageMinor int64 `json:"breakage_minor"`
+	// RefundedMinor: deferred revenue reversed by pack refunds in the period (the tokens they bought back).
+	RefundedMinor int64 `json:"refunded_minor"`
+	// RevenueReversedMinor: revenue already recognised (usage or breakage) that pack refunds in the period returned: the
+	// part of a refund beyond its tokens' unspent value. Net token revenue = usage + breakage − revenue reversed.
+	RevenueReversedMinor int64 `json:"revenue_reversed_minor"`
+	// LiabilityMinor: deferred revenue still held for unused paid tokens at the period end.
+	LiabilityMinor int64 `json:"liability_minor"`
+	TokensSold     int64 `json:"tokens_sold"`
+	TokensUsed     int64 `json:"tokens_used"`
+	TokensExpired  int64 `json:"tokens_expired"`
+}
+
+// TokenPromotionRow counts zero-value tokens granted in the period by source (free_start | grant | plan) and grant kind.
+type TokenPromotionRow struct {
+	Source    string `json:"source"`
+	GrantKind string `json:"grant_kind,omitempty"`
+	Buckets   int    `json:"buckets"`
+	Tokens    int64  `json:"tokens"`
 }
 
 // TaxSummaryQuery selects a filing period (invoice issue date in [From, To); payments and credit notes by their

@@ -10,6 +10,8 @@
 # The local model server (deploy/ai/compose.ai.yml, the AI engineer's) is its OWN compose project on this stack's
 # backend network (OWLETLY_NETWORK): `deploy/prod/compose.sh ai up -d llm` runs it with the profile named by
 # OWLETLY_AI_PROFILE in the env file (deploy/ai/profiles/<profile>.env).
+# The server profile (OWLETLY_SERVER_PROFILE in the env file: small, the default, or large; deploy/prod/profiles/) is read
+# BEFORE the env file: it sets the memory limits and Postgres settings, and any value in the env file wins over it.
 # OWLETLY_ENV_FILE picks another env file and OWLETLY_COMPOSE_PROJECT another project name (the rehearsal uses both,
 # deploy/prod/rehearse.sh). OWLETLY_COMPOSE_SLOTS=none leaves the mail and SMS slots out. OWLETLY_COMPOSE_EXTRA adds
 # override files (colon separated, relative to deploy/prod/): the rehearsal's own additions (rehearse.compose.yml: a
@@ -17,6 +19,13 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# The stack belongs to the deploy user (provision.sh): `sudo deploy/prod/compose.sh …` runs as that user, so root never
+# writes a file the deploy user then cannot change (the gate's accounts, .env). Environment variables are kept.
+owner="$(stat -c %U "$here" 2>/dev/null || echo root)"
+if [ "$(id -u)" = 0 ] && [ "$owner" != root ] && [ "$owner" != UNKNOWN ]; then
+  exec runuser -u "$owner" -- env HOME="$(getent passwd "$owner" | cut -d: -f6)" "$0" "$@"
+fi
 env_file="${OWLETLY_ENV_FILE:-$here/.env}"
 project="${OWLETLY_COMPOSE_PROJECT:-owletly}"
 
@@ -44,6 +53,11 @@ if [ "${1:-}" = ai ]; then
   exec docker compose --project-name "${project}-ai" --env-file "$ai_env" -f "$here/../ai/compose.ai.yml" "$@"
 fi
 
+server_profile="$(get OWLETLY_SERVER_PROFILE || true)"
+server_profile="${server_profile:-small}"
+[[ "$server_profile" =~ ^[a-z0-9-]+$ ]] && [ -f "$here/profiles/$server_profile.env" ] || {
+  echo "compose.sh: OWLETLY_SERVER_PROFILE=$server_profile: no deploy/prod/profiles/$server_profile.env (small or large)" >&2; exit 1; }
+
 files=(-f "$here/compose.yml")
 if [ "${OWLETLY_COMPOSE_SLOTS:-all}" != none ]; then
   for slot in "$here/mail/compose.yml" "$here/sms/compose.yml"; do
@@ -64,4 +78,5 @@ fi
 OWLETLY_GATE_USERS="$here/gate/accounts/users.yml" "$here/gate/user.sh" init
 
 export OWLETLY_COMPOSE_PROJECT="$project"
-exec docker compose --project-name "$project" --project-directory "$here" --env-file "$env_file" "${files[@]}" "$@"
+exec docker compose --project-name "$project" --project-directory "$here" --env-file "$here/profiles/$server_profile.env" \
+  --env-file "$env_file" "${files[@]}" "$@"

@@ -1,11 +1,11 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { BadgeCheck, ExternalLink, FileClock, Globe, RotateCcw, Save, Tags } from 'lucide-react'
+import { BadgeCheck, ExternalLink, FileClock, RotateCcw, Save, Tags } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, opsKeys, type SettingsView } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
-import { Badge, Button, Card, CardBody, ConfirmDialog, DateTime, Field, Input, PageContainer, PageHeader, Textarea, Tooltip, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
+import { Badge, Button, Card, CardBody, ConfirmDialog, Field, Input, PageContainer, PageHeader, TabList, Tabs, Textarea, Tooltip, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
 import { AuditTrail } from '../../components/AuditTrail'
 import { PageSkeleton, ProblemNotice, SectionTitle } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
@@ -29,30 +29,38 @@ import {
   type PriceDrafts,
   type PriceRef,
 } from '../../lib/catalog'
-import { PUBLISHED_PRICING, pricingDrift, type PublishedPricing } from '../../lib/publicPricing'
+import { PUBLISHED_PRICING, type PublishedPricing } from '../../lib/publicPricing'
+import { parsePricingSetting } from '../../lib/pricingV2'
+import { PricingV2Editor } from './PricingV2Editor'
 
 const PRICING_DOC = '/kb/product/pricing.md'
-const SITE_RUNBOOK = '/kb/runbooks/web-hosting.md'
 const money = (minor: number | undefined, currency: string) => (minor === undefined ? '—' : formatMoney(minor, { currency, fraction: 'auto' }))
 
 /**
- * ops → Pricing: the module catalogue Owletly sells (per-module billing, ADR-0026 §5; founders B-10, NEW-7, P2-05,
- * P2-14). Operators edit the proposed prices per currency and record the founders' approval; every save is an audited
- * PATCH of billing's `catalog` setting with the operator's reason (and the layer version read, so two operators never
- * overwrite each other). The console configurator reads this catalogue live. The public pricing page (owletly.com/pricing)
- * does NOT: it is pre-rendered from a committed snapshot when the site is released, so the page shows that snapshot's
- * date and status and what the public page still shows differently (review 2; lib/publicPricing.ts). `published` is the
- * snapshot this release was built from (tests pass their own).
+ * ops → Pricing. Two tabs over billing's global settings:
+ *
+ * - **Plans and tokens** (default; ADR-0027, founders D-1121 and D-1124 of 2026-12-11): the `pricing` setting, pricing
+ *   v2: each product's tiers, the token packs, the bundles of plans and the metered actions' tokens (PricingV2Editor).
+ *   owletly.com/pricing shows these, from a released snapshot (the card there says how far behind it is).
+ * - **Module prices** (v1, ADR-0026 §5; founders B-10, NEW-7, P2-05, P2-14): the `catalog` setting, the per-module
+ *   prices that subscriptions still renew at until the founders approve v2, which retires them.
+ *
+ * Operators edit the proposed prices per currency and record the founders' approval; every save is an audited PATCH of
+ * one setting with the operator's reason (and the layer version read, so two operators never overwrite each other).
+ * `published` is the snapshot this release of the site was built from (tests pass their own).
  */
 export function PricingPage({ published = PUBLISHED_PRICING }: { published?: PublishedPricing | null } = {}) {
   const q = useOwletlyQuery(opsKeys.settings('billing', null), (c, { signal }) => ops.getSettings(c, 'billing', null, { signal }))
   const catalog = useMemo(() => parseCatalogSetting(q.data?.effective), [q.data])
+  const pricing = useMemo(() => parsePricingSetting(q.data?.effective), [q.data])
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'modules' ? 'modules' : 'tokens'
 
   return (
     <PageContainer width="wide">
       <PageHeader
         title="Pricing"
-        description="The modules Owletly sells, their monthly prices per currency (tax included), the bundles and the pilot terms. Engineering’s prices stay a proposal until you record the founders’ approval."
+        description="What Owletly sells: each product’s Free start, Pay as you go and plans, the token packs and what each metered action costs, per currency with tax included. Engineering’s prices stay a proposal until you record the founders’ approval."
         actions={
           <div className="flex flex-wrap gap-2">
             <Link to={PRICING_DOC} className={buttonClass({ variant: 'secondary', size: 'sm' })}>
@@ -66,10 +74,34 @@ export function PricingPage({ published = PUBLISHED_PRICING }: { published?: Pub
           </div>
         }
       />
+      <Tabs value={tab} onValueChange={(v) => setParams(v === 'modules' ? { tab: 'modules' } : {}, { replace: true })} className="mb-6">
+        <TabList
+          aria-label="Pricing"
+          items={[
+            { value: 'tokens', label: 'Plans and tokens' },
+            { value: 'modules', label: 'Module prices (v1)' },
+          ]}
+        />
+      </Tabs>
       {q.isPending ? (
         <PageSkeleton tiles={3} />
       ) : q.isError ? (
         <ProblemNotice error={q.error} onRetry={() => void q.refetch()} retrying={q.isFetching} />
+      ) : tab === 'tokens' ? (
+        pricing ? (
+          <PricingV2Editor key={q.data.global_meta?.version ?? 0} view={q.data} pricing={pricing} published={published} />
+        ) : (
+          <Card>
+            <CardBody>
+              <p className="text-sm text-fg-muted">
+                Pricing v2 is not configured: billing’s <code>pricing</code> setting has no products or actions, so no tiers, packs or token prices are offered.{' '}
+                <Link to="/modules/billing?tab=settings" className="underline">
+                  Billing settings
+                </Link>
+              </p>
+            </CardBody>
+          </Card>
+        )
       ) : !catalog ? (
         <Card>
           <CardBody>
@@ -82,13 +114,13 @@ export function PricingPage({ published = PUBLISHED_PRICING }: { published?: Pub
           </CardBody>
         </Card>
       ) : (
-        <CatalogEditor key={q.data.global_meta?.version ?? 0} view={q.data} catalog={catalog} published={published} />
+        <CatalogEditor key={q.data.global_meta?.version ?? 0} view={q.data} catalog={catalog} />
       )}
     </PageContainer>
   )
 }
 
-function CatalogEditor({ view, catalog, published }: { view: SettingsView; catalog: CatalogSettings; published: PublishedPricing | null }) {
+function CatalogEditor({ view, catalog }: { view: SettingsView; catalog: CatalogSettings }) {
   const can = useCan()
   const canWrite = can('ops.settings.write')
   const [drafts, setDrafts] = useState<PriceDrafts>({})
@@ -111,8 +143,11 @@ function CatalogEditor({ view, catalog, published }: { view: SettingsView; catal
 
   return (
     <div className="flex flex-col gap-8">
+      <p className="max-w-3xl text-sm text-fg-muted">
+        The per-module prices of 2026-12-07 (v1). Subscriptions keep renewing at them until the founders approve pricing v2, which retires them; the public
+        pricing page no longer shows them.
+      </p>
       <StatusCard catalog={catalog} canWrite={canWrite} onApprove={() => setSaving('approve')} onProposal={() => setSaving('proposal')} />
-      <PublicPageCard catalog={catalog} published={published} />
 
       <section aria-labelledby="prices-h" className="flex flex-col gap-3">
         <SectionTitle id="prices-h" description="Monthly list prices, tax included (P2-05). A yearly selection costs annual_months months. Free modules cost nothing; coming-soon modules are listed but not sold.">
@@ -272,66 +307,6 @@ function StatusCard({ catalog, canWrite, onApprove, onProposal }: { catalog: Cat
         </Tooltip>
       </CardBody>
     </Card>
-  )
-}
-
-/**
- * owletly.com/pricing next to this catalogue (review 2, S3): the public page is pre-rendered from the committed
- * snapshot when the site is released, so a price change or the approval reaches it only with the next site release
- * after the snapshot is refreshed. Shows the snapshot's date and status and what the page still shows differently.
- */
-function PublicPageCard({ catalog, published }: { catalog: CatalogSettings; published: PublishedPricing | null }) {
-  const lines = useMemo(() => (published ? pricingDrift(catalog, published) : []), [catalog, published])
-  const shown = lines.slice(0, 8)
-  return (
-    <section aria-labelledby="public-page-h">
-      <Card>
-        <CardBody className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <Globe className="size-4 text-fg-subtle" aria-hidden="true" />
-            <h2 id="public-page-h" className="text-sm font-medium text-fg">
-              owletly.com/pricing
-            </h2>
-            {!published ? (
-              <Badge tone="degraded">Snapshot unreadable</Badge>
-            ) : lines.length ? (
-              <Badge tone="degraded">Behind this catalogue</Badge>
-            ) : (
-              <Badge tone="ok" icon={<BadgeCheck />}>
-                Matches this catalogue
-              </Badge>
-            )}
-          </div>
-          <p className="max-w-3xl text-sm text-fg-muted">
-            The public page does not read this catalogue: it is built from a snapshot of it when the site is released.
-            {published ? (
-              <>
-                {' '}
-                This release’s snapshot was taken <DateTime value={published.fetched_at} format="date" /> and shows the prices{' '}
-                {published.status === 'approved' ? 'as final; the page is indexed.' : 'as proposed and is not indexed.'}
-              </>
-            ) : (
-              ' This release’s snapshot could not be read, so what the page shows is unknown here.'
-            )}
-          </p>
-          {shown.length ? (
-            <ul aria-label="What the public page shows differently" className="flex list-disc flex-col gap-1 pl-5 text-sm text-fg">
-              {shown.map((l, i) => (
-                <li key={i}>{l.text}</li>
-              ))}
-              {lines.length > shown.length ? <li className="text-fg-muted">and {lines.length - shown.length} more</li> : null}
-            </ul>
-          ) : null}
-          <p className="max-w-3xl text-xs text-fg-subtle">
-            To publish a change, engineering refreshes the snapshot from production (<code>npm run pricing:snapshot -w @owletly/site</code>) and releases the
-            site; <code>npm run pricing:check -w @owletly/site</code> lists what still differs.{' '}
-            <Link to={SITE_RUNBOOK} className="underline">
-              Web hosting runbook
-            </Link>
-          </p>
-        </CardBody>
-      </Card>
-    </section>
   )
 }
 
