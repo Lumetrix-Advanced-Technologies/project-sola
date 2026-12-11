@@ -29,11 +29,11 @@ func sslcommerzStatus(on bool) contracts.PaymentProviderStatus {
 }
 
 // The card contingency at a Bangladeshi checkout: dormant by default (no card choice, nothing changed); once payments
-// reports the merchant's SSLCommerz store usable, "Card (Visa / Mastercard)" appears after cash on delivery, bKash and
-// Nagad, telling the shopper they pay the shop directly; the pay-first flow then runs exactly as for the wallets.
+// reports the merchant's SSLCommerz store usable, "Card (Visa / Mastercard)" appears after cash on delivery and bKash
+// (Nagad is never a checkout choice since 2026-12-07), telling the shopper they pay the shop directly; the pay-first flow then runs exactly as for the wallets.
 func TestPayFirstByCardContingency(t *testing.T) {
 	h := setupOnline(t, bkashReady(), nagadReady(), sslcommerzStatus(false))
-	if got := strings.Join(methods(h.page(t)), ","); got != "cod,online:bkash,online:nagad" {
+	if got := strings.Join(methods(h.page(t)), ","); got != "cod,online:bkash" {
 		t.Fatalf("dormant contingency changes nothing: %s", got)
 	}
 	_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
@@ -43,7 +43,7 @@ func TestPayFirstByCardContingency(t *testing.T) {
 
 	h.pay.setProviders(bkashReady(), nagadReady(), sslcommerzStatus(true))
 	p := h.page(t)
-	if got := strings.Join(methods(p), ","); got != "cod,online:bkash,online:nagad,online:sslcommerz" || p.Default != "cod" {
+	if got := strings.Join(methods(p), ","); got != "cod,online:bkash,online:sslcommerz" || p.Default != "cod" {
 		t.Fatalf("contingency on = %s (default %s)", got, p.Default)
 	}
 	card, _ := optionOf(p, "online:sslcommerz")
@@ -62,11 +62,11 @@ func TestPayFirstByCardContingency(t *testing.T) {
 		t.Fatalf("wallets off = %s", got)
 	}
 	// a store that does not take cards keeps its choice
-	h.set(t, map[string]any{"payment_methods": []any{"cod", "bkash", "nagad"}})
+	h.set(t, map[string]any{"payment_methods": []any{"cod", "bkash"}})
 	if got := strings.Join(methods(h.page(t)), ","); got != "cod" {
 		t.Fatalf("store without card = %s", got)
 	}
-	h.set(t, map[string]any{"payment_methods": []any{"cod", "bkash", "nagad", "card"}})
+	h.set(t, map[string]any{"payment_methods": []any{"cod", "bkash", "card"}})
 
 	// pay-first by card: the attempt is opened with sslcommerz, the order records it; decline → retry → captured
 	_, tok = h.issue(t, h.cart(cl(h.hoodie, 1)))
@@ -106,7 +106,7 @@ func TestPayFirstByCardContingency(t *testing.T) {
 	}
 	// the operator switches the contingency off again: the card choice disappears, the paid order is untouched
 	h.pay.setProviders(bkashReady(), nagadReady(), sslcommerzStatus(false))
-	if got := strings.Join(methods(h.page(t)), ","); got != "cod,online:bkash,online:nagad" {
+	if got := strings.Join(methods(h.page(t)), ","); got != "cod,online:bkash" {
 		t.Fatalf("switched off = %s", got)
 	}
 	if o := h.ord.order(orderID); o.Status != contracts.StatusPendingVerification {

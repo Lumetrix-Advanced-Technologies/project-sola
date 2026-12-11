@@ -35,9 +35,9 @@ export function SecretReveal({
       <div role="note" className="flex gap-3 rounded-lg border border-degraded/35 bg-degraded/8 px-4 py-3 text-sm">
         <ShieldAlert className="mt-0.5 size-4 shrink-0 text-degraded" aria-hidden="true" />
         <div className="min-w-0">
-          <p className="font-medium text-fg">Copy it now: owletly shows it only once.</p>
+          <p className="font-medium text-fg">Copy it now: Owletly shows it only once.</p>
           <p className="mt-0.5 text-fg-muted">
-            It is stored sealed and nobody, owletly included, can show it again. Keep it in a password manager or your tool’s secret store, never in
+            It is stored sealed and nobody, Owletly included, can show it again. Keep it in a password manager or your tool’s secret store, never in
             chat or email. {lostHint}
           </p>
         </div>

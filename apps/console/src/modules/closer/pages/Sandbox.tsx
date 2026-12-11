@@ -78,7 +78,7 @@ function CheckoutMoment({ url, total, currency, items }: { url: string; total: n
           <p className="font-display text-lg font-semibold text-fg">Checkout link issued</p>
         </div>
         <p className="max-w-md text-sm text-fg-muted">
-          The agent priced the cart from your catalog and sent a one-tap order page. The customer checks the details and confirms; owletly creates the order.
+          The agent priced the cart from your catalog and sent a one-tap order page. The customer checks the details and confirms; Owletly creates the order.
         </p>
         <div className="flex flex-wrap items-end gap-x-6 gap-y-2">
           <div>

@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"encoding/json"
 	"io/fs"
 	"strings"
 	"testing"
@@ -114,5 +115,21 @@ func TestPermissionKeysAndCapabilities(t *testing.T) {
 	}
 	if c := CapabilitiesOf(a); c.Router || c.Seeder || c.Migrations {
 		t.Fatalf("caps %+v", c)
+	}
+}
+
+// Registry.Invoke's audit never stores a shown-once value (one-time passwords, recovery codes, secrets).
+func TestRedactShownOnce(t *testing.T) {
+	got := RedactShownOnce(map[string]any{"email": "a@b.test", "temporary_password": "Tmp-1", "nested": []any{
+		map[string]any{"recovery_codes": []string{"x"}, "secret": "owletly_sk_1", "keep": 1}}})
+	b, _ := json.Marshal(got)
+	s := string(b)
+	for _, leak := range []string{"Tmp-1", `"x"`, "owletly_sk_1"} {
+		if strings.Contains(s, leak) {
+			t.Fatalf("leaked %s: %s", leak, s)
+		}
+	}
+	if !strings.Contains(s, "a@b.test") || !strings.Contains(s, `"keep":1`) {
+		t.Fatalf("dropped data: %s", s)
 	}
 }

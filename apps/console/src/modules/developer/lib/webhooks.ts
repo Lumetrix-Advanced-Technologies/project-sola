@@ -55,18 +55,18 @@ export function endpointState(e: Pick<WebhookEndpoint, 'status' | 'disabled_reas
         label: 'Stopped after failures',
         detail:
           e.notice ||
-          'owletly stopped sending because your receiver kept failing. Fix it, then switch the endpoint on again; failed deliveries can be sent again.',
+          'Owletly stopped sending because your receiver kept failing. Fix it, then switch the endpoint on again; failed deliveries can be sent again.',
         disabled: true,
       }
     if (e.disabled_reason === 'ops')
-      return { pill: 'down', label: 'Stopped by owletly', detail: e.notice || 'The owletly team stopped this endpoint. Contact owletly support before switching it on.', disabled: true }
+      return { pill: 'down', label: 'Stopped by Owletly', detail: e.notice || 'The Owletly team stopped this endpoint. Contact Owletly support before switching it on.', disabled: true }
     return { pill: 'neutral', label: 'Off', detail: 'You switched this endpoint off. Nothing is sent until you switch it on.', disabled: true }
   }
   if (e.consecutive_failures > 0)
     return {
       pill: 'degraded',
       label: `Failing (${e.consecutive_failures} in a row)`,
-      detail: `The last ${e.consecutive_failures === 1 ? 'attempt' : `${e.consecutive_failures} attempts`} failed${e.last_error ? `: ${e.last_error}` : ''}. owletly keeps retrying.`,
+      detail: `The last ${e.consecutive_failures === 1 ? 'attempt' : `${e.consecutive_failures} attempts`} failed${e.last_error ? `: ${e.last_error}` : ''}. Owletly keeps retrying.`,
       disabled: false,
     }
   return { pill: 'ok', label: 'Active', detail: 'Delivering events.', disabled: false }
@@ -103,7 +103,7 @@ export function splitUrl(url: string): { host: string; rest: string } {
  */
 export function endpointUrlError(raw: string, mode: 'simulator' | 'live' | undefined): string | null {
   const v = raw.trim()
-  if (!v) return 'Enter the address owletly should send events to.'
+  if (!v) return 'Enter the address Owletly should send events to.'
   let u: URL
   try {
     u = new URL(v)
@@ -112,7 +112,7 @@ export function endpointUrlError(raw: string, mode: 'simulator' | 'live' | undef
   }
   if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'The address must start with https://'
   if (u.username || u.password) return 'Leave the user name and password out of the address.'
-  if (u.protocol === 'http:' && mode !== 'simulator') return 'owletly sends events to https addresses only.'
+  if (u.protocol === 'http:' && mode !== 'simulator') return 'Owletly sends events to https addresses only.'
   return null
 }
 

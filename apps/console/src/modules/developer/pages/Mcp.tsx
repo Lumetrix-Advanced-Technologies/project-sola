@@ -53,7 +53,7 @@ export function Component() {
               Let your AI assistant run the shop with you
             </h2>
             <p className="text-sm text-fg-muted">
-              MCP (Model Context Protocol) lets an assistant such as Claude use owletly’s tools, like looking up an order or adjusting stock, with a key you control and can revoke.
+              MCP (Model Context Protocol) lets an assistant such as Claude use Owletly’s tools, like looking up an order or adjusting stock, with a key you control and can revoke.
             </p>
           </div>
         </div>
@@ -65,7 +65,7 @@ export function Component() {
             {tools.isPending && access.canReadTools ? <Skeleton className="h-5 w-64" /> : <code aria-labelledby="mcp-url-label" className="min-w-0 break-all font-mono text-sm text-fg">{url}</code>}
             <CopyButton text={url} label="Copy the MCP server address" />
           </div>
-          <span className="text-xs text-fg-subtle">Streamable HTTP · sign-in with an owletly API key{version ? ` · protocol ${version}` : ''}</span>
+          <span className="text-xs text-fg-subtle">Streamable HTTP · sign-in with an Owletly API key{version ? ` · protocol ${version}` : ''}</span>
         </div>
       </section>
 
@@ -105,7 +105,7 @@ export function Component() {
       </Card>
 
       <Card>
-        <CardHeader title="2. Add owletly to your assistant" description="Keep the key’s secret in the OWLETLY_API_KEY environment variable (or where the setup says), never in a shared file." />
+        <CardHeader title="2. Add Owletly to your assistant" description="Keep the key’s secret in the OWLETLY_API_KEY environment variable (or where the setup says), never in a shared file." />
         <CardBody className="pt-0">
           <Tabs value={tab} onValueChange={(v) => setTab(v as ClientTab)}>
             <TabList
@@ -179,7 +179,7 @@ export function Component() {
       <ul className="flex flex-col gap-1 text-xs text-fg-subtle">
         <li>Each key has a per-minute call limit (120 by default); an assistant that goes faster is asked to wait.</li>
         <li>Replies to customers follow the same rules as the inbox: outside Meta’s 24-hour window an assistant cannot message on Messenger, Instagram or WhatsApp.</li>
-        <li>owletly never uses your data to train AI models.</li>
+        <li>Owletly never uses your data to train AI models.</li>
       </ul>
 
       <CreateKeyDialog open={creating} onClose={() => setCreating(false)} initialPreset="assistant_read" isOwner={access.isOwner} onCreated={(k) => pick(k.id)} />

@@ -1,0 +1,10 @@
+parsers:
+  # one line of Docker's json-file log: {"log": "...", "stream": "stdout", "attrs": {...}, "time": "..."}
+  - name: docker_json
+    format: json
+    time_key: time
+    time_format: '%Y-%m-%dT%H:%M:%S.%L%z'
+    time_keep: on
+  # the application's own structured line (slog JSON in core, JSON logs in brain and the gate)
+  - name: json_line
+    format: json

@@ -25,6 +25,7 @@ import {
   FIELD_ORDER,
   canEditLines,
   choiceLine,
+  shopperOptions,
   clampQty,
   effectiveDistrict,
   groupCode,
@@ -338,11 +339,11 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
             </div>
           </Section>
 
-          {link.payment?.options.length ? (
+          {shopperOptions(link.payment?.options).length ? (
             <Section title={t.payment}>
               <fieldset className="flex flex-col gap-2" aria-describedby={errors.payment ? 'payment-error' : undefined}>
                 <legend className="sr-only">{t.payment}</legend>
-                {link.payment.options.map((o) => (
+                {shopperOptions(link.payment?.options).map((o) => (
                   <PayChoice key={o.method} option={o} lang={lang} t={t} checked={state.payment === o.method} onChange={() => set('payment', o.method)} />
                 ))}
               </fieldset>

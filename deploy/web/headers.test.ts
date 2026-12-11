@@ -1,6 +1,6 @@
 // @vitest-environment node
 /**
- * deploy/web: the security headers of the console, ops and checkout. Runs with the ops workspace's tests
+ * deploy/web: the security headers of the console, ops, checkout and the owletly.com site. Runs with the ops workspace's tests
  * (apps/ops/vitest.config.ts includes deploy/web). The reference host configs in deploy/web/hosts/ are file
  * snapshots: after an intended policy change run `npx vitest run -u ../../deploy/web` in apps/ops and review the diff.
  */
@@ -26,7 +26,7 @@ import {
   type Stage,
   type WebApp,
 } from './headers'
-import { PRODUCTION_DOMAINS, hostTarget, referenceTarget, renderAll, renderCaddy, renderEnvoy, renderHeadersFile, renderNginx } from './hosts'
+import { NOT_FOUND_PAGE, PRODUCTION_DOMAINS, SERVING, hostTarget, referenceTarget, renderAll, renderCaddy, renderEnvoy, renderHeadersFile, renderNginx } from './hosts'
 import { PLUGIN_NAME, owletlyHeaders } from './vite'
 
 const header = (h: [string, string][], name: string) => h.find(([n]) => n.toLowerCase() === name.toLowerCase())?.[1]
@@ -217,7 +217,25 @@ describe('framing and opener policy per app', () => {
       expect(pp).toContain(app === 'checkout' ? 'xr-spatial-tracking=(self)' : 'xr-spatial-tracking=()') // the try page's AR
       expect(header(securityHeaders(app), 'Strict-Transport-Security')).toBe(HSTS)
       expect(HSTS).toMatch(/max-age=(\d{8,})/)
-      expect(header(securityHeaders(app), 'X-Robots-Tag')).toBe(app === 'console' ? undefined : 'noindex, nofollow')
+      // the console's sign-in page and the owletly.com site may be indexed; ops and the shopper pages never
+      expect(header(securityHeaders(app), 'X-Robots-Tag')).toBe(app === 'console' || app === 'site' ? undefined : 'noindex, nofollow')
+    }
+    expect(header(securityHeaders('site'), 'Referrer-Policy')).toBe('strict-origin-when-cross-origin')
+    expect(header(securityHeaders('site'), 'Cross-Origin-Opener-Policy')).toBe('same-origin')
+  })
+
+  it('site: no script, no connection, no form, no plugin; only its own styles, fonts and images', () => {
+    for (const stage of ['dev', 'preview', 'production'] as Stage[]) {
+      const csp = headerDirectives('site', { stage })
+      expect(directive(csp, 'default-src')).toEqual(["'none'"])
+      // nothing may widen scripts or connections, not even in dev (the dev server serves the same static pages)
+      expect(directive(csp, 'script-src')).toBeUndefined()
+      expect(directive(csp, 'connect-src')).toBeUndefined()
+      expect(directive(csp, 'form-action')).toEqual(["'none'"])
+      expect(directive(csp, 'base-uri')).toEqual(["'none'"])
+      for (const d of ['style-src', 'font-src']) expect(directive(csp, d)).toEqual(["'self'"])
+      expect(directive(csp, 'img-src')).toEqual(["'self'", 'data:'])
+      expect(cspString(csp)).not.toMatch(/unsafe|https:|\*/)
     }
   })
 })
@@ -326,6 +344,28 @@ describe('host configs', () => {
     expect(assets).not.toContain('try_files')
     // Envoy: the cluster serves the files; its contract says so
     expect(renderEnvoy(t)).toMatch(/a missing file under \/assets\/ is\n# a 404/)
+  })
+
+  it('the static site: a missing page is its 404 page with status 404, never the landing page; the SPAs keep their fallback', () => {
+    expect(SERVING).toEqual({ console: 'spa', ops: 'spa', checkout: 'spa', site: 'static' })
+    const site = referenceTarget('site')
+    const nginx = renderNginx(site)
+    expect(nginx).toMatch(/^ {4}error_page 404 \/404\.html;\n {4}location = \/404\.html \{\n {8}internal;\n {4}\}$/m)
+    expect(nginx).toMatch(/location \/ \{\n {8}try_files \$uri \$uri\/ =404;\n/)
+    expect(nginx).not.toContain('/index.html;')
+    const caddy = renderCaddy(site)
+    expect(caddy).toMatch(/^\t@nopage not file \{path\} \{path\}\/index\.html\n\thandle @nopage \{\n\t\trewrite \* \/404\.html\n\t\tfile_server \{\n\t\t\tstatus 404\n\t\t\}\n\t\}$/m)
+    // the 404 is a normal response (the deferred security header block applies) and carries no Cache-Control
+    expect(caddy.match(/^\thandle @nopage \{\n([\s\S]*?)^\t\}$/m)?.[1]).not.toContain('Cache-Control')
+    expect(caddy).not.toContain('try_files {path} /index.html')
+    expect(renderEnvoy(site)).toContain('answers a path that is not a page with /404.html and status 404')
+    expect(NOT_FOUND_PAGE).toBe('/404.html')
+    for (const app of ['console', 'ops', 'checkout'] as const) {
+      expect(renderNginx(referenceTarget(app))).toContain('try_files $uri $uri/ /index.html;')
+      expect(renderCaddy(referenceTarget(app))).toContain('try_files {path} /index.html')
+      expect(renderCaddy(referenceTarget(app))).not.toContain('@nopage')
+    }
+    expect(PRODUCTION_DOMAINS.site).toBe('owletly.com')
   })
 
   it('never serves the _headers file', () => {

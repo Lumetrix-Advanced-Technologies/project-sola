@@ -107,7 +107,7 @@ export function SettingsTab({ module: m, tenantId, setTenantId }: ModuleTabProps
             {!scope && v ? <span className="text-fg-subtle">{v.tenant_overrides ? `${plural(v.tenant_overrides, 'tenant')} override some of these` : 'No tenant overrides'}</span> : null}
           </div>
         </div>
-        {globalOnly ? <p className="text-sm text-fg-muted">owletly ops settings are platform-wide; there is no tenant layer.</p> : null}
+        {globalOnly ? <p className="text-sm text-fg-muted">Owletly ops settings are platform-wide; there is no tenant layer.</p> : null}
         {scope ? (
           <p className="text-sm text-fg-muted">
             Values below are what {scopeLabel} runs with: defaults, then the global layer, then this tenant’s overrides. Saving writes only what you change to this tenant’s layer. Opening it was recorded in the tenant’s audit log.

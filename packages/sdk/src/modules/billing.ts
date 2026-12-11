@@ -89,7 +89,7 @@ export interface PayProvider {
   /** "Nagad merchant account" */
   account_label: string
   holder: BillingHolder
-  /** "patiHash · OWLETLY team" */
+  /** The public issuer, "Lumetrix · Owletly team" (founders, 2026-12-07). */
   holder_entity: string
   default: boolean
   /** Kill flag `billing.provider.<name>.enabled` (per workspace or global). */
@@ -477,7 +477,7 @@ export interface Subscription {
 /**
  * The Bangladesh card contingency on the subscription side (D-585 / D-586, dormant until ops switches
  * `billing.bd_card_contingency` on). Buying a plan with `provider: 'stripe'` MOVES the subscription to the card rail:
- * Stripe Billing on the team's Stripe account, invoices issued by `issuer` (Lumetrix · OWLETLY team) in `currency` (USD),
+ * Stripe Billing on the team's Stripe account, invoices issued by `issuer` (Lumetrix · Owletly team) in `currency` (USD),
  * renewed automatically on the card. It is never a way to pay a BDT invoice (those stay bKash / Nagad). When the card
  * subscription ends, the workspace returns to bKash / Nagad.
  */
@@ -490,7 +490,7 @@ export interface CardContingency {
   label: string
   label_bn: string
   currency: Currency
-  /** Legal issuer of card invoices ("Lumetrix · OWLETLY team"). */
+  /** Legal issuer of card invoices ("Lumetrix · Owletly team"). */
   issuer: string
   holder: BillingHolder
   /** The team's Stripe account is configured (or simulator mode). */

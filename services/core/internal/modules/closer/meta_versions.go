@@ -85,8 +85,8 @@ func asString(v any) string {
 // workspaces that override them; counted, never named) and the Meta app's api_version in connect.
 func (s *service) metaVersionUses(ctx context.Context) []metaVersionUse {
 	uses := []metaVersionUse{
-		{metaapi.GraphPin, []metaapi.Family{metaapi.Graph}, "owletly pin (Graph API)"},
-		{metaapi.MarketingPin, []metaapi.Family{metaapi.Marketing}, "owletly pin (Marketing API)"},
+		{metaapi.GraphPin, []metaapi.Family{metaapi.Graph}, "Owletly pin (Graph API)"},
+		{metaapi.MarketingPin, []metaapi.Family{metaapi.Marketing}, "Owletly pin (Marketing API)"},
 	}
 	type key struct {
 		module, path string

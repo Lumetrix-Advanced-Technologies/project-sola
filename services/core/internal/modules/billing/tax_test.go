@@ -403,7 +403,7 @@ func TestBuildRevenue(t *testing.T) {
 	}
 	// the bKash account (patiHash)
 	bd := byAccount["bkash/BDT"]
-	if bd.Holder != contracts.HolderPatiHash || bd.HolderEntity != "patiHash · Owletly team" || bd.HolderCountry != "BD" ||
+	if bd.Holder != contracts.HolderPatiHash || bd.HolderEntity != "patiHash" || bd.HolderCountry != "BD" ||
 		bd.AccountLabel != "bKash merchant account" {
 		t.Fatalf("bKash account %+v", bd)
 	}
@@ -437,11 +437,11 @@ func TestBuildRevenue(t *testing.T) {
 	var pati contracts.RevenueFigures
 	addFigures(&pati, bd.RevenueFigures)
 	addFigures(&pati, ng.RevenueFigures)
-	if ph := byHolder["patihash/BDT"]; ph.RevenueFigures != pati || ph.Account != "" || ph.HolderEntity != "patiHash · Owletly team" {
+	if ph := byHolder["patihash/BDT"]; ph.RevenueFigures != pati || ph.Account != "" || ph.HolderEntity != "patiHash" {
 		t.Fatalf("patiHash %+v ≠ bKash + Nagad %+v", ph, pati)
 	}
 	usd := byHolder["lumetrix/USD"]
-	if usd.InvoicedMinor != 15_800 || usd.CollectedMinor != 3900 || usd.OutstandingMinor != 11_900 || usd.HolderEntity != "Lumetrix · Owletly team" ||
+	if usd.InvoicedMinor != 15_800 || usd.CollectedMinor != 3900 || usd.OutstandingMinor != 11_900 || usd.HolderEntity != "Lumetrix" ||
 		usd.RevenueFigures != byAccount["stripe/USD"].RevenueFigures || byAccount["stripe/USD"].Holder != contracts.HolderLumetrix {
 		t.Fatalf("Lumetrix USD %+v", usd)
 	}
@@ -569,7 +569,7 @@ func TestBuildRevenue(t *testing.T) {
 	// bKash and Nagad invoices together: the VAT is patiHash's whichever account collected it
 	if vat15 == nil || vat15.Invoices != 4 || vat15.TaxMinor != 149_609+19_435 || vat15.TaxableMinor != 997_391+129_565 ||
 		vat15.TaxPaidMinor != 130_174+19_435 || vat15.VATWithheldMinor != 65_087 || vat15.CertificatesPending != 1 || vat15.CreditNotes != 2 ||
-		vat15.NetTaxMinor != 149_609+19_435-13_043-6_391 || vat15.TaxName != "VAT" || vat15.Regime != "BD_VAT" || vat15.HolderEntity != "patiHash · Owletly team" {
+		vat15.NetTaxMinor != 149_609+19_435-13_043-6_391 || vat15.TaxName != "VAT" || vat15.Regime != "BD_VAT" || vat15.HolderEntity != "patiHash" {
 		t.Fatalf("VAT15 row %+v (rows %+v)", vat15, sum2.Rows)
 	}
 	if _, err := normaliseTaxQuery(contracts.TaxSummaryQuery{From: from, To: to, Holder: "paypal"}); apperr.From(err).Kind != apperr.KindInvalid {

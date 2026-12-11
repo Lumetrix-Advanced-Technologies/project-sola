@@ -120,12 +120,12 @@ export function ListingWriter({ productIds, connections, canManage, onDetails, l
 
       {!enabled ? (
         <p role="status" className="text-sm text-fg-muted">
-          The AI listing writer is switched off for this workspace by the owletly team. Drafts you already have stay readable.
+          The AI listing writer is switched off for this workspace by the Owletly team. Drafts you already have stay readable.
         </p>
       ) : targets.length === 0 ? (
         <p className="text-sm text-fg-muted">
           {lockConnection
-            ? 'owletly does not write listing copy for this channel.'
+            ? 'Owletly does not write listing copy for this channel.'
             : 'Connect a store or marketplace that takes products (Shopify, WooCommerce, Daraz, Amazon, Google, Meta catalog or Whop) to write listings for it.'}
         </p>
       ) : canManage ? (

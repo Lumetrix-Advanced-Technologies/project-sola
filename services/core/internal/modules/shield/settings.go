@@ -151,7 +151,11 @@ const (
 
 // Known providers (settings enums).
 var (
-	courierProviders   = []string{"steadfast", "pathao", "redx"}
+	courierProviders = []string{"steadfast", "pathao", "redx"}
+	// walletProviders are the DEPRECATED wallet kind's providers (advance fees requested before 2026-12-02 finish on
+	// it). New advance fees go through payments, whose country pack offers no Nagad since 2026-12-07 (founders: "Nagad
+	// only for our subscriptions"); the default offer below is bKash only and migration 0007 removed Nagad from stored
+	// offers, so "nagad" here only lets an old advance that was started with Nagad finish.
 	walletProviders    = []string{"bkash", "nagad"}
 	telephonyProviders = []string{"gateway"}
 )
@@ -204,7 +208,7 @@ func settingsDefaults() map[string]any {
 		"advance_fee_expired_action":    ActionManualReview,
 		"dispatch_sla_hours":            48,
 		"wallet_provider":               "bkash",
-		"wallet_providers_offered":      []any{"bkash", "nagad"},
+		"wallet_providers_offered":      []any{"bkash"},
 		"advance_message":               "",
 		"send_advance_link":             true,
 		"collect_prepayment":            false, // ADR-0021: payments owns online prepayment (pay-first checkout); legacy wallet path opt-in

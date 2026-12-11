@@ -65,7 +65,7 @@ export function Component() {
     >
       {meta.data && flags['try.viewer_3d'] === false ? (
         <Notice tone="degraded">
-          The 3D viewer is switched off for this workspace by the owletly operations team, so customers see only photos and the order button. Your assets are kept.
+          The 3D viewer is switched off for this workspace by the Owletly operations team, so customers see only photos and the order button. Your assets are kept.
         </Notice>
       ) : null}
 

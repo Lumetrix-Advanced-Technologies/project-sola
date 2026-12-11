@@ -59,7 +59,7 @@ export function ConnectPanel({ t }: { t: TenantDetail }) {
           title={
             <span id="tenant-connect-h" className="inline-flex items-center gap-2">
               <Plug className="size-4 text-fg-subtle" aria-hidden="true" />
-              owletly connect
+              Owletly connect
             </span>
           }
           description="Channels this workspace sells on, its Meta inbox channels and its own integrations."

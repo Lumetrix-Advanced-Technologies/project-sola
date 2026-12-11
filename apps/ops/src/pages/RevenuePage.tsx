@@ -1319,9 +1319,9 @@ function TaxByRegime({ rows }: { rows: RevenueTaxRow[] }) {
     <section aria-labelledby="tax-h">
       <SectionTitle
         id="tax-h"
-        description="Output tax on owletly’s invoices, per holder entity and regime, whichever of its accounts collected the money. Never netted across regimes: each entity owes its own."
+        description="Output tax on Owletly’s invoices, per holder entity and regime, whichever of its accounts collected the money. Never netted across regimes: each entity owes its own."
       >
-        Tax on owletly’s invoices
+        Tax on Owletly’s invoices
       </SectionTitle>
       <div className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="w-full min-w-[560px] text-sm">

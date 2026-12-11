@@ -254,11 +254,11 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
           ) : null}
           {payment && (payment.state === 'paid' || payment.state === 'needs_review') ? (
             <p className="mt-3 text-xs text-fg-subtle">
-              {t.paymentMethod}: {o.paidOnline[paidOnlineKey === 'bkash' || paidOnlineKey === 'nagad' || paidOnlineKey === 'card' ? paidOnlineKey : 'other']}
+              {t.paymentMethod}: {o.paidOnline[paidOnlineKey === 'bkash' || paidOnlineKey === 'card' ? paidOnlineKey : 'other']}
             </p>
           ) : payment && (payment.state === 'awaiting_payment' || payment.state === 'failed') ? (
             <p className="mt-3 text-xs text-fg-subtle">
-              {t.paymentMethod}: {o.payingOnline[paidOnlineKey === 'bkash' || paidOnlineKey === 'nagad' || paidOnlineKey === 'card' ? paidOnlineKey : 'other']}
+              {t.paymentMethod}: {o.payingOnline[paidOnlineKey === 'bkash' || paidOnlineKey === 'card' ? paidOnlineKey : 'other']}
             </p>
           ) : s?.payment_method ? (
             <p className="mt-3 text-xs text-fg-subtle">

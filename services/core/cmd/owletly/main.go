@@ -6,7 +6,12 @@
 //	owletly modules [--json]           print module manifests
 //	owletly outbox status [--json]     outbox lag, failures, consumers
 //	owletly jobs list [--status=s] [--kind=k] [--limit=n] [--json]
-//	owletly dev prune-e2e [--older-than=7] [--dry-run] [--json]   DEV ONLY: delete old `make e2e` workspaces
+//	owletly dev prune-e2e [--older-than=7] [--dry-run] [--json]   dev or a disposable copy only: delete old `make e2e` workspaces
+//	owletly admin create|list|reset-two-step                       platform operators (A-13)
+//	owletly allowlist add|remove|list                              the console access list (A-14)
+//	owletly workspace create|add-member                            tester workspaces (A-27)
+//	owletly alpha status|demo-shop|flag|graduate                   the internal alpha on the production system (A-01)
+//	owletly db check-role|create-runtime-role                      the runtime database role (BUG-0015)
 //	owletly version
 //
 // Configuration comes from OWLETLY_* environment variables (see .env.example);
@@ -49,7 +54,24 @@ commands:
   outbox status [--json]          outbox lag / failures / consumers
   jobs list [--status=] [--kind=] [--limit=] [--json]
   dev prune-e2e [--older-than=7] [--dry-run] [--json]
-                                  DEV ONLY: delete workspaces made by make e2e runs older than N days
+                                  dev / disposable copy only: delete make e2e workspaces older than N days
+  admin create --email E --name N [--allow-over-limit] [--reset-password]
+                                  create a platform operator (one-time password shown once)
+  admin list | admin reset-two-step --email E
+  allowlist add EMAIL... [--note] | allowlist remove EMAIL... | allowlist list
+                                  the console access list (always on while OWLETLY_ALPHA=1)
+  workspace create --name --slug --owner-email --owner-name [--profile team|shop] [--country BD] [--note]
+                                  a tester workspace on the alpha plan (owner's one-time password shown once)
+  workspace add-member --workspace SLUG --email E --name N [--role admin]
+  alpha status                    live gates and what graduation would purge (read only)
+  alpha demo-shop [--member email:name[:role]]...
+                                  the shared demo shop (simulator mode only; no published password)
+  alpha flag SLUG...              mark workspaces as alpha ones (purged by graduation)
+  alpha graduate [--confirm] [--include-unflagged] [--sim-state-dir DIR]
+                                  purge the alpha's data before going live (dry run without --confirm)
+  db check-role                   verify the runtime database role (BUG-0015)
+  db create-runtime-role --password-file PATH [--role owletly_app_login]
+                                  create the runtime LOGIN role with the owner URL
   version                         print version
 `
 
@@ -95,6 +117,16 @@ func run(args []string, out io.Writer) error {
 		return cmdJobs(ctx, cfg, log, rest, out)
 	case "dev":
 		return cmdDev(ctx, cfg, log, rest, out)
+	case "admin":
+		return cmdAdmin(ctx, cfg, log, rest, out)
+	case "allowlist":
+		return cmdAllowlist(ctx, cfg, log, rest, out)
+	case "workspace":
+		return cmdWorkspace(ctx, cfg, log, rest, out)
+	case "alpha":
+		return cmdAlpha(ctx, cfg, log, rest, out)
+	case "db":
+		return cmdDB(ctx, cfg, log, rest, out)
 	}
 	return fmt.Errorf("unknown command %q\n%s", cmd, usage)
 }
@@ -190,6 +222,9 @@ func cmdSeed(ctx context.Context, cfg config.Config, log *slog.Logger, out io.Wr
 	}
 	fmt.Fprintf(out, "seed: demo tenant %q (%s, %s); seeders: %s\n", seed.DemoTenantSlug, res.TenantID, state, strings.Join(res.Seeded, ", "))
 	fmt.Fprintf(out, "      log in as owner@dhakathreads.test or ops@owletly.local with OWLETLY_SEED_PASSWORD (DEV ONLY)\n")
+	if cfg.Alpha {
+		fmt.Fprintf(out, "      OWLETLY_ALPHA=1: the console access list is on; add people with `owletly allowlist add`\n")
+	}
 	return nil
 }
 
@@ -327,7 +362,7 @@ func cmdJobs(ctx context.Context, cfg config.Config, log *slog.Logger, args []st
 	return tw.Flush()
 }
 
-// cmdDev runs development-only maintenance (refused unless OWLETLY_ENV=dev).
+// cmdDev runs development-only maintenance (refused unless OWLETLY_ENV=dev or the stack is disposable, config.Disposable).
 func cmdDev(ctx context.Context, cfg config.Config, log *slog.Logger, args []string, out io.Writer) error {
 	if len(args) == 0 || args[0] != "prune-e2e" {
 		return fmt.Errorf("dev: want prune-e2e")
@@ -339,7 +374,7 @@ func cmdDev(ctx context.Context, cfg config.Config, log *slog.Logger, args []str
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if cfg.Env != config.EnvDev {
+	if cfg.Env != config.EnvDev && !cfg.Disposable() {
 		return devprune.ErrNotDev
 	}
 	database, err := db.Open(ctx, cfg.DatabaseURL, db.Options{AppName: "owletly-cli", Log: log, MaxConns: 2})
@@ -347,7 +382,7 @@ func cmdDev(ctx context.Context, cfg config.Config, log *slog.Logger, args []str
 		return err
 	}
 	defer database.Close()
-	res, err := devprune.Prune(ctx, database, devprune.Options{Env: cfg.Env, OlderThan: *days, DryRun: *dry})
+	res, err := devprune.Prune(ctx, database, devprune.Options{Env: cfg.Env, Disposable: cfg.Disposable(), OlderThan: *days, DryRun: *dry})
 	if err != nil {
 		return err
 	}

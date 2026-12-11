@@ -1,6 +1,6 @@
 # Runbook — End-to-end suite (`make e2e`)
 
-> Status: **Living** · Owner: Platform (verification) · Created 2026-12-01 · Last reviewed 2026-12-05 (minor fixes: TestConnect steps m-p; `owletly dev prune-e2e`; TestConnect's run-4 checks) · 2026-12-04 (owletly rebrand: logins and names, the brand scenario, the owlEDU academy scenario, the VAT split of the demo company's invoices; owletly connect: `TestConnect`)
+> Status: **Living** · Owner: Platform (verification) · Created 2026-12-01 · Last reviewed 2026-12-07 (§1.1: a copy of the production stack, two-step login, closed sign-up) · 2026-12-05 (minor fixes: TestConnect steps m-p; `owletly dev prune-e2e`; TestConnect's run-4 checks) · 2026-12-04 (owletly rebrand: logins and names, the brand scenario, the owlEDU academy scenario, the VAT split of the demo company's invoices; owletly connect: `TestConnect`)
 > Code: `services/core/e2e/` (Go, stdlib only, black-box over HTTP) · Target: `make e2e`
 
 The E2E suite drives a **running** stack the way a customer (public checkout, play and advance-payment
@@ -34,8 +34,52 @@ make e2e E2E_RUN=TestConnect                    # owletly connect: stores, marke
 | `OWLETLY_E2E_WAIT_SECONDS` | 20 | how long asynchronous effects (events, consumers, jobs) are awaited |
 | `OWLETLY_E2E_RUSH` | 12 | concurrent buyers in the inventory race (> 60 from one IP meets the public rate limit) |
 | `OWLETLY_E2E_KEEP_DATA` | — | `1` keeps the scenario products in the catalog (they are archived otherwise) |
+| `OWLETLY_E2E_OWNER_PASSWORD` / `_ACCOUNTANT_PASSWORD` / `_OPS_PASSWORD` | `OWLETLY_E2E_PASSWORD` | per-person passwords: a copy of the production stack has no dev seed (§1.1) |
+| `OWLETLY_E2E_OPS_TOTP_SECRET` | — | the operator's two-step secret (base32): the suite answers the sign-in challenge with an RFC 6238 code (production requires two-step login for operators) |
 
-The stack must run with `OWLETLY_INTEGRATIONS_MODE=simulator` (never against real providers).
+The stack must run with `OWLETLY_INTEGRATIONS_MODE=simulator` (never against real providers): the suite checks it first
+(`GET /ops/v1/system`, `integrations_mode`) and refuses anything else.
+
+### 1.1 Against a copy of the production stack
+
+The founders' "done" for the alpha includes "end-to-end tests pass on a copy of the alpha" (A-23). The suite never runs
+against the alpha itself: it reads `GET /ops/v1/system` as the operator before it changes anything and refuses an
+`OWLETLY_ENV=prod` stack unless it is **disposable** (`config.Disposable`: simulator mode and every public origin on a
+reserved test domain — `.test`, `.example`, `.invalid` — which never resolves on the internet). The alpha on owletly.com
+is never disposable, whatever `OWLETLY_E2E_ALLOW_REMOTE` says.
+
+```bash
+deploy/prod/rehearse.sh up       # the production compose as owletly-rehearsal on owletly.test (deploy.md §7)
+deploy/prod/rehearse.sh e2e      # the suite against it (E2E_RUN=<regex> picks scenarios)
+deploy/prod/rehearse.sh down
+```
+
+`rehearse.sh e2e` prepares the people the production way (no dev seed, no dev password): `owletly admin create` for the
+operator, who chooses a password and enrols two-step login through the API; `owletly alpha demo-shop` with the suite's
+owner and accountant as members. Their one-time passwords arrive by email in the rehearsal's mail catcher, as on the
+alpha; each person then chooses an own password. The logins are kept in `deploy/prod/rehearsal/e2e-logins.env` (mode 600)
+until `down`. What differs from a dev stack, inside the suite:
+
+* **Two-step login**: an operator sign-in answers `mfa_required`; the suite completes it with a code from
+  `OWLETLY_E2E_OPS_TOTP_SECRET` (and waits for the next 30-second step when a code was just used: replay guard).
+* **Sign-up is closed** while `OWLETLY_ALPHA=1` (`403 signup_disabled`): the suite's fresh workspaces (`TenantB`,
+  `NewWorkspace`) are created by the operator (`POST /ops/v1/tenants` with the owner and a password) and the owner is
+  put on the console access list.
+* **The access list**: a sign-in refused with `access_not_allowlisted` puts the suite's own person on the list and signs
+  in again (only people the suite created on this copy).
+* **Links on the public names**: owletly-core's links (payment returns, pay links) name `https://pay.<domain>` and
+  `https://api.<domain>`, which only Caddy answers; the suite follows their path on its base URL (`Env.corePath`) and
+  stops at a web app's page (`/o/…`, `/pay/sim/…`).
+* **One process**: the copy runs owletly-core as the alpha does, API and worker in one process (the simulators keep
+  their state in memory; [deploy §3.1](deploy.md#31-services)).
+* **Development levers** that are refused in production stay available on a disposable copy, and only there: the
+  `as_of` time travel of `payments.expire_attempts`, `shield.expire_advances` and `billing.run_dunning`, and
+  `owletly dev prune-e2e` (`deploy/prod/compose.sh run --rm cli dev prune-e2e --older-than 1`). On the alpha and in live
+  mode they answer `as_of_not_allowed` / refuse.
+* **Clean-up**: `rehearse.sh down` deletes the whole copy (containers, volumes, files).
+
+Recorded 2026-12-07: every scenario passed on the copy (24 tests, 62 sub-tests, about two minutes) and, with the same
+harness, on the dev stack (`make e2e`).
 
 ## 2. Scenarios
 

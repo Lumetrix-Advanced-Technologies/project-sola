@@ -41,7 +41,6 @@ const en = {
   /** Online choices: paid now on the provider's own page; the order is confirmed once the payment is in. */
   onlineText: {
     bkash: 'Pay now in the bKash app or page. Your order is confirmed as soon as it is paid.',
-    nagad: 'Pay now in the Nagad app or page. Your order is confirmed as soon as it is paid.',
     card: 'Pay now by Visa or Mastercard on a secure card page. The shop never sees your card number.',
     other: 'Pay now on the payment page. Your order is confirmed as soon as it is paid.',
   } as Record<string, string>,

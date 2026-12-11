@@ -13,7 +13,8 @@ import { useStatusCopy } from './statusCopy'
 
 /**
  * The advance fee's pay buttons. The token is the checkout `advance_fee` link token. Since 2026-12-02 shield
- * collects the advance through owletly payments: the shopper chooses bKash or Nagad, shield opens (or resumes) a
+ * collects the advance through owletly payments: the shopper pays by bKash (Nagad is Owletly's own subscription rail
+ * only, founders 2026-12-07), shield opens (or resumes) a
  * payments attempt and answers with its `next_action` (the wallet's page, or the simulator's TEST page), and the
  * shopper comes back here with `?payment=…`. Bangladesh's statements are shown before the buttons, Bangla first.
  * While the Bangladesh card contingency is on, a card button (the shop's own SSLCommerz store) sits under the wallets,
@@ -25,7 +26,7 @@ export function AdvancePay({
   currency = 'BDT',
   lang,
   paymentUrl,
-  fallbackProviders = ['bkash', 'nagad'],
+  fallbackProviders = ['bkash'],
   className,
 }: {
   token: string

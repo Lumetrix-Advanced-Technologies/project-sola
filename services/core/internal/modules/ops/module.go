@@ -58,7 +58,7 @@ func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:          ModuleID,
 		Product:     "owletly",
-		Name:        "owletly ops",
+		Name:        "Owletly ops",
 		Tagline:     "Operations control plane",
 		Color:       "#0E2E32",
 		Version:     "1.0.0",

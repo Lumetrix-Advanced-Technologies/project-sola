@@ -1,10 +1,11 @@
-# Runbook — Hosting the web apps (console, ops, checkout)
+# Runbook — Hosting the web apps (console, ops, checkout) and owletly.com
 
 > Status: **Living** · Owner: Platform / Frontend · Created 2026-12-05 · Design: [ADR-0016](../adr/0016-frontend-react-vite-three-apps.md)
 > (three static SPAs), [ADR-0018](../adr/0018-edge-and-ingress.md) (thin edge: TLS, routing, HSTS) ·
 > Policy and threat model: [`security.md`](../architecture/security.md) §2.1.1 · Code: `deploy/web/`
 
-The three apps are static Vite builds (`apps/<app>/dist`). What a host must add is a set of **response headers**:
+The three apps are static Vite builds (`apps/<app>/dist`); so is the owletly.com site (`apps/site`, §1.1, added
+2026-12-07). What a host must add is a set of **response headers**:
 the CSP (with `frame-ancestors`, which a meta tag cannot carry), the opener policy, nosniff, referrer and
 permissions policies and HSTS. The production host is **not chosen yet** (founders' question), so the headers are
 host-agnostic: one source of truth, rendered for each kind of host.
@@ -33,6 +34,34 @@ Netlify and Cloudflare Pages join the values of every `_headers` rule that match
 (nginx, Caddy), a missing hashed file is a plain 404: never index.html, and the 404 is not cached.
 
 The API (`api.owletly.com`, owletly-core) sets its own headers; this runbook is only the static apps.
+
+### 1.1 The owletly.com site (`apps/site`)
+
+Founders' NEW-2 puts the public site on the apex (`owletly.com`, `www.` redirects to it): a short landing page and the
+legal pages at `/legal/<page>/`, rendered **at build time** from `kb/legal/drafts/*.md` (terms, privacy, acceptable use,
+data deletion; the alpha tester agreement too, unlisted and `noindex`). Every legal page shows a "Draft for review" note
+and carries `noindex` while its draft's status line says Draft. Drafting notes (`<!-- NOTE … -->`) never reach a page;
+`**[A] (publish once …)**` paragraphs are left out and `**[B] (publish until …)**` ones published (`apps/site/src/markdown.ts`).
+
+| | site (`owletly.com`) |
+|---|---|
+| CSP | `default-src 'none'`; its own stylesheet, self-hosted Poppins (`font-src 'self'`) and images (`img-src 'self' data:`); **no script at all**, no `connect-src`, `form-action 'none'` (the waitlist is an email to support@), `base-uri 'none'` |
+| `frame-ancestors` / `X-Frame-Options` | `'none'` / `DENY` |
+| `Cross-Origin-Opener-Policy` | `same-origin` |
+| `Referrer-Policy` | `strict-origin-when-cross-origin` |
+| `Permissions-Policy` | every powerful feature off |
+| also | nosniff; HSTS (production); **indexed** (no `X-Robots-Tag`); `robots.txt` disallows the tester agreement |
+| serving | **static pages, not a single-page app** (`SERVING` in `deploy/web/hosts.ts`): a path is a file or a directory with an `index.html`; anything else is `404.html` with status **404**, never the landing page with 200. `/legal/terms` redirects to `/legal/terms/` |
+
+Build: `OWLETLY_EDGE_DOMAIN=owletly.com OWLETLY_EDGE_OUT=/tmp/edge npm run build -w @owletly/site` (the domain sets the
+canonical links and the console link `https://app.<domain>/`). The entry script only carries the CSS through Vite (hashed,
+with the fonts); the plugin (`apps/site/prerender/plugin.ts`) drops the JS chunk and writes every page. `npm run dev -w
+@owletly/site` (port 5176) renders the same pages per request, so an edit to a legal draft shows on reload.
+
+The single-server edge (`deploy/prod/caddy/Caddyfile`) serves the apex from `/srv/owletly/site` with
+`import /etc/caddy/apps/site/site.caddy`: `deploy/prod/web.Dockerfile` builds `@owletly/site` with `kb/legal/drafts/` in its
+build context (since 2026-12-07; the hand-written placeholder `deploy/prod/site/` is gone). `deploy/prod/smoke.sh` checks
+the landing, the alpha tester agreement and a real 404.
 
 ## 2. Where the headers come from
 
@@ -95,7 +124,10 @@ Caddy 2.11.9, Envoy 1.40.2), with no warning. After the caching fix the same day
 Caddy reference configs of all three apps were also served from those images over a throwaway dist: `/`, a deep link
 and `/index.html` sent `no-cache`, a hashed file `public, max-age=31536000, immutable`, a missing hashed file and
 `/_headers` a 404 with no Cache-Control, and every response the full §1 header set (by hand; validate.sh does not
-serve, §6).
+serve, §6). On 2026-12-07, with the site added, all 16 checks passed (`site/` included), and the site's Caddy
+config served a built `apps/site/dist` from `caddy:2.11-alpine`: `/` and `/legal/terms/` 200 with `no-cache`, `/legal/terms`
+308 to `/legal/terms/`, `/nope` 404 with the site's 404 page and no Cache-Control, a hashed CSS year-long, `/assets/missing.css`
+and `/_headers` 404, every response with the §1.1 header set.
 
 ## 4. Verify a deploy
 

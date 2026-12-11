@@ -4,16 +4,40 @@ import (
 	"context"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/checkout"
+	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
-// D-587: "Powered by owletly" is a merchant setting, on by default, that the merchant can turn off themselves
-// (PUT /v1/checkout/settings, checkout.settings.manage). Only merchant-owned keys are writable there; the rest of the
-// checkout configuration stays with the operator.
+// fakeBilling answers contracts.Billing.Subscription with one summary (B-08 tests).
+type fakeBilling struct{ sub contracts.SubscriptionSummary }
+
+func (f *fakeBilling) Subscription(context.Context, uuid.UUID) (contracts.SubscriptionSummary, error) {
+	return f.sub, nil
+}
+func (f *fakeBilling) Entitlements(context.Context, uuid.UUID) (contracts.Entitlements, error) {
+	return contracts.Entitlements{}, nil
+}
+func (f *fakeBilling) Revenue(context.Context, contracts.RevenueQuery) (contracts.RevenueReport, error) {
+	return contracts.RevenueReport{}, nil
+}
+func (f *fakeBilling) TaxSummary(context.Context, contracts.TaxSummaryQuery) (contracts.TaxSummary, error) {
+	return contracts.TaxSummary{}, nil
+}
+
+var paidGrowth = contracts.SubscriptionSummary{Plan: "growth", Status: contracts.SubscriptionActive, Amount: money.New(499_000, "BDT")}
+
+// D-587: "Powered by Owletly" is a merchant setting, on by default, that the merchant can turn off themselves
+// (PUT /v1/checkout/settings, checkout.settings.manage) — on a paid plan (B-08, founders 2026-12-07; see
+// TestPoweredByNeedsAPaidPlan). Only merchant-owned keys are writable there; the rest of the checkout configuration
+// stays with the operator.
 func TestMerchantTurnsPoweredByOff(t *testing.T) {
 	h := setup(t)
+	ports.Replace[contracts.Billing](h.env.Deps.Ports, &fakeBilling{sub: paidGrowth})
 	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
 	page := func() checkout.PublicMerchant {
 		return mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200).Merchant
@@ -79,5 +103,50 @@ func TestMerchantTurnsPoweredByOff(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("audit entries %d, want 2", n)
+	}
+}
+
+// B-08 (founders, 2026-12-07: "Only paid plans can turn it off", and otherwise it is always shown): a trial, the free
+// plan or the operator-managed alpha plan cannot hide "Powered by Owletly", and a workspace that hid it on a paid
+// plan shows it again once the plan is no longer paid.
+func TestPoweredByNeedsAPaidPlan(t *testing.T) {
+	h := setup(t)
+	_, token := h.issue(t, h.cart(cl(h.hoodie, 1)))
+	page := func() checkout.PublicMerchant {
+		return mustJSON[checkout.PublicLink](t, h.pub(t, "GET", "/links/"+token, nil), 200).Merchant
+	}
+	// no billing module at all: not paid
+	if rec := h.api(t, "owner", "PUT", "/settings", map[string]any{"show_powered_by": false}); rec.Code != 403 || code(rec) != "paid_plan_required" {
+		t.Fatalf("without billing: %d %s", rec.Code, rec.Body)
+	}
+	b := &fakeBilling{}
+	ports.Replace[contracts.Billing](h.env.Deps.Ports, b)
+	for _, sub := range []contracts.SubscriptionSummary{
+		{Plan: "growth", Status: contracts.SubscriptionTrialing, Amount: money.New(499_000, "BDT")},
+		{Plan: "free", Status: contracts.SubscriptionActive, Amount: money.New(0, "BDT")},
+		{Plan: "alpha", Status: contracts.SubscriptionActive, Amount: money.New(0, "BDT")},
+		{Plan: "growth", Status: contracts.SubscriptionSuspended, Amount: money.New(499_000, "BDT")},
+	} {
+		b.sub = sub
+		if rec := h.api(t, "owner", "PUT", "/settings", map[string]any{"show_powered_by": false}); rec.Code != 403 || code(rec) != "paid_plan_required" {
+			t.Fatalf("%s/%s: %d %s", sub.Plan, sub.Status, rec.Code, rec.Body)
+		}
+	}
+	// switching it ON is always allowed
+	if rec := h.api(t, "owner", "PUT", "/settings", map[string]any{"show_powered_by": true}); rec.Code != 200 {
+		t.Fatalf("turning it on: %d %s", rec.Code, rec.Body)
+	}
+	// paid: the owner hides it
+	b.sub = paidGrowth
+	if rec := h.api(t, "owner", "PUT", "/settings", map[string]any{"show_powered_by": false}); rec.Code != 200 {
+		t.Fatalf("paid plan: %d %s", rec.Code, rec.Body)
+	}
+	if page().ShowPoweredBy {
+		t.Fatal("footer shown on a paid plan that hid it")
+	}
+	// the plan lapses (back to free): the footer returns although the stored choice is still off
+	b.sub = contracts.SubscriptionSummary{Plan: "free", Status: contracts.SubscriptionActive, Amount: money.New(0, "BDT")}
+	if !page().ShowPoweredBy {
+		t.Fatal("footer hidden on the free plan")
 	}
 }

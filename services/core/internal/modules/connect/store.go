@@ -72,7 +72,7 @@ func insertConn(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c *Connection) er
 		c.Capabilities, settings, c.ClearingAccountCode, c.APIVersion, c.ConnectedBy, c.ConnectedAt, c.CredentialKind)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "connections_account_uidx" {
-		return apperr.Conflict("account_already_connected", "this channel account is already connected to an owletly workspace")
+		return apperr.Conflict("account_already_connected", "this channel account is already connected to an Owletly workspace")
 	}
 	return err
 }

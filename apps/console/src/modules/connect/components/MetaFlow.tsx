@@ -20,7 +20,7 @@ import { ProblemNotice } from '../lib/problem'
 
 /** WhatsApp numbers need a 6-digit two-step verification PIN (Meta: register within 14 days of the signup). */
 export function pinError(pin: string): string | null {
-  if (!pin) return 'Enter the 6-digit PIN, or let owletly create one.'
+  if (!pin) return 'Enter the 6-digit PIN, or let Owletly create one.'
   return /^\d{6}$/.test(pin) ? null : 'The PIN is exactly 6 digits.'
 }
 
@@ -114,7 +114,7 @@ export function useMetaConnect() {
           browser.go(url)
           return
         }
-        if (!s.app_id) return setOutcome({ kind: s.kind, error: new Error('owletly’s Meta app is not set up yet, so live connect is not available.') })
+        if (!s.app_id) return setOutcome({ kind: s.kind, error: new Error('Owletly’s Meta app is not set up yet, so live connect is not available.') })
         if (canOpenPopupNow()) consent(s)
         else setReady(s)
       },
@@ -213,7 +213,7 @@ export function WhatsAppPinDialog({ api }: { api: MetaConnectApi }) {
           <legend className="sr-only">PIN</legend>
           {(
             [
-              { id: 'owletly', title: 'Let owletly create the PIN (recommended)', text: 'owletly makes 6 random digits and keeps them sealed. You can reset the PIN any time in WhatsApp Manager.' },
+              { id: 'owletly', title: 'Let Owletly create the PIN (recommended)', text: 'Owletly makes 6 random digits and keeps them sealed. You can reset the PIN any time in WhatsApp Manager.' },
               { id: 'mine', title: 'Use my own PIN', text: 'If this number already has a two-step PIN, it must be that one.' },
             ] as const
           ).map((o) => (
@@ -248,7 +248,7 @@ export function WhatsAppPinDialog({ api }: { api: MetaConnectApi }) {
         ) : null}
         <p className="flex items-start gap-2 text-xs text-fg-subtle">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          The number stays in your own WhatsApp Business account; Meta bills your business for conversations. owletly never pays for or holds any of it.
+          The number stays in your own WhatsApp Business account; Meta bills your business for conversations. Owletly never pays for or holds any of it.
         </p>
       </form>
     </Dialog>
@@ -266,7 +266,7 @@ export function MetaOutcome({ api, denied }: { api: MetaConnectApi; denied?: Met
       <section aria-live="polite" aria-label={`Connect ${name}`} className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface px-4 py-3">
         <div className="min-w-0 flex-1 basis-60 text-sm">
           <p className="font-medium text-fg">Meta’s window is ready</p>
-          <p className="text-fg-muted">Your browser needs one more click to open it. You sign in and choose what to connect there; owletly never sees your password.</p>
+          <p className="text-fg-muted">Your browser needs one more click to open it. You sign in and choose what to connect there; Owletly never sees your password.</p>
         </div>
         <Button variant="primary" size="sm" iconEnd={<ExternalLink />} onClick={api.openReady}>
           Open Meta’s window
@@ -329,7 +329,7 @@ export function MetaOutcome({ api, denied }: { api: MetaConnectApi; denied?: Met
         <p className="text-fg-muted">{summary}</p>
         {pendingReg.map((a) => (
           <p key={a.id} className="mt-1 text-degraded">
-            {a.name}: WhatsApp registration is not finished yet. owletly retries it on every check
+            {a.name}: WhatsApp registration is not finished yet. Owletly retries it on every check
             {a.register_by ? `; it must finish by ${formatDateTime(a.register_by, 'date')}` : ''}.
           </p>
         ))}

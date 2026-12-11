@@ -91,7 +91,7 @@ export function planEffect(sub: Subscription, plan: Plan, fmtDate: (iso: string)
     if (free) return { kind: 'free_now', text: `The workspace moves to ${name} now. Nothing is charged.`, action: `Move to ${name}`, redirects: false }
     return {
       kind: 'pay_now',
-      text: `owletly issues an invoice for ${money(plan)} and opens the wallet you choose, bKash or Nagad, to pay it. ${name} starts as soon as the payment is confirmed.`,
+      text: `Owletly issues an invoice for ${money(plan)} and opens the wallet you choose, bKash or Nagad, to pay it. ${name} starts as soon as the payment is confirmed.`,
       action: `Pay ${money(plan)} with bKash`,
       redirects: true,
     }

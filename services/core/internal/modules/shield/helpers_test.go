@@ -204,6 +204,9 @@ func newHarness(t *testing.T) *harness {
 	// This harness has no payments module: its advance fees stand for attempts created before the move to online
 	// payments (ADR-0021 step 4) and finish on the deprecated wallet kind. newPayHarness tests the payments rail.
 	shield.UseLegacyWalletRail(t, env.Tenant)
+	// advances of that time could be paid by bKash or Nagad (Nagad left the shopper rails on 2026-12-07; the
+	// deprecated wallet kind still lets such an old advance finish)
+	h.setSettings(t, env.Tenant, map[string]any{"wallet_providers_offered": []any{"bkash", "nagad"}})
 	return h
 }
 

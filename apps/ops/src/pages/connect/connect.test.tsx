@@ -52,7 +52,7 @@ const conn = (over: Record<string, unknown>) => ({
 })
 
 const connectModule = {
-  manifest: { id: 'connect', product: 'owletly', name: 'owletly connect', tagline: 'Apps & channels', color: '#0E2E32', version: '0.4.0', tier: 'suite', permissions: [], settings: { schema: { type: 'object', properties: {} }, defaults: {} }, flags: [], actions: [], publishes: [], consumes: [], integrations: [], metrics: [] },
+  manifest: { id: 'connect', product: 'owletly', name: 'Owletly connect', tagline: 'Apps & channels', color: '#0E2E32', version: '0.4.0', tier: 'suite', permissions: [], settings: { schema: { type: 'object', properties: {} }, defaults: {} }, flags: [], actions: [], publishes: [], consumes: [], integrations: [], metrics: [] },
   health: {
     status: 'ok',
     details: {
@@ -386,7 +386,7 @@ function fakeApi() {
     const act = /^\/ops\/v1\/modules\/([a-z]+)\/actions\/([a-z_.]+)$/.exec(p)
     if (act && method === 'POST') {
       if (act[2] === 'connect.set_app_credentials' && body.input.client_secret_env === 'OWLETLY_CONNECT_MISSING') {
-        return json(422, { type: 'urn:owletly:problem:secret_env_missing', title: 'Unprocessable', status: 422, code: 'secret_env_missing', detail: 'the environment variable OWLETLY_CONNECT_MISSING is not set on owletly-core' })
+        return json(422, { type: 'urn:Owletly:problem:secret_env_missing', title: 'Unprocessable', status: 422, code: 'secret_env_missing', detail: 'the environment variable OWLETLY_CONNECT_MISSING is not set on owletly-core' })
       }
       return json(200, { action: act[2], module_id: act[1], ok: true, result: ACTION_RESULT[act[2]!] ?? {}, tenant_id: body.tenant_id ?? null, dangerous: false, duration_ms: 3 })
     }
@@ -659,7 +659,7 @@ describe('ops → Connect: connections', () => {
 
     // the other states: dismissed (who and why), imported (what is still owed to the channel)
     await user.selectOptions(within(drawer).getByLabelText('State'), 'skipped')
-    expect(await within(drawer).findByText(/Dismissed by Owletly Ops \(owletly operations\): “A test order”/)).toBeInTheDocument()
+    expect(await within(drawer).findByText(/Dismissed by Owletly Ops \(Owletly operations\): “A test order”/)).toBeInTheDocument()
     expect(within(drawer).getByText(/It had failed: unlinked_listing/)).toBeInTheDocument()
     expect(within(drawer).queryByRole('button', { name: /^Dismiss order/ })).toBeNull()
     await user.selectOptions(within(drawer).getByLabelText('State'), '')
@@ -710,7 +710,7 @@ describe('ops → Connect: app credentials', () => {
     const api = renderAt('/connect?tab=apps')
     const daraz = await card('Daraz', 'app-daraz')
     await user.click(await within(daraz).findByRole('button', { name: 'Rotate or change…' }))
-    const dlg = await screen.findByRole('dialog', { name: /owletly’s Daraz app/ })
+    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Daraz app/ })
     expect(within(dlg).getByLabelText(/App key/)).toHaveValue('501234')
     expect(within(dlg).getByText(/Empty keeps the stored secret \(••••a1b2, read from OWLETLY_CONNECT_DARAZ_CLIENT_SECRET\)/)).toBeInTheDocument()
     const secret = within(dlg).getByLabelText('Client secret variable')
@@ -722,7 +722,7 @@ describe('ops → Connect: app credentials', () => {
     await user.clear(secret)
     await user.type(secret, 'OWLETLY_CONNECT_DARAZ_CLIENT_SECRET_2')
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    const review = await screen.findByRole('dialog', { name: /Store owletly’s Daraz app/ })
+    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Daraz app/ })
     await user.type(within(review).getByLabelText(/^Reason/), 'Rotation after leak drill')
     await user.type(within(review).getByLabelText(/Type daraz to confirm/), 'daraz')
     await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
@@ -738,14 +738,14 @@ describe('ops → Connect: app credentials', () => {
     const api = renderAt('/connect?tab=apps')
     const meta = await card('Meta catalog (Facebook & Instagram Shops)', 'app-meta_catalog')
     await user.click(await within(meta).findByRole('button', { name: 'Rotate or change…' }))
-    const dlg = await screen.findByRole('dialog', { name: /owletly’s Meta catalog/ })
+    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Meta catalog/ })
     const config = within(dlg).getByLabelText('Facebook Login for Business configuration id')
     expect(config).toHaveValue('')
     expect(config).toHaveAttribute('placeholder', '••••g-01: empty keeps it')
     await user.click(within(dlg).getByRole('button', { name: 'Remove extra config_id' }))
     expect(config).toBeDisabled()
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    const review = await screen.findByRole('dialog', { name: /Store owletly’s Meta catalog/ })
+    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Meta catalog/ })
     await user.type(within(review).getByLabelText(/^Reason/), 'Config replaced')
     await user.type(within(review).getByLabelText(/Type meta_catalog to confirm/), 'meta_catalog')
     await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
@@ -759,11 +759,11 @@ describe('ops → Connect: app credentials', () => {
     renderAt('/connect?tab=apps')
     const whop = await card('Whop', 'app-whop')
     await user.click(await within(whop).findByRole('button', { name: 'Set app credentials…' }))
-    const dlg = await screen.findByRole('dialog', { name: /owletly’s Whop app/ })
+    const dlg = await screen.findByRole('dialog', { name: /Owletly’s Whop app/ })
     await user.type(within(dlg).getByLabelText(/Client id/), 'app_123')
     await user.type(within(dlg).getByLabelText('Client secret variable'), 'OWLETLY_CONNECT_MISSING')
     await user.click(within(dlg).getByRole('button', { name: 'Review…' }))
-    const review = await screen.findByRole('dialog', { name: /Store owletly’s Whop app/ })
+    const review = await screen.findByRole('dialog', { name: /Store Owletly’s Whop app/ })
     await user.type(within(review).getByLabelText(/^Reason/), 'F-6 cleared')
     await user.type(within(review).getByLabelText(/Type whop to confirm/), 'whop')
     await user.click(within(review).getByRole('button', { name: 'Store app credentials' }))
@@ -794,7 +794,7 @@ describe('ops → Connect: Meta', () => {
     expect(screen.getByText('Dhaka Threads Outlet (TEST)')).toBeInTheDocument()
     expect(screen.queryByText('A Person')).toBeNull()
     expect(screen.getByText('Webhooks failed')).toBeInTheDocument()
-    expect(screen.getByText('owletly’s Meta app (App credentials)')).toBeInTheDocument()
+    expect(screen.getByText('Owletly’s Meta app (App credentials)')).toBeInTheDocument()
     expect(screen.getByText(/Set in connect \(app/)).toBeInTheDocument()
     expect(screen.getByText(/OWLETLY_CONNECT_META_APP_SECRET changed since/)).toBeInTheDocument()
     expect(screen.getByText('login config, webhook verify token')).toBeInTheDocument()

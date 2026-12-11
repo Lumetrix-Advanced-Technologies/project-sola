@@ -388,6 +388,12 @@ func (s *service) createTenant(ctx context.Context, in CreateTenantInput) (Creat
 				}
 			}
 		}
+		if s.d.Config.Alpha { // A-01 option 2: everything created on the alpha is purged by `owletly alpha graduate`
+			if in.Metadata == nil {
+				in.Metadata = map[string]any{}
+			}
+			in.Metadata["alpha"] = true
+		}
 		if len(in.Metadata) > 0 {
 			md := in.Metadata
 			if _, t, err = s.d.Platform.Tenancy.UpdateTenantTx(ctx, tx, t.ID, tenancy.TenantPatch{Metadata: md}); err != nil {

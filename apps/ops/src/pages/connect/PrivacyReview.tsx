@@ -61,7 +61,7 @@ export function ResolveReviewDialog({ choice, onClose }: { choice: ReviewChoice 
       title={choice ? (disconnect ? `Disconnect the ${name} connection of ${ws}?` : `Keep the ${name} connection of ${ws}?`) : ''}
       description={
         disconnect
-          ? `The person who connected this catalog asked Meta to delete their data (request ${choice?.ref ?? ''}). owletly revokes its catalog access where Meta allows, deletes the sealed credentials and runs the usual disconnect erasure. The shop’s products, orders and books stay. The shop can connect its catalog again with another admin.`
+          ? `The person who connected this catalog asked Meta to delete their data (request ${choice?.ref ?? ''}). Owletly revokes its catalog access where Meta allows, deletes the sealed credentials and runs the usual disconnect erasure. The shop’s products, orders and books stay. The shop can connect its catalog again with another admin.`
           : 'The flag is cleared and the catalog keeps syncing. Choose this only when the catalog no longer depends on that person, for example because the shop connected it again with another admin.'
       }
       requireText={disconnect ? (t?.slug ?? 'disconnect') : undefined}

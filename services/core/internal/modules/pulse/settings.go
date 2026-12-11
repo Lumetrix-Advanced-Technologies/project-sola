@@ -115,7 +115,7 @@ func settingsSchema() map[string]any {
 				"description": "Meta ad accounts to sync (act_123456789). Accounts connected through the API are added here automatically."},
 			"meta_ads_access_token":  secretProp("Meta Marketing API access token (system-user token with ads_read). Write-only; masked in responses."),
 			"meta_app_secret":        secretProp("Meta app secret; when set every call carries appsecret_proof. Write-only."),
-			"meta_graph_api_version": map[string]any{"type": "string", "pattern": `^v[0-9]{1,2}\.[0-9]{1,2}$`, "x-check": metaapi.CheckMarketing, "description": "Meta Marketing API version of ads insights and campaigns, e.g. v26.0 (Marketing versions live about 12 months: move it once a year). A version owletly does not know, or one Meta has retired, is refused (meta.md §2)."},
+			"meta_graph_api_version": map[string]any{"type": "string", "pattern": `^v[0-9]{1,2}\.[0-9]{1,2}$`, "x-check": metaapi.CheckMarketing, "description": "Meta Marketing API version of ads insights and campaigns, e.g. v26.0 (Marketing versions live about 12 months: move it once a year). A version Owletly does not know, or one Meta has retired, is refused (meta.md §2)."},
 			"meta_graph_api_base": map[string]any{"type": "string", "maxLength": 200,
 				"pattern":     `^(https://[^/\s]+|http://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?)(/[^\s]*)?$`,
 				"description": "Graph API base URL (https; loopback http for local mocks). Operator-only: a workspace cannot change it."},

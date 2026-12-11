@@ -129,7 +129,8 @@ func TestRewrapSecretsCoversEveryModule(t *testing.T) {
 	for _, m := range out["modules"].([]map[string]any) {
 		mods[m["module"].(string)] = m
 	}
-	if out["key_id"] != "k2026" || mods["closer"]["rewrapped"].(int) < 4 || mods["payments"]["rewrapped"].(int) != 2 || out["rewrapped"].(int) < 1 {
+	if out["key_id"] != "k2026" || mods["closer"]["rewrapped"].(int) < 4 || mods["payments"]["rewrapped"].(int) != 2 || out["rewrapped"].(int) < 1 ||
+		mods["identity"]["installed"] != false {
 		t.Fatalf("rewrap result %+v", out)
 	}
 	for table, kids := range sealedKeyIDs(t, env) {
@@ -153,6 +154,9 @@ func TestRewrapSecretsCoversEveryModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range res.(map[string]any)["modules"].([]map[string]any) {
+		if m["installed"] == false { // identity (two-step secrets, 2026-12-07) is not in this environment
+			continue
+		}
 		if m["rewrapped"].(int) != 0 {
 			t.Fatalf("second rewrap moved values: %+v", res)
 		}

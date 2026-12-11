@@ -92,7 +92,8 @@ export function initialState(link: PublicLink): FormState {
     area: pre?.has_address ? (pre.address?.area ?? '') : '',
     line1: '',
     note: '',
-    payment: link.payment?.default ?? 'cod',
+    // never a default the shopper cannot see (Nagad is Owletly's own subscription rail only)
+    payment: shopperOptions(link.payment?.options).some((o) => o.method === link.payment?.default) ? (link.payment?.default ?? 'cod') : (shopperOptions(link.payment?.options)[0]?.method ?? 'cod'),
     voucher: '',
   }
 }
@@ -231,6 +232,14 @@ export function isOnlineChoice(choice: PaymentChoice | string | undefined): bool
  * shop's comes with the server's note saying who is paid (SSLCommerz, the Bangladesh card contingency: "You pay the shop
  * directly…", founders 2026-12-03); the note replaces the method's generic line. Otherwise the method's own line.
  */
+/**
+ * The payment choices a shopper sees: the server's, without Nagad (founders, 2026-12-07: Nagad pays Owletly's own
+ * subscriptions only), even if an old server or a stale store setting still offers it.
+ */
+export function shopperOptions<T extends Pick<PaymentOption, 'method' | 'provider' | 'channel'>>(options: readonly T[] | undefined): T[] {
+  return (options ?? []).filter((o) => o.method !== 'nagad' && o.provider !== 'nagad' && o.channel !== 'nagad')
+}
+
 export function choiceLine(
   option: Pick<PaymentOption, 'kind' | 'channel' | 'note' | 'note_bn'>,
   lang: 'en' | 'bn',

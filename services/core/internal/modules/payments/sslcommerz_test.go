@@ -55,18 +55,18 @@ func TestCardContingencyIsDormantByDefault(t *testing.T) {
 		t.Fatal("sslcommerz has its own kill switch (on = allowed, like every provider)")
 	}
 
-	// Bangladesh: listed after bKash and Nagad, unavailable because the contingency is off; nothing else changed
+	// Bangladesh: listed after bKash, unavailable because the contingency is off; nothing else changed
 	ps, err := h.port.ListProviders(h.ctx, bd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	sc, ok := contains(ps, "sslcommerz")
 	if !ok || sc.Available || sc.Enabled || sc.Default || sc.Reason != contracts.PaymentReasonContingencyOff || len(sc.Methods) != 1 ||
-		sc.Methods[0] != "card" || sc.RefundMode != contracts.PaymentRefundModeAPI || ps[0].Name != "bkash" || ps[1].Name != "nagad" || ps[2].Name != "sslcommerz" {
+		sc.Methods[0] != "card" || sc.RefundMode != contracts.PaymentRefundModeAPI || ps[0].Name != "bkash" || ps[1].Name != "sslcommerz" {
 		t.Fatalf("BD providers %+v", ps)
 	}
 	for _, p := range ps {
-		if (p.Name == "bkash" || p.Name == "nagad") && !(p.Available && p.Enabled && p.Ready) {
+		if p.Name == "bkash" && !(p.Available && p.Enabled && p.Ready) {
 			t.Fatalf("the wallets are unchanged: %+v", p)
 		}
 	}
@@ -218,7 +218,7 @@ func TestCardContingencyOnSimulator(t *testing.T) {
 		t.Fatalf("a payment taken under the contingency stays refundable: %v", err)
 	}
 	// a merchant form round trip that still lists sslcommerz is not refused; the wallets keep working
-	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"providers_enabled": []string{"bkash", "nagad", "sslcommerz"}}), 200)
+	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"providers_enabled": []string{"bkash", "sslcommerz"}}), 200)
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{
 		"store_id": "shop01", "store_passwd": "••••••••", "mode": "test", "channels": "auto"}}}), 200)
 	problem(t, h.do(t, "PUT", "/v1/payments/settings", owner, map[string]any{"credentials": map[string]any{"sslcommerz": map[string]any{

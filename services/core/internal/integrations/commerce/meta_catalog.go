@@ -206,7 +206,7 @@ type mcAuth struct {
 
 func newMetaCatalogAuth(cfg Config) (Authorizer, error) {
 	if strings.TrimSpace(cfg.App.ClientID) == "" || strings.TrimSpace(cfg.App.ClientSecret) == "" {
-		return nil, lvNotConfigured(PlatformMetaCatalog, "owletly's Meta app id and secret are not set (connect.set_app_credentials, platform meta_catalog)")
+		return nil, lvNotConfigured(PlatformMetaCatalog, "Owletly's Meta app id and secret are not set (connect.set_app_credentials, platform meta_catalog)")
 	}
 	ver := mcVersion(cfg)
 	extra := map[string]string{}

@@ -259,10 +259,10 @@ export function lagLimitSeconds(ordersPollSeconds: number | null | undefined): n
 }
 
 const ERROR_CODE_TEXT: Record<string, string> = {
-  reconnect_required: 'The platform no longer accepts owletly’s access: the owner must connect it again.',
-  app_uninstalled: 'The owner uninstalled owletly’s app at the platform: they must connect it again.',
+  reconnect_required: 'The platform no longer accepts Owletly’s access: the owner must connect it again.',
+  app_uninstalled: 'The owner uninstalled Owletly’s app at the platform: they must connect it again.',
   too_many_failures: 'Stopped after too many failed syncs: fix the cause, then the owner resumes it.',
-  channel_unauthorized: 'The platform refused owletly’s token: the owner must connect it again.',
+  channel_unauthorized: 'The platform refused Owletly’s token: the owner must connect it again.',
 }
 
 export function errorCodeText(code: string | null): string | null {
@@ -299,7 +299,7 @@ export function connectionVerdict(c: ConnectionRow, opts: { now: number; platfor
 
   const reasons: string[] = []
   if (c.consecutive_failures > 0) reasons.push(`${c.consecutive_failures === 1 ? 'The last sync' : `The last ${c.consecutive_failures} syncs`} failed${c.last_error_code ? ` (${c.last_error_code})` : ''}.`)
-  if (c.rate_limited_until && Date.parse(c.rate_limited_until) > opts.now) reasons.push(`${name} asked owletly to slow down; syncing resumes by itself.`)
+  if (c.rate_limited_until && Date.parse(c.rate_limited_until) > opts.now) reasons.push(`${name} asked Owletly to slow down; syncing resumes by itself.`)
   if (c.dead_webhooks > 0) reasons.push(`${c.dead_webhooks} ${c.dead_webhooks === 1 ? 'webhook' : 'webhooks'} could not be processed (dead letters).`)
   if (c.runs_24h > 0 && c.error_rate > 0.2) reasons.push(`${Math.round(c.error_rate * 100)} % of syncs failed in the last 24 hours.`)
   const limit = opts.lagLimit ?? lagLimitSeconds(null)

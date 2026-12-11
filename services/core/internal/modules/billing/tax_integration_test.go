@@ -48,7 +48,7 @@ func (h *harness) lastAttempt(name string) payment.Attempt {
 func TestBDInvoicesCarryVAT(t *testing.T) {
 	h := newHarness(t)
 	tid := h.env.Tenant
-	h.setSettings(map[string]any{"issuer_bd": map[string]any{"name": "patiHash · Owletly team", "country": "BD", "registration_id": "000999888-0101",
+	h.setSettings(map[string]any{"issuer_bd": map[string]any{"name": "Lumetrix · Owletly team", "country": "BD", "registration_id": "000999888-0101",
 		"tax_registered": true, "timezone": "Asia/Dhaka", "fiscal_year_start_month": 7}})
 	plans := testkit.JSON[struct {
 		Data []PlanView `json:"data"`
@@ -301,7 +301,7 @@ func TestLegacyInvoicesUntouched(t *testing.T) {
 		_, err := tx.Exec(h.ctx, `INSERT INTO billing.invoices (id, tenant_id, subscription_id, number, rail, kind, plan_code, period_start,
 			period_end, lines, amount_minor, currency, status, issued_at, due_at, paid_at, legal_issuer, provider, created_at, updated_at)
 			VALUES ($1,$2,$3,'OWL-BD-2026-900001','bkash','renewal','growth',$4,$5,'[{"description":"growth","quantity":1,"unit_amount_minor":499000,"amount_minor":499000}]',
-			499000,'BDT','paid',$4,$4,$4,'{"name":"patiHash · Owletly team"}','bkash',$4,$4)`, id, tid, sub.ID, now, now.AddDate(0, 1, 0))
+			499000,'BDT','paid',$4,$4,$4,'{"name":"Lumetrix · Owletly team"}','bkash',$4,$4)`, id, tid, sub.ID, now, now.AddDate(0, 1, 0))
 		return err
 	})
 	if err != nil {

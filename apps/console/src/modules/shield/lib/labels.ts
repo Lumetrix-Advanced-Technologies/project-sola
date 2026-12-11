@@ -92,7 +92,7 @@ export const REASON: Record<ReasonCode, { label: string; bn: string; icon: Lucid
     label: 'Reported by other shops',
     bn: 'অন্য দোকানের রিপোর্ট',
     icon: ShieldAlert,
-    explain: 'Verified reports from other merchants on the owletly network.',
+    explain: 'Verified reports from other merchants on the Owletly network.',
   },
   VELOCITY: {
     label: 'Many orders in 24 h',
@@ -258,7 +258,7 @@ export const SHIELD_PROBLEM: Record<string, string> = {
   not_ready_for_dispatch: 'Only orders that are ready for dispatch can be booked.',
   parcel_not_cancellable: 'Only parcels still waiting for pickup can be cancelled.',
   report_closed: 'This report is already closed.',
-  network_participation_off: 'This workspace does not share with the owletly network.',
+  network_participation_off: 'This workspace does not share with the Owletly network.',
   invalid_settings: 'One of the settings is not valid.',
   integration_not_configured: 'This courier is not connected yet. Add its keys in shield settings.',
   invalid_transition: 'The order has moved on since you opened it. Reload to see its current status.',

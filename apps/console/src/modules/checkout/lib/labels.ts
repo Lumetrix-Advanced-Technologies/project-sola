@@ -69,7 +69,7 @@ export function creatorLabel(createdBy: string): string {
   if (createdBy.startsWith('system:closer')) return 'AI agent'
   if (createdBy.startsWith('system:job:shield')) return 'Order risk'
   if (createdBy.startsWith('system:live')) return 'owlLIVE'
-  if (createdBy.startsWith('system:')) return 'owletly'
+  if (createdBy.startsWith('system:')) return 'Owletly'
   const m = /\(([^)]+)\)/.exec(createdBy)
   return m?.[1] ?? 'A teammate'
 }

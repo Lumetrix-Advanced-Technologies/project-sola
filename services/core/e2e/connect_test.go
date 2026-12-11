@@ -1561,7 +1561,10 @@ func (x *connectRun) fulfillmentCatchUp(t *testing.T) {
 			return r, false
 		}
 		sent = ls[0]
-		return r, sent.Get("fulfillment_pushed_at").Exists() && sent.Get("fulfillment_error").Str() == ""
+		// the store's own status comes back with its order-updated webhook, which may land just after the push was
+		// recorded (2026-12-07: the check right after pushed_at raced it): wait for both
+		return r, sent.Get("fulfillment_pushed_at").Exists() && sent.Get("fulfillment_error").Str() == "" &&
+			sent.Get("external_status").Str() == "shipped"
 	})
 	Check(t, nil, sent.Get("external_status").Str() == "shipped", "the store does not show the order shipped after the catch-up: %s", sent)
 	h = x.c.Get(t, "/v1/connect/connections/"+x.shop2.ID+"/health").Expect(t, 200)

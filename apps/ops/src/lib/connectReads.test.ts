@@ -205,7 +205,7 @@ describe('order imports and every workspace’s connections', () => {
   // GET /ops/v1/tenants/{tid}/connect/connections/{cid}/order-links as owletly-core answered it on 2026-12-05 (trimmed)
   const LINKS = {
     data: [
-      { id: 'ol1', connection_id: DARAZ, external_order_id: 'daraz-bdt-771fc6ab1d-O-8937', external_number: '#DA-8937', state: 'failed', import_error: 'unlinked_listing: listings not linked to owletly products: daraz-bdt-771fc6ab1d-V-3', attempts: 3, external_status: 'paid', created_at: '2026-12-05T01:00:00Z', last_synced_at: '2026-12-05T02:00:00Z', total_minor: 129900 },
+      { id: 'ol1', connection_id: DARAZ, external_order_id: 'daraz-bdt-771fc6ab1d-O-8937', external_number: '#DA-8937', state: 'failed', import_error: 'unlinked_listing: listings not linked to Owletly products: daraz-bdt-771fc6ab1d-V-3', attempts: 3, external_status: 'paid', created_at: '2026-12-05T01:00:00Z', last_synced_at: '2026-12-05T02:00:00Z', total_minor: 129900 },
       { id: 'ol2', connection_id: DARAZ, external_order_id: 'daraz-O-7921', state: 'skipped', skip_reason: 'dismissed', dismissed_by: 'platform_admin:01a2 (Owletly Ops)', dismissed_reason: 'A test order', dismissed_at: '2026-12-05T03:00:00Z', import_error: 'unlinked_listing: x', attempts: 2, created_at: '2026-12-04T00:00:00Z', last_synced_at: '2026-12-05T03:00:00Z' },
       { id: '', state: 'failed' },
       'junk',
@@ -221,7 +221,7 @@ describe('order imports and every workspace’s connections', () => {
     expect(failed).toMatchObject({ external_number: '#DA-8937', state: 'failed', attempts: 3, import_error: expect.stringMatching(/^unlinked_listing/), skip_reason: null, order_id: null })
     expect(orderLabel(failed!)).toBe('#DA-8937')
     expect(orderLabel(dismissed!)).toBe('daraz-O-7921') // no number: the channel's id
-    expect(skipSentence(dismissed!)).toBe('Dismissed by Owletly Ops (owletly operations): “A test order”. It is never imported, even if the channel sends it again.')
+    expect(skipSentence(dismissed!)).toBe('Dismissed by Owletly Ops (Owletly operations): “A test order”. It is never imported, even if the channel sends it again.')
     expect(parseOrderLinks(null)).toEqual({ data: [], next_cursor: null })
   })
 
@@ -230,7 +230,7 @@ describe('order imports and every workspace’s connections', () => {
     expect(skipSentence({ ...base, skip_reason: 'dismissed', dismissed_by: 'user:u1 (Nusrat Jahan)', dismissed_reason: ' ' })).toBe('Dismissed by Nusrat Jahan. It is never imported, even if the channel sends it again.')
     expect(skipSentence({ ...base, skip_reason: 'dismissed', dismissed_by: 'api_key:01a2' })).toMatch(/^Dismissed by an API key\./)
     expect(skipSentence({ ...base, skip_reason: 'dismissed', dismissed_by: 'api_key:01a2 (Zapier)' })).toMatch(/^Dismissed by the API key “Zapier”\./)
-    expect(skipSentence({ ...base, skip_reason: 'dismissed', dismissed_by: 'platform_admin:01a23fac-20e0-75a0-95ff-467ed45a9cf0' })).toMatch(/^Dismissed by an operator \(owletly operations\)\./)
+    expect(skipSentence({ ...base, skip_reason: 'dismissed', dismissed_by: 'platform_admin:01a23fac-20e0-75a0-95ff-467ed45a9cf0' })).toMatch(/^Dismissed by an operator \(Owletly operations\)\./)
     expect(skipSentence({ ...base, skip_reason: 'history_too_old' })).toMatch(/30 days before the connection/)
     expect(skipSentence({ ...base, skip_reason: 'history_closed' })).toMatch(/Already finished before the connection/)
     expect(skipSentence({ ...base, skip_reason: 'test_order' })).toMatch(/test order/)

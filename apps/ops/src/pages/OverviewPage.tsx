@@ -191,7 +191,7 @@ function DependencyRail({ data }: { data: Overview }) {
           })}
         <li className="flex min-w-0 flex-col justify-center gap-1 bg-surface px-4 py-3 text-xs text-fg-muted sm:col-span-2 lg:col-span-4 xl:col-span-1">
           <p>
-            <span className="text-fg-subtle">owletly API</span> <span className="font-mono text-fg">{data.system.info.version}</span>, up {seconds(data.system.uptime_seconds)}
+            <span className="text-fg-subtle">Owletly API</span> <span className="font-mono text-fg">{data.system.info.version}</span>, up {seconds(data.system.uptime_seconds)}
           </p>
           <p>
             <span className="text-fg-subtle">Event relay</span> {data.outbox.mode}
@@ -490,7 +490,7 @@ function Integrations({ data }: { data: Overview }) {
           <Badge tone={i.brain_configured ? 'ok' : 'degraded'}>{i.brain_configured ? 'AI service (owletly-brain) configured' : 'AI service (owletly-brain) not configured'}</Badge>
         </div>
         <p className="mt-2 text-xs text-fg-subtle">
-          {i.simulated ? 'Couriers, wallets, channels and calls answer from built-in simulators. No real parcel, payment or message leaves owletly.' : 'Providers with credentials talk to the real APIs.'}
+          {i.simulated ? 'Couriers, wallets, channels and calls answer from built-in simulators. No real parcel, payment or message leaves Owletly.' : 'Providers with credentials talk to the real APIs.'}
         </p>
         <dl className="mt-3 flex flex-col gap-1.5 text-sm">
           {i.kinds.map((k) => (

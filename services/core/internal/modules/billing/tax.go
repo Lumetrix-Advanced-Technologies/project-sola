@@ -20,7 +20,7 @@ import (
 // Tax on Owletly's own subscription invoices (Flow A), per market and COUNTRY-LOCKED (founders' request of
 // 2026-12-02; research kb/legal/tax-per-market.md, kb/legal/tax-regimes.proposed.json; NOT tax advice).
 //
-//   - The regime is the ISSUER's (the OWLETLY-team entity holding the rail's account): patiHash → BD VAT on the
+//   - The regime is the ISSUER's (the Owletly-team entity holding the rail's account): patiHash → BD VAT on the
 //     bKash rail, Lumetrix → AU GST on the Stripe rail. The issuer's country comes from settings and is locked to
 //     its rail (issuer_bd is always BD; the international issuer is never BD).
 //   - The customer workspace's country (platform.tenants.country via its pack) picks the rule: domestic (same
@@ -312,7 +312,7 @@ type taxInput struct {
 // errCountryLocked is the 422 refusing a rail / customer country combination the lock forbids.
 func errCountryLocked(issuerCountry, customerCountry string) error {
 	return apperr.Unprocessable("billing_country_locked",
-		fmt.Sprintf("a %s workspace cannot be billed by the %s entity: Bangladeshi workspaces are billed only by bKash (patiHash, BD VAT) and other workspaces only through the international rail (country lock)",
+		fmt.Sprintf("a %s workspace cannot be billed by the %s entity: Bangladeshi workspaces are billed only on the Bangladesh rail (bKash or Nagad, BD VAT) and other workspaces only through the international rail (country lock)",
 			orStr(customerCountry, "??"), orStr(issuerCountry, "??"))).
 		WithMeta("issuer_country", issuerCountry).WithMeta("customer_country", customerCountry)
 }

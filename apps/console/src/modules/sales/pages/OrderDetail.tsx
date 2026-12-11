@@ -518,7 +518,7 @@ function ChannelCollectsRows({ coll, dueMinor, closed, currency }: { coll: Chann
           : coll.paidOutAt
             ? `${coll.channel} paid this order out to you.`
             : `${coll.channel} pays it out to you in a settlement.`}{' '}
-        owletly records it and never holds the money.
+        Owletly records it and never holds the money.
       </p>
     </>
   )
@@ -533,7 +533,7 @@ function actorLabel(h: StatusChange): string {
     if (h.actor_id.startsWith('sales.seed')) return 'Demo seed'
     const mod = /^(?:[a-z]+:)?([a-z]+)(?:__|\.)/.exec(h.actor_id)?.[1]
     if (mod && MODULE_PRODUCT[mod] && mod !== 'sales') return productOf(mod).name
-    return 'owletly'
+    return 'Owletly'
   }
   if (h.actor_type === 'api_key') return h.actor_name || 'API key'
   return h.actor_name || 'A teammate'

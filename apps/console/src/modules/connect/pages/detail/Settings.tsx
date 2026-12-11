@@ -13,7 +13,7 @@ import type { DetailProps } from './types'
 
 const SYNC_ROWS: { key: keyof SyncToggles; label: string; help: string; cap: string[] }[] = [
   { key: 'orders', label: 'Import orders', help: 'New and changed orders come into Sales, with the channel’s prices and tax.', cap: ['orders.read'] },
-  { key: 'inventory', label: 'Push stock', help: 'owletly sets the quantity on every linked listing: available minus the buffer.', cap: ['inventory.write'] },
+  { key: 'inventory', label: 'Push stock', help: 'Owletly sets the quantity on every linked listing: available minus the buffer.', cap: ['inventory.write'] },
   { key: 'catalog', label: 'Sync the catalog', help: 'Read listings to link them, and publish your products.', cap: ['catalog.read', 'catalog.write'] },
   { key: 'payouts', label: 'Read payouts', help: 'Payouts are recorded and booked to your bank once the channel marks them paid.', cap: ['payouts.read'] },
   { key: 'fulfillment', label: 'Send tracking back', help: 'When your courier ships an order, its carrier and tracking number go to the channel.', cap: ['fulfillment.write'] },
@@ -72,9 +72,9 @@ export function sameMap(a: Record<string, string>, b: Record<string, string>): b
 export function locationNote(loc: Pick<ChannelLocation, 'external_id' | 'primary' | 'active'>, map: Record<string, string>, stockFrom: string, channel: string): string {
   const mapped = Boolean(map[loc.external_id])
   const anyMapped = Object.values(map).some(Boolean)
-  if (mapped) return loc.active ? 'owletly sets its stock from this warehouse.' : `owletly sets its stock from this warehouse, but the location is inactive on ${channel}.`
-  if (!anyMapped && loc.primary) return `owletly sets its stock from ${stockFrom} while no location is mapped.`
-  return `owletly leaves its stock as it is on ${channel}.`
+  if (mapped) return loc.active ? 'Owletly sets its stock from this warehouse.' : `Owletly sets its stock from this warehouse, but the location is inactive on ${channel}.`
+  if (!anyMapped && loc.primary) return `Owletly sets its stock from ${stockFrom} while no location is mapped.`
+  return `Owletly leaves its stock as it is on ${channel}.`
 }
 
 /** The PATCH body: only what changed (exported for tests). */
@@ -152,7 +152,7 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
         <Card>
           <CardHeader title="Name" />
           <CardBody>
-            <Field label="Name in owletly" required error={!form.display_name.trim() ? 'Give the channel a name.' : fieldError(save.error, 'display_name')} className="max-w-md">
+            <Field label="Name in Owletly" required error={!form.display_name.trim() ? 'Give the channel a name.' : fieldError(save.error, 'display_name')} className="max-w-md">
               <Input value={form.display_name} onChange={(e) => set('display_name', e.target.value)} maxLength={80} />
             </Field>
           </CardBody>
@@ -193,8 +193,8 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
                 <legend className="sr-only">Catalog led by</legend>
                 {(
                   [
-                    { id: 'owletly', title: 'owletly leads (recommended)', text: `You publish products from owletly; edits in owletly update ${name}.` },
-                    { id: 'channel', title: `${name} leads`, text: `owletly reads ${name}’s listings and links them to your products. Publishing from owletly is off.` },
+                    { id: 'owletly', title: 'Owletly leads (recommended)', text: `You publish products from Owletly; edits in Owletly update ${name}.` },
+                    { id: 'channel', title: `${name} leads`, text: `Owletly reads ${name}’s listings and links them to your products. Publishing from Owletly is off.` },
                   ] as const
                 ).map((o) => (
                   <label
@@ -215,20 +215,20 @@ export default function SettingsTab({ connection: c, platform, canManage }: Deta
               </fieldset>
               {form.catalog_source === 'channel' ? (
                 <Checkbox
-                  label={`Create owletly products for ${name} listings that match nothing`}
+                  label={`Create Owletly products for ${name} listings that match nothing`}
                   description="Otherwise unmatched listings wait for you under Listings."
                   checked={form.create_missing_products}
                   onChange={(e) => set('create_missing_products', e.target.checked)}
                 />
               ) : null}
-              <p className="text-xs text-fg-subtle">Stock is always led by owletly: one pool, pushed to every channel.</p>
+              <p className="text-xs text-fg-subtle">Stock is always led by Owletly: one pool, pushed to every channel.</p>
             </CardBody>
           </Card>
         ) : null}
 
         {can(c, 'inventory.write') ? (
           <Card>
-            <CardHeader title="Stock" description="What owletly shows on this channel: available stock minus the buffer, never below zero." />
+            <CardHeader title="Stock" description="What Owletly shows on this channel: available stock minus the buffer, never below zero." />
             <CardBody className="grid gap-4 md:grid-cols-2">
               <Field label="Units held back from every listing" help="A listing’s own buffer overrides this." error={bufErr ?? fieldError(save.error, 'default_buffer')}>
                 <Input value={form.default_buffer} onChange={(e) => set('default_buffer', e.target.value)} inputMode="numeric" className="max-w-32" />
@@ -350,8 +350,8 @@ function LocationMapping({
           {q.data && !q.data.supported
             ? `${name} keeps no stock per location, so these saved mappings are not used. Remove them.`
             : anyMapped
-              ? `owletly sets stock only at the locations you map, each from its own warehouse. Unmapped locations are left as they are on ${name}.`
-              : `Right now owletly sets stock only at ${name}’s primary location, from ${stockFrom}. Map a location to a warehouse to sell each location’s own stock.`}
+              ? `Owletly sets stock only at the locations you map, each from its own warehouse. Unmapped locations are left as they are on ${name}.`
+              : `Right now Owletly sets stock only at ${name}’s primary location, from ${stockFrom}. Map a location to a warehouse to sell each location’s own stock.`}
         </p>
       </div>
       {q.isPending ? (

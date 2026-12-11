@@ -58,3 +58,48 @@ def test_invalid_env_fails_fast(monkeypatch: pytest.MonkeyPatch, key: str, value
     monkeypatch.setenv(key, value)
     with pytest.raises(ValueError):
         Settings.from_env()
+
+
+def test_commented_llm_examples_are_valid_when_enabled(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every commented ``# OWLETLY_BRAIN_*=`` example in .env.example parses: the docs cannot drift from the code."""
+    examples: dict[str, str] = {}
+    for line in ENV_EXAMPLE.read_text(encoding="utf-8").splitlines():
+        body = line.lstrip("# ").strip()
+        if line.startswith("# OWLETLY_BRAIN_") and "=" in body and " " not in body.split("=", 1)[0]:
+            key, _, value = body.partition("=")
+            examples[key] = value
+    assert "OWLETLY_BRAIN_SELFHOSTED_BASE_URL" in examples and "OWLETLY_BRAIN_GROQ_API_KEY" in examples
+    for key, value in {**_env_lines(), **examples}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH", "")  # not writable here
+    s = Settings.from_env()
+    assert [b.id for b in s.llm_backends] == ["selfhosted", "gemini", "groq", "openrouter", "deepseek"]
+    assert all(
+        "REPLACE-ME" in (b.api_key or "REPLACE-ME") or "not-a-secret" in (b.api_key or "")
+        for b in s.llm_backends
+    )
+    openrouter = next(b for b in s.llm_backends if b.id == "openrouter")
+    assert openrouter.data_policy == "no_training"  # data_collection: deny
+
+
+def test_prod_with_the_documented_examples_needs_the_training_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OWLETLY_ENV", "prod")
+    monkeypatch.setenv("OWLETLY_BRAIN_DEEPSEEK_API_KEY", "sk-fake-REPLACE-ME")
+    with pytest.raises(ValueError, match="deepseek"):
+        Settings.from_env()
+
+
+def test_prod_refuses_to_start_without_the_shared_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    # review 2026-12-07: without OWLETLY_BRAIN_API_KEY every /v1 call is open to anything on the network; in prod the
+    # brain refuses to start instead (owletly-core sends the key: brain.WithAPIKey)
+    monkeypatch.delenv("OWLETLY_BRAIN_API_KEY", raising=False)
+    monkeypatch.setenv("OWLETLY_ENV", "prod")
+    with pytest.raises(ValueError, match="OWLETLY_BRAIN_API_KEY"):
+        Settings.from_env()
+    with pytest.raises(ValueError, match="OWLETLY_BRAIN_API_KEY"):
+        Settings(env="prod").validate()
+    monkeypatch.setenv("OWLETLY_BRAIN_API_KEY", "k" * 40)
+    assert Settings.from_env().api_key == "k" * 40
+    monkeypatch.setenv("OWLETLY_ENV", "dev")
+    monkeypatch.delenv("OWLETLY_BRAIN_API_KEY")
+    assert Settings.from_env().api_key is None  # dev and tests stay keyless

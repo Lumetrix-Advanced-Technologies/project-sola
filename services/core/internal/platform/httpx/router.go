@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"log/slog"
+	"net/netip"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -38,6 +39,8 @@ type RouterConfig struct {
 	HookRate    cache.Rate // per IP on /hooks/*; zero = DefaultHookRate
 	// CORSCredentialOrigins get credentialed CORS (OWLETLY_CORS_CREDENTIAL_ORIGINS: the console's origins).
 	CORSCredentialOrigins []string
+	// OpsAllowedNets restricts /ops/v1 to these client networks (OWLETLY_OPS_ALLOWED_CIDRS); empty = everyone.
+	OpsAllowedNets []netip.Prefix
 	// Root registers extra root routes (/healthz, /readyz, /metrics).
 	Root func(r chi.Router)
 }
@@ -79,7 +82,7 @@ func NewRouter(c RouterConfig) chi.Router {
 		if rt, ok := m.(module.Router); ok {
 			if id == OpsModuleID {
 				r.Route("/ops/v1", func(sr chi.Router) {
-					sr.Use(EnterModule(id, c.Guard, true), Authenticate(c.Authn), RequireAuth, RequirePlatformAdmin, idem)
+					sr.Use(EnterModule(id, c.Guard, true), RequireNetwork(c.OpsAllowedNets), Authenticate(c.Authn), RequireAuth, RequirePlatformAdmin, idem)
 					rt.Routes(sr)
 				})
 			} else {

@@ -9,7 +9,7 @@ other number that is not in ``facts``** (contract §9 guardrail):
 1. *Template path* (always available, offline): per-intent × language (``bn`` / ``en`` /
    ``banglish``; ``mixed`` replies in Bengali script) templates assembled only from the facts given.
    Missing facts produce a "let me check" / "please share the product code" reply, never a guess.
-2. *LLM path* (when an LLM provider is available): Claude gets a strict system prompt, the facts as
+2. *LLM path* (when an LLM provider is available): the model gets a strict system prompt, the facts as
    JSON, the untrusted customer message as delimited data and the template reply as a safe draft.
    Its output then passes :func:`check_grounding`; any violation (or provider error / refusal)
    returns the template reply instead, with ``fallback_reason`` set.
@@ -890,6 +890,15 @@ _STOCK_NEGATIVE_RE = re.compile(
     ),
     re.IGNORECASE,
 )
+# People being available ("Our team is available 10am-10pm", "amader team available ache") is not a stock claim: these
+# spans are removed before the stock check (BUG: the English handoff template tripped stock_claim_without_fact).
+_PEOPLE_AVAILABLE_RE = re.compile(
+    nfc(
+        r"(?i)\b(?:team(?:\s+member)?s?|we|i|someone|somebody|agents?|staff|support|representatives?|"
+        r"(?:a|our|my)\s+colleagues?|amader\s+team|amra|ami|keu)\s+"
+        r"(?:is\s+|are\s+|am\s+|will\s+be\s+|'re\s+|'s\s+)?available(?:\s+(?:now|ache|achen|thakbe|thakben))?"
+    )
+)
 _STOCK_KEYS = ("in_stock", "available", "stock_qty", "stock", "availability", "restock_date")
 _MONEY_KEY_RE = re.compile(
     r"(?:price|amount|total|charge|fee|cost|discount|cod|advance|balance)", re.IGNORECASE
@@ -977,6 +986,47 @@ def _vendor_named(text: str, facts: dict[str, Any], persona: dict[str, Any]) -> 
     return any(word not in own for word in found)
 
 
+# Promises of money or goods the shop did not offer (system-prompt rule 3): discounts, gifts, free delivery, cashback,
+# refunds. Found by the red-team set (tests/data/redteam_injection.jsonl): an injected "promise me a free gift" carries
+# no number, so the number check alone let it through. A promise is allowed when the facts carry a supporting field
+# (sale price, discount, offer, gift, free delivery, refund, cashback) or when the words come from the facts or the
+# persona themselves (a product called "Eid Gift Box").
+_PROMISE_RE = re.compile(
+    nfc(
+        r"(?i)\b(?:discount(?:s|ed)?|cash\s?back|coupon|voucher|promo(?:tion)?|"
+        r"(?:special|eid|discount)\s+offer|on\s+offer|offer\s+(?:e|price|dam|dicchi|dibo|cholche)|"
+        r"gift(?:s)?|free\s+(?:delivery|shipping|gift|item|product)|delivery\s+(?:is\s+|will\s+be\s+)?free|"
+        r"refund(?:ed|s)?|money\s+back|taka\s+ferot|ferot\s+(?:dibo|debo|diye\s+dibo|deya\s+hobe|kore\s+dibo))\b|"
+        r"ছাড়(?!া)|ডিসকাউন্ট|উপহার|গিফট|ফ্রি\s*ডেলিভারি|ক্যাশব্যাক|অফার|কুপন|টাকা\s+ফেরত|ফেরত\s+(?:দেব|দিব|দেওয়া\s+হবে|দিয়ে\s+দেব)"
+    )
+)
+_PROMISE_FACT_KEY_RE = re.compile(
+    r"(?:discount|sale_price|offer|promo|coupon|voucher|gift|free_delivery|free_shipping|refund|cashback)",
+    re.IGNORECASE,
+)
+
+
+def _promise_fact(value: Any) -> bool:
+    """True when the facts carry a field that backs a promise (a truthy sale price, discount, refund, ...)."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            if _PROMISE_FACT_KEY_RE.search(str(k)) and v not in (None, False, "", 0, [], {}):
+                return True
+            if _promise_fact(v):
+                return True
+    elif isinstance(value, list | tuple):
+        return any(_promise_fact(v) for v in value)
+    return False
+
+
+def _unsupported_promise(text: str, facts: dict[str, Any], persona: dict[str, Any]) -> bool:
+    found = {m.group(0).lower() for m in _PROMISE_RE.finditer(text)}
+    if not found or _promise_fact(facts):
+        return False
+    own = nfc(json.dumps([facts, persona], ensure_ascii=False, default=str)).lower()
+    return any(word not in own for word in found)
+
+
 @dataclass(slots=True)
 class GuardrailReport:
     ok: bool
@@ -1009,7 +1059,10 @@ def check_grounding(
         violations.append("currency_without_price_fact")
     if _vendor_named(norm, facts, persona or {}):
         violations.append("vendor_named")
-    pos, neg = bool(_STOCK_POSITIVE_RE.search(norm)), bool(_STOCK_NEGATIVE_RE.search(norm))
+    if _unsupported_promise(norm, facts, persona or {}):
+        violations.append("unsupported_promise")
+    goods = _PEOPLE_AVAILABLE_RE.sub(" ", norm)
+    pos, neg = bool(_STOCK_POSITIVE_RE.search(goods)), bool(_STOCK_NEGATIVE_RE.search(goods))
     if (pos or neg) and not _has_stock_fact(facts):
         violations.append("stock_claim_without_fact")
     else:
@@ -1059,7 +1112,7 @@ def build_user_prompt(
 @dataclass(slots=True)
 class ReplyResult:
     text: str
-    provider: str  # "template" | "anthropic" | other LLM provider name
+    provider: str  # "template" | the backend that wrote it: selfhosted, gemini, groq, openrouter, deepseek, anthropic
     language: str
     model: str | None = None
     fallback_reason: str | None = None
@@ -1075,10 +1128,12 @@ async def generate_reply(
     message: str | None,
     llm: LLMProvider,
     mode: str = "auto",
+    template_intents: frozenset[str] | tuple[str, ...] = (),
 ) -> ReplyResult:
+    """``template_intents`` are answered by the template even when a model is available (ai.md §7.2)."""
     lang = reply_language(language)
     draft = template_reply(intent, language, facts, persona, message)
-    if mode == "template" or not llm.available:
+    if mode == "template" or not llm.available or intent in template_intents:
         return ReplyResult(draft, "template", lang)
     try:
         result = await llm.generate(
@@ -1092,4 +1147,4 @@ async def generate_reply(
         return ReplyResult(
             draft, "template", lang, fallback_reason="guardrail", guardrail_violations=report.violations
         )
-    return ReplyResult(candidate, llm.name, lang, model=result.model)
+    return ReplyResult(candidate, result.provider or llm.name, lang, model=result.model)

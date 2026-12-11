@@ -1,0 +1,122 @@
+# The self-managed mail server (P2-12, A-27; ADR-0026 §3), filled by the notifications engineer on 2026-12-07.
+# deploy/prod/compose.sh merges this file onto compose.yml (relative paths resolve from deploy/prod/). Manual:
+# kb/runbooks/email-and-sms.md (set-up order, DNS, port 25, reverse DNS, warm-up, the bounce mailbox).
+#
+# Choice: docker-mailserver (Postfix + Dovecot + OpenDKIM + OpenDMARC + policyd-spf in one image, configured by
+# environment variables and its `setup` command): sovereign, no external service, about 150-250 MB with the
+# antivirus, Amavis, SpamAssassin and Rspamd off. Stalwart (one Rust binary, JMAP) was the modern alternative; its
+# configuration lives in its own database and is scripted through its admin API, which we could not verify end to end
+# for the alpha — revisit for production (email-and-sms.md §9).
+#
+# Contract (kb/runbooks/deploy.md §3.3), kept:
+#   service name   mail             (hostname inside the stack: mail; also mail.<domain> on `backend`, so clients
+#                                   verify the real certificate: owletly-core uses smtp://…@mail.<domain>:587)
+#   networks       backend (core), monitoring (the gate and Alertmanager); mail.<domain> on both
+#   public ports   25 (MX, inbound), 465 and 587 (submission), 993 (IMAPS). POP3S 995 serves core's bounce reader
+#                  on the private network only (never published).
+#   volumes        mail_data (mailboxes), mail_state (queue, DKIM/DMARC state), mail_config (accounts, aliases, DKIM
+#                  keys: selector owl1) and caddy_data read-only (the certificate of mail.<domain>)
+#   profile        `mail`: the server runs only with `deploy/prod/compose.sh --profile mail up -d mail` (the base stack and
+#                  its tests stay mail-free); deploy/mail/setup.sh creates the mailboxes, DKIM key and core's login
+# Until the VPS provider opens outbound port 25 and the PTR is set (runbook §2), keep the profile off: core then
+# records messages as simulated and identity shows one-time passwords to operators (nothing breaks).
+services:
+  mail:
+    image: ghcr.io/docker-mailserver/docker-mailserver:${OWLETLY_MAIL_VERSION:-17}
+    profiles: [mail]
+    hostname: mail
+    domainname: ${OWLETLY_DOMAIN}
+    restart: unless-stopped
+    stop_grace_period: 1m
+    ports:
+      - "${OWLETLY_MAIL_BIND:-0.0.0.0}:25:25"
+      - "${OWLETLY_MAIL_BIND:-0.0.0.0}:465:465"
+      - "${OWLETLY_MAIL_BIND:-0.0.0.0}:587:587"
+      - "${OWLETLY_MAIL_BIND:-0.0.0.0}:993:993"
+    environment:
+      OVERRIDE_HOSTNAME: mail.${OWLETLY_DOMAIN}
+      POSTMASTER_ADDRESS: postmaster@${OWLETLY_DOMAIN}
+      LOG_LEVEL: ${OWLETLY_MAIL_LOG_LEVEL:-info}
+      TZ: Asia/Dhaka
+      # TLS: the certificate Caddy obtains for mail.<domain> (its `mail.` site); docker-mailserver reloads on renewal.
+      # A rehearsal with Caddy's local CA sets OWLETLY_MAIL_CERT_ISSUER=local.
+      SSL_TYPE: manual
+      SSL_CERT_PATH: /certs/caddy/certificates/${OWLETLY_MAIL_CERT_ISSUER:-acme-v02.api.letsencrypt.org-directory}/mail.${OWLETLY_DOMAIN}/mail.${OWLETLY_DOMAIN}.crt
+      SSL_KEY_PATH: /certs/caddy/certificates/${OWLETLY_MAIL_CERT_ISSUER:-acme-v02.api.letsencrypt.org-directory}/mail.${OWLETLY_DOMAIN}/mail.${OWLETLY_DOMAIN}.key
+      TLS_LEVEL: modern
+      # nobody on a Docker network may relay without logging in (core logs in as no-reply@)
+      PERMIT_DOCKER: none
+      # authentication and signing; inbound checks for the role mailboxes
+      ENABLE_OPENDKIM: 1
+      ENABLE_OPENDMARC: 1
+      ENABLE_POLICYD_SPF: 1
+      ENABLE_DNSBL: 1
+      POSTSCREEN_ACTION: enforce
+      ENABLE_FAIL2BAN: ${OWLETLY_MAIL_FAIL2BAN:-1}
+      # lean: no antivirus or content filters (A-22); the role mailboxes get little mail
+      ENABLE_AMAVIS: 0
+      ENABLE_CLAMAV: 0
+      ENABLE_SPAMASSASSIN: 0
+      ENABLE_RSPAMD: 0
+      ENABLE_POSTGREY: 0
+      ENABLE_MANAGESIEVE: 0
+      ENABLE_UPDATE_CHECK: 0
+      # IMAPS for the team's mail clients, POP3S for core's bounce reader (private network only)
+      ENABLE_IMAP: 1
+      ENABLE_POP3: 1
+      POSTFIX_MESSAGE_SIZE_LIMIT: 15728640
+      ENABLE_SRS: 0
+    volumes:
+      - mail_data:/var/mail
+      - mail_state:/var/mail-state
+      - mail_config:/tmp/docker-mailserver
+      - caddy_data:/certs:ro
+    networks:
+      backend:
+        aliases:
+          - mail.${OWLETLY_DOMAIN}
+      # the gate (one-time codes, OWLETLY_GATE_SMTP_ADDRESS) and Alertmanager (OWLETLY_ALERT_SMTP_SMARTHOST) are not on
+      # `backend`; both are on `monitoring` (rehearsal 2026-12-07: they could not reach the mail server before)
+      monitoring:
+        aliases:
+          - mail.${OWLETLY_DOMAIN}
+    cap_add: [NET_ADMIN]
+    healthcheck:
+      test: ["CMD-SHELL", "ss --listening --tcp | grep -P 'LISTEN.+:smtp' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    deploy: { resources: { limits: { memory: "${OWLETLY_MAIL_MEM:-384m}" } } }
+    logging:
+      driver: json-file
+      options: { max-size: 20m, max-file: "5", labels: "com.docker.compose.project,com.docker.compose.service" }
+
+  # owletly-core's own mail settings (names from the notify module: kb/runbooks/email-and-sms.md §6). Values come
+  # from deploy/prod/.env, written by deploy/mail/setup.sh; empty = the simulator (nothing is sent).
+  core-api:
+    environment: &notify-mail-env
+      OWLETLY_SMTP_URL: ${OWLETLY_SMTP_URL:-}
+      OWLETLY_SMTP_PASSWORD: ${OWLETLY_SMTP_PASSWORD:-}
+      OWLETLY_MAIL_BOUNCE_URL: ${OWLETLY_MAIL_BOUNCE_URL:-}
+      OWLETLY_MAIL_BOUNCE_PASSWORD: ${OWLETLY_MAIL_BOUNCE_PASSWORD:-}
+      OWLETLY_FEEDBACK_TELEGRAM_BOT_TOKEN: ${OWLETLY_FEEDBACK_TELEGRAM_BOT_TOKEN:-}
+      OWLETLY_FEEDBACK_TELEGRAM_CHAT_ID: ${OWLETLY_FEEDBACK_TELEGRAM_CHAT_ID:-}
+      OWLETLY_FEEDBACK_SLACK_WEBHOOK_URL: ${OWLETLY_FEEDBACK_SLACK_WEBHOOK_URL:-}
+  core-worker:
+    environment: *notify-mail-env
+  # the CLI is owletly-core too: `cli workspace create`, `cli admin create` send their invitations the same way
+  cli:
+    environment: *notify-mail-env
+
+  # the backup service keeps the mailboxes, the queue and the DKIM keys (kb/runbooks/backups.md §2)
+  backup:
+    volumes:
+      - mail_data:/files/mail/data:ro
+      - mail_state:/files/mail/state:ro
+      - mail_config:/files/mail/config:ro
+
+volumes:
+  mail_data:
+  mail_state:
+  mail_config:

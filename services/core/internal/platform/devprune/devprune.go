@@ -34,10 +34,13 @@ var (
 
 // Options of a prune.
 type Options struct {
-	Env       string    // config.Config.Env: only "dev" is allowed
-	OlderThan int       // days (>= 1)
-	DryRun    bool      // list only
-	Now       time.Time // zero = time.Now()
+	Env string // config.Config.Env: "dev" is allowed
+	// Disposable is config.Config.Disposable(): a disposable copy of the production stack (the rehearsal or the E2E
+	// copy on a reserved test domain, never the alpha, never live) is allowed too (2026-12-07).
+	Disposable bool
+	OlderThan  int       // days (>= 1)
+	DryRun     bool      // list only
+	Now        time.Time // zero = time.Now()
 }
 
 // Workspace is one pruned (or, dry run, prunable) workspace.
@@ -62,7 +65,7 @@ type Result struct {
 }
 
 // ErrNotDev refuses a prune outside the dev environment.
-var ErrNotDev = errors.New("dev prune-e2e: refusing to delete workspaces unless OWLETLY_ENV=dev")
+var ErrNotDev = errors.New("dev prune-e2e: refusing to delete workspaces unless OWLETLY_ENV=dev or the stack is a disposable copy of the production stack (simulator mode on a reserved test domain such as owletly.test)")
 
 // Matches reports whether a workspace looks like one `make e2e` created.
 func Matches(slug, name string) bool {
@@ -71,7 +74,7 @@ func Matches(slug, name string) bool {
 
 // Prune deletes the E2E workspaces created before now − OlderThan days.
 func Prune(ctx context.Context, database *db.DB, o Options) (Result, error) {
-	if o.Env != config.EnvDev {
+	if o.Env != config.EnvDev && !o.Disposable {
 		return Result{}, ErrNotDev
 	}
 	if o.OlderThan < 1 {
@@ -145,6 +148,17 @@ func deleteOrphanE2EUsers(ctx context.Context, database *db.DB) int64 {
 		})
 	})
 	return n
+}
+
+// DeleteWorkspace deletes every row of one workspace in every schema (tables with a tenant_id column, children
+// before parents) and then the tenant, in one transaction; the append-only audit log keeps its rows. It does not
+// check the environment: callers decide (Prune: dev only; `owletly alpha graduate`: flagged alpha workspaces only).
+func DeleteWorkspace(ctx context.Context, database *db.DB, id uuid.UUID) (int64, error) {
+	tables, err := tenantTables(ctx, database)
+	if err != nil {
+		return 0, err
+	}
+	return deleteWorkspace(ctx, database, id, tables)
 }
 
 // tenantTables lists every table with a tenant_id column (schema-qualified), except the append-only audit log and

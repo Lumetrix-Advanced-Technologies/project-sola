@@ -18,7 +18,8 @@ import (
 
 // Settings are the payments module settings (tenant layer over the global layer over the defaults). The
 // providers_enabled list has NO default: left unset (no layer sets it) a workspace has its country pack's
-// ProvidersEnabledByDefault enabled (Bangladesh: bKash and Nagad, founders' decision 2026-12-02; elsewhere none —
+// ProvidersEnabledByDefault enabled (Bangladesh: bKash — Nagad collects Owletly's own subscriptions only since
+// 2026-12-07; elsewhere none —
 // Stripe is enabled on Connect onboarding); once the merchant enables or disables a provider the list is explicit.
 // The `stripe` block is the team's PLATFORM Stripe account (held by Lumetrix; Stripe Connect platform for Flow B):
 // it is read from the GLOBAL layer only and can never be written by a merchant.
@@ -124,7 +125,7 @@ var (
 )
 
 // enabledProviders is the workspace's effective providers_enabled: the explicit list when a layer sets one, else the
-// country pack's ProvidersEnabledByDefault (Bangladesh: bkash, nagad).
+// country pack's ProvidersEnabledByDefault (Bangladesh: bkash).
 func enabledProviders(list []string, pack countrypack.Pack) []string {
 	if list != nil {
 		return slices.Clone(list)
@@ -185,7 +186,7 @@ func settingsSchema() map[string]any {
 		"properties": map[string]any{
 			"providers_enabled": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 8,
 				"items":       map[string]any{"type": "string", "enum": anyList(knownProviders())},
-				"description": "Payment providers this workspace takes online payments with. Only providers the workspace's country pack offers can be used (Bangladesh: bkash and nagad, plus sslcommerz for cards only while the operator's card contingency switch payments.bd_card_contingency is on; elsewhere: stripe). Unset = the country pack's defaults (Bangladesh: bkash and nagad both enabled; elsewhere none until Stripe is connected). A provider also needs its credentials (or simulator mode) to be ready. Cash on delivery needs no provider."},
+				"description": "Payment providers this workspace takes online payments with. Only providers the workspace's country pack offers can be used (Bangladesh: bkash, plus sslcommerz for cards only while the operator's card contingency switch payments.bd_card_contingency is on; elsewhere: stripe). Unset = the country pack's defaults (Bangladesh: bkash; elsewhere none until Stripe is connected). A provider also needs its credentials (or simulator mode) to be ready. Cash on delivery needs no provider. Nagad is not offered to shoppers: it collects Owletly's own subscriptions only."},
 			"attempt_ttl_minutes": map[string]any{"type": "integer", "minimum": 5, "maximum": 1440,
 				"description": "Minutes a shopper has to finish paying before the attempt expires (the hosted page is closed where the provider allows it)."},
 			"platform_fee_bps": map[string]any{"type": "integer", "minimum": 0, "maximum": 0,
@@ -210,7 +211,7 @@ func settingsSchema() map[string]any {
 							"description": "test = bKash sandbox (default). live = real money: refused unless the payments.live_mode flag is on (ADR-0021 gate)."},
 					}},
 					"nagad": map[string]any{"type": "object", "additionalProperties": false,
-						"description": "The merchant's own Nagad merchant account (check-out API). Nagad is a first-class Bangladesh provider (enabled by default); it is ready once these are complete. Refunds of Nagad payments are made in the Nagad merchant panel and recorded in Owletly (no refund API).",
+						"description": "NOT USED for new payments: Nagad is not offered to shoppers since 2026-12-07 (it collects Owletly's own subscriptions only). Credentials saved before stay stored so Nagad payments and manual refunds started before can finish.",
 						"properties": map[string]any{
 							"merchant_id":          str(40, "Nagad merchant id"),
 							"merchant_number":      str(20, "Nagad merchant wallet number"),
@@ -227,7 +228,7 @@ func settingsSchema() map[string]any {
 							"store_id":     map[string]any{"type": "string", "maxLength": 30, "pattern": "^[A-Za-z0-9_.\\-]*$", "description": "SSLCommerz store id"},
 							"store_passwd": map[string]any{"type": "string", "maxLength": 1024, "writeOnly": true, "format": "password", "description": "SSLCommerz store password (write-only; masked in every response; stored sealed; at most 30 characters)"},
 							"channels": map[string]any{"type": "string", "enum": []any{ChannelsAuto, ChannelsCards, ChannelsAll},
-								"description": "auto (default) = cards only while Owletly's direct bKash or Nagad can take payments, every channel of the store (cards and wallets) once both are off; cards = Visa / Mastercard / Amex only; all = every channel the store has at SSLCommerz."},
+								"description": "auto (default) = cards only while Owletly's direct bKash can take payments, every channel of the store (cards and wallets) once it is off; cards = Visa / Mastercard / Amex only; all = every channel the store has at SSLCommerz."},
 							"base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
 								"description": "SSLCommerz host override (operator-only; default: sandbox.sslcommerz.com in test mode, securepay.sslcommerz.com in live mode; plain http is refused in live mode)."},
 							"mode": map[string]any{"type": "string", "enum": []any{"test", "live"},

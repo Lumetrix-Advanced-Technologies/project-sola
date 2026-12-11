@@ -130,7 +130,7 @@ function Recipients({ id, live }: { id: string; live: boolean }) {
 
 /** "system:closer" → owletly; "user:<id>" (optionally "(<name>)") → you, the teammate's name, or "a teammate". */
 function creatorName(createdBy: string, myId: string | null, team: { id: string; name: string }[] | undefined): string {
-  if (createdBy.startsWith('system:')) return 'owletly'
+  if (createdBy.startsWith('system:')) return 'Owletly'
   const m = /^user:(\S+)(?:\s*\((.*)\))?/.exec(createdBy)
   if (!m) return 'a teammate'
   if (m[1] === myId) return 'you'

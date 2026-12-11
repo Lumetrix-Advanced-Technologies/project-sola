@@ -50,6 +50,8 @@ var actionSpecs = []module.ActionSpec{
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}}},
 }
 
+func init() { actionSpecs = append(actionSpecs, alphaActionSpecs...) }
+
 // RunAction implements module.ActionRunner.
 func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, error) {
 	s := m.svc
@@ -93,6 +95,18 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 	case ActionInvalidateCaches:
 		s.invalidateCaches()
 		return map[string]any{"invalidated": []string{"settings", "flags", "tenancy", "overview", "kb", "guard"}}, nil
+	case ActionCreateTesterWorkspace:
+		var in TesterWorkspaceInput
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return s.createTesterWorkspace(ctx, in)
+	case ActionAddWorkspaceMember:
+		var in AddMemberInput
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return s.addWorkspaceMember(ctx, *call.TenantID, in)
 	}
 	return nil, apperr.NotFound("action", call.Key)
 }

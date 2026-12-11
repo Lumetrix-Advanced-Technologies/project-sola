@@ -106,8 +106,8 @@ func TestPayFirstOrderIsApprovedAsPrepaidThroughTheRealModules(t *testing.T) {
 	for _, o := range page.Payment.Options {
 		methods = append(methods, o.Method)
 	}
-	// Bangladesh: cash on delivery (default), bKash and Nagad — both first-class (founders' decision 2026-12-02)
-	if strings.Join(methods, ",") != "cod,online:bkash,online:nagad" || page.Payment.Default != "cod" {
+	// Bangladesh: cash on delivery (default) and bKash (Nagad: Owletly's own subscriptions only, founders 2026-12-07)
+	if strings.Join(methods, ",") != "cod,online:bkash" || page.Payment.Default != "cod" {
 		t.Fatalf("payment options = %v", methods)
 	}
 

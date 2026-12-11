@@ -292,7 +292,7 @@ func (s *service) processTopic(ctx context.Context, tid uuid.UUID, c Connection,
 			if err := deleteCred(ctx, tx, c.ID); err != nil {
 				return err
 			}
-			return s.markError(ctx, tx, tid, c, "app_uninstalled", "owletly was removed on "+c.Platform+"; reconnect to sync again")
+			return s.markError(ctx, tx, tid, c, "app_uninstalled", "Owletly was removed on "+c.Platform+"; reconnect to sync again")
 		}); err != nil {
 			return err
 		}

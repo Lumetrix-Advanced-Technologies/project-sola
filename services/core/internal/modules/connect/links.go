@@ -31,7 +31,7 @@ func (s *service) checkLinkable(ctx context.Context, tid, productID uuid.UUID) e
 		return err
 	}
 	if p.VariantCount > 0 {
-		return contracts.ErrVariantRequired.WithMessage("%s has variants: link each channel variant to an owletly variant", p.SKU)
+		return contracts.ErrVariantRequired.WithMessage("%s has variants: link each channel variant to an Owletly variant", p.SKU)
 	}
 	return nil
 }

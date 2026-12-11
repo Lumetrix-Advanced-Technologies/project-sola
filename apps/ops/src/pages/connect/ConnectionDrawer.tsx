@@ -40,7 +40,7 @@ import { LevelPill, OutcomeLine, PlatformTile, ReasonDialog, ToneBadge, problemS
 
 const STREAMS = [
   { id: 'orders', label: 'Orders', help: 'Imported idempotently: a full resync never duplicates.' },
-  { id: 'inventory', label: 'Stock', help: 'Pushes owletly’s available − buffer to every linked listing.' },
+  { id: 'inventory', label: 'Stock', help: 'Pushes Owletly’s available − buffer to every linked listing.' },
   { id: 'catalog', label: 'Listings', help: 'Reads the channel’s listings and links them.' },
   { id: 'payouts', label: 'Payouts', help: 'Imported by external id; booked only when paid.' },
 ] as const
@@ -144,7 +144,7 @@ function Body({ ctx, entry, rows, tenantName, tenantSlug }: { ctx: ConnectCtx; e
             : r.webhooks_error
               ? `The platform refused the registration: ${String(r.webhooks_error)}`
               : `Webhooks registered${r.webhooks_url ? ` at ${String(r.webhooks_url)}` : ''}.`
-          : 'Stock push queued: every linked listing gets owletly’s quantity again.'
+          : 'Stock push queued: every linked listing gets Owletly’s quantity again.'
       setOutcome({ tone: r.webhooks_error ? 'down' : 'ok', text })
       toast({ tone: 'ok', title: label, description: `${name}, ${tenantName ?? 'workspace'}` })
     } catch (e) {
@@ -298,7 +298,7 @@ function Body({ ctx, entry, rows, tenantName, tenantSlug }: { ctx: ConnectCtx; e
         title={confirm === 'kill' ? `Stop syncing this ${name} connection?` : `Resume this ${name} connection?`}
         description={
           confirm === 'kill'
-            ? 'Every sync of this one connection stops (cursors kept, nothing lost) until operations resume it. The owner sees it as paused by owletly. Other connections are not affected.'
+            ? 'Every sync of this one connection stops (cursors kept, nothing lost) until operations resume it. The owner sees it as paused by Owletly. Other connections are not affected.'
             : 'Its syncs start again from where they stopped.'
         }
         reasonRequired={confirm === 'kill'}
@@ -317,7 +317,7 @@ function Body({ ctx, entry, rows, tenantName, tenantSlug }: { ctx: ConnectCtx; e
         onClose={() => setConfirm(null)}
         tone="danger"
         title={`Disconnect ${name} from ${tenantName ?? 'this workspace'}?`}
-        description="owletly revokes its token where the platform allows, deletes the sealed credentials and the stored webhook bodies, stops every push and queues the disconnect erasure (buyers who came only from this channel are erased from the contacts). Orders, payouts and books entries stay. The owner has to connect again to sell there through owletly."
+        description="Owletly revokes its token where the platform allows, deletes the sealed credentials and the stored webhook bodies, stops every push and queues the disconnect erasure (buyers who came only from this channel are erased from the contacts). Orders, payouts and books entries stay. The owner has to connect again to sell there through Owletly."
         requireText={tenantSlug ?? c.platform}
         reasonRequired
         confirmLabel="Disconnect"
@@ -735,14 +735,14 @@ function OrderImports({ c, tenantName }: { c: VerdictedRow['row']; tenantName: s
         title={dismissing ? `Dismiss ${name} order ${orderLabel(dismissing)}?` : ''}
         description={`It leaves the failed list and is never imported later, even if ${name} sends it again. Nothing is booked or reversed: money a payout already paid out for it stays unexplained in the clearing view. Do this only at the owner’s request.`}
         reasonRequired
-        reasonHelp="Shown to the owner in Apps & channels (as dismissed by the owletly team) and recorded in the audit log."
+        reasonHelp="Shown to the owner in Apps & channels (as dismissed by the Owletly team) and recorded in the audit log."
         reasonPlaceholder="The owner asked: a test order (ticket #1234)"
         confirmLabel="Dismiss import"
         onConfirm={async (reason) => {
           if (!dismissing) return
           const l = dismissing
           await run('connect.dismiss_import', { input: { order_link_id: l.id, reason }, tenant_id: c.tenant_id, confirm: true, reason })
-          setOutcome({ tone: 'ok', text: `Dismissed ${orderLabel(l)}: it is never imported. The owner sees it as dismissed by the owletly team, with your reason.` })
+          setOutcome({ tone: 'ok', text: `Dismissed ${orderLabel(l)}: it is never imported. The owner sees it as dismissed by the Owletly team, with your reason.` })
           toast({ tone: 'ok', title: 'Import dismissed', description: `${name} ${orderLabel(l)}, ${tenantName ?? 'workspace'}` })
           setDismissing(null)
         }}
@@ -788,7 +788,7 @@ function ImportItem({ l, canDismiss, onDismiss }: { l: OrderLinkView; canDismiss
                 · dismissed <DateTime value={l.dismissed_at} format="relative" />
               </>
             ) : null}
-            {l.order_id ? <span title={l.order_id}> · owletly order {shortId(l.order_id)}</span> : null}
+            {l.order_id ? <span title={l.order_id}> · Owletly order {shortId(l.order_id)}</span> : null}
           </p>
         </div>
         <ToneBadge tone={look.tone}>{look.label}</ToneBadge>

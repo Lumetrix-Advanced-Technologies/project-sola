@@ -95,7 +95,7 @@ describe('regimes from the books setting schema', () => {
   })
 })
 
-describe("owletly's issuing entities", () => {
+describe("Owletly's issuing entities", () => {
   it('reads both issuers with their country rule', () => {
     const i = issuersFromBilling({
       issuer_bd: { name: 'patiHash · Owletly team', country: 'BD', registration_id: '', tax_id: '000123', tax_registered: true, account_label: 'bKash merchant account' },

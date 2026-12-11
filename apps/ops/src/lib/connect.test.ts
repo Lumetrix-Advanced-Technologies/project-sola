@@ -296,7 +296,7 @@ describe('nav', () => {
     const item = OPS_NAV.find((n) => n.to === '/connect')
     expect(item?.label).toBe('Connect')
     expect(item?.keywords).toEqual(expect.arrayContaining(['shopify', 'daraz', 'mcp', 'app credentials']))
-    expect(documentTitle('/connect')).toBe('Connect · owletly ops')
+    expect(documentTitle('/connect')).toBe('Connect · Owletly ops')
     expect(isActivePath('/connect', '/connect')).toBe(true)
   })
 })

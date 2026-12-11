@@ -6,7 +6,7 @@ import { Button, Skeleton, cn } from '@owletly/ui'
 /** Plain-language headline for a problem+json error from the owletly API (owletly-core). */
 export function problemHeadline(error: unknown): string {
   if (!(error instanceof ProblemError)) return 'Something went wrong'
-  if (error.isNetwork) return 'The owletly API is not reachable from this browser'
+  if (error.isNetwork) return 'The Owletly API is not reachable from this browser'
   if (error.status === 400) return error.errors.length ? 'Some values are not valid' : 'The request was refused'
   if (error.status === 401) return 'Your session has ended'
   if (error.status === 403) return error.is('platform_admin_required') ? 'Platform admins only' : 'Not allowed for your operator account'
@@ -14,7 +14,7 @@ export function problemHeadline(error: unknown): string {
   if (error.status === 409) return 'Someone else changed this first'
   if (error.status === 422) return 'The change was refused'
   if (error.status === 503) return 'Temporarily unavailable'
-  if (error.status >= 500) return 'The owletly API failed to answer'
+  if (error.status >= 500) return 'The Owletly API failed to answer'
   return error.title || 'Request failed'
 }
 

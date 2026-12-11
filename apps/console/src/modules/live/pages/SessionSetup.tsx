@@ -528,7 +528,7 @@ function SetupForm({ session }: { session: LiveSession | null }) {
           </p>
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm text-fg-muted">
             <li>A viewer comments a code: “{d.featured[0]?.code || 'A1'} M 2ta”.</li>
-            <li>owletly holds the stock for {ttlPreview} minutes and sends a private checkout link.</li>
+            <li>Owletly holds the stock for {ttlPreview} minutes and sends a private checkout link.</li>
             <li>The order keeps the stock. No order in time: the stock goes back on sale.</li>
           </ol>
           {session ? (

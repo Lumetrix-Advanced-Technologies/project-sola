@@ -12,16 +12,16 @@ export const PROBLEM_TEXT: Record<string, string> = {
   refund_exceeds_captured: 'That is more than is left to refund on this payment.',
   payment_not_refundable: 'This payment cannot be refunded (nothing was paid, or it is already refunded).',
   refund_in_progress: 'A refund for this payment is still being processed. Wait for it to finish, then try again.',
-  refunds_disabled: 'Refunds are paused by the owletly operations team. Try again later.',
+  refunds_disabled: 'Refunds are paused by the Owletly operations team. Try again later.',
   amount_mismatch: 'The amount does not match the order. Reload the order and try again.',
   nothing_due: 'Nothing is left to pay on this order.',
   idempotency_key_reused: 'This request was already sent with different details. Close the dialog and start again.',
-  card_data_rejected: 'Card numbers cannot be typed into owletly. Remove the number and try again.',
-  setting_operator_only: 'Only the owletly operations team can change this setting.',
-  setting_global_only: 'Only the owletly operations team can change this setting.',
+  card_data_rejected: 'Card numbers cannot be typed into Owletly. Remove the number and try again.',
+  setting_operator_only: 'Only the Owletly operations team can change this setting.',
+  setting_global_only: 'Only the Owletly operations team can change this setting.',
   refund_not_manual_pending: 'This refund is not waiting for a manual confirmation any more. Reload the payment.',
   refund_outside_owletly: 'Nagad has no refund API: refund it in the Nagad merchant panel, then confirm it here with its reference.',
-  refund_window_closed: 'bKash refunds only within 60 days of the payment. Refund this one outside owletly.',
+  refund_window_closed: 'bKash refunds only within 60 days of the payment. Refund this one outside Owletly.',
   refund_failed: 'The provider refused the refund (for example, the bKash collection balance is too low). Try again later.',
   // billing
   subscription_unpaid: 'Pay the open invoice first, then change the plan.',
@@ -32,12 +32,12 @@ export const PROBLEM_TEXT: Record<string, string> = {
   portal_not_available: 'The card portal is not available for this workspace yet.',
   recurring_not_supported: 'Automatic renewal is not available on this payment method.',
   invoice_collected_by_provider: 'Stripe collects this invoice automatically. Update your card in the Stripe portal.',
-  billing_settings_invalid: 'Billing is being reconfigured by the owletly team. Nothing was charged. Try again later.',
+  billing_settings_invalid: 'Billing is being reconfigured by the Owletly team. Nothing was charged. Try again later.',
   tenant_suspended: 'This workspace is suspended for non-payment. Pay the open invoice to reactivate it.',
   tax_profile_required: 'Your tax invoice needs your business details first. Add them under Plan & billing, then try again.',
-  tax_review_required: 'owletly support reviews your tax declarations before this purchase. You will get an email when it is done.',
-  billing_country_locked: 'Your workspace’s country cannot be billed this way. Contact owletly support.',
-  payment_amount_over_limit: 'This invoice is above the wallet’s payment limit. Try the other wallet, or contact owletly support.',
+  tax_review_required: 'Owletly support reviews your tax declarations before this purchase. You will get an email when it is done.',
+  billing_country_locked: 'Your workspace’s country cannot be billed this way. Contact Owletly support.',
+  payment_amount_over_limit: 'This invoice is above the wallet’s payment limit. Try the other wallet, or contact Owletly support.',
   payment_provider_unavailable: 'No payment method can collect right now. Try again in a little while.',
   vds_not_applicable: 'This invoice was not issued with VAT deducted at source.',
   tax_unavailable: 'Tax could not be calculated right now, so no invoice was issued. Try again in a little while.',
@@ -46,12 +46,12 @@ export const PROBLEM_TEXT: Record<string, string> = {
 /** Plain sentence for a problem+json error. */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return 'Could not reach owletly. Check the connection, then try again.'
+    if (error.isNetwork) return 'Could not reach Owletly. Check the connection, then try again.'
     if (PROBLEM_TEXT[error.code]) return PROBLEM_TEXT[error.code]!
-    if (error.status === 503 && error.code === 'module_killed') return 'This area is paused by the owletly operations team. Nothing is lost; try again later.'
+    if (error.status === 503 && error.code === 'module_killed') return 'This area is paused by the Owletly operations team. Nothing is lost; try again later.'
     if (error.status === 403) return 'Your role cannot do this. Ask the workspace owner for access.'
     if (error.status === 404) return 'This record does not exist in this workspace.'
-    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'Owletly is not answering right now. Try again in a minute.'
     return error.detail || error.title
   }
   return error instanceof Error ? error.message : String(error)

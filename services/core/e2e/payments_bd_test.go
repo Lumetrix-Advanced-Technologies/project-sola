@@ -77,7 +77,7 @@ func TestPaymentsBkashPrepaid(t *testing.T) {
 	Eq(t, ar, "captured amount", ar.J.Get("amount_captured.minor").Int(), total)
 	Eq(t, ar, "payment method shown (no card data)", ar.J.Get("payment_method.type").Str(), "bkash")
 	// the payer's browser lands on the return endpoint: it pulls and redirects to the order page with a hint
-	back := e.Public.Get(t, strings.TrimPrefix(redirect, e.Cfg.BaseURL)).Expect(t, 303)
+	back := e.Public.Get(t, e.Path(t, redirect)).Expect(t, 303)
 	loc := back.Header.Get("Location")
 	Check(t, back, strings.Contains(loc, "status=captured") && strings.Contains(loc, "payment_attempt="+aid), "return redirect %q", loc)
 

@@ -246,7 +246,7 @@ describe('Orders: marketplace source', () => {
     const card = (await screen.findByRole('heading', { name: 'From Daraz' })).closest('div.rounded-lg') as HTMLElement
     const taken = (await within(card).findByText('Taken off by Daraz')).closest('div') as HTMLElement
     expect(taken).toHaveTextContent('−৳500')
-    expect(taken).toHaveTextContent('Items Daraz cancelled or refunded after the order came in. owletly credited its invoice and refunded Daraz’s payment by it.')
+    expect(taken).toHaveTextContent('Items Daraz cancelled or refunded after the order came in. Owletly credited its invoice and refunded Daraz’s payment by it.')
     const totals = screen.getAllByText('Taken off by Daraz').find((e) => !card.contains(e))!
     expect(totals.parentElement?.parentElement).toHaveTextContent(/cancelled or refunded there, credited on the invoice.*−৳500/)
     expect(screen.getByText('Daraz owes you').parentElement?.parentElement).toHaveTextContent('৳2,810')
@@ -261,7 +261,7 @@ describe('Orders: marketplace source', () => {
     ])
     renderAt(<OrderDetail />, { path: '/sales/orders/o1', route: '/sales/orders/:orderId', client, roles: OWNER.roles })
     const card = (await screen.findByRole('heading', { name: 'From Daraz' })).closest('div.rounded-lg') as HTMLElement
-    expect((await within(card).findByText('Taken off by Daraz')).closest('div')).toHaveTextContent('owletly lowered this order.')
+    expect((await within(card).findByText('Taken off by Daraz')).closest('div')).toHaveTextContent('Owletly lowered this order.')
     expect(screen.getAllByText('Taken off by Daraz')).toHaveLength(1)
     expect(screen.getByText('Daraz owes you').parentElement?.parentElement).toHaveTextContent('৳2,810')
   })
@@ -348,14 +348,14 @@ describe('Orders: marketplace source', () => {
     expect(calls.some((c) => c.method === 'POST')).toBe(false)
   })
 
-  it('a ready-to-ship owletly gave up on says the channel did not answer, and can be asked again', async () => {
+  it('a ready-to-ship Owletly gave up on says the channel did not answer, and can be asked again', async () => {
     const { client } = api(order(), [
       ({ path }) => (path === '/v1/connect/orders' ? { body: { data: [link({ rts_error: 'gave up after retries: channel_unavailable: Daraz did not answer' })] } } : undefined),
       ({ path }) => (path === '/v1/connect/sourcing/orders' ? { body: { data: [] } } : undefined),
     ])
     renderAt(<OrderDetail />, { path: '/sales/orders/o1', route: '/sales/orders/:orderId', client, roles: OWNER.roles })
     const alert = await screen.findByRole('alert')
-    expect(alert).toHaveTextContent('Daraz did not answer, so owletly stopped asking')
+    expect(alert).toHaveTextContent('Daraz did not answer, so Owletly stopped asking')
     expect(alert).toHaveTextContent('Last answer: channel_unavailable: Daraz did not answer.')
     expect(screen.getByRole('button', { name: 'Packed, ready to ship' })).toBeInTheDocument()
   })
@@ -406,7 +406,7 @@ describe('Orders: marketplace source', () => {
     expect(await screen.findByText('Draft: needs your OK')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Place' }))
     const confirm = await screen.findByRole('dialog', { name: 'Place this supplier order?' })
-    expect(within(confirm).getByText(/owletly never pays the supplier/)).toBeInTheDocument()
+    expect(within(confirm).getByText(/Owletly never pays the supplier/)).toBeInTheDocument()
     await user.click(within(confirm).getByRole('button', { name: 'Place supplier order' }))
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/connect/sourcing/orders/s1/confirm')).toBe(true))
   })

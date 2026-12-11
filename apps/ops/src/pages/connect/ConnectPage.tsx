@@ -82,8 +82,8 @@ export function ConnectPage() {
                 <span>Connect</span>
               </>
             }
-            title="owletly connect"
-            description="Every store, marketplace and catalog the businesses sell on, their Meta channels, owletly’s own app at each platform and the open platform (API keys, webhooks, MCP), across every workspace."
+            title="Owletly connect"
+            description="Every store, marketplace and catalog the businesses sell on, their Meta channels, Owletly’s own app at each platform and the open platform (API keys, webhooks, MCP), across every workspace."
             meta={
               m && ctx ? (
                 <>

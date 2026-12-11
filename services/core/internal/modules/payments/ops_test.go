@@ -286,12 +286,12 @@ func TestSeedIsIdempotent(t *testing.T) {
 	if stats.Attempts != 5 || stats.ByProvider[0].Volume.Currency != "BDT" {
 		t.Fatalf("seeded stats %+v", stats)
 	}
-	// historical rows publish nothing; the seed's sync connected the two Bangladeshi rails (bKash and Nagad, both
-	// enabled by default) once each
+	// historical rows publish nothing; the seed's sync connected the Bangladeshi rail (bKash; Nagad is Owletly's
+	// subscription rail only since 2026-12-07) once
 	if n := len(h.events(t, bd, contracts.EventPaymentCaptured)); n != 0 {
 		t.Fatalf("seed published captures: %d", n)
 	}
-	if n := len(h.events(t, bd, contracts.EventProviderConnected)); n != 2 {
+	if n := len(h.events(t, bd, contracts.EventProviderConnected)); n != 1 {
 		t.Fatalf("seed connected events: %d", n)
 	}
 	// a seeded captured attempt can be refunded through the simulator (the token-less session is unknown to the
@@ -386,6 +386,29 @@ func TestExpireAttemptsRefusesAsOfInProduction(t *testing.T) {
 	}
 	if out := h.action(t, au, payments.ActionExpireAttempts, map[string]any{}); out["expired"].(float64) != 0 {
 		t.Fatalf("expire now in production: %+v", out)
+	}
+}
+
+// The as_of lever runs on a disposable copy of the production stack (prod + simulator on a reserved test domain: the
+// rehearsal and the E2E copy, config.Disposable) and stays refused in live mode, whatever the domain.
+func TestExpireAttemptsAsOfOnADisposableProductionCopy(t *testing.T) {
+	disposable := func(c *config.Config) {
+		c.Env, c.Alpha, c.PublicBaseURL = config.EnvProd, true, "https://pay.owletly.test:18443"
+	}
+	mod := payments.New().(*payments.Module)
+	env := testkit.NewWith(t, []module.Module{mod}, []testkit.Option{testkit.WithConfig(disposable)})
+	h := wire(t, env, mod)
+	au := h.tenant(t, "AU")
+	if out := h.action(t, au, payments.ActionExpireAttempts, map[string]any{"as_of": "2030-01-01T00:00:00Z"}); out["expired"].(float64) != 0 {
+		t.Fatalf("as_of on a disposable copy: %+v", out)
+	}
+	live := payments.New().(*payments.Module)
+	lenv := testkit.NewWith(t, []module.Module{live}, []testkit.Option{testkit.WithConfig(disposable), testkit.WithIntegrationsMode(config.ModeLive)})
+	lh := wire(t, lenv, live)
+	lau := lh.tenant(t, "AU")
+	_, err := lh.mod.RunAction(lh.ctx, module.ActionCall{Key: payments.ActionExpireAttempts, TenantID: &lau, Input: []byte(`{"as_of":"2030-01-01T00:00:00Z"}`)})
+	if apperr.From(err).Code != "as_of_not_allowed" {
+		t.Fatalf("as_of in live mode on a test domain: %v", err)
 	}
 }
 

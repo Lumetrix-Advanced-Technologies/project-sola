@@ -257,7 +257,7 @@ describe('problem messages', () => {
     expect(problemMessage(p(503, 'provider_disabled'))).toMatch(/switched off/)
     expect(problemMessage(p(409, 'subscription_unpaid'))).toMatch(/Pay the open invoice first/)
     expect(problemMessage(p(403, 'permission_denied'))).toMatch(/Your role cannot/)
-    expect(problemMessage(ProblemError.network('network_error', 'down'))).toMatch(/Could not reach owletly/)
+    expect(problemMessage(ProblemError.network('network_error', 'down'))).toMatch(/Could not reach Owletly/)
     expect(problemMessage(p(422, 'other'))).toBe('raw detail')
   })
 })

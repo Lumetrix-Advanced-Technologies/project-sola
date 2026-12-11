@@ -2,7 +2,7 @@ import type { BillingProvider, Invoice, PayProvider, Subscription } from '@owlet
 
 /**
  * How a subscription invoice can be paid (founders, 2026-12-02): Bangladeshi workspaces pay by bKash OR Nagad — both
- * merchant accounts held by patiHash, the payer chooses at every payment — and other workspaces by card through
+ * merchant accounts of the Bangladeshi rail, the payer chooses at every payment — and other workspaces by card through
  * Stripe (Lumetrix). Pure helpers so the billing page, the plan dialog and the invoice share one rule.
  */
 

@@ -52,7 +52,7 @@ func TestBuildPayProvidersReadinessAndKillFlags(t *testing.T) {
 	// simulator mode: both wallets ready without credentials
 	ps := buildPayProviders(cfg, countrypack.RailBkash, true, payment.ModeSimulator, on)
 	if len(ps) != 2 || ps[0].Name != "bkash" || !ps[0].Default || ps[1].Name != "nagad" || ps[1].Default || !ps[1].Usable ||
-		ps[1].Holder != contracts.HolderPatiHash || ps[1].HolderEntity != "patiHash · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
+		ps[1].Holder != contracts.HolderPatiHash || ps[1].HolderEntity != "Lumetrix · Owletly team" || ps[1].AccountLabel != "Nagad merchant account" ||
 		ps[1].LabelBN != "নগদ" || ps[1].Mode != payment.ModeSimulator {
 		t.Fatalf("simulator providers %+v", ps)
 	}

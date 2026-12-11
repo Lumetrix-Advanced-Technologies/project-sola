@@ -77,7 +77,7 @@ func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:      ModuleID,
 		Product: "owletly",
-		Name:    "owletly connect",
+		Name:    "Owletly connect",
 		Tagline: "Apps & channels: every store, marketplace and catalog you sell on, run from one place",
 		Color:   "#0E2E32", // the owletly product's colour, like identity, ops, payments and billing (D-662)
 		Version: "0.5.0",

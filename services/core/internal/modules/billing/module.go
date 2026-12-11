@@ -1,4 +1,4 @@
-// Package billing is Flow A of ADR-0021: a merchant (tenant) pays OWLETLY for its subscription. The rail follows
+// Package billing is Flow A of ADR-0021: a merchant (tenant) pays Owletly for its subscription. The rail follows
 // the tenant's country pack (internal/platform/countrypack via contracts.Workspace): Bangladeshi tenants pay a
 // BDT invoice by bKash into the team's bKash merchant account with Owletly-run dunning (owletly_managed); other tenants
 // pay through Stripe Billing on the team's Stripe account (provider_managed). Legal entity names appear only as
@@ -65,7 +65,7 @@ func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
 		Product:   "owletly",
-		Name:      "owletly · Billing",
+		Name:      "Owletly · Billing",
 		Tagline:   "Your Owletly plan, subscription and invoices",
 		Color:     "#0E2E32",
 		Version:   "0.2.0",

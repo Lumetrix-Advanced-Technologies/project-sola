@@ -45,7 +45,7 @@ describe('the merchant is the brand (D-587)', () => {
     expect(initialsOf('রিনা ক্লোজেট')).toBe('রক')
   })
 
-  it('shows "Powered by owletly" unless the shop turned it off', () => {
+  it('shows "Powered by Owletly" unless the shop turned it off', () => {
     const base = { name: 'Dhaka Threads', initials: 'DT', logo_color: '#239588' }
     expect(merchantOf({ ...base, show_powered_by: true }).poweredBy).toBe(true)
     expect(merchantOf({ ...base, show_powered_by: false }).poweredBy).toBe(false)
@@ -59,7 +59,7 @@ describe('the merchant is the brand (D-587)', () => {
  * Shopper pages never carry owletly's mascot, burst, loader or colour, and never name the old brand. The only owletly
  * mark allowed is the small wordmark in components/PoweredBy.tsx, rendered when the shop allows it.
  */
-describe('no owletly branding on shopper pages beyond the optional footer', () => {
+describe('no Owletly branding on shopper pages beyond the optional footer', () => {
   const SRC = resolve(__dirname, '..')
   const files: string[] = []
   const walk = (d: string) => {
@@ -82,7 +82,7 @@ describe('no owletly branding on shopper pages beyond the optional footer', () =
     expect(users).toEqual(['components/PoweredBy.tsx'])
   })
 
-  it('uses no owletly product colour as a fallback accent', () => {
+  it('uses no Owletly product colour as a fallback accent', () => {
     const offenders = files.filter((f) => /--color-(?:owl|teal|dot|p-(?:play|try|shield|keeper|xr|erp|platform))\b/.test(read(f))).map((f) => relative(SRC, f))
     expect(offenders).toEqual([])
   })

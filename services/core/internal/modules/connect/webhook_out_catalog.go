@@ -77,7 +77,7 @@ var webhookCatalog = []webhookEventSpec{
 	{Type: "connect.connection.connected", Group: "connect", Description: "A store or marketplace was connected.", Fields: connectionFields},
 	{Type: "connect.connection.disconnected", Group: "connect", Description: "A connection was disconnected.", Fields: connectionFields},
 	{Type: "connect.connection.errored", Group: "connect", Description: "A connection needs attention (reconnect, repeated failures).", Fields: connectionFields},
-	{Type: "connect.order.imported", Group: "connect", Description: "A channel order (Shopify, Daraz, Amazon...) became an owletly order.",
+	{Type: "connect.order.imported", Group: "connect", Description: "A channel order (Shopify, Daraz, Amazon...) became an Owletly order.",
 		Fields: []string{"connection_id", "platform", "order_id", "order_number", "external_order_id", "external_number", "total_minor",
 			"currency", "platform_collected", "fulfilled_by_channel", "oversold"}},
 	{Type: "connect.listing.paused", Group: "connect", Description: "A channel listing was paused (oversell guard, push failure, owner).", Fields: listingFields},

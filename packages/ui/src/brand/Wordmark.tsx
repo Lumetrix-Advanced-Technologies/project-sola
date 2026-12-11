@@ -78,7 +78,7 @@ export function Wordmark({
   const h = (cap * vbH) / CAP
   const w = (h * vbW) / vbH
   const [cx, cy, r] = FACE
-  const label = title ?? (family ? info.name : ops ? 'owletly ops' : 'owletly')
+  const label = title ?? (family ? info.name : ops ? 'Owletly ops' : 'Owletly')
   return (
     <svg
       viewBox={`0 ${top} ${vbW} ${vbH}`}

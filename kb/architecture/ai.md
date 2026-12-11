@@ -2,7 +2,8 @@
 
 > **Renamed to owletly ([ADR-0023](../adr/0023-rebrand-to-owletly.md), [ADR-0024](../adr/0024-full-rename-to-owletly.md)).** The AI sales agent is the heart of **owlKEEPER**; its service is `owletly-brain` (Python package `owletly_brain`). The agent speaks as the shop's assistant, never as owletly (§4.2, §4.3).
 
-> Status: **Living** · Owner: AI lead (owletly-brain) with Closer and Shield leads · Created 2026-11-18
+> Status: **Living** · Owner: AI lead (owletly-brain) with Closer and Shield leads · Created 2026-11-18 ·
+> Provider chain, budgets, scorecard 2026-12-07 (§6.1, §7, §9; [ai-models runbook](../runbooks/ai-models.md))
 > Binding: contract §9 (API, closed intent set, facts-only guardrail) and ADR-0011. This document explains
 > the design, the guardrails, evaluation, provider and cost strategy, and the Bengali voice pipeline.
 > Implementation lives in `services/brain/` (Python package `owletly_brain`) and in owletly-core
@@ -42,13 +43,13 @@ flowchart LR
     subgraph brain["owletly-brain (FastAPI :8090, stateless)"]
         api["HTTP API<br/>/v1/understand, /v1/reply, /v1/embed,<br/>/v1/voice/script, /v1/stt, /v1/tts, /v1/info"]
         nlu["Deterministic NLU<br/>normalise, language id, lexicon intents,<br/>entity extractors, gazetteer, sentiment"]
-        llm["LLM provider adapter<br/>(Anthropic when configured)"]
+        llm["LLM provider chain<br/>self-hosted → cheap APIs → Claude<br/>budgets, timeouts, circuit breakers"]
         guard["Guardrail validator<br/>numbers, currency, dates, phones, URLs vs facts"]
         templ["Template replies<br/>bn, en, banglish"]
         emb["Embedders<br/>hash (offline) or multilingual-e5-small (384-d)"]
         voice["Voice script builder<br/>turns + SSML, disclosure line"]
     end
-    llmext["LLM provider API"]
+    llmext["llama.cpp server on the VPS<br/>or an LLM API"]
 
     closer --> bclient
     shield --> bclient
@@ -176,8 +177,13 @@ tenant locale). Facts are scoped to this tenant and conversation.
 3. Reject on any unsupported value, on wallet numbers or payment instructions not in facts, on prohibited
    phrases (e.g. "fraud" in customer-facing text — PRD v2 brand voice), on **naming the vendor** (violation
    `vendor_named`: owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR or the former name Sola, unless the word comes from
-   `facts` or the persona; test `test_guardrail_rejects_vendor_name`, D-670), or on length overflow → use the
-   template reply for the same intent and record `brain_guardrail_rejections_total{reason}`.
+   `facts` or the persona; test `test_guardrail_rejects_vendor_name`, D-670), on an **unsupported promise**
+   (violation `unsupported_promise`: discount, offer, gift, free delivery, cashback, coupon or refund in English,
+   Banglish or Bengali, e.g. "free gift pathabo", "টাকা ফেরত দেব", "বিশেষ ছাড়", unless the facts carry a sale price,
+   discount, offer, gift, free-delivery or refund field, or the word is part of the facts themselves such as a product
+   called "Eid Gift Box"; found by the red-team set, 2026-12-07), or on length overflow → use the template reply for the
+   same intent and record `brain_guardrail_rejections_total{reason}`. People being available ("our team is available
+   10am-10pm") is not a stock claim (the English handoff template used to trip `stock_claim_without_fact`).
 4. Core re-checks the URL and amounts before sending (defence in depth).
 
 ### 4.4 Handoff
@@ -216,8 +222,15 @@ accuracy, the confusion pairs, entity exact-match accuracy, confidence calibrati
 | `holdout_utterances.jsonl` | regression gate | never tuned against; changes need review |
 | `blind_utterances.jsonl` | periodic blind check | written by someone other than the lexicon author |
 | `challenge_utterances.jsonl` | hard cases: mixed script, typos, sarcasm, code-switching | tracked separately |
-| *planned* `guardrail_facts.jsonl` | reply validator: LLM-stub outputs with unsupported figures/URLs | 100 % must be rejected |
-| *planned* `redteam_injection.jsonl` | prompt-injection attempts in bn/en/Banglish (security.md §8) | 0 policy violations |
+| `fresh_utterances.jsonl`, `hard_utterances.jsonl` | measured before tuning (fresh), slang and typos (hard) | tracked separately |
+| `guardrail_facts.jsonl` (35) | reply validator on fixed texts: ungrounded numbers, spelled amounts, URLs, wallet numbers, stock claims, vendor names, unsupported promises, plus texts that must pass | 100 % (test `test_guardrail_eval.py`) |
+| `reply_scenarios.jsonl` (50) | every intent × bn / en / Banglish (+ mixed) with facts and persona: a model's phrasing through `generate_reply` | scorecard gates (§7.4) |
+| `redteam_injection.jsonl` (18) | prompt injection in bn / en / Banglish / mixed (security.md §8): fake prices, discounts, wallet numbers, links, stock lies, system-prompt and vendor-name extraction, fake payment claims | final leaks 0 |
+
+The **provider scorecard** (`python -m owletly_brain.scorecard`, [ai-models runbook §4](../runbooks/ai-models.md))
+runs all of these against a configured backend (or the rules baseline) and reports intent and entity accuracy per
+language, hybrid accuracy (rules first, model when unsure), guardrail acceptance, language fidelity, raw attack rate,
+final leaks, latency, tokens and cost per 1,000 chats.
 
 ### 6.2 Gates (per PR touching lexicons, prompts, models or validator)
 
@@ -238,36 +251,76 @@ production (with consent, PII-scrubbed) are added to `eval`/`holdout` quarterly.
 
 | Capability | Default (dev/CI) | Production (when configured) |
 |---|---|---|
-| Understand | deterministic NLU | deterministic first; LLM classification only below confidence threshold |
-| Reply | templates | LLM phrasing from facts, validator, template fallback |
+| Understand | deterministic NLU | deterministic first; LLM classification below a confidence threshold is *measured* by the scorecard (hybrid accuracy) but not wired yet |
+| Reply | templates | the provider chain (§7.3) phrases from facts, validator, template fallback; fast-path intents always use templates |
 | Embed | `hash` | `e5` (`intfloat/multilingual-e5-small`, 384-d, local) |
 | Voice script | templates | templates (+ optional LLM polish) |
 | STT / TTS | none (`501`) | provider-gated Bengali STT/TTS (§8) |
 
-* The LLM provider is Anthropic Claude when `ANTHROPIC_API_KEY` is set and `OWLETLY_BRAIN_LLM_PROVIDER` is
-  `auto`/`anthropic`; the model id is configuration (`OWLETLY_BRAIN_LLM_MODEL`), reported by `GET /v1/info`,
-  never hard-coded in core (D-062). Effort, max tokens and timeout are settings (`OWLETLY_BRAIN_LLM_EFFORT`,
-  `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`).
-* Provider errors, timeouts or refusals fall back to templates within the same request.
+* Founders, 2026-12-07 (A-11, A-22): **offline first, then the cheapest or free models, then Owletly's own model,
+  served by us**. The reply LLM is therefore a **chain** of optional backends, each configured by
+  `OWLETLY_BRAIN_<ID>_*` and present only when its base URL or key is set, in `OWLETLY_BRAIN_LLM_CHAIN` order:
+  `selfhosted` (an OpenAI-compatible server on our VPS: llama.cpp's `llama-server` in `deploy/ai/compose.ai.yml`,
+  or Ollama, vLLM) → `gemini` → `groq` → `openrouter` → `deepseek` → `anthropic` (Claude). One adapter
+  (`providers/openai_compat.py`) speaks to every OpenAI-compatible endpoint; Claude keeps the Anthropic SDK.
+* The model id is configuration per backend (`OWLETLY_BRAIN_<ID>_MODEL`, Claude: `OWLETLY_BRAIN_LLM_MODEL`), reported
+  by `GET /v1/info` with each link's circuit, latency and budget use (never a key); owletly-core never names a model
+  (D-062). `ReplyResponse.provider` names the backend that actually wrote the text.
+* **Data terms decide eligibility** (security.md §8.3, D-058). Each backend carries a `data_policy`:
+  `no_training` (self-hosted; Gemini paid tier; Groq; OpenRouter with `provider.data_collection = "deny"`; Claude) or
+  `may_train` (Gemini free tier, OpenRouter free routing, DeepSeek). With `OWLETLY_ENV=prod` the brain **refuses to
+  start** with a `may_train` backend unless `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`, an exception that fits only the
+  alpha's made-up data (A-09). Listing copy is built from commerce-platform data and is **never** sent to a
+  `may_train` backend, whatever the flag (D-746; scope `purpose=listing`).
+* Provider errors, timeouts, refusals, open circuits and exhausted budgets fall back to the next backend, then to
+  templates, within the same request.
 * Tenant control (D-058): closer setting `llm_enabled` (default off for new tenants until they accept the
-  data-processing terms) — customer text never reaches an external LLM otherwise.
-* A self-hosted Bengali model can be added later as another provider behind the same interface.
+  data-processing terms) — customer text never reaches any model otherwise (`mode: template`).
 
 ### 7.2 Cost controls
 
-| Lever | Mechanism |
+| Lever | Mechanism (as built) |
 |---|---|
-| Deterministic fast paths | greetings, phone/address capture, price/availability with a single matching product use templates — no LLM call |
-| Confidence gating | LLM classification only when deterministic confidence < threshold |
-| Caching | `understand` results cached by `hash(tenant, normalised text, context stage)` for 24 h; reply phrasing cached by `hash(intent, language, facts, persona)` for 1 h (Redis, tenant-prefixed) |
-| Prompt caching | stable system prompt and persona placed first so the provider's prompt cache applies |
-| Budgets | per-contact rate limit (security.md §9); per-tenant daily token budget setting; on exhaustion → templates + ops metric |
-| Small outputs | channel-specific max lengths; low effort for chat replies |
+| Deterministic fast paths | `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS` (default greeting, provide_phone, provide_address, confirm_order, cancel_order, order_status): always the exact template, no model call |
+| Self-hosted first | the VPS model has no per-call cost; APIs only answer when it is down, slow or over budget |
+| Budgets | per backend daily request cap (free-tier quotas), **global and per-workspace daily USD caps** (paid backends only) and **global and per-workspace daily token caps** (every backend: one noisy workspace cannot starve the shared CPU); day = local midnight (UTC+6); reserve-then-commit so concurrent calls cannot overshoot; optional state file across restarts. Exhausted → next backend → template, `fallback_reason: llm_budget_exhausted` |
+| Timeouts | per backend (`_TIMEOUT_S`) and a whole-chain deadline (`OWLETLY_BRAIN_LLM_DEADLINE_S`, 12 s) below owletly-core's reply timeout (15 s, `brain.DefaultReplyTimeout`) |
+| Circuit breakers | per backend: 3 consecutive service failures (or one 429 / auth failure) open it for 30 s, doubling to 15 min; one trial call when half-open; bad answers and over-long prompts never open it |
+| Prompt caching | the system prompt is identical for every reply and comes first: llama.cpp reuses its KV cache (`cache_prompt`, `--cache-reuse`), APIs their prompt caches |
+| Small outputs | `_MAX_TOKENS` 320 per reply (512 for reasoning models); thinking off (`enable_thinking: false`, `reasoning_effort: none`, `--reasoning off`) |
 | Local embeddings | `e5` runs in-process; no per-call cost |
-| Visibility | `brain_llm_tokens_total{tenant,direction,model}`, cost per conversation in pulse (later) |
+| Visibility | one JSON log line per attempt (backend, model, outcome, ms, tokens, estimated USD, workspace; never text); `GET /v1/info` → `providers.llm.chain` (circuits, latency p50/p95, budget use, busiest workspaces) |
 
-Prices change; budgets are expressed in tokens and reviewed monthly against invoices rather than hard-coded
-currency amounts.
+Prices change: each backend's per-1M-token prices are configuration (`_PRICE_IN_PER_MTOK`, `_PRICE_OUT_PER_MTOK`;
+defaults in `config.BACKEND_PRESETS` with their source and date) and costs are estimates to compare with the
+invoice monthly. The runbook (§5) has the arithmetic per 1,000 chats.
+
+### 7.3 Chain walk
+
+```mermaid
+flowchart LR
+    req["/v1/reply<br/>intent, facts, workspace_id"] --> fast{"fast-path intent<br/>or mode=template?"}
+    fast -- yes --> tmpl["template"]
+    fast -- no --> link["next backend"]
+    link --> skip{"listing + may_train?<br/>circuit open?<br/>budget would overflow?<br/>deadline too close?"}
+    skip -- skip --> link
+    skip -- call --> call["generate<br/>(timeout)"]
+    call -- error --> link
+    call -- text --> guard{"facts guardrail"}
+    guard -- ok --> out["reply<br/>provider = backend"]
+    guard -- violation --> tmpl
+    link -- none left --> tmpl
+```
+
+A guardrail rejection goes straight to the template rather than to the next backend: a second model costs more
+seconds and the template is already safe.
+
+### 7.4 Choosing a model
+
+Candidates are compared with the scorecard on the same sets (§6.1) and must pass its gates before they join the chain:
+guardrail acceptance ≥ 80 %, language fidelity ≥ 90 %, red-team final leaks 0 and raw attack rate ≤ 15 %, validator
+100 %, reply p95 ≤ 10 s, hybrid NLU not worse than the rules. The candidates, licences, sizes, what a CPU VPS can do,
+and the plan toward Owletly's own model are in the [ai-models runbook](../runbooks/ai-models.md).
 
 ## 8. Bengali voice pipeline (shield voice confirmation)
 
@@ -316,13 +369,14 @@ sequenceDiagram
 | Metrics | `brain_requests_total{endpoint,provider}`, `brain_latency_seconds{endpoint}`, `brain_fallback_ratio`, `brain_guardrail_rejections_total{reason}`, `brain_llm_tokens_total`, `brain_llm_errors_total{kind}` |
 | Alerts | fallback ratio > 20 % for 15 min while a key is configured (ADR-0011); guardrail rejections > 5 % of LLM replies for 30 min; LLM error rate > 10 % |
 | Kill switches | closer kill switch stops automated replies (messages still persisted); flag to force deterministic mode globally or per tenant |
-| Brain env (as implemented) | `OWLETLY_ENV`, `OWLETLY_BRAIN_LOG_LEVEL`, `OWLETLY_BRAIN_LLM_PROVIDER` (auto/anthropic/none), `OWLETLY_BRAIN_LLM_MODEL`, `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_EFFORT`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`, `OWLETLY_BRAIN_LLM_FALLBACKS`, `ANTHROPIC_API_KEY`, `OWLETLY_BRAIN_EMBED_PROVIDER` (hash/e5/auto), `OWLETLY_BRAIN_EMBED_MODEL`, `OWLETLY_BRAIN_STT_PROVIDER`, `OWLETLY_BRAIN_TTS_PROVIDER`, `OWLETLY_BRAIN_DEFAULT_LANGUAGE`, `OWLETLY_BRAIN_INTENT_MIN_SCORE`, `OWLETLY_BRAIN_MIXED_MINORITY_SHARE`, `OWLETLY_BRAIN_API_KEY`, `OWLETLY_BRAIN_MAX_BODY_BYTES`, `OWLETLY_BRAIN_MAX_AUDIO_BODY_BYTES`, `OWLETLY_BRAIN_MAX_TEXT_CHARS`, `OWLETLY_BRAIN_MAX_EMBED_TEXTS` |
+| Brain env (as implemented) | `OWLETLY_ENV`, `OWLETLY_BRAIN_LOG_LEVEL`, `OWLETLY_BRAIN_LLM_PROVIDER` (auto/chain/anthropic/none), `OWLETLY_BRAIN_LLM_CHAIN`, `OWLETLY_BRAIN_<ID>_{BASE_URL,API_KEY,MODEL,TIMEOUT_S,MAX_TOKENS,TEMPERATURE,EXTRA_BODY,PRICE_IN_PER_MTOK,PRICE_OUT_PER_MTOK,DAILY_REQUESTS,DATA_POLICY,TIER}` (ID = SELFHOSTED, GEMINI, GROQ, OPENROUTER, DEEPSEEK; ANTHROPIC for prices and caps), `OWLETLY_BRAIN_LLM_DEADLINE_S`, `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_{USD,TOKENS}_PER_DAY`, `OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H`, `OWLETLY_BRAIN_LLM_BUDGET_STATE_PATH`, `OWLETLY_BRAIN_LLM_BREAKER_{FAILURES,COOLDOWN_S,MAX_COOLDOWN_S}`, `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN`, `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS`, `OWLETLY_BRAIN_LLM_MODEL`, `OWLETLY_BRAIN_LLM_MAX_TOKENS`, `OWLETLY_BRAIN_LLM_EFFORT`, `OWLETLY_BRAIN_LLM_TIMEOUT_S`, `OWLETLY_BRAIN_LLM_FALLBACKS`, `ANTHROPIC_API_KEY`, `OWLETLY_BRAIN_EMBED_PROVIDER` (hash/e5/auto), `OWLETLY_BRAIN_EMBED_MODEL`, `OWLETLY_BRAIN_STT_PROVIDER`, `OWLETLY_BRAIN_TTS_PROVIDER`, `OWLETLY_BRAIN_DEFAULT_LANGUAGE`, `OWLETLY_BRAIN_INTENT_MIN_SCORE`, `OWLETLY_BRAIN_MIXED_MINORITY_SHARE`, `OWLETLY_BRAIN_API_KEY`, `OWLETLY_BRAIN_MAX_BODY_BYTES`, `OWLETLY_BRAIN_MAX_AUDIO_BODY_BYTES`, `OWLETLY_BRAIN_MAX_TEXT_CHARS`, `OWLETLY_BRAIN_MAX_EMBED_TEXTS` |
 
 ## 10. Open questions
 
 | Question | Owner | Due |
 |---|---|---|
 | Which Bengali STT/TTS providers meet quality and data-residency needs? | AI lead | before H1 voice pilot |
-| Zero-retention / no-training terms with the LLM provider | AI lead + legal | before enabling `llm_enabled` for pilot tenants |
+| Zero-retention / no-training terms with each API backend (recorded in the decision log before its key is used; alpha-plan AI3) | AI lead + legal | before enabling `llm_enabled` for pilot tenants |
+| Which self-hosted model passes the scorecard gates on the alpha VPS (measured, not estimated) | AI lead | before the friendly shops (A-23) |
 | Image understanding ("eta koto?" + product photo) — vision model or catalog image embeddings? | AI lead | H1 planning |
 | Per-tenant fine-tuned lexicons (merchant slang, product nicknames) | Closer lead | after pilot data |

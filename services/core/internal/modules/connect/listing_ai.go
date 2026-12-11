@@ -298,7 +298,7 @@ func (s *service) planGenerate(ctx context.Context, tid uuid.UUID, in GenerateIn
 			return generatePlan{}, apperr.Unprocessable("connection_disconnected", "connection "+id.String()+" is disconnected")
 		}
 		if _, ok := brain.ChannelLimits(c.Platform); !ok || !containsStr(c.Capabilities, string(commerce.CapCatalogWrite)) {
-			return generatePlan{}, apperr.Unprocessable("listing_not_supported", c.Platform+" has no listings owletly can write")
+			return generatePlan{}, apperr.Unprocessable("listing_not_supported", c.Platform+" has no listings Owletly can write")
 		}
 		conns = append(conns, c)
 		if !containsStr(platforms, c.Platform) {

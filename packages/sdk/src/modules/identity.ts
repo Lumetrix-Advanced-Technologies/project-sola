@@ -18,6 +18,10 @@ export interface User {
   is_platform_admin: boolean
   created_at: Timestamp
   last_login_at: Timestamp | null
+  /** Two-step login (TOTP) is on for this account (added 2026-12-07). */
+  two_step_enabled?: boolean
+  /** The account signed in with a one-time password: ask for a new one (identity.changePassword; added 2026-12-07). */
+  password_change_required?: boolean
 }
 
 /** A workspace member (GET /v1/identity/users, PATCH /v1/identity/users/{id}). */
@@ -104,6 +108,59 @@ export interface AuthResult {
    * code reads `token`; new code should read `access_token`.
    */
   token: string
+  /** The session passed two-step login (added 2026-12-07). */
+  mfa?: boolean
+  /**
+   * Set (with `mfa_token`, and no `access_token`) when the account uses two-step login: complete the sign-in with
+   * `identity.loginMfa` (a TOTP code or a recovery code) before the token expires (`expires_at`, 5 minutes).
+   */
+  mfa_required?: boolean
+  mfa_token?: string
+  mfa_methods?: Array<'totp' | 'recovery_code'>
+}
+
+/** True when a login answer is a two-step challenge rather than a session. */
+export function needsSecondStep(r: Pick<AuthResult, 'mfa_required' | 'access_token'>): boolean {
+  return r.mfa_required === true && !r.access_token
+}
+
+/** POST /public/v1/identity/auth/mfa: the challenge token and ONE of a TOTP code or a recovery code. */
+export interface MfaLoginInput {
+  mfa_token: string
+  code?: string
+  recovery_code?: string
+}
+
+/** GET /v1/identity/mfa. */
+export interface MfaStatus {
+  two_step_enabled: boolean
+  enabled_at: Timestamp | null
+  setup_pending: boolean
+  recovery_codes_left: number
+  /** The current session passed two-step login. */
+  session_mfa: boolean
+  /** The account is a platform operator and two-step login is required for operators. */
+  required: boolean
+}
+
+/** POST /v1/identity/mfa/totp/setup: shown once. */
+export interface TotpSetup {
+  secret: string
+  /** otpauth:// URI for a QR code (issuer "Owletly"). */
+  otpauth_url: string
+  issuer: string
+  account: string
+}
+
+/** POST /v1/identity/mfa/totp/enable: recovery codes shown once and a session that counts as two-step. */
+export interface TotpEnabled {
+  recovery_codes: string[]
+  session: AuthResult
+}
+
+export interface ChangePasswordInput {
+  current_password: string
+  new_password: string
 }
 
 export interface Me {
@@ -118,6 +175,13 @@ export interface Me {
   platform_admin: boolean
   /** Every registered module with its enablement for this workspace (empty without a workspace). */
   modules: MeModule[]
+  /** This session passed two-step login (added 2026-12-07). */
+  session_mfa?: boolean
+  /**
+   * The account is a platform operator but this session has no two-step login while it is required: platform_admin
+   * is false until the person sets it up (identity.totpSetup / totpEnable) and signs in again (A-13).
+   */
+  operator_mfa_required?: boolean
 }
 
 export interface LoginInput {
@@ -243,8 +307,32 @@ export const identity = {
   signup: (c: OwletlyClient, input: SignupInput, opts?: Opts) =>
     session(c.post('/public/v1/identity/auth/signup', input, { ...opts, auth: false, idempotencyKey: true })),
 
+  /** Second sign-in step for an account with two-step login (`login` answered `mfa_required`). */
+  loginMfa: (c: OwletlyClient, input: MfaLoginInput, opts?: Opts) =>
+    session(c.post('/public/v1/identity/auth/mfa', input, { ...opts, auth: false })),
+
   // ── session ──
   me: (c: OwletlyClient, opts?: Opts) => c.get<Me>('/v1/identity/me', opts),
+  /** Replaces the signed-in person's password (and clears a one-time password's change request). */
+  changePassword: (c: OwletlyClient, input: ChangePasswordInput, opts?: Opts) =>
+    c.post<void>('/v1/identity/auth/change-password', input, opts),
+
+  // ── two-step login (TOTP + recovery codes) ──
+  mfaStatus: (c: OwletlyClient, opts?: Opts) => c.get<MfaStatus>('/v1/identity/mfa', opts),
+  /** Starts a set-up (the current password again); the secret is shown once. */
+  totpSetup: (c: OwletlyClient, input: { password: string }, opts?: Opts) => c.post<TotpSetup>('/v1/identity/mfa/totp/setup', input, opts),
+  /** Confirms the set-up with a code from the app: returns the recovery codes (once) and a two-step session. */
+  totpEnable: (c: OwletlyClient, input: { code: string }, opts?: Opts) =>
+    c.post<TotpEnabled>('/v1/identity/mfa/totp/enable', input, opts).then((r) => ({
+      ...r,
+      session: { ...r.session, token: r.session.access_token ?? r.session.token ?? '' },
+    })),
+  /** Turns two-step login off (password and a code or a recovery code). Operators cannot while it is required. */
+  totpDisable: (c: OwletlyClient, input: { password: string; code?: string; recovery_code?: string }, opts?: Opts) =>
+    c.post<void>('/v1/identity/mfa/totp/disable', input, opts),
+  /** New recovery codes (a current TOTP code); the old ones stop working. Shown once. */
+  regenerateRecoveryCodes: (c: OwletlyClient, input: { code: string }, opts?: Opts) =>
+    c.post<{ recovery_codes: string[] }>('/v1/identity/mfa/recovery-codes', input, opts),
   /** Re-issues the token for another workspace (by id, or pass `{tenant_slug}`). */
   switchTenant: (c: OwletlyClient, tenant: ID | SwitchTenantInput, opts?: Opts) =>
     session(c.post('/v1/identity/auth/switch-tenant', typeof tenant === 'string' ? { tenant_id: tenant } : tenant, opts)),
@@ -280,6 +368,7 @@ export type IdentityApi = typeof identity
 export const identityKeys = {
   all: ['identity'] as const,
   me: () => ['identity', 'me'] as const,
+  mfa: () => ['identity', 'mfa'] as const,
   users: (params?: ListParams) => ['identity', 'users', params ?? {}] as const,
   roles: () => ['identity', 'roles'] as const,
   apiKeys: () => ['identity', 'api-keys'] as const,

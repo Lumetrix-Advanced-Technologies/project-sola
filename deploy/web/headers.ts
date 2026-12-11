@@ -1,6 +1,6 @@
 /**
- * owletly's web security headers: the ONE source of truth for the console, ops and checkout (ADR-0016, ADR-0018,
- * kb/architecture/security.md §2.1.1, kb/runbooks/web-hosting.md). Host-agnostic:
+ * owletly's web security headers: the ONE source of truth for the console, ops, checkout and the owletly.com site
+ * (ADR-0016, ADR-0018, kb/architecture/security.md §2.1.1, kb/runbooks/web-hosting.md). Host-agnostic:
  *
  *  - `vite dev` and `vite preview` send these headers (deploy/web/vite.ts), so a page behaves locally as it will in
  *    production: framed nowhere, the console's Meta popup kept, the same CSP (dev adds only what Vite's HMR needs);
@@ -20,10 +20,13 @@
  *    `frame-ancestors 'none'` (a framed "Confirm order" button is a clickjacking target); payments leave by top-level
  *    redirect, never by popup, so COOP `same-origin`; `no-referrer` (the link token is in the path); the try page's AR
  *    (model-viewer WebXR) keeps `xr-spatial-tracking` for itself; merchant images and 3D assets over https.
+ *  - site (owletly.com, apps/site): static pages with no script at all, rendered at build time (the landing and the
+ *    legal pages). Everything is 'none' but its own stylesheet, fonts and images; no form (the waitlist is an email
+ *    link); indexed (the one public marketing page), never framed, COOP same-origin.
  */
 import { consoleDirectives } from '../../apps/console/src/csp.js'
 
-export const WEB_APPS = ['console', 'ops', 'checkout'] as const
+export const WEB_APPS = ['console', 'ops', 'checkout', 'site'] as const
 export type WebApp = (typeof WEB_APPS)[number]
 
 /** dev = `vite` (HMR), preview = `vite preview` of a production build over http, production = the real host (https). */
@@ -34,6 +37,12 @@ export interface HeaderOptions {
   apiOrigin?: string
   /** Default production. */
   stage?: Stage
+  /**
+   * The console's live Meta connect origins (Meta's JS SDK, its dialogs and XHR hosts; apps/console/src/csp.ts). Default
+   * true. A deployment without live Meta builds with `OWLETLY_WEB_META=off` (deploy/web/vite.ts) and leaves Meta's script
+   * out of the policy (founders NEW-15, kb/runbooks/deploy.md): the console loads the SDK in live mode only.
+   */
+  meta?: boolean
 }
 
 /** A CSP as ordered directives: [name, sources]. */
@@ -46,7 +55,7 @@ export type Coop = 'same-origin' | 'same-origin-allow-popups'
 
 interface AppPolicy {
   /** The CSP every response carries: the meta tag and the header (header-only directives are added separately). */
-  csp: (apiOrigin: string) => Directives
+  csp: (apiOrigin: string, opts?: { meta?: boolean }) => Directives
   /** Who may frame the app (clickjacking): header only. */
   frameAncestors: string[]
   coop: Coop
@@ -115,9 +124,25 @@ function checkoutDirectives(apiOrigin: string): Directives {
   ]
 }
 
+/**
+ * site: no script, no connection, no form, no frame. Its CSS, self-hosted fonts and images come from its own origin
+ * (inline SVG needs nothing; data: covers CSS-embedded images). Deliberately no script-src or connect-src: default-src
+ * 'none' covers them, and nothing is added for dev either (the dev server renders the same static pages, no HMR).
+ */
+function siteDirectives(): Directives {
+  return [
+    ['default-src', ["'none'"]],
+    ['style-src', ["'self'"]],
+    ['font-src', ["'self'"]],
+    ['img-src', ["'self'", 'data:']],
+    ['base-uri', ["'none'"]],
+    ['form-action', ["'none'"]],
+  ]
+}
+
 export const POLICIES: Record<WebApp, AppPolicy> = {
   console: {
-    csp: (apiOrigin) => consoleDirectives({ apiOrigin }),
+    csp: (apiOrigin, { meta = true } = {}) => consoleDirectives({ apiOrigin, meta }),
     frameAncestors: ["'none'"],
     coop: 'same-origin-allow-popups',
     referrer: 'strict-origin-when-cross-origin',
@@ -139,6 +164,13 @@ export const POLICIES: Record<WebApp, AppPolicy> = {
     permissions: { ...DENY, 'xr-spatial-tracking': '(self)' },
     robots: 'noindex, nofollow',
   },
+  site: {
+    csp: siteDirectives,
+    frameAncestors: ["'none'"],
+    coop: 'same-origin',
+    referrer: 'strict-origin-when-cross-origin',
+    permissions: { ...DENY, 'xr-spatial-tracking': '()' },
+  },
 }
 
 /** HSTS on the production host only (https; ADR-0018 puts TLS at the edge). One year, this host and its subdomains. */
@@ -157,8 +189,8 @@ export function parseCsp(policy: string): Directives {
 }
 
 /** The policy of the `<meta http-equiv="Content-Security-Policy">` tag in a production build. */
-export function metaDirectives(app: WebApp, { apiOrigin = '' }: HeaderOptions = {}): Directives {
-  return POLICIES[app].csp(apiOrigin)
+export function metaDirectives(app: WebApp, { apiOrigin = '', meta = true }: HeaderOptions = {}): Directives {
+  return POLICIES[app].csp(apiOrigin, { meta })
 }
 
 /**

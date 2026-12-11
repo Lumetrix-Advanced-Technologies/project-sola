@@ -431,7 +431,7 @@ const ORDER_COLUMNS: Column<ContactOrder>[] = [
           {o.number}
         </Link>
       ) : (
-        <span className="text-fg-muted" title="Imported from before owletly">
+        <span className="text-fg-muted" title="Imported from before Owletly">
           {o.number}
         </span>
       ),

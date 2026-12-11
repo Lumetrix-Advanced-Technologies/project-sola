@@ -100,7 +100,7 @@ export function BillingPanel({ t }: { t: TenantDetail }) {
   const header = (
     <SectionTitle
       id="billing-h"
-      description="What this workspace pays owletly. Every button runs one of billing’s own actions: validated, confirmed and audited by the platform."
+      description="What this workspace pays Owletly. Every button runs one of billing’s own actions: validated, confirmed and audited by the platform."
       aside={
         <>
           {q.isSuccess ? <RefreshRead label="Refresh billing" onRefresh={refresh} refreshing={q.isFetching || eventsQ.isFetching} readAt={q.dataUpdatedAt} /> : null}

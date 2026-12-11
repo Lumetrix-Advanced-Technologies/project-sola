@@ -146,7 +146,7 @@ export function Component() {
         )}
         {current && current.applicationFees > 0 ? (
           <p className="mt-4 text-xs text-fg-subtle">
-            Includes an owletly platform fee of <Money minor={current.applicationFees} currency={current.currency} fraction="auto" /> taken by Stripe on owletly&rsquo;s behalf.
+            Includes an Owletly platform fee of <Money minor={current.applicationFees} currency={current.currency} fraction="auto" /> taken by Stripe on Owletly&rsquo;s behalf.
           </p>
         ) : null}
       </section>
@@ -220,11 +220,11 @@ export function Component() {
 
 function railLine(providers: string[] | undefined, cod: boolean | undefined): string {
   const names = (providers ?? []).map(providerLabel)
-  if (!names.length) return 'Money shoppers pay online goes straight to your own account. owletly never holds it.'
+  if (!names.length) return 'Money shoppers pay online goes straight to your own account. Owletly never holds it.'
   const list = names.join(' and ')
   return cod
-    ? `Shoppers pay by cash on delivery or ${list}. Online payments go straight to your own ${list} account; owletly never holds the money.`
-    : `Shoppers pay by card through ${list}. Money goes straight to your own ${list} account; owletly never holds it.`
+    ? `Shoppers pay by cash on delivery or ${list}. Online payments go straight to your own ${list} account; Owletly never holds the money.`
+    : `Shoppers pay by card through ${list}. Money goes straight to your own ${list} account; Owletly never holds it.`
 }
 
 function AttentionRow({

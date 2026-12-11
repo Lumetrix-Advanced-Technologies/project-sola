@@ -15,10 +15,10 @@ export default defineModule({
       to: '/billing',
       label: 'Plan & billing',
       icon: Receipt,
-      keywords: ['subscription', 'plan', 'invoice', 'pay owletly', 'upgrade', 'trial', 'cancel plan'],
+      keywords: ['subscription', 'plan', 'invoice', 'pay Owletly', 'upgrade', 'trial', 'cancel plan'],
     },
     { to: '/billing/plans', label: 'Choose a plan', icon: LayoutGrid, keywords: ['upgrade', 'pricing', 'plans', 'downgrade'], paletteOnly: true },
-    { to: '/billing/invoices', label: 'owletly invoices', icon: FileText, keywords: ['invoice', 'receipt', 'billing history'], paletteOnly: true },
+    { to: '/billing/invoices', label: 'Owletly invoices', icon: FileText, keywords: ['invoice', 'receipt', 'billing history'], paletteOnly: true },
   ],
   routes: [
     { path: 'billing', lazy: () => import('./pages/Billing') },

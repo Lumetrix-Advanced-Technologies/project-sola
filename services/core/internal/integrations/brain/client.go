@@ -117,6 +117,9 @@ type ReplyRequest struct {
 	Persona  map[string]any `json:"persona,omitempty"`
 	Message  string         `json:"message,omitempty"` // the customer's message, for tone
 	Mode     string         `json:"mode,omitempty"`    // auto (default) | template | llm
+	// WorkspaceID keys owletly-brain's per-workspace daily LLM budget (an opaque tenant id, never PII).
+	// Empty: the call counts toward a shared "unknown workspace" budget.
+	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 
 // Reply is the /v1/reply response.
@@ -237,12 +240,36 @@ type Client interface {
 // ErrNotConfigured is returned by Health when OWLETLY_BRAIN_URL is empty.
 var ErrNotConfigured = errors.New("brain: OWLETLY_BRAIN_URL not configured (local heuristics only)")
 
+// DefaultReplyTimeout bounds POST /v1/reply. owletly-brain may phrase a reply with a CPU-served model or a chain of
+// APIs and always answers within its own OWLETLY_BRAIN_LLM_DEADLINE_S (default 12 s), falling back to its template;
+// this timeout must stay longer than that deadline, or core would drop brain's template for its own heuristic.
+// The other calls (understand, embed, voice script) are deterministic and keep the short timeout.
+const DefaultReplyTimeout = 15 * time.Second
+
+// Option configures an HTTPClient.
+type Option func(*HTTPClient)
+
+// WithAPIKey sends the shared secret OWLETLY_BRAIN_API_KEY as "Authorization: Bearer <key>" on every call
+// (owletly-brain requires it on /v1/* when it is set there; security.md §2.6). Empty = no header.
+func WithAPIKey(key string) Option { return func(c *HTTPClient) { c.apiKey = strings.TrimSpace(key) } }
+
+// WithReplyTimeout overrides DefaultReplyTimeout for POST /v1/reply (<= 0 keeps the default).
+func WithReplyTimeout(d time.Duration) Option {
+	return func(c *HTTPClient) {
+		if d > 0 {
+			c.replyHTTP = &http.Client{Timeout: d}
+		}
+	}
+}
+
 // HTTPClient calls owletly-brain and falls back to heuristics on any error.
 type HTTPClient struct {
-	baseURL string
-	http    *http.Client
-	log     *slog.Logger
-	local   *Heuristic
+	baseURL   string
+	apiKey    string
+	http      *http.Client
+	replyHTTP *http.Client // longer timeout: replies may be phrased by an LLM
+	log       *slog.Logger
+	local     *Heuristic
 
 	llmMu sync.Mutex // ListingLLM's cached answer
 	llmAt time.Time
@@ -250,15 +277,28 @@ type HTTPClient struct {
 }
 
 // New returns a client for baseURL ("" = heuristics only). timeout bounds
-// every call (default 4s).
-func New(baseURL string, timeout time.Duration, log *slog.Logger) *HTTPClient {
+// every call except POST /v1/reply (default 4s); replies use DefaultReplyTimeout
+// (or WithReplyTimeout), never less than timeout.
+func New(baseURL string, timeout time.Duration, log *slog.Logger, opts ...Option) *HTTPClient {
 	if timeout <= 0 {
 		timeout = 4 * time.Second
 	}
 	if log == nil {
 		log = slog.Default()
 	}
-	return &HTTPClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: timeout}, log: log, local: NewHeuristic()}
+	c := &HTTPClient{baseURL: strings.TrimRight(baseURL, "/"), http: &http.Client{Timeout: timeout}, log: log, local: NewHeuristic()}
+	c.replyHTTP = &http.Client{Timeout: max(timeout, DefaultReplyTimeout)}
+	for _, o := range opts {
+		o(c)
+	}
+	return c
+}
+
+// authorize adds the shared secret, when one is configured.
+func (c *HTTPClient) authorize(req *http.Request) {
+	if c.apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.apiKey)
+	}
 }
 
 // httpStatusError is a non-2xx answer from owletly-brain.
@@ -285,7 +325,12 @@ func (c *HTTPClient) post(ctx context.Context, path string, in, out any) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.http.Do(req)
+	c.authorize(req)
+	client := c.http
+	if path == "/v1/reply" {
+		client = c.replyHTTP
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}

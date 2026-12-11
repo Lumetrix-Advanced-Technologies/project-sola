@@ -12,7 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
-// Billing is Flow A of ADR-0021: a merchant (tenant) pays OWLETLY for its subscription. The rail follows the
+// Billing is Flow A of ADR-0021: a merchant (tenant) pays Owletly for its subscription. The rail follows the
 // tenant's country pack: BD tenants pay a BDT invoice by bKash or Nagad (the payer's choice; both merchant accounts
 // held by patiHash, founders 2026-12-02) with Owletly-run dunning (collection "owletly_managed"); other tenants pay through Stripe Billing on the team's Stripe
 // account (collection "provider_managed"). One summary hides both. Non-payment ends in the existing
@@ -104,7 +104,7 @@ type Billing interface {
 
 // Settlement accounts and their holder entities (ADR-0021; founders' decisions of 2026-12-02). Owletly's own
 // subscription money lands in a SETTLEMENT ACCOUNT (the provider that collected it); every account is held by one
-// legal entity of the OWLETLY team, its HOLDER — a legal fact, not a label: revenue is reported per account, per
+// legal entity of the Owletly team, its HOLDER — a legal fact, not a label: revenue is reported per account, per
 // holder and per currency and never netted across holders.
 //
 //	account bkash   bKash merchant account   holder patihash (patiHash, Bangladesh; the Bangladesh rail's issuer)
@@ -185,7 +185,7 @@ type RevenueFigures struct {
 // (account × currency), a holder row (holder × currency) or a currency row (Holder and Account "").
 type RevenueRow struct {
 	Holder        string `json:"holder"`         // HolderPatiHash | HolderLumetrix ("" on currency rows)
-	HolderEntity  string `json:"holder_entity"`  // the holder's legal name (billing's issuer setting: "patiHash · OWLETLY team")
+	HolderEntity  string `json:"holder_entity"`  // the holder's legal entity (billing's issuer setting "entity", internal: never on invoices)
 	HolderCountry string `json:"holder_country"` // the holder's country (BD, AU)
 	// Account is the settlement account (AccountBkash | AccountNagad | AccountStripe) on detail and account rows,
 	// "" on holder and currency rows. Added 2026-12-02.

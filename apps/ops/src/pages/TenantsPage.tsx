@@ -69,7 +69,7 @@ export function TenantsPage() {
     <PageContainer width="wide">
       <PageHeader
         title="Tenants"
-        description="Businesses on owletly: plan, status and which modules each one has on. Opening a tenant is recorded in its audit log."
+        description="Businesses on Owletly: plan, status and which modules each one has on. Opening a tenant is recorded in its audit log."
         actions={
           <Tooltip content={can('ops.tenant.manage') ? 'Provision a new business with its first owner' : NO_PERMISSION}>
             <Button variant="primary" icon={<Plus />} disabled={!can('ops.tenant.manage')} onClick={() => setCreateOpen(true)}>

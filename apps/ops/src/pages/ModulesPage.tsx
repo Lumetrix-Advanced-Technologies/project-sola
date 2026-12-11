@@ -47,7 +47,7 @@ export function ModulesPage() {
       <Tabs value={tier} onValueChange={(v) => setTier(v as 'all' | Tier)}>
         <PageHeader
           title="Modules"
-          description="Every owletly product and the modules inside it. Settings, flags, actions, kill switches and health come from each module's manifest."
+          description="Every Owletly product and the modules inside it. Settings, flags, actions, kill switches and health come from each module's manifest."
           meta={
             q.data ? (
               <>

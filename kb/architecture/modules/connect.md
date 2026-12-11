@@ -525,6 +525,13 @@ Last leftovers (2026-12-05, `leftovers_integration_test.go`): `TestSimulatedOrde
 
 ## 14. Change history
 
+- 2026-12-07 — D-851 adapted to the alpha on the production system (A-01 option 2, NEW-21): the TEST tools (TEST orders
+  and payouts through `simulate`, the TEST seller centre, the payment simulator's TEST page) follow the integrations
+  mode, not `OWLETLY_ENV`: they work on `OWLETLY_ENV=prod` with the simulators and answer 404 in live mode
+  (`TestTestToolsFollowTheIntegrationsMode`). `connect.rewrap_secrets` also re-seals identity's two-step login secrets
+  (`contracts.IdentitySealedSecrets`). Running-text strings say "Owletly" (B-01); identifiers, stored values, hash domains
+  and the names other platforms match on (WooCommerce webhook names, the Shopify metafield namespace, the Google data
+  source, the Meta catalog, the MCP server name) stay lower-case.
 - 2026-12-05 — last leftovers: demo simulator orders carry real prices again (BUG-0802; §8: flagless stubs in older
   state files are restored, restored listings are named after their linked owletly products, links re-read from stubs
   are restored and repaired with the product's price);

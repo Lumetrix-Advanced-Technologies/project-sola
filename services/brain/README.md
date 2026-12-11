@@ -12,9 +12,12 @@ words in all three registers.
 
 * **Everything works offline.** NLU, template replies, embeddings and voice scripts are
   deterministic (no model downloads, no network). This is what dev and tests use.
-* **Claude is optional.** With `ANTHROPIC_API_KEY` set (and the `llm` extra installed) `/v1/reply`
-  lets Claude phrase the reply — then a fact guardrail rejects any reply that mentions a number,
-  price, stock claim or link that is not in `facts`, falling back to the template.
+* **An LLM is optional, and cheap.** `/v1/reply` can let a model phrase the reply: a **chain** of backends tried in
+  order — a self-hosted OpenAI-compatible server (llama.cpp / Ollama / vLLM, `deploy/ai/compose.ai.yml`), cheap
+  APIs (Gemini, Groq, OpenRouter, DeepSeek) and Claude — each optional, with daily budgets per workspace and overall,
+  timeouts and circuit breakers; the template is always the last fallback. A fact guardrail rejects any reply that
+  mentions a number, price, stock claim, promise or link that is not in `facts`, falling back to the template.
+  Setup, model choice and costs: [`kb/runbooks/ai-models.md`](../../kb/runbooks/ai-models.md).
 
 ## Run
 
@@ -42,8 +45,17 @@ All service variables are prefixed `OWLETLY_BRAIN_` (contract §3); see `.env.ex
 | `OWLETLY_BRAIN_HOST` / `OWLETLY_BRAIN_PORT` | `127.0.0.1` / `8090` | bind address (`0.0.0.0` in the image) |
 | `OWLETLY_BRAIN_LOG_LEVEL` | `INFO` | JSON logs to stdout; message bodies are never logged |
 | `OWLETLY_BRAIN_API_KEY` | – | if set, `/v1/*` requires `Authorization: Bearer <key>` (or `X-API-Key`) |
-| `ANTHROPIC_API_KEY` | – | enables Claude replies (standard Anthropic SDK variable) |
-| `OWLETLY_BRAIN_LLM_PROVIDER` | `auto` | `auto` (Claude iff key + SDK present) · `anthropic` (fail fast without key) · `none` |
+| `OWLETLY_BRAIN_LLM_PROVIDER` | `auto` | `auto` (every configured backend) · `chain` (same, fail fast if none) · `anthropic` (Claude only) · `none` |
+| `OWLETLY_BRAIN_LLM_CHAIN` | `selfhosted,gemini,groq,openrouter,deepseek,anthropic` | order in which configured backends are tried |
+| `OWLETLY_BRAIN_<ID>_BASE_URL` / `_API_KEY` / `_MODEL` | – | a backend joins the chain when its base URL (`SELFHOSTED`) or key is set; also `_TIMEOUT_S`, `_MAX_TOKENS`, `_TEMPERATURE`, `_EXTRA_BODY`, `_PRICE_IN_PER_MTOK`, `_PRICE_OUT_PER_MTOK`, `_DAILY_REQUESTS`, `_DATA_POLICY`, `_TIER` (defaults: `config.BACKEND_PRESETS`) |
+| `OWLETLY_BRAIN_LLM_DEADLINE_S` | `12` | whole chain per request; owletly-core's reply timeout (15 s) is longer |
+| `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_USD_PER_DAY` | `1.0` / `0.25` | estimated spend caps (paid backends only) |
+| `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_TOKENS_PER_DAY` | `0` / `300000` | token caps (every backend; 0 = none) |
+| `OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H` / `_STATE_PATH` | `6` / – | budget day; optional JSON file that survives restarts |
+| `OWLETLY_BRAIN_LLM_BREAKER_FAILURES` / `_COOLDOWN_S` / `_MAX_COOLDOWN_S` | `3` / `30` / `900` | circuit breaker per backend |
+| `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` | `false` | in `prod`, refuse backends whose terms let them train on prompts unless true |
+| `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS` | `greeting,provide_phone,provide_address,confirm_order,cancel_order,order_status` | always the template, never a model |
+| `ANTHROPIC_API_KEY` | – | adds Claude to the chain (standard Anthropic SDK variable) |
 | `OWLETLY_BRAIN_LLM_MODEL` | `claude-sonnet-5-5` | Claude model id for chat replies |
 | `OWLETLY_BRAIN_LLM_EFFORT` | `low` | `output_config.effort` (`low` keeps chat latency down) |
 | `OWLETLY_BRAIN_LLM_MAX_TOKENS` | `16000` | cap incl. adaptive-thinking tokens (not a target) |
@@ -112,9 +124,11 @@ curl -s $B/v1/reply -H 'content-type: application/json' -d '{
   plain `<name>` in major units is also accepted. Display uses lakh grouping (`1,25,000`).
 * Reply languages: `bn`, `en`, `banglish`; `mixed` replies in Bengali script.
 * `mode`: `auto` (Claude if configured, else template) · `template` · `llm` (501 if no LLM).
-* `provider` is `template` or `anthropic`; when Claude's text is rejected, `fallback_reason` is
-  `guardrail` (with `guardrail_violations`, e.g. `ungrounded_number:999`) or `llm_<reason>`
-  (`llm_refusal`, `llm_rate_limited`, `llm_connection`, …).
+* `provider` is `template` or the backend that wrote the text (`selfhosted`, `gemini`, `groq`, `openrouter`,
+  `deepseek`, `anthropic`); when the model's text is rejected, `fallback_reason` is `guardrail` (with
+  `guardrail_violations`, e.g. `ungrounded_number:999`, `unsupported_promise`) or `llm_<reason>` (`llm_timeout`,
+  `llm_rate_limited`, `llm_connection`, `llm_circuit_open`, `llm_budget_exhausted`, `llm_context_overflow`, …).
+* `workspace_id` (optional, opaque tenant id) keys the per-workspace daily LLM budget.
 * Full facts schema: see the docstring at the top of `src/owletly_brain/reply.py`.
 
 ### `POST /v1/embed`
@@ -157,6 +171,14 @@ TTS accepts JSON `{text | ssml, language, voice?}` and returns audio bytes.
 
 ## Quality
 
+* **Provider scorecard** — `python -m owletly_brain.scorecard --backend rules|chain|selfhosted|gemini|… --json out.json`
+  (or `make scorecard BACKEND=selfhosted LABEL=qwen3.5-2b`) runs the labelled sets below plus
+  `reply_scenarios.jsonl` (50 replies, every intent × bn / en / Banglish / mixed), `redteam_injection.jsonl`
+  (18 injections) and `guardrail_facts.jsonl` (35 validator cases) against a backend and reports accuracy per
+  language, guardrail acceptance, language fidelity, red-team leaks, latency, tokens and cost per 1,000 chats, with
+  pass/fail gates; `--compare a.json b.json` puts candidates side by side. `python -m owletly_brain.fakellm` is a fake
+  OpenAI-compatible server for tests and dry runs (no model).
+
 * `tests/data/eval_utterances.jsonl` — 98 labelled utterances (33 bn, 32 en, 33 Banglish/mixed)
   covering all 14 intents with key entities; `test_eval.py` asserts accuracy ≥ 0.85 and prints a
   confusion summary at the end of every pytest run.
@@ -188,9 +210,11 @@ ONNX Runtime. Run both, use the model's intent when its calibrated confidence be
 confidence, and keep the rules for entities (they are exact). Train on real conversations exported
 from owlKEEPER (with PII scrubbed), and grow `tests/data/*.jsonl` as the regression gate.
 
-**Different LLM for replies.** Implement the `LLMProvider` protocol in `providers/llm.py`
-(`name`, `model`, `available`, `async generate(system=, user=) -> LLMResult`) and select it in
-`build_llm_provider`. The guardrail in `reply.py` applies to every provider — do not bypass it.
+**Different LLM for replies.** Any OpenAI-compatible endpoint needs no code: add a preset to
+`config.BACKEND_PRESETS` (or point `OWLETLY_BRAIN_SELFHOSTED_BASE_URL` at it). Anything else implements the
+`LLMProvider` protocol in `providers/llm.py` (`name`, `model`, `available`, `async generate(system=, user=) ->
+LLMResult`) and is wired in `providers/chain.build_provider_for`. The guardrail in `reply.py` applies to every
+provider — do not bypass it. Run the scorecard before and after.
 
 **Real STT (customer voice notes).** Implement `SpeechToText` in `providers/stt.py` and register it
 in `STT_PROVIDERS` (e.g. `"google"` → Google Cloud Speech-to-Text with `languageCode: "bn-BD"`;

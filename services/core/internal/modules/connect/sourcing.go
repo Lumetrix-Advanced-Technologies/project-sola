@@ -358,7 +358,7 @@ func (s *service) placeSourcing(ctx context.Context, tid, id uuid.UUID) error {
 	var placed commerce.SourcingOrder
 	if err == nil {
 		placed, err = p.PlaceSourcingOrder(ctx, commerce.SourcingOrderInput{OfferID: o.OfferID, VariantID: o.VariantID, Quantity: int64(o.Quantity),
-			ShippingAddress: toCommerceAddress(so), Ref: "owletly:" + o.ID.String(), Note: "owletly order " + so.Number})
+			ShippingAddress: toCommerceAddress(so), Ref: "owletly:" + o.ID.String(), Note: "Owletly order " + so.Number})
 	}
 	if err != nil {
 		e := apperr.From(err)

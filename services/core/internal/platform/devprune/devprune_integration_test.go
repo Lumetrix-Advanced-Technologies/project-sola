@@ -52,6 +52,10 @@ func TestPruneE2EWorkspaces(t *testing.T) {
 	if _, err := devprune.Prune(ctx, database, devprune.Options{Env: config.EnvProd, OlderThan: 7}); err != devprune.ErrNotDev {
 		t.Fatalf("prod: %v", err)
 	}
+	// a disposable copy of the production stack (the rehearsal / E2E copy on a reserved test domain) may prune too
+	if _, err := devprune.Prune(ctx, database, devprune.Options{Env: config.EnvProd, Disposable: true, OlderThan: 7, DryRun: true}); err != nil {
+		t.Fatalf("prune on a disposable production copy: %v", err)
+	}
 	if _, err := devprune.Prune(ctx, database, devprune.Options{Env: config.EnvDev, OlderThan: 0}); err == nil {
 		t.Fatal("0 days accepted")
 	}

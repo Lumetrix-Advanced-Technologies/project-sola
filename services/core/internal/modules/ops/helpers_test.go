@@ -159,6 +159,7 @@ func (p *probe) Health(context.Context) module.Health {
 // (owner provisioning goes through identity's public API).
 type fakeIdentity struct {
 	fail     atomic.Bool
+	emailed  atomic.Bool  // the notifications module emailed the one-time password (invitation_sent, no password)
 	lastBody atomic.Value // map[string]any
 	lastPrin atomic.Value // httpx.Principal
 	onCall   atomic.Value // func(): runs before the handler answers (tests cancel the request there)
@@ -184,8 +185,11 @@ func (f *fakeIdentity) Routes(r chi.Router) {
 		if f.fail.Load() {
 			return apperr.Invalid("invalid invitation", apperr.Field("email", "invalid_email", "rejected by fake identity"))
 		}
-		return httpx.Created(w, map[string]any{"member": map[string]any{"user_id": ids.New(), "email": in["email"], "name": in["name"]},
-			"created": true, "temporary_password": "Temp-Pass-0001"})
+		member := map[string]any{"user_id": ids.New(), "email": in["email"], "name": in["name"]}
+		if f.emailed.Load() {
+			return httpx.Created(w, map[string]any{"member": member, "created": true, "invitation_sent": true})
+		}
+		return httpx.Created(w, map[string]any{"member": member, "created": true, "temporary_password": "Temp-Pass-0001"})
 	}))
 }
 

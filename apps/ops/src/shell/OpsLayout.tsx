@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { Construction, FileKey2, LogOut, Moon, Search, Sun } from 'lucide-react'
 import { ops, opsKeys } from '@owletly/sdk/modules/ops'
-import { useAuthStore, useSession, useOwletlyQuery } from '@owletly/sdk/react'
+import { useAuthStore, useOwletlyClient, useSession, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   AppShell,
   Avatar,
@@ -11,6 +11,7 @@ import {
   Button,
   CommandPalette,
   DateTime,
+  FeedbackButton,
   Dialog,
   Field,
   IconButton,
@@ -29,9 +30,11 @@ import {
   useCommandShortcut,
   useRail,
   useTheme,
+  feedbackSender,
   type CommandItem,
 } from '@owletly/ui'
 import { THEME_KEY } from '../app/owletly'
+import { BUILD } from '../app/auth'
 import { useAccessReason, useOpsMe } from '../lib/access'
 import { OPS_NAV, documentTitle, isActivePath } from './nav'
 
@@ -42,7 +45,7 @@ function Sidebar() {
     <>
       <SidebarHeader>
         {/* the owl blinks now and then and winks on hover; the rail keeps the owl head alone */}
-        <SidebarBrand as={Link} to="/" product="ops" label="owletly ops home" />
+        <SidebarBrand as={Link} to="/" product="ops" label="Owletly ops home" />
       </SidebarHeader>
       <SidebarNav label="Control plane">
         <SidebarSection color="var(--color-owl)">
@@ -158,6 +161,12 @@ export function OpsLayout() {
   const session = useSession()
   const me = useOpsMe()
   const qc = useQueryClient()
+  const client = useOwletlyClient()
+  // A-19: operators report from where they are (POST /v1/notify/feedback; email and copy when it fails)
+  const sendFeedback = feedbackSender({
+    post: (path, body) => client.post(path, body, { idempotencyKey: true }),
+    putImage: (path, image) => client.put(path, image, { headers: { 'Content-Type': image.type } }),
+  })
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [theme, setTheme, toggleTheme] = useTheme(THEME_KEY)
   useCommandShortcut(() => setPaletteOpen((o) => !o))
@@ -214,6 +223,7 @@ export function OpsLayout() {
             <IconButton aria-label="Search" className="md:hidden" onClick={() => setPaletteOpen(true)}>
               <Search />
             </IconButton>
+            <FeedbackButton app="ops" build={BUILD} send={sendFeedback} />
             <Tooltip content={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
               <IconButton aria-label="Switch theme" onClick={toggleTheme}>
                 {theme === 'dark' ? <Sun /> : <Moon />}

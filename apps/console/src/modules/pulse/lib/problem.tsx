@@ -7,7 +7,7 @@ import { Button, cn } from '@owletly/ui'
 const CODE_MESSAGE: Record<string, string> = {
   // pulse
   feature_disabled: 'This feature is turned off for the workspace.',
-  setting_operator_only: 'Only the owletly operations team can change that setting.',
+  setting_operator_only: 'Only the Owletly operations team can change that setting.',
   invalid_settings: 'Some settings are out of range.',
   fx_rate_missing: 'An ad account or order is in a foreign currency and has no exchange rate yet. Add one in the pulse settings.',
   fx_rate_invalid: 'An exchange rate in the pulse settings is not a valid number.',
@@ -50,13 +50,13 @@ const FIELD_CODE_MESSAGE: Record<string, string> = {
 /** Humane sentence for a problem+json error; field errors are listed separately by <ProblemNotice>. */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return error.code === 'timeout' ? 'owletly took too long to answer. Try again.' : 'Could not reach owletly. Check the connection, then try again.'
-    if (error.status === 503 && error.code === 'module_killed') return 'This product is paused by the owletly operations team. Nothing is lost; it resumes on its own.'
+    if (error.isNetwork) return error.code === 'timeout' ? 'Owletly took too long to answer. Try again.' : 'Could not reach Owletly. Check the connection, then try again.'
+    if (error.status === 503 && error.code === 'module_killed') return 'This product is paused by the Owletly operations team. Nothing is lost; it resumes on its own.'
     if (CODE_MESSAGE[error.code]) return CODE_MESSAGE[error.code]!
     if (error.status === 403) return 'Your role cannot do this. Ask the workspace owner for access.'
     if (error.status === 404) return 'This record does not exist, or it belongs to another workspace.'
     if (error.status === 429) return CODE_MESSAGE.rate_limited!
-    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'Owletly is not answering right now. Try again in a minute.'
     if (error.errors.some((e) => e.field && e.field !== '$')) return 'Some fields need a fix before this can be saved.'
     return sentence(error.detail || error.title)
   }

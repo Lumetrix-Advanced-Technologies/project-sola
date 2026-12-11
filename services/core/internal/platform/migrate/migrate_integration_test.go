@@ -34,15 +34,15 @@ func TestMigrationsIdempotent(t *testing.T) {
 		t.Fatalf("second Up: %v", err)
 	}
 	// platform 0001 + 0002 (coalesced job re-runs) + 0003 (idempotency secret purge), identity 0001 + 0002 (API-key
-	// scopes) + 0003 (keys created by keys), testmod 0001
-	if len(res.Applied) != 0 || res.Skipped != 7 {
-		t.Fatalf("second Up applied %d skipped %d; want 0 and 7", len(res.Applied), res.Skipped)
+	// scopes) + 0003 (keys created by keys) + 0004 (two-step login, access list), testmod 0001
+	if len(res.Applied) != 0 || res.Skipped != 8 {
+		t.Fatalf("second Up applied %d skipped %d; want 0 and 8", len(res.Applied), res.Skipped)
 	}
 	st, err := r.Status(ctx, srcs)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if migrate.Pending(st) != 0 || len(st) != 7 {
+	if migrate.Pending(st) != 0 || len(st) != 8 {
 		t.Fatalf("status = %+v", st)
 	}
 	for _, s := range st {

@@ -37,7 +37,7 @@ export const INVOICE_KIND: Record<InvoiceKind, string> = {
 
 /** How the workspace pays owletly, in the merchant's words. */
 export const RAIL_TEXT: Record<BillingRail, { short: string; long: string }> = {
-  bkash: { short: 'bKash or Nagad', long: 'owletly sends an invoice each billing period; you pay it with bKash or Nagad, whichever you choose.' },
+  bkash: { short: 'bKash or Nagad', long: 'Owletly sends an invoice each billing period; you pay it with bKash or Nagad, whichever you choose.' },
   stripe: { short: 'Card (Stripe)', long: 'Stripe charges your card each billing period; card details stay with Stripe.' },
 }
 
@@ -76,14 +76,14 @@ export const RETURN_TEXT: Record<BillingReturnResult, { tone: 'ok' | 'info' | 'd
   active: { tone: 'ok', title: 'Subscription active', body: 'Your card subscription is set up. Stripe renews it automatically.' },
   pending: { tone: 'info', title: 'Payment is being confirmed', body: 'The provider has not confirmed it yet. This page updates in a minute.' },
   failed: { tone: 'down', title: 'Payment did not go through', body: 'Nothing was charged. Try again, pay with the other wallet, or use another card.' },
-  mismatch: { tone: 'down', title: 'Payment amount did not match', body: 'The amount paid differs from the invoice, so it was not applied. Contact owletly support with the invoice number.' },
+  mismatch: { tone: 'down', title: 'Payment amount did not match', body: 'The amount paid differs from the invoice, so it was not applied. Contact Owletly support with the invoice number.' },
   ignored: { tone: 'neutral', title: 'Nothing changed', body: 'This payment link was already used or is no longer needed.' },
   cancelled: { tone: 'neutral', title: 'Payment cancelled', body: 'You left the payment page before paying. Nothing was charged.' },
   closed: { tone: 'neutral', title: 'Invoice already settled', body: 'This invoice is no longer open, so there is nothing to pay.' },
   unapplied: {
     tone: 'info',
     title: 'This invoice was already paid',
-    body: 'Your payment arrived after the invoice was settled another way, so it was not applied. owletly support refunds or credits it; you will get a notice.',
+    body: 'Your payment arrived after the invoice was settled another way, so it was not applied. Owletly support refunds or credits it; you will get a notice.',
   },
 }
 
@@ -94,8 +94,8 @@ export function humanize(s: string): string {
 }
 
 /**
- * The legal issuer line. The issuer setting already reads "<entity> · OWLETLY team" (billing.md §1), so the line is
- * "Billed by patiHash · OWLETLY team" / "Billed by Lumetrix · OWLETLY team". Entity names appear nowhere else.
+ * The legal issuer line: the issuer setting's public name (founders B-01, 2026-12-07: "Lumetrix · Owletly team" on every
+ * rail), so the line is "Billed by Lumetrix · Owletly team". No other entity name ever reaches a workspace.
  */
 export function billedBy(issuer: string | undefined): string | undefined {
   const name = issuer?.trim()

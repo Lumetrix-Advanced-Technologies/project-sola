@@ -80,7 +80,7 @@ describe('<KillSwitchPanel>', () => {
   })
 
   it('refuses to engage on a protected module', () => {
-    renderR(<KillSwitchPanel moduleId="identity" moduleName="owletly Identity" switches={[]} protectedModule scopeLabel="all tenants" onEngage={vi.fn()} onRelease={vi.fn()} />)
+    renderR(<KillSwitchPanel moduleId="identity" moduleName="Owletly Identity" switches={[]} protectedModule scopeLabel="all tenants" onEngage={vi.fn()} onRelease={vi.fn()} />)
     expect(screen.queryByRole('button', { name: 'Engage kill switch' })).not.toBeInTheDocument()
     expect(screen.getByText(/protected platform module/)).toBeInTheDocument()
   })

@@ -35,7 +35,7 @@ export function Component() {
         <EmptyState
           icon={<Lock />}
           title="Billing is for the owner, admins and accountants"
-          description="Your role does not include the workspace's owletly plan and invoices. Ask the workspace owner if you need them."
+          description="Your role does not include the workspace's Owletly plan and invoices. Ask the workspace owner if you need them."
         />
       </BillingPage>
     )
@@ -44,7 +44,7 @@ export function Component() {
   return (
     <BillingPage
       title="Plan & billing"
-      description="Your owletly plan, what is due and how you pay for it."
+      description="Your Owletly plan, what is due and how you pay for it."
       meta={sub.data ? <ModeBadge mode={sub.data.provider_mode} withHint /> : null}
     >
       {returned}
@@ -339,7 +339,7 @@ function Loaded({ sub }: { sub: Subscription }) {
 
       {dunning.data && dunning.data.length ? (
         <Card>
-          <CardHeader title="Reminders and account changes" description="What owletly did about unpaid invoices, newest first." />
+          <CardHeader title="Reminders and account changes" description="What Owletly did about unpaid invoices, newest first." />
           <CardBody>
             <ul className="divide-y divide-line">
               {dunning.data.slice(0, 10).map((d) => (
@@ -392,7 +392,7 @@ const DUNNING_TEXT: Record<string, string> = {
   past_due: 'Invoice became overdue',
   grace: 'Final notice sent',
   suspended: 'Workspace suspended for non-payment',
-  suspension_skipped: 'Suspension skipped by owletly',
+  suspension_skipped: 'Suspension skipped by Owletly',
   reactivated: 'Workspace reactivated',
   payment_failed: 'A payment attempt failed',
   trial_ending: 'Trial ending reminder sent',

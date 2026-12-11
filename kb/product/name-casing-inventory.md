@@ -10,6 +10,16 @@
 
 This document is about the name, so it spells it in every form on purpose. The tool skips this file and itself.
 
+> **Founders' answer, 2026-12-07 (B-01, [D-1081](../decisions/decision-log.md)):** "Owletly everywhere and it will be Lumetrix .
+> Owletly team. No patiHash nowhere." This is none of the three answers below: call it answer **C**, "Owletly" (capitalised) in
+> the product, invoices, legal documents and documentation alike, with the issuer "Lumetrix · Owletly team" and no "patiHash"
+> anywhere public. What it changes here: the tool needs a `C` plan (every word "owletly" becomes "Owletly"; identifiers in §3 still
+> never change; the 77 "OWLETLY team" spellings in §4.9 become "Owletly team"); the issuer lines in §4.1 move from
+> "patiHash · Owletly team" to "Lumetrix · Owletly team", except where a Bangladeshi statute requires the registered supplier's
+> name on a tax invoice. Still open with the founders: whether the logo wordmark also becomes "Owletly" (brand guidelines §3.2
+> says lower-case), and which company issues Bangladeshi invoices. Both are in [alpha-plan §11](alpha-plan.md) (CF-16, CF-01).
+> The counts below are the 2026-12-05 snapshot and have not been re-run for answer C.
+
 ---
 
 ## 1. The question and the three answers

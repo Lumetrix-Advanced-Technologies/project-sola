@@ -17,8 +17,8 @@ import (
 
 // Rails (ADR-0021 §3): the tenant's country pack decides which providers exist for it; a provider can take a
 // new payment only when it is (a) offered by the pack, (b) enabled in the tenant's settings (unset: the pack's
-// ProvidersEnabledByDefault — Bangladesh: bKash and Nagad) and not killed by its own flag, and (c) ready: bKash /
-// Nagad merchant credentials complete / the Stripe connected account can take charges / the merchant's SSLCommerz
+// ProvidersEnabledByDefault — Bangladesh: bKash; Nagad is Owletly's own subscription rail only since 2026-12-07) and
+// not killed by its own flag, and (c) ready: bKash merchant credentials complete / the Stripe connected account can take charges / the merchant's SSLCommerz
 // store saved, or the platform runs in simulator mode. Existing attempts always finish (webhooks, pulls, refunds)
 // whatever the enablement, because the money already moved or may still move.
 //

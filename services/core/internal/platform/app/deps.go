@@ -18,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
+	"github.com/patihash/owletly/core/internal/platform/cachesync"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/db"
@@ -154,6 +155,13 @@ func BuildDeps(o DepsOptions) (*module.Deps, error) {
 	// Kill switches pause a module's event consumers and jobs too, not only its HTTP routes (D-059).
 	d.Platform.Relay.SetPauseCheck(d.Platform.Tenancy.IsKilled)
 	d.Jobs.SetPauseCheck(d.Platform.Tenancy.IsKilled)
+	// The api and the worker run apart in production: each tells the others when it changed settings, flags or the
+	// tenancy guard's data, so a change holds everywhere at once (not after the caches' TTL; 2026-12-07).
+	if o.NATS != nil {
+		if _, err := cachesync.Wire(o.NATS, cachesync.Stores{Settings: st, Flags: fl, Tenancy: d.Platform.Tenancy}, o.Log); err != nil {
+			return nil, fmt.Errorf("app: cache sync: %w", err)
+		}
+	}
 	return d, nil
 }
 

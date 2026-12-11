@@ -54,7 +54,7 @@ const (
 	// still on the deprecated wallet kind onto the payments integration. Added 2026-12-02.
 	ActMigrateAdvances = "shield.migrate_advance_payments"
 	// ActExpireAdvances applies advance_fee_expired_action to unpaid advances past their deadline now (dev/test:
-	// as_of moves "now"; refused in production) — what the job shield.advance_expire does at each deadline.
+	// as_of moves "now"; refused in production except on a disposable copy, config.Disposable) — what the job shield.advance_expire does at each deadline.
 	ActExpireAdvances = "shield.expire_advances"
 )
 

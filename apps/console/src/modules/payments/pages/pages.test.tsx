@@ -106,12 +106,12 @@ describe('Providers: the Bangladesh card contingency (SSLCommerz)', () => {
   })
 })
 
-describe('Providers: a wallet paused by owletly’s operators (the Bangladesh contingency)', () => {
-  it('says owletly paused it, not the shop, and keeps the shop’s own switch out of reach', async () => {
+describe('Providers: a wallet paused by Owletly’s operators (the Bangladesh contingency)', () => {
+  it('says Owletly paused it, not the shop, and keeps the shop’s own switch out of reach', async () => {
     const killed: PaymentProvider = { ...bkash, enabled: false, killed: true, reason: 'provider_killed' as never }
     const { client } = api({ who: OWNER, pack: 'BD', providers: [killed], settings: settings() })
     renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
-    expect(await screen.findByText(/Paused by the owletly operations team/)).toBeInTheDocument()
+    expect(await screen.findByText(/Paused by the Owletly operations team/)).toBeInTheDocument()
     expect(screen.queryByText(/Switched off: shoppers do not see it/)).toBeNull()
     expect(screen.getByRole('switch', { name: /Take bKash payments at checkout/ })).toBeDisabled()
   })

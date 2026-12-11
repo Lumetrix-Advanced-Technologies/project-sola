@@ -260,7 +260,7 @@ var profiles = map[string]Profile{
 		Scopes:       []string{"catalog_management", "business_management"},
 		APIVersion:   metaapi.Pinned, LandingLink: true,
 		Docs:      "https://developers.facebook.com/docs/marketing-api/catalog",
-		LiveGate:  "App Review (Advanced Access), Business Verification, Tech Provider (F-2); checkout is offsite (the shop's owletly checkout link)",
+		LiveGate:  "App Review (Advanced Access), Business Verification, Tech Provider (F-2); checkout is offsite (the shop's Owletly checkout link)",
 		RateLimit: "Business Use Case rate limits (X-Business-Use-Case-Usage)"},
 	PlatformGoogleMerchant: {Platform: PlatformGoogleMerchant, Name: "Google Merchant Center", Kind: "catalog", Auth: AuthOAuth2,
 		Capabilities: Capabilities{CapCatalogRead, CapCatalogWrite, CapInventoryWrite},

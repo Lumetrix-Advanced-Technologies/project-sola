@@ -27,13 +27,13 @@ export const QUIZ_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/
 
 /** Course / lesson product tags, in family order, with what an author recognises. */
 export const EDU_PRODUCTS: { value: EduProduct; label: string; hint: string }[] = [
-  { value: 'owletly', label: 'owletly', hint: 'The dashboard as a whole' },
+  { value: 'owletly', label: 'Owletly', hint: 'The dashboard as a whole' },
   { value: 'erp', label: 'owlERP', hint: 'Books, stock, order risk, profit' },
   { value: 'keeper', label: 'owlKEEPER', hint: 'Inbox, AI agent, CRM, checkout links, games' },
   { value: 'live', label: 'owlLIVE', hint: 'Live selling' },
   { value: 'edu', label: 'owlEDU', hint: 'The academy itself' },
   { value: 'xr', label: 'owlXR', hint: 'Try-on and 3D' },
-  { value: 'payments', label: 'Payments', hint: 'bKash, Nagad and cards (owletly payments)' },
+  { value: 'payments', label: 'Payments', hint: 'bKash, Nagad and cards (Owletly payments)' },
 ]
 
 export const DIFFICULTIES: { value: Difficulty; label: string }[] = [

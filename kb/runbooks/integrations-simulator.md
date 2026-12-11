@@ -32,7 +32,7 @@ kind and name; modules never construct HTTP clients themselves.
 | Switch | `OWLETLY_INTEGRATIONS_MODE=simulator` (**default**) or `live` |
 | `simulator` | Every provider name resolves to that kind's simulator (one cached instance per kind+name, inspectable by tests). **Live adapters are never constructed**, so a real call cannot happen — not from dev, CI or a mis-set tenant setting |
 | `live` | The registered live adapter for the requested name is built with the tenant's credentials; a missing adapter or missing credentials → `422 integration_not_configured` |
-| Where | `live` only in **production**. Staging stays `simulator` unless explicitly overridden for a named test (D-026). Dev/test never `live` |
+| Where | `live` only in **production**. Staging stays `simulator` unless explicitly overridden for a named test (D-026). Dev/test never `live`. Since 2026-12-07 a deployment with `OWLETLY_ENV=prod` in simulator mode (the internal alpha on the production system, a rehearsal) must set `OWLETLY_ALPHA=1`, and `OWLETLY_ALPHA=1` with `live` is refused: [alpha runbook](alpha.md) |
 | Per tenant | Provider choice and credentials are **tenant module settings** (secret fields are masked in ops and encrypted at rest); the global mode is the safety gate in front of them |
 | Webhook secret in simulator mode | Simulator webhooks are signed with `WebhookSecret` (defaults to the link secret) — dev only |
 

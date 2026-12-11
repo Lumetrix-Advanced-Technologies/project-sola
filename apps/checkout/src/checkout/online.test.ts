@@ -139,11 +139,11 @@ describe('the Bangladesh card contingency (SSLCommerz, the shop’s own store)',
     expect(methodOfProvider('sslcommerz')).toBe('card')
     expect(methodOfProvider('sslcommerz', 'card')).toBe('card')
   })
-  it('says on the pay button that the shop is paid directly, naming neither Owletly nor owletly (D-587)', () => {
+  it('says on the pay button that the shop is paid directly, naming neither Owletly nor Owletly (D-587)', () => {
     expect(payPageKey('sslcommerz', 'card')).toBe('sslcommerz')
     expect(payPageKey('stripe', 'card')).toBe('card')
     expect(payPageKey('bkash', undefined)).toBe('bkash')
-    expect(payPageKey('nagad', 'nagad')).toBe('nagad')
+    expect(payPageKey('nagad', 'nagad')).toBe('other') // never a shopper's wallet (founders 2026-12-07)
     expect(payPageKey('somethingnew', undefined)).toBe('other')
     for (const t of Object.values(STATUS_COPY)) {
       expect(t.online.leaving.sslcommerz).toMatch(/SSLCommerz/)

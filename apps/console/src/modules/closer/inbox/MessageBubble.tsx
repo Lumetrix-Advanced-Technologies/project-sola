@@ -9,7 +9,7 @@ import { langOf, shortUrl, splitLinks } from '../lib/text'
 export function senderName(m: Pick<Message, 'sender' | 'sender_user_id'>, teamName?: (id: string) => string | undefined): string {
   if (m.sender === 'ai') return 'AI agent'
   if (m.sender === 'human') return (m.sender_user_id && teamName?.(m.sender_user_id)) || 'Team'
-  if (m.sender === 'system') return 'owletly'
+  if (m.sender === 'system') return 'Owletly'
   return 'Customer'
 }
 

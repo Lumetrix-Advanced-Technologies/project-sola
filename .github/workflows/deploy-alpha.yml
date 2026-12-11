@@ -1,0 +1,77 @@
+# Deploy alpha: a MANUAL deploy of one released version to the Singapore server (kb/runbooks/deploy.md §6).
+# Runs in the `alpha` environment: give it required reviewers (the two key holders, A-16) under Settings → Environments.
+#
+# Required secrets (environment `alpha`):
+#   ALPHA_SSH_HOST         the server's address (or name)
+#   ALPHA_SSH_USER         deploy (created by deploy/prod/provision.sh)
+#   ALPHA_SSH_KEY          the CI deploy key (private half, ed25519); its public half is in the deploy user's authorized_keys
+#   ALPHA_SSH_KNOWN_HOSTS  the server's host key line(s): `ssh-keyscan -t ed25519 <host>`, checked by a key holder
+#   GHCR_READ_USER, GHCR_READ_TOKEN   a classic PAT with read:packages only (while the packages are private)
+#
+# What it does: syncs deploy/ of that tag to /opt/owletly/deploy (never the server's .env, gate accounts or history),
+# logs the server in to GHCR, then runs deploy/prod/deploy.sh <tag>: pull, backup, migrate, restart, smoke test.
+name: deploy alpha
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release tag to deploy (v1.2.3), already built by the release workflow"
+        required: true
+      confirm:
+        description: 'Type "deploy" to confirm'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-alpha
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: inputs.confirm == 'deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: alpha
+    steps:
+      - name: check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: '[[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "not a release tag: $VERSION"; exit 1; }'
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.version }}
+      - name: SSH key and pinned host key
+        env:
+          SSH_KEY: ${{ secrets.ALPHA_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.ALPHA_SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf 'Host alpha\n  HostName %s\n  User %s\n  IdentityFile ~/.ssh/id_ed25519\n  StrictHostKeyChecking yes\n  BatchMode yes\n' \
+            "${{ secrets.ALPHA_SSH_HOST }}" "${{ secrets.ALPHA_SSH_USER }}" > ~/.ssh/config
+      - name: sync deploy/ of ${{ inputs.version }}
+        run: |
+          rsync -az --delete \
+            --exclude 'prod/.env' --exclude 'prod/.env.*' --exclude 'prod/gate/accounts/' \
+            --exclude 'prod/rehearsal/' --exclude 'prod/.deploy-history' \
+            deploy/ alpha:/opt/owletly/deploy/
+      - name: registry login on the server
+        env:
+          GHCR_READ_USER: ${{ secrets.GHCR_READ_USER }}
+          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
+        run: |
+          # shellcheck disable=SC2029 # the user name is meant to expand here, on the runner
+          if [ -n "$GHCR_READ_TOKEN" ]; then
+            printf '%s' "$GHCR_READ_TOKEN" | ssh alpha "docker login ghcr.io -u '$GHCR_READ_USER' --password-stdin"
+          fi
+      - name: deploy
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          # shellcheck disable=SC2029 # the checked tag is meant to expand here, on the runner
+          ssh alpha "cd /opt/owletly && deploy/prod/deploy.sh '$VERSION'"

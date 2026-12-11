@@ -697,3 +697,11 @@ against the fake (team account, USD, `billing_address_collection`, markers, 0 % 
   `action_required_at` / `action_url`, banner `action_url`, pay redirects to Stripe's hosted invoice page, notice
   `payment_action_required`, reminders with the link for provider-managed subscriptions, dunning kind `action_required`;
   migration 0005. Contract additions only.
+* 2026-12-07 — founders' answers: the public issuer is **"Lumetrix · Owletly team"** on both rails (B-01, NEW-4: Owletly is
+  Lumetrix's trading name; no other entity name in public); the new internal issuer field `entity` (BD `patiHash`, intl
+  `Lumetrix`) feeds operators' revenue and tax reports (`holder_entity`) and is never printed. The admin-only free plan
+  **`alpha`** (`admin_only`: hidden from `GET /plans` unless current, refused by checkout and change-plan with
+  `403 plan_not_offered`; every module, no limits) for the internal alpha (A-27). Plan names capitalised ("Owletly free",
+  "Owletly suite: Growth"). Nagad stays a Flow A provider (subscriptions only). `LiveGates` (billing live mode, a Bangladesh
+  collection account) and `PurgeAlpha` (invoice number series, the simulator's tax rates) for `owletly alpha graduate`
+  ([alpha runbook](../../runbooks/alpha.md) §10).

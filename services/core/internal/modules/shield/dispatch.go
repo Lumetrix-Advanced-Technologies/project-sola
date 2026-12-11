@@ -287,7 +287,7 @@ func (s *service) scheduleTrack(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 }
 
 // errChannelFulfilled refuses a courier booking for a marketplace order the channel ships itself.
-var errChannelFulfilled = apperr.Conflict("channel_fulfilled", "this marketplace order is shipped by the channel's own logistics; mark it ready to ship in owletly connect instead of booking a courier")
+var errChannelFulfilled = apperr.Conflict("channel_fulfilled", "this marketplace order is shipped by the channel's own logistics; mark it ready to ship in Owletly connect instead of booking a courier")
 
 // channelFulfilled reports whether a marketplace channel ships the order itself (contracts.MarketplaceRef).
 func channelFulfilled(o contracts.OrderSnapshot) bool {

@@ -9,11 +9,11 @@
 //
 // Today there are two packs:
 //
-//   - BD: Bangladesh. BDT, Asia/Dhaka, bn-BD. Checkout: cash on delivery (default), bKash and Nagad — both wallets
-//     are first-class Flow B providers, available AND enabled by default (founders' decision 2026-12-02), each ready
-//     once the merchant's own credentials are saved (or in simulator mode); billing (Flow A) collects in BDT by bKash
-//     or Nagad, the merchant's choice at pay time, into the team's bKash and Nagad merchant accounts — both held by
-//     patiHash (founders, 2026-12-02). No card payments for Bangladeshi shoppers at launch (ADR-0021 §7) — except
+//   - BD: Bangladesh. BDT, Asia/Dhaka, bn-BD. Checkout: cash on delivery (default) and bKash — the Flow B provider,
+//     available and enabled by default, ready once the merchant's own credentials are saved (or in simulator mode).
+//     Nagad is NOT offered to shoppers (founders, 2026-12-07: "Nagad only for our subscriptions"); billing (Flow A)
+//     collects in BDT by bKash or Nagad, the merchant's choice at pay time, into the team's bKash and Nagad merchant
+//     accounts. No card payments for Bangladeshi shoppers at launch (ADR-0021 §7) — except
 //     the DORMANT card contingency (D-585 / D-586, founders 2026-12-03): SSLCommerz on the merchant's own store and the
 //     "card" method are GATED (CheckoutPaymentProvidersGated / CheckoutMethodsGated); they exist for a Bangladeshi
 //     workspace only once the caller applies WithCheckoutContingency, which payments does only while its operator
@@ -66,10 +66,11 @@ const DefaultCountry = "BD"
 const (
 	ProviderBkash  = "bkash"
 	ProviderStripe = "stripe"
-	// ProviderNagad is the Nagad wallet (the merchant's own Nagad merchant account). Founders' decision of
-	// 2026-12-02: bKash and Nagad are BOTH first-class Bangladesh providers for Flow B (checkout pay-first, shield's
-	// advance fee), available and enabled by default. Nagad has no refund API: refunds are made in the Nagad
-	// merchant panel and recorded in Owletly (payments' manual refunds).
+	// ProviderNagad is the Nagad wallet. Since 2026-12-07 (founders: "Nagad only for our subscriptions") it collects
+	// Owletly's OWN subscription invoices only (Flow A, BillingProviders of the BD pack, the team's Nagad merchant
+	// account); no pack offers it to shoppers (Flow B: checkout, shield's advance fee). It was a first-class Flow B
+	// provider from 2026-12-02 to 2026-12-07. Nagad has no refund API: refunds of Owletly invoices are made in the
+	// Nagad merchant panel and recorded in billing.
 	ProviderNagad = "nagad"
 	// ProviderSSLCommerz is SSLCommerz, a Bangladeshi card gateway, on the MERCHANT's own store (the merchant's own
 	// agreement with SSLCommerz; Owletly never holds the money). The Bangladesh card contingency of D-585 / D-586
@@ -83,7 +84,7 @@ const (
 	MethodCOD   = "cod"   // cash on delivery (collected by the courier; no payment provider)
 	MethodBkash = "bkash" // bKash wallet, merchant's own bKash merchant account
 	MethodCard  = "card"  // Visa / Mastercard (and other methods) on a provider-hosted page (SAQ A)
-	MethodNagad = "nagad" // Nagad wallet, merchant's own Nagad merchant account (served by ProviderNagad; 2026-12-02)
+	MethodNagad = "nagad" // Nagad wallet: no longer a checkout method (founders, 2026-12-07; it was one from 2026-12-02)
 )
 
 // Billing rails for Flow A (merchant pays Owletly).
@@ -124,8 +125,8 @@ type Pack struct {
 	// offered (appended after the regular ones). Added 2026-12-03.
 	CheckoutContingency bool `json:"checkout_contingency"`
 	// ProvidersEnabledByDefault are the CheckoutPaymentProviders a workspace of this pack has enabled until its
-	// merchant chooses otherwise (payments' providers_enabled setting left unset): BD = bKash and Nagad (founders'
-	// decision 2026-12-02). Enabled is not ready: a provider still needs the merchant's credentials (or simulator
+	// merchant chooses otherwise (payments' providers_enabled setting left unset): BD = bKash (Nagad was one from
+	// 2026-12-02 until founders made it subscriptions-only on 2026-12-07). Enabled is not ready: a provider still needs the merchant's credentials (or simulator
 	// mode). INTL = none (Stripe is enabled when the merchant connects its own Stripe account). Added 2026-12-02.
 	ProvidersEnabledByDefault []string `json:"providers_enabled_by_default"`
 

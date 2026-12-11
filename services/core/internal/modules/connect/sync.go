@@ -532,7 +532,7 @@ func (s *service) importOrder(ctx context.Context, tid uuid.UUID, c Connection, 
 		return false, err
 	}
 	if len(missing) > 0 {
-		msg := "listings not linked to owletly products: " + strings.Join(missing, ", ")
+		msg := "listings not linked to Owletly products: " + strings.Join(missing, ", ")
 		s.recordOrderFailure(ctx, tid, c, o, "unlinked_listing", cleanText(msg, 400))
 		return false, apperr.Unprocessable("unlinked_listing", msg)
 	}
@@ -1669,7 +1669,7 @@ func (s *service) notSyncingReason(ctx context.Context, tid uuid.UUID, c Connect
 	case c.OpsKilled:
 		return "operations stopped this connection"
 	case !s.platformEnabled(ctx, tid, c.Platform):
-		return c.Platform + " is switched off on owletly"
+		return c.Platform + " is switched off on Owletly"
 	case !toggle:
 		return "this sync is switched off in the connection's settings"
 	}

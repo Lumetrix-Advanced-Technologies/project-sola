@@ -150,6 +150,14 @@ browser: the console signs in with no CSP violation; the Facebook SDK script, Me
 while other origins are refused; a cross-origin popup opened by the console keeps `window.opener` (ops' does not);
 framing the console from another origin is refused. The generated Caddyfile served a console build with every header.
 
+**owletly.com (`apps/site`, 2026-12-07).** The public site is the fourth app in `deploy/web` (`WEB_APPS`): pre-rendered
+pages with **no script**, so its policy is `default-src 'none'` with only `style-src 'self'`, `font-src 'self'` (Poppins
+self-hosted: no visitor reaches a third party), `img-src 'self' data:`, `base-uri 'none'`, `form-action 'none'` (the
+waitlist is a `mailto:`), plus `frame-ancestors 'none'` in the header; COOP `same-origin`, `strict-origin-when-cross-origin`,
+every powerful feature off, HSTS, indexed. Nothing is added in dev (`deploy/web/headers.test.ts` pins it). The legal pages
+are rendered from Markdown at build time with raw HTML dropped and drafting comments removed
+([web-hosting §1.1](../runbooks/web-hosting.md)).
+
 ### 2.2 `apps/ops` (operations control plane SPA)
 
 | | Threat | Mitigation |
@@ -249,10 +257,10 @@ framing the console from another origin is refused. The generated Caddyfile serv
 | Credential | Format and rules |
 |---|---|
 | **User session (console)** | JWT HS256 signed with `OWLETLY_JWT_SECRET` (≥ 32 bytes; `kid` header for rotation). Claims `sub`, `tid`, `roles`, `pa=false`, `iat`, `exp`, `aud=console`. Verification pins `alg=HS256` (reject `none` and asymmetric algs), checks `exp`/`nbf` with ≤ 60 s skew and `aud`. Recommended: access token ≤ 15 min held in memory; refresh token (opaque, rotated on use, stored hashed) in an `HttpOnly; Secure; SameSite=Strict` cookie scoped to the refresh endpoint. Identity confirms exact TTLs in `modules/identity.md`. |
-| **Platform admin (ops)** | Same JWT format with `pa=true`, `aud=ops`, shorter TTL (≤ 10 min access), issued only after MFA; reachable only on the `ops.` host. |
+| **Platform admin (ops)** | Same JWT format with `pa=true`, `aud=ops`, shorter TTL (≤ 10 min access), issued only after MFA; reachable only on the `ops.` host. **As built (2026-12-07, A-13):** the token carries `mfa=true` after two-step login; with `OWLETLY_OPERATOR_MFA=required` (the prod default) the authenticator treats an operator's password-only session as an ordinary user's — `/ops/v1` answers `403 mfa_required`, no support access to other workspaces (`TestOpsConsoleNeedsOperatorTwoStepLogin`, `TestOperatorsNeedTwoStepLogin`). Optional `OWLETLY_OPS_ALLOWED_CIDRS` restricts `/ops/v1` to client networks (`403 network_not_allowed`); at most `OWLETLY_OPS_MAX_ADMINS` (3) named operators, created by `owletly admin create` ([alpha runbook](../runbooks/alpha.md) §4). The `aud=ops` audience and the shorter TTL are not built yet. |
 | **Passwords** | argon2id with at least OWASP minimum parameters (m = 19 MiB, t = 2, p = 1), parameters encoded in the hash for rehash-on-login; generic login errors; per-account and per-IP throttling with exponential backoff (§9); breached-password check optional (H1). |
 | **API keys** | `owletly_sk_` + ≥ 32 random bytes (base62). Stored as SHA-256 hash (high-entropy secret, so a fast hash is appropriate) plus a display prefix; bound to one tenant and a role set; revocable; `last_used_at` recorded; shown once at creation. |
-| **MFA** | TOTP for owners and platform operators (H1, PRD v2 §8.3); WebAuthn later. |
+| **MFA** | TOTP for owners and platform operators (H1, PRD v2 §8.3); WebAuthn later. **Built 2026-12-07:** RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step, each step accepted once), the secret sealed by `platform/vault` (purpose `identity.totp:<user>`, re-sealed by `connect.rewrap_secrets`), 10 single-use recovery codes stored as SHA-256 digests bound to the user; login answers a 5-minute challenge (5 attempts, per-account rate limit) completed by `POST /public/v1/identity/auth/mfa`; set-up needs the current password; operators cannot switch it off (another operator resets it). Required for operators, optional for owners and staff. |
 
 ### 3.2 Authorisation
 
@@ -299,9 +307,22 @@ session to the login user, and a superuser or table owner can bypass or disable 
 logs in as `owletly_app_login`, and the startup check must verify both `current_user` and `session_user` are
 non-superuser, non-`BYPASSRLS`, and own no tables in module schemas (ADR-0003 Confirmation, BUG-0015).
 
+**As built (2026-12-07, BUG-0015):** with `OWLETLY_ENV=prod` every runtime process runs `db.CheckRuntimeRole` at start
+and refuses to start unless `current_user` is `owletly_app` (SET ROLE applied) and neither the session (login) user nor
+any role it is a member of — it could `SET ROLE` to it — is SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB or REPLICATION,
+owns the database, or owns a schema or table outside the system catalogs (`TestCheckRuntimeRole`,
+`TestProdRefusesAnUnsafeDatabaseRole`). Migrations use the separate owner URL `OWLETLY_MIGRATE_DATABASE_URL`;
+`owletly db create-runtime-role` / `owletly db check-role` set up and verify the role
+([alpha runbook](../runbooks/alpha.md) §3).
+
 ### 3.5 Ops console hardening
 
-* Separate host, network restriction at the edge, `pa=true` + `aud=ops` tokens, MFA (ADR-0014, ADR-0018).
+* Separate host, network restriction at the edge, `pa=true` + `aud=ops` tokens, MFA (ADR-0014, ADR-0018). As built
+  (2026-12-07): the edge sign-in gate of `deploy/prod/gate/`, owletly-core's own operator two-step login and optional
+  `OWLETLY_OPS_ALLOWED_CIDRS` (§3.1).
+* **The console access list (A-14, 2026-12-07):** while `OWLETLY_ALPHA=1` (or identity's `access_allowlist` setting) only
+  listed emails and operators get a console session, sign-up is closed and a person taken off the list loses the session
+  within the 30-second principal cache; API keys and shopper pages are unaffected (`TestAccessAllowlist`).
 * `GET /ops/v1/kb/*path`: path cleaned, `..` rejected, symlinks resolved and required to stay under
   `OWLETLY_KB_DIR`, only `.md` and image files served (ADR-0020).
 * Two-person rule (procedural) for global kill switches outside an incident and for pepper rotation.
@@ -697,7 +718,9 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 |---|---|---|
 | RLS enrolled on every tenant table (ENABLE + FORCE + policy) | platform integration test over `pg_class` | Platform |
 | Cross-tenant read/write impossible | `testkit` leak tests per module | each module |
-| Runtime role non-superuser, non-owner (current_user and session_user) | startup check in prod + test | Platform |
+| Runtime role non-superuser, non-owner (current_user and session_user) | startup check in prod + test: `TestCheckRuntimeRole`, `TestProdRefusesAnUnsafeDatabaseRole` (2026-12-07) | Platform |
+| Operators' two-step login; TOTP replay and recovery codes single use; console access list; one-time passwords never audited | identity `TestTwoStepLogin`, `TestOperatorsNeedTwoStepLogin`, `TestAccessAllowlist`, `TestAlphaForcesTheAccessList`, `TestCreatePlatformAdmin`; app `TestOpsConsoleNeedsOperatorTwoStepLogin`; auth `TestTOTPMatchesRFC6238`; CLI `TestAlphaCLI` | Identity, Platform |
+| Prod refuses the simulator without `OWLETLY_ALPHA=1` and every dev default | config `TestProdSimulatorNeedsTheAlphaAcknowledgement`, `TestAlphaRefusesEveryDevDefault` | Platform |
 | Webhook signatures (valid, tampered, missing, wrong prefix) | closer/live/shield handler tests | module teams |
 | Payment webhooks (Stripe valid, forged, tampered, unsigned, expired, replayed, rotated secret; bKash forged hint pulled, not trusted; SSLCommerz forged, unsigned and replayed IPNs, a validation with another amount and credentials never in logs; simulator) | `integrations/payment` tests, `payments` and `billing` integration tests against an `httptest` fake Stripe | Payments, Billing |
 | No card data in any app; card-like values dropped from payments logs, settings and paths | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app), payments `security_test.go`, `unit_test.go` | Payments, Checkout |
@@ -729,7 +752,7 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | Risk | Status / plan |
 |---|---|
 | `app.bypass_rls` is a settable GUC (§3.3) | Accepted for v0.1; hardening ADR planned (separate `BYPASSRLS` platform role) |
-| Runtime connects as superuser + `SET ROLE` in dev; prod login role not yet provisioned | BUG-0015; platform to implement prod role and startup check before any production deploy |
+| Runtime connects as superuser + `SET ROLE` in dev | Dev only. Prod: the startup check (§3.4) refuses an unsafe role since 2026-12-07 (BUG-0015); the role is provisioned by `deploy/prod/postgres/init/10-roles.sh` or `owletly db create-runtime-role` |
 | Courier customer-history APIs may be unofficial or contractually restricted | Shield/legal confirm per courier before enabling live adapters (evaluation E-ALG-16) |
 | Bangladesh PDPO obligations and dates | confirm with counsel before the transition ends (~May 2027) |
 | LLM provider data handling | confirm zero-retention / no-training terms before enabling LLM for tenants |

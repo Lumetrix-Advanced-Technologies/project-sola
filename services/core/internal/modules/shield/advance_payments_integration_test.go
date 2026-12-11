@@ -1,8 +1,8 @@
 package shield_test
 
 // The advance fee through the payments integration (ADR-0021 step 4, 2026-12-02): shield + the REAL payments
-// module with its simulator (bKash and Nagad, both first-class in Bangladesh since the founders' decision of
-// 2026-12-02), fake sales/closer/crm/identity. The shopper pays
+// module with its simulator (bKash; Nagad was a Bangladeshi shopper rail from 2026-12-02 until the founders made it
+// Owletly's subscription rail only on 2026-12-07), fake sales/closer/crm/identity. The shopper pays
 // on the simulator's TEST page; payments verifies and publishes; shield follows payments.payment.* only.
 
 import (
@@ -233,11 +233,11 @@ func TestAdvanceFeeThroughPaymentsDecisionPaths(t *testing.T) {
 		t.Fatalf("voice exhausted → advance: %s %s %+v", h.orders.status(vo.ID), vv.Verification.State, vv.Advances)
 	}
 
-	// 3. advance fee: the page offers the workspace's payments providers (BD → bKash, the default, and Nagad) with the
-	// Bangla disclosures
+	// 3. advance fee: the page offers the workspace's payments providers (BD → bKash; Nagad is Owletly's own
+	// subscription rail only since 2026-12-07) with the Bangla disclosures
 	o, token := h.advanceOrder(t, "+8801711000403", 250000, 12500)
 	pv := h.publicView(t, token)
-	if pv.Rail != shield.RailPayments || pv.AmountMinor != 13000 || pv.Status != "awaiting_payment" || strings.Join(pv.Providers, ",") != "bkash,nagad" ||
+	if pv.Rail != shield.RailPayments || pv.AmountMinor != 13000 || pv.Status != "awaiting_payment" || strings.Join(pv.Providers, ",") != "bkash" ||
 		pv.Provider != "bkash" || pv.Country != "BD" || pv.NextAction != nil || len(pv.Disclosures) < 5 {
 		t.Fatalf("public view %+v", pv)
 	}
@@ -249,8 +249,7 @@ func TestAdvanceFeeThroughPaymentsDecisionPaths(t *testing.T) {
 		!keys["refusal"].NeedsCounsel {
 		t.Fatalf("disclosures %+v", pv.Disclosures)
 	}
-	if len(pv.ProviderOptions) != 2 || pv.ProviderOptions[1].Name != "nagad" || pv.ProviderOptions[1].RefundMode != contracts.PaymentRefundModeManual ||
-		pv.ProviderOptions[0].RefundMode != contracts.PaymentRefundModeAPI {
+	if len(pv.ProviderOptions) != 1 || pv.ProviderOptions[0].Name != "bkash" || pv.ProviderOptions[0].RefundMode != contracts.PaymentRefundModeAPI {
 		t.Fatalf("provider options %+v", pv.ProviderOptions)
 	}
 	// a provider the workspace cannot use (cards are not offered in Bangladesh) is refused
@@ -379,9 +378,8 @@ func TestAdvanceThroughPaymentsDeclineRetryAndExpiry(t *testing.T) {
 		t.Fatalf("expired (cancel): order is %s", st)
 	}
 
-	// no provider ready (bKash and Nagad disabled for the workspace): the advance goes to manual review, never a dead link
+	// no provider ready (bKash disabled for the workspace): the advance goes to manual review, never a dead link
 	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/bkash/disable", h.env.Token(t), nil), 200)
-	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/nagad/disable", h.env.Token(t), nil), 200)
 	h.setSettings(t, h.env.Tenant, map[string]any{"advance_fee_expired_action": "manual_review"})
 	h.courierSim(t, "steadfast").SetHistory("+8801711000443", courier.History{Delivered: 0, Returned: 20})
 	nop := h.newOrder(t, "+8801711000443", 150000, 12000)
@@ -469,41 +467,33 @@ func TestAdvanceRefundsOnCancellation(t *testing.T) {
 	}
 }
 
-// TestAdvanceSecondPaymentIsKeptAndOwedBack: Nagad is a first-class Bangladesh provider (founders' decision
-// 2026-12-02): offered next to bKash by default, removed from the page by its own kill switch only. A shopper who
-// pays twice (Nagad left open, then bKash) keeps both payments recorded — the late one as an unallocated advance
-// owed back (refund clock, review); Nagad has no refund API, so its refund is a pending MANUAL refund the merchant
-// makes in the Nagad merchant panel and confirms under Payments.
+// TestAdvanceSecondPaymentIsKeptAndOwedBack: a shopper who pays twice (a card attempt through the Bangladesh card
+// contingency left open, then bKash) keeps both payments recorded — the late one as an unallocated advance owed back
+// (refund clock, review) and refunded through the provider. Until 2026-12-07 this ran with Nagad as the second
+// wallet; Nagad is Owletly's own subscription rail only since (founders), so the advance page never offers it.
 func TestAdvanceSecondPaymentIsKeptAndOwedBack(t *testing.T) {
 	h := newPayHarness(t)
 	_, token := h.advanceOrder(t, "+8801711000483", 150000, 12000)
-	if pv := h.publicView(t, token); strings.Join(pv.Providers, ",") != "bkash,nagad" || pv.Provider != "bkash" {
+	if pv := h.publicView(t, token); strings.Join(pv.Providers, ",") != "bkash" || pv.Provider != "bkash" {
 		t.Fatalf("providers by default %v (%s)", pv.Providers, pv.Provider)
 	}
-	// Nagad's own kill switch takes it off the page (bKash stays); back on, it is offered again
-	h.setFlag(t, h.env.Tenant, "payments.provider.nagad.enabled", false)
-	if pv := h.publicView(t, token); strings.Join(pv.Providers, ",") != "bkash" {
-		t.Fatalf("providers with nagad switched off %v", pv.Providers)
-	}
 	if rec := h.env.Do(t, "POST", "/public/v1/shield/advance/"+token+"/pay", "", map[string]any{"provider": "nagad"}); rec.Code != 400 {
-		t.Fatalf("killed nagad accepted: %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("nagad accepted on the advance page: %d %s", rec.Code, rec.Body.String())
 	}
-	h.setFlag(t, h.env.Tenant, "payments.provider.nagad.enabled", true)
-	if pv := h.publicView(t, token); strings.Join(pv.Providers, ",") != "bkash,nagad" {
-		t.Fatalf("providers with nagad on %v", pv.Providers)
-	}
+	h.setFlag(t, h.env.Tenant, "payments.bd_card_contingency", true)
+	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.env.Token(t), nil), 200)
 	o, token := h.advanceOrder(t, "+8801711000493", 150000, 12000)
-	sN := h.payWith(t, token, "nagad")
-	sB := h.payWith(t, token, "bkash") // switching closes the Nagad attempt at payments
-	if a, _ := h.pay.GetAttempt(h.ctx, h.env.Tenant, *sN.AttemptID); a.Status != contracts.PaymentCancelled || sN.Provider != "nagad" {
+	sC := h.payWith(t, token, "sslcommerz")
+	sB := h.payWith(t, token, "bkash") // switching closes the card attempt at payments
+	if a, _ := h.pay.GetAttempt(h.ctx, h.env.Tenant, *sC.AttemptID); a.Status != contracts.PaymentCancelled || sC.Provider != "sslcommerz" {
 		t.Fatalf("switched-away attempt %s", a.Status)
 	}
 	h.complete(t, sB, payment.OutcomeApprove)
 	if st := h.orders.status(o.ID); st != contracts.StatusReadyForDispatch {
 		t.Fatalf("paid with bKash: %s", st)
 	}
-	// the shopper still completes the Nagad page: payments records a late capture, shield keeps it, owed back
-	h.complete(t, sN, payment.OutcomeApprove)
+	// the shopper still completes the card page: payments records a late capture, shield keeps it, owed back
+	h.complete(t, sC, payment.OutcomeApprove)
 	v := h.view(t, o.ID)
 	var dup *shield.AdvancePayment
 	for i := range v.Advances {
@@ -511,42 +501,21 @@ func TestAdvanceSecondPaymentIsKeptAndOwedBack(t *testing.T) {
 			dup = &v.Advances[i]
 		}
 	}
-	if len(v.Advances) != 2 || dup == nil || dup.Provider != "nagad" || dup.Status != shield.PayPaid || dup.RefundDueAt == nil ||
-		*dup.PaymentAttemptID != *sN.AttemptID {
+	if len(v.Advances) != 2 || dup == nil || dup.Provider != "sslcommerz" || dup.Status != shield.PayPaid || dup.RefundDueAt == nil ||
+		*dup.PaymentAttemptID != *sC.AttemptID {
 		t.Fatalf("second payment %+v", v.Advances)
 	}
 	if due := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefundDue); len(due) != 1 || due[0]["advance_fee_id"] != dup.ID.String() || due[0]["automatic"] != false {
 		t.Fatalf("refund_due %+v", due)
 	}
 	paid := h.outbox(t, h.env.Tenant, shield.EvAdvancePaid)
-	if len(paid) != 2 || paid[1]["unallocated"] != true || paid[1]["provider"] != "nagad" {
+	if len(paid) != 2 || paid[1]["unallocated"] != true || paid[1]["provider"] != "sslcommerz" {
 		t.Fatalf("paid events %+v", paid)
 	}
-	// Nagad has no refund API: the refund is a PENDING manual refund at payments (made in the Nagad merchant panel)
+	// the merchant refunds it: through the provider's API (pending until it reports done), then recorded once
 	rec := h.do(t, "POST", "/v1/shield/advance-payments/"+dup.ID.String()+"/refund", map[string]any{"reason": "paid twice"})
 	testkit.Status(t, rec, 200)
-	mr := testkit.JSON[shield.AdvancePayment](t, rec)
-	if mr.Status != shield.PayPaid || mr.RefundMode != contracts.PaymentRefundModeManual || mr.ManualRefundID == nil {
-		t.Fatalf("nagad manual refund %+v", mr)
-	}
-	if a, _ := h.pay.GetAttempt(h.ctx, h.env.Tenant, *sN.AttemptID); a.AmountRefunded.Minor != 0 {
-		t.Fatalf("a pending manual refund moved money: %+v", a)
-	}
-	// asking again while it is pending: 409 (the merchant must confirm it under Payments first)
-	if rec := h.do(t, "POST", "/v1/shield/advance-payments/"+dup.ID.String()+"/refund", map[string]any{"reason": "again"}); rec.Code != 409 ||
-		testkit.ProblemCode(rec) != "refund_in_progress" {
-		t.Fatalf("second refund while the manual one is pending: %d %s", rec.Code, rec.Body.String())
-	}
-	// the Bangladeshi refund deadline keeps running while the merchant has not refunded
-	h.advance(t, 4*24*time.Hour)
-	if od := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefundOverdue); len(od) != 1 || od[0]["advance_fee_id"] != dup.ID.String() {
-		t.Fatalf("overdue %+v", od)
-	}
-	// the merchant refunded from the Nagad merchant panel and confirms it with Nagad's reference: payments publishes
-	// payments.payment.refunded and shield marks the advance refunded
-	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/refunds/"+mr.ManualRefundID.String()+"/confirm", h.env.Token(t),
-		map[string]any{"external_ref": "NGD-RF-77", "note": "refunded from the Nagad merchant panel"}), 200)
-	h.settle(t)
+	h.advance(t, 10*time.Minute) // payments' reconcile job asks the provider for the refund's status
 	var after shield.AdvancePayment
 	for _, a := range h.view(t, o.ID).Advances {
 		if a.ID == dup.ID {
@@ -554,21 +523,21 @@ func TestAdvanceSecondPaymentIsKeptAndOwedBack(t *testing.T) {
 		}
 	}
 	if after.Status != shield.PayRefunded || after.RefundedAmountMinor == nil || *after.RefundedAmountMinor != 12000 || after.RefundDueAt != nil {
-		t.Fatalf("after the confirmed manual refund %+v", after)
+		t.Fatalf("after the refund %+v", after)
 	}
-	if rf := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefunded); len(rf) != 1 || rf[0]["provider"] != "nagad" {
+	if rf := h.outbox(t, h.env.Tenant, shield.EvAdvanceRefunded); len(rf) != 1 || rf[0]["provider"] != "sslcommerz" {
 		t.Fatalf("refunded events %+v", rf)
 	}
 
 	// a capture of the attempt the shopper switched away from still pays an advance that is open (like a
 	// switched-away wallet payment); the advance's other open attempt is then closed at payments
 	o2, tok2 := h.advanceOrder(t, "+8801711000593", 150000, 12000)
-	sN2 := h.payWith(t, tok2, "nagad")
+	sC2 := h.payWith(t, tok2, "sslcommerz")
 	sB2 := h.payWith(t, tok2, "bkash")
-	h.complete(t, sN2, payment.OutcomeApprove)
+	h.complete(t, sC2, payment.OutcomeApprove)
 	a2 := h.view(t, o2.ID).Advances
-	if st := h.orders.status(o2.ID); st != contracts.StatusReadyForDispatch || len(a2) != 1 || a2[0].Unallocated || a2[0].Provider != "nagad" ||
-		*a2[0].PaymentAttemptID != *sN2.AttemptID {
+	if st := h.orders.status(o2.ID); st != contracts.StatusReadyForDispatch || len(a2) != 1 || a2[0].Unallocated || a2[0].Provider != "sslcommerz" ||
+		*a2[0].PaymentAttemptID != *sC2.AttemptID {
 		t.Fatalf("switched-away capture: %s %+v", st, a2)
 	}
 	if a, _ := h.pay.GetAttempt(h.ctx, h.env.Tenant, *sB2.AttemptID); a.Status != contracts.PaymentCancelled {

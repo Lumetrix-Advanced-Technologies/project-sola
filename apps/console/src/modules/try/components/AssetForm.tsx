@@ -156,7 +156,7 @@ export function AssetForm({
         void invalidate()
         toast(
           a.status === 'processing'
-            ? { tone: 'info', title: editing ? 'Asset saved' : 'Asset added', description: 'owletly is checking the file address. It goes live for customers once the check passes.' }
+            ? { tone: 'info', title: editing ? 'Asset saved' : 'Asset added', description: 'Owletly is checking the file address. It goes live for customers once the check passes.' }
             : { tone: 'ok', title: editing ? 'Asset saved' : 'Asset added', description: a.status === 'ready' ? 'Customers see it on their try-on page.' : undefined },
         )
         onClose()

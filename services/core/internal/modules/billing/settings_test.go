@@ -70,7 +70,7 @@ func TestSettingsDefaultsSatisfySchemaAndRules(t *testing.T) {
 	if cfg.GraceDays != 7 || len(cfg.DunningScheduleDays) != 3 || cfg.DunningScheduleDays[2] != 7 || cfg.TrialPlan != "growth" || cfg.FreePlan != "free" {
 		t.Fatalf("defaults %+v", cfg)
 	}
-	if cfg.IssuerBD.Name != "patiHash · Owletly team" || cfg.IssuerIntl.Name != "Lumetrix · Owletly team" {
+	if cfg.IssuerBD.Name != "Lumetrix · Owletly team" || cfg.IssuerIntl.Name != "Lumetrix · Owletly team" {
 		t.Fatalf("issuers %+v %+v", cfg.IssuerBD, cfg.IssuerIntl)
 	}
 	if cfg.prefix(countrypack.RailBkash) != "OWL-BD" || cfg.prefix(countrypack.RailStripe) != "OWL-INT" {

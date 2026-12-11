@@ -8,6 +8,7 @@ import {
   AppShell,
   Avatar,
   CommandPalette,
+  FeedbackButton,
   IconButton,
   Kbd,
   Menu,
@@ -24,10 +25,12 @@ import {
   useCommandShortcut,
   productOf,
   useTheme,
+  feedbackSender,
   type CommandItem,
 } from '@owletly/ui'
 import { MODULES } from '../modules'
 import { THEME_KEY } from '../app/owletly'
+import { BUILD } from '../app/alpha'
 import { allNavEntries, buildNavGroups, isActivePath, platformNavEntries } from './nav'
 import { PaletteContext } from './palette'
 import { productClass } from './productStyle'
@@ -156,8 +159,14 @@ export function ConsoleLayout() {
   const client = useOwletlyClient()
   const auth = useAuthStore()
   const qc = useQueryClient()
+  const session = useSession()
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [theme, , toggleTheme] = useTheme(THEME_KEY)
+  // A-19: testers report from where they are (POST /v1/notify/feedback; email and copy when it fails)
+  const sendFeedback = feedbackSender({
+    post: (path, body) => client.post(path, body, { idempotencyKey: true }),
+    putImage: (path, image) => client.put(path, image, { headers: { 'Content-Type': image.type } }),
+  })
   const pageKey = usePageKey()
   useDocumentTitle()
   useCommandShortcut(() => setPaletteOpen((o) => !o))
@@ -186,7 +195,7 @@ export function ConsoleLayout() {
         onSelect: () => navigate(n.to),
       }
     }),
-    { id: 'settings', label: 'Workspace settings', group: 'Go to', icon: <Settings />, keywords: ['team', 'users', 'api keys', 'companies'], hint: 'owletly', onSelect: () => navigate('/settings') },
+    { id: 'settings', label: 'Workspace settings', group: 'Go to', icon: <Settings />, keywords: ['team', 'users', 'api keys', 'companies'], hint: 'Owletly', onSelect: () => navigate('/settings') },
     { id: 'theme', label: 'Switch theme', group: 'Actions', icon: <Moon />, keywords: ['dark', 'light', 'appearance'], onSelect: toggleTheme },
     { id: 'signout', label: 'Sign out', group: 'Actions', icon: <LogOut />, onSelect: signOut },
   ]
@@ -217,6 +226,7 @@ export function ConsoleLayout() {
             <IconButton aria-label="Search" className="md:hidden" onClick={() => setPaletteOpen(true)}>
               <Search />
             </IconButton>
+            <FeedbackButton app="console" build={BUILD} workspaceId={session?.claims.tid ?? null} send={sendFeedback} />
             <Tooltip content={theme === 'dark' ? 'Light theme' : 'Dark theme'}>
               <IconButton aria-label="Switch theme" onClick={toggleTheme}>
                 {theme === 'dark' ? <Sun /> : <Moon />}

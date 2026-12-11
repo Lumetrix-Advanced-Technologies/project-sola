@@ -1,0 +1,105 @@
+# Owletly self-hosted language model: llama.cpp's OpenAI-compatible server on CPU, for owletly-brain's
+# `selfhosted` backend (kb/runbooks/ai-models.md). It is private: no published port, only the brain reaches it.
+#
+#   docker network create owletly            # once, or reuse the private network of the main stack (OWLETLY_NETWORK)
+#   deploy/ai/fetch-model.sh qwen3.5-2b-q4km  # an APPROVED model file into $OWLETLY_MODELS_DIR (never into Git)
+#   docker compose --env-file deploy/ai/profiles/vps-8gb.env -f deploy/ai/compose.ai.yml up -d llm
+#   (on the production stack: deploy/prod/compose.sh ai up -d llm, with OWLETLY_AI_PROFILE in deploy/prod/.env)
+#
+# then on owletly-brain:  OWLETLY_BRAIN_SELFHOSTED_BASE_URL=http://llm:8080/v1  OWLETLY_BRAIN_SELFHOSTED_MODEL=owletly-local
+#
+# This file downloads no model: LLAMA_ARG_MODEL points at a file that must already be in the models directory, which
+# is mounted read-only. Without it the server exits with "failed to load model" and the brain answers with templates.
+#
+# Wiring check without any model (profile `fake`): the brain image's fake OpenAI-compatible server answers on the same
+# address with the deterministic NLU, so the chain, budgets and the scorecard can be tried on the VPS first:
+#   deploy/prod/compose.sh ai --profile fake up -d llm-fake       (on the production stack: the wrapper adds the profile env)
+#   docker compose --env-file deploy/ai/profiles/vps-8gb.env -f deploy/ai/compose.ai.yml --profile fake up -d llm-fake
+#   (and OWLETLY_BRAIN_SELFHOSTED_BASE_URL=http://llm-fake:8080/v1; the env file is needed only for interpolation)
+name: owletly-ai
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  llm:
+    <<: *hardening
+    # Pinned release (2026-12-04). Bump deliberately, re-run the scorecard, and pin the digest for production:
+    # ghcr.io/ggml-org/llama.cpp:server-v1.1.1@sha256:274fd90110965ee3c3bf519894745d139eb537c2ea045225c86a9fec8601a21c
+    image: ${OWLETLY_LLM_IMAGE:-ghcr.io/ggml-org/llama.cpp:server-v1.1.1}
+    restart: unless-stopped
+    user: "10002:10002" # model files must be world-readable (fetch-model.sh sets 0644)
+    environment:
+      LLAMA_ARG_MODEL: /models/${OWLETLY_LLM_MODEL_FILE:?set OWLETLY_LLM_MODEL_FILE (deploy/ai/profiles/*.env)}
+      LLAMA_ARG_ALIAS: owletly-local # what the brain sends as "model"
+      LLAMA_ARG_HOST: 0.0.0.0
+      LLAMA_ARG_PORT: "8080"
+      # Total context, split evenly between the slots: each slot gets CTX / PARALLEL tokens. A reply prompt is about
+      # 0.8-1.5k tokens (more with long Bengali facts) plus at most 320 for the answer, so give each slot >= 3k.
+      # A prompt that does not fit is refused (HTTP 400, reason context_overflow) and that reply uses the template.
+      LLAMA_ARG_CTX_SIZE: ${OWLETLY_LLM_CTX:-6144}
+      LLAMA_ARG_N_PARALLEL: ${OWLETLY_LLM_PARALLEL:-2}
+      # Threads = physical cores you give the model (leave cores for Postgres, core and the brain).
+      LLAMA_ARG_THREADS: ${OWLETLY_LLM_THREADS:-3}
+      # The system prompt is identical for every reply: reuse its KV cache instead of re-reading it on CPU.
+      LLAMA_ARG_CACHE_PROMPT: "true"
+      LLAMA_ARG_CACHE_REUSE: "256"
+      LLAMA_ARG_JINJA: "true" # the model's own chat template
+      LLAMA_ARG_REASONING: "off" # no thinking: on a CPU it costs seconds and the guardrail needs short answers
+      LLAMA_ARG_UI: "false" # no built-in chat app
+      LLAMA_ARG_ENDPOINT_METRICS: "true" # Prometheus /metrics for the monitoring stack (private network)
+      LLAMA_ARG_TIMEOUT: "60"
+    volumes:
+      - ${OWLETLY_MODELS_DIR:-/srv/owletly/models}:/models:ro
+    expose: ["8080"]
+    networks: [owletly]
+    deploy:
+      resources:
+        limits:
+          # The model is memory-mapped: the limit must hold the whole file plus the KV cache and compute buffers
+          # (profiles/*.env), or the kernel evicts weights and every token re-reads the disk.
+          cpus: "${OWLETLY_LLM_CPUS:-3}"
+          memory: ${OWLETLY_LLM_MEMORY:-2560m}
+          pids: 256
+        reservations:
+          memory: ${OWLETLY_LLM_MEMORY_RESERVED:-1536m}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 180s # loading 1-5 GB from disk on a VPS takes a while
+
+  llm-fake:
+    <<: *hardening
+    profiles: [fake]
+    image: ${OWLETLY_BRAIN_IMAGE:-owletly-brain:latest}
+    restart: unless-stopped
+    user: "10001:10001"
+    command: ["python", "-m", "owletly_brain.fakellm", "--host", "0.0.0.0", "--port", "8080"]
+    expose: ["8080"]
+    networks: [owletly]
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 256m, pids: 64 }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+networks:
+  owletly:
+    name: ${OWLETLY_NETWORK:-owletly}
+    external: true

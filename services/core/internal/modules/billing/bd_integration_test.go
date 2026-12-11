@@ -25,7 +25,7 @@ func TestTrialStartsOnTheCountryPackRail(t *testing.T) {
 
 	bd := h.view(h.env.Tenant)
 	if bd.Rail != countrypack.RailBkash || bd.Collection != contracts.CollectionOwletlyManaged || bd.Currency != "BDT" ||
-		bd.Status != StatusTrialing || bd.Plan != "growth" || bd.LegalIssuer != "patiHash · Owletly team" ||
+		bd.Status != StatusTrialing || bd.Plan != "growth" || bd.LegalIssuer != "Lumetrix · Owletly team" ||
 		bd.TrialEnd == nil || !bd.TrialEnd.Equal(now.AddDate(0, 0, 14)) || bd.Banner.State != BannerTrial || bd.ProviderMode != payment.ModeSimulator {
 		t.Fatalf("BD view %+v", bd)
 	}
@@ -110,7 +110,7 @@ func TestBkashCheckoutPaysThroughTheSimulatorAndActivates(t *testing.T) {
 	year := h.env.Clock.Now().In(time.FixedZone("Dhaka", 6*3600)).Year()
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice == nil ||
 		res.Invoice.Number != invoiceNumberFor("OWL-BD", year, 1) || res.Invoice.Kind != KindSubscribe || res.Invoice.Status != InvoiceOpen ||
-		res.Invoice.AmountMinor != 149_000 || res.Invoice.LegalIssuer.Name != "patiHash · Owletly team" || res.Invoice.PayURL == "" {
+		res.Invoice.AmountMinor != 149_000 || res.Invoice.LegalIssuer.Name != "Lumetrix · Owletly team" || res.Invoice.PayURL == "" {
 		t.Fatalf("checkout %+v", res)
 	}
 	// the same checkout again reuses the invoice and the still-open bKash attempt

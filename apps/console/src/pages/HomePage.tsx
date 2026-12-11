@@ -387,7 +387,7 @@ function AttentionList({
           <p className="max-w-[52ch] text-sm text-fg-muted">
             {others.length
               ? 'Nothing your role handles is waiting. The items below are for teammates who can act on them.'
-              : 'No chat is waiting for a person, no order needs a decision, nothing is out of stock and no ad lost money in the last days. owletly keeps watching and this list fills in when something needs you.'}
+              : 'No chat is waiting for a person, no order needs a decision, nothing is out of stock and no ad lost money in the last days. Owletly keeps watching and this list fills in when something needs you.'}
           </p>
         </div>
       ) : (

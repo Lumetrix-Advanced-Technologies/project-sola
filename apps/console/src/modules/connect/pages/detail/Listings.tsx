@@ -20,7 +20,7 @@ import type { DetailProps } from './types'
 type Filter = 'all' | LinkStatus | 'attention'
 
 const STATUS_LABEL: Record<LinkStatus, string> = { linked: 'Linked', proposed: 'Needs your OK', unmatched: 'Not linked', ignored: 'Ignored' }
-const METHOD_LABEL: Record<string, string> = { sku: 'Matched by SKU', barcode: 'Matched by barcode', title: 'Suggested by title', manual: 'Linked by you', published: 'Published from owletly', created: 'Created in owletly' }
+const METHOD_LABEL: Record<string, string> = { sku: 'Matched by SKU', barcode: 'Matched by barcode', title: 'Suggested by title', manual: 'Linked by you', published: 'Published from Owletly', created: 'Created in Owletly' }
 
 /** Listings that need the owner: a suggestion to confirm, a paused or failing listing, or channel findings. */
 export function needsAttention(l: Link): boolean {
@@ -29,7 +29,7 @@ export function needsAttention(l: Link): boolean {
 
 /** "available − buffer, capped by max" in words for one listing. */
 export function stockRule(l: Pick<Link, 'buffer_qty' | 'max_qty' | 'paused' | 'channel_held'>, defaultBuffer: number): string {
-  if (l.channel_held) return 'Stock held by the channel; owletly never pushes it'
+  if (l.channel_held) return 'Stock held by the channel; Owletly never pushes it'
   if (l.paused) return 'Paused: shows 0'
   const buf = Number(l.buffer_qty ?? defaultBuffer) || 0
   const base = buf > 0 ? `Available minus ${buf} held back` : 'All available stock'
@@ -96,7 +96,7 @@ export default function ListingsTab({ connection: c, platform, canManage }: Deta
   const confirm = useOwletlyMutation((cl, l: Link) => connect.confirmLink(cl, l.id), {
     onSuccess: (l) => {
       onChanged(l)
-      toast({ tone: 'ok', title: 'Linked', description: `${l.external_title} now follows owletly’s stock.` })
+      toast({ tone: 'ok', title: 'Linked', description: `${l.external_title} now follows Owletly’s stock.` })
     },
     onError: (e) => toast({ tone: 'down', title: 'Not linked', description: problemMessage(e) }),
   })
@@ -109,7 +109,7 @@ export default function ListingsTab({ connection: c, platform, canManage }: Deta
   })
 
   const canPublish = can(c, 'catalog.write')
-  const publishBlocked = !canManage ? NO_PERMISSION : c.settings.catalog_source === 'channel' ? `${name} leads the catalog (Settings). Switch it to owletly to publish from here.` : !c.settings.sync.catalog ? 'Catalog sync is off (Settings).' : c.status !== 'active' ? 'Resume the channel first.' : null
+  const publishBlocked = !canManage ? NO_PERMISSION : c.settings.catalog_source === 'channel' ? `${name} leads the catalog (Settings). Switch it to Owletly to publish from here.` : !c.settings.sync.catalog ? 'Catalog sync is off (Settings).' : c.status !== 'active' ? 'Resume the channel first.' : null
 
   const columns: Column<Link>[] = [
     {
@@ -136,7 +136,7 @@ export default function ListingsTab({ connection: c, platform, canManage }: Deta
     },
     {
       id: 'product',
-      header: 'owletly product',
+      header: 'Owletly product',
       hideOnMobile: true,
       cell: (l) => {
         const p = l.product_id ? catalog.byId.get(l.product_id) : undefined
@@ -233,7 +233,7 @@ export default function ListingsTab({ connection: c, platform, canManage }: Deta
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="max-w-prose text-sm text-fg-muted">
-          Each {name} listing linked to one of your products shows owletly’s stock. owletly matches by SKU, then barcode, and suggests title matches for you to confirm.
+          Each {name} listing linked to one of your products shows Owletly’s stock. Owletly matches by SKU, then barcode, and suggests title matches for you to confirm.
         </p>
         {canPublish ? (
           <Button variant="primary" icon={<Upload />} disabled={Boolean(publishBlocked)} title={publishBlocked ?? undefined} onClick={() => setPublishing(true)}>
@@ -252,7 +252,7 @@ export default function ListingsTab({ connection: c, platform, canManage }: Deta
             </Button>
           }
         >
-          owletly found listings whose titles look like your products. Stock is pushed only after you confirm.
+          Owletly found listings whose titles look like your products. Stock is pushed only after you confirm.
         </Notice>
       ) : null}
 
@@ -293,7 +293,7 @@ export default function ListingsTab({ connection: c, platform, canManage }: Deta
           empty={
             <div className="flex flex-col items-center gap-2 py-10 text-center text-sm text-fg-muted">
               <PackageOpen className="size-6 text-fg-subtle" aria-hidden="true" />
-              {all.length === 0 ? `No ${name} listings yet. owletly reads them on the first catalog sync; or publish your products.` : 'Nothing matches this filter.'}
+              {all.length === 0 ? `No ${name} listings yet. Owletly reads them on the first catalog sync; or publish your products.` : 'Nothing matches this filter.'}
             </div>
           }
         />
@@ -424,7 +424,7 @@ function LinkEditor({
       {patch.isError ? <ProblemNotice error={patch.error} compact /> : null}
 
       <section className="flex flex-col gap-2">
-        <h3 className="text-sm font-semibold text-fg">owletly product</h3>
+        <h3 className="text-sm font-semibold text-fg">Owletly product</h3>
         {current && !relinking ? (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line px-3 py-2">
             <div className="min-w-0">
@@ -487,7 +487,7 @@ function LinkEditor({
           </div>
           <ToggleRow
             label="Paused"
-            help={l.paused ? (l.paused_reason === 'oversell' ? 'owletly paused it after an oversell. Resuming also clears its failure count.' : l.paused_reason === 'push_failed' ? `${platformName} refused the stock push. Fix the listing there, then resume.` : 'Shows 0 until you resume it.') : 'Show 0 on this listing without unlinking it.'}
+            help={l.paused ? (l.paused_reason === 'oversell' ? 'Owletly paused it after an oversell. Resuming also clears its failure count.' : l.paused_reason === 'push_failed' ? `${platformName} refused the stock push. Fix the listing there, then resume.` : 'Shows 0 until you resume it.') : 'Show 0 on this listing without unlinking it.'}
             checked={l.paused}
             disabled={ro || busy}
             onChange={(v) => patch.mutate({ paused: v })}
@@ -495,7 +495,7 @@ function LinkEditor({
           {channelFulfils || l.channel_held ? (
             <ToggleRow
               label={`Stock held by ${platformName}`}
-              help={`${platformName} stores and ships this listing’s stock itself (fulfilled by ${platformName}), so owletly never pushes a quantity to it.`}
+              help={`${platformName} stores and ships this listing’s stock itself (fulfilled by ${platformName}), so Owletly never pushes a quantity to it.`}
               checked={l.channel_held}
               disabled={ro || busy}
               onChange={(v) => patch.mutate({ channel_held: v })}
@@ -544,7 +544,7 @@ function LinkEditor({
           <Button variant="ghost" size="sm" disabled={ro || busy} onClick={() => patch.mutate({ unlink: true })}>
             Stop syncing this listing
           </Button>
-          <p className="mt-1 text-xs text-fg-subtle">The listing stays on {platformName}; owletly stops updating its stock. Link it again any time.</p>
+          <p className="mt-1 text-xs text-fg-subtle">The listing stays on {platformName}; Owletly stops updating its stock. Link it again any time.</p>
         </section>
       ) : null}
     </div>

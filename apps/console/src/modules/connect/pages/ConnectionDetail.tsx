@@ -152,7 +152,7 @@ export function Component() {
     {
       id: 'reconnect',
       label: reconnect ? 'Reconnect' : 'Renew access (reconnect)',
-      description: reconnect ? undefined : 'Approve owletly again; nothing changes',
+      description: reconnect ? undefined : 'Approve Owletly again; nothing changes',
       icon: <PlugZap />,
       disabled: !manage || c.ops_killed,
       onSelect: () => setDialog('reconnect'),
@@ -230,7 +230,7 @@ export function Component() {
         {!access.loading && !manage && !gone ? <Notice title="View only">{READ_ONLY_NOTE}</Notice> : null}
         {c.privacy_review && !gone ? (
           <Notice icon={<ShieldAlert />} tone="warn" title="Under a privacy review">
-            The Facebook user who connected this catalog asked Meta to delete their data (request {c.privacy_review.ref}). An owletly operator decides whether this
+            The Facebook user who connected this catalog asked Meta to delete their data (request {c.privacy_review.ref}). An Owletly operator decides whether this
             connection stays or is disconnected; until then it keeps syncing. Nothing is needed from you.
           </Notice>
         ) : null}
@@ -302,7 +302,7 @@ function ReconnectReturn({
         <SuccessBurst size={48} label={`${connectionName(c)} is reconnected.`} />
         <div className="min-w-0 flex-1 basis-60 text-sm">
           <p className="font-medium text-fg">{connectionName(c)} is reconnected</p>
-          <p className="text-fg-muted">owletly has fresh access to {accountLabel(c)}. Listings, settings, orders and customers are as they were; it is catching up on {name} now.</p>
+          <p className="text-fg-muted">Owletly has fresh access to {accountLabel(c)}. Listings, settings, orders and customers are as they were; it is catching up on {name} now.</p>
         </div>
         <IconButton aria-label="Dismiss" size="sm" variant="ghost" onClick={onDismiss}>
           <X />

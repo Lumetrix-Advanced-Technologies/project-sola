@@ -33,11 +33,11 @@ const SUB: Record<MetaSubscriptionState, { label: string; pill: 'ok' | 'degraded
 /** Why an asset needs the owner, in one sentence (null = fine). Exported for tests. */
 export function attentionText(a: MetaAsset, now: Date = new Date()): string | null {
   if (!metaNeedsAttention(a, now)) return null
-  if (a.reauth_required || !a.token_valid) return 'Meta no longer accepts owletly’s access. Connect again to restore it.'
-  if (a.subscription_state === 'failed' || a.subscription_state === 'unsubscribed') return 'Messages are not arriving: Meta is not sending them to owletly. Re-subscribe.'
+  if (a.reauth_required || !a.token_valid) return 'Meta no longer accepts Owletly’s access. Connect again to restore it.'
+  if (a.subscription_state === 'failed' || a.subscription_state === 'unsubscribed') return 'Messages are not arriving: Meta is not sending them to Owletly. Re-subscribe.'
   if (a.subscription_state === 'partial') return 'Some message types are not arriving. Re-subscribe.'
   if (a.registration_state === 'expired') return 'WhatsApp registration was not finished within 14 days. Run “Connect WhatsApp” again.'
-  return a.register_by ? `WhatsApp registration must finish by ${formatDateTime(a.register_by, 'date')}. owletly retries it on every check.` : 'Needs attention.'
+  return a.register_by ? `WhatsApp registration must finish by ${formatDateTime(a.register_by, 'date')}. Owletly retries it on every check.` : 'Needs attention.'
 }
 
 /** What disconnecting removes and keeps (D-795). Exported for tests. */
@@ -45,19 +45,19 @@ export function metaDisconnectEffects(a: Pick<MetaAsset, 'channel' | 'name'>, ig
   const removed =
     a.channel === 'whatsapp'
       ? [
-          'Messages to this number stop reaching your inbox (owletly unsubscribes from the WhatsApp Business account once none of its numbers is connected)',
-          'owletly’s sealed access token and the number’s sealed PIN',
+          'Messages to this number stop reaching your inbox (Owletly unsubscribes from the WhatsApp Business account once none of its numbers is connected)',
+          'Owletly’s sealed access token and the number’s sealed PIN',
         ]
       : [
-          `Messages and comments from ${a.name} stop reaching your inbox (owletly unsubscribes from the page)`,
-          'owletly’s sealed access token for the page',
+          `Messages and comments from ${a.name} stop reaching your inbox (Owletly unsubscribes from the page)`,
+          'Owletly’s sealed access token for the page',
           ...(a.channel === 'messenger' && igName ? [`The Instagram account ${igName} disconnects with its page`] : []),
         ]
   return {
     removed,
     kept: [
       'Every conversation, message, contact and order',
-      'owletly in your Meta Business Integrations: remove it there if you want. owletly does not, because that would also cut your Meta catalog connection.',
+      'Owletly in your Meta Business Integrations: remove it there if you want. Owletly does not, because that would also cut your Meta catalog connection.',
     ],
   }
 }
@@ -85,7 +85,7 @@ export function Component() {
   const resub = useOwletlyMutation((cl, assetId: string) => connectMeta.resubscribe(cl, assetId), {
     onSuccess: (s) => {
       put(s)
-      toast({ tone: 'ok', title: 'Subscribed again', description: s.warnings?.length ? s.warnings.join(' ') : 'Meta sends this channel’s messages to owletly.' })
+      toast({ tone: 'ok', title: 'Subscribed again', description: s.warnings?.length ? s.warnings.join(' ') : 'Meta sends this channel’s messages to Owletly.' })
     },
     onError: (e) => toast({ tone: 'down', title: 'Not subscribed', description: problemMessage(e) }),
   })
@@ -285,7 +285,7 @@ export function Component() {
 
           {logins.length ? (
             <Card>
-              <CardHeader title="Who connected them" description="Each Meta sign-in that granted owletly access. Disconnecting one removes everything it connected." />
+              <CardHeader title="Who connected them" description="Each Meta sign-in that granted Owletly access. Disconnecting one removes everything it connected." />
               <CardBody>
                 <ul className="flex flex-col divide-y divide-line">
                   {logins.map((l) => (
@@ -443,7 +443,7 @@ function TestMessageDialog({ asset, onClose }: { asset: MetaAsset; onClose: () =
     >
       {sim.isSuccess ? (
         <p role="status" className="pb-2 text-sm text-fg">
-          {sim.data.stored ? 'Delivered to your inbox.' : sim.data.duplicates ? 'Meta sent this one before; owletly kept it once.' : 'Received, but nothing was stored (the channel may be paused).'}
+          {sim.data.stored ? 'Delivered to your inbox.' : sim.data.duplicates ? 'Meta sent this one before; Owletly kept it once.' : 'Received, but nothing was stored (the channel may be paused).'}
         </p>
       ) : (
         <form id="meta-test" onSubmit={submit} className="flex flex-col gap-3 pb-2">

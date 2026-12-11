@@ -32,7 +32,7 @@ export function railLabel(rail: string): string {
 }
 
 export function collectionLabel(c: string): string {
-  if (c === 'owletly_managed') return 'owletly invoices with a pay link, owletly runs reminders'
+  if (c === 'owletly_managed') return 'Owletly invoices with a pay link, Owletly runs reminders'
   if (c === 'provider_managed') return 'Stripe Billing renews and retries'
   return c || '—'
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -157,5 +158,71 @@ func TestRedactPath(t *testing.T) {
 		if got := RedactPath(in); got != want {
 			t.Errorf("RedactPath(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A-13 (founders, 2026-12-07): an operator without two-step login is told so (mfa_required), not "platform admins
+// only"; an API key never reaches ops.
+func TestRequirePlatformAdminAndMFA(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	do := func(p Principal) (int, string) {
+		r := httptest.NewRequest("GET", "/ops/v1/modules", nil)
+		r = r.WithContext(WithPrincipal(r.Context(), p))
+		rec := httptest.NewRecorder()
+		RequirePlatformAdmin(next).ServeHTTP(rec, r)
+		var pr struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &pr)
+		return rec.Code, pr.Code
+	}
+	key := uuid.New()
+	for _, c := range []struct {
+		p    Principal
+		code int
+		want string
+	}{
+		{Principal{UserID: uuid.New(), PlatformAdmin: true, MFA: true}, 204, ""},
+		{Principal{UserID: uuid.New(), PlatformAdmin: true}, 204, ""}, // MFA optional: the authenticator decides
+		{Principal{UserID: uuid.New(), AdminMFARequired: true}, 403, "mfa_required"},
+		{Principal{UserID: uuid.New()}, 403, "platform_admin_required"},
+		{Principal{APIKeyID: &key, PlatformAdmin: true}, 403, "platform_admin_required"},
+		{Principal{APIKeyID: &key, AdminMFARequired: true}, 403, "platform_admin_required"},
+	} {
+		if code, got := do(c.p); code != c.code || got != c.want {
+			t.Errorf("%+v: %d %q, want %d %q", c.p, code, got, c.code, c.want)
+		}
+	}
+}
+
+// OWLETLY_OPS_ALLOWED_CIDRS: only clients from the listed networks reach /ops/v1 (the address RealIP resolved).
+func TestRequireNetwork(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(204) })
+	allowed := []netip.Prefix{netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8::/32")}
+	do := func(nets []netip.Prefix, remote, xff string) int {
+		r := httptest.NewRequest("GET", "/ops/v1/system", nil)
+		r.RemoteAddr = remote
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		rec := httptest.NewRecorder()
+		RealIP(RequireNetwork(nets)(next)).ServeHTTP(rec, r)
+		return rec.Code
+	}
+	if do(nil, "198.51.100.1:1", "") != 204 {
+		t.Fatal("an empty allow-list must allow everyone")
+	}
+	if do(allowed, "203.0.113.50:1", "") != 204 || do(allowed, "[2001:db8::7]:1", "") != 204 {
+		t.Fatal("an allowed client was refused")
+	}
+	if do(allowed, "198.51.100.1:1", "") != 403 {
+		t.Fatal("a client outside the allow-list was let in")
+	}
+	// behind the reverse proxy (loopback peer) the forwarded address decides; a public peer cannot spoof it
+	if do(allowed, "127.0.0.1:1", "203.0.113.9") != 204 || do(allowed, "127.0.0.1:1", "198.51.100.1") != 403 {
+		t.Fatal("forwarded address behind the proxy")
+	}
+	if do(allowed, "198.51.100.1:1", "203.0.113.9") != 403 {
+		t.Fatal("a public client spoofed X-Forwarded-For")
 	}
 }

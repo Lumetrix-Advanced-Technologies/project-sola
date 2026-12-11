@@ -969,7 +969,7 @@ func (s *service) expireAdvance(ctx context.Context, tenantID, orderID uuid.UUID
 func (s *service) expireAdvancesNow(ctx context.Context, tenantID, orderID uuid.UUID, asOf *time.Time) (map[string]any, error) {
 	at := s.now()
 	if asOf != nil {
-		if s.d.Config.IsProd() {
+		if !s.d.Config.Disposable() { // dev, test, or a disposable copy of the production stack (never the alpha, never live)
 			return nil, apperr.BadRequest("as_of_not_allowed", "as_of is for development and tests only")
 		}
 		at = asOf.UTC()

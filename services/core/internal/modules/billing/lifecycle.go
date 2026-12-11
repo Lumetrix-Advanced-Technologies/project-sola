@@ -203,7 +203,7 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 	out := []PlanView{}
 	for _, p := range cfg.Plans {
 		pr, ok := p.price(sub.Currency)
-		if !ok {
+		if !ok || (p.AdminOnly && p.Code != sub.PlanCode) { // an operator's plan is shown only to the workspace on it
 			continue
 		}
 		pv := PlanView{Code: p.Code, Name: p.Name, NameBN: p.NameBN, Description: p.Description,
@@ -251,6 +251,9 @@ func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code, prov
 	plan, ok := cfg.plan(strings.TrimSpace(code))
 	if !ok {
 		return CheckoutResult{}, apperr.Invalid("unknown plan", apperr.Field("plan_code", "unknown", "no plan "+code))
+	}
+	if plan.AdminOnly && plan.Code != sub.PlanCode {
+		return CheckoutResult{}, apperr.Forbidden("plan_not_offered", "the "+plan.Name+" plan is assigned by the Owletly team only")
 	}
 	// the Bangladesh card contingency (contingency.go): a Bangladeshi workspace on its own rail asking to pay a paid
 	// plan by card moves to the card rail while the contingency is offered — also while an invoice is unpaid (the card

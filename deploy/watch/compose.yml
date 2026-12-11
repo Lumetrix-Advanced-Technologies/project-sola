@@ -1,0 +1,25 @@
+# The WATCH VPS (ADR-0026 §2): a small server at ANOTHER provider that sees the core server from outside, so the person
+# on duty hears about it when the whole server, its network or its provider is down (kb/runbooks/monitoring.md §4).
+# Uptime Kuma: HTTPS checks of the public addresses, a push monitor for the core's heartbeat, Telegram / email
+# notifications, 10:00-22:00 Dhaka escalation by hand. About 100-150 MB of memory; its UI stays on 127.0.0.1 (reach it
+# with `ssh -L 3001:127.0.0.1:3001 <watch>`).
+#
+#   docker compose -f deploy/watch/compose.yml up -d
+name: owletly-watch
+
+services:
+  uptime:
+    image: louislam/uptime-kuma:2.5.13-slim-rootless
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - uptime_data:/app/data
+    security_opt: [no-new-privileges:true]
+    deploy: { resources: { limits: { memory: 256m } } }
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  uptime_data:

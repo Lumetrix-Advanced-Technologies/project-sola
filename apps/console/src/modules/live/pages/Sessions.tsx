@@ -146,7 +146,7 @@ export function Component() {
   return (
     <LivePage
       title="Live sessions"
-      description="Viewers comment a product code. owletly holds the stock and sends them a private checkout link while you are still on air."
+      description="Viewers comment a product code. Owletly holds the stock and sends them a private checkout link while you are still on air."
       actions={newButton}
     >
       {live.map((s) => (

@@ -79,10 +79,10 @@ const (
 	rpcUnavailable        = -31503
 )
 
-const mcpInstructions = "owletly is the shop owner's back office: orders, stock, prices, the customer inbox " +
+const mcpInstructions = "Owletly is the shop owner's back office: orders, stock, prices, the customer inbox " +
 	"(Messenger, Instagram, WhatsApp), connected sales channels (Shopify, Daraz, Amazon, WooCommerce...) and payouts. " +
 	"Money is in integer minor units (100 = 1.00) with an ISO currency; quantities are decimal strings. Read tools never " +
-	"change anything. Write tools act as the owner's API key, follow every owletly rule (stock reservations, the 24-hour " +
+	"change anything. Write tools act as the owner's API key, follow every Owletly rule (stock reservations, the 24-hour " +
 	"messaging window, kill switches) and are audited: confirm with the user before calling them, and pass a fresh " +
 	"idempotency_key per intended action so a retry never doubles it. Customer phone numbers and street addresses are " +
 	"never returned (only masked)."
@@ -243,7 +243,7 @@ func (op *openPlatform) authenticateMCP(r *http.Request) (*mcpSession, int, *rpc
 		cred = strings.TrimSpace(authz[7:])
 	}
 	if !auth.IsAPIKey(cred) {
-		return nil, http.StatusUnauthorized, &rpcError{Code: rpcUnauthorized, Message: "send Authorization: Bearer owletly_sk_... (an owletly API key with the mcp:read or mcp:write scope)"}
+		return nil, http.StatusUnauthorized, &rpcError{Code: rpcUnauthorized, Message: "send Authorization: Bearer owletly_sk_... (an Owletly API key with the mcp:read or mcp:write scope)"}
 	}
 	resolve, perr := ports.Get[apiKeyScopesFunc](op.d.Ports)
 	if perr != nil { // fall back to the authenticator port itself when nothing decorates it
@@ -562,7 +562,7 @@ func toolError(err error) map[string]any {
 			body["errors"] = ae.Fields
 		}
 	default:
-		body["code"], body["message"] = "internal", "owletly could not complete the call; try again later"
+		body["code"], body["message"] = "internal", "Owletly could not complete the call; try again later"
 	}
 	b, _ := json.Marshal(body)
 	return map[string]any{"content": []any{map[string]any{"type": "text", "text": "Error: " + string(b)}}, "isError": true}
@@ -696,7 +696,7 @@ func (c *mcpCall) rest(method, path string, body any, out any) error {
 			msg = prob.Title
 		}
 		if w.status >= 500 && w.status != http.StatusServiceUnavailable && w.status != http.StatusBadGateway {
-			msg = "owletly could not complete the call; try again later"
+			msg = "Owletly could not complete the call; try again later"
 		}
 		return &toolErr{Status: w.status, Code: prob.Code, Message: msg, Fields: prob.Errors}
 	}

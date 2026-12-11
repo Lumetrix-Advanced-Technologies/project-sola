@@ -23,7 +23,7 @@ import (
 //	                    default, the order cancelled when the merchant opted in
 //	cancel_refund       an order cancelled after its advance was paid (auto-dispatch off): refunded in full to the
 //	                    original payment automatically; books posts the refund once
-//	nagad_paid          the shopper chooses Nagad on the advance page: Nagad's TEST page, books on the Nagad wallet
+//	nagad_refused       the advance page offers bKash only; Nagad is refused (Owletly's subscription rail only, 2026-12-07)
 func TestAdvanceFeeThroughPayments(t *testing.T) {
 	e := E2E(t)
 	p := e.NewProduct(t, ProductSpec{Label: "Lehenga", ListPrice: 240000, Cost: 100000, Qty: 30})
@@ -159,17 +159,11 @@ func TestAdvanceFeeThroughPayments(t *testing.T) {
 		e.LedgerBalanced(t)
 	})
 
-	t.Run("nagad_paid", func(t *testing.T) {
+	t.Run("nagad_refused", func(t *testing.T) { // Nagad: Owletly's own subscription rail only (founders, 2026-12-07)
 		a := e.newAdvanceOrder(t, p, 1)
-		aid, done := e.payAdvanceOnline(t, a, "nagad", "approve")
-		Check(t, done, strings.Contains(e.followReturn(t, done.J.Get("redirect_url").Str()), "payment=paid"), "the payer's return did not report the Nagad advance paid")
-		e.waitAdvancePaid(t, a)
-		at := e.Attempt(t, e.Owner, aid)
-		Eq(t, at, "attempt provider", at.J.Get("provider").Str(), "nagad")
-		sv := e.Owner.Get(t, "/v1/shield/orders/"+a.orderID).Expect(t, 200)
-		Eq(t, sv, "advance provider", latestAdvance(sv.J).Get("provider").Str(), "nagad")
-		e.WaitOrderStatus(t, a.orderID, "ready_for_dispatch", "dispatched")
-		e.verifyAdvanceBookedOnce(t, a, aid, "nagad", "1151")
+		sv := e.Public.Get(t, "/public/v1/shield/advance/"+a.payToken).Expect(t, 200)
+		Eq(t, sv, "advance page providers", sv.J.Get("providers").String(), `["bkash"]`)
+		e.Public.Post(t, "/public/v1/shield/advance/"+a.payToken+"/pay", map[string]any{"provider": "nagad"}).Expect(t, 400)
 	})
 }
 
@@ -216,7 +210,7 @@ func (e *Env) payAdvanceOnline(t *testing.T, a advanceCase, provider, outcome st
 	Eq(t, pg, "advance page status", pg.J.Get("status").Str(), "awaiting_payment")
 	Eq(t, pg, "advance page rail", pg.J.Get("rail").Str(), "payments")
 	Eq(t, pg, "advance page country", pg.J.Get("country").Str(), "BD")
-	Eq(t, pg, "Bangladesh offers bKash and Nagad (bKash first)", pg.J.Get("providers").String(), `["bkash","nagad"]`)
+	Eq(t, pg, "Bangladesh offers bKash (Nagad: Owletly's subscriptions only)", pg.J.Get("providers").String(), `["bkash"]`)
 	Check(t, pg, len(pg.J.Get("disclosures").Arr()) > 0, "the advance page shows no disclosures before payment")
 	pay := e.Public.Post(t, "/public/v1/shield/advance/"+a.payToken+"/pay", map[string]any{"provider": provider}).Expect(t, 200)
 	Eq(t, pay, "pay rail", pay.J.Get("rail").Str(), "payments")
@@ -243,8 +237,12 @@ func (e *Env) payAdvanceOnline(t *testing.T, a advanceCase, provider, outcome st
 // return page → shield's advance return) and returns the first location outside owletly-core (the checkout app page).
 func (e *Env) followReturn(t *testing.T, u string) string {
 	t.Helper()
-	for i := 0; i < 5 && strings.HasPrefix(u, e.Cfg.BaseURL); i++ {
-		r := e.Public.Do(t, http.MethodGet, u, nil, Header("Accept", "text/html"))
+	for i := 0; i < 5; i++ {
+		p, core := e.corePath(u)
+		if !core {
+			break
+		}
+		r := e.Public.Do(t, http.MethodGet, p, nil, Header("Accept", "text/html"))
 		Check(t, r, r.Status >= 300 && r.Status < 400, "return step %d: want a redirect", i)
 		u = r.Header.Get("Location")
 	}

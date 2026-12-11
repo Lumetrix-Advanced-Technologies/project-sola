@@ -654,7 +654,7 @@ export const WEBHOOK_TOPICS = [
 ] as const
 
 const REPLAY_BLOCKED_TEXT: Record<string, string> = {
-  connection_disconnected: 'Its connection is disconnected: owletly has no access left to pull the object again.',
+  connection_disconnected: 'Its connection is disconnected: Owletly has no access left to pull the object again.',
   pending: 'Not processed yet: a job is on it. Replay once it has finished.',
   privacy_body_gone: 'A privacy webhook whose body is gone (retention window). Ask the platform to send it again.',
   uninstall_is_final: 'An uninstall is final: the owner reconnects instead.',
@@ -756,7 +756,7 @@ export function skipSentence(l: Pick<OrderLinkView, 'skip_reason' | 'dismissed_b
       const named = actorName(raw)
       const name = named && named !== raw ? named : null // actorName passes an unknown shape through as it is
       const who = raw.startsWith('platform_admin:')
-        ? `${name ?? 'an operator'} (owletly operations)`
+        ? `${name ?? 'an operator'} (Owletly operations)`
         : raw.startsWith('api_key:')
           ? name
             ? `the API key “${name}”`
@@ -766,14 +766,14 @@ export function skipSentence(l: Pick<OrderLinkView, 'skip_reason' | 'dismissed_b
       return `Dismissed by ${who}${why ? `: “${why}”` : ''}. It is never imported, even if the channel sends it again.`
     }
     case 'history_closed':
-      return 'Already finished before the connection: left out by the history policy (its stock and money moved outside owletly).'
+      return 'Already finished before the connection: left out by the history policy (its stock and money moved outside Owletly).'
     case 'history_too_old':
       return 'Placed more than 30 days before the connection: left out by the history policy.'
     case 'test_order':
       return 'A test order (the channel’s test mode or test gateway): never imported.'
     case null:
     case '':
-      return l.external_status === 'cancelled' || l.external_status === 'refunded' ? 'Cancelled on the channel before owletly saw it: nothing to reserve or book.' : 'Not imported.'
+      return l.external_status === 'cancelled' || l.external_status === 'refunded' ? 'Cancelled on the channel before Owletly saw it: nothing to reserve or book.' : 'Not imported.'
     default:
       return `Not imported (${l.skip_reason}).`
   }
@@ -973,7 +973,7 @@ export function metaAssetProblems(a: MetaAssetView, now: number): string[] {
 }
 
 export const META_APP_SOURCE_LABEL: Record<string, string> = {
-  connect_app_credentials: 'owletly’s Meta app (App credentials)',
+  connect_app_credentials: 'Owletly’s Meta app (App credentials)',
   closer_settings: 'closer’s development settings (fallback)',
 }
 

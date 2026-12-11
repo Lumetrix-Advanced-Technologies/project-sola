@@ -193,7 +193,7 @@ describe('Developer: webhooks', () => {
     await user.type(within(dialog).getByRole('textbox', { name: /Endpoint address/ }), 'http://127.0.0.1:5190/hook')
     await user.click(within(dialog).getByRole('button', { name: 'Add endpoint' }))
     // live mode: no http, and at least one event
-    expect(within(dialog).getByText('owletly sends events to https addresses only.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Owletly sends events to https addresses only.')).toBeInTheDocument()
     expect(within(dialog).getByText('Choose at least one event.')).toBeInTheDocument()
 
     await user.clear(within(dialog).getByRole('textbox', { name: /Endpoint address/ }))
@@ -231,14 +231,14 @@ describe('Developer: webhooks', () => {
 
   it('explains an endpoint stopped after failures and switches it back on', async () => {
     const user = userEvent.setup()
-    const off = endpoint({ status: 'disabled', disabled_reason: 'failures', consecutive_failures: 15, notice: 'owletly stopped sending after 15 failed deliveries in 72 hours.' })
+    const off = endpoint({ status: 'disabled', disabled_reason: 'failures', consecutive_failures: 15, notice: 'Owletly stopped sending after 15 failed deliveries in 72 hours.' })
     const { client, calls } = api(OWNER, [
       ({ path, method }) => (path === '/v1/connect/webhook-endpoints/e1' && method === 'GET' ? { body: off } : undefined),
       ({ path, method }) => (path === '/v1/connect/webhook-endpoints/e1' && method === 'PATCH' ? { body: endpoint({ version: 5 }) } : undefined),
       ({ path }) => (path === '/v1/connect/webhook-endpoints/e1/deliveries' ? { body: { data: [delivery()], next_cursor: null } } : undefined),
     ])
     renderAt(<EndpointDetail />, { path: '/developer/webhooks/e1', route: '/developer/webhooks/:endpointId', client, roles: OWNER.roles })
-    expect(await screen.findByText('owletly stopped sending after 15 failed deliveries in 72 hours.')).toBeInTheDocument()
+    expect(await screen.findByText('Owletly stopped sending after 15 failed deliveries in 72 hours.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Send test event/ })).toBeDisabled()
     expect(await screen.findByText('Failed')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Switch it on again' }))
@@ -290,7 +290,7 @@ describe('Developer: MCP', () => {
     expect(within(screen.getByRole('combobox', { name: 'Key' })).getAllByRole('option')).toHaveLength(1)
     expect(screen.getByText('Look only')).toBeInTheDocument()
     expect(screen.getByText(/this updates when your assistant first connects/)).toBeInTheDocument()
-    expect(document.body.textContent).toContain('claude mcp add --transport http owletly http://core.test/mcp')
+    expect(document.body.textContent).toContain('claude mcp add --transport http Owletly http://core.test/mcp')
     expect(document.body.textContent).toContain('starting owletly_sk_Look55')
     expect(await screen.findByText('Lists orders newest first.')).toBeInTheDocument()
     expect(screen.getByText('The chosen key is look-only: these are refused for it.')).toBeInTheDocument()

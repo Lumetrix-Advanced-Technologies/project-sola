@@ -1,0 +1,14 @@
+# VictoriaMetrics speaks the Prometheus query API (kb/runbooks/monitoring.md §2). Logs: VictoriaLogs' own UI at
+# https://mon.<domain>/logs/select/vmui/ (no Grafana plugin needed).
+apiVersion: 1
+datasources:
+  - name: VictoriaMetrics
+    uid: victoriametrics
+    type: prometheus
+    access: proxy
+    url: http://victoriametrics:8428/vm
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 30s
+      httpMethod: POST

@@ -36,7 +36,7 @@ describe('kb paths', () => {
   it('labels tree entries briefly', () => {
     expect(kbLabel('adr/0014-x.md', 'ADR-0014: Manifest-driven `ops` control plane')).toBe('0014 Manifest-driven ops control plane')
     expect(kbLabel('runbooks/jobs.md', 'Runbook — Background jobs')).toBe('Background jobs')
-    expect(kbLabel('architecture/modules/shield.md', 'shield — owletly shield module')).toBe('shield')
+    expect(kbLabel('architecture/modules/shield.md', 'shield — Owletly shield module')).toBe('shield')
     expect(kbLabel('adr/0000-template.md', 'MADR 4.0 front matter. Copy this file to kb/adr/…')).toBe('0000 template')
   })
 })

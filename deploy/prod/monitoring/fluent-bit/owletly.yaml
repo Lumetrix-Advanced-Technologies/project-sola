@@ -1,0 +1,60 @@
+# Ships the stack's container logs (docker json-file, rotated by Docker: 20 MB x 5 per container) into VictoriaLogs
+# (kb/runbooks/monitoring.md §5). Docker writes the compose labels we asked for into each record's attrs
+# (compose.yml logging.options.labels), so no Docker socket is needed; records of other projects are dropped.
+service:
+  flush: 2
+  log_level: warn
+  parsers_file: /fluent-bit/etc/owletly-parsers.yaml
+  storage.path: /state/buffer
+  storage.max_chunks_up: 32
+
+pipeline:
+  inputs:
+    - name: tail
+      path: /var/lib/docker/containers/*/*-json.log
+      parser: docker_json
+      db: /state/tail.db
+      db.locking: true
+      mem_buf_limit: 16MB
+      skip_long_lines: on
+      refresh_interval: 10
+      read_from_head: false
+      storage.type: filesystem
+
+  filters:
+    # keep only this compose project (OWLETLY_COMPOSE_PROJECT, set by deploy/prod/compose.sh). A record accessor: a
+    # plain key with dots never matches (found in the 2026-12-07 rehearsal: nothing was shipped)
+    - name: grep
+      match: '*'
+      regex: $attrs['com.docker.compose.project'] ^${OWLETLY_COMPOSE_PROJECT}$
+    # attrs {"com.docker.compose.project": …, "com.docker.compose.service": …} → top-level keys
+    - name: nest
+      match: '*'
+      operation: lift
+      nested_under: attrs
+      add_prefix: 'attr.'
+    # the compose service as its own field (core's JSON has a `service` field of its own)
+    - name: modify
+      match: '*'
+      rename:
+        - attr.com.docker.compose.service compose_service
+      remove:
+        - attr.com.docker.compose.project
+    # the application's own JSON line becomes fields (core's slog, brain, the gate); plain lines stay in `log`
+    - name: parser
+      match: '*'
+      key_name: log
+      parser: json_line
+      reserve_data: on
+      preserve_key: off
+
+  outputs:
+    - name: http
+      match: '*'
+      host: victorialogs
+      port: 9428
+      uri: /logs/insert/jsonline?_stream_fields=compose_service,stream&_msg_field=msg,message,log&_time_field=_time
+      format: json_lines
+      json_date_key: _time
+      json_date_format: iso8601
+      retry_limit: 5

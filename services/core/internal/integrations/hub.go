@@ -72,6 +72,7 @@ type Credentials = map[string]string
 type Options struct {
 	Mode          string // simulator | live (default simulator)
 	BrainURL      string // "" = local heuristics only
+	BrainAPIKey   string // OWLETLY_BRAIN_API_KEY, sent as a bearer key ("" = none)
 	BrainTimeout  time.Duration
 	WebhookSecret string // signs simulator webhooks (dev); defaults to the link secret
 	// PublicBaseURL is OWLETLY_PUBLIC_BASE_URL: payment simulators' hosted TEST pages live under it.
@@ -114,12 +115,12 @@ func NewHub(opts Options) *Hub {
 	if opts.HTTP == nil {
 		opts.HTTP = ikit.DefaultHTTPClient()
 	}
-	return &Hub{opts: opts, brain: brain.New(opts.BrainURL, opts.BrainTimeout, opts.Log), sims: map[string]any{}}
+	return &Hub{opts: opts, brain: brain.New(opts.BrainURL, opts.BrainTimeout, opts.Log, brain.WithAPIKey(opts.BrainAPIKey)), sims: map[string]any{}}
 }
 
 // FromConfig builds a hub from owletly-core configuration.
 func FromConfig(cfg config.Config, clk clock.Clock, log *slog.Logger) *Hub {
-	return NewHub(Options{Mode: cfg.IntegrationsMode, BrainURL: cfg.BrainURL, WebhookSecret: cfg.LinkSecret,
+	return NewHub(Options{Mode: cfg.IntegrationsMode, BrainURL: cfg.BrainURL, BrainAPIKey: cfg.BrainAPIKey, WebhookSecret: cfg.LinkSecret,
 		PublicBaseURL: cfg.PublicBaseURL, SelfURL: SelfURL(cfg.HTTPAddr), SimStateDir: cfg.SimStateDir, Clock: clk, Log: log})
 }
 

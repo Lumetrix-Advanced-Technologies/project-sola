@@ -3,11 +3,15 @@ import type { Lang } from '../lib/lang'
 
 /**
  * The advance-fee payment (shield, collected through owletly payments since 2026-12-02, ADR-0021 step 4): the shopper
- * chooses bKash or Nagad (both first-class in Bangladesh), shield opens a payments attempt and answers with its
+ * pays by bKash (founders, 2026-12-07: Nagad is Owletly's own subscription rail only, never a shopper's choice; payments
+ * 0006, checkout 0005 and shield 0007 removed it from stored settings), shield opens a payments attempt and answers with its
  * `next_action` — the wallet's page, or the simulator's TEST page in development. While owletly's operators have the
  * Bangladesh card contingency on (D-585 / D-586) and the shop has connected its own SSLCommerz store, shield also offers
  * `sslcommerz`: a card (Visa / Mastercard) paid to the shop directly on SSLCommerz's page. Pure helpers for AdvancePay.
  */
+
+/** Wallets a shopper is never offered (founders, 2026-12-07: Nagad pays Owletly's own subscriptions only). */
+export const NOT_FOR_SHOPPERS: readonly string[] = ['nagad']
 
 /** The card contingency's provider: the shop's own SSLCommerz store (cards). */
 export const CARD_PROVIDER = 'sslcommerz'
@@ -33,7 +37,9 @@ export function advanceChoices(
   fallback: readonly WalletProvider[],
 ): AdvanceChoice[] {
   // shield's `providers` may carry `sslcommerz` while the card contingency is on (typed as wallets in the SDK)
-  const list: AdvanceProvider[] = view?.providers?.length ? [...(view.providers as AdvanceProvider[])] : [...fallback]
+  const offered: AdvanceProvider[] = view?.providers?.length ? [...(view.providers as AdvanceProvider[])] : [...fallback]
+  // a stale store setting or an old server never puts Nagad in front of a shopper
+  const list = offered.filter((p) => !NOT_FOR_SHOPPERS.includes(p))
   const resume = view?.next_action?.type === 'redirect' && view.next_action.url ? view.next_action.url : undefined
   const current = view?.provider as AdvanceProvider | undefined
   const open = resume && current && list.includes(current) ? current : undefined

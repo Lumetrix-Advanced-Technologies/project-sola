@@ -1,7 +1,7 @@
 import type { NavEntry } from './nav'
 
 /** The owletly name in every tab title (always lowercase, brand §3.2). */
-export const BRAND_NAME = 'owletly'
+export const BRAND_NAME = 'Owletly'
 
 /** Pages that are not module nav entries. */
 const SHELL_TITLES: Record<string, string> = {

@@ -66,10 +66,10 @@ export function ConsentConfirmDialog({ ret, onConfirmed, onClose }: { ret: Conse
       title={
         <span className="flex items-center gap-3">
           <PlatformTile platform={ret.platform} size={32} />
-          <span className="min-w-0">{reconnect ? `Renew owletly’s access to ${name}?` : `Connect ${name} to this workspace?`}</span>
+          <span className="min-w-0">{reconnect ? `Renew Owletly’s access to ${name}?` : `Connect ${name} to this workspace?`}</span>
         </span>
       }
-      description={`You approved owletly on ${name}, but in a browser that did not start the request (another browser, device or tab). So nothing is ${reconnect ? 'renewed' : 'connected'} yet: confirm only if you started it.`}
+      description={`You approved Owletly on ${name}, but in a browser that did not start the request (another browser, device or tab). So nothing is ${reconnect ? 'renewed' : 'connected'} yet: confirm only if you started it.`}
       footer={
         dead ? (
           <Button variant="primary" onClick={onClose}>
@@ -112,7 +112,7 @@ export function ConsentConfirmDialog({ ret, onConfirmed, onClose }: { ret: Conse
               </dd>
               {p.display_name ? (
                 <>
-                  <dt className="text-fg-subtle">Name in owletly</dt>
+                  <dt className="text-fg-subtle">Name in Owletly</dt>
                   <dd className="min-w-0 break-words text-fg">{p.display_name}</dd>
                 </>
               ) : null}

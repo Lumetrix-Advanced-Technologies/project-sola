@@ -53,7 +53,7 @@ func actionSpecs() []module.ActionSpec {
 				"reason":     map[string]any{"type": "string", "minLength": 3, "maxLength": 300},
 			})},
 		{Key: ActionRunDunning, Title: "Run billing sweep now", Scope: module.ScopeGlobal,
-			Description: "Runs the trial / renewal / dunning / suspension sweep now for every workspace that needs it (it also runs hourly), or only for tenant_id. as_of simulates another time and is refused in production.",
+			Description: "Runs the trial / renewal / dunning / suspension sweep now for every workspace that needs it (it also runs hourly), or only for tenant_id. as_of simulates another time: refused in production except on a disposable copy of the production stack (a rehearsal on a reserved test domain, never the alpha, never live).",
 			InputSchema: objectSchema(nil, map[string]any{
 				"as_of":     map[string]any{"type": "string", "format": "date-time", "description": "Dev/test only."},
 				"tenant_id": map[string]any{"type": "string", "format": "uuid", "description": "Only this workspace (default: every workspace that needs a step)."},
@@ -127,7 +127,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			ctx = withOnlyTenant(ctx, *in.TenantID)
 		}
 		if in.AsOf != nil {
-			if s.d.Config.IsProd() {
+			if !s.d.Config.Disposable() { // dev, test, or a disposable copy of the production stack (never the alpha, never live)
 				return nil, apperr.BadRequest("as_of_not_allowed", "as_of is for development and tests only")
 			}
 			ctx = withAsOf(ctx, in.AsOf.UTC())

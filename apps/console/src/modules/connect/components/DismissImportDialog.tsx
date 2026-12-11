@@ -21,7 +21,7 @@ export function dismissReasonError(raw: string): string | null {
 
 /** Quick reasons the owner picks most (they can edit the text after). */
 export function reasonPresets(platformName: string): string[] {
-  return ['A test order', 'Handled outside owletly', `Cancelled on ${platformName}`]
+  return ['A test order', 'Handled outside Owletly', `Cancelled on ${platformName}`]
 }
 
 /**
@@ -42,7 +42,7 @@ function Body({ order: o, platform, onClose }: { order: OrderLink; platform: str
   const [touched, setTouched] = useState(false)
   const dismiss = useOwletlyMutation((cl, r: string) => connect.dismissImport(cl, o.id, r), {
     onSuccess: () => {
-      toast({ tone: 'neutral', title: `${number} dismissed`, description: 'It is listed under Skipped with your reason, and owletly stops importing it.' })
+      toast({ tone: 'neutral', title: `${number} dismissed`, description: 'It is listed under Skipped with your reason, and Owletly stops importing it.' })
       void refresh()
       onClose()
     },
@@ -67,7 +67,7 @@ function Body({ order: o, platform, onClose }: { order: OrderLink; platform: str
       onClose={() => !dismiss.isPending && onClose()}
       size="md"
       title={`Stop importing ${number}?`}
-      description={`owletly stops retrying this ${name} order and never imports it later, even if ${name} sends it again.`}
+      description={`Owletly stops retrying this ${name} order and never imports it later, even if ${name} sends it again.`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={dismiss.isPending}>

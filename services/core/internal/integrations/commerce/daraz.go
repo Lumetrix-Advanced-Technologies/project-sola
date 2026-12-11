@@ -714,7 +714,7 @@ func (p *darazProvider) UpsertListing(ctx context.Context, in ListingInput) (Lis
 				return p.createProduct(ctx, in)
 			}
 			return Listing{}, apperr.Unprocessable("daraz_category_required",
-				"set the product's Daraz category (and brand) to create it, or create it in Daraz Seller Center first; owletly then links it by seller SKU")
+				"set the product's Daraz category (and brand) to create it, or create it in Daraz Seller Center first; Owletly then links it by seller SKU")
 		}
 		return Listing{}, err
 	}

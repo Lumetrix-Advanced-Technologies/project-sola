@@ -14,15 +14,15 @@ import type { DetailProps } from './types'
 const SOURCE: Record<Alert['source'], { title: string; text: (name: string) => string }> = {
   import: {
     title: 'Oversold',
-    text: () => 'A channel sold more than owletly had. The order was still recorded; every listing of the product was paused on every channel so it cannot sell again.',
+    text: () => 'A channel sold more than Owletly had. The order was still recorded; every listing of the product was paused on every channel so it cannot sell again.',
   },
   push: {
     title: 'Stock push keeps failing',
-    text: (name) => `${name} refused the stock update again and again, so owletly paused this one listing. The product keeps selling everywhere else.`,
+    text: (name) => `${name} refused the stock update again and again, so Owletly paused this one listing. The product keeps selling everywhere else.`,
   },
   push_failed: {
     title: 'Stock push refused',
-    text: (name) => `${name} refused the stock update for good (the listing was removed or its id is wrong). owletly paused this one listing; fix or relink it on ${name}.`,
+    text: (name) => `${name} refused the stock update for good (the listing was removed or its id is wrong). Owletly paused this one listing; fix or relink it on ${name}.`,
   },
 }
 
@@ -52,7 +52,7 @@ export default function AlertsTab({ connection: c, canManage }: DetailProps) {
     },
     {
       onSuccess: () => {
-        toast({ tone: 'ok', title: 'Listing resumed', description: `It shows owletly’s stock on ${name} again.` })
+        toast({ tone: 'ok', title: 'Listing resumed', description: `It shows Owletly’s stock on ${name} again.` })
         void qc.invalidateQueries({ queryKey: connectKeys.all })
       },
       onError: (e) => toast({ tone: 'down', title: 'Not resumed', description: problemMessage(e) }),
@@ -69,7 +69,7 @@ export default function AlertsTab({ connection: c, canManage }: DetailProps) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="max-w-prose text-sm text-fg-muted">owletly pauses listings to stop a product selling twice. Check the stock, resume the listings, then resolve the alert.</p>
+        <p className="max-w-prose text-sm text-fg-muted">Owletly pauses listings to stop a product selling twice. Check the stock, resume the listings, then resolve the alert.</p>
         <div role="group" aria-label="Show alerts" className="flex gap-1">
           {(['open', 'resolved'] as const).map((s) => (
             <button

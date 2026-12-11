@@ -1,0 +1,305 @@
+package notify
+
+import (
+	"context"
+	"errors"
+	"net"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/platform/clock"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/telemetry"
+)
+
+func TestQuietUntil(t *testing.T) {
+	dhaka := clock.Dhaka
+	at := func(h, m int) time.Time { return time.Date(2026, 12, 7, h, m, 0, 0, dhaka) }
+	cases := []struct {
+		now        time.Time
+		start, end string
+		quiet      bool
+		until      time.Time
+	}{
+		{at(23, 30), "22:00", "09:00", true, time.Date(2026, 12, 8, 9, 0, 0, 0, dhaka)},
+		{at(2, 0), "22:00", "09:00", true, at(9, 0)},
+		{at(9, 0), "22:00", "09:00", false, time.Time{}},
+		{at(21, 59), "22:00", "09:00", false, time.Time{}},
+		{at(13, 15), "13:00", "14:00", true, at(14, 0)},
+		{at(14, 0), "13:00", "14:00", false, time.Time{}},
+		{at(3, 0), "22:00", "22:00", false, time.Time{}},
+		{at(3, 0), "bad", "09:00", false, time.Time{}},
+	}
+	for i, c := range cases {
+		until, quiet := quietUntil(c.now.UTC(), dhaka, c.start, c.end)
+		if quiet != c.quiet || (quiet && !until.Equal(c.until)) {
+			t.Errorf("case %d: got %v %v, want %v %v", i, quiet, until, c.quiet, c.until)
+		}
+	}
+}
+
+func TestHoldForQuietAndWants(t *testing.T) {
+	p := DefaultPreferences()
+	if holdForQuiet(templates[TplInviteUser], ChannelEmail, p) || holdForQuiet(templates[TplPhoneCode], ChannelSMS, p) {
+		t.Fatal("account messages are never held")
+	}
+	if !holdForQuiet(templates[TplSyncFailed], ChannelSMS, p) || holdForQuiet(templates[TplSyncFailed], ChannelEmail, p) {
+		t.Fatal("SMS held, email not (by default)")
+	}
+	if holdForQuiet(templates[TplOversell], ChannelSMS, p) {
+		t.Fatal("urgent alerts break through when the member allows it")
+	}
+	p.UrgentBypass = false
+	if !holdForQuiet(templates[TplOversell], ChannelSMS, p) {
+		t.Fatal("urgent alerts wait when the member says so")
+	}
+	p.QuietHours.Email = true
+	if !holdForQuiet(templates[TplPastDue], ChannelEmail, p) || holdForQuiet(templates[TplPrivacyCompleted], ChannelEmail, p) {
+		t.Fatal("quiet email holds alerts and billing only")
+	}
+	p.QuietHours.Enabled = false
+	if holdForQuiet(templates[TplSyncFailed], ChannelSMS, p) {
+		t.Fatal("quiet hours off")
+	}
+
+	d := DefaultPreferences()
+	if !d.wants(ChannelEmail, CatAlerts) || !d.wants(ChannelEmail, CatAccount) || d.wants(ChannelSMS, CatAlerts) {
+		t.Fatal("defaults: email on, SMS off")
+	}
+	d.Email.Alerts, d.SMS.Alerts, d.SMSPhone = false, true, "+8801711000123"
+	if d.wants(ChannelEmail, CatAlerts) || d.wants(ChannelSMS, CatAlerts) {
+		t.Fatal("opt-out honoured; SMS needs a verified phone")
+	}
+	now := time.Now()
+	d.SMSPhoneVerifiedAt = &now
+	if !d.wants(ChannelSMS, CatAlerts) || d.wants(ChannelSMS, CatPrivacy) || !d.wants(ChannelEmail, CatAccount) {
+		t.Fatal("verified SMS alerts; account mail is mandatory")
+	}
+}
+
+func TestNormPhoneLocaleMoneyHost(t *testing.T) {
+	for in, want := range map[string]string{"01711000123": "+8801711000123", "+880 1711-000123": "+8801711000123",
+		"০১৭১১০০০১২৩": "+8801711000123", "+61 412 345 678": "+61412345678"} {
+		if got, err := normPhone(in); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"12345", "+0123456789", "+61abc", "", "+1"} {
+		if _, err := normPhone(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if countryOfPhone("+8801711000123") != "BD" || countryOfPhone("+61412345678") != "AU" || countryOfPhone("+447700900000") != "default" {
+		t.Fatal("countryOfPhone")
+	}
+	if localeFor("", "bn-BD") != "bn" || localeFor("en", "bn") != "en" || localeFor("", "") != "en" {
+		t.Fatal("localeFor")
+	}
+	if formatMinor(150000, "bdt") != "BDT 1,500.00" || formatMinor(5, "AUD") != "AUD 0.05" || formatMinor(123456789, "BDT") != "BDT 1,234,567.89" {
+		t.Fatalf("formatMinor %q", formatMinor(123456789, "BDT"))
+	}
+	if deriveHost("https://pay.owletly.com", "app", "x") != "https://app.owletly.com" ||
+		deriveHost("https://pay.staging.owletly.com:8443", "ops", "x") != "https://ops.staging.owletly.com:8443" ||
+		deriveHost("http://localhost:5175", "app", "http://localhost:5173") != "http://localhost:5173" {
+		t.Fatal("deriveHost")
+	}
+	if excerpt("a  b\n c", 10) != "a b c" || excerpt(strings.Repeat("ক", 20), 5) != "কককক…" {
+		t.Fatal("excerpt")
+	}
+	if clip("আমি", 4) != "আ" {
+		t.Fatalf("clip cut a rune: %q", clip("আমি", 4))
+	}
+}
+
+// sample data that satisfies every template's Required keys.
+func sampleData() map[string]string {
+	return map[string]string{"name": "Mina", "email": "mina@example.com", "workspace": "Dhaka Threads", "temporary_password": "Pw-123-secret",
+		"code": "424242", "platform": "shopify", "kind": "orders_pull", "error_code": "timeout", "failures": "3", "display_name": "Shop",
+		"number": "OWL-BD-2026-000001", "amount": "BDT 1,500.00", "title": "Hello", "body": "World", "text": "It broke",
+		"feedback_id": "f1", "open": "2", "date": "2026-12-07", "status_label": "resolved", "links_paused": "2",
+		"action_url": "https://app.owletly.com/apps/channels", "security_email": "security@owletly.com", "server": "smtp"}
+}
+
+func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {
+	for _, id := range TemplateIDs() {
+		tp := templates[id]
+		for _, loc := range []string{"en", "bn"} {
+			in := renderInput{Locale: loc, Workspace: "Dhaka Threads", UnsubscribeURL: "https://api.owletly.com/public/v1/notify/unsubscribe?t=x"}
+			full, err := tp.render(sampleData(), in, false)
+			if err != nil {
+				t.Fatalf("%s/%s: %v", id, loc, err)
+			}
+			stored, err := tp.render(sampleData(), in, true)
+			if err != nil {
+				t.Fatalf("%s/%s redacted: %v", id, loc, err)
+			}
+			all := strings.ToLower(full.Subject + full.Text + full.HTML + full.SMS)
+			if strings.Contains(all, "patihash") || strings.Contains(all, "<no value>") {
+				t.Errorf("%s/%s leaks patiHash or a missing key", id, loc)
+			}
+			for _, sec := range tp.Secrets {
+				v := sampleData()[sec]
+				if !strings.Contains(full.Text+full.SMS, v) {
+					t.Errorf("%s/%s: secret %s missing from the sent copy", id, loc, sec)
+				}
+				if strings.Contains(stored.Subject+stored.Text+stored.HTML+stored.SMS, v) {
+					t.Errorf("%s/%s: secret %s in the stored copy", id, loc, sec)
+				}
+			}
+			for _, ch := range tp.Channels {
+				if ch == ChannelEmail && (full.Subject == "" || !strings.Contains(full.Text, signOff) || !strings.Contains(full.HTML, "Owletly")) {
+					t.Errorf("%s/%s: email incomplete", id, loc)
+				}
+				if ch == ChannelSMS && full.SMS == "" {
+					t.Errorf("%s/%s: no SMS text", id, loc)
+				}
+			}
+			if optOutable(tp.Category) != strings.Contains(full.HTML, "unsubscribe?t=x") && contains(tp.Channels, ChannelEmail) {
+				t.Errorf("%s/%s: unsubscribe link must appear exactly for optional categories", id, loc)
+			}
+		}
+	}
+}
+
+func contains(xs []string, v string) bool {
+	for _, x := range xs {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func TestTemplateEscapesDataAndRejectsUnsafeLinks(t *testing.T) {
+	d := sampleData()
+	d["title"], d["body"], d["action_url"] = `<script>alert(1)</script>`, "a\n\nb <img src=x onerror=1>", "javascript:alert(1)"
+	r, err := templates[TplGeneric].render(d, renderInput{Locale: "en"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(r.HTML, "<script>") || strings.Contains(r.HTML, "<img") || strings.Contains(r.HTML, "javascript:") {
+		t.Fatalf("unescaped HTML: %s", r.HTML)
+	}
+	if strings.Contains(r.Text, "javascript:") {
+		t.Fatal("unsafe action URL in the text part")
+	}
+	delete(d, "title")
+	if _, err := templates[TplGeneric].render(d, renderInput{Locale: "en"}, false); err == nil {
+		t.Fatal("missing required data accepted")
+	}
+}
+
+func TestSettingsDefaultsMatchSchema(t *testing.T) {
+	sch, err := jsonschemax.Compile("notify-settings", settingsSchema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sch.Validate(settingsDefaults()); err != nil {
+		t.Fatalf("defaults do not satisfy the schema: %v", err)
+	}
+	var s Settings
+	if err := decodeDefaults(&s); err != nil || s.Email.FromAddress != "no-reply@owletly.com" || s.MaxAttempts != 8 || len(s.SMSRoutes["BD"]) != 3 {
+		t.Fatalf("%+v %v", s, err)
+	}
+}
+
+func TestSniffImage(t *testing.T) {
+	if sniffImage([]byte("\x89PNG\r\n\x1a\nrest")) != "image/png" || sniffImage([]byte("\xff\xd8\xff\xe0")) != "image/jpeg" ||
+		sniffImage([]byte("RIFF\x00\x00\x00\x00WEBPVP8 ")) != "image/webp" || sniffImage([]byte("<svg>")) != "" || sniffImage(nil) != "" {
+		t.Fatal("sniffImage")
+	}
+}
+
+func testService(t *testing.T, clk clock.Clock) *service {
+	t.Helper()
+	c := config.Default()
+	c.Env, c.PublicAPIURL = config.EnvTest, "https://api.owletly.test"
+	d := &module.Deps{Config: c, Clock: clk, Metrics: telemetry.New()}
+	return newService(d, &transports{})
+}
+
+func TestUnsubscribeTokens(t *testing.T) {
+	clk := clock.NewFixed(time.Date(2026, 12, 7, 4, 0, 0, 0, time.UTC))
+	s := testService(t, clk)
+	tid, uid := uuid.New(), uuid.New()
+	link := s.unsubscribeURL(tid, uid, CatAlerts, ChannelEmail)
+	if !strings.HasPrefix(link, "https://api.owletly.test/public/v1/notify/unsubscribe?t=") {
+		t.Fatalf("link %s", link)
+	}
+	tok := strings.SplitN(link, "?t=", 2)[1]
+	u, err := s.parseUnsubscribe(tok)
+	if err != nil || u.TenantID != tid || u.UserID != uid || u.Category != CatAlerts || u.Channel != ChannelEmail {
+		t.Fatalf("%+v %v", u, err)
+	}
+	// tampering with the payload or the signature fails
+	if _, err := s.parseUnsubscribe("x" + tok); err == nil {
+		t.Fatal("tampered payload accepted")
+	}
+	if _, err := s.parseUnsubscribe(tok[:len(tok)-2] + "AA"); err == nil {
+		t.Fatal("tampered signature accepted")
+	}
+	// another server's secret
+	c2 := testService(t, clk)
+	c2.linkKey = []byte("other")
+	if _, err := c2.parseUnsubscribe(tok); err == nil {
+		t.Fatal("token of another key accepted")
+	}
+	clk.Advance(181 * 24 * time.Hour)
+	if _, err := s.parseUnsubscribe(tok); err == nil {
+		t.Fatal("expired token accepted")
+	}
+	// account mail is not opt-out-able
+	l2 := s.unsubscribeURL(tid, uid, CatAccount, ChannelEmail)
+	clk.Set(time.Date(2026, 12, 7, 4, 0, 0, 0, time.UTC))
+	if _, err := s.parseUnsubscribe(strings.SplitN(l2, "?t=", 2)[1]); err == nil {
+		t.Fatal("account category accepted")
+	}
+}
+
+type fakeResolver struct {
+	mx   []*net.MX
+	txt  map[string][]string
+	host map[string][]string
+	ptr  map[string][]string
+}
+
+func (f fakeResolver) LookupMX(context.Context, string) ([]*net.MX, error) { return f.mx, nil }
+func (f fakeResolver) LookupTXT(_ context.Context, n string) ([]string, error) {
+	if v, ok := f.txt[n]; ok {
+		return v, nil
+	}
+	return nil, errors.New("nxdomain")
+}
+func (f fakeResolver) LookupHost(_ context.Context, h string) ([]string, error) {
+	return f.host[h], nil
+}
+func (f fakeResolver) LookupAddr(_ context.Context, a string) ([]string, error) { return f.ptr[a], nil }
+
+func TestMailDNSCheck(t *testing.T) {
+	r := fakeResolver{mx: []*net.MX{{Host: "mail.owletly.com.", Pref: 10}},
+		txt: map[string][]string{"owletly.com": {"google-site-verification=x", "v=spf1 mx -all"},
+			"owl1._domainkey.owletly.com": {"v=DKIM1; k=rsa; p=MIIB"}, "_dmarc.owletly.com": {"v=DMARC1; p=none"},
+			"_mta-sts.owletly.com": {"v=STSv1; id=20261207"}, "_smtp._tls.owletly.com": {"v=TLSRPTv1; rua=mailto:tls@owletly.com"}},
+		host: map[string][]string{"mail.owletly.com": {"203.0.113.7"}}, ptr: map[string][]string{"203.0.113.7": {"mail.owletly.com."}}}
+	out := mailDNSCheck(context.Background(), r, "owletly.com", "owl1")
+	if out["ok"] != true {
+		t.Fatalf("all present: %+v", out)
+	}
+	r.ptr = map[string][]string{"203.0.113.7": {"vps-123.provider.net."}}
+	delete(r.txt, "_dmarc.owletly.com")
+	out = mailDNSCheck(context.Background(), r, "owletly.com", "owl1")
+	bad := map[string]bool{}
+	for _, c := range out["checks"].([]DNSCheck) {
+		if !c.OK {
+			bad[c.Record] = true
+		}
+	}
+	if out["ok"] != false || !bad["PTR"] || !bad["DMARC"] || len(bad) != 2 {
+		t.Fatalf("want PTR and DMARC failing: %v", bad)
+	}
+}

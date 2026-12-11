@@ -69,7 +69,7 @@ func (m *Module) Manifest() module.Manifest {
 		{Key: FlagRefunds, Description: "Allow refunds of online payments (off: 503 refunds_disabled; captures and webhooks continue)", Default: true},
 		{Key: FlagLiveMode, Description: "Allow LIVE payment credentials (real money). Off until the ADR-0021 counsel items and the sandbox run for the rail are closed", Default: false},
 		{Key: FlagBDCardContingency, Default: false,
-			Description: "Bangladesh card contingency (D-585 / D-586): on = Bangladeshi workspaces may connect their OWN SSLCommerz store and their shoppers may pay by Visa / Mastercard at checkout and on the advance-fee page. Use when bKash or Nagad rejects Owletly (switch those off with their own kill flags). Off = dormant: SSLCommerz is unavailable (reason contingency_off); payments already started still finish. Live money also needs payments.live_mode (counsel)."},
+			Description: "Bangladesh card contingency (D-585 / D-586): on = Bangladeshi workspaces may connect their OWN SSLCommerz store and their shoppers may pay by Visa / Mastercard at checkout and on the advance-fee page. Use when bKash rejects Owletly (switch it off with its own kill flag). Off = dormant: SSLCommerz is unavailable (reason contingency_off); payments already started still finish. Live money also needs payments.live_mode (counsel)."},
 	}
 	for _, p := range knownProviders() {
 		flags = append(flags, module.FlagSpec{Key: providerFlag(p), Default: true,
@@ -78,8 +78,8 @@ func (m *Module) Manifest() module.Manifest {
 	return module.Manifest{
 		ID:        ModuleID,
 		Product:   "owletly",
-		Name:      "owletly · Online payments",
-		Tagline:   "Shoppers pay by bKash, Nagad or card, straight into the merchant's own account",
+		Name:      "Owletly · Online payments",
+		Tagline:   "Shoppers pay by bKash or card, straight into the merchant's own account",
 		Color:     "#0E2E32",
 		Version:   "0.1.0",
 		Tier:      module.TierCore,
@@ -102,7 +102,7 @@ func (m *Module) Manifest() module.Manifest {
 				Description: "Re-processes a recorded provider event by pulling its object again (raw bodies are never stored).",
 				InputSchema: objectSchema([]any{"event_id"}, map[string]any{"event_id": map[string]any{"type": "string", "minLength": 1, "maxLength": 255}})},
 			{Key: ActionExpireAttempts, Title: "Expire stale attempts now", Scope: module.ScopeTenant,
-				Description: "Closes every open attempt past its expiry (voids the hosted session where possible; a capture found meanwhile wins). as_of closes the attempts that would be past their expiry at that time; it is for development and tests and refused in production.",
+				Description: "Closes every open attempt past its expiry (voids the hosted session where possible; a capture found meanwhile wins). as_of closes the attempts that would be past their expiry at that time; it is for development and tests: refused in production except on a disposable copy of the production stack (a rehearsal on a reserved test domain, never the alpha, never live).",
 				InputSchema: objectSchema(nil, map[string]any{
 					"as_of": map[string]any{"type": "string", "format": "date-time", "description": "Dev/test only."},
 				})},
@@ -272,7 +272,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		}
 		at := s.now()
 		if in.AsOf != nil {
-			if s.d.Config.IsProd() {
+			if !s.d.Config.Disposable() { // dev, test, or a disposable copy of the production stack (never the alpha, never live)
 				return nil, apperr.BadRequest("as_of_not_allowed", "as_of is for development and tests only")
 			}
 			at = in.AsOf.UTC()

@@ -39,7 +39,14 @@ func (a authenticator) Authenticate(ctx context.Context, credential string) (htt
 	if !st.UserFound || st.UserOff {
 		return httpx.Principal{}, apperr.Unauthorized("account disabled or removed")
 	}
-	p.PlatformAdmin = st.Admin
+	// A-14: while the access allow-list is on, a person taken off it loses their console session (operators never do)
+	if !st.Admin && !st.Listed && a.s.allowlistOn(ctx) {
+		return httpx.Principal{}, apperr.UnauthorizedCode("access_not_allowlisted",
+			"Owletly is invite-only for now and this account is not on the access list")
+	}
+	// A-13: with OWLETLY_OPERATOR_MFA=required an operator's session counts as an operator's only after two-step login
+	admin := st.Admin && (p.MFA || !a.s.d.Config.OperatorMFARequiredNow())
+	p.PlatformAdmin, p.AdminMFARequired = admin, st.Admin && !admin
 	p.Name, p.Email = st.Name, st.Email
 	if p.TenantID != uuid.Nil {
 		switch {
@@ -47,12 +54,12 @@ func (a authenticator) Authenticate(ctx context.Context, credential string) (htt
 			return httpx.Principal{}, apperr.Unauthorized("workspace no longer exists")
 		case st.Found && !st.Disabled:
 			p.Roles = st.Roles
-		case st.Admin && !st.Found:
+		case admin && !st.Found:
 			// platform admin support access: keep the token's roles
 		default:
 			return httpx.Principal{}, apperr.Unauthorized("membership revoked; log in again")
 		}
-	} else if !st.Admin {
+	} else if !admin {
 		p.Roles = nil
 	}
 	p.Permissions = a.s.rbac.ForRoles(p.Roles)

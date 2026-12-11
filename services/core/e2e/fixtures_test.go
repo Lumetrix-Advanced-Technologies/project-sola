@@ -359,6 +359,31 @@ func (e *Env) OpsTenantSettings(t *testing.T, module, tenantID string, values ma
 // Second tenant (public sign-up), shared by the operator and isolation scenarios
 // ---------------------------------------------------------------------------------------------------------
 
+// SignUp creates a fresh workspace and signs its owner in, as POST /public/v1/identity/auth/signup does (body: tenant_name,
+// slug, email, password, name, optional country). Where sign-up is closed — the alpha's invite-only console
+// (OWLETLY_ALPHA=1, 403 signup_disabled), so a disposable copy of the production stack — the operator creates it the
+// way the alpha does (POST /ops/v1/tenants with the owner and the password, the owner on the console access list) and
+// the owner signs in. The answer is the session either way (tenant, access_token, roles).
+func (e *Env) SignUp(t *testing.T, body map[string]any) *Res {
+	t.Helper()
+	r := e.Public.Post(t, "/public/v1/identity/auth/signup", body)
+	if r.Status != 403 || r.J.Get("code").Str() != "signup_disabled" {
+		return r.Expect(t, 201)
+	}
+	in := map[string]any{"slug": body["slug"], "name": body["tenant_name"], "reason": "E2E workspace (sign-up is closed on this stack) " + e.RunID,
+		"owner": map[string]any{"email": body["email"], "name": body["name"], "password": body["password"]}}
+	if c, _ := body["country"].(string); c != "" {
+		in["country"] = c
+	}
+	e.Ops.Post(t, "/ops/v1/tenants", in).Expect(t, 201)
+	email, _ := body["email"].(string)
+	e.OpsAction(t, "identity", "identity.access_allowlist_add", "", map[string]any{"emails": []string{email}, "note": "e2e run " + e.RunID})
+	pw, _ := body["password"].(string)
+	r = e.signIn(map[string]any{"email": email, "password": pw})
+	recordTrail(t, r)
+	return r.Expect(t, 200)
+}
+
 // TenantB is a workspace created through public sign-up for this run.
 type TenantB struct {
 	ID     string
@@ -369,7 +394,7 @@ type TenantB struct {
 	productID string // a stocked product (TenantB.product)
 }
 
-// TenantB signs up (once per run) a fresh workspace through POST /public/v1/identity/auth/signup.
+// TenantB signs up (once per run) a fresh workspace through POST /public/v1/identity/auth/signup (e.SignUp).
 func (e *Env) TenantB(t *testing.T) *TenantB {
 	t.Helper()
 	e.mu.Lock()
@@ -378,10 +403,10 @@ func (e *Env) TenantB(t *testing.T) *TenantB {
 		return e.tenantB
 	}
 	slug := strings.ToLower(strings.ReplaceAll(e.Uniq("e2e"), "_", "-"))
-	r := e.Public.Post(t, "/public/v1/identity/auth/signup", map[string]any{
+	r := e.SignUp(t, map[string]any{
 		"tenant_name": "E2E Workspace " + e.RunID, "slug": slug, "email": slug + "@e2e.owletly.test",
 		"password": "e2e-only-" + slug, "name": "E2E Owner " + e.RunID,
-	}).Expect(t, 201)
+	})
 	tb := &TenantB{ID: r.J.Get("tenant.id").Str(), Slug: slug, Owner: e.As("tenantB-owner", r.J.Get("access_token").Str()), Signup: r}
 	Check(t, r, tb.ID != "" && tb.ID != e.TenantID && tb.Owner.Token != "", "sign-up did not return a new tenant and token")
 	e.tenantB = tb

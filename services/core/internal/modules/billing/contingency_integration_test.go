@@ -179,7 +179,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	cc := v.CardContingency
 	if cc == nil || !cc.Offered || cc.Active || cc.Provider != "stripe" || cc.Currency != "USD" || cc.Issuer != "Lumetrix · Owletly team" ||
 		cc.Holder != contracts.HolderLumetrix || !cc.Ready || cc.Mode != payment.ModeSimulator || cc.Reason != "" ||
-		!strings.Contains(cc.Notice, "Lumetrix · Owletly team") || !strings.Contains(cc.Notice, "patiHash · Owletly team") || cc.NoticeBN == "" {
+		!strings.Contains(cc.Notice, "issued by Lumetrix · Owletly team.") || cc.NoticeBN == "" {
 		t.Fatalf("card view %+v", cc)
 	}
 	// the card is not a way to pay a BDT invoice: the pay buttons stay the wallets
@@ -337,7 +337,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 		s.Status != StatusCancelled || s.PlanCode != "free" || s.ProviderSubscriptionID != "" || s.ProviderCustomerID == "" {
 		t.Fatalf("back on the Bangladesh rail %+v", s)
 	}
-	if v := h.view(bd); v.CardContingency != nil || !slices.Equal(payNames(v.PayProviders), []string{"bkash", "nagad"}) || v.LegalIssuer != "patiHash · Owletly team" {
+	if v := h.view(bd); v.CardContingency != nil || !slices.Equal(payNames(v.PayProviders), []string{"bkash", "nagad"}) || v.LegalIssuer != "Lumetrix · Owletly team" {
 		t.Fatalf("view back on the Bangladesh rail %+v", v)
 	}
 	if h.auditCount("billing.card_contingency.ended") != 1 {
@@ -346,7 +346,7 @@ func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	// and the next purchase is a patiHash BDT invoice on the Bangladesh sequence again
 	res = testkit.JSON[CheckoutResult](t, h.do("POST", "/v1/billing/subscription/checkout", owner, map[string]any{"plan_code": "closer"}))
 	if res.Invoice == nil || !strings.HasPrefix(res.Invoice.Number, "OWL-BD-") || res.Invoice.Currency != "BDT" ||
-		res.Invoice.LegalIssuer.Name != "patiHash · Owletly team" || res.Invoice.Tax.Code != "VAT15" {
+		res.Invoice.LegalIssuer.Name != "Lumetrix · Owletly team" || res.Invoice.Tax.Code != "VAT15" {
 		t.Fatalf("bKash purchase after the card %+v", res.Invoice)
 	}
 }

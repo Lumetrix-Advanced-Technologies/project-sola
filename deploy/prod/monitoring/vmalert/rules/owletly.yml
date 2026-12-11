@@ -1,0 +1,164 @@
+# Alert rules (kb/runbooks/monitoring.md §3 explains each one and what to do). severity=critical reaches the person on
+# duty at any hour; severity=warning waits for the on-call window, 10:00-22:00 Asia/Dhaka (A-20).
+groups:
+  - name: availability
+    interval: 30s
+    rules:
+      - alert: PublicEndpointDown
+        expr: probe_success{job="probe-public"} == 0
+        for: 3m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.instance }} does not answer through Caddy"
+          runbook: kb/runbooks/monitoring.md#publicendpointdown
+      - alert: InternalServiceDown
+        expr: probe_success{job="probe-internal"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.instance }} is down (core readiness, brain or NATS)"
+          runbook: kb/runbooks/monitoring.md#internalservicedown
+      - alert: CoreAPIDown
+        expr: up{job="owletly-core"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "owletly-core api does not serve /metrics"
+          runbook: kb/runbooks/monitoring.md#coreapidown
+      - alert: GateDown
+        expr: up{job="gate"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "the sign-in gate is down: nobody reaches the console, ops or monitoring"
+          runbook: kb/runbooks/monitoring.md#gatedown
+      - alert: CertificateExpiresSoon
+        expr: probe_ssl_earliest_cert_expiry{job="probe-public"} - time() < 7 * 86400
+        for: 1h
+        labels: { severity: warning }
+        annotations:
+          summary: "the certificate of {{ $labels.instance }} expires in {{ $value | humanizeDuration }} (Caddy renews with a third of the lifetime left: renewal is failing)"
+          runbook: kb/runbooks/monitoring.md#certificateexpiressoon
+      - alert: CoreRestarting
+        expr: changes(process_start_time_seconds{job="owletly-core"}[30m]) >= 3
+        labels: { severity: warning }
+        annotations:
+          summary: "owletly-core api restarted {{ $value }} times in 30 minutes"
+          runbook: kb/runbooks/monitoring.md#corerestarting
+
+  - name: application
+    interval: 30s
+    rules:
+      - alert: APIErrorRateHigh
+        expr: |
+          sum(rate(http_requests_total{job="owletly-core", status=~"5.."}[5m]))
+            / sum(rate(http_requests_total{job="owletly-core"}[5m])) > 0.05
+          and sum(rate(http_requests_total{job="owletly-core"}[5m])) > 0.05
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of API requests fail with 5xx"
+          runbook: kb/runbooks/monitoring.md#apierrorratehigh
+      - alert: APISlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{job="owletly-core"}[5m]))) > 2
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: "95th percentile API latency is {{ $value | humanize }}s"
+          runbook: kb/runbooks/monitoring.md#apislow
+      - alert: OutboxStuck
+        expr: owletly_outbox_oldest_pending_seconds > 300
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "events wait {{ $value | humanizeDuration }} in the outbox: the worker or NATS is not relaying"
+          runbook: kb/runbooks/monitoring.md#outboxstuck
+      - alert: JobsBacklog
+        expr: owletly_jobs_oldest_due_seconds{status="pending"} > 600
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "the oldest due job has waited {{ $value | humanizeDuration }}: the worker is down or overloaded"
+          runbook: kb/runbooks/monitoring.md#jobsbacklog
+      - alert: JobsDead
+        expr: owletly_jobs_count{status="dead"} > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} jobs died (max attempts) in the last day"
+          runbook: kb/runbooks/monitoring.md#jobsdead
+      # review 2026-12-07: invitations carry the testers' one-time passwords; a mail or SMS route that refuses
+      # messages would otherwise go unnoticed until a tester complains
+      - alert: NotifyDeliveryFailing
+        expr: sum by (channel) (increase(notify_messages_total{status=~"failed|bounced"}[1h])) >= 3
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanize }} {{ $labels.channel }} messages failed or bounced in the last hour"
+          runbook: kb/runbooks/monitoring.md#notifydeliveryfailing
+
+  - name: database
+    interval: 30s
+    rules:
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Postgres does not answer the exporter"
+          runbook: kb/runbooks/monitoring.md#postgresdown
+      - alert: PostgresConnectionsHigh
+        expr: sum(pg_stat_activity_count) > 80
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} Postgres connections (max_connections 100)"
+          runbook: kb/runbooks/monitoring.md#postgresconnectionshigh
+
+  - name: host
+    interval: 1m
+    rules:
+      - alert: DiskSpaceLow
+        expr: node_filesystem_avail_bytes{mountpoint="/", fstype!="rootfs"} / node_filesystem_size_bytes{mountpoint="/", fstype!="rootfs"} < 0.15
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the root disk is free"
+          runbook: kb/runbooks/monitoring.md#diskspacelow
+      - alert: DiskSpaceCritical
+        expr: node_filesystem_avail_bytes{mountpoint="/", fstype!="rootfs"} / node_filesystem_size_bytes{mountpoint="/", fstype!="rootfs"} < 0.07
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "only {{ $value | humanizePercentage }} of the root disk is free: Postgres stops when it is full"
+          runbook: kb/runbooks/monitoring.md#diskspacelow
+      - alert: MemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of memory is available"
+          runbook: kb/runbooks/monitoring.md#memorylow
+
+  # the backup job pushes these once a run, so the rules look back with last_over_time (an instant query alone would
+  # lose a once-a-day sample after a few minutes)
+  - name: backups
+    interval: 5m
+    rules:
+      - alert: BackupMissing
+        expr: time() - last_over_time(owletly_backup_last_success_timestamp_seconds[3d]) > 26 * 3600 or absent_over_time(owletly_backup_last_success_timestamp_seconds[26h])
+        labels: { severity: critical }
+        annotations:
+          summary: "no successful nightly database backup in the last 26 hours"
+          runbook: kb/runbooks/backups.md#when-a-backup-fails
+      - alert: BackupOffsiteMissing
+        expr: time() - last_over_time(owletly_backup_remote_last_success_timestamp_seconds[3d]) > 26 * 3600 or absent_over_time(owletly_backup_remote_last_success_timestamp_seconds[26h])
+        labels: { severity: warning }
+        annotations:
+          summary: "the off-site (S3) copy of the backup is older than 26 hours or not configured"
+          runbook: kb/runbooks/backups.md#when-a-backup-fails
+      - alert: RestoreTestStale
+        expr: time() - last_over_time(owletly_restore_test_last_success_timestamp_seconds[15d]) > 8 * 86400 or absent_over_time(owletly_restore_test_last_success_timestamp_seconds[8d])
+        labels: { severity: warning }
+        annotations:
+          summary: "no successful restore test in 8 days"
+          runbook: kb/runbooks/backups.md#restore-test

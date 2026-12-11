@@ -306,7 +306,7 @@ function RefundDialog({ payment, onClose }: { payment: AdvancePayment; onClose: 
       title="Refund the advance"
       description={
         manual
-          ? `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. ${advanceWallet(payment)} has no refund API: owletly records the refund, you make it in your ${advanceWallet(payment)} merchant panel to the same account, then confirm it in Payments.`
+          ? `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. ${advanceWallet(payment)} has no refund API: Owletly records the refund, you make it in your ${advanceWallet(payment)} merchant panel to the same account, then confirm it in Payments.`
           : `The customer paid ${formatMoney(paid, { currency: payment.currency, fraction: 'auto' })} by ${advanceWallet(payment)}. Refunds go back to the same wallet and cannot be undone.`
       }
       size="sm"

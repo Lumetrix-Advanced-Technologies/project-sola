@@ -1,0 +1,76 @@
+# Owletly's SMS (P2-12, A-27; ADR-0026 §3), filled by the notifications engineer on 2026-12-07. Manual:
+# kb/runbooks/email-and-sms.md §4-§5. deploy/prod/compose.sh merges this file onto compose.yml.
+#
+# The SMS router itself runs INSIDE owletly-core (the notify module: templates, queue, rate limits, opt-out, delivery
+# receipts, audit) and talks to the licensed aggregators over HTTPS directly (SSL Wireless, Alpha SMS; Twilio for
+# other countries): no extra container, no extra RAM. This slot holds only the ALPHA-ONLY route to the team's own
+# Android phone running "SMS Gateway for Android" in local-server mode:
+#
+#   core-api / core-worker ──http://sms-gateway:8085──▶ sms-gateway ──WireGuard 10.77.0.0/24──▶ phone 10.77.0.2:8080
+#   phone ──https://api.<domain>/hooks/notify/sms/android (signed)──▶ core (receipts, STOP replies)
+#
+# Deviation from the slot contract ("public ports none"): WireGuard needs one UDP port (51820) so the phone can reach
+# the server; it answers nothing to packets without a known key. SIM sending is not a lawful business route in
+# Bangladesh (CF-10): the notify module refuses this route in live mode, ships it only for the internal alpha, to
+# the team's and testers' own verified numbers, and `owletly alpha graduate` blocks while it is configured.
+# Profile `sms`: `deploy/prod/compose.sh --profile sms up -d sms-gateway`.
+services:
+  sms-gateway:
+    image: ${OWLETLY_IMAGE_PREFIX}/owletly-sms-tunnel:${OWLETLY_VERSION}
+    build:
+      context: ../sms
+    profiles: [sms]
+    restart: unless-stopped
+    environment:
+      OWLETLY_SMS_PHONE_ADDR: ${OWLETLY_SMS_PHONE_ADDR:-10.77.0.2:8080}
+      OWLETLY_SMS_TUNNEL_ENDPOINT: ${OWLETLY_SMS_TUNNEL_ENDPOINT:-}
+    ports:
+      - "${OWLETLY_SMS_TUNNEL_PORT:-51820}:51820/udp"
+    volumes:
+      - sms_data:/etc/owletly-sms
+    networks: [backend]
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    tmpfs: [/tmp, /run]
+    healthcheck:
+      test: ["CMD", "sh", "-c", "wg show wg0 >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    deploy: { resources: { limits: { memory: 32m } } }
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3", labels: "com.docker.compose.project,com.docker.compose.service" }
+
+  # owletly-core's SMS settings (names from the notify module: kb/runbooks/email-and-sms.md §6), from deploy/prod/.env;
+  # empty = that route is off (with none, SMS go to the simulator and phone verification is refused in production)
+  core-api:
+    environment: &notify-sms-env
+      OWLETLY_SMS_SSLWIRELESS_API_TOKEN: ${OWLETLY_SMS_SSLWIRELESS_API_TOKEN:-}
+      OWLETLY_SMS_SSLWIRELESS_SID: ${OWLETLY_SMS_SSLWIRELESS_SID:-}
+      OWLETLY_SMS_ALPHASMS_API_KEY: ${OWLETLY_SMS_ALPHASMS_API_KEY:-}
+      OWLETLY_SMS_ALPHASMS_SENDER_ID: ${OWLETLY_SMS_ALPHASMS_SENDER_ID:-}
+      OWLETLY_SMS_TWILIO_ACCOUNT_SID: ${OWLETLY_SMS_TWILIO_ACCOUNT_SID:-}
+      OWLETLY_SMS_TWILIO_AUTH_TOKEN: ${OWLETLY_SMS_TWILIO_AUTH_TOKEN:-}
+      OWLETLY_SMS_TWILIO_FROM: ${OWLETLY_SMS_TWILIO_FROM:-}
+      OWLETLY_SMS_TWILIO_MESSAGING_SERVICE_SID: ${OWLETLY_SMS_TWILIO_MESSAGING_SERVICE_SID:-}
+      OWLETLY_SMS_ANDROID_URL: ${OWLETLY_SMS_ANDROID_URL:-}
+      OWLETLY_SMS_ANDROID_USERNAME: ${OWLETLY_SMS_ANDROID_USERNAME:-}
+      OWLETLY_SMS_ANDROID_PASSWORD: ${OWLETLY_SMS_ANDROID_PASSWORD:-}
+      OWLETLY_SMS_ANDROID_WEBHOOK_KEY: ${OWLETLY_SMS_ANDROID_WEBHOOK_KEY:-}
+      OWLETLY_SMS_ANDROID_SIM: ${OWLETLY_SMS_ANDROID_SIM:-}
+  core-worker:
+    environment: *notify-sms-env
+  # the CLI is owletly-core too: `cli workspace create`, `cli admin create` send their invitations the same way
+  cli:
+    environment: *notify-sms-env
+
+  # the tunnel's keys survive a rebuild (backups.md §2)
+  backup:
+    volumes:
+      - sms_data:/files/sms:ro
+
+volumes:
+  sms_data:

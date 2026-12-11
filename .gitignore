@@ -7,6 +7,9 @@
 
 # --- Go ---
 services/core/bin/
+# `go build` inside a command's directory leaves its binary there (a 63 MB one was found untracked, 2026-12-07 review)
+services/core/cmd/owletly/owletly
+services/core/cmd/owletly-core/owletly-core
 *.test
 *.out
 coverage.*

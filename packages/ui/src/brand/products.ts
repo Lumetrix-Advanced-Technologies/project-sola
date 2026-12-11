@@ -29,7 +29,7 @@ export type ProductId = BrandProductId | LegacyProductId
 
 export interface ProductInfo {
   id: BrandProductId
-  /** Display name, written like the wordmark: "owletly", "owlERP", "owletly ops". */
+  /** Display name in running text (founders B-01, 2026-12-07): "Owletly", "owlERP", "Owletly ops"; the logo stays the wordmark. */
   name: string
   /** The coloured part after "owl" ("ERP"), "" for the parent, "ops" for owletly ops. */
   word: string
@@ -49,7 +49,7 @@ export interface ProductInfo {
 const family: Record<BrandProductId, ProductInfo> = {
   platform: {
     id: 'platform',
-    name: 'owletly',
+    name: 'Owletly',
     word: '',
     color: '#239588',
     text: '#19756B',
@@ -111,9 +111,9 @@ const family: Record<BrandProductId, ProductInfo> = {
     id: 'xr',
     name: 'owlXR',
     word: 'XR',
-    color: '#5048E0',
-    text: '#5048E0',
-    onDark: '#929DFE',
+    color: '#7A3EDB',
+    text: '#7A3EDB',
+    onDark: '#B193FE',
     tagline: 'AR try-on and 3D',
     taglineBn: 'এআর ট্রাই-অন ও থ্রিডি',
     icon: Glasses,
@@ -121,7 +121,7 @@ const family: Record<BrandProductId, ProductInfo> = {
   },
   ops: {
     id: 'ops',
-    name: 'owletly ops',
+    name: 'Owletly ops',
     word: 'ops',
     color: '#239588',
     text: '#19756B',

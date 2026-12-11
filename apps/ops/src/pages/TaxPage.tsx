@@ -123,7 +123,7 @@ export function TaxPage() {
         <section aria-labelledby="issuers-h">
           <SectionTitle
             id="issuers-h"
-            description="Who issues owletly’s own subscription invoices and which regime applies to them. Edited in billing settings."
+            description="Who issues Owletly’s own subscription invoices and which regime applies to them. Edited in billing settings."
             aside={
               <Link
                 to="/modules/billing?tab=settings"
@@ -133,7 +133,7 @@ export function TaxPage() {
               </Link>
             }
           >
-            owletly’s invoicing entities
+            Owletly’s invoicing entities
           </SectionTitle>
           {billing.isPending ? (
             <Skeleton className="h-40 rounded-lg" />
@@ -713,7 +713,7 @@ function TaxCollected() {
     <section aria-labelledby="collected-h">
       <SectionTitle
         id="collected-h"
-        description="VAT and GST on owletly’s own invoices, per country and month. Filing support for the adviser, not a return."
+        description="VAT and GST on Owletly’s own invoices, per country and month. Filing support for the adviser, not a return."
         aside={
           <Button
             size="sm"

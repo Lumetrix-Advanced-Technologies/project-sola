@@ -118,7 +118,7 @@ function CreateKeyBody({ onClose, initialPreset = 'rest', isOwner, onCreated }: 
       onClose={() => !create.isPending && onClose()}
       size="lg"
       title="Create an API key"
-      description="A key lets one tool work with your owletly data. Give each tool its own key, so you can revoke one without touching the others."
+      description="A key lets one tool work with your Owletly data. Give each tool its own key, so you can revoke one without touching the others."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={create.isPending}>

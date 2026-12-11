@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
+	"encoding/base32"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -35,6 +38,12 @@ type Config struct {
 	OpsEmail        string // OWLETLY_E2E_OPS_EMAIL (default ops@owletly.local)
 	HookSecret      string // OWLETLY_E2E_WEBHOOK_SECRET | OWLETLY_LINK_SECRET | the .env.example dev value
 	Timeout         time.Duration
+	// A copy of the production stack (kb/runbooks/e2e.md §1.1) has no dev seed: its people have their own passwords
+	// and the operator signs in with two-step login.
+	OwnerPassword      string // OWLETLY_E2E_OWNER_PASSWORD (default Password)
+	AccountantPassword string // OWLETLY_E2E_ACCOUNTANT_PASSWORD (default Password)
+	OpsPassword        string // OWLETLY_E2E_OPS_PASSWORD (default Password)
+	OpsTOTPSecret      string // OWLETLY_E2E_OPS_TOTP_SECRET: the operator's two-step secret (base32), when the stack asks for it
 }
 
 func getenv(def string, keys ...string) string {
@@ -55,7 +64,11 @@ func loadConfig() (Config, string) {
 		OpsEmail:        getenv("ops@owletly.local", "OWLETLY_E2E_OPS_EMAIL"),
 		HookSecret:      getenv("dev-only-insecure-link-secret-change-me-000", "OWLETLY_E2E_WEBHOOK_SECRET", "OWLETLY_LINK_SECRET"),
 		Timeout:         20 * time.Second,
+		OpsTOTPSecret:   getenv("", "OWLETLY_E2E_OPS_TOTP_SECRET"),
 	}
+	c.OwnerPassword = getenv(c.Password, "OWLETLY_E2E_OWNER_PASSWORD")
+	c.AccountantPassword = getenv(c.Password, "OWLETLY_E2E_ACCOUNTANT_PASSWORD")
+	c.OpsPassword = getenv(c.Password, "OWLETLY_E2E_OPS_PASSWORD")
 	if v := getenv("", "OWLETLY_E2E_WAIT_SECONDS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Timeout = time.Duration(n) * time.Second
@@ -137,12 +150,23 @@ func newEnv(cfg Config) (*Env, error) {
 	if resp.StatusCode != 200 {
 		return nil, fmt.Errorf("GET /readyz = %d: %s", resp.StatusCode, body)
 	}
+	// the operator first: it answers what kind of stack this is before anything changes, and it puts the suite's
+	// people on the console access list where one is enforced (the alpha, OWLETLY_ALPHA=1)
+	ops, _, err := e.login("ops", cfg.OpsEmail, cfg.OpsPassword)
+	if err != nil {
+		return nil, err
+	}
+	e.Ops = ops
+	if err := e.checkStack(cfg); err != nil {
+		return nil, err
+	}
 	for _, lg := range []struct {
-		dst   **Client
-		name  string
-		email string
-	}{{&e.Owner, "owner", cfg.OwnerEmail}, {&e.Accountant, "accountant", cfg.AccountantEmail}, {&e.Ops, "ops", cfg.OpsEmail}} {
-		c, j, err := e.login(lg.name, lg.email, cfg.Password)
+		dst      **Client
+		name     string
+		email    string
+		password string
+	}{{&e.Owner, "owner", cfg.OwnerEmail, cfg.OwnerPassword}, {&e.Accountant, "accountant", cfg.AccountantEmail, cfg.AccountantPassword}} {
+		c, j, err := e.login(lg.name, lg.email, lg.password)
 		if err != nil {
 			return nil, err
 		}
@@ -167,11 +191,126 @@ func newEnv(cfg Config) (*Env, error) {
 }
 
 func (e *Env) login(name, email, password string) (*Client, J, error) {
-	r := e.Public.call(http.MethodPost, "/public/v1/identity/auth/login", map[string]any{"email": email, "password": password}, nil)
+	r := e.signIn(map[string]any{"email": email, "password": password})
 	if r.Status != 200 {
-		return nil, J{}, fmt.Errorf("login %s (%s) failed — is the demo seed loaded (make seed)?\n%s", name, email, r.Dump())
+		return nil, J{}, fmt.Errorf("login %s (%s) failed — is the demo seed loaded (make seed)? On a copy of the production stack: "+
+			"OWLETLY_E2E_*_EMAIL / _PASSWORD / OWLETLY_E2E_OPS_TOTP_SECRET (kb/runbooks/e2e.md §1.1)\n%s", name, email, r.Dump())
 	}
 	return &Client{env: e, Name: name, Token: r.J.Get("access_token").Str()}, r.J, nil
+}
+
+// signIn is POST /public/v1/identity/auth/login (body: email, password, optional tenant_slug) as a person would do it
+// on any stack: an account with two-step login answers a challenge, completed with a code from
+// OWLETLY_E2E_OPS_TOTP_SECRET; an email off the console access list (the alpha, OWLETLY_ALPHA=1) is put on it by the
+// operator — only the suite's own people, which a disposable stack holds — and the sign-in is tried again.
+func (e *Env) signIn(body map[string]any) *Res {
+	r := e.Public.call(http.MethodPost, "/public/v1/identity/auth/login", body, nil)
+	if r.Status == 403 && r.J.Get("code").Str() == "access_not_allowlisted" && e.Ops != nil {
+		email, _ := body["email"].(string)
+		add := e.Ops.call(http.MethodPost, "/ops/v1/modules/identity/actions/identity.access_allowlist_add", map[string]any{
+			"reason": "e2e " + e.RunID, "confirm": true, "input": map[string]any{"emails": []string{email}, "note": "e2e run " + e.RunID}}, nil)
+		if add.Status != 200 {
+			return add
+		}
+		r = e.Public.call(http.MethodPost, "/public/v1/identity/auth/login", body, nil)
+	}
+	if r.Status != 200 || !r.J.Get("mfa_required").Bool() {
+		return r
+	}
+	if e.Cfg.OpsTOTPSecret == "" {
+		r.Status = 401 // no session: say why in the dump
+		r.Body = append(r.Body, []byte("\n(two-step login required: set OWLETLY_E2E_OPS_TOTP_SECRET)")...)
+		return r
+	}
+	token := r.J.Get("mfa_token").Str()
+	for attempt := 0; attempt < 2; attempt++ {
+		code, err := totpCode(e.Cfg.OpsTOTPSecret, time.Now())
+		if err != nil {
+			r.Status, r.Err = 0, fmt.Errorf("OWLETLY_E2E_OPS_TOTP_SECRET: %w", err)
+			return r
+		}
+		r = e.Public.call(http.MethodPost, "/public/v1/identity/auth/mfa", map[string]any{"mfa_token": token, "code": code}, nil)
+		if r.Status != 401 || r.J.Get("code").Str() != "invalid_code" {
+			return r
+		}
+		// a code is accepted once (replay guard): the step was used by a sign-in a moment ago; wait for the next one
+		time.Sleep(time.Until(time.Now().Truncate(30 * time.Second).Add(31 * time.Second)))
+	}
+	return r
+}
+
+// corePath maps a link owletly-core handed out to a request path on the suite's base URL. Its links are built from
+// OWLETLY_PUBLIC_BASE_URL / OWLETLY_PUBLIC_API_URL: on a dev stack the base URL itself, on a copy of the production
+// stack https://pay.<domain> and https://api.<domain> (only Caddy answers those names, the suite talks to owletly-core
+// directly). Every origin routes owletly-core's paths the same way, so the path and query are enough. ok is false for
+// a page of a web app (the checkout app's /o/…, /pay/sim/…), which is not an owletly-core route.
+func (e *Env) corePath(u string) (string, bool) {
+	if strings.HasPrefix(u, e.Cfg.BaseURL) {
+		u = strings.TrimPrefix(u, e.Cfg.BaseURL)
+	} else if pu, err := url.Parse(u); err == nil && pu.IsAbs() {
+		u = pu.RequestURI()
+	}
+	for _, p := range []string{"/public/", "/hooks/", "/v1/", "/ops/", "/mcp"} {
+		if strings.HasPrefix(u, p) {
+			return u, true
+		}
+	}
+	return u, false
+}
+
+// Path is corePath for a link that must be an owletly-core route.
+func (e *Env) Path(t *testing.T, u string) string {
+	t.Helper()
+	p, ok := e.corePath(u)
+	if !ok {
+		t.Fatalf("not an owletly-core link: %q", u)
+	}
+	return p
+}
+
+// totpCode is the RFC 6238 code (SHA-1, 30 s, 6 digits) of a base32 secret at t.
+func totpCode(secret string, t time.Time) (string, error) {
+	s := strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(secret), " ", ""))
+	key, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(strings.TrimRight(s, "="))
+	if err != nil {
+		return "", fmt.Errorf("not base32: %w", err)
+	}
+	var msg [8]byte
+	binary.BigEndian.PutUint64(msg[:], uint64(t.Unix()/30))
+	mac := hmac.New(sha1.New, key)
+	mac.Write(msg[:])
+	sum := mac.Sum(nil)
+	off := sum[len(sum)-1] & 0x0f
+	v := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
+	return fmt.Sprintf("%06d", v%1_000_000), nil
+}
+
+// checkStack refuses to run against a stack that is not a simulator, and against an OWLETLY_ENV=prod stack unless
+// it is a disposable copy (GET /ops/v1/system: config.Disposable — simulator mode on a reserved test domain such as
+// owletly.test). The internal alpha on owletly.com is never disposable: the suite can never run there, whatever
+// OWLETLY_E2E_ALLOW_REMOTE says.
+func (e *Env) checkStack(cfg Config) error {
+	r := e.Ops.call(http.MethodGet, "/ops/v1/system", nil, nil)
+	if r.Status != 200 {
+		return fmt.Errorf("GET /ops/v1/system (what kind of stack is this?) answered %d — the operator needs two-step login "+
+			"on a production copy (OWLETLY_E2E_OPS_TOTP_SECRET)\n%s", r.Status, r.Dump())
+	}
+	if mode := r.J.Get("integrations_mode").Str(); mode != "simulator" {
+		return fmt.Errorf("refusing to run: the stack's integrations mode is %q; the suite runs against simulators only", mode)
+	}
+	env := r.J.Get("env").Str()
+	if env == "" { // a binary from before 2026-12-07 (no env in /ops/v1/system): a local dev stack only
+		u, _ := url.Parse(cfg.BaseURL)
+		if h := u.Hostname(); h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return fmt.Errorf("refusing to run: %s does not say which environment it is (rebuild owletly-core)", cfg.BaseURL)
+		}
+		return nil
+	}
+	if env == "prod" && !r.J.Get("disposable").Bool() {
+		return fmt.Errorf("refusing to run: %s is an OWLETLY_ENV=prod stack that is not a disposable copy (the alpha or a "+
+			"live deployment); run the suite against a copy on a reserved test domain (deploy/prod/rehearse.sh e2e)", cfg.BaseURL)
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------------------------------------

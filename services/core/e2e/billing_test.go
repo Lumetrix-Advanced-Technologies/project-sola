@@ -112,7 +112,7 @@ func TestBillingBkash(t *testing.T) {
 	}
 	Check(t, dun, kinds["past_due"] && kinds["grace"] && kinds["suspended"], "dunning record lacks past_due/grace/suspended: %v", kinds)
 	// paying twice is not possible: the link now says the invoice is closed
-	again := e.Public.Get(t, strings.TrimPrefix(payURL, e.Cfg.BaseURL)).Expect(t, 303)
+	again := e.Public.Get(t, e.Path(t, payURL)).Expect(t, 303)
 	Check(t, again, !strings.Contains(again.Header.Get("Location"), "/pay/sim/"), "a paid invoice's link opened a new payment: %s", again.Header.Get("Location"))
 }
 
@@ -151,7 +151,7 @@ func TestBillingStripe(t *testing.T) {
 	Eq(t, s, "card amount", s.J.Get("amount.minor").Int(), closer.Get("amount.minor").Int())
 	Check(t, s, s.J.Get("portal_available").Bool(), "a Stripe-managed subscription offers the customer portal")
 	if ret := done.J.Get("redirect_url").Str(); ret != "" {
-		back := e.Public.Get(t, strings.TrimPrefix(ret, e.Cfg.BaseURL)).Expect(t, 303)
+		back := e.Public.Get(t, e.Path(t, ret)).Expect(t, 303)
 		Check(t, back, strings.Contains(back.Header.Get("Location"), "result="), "billing return redirect %q", back.Header.Get("Location"))
 	}
 	pt := w.Owner.Post(t, "/v1/billing/portal", nil).Expect(t, 200)

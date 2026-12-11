@@ -33,7 +33,7 @@ owl in their own colour. Guidelines: [kb/brand/brand-guidelines.md](../kb/brand/
 | owlKEEPER | `#239588` / `#4BB5A7` | `owlKEEPER-light.svg` | `owlKEEPER-dark.svg` |
 | owlLIVE | `#2450D3` / `#79A2FF` | `owlLIVE-light.svg` | `owlLIVE-dark.svg` |
 | owlEDU | `#1D85C4` / `#4DACED` | `owlEDU-light.svg` | `owlEDU-dark.svg` |
-| owlXR | `#5048E0` / `#929DFE` | `owlXR-light.svg` | `owlXR-dark.svg` |
+| owlXR | `#7A3EDB` / `#B193FE` (B-06, 2026-12-07: shifted from indigo `#5048E0` toward violet) | `owlXR-light.svg` | `owlXR-dark.svg` |
 | owlkeeper by owletly (app icon + slogan) | | `owlkeeper-by-owletly-light.svg` | `owlkeeper-by-owletly-dark.svg` |
 
 Owl glyphs: `owl-face.svg` (the wordmark's "o"), `owl-head.svg` (with ear tufts = `favicon.svg`),

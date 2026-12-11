@@ -89,7 +89,7 @@ export function OverviewTab({ connection: c, canManage, onTab }: DetailProps) {
               {hs.dirty_links > 0 ? <li>{hs.dirty_links} {hs.dirty_links === 1 ? 'listing is' : 'listings are'} waiting for a stock push.</li> : null}
               {hs.dead_webhooks > 0 ? (
                 <li>
-                  {hs.dead_webhooks} {name} {hs.dead_webhooks === 1 ? 'update' : 'updates'} could not be processed after 8 tries. The regular sync picks the changes up; the owletly team can replay them.
+                  {hs.dead_webhooks} {name} {hs.dead_webhooks === 1 ? 'update' : 'updates'} could not be processed after 8 tries. The regular sync picks the changes up; the Owletly team can replay them.
                 </li>
               ) : null}
               {orderAttention(hs, name).map((a) => (
@@ -147,7 +147,7 @@ export function OverviewTab({ connection: c, canManage, onTab }: DetailProps) {
                 ))}
                 <li className="flex items-center justify-between gap-3">
                   <span className="text-fg">Catalog led by</span>
-                  <span className="text-fg-muted">{c.settings.catalog_source === 'owletly' ? 'owletly' : name}</span>
+                  <span className="text-fg-muted">{c.settings.catalog_source === 'owletly' ? 'Owletly' : name}</span>
                 </li>
                 <li className="flex items-center justify-between gap-3">
                   <span className="text-fg">Units held back from every listing</span>
@@ -223,7 +223,7 @@ export function OverviewTab({ connection: c, canManage, onTab }: DetailProps) {
             ]}
           />
           <p className="mt-3 text-xs text-fg-subtle">
-            owletly keeps {name}’s access sealed and never shows it: only the last four characters above. Platform data serves your business only and is never used to train AI models.
+            Owletly keeps {name}’s access sealed and never shows it: only the last four characters above. Platform data serves your business only and is never used to train AI models.
           </p>
         </CardBody>
       </Card>

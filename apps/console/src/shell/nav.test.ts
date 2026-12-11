@@ -19,7 +19,7 @@ describe('console module registry', () => {
 
   // owletly product map (D-662), from @owletly/ui MODULE_PRODUCT / PRODUCT_ORDER. Order inside a product follows the
   // modules' `order` field.
-  it('groups nav by owletly product in family order, owlKEEPER opening on the inbox', () => {
+  it('groups nav by Owletly product in family order, owlKEEPER opening on the inbox', () => {
     const groups = buildNavGroups(MODULES)
     expect(groups.map((g) => g.product)).toEqual(['erp', 'keeper', 'live', 'edu', 'xr'])
     const erp = groups.find((g) => g.product === 'erp')
@@ -36,7 +36,7 @@ describe('console module registry', () => {
     expect(groups.find((g) => g.product === 'xr')?.items.map((i) => i.moduleId)).toEqual(['try'])
   })
 
-  it('lists the owletly parent (apps & channels, payments, plan & billing, developer) after the products', () => {
+  it('lists the Owletly parent (apps & channels, payments, plan & billing, developer) after the products', () => {
     expect(platformNavEntries(MODULES).map((e) => [e.moduleId, e.to])).toEqual([
       ['connect', '/apps'],
       ['payments', '/payments'],

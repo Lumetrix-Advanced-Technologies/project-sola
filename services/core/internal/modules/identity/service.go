@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
@@ -70,17 +71,41 @@ type LoginInput struct {
 	Email      string `json:"email"`
 	Password   string `json:"password"`
 	TenantSlug string `json:"tenant_slug,omitempty"`
+
+	verified userRow // set by passwordStep
+	newHash  string  // a rehash of the password (stored at the end of the sign-in)
 }
 
-func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
+// LoginStep is POST /public/v1/identity/auth/login: the password, then either a session or — for an account with
+// two-step login — an MFAChallenge (no session yet; POST /public/v1/identity/auth/mfa completes the sign-in).
+func (s *service) LoginStep(ctx context.Context, in LoginInput) (Session, *MFAChallenge, error) {
+	if err := s.passwordStep(ctx, &in); err != nil {
+		return Session{}, nil, err
+	}
+	u := in.verified
+	if u.TOTPEnabledAt != nil {
+		ch, err := s.newChallenge(ctx, u, in.TenantSlug)
+		if err != nil {
+			return Session{}, nil, err
+		}
+		s.logins.WithLabelValues("mfa_challenge").Inc()
+		return Session{}, &ch, nil
+	}
+	sess, err := s.finishLogin(ctx, u, in.TenantSlug, in.newHash, false)
+	return sess, nil, err
+}
+
+// passwordStep verifies email and password (rate limited, constant-ish timing), the account state and the access
+// allow-list, and leaves the user in in.verified.
+func (s *service) passwordStep(ctx context.Context, in *LoginInput) error {
 	email := normEmail(in.Email)
 	if email == "" || in.Password == "" {
-		return Session{}, apperr.Invalid("email and password are required",
+		return apperr.Invalid("email and password are required",
 			apperr.Field("email", "required", "required"), apperr.Field("password", "required", "required"))
 	}
 	if d, err := cache.RateLimit(ctx, s.d.Cache, "identity:login:"+email, loginRate); err == nil && !d.Allowed {
 		s.logins.WithLabelValues("rate_limited").Inc()
-		return Session{}, apperr.RateLimited("too many login attempts; try again shortly").
+		return apperr.RateLimited("too many login attempts; try again shortly").
 			WithMeta("retry_after", int(d.RetryAfter.Seconds())+1)
 	}
 	var u userRow
@@ -92,26 +117,35 @@ func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	if apperr.IsNotFound(err) {
 		auth.VerifyDummy(in.Password) // equalise timing
 		s.logins.WithLabelValues("invalid").Inc()
-		return Session{}, invalidCredentials()
+		return invalidCredentials()
 	}
 	if err != nil {
-		return Session{}, err
+		return err
 	}
 	if err := auth.VerifyPassword(in.Password, u.PasswordHash); err != nil {
 		s.logins.WithLabelValues("invalid").Inc()
-		return Session{}, invalidCredentials()
+		return invalidCredentials()
 	}
 	if u.DisabledAt != nil {
 		s.logins.WithLabelValues("disabled").Inc()
-		return Session{}, apperr.Forbidden("account_disabled", "this account is disabled")
+		return apperr.Forbidden("account_disabled", "this account is disabled")
 	}
-	newHash := ""
+	if err := s.checkAllowlisted(ctx, u); err != nil {
+		s.logins.WithLabelValues("not_allowlisted").Inc()
+		return err
+	}
 	if auth.NeedsRehash(u.PasswordHash) {
-		newHash, _ = auth.HashPassword(in.Password)
+		in.newHash, _ = auth.HashPassword(in.Password)
 	}
+	in.verified = u
+	return nil
+}
+
+// finishLogin records the sign-in and issues the session (mfa: the second step passed).
+func (s *service) finishLogin(ctx context.Context, u userRow, tenantSlug, newHash string, mfa bool) (Session, error) {
 	var mems []tenantMembership
 	now := s.d.Clock.Now()
-	err = s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		if err := s.st.touchLogin(ctx, tx, u.ID, now, newHash); err != nil {
 			return err
 		}
@@ -123,7 +157,7 @@ func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
 		return Session{}, err
 	}
 	u.LastLoginAt = &now
-	sess, err := s.session(ctx, u, mems, uuid.Nil, strings.ToLower(strings.TrimSpace(in.TenantSlug)))
+	sess, err := s.session(ctx, u, mems, uuid.Nil, strings.ToLower(strings.TrimSpace(tenantSlug)), mfa)
 	if err != nil {
 		s.logins.WithLabelValues("no_workspace").Inc()
 		return Session{}, err
@@ -134,7 +168,7 @@ func (s *service) Login(ctx context.Context, in LoginInput) (Session, error) {
 
 // session picks the workspace (by id or slug, else the oldest usable
 // membership; platform admins may have none) and issues a token.
-func (s *service) session(ctx context.Context, u userRow, mems []tenantMembership, wantID uuid.UUID, wantSlug string) (Session, error) {
+func (s *service) session(ctx context.Context, u userRow, mems []tenantMembership, wantID uuid.UUID, wantSlug string, mfa bool) (Session, error) {
 	var usable []TenantView
 	for _, m := range mems {
 		if m.usable() {
@@ -153,6 +187,9 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 		if chosen == nil {
 			if !u.IsPlatformAdmin {
 				return Session{}, apperr.Forbidden("not_a_member", "you are not a member of that workspace")
+			}
+			if !mfa && s.d.Config.OperatorMFARequiredNow() {
+				return Session{}, apperr.Forbidden("mfa_required", "entering another workspace as an operator needs a session that passed two-step login")
 			}
 			// Platform admins may enter any active workspace (support access) as admin.
 			t, err := s.findTenant(ctx, wantID, wantSlug)
@@ -173,7 +210,7 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 	}
 	st := s.settings(ctx, tenantID)
 	tok, exp, err := s.d.Platform.Tokens.Issue(auth.TokenInput{UserID: u.ID, TenantID: tenantID, Roles: roles,
-		PlatformAdmin: u.IsPlatformAdmin, Name: u.Name, TTL: time.Duration(st.SessionTTLHours) * time.Hour})
+		PlatformAdmin: u.IsPlatformAdmin, Name: u.Name, TTL: time.Duration(st.SessionTTLHours) * time.Hour, MFA: mfa})
 	if err != nil {
 		return Session{}, err
 	}
@@ -183,7 +220,7 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 	if roles == nil {
 		roles = []string{}
 	}
-	return Session{AccessToken: tok, TokenType: "Bearer", ExpiresAt: exp, User: u.view(), Tenant: chosen, Roles: roles, Tenants: usable}, nil
+	return Session{AccessToken: tok, TokenType: "Bearer", ExpiresAt: exp, User: u.view(), Tenant: chosen, Roles: roles, Tenants: usable, MFA: mfa}, nil
 }
 
 func (s *service) findTenant(ctx context.Context, id uuid.UUID, slug string) (tenancy.Tenant, error) {
@@ -237,7 +274,10 @@ func (s *service) SwitchTenant(ctx context.Context, p httpx.Principal, in Switch
 	if u.DisabledAt != nil {
 		return Session{}, apperr.Forbidden("account_disabled", "this account is disabled")
 	}
-	return s.session(ctx, u, mems, want, slug)
+	if err := s.checkAllowlisted(ctx, u); err != nil {
+		return Session{}, err
+	}
+	return s.session(ctx, u, mems, want, slug, p.MFA) // the new token keeps the two-step state of the current one
 }
 
 // SignupInput is POST /public/v1/identity/auth/signup.
@@ -254,6 +294,10 @@ type SignupInput struct {
 
 func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 	st := s.settings(ctx, uuid.Nil)
+	if s.allowlistOn(ctx) {
+		return Session{}, apperr.Forbidden("signup_disabled",
+			"sign-up is closed while Owletly is invite-only; ask the Owletly team for an invitation")
+	}
 	if !st.AllowSelfSignup {
 		return Session{}, apperr.Forbidden("signup_disabled", "self sign-up is disabled; ask Owletly to create your workspace")
 	}
@@ -330,7 +374,7 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 		return Session{}, err
 	}
 	mems := []tenantMembership{{TenantID: t.ID, Slug: t.Slug, Name: t.Name, TenantStatus: t.Status, Roles: []string{rbac.Owner}, CreatedAt: now}}
-	return s.session(ctx, u, mems, t.ID, "")
+	return s.session(ctx, u, mems, t.ID, "", false)
 }
 
 func tenantCreatedData(t tenancy.Tenant) map[string]any {
@@ -410,10 +454,16 @@ type Me struct {
 	PlatformAdmin bool         `json:"platform_admin"`
 	Tenants       []TenantView `json:"tenants"`
 	Modules       []ModuleView `json:"modules"`
+	// SessionMFA: this session passed two-step login (added 2026-12-07).
+	SessionMFA bool `json:"session_mfa"`
+	// OperatorMFARequired: the account is a platform operator but this session has no two-step login while it is
+	// required, so platform_admin is false until the person sets it up and signs in again (A-13, added 2026-12-07).
+	OperatorMFARequired bool `json:"operator_mfa_required"`
 }
 
 func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
-	out := Me{Roles: p.Roles, PlatformAdmin: p.PlatformAdmin, Permissions: p.Permissions.Keys(), Tenants: []TenantView{}, Modules: []ModuleView{}}
+	out := Me{Roles: p.Roles, PlatformAdmin: p.PlatformAdmin, Permissions: p.Permissions.Keys(), Tenants: []TenantView{}, Modules: []ModuleView{},
+		SessionMFA: p.MFA, OperatorMFARequired: p.AdminMFARequired}
 	if out.Roles == nil {
 		out.Roles = []string{}
 	}
@@ -494,6 +544,9 @@ type InviteResult struct {
 	Member            Member `json:"member"`
 	Created           bool   `json:"created"`
 	TemporaryPassword string `json:"temporary_password,omitempty"`
+	// InvitationSent: a notifications module delivered the one-time password (contracts.Invitations); it is then
+	// not in this response (added 2026-12-07).
+	InvitationSent bool `json:"invitation_sent"`
 }
 
 func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput) (InviteResult, error) {
@@ -542,7 +595,7 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 			if name == "" {
 				name = in.Email[:strings.IndexByte(in.Email, '@')]
 			}
-			u = userRow{ID: ids.New(), Email: in.Email, Name: name, PasswordHash: hash, CreatedAt: now}
+			u = userRow{ID: ids.New(), Email: in.Email, Name: name, PasswordHash: hash, CreatedAt: now, PasswordChangeRequired: temp != ""}
 			if err := s.st.insertUser(ctx, tx, u); err != nil {
 				return err
 			}
@@ -574,8 +627,17 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 	if err != nil {
 		return InviteResult{}, err
 	}
-	if res.Created {
-		res.TemporaryPassword = temp
+	if res.Created && temp != "" {
+		ws := ""
+		if t, err := s.d.Platform.Tenancy.GetTenant(ctx, tid); err == nil {
+			ws = t.Name
+		}
+		if s.deliverInvitation(ctx, tid, contracts.Invitation{Kind: contracts.InvitationWorkspaceUser, Email: res.Member.Email,
+			Name: res.Member.Name, WorkspaceName: ws, TemporaryPassword: temp}) {
+			res.InvitationSent = true
+		} else {
+			res.TemporaryPassword = temp
+		}
 	}
 	return res, nil
 }

@@ -135,8 +135,10 @@ Run in order. A box left unchecked blocks the deploy.
       WHERE rolname IN ('owletly_owner','owletly_app','owletly_app_login');
       ```
       and, from an application session, `SELECT current_user, session_user;` — **both** must be the non-privileged role.
-      **While BUG-0015 is open (startup check not implemented), do not deploy to production.**
-- [ ] **Migrations run as a separate job** with the owner role (`owletly migrate`), before the rollout — never from the api/worker boot path.
+      Since 2026-12-07 owletly-core checks this itself at start with `OWLETLY_ENV=prod` and refuses to run otherwise
+      (BUG-0015); `owletly db check-role` runs the same check by hand, `owletly db create-runtime-role` creates the role
+      ([alpha runbook](alpha.md) §3).
+- [ ] **Migrations run as a separate job** with the owner role (`owletly migrate`, owner URL in `OWLETLY_MIGRATE_DATABASE_URL`), before the rollout — never from the api/worker boot path.
 - [ ] **Applied list reviewed.** `schema_migrations` shows exactly the expected new files, none reported `modified`.
 - [ ] **RLS coverage query** (§5) returns only the allow-listed exceptions.
 - [ ] **Smoke:** `GET /readyz` green on every replica; one tenant read and one write succeed; `GET /ops/v1/system` shows the new versions.

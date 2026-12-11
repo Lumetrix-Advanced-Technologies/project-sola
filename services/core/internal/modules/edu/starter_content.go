@@ -91,7 +91,7 @@ Owletly আপনার ব্যবসার ড্যাশবোর্ড। 
 				SummaryBN: "কাস্টমার যে নাম দেখেন, আইনি তথ্য, আর দেশ কেন বদলানো যায় না।",
 				BodyEN: `## The name your customers see
 
-Your **shop name** appears on checkout pages, payment pages and in the AI agent's replies. Customers buy from **you**: Owletly never appears as the seller. A small "Powered by owletly" line at the bottom of checkout pages is on by default; you can switch it off yourself on the Checkout links page.
+Your **shop name** appears on checkout pages, payment pages and in the AI agent's replies. Customers buy from **you**: Owletly never appears as the seller. A small "Powered by Owletly" line at the bottom of checkout pages is on by default; you can switch it off yourself on the Checkout links page.
 
 ## Legal details
 
@@ -102,7 +102,7 @@ Add your legal name, address, trade licence or BIN and a complaint phone or emai
 Your country is set when the workspace is created and cannot be changed later. It decides your tax rules (for example Bangladesh VAT) and which payment methods appear (bKash, Nagad and cash on delivery in Bangladesh). If you run a shop in another country, open a second workspace for it.`,
 				BodyBN: `## কাস্টমার যে নাম দেখেন
 
-আপনার **দোকানের নাম** চেকআউট পেজ, পেমেন্ট পেজ আর AI এজেন্টের উত্তরে দেখা যায়। কাস্টমার কেনেন **আপনার** কাছ থেকে: Owletly কখনো বিক্রেতা হিসেবে দেখায় না। চেকআউট পেজের নিচে ছোট্ট "Powered by owletly" লেখাটি শুরুতে চালু থাকে, চাইলে Checkout links পেজ থেকে নিজেই বন্ধ করতে পারেন।
+আপনার **দোকানের নাম** চেকআউট পেজ, পেমেন্ট পেজ আর AI এজেন্টের উত্তরে দেখা যায়। কাস্টমার কেনেন **আপনার** কাছ থেকে: Owletly কখনো বিক্রেতা হিসেবে দেখায় না। চেকআউট পেজের নিচে ছোট্ট "Powered by Owletly" লেখাটি শুরুতে চালু থাকে, চাইলে Checkout links পেজ থেকে নিজেই বন্ধ করতে পারেন।
 
 ## আইনি তথ্য
 

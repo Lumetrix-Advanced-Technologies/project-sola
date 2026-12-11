@@ -100,7 +100,7 @@ export function ReplyTemplates({ featured, ttlMinutes }: { featured: Pick<LiveFe
         </ul>
         <p className="flex items-start gap-2 text-xs text-fg-subtle">
           <Info className="mt-px size-3.5 shrink-0" aria-hidden="true" />
-          These are the owlLIVE defaults. Custom wording is a workspace setting that only the owletly operations team can change today; the console
+          These are the owlLIVE defaults. Custom wording is a workspace setting that only the Owletly operations team can change today; the console
           cannot read or edit it yet.
         </p>
       </CardBody>

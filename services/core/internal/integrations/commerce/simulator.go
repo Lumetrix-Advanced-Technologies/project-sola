@@ -576,7 +576,7 @@ func (p *simProvider) UpsertListing(_ context.Context, in ListingInput) (Listing
 		// like Merchant Center: a product without a landing page link is disapproved and not shown
 		l.Status = ListingPaused
 		l.Issues = []ListingIssue{{Code: "missing_link", Severity: IssueDisapproved, Attribute: "link",
-			Message: "Missing value [link]", Resolution: "Add the product's landing page (the shop's owletly checkout link)"}}
+			Message: "Missing value [link]", Resolution: "Add the product's landing page (the shop's Owletly checkout link)"}}
 	}
 	l.Variants = l.Variants[:0]
 	for _, vi := range in.Variants {

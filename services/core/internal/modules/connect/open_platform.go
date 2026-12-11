@@ -86,12 +86,12 @@ func openPlatformSettings(spec module.SettingsSpec) module.SettingsSpec {
 		return spec
 	}
 	props["open_platform"] = map[string]any{"type": "object", "additionalProperties": false,
-		"description": "owletly as a platform: outbound webhooks and the MCP server (ADR-0025 §6).",
+		"description": "Owletly as a platform: outbound webhooks and the MCP server (ADR-0025 §6).",
 		"properties": map[string]any{
 			"webhook_max_attempts":           intProp(1, 30, "Delivery attempts per event before the delivery is marked failed (it can still be replayed)."),
 			"webhook_backoff_base_seconds":   intProp(1, 3600, "Retry delay after the first failed attempt; it doubles with every attempt."),
 			"webhook_backoff_max_seconds":    intProp(60, 86400, "Longest delay between two attempts."),
-			"webhook_timeout_seconds":        intProp(2, 30, "How long owletly waits for the endpoint to answer (any 2xx is success)."),
+			"webhook_timeout_seconds":        intProp(2, 30, "How long Owletly waits for the endpoint to answer (any 2xx is success)."),
 			"webhook_disable_after_failures": intProp(3, 1000, "Consecutive failed attempts (across deliveries) before the endpoint is disabled..."),
 			"webhook_disable_after_hours":    intProp(0, 720, "...and only once it has been failing for at least this long (0 = the count alone). The owner is told and can enable it again."),
 			"webhook_max_endpoints":          intProp(1, 100, "Endpoints per workspace."),

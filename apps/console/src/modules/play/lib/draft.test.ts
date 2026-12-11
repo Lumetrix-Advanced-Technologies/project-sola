@@ -125,7 +125,7 @@ describe('campaign drafts', () => {
   })
 })
 
-describe('segment colours (owletly palette)', () => {
+describe('segment colours (Owletly palette)', () => {
   it('offers eight distinct hues so a new wheel never has twin neighbours', async () => {
     const { SEGMENT_COLORS, NEUTRAL_SEGMENT } = await import('./draft')
     expect(new Set(SEGMENT_COLORS.map((c) => c.toLowerCase())).size).toBe(SEGMENT_COLORS.length)

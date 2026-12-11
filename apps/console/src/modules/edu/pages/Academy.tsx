@@ -14,22 +14,22 @@ import { useCourses, useEduProgress } from '../lib/queries'
 const PAGE = {
   en: {
     title: 'Academy',
-    description: 'Short lessons for running your shop with owletly, in Bangla and English. A few minutes each, with a quick quiz.',
+    description: 'Short lessons for running your shop with Owletly, in Bangla and English. A few minutes each, with a quick quiz.',
     continueH: 'Continue where you left off',
     startH: 'Start here',
     allDoneH: 'You finished every lesson',
-    allDone: 'New lessons arrive as owletly grows. Revisit any course to refresh what you learned.',
+    allDone: 'New lessons arrive as Owletly grows. Revisit any course to refresh what you learned.',
     continueBtn: 'Continue lesson',
     startBtn: 'Start lesson',
     shelvesH: 'Courses',
   },
   bn: {
     title: 'একাডেমি',
-    description: 'owletly দিয়ে দোকান চালানোর ছোট ছোট পাঠ, বাংলা আর ইংরেজিতে। প্রতিটি কয়েক মিনিটের, সাথে ছোট একটি কুইজ।',
+    description: 'Owletly দিয়ে দোকান চালানোর ছোট ছোট পাঠ, বাংলা আর ইংরেজিতে। প্রতিটি কয়েক মিনিটের, সাথে ছোট একটি কুইজ।',
     continueH: 'যেখানে থেমেছিলেন, সেখান থেকে',
     startH: 'এখান থেকে শুরু করুন',
     allDoneH: 'সব পাঠ শেষ করেছেন',
-    allDone: 'owletly বাড়ার সাথে নতুন পাঠ আসবে। যেকোনো কোর্স আবার দেখে নিতে পারেন।',
+    allDone: 'Owletly বাড়ার সাথে নতুন পাঠ আসবে। যেকোনো কোর্স আবার দেখে নিতে পারেন।',
     continueBtn: 'পাঠ চালিয়ে যান',
     startBtn: 'পাঠ শুরু করুন',
     shelvesH: 'কোর্স',
@@ -77,7 +77,7 @@ export function Component() {
               <EmptyState
                 size="lg"
                 title="The academy is empty for now"
-                description="The owletly team is writing the first lessons. They will appear here, in Bangla and English, as soon as they are published."
+                description="The Owletly team is writing the first lessons. They will appear here, in Bangla and English, as soon as they are published."
               />
             </div>
           ) : (

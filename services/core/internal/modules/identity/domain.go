@@ -48,6 +48,9 @@ type Settings struct {
 	AllowSelfSignup   bool `json:"allow_self_signup"`
 	SessionTTLHours   int  `json:"session_ttl_hours"`
 	PasswordMinLength int  `json:"password_min_length"`
+	// AccessAllowlist: only emails on the access allow-list (and platform operators) get a console session, and
+	// sign-up is closed (A-14). Always on while OWLETLY_ALPHA=1, whatever this says.
+	AccessAllowlist bool `json:"access_allowlist"`
 }
 
 // userRow is identity.users (never serialised: it holds the hash).
@@ -60,6 +63,11 @@ type userRow struct {
 	CreatedAt       time.Time
 	LastLoginAt     *time.Time
 	DisabledAt      *time.Time
+	// TOTPEnabledAt is set while two-step login is on.
+	TOTPEnabledAt *time.Time
+	// PasswordChangeRequired marks a one-time password (CLI, operator reset, tester workspace): the console asks the
+	// person to choose their own.
+	PasswordChangeRequired bool
 }
 
 // UserView is a user as returned by the API.
@@ -70,10 +78,15 @@ type UserView struct {
 	IsPlatformAdmin bool       `json:"is_platform_admin"`
 	CreatedAt       time.Time  `json:"created_at"`
 	LastLoginAt     *time.Time `json:"last_login_at"`
+	// TwoStepEnabled: two-step login (TOTP) is on for this account (added 2026-12-07).
+	TwoStepEnabled bool `json:"two_step_enabled"`
+	// PasswordChangeRequired: the account signed in with a one-time password; ask for a new one (added 2026-12-07).
+	PasswordChangeRequired bool `json:"password_change_required"`
 }
 
 func (u userRow) view() UserView {
-	return UserView{ID: u.ID, Email: u.Email, Name: u.Name, IsPlatformAdmin: u.IsPlatformAdmin, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt}
+	return UserView{ID: u.ID, Email: u.Email, Name: u.Name, IsPlatformAdmin: u.IsPlatformAdmin, CreatedAt: u.CreatedAt, LastLoginAt: u.LastLoginAt,
+		TwoStepEnabled: u.TOTPEnabledAt != nil, PasswordChangeRequired: u.PasswordChangeRequired}
 }
 
 // tenantMembership is a membership joined with its tenant.
@@ -106,6 +119,17 @@ type Session struct {
 	Tenant      *TenantView  `json:"tenant"`
 	Roles       []string     `json:"roles"`
 	Tenants     []TenantView `json:"tenants"`
+	// MFA reports that this session passed two-step login (added 2026-12-07).
+	MFA bool `json:"mfa"`
+}
+
+// MFAChallenge is the login response for an account with two-step login: no session yet, a short-lived challenge
+// token to send with a TOTP code or a recovery code to POST /public/v1/identity/auth/mfa (added 2026-12-07).
+type MFAChallenge struct {
+	MFARequired bool      `json:"mfa_required"`
+	MFAToken    string    `json:"mfa_token"`
+	Methods     []string  `json:"mfa_methods"` // totp, recovery_code
+	ExpiresAt   time.Time `json:"expires_at"`
 }
 
 // Member is a workspace member (GET /v1/identity/users). On the wire it

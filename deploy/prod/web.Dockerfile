@@ -1,0 +1,69 @@
+# syntax=docker/dockerfile:1.7
+# owletly-web: Caddy, the edge of the single server (TLS, routing, the sign-in gate, the generated security headers),
+# with the three static apps and the owletly.com site (apps/site: landing and legal pages) baked in (kb/runbooks/deploy.md §2).
+#
+# The build context is the REPOSITORY ROOT; deploy/prod/web.Dockerfile.dockerignore keeps it small:
+#
+#   docker build -f deploy/prod/web.Dockerfile --build-arg OWLETLY_DOMAIN=owletly.com -t owletly-web .
+#
+# The apps are built for ONE domain: the console calls the API at https://api.<domain> (cross-origin, so connect's
+# consent cookie lands on the API origin, connect.md §10); ops and checkout call their own origin, which Caddy routes to
+# owletly-core. OWLETLY_ORIGIN_PORT (":18443") is for a local rehearsal only. OWLETLY_WEB_META=off (the default here)
+# leaves Meta's script out of the console's policy: the alpha runs the simulator (founders NEW-15); a live build with
+# approved Meta connect passes on.
+#
+# Each app's build writes its Caddy site body (site.caddy, generated from deploy/web/headers.ts, the one source of truth
+# for the headers) into /etc/caddy/apps/<app>/; deploy/prod/caddy/Caddyfile imports them.
+ARG NODE_VERSION=24
+ARG CADDY_VERSION=2.11
+
+FROM node:${NODE_VERSION}-alpine AS build
+WORKDIR /src
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY apps/console/package.json apps/console/
+COPY apps/ops/package.json apps/ops/
+COPY apps/checkout/package.json apps/checkout/
+COPY apps/site/package.json apps/site/
+COPY packages/ui/package.json packages/ui/
+COPY packages/sdk/package.json packages/sdk/
+RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
+COPY packages packages
+COPY apps apps
+COPY deploy/web deploy/web
+# apps/site renders the legal pages from the drafts at build time (each page says "Draft for review" and is noindex
+# while its draft's status line says Draft)
+COPY kb/legal/drafts kb/legal/drafts
+ARG OWLETLY_DOMAIN=owletly.com
+ARG OWLETLY_ORIGIN_PORT=
+ARG OWLETLY_WEB_META=off
+ENV OWLETLY_EDGE_OUT=/edge OWLETLY_WEB_META=${OWLETLY_WEB_META}
+RUN case "$OWLETLY_DOMAIN" in *[!a-z0-9.-]*|"") echo "bad OWLETLY_DOMAIN: $OWLETLY_DOMAIN" >&2; exit 1;; esac \
+    && case "$OWLETLY_ORIGIN_PORT" in ""|:[0-9]*) ;; *) echo "bad OWLETLY_ORIGIN_PORT: $OWLETLY_ORIGIN_PORT" >&2; exit 1;; esac \
+    && VITE_OWLETLY_API_URL="https://api.${OWLETLY_DOMAIN}${OWLETLY_ORIGIN_PORT}" OWLETLY_EDGE_DOMAIN="app.${OWLETLY_DOMAIN}" \
+       npm run build -w @owletly/console \
+    && VITE_OWLETLY_API_URL= OWLETLY_EDGE_DOMAIN="ops.${OWLETLY_DOMAIN}" npm run build -w @owletly/ops \
+    && VITE_OWLETLY_API_URL= OWLETLY_EDGE_DOMAIN="pay.${OWLETLY_DOMAIN}" npm run build -w @owletly/checkout \
+    && OWLETLY_EDGE_DOMAIN="${OWLETLY_DOMAIN}" npm run build -w @owletly/site \
+    && for app in site console ops checkout; do test -s "/edge/$app/site.caddy" && test -s "apps/$app/dist/index.html"; done \
+    && test -s apps/site/dist/404.html && test -s apps/site/dist/legal/alpha-tester-agreement/index.html \
+    && if [ "$OWLETLY_WEB_META" = off ] && grep -q "facebook" apps/console/dist/index.html /edge/console/site.caddy; then \
+         echo "OWLETLY_WEB_META=off but the console's policy still admits Meta's origins" >&2; exit 1; fi
+
+FROM caddy:${CADDY_VERSION}-alpine
+ARG VERSION=dev
+ARG OWLETLY_DOMAIN=owletly.com
+LABEL org.opencontainers.image.title="owletly-web" \
+      org.opencontainers.image.description="Owletly edge: Caddy with the site, console, ops and checkout apps" \
+      org.opencontainers.image.vendor="Lumetrix · Owletly team" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.source="https://github.com/patihash/owletly"
+COPY --from=build /src/apps/console/dist /srv/owletly/console
+COPY --from=build /src/apps/ops/dist /srv/owletly/ops
+COPY --from=build /src/apps/checkout/dist /srv/owletly/checkout
+COPY --from=build /edge /etc/caddy/apps
+COPY --from=build /src/apps/site/dist /srv/owletly/site
+COPY deploy/prod/caddy/Caddyfile /etc/caddy/Caddyfile
+# the domain the apps were built for; the Caddyfile's site addresses use it, so the two cannot disagree
+ENV OWLETLY_DOMAIN=${OWLETLY_DOMAIN}
+RUN caddy fmt --diff /etc/caddy/Caddyfile >/dev/null \
+    && OWLETLY_ACME_EMAIL=ops@example.com caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null

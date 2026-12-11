@@ -4,21 +4,20 @@ import { STATUS_COPY } from './statusCopy'
 import copyEn from './copy.en'
 import copyBn from './copy.bn'
 
-describe('advance fee through owletly payments', () => {
-  it('offers bKash and Nagad, default first; an open attempt is resumed on its own wallet, first', () => {
-    expect(advanceChoices({ providers: ['bkash', 'nagad'], provider: 'bkash' }, [])).toEqual([
-      { provider: 'bkash', primary: true },
-      { provider: 'nagad', primary: false },
-    ])
+describe('advance fee through Owletly payments', () => {
+  it('offers bKash, never Nagad (founders 2026-12-07: Nagad pays Owletly’s own subscriptions only); an open attempt is resumed first', () => {
+    expect(advanceChoices({ providers: ['bkash'], provider: 'bkash' }, [])).toEqual([{ provider: 'bkash', primary: true }])
+    // a stale store setting or an old server that still offers Nagad: the shopper never sees it
+    expect(advanceChoices({ providers: ['bkash', 'nagad'], provider: 'bkash' }, [])).toEqual([{ provider: 'bkash', primary: true }])
     expect(
       advanceChoices({ providers: ['bkash', 'nagad'], provider: 'nagad', next_action: { type: 'redirect', url: 'http://x/pay/sim/sim_1.a' } }, []),
-    ).toEqual([
-      { provider: 'nagad', primary: true, resumeUrl: 'http://x/pay/sim/sim_1.a' },
-      { provider: 'bkash', primary: false },
+    ).toEqual([{ provider: 'bkash', primary: true }])
+    expect(advanceChoices({ providers: ['bkash'], provider: 'bkash', next_action: { type: 'redirect', url: 'http://x/pay/sim/sim_1.a' } }, [])).toEqual([
+      { provider: 'bkash', primary: true, resumeUrl: 'http://x/pay/sim/sim_1.a' },
     ])
-    // no view yet (or an old server): the link's own methods
-    expect(advanceChoices(undefined, ['bkash', 'nagad']).map((c) => c.provider)).toEqual(['bkash', 'nagad'])
-    expect(advanceChoices({ providers: [], provider: 'bkash', next_action: { type: 'none' } }, ['nagad'])).toEqual([{ provider: 'nagad', primary: true }])
+    // no view yet (or an old server): the link's own methods, still without Nagad
+    expect(advanceChoices(undefined, ['bkash', 'nagad']).map((c) => c.provider)).toEqual(['bkash'])
+    expect(advanceChoices({ providers: [], provider: 'bkash', next_action: { type: 'none' } }, ['nagad'])).toEqual([])
   })
 
   it('follows the payments next_action, else the legacy wallet redirect', () => {
@@ -49,17 +48,19 @@ describe('advance fee through owletly payments', () => {
     expect(lastTryFailed({ attempt_status: 'requires_action' })).toBe(false)
   })
 
-  it('has every advance and Nagad string in Bengali and English', () => {
+  it('has every advance string in Bengali and English, and no Nagad payment string for shoppers', () => {
     for (const lang of ['en', 'bn'] as const) {
       const t = STATUS_COPY[lang]
       expect(t.advContinue('X')).toContain('X')
       expect(t.advBeforePay).toBeTruthy()
-      expect(t.wallet.nagad).toBeTruthy()
-      expect(t.online.payWith.nagad?.('৳70')).toContain('৳70')
-      expect(t.online.paidOnline.nagad).toBeTruthy()
-      expect((lang === 'en' ? copyEn : copyBn).onlineText.nagad).toBeTruthy()
+      expect(t.wallet.bkash).toBeTruthy()
+      expect(t.online.payWith.bkash?.('৳70')).toContain('৳70')
+      expect(t.wallet.nagad).toBeUndefined()
+      expect(t.online.payWith.nagad).toBeUndefined()
+      expect(t.online.paidOnline.nagad).toBeUndefined()
+      expect((lang === 'en' ? copyEn : copyBn).onlineText.nagad).toBeUndefined()
+      expect(JSON.stringify({ ...t, advContinue: undefined })).not.toMatch(/Nagad|নগদ/)
     }
-    expect(STATUS_COPY.bn.wallet.nagad).toBe('নগদ')
   })
 })
 
@@ -75,7 +76,6 @@ describe('the card contingency on the advance page (SSLCommerz, the shop’s own
     const choices = advanceChoices({ providers: ['bkash', 'nagad', 'sslcommerz' as never], provider: 'bkash', provider_options: options }, [])
     expect(choices).toEqual([
       { provider: 'bkash', primary: true },
-      { provider: 'nagad', primary: false },
       { provider: 'sslcommerz', primary: false, card: true, note, note_bn: 'সরাসরি দোকানকে' },
     ])
   })

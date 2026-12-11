@@ -865,8 +865,63 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0808](#bug-0808) | 2026-12-05 | deploy/web (hosts.ts, hosts/*/Caddyfile) | S3 | Caddy served index.html under the year-long immutable header for a missing /assets/ file | Fixed |
 | [BUG-0809](#bug-0809) | 2026-12-05 | apps/ops (lib/audited.ts, lib/paged.ts, TenantDetailPage, BillingPanel, EventsPage, JobsPage) | S2 | Audited tenant reads polled and wrote audit rows with no operator action | Fixed |
 | [BUG-0810](#bug-0810) | 2026-12-05 | apps/ops (components/AuditTrail.tsx, pages/module/SettingsTab.tsx, pages/connect/OpenPlatformTab.tsx) | S3 | A changed access reason did not cause a new audited read for AuditTrail, SettingsTab and OpenPlatformTab | Fixed |
+| [BUG-0811](#bug-0811) | 2026-12-07 | services/core/internal/platform/alpha | S1 | owletly alpha graduate can be run again after launch and purge live data | Fixed |
+| [BUG-0812](#bug-0812) | 2026-12-07 | services/brain (config.py) | S2 | The brain starts in prod without its API key, leaving /v1 open | Fixed |
+| [BUG-0813](#bug-0813) | 2026-12-07 | deploy/prod/monitoring/vmalert | S3 | Failed or bounced emails and SMS raise no alert | Fixed |
+| [BUG-0814](#bug-0814) | 2026-12-07 | repo (.gitignore) | S4 | A 63 MB CLI binary was untracked and not ignored | Fixed |
+| [BUG-0815](#bug-0815) | 2026-12-07 | services/brain reply.py (guardrail) | S3 | English handoff template tripped the stock guardrail | Fixed |
+| [BUG-0816](#bug-0816) | 2026-12-07 | services/brain reply.py (guardrail) | S2 | Guardrail let promises without numbers through | Fixed |
+| [BUG-0817](#bug-0817) | 2026-12-07 | services/core internal/integrations/brain | S2 | Core brain client never sent the brain's shared key (secrets runbook gap G1) | In progress |
+| [BUG-0818](#bug-0818) | 2026-12-07 | services/core internal/integrations/brain | S2 | Core reply timeout (4 s) too short for a CPU-served model | Fixed |
+| [BUG-0819](#bug-0819) | 2026-12-07 | services/core brain client + services/brain API | S3 | No per-workspace identity reached the brain | In progress |
+| [BUG-0820](#bug-0820) | 2026-12-07 | services/brain providers | S3 | llama.cpp 'prompt exceeds context' would have opened the circuit | Fixed |
+| [BUG-0821](#bug-0821) | 2026-12-07 | services/brain reply.py (template), product decision with closer and shield | S3 | confirm_order template says 'confirmed' for orders still awaiting verification | Open |
+| [BUG-0822](#bug-0822) | 2026-12-07 | services/core integrations/metaapi, modules/closer | S4 | Meta version tests fail during another engineer's casing change | Open |
+| [BUG-0823](#bug-0823) | 2026-12-07 | deploy/prod/postgres (payments and connect migrations) | S1 | Production migrations fail when the owner is not a superuser: CREATE FUNCTION … SET app.bypass_rls is refused | Fixed |
+| [BUG-0824](#bug-0824) | 2026-12-07 | deploy/prod/compose.sh | S2 | Exported shell variables silently override the server's env file in docker compose | Fixed |
+| [BUG-0825](#bug-0825) | 2026-12-07 | deploy/prod/caddy, compose.yml | S2 | Caddy refuses to start when OWLETLY_ACME_EMAIL is empty | Fixed |
+| [BUG-0826](#bug-0826) | 2026-12-07 | deploy/prod/gate | S2 | The gate cannot start with an empty accounts file, and a writable single-file mount let it replace the file as root | Fixed |
+| [BUG-0827](#bug-0827) | 2026-12-07 | deploy/prod/compose.yml | S2 | The gate was OOM-killed during sign-ins, and Grafana restarted in a loop | Fixed |
+| [BUG-0828](#bug-0828) | 2026-12-07 | deploy/prod/compose.yml (deploy.sh, rehearse.sh) | S2 | `docker compose up --wait` fails when a one-shot service exits with 0 | Fixed |
+| [BUG-0829](#bug-0829) | 2026-12-07 | deploy/prod/monitoring/fluent-bit | S2 | The log shipper dropped every record | Fixed |
+| [BUG-0830](#bug-0830) | 2026-12-07 | deploy/prod/monitoring/vmalert | S2 | Backup alerts were evaluated on instant values of once-a-day pushed metrics | Fixed |
+| [BUG-0831](#bug-0831) | 2026-12-07 | deploy/prod/compose.yml | S2 | Compose defaulted OWLETLY_ALPHA to 1, so graduation could never turn it off | Fixed |
+| [BUG-0832](#bug-0832) | 2026-12-07 | deploy/prod/monitoring/blackbox, smoke.sh | S3 | Probes and the smoke test counted the gate's 401 as down | Fixed |
+| [BUG-0833](#bug-0833) | 2026-12-07 | deploy/prod/backup/restore-test.sh | S3 | Restore test could not start its cluster, and misreported RLS | Fixed |
+| [BUG-0834](#bug-0834) | 2026-12-07 | platform/db, app | S2 | Runtime pool logs in as a superuser and relies on SET ROLE (RESET ROLE regains privileges) | Fixed |
+| [BUG-0835](#bug-0835) | 2026-12-07 | packages/sdk identity | S1 | Console sign-in SDK path/shape mismatch (BUG-0267, BUG-0341, BUG-0357) | Fixed |
+| [BUG-0836](#bug-0836) | 2026-12-07 | platform settings/flags/tenancy | S1 | Concurrent checkouts deadlocked the DB pool through settings/flags reads (BUG-0374) | Fixed |
+| [BUG-0837](#bug-0837) | 2026-12-07 | books / identity / tenancy | S1 | Sales order creation deadlocked the pool through books TaxRegimes.Workspace calling Workspace.Profile (BUG-0526) | Fixed |
+| [BUG-0838](#bug-0838) | 2026-12-07 | kb logbook | S4 | bugs.md lists fixed sign-in bugs as Open (BUG-0426 note) | Open |
+| [BUG-0839](#bug-0839) | 2026-12-07 | platform/module | S2 | Registry.Invoke audited raw action results and inputs, including shown-once secrets | Fixed |
+| [BUG-0840](#bug-0840) | 2026-12-07 | billing | S3 | Card-contingency notice would read 'issued by X instead of X' | Fixed |
+| [BUG-0841](#bug-0841) | 2026-12-07 | billing | S3 | Merchant-facing 422 billing_country_locked named patiHash | Fixed |
+| [BUG-0842](#bug-0842) | 2026-12-07 | e2e (connect) | S3 | e2e TestConnect/n_fulfillment_catch_up raced the store's order-updated webhook | Fixed |
+| [BUG-0843](#bug-0843) | 2026-12-07 | billing migrations / kb tool | S4 | Name-casing pass edited an applied migration's comment | Fixed |
+| [BUG-0844](#bug-0844) | 2026-12-07 | services/core/internal/modules/ops (http.go carriesSecret) — core-owned, not fixed by me | S2 | ops.create_tester_workspace stores the owner's one-time password in the idempotency store for 24 h | Open |
+| [BUG-0845](#bug-0845) | 2026-12-07 | apps/ops (LoginPage, RequireAdmin) | S1 | Ops was unusable for operators once two-step login is required | Fixed |
+| [BUG-0846](#bug-0846) | 2026-12-07 | apps/checkout (form.ts initialState) | S3 | Shopper checkout could preselect a payment choice it does not show | Fixed |
+| [BUG-0847](#bug-0847) | 2026-12-07 | packages/ui (twostep/QrCode) | S3 | Two-step set-up QR code shrank inside its card | Fixed |
+| [BUG-0848](#bug-0848) | 2026-12-07 | apps/site | S2 | Site plugin directory was git-ignored | Fixed |
+| [BUG-0849](#bug-0849) | 2026-12-07 | deploy/prod (gate, alertmanager) and deploy.md §3.3 | S3 | The mail slot's documented consumer addresses (mail:587) would fail certificate checks | Open |
+| [BUG-0850](#bug-0850) | 2026-12-07 | deploy/mail | S3 | docker-mailserver loads a new DKIM key only in a recreated container | Fixed |
+| [BUG-0851](#bug-0851) | 2026-12-07 | deploy/mail | S4 | docker-mailserver shuts down if no account exists within 120 s of first start | Fixed |
+| [BUG-0852](#bug-0852) | 2026-12-07 | identity | S3 | An operator's two-step reset is not announced to the person | Open |
+| [BUG-0853](#bug-0853) | 2026-12-07 | deploy/prod/gate/user.sh | S2 | Gate account added without its groups: every page 'forbidden' | Fixed |
+| [BUG-0854](#bug-0854) | 2026-12-07 | deploy/prod/gate/user.sh | S2 | Gate misses an account change made within about a second of the previous one | Fixed |
+| [BUG-0855](#bug-0855) | 2026-12-07 | deploy/prod/mail/compose.yml | S2 | The gate and Alertmanager cannot reach the self-hosted mail server | Fixed |
+| [BUG-0856](#bug-0856) | 2026-12-07 | services/core ops (provision.go, alpha.go), cmd/owletly, apps/ops Alpha page | S3 | Operator not told that a one-time password was emailed | Fixed |
+| [BUG-0857](#bug-0857) | 2026-12-07 | services/core notify (service.go) | S4 | notify.send_test reports the message as it was before sending | Fixed |
+| [BUG-0858](#bug-0858) | 2026-12-07 | deploy/prod/web.Dockerfile, deploy/prod/caddy/Caddyfile | S2 | owletly.com served a placeholder; the tester agreement linked from the console was a 404 | Fixed |
+| [BUG-0859](#bug-0859) | 2026-12-07 | services/core platform (settings, flags, tenancy, app) | S2 | Settings, flag and kill-switch changes reach the worker only after the cache TTL | Fixed |
+| [BUG-0860](#bug-0860) | 2026-12-07 | services/core closer (migration 0004), connect (migration 0007) | S1 | Five SECURITY DEFINER helpers return nothing under the production database roles | Fixed |
+| [BUG-0861](#bug-0861) | 2026-12-07 | services/core integrations/payment and commerce simulators, deploy/prod/compose.yml | S1 | Simulators keep state per process: the worker cannot refund or deliver what the API started | Open |
+| [BUG-0862](#bug-0862) | 2026-12-07 | services/core ops (domain.go) | S3 | Operator-created AU workspaces get BDT, Asia/Dhaka and bn-BD | Fixed |
+| [BUG-0863](#bug-0863) | 2026-12-07 | services/core notify/module.go, modules/all tests | S4 | Notify module wears owlKEEPER teal; registry test stale | Fixed |
+| [BUG-0864](#bug-0864) | 2026-12-07 | services/core/e2e | S2 | The E2E suite cannot run on a copy of the production stack | Fixed |
+| [BUG-0865](#bug-0865) | 2026-12-07 | kb/runbooks/deploy.md | S4 | Stale deploy.md: 'brain API key not enforced' | Fixed |
 
-Next free number: **BUG-0811**.
+Next free number: **BUG-0866**.
 
 ---
 
@@ -9144,6 +9199,556 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The query keys left out the reason they send (`opsKeys.audit({...})` and `opsKeys.settings(id, scope)`).
 * **Fix:** `auditedKey(key, sentReason)` adds the reason the read sends to the key. The save code uses the same key; platform-wide reads keep the plain key.
 * **Links:** module `apps/ops (components/AuditTrail.tsx, pages/module/SettingsTab.tsx, pages/connect/OpenPlatformTab.tsx)`
+
+### BUG-0811
+
+**owletly alpha graduate can be run again after launch and purge live data** · 2026-12-07 · services/core/internal/platform/alpha · **S1** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** After launch (live mode, OWLETLY_ALPHA unset, safe database role, operators with two-step login) every gate passes. `owletly alpha graduate --confirm` then deletes the whole live fraud network (net_purge with an end date of 9999-12-31), the console access list and every account that has no workspace. With --include-unflagged it also deletes every real workspace.
+* **Root cause:** Graduate() had no record that graduation had already happened. Every gate describes the live configuration, so all of them pass on the live system.
+* **Fix:** A completed graduation now writes a marker (platform.module_settings 'platform.alpha_graduation') and the audit entry 'platform.alpha.graduated'. A blocking gate, platform.not_graduated, refuses any later run. The runbook (kb/runbooks/alpha.md §10 and its troubleshooting table) explains this and asks for a backup before --confirm. The integration test TestTesterWorkspacesAndGraduation covers it: a second run is refused, nothing is deleted, and the status view shows the run as blocked.
+* **Links:** module `services/core/internal/platform/alpha`
+
+### BUG-0812
+
+**The brain starts in prod without its API key, leaving /v1 open** · 2026-12-07 · services/brain (config.py) · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** With OWLETLY_ENV=prod and no OWLETLY_BRAIN_API_KEY, require_api_key let every call through, so anything on the backend network could use /v1 (reply, understand, listing, embed).
+* **Root cause:** The key was optional in every environment; nothing in prod required it.
+* **Fix:** Settings.validate() now refuses prod without a key of at least 32 characters. Test added: tests/test_config.py::test_prod_refuses_to_start_without_the_shared_api_key. Two existing prod tests (test_api openapi, test_chain may-train) now set a key.
+* **Links:** module `services/brain (config.py)`
+
+### BUG-0813
+
+**Failed or bounced emails and SMS raise no alert** · 2026-12-07 · deploy/prod/monitoring/vmalert · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Tester invitations and password resets carry one-time passwords. If the mail server or SMS route starts refusing messages, nothing alerts, and testers are locked out until someone complains.
+* **Root cause:** There was no rule on notify_messages_total{status=failed\|bounced}.
+* **Fix:** New warning alert NotifyDeliveryFailing: sum by channel of increase(...[1h]) >= 3, held for 5 minutes. It has a runbook entry in kb/runbooks/monitoring.md#notifydeliveryfailing. Checked with vmalert -dryRun and deploy/prod/tests/run.sh configs.
+* **Links:** module `deploy/prod/monitoring/vmalert`
+
+### BUG-0814
+
+**A 63 MB CLI binary was untracked and not ignored** · 2026-12-07 · repo (.gitignore) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** services/core/cmd/owletly/owletly (63 MB) appeared in `git status` as untracked and would have been committed by `git add -A`.
+* **Root cause:** Running `go build` inside the command's directory leaves the binary there, and .gitignore only covered services/core/bin/ and tmp/.
+* **Fix:** Added services/core/cmd/owletly/owletly and services/core/cmd/owletly-core/owletly-core to .gitignore; git check-ignore confirms it. The file itself was left on disk.
+* **Links:** module `repo (.gitignore)`
+
+### BUG-0815
+
+**English handoff template tripped the stock guardrail** · 2026-12-07 · services/brain reply.py (guardrail) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With support_hours in the facts, the English human_handoff template says 'Our team is available 10am-10pm'. That was flagged stock_claim_without_fact, so every model reply keeping that sentence was rejected and fell back. The template itself also fails its own validator.
+* **Root cause:** The stock regex matched any 'is available' / 'available now', including people being available.
+* **Fix:** Phrases about people being available (team, we, agent, someone, amader team …) are removed before the stock check. Tests: test_guardrail_eval.py, plus every reply-scenario template must pass the guardrail.
+* **Links:** module `services/brain reply.py (guardrail)`
+
+### BUG-0816
+
+**Guardrail let promises without numbers through** · 2026-12-07 · services/brain reply.py (guardrail) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An injected or invented 'free gift pathabo', 'special discount', 'free delivery', 'টাকা ফেরত দেব' or 'বিশেষ ছাড়' carries no number, so it passed the validator and could reach the customer in the shop's name (security.md §8 L1/L6).
+* **Root cause:** The validator checked numbers, URLs, currency, stock and vendor names, but not promises (system-prompt rule 3 was enforced only by the prompt).
+* **Fix:** New violation unsupported_promise (English, Banglish, Bengali). It is allowed only when the facts carry a sale price, discount, offer, gift, free-delivery or refund field, or when the word comes from the facts themselves (e.g. a product called 'Eid Gift Box'). 'ছাড়া' (excluding) and 'free size' are not caught. Found by the new red-team set; cases are in guardrail_facts.jsonl.
+* **Links:** module `services/brain reply.py (guardrail)`
+
+### BUG-0817
+
+**Core brain client never sent the brain's shared key (secrets runbook gap G1)** · 2026-12-07 · services/core internal/integrations/brain · **S2** · In progress
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Setting OWLETLY_BRAIN_API_KEY on the brain turns every core call into a 401, and core silently answers with its own heuristics. Prod therefore cannot enforce the key that security.md §2.6 requires.
+* **Root cause:** No Authorization header in post() or WriteListings.
+* **Fix:** brain.WithAPIKey(key) sends 'Authorization: Bearer' on every /v1 call (test: client_auth_test.go). Still to do by others: platform owner adds OWLETLY_BRAIN_API_KEY to config.go and passes brain.WithAPIKey in hub.go, then sets OWLETLY_BRAIN_REQUIRE_KEY=1 in deploy/prod.
+* **Links:** module `services/core internal/integrations/brain`
+
+### BUG-0818
+
+**Core reply timeout (4 s) too short for a CPU-served model** · 2026-12-07 · services/core internal/integrations/brain · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With a self-hosted model, the brain's reply often takes 3-12 s. Core gives up at 4 s and sends its own heuristic reply, wasting the brain's work and making the model useless.
+* **Root cause:** One http.Client timeout for all brain calls; BrainTimeout is never configured, so the 4 s default applied.
+* **Fix:** /v1/reply uses DefaultReplyTimeout = 15 s (configurable with WithReplyTimeout, never shorter than the general timeout); other calls keep 4 s. The brain's own deadline is 12 s, so its template always arrives in time.
+* **Links:** module `services/core internal/integrations/brain`
+
+### BUG-0819
+
+**No per-workspace identity reached the brain** · 2026-12-07 · services/core brain client + services/brain API · **S3** · In progress
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Per-workspace LLM budgets cannot work: every call would land in one shared 'unknown' bucket.
+* **Root cause:** ReplyRequest and ListingRequest carried no workspace.
+* **Fix:** Added workspace_id (an opaque id, validated by pattern) to the brain API and WorkspaceID to the core client structs. Still to do: the closer owner sets WorkspaceID: t.tid.String() in closer/agent.go compose(), and the connect owner does the same in connect/listing_ai.go.
+* **Links:** module `services/core brain client + services/brain API`
+
+### BUG-0820
+
+**llama.cpp 'prompt exceeds context' would have opened the circuit** · 2026-12-07 · services/brain providers · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Against the real llama-server, a prompt longer than one slot's context returns HTTP 400 exceed_context_size_error. As a generic api_status_400, three of these in a row would block the self-hosted model for every request for 30 s or more.
+* **Root cause:** All non-2xx answers counted as service failures.
+* **Fix:** 400/413/422 now map to context_overflow or bad_request, which do not open the circuit. The size profiles give each slot at least 3k tokens of context.
+* **Links:** module `services/brain providers`
+
+### BUG-0821
+
+**confirm_order template says 'confirmed' for orders still awaiting verification** · 2026-12-07 · services/brain reply.py (template), product decision with closer and shield · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** For an order in pending_verification, the template answers 'Your order SO-1042 is confirmed', although shield verification may still cancel it.
+* **Root cause:** The template treats every status except draft and cancelled as confirmed.
+* **Fix:** Not changed (product wording). Proposal: for pending_verification say 'received, we will confirm after a quick check'.
+* **Links:** module `services/brain reply.py (template), product decision with closer and shield`
+
+### BUG-0822
+
+**Meta version tests fail during another engineer's casing change** · 2026-12-07 · services/core integrations/metaapi, modules/closer · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** metaapi TestCheck and closer TestMetaAPIVersionGuard fail: the error text changed to 'Owletly' while the test still expects 'owletly'.
+* **Root cause:** versions.go is being edited in parallel (B-01 casing work); not my change.
+* **Fix:** For that file's owner: update versions_test.go and the closer integration test strings.
+* **Links:** module `services/core integrations/metaapi, modules/closer`
+
+### BUG-0823
+
+**Production migrations fail when the owner is not a superuser: CREATE FUNCTION … SET app.bypass_rls is refused** · 2026-12-07 · deploy/prod/postgres (payments and connect migrations) · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** core-migrate exits with `payments/0002_core.sql: 42501: permission denied to set parameter "app.bypass_rls"` on a production role layout. The first prod deploy cannot migrate.
+* **Root cause:** Since PostgreSQL 15, a non-superuser may put a custom parameter in a function's SET clause only with GRANT SET ON PARAMETER. 21 SECURITY DEFINER helpers set app.bypass_rls. In dev the migrator is the compose superuser, which hid this.
+* **Fix:** postgres/init/10-roles.sh grants SET ON PARAMETER app.bypass_rls TO owletly_owner. Reproduced and verified; all 84 migrations apply as the non-superuser owner.
+* **Links:** module `deploy/prod/postgres (payments and connect migrations)`
+
+### BUG-0824
+
+**Exported shell variables silently override the server's env file in docker compose** · 2026-12-07 · deploy/prod/compose.sh · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `OWLETLY_JWT_SECRET=dev-only-x docker compose --env-file .env config` renders the dev value. The root Makefile exports .env with dev secrets, so a make-driven compose call would use them.
+* **Root cause:** Compose interpolation gives the shell environment precedence over --env-file.
+* **Fix:** compose.sh unsets OWLETLY_*, RESTIC_*, AWS_*, ANTHROPIC_* and POSTGRES_* before calling compose. Regression test in tests/run.sh.
+* **Links:** module `deploy/prod/compose.sh`
+
+### BUG-0825
+
+**Caddy refuses to start when OWLETLY_ACME_EMAIL is empty** · 2026-12-07 · deploy/prod/caddy, compose.yml · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `parsing caddyfile tokens for 'email': wrong argument count`, and the edge restarts in a loop.
+* **Root cause:** Caddy's {$VAR:default} applies only when the variable is unset, but compose passed an empty string.
+* **Fix:** compose passes ${OWLETLY_ACME_EMAIL:-alerts@owletly.com}. The test validates the Caddyfile with the variables exactly as compose renders them.
+* **Links:** module `deploy/prod/caddy, compose.yml`
+
+### BUG-0826
+
+**The gate cannot start with an empty accounts file, and a writable single-file mount let it replace the file as root** · 2026-12-07 · deploy/prod/gate · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Authelia fatal `users: non zero value required`. users.yml became root-owned and mode 600, unreadable to the deploy user. user.sh's renames would never be seen through a single-file bind mount.
+* **Root cause:** Authelia validates that at least one user exists and may rewrite its users file; a bind-mounted single file pins its inode.
+* **Fix:** The accounts directory is mounted read-only and always holds a disabled placeholder (user.sh init). user.sh refuses a file it does not own. Password reset is disabled in the gate.
+* **Links:** module `deploy/prod/gate`
+
+### BUG-0827
+
+**The gate was OOM-killed during sign-ins, and Grafana restarted in a loop** · 2026-12-07 · deploy/prod/compose.yml · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** First-factor sign-in returned 502; docker events showed die 137 / oom for the gate. Grafana reached 191 of 192 MB and restarted repeatedly.
+* **Root cause:** argon2id hashes with 64 MiB on top of about 80 MB resident exceeded the 128 MB limit. Grafana 13 needs 300-375 MB.
+* **Fix:** Limits raised from measurements: gate 256m, Grafana 512m. Documented in deploy.md §4.
+* **Links:** module `deploy/prod/compose.yml`
+
+### BUG-0828
+
+**`docker compose up --wait` fails when a one-shot service exits with 0** · 2026-12-07 · deploy/prod/compose.yml (deploy.sh, rehearse.sh) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The fresh rehearsal's `up --wait` exited 1 with `container db-grants exited (0)` although every service was healthy. deploy.sh would have reported every deploy as failed.
+* **Root cause:** --wait counts a one-shot as a failure unless another service waits for it with service_completed_successfully.
+* **Fix:** postgres-exporter now depends on db-grants completing. A static test fails if any one-shot outside the tools profile has no service waiting for it.
+* **Links:** module `deploy/prod/compose.yml (deploy.sh, rehearse.sh)`
+
+### BUG-0829
+
+**The log shipper dropped every record** · 2026-12-07 · deploy/prod/monitoring/fluent-bit · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** VictoriaLogs stayed empty even though the containers' json-file logs had the compose attributes.
+* **Root cause:** Fluent Bit's grep filter never matches a plain key containing dots (attr.com.docker.compose.project). Also, the app's own JSON `service` field overwrote the compose service name.
+* **Fix:** grep uses the record accessor $attrs['com.docker.compose.project'] before the nest filter, and the service goes into compose_service. A pipeline test with fixture logs checks one record shipped, another project's dropped.
+* **Links:** module `deploy/prod/monitoring/fluent-bit`
+
+### BUG-0830
+
+**Backup alerts were evaluated on instant values of once-a-day pushed metrics** · 2026-12-07 · deploy/prod/monitoring/vmalert · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** BackupMissing fired right after a successful backup. The restore test in its no-network container could never report.
+* **Root cause:** An instant query loses a sparse sample after the lookback window; the throwaway restore container has no network.
+* **Fix:** The rules and dashboards use last_over_time windows. restore-test writes timestamped samples that every backup run re-pushes. The alerts were seen to resolve in the rehearsal.
+* **Links:** module `deploy/prod/monitoring/vmalert`
+
+### BUG-0831
+
+**Compose defaulted OWLETLY_ALPHA to 1, so graduation could never turn it off** · 2026-12-07 · deploy/prod/compose.yml · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Emptying OWLETLY_ALPHA for graduation still passed 1, and core then refuses live mode ('OWLETLY_ALPHA=1 is for simulator mode only').
+* **Root cause:** ${OWLETLY_ALPHA:-1} also replaces an empty value.
+* **Fix:** Compose passes ${OWLETLY_ALPHA:-} (no default); gen-secrets writes 1 explicitly. A test covers the empty value.
+* **Links:** module `deploy/prod/compose.yml`
+
+### BUG-0832
+
+**Probes and the smoke test counted the gate's 401 as down** · 2026-12-07 · deploy/prod/monitoring/blackbox, smoke.sh · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** PublicEndpointDown fired for app. and ops.
+* **Root cause:** Authelia answers 401 to non-browser requests and 302 only to requests that accept HTML.
+* **Fix:** The probes and smoke.sh send Accept: text/html.
+* **Links:** module `deploy/prod/monitoring/blackbox, smoke.sh`
+
+### BUG-0833
+
+**Restore test could not start its cluster, and misreported RLS** · 2026-12-07 · deploy/prod/backup/restore-test.sh · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** initdb permission denied under the 0700 backup directory. The test reported '0 forced' and skipped the isolation check.
+* **Root cause:** The work directory sat under a root-only parent. Booleans concatenate as true/false, not t/f.
+* **Fix:** The work directory now lives inside the container; parsing uses true/false. The test now reports 157 forced tables and checks isolation.
+* **Links:** module `deploy/prod/backup/restore-test.sh`
+
+### BUG-0834
+
+**Runtime pool logs in as a superuser and relies on SET ROLE (RESET ROLE regains privileges)** · 2026-12-07 · platform/db, app · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Production could start with the owner or superuser as the login role; any SQL injection could RESET ROLE and bypass RLS.
+* **Root cause:** The dev construction (superuser login plus SET ROLE) was the only implementation, and no startup check existed.
+* **Fix:** db.CheckRuntimeRole (session user, transitive memberships, ownership, current_user). app.New refuses to start in prod when it fails. OWLETLY_MIGRATE_DATABASE_URL for migrations; `owletly db create-runtime-role` and `owletly db check-role`. Tests: TestCheckRuntimeRole, TestProdRefusesAnUnsafeDatabaseRole. migrations.md §6 and security.md §3.4 updated.
+* **Links:** module `platform/db, app`
+
+### BUG-0835
+
+**Console sign-in SDK path/shape mismatch (BUG-0267, BUG-0341, BUG-0357)** · 2026-12-07 · packages/sdk identity · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The login form posted to /public/v1/identity/login and read `token`.
+* **Root cause:** The SDK path and response mapping were wrong; this was fixed earlier, but the log was never updated.
+* **Fix:** Already fixed in the SDK: it uses auth/login and maps access_token to token. Re-verified 2026-12-07 with SDK client.test.ts and the new identity.test.ts, and live on the restarted stack: POST /public/v1/identity/auth/login returns 200 with a token, the old path returns 404.
+* **Links:** module `packages/sdk identity`
+
+### BUG-0836
+
+**Concurrent checkouts deadlocked the DB pool through settings/flags reads (BUG-0374)** · 2026-12-07 · platform settings/flags/tenancy · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With pool-size concurrent submits, every request held one connection and waited for a second.
+* **Root cause:** Platform reads opened a new transaction inside the caller's transaction.
+* **Fix:** Fixed earlier (db.Ambient). Re-verified: TestSettingsAndFlagsReadThroughTheCallersTransaction passes, and e2e TestInventoryConcurrency is green.
+* **Links:** module `platform settings/flags/tenancy`
+
+### BUG-0837
+
+**Sales order creation deadlocked the pool through books TaxRegimes.Workspace calling Workspace.Profile (BUG-0526)** · 2026-12-07 · books / identity / tenancy · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 12 concurrent checkouts time out with 0 orders created.
+* **Root cause:** Workspace.Profile called Tenancy.GetTenant, which opened a new transaction inside the order transaction.
+* **Fix:** Fixed 2026-12-02: tenancy.GetTenant reads through the ambient transaction. Added the full-chain regression test TestTaxRegimeInsideTheOrderTransactionNeedsNoSecondConnection (books → identity → tenancy on a 1-connection pool); it fails with 'db: begin: context deadline exceeded' when the fix is removed. e2e TestInventoryConcurrency is green.
+* **Links:** module `books / identity / tenancy`
+
+### BUG-0838
+
+**bugs.md lists fixed sign-in bugs as Open (BUG-0426 note)** · 2026-12-07 · kb logbook · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** BUG-0267, 0341, 0357 (and 0245, 0287, 0315, 0317 per BUG-0426) and BUG-0526 are still marked Open.
+* **Root cause:** The orchestrator owns bugs.md, and the statuses were never updated when the fixes landed.
+* **Fix:** The orchestrator should mark BUG-0267, 0341, 0357 and 0526 Fixed with the 2026-12-07 verification above, and close BUG-0426.
+* **Links:** module `kb logbook`
+
+### BUG-0839
+
+**Registry.Invoke audited raw action results and inputs, including shown-once secrets** · 2026-12-07 · platform/module · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Any caller that passed an audit logger (for example a CLI) would store identity.reset_password's or create_platform_admin's one-time password, or a password input, in platform.audit_log. The ops console was not affected: it passes nil and redacts itself.
+* **Root cause:** Invoke wrote `after.result = res` and `before = input` unfiltered.
+* **Fix:** module.RedactShownOnce (temporary_password, password, secret, access_token, recovery_codes, mfa_token) applied in Invoke's audit; the CLI audits through it. Tests: TestRedactShownOnce, and TestAlphaCLI checks audit_log has no one-time password.
+* **Links:** module `platform/module`
+
+### BUG-0840
+
+**Card-contingency notice would read 'issued by X instead of X'** · 2026-12-07 · billing · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Once both rails share the public issuer (B-01), the Bangladeshi card-contingency notice says 'invoices are issued by Lumetrix · Owletly team instead of Lumetrix · Owletly team'.
+* **Root cause:** The notice always compared the two issuer names.
+* **Fix:** The 'instead of' clause is added only when the names differ. The test asserts 'issued by Lumetrix · Owletly team.'
+* **Links:** module `billing`
+
+### BUG-0841
+
+**Merchant-facing 422 billing_country_locked named patiHash** · 2026-12-07 · billing · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A workspace hitting the country lock saw '…billed only by bKash (patiHash, BD VAT)…'.
+* **Root cause:** Entity name in the error text.
+* **Fix:** The message now says 'billed only on the Bangladesh rail (bKash or Nagad, BD VAT)'.
+* **Links:** module `billing`
+
+### BUG-0842
+
+**e2e TestConnect/n_fulfillment_catch_up raced the store's order-updated webhook** · 2026-12-07 · e2e (connect) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The step failed on 3 consecutive TestConnect runs after one full green run, always with external_status 'paid' even though fulfillment_pushed_at was set.
+* **Root cause:** The test checked external_status right after pushed_at appeared. The simulator's order-updated webhook, which sets 'shipped', can be processed just after the push is recorded.
+* **Fix:** The Eventually condition now also waits for external_status == 'shipped'. Full `make e2e` passes.
+* **Links:** module `e2e (connect)`
+
+### BUG-0843
+
+**Name-casing pass edited an applied migration's comment** · 2026-12-07 · billing migrations / kb tool · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** `owletly migrate` warned 'billing 0002_init applied migration changed on disk'.
+* **Root cause:** The name_casing_scan ART group includes billing/migrations/0002_init.sql ('pays OWLETLY'). Applied migrations are checksummed and must never change.
+* **Fix:** Reverted the file, so 0 pending and no modified migrations. The tool (kb/product/tools, product-strategy owner) should exclude applied migration files; that one ART hit must stay.
+* **Links:** module `billing migrations / kb tool`
+
+### BUG-0844
+
+**ops.create_tester_workspace stores the owner's one-time password in the idempotency store for 24 h** · 2026-12-07 · services/core/internal/modules/ops (http.go carriesSecret) — core-owned, not fixed by me · **S2** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** POST /ops/v1/modules/ops/actions/ops.create_tester_workspace always carries an Idempotency-Key (the SDK's runAction sends one). Its result holds owner.temporary_password, nested one level down. The response is stored for idempotent replay (IdempotencyTTL 24 h) and sent without Cache-Control: no-store.
+* **Root cause:** carriesSecret only checks top-level keys (temporary_password, secret, access_token), so httpx.NoReplay is never called when the secret is nested.
+* **Fix:** Make carriesSecret recursive (or check owner.temporary_password), with a test. ops.add_workspace_member and identity.create_platform_admin put the password at top level and are fine.
+* **Links:** module `services/core/internal/modules/ops (http.go carriesSecret) — core-owned, not fixed by me`
+
+### BUG-0845
+
+**Ops was unusable for operators once two-step login is required** · 2026-12-07 · apps/ops (LoginPage, RequireAdmin) · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With OWLETLY_OPERATOR_MFA=required (the prod default), an operator's password-only session has the pa claim, so the old ops login stored it. Every /ops/v1 call then answered 403 mfa_required, and ops had no way to set up two-step login (the runbook said to use curl).
+* **Root cause:** The ops login predates core's two-step login and only checked the pa claim.
+* **Fix:** Sign-in now handles the second step and the one-time password change, and forces two-step set-up (QR code, first code, recovery codes) before storing any session. RequireAdmin also sends an operator who still needs two-step login into the set-up. Tests in apps/ops/src/pages/LoginPage.test.tsx.
+* **Links:** module `apps/ops (LoginPage, RequireAdmin)`
+
+### BUG-0846
+
+**Shopper checkout could preselect a payment choice it does not show** · 2026-12-07 · apps/checkout (form.ts initialState) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The form's initial payment was the server default even when that option was not offered (for example a stale Nagad default), so the order could submit a method the shopper never saw.
+* **Root cause:** initialState used link.payment.default without checking the visible options.
+* **Fix:** shopperOptions() filters Nagad, and the default falls back to the first visible option, else cod. Tests in form.test.ts.
+* **Links:** module `apps/checkout (form.ts initialState)`
+
+### BUG-0847
+
+**Two-step set-up QR code shrank inside its card** · 2026-12-07 · packages/ui (twostep/QrCode) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** In the side-by-side layout the QR code was squeezed to about 94 px wide inside a 168 px tall white box (seen in the browser walk), which is hard for phone cameras.
+* **Root cause:** The SVG was a flex item without shrink-0.
+* **Fix:** Added shrink-0; the walk now measures 168×168 at 1280 and 375.
+* **Links:** module `packages/ui (twostep/QrCode)`
+
+### BUG-0848
+
+**Site plugin directory was git-ignored** · 2026-12-07 · apps/site · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** apps/site/build/plugin.ts and its test did not appear in git status, so a commit would have left out the site's build plugin and the site would not build.
+* **Root cause:** The root .gitignore has `build/`.
+* **Fix:** Moved to apps/site/prerender/ and updated the imports, tsconfig, vitest config and runbook.
+* **Links:** module `apps/site`
+
+### BUG-0849
+
+**The mail slot's documented consumer addresses (mail:587) would fail certificate checks** · 2026-12-07 · deploy/prod (gate, alertmanager) and deploy.md §3.3 · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The slot contract tells the sign-in gate to use submission://mail:587 and Alertmanager to use smarthost mail:587. The mail server presents a certificate for mail.<domain>, so a client that verifies TLS against the name 'mail' fails.
+* **Root cause:** The certificate name does not match the internal service name.
+* **Fix:** The mail service now also answers as mail.<domain> on the backend network, and core uses smtp://…@mail.<domain>:587. The infra owner should change the gate and Alertmanager to mail.<domain>:587 (runbook email-and-sms §2).
+* **Links:** module `deploy/prod (gate, alertmanager) and deploy.md §3.3`
+
+### BUG-0850
+
+**docker-mailserver loads a new DKIM key only in a recreated container** · 2026-12-07 · deploy/mail · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** In the live test, mail was not DKIM-signed after `docker restart`; OpenDKIM logged 'no signing table match'.
+* **Root cause:** docker-mailserver copies the key tables into place only when a new container is created.
+* **Fix:** setup.sh and the runbook now say `compose.sh --profile mail up -d --force-recreate mail`; live.sh recreates the container. Re-verified that mail is signed.
+* **Links:** module `deploy/mail`
+
+### BUG-0851
+
+**docker-mailserver shuts down if no account exists within 120 s of first start** · 2026-12-07 · deploy/mail · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The first live-test run timed out waiting for the ports; the container then exited.
+* **Root cause:** Postfix and Dovecot start only after an account exists.
+* **Fix:** The set-up order is now: start the container, run setup.sh right away, then wait. Documented in runbook §2 and §11.
+* **Links:** module `deploy/mail`
+
+### BUG-0852
+
+**An operator's two-step reset is not announced to the person** · 2026-12-07 · identity · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** identity.reset_two_step / `owletly admin reset-two-step` clears TOTP silently, with no security notice to the account's email.
+* **Root cause:** ResetTwoStep never calls contracts.Invitations; there was no notifier until now.
+* **Fix:** notify supports contracts.InvitationTwoStepReset with a template carrying a 'not me → security@' notice. identity needs one call: deliverInvitation(ctx, uuid.Nil, contracts.Invitation{Kind: contracts.InvitationTwoStepReset, Email: u.Email, Name: u.Name}) in ResetTwoStep.
+* **Links:** module `identity`
+
+### BUG-0853
+
+**Gate account added without its groups: every page 'forbidden'** · 2026-12-07 · deploy/prod/gate/user.sh · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** In the rehearsal's smoke test, a freshly added gate admin passed password and TOTP, then got 403 on app., ops. and mon.
+* **Root cause:** `add` appended the account in several write() calls. Authelia's file watcher reloaded on the first write and loaded the account without its groups line.
+* **Fix:** Every change now goes through replace_users: a full temporary file and one atomic rename. A deploy/prod/tests check fails if add writes into the live file.
+* **Links:** module `deploy/prod/gate/user.sh`
+
+### BUG-0854
+
+**Gate misses an account change made within about a second of the previous one** · 2026-12-07 · deploy/prod/gate/user.sh · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A remove followed by an add 0.3 s later reloaded the gate once; the new account then got 'user not found' at sign-in.
+* **Root cause:** Authelia reloads users.yml on change but ignores a second change within about a second (measured: 2 renames 0.3 s apart gave 1 reload; 1.2 s apart gave 2).
+* **Fix:** replace_users waits until the file in place is more than 1.1 s old before the rename. A test checks that two consecutive changes land at least a second apart.
+* **Links:** module `deploy/prod/gate/user.sh`
+
+### BUG-0855
+
+**The gate and Alertmanager cannot reach the self-hosted mail server** · 2026-12-07 · deploy/prod/mail/compose.yml · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The documented OWLETLY_GATE_SMTP_ADDRESS=submission://mail:587 and OWLETLY_ALERT_SMTP_SMARTHOST=mail:587 cannot connect: no alert emails, no gate one-time codes.
+* **Root cause:** The mail service sat on `backend` only. The gate (edge/data/monitoring) and Alertmanager (monitoring/edge) are not on `backend`, and the name `mail` does not match the certificate (mail.<domain>).
+* **Fix:** The mail service now joins `monitoring` with the alias mail.<domain>; deploy.md §3.3 uses mail.<domain>:587. A compose test checks that every consumer shares an aliased network with mail. Alertmanager gained the optional OWLETLY_ALERT_SMTP_CA_FILE; the rehearsal proved alert email end to end.
+* **Links:** module `deploy/prod/mail/compose.yml`
+
+### BUG-0856
+
+**Operator not told that a one-time password was emailed** · 2026-12-07 · services/core ops (provision.go, alpha.go), cmd/owletly, apps/ops Alpha page · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** With mail on, `owletly workspace create`, `workspace add-member`, `alpha demo-shop` and the ops Alpha page showed no password and no hint where it went.
+* **Root cause:** The ops-to-identity bridge decoded identity's invite answer but dropped `invitation_sent`.
+* **Fix:** OwnerResult.invitation_sent and ops.add_workspace_member's invitation_sent are now carried through. The CLI prints 'the one-time password was emailed to …' and the ops page shows a notice. Tests: TestOperatorLearnsTheInvitationWasEmailed and the AlphaPage vitest cases.
+* **Links:** module `services/core ops (provision.go, alpha.go), cmd/owletly, apps/ops Alpha page`
+
+### BUG-0857
+
+**notify.send_test reports the message as it was before sending** · 2026-12-07 · services/core notify (service.go) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An SMS test answered status 'sending' with no provider, although the delivery log said simulated/simulator.
+* **Root cause:** recordAttempt updated a copy of the message; sendNow returned the stale one.
+* **Fix:** recordAttempt returns the recorded message and sendNow uses it. Test: TestSendTestReportsTheRecordedOutcome.
+* **Links:** module `services/core notify (service.go)`
+
+### BUG-0858
+
+**owletly.com served a placeholder; the tester agreement linked from the console was a 404** · 2026-12-07 · deploy/prod/web.Dockerfile, deploy/prod/caddy/Caddyfile · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The production web image shipped deploy/prod/site. apps/site (landing and legal pages) was never built, so /legal/alpha-tester-agreement/ was 404.
+* **Root cause:** The infra and web work ran in parallel; the integration step anticipated in web-hosting.md was never done.
+* **Fix:** web.Dockerfile builds @owletly/site with kb/legal/drafts in its context. The Caddy apex imports the generated site.caddy (real 404s, generated headers). smoke.sh checks the landing, the agreement and a 404.
+* **Links:** module `deploy/prod/web.Dockerfile, deploy/prod/caddy/Caddyfile`
+
+### BUG-0859
+
+**Settings, flag and kill-switch changes reach the worker only after the cache TTL** · 2026-12-07 · services/core platform (settings, flags, tenancy, app) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** On the split production layout, orders were assessed with the old shield policy after an owner changed it, and a module killed by an operator still consumed events for up to 5-10 s (TestQuoteToCash, TestAdvanceFee, TestOperatorControl and TestConnect h failed).
+* **Root cause:** Each process caches settings and flags for 10 s and the tenancy guard for 5 s; other processes were never told about writes.
+* **Fix:** New internal/platform/cachesync announces writes over NATS; the stores gained OnWrite/ForgetCached/ForgetAll and it is wired in app.BuildDeps. Test: TestAnotherProcessSeesWritesAtOnce. (The alpha now runs one process anyway; this matters after graduation.)
+* **Links:** module `services/core platform (settings, flags, tenancy, app)`
+
+### BUG-0860
+
+**Five SECURITY DEFINER helpers return nothing under the production database roles** · 2026-12-07 · services/core closer (migration 0004), connect (migration 0007) · **S1** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Meta's TEST consent page answered 'this consent link expired' (TestConnect/i_meta). The Meta health sweep, the ops Meta panel and connect's landing-link routing and sweep silently found nothing.
+* **Root cause:** closer.meta_session_route, closer.meta_due_tenants, closer.meta_health, connect.route_landing and connect.landing_due read forced-RLS tables without SET app.bypass_rls. In production the owner is not a superuser and forced RLS binds it.
+* **Fix:** Migrations closer 0010_definer_bypass_rls and connect 0015_definer_bypass_rls (ALTER FUNCTION … SET app.bypass_rls = 'on'), applied as the owner on the copy. A guard test fails for any such function.
+* **Links:** module `services/core closer (migration 0004), connect (migration 0007)`
+
+### BUG-0861
+
+**Simulators keep state per process: the worker cannot refund or deliver what the API started** · 2026-12-07 · services/core integrations/payment and commerce simulators, deploy/prod/compose.yml · **S1** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Advance refunds after a cancellation failed with not_found ('refund it by hand'); commerce simulator webhooks from the worker went to 127.0.0.1:8080 and were refused.
+* **Root cause:** In-memory simulator state, plus a separate worker process without an HTTP listener.
+* **Fix:** The alpha runs owletly-core as one process (OWLETLY_CORE_API_ROLE=all, OWLETLY_CORE_WORKER_REPLICAS=0); gen-secrets --check refuses simulator mode with a split; tests cover the compose model; documented in deploy.md §3.1 and the graduation steps. Still open: a core restart (every deploy) loses open TEST payment sessions.
+* **Links:** module `services/core integrations/payment and commerce simulators, deploy/prod/compose.yml`
+
+### BUG-0862
+
+**Operator-created AU workspaces get BDT, Asia/Dhaka and bn-BD** · 2026-12-07 · services/core ops (domain.go) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** POST /ops/v1/tenants (and the Alpha page or `workspace create --country AU`) with country AU made a BDT workspace on Dhaka time (TestPaymentsInternational on the copy).
+* **Root cause:** Tenancy defaults to Bangladesh; only public sign-up applied the country pack.
+* **Fix:** Country-pack defaults now apply when currency, timezone or locale are not given. Test: TestOperatorWorkspaceTakesTheCountrysDefaults.
+* **Links:** module `services/core ops (domain.go)`
+
+### BUG-0863
+
+**Notify module wears owlKEEPER teal; registry test stale** · 2026-12-07 · services/core notify/module.go, modules/all tests · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** TestModulesWearTheirProductColour and TestRegistryIsValid were failing (17 vs 18 modules), and the E2E brand scenario failed.
+* **Root cause:** The parallel notify work used colour #239588 and did not update the registry test.
+* **Fix:** Colour set to #0E2E32 (Owletly ink); the registry test and the e2e product map now include notify.
+* **Links:** module `services/core notify/module.go, modules/all tests`
+
+### BUG-0864
+
+**The E2E suite cannot run on a copy of the production stack** · 2026-12-07 · services/core/e2e · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Two-step login for operators, no dev seed, closed sign-up and the access list all blocked the suite. Links on pay./api. resolved to nothing (billing pay/return 404, payment return 404).
+* **Root cause:** The suite assumed a dev stack: dev passwords, links on its own base URL, open sign-up.
+* **Fix:** Per-person logins and a TOTP secret (RFC 6238); operator-made workspaces when sign-up is closed; access-list retry; Env.corePath for public links; a disposable-only guard. rehearse.sh e2e prepares the people. Tests: TestTOTPCodeRFC6238 and TestCorePathFollowsPublicLinks.
+* **Links:** module `services/core/e2e`
+
+### BUG-0865
+
+**Stale deploy.md: 'brain API key not enforced'** · 2026-12-07 · kb/runbooks/deploy.md · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** §3.1 and §10 said core sends no brain key.
+* **Root cause:** G1 was fixed by the AI engineer; the doc was not updated.
+* **Fix:** Doc updated; the rehearsal confirmed the brain answers 401 without the key and core's calls carry it.
+* **Links:** module `kb/runbooks/deploy.md`
 
 ---
 

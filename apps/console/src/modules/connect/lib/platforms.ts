@@ -32,7 +32,7 @@ export const PLATFORM_INFO: Record<ChannelKey, PlatformInfo> = {
     monogram: 'Sh',
     bg: '#2F6B2A',
     fg: '#FFFFFF',
-    pitch: 'Your Shopify store’s orders land in owletly, and owletly keeps its stock right.',
+    pitch: 'Your Shopify store’s orders land in Owletly, and Owletly keeps its stock right.',
     group: 'stores',
   },
   woocommerce: {
@@ -41,7 +41,7 @@ export const PLATFORM_INFO: Record<ChannelKey, PlatformInfo> = {
     monogram: 'Wo',
     bg: '#6B3FA0',
     fg: '#FFFFFF',
-    pitch: 'Your WordPress shop’s orders and stock, run from owletly.',
+    pitch: 'Your WordPress shop’s orders and stock, run from Owletly.',
     group: 'stores',
   },
   daraz: {
@@ -50,7 +50,7 @@ export const PLATFORM_INFO: Record<ChannelKey, PlatformInfo> = {
     monogram: 'Da',
     bg: '#C2410C',
     fg: '#FFFFFF',
-    pitch: 'Sell on Daraz from one stock pool; owletly records Daraz’s payouts.',
+    pitch: 'Sell on Daraz from one stock pool; Owletly records Daraz’s payouts.',
     group: 'marketplaces',
   },
   amazon: {
@@ -68,7 +68,7 @@ export const PLATFORM_INFO: Record<ChannelKey, PlatformInfo> = {
     monogram: 'Wh',
     bg: '#B9381A',
     fg: '#FFFFFF',
-    pitch: 'Digital products and memberships sold on Whop, booked in owletly.',
+    pitch: 'Digital products and memberships sold on Whop, booked in Owletly.',
     group: 'marketplaces',
   },
   google_merchant: {
@@ -77,7 +77,7 @@ export const PLATFORM_INFO: Record<ChannelKey, PlatformInfo> = {
     monogram: 'Go',
     bg: '#1A56C4',
     fg: '#FFFFFF',
-    pitch: 'Show your products on Google; buyers land on your own owletly checkout.',
+    pitch: 'Show your products on Google; buyers land on your own Owletly checkout.',
     group: 'catalogs',
   },
   meta_catalog: {
@@ -86,7 +86,7 @@ export const PLATFORM_INFO: Record<ChannelKey, PlatformInfo> = {
     monogram: 'Mc',
     bg: '#0B57D0',
     fg: '#FFFFFF',
-    pitch: 'Your products in Facebook and Instagram Shops, linked to your owletly checkout.',
+    pitch: 'Your products in Facebook and Instagram Shops, linked to your Owletly checkout.',
     group: 'catalogs',
   },
   aliexpress: {
@@ -132,7 +132,7 @@ export const PLATFORM_ORDER: Platform[] = ['shopify', 'woocommerce', 'daraz', 'a
 
 export const GROUPS: { id: PlatformInfo['group']; title: string; blurb: string }[] = [
   { id: 'stores', title: 'Your own online store', blurb: 'Orders come in, stock goes out, tracking goes back.' },
-  { id: 'marketplaces', title: 'Marketplaces', blurb: 'The marketplace collects the money; owletly records it and its payouts.' },
+  { id: 'marketplaces', title: 'Marketplaces', blurb: 'The marketplace collects the money; Owletly records it and its payouts.' },
   { id: 'catalogs', title: 'Product catalogs and ads', blurb: 'Your products where buyers search and scroll, linked to your own checkout.' },
   { id: 'chat', title: 'Chat channels', blurb: 'Customer chats in your owlKEEPER inbox. One click, no tokens to copy.' },
   { id: 'sourcing', title: 'Sourcing', blurb: 'Products from suppliers, shipped straight to your buyer.' },
@@ -190,14 +190,14 @@ export function capabilityWords(caps: readonly Capability[]): string[] {
 
 /** Money words: who collects the buyer's money on this channel (owletly never does, D-587). */
 export function moneyLine(p: Pick<PlatformView, 'collects_payment' | 'fees_at_payment' | 'kind' | 'landing_link'>): string | null {
-  if (p.kind === 'sourcing') return 'You pay the supplier in your own AliExpress account; owletly never moves money.'
-  if (p.landing_link) return 'Buyers pay on your own owletly checkout, straight to your account.'
+  if (p.kind === 'sourcing') return 'You pay the supplier in your own AliExpress account; Owletly never moves money.'
+  if (p.landing_link) return 'Buyers pay on your own Owletly checkout, straight to your account.'
   if (p.collects_payment) {
     return p.fees_at_payment
-      ? 'The channel collects the money and keeps its fee; owletly records both and the payouts.'
-      : 'The channel collects the money; owletly records it and books each payout to your bank.'
+      ? 'The channel collects the money and keeps its fee; Owletly records both and the payouts.'
+      : 'The channel collects the money; Owletly records it and books each payout to your bank.'
   }
-  return 'You collect the money (your gateway or cash on delivery); owletly records it.'
+  return 'You collect the money (your gateway or cash on delivery); Owletly records it.'
 }
 
 /**
@@ -224,7 +224,7 @@ export function gateText(gate: string | undefined): string {
  * team has not cleared yet keeps the platform unavailable.
  */
 export function gateLine(p: Pick<PlatformView, 'mode' | 'live_gate' | 'live_available' | 'reason' | 'enabled'>): string {
-  if (p.reason === 'disabled_by_operations' || !p.enabled) return 'Switched off by the owletly team for now. Connections you already have keep their data.'
+  if (p.reason === 'disabled_by_operations' || !p.enabled) return 'Switched off by the Owletly team for now. Connections you already have keep their data.'
   const gate = gateText(p.live_gate)
   const none = /^none\b/i.test(gate)
   const extra = none ? gate.replace(/^none\s*/i, '').replace(/^\((.*)\)$/, '$1') : ''
@@ -234,7 +234,7 @@ export function gateLine(p: Pick<PlatformView, 'mode' | 'live_gate' | 'live_avai
       : `Test mode: a simulated account, nothing real is touched. Live needs: ${gate}.`
   }
   if (!p.live_available || p.reason === 'live_gate_pending') return `Not available yet. Waiting for: ${gate}.`
-  return 'Live: you sign in on the platform itself and approve what owletly may do.'
+  return 'Live: you sign in on the platform itself and approve what Owletly may do.'
 }
 
 /** Display name of a connection: the owner's name for it, else the account name, else the platform. */
@@ -303,8 +303,8 @@ export function shopifyShop(raw: string): string | null {
 /** Meta chat channels' one honest line. */
 export function metaGateLine(s: Pick<MetaConnectStatus, 'mode' | 'enabled' | 'app_ready'> | undefined): string {
   if (!s) return 'Checking whether Meta connect is available…'
-  if (!s.enabled) return 'Switched off by the owletly team for now. Pages you already connected keep their conversations.'
+  if (!s.enabled) return 'Switched off by the Owletly team for now. Pages you already connected keep their conversations.'
   if (s.mode === 'simulator') return 'Test mode: a simulated Meta business, nothing real is touched. Live needs: Meta App Review, Business Verification and Tech Provider status.'
   if (!s.app_ready) return 'Not available yet. Waiting for: Meta App Review, Business Verification and Tech Provider status.'
-  return 'Live: you sign in with Facebook in Meta’s own window and choose what owletly may use.'
+  return 'Live: you sign in with Facebook in Meta’s own window and choose what Owletly may use.'
 }

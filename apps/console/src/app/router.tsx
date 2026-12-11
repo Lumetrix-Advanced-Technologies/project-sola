@@ -19,7 +19,7 @@ const routes: RouteObject[] = [
     ),
     errorElement: <RouteError />,
     // first load straight into a lazy page: the owl looks around while that page's code arrives
-    hydrateFallbackElement: <OwlLoader variant="page" label="Opening owletly…" />,
+    hydrateFallbackElement: <OwlLoader variant="page" label="Opening Owletly…" />,
     children: [
       { index: true, element: <HomePage /> },
       { path: 'settings', lazy: () => import('../pages/SettingsPage') },

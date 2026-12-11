@@ -1,34 +1,47 @@
-# owletly-brain — NLU, reply generation, embeddings and Bengali voice scripts (contract §9, port 8090).
-# Build:  docker build -t owletly-brain:dev services/brain
-# Run:    docker run --rm -p 8090:8090 owletly-brain:dev
-#         (add -e ANTHROPIC_API_KEY=... to enable Claude-phrased replies; templates work without it)
-FROM python:3.12-slim
+# syntax=docker/dockerfile:1.7
+# owletly-brain: NLU, reply generation, embeddings and Bengali voice scripts (contract §9, port 8090).
+#
+#   docker build -t owletly-brain services/brain
+#   docker run --rm -p 8090:8090 owletly-brain
+#
+# Everything works offline (rules and templates). BRAIN_EXTRAS picks the optional extras baked into the image:
+# `llm` (default) adds the Anthropic SDK, used only when ANTHROPIC_API_KEY is set at runtime; the heavy `e5` extra
+# (torch, model download at first use) is left out of the production image on purpose (kb/runbooks/deploy.md §2).
+# Two stages: the virtualenv is built with pip in the first and copied alone into a clean slim image, so the runtime
+# carries no pip cache, no build tools and no source tree. Runs as uid 10001, read-only root filesystem friendly.
+ARG PYTHON_VERSION=3.12
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
-
-WORKDIR /app
-
-# Dependencies first for layer caching; the 'llm' extra (anthropic SDK) is included so the image
-# can use Claude when ANTHROPIC_API_KEY is provided at runtime. The heavy 'e5' extra is not.
+FROM python:${PYTHON_VERSION}-slim AS build
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PYTHONDONTWRITEBYTECODE=1
+WORKDIR /build
+RUN python -m venv /opt/brain
 COPY pyproject.toml README.md ./
 COPY src ./src
-RUN pip install '.[llm]' \
-    && groupadd --system --gid 10001 owletly \
+ARG BRAIN_EXTRAS=llm
+RUN if [ -n "$BRAIN_EXTRAS" ]; then target=".[${BRAIN_EXTRAS}]"; else target="."; fi \
+    && /opt/brain/bin/pip install "$target" \
+    && /opt/brain/bin/python -c "import owletly_brain"
+
+FROM python:${PYTHON_VERSION}-slim
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="owletly-brain" \
+      org.opencontainers.image.description="Owletly brain: NLU, replies, embeddings, voice scripts" \
+      org.opencontainers.image.vendor="Lumetrix · Owletly team" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.source="https://github.com/patihash/owletly"
+RUN groupadd --system --gid 10001 owletly \
     && useradd --system --uid 10001 --gid owletly --no-create-home --shell /usr/sbin/nologin owletly \
-    && rm -rf /app/src
-
-USER 10001:10001
-
-ENV OWLETLY_ENV=prod \
+    && install -d -o 10001 -g 10001 /var/lib/owletly-brain
+COPY --from=build /opt/brain /opt/brain
+ENV PATH=/opt/brain/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    OWLETLY_ENV=prod \
     OWLETLY_BRAIN_HOST=0.0.0.0 \
     OWLETLY_BRAIN_PORT=8090
-
+USER 10001:10001
+WORKDIR /tmp
 EXPOSE 8090
-
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
     CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2).status == 200 else 1)"]
-
 CMD ["owletly-brain"]

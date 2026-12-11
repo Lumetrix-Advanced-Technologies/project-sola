@@ -120,8 +120,8 @@ func TestCheck(t *testing.T) {
 		{"v21.0", []Family{Graph}, true, ""},         // Graph until 2027-01-21
 		{"v20.0", []Family{Graph}, false, "expired"}, // Graph 2026-09-24
 		{"v24.0", Families, false, "Marketing"},
-		{"v99.0", []Family{Graph}, false, "not a Meta API version owletly knows"},
-		{"v19.0", []Family{Graph}, false, "not a Meta API version owletly knows"},
+		{"v99.0", []Family{Graph}, false, "not a Meta API version Owletly knows"},
+		{"v19.0", []Family{Graph}, false, "not a Meta API version Owletly knows"},
 		{"26.0", []Family{Graph}, false, "such as v26.0"},
 		{"", []Family{Graph}, false, "such as v26.0"},
 	} {

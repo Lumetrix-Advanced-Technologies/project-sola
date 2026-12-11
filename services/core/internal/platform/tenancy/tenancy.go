@@ -89,6 +89,8 @@ type Store struct {
 
 	mu    sync.RWMutex
 	state *snapshot
+	// onWrite is told when this process changed what the guard reads (platform/cachesync tells the others).
+	onWrite func()
 }
 
 // snapshot caches kill switches and disabled modules for the guard.
@@ -99,7 +101,7 @@ type snapshot struct {
 	status   map[uuid.UUID]string          // tenant -> status (only non-active tracked)
 }
 
-// DefaultTTL bounds cross-process staleness of guard decisions.
+// DefaultTTL bounds cross-process staleness of guard decisions when a change is not announced (platform/cachesync).
 const DefaultTTL = 5 * time.Second
 
 // NewStore builds a Store. modules is every registered module id (enabled on
@@ -485,10 +487,29 @@ func (s *Store) KillSwitches(ctx context.Context, moduleID string) ([]KillSwitch
 	return out, err
 }
 
-// Invalidate drops the guard snapshot (next check reloads).
+// Invalidate drops the guard snapshot (next check reloads) after a change this process made, and announces it.
 func (s *Store) Invalidate() {
+	s.ForgetCached()
+	s.mu.RLock()
+	fn := s.onWrite
+	s.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
+}
+
+// ForgetCached drops the guard snapshot without telling anyone: another process changed it (platform/cachesync).
+func (s *Store) ForgetCached() {
 	s.mu.Lock()
 	s.state = nil
+	s.mu.Unlock()
+}
+
+// OnWrite registers fn, called after this process changed kill switches, module enablement or a tenant's status:
+// platform/cachesync passes it on to the other processes (a kill switch then holds in the worker at once too).
+func (s *Store) OnWrite(fn func()) {
+	s.mu.Lock()
+	s.onWrite = fn
 	s.mu.Unlock()
 }
 

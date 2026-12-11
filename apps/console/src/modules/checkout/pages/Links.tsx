@@ -262,7 +262,7 @@ export function Component() {
       <PageContainer>
         <PageHeader
           title="Checkout links"
-          description="One-tap order pages you send in chat. The customer checks the cart, adds an address and confirms; owletly creates the order."
+          description="One-tap order pages you send in chat. The customer checks the cart, adds an address and confirms; Owletly creates the order."
           actions={
             <>
               <Select aria-label="Period" value={String(days)} onChange={(e) => setParam('days', e.target.value === '30' ? '' : e.target.value)} options={PERIODS} className="w-40" />
@@ -353,7 +353,7 @@ export function Component() {
               Links last {meta.data.settings.link_ttl_hours} hours by default and work once. Customers may change quantities: {meta.data.settings.allow_qty_edit ? `yes, up to ${meta.data.settings.max_qty_per_line} each` : 'no'}. Payment:{' '}
               {meta.data.payment_methods.map((m) => (m === 'cod' ? 'cash on delivery' : m === 'bkash' ? 'bKash' : m === 'nagad' ? 'Nagad' : m === 'card' ? 'card' : m)).join(', ')}. Your
               shop is the seller on every page{meta.data.settings.merchant_name ? ` (${meta.data.settings.merchant_name})` : ''}
-              {meta.data.settings.show_powered_by === false ? '; owletly is not shown to customers.' : '.'}
+              {meta.data.settings.show_powered_by === false ? '; Owletly is not shown to customers.' : '.'}
             </p>
           ) : null}
           {meta.data ? <PoweredBySetting on={meta.data.settings.show_powered_by !== false} canChange={perms.can(PERM.checkoutSettings)} /> : null}

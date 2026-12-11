@@ -256,7 +256,7 @@ func (s *service) checkLogin(ctx context.Context, tid uuid.UUID, cfg Settings, g
 			}
 			p, ok := byID[page]
 			if !ok {
-				a.TokenValid, a.Status, a.LastError = false, MetaReauthRequired, "the page is no longer granted to owletly; connect again"
+				a.TokenValid, a.Status, a.LastError = false, MetaReauthRequired, "the page is no longer granted to Owletly; connect again"
 				a.TokenCheckedAt = &now
 				s.flagAccountAttention(ctx, tid, a.Channel, a.AccountID, a.LastError)
 				warnings = append(warnings, a.Name+": "+a.LastError)
@@ -457,7 +457,7 @@ func (s *service) disconnectMeta(ctx context.Context, tid uuid.UUID, in contract
 					}
 				}
 				if uerr != nil && !apperr.HasCode(uerr, channel.CodeAuthFailed) {
-					warnings = append(warnings, a.Name+": removing the webhook subscription failed ("+apperr.From(uerr).Message+"); remove owletly in Meta Business Settings")
+					warnings = append(warnings, a.Name+": removing the webhook subscription failed ("+apperr.From(uerr).Message+"); remove Owletly in Meta Business Settings")
 				}
 			}
 		}
@@ -648,7 +648,7 @@ func (s *service) runMetaCheck(ctx context.Context, j jobs.Job) error {
 func metaActionSpecs() []module.ActionSpec {
 	return []module.ActionSpec{
 		{Key: ActionMetaResubscribe, Title: "Re-subscribe Meta webhooks", Scope: module.ScopeTenant,
-			Description: "Subscribes owletly's Meta app again to the connected pages (messages, postbacks, referrals, deliveries, reads, feed) " +
+			Description: "Subscribes Owletly's Meta app again to the connected pages (messages, postbacks, referrals, deliveries, reads, feed) " +
 				"and WhatsApp Business accounts: one channel account, or all of the workspace's.",
 			InputSchema: objectSchema(nil, map[string]any{"channel_account_id": map[string]any{"type": "string", "format": "uuid"}})},
 		{Key: ActionMetaRefresh, Title: "Check and refresh Meta tokens", Scope: module.ScopeTenant,

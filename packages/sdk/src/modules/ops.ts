@@ -953,7 +953,7 @@ export interface RevenueFigures {
 export interface RevenueRow extends RevenueFigures {
   /** The holder ENTITY (since 2026-12-02; it was the account id before). */
   holder: ReportHolder | ''
-  /** "patiHash · OWLETLY team" */
+  /** The holder's internal legal entity (billing issuer setting `entity`); never shown to workspaces. */
   holder_entity: string
   holder_country: string
   /** Detail and account rows only. */

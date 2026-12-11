@@ -49,7 +49,7 @@ func (statsBilling) Stats(context.Context) (map[string]int, map[string]int64, er
 
 func sub(status, cur string, amount int64, interval string) contracts.SubscriptionSummary {
 	return contracts.SubscriptionSummary{Plan: "growth", Status: status, Rail: "bkash", Collection: contracts.CollectionOwletlyManaged, Currency: cur,
-		Amount: money.New(amount, cur), Interval: interval, LegalIssuer: "patiHash · Owletly team"}
+		Amount: money.New(amount, cur), Interval: interval, LegalIssuer: "Lumetrix · Owletly team"}
 }
 
 // GET /ops/v1/tenants/{tid}/billing reads contracts.Billing (503 without it); the overview counts subscriptions and
@@ -186,7 +186,7 @@ func TestOpsIntegrationsShowPaymentProviders(t *testing.T) {
 	}
 }
 
-// billingPayModule declares the payment integrations with the OWLETLY team's platform credentials (like billing).
+// billingPayModule declares the payment integrations with the Owletly team's platform credentials (like billing).
 type billingPayModule struct{}
 
 func (billingPayModule) Manifest() module.Manifest {

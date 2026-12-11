@@ -1,0 +1,346 @@
+// Package alpha runs the end of the internal alpha on the production system (founders' A-01 option 2, 2026-12-07:
+// "run it on the future production system and switch to live later"; kb/runbooks/alpha.md).
+//
+// During the alpha the system runs OWLETLY_ENV=prod with the integration simulators (OWLETLY_INTEGRATIONS_MODE=simulator,
+// acknowledged by OWLETLY_ALPHA=1): no real money, no real platforms, made-up data (A-09). Before the same system goes
+// live, `owletly alpha graduate` removes everything the alpha produced:
+//
+//   - every alpha workspace — flagged metadata.alpha=true (every workspace created while OWLETLY_ALPHA=1 is, and so is
+//     the demo shop), or on the alpha / demo plan — with every row in every schema (its TEST orders, TEST payouts,
+//     TEST payment links and sessions, simulated channel connections, invoices on the simulator rail …);
+//   - the platform-wide simulator-only rows modules report through module.AlphaPurger (accounts left without a
+//     workspace and the access list, invoice number sequences, the shared fraud network built from made-up phones …);
+//   - the commerce simulator's state directory (OWLETLY_SIM_STATE_DIR of the alpha).
+//
+// Operators, platform settings, the owlEDU academy, the audit log and incidents stay.
+//
+// It refuses (nothing is deleted) unless every blocking live gate passes — the platform's (live mode, no alpha
+// acknowledgement, a safe database role) and each module's (module.LiveGater: operators' two-step login, billing's
+// live mode and collection credentials …) — and unless every workspace is an alpha one (or IncludeUnflagged says to
+// purge the others too). Without Confirm it only reports what it would do (dry run).
+package alpha
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/patihash/owletly/core/internal/platform/audit"
+	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/devprune"
+	"github.com/patihash/owletly/core/internal/platform/module"
+)
+
+// Options of an inspection or a graduation.
+type Options struct {
+	// SimStateDir is the alpha's commerce simulator state directory to delete ("" = none).
+	SimStateDir string
+	// IncludeUnflagged purges workspaces that are not flagged as alpha ones too (they were still created on the
+	// simulator); without it their presence refuses graduation.
+	IncludeUnflagged bool
+	// Confirm deletes; without it nothing changes (dry run).
+	Confirm bool
+}
+
+// Workspace is one workspace graduation looked at.
+type Workspace struct {
+	ID        uuid.UUID `json:"id"`
+	Slug      string    `json:"slug"`
+	Name      string    `json:"name"`
+	Plan      string    `json:"plan"`
+	CreatedAt time.Time `json:"created_at"`
+	Flagged   bool      `json:"flagged"`
+	Rows      int64     `json:"rows_deleted,omitempty"`
+	Error     string    `json:"error,omitempty"`
+}
+
+// Report is what graduation found (and, confirmed, did).
+type Report struct {
+	DryRun     bool                        `json:"dry_run"`
+	Gates      []module.LiveGate           `json:"gates"`
+	Workspaces []Workspace                 `json:"workspaces"` // to purge
+	Unflagged  []Workspace                 `json:"unflagged"`  // not flagged: refuse unless IncludeUnflagged
+	Platform   map[string]map[string]int64 `json:"platform"`   // module → kind → rows (module.AlphaPurger)
+	SimState   SimState                    `json:"sim_state"`
+	Blocked    bool                        `json:"blocked"`
+	Reasons    []string                    `json:"reasons,omitempty"`
+	Purged     bool                        `json:"purged"`
+	Failed     int                         `json:"failed"`
+}
+
+// SimState describes the simulator state directory.
+type SimState struct {
+	Dir     string `json:"dir,omitempty"`
+	Files   int    `json:"files"`
+	Removed bool   `json:"removed"`
+}
+
+// ErrBlocked refuses a graduation (see Report.Reasons).
+var ErrBlocked = errors.New("alpha graduate: refused")
+
+// PlatformGates are the platform's own live gates for cfg, plus the database role check result (roleErr nil = safe).
+func PlatformGates(cfg config.Config, roleErr error) []module.LiveGate {
+	g := []module.LiveGate{
+		{Key: "env.prod", Module: "platform", Title: "OWLETLY_ENV=prod", OK: cfg.IsProd(), Blocking: true,
+			Detail: "graduate with the production configuration the live system will start with"},
+		{Key: "env.live_mode", Module: "platform", Title: "OWLETLY_INTEGRATIONS_MODE=live", OK: cfg.IntegrationsMode == config.ModeLive, Blocking: true,
+			Detail: "live adapters instead of the simulators (live payment rails and platforms still open one by one behind their own gates)"},
+		{Key: "env.alpha_unset", Module: "platform", Title: "OWLETLY_ALPHA unset", OK: !cfg.Alpha, Blocking: true,
+			Detail: "the alpha acknowledgement is removed (it also lifts the forced console access list)"},
+		{Key: "env.operator_mfa", Module: "platform", Title: "OWLETLY_OPERATOR_MFA=required", OK: cfg.OperatorMFARequiredNow(), Blocking: true,
+			Detail: "operators reach ops only after two-step login"},
+	}
+	role := module.LiveGate{Key: "db.runtime_role", Module: "platform", Title: "Runtime database role (BUG-0015)", OK: roleErr == nil, Blocking: true}
+	if roleErr != nil {
+		role.Detail = roleErr.Error()
+	} else {
+		role.Detail = "the runtime pool logs in as a dedicated non-owner role"
+	}
+	return append(g, role)
+}
+
+// ModuleGates collects every module's live gates (module.LiveGater), in registry order.
+func ModuleGates(ctx context.Context, reg *module.Registry) []module.LiveGate {
+	var out []module.LiveGate
+	for _, m := range reg.Modules() {
+		if lg, ok := m.(module.LiveGater); ok {
+			for _, g := range lg.LiveGates(ctx) {
+				if g.Module == "" {
+					g.Module = m.Manifest().ID
+				}
+				out = append(out, g)
+			}
+		}
+	}
+	return out
+}
+
+// Graduate inspects and (Confirm) purges. d must be the live configuration's deps (cmd/owletly builds them).
+func Graduate(ctx context.Context, d *module.Deps, gates []module.LiveGate, o Options) (Report, error) {
+	rep := Report{DryRun: !o.Confirm, Gates: gates, Workspaces: []Workspace{}, Unflagged: []Workspace{}, Platform: map[string]map[string]int64{}}
+	for _, g := range gates {
+		if g.Blocking && !g.OK {
+			rep.Reasons = append(rep.Reasons, fmt.Sprintf("live gate %s (%s) is not met: %s", g.Key, g.Title, g.Detail))
+		}
+	}
+	// graduation runs once (review 2026-12-07): after launch every platform gate passes, so a second run would empty
+	// the live fraud network and the access list, delete accounts left without a workspace and, with
+	// --include-unflagged, every real workspace. The marker is written only by a completed graduation.
+	done, err := graduatedAt(ctx, d)
+	if err != nil {
+		return rep, err
+	}
+	once := module.LiveGate{Key: "platform.not_graduated", Module: "platform", Title: "Graduation has not run yet", OK: done == nil, Blocking: true,
+		Detail: "graduation runs once, before launch"}
+	if done != nil {
+		once.Detail = "the alpha graduated on " + done.UTC().Format(time.RFC3339) + "; graduation runs once: run again it would purge live data"
+		rep.Reasons = append(rep.Reasons, fmt.Sprintf("live gate %s (%s) is not met: %s", once.Key, once.Title, once.Detail))
+	}
+	rep.Gates = append(append([]module.LiveGate{}, gates...), once)
+	all, err := listWorkspaces(ctx, d)
+	if err != nil {
+		return rep, err
+	}
+	for _, w := range all {
+		if w.Flagged || o.IncludeUnflagged {
+			rep.Workspaces = append(rep.Workspaces, w)
+		} else {
+			rep.Unflagged = append(rep.Unflagged, w)
+		}
+	}
+	if len(rep.Unflagged) > 0 {
+		slugs := make([]string, 0, len(rep.Unflagged))
+		for _, w := range rep.Unflagged {
+			slugs = append(slugs, w.Slug)
+		}
+		rep.Reasons = append(rep.Reasons, fmt.Sprintf("%d workspace(s) are not flagged as alpha ones (%s): they were created on the simulator too; "+
+			"flag them (`owletly alpha flag <slug>`) or pass --include-unflagged", len(rep.Unflagged), strings.Join(slugs, ", ")))
+	}
+	rep.SimState = inspectSimState(o.SimStateDir)
+	purgers := purgersOf(d.Platform.Registry)
+	// what the modules would purge (dry run first, also before a confirmed run: the report shows it)
+	for _, p := range purgers {
+		counts, err := p.purger.PurgeAlpha(ctx, true)
+		if err != nil {
+			return rep, fmt.Errorf("alpha graduate: %s: %w", p.id, err)
+		}
+		rep.Platform[p.id] = counts
+	}
+	rep.Blocked = len(rep.Reasons) > 0
+	if rep.Blocked {
+		return rep, fmt.Errorf("%w: %s", ErrBlocked, strings.Join(rep.Reasons, "; "))
+	}
+	if !o.Confirm {
+		return rep, nil
+	}
+	for i, w := range rep.Workspaces {
+		n, err := devprune.DeleteWorkspace(ctx, d.DB, w.ID)
+		rep.Workspaces[i].Rows = n
+		if err != nil {
+			rep.Workspaces[i].Error = err.Error()
+			rep.Failed++
+		}
+	}
+	if rep.Failed > 0 {
+		return rep, fmt.Errorf("alpha graduate: %d workspace(s) could not be deleted; nothing platform-wide was purged, run it again", rep.Failed)
+	}
+	d.Platform.Tenancy.Invalidate()
+	for _, p := range purgers {
+		counts, err := p.purger.PurgeAlpha(ctx, false)
+		if err != nil {
+			return rep, fmt.Errorf("alpha graduate: %s: %w", p.id, err)
+		}
+		rep.Platform[p.id] = counts
+	}
+	if rep.SimState.Dir != "" {
+		if err := os.RemoveAll(rep.SimState.Dir); err != nil {
+			return rep, fmt.Errorf("alpha graduate: simulator state %s: %w", rep.SimState.Dir, err)
+		}
+		rep.SimState.Removed = true
+	}
+	rep.Purged = true
+	if err := markGraduated(ctx, d, rep); err != nil {
+		return rep, fmt.Errorf("alpha graduate: the alpha's data is gone but the run-once marker was not written: %w", err)
+	}
+	return rep, nil
+}
+
+// graduationMarker is the platform.module_settings row (global scope) a completed graduation writes. No module has
+// this id, so the ops settings screens never show or reset it.
+const graduationMarker = "platform.alpha_graduation"
+
+// graduatedAt answers when the alpha graduated (nil: never).
+func graduatedAt(ctx context.Context, d *module.Deps) (*time.Time, error) {
+	var at *time.Time
+	err := d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `SELECT (data->>'graduated_at')::timestamptz FROM platform.module_settings
+			WHERE module_id = $1 AND tenant_id IS NULL`, graduationMarker).Scan(&at)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("alpha graduate: read the run-once marker: %w", err)
+	}
+	return at, nil
+}
+
+// markGraduated writes the run-once marker and audits the graduation (platform.audit_log is append-only).
+func markGraduated(ctx context.Context, d *module.Deps, rep Report) error {
+	now := d.Clock.Now().UTC()
+	slugs := make([]string, 0, len(rep.Workspaces))
+	for _, w := range rep.Workspaces {
+		slugs = append(slugs, w.Slug)
+	}
+	return d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO platform.module_settings (module_id, tenant_id, data, updated_by, updated_at)
+			VALUES ($1, NULL, jsonb_build_object('graduated_at', $2::timestamptz), 'owletly alpha graduate', $2)
+			ON CONFLICT ON CONSTRAINT module_settings_scope_uq DO NOTHING`, graduationMarker, now); err != nil {
+			return err
+		}
+		return d.Audit.Record(ctx, tx, audit.Entry{Actor: audit.System("alpha.graduate"), Action: "platform.alpha.graduated",
+			Resource: "platform", ResourceID: graduationMarker, After: map[string]any{"workspaces": slugs, "platform": rep.Platform,
+				"sim_state_removed": rep.SimState.Removed}})
+	})
+}
+
+type namedPurger struct {
+	id     string
+	purger module.AlphaPurger
+}
+
+func purgersOf(reg *module.Registry) []namedPurger {
+	var out []namedPurger
+	for _, m := range reg.Modules() {
+		if p, ok := m.(module.AlphaPurger); ok {
+			out = append(out, namedPurger{id: m.Manifest().ID, purger: p})
+		}
+	}
+	return out
+}
+
+// Flagged reports whether a tenant row is an alpha workspace: metadata.alpha, or the alpha / demo plan.
+const flaggedSQL = `(coalesce(t.metadata->>'alpha', '') = 'true' OR t.plan IN ('alpha', 'demo'))`
+
+func listWorkspaces(ctx context.Context, d *module.Deps) ([]Workspace, error) {
+	var out []Workspace
+	err := d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `SELECT t.id, t.slug::text, t.name, t.plan, t.created_at, `+flaggedSQL+`
+			FROM platform.tenants t ORDER BY t.created_at, t.id`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var w Workspace
+			if err := rows.Scan(&w.ID, &w.Slug, &w.Name, &w.Plan, &w.CreatedAt, &w.Flagged); err != nil {
+				return err
+			}
+			out = append(out, w)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// Flag marks workspaces (by slug) as alpha ones, so graduation purges them.
+func Flag(ctx context.Context, d *module.Deps, slugs []string) ([]string, error) {
+	var done []string
+	err := d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		for _, s := range slugs {
+			s = strings.ToLower(strings.TrimSpace(s))
+			tag, err := tx.Exec(ctx, `UPDATE platform.tenants SET metadata = coalesce(metadata, '{}'::jsonb) || '{"alpha": true}'::jsonb,
+				updated_at = now() WHERE slug = $1`, s)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return fmt.Errorf("alpha flag: no workspace %q", s)
+			}
+			done = append(done, s)
+		}
+		return nil
+	})
+	if err == nil {
+		d.Platform.Tenancy.Invalidate()
+	}
+	return done, err
+}
+
+func inspectSimState(dir string) SimState {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return SimState{}
+	}
+	st := SimState{Dir: filepath.Clean(dir)}
+	_ = filepath.WalkDir(st.Dir, func(_ string, de os.DirEntry, err error) error {
+		if err == nil && !de.IsDir() {
+			st.Files++
+		}
+		return nil
+	})
+	return st
+}
+
+// SortGates orders gates: failing blocking ones first, then by module and key (stable output for the CLI).
+func SortGates(g []module.LiveGate) {
+	sort.SliceStable(g, func(i, j int) bool {
+		bi, bj := g[i].Blocking && !g[i].OK, g[j].Blocking && !g[j].OK
+		if bi != bj {
+			return bi
+		}
+		if g[i].Module != g[j].Module {
+			return g[i].Module < g[j].Module
+		}
+		return g[i].Key < g[j].Key
+	})
+}

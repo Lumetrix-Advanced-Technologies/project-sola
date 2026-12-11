@@ -24,7 +24,7 @@ import (
 // Billing on the team's Stripe account, held by Lumetrix — instead of paying patiHash's BDT invoices by bKash or
 // Nagad. The subscription then is a Lumetrix subscription, exactly like an international workspace's:
 //
-//   - issuer = holder = Lumetrix · OWLETLY team (issuer_intl), settlement account `stripe`: the entity that issues an
+//   - issuer = holder = Lumetrix · Owletly team (issuer_intl), settlement account `stripe`: the entity that issues an
 //     invoice is always the entity whose account receives its money (a patiHash invoice is never collected into
 //     Lumetrix's account);
 //   - currency bd_card_contingency_currency (USD by default, research §3); Stripe renews and retries
@@ -156,7 +156,7 @@ type CardContingencyView struct {
 	Label    string `json:"label"`
 	LabelBN  string `json:"label_bn"`
 	Currency string `json:"currency"` // USD (setting bd_card_contingency_currency)
-	Issuer   string `json:"issuer"`   // the legal issuer of card invoices (issuer_intl: "Lumetrix · OWLETLY team")
+	Issuer   string `json:"issuer"`   // the legal issuer of card invoices (issuer_intl: "Lumetrix · Owletly team")
 	Holder   string `json:"holder"`   // contracts.HolderLumetrix
 	Ready    bool   `json:"ready"`    // the team's Stripe account is configured (or simulator mode)
 	Mode     string `json:"mode"`     // simulator | test | live
@@ -206,8 +206,12 @@ func (s *service) cardView(ctx context.Context, cfg Settings, sub Subscription) 
 		}
 		return v
 	}
-	v.Notice = fmt.Sprintf("You can also pay Owletly by card (Visa / Mastercard) on Stripe's secure page. Your subscription then renews automatically on your card in %s and its invoices are issued by %s instead of %s. Your card must be enabled for international online payments; your bank may add its own charges and Bangladesh Bank limits apply.",
-		cur, is.Name, cfg.issuer(countrypack.RailBkash).Name)
+	issuer := is.Name
+	if bd := cfg.issuer(countrypack.RailBkash).Name; bd != is.Name { // the same public issuer on both rails since B-01
+		issuer += " instead of " + bd
+	}
+	v.Notice = fmt.Sprintf("You can also pay Owletly by card (Visa / Mastercard) on Stripe's secure page. Your subscription then renews automatically on your card in %s and its invoices are issued by %s. Your card must be enabled for international online payments; your bank may add its own charges and Bangladesh Bank limits apply.",
+		cur, issuer)
 	v.NoticeBN = fmt.Sprintf("আপনি চাইলে Stripe-এর নিরাপদ পেজে কার্ডেও (ভিসা / মাস্টারকার্ড) Owletly-র মূল্য পরিশোধ করতে পারেন। তখন আপনার সাবস্ক্রিপশন প্রতি বিলিং সময়ে আপনার কার্ড থেকে %s-এ স্বয়ংক্রিয়ভাবে নবায়ন হবে এবং ইনভয়েস দেবে %s। আপনার কার্ডে আন্তর্জাতিক অনলাইন পেমেন্ট চালু থাকতে হবে; আপনার ব্যাংক নিজস্ব চার্জ যোগ করতে পারে এবং বাংলাদেশ ব্যাংকের সীমা প্রযোজ্য।",
 		cur, is.Name)
 	return v

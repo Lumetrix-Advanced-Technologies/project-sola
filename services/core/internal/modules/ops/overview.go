@@ -524,6 +524,12 @@ type SystemView struct {
 	Consumers        []events.ConsumerInfo `json:"consumers"`
 	Maintenance      MaintenanceView       `json:"maintenance"`
 	KBAvailable      bool                  `json:"kb_available"`
+	// Env is OWLETLY_ENV, Alpha the OWLETLY_ALPHA acknowledgement, and Disposable reports a stack that can never be
+	// the internet-facing one (config.Disposable: dev/test, or a production copy in simulator mode on a reserved test
+	// domain). The E2E suite refuses an OWLETLY_ENV=prod stack that is not disposable (kb/runbooks/e2e.md, 2026-12-07).
+	Env        string `json:"env"`
+	Alpha      bool   `json:"alpha"`
+	Disposable bool   `json:"disposable"`
 }
 
 func (s *service) system(ctx context.Context) SystemView {
@@ -534,7 +540,8 @@ func (s *service) system(ctx context.Context) SystemView {
 	}
 	return SystemView{Report: s.d.Platform.System.Check(ctx), RelayMode: s.d.Platform.Relay.Mode(), IntegrationsMode: s.d.Integr.Mode(),
 		Modules: s.reg.IDs(), Ports: s.d.Ports.List(), JobKinds: s.d.Jobs.Kinds(), Consumers: consumers,
-		Maintenance: s.maintenanceView(s.settings(ctx)), KBAvailable: kbErr == nil}
+		Maintenance: s.maintenanceView(s.settings(ctx)), KBAvailable: kbErr == nil,
+		Env: s.d.Config.Env, Alpha: s.d.Config.Alpha, Disposable: s.d.Config.Disposable()}
 }
 
 // MetricsSummary is GET /ops/v1/metrics/summary.

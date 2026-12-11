@@ -268,4 +268,4 @@ def test_body_size_limit(make_client) -> None:
 
 def test_openapi_hidden_in_prod(make_client) -> None:
     assert make_client(Settings()).get("/openapi.json").status_code == 200
-    assert make_client(Settings(env="prod")).get("/openapi.json").status_code == 404
+    assert make_client(Settings(env="prod", api_key="k" * 40)).get("/openapi.json").status_code == 404

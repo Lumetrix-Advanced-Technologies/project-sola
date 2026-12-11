@@ -50,7 +50,7 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	v := h.view(tid)
 	if len(v.PayProviders) != 2 || v.PayProviders[0].Name != "bkash" || !v.PayProviders[0].Default || v.PayProviders[1].Name != "nagad" ||
 		!v.PayProviders[1].Usable || !v.PayProviders[1].Ready || v.PayProviders[1].Holder != contracts.HolderPatiHash ||
-		v.PayProviders[1].HolderEntity != "patiHash · Owletly team" || v.PayProviders[1].Mode != payment.ModeSimulator {
+		v.PayProviders[1].HolderEntity != "Lumetrix · Owletly team" || v.PayProviders[1].Mode != payment.ModeSimulator {
 		t.Fatalf("BD pay providers %+v", v.PayProviders)
 	}
 	if v.CollectionNotice == nil || !slices.Equal(v.CollectionNotice.Providers, []string{"bkash", "nagad"}) ||
@@ -124,7 +124,7 @@ func TestNagadPaysIntoPatiHashNagadAccount(t *testing.T) {
 	testkit.Status(t, rec, http.StatusOK)
 	res := testkit.JSON[CheckoutResult](t, rec)
 	if res.NextAction.Type != NextRedirect || !strings.Contains(res.NextAction.URL, payment.SimPagePath) || res.Invoice.Account != "nagad" ||
-		res.Invoice.LegalIssuer.Name != "patiHash · Owletly team" || !strings.HasPrefix(res.Invoice.Number, "OWL-BD-") ||
+		res.Invoice.LegalIssuer.Name != "Lumetrix · Owletly team" || !strings.HasPrefix(res.Invoice.Number, "OWL-BD-") ||
 		res.Invoice.PayURLs["nagad"] != res.Invoice.PayURL+"?provider=nagad" || res.Invoice.PayURLs["bkash"] == "" {
 		t.Fatalf("Nagad checkout %+v", res)
 	}

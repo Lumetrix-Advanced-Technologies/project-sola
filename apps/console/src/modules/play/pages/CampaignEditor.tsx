@@ -291,7 +291,7 @@ function EditorForm({ campaign, meta }: { campaign: CampaignDetail | null; meta:
           </CardBody>
         </Section>
 
-        <Section title="Game page" description="Your brand on the page customers open from the link. Empty fields use owletly's defaults.">
+        <Section title="Game page" description="Your brand on the page customers open from the link. Empty fields use Owletly's defaults.">
           <CardBody className="grid gap-4 sm:grid-cols-2">
             <Field label="Shop name" error={err('theme.brand_name')} className="sm:col-span-2">
               <Input value={d.theme.brand_name ?? ''} onChange={(e) => setTheme({ brand_name: e.target.value })} placeholder="Dhaka Threads" disabled={readOnly} />

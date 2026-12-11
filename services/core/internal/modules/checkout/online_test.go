@@ -82,14 +82,14 @@ func TestPaymentChoicesFollowTheCountryPack(t *testing.T) {
 		t.Fatalf("cod only = %s", got)
 	}
 	// bKash not ready at payments: no online choice; the legacy advance choice only with legacy_wallet_methods
-	h.set(t, map[string]any{"payment_methods": []any{"cod", "bkash", "nagad"}})
+	h.set(t, map[string]any{"payment_methods": []any{"cod", "bkash"}})
 	h.pay.setProviders(contracts.PaymentProviderStatus{Name: "bkash", Available: true, Enabled: true, Ready: false, Methods: []string{"bkash"}})
 	if got := strings.Join(methods(h.page(t)), ","); got != "cod" {
 		t.Fatalf("not ready = %s", got)
 	}
 	h.set(t, map[string]any{"legacy_wallet_methods": true})
 	p = h.page(t)
-	if got := strings.Join(methods(p), ","); got != "cod,bkash,nagad" || p.Options[1].Kind != "advance" {
+	if got := strings.Join(methods(p), ","); got != "cod,bkash" || p.Options[1].Kind != "advance" {
 		t.Fatalf("legacy = %+v", p.Options)
 	}
 	// Bangladesh never offers cards (ADR-0021 §7), even with a ready Stripe and card in the setting

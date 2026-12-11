@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Building2, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, Percent, Plug, Route, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
+import { Activity, BookMarked, Building2, FlaskConical, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, Percent, Plug, Route, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
 
 export interface OpsNavItem {
   to: string
@@ -14,13 +14,20 @@ export interface OpsNavItem {
 /** Control-plane sections (contract §11), in sidebar order. */
 export const OPS_NAV: OpsNavItem[] = [
   { to: '/', label: 'Overview', icon: Gauge, description: 'Platform health at a glance: modules, queues, incidents.' },
-  { to: '/modules', label: 'Modules', icon: LayoutGrid, description: 'Every module of every owletly product, from its manifest: settings, flags, actions, kill switches and health.', keywords: ['manifest', 'settings', 'flags', 'kill switch', 'owlerp', 'owlkeeper', 'owllive', 'owledu', 'owlxr'] },
-  { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on owletly: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
+  { to: '/modules', label: 'Modules', icon: LayoutGrid, description: 'Every module of every Owletly product, from its manifest: settings, flags, actions, kill switches and health.', keywords: ['manifest', 'settings', 'flags', 'kill switch', 'owlerp', 'owlkeeper', 'owllive', 'owledu', 'owlxr'] },
+  {
+    to: '/alpha',
+    label: 'Alpha',
+    icon: FlaskConical,
+    description: 'The internal alpha: create tester workspaces, add testers, keep the console access list, see the operators and how to go live.',
+    keywords: ['testers', 'allow list', 'allowlist', 'access list', 'invite', 'one-time password', 'operators', 'two-step', 'graduate', 'live'],
+  },
+  { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on Owletly: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
   {
     to: '/connect',
     label: 'Connect',
     icon: Plug,
-    description: 'owletly connect across every workspace: each platform’s flag and live gate, the connections and their health, owletly’s app credentials, Meta, and the open platform (API keys, webhooks, MCP).',
+    description: 'Owletly connect across every workspace: each platform’s flag and live gate, the connections and their health, Owletly’s app credentials, Meta, and the open platform (API keys, webhooks, MCP).',
     keywords: ['channels', 'shopify', 'woocommerce', 'daraz', 'amazon', 'whop', 'google', 'aliexpress', 'meta', 'facebook', 'instagram', 'whatsapp', 'webhooks', 'mcp', 'api keys', 'app credentials', 'rewrap'],
   },
   {
@@ -35,10 +42,10 @@ export const OPS_NAV: OpsNavItem[] = [
     to: '/payments/contingency',
     label: 'Payments',
     icon: Route,
-    description: 'The Bangladesh contingency: if bKash or Nagad rejects owletly, switch it off and open card payments for shoppers (SSLCommerz) and for owletly’s own subscriptions (Stripe).',
+    description: 'The Bangladesh contingency: if bKash or Nagad rejects Owletly, switch it off and open card payments for shoppers (SSLCommerz) and for Owletly’s own subscriptions (Stripe).',
     keywords: ['bangladesh contingency', 'bkash', 'nagad', 'sslcommerz', 'card', 'rejected', 'kill', 'counsel', 'flags'],
   },
-  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'owletly’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv'] },
+  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'Owletly’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv'] },
   { to: '/tax', label: 'Tax', icon: Percent, description: 'VAT and GST per market, locked to each country: rates with sources, operator overrides and tax collected.', keywords: ['vat', 'gst', 'mushak', 'regime', 'country'] },
   { to: '/jobs', label: 'Jobs', icon: ListChecks, description: 'Background jobs by status, with retry for the failed ones.', keywords: ['queue', 'retry', 'workers'] },
   { to: '/events', label: 'Events & Outbox', icon: Activity, description: 'Recent domain events, outbox lag and failed deliveries you can replay.', keywords: ['outbox', 'nats', 'replay'] },
@@ -62,5 +69,5 @@ export function navItemFor(pathname: string): OpsNavItem | undefined {
 /** Browser tab title for a path: "Academy · owletly ops"; the overview is just "owletly ops". */
 export function documentTitle(pathname: string): string {
   const item = navItemFor(pathname)
-  return !item || item.to === '/' ? 'owletly ops' : `${item.label} · owletly ops`
+  return !item || item.to === '/' ? 'Owletly ops' : `${item.label} · Owletly ops`
 }

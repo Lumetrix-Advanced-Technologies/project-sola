@@ -54,8 +54,8 @@ func TestValidationErrors(t *testing.T) {
 
 func TestVaultKey(t *testing.T) {
 	good := "ops1:" + "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" // 32 bytes
-	prod := map[string]string{"OWLETLY_ENV": "prod", "OWLETLY_JWT_SECRET": strings.Repeat("j", 40),
-		"OWLETLY_PII_PEPPER": strings.Repeat("p", 40), "OWLETLY_LINK_SECRET": strings.Repeat("l", 40)}
+	prod := prodEnv()
+	delete(prod, "OWLETLY_VAULT_KEY")
 	// prod without a vault key (dev default) is refused, and so is the dev key set explicitly or emptied
 	for _, v := range []*string{nil, ptr("ZGV2LW9ubHktaW5zZWN1cmUtdmF1bHQta2V5LTAwMDA="), ptr("")} {
 		env := map[string]string{}
@@ -162,8 +162,8 @@ func TestCORSCredentialOrigins(t *testing.T) {
 
 // In prod the dev console default does not apply: without OWLETLY_CORS_CREDENTIAL_ORIGINS no origin gets credentials.
 func TestCORSCredentialOriginsProdDefault(t *testing.T) {
-	m := map[string]string{"OWLETLY_ENV": "PROD", "OWLETLY_JWT_SECRET": strings.Repeat("j", 40), "OWLETLY_PII_PEPPER": strings.Repeat("p", 40),
-		"OWLETLY_LINK_SECRET": strings.Repeat("l", 40), "OWLETLY_VAULT_KEY": "k1:YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk="}
+	m := prodEnv()
+	m["OWLETLY_ENV"] = "PROD"
 	c, err := FromLookup(lookup(m))
 	if err != nil {
 		t.Fatal(err)
@@ -174,5 +174,200 @@ func TestCORSCredentialOriginsProdDefault(t *testing.T) {
 	m["OWLETLY_CORS_CREDENTIAL_ORIGINS"] = "https://app.owletly.com"
 	if c, err = FromLookup(lookup(m)); err != nil || len(c.CORSCredentialOrigins) != 1 {
 		t.Fatalf("prod credential origins %v %v", c.CORSCredentialOrigins, err)
+	}
+}
+
+// prodEnv is a valid production configuration (live mode, no dev default anywhere).
+func prodEnv() map[string]string {
+	return map[string]string{"OWLETLY_ENV": "prod", "OWLETLY_INTEGRATIONS_MODE": "live",
+		"OWLETLY_JWT_SECRET": strings.Repeat("j", 40), "OWLETLY_PII_PEPPER": strings.Repeat("p", 40),
+		"OWLETLY_LINK_SECRET": strings.Repeat("l", 40), "OWLETLY_VAULT_KEY": "k1:YWJjZGVmMDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODk=",
+		"OWLETLY_DATABASE_URL":    "postgres://owletly_app_login:s3cret@db.internal:5432/owletly?sslmode=require",
+		"OWLETLY_PUBLIC_BASE_URL": "https://pay.owletly.com", "OWLETLY_CORS_ORIGINS": "https://app.owletly.com,https://ops.owletly.com",
+	}
+}
+
+func with(m map[string]string, kv ...string) map[string]string {
+	out := map[string]string{}
+	for k, v := range m {
+		out[k] = v
+	}
+	for i := 0; i+1 < len(kv); i += 2 {
+		out[kv[i]] = kv[i+1]
+	}
+	return out
+}
+
+func without(m map[string]string, keys ...string) map[string]string {
+	out := with(m)
+	for _, k := range keys {
+		delete(out, k)
+	}
+	return out
+}
+
+// A-01 option 2 (founders, 2026-12-07): the alpha runs on the production system in simulator mode. Prod accepts the
+// simulator only with the explicit OWLETLY_ALPHA=1 acknowledgement, and the acknowledgement refuses live mode.
+func TestProdSimulatorNeedsTheAlphaAcknowledgement(t *testing.T) {
+	if _, err := FromLookup(lookup(prodEnv())); err != nil {
+		t.Fatalf("a valid live prod configuration was refused: %v", err)
+	}
+	sim := with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator")
+	if _, err := FromLookup(lookup(sim)); err == nil || !strings.Contains(err.Error(), "OWLETLY_ALPHA=1") {
+		t.Fatalf("prod + simulator without the acknowledgement: %v", err)
+	}
+	// the default mode is the simulator: the same refusal when the mode is left out
+	if _, err := FromLookup(lookup(without(prodEnv(), "OWLETLY_INTEGRATIONS_MODE"))); err == nil || !strings.Contains(err.Error(), "OWLETLY_ALPHA=1") {
+		t.Fatalf("prod with the default (simulator) mode: %v", err)
+	}
+	c, err := FromLookup(lookup(with(sim, "OWLETLY_ALPHA", "1")))
+	if err != nil || !c.Alpha || !c.AlphaSimulator() || !c.Simulated() || c.DevExceptions() {
+		t.Fatalf("alpha on prod: %+v %v", c, err)
+	}
+	if _, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_ALPHA", "true"))); err == nil || !strings.Contains(err.Error(), "alpha graduate") {
+		t.Fatalf("alpha acknowledgement with live mode: %v", err)
+	}
+	if _, err := FromLookup(lookup(with(sim, "OWLETLY_ALPHA", "maybe"))); err == nil || !strings.Contains(err.Error(), "OWLETLY_ALPHA") {
+		t.Fatalf("unparseable acknowledgement: %v", err)
+	}
+	// dev keeps working without it
+	if c, err := FromLookup(lookup(nil)); err != nil || c.Alpha || c.AlphaSimulator() {
+		t.Fatalf("dev: %+v %v", c, err)
+	}
+}
+
+// The alpha acknowledgement never relaxes the secrets: every dev default is refused on prod + simulator too.
+func TestAlphaRefusesEveryDevDefault(t *testing.T) {
+	alpha := with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")
+	if _, err := FromLookup(lookup(alpha)); err != nil {
+		t.Fatalf("valid alpha configuration refused: %v", err)
+	}
+	cases := map[string]map[string]string{
+		"OWLETLY_JWT_SECRET":        with(alpha, "OWLETLY_JWT_SECRET", DevJWTSecret),
+		"OWLETLY_PII_PEPPER":        with(alpha, "OWLETLY_PII_PEPPER", DevPIIPepper),
+		"OWLETLY_LINK_SECRET":       with(alpha, "OWLETLY_LINK_SECRET", DevLinkSecret),
+		"dev-only prefix":           with(alpha, "OWLETLY_JWT_SECRET", "dev-only-but-a-different-secret-0000000"),
+		"three different secrets":   with(alpha, "OWLETLY_PII_PEPPER", strings.Repeat("j", 40)),
+		"OWLETLY_VAULT_KEY":         without(alpha, "OWLETLY_VAULT_KEY"),
+		"OWLETLY_SEED_PASSWORD":     with(alpha, "OWLETLY_SEED_PASSWORD", DevSeedPassword),
+		"OWLETLY_DATABASE_URL":      without(alpha, "OWLETLY_DATABASE_URL"),
+		"MIGRATE_DATABASE_URL":      with(alpha, "OWLETLY_MIGRATE_DATABASE_URL", DevDatabaseURL),
+		"OWLETLY_PUBLIC_BASE_URL":   without(alpha, "OWLETLY_PUBLIC_BASE_URL"),
+		"https origin":              with(alpha, "OWLETLY_PUBLIC_BASE_URL", "http://pay.owletly.com"),
+		"OWLETLY_CORS_ORIGINS":      without(alpha, "OWLETLY_CORS_ORIGINS"),
+		"OWLETLY_OPS_ALLOWED_CIDRS": with(alpha, "OWLETLY_OPERATOR_MFA", "optional"),
+	}
+	for name, env := range cases {
+		dev := name
+		if dev == "dev-only prefix" {
+			dev = "OWLETLY_JWT_SECRET"
+		}
+		if dev == "MIGRATE_DATABASE_URL" {
+			dev = "OWLETLY_MIGRATE_DATABASE_URL"
+		}
+		if _, err := FromLookup(lookup(env)); err == nil || !strings.Contains(err.Error(), dev) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	// a dev seed password that was never set is dropped in prod, not refused
+	if c, err := FromLookup(lookup(alpha)); err != nil || c.SeedPassword != "" {
+		t.Fatalf("seed password in prod: %q %v", c.SeedPassword, err)
+	}
+}
+
+// Operators' two-step login (A-13): required by default in prod, optional elsewhere; optional in prod only behind an
+// ops network allow-list.
+func TestOperatorMFAAndOpsNetwork(t *testing.T) {
+	c, err := FromLookup(lookup(prodEnv()))
+	if err != nil || !c.OperatorMFARequiredNow() || c.OpsMaxAdmins != 3 {
+		t.Fatalf("prod default: %+v %v", c, err)
+	}
+	if c, err := FromLookup(lookup(nil)); err != nil || c.OperatorMFARequiredNow() {
+		t.Fatalf("dev default: %v %v", c.OperatorMFA, err)
+	}
+	if c, err := FromLookup(lookup(map[string]string{"OWLETLY_OPERATOR_MFA": "REQUIRED"})); err != nil || !c.OperatorMFARequiredNow() {
+		t.Fatalf("dev required: %v %v", c.OperatorMFA, err)
+	}
+	if _, err := FromLookup(lookup(map[string]string{"OWLETLY_OPERATOR_MFA": "sometimes"})); err == nil {
+		t.Fatal("bad OWLETLY_OPERATOR_MFA accepted")
+	}
+	c, err = FromLookup(lookup(with(prodEnv(), "OWLETLY_OPERATOR_MFA", "optional", "OWLETLY_OPS_ALLOWED_CIDRS", "203.0.113.0/24, 198.51.100.7")))
+	if err != nil || c.OperatorMFARequiredNow() || len(c.OpsAllowedCIDRs) != 2 || c.OpsAllowedCIDRs[1].Bits() != 32 {
+		t.Fatalf("optional behind an allow-list: %+v %v", c.OpsAllowedCIDRs, err)
+	}
+	if _, err := FromLookup(lookup(map[string]string{"OWLETLY_OPS_ALLOWED_CIDRS": "office"})); err == nil {
+		t.Fatal("bad CIDR accepted")
+	}
+	if _, err := FromLookup(lookup(map[string]string{"OWLETLY_OPS_MAX_ADMINS": "0"})); err == nil {
+		t.Fatal("OWLETLY_OPS_MAX_ADMINS=0 accepted")
+	}
+}
+
+// BUG-0015: in prod the runtime URL is a non-owner login role, so migrations use their own owner URL.
+func TestMigrateURL(t *testing.T) {
+	c, _ := FromLookup(lookup(nil))
+	if c.MigrateURL() != c.DatabaseURL || c.DatabaseURL != DevDatabaseURL {
+		t.Fatalf("dev migrate URL %q", c.MigrateURL())
+	}
+	owner := "postgres://owletly_owner:x@db.internal:5432/owletly"
+	c, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_MIGRATE_DATABASE_URL", owner)))
+	if err != nil || c.MigrateURL() != owner || c.DatabaseURL == owner {
+		t.Fatalf("prod migrate URL %q %v", c.MigrateURL(), err)
+	}
+}
+
+// The commerce simulator's state survives restarts on the alpha only when OWLETLY_SIM_STATE_DIR is set explicitly.
+func TestAlphaSimStateDir(t *testing.T) {
+	alpha := with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")
+	if c, err := FromLookup(lookup(alpha)); err != nil || c.SimStateDir != "" {
+		t.Fatalf("alpha default %q %v", c.SimStateDir, err)
+	}
+	if c, err := FromLookup(lookup(with(alpha, "OWLETLY_SIM_STATE_DIR", "/var/lib/owletly/sim"))); err != nil || c.SimStateDir != "/var/lib/owletly/sim" {
+		t.Fatalf("alpha explicit %q %v", c.SimStateDir, err)
+	}
+	if c, _ := FromLookup(lookup(with(prodEnv(), "OWLETLY_SIM_STATE_DIR", "/var/lib/owletly/sim"))); c.SimStateDir != "" {
+		t.Fatalf("live prod kept simulator state %q", c.SimStateDir)
+	}
+}
+
+// A disposable deployment (the rehearsal and the E2E copy of the production stack, kb/runbooks/deploy.md §7) may run
+// the development and test levers (ops actions' as_of, `owletly dev prune-e2e`, the E2E suite): dev and test always;
+// prod only in simulator mode with every public origin on a reserved test domain (RFC 6761 .test, RFC 2606 .example /
+// .invalid). The alpha on owletly.com, and anything in live mode, never is.
+func TestDisposable(t *testing.T) {
+	if c, err := FromLookup(lookup(nil)); err != nil || !c.Disposable() {
+		t.Fatalf("dev is disposable: %v", err)
+	}
+	if c, err := FromLookup(lookup(map[string]string{"OWLETLY_ENV": "test"})); err != nil || !c.Disposable() {
+		t.Fatalf("test is disposable: %v", err)
+	}
+	alpha := with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")
+	rehearsal := with(alpha, "OWLETLY_PUBLIC_BASE_URL", "https://pay.owletly.test:18443", "OWLETLY_PUBLIC_API_URL", "https://api.owletly.test:18443",
+		"OWLETLY_CORS_ORIGINS", "https://app.owletly.test:18443")
+	cases := []struct {
+		name string
+		env  map[string]string
+		want bool
+	}{
+		{"the alpha on owletly.com", alpha, false},
+		{"live production", prodEnv(), false},
+		{"the rehearsal on owletly.test", rehearsal, true},
+		{"an .example copy", with(alpha, "OWLETLY_PUBLIC_BASE_URL", "https://pay.example"), true},
+		{"a look-alike domain", with(alpha, "OWLETLY_PUBLIC_BASE_URL", "https://pay.owletly.test.owletly.com"), false},
+		{"a public API origin outside the test domain", with(rehearsal, "OWLETLY_PUBLIC_API_URL", "https://api.owletly.com"), false},
+	}
+	for _, tc := range cases {
+		c, err := FromLookup(lookup(tc.env))
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if got := c.Disposable(); got != tc.want {
+			t.Errorf("%s: Disposable() = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+	// live mode on a test domain is still never disposable (Validate refuses nothing here: a live dry run)
+	live := with(prodEnv(), "OWLETLY_PUBLIC_BASE_URL", "https://pay.owletly.test")
+	if c, err := FromLookup(lookup(live)); err != nil || c.Disposable() {
+		t.Fatalf("live mode on a test domain: disposable=%v err=%v", c.Disposable(), err)
 	}
 }

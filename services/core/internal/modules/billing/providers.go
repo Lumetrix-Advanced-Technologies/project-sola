@@ -110,7 +110,7 @@ type PayProvider struct {
 	LabelBN      string `json:"label_bn"`
 	AccountLabel string `json:"account_label"` // "Nagad merchant account"
 	Holder       string `json:"holder"`        // contracts.HolderPatiHash | HolderLumetrix
-	HolderEntity string `json:"holder_entity"` // the legal issuer of the rail ("patiHash · OWLETLY team")
+	HolderEntity string `json:"holder_entity"` // the public issuer of the rail ("Lumetrix · Owletly team")
 	Default      bool   `json:"default"`
 	Enabled      bool   `json:"enabled"` // flag billing.provider.<name>.enabled
 	Ready        bool   `json:"ready"`   // platform credentials complete, or simulator mode

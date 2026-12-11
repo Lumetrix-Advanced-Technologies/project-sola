@@ -149,7 +149,7 @@ func monthlyRevenue(sub contracts.SubscriptionSummary) (int64, string) {
 }
 
 // paymentsModuleID owns Flow B and the merchant's own payment credentials (ADR-0021). billing also declares the
-// payment.* integrations, but with the OWLETLY team's platform accounts: those never belong to a tenant's providers.
+// payment.* integrations, but with the Owletly team's platform accounts: those never belong to a tenant's providers.
 const paymentsModuleID = "payments"
 
 // paymentProviders lists a tenant's payment providers for the integrations view, with the masked presence of the

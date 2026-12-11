@@ -59,8 +59,8 @@ func actionSpecs() []module.ActionSpec {
 			Description: "killed=true stops every sync of the connection (cursors kept, nothing lost); killed=false resumes it. Platform-wide: flags connect.<platform>.enabled.",
 			InputSchema: objectSchema([]any{"connection_id", "killed"}, map[string]any{"connection_id": uuidProp, "killed": map[string]any{"type": "boolean"},
 				"reason": map[string]any{"type": "string", "maxLength": 200}})},
-		{Key: ActionSetAppCreds, Title: "Set owletly's app credentials at a platform", Scope: module.ScopeGlobal, Dangerous: true,
-			Description: "Stores owletly's app at a platform: the client id, and the client and webhook secrets read from the server environment variables named here (OWLETLY_CONNECT_*; the secrets themselves never pass through ops, the audit log or any API) and sealed by the vault. extra sets public platform extras (Amazon application_id / version / pii_role, Meta config_id and whatsapp_config_id, Google token_url overrides); extra_secret_env names OWLETLY_CONNECT_* variables for secret extras (sealed; Meta verify_token). The meta_catalog app is owletly's one Meta app: closer's one-click connect, webhooks, Conversions API and data deletion callback read it too. An extra set to \"\" is removed. Needed for live mode, together with the platform's live gate and its flag.",
+		{Key: ActionSetAppCreds, Title: "Set Owletly's app credentials at a platform", Scope: module.ScopeGlobal, Dangerous: true,
+			Description: "Stores Owletly's app at a platform: the client id, and the client and webhook secrets read from the server environment variables named here (OWLETLY_CONNECT_*; the secrets themselves never pass through ops, the audit log or any API) and sealed by the vault. extra sets public platform extras (Amazon application_id / version / pii_role, Meta config_id and whatsapp_config_id, Google token_url overrides); extra_secret_env names OWLETLY_CONNECT_* variables for secret extras (sealed; Meta verify_token). The meta_catalog app is Owletly's one Meta app: closer's one-click connect, webhooks, Conversions API and data deletion callback read it too. An extra set to \"\" is removed. Needed for live mode, together with the platform's live gate and its flag.",
 			InputSchema: objectSchema([]any{"platform", "client_id"}, map[string]any{"platform": map[string]any{"type": "string", "enum": platforms},
 				"client_id":          map[string]any{"type": "string", "minLength": 1, "maxLength": 300},
 				"client_secret_env":  map[string]any{"type": "string", "pattern": secretEnvPattern},
@@ -71,7 +71,7 @@ func actionSpecs() []module.ActionSpec {
 				"extra_secret_env": map[string]any{"type": "object", "maxProperties": 10, "propertyNames": map[string]any{"pattern": extraKeyPattern},
 					"additionalProperties": map[string]any{"type": "string", "pattern": secretEnvPattern}}})},
 		{Key: ActionEnsureWebhooks, Title: "Register a connection's platform webhooks again", Scope: module.ScopeTenant,
-			Description: "Tells the platform (WooCommerce, Shopify shop-level subscriptions) to deliver webhooks to <callback_base_url>/hooks/connect/<platform> again and removes owletly's subscriptions on other URLs. The tick does it by itself when callback_base_url changes.",
+			Description: "Tells the platform (WooCommerce, Shopify shop-level subscriptions) to deliver webhooks to <callback_base_url>/hooks/connect/<platform> again and removes Owletly's subscriptions on other URLs. The tick does it by itself when callback_base_url changes.",
 			InputSchema: objectSchema([]any{"connection_id"}, map[string]any{"connection_id": uuidProp})},
 		{Key: ActionDismissImport, Title: "Dismiss a failed channel import", Scope: module.ScopeTenant,
 			Description: "Marks a failed import (GET /v1/connect/orders?state=failed) as skipped with skip_reason dismissed and the reason: it leaves the failed list and is never imported later. Nothing is booked or reversed (money a payout already paid out for it stays unexplained in the clearing view).",
@@ -430,7 +430,7 @@ func (s *service) rewrapAll(ctx context.Context) (any, error) {
 }
 
 // rewrapOtherModules runs the vault rotation of every other module that stores sealed values (closer's Meta tokens
-// and PINs, payments' provider credentials), so connect.rewrap_secrets is the one platform-wide rewrap action. A
+// and PINs, payments' provider credentials, identity's two-step login secrets), so connect.rewrap_secrets is the one platform-wide rewrap action. A
 // module that is not installed is reported as such; one that fails is reported and fails the action (after the
 // others ran), so the operator keeps the old key until it succeeds.
 func rewrapOtherModules(ctx context.Context, reg *ports.Registry) ([]map[string]any, error) {
@@ -441,6 +441,7 @@ func rewrapOtherModules(ctx context.Context, reg *ports.Registry) ([]map[string]
 	srcs := []src{
 		{"closer", func() (contracts.SealedSecrets, error) { return ports.Get[contracts.MetaSealedSecrets](reg) }},
 		{"payments", func() (contracts.SealedSecrets, error) { return ports.Get[contracts.PaymentsSealedSecrets](reg) }},
+		{"identity", func() (contracts.SealedSecrets, error) { return ports.Get[contracts.IdentitySealedSecrets](reg) }},
 	}
 	out := make([]map[string]any, 0, len(srcs))
 	var firstErr error

@@ -99,7 +99,7 @@ export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: Proced
     })
   }
 
-  const title = kind === 'rejection' ? 'A wallet rejected owletly' : 'Stand down the contingency'
+  const title = kind === 'rejection' ? 'A wallet rejected Owletly' : 'Stand down the contingency'
   const description =
     kind === 'rejection'
       ? `${endSentence(`Switch the wallet off on both sides and open card payments, for ${scope}`)} Each step is an audited flag write.`
@@ -162,7 +162,7 @@ export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: Proced
       {step === 1 ? (
         <div className="flex flex-col gap-5">
           <fieldset className="flex flex-col gap-2">
-            <legend className="mb-1.5 text-sm font-medium text-fg">Which wallet rejected owletly?</legend>
+            <legend className="mb-1.5 text-sm font-medium text-fg">Which wallet rejected Owletly?</legend>
             {WALLETS.map((w) => {
               const on = (k: string) => {
                 const sw = panel.switches.find((s) => s.key === k)
@@ -174,7 +174,7 @@ export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: Proced
                   key={w}
                   checked={rejected.includes(w)}
                   onChange={(e) => setRejected((r) => (e.target.checked ? [...r, w] : r.filter((x) => x !== w)))}
-                  label={`${WALLET_NAME[w]} rejected owletly`}
+                  label={`${WALLET_NAME[w]} rejected Owletly`}
                   description={endSentence(off ? `Already switched off on both sides for ${scope}` : `Shoppers and business owners stop paying by ${WALLET_NAME[w]} for ${scope}`)}
                 />
               )
@@ -186,12 +186,12 @@ export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: Proced
               checked={shopperCard}
               onChange={(e) => setShopperCard(e.target.checked)}
               label="Shoppers pay business owners by card, through SSLCommerz"
-              description="Each business owner connects their own SSLCommerz store; the money goes straight to them. owletly only runs the pages and the records."
+              description="Each business owner connects their own SSLCommerz store; the money goes straight to them. Owletly only runs the pages and the records."
             />
             <Checkbox
               checked={subscriptionCard}
               onChange={(e) => setSubscriptionCard(e.target.checked)}
-              label="Business owners may pay their owletly subscription by card, through Stripe"
+              label="Business owners may pay their Owletly subscription by card, through Stripe"
               description="Their subscription moves to the card rail: billed by Lumetrix · Owletly team in USD and renewed on the card."
             />
           </fieldset>
@@ -205,7 +205,7 @@ export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: Proced
               {kind === 'rejection' && plan.some((w) => w.key === 'billing.bd_card_contingency') ? <CounselNote counsel={panel.counsel} engaging /> : null}
               {kind === 'stand_down' ? (
                 <p className="rounded-md bg-surface-2/70 px-3 py-2.5 text-sm text-fg-muted">
-                  Card payments already started finish and stay refundable. Business owners already paying owletly by card keep that subscription until they cancel it. Each business
+                  Card payments already started finish and stay refundable. Business owners already paying Owletly by card keep that subscription until they cancel it. Each business
                   owner’s SSLCommerz setup is kept.
                 </p>
               ) : null}
@@ -217,7 +217,7 @@ export function ProcedureDialog({ kind, panel, tenant, onClose }: { kind: Proced
                       maxLength={300}
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
-                      placeholder={kind === 'rejection' ? 'bKash declined owletly’s merchant application, letter of 3 Dec (INC-0012)' : 'bKash approved owletly again (INC-0012 closed)'}
+                      placeholder={kind === 'rejection' ? 'bKash declined Owletly’s merchant application, letter of 3 Dec (INC-0012)' : 'bKash approved Owletly again (INC-0012 closed)'}
                     />
                   </Field>
                   <Field label={<>Type <span className="font-mono">{word}</span> to confirm the scope</>} required>

@@ -116,10 +116,10 @@ var mcpTools = []*mcpTool{
 			"Optionally for one connection_id. Money in minor units.",
 		Idempotent: true, run: toolPayouts, Input: obj(nil, map[string]any{"connection_id": uuidArg("Only this connection")})},
 	{Name: "list_product_listings", Title: "Where a product is listed",
-		Description: "The channel listings linked to one owletly product: platform, connection, listing ids, paused, the quantity last " +
+		Description: "The channel listings linked to one Owletly product: platform, connection, listing ids, paused, the quantity last " +
 			"pushed, channel_held (stock held by the channel, e.g. Amazon FBA: never pushed) and disapproved. The link_id is what " +
 			"set_listing_paused needs.",
-		Idempotent: true, run: toolProductListings, Input: obj([]any{"product_id"}, map[string]any{"product_id": uuidArg("owletly product (or variant) id")})},
+		Idempotent: true, run: toolProductListings, Input: obj([]any{"product_id"}, map[string]any{"product_id": uuidArg("Owletly product (or variant) id")})},
 	{Name: "adjust_stock", Title: "Adjust stock (with a reason)", Write: true,
 		Description: "Corrects the stock of one product (the variant_id for products with variants) in one warehouse after a count, damage or loss: either delta (signed change, e.g. " +
 			"\"-2\") or counted_qty (set on hand IN THAT WAREHOUSE to this count; search_products' available is the total of all " +
@@ -151,7 +151,7 @@ var mcpTools = []*mcpTool{
 	{Name: "reply_to_conversation", Title: "Reply in an inbox conversation", Write: true,
 		Description: "Sends a text reply to the customer in one inbox conversation, through owlKEEPER's rules: Meta's 24-hour window " +
 			"(outside it a free-text reply is refused), the channel account must be connected, and the reply is logged as a human " +
-			"takeover (the AI agent stops unless keep_autopilot=true). Never send prices or stock you did not read from owletly. " +
+			"takeover (the AI agent stops unless keep_autopilot=true). Never send prices or stock you did not read from Owletly. " +
 			"Confirm the wording with the user first.",
 		run: toolReply,
 		Input: obj([]any{"conversation_id", "text"}, map[string]any{"conversation_id": uuidArg("Conversation id"),

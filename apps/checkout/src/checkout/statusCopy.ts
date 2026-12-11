@@ -41,7 +41,7 @@ const en = {
   due: 'To pay on delivery',
   dueNow: 'Left to pay',
   paidInFull: 'Paid in full',
-  wallet: { bkash: 'bKash', nagad: 'Nagad', card: 'Card', cod: 'Cash on delivery', prepaid: 'Advance payment' } as Record<string, string>,
+  wallet: { bkash: 'bKash', card: 'Card', cod: 'Cash on delivery', prepaid: 'Advance payment' } as Record<string, string>,
   paymentMethod: 'Payment',
 
   // advance link
@@ -80,14 +80,12 @@ const en = {
     amount: 'To pay now',
     payWith: {
       bkash: (a: string) => `Pay ${a} with bKash`,
-      nagad: (a: string) => `Pay ${a} with Nagad`,
       card: (a: string) => `Pay ${a} by card`,
       sslcommerz: (a: string) => `Pay ${a} by card`,
       other: (a: string) => `Pay ${a}`,
     } as Record<string, (a: string) => string>,
     leaving: {
       bkash: 'You will pay on bKash and come back here.',
-      nagad: 'You will pay on Nagad and come back here.',
       card: 'You will pay on a secure card page and come back here.',
       /** SSLCommerz carries its own brand, so the line says who is paid (D-587). */
       sslcommerz: 'You pay the shop directly on SSLCommerz’s secure page, then come back here. Your card details never pass through this page.',
@@ -117,10 +115,9 @@ const en = {
     reviewTitle: 'Payment received',
     reviewText: 'We received your payment, but the shop needs to check this order. They will contact you. Your money is safe.',
     test: 'Test payment: no real money moves.',
-    paidOnline: { bkash: 'Paid with bKash', nagad: 'Paid with Nagad', card: 'Paid by card', other: 'Paid online' } as Record<string, string>,
+    paidOnline: { bkash: 'Paid with bKash', card: 'Paid by card', other: 'Paid online' } as Record<string, string>,
     payingOnline: {
       bkash: 'bKash, paid online before delivery',
-      nagad: 'Nagad, paid online before delivery',
       card: 'Card, paid online before delivery',
       other: 'Paid online before delivery',
     } as Record<string, string>,
@@ -173,7 +170,7 @@ const bn: StatusCopy = {
   due: 'ডেলিভারির সময় দেবেন',
   dueNow: 'বাকি',
   paidInFull: 'সম্পূর্ণ পরিশোধ',
-  wallet: { bkash: 'বিকাশ', nagad: 'নগদ', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি', prepaid: 'অগ্রিম পেমেন্ট' },
+  wallet: { bkash: 'বিকাশ', card: 'কার্ড', cod: 'ক্যাশ অন ডেলিভারি', prepaid: 'অগ্রিম পেমেন্ট' },
   paymentMethod: 'পেমেন্ট',
 
   advTitle: 'অগ্রিম ডেলিভারি চার্জ দিন',
@@ -205,14 +202,12 @@ const bn: StatusCopy = {
     amount: 'এখন দেবেন',
     payWith: {
       bkash: (a) => `বিকাশে ${a} পেমেন্ট করুন`,
-      nagad: (a) => `নগদে ${a} পেমেন্ট করুন`,
       card: (a) => `কার্ডে ${a} পেমেন্ট করুন`,
       sslcommerz: (a) => `কার্ডে ${a} পেমেন্ট করুন`,
       other: (a) => `${a} পেমেন্ট করুন`,
     },
     leaving: {
       bkash: 'বিকাশে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
-      nagad: 'নগদে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
       card: 'নিরাপদ কার্ড পেজে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
       sslcommerz: 'SSLCommerz-এর নিরাপদ পেজে সরাসরি দোকানকে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন। আপনার কার্ডের তথ্য কখনো এই পেজের মধ্য দিয়ে যায় না।',
       other: 'পেমেন্ট পেজে পেমেন্ট করে আবার এই পেজে ফিরে আসবেন।',
@@ -241,8 +236,8 @@ const bn: StatusCopy = {
     reviewTitle: 'পেমেন্ট পেয়েছি',
     reviewText: 'আপনার পেমেন্ট পেয়েছি, তবে দোকানকে অর্ডারটি একবার দেখে নিতে হবে। তারা আপনার সাথে যোগাযোগ করবে। আপনার টাকা নিরাপদ আছে।',
     test: 'টেস্ট পেমেন্ট: আসল টাকা কাটা হবে না।',
-    paidOnline: { bkash: 'বিকাশে পরিশোধ', nagad: 'নগদে পরিশোধ', card: 'কার্ডে পরিশোধ', other: 'অনলাইনে পরিশোধ' },
-    payingOnline: { bkash: 'বিকাশ, ডেলিভারির আগে অনলাইনে', nagad: 'নগদ, ডেলিভারির আগে অনলাইনে', card: 'কার্ড, ডেলিভারির আগে অনলাইনে', other: 'ডেলিভারির আগে অনলাইনে' },
+    paidOnline: { bkash: 'বিকাশে পরিশোধ', card: 'কার্ডে পরিশোধ', other: 'অনলাইনে পরিশোধ' },
+    payingOnline: { bkash: 'বিকাশ, ডেলিভারির আগে অনলাইনে', card: 'কার্ড, ডেলিভারির আগে অনলাইনে', other: 'ডেলিভারির আগে অনলাইনে' },
     actionErr: {
       insufficient_stock: 'এর মধ্যে কিছু পণ্য স্টক শেষ হয়ে গেছে। এই অর্ডার নিয়ে দোকানকে মেসেজ করুন।',
       cod_not_available: 'এই অর্ডারে দোকান ক্যাশ অন ডেলিভারি নিচ্ছে না।',

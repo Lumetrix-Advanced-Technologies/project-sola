@@ -39,7 +39,7 @@ export function SystemPage() {
         <div className="flex flex-col gap-8">
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
-              <CardHeader title="owletly API" description="This replica of owletly-core." />
+              <CardHeader title="Owletly API" description="This replica of owletly-core." />
               <CardBody>
                 <KeyValue
                   items={[
@@ -236,7 +236,7 @@ function Maintenance({ initial }: { initial: MaintenanceView | undefined }) {
         open={confirmOpen}
         onClose={() => setConfirmOpen(false)}
         tone={switchingOn ? 'danger' : 'default'}
-        title={switchingOn ? 'Put owletly into maintenance?' : form.enabled ? 'Update maintenance?' : 'End maintenance?'}
+        title={switchingOn ? 'Put Owletly into maintenance?' : form.enabled ? 'Update maintenance?' : 'End maintenance?'}
         description={
           switchingOn
             ? 'Every merchant console and API request answers 503 with your message until it ends. Shoppers in chat get no replies from the agent.'
@@ -334,7 +334,7 @@ function IntegrationModes() {
     <section id="integrations" aria-labelledby="integ-h" className="scroll-mt-20">
       <SectionTitle
         id="integ-h"
-        description="Which provider each tenant talks to, and whether its shoppers can pay online with each payment provider (the country pack decides which are offered). Simulator means nothing leaves owletly; credentials are never shown, only whether they are set (open a tenant to see them)."
+        description="Which provider each tenant talks to, and whether its shoppers can pay online with each payment provider (the country pack decides which are offered). Simulator means nothing leaves Owletly; credentials are never shown, only whether they are set (open a tenant to see them)."
       >
         Integration modes
       </SectionTitle>

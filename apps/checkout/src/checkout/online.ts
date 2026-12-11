@@ -117,14 +117,14 @@ export function methodOfProvider(provider: string | undefined, method?: string):
 }
 
 /**
- * Which "you will pay on…" line the pay button carries: the method's (`bkash`, `nagad`, `card`), except for a gateway
+ * Which "you will pay on…" line the pay button carries: the method's (`bkash`, `card`), except for a gateway
  * whose page carries its own brand rather than the shop's. SSLCommerz gets its own line, which says the shop is paid
  * directly: owletly never receives the shopper's money (founders 2026-12-03, D-587).
  */
-export function payPageKey(provider: string | undefined, method: string | undefined): 'bkash' | 'nagad' | 'card' | 'sslcommerz' | 'other' {
+export function payPageKey(provider: string | undefined, method: string | undefined): 'bkash' | 'card' | 'sslcommerz' | 'other' {
   if (provider === 'sslcommerz') return 'sslcommerz'
   const m = methodOfProvider(provider, method)
-  return m === 'bkash' || m === 'nagad' || m === 'card' ? m : 'other'
+  return m === 'bkash' || m === 'card' ? m : 'other'
 }
 
 /** `simulator` and `test` move no real money: the page says so. */

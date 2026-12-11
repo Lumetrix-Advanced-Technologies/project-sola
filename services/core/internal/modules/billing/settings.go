@@ -98,6 +98,10 @@ type Plan struct {
 	Entitlements PlanEntitlements     `json:"entitlements"`
 	// Placeholder marks prices that are not final (international placeholders until pricing is validated).
 	Placeholder bool `json:"placeholder,omitempty"`
+	// AdminOnly plans are assigned by an operator (billing.set_plan, a tester workspace) and never offered to a
+	// workspace: hidden from GET /v1/billing/plans unless current, refused by checkout and change-plan. The free
+	// "alpha" plan of the internal alpha is one (founders' A-27, 2026-12-07). Added 2026-12-07.
+	AdminOnly bool `json:"admin_only,omitempty"`
 }
 
 // PlanPrice is a plan's price in one currency.
@@ -114,10 +118,16 @@ type PlanEntitlements struct {
 	Limits map[string]int64 `json:"limits"`
 }
 
-// Issuer is a legal invoice issuer: the OWLETLY-team entity that holds a rail's settlement account (the holder
+// Issuer is a legal invoice issuer: the Owletly-team entity that holds a rail's settlement account (the holder
 // account of the revenue report) and issues that rail's tax invoices.
 type Issuer struct {
-	Name    string `json:"name"`
+	// Name is the PUBLIC issuer printed on invoices and shown to workspaces: "Lumetrix · Owletly team" on every rail
+	// (founders' B-01 and NEW-4, 2026-12-07: Owletly is Lumetrix's trading name; no other entity name in public).
+	Name string `json:"name"`
+	// Entity is INTERNAL: the legal entity behind the trading name that holds the rail's settlement accounts, for
+	// operators' revenue and tax reports (holder_entity); never printed on an invoice or shown to a workspace. "" =
+	// Name. Added 2026-12-07.
+	Entity  string `json:"entity,omitempty"`
 	Address string `json:"address"`
 	// TaxID is the pre-0.2 name of RegistrationID (read when RegistrationID is empty).
 	TaxID string `json:"tax_id"`
@@ -472,7 +482,8 @@ func issuerSchema(desc string, countries []any) map[string]any {
 	}
 	return map[string]any{"type": "object", "additionalProperties": false, "required": []any{"name"}, "description": desc,
 		"properties": map[string]any{
-			"name":                    map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "Legal issuer shown on the tax invoice."},
+			"name":                    map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "description": "Public issuer shown on the tax invoice and to workspaces (Lumetrix · Owletly team)."},
+			"entity":                  map[string]any{"type": "string", "maxLength": 200, "description": "Internal: the legal entity holding this rail's accounts, shown in operators' revenue and tax reports only (never on invoices). Empty = the name."},
 			"address":                 map[string]any{"type": "string", "maxLength": 500},
 			"tax_id":                  map[string]any{"type": "string", "maxLength": 60, "description": "Deprecated: use registration_id."},
 			"country":                 country,
@@ -502,6 +513,8 @@ var planSchema = map[string]any{"type": "object", "additionalProperties": false,
 			"additionalProperties": priceSchema, "description": "Price per billing currency (BDT, USD, AUD, ...)."},
 		"trial_days":  intRange(0, 365, "Trial length for this plan (0 = trial_days_default)."),
 		"placeholder": map[string]any{"type": "boolean"},
+		"admin_only": map[string]any{"type": "boolean",
+			"description": "Assigned by an operator only (billing.set_plan); never offered to workspaces. The internal alpha's free plan."},
 		"entitlements": map[string]any{"type": "object", "additionalProperties": false, "required": []any{"modules"},
 			"properties": map[string]any{
 				"modules": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 64,
@@ -622,7 +635,7 @@ func plus(base []string, more ...string) []any {
 func settingsDefaults() map[string]any {
 	return map[string]any{
 		"plans": []any{
-			map[string]any{"code": "free", "name": "owletly free", "name_bn": "owletly ফ্রি",
+			map[string]any{"code": "free", "name": "Owletly free", "name_bn": "Owletly ফ্রি",
 				"description": "1 channel, 50 orders a month, books and stock basics, 100 AI conversations, 50 shield checks.",
 				"prices":      prices(0, 0, 0), "trial_days": 0,
 				"entitlements": map[string]any{"modules": plus(coreModules, closerModules...), "limits": limits(1, 50, 100, 50)}},
@@ -638,14 +651,20 @@ func settingsDefaults() map[string]any {
 				"description":  "Accounting and inventory at full depth; 3 seats.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules), "limits": limits(3, -1, 100, 50)}},
-			map[string]any{"code": "growth", "name": "owletly suite: Growth", "name_bn": "owletly স্যুট: গ্রোথ",
+			map[string]any{"code": "growth", "name": "Owletly suite: Growth", "name_bn": "Owletly স্যুট: গ্রোথ",
 				"description": "Every Genesis product; 5 seats; 1,000 AI conversations; 1,000 shield checks.",
 				"prices":      prices(499_000, 3_900, 5_900), "trial_days": 14,
 				"entitlements": map[string]any{"modules": plus(coreModules, growthModules...), "limits": limits(5, -1, 1_000, 1_000)}},
-			map[string]any{"code": "scale", "name": "owletly suite: Scale", "name_bn": "owletly স্যুট: স্কেল",
+			map[string]any{"code": "scale", "name": "Owletly suite: Scale", "name_bn": "Owletly স্যুট: স্কেল",
 				"description":  "20 seats, multi-company, API and webhooks, priority support.",
 				"prices":       prices(1_499_000, 11_900, 17_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, growthModules...), "limits": limits(20, -1, 10_000, 10_000)}},
+			// the internal alpha (A-27, 2026-12-07): free, assigned by an operator to tester workspaces, every module, no
+			// limits, never invoiced, so no tester workspace is suspended for non-payment
+			map[string]any{"code": PlanAlpha, "name": "Owletly alpha", "name_bn": "Owletly আলফা",
+				"description": "The internal alpha: every module, free, managed by the Owletly team.",
+				"prices":      prices(0, 0, 0), "trial_days": 0, "admin_only": true,
+				"entitlements": map[string]any{"modules": plus(coreModules, append(slices.Clone(growthModules), "connect")...), "limits": map[string]any{}}},
 		},
 		"free_plan":                 "free",
 		"trial_plan":                "growth",
@@ -657,10 +676,10 @@ func settingsDefaults() map[string]any {
 		"payment_terms_days":        0,
 		"checkout_invoice_ttl_days": 7,
 		"invoice_prefixes":          map[string]any{countrypack.RailBkash: "OWL-BD", countrypack.RailStripe: "OWL-INT"},
-		"issuer_bd": map[string]any{"name": "patiHash · Owletly team", "address": "Dhaka, Bangladesh", "tax_id": "",
+		"issuer_bd": map[string]any{"name": "Lumetrix · Owletly team", "entity": "patiHash", "address": "Dhaka, Bangladesh", "tax_id": "",
 			"country": "BD", "registration_id": "", "tax_registered": true, "account_label": "bKash merchant account",
 			"timezone": "Asia/Dhaka", "fiscal_year_start_month": 7},
-		"issuer_intl": map[string]any{"name": "Lumetrix · Owletly team", "address": "Australia", "tax_id": "",
+		"issuer_intl": map[string]any{"name": "Lumetrix · Owletly team", "entity": "Lumetrix", "address": "Australia", "tax_id": "",
 			"country": "AU", "registration_id": "", "tax_registered": true, "account_label": "Stripe account",
 			"timezone": "Australia/Sydney", "fiscal_year_start_month": 1},
 		"public_api_base_url": "http://localhost:8080",
@@ -677,6 +696,9 @@ func settingsDefaults() map[string]any {
 		"bd_card_contingency_currency":        "USD",
 	}
 }
+
+// PlanAlpha is the internal alpha's admin-only free plan (A-27).
+const PlanAlpha = "alpha"
 
 // amountOf returns a price as money.
 func (pr PlanPrice) amount(currency string) money.Amount { return money.New(pr.AmountMinor, currency) }

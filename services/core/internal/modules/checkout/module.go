@@ -59,7 +59,7 @@ func (m *Module) Manifest() module.Manifest {
 		Permissions: []module.Permission{
 			{Key: PermRead, Description: "View checkout links, submissions and the checkout conversion funnel"},
 			{Key: PermLinkManage, Description: "Create and revoke checkout links (a link is a bearer secret: whoever holds it can place the order)"},
-			{Key: PermSettings, Description: "Change how your checkout pages present your shop (the small \"Powered by owletly\" line)"},
+			{Key: PermSettings, Description: "Change how your checkout pages present your shop (the small \"Powered by Owletly\" line)"},
 		},
 		Settings: module.SettingsSpec{Schema: settingsSchema, Defaults: settingsDefaults()},
 		Flags: []module.FlagSpec{

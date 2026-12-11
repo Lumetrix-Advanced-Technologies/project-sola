@@ -39,7 +39,7 @@ describe('channel listing rules', () => {
     expect(publishBlock(conn({ settings: { ...conn().settings, catalog_source: 'channel' } }))).toMatch(/leads its own catalog/)
     expect(publishBlock(conn({ settings: { ...conn().settings, sync: { ...conn().settings.sync, catalog: false } } }))).toMatch(/Catalog sync is off/)
     expect(publishBlock(conn({ capabilities: ['sourcing'] }))).toMatch(/cannot take products/)
-    expect(publishBlock(conn({ ops_killed: true }))).toMatch(/owletly team/)
+    expect(publishBlock(conn({ ops_killed: true }))).toMatch(/Owletly team/)
   })
 
   it('writes listings only for catalog channels (never AliExpress sourcing)', () => {

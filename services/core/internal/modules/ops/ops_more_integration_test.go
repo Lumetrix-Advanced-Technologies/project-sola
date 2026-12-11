@@ -462,7 +462,7 @@ func TestOverviewModulesSystemAudit(t *testing.T) {
 		t.Fatalf("modules = %d", len(mods.Data))
 	}
 	det := decode[ops.ModuleDetail](t, h.do(t, "GET", "/ops/v1/modules/ops", h.admin, nil, http.StatusOK))
-	if len(det.Migrations) < 2 || !det.Protected || len(det.JobKinds) != 1 || len(det.Actions) != 5 || len(det.Flags) != 3 ||
+	if len(det.Migrations) < 2 || !det.Protected || len(det.JobKinds) != 1 || len(det.Actions) != 7 || len(det.Flags) != 3 ||
 		len(det.Ports) == 0 || !det.Capabilities.Router {
 		t.Fatalf("ops detail = %+v", det)
 	}
@@ -476,6 +476,11 @@ func TestOverviewModulesSystemAudit(t *testing.T) {
 	sys := decode[ops.SystemView](t, h.do(t, "GET", "/ops/v1/system", h.admin, nil, http.StatusOK))
 	if sys.RelayMode != "inprocess" || !sys.KBAvailable || len(sys.Modules) != 4 {
 		t.Fatalf("system = %+v", sys)
+	}
+	// what the E2E suite reads before it changes anything: the environment, the alpha acknowledgement and whether
+	// this stack is disposable (config.Disposable: dev/test, or a production copy on a reserved test domain)
+	if sys.Env != "test" || sys.Alpha || !sys.Disposable {
+		t.Fatalf("system env = %q alpha = %v disposable = %v", sys.Env, sys.Alpha, sys.Disposable)
 	}
 	ms := decode[ops.MetricsSummary](t, h.do(t, "GET", "/ops/v1/metrics/summary?prefix=ops_", h.admin, nil, http.StatusOK))
 	if len(ms.Samples) == 0 || ms.Totals["ops_kill_switch_changes_total"] != 1 {

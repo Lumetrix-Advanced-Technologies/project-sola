@@ -60,13 +60,13 @@ export function moneyLine(mp: MarketplaceRef, channelName: string, link?: Pick<O
   if (mp.platform_collected) {
     if (link?.payment_status === 'paid') {
       const how = link.payment_method ? ` (${link.payment_method.replace(/_/g, ' ')})` : ''
-      return `${channelName} collected the payment${how}. owletly records it and the payout that settles it; it never holds the money.`
+      return `${channelName} collected the payment${how}. Owletly records it and the payout that settles it; it never holds the money.`
     }
     const cod = isChannelCod(mp, link)
-    return `${channelName} collects the payment from the buyer${cod ? ' in cash on delivery (not your courier)' : ''} and pays you out. owletly records it once ${channelName} confirms it, and never holds the money.`
+    return `${channelName} collects the payment from the buyer${cod ? ' in cash on delivery (not your courier)' : ''} and pays you out. Owletly records it once ${channelName} confirms it, and never holds the money.`
   }
   if (link?.payment_method === 'cod' || link?.payment_status === 'cod') return 'Cash on delivery: your courier collects it.'
-  return 'You collect the payment (your gateway or cash on delivery); owletly records it.'
+  return 'You collect the payment (your gateway or cash on delivery); Owletly records it.'
 }
 
 /** Tax the channel charged the buyer and remits itself (Amazon marketplace facilitator), 0 when there is none. */

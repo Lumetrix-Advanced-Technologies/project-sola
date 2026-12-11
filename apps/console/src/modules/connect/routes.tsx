@@ -18,7 +18,7 @@ export default defineModule({
       to: '/apps',
       label: 'Apps & channels',
       icon: Blocks,
-      keywords: ['owletly connect', 'shopify', 'woocommerce', 'daraz', 'amazon', 'whop', 'google merchant', 'aliexpress', 'marketplace', 'integrations', 'sync', 'channels'],
+      keywords: ['Owletly connect', 'shopify', 'woocommerce', 'daraz', 'amazon', 'whop', 'google merchant', 'aliexpress', 'marketplace', 'integrations', 'sync', 'channels'],
     },
     {
       to: '/apps/meta',

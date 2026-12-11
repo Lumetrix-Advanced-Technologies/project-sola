@@ -8,12 +8,12 @@ import { formatQty } from './qty'
 /** Plain sentence for a problem+json error. Field errors are listed separately by <ProblemNotice>. */
 export function problemMessage(error: unknown): string {
   if (error instanceof ProblemError) {
-    if (error.isNetwork) return 'Could not reach owletly. Check the connection, then try again.'
+    if (error.isNetwork) return 'Could not reach Owletly. Check the connection, then try again.'
     if (error.status === 403 && error.code !== 'feature_disabled') return 'Your role cannot do this. Ask the workspace owner for access.'
     const known = STOCK_PROBLEM[error.code]
     if (known) return known
     if (error.status === 404) return 'This record does not exist in this workspace.'
-    if (error.status >= 500) return 'owletly is not answering right now. Try again in a minute.'
+    if (error.status >= 500) return 'Owletly is not answering right now. Try again in a minute.'
     if (error.code === 'validation_failed' && error.errors.length) return 'Some fields need attention.'
     return sentence(error.detail || error.title) ?? 'Something went wrong.'
   }

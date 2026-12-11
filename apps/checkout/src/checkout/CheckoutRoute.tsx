@@ -15,7 +15,7 @@ import { merchantOf } from './merchantOf'
  * `/o/<token>`: one route for every checkout link. The payload says what the link is for:
  *  - an open cart / live / draft-order link → the order form;
  *  - a used link or an `order_status` link → the order status (polled);
- *  - an `advance_fee` link → the bKash / Nagad payment step (or the status once paid).
+ *  - an `advance_fee` link → the bKash payment step (or the status once paid).
  */
 export function CheckoutRoute({ token, lang, onLang }: { token: string; lang: Lang; onLang: (l: Lang) => void }) {
   const [placed, setPlaced] = useState<SubmitResult | null>(null)

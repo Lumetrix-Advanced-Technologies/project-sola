@@ -95,3 +95,28 @@ func TestExpireAdvancesActionRefusesAsOfInProduction(t *testing.T) {
 		t.Fatalf("expire now in production: %+v %v", res, err)
 	}
 }
+
+// TestExpireAdvancesActionAsOfOnADisposableProductionCopy: the lever runs on the rehearsal / E2E copy of the production
+// stack (prod + simulator on a reserved test domain, config.Disposable), never in live mode.
+func TestExpireAdvancesActionAsOfOnADisposableProductionCopy(t *testing.T) {
+	for _, tc := range []struct {
+		mode string
+		want string
+	}{{config.ModeSimulator, ""}, {config.ModeLive, "as_of_not_allowed"}} {
+		env := testkit.NewWith(t, []module.Module{shield.New(), payments.New()}, []testkit.Option{
+			testkit.WithConfig(func(c *config.Config) {
+				c.Env, c.Alpha, c.PublicBaseURL = config.EnvProd, true, "https://pay.owletly.test"
+			}),
+			testkit.WithIntegrationsMode(tc.mode)})
+		h := &harness{env: env, ctx: context.Background()}
+		tid := env.Tenant
+		res, err := findShield(t, h).RunAction(h.ctx, actionCall(shield.ActExpireAdvances, &tid,
+			map[string]any{"as_of": time.Now().Add(48 * time.Hour).UTC().Format(time.RFC3339)}))
+		if tc.want == "" && (err != nil || res.(map[string]any)["expired"] != 0) {
+			t.Fatalf("%s: as_of on a disposable copy: %+v %v", tc.mode, res, err)
+		}
+		if tc.want != "" && !apperr.HasCode(err, tc.want) {
+			t.Fatalf("%s: as_of: %v, want %s", tc.mode, err, tc.want)
+		}
+	}
+}

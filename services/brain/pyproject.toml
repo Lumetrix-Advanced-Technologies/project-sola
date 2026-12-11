@@ -9,7 +9,7 @@ description = "owletly-brain: conversational NLP, reply generation, embeddings a
 readme = "README.md"
 requires-python = ">=3.12"
 license = "LicenseRef-Proprietary"
-authors = [{ name = "patiHash / Owletly platform team" }]
+authors = [{ name = "Lumetrix · Owletly team" }]
 dependencies = [
   "fastapi>=0.115",
   "uvicorn[standard]>=0.30",

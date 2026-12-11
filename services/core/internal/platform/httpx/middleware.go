@@ -391,12 +391,45 @@ func RequirePlatformAdmin(next http.Handler) http.Handler {
 			Problem(w, r, apperr.Unauthorized(""))
 			return
 		}
+		if p.AdminMFARequired && !p.IsAPIKey() {
+			Problem(w, r, apperr.Forbidden("mfa_required",
+				"two-step login is required for operators: set it up under your account (POST /v1/identity/mfa/totp/setup), then sign in again"))
+			return
+		}
 		if !p.PlatformAdmin || p.IsAPIKey() {
 			Problem(w, r, apperr.Forbidden("platform_admin_required", "platform administrators only"))
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// RequireNetwork answers 403 network_not_allowed unless the client address (RealIP) is inside one of allowed. An
+// empty list allows everyone. Used for /ops/v1 with OWLETLY_OPS_ALLOWED_CIDRS (A-13, security.md §3.5).
+func RequireNetwork(allowed []netip.Prefix) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		if len(allowed) == 0 {
+			return next
+		}
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ip, err := netip.ParseAddr(ClientIP(r.Context()))
+			ok := false
+			if err == nil {
+				ip = ip.Unmap()
+				for _, p := range allowed {
+					if p.Contains(ip) {
+						ok = true
+						break
+					}
+				}
+			}
+			if !ok {
+				Problem(w, r, apperr.Forbidden("network_not_allowed", "this console is not reachable from your network"))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // ---------------------------------------------------------------------------

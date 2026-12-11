@@ -92,7 +92,7 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
               {o.carrier ?? 'Carrier'}
             </p>
             <p className="font-mono text-fg-subtle">{o.tracking_number}</p>
-            {o.tracking_attached ? <p className="text-ok">On the owletly order</p> : null}
+            {o.tracking_attached ? <p className="text-ok">On the Owletly order</p> : null}
           </div>
         ) : o.error ? (
           <span className="text-xs text-down">{o.error}</span>
@@ -130,13 +130,13 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
   return (
     <div className="flex flex-col gap-6">
       <Notice title="You stay in charge of supplier spending">
-        owletly drafts a supplier order for each AliExpress product in an owletly order. Nothing is ordered until you place it, and you pay the supplier in your own AliExpress account:
-        owletly never pays or holds money. Tracking comes back onto the owletly order by itself.
+        Owletly drafts a supplier order for each AliExpress product in an Owletly order. Nothing is ordered until you place it, and you pay the supplier in your own AliExpress account:
+        Owletly never pays or holds money. Tracking comes back onto the Owletly order by itself.
       </Notice>
 
       {canManage ? (
         <form onSubmit={submitDraft} noValidate className="flex flex-wrap items-start gap-2">
-          <Field label="Draft supplier orders for owletly order" help="The order number, for example SO-2026-000061." error={fieldError(draft.error, 'order_id')} className="min-w-60 flex-1 sm:max-w-sm">
+          <Field label="Draft supplier orders for Owletly order" help="The order number, for example SO-2026-000061." error={fieldError(draft.error, 'order_id')} className="min-w-60 flex-1 sm:max-w-sm">
             <Input value={orderNo} onChange={(e) => setOrderNo(e.target.value)} placeholder="SO-2026-…" spellCheck={false} />
           </Field>
           <Button type="submit" icon={<PackagePlus />} loading={draft.isPending} disabled={!orderNo.trim()} className="sm:mt-[26px]">
@@ -155,7 +155,7 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
           getRowId={(o) => o.id}
           loading={orders.isPending}
           caption="Supplier orders"
-          empty={<p className="py-8 text-center text-sm text-fg-muted">No supplier orders yet. Draft them from an owletly order that sells an imported AliExpress product.</p>}
+          empty={<p className="py-8 text-center text-sm text-fg-muted">No supplier orders yet. Draft them from an Owletly order that sells an imported AliExpress product.</p>}
         />
       )}
 
@@ -165,7 +165,7 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
         open={Boolean(confirming)}
         onClose={() => setConfirming(null)}
         title={`Place the supplier order for ${confirming?.order_number ?? 'this order'}?`}
-        description="owletly asks AliExpress to place it for your buyer’s address. Then you pay it in your own AliExpress account; owletly never pays or holds money."
+        description="Owletly asks AliExpress to place it for your buyer’s address. Then you pay it in your own AliExpress account; Owletly never pays or holds money."
         confirmLabel="Place with the supplier"
         onConfirm={async () => {
           if (!confirming) return

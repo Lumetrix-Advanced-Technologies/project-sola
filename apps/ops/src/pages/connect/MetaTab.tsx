@@ -112,7 +112,7 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
           <CardBody>
             <dl className="flex flex-col gap-3">
               <Fact
-                label="owletly’s Meta app"
+                label="Owletly’s Meta app"
                 value={
                   creds.isPending ? (
                     'Reading…'
@@ -389,7 +389,7 @@ function WorkspaceMeta({ ctx, tenantId, health }: { ctx: ConnectCtx; tenantId: s
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Tooltip content={!canRun ? NO_PERMISSION : 'Subscribe owletly’s app to every Page and WhatsApp account of the workspace again.'}>
+        <Tooltip content={!canRun ? NO_PERMISSION : 'Subscribe Owletly’s app to every Page and WhatsApp account of the workspace again.'}>
           <span className="inline-flex">
             <Button size="sm" variant="secondary" icon={<BellRing />} disabled={!canRun} onClick={() => setPending({ kind: 'resubscribe', label: 'every asset', input: {} })}>
               Re-subscribe all
@@ -493,7 +493,7 @@ function WorkspaceMeta({ ctx, tenantId, health }: { ctx: ConnectCtx; tenantId: s
             ? 'Webhooks are unsubscribed, the sealed tokens and PINs are deleted and the inbox channels are disconnected (a Page takes its Instagram account along). Conversations, messages and orders stay. The owner connects again from Apps & channels.'
             : pending?.kind === 'refresh'
               ? 'Asks Meta whether each token is still valid, re-seals it with the current vault key and repairs missing webhook subscriptions. An invalid login asks the owner to reconnect.'
-              : 'Subscribes owletly’s Meta app to the webhooks again (messages, postbacks, referrals, deliveries, reads, feed).'
+              : 'Subscribes Owletly’s Meta app to the webhooks again (messages, postbacks, referrals, deliveries, reads, feed).'
         }
         requireText={pending?.kind === 'disconnect' ? (t?.slug ?? undefined) : undefined}
         reasonRequired={pending?.kind === 'disconnect'}
@@ -808,7 +808,7 @@ function DataDeletions() {
     <section aria-labelledby="cx-meta-dd" className="flex flex-col gap-3">
       <SectionTitle
         id="cx-meta-dd"
-        description="When a person removes owletly in their Facebook settings, Meta asks owletly to delete their data. Their login’s tokens are erased in every workspace and the assets connected with it are disconnected; conversations and orders stay with the shop. A Meta catalog they connected is flagged for your review."
+        description="When a person removes Owletly in their Facebook settings, Meta asks Owletly to delete their data. Their login’s tokens are erased in every workspace and the assets connected with it are disconnected; conversations and orders stay with the shop. A Meta catalog they connected is flagged for your review."
         aside={
           <div className="flex items-center gap-2">
             <label htmlFor="cx-dd-status" className="text-xs text-fg-subtle">

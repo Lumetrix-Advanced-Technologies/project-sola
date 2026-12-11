@@ -72,7 +72,7 @@ function ConsentReconnect({ connection: c, onClose }: { connection: Connection; 
       onClose={() => !busy && onClose()}
       size="md"
       title={<Title c={c} />}
-      description={`You approve owletly again on ${name}’s ${test ? 'TEST ' : ''}page. This channel stays exactly as it is; only owletly’s access is renewed.`}
+      description={`You approve Owletly again on ${name}’s ${test ? 'TEST ' : ''}page. This channel stays exactly as it is; only Owletly’s access is renewed.`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -100,7 +100,7 @@ function ConsentReconnect({ connection: c, onClose }: { connection: Connection; 
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
           {test
             ? 'Next you see a TEST consent page that plays the platform. It never asks for a password. Approve it and you come straight back to this channel.'
-            : `Next you sign in on ${name} itself. owletly never sees your password; the new access is sealed and the old one is replaced.`}
+            : `Next you sign in on ${name} itself. Owletly never sees your password; the new access is sealed and the old one is replaced.`}
         </p>
         {start.error ? <ProblemNotice error={start.error} title="Reconnect did not start" compact /> : null}
         {noUrl ? (
@@ -149,7 +149,7 @@ function ApiKeyReconnect({ connection: c, onClose }: { connection: Connection; o
         <div className="flex flex-col items-center gap-3 py-4 text-center">
           <SuccessBurst size={72} label={`${name} is reconnected.`} />
           <p className="text-sm text-fg-muted">
-            owletly checked the new key with {name}, sealed it and is syncing again. Listings, settings and orders are as they were. You can now delete the old key in {name}.
+            Owletly checked the new key with {name}, sealed it and is syncing again. Listings, settings and orders are as they were. You can now delete the old key in {name}.
           </p>
         </div>
       </Dialog>
@@ -182,7 +182,7 @@ function ApiKeyReconnect({ connection: c, onClose }: { connection: Connection; o
         <Field
           label="New account API key"
           required
-          help={`owletly checks it with ${name}, seals it and never shows it again. A key of another business is refused.`}
+          help={`Owletly checks it with ${name}, seals it and never shows it again. A key of another business is refused.`}
           error={keyError}
         >
           <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} autoComplete="off" spellCheck={false} autoFocus />

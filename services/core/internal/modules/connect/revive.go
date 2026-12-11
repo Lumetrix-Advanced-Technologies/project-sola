@@ -96,7 +96,7 @@ func (s *service) reviveConnection(ctx context.Context, tid uuid.UUID, prof comm
 			return err
 		}
 		if cur.Status != StatusDisconnected { // revived (or reconnected) concurrently
-			return apperr.Conflict("account_already_connected", "this channel account is already connected to an owletly workspace")
+			return apperr.Conflict("account_already_connected", "this channel account is already connected to an Owletly workspace")
 		}
 		_, err = tx.Exec(tctx, `UPDATE connect.connections SET status='active', mode=$2, display_name=$3, external_account_name=$4,
 			shop_domain=$5, currency=nullif($6,''), capabilities=$7, settings=$8, api_version=$9, credential_kind=$10, pause_reason='',
@@ -107,7 +107,7 @@ func (s *service) reviveConnection(ctx context.Context, tid uuid.UUID, prof comm
 			c.CredentialKind, c.ConnectedBy, now)
 		var pg *pgconn.PgError
 		if errors.As(err, &pg) && pg.Code == "23505" && pg.ConstraintName == "connections_account_uidx" {
-			return apperr.Conflict("account_already_connected", "this channel account is already connected to an owletly workspace")
+			return apperr.Conflict("account_already_connected", "this channel account is already connected to an Owletly workspace")
 		}
 		if err != nil {
 			return err

@@ -18,11 +18,13 @@ import (
 // known yet (InPlatformTx — identity is platform tier, contract §5).
 type store struct{}
 
-const userCols = `id, email::text, name, password_hash, is_platform_admin, created_at, last_login_at, disabled_at`
+const userCols = `id, email::text, name, password_hash, is_platform_admin, created_at, last_login_at, disabled_at,
+	totp_enabled_at, password_change_required`
 
 func scanUser(row pgx.Row) (userRow, error) {
 	var u userRow
-	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.IsPlatformAdmin, &u.CreatedAt, &u.LastLoginAt, &u.DisabledAt)
+	err := row.Scan(&u.ID, &u.Email, &u.Name, &u.PasswordHash, &u.IsPlatformAdmin, &u.CreatedAt, &u.LastLoginAt, &u.DisabledAt,
+		&u.TOTPEnabledAt, &u.PasswordChangeRequired)
 	return u, err
 }
 
@@ -43,8 +45,9 @@ func (store) userByID(ctx context.Context, tx pgx.Tx, id uuid.UUID) (userRow, er
 }
 
 func (store) insertUser(ctx context.Context, tx pgx.Tx, u userRow) error {
-	_, err := tx.Exec(ctx, `INSERT INTO identity.users (id, email, name, password_hash, is_platform_admin, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$6)`, u.ID, u.Email, u.Name, u.PasswordHash, u.IsPlatformAdmin, u.CreatedAt)
+	_, err := tx.Exec(ctx, `INSERT INTO identity.users (id, email, name, password_hash, is_platform_admin, created_at, updated_at,
+		password_change_required) VALUES ($1,$2,$3,$4,$5,$6,$6,$7)`, u.ID, u.Email, u.Name, u.PasswordHash, u.IsPlatformAdmin, u.CreatedAt,
+		u.PasswordChangeRequired)
 	if apperr.IsConflict(err) {
 		return apperr.Conflict("email_taken", "a user with this email already exists")
 	}
@@ -65,8 +68,11 @@ func (store) setUserDisabled(ctx context.Context, tx pgx.Tx, id uuid.UUID, at *t
 	return err
 }
 
-func (store) setPassword(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash string, now time.Time) error {
-	_, err := tx.Exec(ctx, `UPDATE identity.users SET password_hash=$2, updated_at=$3 WHERE id=$1`, id, hash, now)
+// setPassword stores a new password hash; mustChange marks a one-time password (operator reset, CLI) that the person
+// is asked to replace.
+func (store) setPassword(ctx context.Context, tx pgx.Tx, id uuid.UUID, hash string, now time.Time, mustChange bool) error {
+	_, err := tx.Exec(ctx, `UPDATE identity.users SET password_hash=$2, updated_at=$3, password_change_required=$4 WHERE id=$1`,
+		id, hash, now, mustChange)
 	return err
 }
 
@@ -162,6 +168,8 @@ func (store) activeOwners(ctx context.Context, tx pgx.Tx) (int, error) {
 
 // membershipState is what the authenticator re-checks per request (cached).
 type membershipState struct {
+	// Listed: the user's email is on the console access allow-list (identity.access_allowlist).
+	Listed     bool     `json:"listed"`
 	Found      bool     `json:"found"`
 	Roles      []string `json:"roles"`
 	Disabled   bool     `json:"disabled"`
@@ -175,8 +183,10 @@ type membershipState struct {
 
 func (store) principalState(ctx context.Context, tx pgx.Tx, userID, tenantID uuid.UUID) (membershipState, error) {
 	var st membershipState
-	err := tx.QueryRow(ctx, `SELECT name, email::text, is_platform_admin, disabled_at IS NOT NULL FROM identity.users WHERE id=$1`, userID).
-		Scan(&st.Name, &st.Email, &st.Admin, &st.UserOff)
+	err := tx.QueryRow(ctx, `SELECT u.name, u.email::text, u.is_platform_admin, u.disabled_at IS NOT NULL,
+			EXISTS (SELECT 1 FROM identity.access_allowlist a WHERE a.email = u.email)
+		FROM identity.users u WHERE u.id=$1`, userID).
+		Scan(&st.Name, &st.Email, &st.Admin, &st.UserOff, &st.Listed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return st, nil
 	}

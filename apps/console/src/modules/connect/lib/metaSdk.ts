@@ -129,7 +129,7 @@ export const CONSENT_CLOSED_TEXT = 'You closed Meta’s window before finishing,
  * window at once, and a window opened after an API round trip or a script download is blocked by Safari and iOS.
  */
 export function openLiveConsent(start: MetaStart, FB: FBApi, now: () => number = Date.now): Promise<LiveConsent> {
-  if (!start.app_id) return Promise.reject(new Error('owletly’s Meta app is not set up yet, so live connect is not available.'))
+  if (!start.app_id) return Promise.reject(new Error('Owletly’s Meta app is not set up yet, so live connect is not available.'))
   FB.init({ appId: start.app_id, version: start.graph_version || 'v26.0', xfbml: false, cookie: false })
   let signup: LiveConsent['signup']
   const onMessage = (e: MessageEvent) => {

@@ -95,7 +95,7 @@ func (s *service) SetChannelListing(ctx context.Context, tid, connID, productID 
 	}
 	for vid, m := range in.VariantAttributes {
 		if _, err := uuid.Parse(vid); err != nil {
-			fes = append(fes, apperr.Field("variant_attributes", "invalid", "keys are owletly variant ids"))
+			fes = append(fes, apperr.Field("variant_attributes", "invalid", "keys are Owletly variant ids"))
 			continue
 		}
 		fes = append(fes, validAttrs("variant_attributes."+vid, m)...)

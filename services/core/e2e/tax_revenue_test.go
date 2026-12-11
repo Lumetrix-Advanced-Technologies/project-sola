@@ -101,12 +101,13 @@ func TestTaxAndRevenue(t *testing.T) {
 
 		// neither Bangladeshi wallet, anywhere
 		provs, pr := e.Providers(t, w.Owner)
-		for _, name := range []string{"bkash", "nagad"} {
+		for _, name := range []string{"bkash"} {
 			Check(t, pr, !provs[name].Get("available").Bool() && !provs[name].Get("enabled").Bool(), "an AU workspace is offered %s: %s", name, provs[name])
 			Eq(t, pr, name+" outside Bangladesh", provs[name].Get("reason").Str(), "not_in_country_pack")
 		}
-		en := w.Owner.Post(t, "/v1/payments/providers/nagad/enable", nil).Problem(t, 422, "provider_unavailable")
-		Eq(t, en, "Nagad refusal reason", en.J.Get("reason").Str(), "not_in_country_pack")
+		_, nagadListed := provs["nagad"] // Nagad is no shopper rail anywhere (Owletly's subscriptions only, 2026-12-07)
+		Check(t, pr, !nagadListed, "Nagad is listed to an AU workspace: %s", provs["nagad"])
+		w.Owner.Post(t, "/v1/payments/providers/nagad/enable", nil).Expect(t, 404)
 		s := e.Subscription(t, w.Owner)
 		Eq(t, s, "INTL rail", s.J.Get("rail").Str(), "stripe")
 		var names []string

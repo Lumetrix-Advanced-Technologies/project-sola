@@ -396,7 +396,7 @@ func (s *service) ExportPrivacy(ctx context.Context, tid, id uuid.UUID, actor st
 		return PrivacyExport{}, err
 	}
 	out := PrivacyExport{Request: p, Orders: []contracts.OrderSnapshot{},
-		Note: "Customer data owletly holds for these channel orders. Send it to the store owner / customer through the platform; owletly keeps no other copy of the channel's customer data."}
+		Note: "Customer data Owletly holds for these channel orders. Send it to the store owner / customer through the platform; Owletly keeps no other copy of the channel's customer data."}
 	for _, oid := range orderIDs {
 		o, err := orders.GetOrder(ctx, tid, oid)
 		if err != nil {

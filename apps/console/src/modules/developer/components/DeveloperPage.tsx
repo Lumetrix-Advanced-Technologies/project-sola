@@ -31,7 +31,7 @@ export function DeveloperPage({ title = 'Developer', description, actions, crumb
       <PageContainer>
         <PageHeader
           title={title}
-          description={description ?? 'Connect your own tools and AI assistants to owletly with keys you control. Every key, webhook and assistant action is recorded in the audit log.'}
+          description={description ?? 'Connect your own tools and AI assistants to Owletly with keys you control. Every key, webhook and assistant action is recorded in the audit log.'}
           actions={actions}
           crumbs={crumbs}
           meta={meta}

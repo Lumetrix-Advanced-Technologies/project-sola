@@ -453,7 +453,7 @@ func TestOwlEDU(t *testing.T) {
 
 // loginTo signs in to one workspace (tenant_slug) of a person who belongs to several.
 func (e *Env) loginTo(name, email, password, slug string) (*Client, J, error) {
-	r := e.Public.call(http.MethodPost, "/public/v1/identity/auth/login", map[string]any{"email": email, "password": password, "tenant_slug": slug}, nil)
+	r := e.signIn(map[string]any{"email": email, "password": password, "tenant_slug": slug})
 	if r.Status != 200 {
 		return nil, J{}, &loginError{r}
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/seed"
 )
 
 // Demo identities (DEV ONLY). Every seeded user's password is
@@ -48,7 +49,13 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 	if err != nil {
 		return err
 	}
+	alpha := seed.ModeFrom(ctx) == seed.ModeAlphaDemo
 	pw := d.Config.SeedPassword
+	if alpha {
+		// the alpha's demo shop on the production system: nobody knows these passwords (an operator resets one when
+		// a tester needs a demo staff account); testers join the shop with their own accounts (ops.add_workspace_member)
+		pw = randomPassword(24)
+	}
 	if pw == "" {
 		return apperr.Invalid("OWLETLY_SEED_PASSWORD is empty")
 	}
@@ -69,11 +76,14 @@ func (m *Module) Seed(ctx context.Context, d *module.Deps, tenantID uuid.UUID) e
 			if !apperr.IsNotFound(err) {
 				return uuid.Nil, err
 			}
-			u = userRow{ID: ids.New(), Email: email, Name: name, PasswordHash: hash, IsPlatformAdmin: admin, CreatedAt: now}
+			u = userRow{ID: ids.New(), Email: email, Name: name, PasswordHash: hash, IsPlatformAdmin: admin, CreatedAt: now,
+				PasswordChangeRequired: alpha}
 			return u.ID, m.svc.st.insertUser(ctx, tx, u)
 		}
-		if _, err := ensure(PlatformAdminEmail, PlatformAdminName, true); err != nil {
-			return err
+		if !alpha { // production operators are created by name (`owletly admin create`), never by a seed
+			if _, err := ensure(PlatformAdminEmail, PlatformAdminName, true); err != nil {
+				return err
+			}
 		}
 		c := Company{TenantID: t.ID, Name: t.Name, LegalName: legalName(t.Name), Country: t.Country, Currency: t.Currency,
 			BINVATRegNo: "000000000-0000", FiscalYearStartMonth: 7, Timezone: t.Timezone,

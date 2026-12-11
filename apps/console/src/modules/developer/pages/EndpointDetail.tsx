@@ -233,7 +233,7 @@ function EndpointView({ endpoint: e, back }: { endpoint: WebhookEndpoint; back: 
         open={dialog === 'rotate'}
         onClose={() => setDialog(null)}
         title="Rotate the signing secret?"
-        description="owletly creates a new secret and shows it once. The current secret keeps signing for 24 hours alongside the new one, so you have a day to update your receiver."
+        description="Owletly creates a new secret and shows it once. The current secret keeps signing for 24 hours alongside the new one, so you have a day to update your receiver."
         confirmLabel="Rotate secret"
         onConfirm={async () => {
           try {
@@ -247,7 +247,7 @@ function EndpointView({ endpoint: e, back }: { endpoint: WebhookEndpoint; back: 
         open={dialog === 'delete'}
         onClose={() => setDialog(null)}
         title="Delete this endpoint?"
-        description={`owletly stops sending to ${host} at once, and its delivery log is deleted with it. This cannot be undone.`}
+        description={`Owletly stops sending to ${host} at once, and its delivery log is deleted with it. This cannot be undone.`}
         confirmLabel="Delete endpoint"
         tone="danger"
         onConfirm={async () => {

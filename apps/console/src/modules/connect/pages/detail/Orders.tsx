@@ -20,7 +20,7 @@ const PAGE = 50
 export function dismissedBy(raw: string | undefined): string | undefined {
   if (!raw) return undefined
   // an operator's ops action: the workspace sees the team, not the operator
-  if (raw.startsWith('platform_admin:')) return 'the owletly team'
+  if (raw.startsWith('platform_admin:')) return 'the Owletly team'
   const named = actorName(raw)
   if (raw.startsWith('api_key:')) return named ? `the API key “${named}”` : 'an API key'
   return named && named !== raw ? named : undefined
@@ -31,7 +31,7 @@ export function skipText(o: (Pick<OrderLink, 'skip_reason' | 'dismissed_by' | 'd
   const l = typeof o === 'string' || o === undefined ? { skip_reason: o } : o
   switch (l.skip_reason) {
     case 'history_closed':
-      return 'Already finished before you connected: its stock and money moved outside owletly, so it is not imported.'
+      return 'Already finished before you connected: its stock and money moved outside Owletly, so it is not imported.'
     case 'history_too_old':
       return 'Placed more than 30 days before you connected, so it is not imported.'
     case 'test_order':
@@ -40,12 +40,12 @@ export function skipText(o: (Pick<OrderLink, 'skip_reason' | 'dismissed_by' | 'd
     case '':
       // cancelled or refunded on the channel before owletly saw it: nothing to reserve or book
       if (typeof o === 'object' && (o.external_status === 'cancelled' || o.external_status === 'refunded'))
-        return 'Cancelled on the channel before owletly saw it: nothing to reserve or book.'
+        return 'Cancelled on the channel before Owletly saw it: nothing to reserve or book.'
       return 'Not imported.'
     case 'dismissed': {
       const by = dismissedBy(l.dismissed_by)
       const why = l.dismissed_reason?.trim()
-      return `Dismissed${by ? ` by ${by}` : ''}${why ? `: “${why}”` : ', so owletly does not import it.'}`
+      return `Dismissed${by ? ` by ${by}` : ''}${why ? `: “${why}”` : ', so Owletly does not import it.'}`
     }
     default:
       return `Not imported (${l.skip_reason}).`
@@ -72,7 +72,7 @@ function ReducedNote({ o, currency, name, className }: { o: Pick<OrderLink, 'red
   return (
     <p
       className={cn('text-xs text-fg-muted', className)}
-      title={`Items ${name} cancelled or refunded after the order came in. owletly lowered the order (or credited its invoice) and refunded ${name}’s payment by it, so ${name} owes that much less.`}
+      title={`Items ${name} cancelled or refunded after the order came in. Owletly lowered the order (or credited its invoice) and refunded ${name}’s payment by it, so ${name} owes that much less.`}
     >
       −<Money minor={o.reduced_minor ?? 0} currency={currency} /> taken off by {name}
     </p>
@@ -99,7 +99,7 @@ function RemittedTaxNote({ o, currency, name, className }: { o: Pick<OrderLink, 
 
 /** A ready-to-ship the channel refused, or that owletly stopped asking for, in one sentence. */
 export function rtsFailedText(s: { error: string; gaveUp: boolean }, name: string): string {
-  return s.gaveUp ? `${name} did not answer, so owletly stopped asking: ${s.error}. Ask again.` : `${name} did not take “ready to ship”: ${s.error}`
+  return s.gaveUp ? `${name} did not answer, so Owletly stopped asking: ${s.error}. Ask again.` : `${name} did not take “ready to ship”: ${s.error}`
 }
 
 /**
@@ -142,7 +142,7 @@ function MerchantShipping({ o, name }: { o: OrderLink; name: string }) {
     <div className="min-w-0 text-xs">
       <p className="text-degraded">Tracking not sent to {name} yet</p>
       <p className="line-clamp-3 text-fg-subtle" title={owed.error || undefined}>
-        owletly retries by itself{owed.error ? `: ${owed.error}` : '.'}
+        Owletly retries by itself{owed.error ? `: ${owed.error}` : '.'}
       </p>
     </div>
   )
@@ -197,7 +197,7 @@ export default function OrdersTab({ connection: c, canManage }: DetailProps) {
     onSuccess: (r, o) => {
       if (isReadyToShipQueued(r)) {
         markRtsQueued(o.order_id!)
-        toast({ tone: 'neutral', title: `Queued for ${name}`, description: `${name} did not answer just now. owletly asks again in about a minute and shows the tracking here once ${name} confirms.` })
+        toast({ tone: 'neutral', title: `Queued for ${name}`, description: `${name} did not answer just now. Owletly asks again in about a minute and shows the tracking here once ${name} confirms.` })
       } else {
         const l = readyToShipLink(r)
         toast({ tone: 'ok', title: 'Ready to ship', description: l.channel_tracking ? `${l.channel_carrier ?? name} tracking ${l.channel_tracking}.` : `${name} picks it up from here.` })
@@ -230,7 +230,7 @@ export default function OrdersTab({ connection: c, canManage }: DetailProps) {
   const queuedNote = (since: number, reason: string | undefined, className?: string) => (
     <span
       className={cn('inline-flex items-center gap-1.5 text-xs text-fg-muted', className)}
-      title={`Marked packed ${new Date(since).toLocaleString()}; owletly asks ${name} again by itself.${reason ? ` ${name}’s last answer: ${reason}` : ''}`}
+      title={`Marked packed ${new Date(since).toLocaleString()}; Owletly asks ${name} again by itself.${reason ? ` ${name}’s last answer: ${reason}` : ''}`}
     >
       <OwlSpinner size={14} label="" />
       Queued: waiting for {name}
@@ -280,7 +280,7 @@ export default function OrdersTab({ connection: c, canManage }: DetailProps) {
     },
     {
       id: 'state',
-      header: 'In owletly',
+      header: 'In Owletly',
       cell: (o) => (
         <div className="flex min-w-0 flex-col items-start gap-1">
           {o.state === 'imported' ? <Badge tone="ok">Imported</Badge> : o.state === 'failed' ? <Badge tone="down">Not imported yet</Badge> : <Badge>{o.skip_reason === 'dismissed' ? 'Dismissed' : 'Skipped'}</Badge>}
@@ -322,7 +322,7 @@ export default function OrdersTab({ connection: c, canManage }: DetailProps) {
             <span className="capitalize text-fg-muted">{o.external_status.replace(/_/g, ' ')}</span>
             {err ? (
               <p className="line-clamp-3 text-xs text-degraded" title={err}>
-                Not applied here yet: owletly retries ({err})
+                Not applied here yet: Owletly retries ({err})
               </p>
             ) : null}
           </div>
@@ -432,7 +432,7 @@ export default function OrdersTab({ connection: c, canManage }: DetailProps) {
       )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-prose text-xs text-fg-subtle">
-          Orders keep {name}’s prices and tax as charged. Money {name} collects is recorded on its clearing account and settled by its payouts; owletly never holds it.
+          Orders keep {name}’s prices and tax as charged. Money {name} collects is recorded on its clearing account and settled by its payouts; Owletly never holds it.
           {remittedTaxNote(c.platform, 'orders') ? ` ${remittedTaxNote(c.platform, 'orders')}` : ''}
         </p>
         <Link to={`/sales/orders?channel=${encodeURIComponent(`connection:${c.id}`)}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>

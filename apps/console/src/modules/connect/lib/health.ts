@@ -45,13 +45,13 @@ const syncing = (c: Connection) => Object.values(c.settings?.sync ?? {}).some(Bo
  */
 export function channelHealth(c: Connection, now: Date = new Date()): ChannelHealth {
   const h = c.health
-  if (c.status === 'disconnected') return { key: 'disconnected', label: 'Disconnected', pill: 'neutral', detail: 'This channel is disconnected. Its orders and payouts stay in owletly.' }
+  if (c.status === 'disconnected') return { key: 'disconnected', label: 'Disconnected', pill: 'neutral', detail: 'This channel is disconnected. Its orders and payouts stay in Owletly.' }
   if (c.ops_killed) {
     return {
       key: 'paused',
-      label: 'Paused by owletly',
+      label: 'Paused by Owletly',
       pill: 'neutral',
-      detail: 'The owletly operations team paused this connection. Nothing syncs until they resume it; nothing is lost.',
+      detail: 'The Owletly operations team paused this connection. Nothing syncs until they resume it; nothing is lost.',
     }
   }
   if (c.status === 'paused' || h?.status === 'paused') {
@@ -65,9 +65,9 @@ export function channelHealth(c: Connection, now: Date = new Date()): ChannelHea
       pill: 'down',
       detail:
         why === 'access'
-          ? 'The platform no longer accepts owletly’s access. Reconnect it: you approve owletly again and nothing is lost.'
+          ? 'The platform no longer accepts Owletly’s access. Reconnect it: you approve Owletly again and nothing is lost.'
           : why === 'uninstalled'
-            ? 'owletly was removed on the platform. Reconnect it to sync again: listings, settings and orders are kept.'
+            ? 'Owletly was removed on the platform. Reconnect it to sync again: listings, settings and orders are kept.'
             : why === 'failures'
               ? `Syncing stopped${c.last_error ? `: ${c.last_error}` : ' after repeated failures'}. Reconnect it to start again; nothing is lost.`
               : c.last_error
@@ -81,7 +81,7 @@ export function channelHealth(c: Connection, now: Date = new Date()): ChannelHea
       key: 'rate_limited',
       label: 'Rate-limited',
       pill: 'degraded',
-      detail: 'The platform asked owletly to slow down. Syncing resumes by itself; nothing is lost.',
+      detail: 'The platform asked Owletly to slow down. Syncing resumes by itself; nothing is lost.',
     }
   }
   if (h?.status === 'degraded') {
@@ -91,7 +91,7 @@ export function channelHealth(c: Connection, now: Date = new Date()): ChannelHea
         : h.dead_webhooks > 0
           ? `${h.dead_webhooks} platform ${h.dead_webhooks === 1 ? 'update' : 'updates'} could not be processed.`
           : `${Math.round(h.error_rate * 100)}% of syncs failed in the last 24 hours.`
-    return { key: 'lagging', label: 'Lagging', pill: 'degraded', detail: `${why} owletly keeps retrying.` }
+    return { key: 'lagging', label: 'Lagging', pill: 'degraded', detail: `${why} Owletly keeps retrying.` }
   }
   if (syncing(c) && h?.lag_seconds !== undefined && h.lag_seconds > LAG_WARN_SECONDS) {
     return { key: 'lagging', label: 'Lagging', pill: 'degraded', detail: `No successful sync for ${formatDuration(h.lag_seconds)}.` }

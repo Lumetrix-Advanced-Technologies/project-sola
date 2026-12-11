@@ -92,7 +92,7 @@ func holders(cfg Settings) holderMap {
 	out := holderMap{}
 	for _, rail := range []string{countrypack.RailBkash, countrypack.RailStripe} {
 		is := cfg.issuer(rail)
-		out[rail] = holderInfo{ID: holderOf(rail), Entity: is.Name, Country: is.Country, Loc: is.location()}
+		out[rail] = holderInfo{ID: holderOf(rail), Entity: orStr(is.Entity, is.Name), Country: is.Country, Loc: is.location()}
 	}
 	return out
 }

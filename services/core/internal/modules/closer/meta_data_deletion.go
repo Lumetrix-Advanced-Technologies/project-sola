@@ -175,7 +175,7 @@ func (m *Module) metaDataDeletion(kind string) func(http.ResponseWriter, *http.R
 			return err
 		}
 		if secret == "" {
-			return apperr.Unavailable(channel.CodeMetaNotConfigured, "owletly's Meta app is not configured")
+			return apperr.Unavailable(channel.CodeMetaNotConfigured, "Owletly's Meta app is not configured")
 		}
 		sr, err := channel.ParseSignedRequest(r.PostForm.Get("signed_request"), secret)
 		if err != nil {
@@ -401,7 +401,7 @@ func (s *service) eraseMetaLogin(ctx context.Context, t deletionTarget, del meta
 	}
 	reason := "Meta data deletion request " + del.ConfirmationCode
 	if del.Kind == deletionKindDeauth {
-		reason = "the Facebook user removed owletly's app (" + del.ConfirmationCode + ")"
+		reason = "the Facebook user removed Owletly's app (" + del.ConfirmationCode + ")"
 	}
 	// the person's identity goes first (the disconnect below audits the login), then everything connected with it
 	erased := "erased:" + t.LoginID.String() // unique per login (the user may connect again and be erased again)
@@ -432,7 +432,7 @@ func (s *service) eraseMetaLogin(ctx context.Context, t deletionTarget, del meta
 
 var deletionTpl = template.Must(template.New("deletion").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>owletly · data deletion request</title>
+<title>Owletly · data deletion request</title>
 <style>
 body{font-family:system-ui,sans-serif;background:#f6f7f7;color:#0e2e32;margin:0;padding:24px;line-height:1.5}
 main{max-width:560px;margin:0 auto;background:#fff;border-radius:12px;padding:24px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
@@ -444,12 +444,12 @@ h1{font-size:20px;margin:0 0 12px} code{background:#eef2f2;padding:2px 6px;borde
 <h1>Data deletion request not found</h1>
 <p>We have no request with this confirmation code. Check the code Facebook showed you, or write to privacy@owletly.com.</p>
 {{else}}
-<h1>Your data deletion request to owletly</h1>
+<h1>Your data deletion request to Owletly</h1>
 <p>Confirmation code: <code>{{.D.ConfirmationCode}}</code></p>
 <p>Status: {{if eq .D.Status "completed"}}<span class="st">Completed</span>{{else if eq .D.Status "failed"}}<span class="st failed">Needs attention</span>{{else}}<span class="st pending">In progress</span>{{end}}</p>
 <p><small>Received {{.Requested}}{{if .Completed}} · completed {{.Completed}}{{end}}</small></p>
 {{if eq .D.Status "completed"}}
-<p>owletly deleted the Facebook access tokens it held for you, removed your name and Facebook ID from its records and
+<p>Owletly deleted the Facebook access tokens it held for you, removed your name and Facebook ID from its records and
 disconnected the Facebook Pages, Instagram accounts and WhatsApp numbers you had connected
 ({{.D.AssetsDisconnected}} in {{.D.Workspaces}} {{if eq .D.Workspaces 1}}shop{{else}}shops{{end}}).</p>
 {{if .D.CatalogFlagged}}<p>You also connected {{.D.CatalogFlagged}} product {{if eq .D.CatalogFlagged 1}}catalog{{else}}catalogs{{end}} for a shop; our team reviews
@@ -458,7 +458,7 @@ disconnected the Facebook Pages, Instagram accounts and WhatsApp numbers you had
 <p>We could not finish deleting your data automatically. Our team has been alerted; write to privacy@owletly.com with
 this code and we will complete it.</p>
 {{else}}
-<p>We are deleting the Facebook access tokens owletly holds for you and disconnecting what you connected. This usually
+<p>We are deleting the Facebook access tokens Owletly holds for you and disconnecting what you connected. This usually
 takes a few minutes; refresh this page to see the result.</p>
 {{end}}
 <p><small>What stays, and why: messages customers sent to a shop and the shop's orders are that business's own records

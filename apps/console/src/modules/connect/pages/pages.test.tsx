@@ -130,7 +130,7 @@ describe('Apps & channels home', () => {
     const field = within(dialog).getByRole('textbox', { name: /Shopify store/ })
     expect(within(dialog).getByText(/admin\.shopify\.com\/store\/your-store/)).toBeInTheDocument()
     await user.type(field, 'https://admin.shopify.com/store/dhaka-threads/products')
-    expect(within(dialog).getByText('owletly connects dhaka-threads.myshopify.com.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Owletly connects dhaka-threads.myshopify.com.')).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Continue to the TEST page' }))
     await waitFor(() => expect(go).toHaveBeenCalledWith('http://localhost:5173/public/v1/connect/simulator/consent?state=s2'))
     const post = calls.find((c) => c.method === 'POST' && c.path === '/v1/connect/connections')
@@ -154,7 +154,7 @@ describe('Apps & channels home', () => {
     const dialog = await screen.findByRole('dialog')
     await user.type(within(dialog).getByRole('textbox', { name: /Shop address/ }), 'https://a:b@shop.example.com')
     await user.click(within(dialog).getByRole('button', { name: 'Continue to the TEST page' }))
-    expect(await within(dialog).findByText(/owletly cannot use that address \(URLs with credentials are not accepted\)/)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/Owletly cannot use that address \(URLs with credentials are not accepted\)/)).toBeInTheDocument()
   })
 
   it('Whop: connects with a pasted account API key and never shows it again', async () => {
@@ -230,7 +230,7 @@ describe('Apps & channels home', () => {
     }
   })
 
-  it('WhatsApp: asks for the PIN, validates the owner’s own, or lets owletly seal one', async () => {
+  it('WhatsApp: asks for the PIN, validates the owner’s own, or lets Owletly seal one', async () => {
     const user = userEvent.setup()
     const { client, calls } = api(OWNER, [({ path, method }) => (path === '/v1/connect/meta/whatsapp/complete' && method === 'POST' ? { body: META } : undefined)])
     renderAt(<Home />, { path: '/apps/channels?meta=whatsapp&state=st2&code=SIMCODE.w&waba_id=30&phone_number_id=21&business_id=40', client, roles: OWNER.roles })
@@ -240,7 +240,7 @@ describe('Apps & channels home', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Connect WhatsApp' }))
     expect(within(dialog).getByText('The PIN is exactly 6 digits.')).toBeInTheDocument()
     expect(calls.some((c) => c.path === '/v1/connect/meta/whatsapp/complete')).toBe(false)
-    await user.click(within(dialog).getByText('Let owletly create the PIN (recommended)'))
+    await user.click(within(dialog).getByText('Let Owletly create the PIN (recommended)'))
     await user.click(within(dialog).getByRole('button', { name: 'Connect WhatsApp' }))
     await waitFor(() => expect(calls.some((c) => c.path === '/v1/connect/meta/whatsapp/complete')).toBe(true))
     expect(calls.find((c) => c.path === '/v1/connect/meta/whatsapp/complete')?.body).toEqual({ state: 'st2', code: 'SIMCODE.w', waba_id: '30', phone_number_id: '21', business_id: '40' })
@@ -379,7 +379,7 @@ describe('consent that came back to another browser (?connect=confirm)', () => {
       ({ path, method }) => (path === '/v1/connect/consent/confirm' && method === 'POST' ? { body: { outcome: 'reconnected', connection: conn() } } : undefined),
     ])
     renderAt(<Detail />, { path: '/apps/connections/c1?connect=confirm&platform=shopify&confirm=tok2&connection=c1', route: '/apps/connections/:connectionId', client, roles: OWNER.roles })
-    const dialog = await screen.findByRole('dialog', { name: /Renew owletly’s access to Shopify\?/ })
+    const dialog = await screen.findByRole('dialog', { name: /Renew Owletly’s access to Shopify\?/ })
     await within(dialog).findByText('dhaka.myshopify.com')
     await user.click(within(dialog).getByRole('button', { name: 'Yes, renew access' }))
     await waitFor(() => expect(calls.find((c) => c.path === '/v1/connect/consent/confirm')?.body).toEqual({ confirm: 'tok2' }))
@@ -448,7 +448,7 @@ describe('reconnect in place', () => {
     await user.click(await screen.findByRole('button', { name: 'Reconnect' }))
     const dialog = await screen.findByRole('dialog', { name: /Reconnect/ })
     await user.click(within(dialog).getByRole('button', { name: 'Continue to the TEST page' }))
-    expect(await within(dialog).findByText(/switched off by the owletly team/)).toBeInTheDocument()
+    expect(await within(dialog).findByText(/switched off by the Owletly team/)).toBeInTheDocument()
   })
 
   it('Whop: renews a pasted key in place, never showing it', async () => {
@@ -532,11 +532,11 @@ describe('channel locations', () => {
     ])
     renderAt(<Detail />, { path: '/apps/connections/c1?tab=settings', route: '/apps/connections/:connectionId', client, roles: OWNER.roles })
     expect(await screen.findByText('Main warehouse')).toBeInTheDocument()
-    expect(screen.getByText(/Right now owletly sets stock only at Shopify’s primary location, from every warehouse/)).toBeInTheDocument()
-    expect(screen.getByText(/owletly sets its stock from every warehouse while no location is mapped/)).toBeInTheDocument()
+    expect(screen.getByText(/Right now Owletly sets stock only at Shopify’s primary location, from every warehouse/)).toBeInTheDocument()
+    expect(screen.getByText(/Owletly sets its stock from every warehouse while no location is mapped/)).toBeInTheDocument()
     expect(screen.getByText('Not for online orders')).toBeInTheDocument()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Gulshan pickup point' }), 'w1')
-    expect(screen.getByText(/owletly sets stock only at the locations you map/)).toBeInTheDocument()
+    expect(screen.getByText(/Owletly sets stock only at the locations you map/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ version: 3, location_map: { L2: 'w1' } }))
     // no location id is ever typed by hand
@@ -577,7 +577,7 @@ describe('channel locations', () => {
     ])
     renderAt(<Detail />, { path: '/apps/connections/c1?tab=settings', route: '/apps/connections/:connectionId', client: c2, roles: OWNER.roles })
     expect(await screen.findByText('Shopify’s locations could not be read')).toBeInTheDocument()
-    expect(screen.getByText(/The owletly team stopped this connection for now/)).toBeInTheDocument()
+    expect(screen.getByText(/The Owletly team stopped this connection for now/)).toBeInTheDocument()
   })
 })
 
@@ -888,8 +888,8 @@ describe('sync runs', () => {
       items_ok: 1,
       items_failed: 2,
       error_code: 'items_failed',
-      error: '2 of 3 items failed: unlinked_listing listings not linked to owletly products: v-s1 (#DA-8937)',
-      detail: { item_errors: [{ ref: '#DA-8937', code: 'unlinked_listing', message: 'listings not linked to owletly products: v-s1' }, { ref: '#DA-7070', code: 'invalid_tax', message: 'the channel charged tax on an order without amounts' }], pulled: 3 },
+      error: '2 of 3 items failed: unlinked_listing listings not linked to Owletly products: v-s1 (#DA-8937)',
+      detail: { item_errors: [{ ref: '#DA-8937', code: 'unlinked_listing', message: 'listings not linked to Owletly products: v-s1' }, { ref: '#DA-7070', code: 'invalid_tax', message: 'the channel charged tax on an order without amounts' }], pulled: 3 },
       started_at: '2026-12-05T02:00:00Z',
       finished_at: '2026-12-05T02:00:02Z',
     }

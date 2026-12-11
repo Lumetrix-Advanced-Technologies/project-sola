@@ -1,6 +1,10 @@
 """LLM providers for reply generation.
 
 * :class:`NoLLM` — the offline default; ``available`` is False and ``generate`` always raises.
+* :class:`~owletly_brain.providers.openai_compat.OpenAICompatProvider` — the self-hosted server (llama.cpp, Ollama,
+  vLLM) and the cheap OpenAI-compatible APIs (Gemini, Groq, OpenRouter, DeepSeek).
+* :class:`~owletly_brain.providers.chain.ProviderChain` — what :func:`build_llm_provider` returns when any backend is
+  configured: backends in order, with budgets, timeouts and circuit breakers.
 * :class:`AnthropicProvider` — Claude via the official ``anthropic`` SDK (optional extra ``llm``).
   Used only when ``ANTHROPIC_API_KEY`` is set. Request shape follows the current Messages API:
   adaptive thinking is the model default (no ``thinking`` field is sent), depth is set with
@@ -26,12 +30,17 @@ FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
 class LLMError(Exception):
-    """Generation failed or produced unusable output. ``reason`` is a short machine code."""
+    """Generation failed or produced unusable output. ``reason`` is a short machine code.
 
-    def __init__(self, reason: str, detail: str = "") -> None:
+    ``retry_after`` (seconds) is set when the provider said when to come back (HTTP 429 ``Retry-After``); the
+    provider chain's circuit breaker honours it.
+    """
+
+    def __init__(self, reason: str, detail: str = "", *, retry_after: float | None = None) -> None:
         super().__init__(f"{reason}: {detail}" if detail else reason)
         self.reason = reason
         self.detail = detail
+        self.retry_after = retry_after
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +51,8 @@ class LLMResult:
     request_id: str | None = None
     input_tokens: int | None = None
     output_tokens: int | None = None
+    # The provider that actually answered (a provider chain sets it; ``None`` means the provider itself).
+    provider: str | None = None
 
 
 @runtime_checkable
@@ -147,17 +158,26 @@ class AnthropicProvider:
 
 
 def build_llm_provider(settings: Settings) -> LLMProvider:
-    """``auto``: Claude iff ``ANTHROPIC_API_KEY`` is set and the SDK is importable; ``none``: never."""
+    """The reply LLM: a :class:`~owletly_brain.providers.chain.ProviderChain` over the configured backends.
+
+    * ``none`` — never an LLM (templates only).
+    * ``auto`` — every configured backend (self-hosted base URL or API key set), in ``OWLETLY_BRAIN_LLM_CHAIN``
+      order; :class:`NoLLM` when none is configured (the offline default).
+    * ``chain`` — the same, but fail fast when nothing is configured.
+    * ``anthropic`` — Claude only; fail fast without ``ANTHROPIC_API_KEY`` (the original behaviour).
+    """
     if settings.llm_provider == "none":
         return NoLLM()
-    if not settings.anthropic_api_key:
-        if settings.llm_provider == "anthropic":
-            raise ValueError("OWLETLY_BRAIN_LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY")
-        return NoLLM()
-    try:
-        return AnthropicProvider(settings)
-    except ImportError:
-        if settings.llm_provider == "anthropic":
-            raise
-        log.warning("ANTHROPIC_API_KEY is set but the 'anthropic' package is not installed; using templates")
-        return NoLLM()
+    if settings.llm_provider == "anthropic" and not settings.anthropic_api_key:
+        raise ValueError("OWLETLY_BRAIN_LLM_PROVIDER=anthropic requires ANTHROPIC_API_KEY")
+    from .chain import build_chain  # chain imports this module
+
+    chain = build_chain(settings)
+    if chain.available:
+        return chain
+    if settings.llm_provider == "chain":
+        raise ValueError(
+            "OWLETLY_BRAIN_LLM_PROVIDER=chain but no backend is configured "
+            "(set OWLETLY_BRAIN_SELFHOSTED_BASE_URL or an API key; kb/runbooks/ai-models.md)"
+        )
+    return NoLLM()

@@ -26,7 +26,7 @@ function mockReducedMotion(matches: boolean) {
 afterEach(() => vi.useRealTimers())
 
 describe('products (D-662 product map)', () => {
-  it('maps every module to its owletly family product', () => {
+  it('maps every module to its Owletly family product', () => {
     const expected: Record<string, string> = {
       books: 'erp', stock: 'erp', shield: 'erp', pulse: 'erp',
       crm: 'keeper', sales: 'keeper', closer: 'keeper', checkout: 'keeper', play: 'keeper',
@@ -42,7 +42,7 @@ describe('products (D-662 product map)', () => {
   it('keeps the pre-rebrand ids as aliases of the family product', () => {
     expect(PRODUCTS.books).toBe(PRODUCTS.erp)
     expect(PRODUCTS.closer.name).toBe('owlKEEPER')
-    expect(PRODUCTS.try.color).toBe('#5048E0')
+    expect(PRODUCTS.try.color).toBe('#7A3EDB') // owlXR violet (founders B-06, 2026-12-07)
     expect(isProductId('shield')).toBe(true)
     expect(isProductId('toString')).toBe(false)
     expect(resolveProduct('play')).toBe('keeper')
@@ -52,9 +52,9 @@ describe('products (D-662 product map)', () => {
 })
 
 describe('<Wordmark>', () => {
-  it('renders owletly with the owl as its "o" and letters in currentColor', () => {
+  it('renders Owletly with the owl as its "o" and letters in currentColor', () => {
     const { container } = render(<Wordmark />)
-    const svg = screen.getByRole('img', { name: 'owletly' })
+    const svg = screen.getByRole('img', { name: 'Owletly' })
     expect(svg).toHaveAttribute('data-owl', 'static')
     expect(container.querySelector('.owl-face')).toHaveAttribute('fill', 'var(--color-owl, #239588)')
     expect(container.querySelectorAll('path[fill="currentColor"]')).toHaveLength(1)
@@ -74,7 +74,7 @@ describe('<Wordmark>', () => {
     expect(screen.getAllByRole('img', { name: 'owlERP' })).toHaveLength(2)
     expect(screen.getByRole('img', { name: 'owlKEEPER' })).toBeInTheDocument()
     expect(screen.getByRole('img', { name: 'owlXR' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'owletly ops' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Owletly ops' })).toBeInTheDocument()
   })
 
   it('colours the product owl and suffix with the theme-aware product mark colour', () => {

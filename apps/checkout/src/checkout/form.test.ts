@@ -12,6 +12,7 @@ import {
   normalizeBdMobile,
   quoteRequest,
   requestLines,
+  shopperOptions,
   submitRequest,
   validate,
 } from './form'
@@ -72,6 +73,24 @@ describe('districts', () => {
     expect(localDelivery(link, 'dhaka')).toBe(7000)
     expect(localDelivery(link, 'sylhet')).toBe(13000)
     expect(localDelivery(link, '')).toBeNull()
+  })
+})
+
+describe('payment choices for shoppers (founders 2026-12-07: Nagad pays Owletly’s own subscriptions only)', () => {
+  const nagad = { method: 'online:nagad', kind: 'online', label: 'Nagad', label_bn: 'নগদ', provider: 'nagad', channel: 'nagad' } as never
+  const bkash = { method: 'online:bkash', kind: 'online', label: 'bKash', label_bn: 'বিকাশ', provider: 'bkash', channel: 'bkash' } as never
+  const cod = { method: 'cod', kind: 'cod', label: 'Cash on delivery', label_bn: 'ক্যাশ অন ডেলিভারি' } as never
+
+  it('never shows Nagad, even when a stale setting or an old server offers it', () => {
+    expect(shopperOptions([cod, nagad, bkash])).toEqual([cod, bkash])
+    expect(shopperOptions([{ method: 'nagad', kind: 'advance', label: 'x', label_bn: 'x' } as never])).toEqual([])
+    expect(shopperOptions(undefined)).toEqual([])
+  })
+
+  it('never preselects a choice the shopper cannot see', () => {
+    expect(initialState(cartLink({ payment: { default: 'online:nagad' as never, options: [nagad, bkash, cod] } })).payment).toBe('online:bkash')
+    expect(initialState(cartLink({ payment: { default: 'cod', options: [nagad, cod] } })).payment).toBe('cod')
+    expect(initialState(cartLink({ payment: { default: 'online:nagad' as never, options: [nagad] } })).payment).toBe('cod')
   })
 })
 

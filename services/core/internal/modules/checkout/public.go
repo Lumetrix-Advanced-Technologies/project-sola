@@ -75,7 +75,8 @@ type PublicMerchant struct {
 	Name      string `json:"name"`
 	Initials  string `json:"initials"`
 	LogoColor string `json:"logo_color"`
-	// ShowPoweredBy: render the small "Powered by owletly" footer (merchant setting show_powered_by, default on).
+	// ShowPoweredBy: render the small "Powered by Owletly" footer (merchant setting show_powered_by, default on; only a
+	// paid plan can turn it off, B-08).
 	ShowPoweredBy bool `json:"show_powered_by"`
 }
 
@@ -487,7 +488,7 @@ func (s *service) merchant(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	if name == "" {
 		name = s.workspaceName(ctx, tenantID)
 	}
-	return PublicMerchant{Name: name, Initials: initials(name), LogoColor: cfg.LogoColor, ShowPoweredBy: cfg.ShowPoweredBy}
+	return PublicMerchant{Name: name, Initials: initials(name), LogoColor: cfg.LogoColor, ShowPoweredBy: s.showPoweredBy(ctx, tenantID, cfg)}
 }
 
 // rules are the page's client-side constraints for this link (allow_qty_edit is what applies to this link, not
@@ -564,7 +565,7 @@ func deref64(p *int64) int64 {
 
 // advanceMethods are the providers an advance fee can be paid with: since 2026-12-02 shield collects it through
 // online payments (ADR-0021 step 4), so these are the payments providers the workspace can take a payment with now
-// (its country pack's, enabled and ready; Bangladesh: bKash and Nagad), the pack default first. They do not depend on payment_methods (how the customer may pay the ORDER): a COD-only store still
+// (its country pack's, enabled and ready; Bangladesh: bKash), the pack default first. They do not depend on payment_methods (how the customer may pay the ORDER): a COD-only store still
 // collects shield's advance. shield's payment page (/public/v1/shield/advance/{token}) has the authoritative list.
 // Without online payments (not installed) the legacy wallets are listed: only advances requested before the move
 // (deprecated wallet kind) can still be paid then.
@@ -572,7 +573,7 @@ func (s *service) advanceMethods(ctx context.Context, tenantID uuid.UUID) []stri
 	if _, ok := s.payments(); ok {
 		usable := s.usableProviders(ctx, tenantID)
 		out := []string{}
-		for _, m := range []string{PayBkash, PayNagad, PayCard} { // a provider serves one method; keep a stable order
+		for _, m := range []string{PayBkash, PayCard} { // a provider serves one method; keep a stable order
 			if p, ok := usable[m]; ok && !slices.Contains(out, p.Name) {
 				if p.Default {
 					out = append([]string{p.Name}, out...)

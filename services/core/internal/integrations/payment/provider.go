@@ -4,7 +4,7 @@
 //   - Flow B (module payments): a shopper pays the MERCHANT through the merchant's own account (bKash merchant
 //     account in Bangladesh; Stripe Connect connected account elsewhere). The merchant is the merchant of
 //     record; Owletly never holds the money.
-//   - Flow A (module billing): a merchant pays OWLETLY its subscription through the team's platform accounts
+//   - Flow A (module billing): a merchant pays Owletly its subscription through the team's platform accounts
 //     (bKash pay link per cycle in Bangladesh; Stripe Billing elsewhere).
 //
 // Owned by module payments (billing is the second consumer). Consumers must not edit; request changes from the

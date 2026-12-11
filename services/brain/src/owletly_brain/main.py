@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import hmac
 import json
 import logging
 import time
 import uuid
+from collections.abc import AsyncIterator
 from http import HTTPStatus
 from typing import Any
 
@@ -45,6 +47,7 @@ from .providers import (
     build_llm_provider,
     build_stt_provider,
     build_tts_provider,
+    llm_scope,
 )
 from .reply import generate_reply
 from .schemas import (
@@ -259,6 +262,13 @@ def create_app(
     started = time.time()
     lexicon_stats = _lexicon_stats()
 
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        closer = getattr(llm, "aclose", None)  # pooled HTTP clients of the LLM backends
+        if closer is not None:
+            await closer()
+
     app = FastAPI(
         title="owletly-brain",
         version=__version__,
@@ -266,6 +276,7 @@ def create_app(
         docs_url=None if settings.env == "prod" else "/docs",
         redoc_url=None,
         openapi_url=None if settings.env == "prod" else "/openapi.json",
+        lifespan=lifespan,
     )
     app.state.settings = settings
     app.state.llm = llm
@@ -342,6 +353,20 @@ def create_app(
     async def readyz() -> dict[str, Any]:
         return {"status": "ready", "embedder": embedder.model, "llm": llm.name}
 
+    def llm_info() -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "name": llm.name,
+            "available": llm.available,
+            "model": llm.model if llm.available else None,
+            "configured_model": settings.llm_model,
+            "effort": settings.llm_effort,
+            "fallbacks": settings.llm_fallbacks,
+        }
+        describe = getattr(llm, "describe", None)
+        if describe is not None:  # the provider chain: links, circuits, budgets (never keys)
+            out["chain"] = describe()
+        return out
+
     @app.get("/v1/info", dependencies=guarded, tags=["meta"])
     async def info() -> dict[str, Any]:
         return {
@@ -352,14 +377,7 @@ def create_app(
             "deterministic_nlu": True,
             "providers": {
                 "nlu": {"name": "rules", "description": "lexicon + regex scoring, offline"},
-                "llm": {
-                    "name": llm.name,
-                    "available": llm.available,
-                    "model": llm.model if llm.available else None,
-                    "configured_model": settings.llm_model,
-                    "effort": settings.llm_effort,
-                    "fallbacks": settings.llm_fallbacks,
-                },
+                "llm": llm_info(),
                 "reply": {
                     "default": llm.name if llm.available else "template",
                     "guardrail": "facts-grounding",
@@ -420,18 +438,23 @@ def create_app(
             raise _too_long("message", settings.max_text_chars)
         if req.mode == "llm" and not llm.available:
             raise ProblemError(
-                501, "provider_not_configured", "no LLM provider is configured (set ANTHROPIC_API_KEY)"
+                501,
+                "provider_not_configured",
+                "no LLM backend is configured (kb/runbooks/ai-models.md: OWLETLY_BRAIN_SELFHOSTED_BASE_URL or an API key)",
             )
         persona = req.persona.model_dump(exclude_none=True) if req.persona else {}
-        result = await generate_reply(
-            intent=req.intent,
-            language=req.language,
-            facts=req.facts,
-            persona=persona,
-            message=req.message,
-            llm=llm,
-            mode="template" if req.mode == "template" else "auto",
-        )
+        with llm_scope(req.workspace_id, "chat"):
+            result = await generate_reply(
+                intent=req.intent,
+                language=req.language,
+                facts=req.facts,
+                persona=persona,
+                message=req.message,
+                llm=llm,
+                mode="template" if req.mode == "template" else "auto",
+                # an explicit mode=llm asks for the model even on fast-path intents
+                template_intents=() if req.mode == "llm" else settings.llm_template_intents,
+            )
         if result.fallback_reason:
             log.warning(
                 json.dumps(
@@ -478,17 +501,21 @@ def create_app(
     async def listing_write_ep(req: ListingWriteRequest) -> ListingWriteResponse:
         if req.mode == "llm" and not llm.available:
             raise ProblemError(
-                501, "provider_not_configured", "no LLM provider is configured (set ANTHROPIC_API_KEY)"
+                501,
+                "provider_not_configured",
+                "no LLM backend is configured (kb/runbooks/ai-models.md: OWLETLY_BRAIN_SELFHOSTED_BASE_URL or an API key)",
             )
         product = req.product.model_dump(exclude_none=True)
-        result = await write_listings(
-            product,
-            list(req.channels),
-            list(req.languages),
-            llm,
-            mode="template" if req.mode == "template" else "auto",
-            tone=req.tone or "neutral",
-        )
+        # listing copy is built from commerce-platform data: never sent to a backend that may train on it (D-746)
+        with llm_scope(req.workspace_id, "listing"):
+            result = await write_listings(
+                product,
+                list(req.channels),
+                list(req.languages),
+                llm,
+                mode="template" if req.mode == "template" else "auto",
+                tone=req.tone or "neutral",
+            )
         if result.guardrail_violations:
             log.warning(
                 json.dumps({"msg": "listing drafts rejected", "violations": result.guardrail_violations[:10]})

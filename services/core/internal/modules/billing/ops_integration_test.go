@@ -49,7 +49,7 @@ func TestSeedPutsDhakaThreadsOnGrowthIdempotently(t *testing.T) {
 		t.Fatalf("demo invoices %d", len(invs))
 	}
 	for i, inv := range invs {
-		if inv.Status != InvoicePaid || inv.PaidAt == nil || inv.LegalIssuer.Name != "patiHash · Owletly team" ||
+		if inv.Status != InvoicePaid || inv.PaidAt == nil || inv.LegalIssuer.Name != "Lumetrix · Owletly team" ||
 			!strings.HasPrefix(inv.Number, "OWL-BD-") || inv.AmountMinor != 499_000 || (i > 0 && !inv.PeriodEnd.Equal(invs[i-1].PeriodStart)) {
 			t.Fatalf("demo invoice %d %+v", i, inv)
 		}
@@ -218,6 +218,23 @@ func TestRunDunningRefusesAsOfInProduction(t *testing.T) {
 	}
 	if _, err := env.Deps.Platform.Registry.Invoke(t.Context(), module.ActionCall{Key: ActionRunDunning}, nil); err != nil {
 		t.Fatalf("running the sweep now is allowed in production: %v", err)
+	}
+}
+
+// On a disposable copy of the production stack (prod + simulator on a reserved test domain: the rehearsal and the E2E
+// copy, config.Disposable) the sweep may move time; in live mode it never may, whatever the domain.
+func TestRunDunningAsOfOnADisposableProductionCopy(t *testing.T) {
+	disposable := func(c *config.Config) {
+		c.Env, c.Alpha, c.PublicBaseURL = config.EnvProd, true, "https://pay.owletly.test:18443"
+	}
+	env := testkit.NewWith(t, []module.Module{New().(*Module)}, []testkit.Option{testkit.WithConfig(disposable)})
+	if _, err := env.Deps.Platform.Registry.Invoke(t.Context(), module.ActionCall{Key: ActionRunDunning, Input: []byte(`{"as_of":"2030-01-01T00:00:00Z"}`)}, nil); err != nil {
+		t.Fatalf("as_of on a disposable copy: %v", err)
+	}
+	live := testkit.NewWith(t, []module.Module{New().(*Module)}, []testkit.Option{testkit.WithConfig(disposable), testkit.WithIntegrationsMode(config.ModeLive)})
+	_, err := live.Deps.Platform.Registry.Invoke(t.Context(), module.ActionCall{Key: ActionRunDunning, Input: []byte(`{"as_of":"2030-01-01T00:00:00Z"}`)}, nil)
+	if apperr.From(err).Code != "as_of_not_allowed" {
+		t.Fatalf("as_of in live mode on a test domain: %v", err)
 	}
 }
 
