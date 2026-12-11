@@ -1,0 +1,8 @@
+[
+  { "name": "id", "label": "Order ID", "type": "text" },
+  { "name": "number", "label": "Order number", "type": "text" },
+  { "name": "status", "label": "Status", "type": "text" },
+  { "name": "total_minor", "label": "Total (minor units)", "type": "number" },
+  { "name": "currency", "label": "Currency", "type": "text" },
+  { "name": "created_at", "label": "Created at", "type": "date" }
+]

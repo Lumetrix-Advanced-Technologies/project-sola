@@ -247,6 +247,14 @@ type Orders interface {
 	ImportOrder(ctx context.Context, tenantID uuid.UUID, in ImportOrderInput) (ImportOrderResult, error)
 }
 
+// MarketplaceReservations is provided by sales for connect (added 2026-12-07, P2g NEW-10; separate port, additive):
+// ReserveImportedOrder holds stock now for an imported order that was recorded without a reservation (it lost the
+// race for the last unit at import, then won the deterministic tie-break). Idempotent; ErrInsufficientStock-style
+// 409 when the stock is still not there; 409 order_not_open after dispatch or cancellation.
+type MarketplaceReservations interface {
+	ReserveImportedOrder(ctx context.Context, tenantID, orderID uuid.UUID) (OrderSnapshot, error)
+}
+
 // ImportLine is one line of a marketplace order, as sold on the channel.
 type ImportLine struct {
 	ProductID   uuid.UUID    `json:"product_id"` // the owletly product (a variant, or a standalone product)
@@ -255,6 +263,10 @@ type ImportLine struct {
 	Discount    money.Amount `json:"discount"`   // total line discount
 	WarehouseID *uuid.UUID   `json:"warehouse_id,omitempty"`
 	Note        string       `json:"note,omitempty"`
+	// ChannelHeld (added 2026-12-07 by connect, additive; P2l NEW-23): the channel ships this line from stock it
+	// holds itself (Amazon FBA, Daraz FBD). Sales records the line without tracking it: it never reserves or moves
+	// the merchant's own stock (connect tracks the channel's stock separately).
+	ChannelHeld bool `json:"channel_held,omitempty"`
 }
 
 // ImportOrderInput is a marketplace order to record (Orders.ImportOrder).

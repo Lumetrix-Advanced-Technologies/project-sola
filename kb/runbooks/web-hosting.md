@@ -50,13 +50,44 @@ and carries `noindex` while its draft's status line says Draft. Drafting notes (
 | `Cross-Origin-Opener-Policy` | `same-origin` |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` |
 | `Permissions-Policy` | every powerful feature off |
-| also | nosniff; HSTS (production); **indexed** (no `X-Robots-Tag`); `robots.txt` disallows the tester agreement |
+| also | nosniff; HSTS (production); **indexed** (no `X-Robots-Tag`); `robots.txt` blocks nothing: the unlisted tester agreement, the legal drafts and a proposed pricing page stay out of search through their `noindex` meta, which a crawler reads only if it may fetch the page (a `Disallow` would hide the `noindex` and let the bare URL be indexed from outside links) |
 | serving | **static pages, not a single-page app** (`SERVING` in `deploy/web/hosts.ts`): a path is a file or a directory with an `index.html`; anything else is `404.html` with status **404**, never the landing page with 200. `/legal/terms` redirects to `/legal/terms/` |
 
 Build: `OWLETLY_EDGE_DOMAIN=owletly.com OWLETLY_EDGE_OUT=/tmp/edge npm run build -w @owletly/site` (the domain sets the
 canonical links and the console link `https://app.<domain>/`). The entry script only carries the CSS through Vite (hashed,
 with the fonts); the plugin (`apps/site/prerender/plugin.ts`) drops the JS chunk and writes every page. `npm run dev -w
 @owletly/site` (port 5176) renders the same pages per request, so an edit to a legal draft shows on reload.
+
+**The pricing page** (`/pricing/`, alpha-plan P2b; founders P2-05, P2-14, B-10) is built from owletly-core's public
+catalogue, `GET /public/v1/billing/catalog?currency=BDT|USD|AUD`, read **once per build**: from the API named by
+`OWLETLY_PRICING_API` when it is set (a local preview; a failed read stops the build), otherwise from the committed
+snapshot `apps/site/src/pricing/catalog.snapshot.json`. **The release builds from the committed snapshot**
+(`deploy/prod/web.Dockerfile` sets no `OWLETLY_PRICING_API`), and ops → Pricing compares its catalogue with that same
+snapshot (it is built into the same image from the same commit). Visitors fetch nothing. The
+configurator is HTML and CSS only (the policy allows no script): each paid module is a checkbox, the currency a radio
+group, and the build pre-computes the total of every distinct selection (a pick and what it requires) with the same rule
+as billing's quote (core modules, the picks and their requirements, the one bundle with the largest saving, yearly =
+`annual_months` months); a generated stylesheet (`assets/pricing-<hash>.css`) shows the total whose selection matches
+the checked boxes using `:has()`, and a browser without `:has()` sees the per-module prices and a note. owlEDU is listed
+as free and optional. While the catalogue's `status` is `proposal` the page says "Proposed prices" and carries `noindex`,
+like the legal drafts; the page loses the note and is indexed only from the release whose snapshot carries the
+founders' approval. The per-market tax note comes from each catalogue's own label: "includes VAT 5%" / "includes GST
+10%" where the price carries the tax (P2-05), and for the international (USD) view a GST-free export to a business,
+which accounts for its own country's VAT or GST itself (reverse charge, founders P1-07, terms of service 5.2); the page
+never claims a customer's own country tax is included. `robots.txt` blocks nothing, so crawlers can read each page's
+`noindex`.
+
+**Pricing snapshot refresh** (review 2: the public page used to fall behind the catalogue invisibly). A price change or
+the founders' approval recorded in ops → Pricing changes what the console quotes at once, but owletly.com/pricing only
+with a site release. Ops → Pricing shows a card "owletly.com/pricing" with the date and status of the snapshot this
+release was built from, "Matches this catalogue" or "Behind this catalogue", and what differs. To publish:
+
+1. `OWLETLY_PRICING_API=https://api.owletly.com npm run pricing:snapshot -w @owletly/site` (the answer is parsed with the
+   page's own rules before anything is written, so a broken answer never replaces a good snapshot);
+2. review the diff of `catalog.snapshot.json`, commit, and release (`owletly-web`);
+3. `OWLETLY_PRICING_API=https://api.owletly.com npm run pricing:check -w @owletly/site` lists what the committed
+   snapshot shows differently from production and exits 1 while anything does: run it before a release (a release
+   workflow step is still to be wired, see the alpha review's open items).
 
 The single-server edge (`deploy/prod/caddy/Caddyfile`) serves the apex from `/srv/owletly/site` with
 `import /etc/caddy/apps/site/site.caddy`: `deploy/prod/web.Dockerfile` builds `@owletly/site` with `kb/legal/drafts/` in its

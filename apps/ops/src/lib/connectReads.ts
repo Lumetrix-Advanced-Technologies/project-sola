@@ -330,6 +330,15 @@ export interface PrivacyReviewFlag {
   /** The request's confirmation code. */
   ref: string
   at: string | null
+  /** The operator decides by then (P2i: meta_deletion_review_days after the request). */
+  due_at: string | null
+  /** The catalog was disconnected automatically (P2i, NEW-16); the owner may reconnect it in one click. */
+  disconnected_at: string | null
+}
+
+/** True when the operator's deadline for a privacy review has passed (no deadline: never overdue). */
+export function privacyReviewOverdue(f: Pick<PrivacyReviewFlag, 'due_at'>, now: number = Date.now()): boolean {
+  return Boolean(f.due_at && Date.parse(f.due_at) < now)
 }
 
 /** A connection as connect's API views it (never a token: hints only). */
@@ -367,6 +376,10 @@ export interface OpsConnection {
   credentials: CredentialHint | null
   health: ConnectionHealthView | null
   privacy_review: PrivacyReviewFlag | null
+  /** NEW-35 (D-1117): an operator's account-move window is open until then (the owner's reconnect may sign in elsewhere). */
+  account_move_until: string | null
+  /** The platform account the connection had before its last move. */
+  moved_from_account: string | null
 }
 
 function healthView(o: unknown): ConnectionHealthView | null {
@@ -389,7 +402,7 @@ function healthView(o: unknown): ConnectionHealthView | null {
 
 function privacyReviewFlag(o: unknown): PrivacyReviewFlag | null {
   if (!isObj(o)) return null
-  return { reason: str(o.reason), ref: str(o.ref), at: optStr(o.at) }
+  return { reason: str(o.reason), ref: str(o.ref), at: optStr(o.at), due_at: optStr(o.due_at), disconnected_at: optStr(o.disconnected_at) }
 }
 
 export function parseConnection(o: Obj, tenantId: string): OpsConnection {
@@ -433,6 +446,8 @@ export function parseConnection(o: Obj, tenantId: string): OpsConnection {
       : null,
     health: healthView(o.health),
     privacy_review: privacyReviewFlag(o.privacy_review),
+    account_move_until: optStr(o.account_move_until),
+    moved_from_account: optStr(o.moved_from_account),
   }
 }
 
@@ -709,6 +724,12 @@ export interface OrderLinkView {
   rts_error: string | null
   created_at: string
   last_synced_at: string | null
+  /** NEW-33 (D-1115): the channel collected the buyer's money, so it may already have paid the order out. */
+  platform_collected: boolean
+  /** The owner asked to dismiss a failed import the channel may have paid out: ops decides. */
+  dismiss_requested_at: string | null
+  dismiss_requested_by: string | null
+  dismiss_request_reason: string | null
 }
 
 export function parseOrderLinks(raw: unknown): Page<OrderLinkView> {
@@ -731,6 +752,10 @@ export function parseOrderLinks(raw: unknown): Page<OrderLinkView> {
       rts_error: optStr(o.rts_error),
       created_at: str(o.created_at),
       last_synced_at: optStr(o.last_synced_at),
+      platform_collected: bool(o.platform_collected),
+      dismiss_requested_at: optStr(o.dismiss_requested_at),
+      dismiss_requested_by: optStr(o.dismiss_requested_by),
+      dismiss_request_reason: optStr(o.dismiss_request_reason),
     }))
     .filter((l) => l.id !== '')
   return { data, next_cursor: nextCursor(raw) }
@@ -987,16 +1012,34 @@ export interface PrivacyReviewRow {
   reason: string
   ref: string
   at: string | null
+  /** P2i (NEW-16, 2026-12-07): the operator decides by then (meta_deletion_review_days after the request). */
+  due_at: string | null
+  overdue: boolean
+  /** When connect disconnected the catalog automatically (null: still connected, the automatic disconnect is off). */
+  disconnected_at: string | null
 }
 
 function privacyReviewRow(o: Obj): PrivacyReviewRow {
-  return { tenant_id: str(o.tenant_id), connection_id: str(o.connection_id), platform: str(o.platform), status: str(o.status), reason: str(o.reason), ref: str(o.ref), at: optStr(o.at) }
+  return {
+    tenant_id: str(o.tenant_id),
+    connection_id: str(o.connection_id),
+    platform: str(o.platform),
+    status: str(o.status),
+    reason: str(o.reason),
+    ref: str(o.ref),
+    at: optStr(o.at),
+    due_at: optStr(o.due_at),
+    overdue: o.overdue === true,
+    disconnected_at: optStr(o.disconnected_at),
+  }
 }
 
+/** Flagged connections, the overdue ones first, then by deadline (none last). */
 export function parsePrivacyReviews(raw: unknown): PrivacyReviewRow[] {
   return dataOf(raw)
     .map(privacyReviewRow)
     .filter((r) => r.connection_id !== '')
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || (a.due_at ?? '\uffff').localeCompare(b.due_at ?? '\uffff'))
 }
 
 export interface MetaDeletionView {

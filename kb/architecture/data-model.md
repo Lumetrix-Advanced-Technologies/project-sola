@@ -529,6 +529,7 @@ flowchart LR
 | `shield.courier_history_cache` | Courier customer-history lookups per `phone_hmac` (TTL setting). | unique `(phone_hmac, provider)` | forced |
 | `shield.hook_routes` | Provider reference to tenant routing for courier / wallet webhooks. | — | enabled, no policy (SECURITY DEFINER only) |
 | `shield.local_outcomes` | Merchant-local outcome ledger projected from sales events (fraud-scoring §3.3). | unique `order_id`; uuid refs: `order_id`, `contact_id` | forced |
+| `shield.order_origins` | **2026-12-07 (0008, P2v).** Provenance of each order shield learned from: `origin` (owletly or the platform id; unknown), `network` (may reach the network), who classified it, network rows withdrawn. | PK `(tenant_id, order_id)`; uuid ref `order_id` | forced |
 | `shield.network_blacklist` | Cross-tenant verified blacklist reports (HMAC keys only). | unique `(contributor_hmac, phone_hmac)` where status = 'active' | enabled, no policy (SECURITY DEFINER only) |
 | `shield.network_orders` | Cross-tenant order sightings keyed by `order_key` (velocity signals). | unique `order_key` | enabled, no policy (SECURITY DEFINER only) |
 | `shield.network_outcomes` | Cross-tenant outcome history keyed by `phone_hmac` + `contributor_hmac` (D-049); no PII, no tenant ids. | unique `order_key` | enabled, no policy (SECURITY DEFINER only) |
@@ -968,7 +969,7 @@ functions), `0005_channel_refunds` (`order_links.settlement` may be `refunded`),
 `oauth_states.reconnect_connection_id`, `connections.reconnected_at`, the Meta catalog privacy review
 `connections.meta_user_hash` / `review_reason` / `review_ref` / `review_at`, dismissed imports
 `order_links.dismissed_by` / `dismissed_reason` / `dismissed_at`, `app_credentials.secret_envs`, and the functions
-`flag_meta_user` and `review_rows`), the 2026-12-05 reviews' `0010_run5_hardening`, `0011_channel_reductions` and `0012_reliability_policies`, and **`0013_erasure_cancel`** (2026-12-05 minor fixes: `privacy_requests.status` may be `cancelled`, `privacy_requests.cancelled_at`), and **`0014_order_link_remitted_tax`** (2026-12-05 last leftovers: `order_links.channel_remitted_tax_minor`). `0003_*` (Meta connect) stays unused (closer holds Meta connect, D-789). Money is `*_minor bigint` +
+`flag_meta_user` and `review_rows`), the 2026-12-05 reviews' `0010_run5_hardening`, `0011_channel_reductions` and `0012_reliability_policies`, and **`0016_alpha_phase2`** (2026-12-07, alpha Phase 2: the six tables below, review deadline and account-move columns on `connections`, the WooCommerce shop code on `oauth_states`, `channel_qty` on `listing_links`, `supplier` / `auto` on `sourcing_orders`, dismissal requests and settlement `gateway` on `order_links`, `review_rows` with the deadline, `assist_rows`; [connect.md](modules/connect.md) §15), **`0013_erasure_cancel`** (2026-12-05 minor fixes: `privacy_requests.status` may be `cancelled`, `privacy_requests.cancelled_at`), and **`0014_order_link_remitted_tax`** (2026-12-05 last leftovers: `order_links.channel_remitted_tax_minor`). `0003_*` (Meta connect) stays unused (closer holds Meta connect, D-789). Money is `*_minor bigint` +
 `currency`; quantities `numeric(18,4)`. **No token, secret or buyer contact detail is stored in clear**: credentials are
 sealed by `platform/vault` (purpose `connect:<connection>:<field>`, bound to the tenant); privacy requests hold the
 platform's customer and order ids only; webhook bodies are kept until processed. Module doc: [`modules/connect.md`](modules/connect.md) §4.
@@ -996,6 +997,12 @@ platform's customer and order ids only; webhook bodies are kept until processed.
 | `connect.mcp_usage` | **Follow-up (0006).** MCP usage per workspace, API key and hour: requests, tool calls, errors, refusals, rate-limited — counters only, never a tool's inputs or outputs. | index on `hour` | forced |
 | `connect.landing_links` | **Follow-up (0007).** The stable catalog landing link per (connection, product): public 22-character slug, the published listing, the accepted link, visit counter. | unique `slug`; unique `(tenant_id, connection_id, product_id)`; FK `connections`; uuid refs: `product_id` | forced |
 | `connect.listing_jobs` | **Follow-up (0008).** An AI listing-writer job over several products / connections: progress (`done` / `total`), failed count, per-product errors, status; resumable after a worker crash. | uuid refs: the platform job | forced |
+| `connect.last_unit_decisions` | **Alpha Phase 2 (0016, P2g).** Two channels sold the last unit: product, winner and loser orders (loser link, connection, platform, external id), rule (arrival · channel_time · channel_order), action (auto_cancel · owner_approval), status, cancel on channel (done · by_hand · failed; `failed` = nothing was cancelled, not even in owletly: the owner cancels and refunds on the channel), owner's decision and note. The API adds both orders' channel numbers from `order_links`. | unique `(tenant_id, loser_order_id)`; FKs `loser_link_id`, `loser_connection_id`; uuid refs: `product_id`, `winner_order_id`, `loser_order_id` | forced |
+| `connect.product_safety_buffers` | **0016, P2g.** Units of a product withheld from slower channels. | PK `(tenant_id, product_id)`; uuid ref `product_id` | forced |
+| `connect.settlement_imports` | **0016, P2h.** One imported gateway settlement report (api · csv): totals, matched / queued orders, booked net, status (booked · partial · queued). | unique `(tenant_id, connection_id, external_id)` | forced |
+| `connect.reconciliation_items` | **0016, P2h.** A settlement line Owletly could not book (reason, report amounts, expected amount), the person's decision (accepted · ignored · resolved by retry) and its journal entry. | FKs `connection_id`, `import_id`; uuid ref `journal_entry_id` | forced |
+| `connect.assist_requests` | **0016, P2k.** A merchant's "assist me" request (platform, shop, message) and ops' handling (status, note). Ops lists them through `assist_rows` (ids, platform, status only). | FK `connection_id` (optional) | forced |
+| `connect.channel_stock_corrections` | **0016, P2l.** The owner's hand corrections of a channel-held count (before, after, reason, actor). `listing_links.channel_qty` / `_at` / `_source` hold the count itself. | FK `link_id` | forced |
 
 SECURITY DEFINER functions (ids and counters only): `route_account`, `route_state`, `due_connections`, `health_rows`
 (0001), `due_webhook_deliveries`, `webhook_delivery_tenants`, `webhook_secrets_to_rewrap` (0002), `route_landing`,
@@ -1005,7 +1012,10 @@ connections for ops: ids, platform, status, reason, reference); 0010 `route_acco
 connection, disconnected included: app/uninstalled) and `ops_connection_rows` (every workspace's connections for
 ops); 0012 `route_account_all` (every connection of an account in every workspace, disconnected included: compliance
 webhooks), `catchup_due` (connections with fulfillments or sourcing orders to retry now) and `pii_retention_due`
-(connections, disconnected included, holding buyer data past their platform's retention).
+(connections, disconnected included, holding buyer data past their platform's retention); 0052 (2026-12-08, money
+review) `recon_rows(status, limit)` (reconciliation items of every workspace for ops: ids, platform, reason, amounts,
+times; never the report's text) and `dismiss_request_rows(limit)` (owners' open requests to dismiss a failed import
+the channel may have paid out: link, platform, order, who, why, when).
 
 Sales (`0006_marketplace`): channel `marketplace`, generated columns `marketplace_connection_id` / `marketplace_order_id`
 from `source.marketplace` and the unique index `orders_marketplace_uidx`. Since 2026-12-05 `source.marketplace` also

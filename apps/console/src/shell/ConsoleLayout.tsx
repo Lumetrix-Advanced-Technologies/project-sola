@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Outlet, useLocation, useMatches, useNavigate, useNavigation } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { House, LogOut, Moon, Receipt, Search, Settings, Sun } from 'lucide-react'
+import { House, Lock, LogOut, Moon, Receipt, Search, Settings, Sun } from 'lucide-react'
 import { identity, identityKeys } from '@owletly/sdk'
 import { useAuthStore, useSession, useOwletlyClient, useOwletlyQuery } from '@owletly/sdk/react'
 import {
@@ -36,6 +36,8 @@ import { PaletteContext } from './palette'
 import { productClass } from './productStyle'
 import { pageTitle } from './title'
 import { TenantSwitcher } from './TenantSwitcher'
+import { lockedModules, moduleOfPath, unlocksOf } from './locked'
+import { ModuleLocked } from './ModuleLocked'
 import { BillingBanner } from '../modules/billing/components/BillingBanner'
 import { LearnTip } from '../modules/edu/components/LearnTip'
 import { canReadBilling } from '../modules/payments/lib/access'
@@ -49,12 +51,25 @@ function useMe() {
   const session = useSession()
   const me = useOwletlyQuery(identityKeys.me(), (c, { signal }) => identity.me(c, { signal }), { enabled: Boolean(session), staleTime: 5 * 60_000 })
   const billing = canReadBilling(me.data?.roles ?? session?.claims.roles, me.data?.permissions)
-  return { me, session, billing }
+  // modules the workspace does not have (plan entitlements, owlEDU switched off): locked in the nav (P2b)
+  const locked = lockedModules(me.data?.modules)
+  return { me, session, billing, locked }
+}
+
+/** A lock on a sidebar entry whose module is not in the plan; its pages show what it unlocks. */
+function LockBadge({ moduleId }: { moduleId: string }) {
+  const u = unlocksOf(moduleId)
+  return (
+    <span className="flex items-center text-fg-subtle" title={u.free ? 'Switched off: free to switch on' : 'Not in your plan: see what it unlocks'}>
+      <Lock className="size-3.5" aria-hidden="true" />
+      <span className="sr-only">{u.free ? '(switched off)' : '(not in your plan)'}</span>
+    </span>
+  )
 }
 
 function Sidebar() {
   const { pathname } = useLocation()
-  const { billing } = useMe()
+  const { billing, locked } = useMe()
   const parent = PLATFORM_ENTRIES.filter((e) => e.moduleId !== 'billing' || billing)
   return (
     <>
@@ -71,7 +86,18 @@ function Sidebar() {
           <SidebarSection key={g.product} className={productClass(g.product)} title={<Wordmark product={g.product} size="xs" className="text-fg" />}>
             {g.items.map((item) => {
               const Icon = item.icon
-              return <SidebarItem key={item.to} as={Link} to={item.to} icon={<Icon />} label={item.label} active={isActivePath(pathname, item.to)} />
+              return (
+                <SidebarItem
+                  key={item.to}
+                  as={Link}
+                  to={item.to}
+                  icon={<Icon />}
+                  label={item.label}
+                  active={isActivePath(pathname, item.to)}
+                  badge={locked.has(item.moduleId) ? <LockBadge moduleId={item.moduleId} /> : undefined}
+                  className={locked.has(item.moduleId) ? 'opacity-70' : undefined}
+                />
+              )
             })}
           </SidebarSection>
         ))}
@@ -81,7 +107,17 @@ function Sidebar() {
         <SidebarSection className={productClass('platform')} title={<Wordmark product="platform" size="xs" className="text-fg" />}>
           {parent.map((item) => {
             const Icon = item.icon
-            return <SidebarItem key={item.to} as={Link} to={item.to} icon={<Icon />} label={item.label} active={isActivePath(pathname, item.to)} />
+            return (
+              <SidebarItem
+                key={item.to}
+                as={Link}
+                to={item.to}
+                icon={<Icon />}
+                label={item.label}
+                active={isActivePath(pathname, item.to)}
+                badge={locked.has(item.moduleId) ? <LockBadge moduleId={item.moduleId} /> : undefined}
+              />
+            )
           })}
           <SidebarItem as={Link} to="/settings" icon={<Settings />} label="Workspace settings" active={isActivePath(pathname, '/settings')} />
         </SidebarSection>
@@ -168,6 +204,10 @@ export function ConsoleLayout() {
     putImage: (path, image) => client.put(path, image, { headers: { 'Content-Type': image.type } }),
   })
   const pageKey = usePageKey()
+  const { locked } = useMe()
+  const { pathname } = useLocation()
+  const here = moduleOfPath(pathname, MODULES)
+  const lockedHere = here && locked.has(here) ? here : null
   useDocumentTitle()
   useCommandShortcut(() => setPaletteOpen((o) => !o))
 
@@ -238,9 +278,7 @@ export function ConsoleLayout() {
       >
         <BillingBanner />
         <LearnTip />
-        <PageTransition transitionKey={pageKey}>
-          <Outlet />
-        </PageTransition>
+        <PageTransition transitionKey={lockedHere ? `locked:${lockedHere}` : pageKey}>{lockedHere ? <ModuleLocked moduleId={lockedHere} /> : <Outlet />}</PageTransition>
       </AppShell>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={commands} placeholder="Where to? Try “orders”, “stock” or “lessons”" />
     </PaletteContext.Provider>

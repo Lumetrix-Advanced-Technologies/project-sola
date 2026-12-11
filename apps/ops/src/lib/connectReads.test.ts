@@ -30,6 +30,7 @@ import {
   secretState,
   skipSentence,
   type SecretView,
+  privacyReviewOverdue,
 } from './connectReads'
 import { globalOnlyPaths, markGlobalOnly } from './schema'
 
@@ -170,8 +171,17 @@ describe('one workspace’s connections', () => {
       },
       T1,
     )!
-    expect(d.connection.privacy_review).toEqual({ reason: 'meta_data_deletion', ref: 'JVFKRX365J4QAR6BEQWK', at: '2026-12-05T00:00:00Z' })
+    expect(d.connection.privacy_review).toEqual({ reason: 'meta_data_deletion', ref: 'JVFKRX365J4QAR6BEQWK', at: '2026-12-05T00:00:00Z', due_at: null, disconnected_at: null })
     expect(d.connection.reconnected_at).toBe('2026-12-04T15:49:38Z')
+    // review 2 gap: the flag carries the operator's deadline (P2i) and the automatic disconnect (NEW-16), as connect sends them
+    const flagged = parseConnectionDetail(
+      { connection: { ...CONN, platform: 'meta_catalog', privacy_review: { reason: 'meta_data_deletion', ref: 'R1', at: '2026-12-05T00:00:00Z', due_at: '2026-12-19T00:00:00Z', disconnected_at: '2026-12-05T00:00:01Z' } }, counts: {} },
+      T1,
+    )!.connection.privacy_review!
+    expect(flagged).toMatchObject({ due_at: '2026-12-19T00:00:00Z', disconnected_at: '2026-12-05T00:00:01Z' })
+    expect(privacyReviewOverdue(flagged, Date.parse('2026-12-18T00:00:00Z'))).toBe(false)
+    expect(privacyReviewOverdue(flagged, Date.parse('2026-12-20T00:00:00Z'))).toBe(true)
+    expect(privacyReviewOverdue({ ...flagged, due_at: null }, Date.parse('2027-01-01T00:00:00Z'))).toBe(false)
     expect(d.counts).toMatchObject({ order_links: { failed: 2, imported: 7 }, webhooks: { dead: 1 }, privacy_requests_open: 1, failed_runs_24h: 7 })
     expect(parseConnectionDetail({ counts: {} }, T1)).toBeNull()
   })

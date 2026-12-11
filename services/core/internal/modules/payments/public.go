@@ -40,6 +40,7 @@ func (m *Module) PublicRoutes(r chi.Router) {
 	r.Get("/return/{token}/status", httpx.H(m.publicStatus))
 	r.Get("/sim/{token}", httpx.H(m.simSession))
 	r.Post("/sim/{token}/complete", httpx.H(m.simComplete))
+	r.Get("/stripe/oauth", httpx.H(m.publicStripeOAuth)) // Stripe Connect OAuth return (connect_link.go)
 }
 
 func (m *Module) returnAttempt(ctx context.Context, token string) (uuid.UUID, Attempt, error) {

@@ -1,6 +1,6 @@
 # Runbook — The internal alpha on the production system
 
-> Status: **Living** · Owner: Platform · Created 2026-12-07 · Decisions: founders' answers of 2026-12-07 (A-01 option 2,
+> Status: **Living** · Owner: Platform · Created 2026-12-07 · Reviewed 2026-12-08 (§10: graduation is deploy §9; the in-place purge runs as the owner, once) · Decisions: founders' answers of 2026-12-07 (A-01 option 2,
 > A-02, A-09, A-13, A-14, A-19, A-20, A-27, B-01, B-08, NEW-1, NEW-2, NEW-14, NEW-21, P2-12, Q-3; "Nagad only for our
 > subscriptions") · Code: `services/core/cmd/owletly` (`alpha`, `admin`, `allowlist`, `workspace`, `db`),
 > `internal/platform/alpha`, `internal/platform/config` · Related: [migrations §6](migrations.md#6-production-deploy-checklist),
@@ -10,8 +10,8 @@
 The alpha runs **on the future production system** (A-01 option 2): one self-managed VPS in Singapore behind Caddy
 (NEW-14, Q-3), every app on an owletly.com subdomain (NEW-2: `owletly.com` site, `app.` console, `ops.` ops, `pay.`
 shopper pages, `api.` owletly-core), `OWLETLY_ENV=prod`, but with the **integration simulators**: no real money, no
-real platform, no real courier or telephony. The same system is switched to live later, after
-`owletly alpha graduate` has removed everything the alpha produced.
+real platform, no real courier or telephony. The same hosts are switched to live later with a fresh data plane and a new
+secret set ([deploy](deploy.md) §9, ADR-0026), once `owletly alpha graduate` (dry run) shows every live gate passing (§10).
 
 Contents: 1 What changes on prod + simulator · 2 Configuration · 3 Database roles (BUG-0015) · 4 Operators and the ops
 console (A-13) · 5 The console access list (A-14) · 6 Tester workspaces and the demo shop (A-27) · 7 TEST tools
@@ -28,7 +28,7 @@ console (A-13) · 5 The console access list (A-14) · 6 Tester workspaces and th
 | Dev defaults in prod | JWT / pepper / link secrets and the vault key refused | also any `dev-only…` secret, two identical secrets, the dev seed password, the compose `owletly:owletly` database login (runtime or migration URL), an http or localhost `OWLETLY_PUBLIC_BASE_URL`, localhost CORS origins |
 | TEST tools (TEST orders and payouts through `connect.simulate`, the payment simulator's TEST page) | simulator mode only | unchanged: they follow the **integrations mode**, so they work on the alpha and answer 404 once live (D-851 adapted; `TestTestToolsFollowTheIntegrationsMode`) |
 | Development relaxations (`Config.DevExceptions`: webhooks to private addresses, the simulated Meta app's public secret) | dev / test only | unchanged: the alpha keeps the SSRF guard (D-954) |
-| Commerce simulator state | in memory on prod | kept across restarts only when `OWLETLY_SIM_STATE_DIR` is set explicitly with `OWLETLY_ALPHA=1`; graduation deletes it |
+| Commerce simulator state | in memory on prod | kept across restarts only when `OWLETLY_SIM_STATE_DIR` is set explicitly with `OWLETLY_ALPHA=1`; graduation drops its volume (the in-place purge empties it, §10.1) |
 | The runtime database role | superuser + `SET ROLE` everywhere | prod refuses to start unless it logs in as a dedicated non-owner role (§3) |
 | Console sign-in | anyone with an account | only emails on the access list and operators while `OWLETLY_ALPHA=1` (§5); sign-up closed |
 | Operators in ops | a password | a password **and** two-step login (§4) |
@@ -201,16 +201,21 @@ the audit log. Pass it on privately (A-27).
 
 ## 10. Graduating to live
 
-Before the first real merchant: stop the alpha, prepare the **live** configuration (`OWLETLY_INTEGRATIONS_MODE=live`,
-`OWLETLY_ALPHA` unset, everything else unchanged), and run graduation with it:
+**The procedure is [deploy](deploy.md) §9** ([ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md) §1,
+binding; D-1070): a **fresh data plane and a new secret set** on the same hosts; nothing from the alpha is restored into
+live. This section is core's part of it: the live gates and the inventory, checked with the **live** configuration
+(`OWLETLY_INTEGRATIONS_MODE=live`, `OWLETLY_ALPHA` unset, everything else unchanged — except `.env.brain`:
+`OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` removed and no free-tier AI backend) before the data plane is dropped:
 
 ```bash
-owletly alpha status                                   # read only: live gates and what would be purged
-owletly alpha graduate                                 # dry run: refuses, or lists exactly what --confirm deletes
-owletly alpha graduate --confirm --sim-state-dir /var/lib/owletly/sim
+owletly alpha status                                   # read only: live gates and what the alpha holds
+owletly alpha graduate                                 # dry run: refuses, or lists exactly what the alpha holds
 ```
 
-**It refuses (nothing is deleted) unless every blocking live gate passes:**
+Keep the dry run's output as the record of what the alpha held ([go-live checklist](alpha-go-live-checklist.md) §10
+step 3). After the fresh data plane is up, `owletly alpha status` must show the platform gates passing.
+
+**The live gates (blocking unless noted):**
 
 | Gate | Passes when |
 |---|---|
@@ -220,30 +225,42 @@ owletly alpha graduate --confirm --sim-state-dir /var/lib/owletly/sim
 | `billing.live_mode` | billing setting `mode: live` and flag `billing.live_mode` on (after a recorded sandbox run, ADR-0021) |
 | `billing.bd_collection_account` | the team's bKash or Nagad merchant credentials complete in billing's settings |
 | `billing.bd_issuer_registration`, `billing.stripe_account` | reported, not blocking |
+| `brain.no_training_backends` | owletly-brain reports no AI backend that may train on prompts and `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` off (`GET /v1/info` → `data_policy`; passes without a brain). Remove the switch from `.env.brain` and restart brain first ([ai-models](ai-models.md) §2.2; D-746; review 2026-12-08) |
 | `platform.not_graduated` | graduation has never completed on this database |
-
-**Graduation runs once** (review 2026-12-07). After launch every other gate passes, so a second run would empty the
-live fraud network and the access list, delete accounts left without a workspace and, with `--include-unflagged`,
-every real workspace. A completed graduation writes a marker (`platform.module_settings`, module id
-`platform.alpha_graduation`) and the audit entry `platform.alpha.graduated`; from then on `graduate` refuses, dry run
-or not. Take a backup (`compose.sh run --rm backup backup`) right before `--confirm`: it is the only undo.
 
 Payment rails and platforms open later one by one behind their own gates (`payments.live_mode`, `live_enabled`,
 connect's per-platform gates F-1…F-6); graduation does not open them.
 
-**…and unless every workspace is an alpha one.** A workspace not flagged `alpha` blocks it: flag it
-(`owletly alpha flag <slug>`) or pass `--include-unflagged`.
+### 10.1 The in-place purge (`--confirm`): disposable copies only
 
-**What `--confirm` deletes:** every alpha workspace with every row in every schema (orders including TEST orders,
-TEST payouts, links, payment attempts and sessions, simulated channel connections, conversations, invoices on the
-alpha plan, …); then the platform-wide simulator data the modules report — identity: accounts left without a
-workspace (testers; **operators stay**) and the access list; billing: the invoice number series (the first real
-Mushak-6.3 invoice is `OWL-BD-<year>-000001`) and the simulator's tax rates; shield: the shared fraud network built
-from made-up phones — and the simulator state directory. **What stays:** operators, platform settings and flags,
-the owlEDU academy, the audit log (append-only: it keeps the alpha's history, ids only), incidents.
+`owletly alpha graduate --confirm` purges the alpha **in place**: every alpha workspace with every row in every schema
+(orders including TEST orders, TEST payouts, links, payment attempts and sessions, simulated channel connections,
+conversations, books' ledger and invoices, invoices on the alpha plan, …); then the platform-wide simulator data the
+modules report — identity: accounts left without a workspace (testers; **operators stay**) and the access list;
+billing: the invoice number series and the simulator's tax rates; shield: the shared fraud network built from made-up
+phones — and the **contents** of the simulator state directory (the directory is the `sim_state` volume's mount point
+and stays). **What stays:** operators, platform settings and flags, the owlEDU academy, the audit log (append-only),
+incidents. It is **not** the live procedure (ADR-0026 wants a fresh data plane and new secrets); it serves a disposable
+copy — a rehearsal of the gates, a staging stack reset.
 
-Then start owletly-core with the live configuration. Real merchants sign up only once the access list is switched off
-(§5).
+```bash
+deploy/prod/compose.sh run --rm cli-owner alpha graduate --confirm --sim-state-dir /var/lib/owletly/sim
+```
+
+* It refuses (nothing is deleted) unless every blocking gate passes and every workspace is an alpha one (flag the rest
+  with `owletly alpha flag <slug>`, or pass `--include-unflagged`).
+* It runs the purge as the database **owner** (`OWLETLY_MIGRATE_DATABASE_URL`; on the stack the `cli-owner` tool
+  service, never `cli`): books' posted journal lines and entries and its issued invoices are immutable (BK002, BK005)
+  for every role but the owner inside a marked whole-workspace purge (books migration 0042, review 2026-12-08). On the
+  runtime role it refuses before deleting anything (`workspace purge: the connection is not the database owner`).
+* **It runs once.** After a completed purge every other gate passes, so a second run would empty the live fraud network
+  and the access list, delete accounts left without a workspace and, with `--include-unflagged`, every real workspace.
+  The run writes a marker (`platform.module_settings`, module id `platform.alpha_graduation`) and the audit entry
+  `platform.alpha.graduated` **before** it clears the simulator state, so a file system error can never leave a
+  completed purge without its marker; from then on `graduate` refuses, dry run or not. If the simulator state could not
+  be cleared, it says so (`WARNING … delete what is left … by hand`) and graduation is still complete.
+* A run that fails partway (a workspace that cannot be deleted) writes no marker and can be run again.
+* Take a backup (`compose.sh run --rm backup backup`) right before `--confirm`: it is the only undo.
 
 ## 11. Troubleshooting
 

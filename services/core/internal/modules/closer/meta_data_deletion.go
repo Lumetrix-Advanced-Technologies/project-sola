@@ -322,8 +322,9 @@ func (s *service) runMetaDataDeletion(ctx context.Context, j jobs.Job) error {
 	}
 	logins, assets := 0, 0
 	var firstErr error
-	// the person's Meta catalog connections (connect) are flagged for an operator's review: the catalog is the
-	// shop's, so it is not disconnected automatically (connect.resolve_privacy_review decides)
+	// the person's Meta catalog connections (connect): disconnected automatically and flagged for an operator's
+	// review with a deadline; the shop's owner is told and reconnects in one click (P2i, NEW-16; connect's setting
+	// meta_deletion_auto_disconnect off = flagged only, connect.resolve_privacy_review decides)
 	flagged, ferr := s.flagMetaCatalogs(ctx, del)
 	if ferr != nil {
 		firstErr = ferr
@@ -366,7 +367,7 @@ func (s *service) runMetaDataDeletion(ctx context.Context, j jobs.Job) error {
 	return nil
 }
 
-// flagMetaCatalogs asks connect (when installed) to flag the person's Meta catalog connections for review.
+// flagMetaCatalogs asks connect (when installed) to flag — and disconnect — the person's Meta catalog connections.
 func (s *service) flagMetaCatalogs(ctx context.Context, del metaDeletion) (int, error) {
 	rv, err := ports.Get[contracts.MetaCatalogReview](s.d.Ports)
 	if err != nil {
@@ -452,8 +453,10 @@ h1{font-size:20px;margin:0 0 12px} code{background:#eef2f2;padding:2px 6px;borde
 <p>Owletly deleted the Facebook access tokens it held for you, removed your name and Facebook ID from its records and
 disconnected the Facebook Pages, Instagram accounts and WhatsApp numbers you had connected
 ({{.D.AssetsDisconnected}} in {{.D.Workspaces}} {{if eq .D.Workspaces 1}}shop{{else}}shops{{end}}).</p>
-{{if .D.CatalogFlagged}}<p>You also connected {{.D.CatalogFlagged}} product {{if eq .D.CatalogFlagged 1}}catalog{{else}}catalogs{{end}} for a shop; our team reviews
-{{if eq .D.CatalogFlagged 1}}it{{else}}them{{end}} with the shop and disconnects your access.</p>{{end}}
+{{if .D.CatalogFlagged}}<p>You also connected {{.D.CatalogFlagged}} product {{if eq .D.CatalogFlagged 1}}catalog{{else}}catalogs{{end}} for a shop: Owletly
+disconnected your access to {{if eq .D.CatalogFlagged 1}}it{{else}}them{{end}} straight away. The catalog itself belongs to the shop and stays on
+Meta (nothing is deleted there); the shop can connect it again through another administrator, and our team checks
+each such disconnection with the shop.</p>{{end}}
 {{else if eq .D.Status "failed"}}
 <p>We could not finish deleting your data automatically. Our team has been alerted; write to privacy@owletly.com with
 this code and we will complete it.</p>

@@ -862,15 +862,42 @@ func toolCreateOrder(c *mcpCall, args map[string]any) (any, string, error) {
 	if pm == "" {
 		pm = "cod"
 	}
+	// NEW-18: the order is created as a draft first; above the workspace's confirmation amount it stays one until a
+	// person confirms it in the console (mcp_confirm.go), below it the assistant's submit confirms it at once
 	body := map[string]any{"channel": "manual", "customer": map[string]any{"name": a.Customer.Name, "phone": a.Customer.Phone},
 		"shipping_address": map[string]any{"line1": a.Address.Line1, "area": a.Address.Area, "upazila": a.Address.Upazila,
 			"district": a.Address.District, "post_code": a.Address.PostCode},
-		"lines": lines, "payment_method": pm, "notes": a.Notes, "submit": submit, "idempotency_key": "mcp:" + a.Idem}
+		"lines": lines, "payment_method": pm, "notes": a.Notes, "submit": false, "idempotency_key": "mcp:" + a.Idem}
 	if a.Delivery != nil {
 		body["delivery_charge_override_minor"] = *a.Delivery
 	}
 	var o orderRow
 	if err := c.rest(http.MethodPost, "/v1/sales/orders", body, &o); err != nil {
+		return nil, "", err
+	}
+	if !submit {
+		return o.detail(), fmt.Sprintf("Draft order %s saved, total %d %s.", o.Number, o.TotalMinor, o.Currency), nil
+	}
+	if wait, limit := c.sess.cfg.needsConfirmation(o.TotalMinor, o.Currency); wait {
+		cf, err := c.holdForConfirmation(o, limit)
+		if err != nil {
+			return nil, "", err
+		}
+		out := o.detail()
+		out["awaiting_owner_confirmation"] = true
+		out["confirmation_id"] = cf.ID
+		out["confirmation_threshold_minor"] = limit
+		out["confirmation_expires_at"] = cf.ExpiresAt
+		out["next_step"] = "Tell the user the order is saved as a draft and waits for a person to confirm it in the Owletly console " +
+			"(Developer → AI assistants → Waiting for you). Do not create it again; get_order shows when it is confirmed."
+		return out, fmt.Sprintf("Order %s saved as a draft: its total %d %s is above the amount the owner set for AI assistants, "+
+			"so a person must confirm it in the Owletly console.", o.Number, o.TotalMinor, o.Currency), nil
+	}
+	key := c.idemKey
+	c.idemKey = key + ":confirm" // its own idempotency key: a retry replays the confirmation instead of failing on a non-draft
+	err := c.rest(http.MethodPost, "/v1/sales/orders/"+o.ID.String()+"/confirm", nil, &o)
+	c.idemKey = key
+	if err != nil {
 		return nil, "", err
 	}
 	return o.detail(), fmt.Sprintf("Order %s created (%s), total %d %s.", o.Number, o.Status, o.TotalMinor, o.Currency), nil

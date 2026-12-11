@@ -28,6 +28,7 @@ func (m *Module) Routes(r chi.Router) {
 	r.With(read).Get("/providers", httpx.H(m.listProviders))
 	r.With(manage).Post("/providers/stripe/connect", httpx.H(m.connectStripe))
 	r.With(manage).Delete("/providers/stripe/connect", httpx.H(m.disconnectStripe))
+	r.With(manage).Post("/providers/stripe/link", httpx.H(m.linkStripe)) // link an existing Stripe account (C-15)
 	r.With(read).Get("/providers/stripe/status", httpx.H(m.stripeStatus))
 	r.With(manage).Post("/providers/{name}/enable", httpx.H(m.setProvider(true)))
 	r.With(manage).Post("/providers/{name}/disable", httpx.H(m.setProvider(false)))

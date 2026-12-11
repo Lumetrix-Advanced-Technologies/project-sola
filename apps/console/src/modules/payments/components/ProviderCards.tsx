@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { CircleCheck, CircleDashed, CircleX, ExternalLink, KeyRound, Link2Off, RefreshCw } from 'lucide-react'
+import { CircleCheck, CircleDashed, CircleX, ExternalLink, KeyRound, Link2, Link2Off, RefreshCw } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { payments, paymentsKeys, type PaymentProvider, type PaymentSettings, type ProviderAccount } from '@owletly/sdk/modules/payments'
@@ -224,6 +224,11 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
     },
     onError: (e) => toast({ tone: 'down', title: 'Could not reach Stripe', description: problemMessage(e) }),
   })
+  // C-15 option 2: link the merchant's EXISTING Stripe account (Stripe Connect OAuth) instead of creating a new one
+  const link = useOwletlyMutation((c) => payments.linkStripe(c), {
+    onSuccess: (r) => window.location.assign(r.authorize_url),
+    onError: (e) => toast({ tone: 'down', title: 'Could not open Stripe', description: problemMessage(e) }),
+  })
   const disconnect = useOwletlyMutation((c) => payments.disconnectStripe(c), {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.all })
@@ -265,6 +270,15 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
                   Refresh status
                 </Button>
               </>
+            ) : null}
+            {!account && !platformMissing ? (
+              <Tooltip content={!canManage ? NO_PERMISSION : undefined}>
+                <span tabIndex={!canManage ? 0 : undefined} className="inline-flex">
+                  <Button size="sm" variant="secondary" icon={<Link2 />} iconEnd={<ExternalLink />} loading={link.isPending} disabled={!canManage} onClick={() => link.mutate()}>
+                    Link an existing account
+                  </Button>
+                </span>
+              </Tooltip>
             ) : null}
             {showCta ? (
               <Tooltip content={!canManage ? NO_PERMISSION : platformMissing ? reasonText(p.reason) : undefined}>
@@ -323,7 +337,7 @@ export function StripeCard({ p, canManage, timeZone, showDefault }: { p: Payment
           <p className="mt-3 text-sm text-fg-muted">
             {platformMissing
               ? 'Card payments are not available on Owletly in your country yet. Nothing to do on your side.'
-              : 'You will go to Stripe to create or link your account (business details and a bank account for payouts), then come back here.'}
+              : 'Connect Stripe creates your own Stripe account (business details and a bank account for payouts). Already sell with Stripe? Link that account instead: it stays yours, and Stripe, not Owletly, pays it out.'}
           </p>
         )}
       </section>

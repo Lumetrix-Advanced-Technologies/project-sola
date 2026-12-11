@@ -7,7 +7,10 @@
 # Secrets and per-server settings come from deploy/prod/.env (git-ignored, mode 600), written by gen-secrets.sh. Each
 # service receives only the variables it needs. Only Caddy publishes ports (80, 443; the mail slot adds its own). Three
 # private networks: `edge` (Caddy and what it proxies), `backend` (application services, internet egress for providers
-# and AI APIs) and `data` (Postgres, Redis, NATS: internal, no internet). Monitoring has its own network.
+# and AI APIs) and `data` (Postgres, Redis, NATS: internal, no internet). Monitoring has its own network; `monui`
+# (internal) carries only Caddy and the monitoring UIs it proxies (Grafana trusts the gate's Remote-User from Caddy's
+# fixed address there and nowhere else), and `mail` (internal) only the mail slot, the gate and Alertmanager
+# (review 2026-12-08: the internet-facing mail server shares no network with the monitoring stack).
 #
 # Memory limits are sized for an 8 GB server without a local LLM (measured, deploy.md §4); the AI slot adds its own.
 name: owletly
@@ -93,6 +96,9 @@ services:
           - pay.${OWLETLY_DOMAIN}
           - api.${OWLETLY_DOMAIN}
           - auth.${OWLETLY_DOMAIN}
+      # mon.<domain>'s upstreams; the fixed address is Grafana's auth-proxy whitelist (GF_AUTH_PROXY_WHITELIST)
+      monui:
+        ipv4_address: ${OWLETLY_MONUI_CADDY_IP:-10.213.47.10}
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     cap_add: [NET_BIND_SERVICE]
@@ -113,18 +119,20 @@ services:
       OWLETLY_GATE_STORAGE_KEY: ${OWLETLY_GATE_STORAGE_KEY}
       OWLETLY_GATE_RESET_SECRET: ${OWLETLY_GATE_RESET_SECRET}
       OWLETLY_REDIS_PASSWORD: ${OWLETLY_REDIS_PASSWORD}
-      # optional: the gate's mail (one-time codes, password resets) through the mail slot; empty = a file on its volume
+      # optional: the gate's mail (one-time codes, password resets) through the mail slot; empty = a file on its volume.
+      # The gate logs in as alerts@ and, under the mail server's sender-spoof protection, may send only as alerts@
       OWLETLY_GATE_SMTP_ADDRESS: ${OWLETLY_GATE_SMTP_ADDRESS:-}
       OWLETLY_GATE_SMTP_USERNAME: ${OWLETLY_GATE_SMTP_USERNAME:-}
       OWLETLY_GATE_SMTP_PASSWORD: ${OWLETLY_GATE_SMTP_PASSWORD:-}
-      OWLETLY_GATE_SMTP_SENDER: ${OWLETLY_GATE_SMTP_SENDER:-Owletly <no-reply@owletly.com>}
+      OWLETLY_GATE_SMTP_SENDER: ${OWLETLY_GATE_SMTP_SENDER:-Owletly <alerts@owletly.com>}
     volumes:
       - ./gate/configuration.yml:/config/configuration.yml:ro
       # the accounts DIRECTORY, read-only: user.sh replaces the file (a new inode a single-file mount would never see),
       # and the gate can never rewrite it (or make it root-owned); passwords change through user.sh only
       - ./gate/accounts:/config/accounts:ro
       - gate_data:/data
-    networks: [edge, data, monitoring]
+    # monitoring: its metrics; mail: one-time codes through the mail slot (OWLETLY_GATE_SMTP_ADDRESS)
+    networks: [edge, data, monitoring, mail]
     depends_on:
       redis: { condition: service_healthy }
     security_opt: [no-new-privileges:true]
@@ -209,7 +217,27 @@ services:
     entrypoint: ["owletly"]
     command: ["help"]
     healthcheck: { disable: true }
-    # the simulator state, for `alpha graduate --sim-state-dir /var/lib/owletly/sim` (alpha.md §10)
+    # the simulator state, for `alpha status` / `alpha graduate` (dry run) and its --sim-state-dir (alpha.md §10)
+    volumes:
+      - sim_state:/var/lib/owletly/sim
+    networks: [backend, data]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # the CLI with the OWNER url as well (profile tools), ONLY for the commands that need the owner: a whole-workspace
+  # purge — `dev prune-e2e` on a disposable copy, `alpha graduate --confirm` — (books' posted ledger and issued
+  # invoices are immutable for the runtime role, review 2026-12-08) and `db create-runtime-role`. Everything else: `cli`.
+  # The runtime pool of these commands still logs in as owletly_app_login.
+  cli-owner:
+    <<: *core
+    profiles: [tools]
+    restart: "no"
+    entrypoint: ["owletly"]
+    command: ["help"]
+    healthcheck: { disable: true }
+    environment:
+      <<: *core-env
+      OWLETLY_MIGRATE_DATABASE_URL: postgres://owletly_owner:${OWLETLY_DB_OWNER_PASSWORD}@postgres:5432/owletly?sslmode=disable
     volumes:
       - sim_state:/var/lib/owletly/sim
     networks: [backend, data]
@@ -410,6 +438,10 @@ services:
       # %{VAR} placeholders in scrape.yml
       OWLETLY_DOMAIN: ${OWLETLY_DOMAIN}
       OWLETLY_PROBE_MODULE: ${OWLETLY_PROBE_MODULE:-https_2xx}
+      # the slot probes (job probe-slots): on while traffic goes to the slot, or as OWLETLY_MONITOR_* says (empty = off)
+      OWLETLY_PROBE_MAIL: ${OWLETLY_MONITOR_MAIL-${OWLETLY_SMTP_URL:+mail}}
+      OWLETLY_PROBE_SMS: ${OWLETLY_MONITOR_SMS-${OWLETLY_SMS_ANDROID_URL:+sms-gateway}}
+      OWLETLY_PROBE_AI: ${OWLETLY_MONITOR_AI-${OWLETLY_AI_PROFILE:+llm}}
     command:
       - -storageDataPath=/storage
       - -retentionPeriod=${OWLETLY_METRICS_RETENTION:-30d}
@@ -421,7 +453,8 @@ services:
     volumes:
       - ./monitoring/victoriametrics/scrape.yml:/etc/vm/scrape.yml:ro
       - vm_data:/storage
-    networks: [monitoring, edge]
+    # monitoring: scraping and vmalert; monui: Caddy (mon.<domain>/vm) and Grafana's data source
+    networks: [monitoring, monui]
     deploy: { resources: { limits: { memory: 256m } } }
     logging: *logging
 
@@ -464,7 +497,8 @@ services:
     volumes:
       - ./monitoring/alertmanager:/etc/alertmanager:ro
       - alertmanager_data:/alertmanager
-    networks: [monitoring, edge]
+    # monitoring: vmalert and internet egress (Telegram); monui: Caddy (mon.<domain>/alertmanager); mail: the mail slot
+    networks: [monitoring, monui, mail]
     deploy: { resources: { limits: { memory: 64m } } }
     logging: *logging
 
@@ -478,7 +512,7 @@ services:
       - -http.pathPrefix=/logs
     volumes:
       - vlogs_data:/vlogs
-    networks: [monitoring, edge]
+    networks: [monitoring, monui]
     deploy: { resources: { limits: { memory: 192m } } }
     logging: *logging
 
@@ -511,8 +545,11 @@ services:
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
       GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
       GF_NEWS_NEWS_FEED_ENABLED: "false"
-      # signed in by the gate (admins with TOTP): Caddy passes the gate's Remote-User; no Grafana passwords
+      # signed in by the gate (admins with TOTP): Caddy passes the gate's Remote-User; no Grafana passwords. The header
+      # is believed only from Caddy's fixed address on `monui`, the one network Grafana is on (review 2026-12-08: with
+      # an empty whitelist any container sharing a network could send `Remote-User: admin` and become a Grafana admin)
       GF_AUTH_PROXY_ENABLED: "true"
+      GF_AUTH_PROXY_WHITELIST: ${OWLETLY_MONUI_CADDY_IP:-10.213.47.10}
       GF_AUTH_PROXY_HEADER_NAME: Remote-User
       GF_AUTH_PROXY_HEADER_PROPERTY: username
       GF_AUTH_PROXY_HEADERS: Email:Remote-Email Name:Remote-Name
@@ -527,7 +564,8 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
-    networks: [monitoring, edge]
+    # only `monui` (internal): Caddy, its data source VictoriaMetrics (which also scrapes it); no internet egress
+    networks: [monui]
     depends_on: [victoriametrics]
     # Grafana 13 takes 250-370 MB (measured in the rehearsal, deploy.md §4); 192 MB made it restart in a loop
     deploy: { resources: { limits: { memory: 512m } } }
@@ -576,8 +614,9 @@ services:
     deploy: { resources: { limits: { memory: 64m } } }
     logging: *logging
 
-  # outside heartbeat (ADR-0026 §2): pings the watch VPS every minute while api, database and queue answer; when the
-  # pings stop (server, network or stack down) the watch VPS alerts the person on duty. Empty URL = idle.
+  # outside heartbeat (ADR-0026 §2): pings the watch VPS every minute while api, database and queue answer and
+  # Alertmanager holds the always-firing Watchdog (the alert pipeline works); when the pings stop (server, network,
+  # stack or alerting down) the watch VPS alerts the person on duty. Empty URL = idle.
   heartbeat:
     image: alpine:3.24
     restart: unless-stopped
@@ -586,7 +625,8 @@ services:
       OWLETLY_HEARTBEAT_URL: ${OWLETLY_HEARTBEAT_URL:-}
     volumes:
       - ./monitoring/heartbeat.sh:/heartbeat.sh:ro
-    networks: [backend, edge]
+    # backend: core-api and internet egress (the watch VPS); monitoring: Alertmanager (the Watchdog check)
+    networks: [backend, edge, monitoring]
     read_only: true
     deploy: { resources: { limits: { memory: 16m } } }
     logging: *logging
@@ -600,6 +640,17 @@ networks:
   data:
     internal: true
   monitoring: {}
+  # Caddy and the monitoring UIs (review 2026-12-08). A fixed subnet so Caddy has a fixed address (outside ip_range, so
+  # no other container can take it); change all three together if the subnet clashes with the host's networks.
+  monui:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${OWLETLY_MONUI_SUBNET:-10.213.47.0/28}
+          ip_range: ${OWLETLY_MONUI_IP_RANGE:-10.213.47.0/29}
+  # the mail slot, the gate and Alertmanager only (deploy/prod/mail/compose.yml); exists without the slot too
+  mail:
+    internal: true
 
 volumes:
   brain_state:

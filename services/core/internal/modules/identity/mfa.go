@@ -8,18 +8,21 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/cache"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Two-step login (security.md §3.1 "MFA: TOTP for owners and platform operators"; founders' A-13, 2026-12-07).
@@ -31,6 +34,11 @@ import (
 //     login; POST /public/v1/identity/auth/mfa with the challenge token and a TOTP code or a recovery code issues the
 //     session (token claim mfa=true). A challenge lives 5 minutes and accepts 5 attempts; codes are also rate
 //     limited per account; a TOTP step is accepted once (replay guard).
+//   - Wrong codes are also counted per account in the database (review 2026-12-08, security.md §9): the 10th within
+//     a week locks two-step sign-in for 15 minutes, doubling with every further wrong code (at most a day); the
+//     account holder is emailed once (notify template two_step_locked), each lock is audited
+//     (identity.two_step.locked) and counted (identity_logins_total{result="mfa_lockout"}, alerted by vmalert).
+//     A correct code clears the count; an operator's reset of two-step login lifts a lock.
 //   - Operators (OWLETLY_OPERATOR_MFA=required, the prod default): without a two-step session an operator is an
 //     ordinary user — no /ops/v1 (403 mfa_required) and no support access to other workspaces — so every operator
 //     sets up two-step login first. Operators cannot switch it off themselves; another operator resets it
@@ -51,6 +59,121 @@ const (
 
 // mfaRate limits second-step codes per account (on top of the challenge's own attempt limit).
 var mfaRate = cache.Rate{Limit: 10, Per: time.Minute, Burst: 10}
+
+// The durable limit on wrong second-step codes (review 2026-12-08): counted in identity.users, so neither a new
+// challenge, nor waiting out the per-minute bucket, nor a Redis restart resets it.
+const (
+	mfaFailWindow    = 7 * 24 * time.Hour // the count runs for a week from the first wrong code
+	mfaFailThreshold = 10                 // the 10th wrong code in the window locks two-step sign-in...
+	mfaLockBase      = 15 * time.Minute   // ...for 15 minutes, doubling with every further wrong code...
+	mfaLockMax       = 24 * time.Hour     // ...up to a day
+)
+
+// mfaLockFor is how long the n-th wrong code in the window locks two-step sign-in (0 below the threshold).
+func mfaLockFor(n int) time.Duration {
+	if n < mfaFailThreshold {
+		return 0
+	}
+	d := mfaLockBase
+	for i := mfaFailThreshold; i < n && d < mfaLockMax; i++ {
+		d *= 2
+	}
+	return min(d, mfaLockMax)
+}
+
+// errTwoStepLocked refuses a sign-in while two-step login is locked (429 two_step_locked, Retry-After).
+func errTwoStepLocked(until, now time.Time) error {
+	e := apperr.RateLimited("too many wrong codes: two-step sign-in to this account is paused; try again later")
+	e.Code = "two_step_locked"
+	return e.WithMeta("retry_after", int(until.Sub(now).Seconds())+1).WithMeta("locked_until", until.UTC())
+}
+
+// refuseIfTwoStepLocked answers errTwoStepLocked while the account's two-step sign-in is locked.
+func (s *service) refuseIfTwoStepLocked(ctx context.Context, userID uuid.UUID) error {
+	var until *time.Time
+	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT mfa_locked_until FROM identity.users WHERE id=$1`, userID).Scan(&until)
+	}); err != nil {
+		return err
+	}
+	if now := s.d.Clock.Now(); until != nil && now.Before(*until) {
+		s.logins.WithLabelValues("mfa_locked_out").Inc()
+		return errTwoStepLocked(*until, now)
+	}
+	return nil
+}
+
+// checkSecondFactor is verifySecondFactor behind the durable limit: a locked account is refused before any code is
+// looked at, each refused code counts towards the lock, and a correct one clears the count.
+func (s *service) checkSecondFactor(ctx context.Context, u userRow, code, recovery string) error {
+	if err := s.refuseIfTwoStepLocked(ctx, u.ID); err != nil {
+		return err
+	}
+	err := s.verifySecondFactor(ctx, u, code, recovery)
+	switch {
+	case err == nil:
+		if cerr := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE identity.users SET mfa_failures=0, mfa_failures_since=NULL WHERE id=$1 AND mfa_failures > 0`, u.ID)
+			return err
+		}); cerr != nil {
+			s.d.Log.Warn("identity: wrong two-step codes not cleared", "user", u.ID, "err", cerr)
+		}
+	case apperr.HasCode(err, "invalid_code"):
+		if ferr := s.recordSecondFactorFailure(ctx, u); ferr != nil {
+			s.d.Log.Error("identity: wrong two-step code not counted", "user", u.ID, "err", ferr)
+		}
+	}
+	return err
+}
+
+// recordSecondFactorFailure counts one wrong code and, from the threshold on, locks two-step sign-in (audited in the
+// same transaction). The first lock of a window emails the account holder.
+func (s *service) recordSecondFactorFailure(ctx context.Context, u userRow) error {
+	now := s.d.Clock.Now()
+	var n int
+	var until time.Time
+	err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `UPDATE identity.users SET
+				mfa_failures = CASE WHEN mfa_failures_since IS NULL OR mfa_failures_since <= $3 THEN 1 ELSE mfa_failures + 1 END,
+				mfa_failures_since = CASE WHEN mfa_failures_since IS NULL OR mfa_failures_since <= $3 THEN $2 ELSE mfa_failures_since END
+			WHERE id=$1 RETURNING mfa_failures`, u.ID, now, now.Add(-mfaFailWindow)).Scan(&n); err != nil {
+			return err
+		}
+		d := mfaLockFor(n)
+		if d == 0 {
+			return nil
+		}
+		until = now.Add(d)
+		if _, err := tx.Exec(ctx, `UPDATE identity.users SET mfa_locked_until=$2 WHERE id=$1`, u.ID, until); err != nil {
+			return err
+		}
+		return s.d.Audit.Record(audit.WithActor(ctx, audit.System("identity.two_step")), tx, audit.Entry{Action: "identity.two_step.locked",
+			Resource: "identity.user", ResourceID: u.ID.String(), After: map[string]any{"wrong_codes": n, "locked_until": until.UTC(),
+				"window_days": int(mfaFailWindow / (24 * time.Hour))}})
+	})
+	if err != nil || until.IsZero() {
+		return err
+	}
+	s.logins.WithLabelValues("mfa_lockout").Inc()
+	s.d.Log.Warn("identity: two-step sign-in locked after wrong codes", "user", u.ID, "wrong_codes", n, "until", until)
+	if n == mfaFailThreshold {
+		s.noticeTwoStepLocked(ctx, u, n, until)
+	}
+	return nil
+}
+
+// noticeTwoStepLocked emails the account holder (best effort: a missing or refusing notify never fails the sign-in).
+func (s *service) noticeTwoStepLocked(ctx context.Context, u userRow, n int, until time.Time) {
+	p, err := ports.Get[contracts.Notifier](s.d.Ports)
+	if err != nil {
+		return
+	}
+	if _, err := p.Notify(ctx, uuid.Nil, contracts.Notice{Template: "two_step_locked", Audience: contracts.NoticeEmail, Email: u.Email,
+		Name: u.Name, DedupeKey: "identity.two_step_locked:" + u.ID.String() + ":" + until.UTC().Format(time.RFC3339),
+		Data: map[string]string{"failures": strconv.Itoa(n), "locked_until": until.UTC().Format("2006-01-02 15:04") + " UTC"}}); err != nil {
+		s.d.Log.Warn("identity: account holder not told of the two-step lock", "user", u.ID, "code", apperr.From(err).Code)
+	}
+}
 
 func totpPurpose(userID uuid.UUID) string { return totpPurposePrefix + userID.String() }
 
@@ -139,8 +262,10 @@ func (s *service) CompleteMFA(ctx context.Context, in MFAInput) (Session, error)
 	if in.RecoveryCode != "" {
 		method = methodRecoveryCode
 	}
-	if err := s.verifySecondFactor(ctx, u, in.Code, in.RecoveryCode); err != nil {
-		s.logins.WithLabelValues("mfa_invalid").Inc()
+	if err := s.checkSecondFactor(ctx, u, in.Code, in.RecoveryCode); err != nil {
+		if apperr.HasCode(err, "invalid_code") {
+			s.logins.WithLabelValues("mfa_invalid").Inc()
+		}
 		return Session{}, err
 	}
 	_ = s.d.Cache.Del(ctx, key, key+":n")
@@ -426,7 +551,7 @@ func (s *service) DisableTOTP(ctx context.Context, p httpx.Principal, in MFAPass
 	if (strings.TrimSpace(in.Code) == "") == (strings.TrimSpace(in.RecoveryCode) == "") {
 		return apperr.Invalid("one code required", apperr.Field("code", "required", "a code from your authenticator app, or a recovery code"))
 	}
-	if err := s.verifySecondFactor(ctx, u, strings.TrimSpace(in.Code), strings.TrimSpace(in.RecoveryCode)); err != nil {
+	if err := s.checkSecondFactor(ctx, u, strings.TrimSpace(in.Code), strings.TrimSpace(in.RecoveryCode)); err != nil {
 		return err
 	}
 	return s.clearTwoStep(ctx, u.ID, "identity.two_step.disabled", nil)
@@ -436,7 +561,9 @@ func (s *service) DisableTOTP(ctx context.Context, p httpx.Principal, in MFAPass
 func (s *service) clearTwoStep(ctx context.Context, userID uuid.UUID, action string, after map[string]any) error {
 	now := s.d.Clock.Now()
 	err := s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE identity.users SET totp_secret_sealed='', totp_enabled_at=NULL, totp_last_step=0, updated_at=$2
+		// an operator's reset (lost phone) also lifts a lock on wrong codes (review 2026-12-08)
+		if _, err := tx.Exec(ctx, `UPDATE identity.users SET totp_secret_sealed='', totp_enabled_at=NULL, totp_last_step=0, updated_at=$2,
+			mfa_failures=0, mfa_failures_since=NULL, mfa_locked_until=NULL
 			WHERE id=$1`, userID, now); err != nil {
 			return err
 		}
@@ -466,7 +593,7 @@ func (s *service) RegenerateRecoveryCodes(ctx context.Context, p httpx.Principal
 	if d, err := cache.RateLimit(ctx, s.d.Cache, "identity:mfa_user:"+u.ID.String(), mfaRate); err == nil && !d.Allowed {
 		return nil, apperr.RateLimited("too many codes; try again shortly").WithMeta("retry_after", int(d.RetryAfter.Seconds())+1)
 	}
-	if err := s.verifySecondFactor(ctx, u, strings.TrimSpace(code), ""); err != nil {
+	if err := s.checkSecondFactor(ctx, u, strings.TrimSpace(code), ""); err != nil {
 		return nil, err
 	}
 	codes, err := auth.GenerateRecoveryCodes(auth.RecoveryCodeCount)
@@ -516,13 +643,17 @@ func (s *service) ChangePassword(ctx context.Context, p httpx.Principal, in Chan
 		return err
 	}
 	now := s.d.Clock.Now()
-	return s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
+	err = s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		if err := s.st.setPassword(ctx, tx, u.ID, hash, now, false); err != nil {
 			return err
 		}
 		return s.d.Audit.Record(ctx, tx, audit.Entry{Action: "identity.user.password_changed", Resource: "identity.user",
-			ResourceID: u.ID.String(), After: map[string]any{"by": "self"}})
+			ResourceID: u.ID.String(), After: map[string]any{"by": "self", "one_time_password_replaced": u.PasswordChangeRequired}})
 	})
+	if err == nil && u.PasswordChangeRequired {
+		s.forgetUserAll(ctx, u.ID) // the cached "must change" state would otherwise block the account for up to 30 s
+	}
+	return err
 }
 
 // --- vault rotation (contracts.IdentitySealedSecrets) ------------------------------------------------------------

@@ -66,3 +66,32 @@ describe('identity two-step login', () => {
     expect(m.calls.every((x) => auth(x) === 'Bearer jwt')).toBe(true)
   })
 })
+
+// AI-assistant sign-in (NEW-27, P2q): the console's consent screen reads the request and posts the decision.
+describe('identity AI-assistant consent', () => {
+  it('reads the request and posts the decision on the authenticated API', async () => {
+    const m = mockFetch(
+      json({ id: 'req_1', client: { client_id: 'owletly_cl_x', name: 'Claude', kind: 'dynamic' }, redirect_host: 'claude.ai', local_redirect: false,
+        scopes: [], workspace: { id: 't', slug: 'shop', name: 'Shop', roles: ['owner'] }, default_role: 'sales', roles: [], resource: 'https://api.owletly.com/mcp',
+        expires_at: '2026-12-07T10:10:00Z', notes: [] }),
+      json({ redirect_to: 'https://claude.ai/api/mcp/auth_callback?code=owletly_ac_x&state=s&iss=https%3A%2F%2Fapi.owletly.com' }),
+    )
+    const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
+    const req = await identity.getConsentRequest(c, 'req_1/x')
+    expect(m.calls[0]!.url).toBe('/v1/identity/oauth/requests/req_1%2Fx')
+    expect(req.default_role).toBe('sales')
+    const out = await identity.decideConsent(c, 'req_1', { approve: true, scopes: ['mcp:read'] })
+    expect(m.calls[1]!.init.method).toBe('POST')
+    expect(auth(m.calls[1]!)).toBe('Bearer jwt')
+    expect(body(m.calls[1]!)).toEqual({ approve: true, scopes: ['mcp:read'] })
+    expect(new URL(out.redirect_to).searchParams.get('code')).toBe('owletly_ac_x')
+  })
+
+  it('creates a key without roles (the server defaults to Sales, NEW-18)', async () => {
+    const m = mockFetch(json({ api_key: { id: 'k', roles: ['sales'], kind: 'api_key', full_access: false }, secret: 'owletly_sk_x' }, 201))
+    const c = createClient({ fetch: m.fetch, getToken: () => 'jwt' })
+    const out = await identity.createApiKey(c, { name: 'Claude' })
+    expect(body(m.calls[0]!)).toEqual({ name: 'Claude' })
+    expect(out.api_key.roles).toEqual(['sales'])
+  })
+})

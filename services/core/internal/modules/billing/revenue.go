@@ -190,9 +190,13 @@ func addFigures(a *contracts.RevenueFigures, b contracts.RevenueFigures) {
 	a.RefundedTaxMinor += b.RefundedTaxMinor
 	a.OutstandingMinor += b.OutstandingMinor
 	a.NetRevenueMinor += b.NetRevenueMinor
+	a.VoidedMinor += b.VoidedMinor
+	a.VoidedNetMinor += b.VoidedNetMinor
+	a.VoidedTaxMinor += b.VoidedTaxMinor
 	a.Invoices += b.Invoices
 	a.PaidInvoices += b.PaidInvoices
 	a.Refunds += b.Refunds
+	a.Voids += b.Voids
 }
 
 // mapFigures applies cv to every money figure (counts are kept).
@@ -201,7 +205,8 @@ func mapFigures(f contracts.RevenueFigures, cv func(int64) int64) contracts.Reve
 		InvoicedMinor: cv(f.InvoicedMinor), InvoicedNetMinor: cv(f.InvoicedNetMinor), InvoicedTaxMinor: cv(f.InvoicedTaxMinor),
 		CollectedMinor: cv(f.CollectedMinor), VATWithheldMinor: cv(f.VATWithheldMinor), TaxCollectedMinor: cv(f.TaxCollectedMinor),
 		RefundedMinor: cv(f.RefundedMinor), RefundedTaxMinor: cv(f.RefundedTaxMinor), OutstandingMinor: cv(f.OutstandingMinor),
-		NetRevenueMinor: cv(f.NetRevenueMinor), Invoices: f.Invoices, PaidInvoices: f.PaidInvoices, Refunds: f.Refunds}
+		NetRevenueMinor: cv(f.NetRevenueMinor), VoidedMinor: cv(f.VoidedMinor), VoidedNetMinor: cv(f.VoidedNetMinor),
+		VoidedTaxMinor: cv(f.VoidedTaxMinor), Invoices: f.Invoices, PaidInvoices: f.PaidInvoices, Refunds: f.Refunds, Voids: f.Voids}
 }
 
 // outstandingAt is what an invoice still owed at instant t (0 when paid or voided before t, or not issued yet).
@@ -266,12 +271,24 @@ func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.T
 		if !keep(inv.Rail, inv.Account, inv.Currency) {
 			continue
 		}
-		if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid && inv.Status != InvoiceDraft {
+		// voids reverse in the month voided (P2-08): an invoice voided in a later month than its issue counts in its
+		// issue month and is reversed in its void month (a closed month never changes); voided in its own month, it
+		// never counts
+		loc := hs.get(inv.Rail).Loc
+		voidedLater := inv.Status == InvoiceVoid && inv.Voided != nil && monthOf(*inv.Voided, loc) != monthOf(inv.Issued, loc)
+		if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceDraft && (inv.Status != InvoiceVoid || voidedLater) {
 			r := row(inv.Rail, inv.Account, inv.Currency, inv.Plan, inv.Issued)
 			r.InvoicedMinor += inv.Amount
 			r.InvoicedNetMinor += inv.Net
 			r.InvoicedTaxMinor += inv.Tax
 			r.Invoices++
+		}
+		if voidedLater && within(*inv.Voided, q.From, q.To) {
+			r := row(inv.Rail, inv.Account, inv.Currency, inv.Plan, *inv.Voided)
+			r.VoidedMinor += inv.Amount
+			r.VoidedNetMinor += inv.Net
+			r.VoidedTaxMinor += inv.Tax
+			r.Voids++
 		}
 		if inv.Paid != nil && within(*inv.Paid, q.From, q.To) {
 			r := row(inv.Rail, inv.Account, inv.Currency, inv.Plan, *inv.Paid)

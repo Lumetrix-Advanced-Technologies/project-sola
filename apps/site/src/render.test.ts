@@ -9,6 +9,7 @@ import { pageFor, renderSite } from './render'
 
 const legalDir = fileURLToPath(new URL('../../../kb/legal/drafts', import.meta.url))
 const site = renderSite({ legalDir, stylesheets: ['/assets/site-abc.css'], year: 2026 })
+const pages = [...site].filter(([path]) => path.endsWith('.html'))
 const page = (p: string) => site.get(p)!
 /** What a visitor reads: the markup without tags, attributes and the inline SVG. */
 const visible = (doc: string) =>
@@ -21,14 +22,17 @@ const visible = (doc: string) =>
 const decode = (s: string) => s.replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&')
 
 describe('owletly.com pages', () => {
-  it('builds the landing, the legal index, every legal page and the 404 page', () => {
-    expect([...site.keys()].sort()).toEqual(
-      ['404.html', 'index.html', 'legal/index.html', ...LEGAL_PAGES.map((l) => `legal/${l.slug}/index.html`)].sort(),
+  it('builds the landing, the pricing page and its stylesheet, the legal index, every legal page and the 404 page', () => {
+    const css = [...site.keys()].filter((k) => k.endsWith('.css'))
+    expect(css).toHaveLength(1)
+    expect(css[0]).toMatch(/^assets\/pricing-[0-9a-f]{10}\.css$/)
+    expect([...site.keys()].filter((k) => !k.endsWith('.css')).sort()).toEqual(
+      ['404.html', 'index.html', 'pricing/index.html', 'legal/index.html', ...LEGAL_PAGES.map((l) => `legal/${l.slug}/index.html`)].sort(),
     )
   })
 
   it('every page: the site policy as a meta tag (deploy/web, app site), no script, no inline style, the stylesheet linked', () => {
-    for (const [path, doc] of site) {
+    for (const [path, doc] of pages) {
       const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]+)">/.exec(doc)?.[1]
       expect(decode(meta ?? ''), path).toBe(cspString(metaDirectives('site')))
       expect(doc, path).not.toMatch(/<script|\son[a-z]+=|style=|<style|javascript:/i)
@@ -39,7 +43,7 @@ describe('owletly.com pages', () => {
   })
 
   it('B-01: "Owletly" in running text, the issuer line "Lumetrix · Owletly team", never patiHash', () => {
-    for (const [path, doc] of site) {
+    for (const [path, doc] of pages) {
       expect(doc, path).not.toMatch(/patihash/i)
       expect(visible(doc), path).not.toMatch(/(^|[^@.\w/-])owletly(?![.\w@-])/) // only owletly.com, emails and the logo are lower-case
       expect(doc, path).toContain(`&copy; 2026 ${COMPANY}`)
@@ -93,8 +97,16 @@ describe('owletly.com pages', () => {
     expect(page('index.html')).not.toContain('/legal/alpha-tester-agreement/')
     expect(page('legal/index.html')).not.toContain('/legal/alpha-tester-agreement/')
     expect(page('legal/alpha-tester-agreement/index.html')).toContain('<meta name="robots" content="noindex">')
+  })
+
+  // Review 2 (S4): robots.txt disallowed the tester agreement, so a crawler could never fetch it to read its noindex and
+  // the bare URL could still be indexed from an outside link. A noindex page must stay crawlable.
+  it('robots.txt never blocks a noindex page (a crawler must fetch the page to read its noindex)', () => {
     const robots = readFileSync(new URL('../public/robots.txt', import.meta.url), 'utf8')
-    expect(robots).toContain('Disallow: /legal/alpha-tester-agreement/')
+    const disallowed = [...robots.matchAll(/^Disallow:\s*(\S*)/gim)].map((m) => m[1]!).filter(Boolean)
+    const noindex = pages.filter(([, doc]) => doc.includes('<meta name="robots" content="noindex">')).map(([path]) => `/${path.replace(/index\.html$/, '')}`)
+    expect(noindex).toContain('/legal/alpha-tester-agreement/')
+    for (const path of noindex) for (const d of disallowed) expect(path.startsWith(d), `${path} is noindex but robots.txt disallows ${d}`).toBe(false)
   })
 
   it('the legal index lists the public documents with their draft badge', () => {

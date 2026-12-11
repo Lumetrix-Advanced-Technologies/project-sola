@@ -377,7 +377,10 @@ func cmdDev(ctx context.Context, cfg config.Config, log *slog.Logger, args []str
 	if cfg.Env != config.EnvDev && !cfg.Disposable() {
 		return devprune.ErrNotDev
 	}
-	database, err := db.Open(ctx, cfg.DatabaseURL, db.Options{AppName: "owletly-cli", Log: log, MaxConns: 2})
+	// the OWNER connection: books' posted ledger and issued invoices are deletable only by the owner inside a marked
+	// whole-workspace purge (books migration 0042; in dev OWLETLY_MIGRATE_DATABASE_URL is empty and this is the
+	// compose superuser of OWLETLY_DATABASE_URL)
+	database, err := db.Open(ctx, cfg.MigrateURL(), db.Options{Admin: true, AppName: "owletly-cli-purge", Log: log, MaxConns: 2})
 	if err != nil {
 		return err
 	}

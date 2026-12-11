@@ -226,3 +226,31 @@ func TestRequireNetwork(t *testing.T) {
 		t.Fatal("a public client spoofed X-Forwarded-For")
 	}
 }
+
+// A session on a one-time password reaches only /me, change-password and logout (phase-1 review gap, 2026-12-07);
+// API keys never carry the flag.
+func TestRequireAuthOneTimePassword(t *testing.T) {
+	h := RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	do := func(p Principal, method, path string) int {
+		r := httptest.NewRequest(method, path, nil)
+		r = r.WithContext(WithPrincipal(r.Context(), p))
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	must := Principal{UserID: uuid.New(), PasswordChangeRequired: true}
+	for _, c := range []struct {
+		method, path string
+		want         int
+	}{
+		{"GET", "/v1/identity/me", 204}, {"POST", "/v1/identity/auth/change-password", 204}, {"POST", "/v1/identity/auth/logout/", 204},
+		{"POST", "/v1/identity/me", 403}, {"GET", "/v1/sales/orders", 403}, {"GET", "/ops/v1/tenants", 403}, {"POST", "/v1/identity/mfa/totp/setup", 403},
+	} {
+		if got := do(must, c.method, c.path); got != c.want {
+			t.Errorf("%s %s = %d, want %d", c.method, c.path, got, c.want)
+		}
+	}
+	if got := do(Principal{UserID: uuid.New()}, "GET", "/v1/sales/orders"); got != 204 {
+		t.Errorf("ordinary session %d", got)
+	}
+}

@@ -79,6 +79,15 @@ type Settings struct {
 	// BDCardContingencyCurrency is the currency Bangladeshi workspaces are charged in on the card rail (USD, the
 	// research's recommendation, kb/architecture/integrations/stripe-bd-cardholders.md §3; or BDT). Added 2026-12-03.
 	BDCardContingencyCurrency string `json:"bd_card_contingency_currency"`
+	// Catalog is per-module billing: the module catalogue, bundles and pilot terms (catalog.go; P2a, 2026-12-07).
+	Catalog CatalogSettings `json:"catalog"`
+	// Refunds: money Owletly gives back (duplicate payments, captures on closed invoices; refunds.go, P2-09).
+	Refunds RefundSettings `json:"refunds"`
+	// FX: month-end rates fetched from the Reserve Bank of Australia and Bangladesh Bank for a person to approve
+	// (fxfetch.go, P2-08).
+	FX FXSettings `json:"fx"`
+	// Withholding: customers who withhold VAT at source (withholding.go, P2-07): review, certificate deadline, chaser.
+	Withholding WithholdingSettings `json:"withholding"`
 }
 
 // ReportingSettings configure the revenue report.
@@ -102,6 +111,13 @@ type Plan struct {
 	// workspace: hidden from GET /v1/billing/plans unless current, refused by checkout and change-plan. The free
 	// "alpha" plan of the internal alpha is one (founders' A-27, 2026-12-07). Added 2026-12-07.
 	AdminOnly bool `json:"admin_only,omitempty"`
+	// Modular marks the per-module plan ("modules"): its price and modules come from the subscription's items and the
+	// catalogue (catalog.go), not from Prices and Entitlements (its prices are 0 and only say which currencies sell
+	// it). Added 2026-12-07 (P2a).
+	Modular bool `json:"modular,omitempty"`
+	// Legacy marks the plan ladder replaced by per-module billing (ADR-0026 §5): kept for the workspaces on it, sold only
+	// while catalog.offer_legacy_plans is on, never shown on the configurator. Added 2026-12-07.
+	Legacy bool `json:"legacy,omitempty"`
 }
 
 // PlanPrice is a plan's price in one currency.
@@ -432,6 +448,8 @@ func (s Settings) validate() error {
 		bad("issuer_intl.country", "the international rail's issuer cannot be in BD (country lock)")
 	}
 	fes = append(fes, s.Tax.validate()...)
+	fes = append(fes, s.Catalog.validate(s.Plans)...)
+	fes = append(fes, s.FX.validate()...)
 	if c := s.Reporting.Currency; c != "" && !currencyRe.MatchString(c) {
 		bad("reporting.currency", "ISO 4217 code")
 	}
@@ -515,6 +533,10 @@ var planSchema = map[string]any{"type": "object", "additionalProperties": false,
 		"placeholder": map[string]any{"type": "boolean"},
 		"admin_only": map[string]any{"type": "boolean",
 			"description": "Assigned by an operator only (billing.set_plan); never offered to workspaces. The internal alpha's free plan."},
+		"modular": map[string]any{"type": "boolean",
+			"description": "The per-module plan: price and modules come from the workspace's modules and the catalogue (exactly one plan)."},
+		"legacy": map[string]any{"type": "boolean",
+			"description": "Part of the plan ladder replaced by per-module billing: kept for workspaces on it, sold only while catalog.offer_legacy_plans is on."},
 		"entitlements": map[string]any{"type": "object", "additionalProperties": false, "required": []any{"modules"},
 			"properties": map[string]any{
 				"modules": map[string]any{"type": "array", "uniqueItems": true, "maxItems": 64,
@@ -588,6 +610,11 @@ var settingsSchema = map[string]any{
 			"description": "Counsel cleared the Bangladesh card contingency of Owletly's subscription (Bangladeshi merchants paying Owletly by Visa / Mastercard through Stripe on Lumetrix's account; D-586, legal Q14, decision report P1-16). Required before flag billing.bd_card_contingency can be engaged in live mode. Set it with a reason naming counsel's written advice."},
 		"bd_card_contingency_currency": map[string]any{"type": "string", "enum": []any{"USD", "BDT"},
 			"description": "Currency Bangladeshi workspaces are charged in on the card contingency rail (Stripe, Lumetrix). USD recommended (research §3: Bangladesh Bank card limits are in USD; BDT adds Stripe's conversion)."},
+		"catalog": catalogSchema(),
+		"refunds": refundsSchema(),
+		"fx":      fxSchema(),
+		// customers who withhold VAT at source (withholding.go, P2-07, 2026-12-07)
+		"withholding": withholdingSchema(),
 	},
 }
 
@@ -639,26 +666,31 @@ func settingsDefaults() map[string]any {
 				"description": "1 channel, 50 orders a month, books and stock basics, 100 AI conversations, 50 shield checks.",
 				"prices":      prices(0, 0, 0), "trial_days": 0,
 				"entitlements": map[string]any{"modules": plus(coreModules, closerModules...), "limits": limits(1, 50, 100, 50)}},
-			map[string]any{"code": "closer", "name": "owlKEEPER", "name_bn": "owlKEEPER",
+			map[string]any{"code": "closer", "legacy": true, "name": "owlKEEPER", "name_bn": "owlKEEPER",
 				"description":  "The AI sales inbox and checkout pages at full depth; 3 seats; fair-use AI quota.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, closerModules...), "limits": limits(3, -1, 500, 100)}},
-			map[string]any{"code": "shield", "name": "owlERP Shield", "name_bn": "owlERP শিল্ড",
+			map[string]any{"code": "shield", "legacy": true, "name": "owlERP Shield", "name_bn": "owlERP শিল্ড",
 				"description":  "COD risk scoring, verification and courier dispatch at full depth; 3 seats.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, "shield"), "limits": limits(3, -1, 100, 1_000)}},
-			map[string]any{"code": "books_stock", "name": "owlERP Books + Stock", "name_bn": "owlERP বুকস + স্টক",
+			map[string]any{"code": "books_stock", "legacy": true, "name": "owlERP Books + Stock", "name_bn": "owlERP বুকস + স্টক",
 				"description":  "Accounting and inventory at full depth; 3 seats.",
 				"prices":       prices(149_000, 1_200, 1_900),
 				"entitlements": map[string]any{"modules": plus(coreModules), "limits": limits(3, -1, 100, 50)}},
-			map[string]any{"code": "growth", "name": "Owletly suite: Growth", "name_bn": "Owletly স্যুট: গ্রোথ",
+			map[string]any{"code": "growth", "legacy": true, "name": "Owletly suite: Growth", "name_bn": "Owletly স্যুট: গ্রোথ",
 				"description": "Every Genesis product; 5 seats; 1,000 AI conversations; 1,000 shield checks.",
 				"prices":      prices(499_000, 3_900, 5_900), "trial_days": 14,
 				"entitlements": map[string]any{"modules": plus(coreModules, growthModules...), "limits": limits(5, -1, 1_000, 1_000)}},
-			map[string]any{"code": "scale", "name": "Owletly suite: Scale", "name_bn": "Owletly স্যুট: স্কেল",
+			map[string]any{"code": "scale", "legacy": true, "name": "Owletly suite: Scale", "name_bn": "Owletly স্যুট: স্কেল",
 				"description":  "20 seats, multi-company, API and webhooks, priority support.",
 				"prices":       prices(1_499_000, 11_900, 17_900),
 				"entitlements": map[string]any{"modules": plus(coreModules, growthModules...), "limits": limits(20, -1, 10_000, 10_000)}},
+			// per-module billing (P2a, 2026-12-07): price and modules come from the workspace's modules (catalog.go, items.go)
+			map[string]any{"code": PlanModules, "name": "Owletly — your modules", "name_bn": "Owletly — আপনার মডিউল",
+				"description": "Pick the modules you use and pay only for them; the total includes tax.",
+				"prices":      prices(0, 0, 0), "trial_days": 0, "modular": true,
+				"entitlements": map[string]any{"modules": []any{}, "limits": map[string]any{}}},
 			// the internal alpha (A-27, 2026-12-07): free, assigned by an operator to tester workspaces, every module, no
 			// limits, never invoiced, so no tester workspace is suspended for non-payment
 			map[string]any{"code": PlanAlpha, "name": "Owletly alpha", "name_bn": "Owletly আলফা",
@@ -688,12 +720,16 @@ func settingsDefaults() map[string]any {
 		"stripe":              map[string]any{"api_version": ""},
 		"mode":                ModeTest,
 		"tax":                 taxDefaults(),
-		"reporting":           map[string]any{"currency": "USD"},
+		"reporting":           map[string]any{"currency": "AUD"}, // P2-08 (D-1095): an AUD total, rates approved by a person
 		"bkash":               bkashRulesDefaults(),
 		"nagad":               nagadRulesDefaults(),
 		// the Bangladesh card contingency (contingency.go): dormant, counsel not cleared, USD
 		"bd_card_contingency_counsel_cleared": false,
 		"bd_card_contingency_currency":        "USD",
+		"catalog":                             catalogDefaults(),
+		"refunds":                             refundsDefaults(),
+		"fx":                                  fxDefaults(),
+		"withholding":                         withholdingDefaults(),
 	}
 }
 

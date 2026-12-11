@@ -16,3 +16,11 @@ func UseLegacyWalletRail(t testing.TB, tenant uuid.UUID) (stop func()) {
 	t.Cleanup(stop)
 	return stop
 }
+
+// OrderKey and ContributorKey expose the network's pseudonyms to the tests (P2v).
+func OrderKey(pepper string, orderID uuid.UUID) string { return orderKey(pepper, orderID) }
+
+// ContributorKey is the network pseudonym of a workspace.
+func ContributorKey(pepper string, tenantID uuid.UUID) string {
+	return contributorKey(pepper, tenantID)
+}

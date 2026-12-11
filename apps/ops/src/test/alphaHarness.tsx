@@ -11,8 +11,9 @@ export interface Call {
   path: string
   body: unknown
   headers: Record<string, string>
+  query: URLSearchParams
 }
-export type Handler = (req: { method: string; path: string; body: unknown; headers: Record<string, string> }) => { status?: number; body: unknown } | undefined
+export type Handler = (req: { method: string; path: string; body: unknown; headers: Record<string, string>; query: URLSearchParams }) => { status?: number; body: unknown } | undefined
 
 const b64 = (o: unknown) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
 /** A JWT-shaped token with these claims (the apps only decode it). */
@@ -30,9 +31,9 @@ export function fakeCore(handlers: Handler[]) {
     const method = init?.method ?? 'GET'
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     const headers = Object.fromEntries(new Headers(init?.headers).entries())
-    calls.push({ method, path: url.pathname, body, headers })
+    calls.push({ method, path: url.pathname, body, headers, query: url.searchParams })
     for (const h of handlers) {
-      const r = h({ method, path: url.pathname, body, headers })
+      const r = h({ method, path: url.pathname, body, headers, query: url.searchParams })
       if (r) return json(r.status ?? 200, r.body)
     }
     return json(404, { type: 'about:blank', title: 'Not Found', status: 404, code: 'route_not_found' })
@@ -55,4 +56,28 @@ export function renderOps(ui: ReactNode, opts: { core: ReturnType<typeof fakeCor
     </MemoryRouter>,
   )
   return { auth }
+}
+
+/** The operator behind the session, with these permissions. */
+export const opsMe = (permissions: string[]): Handler => ({ path }) =>
+  path === '/ops/v1/me' ? { body: { user_id: 'u1', name: 'Ops lead', email: 'ops@owletly.com', read_only: false, permissions } } : undefined
+
+/** A manifest action's result (POST /ops/v1/modules/{m}/actions/{key}). */
+export const opsAction = (key: string, result: unknown | ((body: { input: Record<string, unknown>; tenant_id: string | null; confirm?: boolean; reason?: string }) => unknown)): Handler => ({ path, method, body }) =>
+  method === 'POST' && path.endsWith(`/actions/${key}`)
+    ? { body: { action: key, module_id: key.split('.')[0], ok: true, result: typeof result === 'function' ? (result as (b: unknown) => unknown)(body) : result, tenant_id: null, dangerous: false, duration_ms: 3 } }
+    : undefined
+
+/** POSTs and PATCHes to the given action keys (what an operator changed). */
+export const actionCalls = (calls: Call[], key: string) => calls.filter((c) => c.method === 'POST' && c.path.endsWith(`/actions/${key}`))
+
+/** jsdom has no <dialog> modal methods. */
+export function stubDialogs() {
+  const proto = HTMLDialogElement.prototype as unknown as { showModal?: () => void; close?: () => void }
+  proto.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '')
+  }
+  proto.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open')
+  }
 }

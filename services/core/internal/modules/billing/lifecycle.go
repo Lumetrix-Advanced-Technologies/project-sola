@@ -44,6 +44,19 @@ type SubscriptionView struct {
 	// only for a Bangladeshi workspace while the card is offered, or while its subscription is on the card rail.
 	// Added 2026-12-03.
 	CardContingency *CardContingencyView `json:"card_contingency,omitempty"`
+	// Items are the workspace's modules on the modular plan (active, removing at the period end, or scheduled for the
+	// next period); SwitchedOff the free modules the owner turned off; Pilot the pilot terms when enrolled. Added
+	// 2026-12-07 (per-module billing).
+	Items       []Item     `json:"items"`
+	SwitchedOff []string   `json:"switched_off"`
+	Pilot       *PilotView `json:"pilot,omitempty"`
+}
+
+// PilotView describes the real-merchant pilot terms of an enrolled workspace (Q-7, CF-24).
+type PilotView struct {
+	Until       time.Time `json:"until"`
+	Charging    bool      `json:"charging"`
+	DiscountBps int       `json:"discount_bps"`
 }
 
 // NextInvoice is what the next renewal will charge (owletly_managed) or what the provider will (provider_managed).
@@ -118,9 +131,13 @@ func (s *service) viewOf(ctx context.Context, sub Subscription) (SubscriptionVie
 	}
 	var open []Invoice
 	var notes []Notification
+	var items []Item
 	err = s.d.DB.InTenantReadTx(ctx, sub.TenantID, func(tx pgx.Tx) error {
 		var err error
 		if open, err = s.st.openInvoices(ctx, tx, sub.TenantID, ""); err != nil {
+			return err
+		}
+		if items, err = s.st.items(ctx, tx, sub.TenantID); err != nil {
 			return err
 		}
 		notes, err = s.st.notifications(ctx, tx, sub.TenantID, false, 5)
@@ -130,8 +147,12 @@ func (s *service) viewOf(ctx context.Context, sub Subscription) (SubscriptionVie
 		return SubscriptionView{}, err
 	}
 	v := SubscriptionView{SubscriptionSummary: s.summary(cfg, sub), ID: sub.ID, PendingPlan: sub.PendingPlanCode,
-		CurrentPeriodStart: sub.CurrentPeriodStart, Issuer: cfg.issuer(sub.Rail), Entitlements: s.entitlements(cfg, sub),
-		Notifications: notes, SuspendAt: suspendAt(sub, cfg), ProviderMode: payment.ModeSimulator}
+		CurrentPeriodStart: sub.CurrentPeriodStart, Issuer: cfg.issuer(sub.Rail), Entitlements: s.entitlementsWith(cfg, sub, items),
+		Notifications: notes, SuspendAt: suspendAt(sub, cfg), ProviderMode: payment.ModeSimulator, Items: items,
+		SwitchedOff: append([]string{}, sub.optedOut()...)}
+	if sub.PilotUntil != nil {
+		v.Pilot = &PilotView{Until: *sub.PilotUntil, Charging: cfg.Catalog.Pilot.Charging, DiscountBps: cfg.Catalog.Pilot.DiscountBps}
+	}
 	if p, ok := cfg.plan(sub.PlanCode); ok {
 		v.PlanName, v.PlanNameBN = p.Name, p.NameBN
 	}
@@ -170,7 +191,7 @@ func (s *service) nextInvoice(cfg Settings, sub Subscription) *NextInvoice {
 	}
 	code := orStr(sub.PendingPlanCode, sub.PlanCode)
 	amount := sub.Amount()
-	if p, ok := cfg.plan(code); ok {
+	if p, ok := cfg.plan(code); ok && !p.Modular {
 		if pr, ok := p.price(sub.Currency); ok {
 			amount = pr.amount(sub.Currency)
 		}
@@ -205,6 +226,12 @@ func (s *service) plans(ctx context.Context, tenantID uuid.UUID) ([]PlanView, er
 		pr, ok := p.price(sub.Currency)
 		if !ok || (p.AdminOnly && p.Code != sub.PlanCode) { // an operator's plan is shown only to the workspace on it
 			continue
+		}
+		if p.Code != sub.PlanCode && (p.Modular || (p.Legacy && !cfg.Catalog.OfferLegacyPlans)) {
+			continue // modules are chosen on the configurator; the retired ladder only shows to workspaces on it
+		}
+		if p.Modular {
+			pr.AmountMinor, pr.Interval = sub.AmountMinor, sub.Interval
 		}
 		pv := PlanView{Code: p.Code, Name: p.Name, NameBN: p.NameBN, Description: p.Description,
 			Amount: pr.amount(sub.Currency), Interval: pr.Interval, TrialDays: p.TrialDays, Placeholder: pr.Placeholder || p.Placeholder,
@@ -254,6 +281,12 @@ func (s *service) choosePlan(ctx context.Context, tenantID uuid.UUID, code, prov
 	}
 	if plan.AdminOnly && plan.Code != sub.PlanCode {
 		return CheckoutResult{}, apperr.Forbidden("plan_not_offered", "the "+plan.Name+" plan is assigned by the Owletly team only")
+	}
+	if plan.Modular {
+		return CheckoutResult{}, apperr.Unprocessable("choose_modules", "modules are chosen with POST /v1/billing/subscription/modules")
+	}
+	if plan.Legacy && !cfg.Catalog.OfferLegacyPlans && plan.Code != sub.PlanCode {
+		return CheckoutResult{}, apperr.Forbidden("plan_not_offered", "the "+plan.Name+" plan is no longer sold: choose your modules instead")
 	}
 	// the Bangladesh card contingency (contingency.go): a Bangladeshi workspace on its own rail asking to pay a paid
 	// plan by card moves to the card rail while the contingency is offered — also while an invoice is unpaid (the card
@@ -392,6 +425,9 @@ func (t *txn) downgrade(prev Subscription, plan Plan, status, reason string) (Su
 // downgradeFrom is downgrade starting from base (prev, the row read FOR UPDATE, with changes to keep — the card
 // contingency's return to the workspace's own rail).
 func (t *txn) downgradeFrom(prev, base Subscription, plan Plan, status, reason string) (Subscription, error) {
+	if _, err := t.s.st.deleteAllItems(t.ctx, t.tx, t.tid); err != nil { // a plan, not modules, from now on
+		return Subscription{}, err
+	}
 	next := base
 	pr, _ := plan.price(base.Currency)
 	next.PlanCode, next.AmountMinor, next.Interval = plan.Code, 0, orStr(pr.Interval, IntervalMonth)
@@ -580,25 +616,6 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
 		trial = remainingDays(s.now(), *sub.TrialEnd) // keep the rest of the Owletly trial
 	}
-	ref := "chk_" + strings.ReplaceAll(uuid.New().String(), "-", "")
-	err = s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
-		prev, err := t.sub()
-		if err != nil {
-			return err
-		}
-		next := prev
-		next.CheckoutRef, next.CheckoutPlanCode = ref, plan.Code
-		_, err = t.save(prev, next)
-		return err
-	})
-	if err != nil {
-		return CheckoutResult{}, err
-	}
-	key, err := payment.IdempotencyKey(sub.TenantID, payment.PurposeSubscription, ref, 1, "")
-	if err != nil {
-		return CheckoutResult{}, err
-	}
-	ret := s.returnURL(cfg, sub.TenantID, targetSubscription, sub.ID, ref)
 	meta := map[string]string{"owletly_plan": plan.Code}
 	if hasProviderSub {
 		meta["owletly_replaces"] = sub.ProviderSubscriptionID
@@ -606,15 +623,76 @@ func (s *service) stripeChoose(ctx context.Context, cfg Settings, sub Subscripti
 	if sub.Contingency != "" {
 		meta[metaContingency], meta[metaCountry] = sub.Contingency, countrypack.CodeBD
 	}
-	a, err := p.CreateSubscriptionCheckout(ctx, payment.SubscriptionCheckoutRequest{IdempotencyKey: key, TenantID: sub.TenantID,
-		Owner: payment.OwnerBilling, Reference: ref, CustomerID: sub.ProviderCustomerID,
-		Price:     payment.Price{Code: plan.Code, Name: plan.Name, Amount: price.amount(sub.Currency), Interval: price.Interval, IntervalCount: 1},
-		TrialDays: trial, SuccessURL: ret + "?session_id={CHECKOUT_SESSION_ID}", CancelURL: ret + "?cancelled=1", Metadata: meta,
-		TaxRateIDs: taxRates, BillingAddressRequired: sub.Contingency != ""})
+	url, err := s.openSubscriptionCheckout(ctx, cfg, sub, p, payment.Price{Code: plan.Code, Name: plan.Name,
+		Amount: price.amount(sub.Currency), Interval: price.Interval, IntervalCount: 1}, plan.Code, trial, meta, taxRates)
 	if err != nil {
 		return CheckoutResult{}, err
 	}
-	return s.result(ctx, sub, nil, NextAction{Type: NextRedirect, URL: a.NextAction.URL}, false)
+	return s.result(ctx, sub, nil, NextAction{Type: NextRedirect, URL: url}, false)
+}
+
+// openSubscriptionCheckout returns the URL of a Stripe subscription checkout for price. The open checkout of the same
+// selection (key) and amount is REUSED while the provider still shows it open, so a second click or a second tab never
+// creates a second paid subscription (BUG-0571); otherwise a new one is created with a new reference (the latest
+// reference is the one billing adopts) and remembered on the subscription.
+func (s *service) openSubscriptionCheckout(ctx context.Context, cfg Settings, sub Subscription, p payment.Provider, price payment.Price,
+	key string, trial int, meta map[string]string, taxRates []string) (string, error) {
+	now := s.now()
+	if sub.CheckoutSessionID != "" && sub.CheckoutURL != "" && sub.CheckoutPlanCode == key && sub.CheckoutAmountMinor == price.Amount.Minor &&
+		sub.CheckoutExpiresAt != nil && sub.CheckoutExpiresAt.After(now.Add(time.Minute)) {
+		if a, err := p.Retrieve(ctx, sub.CheckoutSessionID); err == nil && a.SubscriptionID == "" &&
+			(a.Status == payment.StatusRequiresAction || a.Status == payment.StatusCreated) {
+			return sub.CheckoutURL, nil
+		}
+	}
+	ref := "chk_" + strings.ReplaceAll(uuid.New().String(), "-", "")
+	err := s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
+		prev, err := t.sub()
+		if err != nil {
+			return err
+		}
+		next := prev
+		next.CheckoutRef, next.CheckoutPlanCode = ref, key
+		next.CheckoutSessionID, next.CheckoutURL, next.CheckoutExpiresAt, next.CheckoutAmountMinor = "", "", nil, 0
+		_, err = t.save(prev, next)
+		return err
+	})
+	if err != nil {
+		return "", err
+	}
+	idem, err := payment.IdempotencyKey(sub.TenantID, payment.PurposeSubscription, ref, 1, "")
+	if err != nil {
+		return "", err
+	}
+	ret := s.returnURL(cfg, sub.TenantID, targetSubscription, sub.ID, ref)
+	a, err := p.CreateSubscriptionCheckout(ctx, payment.SubscriptionCheckoutRequest{IdempotencyKey: idem, TenantID: sub.TenantID,
+		Owner: payment.OwnerBilling, Reference: ref, CustomerID: sub.ProviderCustomerID, Price: price,
+		TrialDays: trial, SuccessURL: ret + "?session_id={CHECKOUT_SESSION_ID}", CancelURL: ret + "?cancelled=1", Metadata: meta,
+		TaxRateIDs: taxRates, BillingAddressRequired: sub.Contingency != ""})
+	if err != nil {
+		return "", err
+	}
+	if a.NextAction.URL != "" && a.ExpiresAt != nil && validCheckoutURL(a.NextAction.URL) {
+		err = s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
+			prev, err := t.sub()
+			if err != nil || prev.CheckoutRef != ref {
+				return err // a newer checkout was opened meanwhile
+			}
+			next := prev
+			next.CheckoutSessionID, next.CheckoutURL, next.CheckoutExpiresAt, next.CheckoutAmountMinor = a.ID, a.NextAction.URL, a.ExpiresAt, price.Amount.Minor
+			_, err = t.save(prev, next)
+			return err
+		})
+		if err != nil {
+			s.d.Log.Warn("billing: remember the open checkout", "tenant_id", sub.TenantID, "err", err)
+		}
+	}
+	return a.NextAction.URL, nil
+}
+
+// validCheckoutURL fits the subscriptions.checkout_url constraint.
+func validCheckoutURL(u string) bool {
+	return len(u) <= 2000 && (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) && !strings.ContainsAny(u, " \t\n")
 }
 
 // --- cancel / resume / portal ----------------------------------------------------------------------------------------
@@ -633,7 +711,7 @@ func (s *service) cancel(ctx context.Context, tenantID uuid.UUID) (CheckoutResul
 	if err != nil {
 		return CheckoutResult{}, err
 	}
-	if sub.Status == StatusCancelled || (sub.AmountMinor == 0 && sub.Status != StatusTrialing) || sub.PlanCode == cfg.FreePlan {
+	if sub.Status == StatusCancelled || (sub.AmountMinor == 0 && sub.Status != StatusTrialing && !sub.modular()) || sub.PlanCode == cfg.FreePlan {
 		return CheckoutResult{}, apperr.Conflict("nothing_to_cancel", "the workspace has no paid plan to cancel")
 	}
 	if sub.CancelAtPeriodEnd {

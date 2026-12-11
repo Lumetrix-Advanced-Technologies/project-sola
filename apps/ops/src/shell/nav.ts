@@ -1,4 +1,4 @@
-import { Activity, BookMarked, Building2, FlaskConical, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, Percent, Plug, Route, ScrollText, Server, Siren, type LucideIcon } from 'lucide-react'
+import { Activity, BookMarked, Building2, FlaskConical, Gauge, GraduationCap, Landmark, LayoutGrid, ListChecks, MessageSquareText, Percent, Plug, ReceiptText, Route, ScrollText, Server, Siren, Tags, type LucideIcon } from 'lucide-react'
 
 export interface OpsNavItem {
   to: string
@@ -21,6 +21,13 @@ export const OPS_NAV: OpsNavItem[] = [
     icon: FlaskConical,
     description: 'The internal alpha: create tester workspaces, add testers, keep the console access list, see the operators and how to go live.',
     keywords: ['testers', 'allow list', 'allowlist', 'access list', 'invite', 'one-time password', 'operators', 'two-step', 'graduate', 'live'],
+  },
+  {
+    to: '/feedback',
+    label: 'Feedback',
+    icon: MessageSquareText,
+    description: 'Testers’ in-app reports from every workspace: sort them daily, set severity, owner and bug number, and tell the tester.',
+    keywords: ['reports', 'bugs', 'triage', 'testers', 'screenshot', 'a-19'],
   },
   { to: '/tenants', label: 'Tenants', icon: Building2, description: 'Businesses on Owletly: plan, status and which modules each one has on.', keywords: ['workspaces', 'merchants'] },
   {
@@ -45,8 +52,22 @@ export const OPS_NAV: OpsNavItem[] = [
     description: 'The Bangladesh contingency: if bKash or Nagad rejects Owletly, switch it off and open card payments for shoppers (SSLCommerz) and for Owletly’s own subscriptions (Stripe).',
     keywords: ['bangladesh contingency', 'bkash', 'nagad', 'sslcommerz', 'card', 'rejected', 'kill', 'counsel', 'flags'],
   },
-  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'Owletly’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv'] },
-  { to: '/tax', label: 'Tax', icon: Percent, description: 'VAT and GST per market, locked to each country: rates with sources, operator overrides and tax collected.', keywords: ['vat', 'gst', 'mushak', 'regime', 'country'] },
+  {
+    to: '/pricing',
+    label: 'Pricing',
+    icon: Tags,
+    description: 'The modules Owletly sells: monthly prices per currency (tax included), bundles and pilot terms, and the founders’ approval of them.',
+    keywords: ['catalogue', 'catalog', 'modules', 'prices', 'bundles', 'pilot', 'proposal', 'approval', 'per-module billing'],
+  },
+  {
+    to: '/billing',
+    label: 'Billing desk',
+    icon: ReceiptText,
+    description: 'Owletly’s own billing queues that wait for a person: VAT withholding declarations and Mushak-6.6 certificates, and refunds of duplicate payments.',
+    keywords: ['withholding', 'mushak', 'vds', 'certificate', 'chaser', 'refunds', 'duplicate payment', 'credit'],
+  },
+  { to: '/revenue', label: 'Revenue', icon: Landmark, description: 'Owletly’s own subscription revenue: a converted total, per holder (patiHash, Lumetrix) and settlement account (bKash, Nagad, Stripe), with FX rates and the month-end close in AUD.', keywords: ['billing', 'mrr', 'arr', 'fx', 'bkash', 'nagad', 'stripe', 'patihash', 'lumetrix', 'csv', 'aud', 'month end', 'close month', 'rba', 'bangladesh bank'] },
+  { to: '/tax', label: 'Tax', icon: Percent, description: 'VAT and GST per market, locked to each country: rates with sources, operator overrides, scheduled rate changes with notice and tax collected.', keywords: ['vat', 'gst', 'mushak', 'regime', 'country', 'rate change', 'finance act', 'notice'] },
   { to: '/jobs', label: 'Jobs', icon: ListChecks, description: 'Background jobs by status, with retry for the failed ones.', keywords: ['queue', 'retry', 'workers'] },
   { to: '/events', label: 'Events & Outbox', icon: Activity, description: 'Recent domain events, outbox lag and failed deliveries you can replay.', keywords: ['outbox', 'nats', 'replay'] },
   { to: '/audit', label: 'Audit', icon: ScrollText, description: 'Who changed what, when, and from where. Read-only.', keywords: ['log', 'history'] },

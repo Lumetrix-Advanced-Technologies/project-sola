@@ -28,3 +28,14 @@ owletly_db_size:
   query: "SELECT pg_database_size(current_database()) AS bytes"
   metrics:
     - bytes: { usage: GAUGE, description: "Size of the owletly database" }
+
+# notify's delivery outcomes (review 2026-12-08): failed, bounced and complained messages of the last hour and messages
+# stuck in the queue, by channel — aggregate counts from a SECURITY DEFINER function (notify migration 0042), so the
+# monitoring role reads no message, recipient or workspace. Process-independent: the sending worker of the live split
+# serves no /metrics, and bounces arrive later through the bounce reader.
+owletly_notify:
+  query: "SELECT channel, status, messages FROM notify.delivery_outcomes('1 hour')"
+  metrics:
+    - channel: { usage: LABEL, description: "email or sms" }
+    - status: { usage: LABEL, description: "failed, bounced, complained or stuck" }
+    - messages: { usage: GAUGE, description: "notify messages with that outcome in the last hour (stuck: queued 15+ minutes past due)" }

@@ -14,6 +14,16 @@ export function usePlans(enabled = true) {
   return useOwletlyQuery(billingKeys.plans(), (c, { signal }) => billing.listPlans(c, { signal }), { enabled, staleTime: 5 * 60_000 })
 }
 
+/** The module catalogue in the workspace's currency, with its current modules (per-module billing, P2a). */
+export function useModuleCatalog(enabled = true) {
+  return useOwletlyQuery(billingKeys.catalog(), (c, { signal }) => billing.getCatalog(c, { signal }), { enabled, staleTime: 5 * 60_000, retry: false })
+}
+
+/** Refunds Owletly owes or made to this workspace (duplicate payments, P2-09). */
+export function useBillingRefunds(enabled = true) {
+  return useOwletlyQuery(billingKeys.refunds(), (c, { signal }) => billing.listRefunds(c, { signal }), { enabled, staleTime: 60_000 })
+}
+
 /** Refetch everything billing shows (after a plan change, payment return or dismissal). */
 export function useRefreshBilling() {
   const qc = useQueryClient()

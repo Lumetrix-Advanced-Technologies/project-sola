@@ -2,7 +2,10 @@ package notify
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"net/http"
 	"strings"
 	"time"
 
@@ -153,6 +156,41 @@ var (
 	stopWords  = map[string]bool{"STOP": true, "STOPALL": true, "UNSUBSCRIBE": true, "CANCEL": true, "END": true, "QUIT": true, "বন্ধ": true}
 	startWords = map[string]bool{"START": true, "UNSTOP": true, "চালু": true}
 )
+
+// callbackReplayTTL is how long a signed SMS callback is remembered: longer than the Android gateway's ±5 minute
+// timestamp window (messaging.AndroidSignatureOK), so a captured callback cannot be replayed while its signature is
+// still accepted. Providers without a timestamp (the simulator) are covered for this long only.
+const callbackReplayTTL = 11 * time.Minute
+
+// replayedCallback is the nonce store of signed SMS callbacks (phase-1 review gap, 2026-12-07): it remembers each
+// accepted callback and reports a second arrival. Called only after the signature checked out, so forged requests
+// cannot fill it. A cache failure lets the callback through (receipts are idempotent; a lost STOP or delivery report
+// would be worse).
+//
+// The key is the provider and the callback's canonical signature (messaging.CallbackIdentity), not the raw headers
+// and body (review 2026-12-08): the gateway's hex signature verifies in any letter case and Twilio's covers its
+// parameters in any order, so a raw-bytes key let the same capture through again with the signature upper-cased.
+// Only a callback without any signature header (no supported provider sends one) falls back to the body.
+func (s *service) replayedCallback(ctx context.Context, provider string, r *http.Request, body []byte) bool {
+	h := sha256.New()
+	h.Write([]byte(provider))
+	h.Write([]byte{0})
+	if id := messaging.CallbackIdentity(r); id != "" {
+		h.Write([]byte(id))
+	} else {
+		h.Write(body)
+	}
+	n, err := s.d.Cache.Incr(ctx, "notify:sms_callback:"+hex.EncodeToString(h.Sum(nil)), callbackReplayTTL)
+	if err != nil {
+		s.d.Log.Warn("notify: SMS callback nonce store unavailable", "err", err)
+		return false
+	}
+	if n > 1 {
+		s.d.Log.Warn("notify: replayed SMS callback ignored", "provider", provider)
+		return true
+	}
+	return false
+}
 
 // applyReceipts records delivery reports and replies from a provider.
 func (s *service) applyReceipts(ctx context.Context, provider string, rcs []messaging.Receipt) error {

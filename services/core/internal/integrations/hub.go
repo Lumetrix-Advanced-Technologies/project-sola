@@ -115,7 +115,9 @@ func NewHub(opts Options) *Hub {
 	if opts.HTTP == nil {
 		opts.HTTP = ikit.DefaultHTTPClient()
 	}
-	return &Hub{opts: opts, brain: brain.New(opts.BrainURL, opts.BrainTimeout, opts.Log, brain.WithAPIKey(opts.BrainAPIKey)), sims: map[string]any{}}
+	// live mode marks brain requests as real customer data: never an AI backend that may train on them (D-746)
+	b := brain.New(opts.BrainURL, opts.BrainTimeout, opts.Log, brain.WithAPIKey(opts.BrainAPIKey), brain.WithLiveData(opts.Mode == config.ModeLive))
+	return &Hub{opts: opts, brain: b, sims: map[string]any{}}
 }
 
 // FromConfig builds a hub from owletly-core configuration.

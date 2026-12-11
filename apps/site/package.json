@@ -3,13 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "owletly.com: the landing page and the legal pages, pre-rendered at build time (no client script).",
+  "description": "owletly.com: the landing, the pricing page and the legal pages, pre-rendered at build time (no client script).",
   "scripts": {
     "dev": "vite --port 5176 --strictPort",
     "build": "vite build",
     "preview": "vite preview --port 5176 --strictPort",
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "pricing:snapshot": "node scripts/pricing-snapshot.mjs",
+    "pricing:check": "node scripts/pricing-snapshot.mjs --check"
   },
   "dependencies": {
     "@fontsource/poppins": "^5.3.1",

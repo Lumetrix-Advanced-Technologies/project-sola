@@ -5,6 +5,7 @@ import { useOwletlyClient } from '@owletly/sdk/react'
 import type { McpTool, ScopedApiKey } from '@owletly/sdk/modules/developer'
 import { Badge, Button, Card, CardBody, CardHeader, CodeBlock, CopyButton, DateTime, Field, Select, Skeleton, TabList, TabPanel, Tabs, cn } from '@owletly/ui'
 import { CreateKeyDialog } from '../components/CreateKeyDialog'
+import { McpConfirmations } from '../components/McpConfirmations'
 import { DeveloperPage } from '../components/DeveloperPage'
 import { NO_PERMISSION, useDeveloperAccess } from '../lib/access'
 import { claudeCodeCommand, claudeCodeJson, claudeDesktopJson, curlCheck, envLine, genericSetup, mcpUrl, splitTools, toolSummary } from '../lib/mcp'
@@ -65,9 +66,16 @@ export function Component() {
             {tools.isPending && access.canReadTools ? <Skeleton className="h-5 w-64" /> : <code aria-labelledby="mcp-url-label" className="min-w-0 break-all font-mono text-sm text-fg">{url}</code>}
             <CopyButton text={url} label="Copy the MCP server address" />
           </div>
-          <span className="text-xs text-fg-subtle">Streamable HTTP · sign-in with an Owletly API key{version ? ` · protocol ${version}` : ''}</span>
+          <span className="text-xs text-fg-subtle">Streamable HTTP · sign in with Owletly, or with an API key{version ? ` · protocol ${version}` : ''}</span>
         </div>
+        <p className="text-sm text-fg-muted">
+          <span className="font-medium text-fg">Claude.ai, ChatGPT and other assistants with sign-in:</span> add this address as a custom connector. The assistant opens an
+          Owletly page where you choose what it may do and which role it acts as; no key to copy. It then appears under API keys, where you can disconnect it.
+          For tools without sign-in, create a key below.
+        </p>
       </section>
+
+      <McpConfirmations />
 
       <Card>
         <CardHeader title="1. Choose the key your assistant uses" description="An assistant key works only on the MCP server, never on the rest of the API." />

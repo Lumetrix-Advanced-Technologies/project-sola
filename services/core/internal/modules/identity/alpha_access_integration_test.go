@@ -327,14 +327,34 @@ func TestAccessAllowlist(t *testing.T) {
 	if rec := env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": sales, "password": pw}); rec.Code != 403 {
 		t.Fatalf("removed email signed in: %d", rec.Code)
 	}
-	// API keys a listed owner created keep working (the API stays public)
+	// API keys stop working with their creator's access (phase-1 review, 2026-12-07: a tester taken off the list used
+	// to keep full API access through any key they had made) and work again when the creator is listed again
 	key := testkit.JSON[identity.CreatedKey](t, env.Do(t, "POST", "/v1/identity/api-keys", ownerSess.AccessToken,
 		map[string]any{"name": "shop", "roles": []string{"viewer"}}))
+	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 200 {
+		t.Fatalf("a listed owner's key: %d", rec.Code)
+	}
+	if _, err := invoke(t, env, identity.ActionAllowlistRemove, map[string]any{"emails": []string{owner}}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 401 || problemCode(t, rec.Body.Bytes()) != "api_key_creator_not_allowlisted" {
+		t.Fatalf("the key of a creator taken off the list kept working: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := invoke(t, env, identity.ActionAllowlistAdd, map[string]any{"emails": []string{owner}}); err != nil {
+		t.Fatal(err)
+	}
+	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 200 {
+		t.Fatalf("the key did not come back with its creator: %d", rec.Code)
+	}
+	// with the list off again, keys of unlisted creators work as before (the API stays public)
+	if _, err := env.Deps.Settings.Set(context.Background(), nil, identity.ModuleID, map[string]any{"access_allowlist": false}, "test"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := invoke(t, env, identity.ActionAllowlistRemove, map[string]any{"emails": []string{owner}}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := env.Do(t, "GET", "/v1/identity/me", key.Secret, nil); rec.Code != 200 {
-		t.Fatalf("API key refused by the access list: %d", rec.Code)
+		t.Fatalf("list off: %d", rec.Code)
 	}
 }
 

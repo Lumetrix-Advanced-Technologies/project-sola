@@ -10,12 +10,18 @@
 //     TEST payment links and sessions, simulated channel connections, invoices on the simulator rail …);
 //   - the platform-wide simulator-only rows modules report through module.AlphaPurger (accounts left without a
 //     workspace and the access list, invoice number sequences, the shared fraud network built from made-up phones …);
-//   - the commerce simulator's state directory (OWLETLY_SIM_STATE_DIR of the alpha).
+//   - the commerce simulator's state directory's contents (OWLETLY_SIM_STATE_DIR of the alpha; the directory itself
+//     is a volume's mount point and stays).
+//
+// The workspace purge runs on the OWNER connection (Options.PurgeDB, OWLETLY_MIGRATE_DATABASE_URL): books' posted
+// journal lines and issued invoices are immutable for the runtime role and deletable only inside a marked
+// whole-workspace purge (books migration 0042, review 2026-12-08). The procedure of record for the live epoch is
+// still ADR-0026's fresh data plane (deploy.md §9, D-1070); this in-place purge serves disposable copies.
 //
 // Operators, platform settings, the owlEDU academy, the audit log and incidents stay.
 //
 // It refuses (nothing is deleted) unless every blocking live gate passes — the platform's (live mode, no alpha
-// acknowledgement, a safe database role) and each module's (module.LiveGater: operators' two-step login, billing's
+// acknowledgement, a safe database role, owletly-brain without AI backends that may train on prompts) and each module's (module.LiveGater: operators' two-step login, billing's
 // live mode and collection credentials …) — and unless every workspace is an alpha one (or IncludeUnflagged says to
 // purge the others too). Without Confirm it only reports what it would do (dry run).
 package alpha
@@ -33,8 +39,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/integrations/brain"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
 	"github.com/patihash/owletly/core/internal/platform/devprune"
 	"github.com/patihash/owletly/core/internal/platform/module"
 )
@@ -48,6 +56,10 @@ type Options struct {
 	IncludeUnflagged bool
 	// Confirm deletes; without it nothing changes (dry run).
 	Confirm bool
+	// PurgeDB is the owner connection the workspace purge runs on (db.Options{Admin: true} on
+	// OWLETLY_MIGRATE_DATABASE_URL). nil = d.DB, which Confirm refuses before deleting anything unless it can act as
+	// the owner of every workspace table (devprune.CheckOwner).
+	PurgeDB *db.DB
 }
 
 // Workspace is one workspace graduation looked at.
@@ -81,6 +93,9 @@ type SimState struct {
 	Dir     string `json:"dir,omitempty"`
 	Files   int    `json:"files"`
 	Removed bool   `json:"removed"`
+	// Error is why its contents were not (all) removed; graduation is complete regardless (the marker is written
+	// first) and the operator deletes what is left by hand.
+	Error string `json:"error,omitempty"`
 }
 
 // ErrBlocked refuses a graduation (see Report.Reasons).
@@ -105,6 +120,44 @@ func PlatformGates(cfg config.Config, roleErr error) []module.LiveGate {
 		role.Detail = "the runtime pool logs in as a dedicated non-owner role"
 	}
 	return append(g, role)
+}
+
+// BrainGate is the live gate on owletly-brain's AI data policy (review 2026-12-08; D-746, WhatsApp Business terms,
+// privacy policy §6.2-§6.3). Live mode sends real shoppers' Messenger, Instagram and WhatsApp messages to brain, so
+// graduation refuses while brain still lets in an AI backend whose terms let it train on prompts — the alpha-only
+// OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN left on, or a free tier configured — or cannot say (unreachable, or older than
+// its data-policy report). Brain also skips such backends for every request a live core marks (brain.WithLiveData);
+// this gate makes the configuration itself clean before launch. brainURL "" (no brain: core's heuristics) passes.
+func BrainGate(ctx context.Context, brainURL string, c brain.Client) module.LiveGate {
+	g := module.LiveGate{Key: "brain.no_training_backends", Module: "platform", Blocking: true,
+		Title: "AI: no backend that may train on prompts (OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN off)"}
+	if strings.TrimSpace(brainURL) == "" {
+		g.OK, g.Detail = true, "no owletly-brain configured: replies use owletly-core's heuristics, no AI backend"
+		return g
+	}
+	rep, ok := c.(brain.DataPolicyReporter)
+	if !ok {
+		g.Detail = "the brain client cannot report owletly-brain's data policy"
+		return g
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	dp, err := rep.DataPolicy(ctx)
+	switch {
+	case err != nil:
+		g.Detail = "owletly-brain's data policy could not be read (GET /v1/info): " + err.Error()
+	case dp.AllowMayTrain || len(dp.MayTrainBackends) > 0:
+		names := "none configured"
+		if len(dp.MayTrainBackends) > 0 {
+			names = strings.Join(dp.MayTrainBackends, ", ")
+		}
+		g.Detail = fmt.Sprintf("owletly-brain allows backends that may train on prompts (OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=%v; "+
+			"such backends: %s): remove the switch from .env.brain and use paid no-training tiers or the self-hosted model "+
+			"(kb/runbooks/ai-models.md), then restart brain", dp.AllowMayTrain, names)
+	default:
+		g.OK, g.Detail = true, "owletly-brain uses no backend that may train on prompts"
+	}
+	return g
 }
 
 // ModuleGates collects every module's live gates (module.LiveGater), in registry order.
@@ -181,8 +234,15 @@ func Graduate(ctx context.Context, d *module.Deps, gates []module.LiveGate, o Op
 	if !o.Confirm {
 		return rep, nil
 	}
+	purgeDB := o.PurgeDB
+	if purgeDB == nil {
+		purgeDB = d.DB
+	}
+	if err := devprune.CheckOwner(ctx, purgeDB); err != nil { // before anything is deleted
+		return rep, fmt.Errorf("alpha graduate --confirm: %w", err)
+	}
 	for i, w := range rep.Workspaces {
-		n, err := devprune.DeleteWorkspace(ctx, d.DB, w.ID)
+		n, err := devprune.DeleteWorkspace(ctx, purgeDB, w.ID)
 		rep.Workspaces[i].Rows = n
 		if err != nil {
 			rep.Workspaces[i].Error = err.Error()
@@ -200,17 +260,44 @@ func Graduate(ctx context.Context, d *module.Deps, gates []module.LiveGate, o Op
 		}
 		rep.Platform[p.id] = counts
 	}
-	if rep.SimState.Dir != "" {
-		if err := os.RemoveAll(rep.SimState.Dir); err != nil {
-			return rep, fmt.Errorf("alpha graduate: simulator state %s: %w", rep.SimState.Dir, err)
-		}
-		rep.SimState.Removed = true
-	}
 	rep.Purged = true
+	// the run-once marker before any best-effort file cleanup (review 2026-12-08): a file system error must never leave
+	// a completed purge without it — a re-run after launch would purge live data
 	if err := markGraduated(ctx, d, rep); err != nil {
 		return rep, fmt.Errorf("alpha graduate: the alpha's data is gone but the run-once marker was not written: %w", err)
 	}
+	if rep.SimState.Dir != "" {
+		if err := clearDir(rep.SimState.Dir); err != nil {
+			rep.SimState.Error = err.Error()
+			if d.Log != nil {
+				d.Log.Warn("alpha graduate: the simulator state was not fully removed; delete what is left by hand",
+					"dir", rep.SimState.Dir, "err", err)
+			}
+		} else {
+			rep.SimState.Removed = true
+		}
+	}
 	return rep, nil
+}
+
+// clearDir removes everything inside dir but not dir itself: in the stack it is the sim_state volume's mount point,
+// whose parent is root-owned on a read-only root file system (review 2026-12-08: removing the directory itself failed
+// with permission denied after every row was already purged). A missing dir is already clear.
+func clearDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // graduationMarker is the platform.module_settings row (global scope) a completed graduation writes. No module has
@@ -249,7 +336,7 @@ func markGraduated(ctx context.Context, d *module.Deps, rep Report) error {
 		}
 		return d.Audit.Record(ctx, tx, audit.Entry{Actor: audit.System("alpha.graduate"), Action: "platform.alpha.graduated",
 			Resource: "platform", ResourceID: graduationMarker, After: map[string]any{"workspaces": slugs, "platform": rep.Platform,
-				"sim_state_removed": rep.SimState.Removed}})
+				"sim_state_dir": rep.SimState.Dir, "sim_state_files": rep.SimState.Files}})
 	})
 }
 

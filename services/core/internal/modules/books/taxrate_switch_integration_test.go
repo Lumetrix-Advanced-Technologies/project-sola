@@ -1,0 +1,122 @@
+package books
+
+import (
+	"context"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/ports"
+	"github.com/patihash/owletly/core/internal/platform/taxpack"
+)
+
+type rateNotes struct {
+	mu   sync.Mutex
+	keys map[string]int
+}
+
+func (n *rateNotes) Notify(_ context.Context, _ uuid.UUID, x contracts.Notice) (contracts.NoticeResult, error) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.keys[x.DedupeKey]++
+	return contracts.NoticeResult{Queued: 1}, nil
+}
+
+type fakeProductRates struct{ calls []string }
+
+func (f *fakeProductRates) ReplaceTaxRate(_ context.Context, tid uuid.UUID, from, to int, _ string) (int, error) {
+	f.calls = append(f.calls, tid.String()+":"+taxpack.PercentLabel(from)+"→"+taxpack.PercentLabel(to))
+	return 3, nil
+}
+
+// P2-11 (D-1096, alpha-plan P2t): a statutory rate change scheduled by an operator is announced to owners 30 days
+// ahead and applied on its date to each workspace's tax code and products, once.
+func TestScheduledTaxRateChange(t *testing.T) {
+	e := newCountryEnv(t, "BD", "BDT")
+	e.company(t)
+	notes := &rateNotes{keys: map[string]int{}}
+	products := &fakeProductRates{}
+	ports.ProvideAs[contracts.Notifier](e.Deps.Ports, "test", contracts.Notifier(notes))
+	ports.ProvideAs[contracts.ProductTaxRates](e.Deps.Ports, "test", contracts.ProductTaxRates(products))
+	run := func() {
+		t.Helper()
+		if err := e.s.runTaxRateSwitch(e.ctx, jobs.Job{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
+		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1000, "effective_from": "2027-07-01", "source_ref": "Finance Act 2027 (example)"}}}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	e.Clock.Set(time.Date(2027, 5, 1, 6, 0, 0, 0, time.UTC))
+	run()
+	out, err := e.s.taxRateChangesAction(e.ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := out["changes"].([]TaxRateChange)
+	if len(ch) != 1 || ch[0].FromBps != 1500 || ch[0].ToBps != 1000 || ch[0].NoticeSentAt != nil || ch[0].AppliedAt != nil {
+		t.Fatalf("scheduled %+v", ch)
+	}
+	// 26 days before: owners are told (once), nothing changes yet
+	e.Clock.Set(time.Date(2027, 6, 5, 6, 0, 0, 0, time.UTC))
+	run()
+	run()
+	notice := "books:tax_rate_notice:" + ch[0].ID.String()
+	if notes.keys[notice] != 1 {
+		t.Fatalf("notices %v", notes.keys)
+	}
+	if c := e.taxCodes(t, false)["VAT15"]; c.RateBps != 1500 {
+		t.Fatalf("switched early: %+v", c)
+	}
+	// on the date: the books code and the products move, owners are told, once
+	e.Clock.Set(time.Date(2027, 7, 1, 1, 0, 0, 0, time.UTC))
+	run()
+	run()
+	if c := e.taxCodes(t, false)["VAT15"]; c.RateBps != 1000 {
+		t.Fatalf("not switched: %+v", c)
+	}
+	if p := e.taxCodes(t, false)["VAT15P"]; p.RateBps != 1500 {
+		t.Fatalf("the purchase code has its own override: %+v", p)
+	}
+	if len(products.calls) != 1 || products.calls[0] != e.Tenant.String()+":15%→10%" {
+		t.Fatalf("products %v", products.calls)
+	}
+	if notes.keys["books:tax_rate_applied:"+ch[0].ID.String()] != 1 {
+		t.Fatalf("applied notices %v", notes.keys)
+	}
+	view, err := e.s.TaxRegime(e.ctx, e.Tenant)
+	if err != nil || len(view.Drift) != 0 {
+		t.Fatalf("drift after the switch %+v %v", view.Drift, err)
+	}
+	out, _ = e.s.taxRateChangesAction(e.ctx, false)
+	if ch := out["changes"].([]TaxRateChange); ch[0].AppliedAt == nil || ch[0].CodesUpdated != 1 || ch[0].ProductsUpdated != 3 || ch[0].Workspaces < 1 {
+		t.Fatalf("recorded %+v", ch)
+	}
+	// a change withdrawn before its date is cancelled, never applied
+	if _, err := e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
+		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1000, "effective_from": "2027-07-01", "source_ref": "Finance Act 2027 (example)"},
+			"VAT5": map[string]any{"rate_bps": 400, "effective_from": "2027-09-01", "source_ref": "draft"}}}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	run()
+	if _, err := e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
+		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1000, "effective_from": "2027-07-01", "source_ref": "Finance Act 2027 (example)"}}}}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	e.Clock.Set(time.Date(2027, 9, 2, 6, 0, 0, 0, time.UTC))
+	run()
+	out, _ = e.s.taxRateChangesAction(e.ctx, false)
+	for _, c := range out["changes"].([]TaxRateChange) {
+		if c.Code == "VAT5" && (c.CancelledAt == nil || c.AppliedAt != nil) {
+			t.Fatalf("withdrawn change %+v", c)
+		}
+	}
+	if c := e.taxCodes(t, false)["VAT5"]; c.RateBps != 500 {
+		t.Fatalf("a withdrawn change was applied: %+v", c)
+	}
+}

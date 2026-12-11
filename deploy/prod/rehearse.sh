@@ -62,6 +62,8 @@ up() {
   # owletly-core mails exactly as on a server (SMTP submission, STARTTLS, the certificate checked against Caddy's
   # local CA) to mail.owletly.test, which is the rehearsal's mail catcher (rehearse.compose.yml)
   set_kv OWLETLY_SMTP_URL 'smtp://no-reply%40owletly.test@mail.owletly.test:1025?tls=starttls&ca_file=/srv/caddy-ca/root.crt'
+  # the catcher is no mail server (no 465, 587 or 993): no mail slot probes (scrape.yml probe-slots)
+  set_kv OWLETLY_MONITOR_MAIL ''
   grep -q '^OWLETLY_SMTP_PASSWORD=.' "$OWLETLY_ENV_FILE" || set_kv OWLETLY_SMTP_PASSWORD "$(openssl rand -hex 16)"
   # Alertmanager mails the on-duty person the same way (the mail slot's address mail.<domain>, STARTTLS, a login)
   set_kv OWLETLY_ALERT_EMAIL_TO alerts@owletly.test

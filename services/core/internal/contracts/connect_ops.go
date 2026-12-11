@@ -66,6 +66,11 @@ type ConnectPrivacyReview struct {
 	Reason       string     `json:"reason"` // meta_data_deletion
 	Ref          string     `json:"ref"`    // the request's confirmation code
 	At           *time.Time `json:"at,omitempty"`
+	// Added 2026-12-07 (P2i, NEW-16; additive): the review's deadline, whether it is past, and when the catalog was
+	// disconnected automatically (nil: still connected — the automatic disconnect was off).
+	DueAt          *time.Time `json:"due_at,omitempty"`
+	Overdue        bool       `json:"overdue"`
+	DisconnectedAt *time.Time `json:"disconnected_at,omitempty"`
 }
 
 // APIKeyDirectory is provided by identity (added 2026-12-05): a workspace's API keys for the ops control plane

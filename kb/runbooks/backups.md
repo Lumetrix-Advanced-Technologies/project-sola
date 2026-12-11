@@ -1,6 +1,6 @@
 # Runbook — Backups and restores
 
-> Status: **Living** · Owner: Platform / infra · Created 2026-12-07 · Code: `deploy/prod/backup/` · Related:
+> Status: **Living** · Owner: Platform / infra · Created 2026-12-07 · Reviewed 2026-12-08 (§3: one backup at a time) · Code: `deploy/prod/backup/` · Related:
 > [deploy](deploy.md), [monitoring](monitoring.md) (alerts), [migrations](migrations.md) §6-§7, [accounts and secrets](accounts-and-secrets.md)
 > (S16, A10), [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md) §2
 
@@ -59,6 +59,14 @@ deploy/prod/compose.sh run --rm backup backup          # one backup now (deploy.
 deploy/prod/compose.sh run --rm backup snapshots       # list the snapshots of both repositories
 deploy/prod/compose.sh logs --tail 50 backup
 ```
+
+**One backup at a time** (review 2026-12-08). The nightly run and `deploy.sh`'s pre-deploy run (a second container on
+the same `/backups`) share the staging directory `/backups/.staging/current`, whose fixed path the restore test reads
+back from the snapshot. `backup.sh` takes an exclusive lock (`flock` on `/backups/.backup.lock`) first: a second run
+logs `another backup is running: waiting …`, waits up to `OWLETLY_BACKUP_LOCK_WAIT` seconds (default 1800) and then
+fails clearly (`another backup still holds /backups/.backup.lock …`) without touching the running one's files. Before,
+each run deleted the other's dump, and both failed or restic saved a mixed snapshot. A deploy that starts during the
+nightly backup therefore waits for it.
 
 | Alert | When | Severity |
 |---|---|---|

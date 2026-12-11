@@ -1,0 +1,6 @@
+{
+  "url": "/v1/stock/search",
+  "method": "GET",
+  "qs": { "q": "{{parameters.query}}", "limit": "{{min(parameters.limit; 200)}}" },
+  "response": { "iterate": "{{body.data}}", "output": "{{item}}", "limit": "{{parameters.limit}}" }
+}

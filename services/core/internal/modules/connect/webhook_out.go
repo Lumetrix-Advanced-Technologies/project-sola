@@ -1017,6 +1017,10 @@ func (op *openPlatform) runSweep(ctx context.Context, _ jobs.Job) error {
 			return err
 		}
 	}
+	// assistant orders nobody confirmed in time (mcp_confirm.go)
+	if err := op.expireConfirmations(ctx, now); err != nil {
+		return err
+	}
 	// retention: at most once an hour per process group
 	if n, err := op.d.Cache.Incr(ctx, "connect:open_platform:prune", time.Hour); err == nil && n == 1 {
 		return op.prune(ctx, now)

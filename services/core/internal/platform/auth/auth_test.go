@@ -115,3 +115,23 @@ func TestAPIKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestOAuthTokens(t *testing.T) {
+	a, err := GenerateOAuthToken(OAuthAccessTokenPrefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := GenerateOAuthToken(OAuthAccessTokenPrefix)
+	if a.Secret == b.Secret || a.Hash != HashAPIKey(a.Secret) || !IsOAuthAccessToken(a.Secret) || IsAPIKey(a.Secret) {
+		t.Fatalf("tokens %+v %+v", a, b)
+	}
+	if err := ValidateOAuthTokenFormat(OAuthAccessTokenPrefix, a.Secret); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := GenerateOAuthToken(OAuthRefreshTokenPrefix)
+	for _, bad := range []string{r.Secret, a.Secret + "x", a.Secret[:len(a.Secret)-1] + "!", "owletly_sk_" + a.Secret[11:]} {
+		if ValidateOAuthTokenFormat(OAuthAccessTokenPrefix, bad) == nil {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+}

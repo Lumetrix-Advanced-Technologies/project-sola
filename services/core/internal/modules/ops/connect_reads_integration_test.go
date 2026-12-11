@@ -86,7 +86,7 @@ func TestOpsConnectReads(t *testing.T) {
 	tid := testkit.NewTenant(t, h.DB)
 	// without connect / closer / identity ports: 503 (the fake identity of the harness provides no key directory)
 	asProblem(t, h.do(t, "GET", "/ops/v1/connect/platforms", h.admin, nil, http.StatusServiceUnavailable))
-	asProblem(t, h.do(t, "GET", "/ops/v1/tenants/"+tid.String()+"/api-keys", h.admin, nil, http.StatusServiceUnavailable))
+	asProblem(t, h.do(t, "GET", "/ops/v1/tenants/"+tid.String()+"/api-keys?reason=INC-0042", h.admin, nil, http.StatusServiceUnavailable))
 
 	fc := &fakeConnectOps{}
 	ports.Replace[contracts.ConnectOps](h.Deps.Ports, contracts.ConnectOps(fc))
@@ -127,21 +127,21 @@ func TestOpsConnectReads(t *testing.T) {
 	}
 	if live := decode[struct {
 		Data []map[string]any `json:"data"`
-	}](t, h.do(t, "GET", base+"/connect/connections?include_disconnected=false", h.admin, nil, http.StatusOK)); len(live.Data) != 1 {
+	}](t, h.do(t, "GET", base+"/connect/connections?include_disconnected=false&reason=INC-0042+shop+cannot+sync", h.admin, nil, http.StatusOK)); len(live.Data) != 1 {
 		t.Fatalf("live only %+v", live)
 	}
 	views := h.auditRows(t, "ops.tenant_data.viewed")
 	if len(views) != 1 || views[0].Resource != "connect.connections" || !strings.Contains(string(views[0].After), "INC-0042 shop cannot sync") {
 		t.Fatalf("audit %+v", views)
 	}
-	h.do(t, "GET", base+"/connect/connections/"+cid.String(), h.admin, nil, http.StatusOK)
-	if body := h.do(t, "GET", base+"/connect/connections/"+cid.String()+"/runs?status=failed", h.admin, nil, http.StatusOK).Body.String(); !strings.Contains(body, `"status":"failed"`) {
+	h.do(t, "GET", base+"/connect/connections/"+cid.String()+"?reason=INC-0042", h.admin, nil, http.StatusOK)
+	if body := h.do(t, "GET", base+"/connect/connections/"+cid.String()+"/runs?status=failed&reason=INC-0042", h.admin, nil, http.StatusOK).Body.String(); !strings.Contains(body, `"status":"failed"`) {
 		t.Fatalf("runs %s", body)
 	}
-	if body := h.do(t, "GET", base+"/connect/connections/"+cid.String()+"/webhooks?status=dead&topic=order.updated", h.admin, nil, http.StatusOK).Body.String(); !strings.Contains(body, `"topic":"order.updated"`) {
+	if body := h.do(t, "GET", base+"/connect/connections/"+cid.String()+"/webhooks?status=dead&topic=order.updated&reason=INC-0042", h.admin, nil, http.StatusOK).Body.String(); !strings.Contains(body, `"topic":"order.updated"`) {
 		t.Fatalf("webhooks %s", body)
 	}
-	if body := h.do(t, "GET", base+"/connect/connections/"+cid.String()+"/order-links?status=failed", h.admin, nil, http.StatusOK).Body.String(); !strings.Contains(body, `"state":"failed"`) {
+	if body := h.do(t, "GET", base+"/connect/connections/"+cid.String()+"/order-links?status=failed&reason=INC-0042", h.admin, nil, http.StatusOK).Body.String(); !strings.Contains(body, `"state":"failed"`) {
 		t.Fatalf("order links %s", body)
 	}
 	// dead letters: dead webhooks and this connection's dead connect jobs (another connection's are not listed)
@@ -158,16 +158,16 @@ func TestOpsConnectReads(t *testing.T) {
 	dl := decode[struct {
 		Webhooks json.RawMessage `json:"webhooks"`
 		Jobs     []jobs.Job      `json:"jobs"`
-	}](t, h.do(t, "GET", base+"/connect/connections/"+cid.String()+"/dead-letters", h.admin, nil, http.StatusOK))
+	}](t, h.do(t, "GET", base+"/connect/connections/"+cid.String()+"/dead-letters?reason=INC-0042", h.admin, nil, http.StatusOK))
 	if len(dl.Jobs) != 1 || !strings.Contains(string(dl.Webhooks), `"status":"dead"`) {
 		t.Fatalf("dead letters %+v %s", dl.Jobs, dl.Webhooks)
 	}
-	meta := h.do(t, "GET", base+"/connect/meta", h.admin, nil, http.StatusOK).Body.String()
+	meta := h.do(t, "GET", base+"/connect/meta?reason=INC-0042", h.admin, nil, http.StatusOK).Body.String()
 	if strings.Contains(meta, "Rahim Uddin") || strings.Contains(meta, "10229876543210001") || !strings.Contains(meta, "••••0001") ||
 		!strings.Contains(meta, `"subscription_state":"subscribed"`) || !strings.Contains(meta, `"catalog_connections":[{`) || strings.Contains(meta, `"daraz"`) {
 		t.Fatalf("meta view %s", meta)
 	}
-	keys := h.do(t, "GET", base+"/api-keys", h.admin, nil, http.StatusOK).Body.String()
+	keys := h.do(t, "GET", base+"/api-keys?reason=INC-0042", h.admin, nil, http.StatusOK).Body.String()
 	if !strings.Contains(keys, `"prefix":"owk_live_ab"`) || !strings.Contains(keys, `"expires_at":null`) {
 		t.Fatalf("api keys %s", keys)
 	}
@@ -188,8 +188,18 @@ func TestOpsConnectReads(t *testing.T) {
 	}
 	// an unknown workspace is 404, never relayed
 	asked := len(fc.asked)
-	asProblem(t, h.do(t, "GET", "/ops/v1/tenants/"+uuid.NewString()+"/connect/connections", h.admin, nil, http.StatusNotFound))
+	asProblem(t, h.do(t, "GET", "/ops/v1/tenants/"+uuid.NewString()+"/connect/connections?reason=INC-0042", h.admin, nil, http.StatusNotFound))
 	if len(fc.asked) != asked {
 		t.Fatal("a read for an unknown workspace reached connect")
+	}
+	// P2o (NEW-17): no reason, no read — every connect, Meta and API-key view of a workspace needs one
+	for _, path := range []string{"/connect/connections", "/connect/connections/" + cid.String(), "/connect/connections/" + cid.String() + "/runs",
+		"/connect/connections/" + cid.String() + "/webhooks", "/connect/connections/" + cid.String() + "/dead-letters",
+		"/connect/connections/" + cid.String() + "/order-links", "/connect/meta", "/api-keys"} {
+		asProblem(t, h.do(t, "GET", base+path, h.admin, nil, http.StatusBadRequest))
+		asProblem(t, h.do(t, "GET", base+path+"?reason=+x+", h.admin, nil, http.StatusBadRequest))
+	}
+	if len(fc.asked) != asked {
+		t.Fatal("a read without a reason reached connect")
 	}
 }

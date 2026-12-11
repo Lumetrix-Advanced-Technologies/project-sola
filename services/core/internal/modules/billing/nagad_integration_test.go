@@ -49,7 +49,7 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	tid := h.env.Tenant
 	v := h.view(tid)
 	if len(v.PayProviders) != 2 || v.PayProviders[0].Name != "bkash" || !v.PayProviders[0].Default || v.PayProviders[1].Name != "nagad" ||
-		!v.PayProviders[1].Usable || !v.PayProviders[1].Ready || v.PayProviders[1].Holder != contracts.HolderPatiHash ||
+		!v.PayProviders[1].Usable || !v.PayProviders[1].Ready || v.PayProviders[1].Holder != "" || // never sent to merchants (B-01)
 		v.PayProviders[1].HolderEntity != "Lumetrix · Owletly team" || v.PayProviders[1].Mode != payment.ModeSimulator {
 		t.Fatalf("BD pay providers %+v", v.PayProviders)
 	}
@@ -59,7 +59,7 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	}
 	// the international rail: Stripe (Lumetrix) only, no wallet notice
 	au := h.view(h.tenant("AU", "AUD"))
-	if len(au.PayProviders) != 1 || au.PayProviders[0].Name != "stripe" || au.PayProviders[0].Holder != contracts.HolderLumetrix || au.CollectionNotice != nil {
+	if len(au.PayProviders) != 1 || au.PayProviders[0].Name != "stripe" || au.PayProviders[0].Holder != "" || au.CollectionNotice != nil {
 		t.Fatalf("AU pay providers %+v %+v", au.PayProviders, au.CollectionNotice)
 	}
 

@@ -28,6 +28,9 @@ type Settings struct {
 	NetworkMaxAgeDays    int     `json:"network_max_age_days"`
 	MinMerchants         int     `json:"min_merchants"`
 	NetworkParticipation bool    `json:"network_participation"`
+	// NetworkShareWooCommerce: the merchant shows the Owletly network notice on its own WooCommerce shop, so that
+	// shop's orders may reach the network (P2v; every other platform channel stays merchant-local, D-746).
+	NetworkShareWooCommerce bool `json:"network_share_woocommerce"`
 	// --- adjustments
 	BlacklistPointsPerReport    int     `json:"blacklist_points_per_report"`
 	BlacklistPointsCap          int     `json:"blacklist_points_cap"`
@@ -178,6 +181,7 @@ func settingsDefaults() map[string]any {
 		"network_max_age_days":           730,
 		"min_merchants":                  2,
 		"network_participation":          true,
+		"network_share_woocommerce":      false,
 		"blacklist_points_per_report":    20,
 		"blacklist_points_cap":           40,
 		"blacklist_hard_rule_reports":    2,
@@ -285,11 +289,12 @@ var settingsSchema = map[string]any{
 			"description": "SRS-2 μ0: market prior refusal rate for customers without evidence (0 < μ0 < 1)."},
 		"prior_strength": map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 1000,
 			"description": "SRS-2 k: pseudo-observations behind the prior (base rate and confidence)."},
-		"local_weight":          numP(1, 10, "Weight of the merchant's own delivered/refused orders (≥ 1)."),
-		"half_life_days":        map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 3650, "description": "Network evidence half-life (days)."},
-		"network_max_age_days":  intP(30, 3650, "Network outcomes older than this are ignored and purged."),
-		"min_merchants":         intP(2, 100, "k-threshold: other merchants' data counts only from ≥ this many distinct other merchants (privacy)."),
-		"network_participation": map[string]any{"type": "boolean", "description": "Give-to-get: contribute outcomes to and receive signals from the Owletly network."},
+		"local_weight":              numP(1, 10, "Weight of the merchant's own delivered/refused orders (≥ 1)."),
+		"half_life_days":            map[string]any{"type": "number", "exclusiveMinimum": 0, "maximum": 3650, "description": "Network evidence half-life (days)."},
+		"network_max_age_days":      intP(30, 3650, "Network outcomes older than this are ignored and purged."),
+		"min_merchants":             intP(2, 100, "k-threshold: other merchants' data counts only from ≥ this many distinct other merchants (privacy)."),
+		"network_participation":     map[string]any{"type": "boolean", "description": "Give-to-get: contribute outcomes to and receive signals from the Owletly network."},
+		"network_share_woocommerce": map[string]any{"type": "boolean", "description": "Your own WooCommerce shop shows the Owletly network notice to buyers, so its cash-on-delivery outcomes may be shared with the network. Orders from Shopify, Daraz, Amazon, the Meta catalog, Whop, Google and other platforms are never shared (their terms); they count in your own history only."},
 
 		"blacklist_points_per_report":    intP(0, 100, "BLACKLISTED points per verified reporting merchant."),
 		"blacklist_points_cap":           intP(0, 100, "BLACKLISTED cap."),

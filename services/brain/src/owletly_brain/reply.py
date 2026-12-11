@@ -14,6 +14,12 @@ other number that is not in ``facts``** (contract §9 guardrail):
    Its output then passes :func:`check_grounding`; any violation (or provider error / refusal)
    returns the template reply instead, with ``fallback_reason`` set.
 
+Personal data never reaches a backend (review 2026-12-08; security.md §8.3, privacy policy §6.2): the shopper's
+name, phone numbers and exact address are replaced by placeholders (``[CUSTOMER_NAME]``, ``[PHONE_A]``,
+``[ADDRESS_A]``) in the facts, the customer message and the safe draft (:func:`mask_personal_data`), whichever backend
+of the chain answers; the model's text gets the real values back before the guardrail checks it, and an unknown
+placeholder falls back to the template.
+
 Facts schema (all optional; flat keys win over the nested ``product`` / ``order`` objects):
 
 * product: ``product_name`` | ``name``, ``product_code`` | ``code``, ``price_minor`` | ``price``,
@@ -36,8 +42,8 @@ from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from .entities import _PHONE_RE, normalize_bd_phone
-from .normalize import ascii_digits_to_bn, bn_digits_to_ascii, nfc
+from .entities import _PHONE_RE, _extract_address, normalize_bd_phone
+from .normalize import ascii_digits_to_bn, bn_digits_to_ascii, clean_text, nfc
 from .numerals import format_money, to_minor
 from .providers.llm import LLMError, LLMProvider
 
@@ -1085,8 +1091,136 @@ Hard rules:
 5. Language: write in the language named in <language>. bn = Bengali script. en = English. banglish = romanised Bengali in Latin letters, the way Bangladeshi customers type (for example "Ji apu, eta stock e ache. Order korben?").
 6. Tone: warm, respectful and brief, like a friendly shop assistant: one to three short sentences. In bn and banglish use the respectful apni form and address the customer with the honorific given in <persona> (default apu/bhaiya). No markdown, no lists, at most one emoji.
 7. <safe_draft> is a correct, fact-checked reply. Keep its facts; you may rephrase it to sound natural for this customer.
+8. The customer's name, phone numbers and address appear only as placeholders such as [CUSTOMER_NAME], [PHONE_A] and [ADDRESS_A]. Copy a placeholder exactly where the reply needs that detail; never invent a placeholder and never guess what one stands for.
 
 Output only the reply text."""
+
+
+# ===================================================================== personal data masking ====
+_NAME_KEYS = frozenset({"customer_name"})
+_PHONE_KEYS = frozenset({"phone", "customer_phone"})
+_ADDRESS_KEYS = frozenset({"address", "customer_address", "delivery_address"})
+_NAME_TOKEN = "[CUSTOMER_NAME]"
+# what a model may write for a placeholder (case and separators vary); canonical form [KIND_X]
+_PLACEHOLDER_RE = re.compile(
+    r"\[\s*(customer[\s_-]*name|phone[\s_-]*[a-z]|address[\s_-]*[a-z])\s*\]", re.IGNORECASE
+)
+
+
+def _canonical_token(raw: str) -> str:
+    body = re.sub(r"[\s_-]+", "", raw.upper())
+    if body == "CUSTOMERNAME":
+        return _NAME_TOKEN
+    return f"[{body[:-1]}_{body[-1]}]"
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"\s+", " ", nfc(text)).strip().casefold()
+
+
+@dataclass(slots=True)
+class PersonalDataMask:
+    """The placeholders of one request and the values they stand for."""
+
+    restore: dict[str, str] = field(default_factory=dict)
+    _phones: dict[str, str] = field(default_factory=dict)  # E.164 (or digits) → token
+    _addresses: dict[str, str] = field(default_factory=dict)  # squashed address → token
+
+    def phone(self, raw: str) -> str:
+        e164 = normalize_bd_phone(raw)
+        key = e164 or re.sub(r"\D", "", bn_digits_to_ascii(raw))
+        tok = self._phones.get(key)
+        if tok is None:
+            tok = f"[PHONE_{chr(ord('A') + min(len(self._phones), 25))}]"
+            self._phones[key] = tok
+            self.restore[tok] = "0" + e164[4:] if e164 else raw.strip()
+        return tok
+
+    def address(self, raw: str) -> str:
+        key = _squash(raw)
+        tok = self._addresses.get(key)
+        if tok is None:
+            tok = f"[ADDRESS_{chr(ord('A') + min(len(self._addresses), 25))}]"
+            self._addresses[key] = tok
+            self.restore[tok] = raw.strip()
+        return tok
+
+    def unmask(self, text: str) -> str:
+        """The model's text with every known placeholder replaced by its value (unknown ones are left)."""
+        return _PLACEHOLDER_RE.sub(lambda m: self.restore.get(_canonical_token(m.group(1)), m.group(0)), text)
+
+    @staticmethod
+    def unresolved(text: str) -> bool:
+        return bool(_PLACEHOLDER_RE.search(text))
+
+
+def _mask_phones(text: str, mask: PersonalDataMask) -> str:
+    """Every Bangladeshi phone number in ``text`` (ASCII or Bangla digits) → its placeholder; the rest is kept."""
+    ascii_text = bn_digits_to_ascii(text)  # one character per digit: spans match ``text``
+    out, last = [], 0
+    for m in _PHONE_RE.finditer(ascii_text):
+        raw = m.group(1)
+        start = m.start(1) + (len(raw) - len(raw.lstrip(" -")))  # the pattern may begin with a separator
+        out.append(text[last:start])
+        out.append(mask.phone(raw))
+        last = m.end(1)
+    out.append(text[last:])
+    return "".join(out)
+
+
+def _mask_literal(text: str, value: str, token: str) -> str:
+    value = value.strip()
+    if len(value) < 2:
+        return text
+    pattern = r"\s+".join(re.escape(part) for part in value.split())
+    return re.sub(rf"(?<!\w){pattern}(?!\w)", token, text, flags=re.IGNORECASE)
+
+
+def _mask_facts(value: Any, mask: PersonalDataMask, key: str = "") -> Any:
+    if isinstance(value, dict):
+        return {k: _mask_facts(v, mask, str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_mask_facts(v, mask, key) for v in value]
+    if not isinstance(value, str) or not value.strip():
+        return value
+    if key in _NAME_KEYS:
+        mask.restore[_NAME_TOKEN] = value.strip()
+        return _NAME_TOKEN
+    if key in _PHONE_KEYS:
+        return mask.phone(value)
+    if key in _ADDRESS_KEYS:
+        return mask.address(value)
+    return value
+
+
+def mask_personal_data(
+    facts: dict[str, Any] | None, message: str | None, draft: str
+) -> tuple[dict[str, Any], str, str, PersonalDataMask]:
+    """(masked facts, masked message, masked draft, the mask): names, phones and exact addresses as placeholders.
+
+    The facts' own values (``customer_name``, ``phone``, ``address`` …, at any depth) are replaced first, so they get the
+    first placeholders; then every phone number and those known values in the message and the draft, and an address
+    the deterministic extractor finds in the message (that line of the message, from the address on). The caller's
+    ``facts`` are not changed.
+    """
+    mask = PersonalDataMask()
+    masked_facts = _mask_facts(facts or {}, mask)
+    known = [(v, t) for t, v in mask.restore.items() if t == _NAME_TOKEN or t.startswith("[ADDRESS_")]
+    known.sort(key=lambda vt: len(vt[0]), reverse=True)  # the address before a name inside it
+
+    def text_mask(text: str) -> str:
+        text = _mask_phones(text, mask)
+        for value, token in known:
+            text = _mask_literal(text, value, token)
+        return text
+
+    msg = text_mask(message or "")
+    if msg:
+        clean = clean_text(msg)
+        address, span = _extract_address(clean)
+        if address and span and not PersonalDataMask.unresolved(address):
+            msg = clean[: span[0]] + mask.address(address) + clean[span[1] :]
+    return masked_facts, msg, text_mask(draft), mask
 
 
 def build_user_prompt(
@@ -1135,13 +1269,24 @@ async def generate_reply(
     draft = template_reply(intent, language, facts, persona, message)
     if mode == "template" or not llm.available or intent in template_intents:
         return ReplyResult(draft, "template", lang)
+    # no name, phone number or exact address leaves owletly-brain, whichever backend answers (security.md §8.3)
+    masked_facts, masked_message, masked_draft, pii = mask_personal_data(facts, message, draft)
     try:
         result = await llm.generate(
-            system=SYSTEM_PROMPT, user=build_user_prompt(intent, language, facts, persona, message, draft)
+            system=SYSTEM_PROMPT,
+            user=build_user_prompt(intent, language, masked_facts, persona, masked_message, masked_draft),
         )
     except LLMError as exc:
         return ReplyResult(draft, "template", lang, fallback_reason=f"llm_{exc.reason}")
-    candidate = re.sub(r"[ \t]+", " ", result.text).strip()
+    candidate = re.sub(r"[ \t]+", " ", pii.unmask(result.text)).strip()
+    if PersonalDataMask.unresolved(candidate):
+        return ReplyResult(
+            draft,
+            "template",
+            lang,
+            fallback_reason="guardrail",
+            guardrail_violations=["unresolved_placeholder"],
+        )
     report = check_grounding(candidate, facts, persona)
     if not report.ok:
         return ReplyResult(

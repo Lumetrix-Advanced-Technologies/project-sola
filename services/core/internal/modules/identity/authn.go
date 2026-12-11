@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -11,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
 
 // authenticator implements httpx.Authenticator for JWTs and API keys. It is
@@ -48,6 +50,7 @@ func (a authenticator) Authenticate(ctx context.Context, credential string) (htt
 	admin := st.Admin && (p.MFA || !a.s.d.Config.OperatorMFARequiredNow())
 	p.PlatformAdmin, p.AdminMFARequired = admin, st.Admin && !admin
 	p.Name, p.Email = st.Name, st.Email
+	p.PasswordChangeRequired = st.MustChange // httpx.RequireAuth then allows only the change-password routes
 	if p.TenantID != uuid.Nil {
 		switch {
 		case st.TenantGone:
@@ -102,19 +105,55 @@ func (a authenticator) apiKey(ctx context.Context, secret string) (httpx.Princip
 	if err != nil {
 		return httpx.Principal{}, err
 	}
-	return a.keyPrincipal(ctx, k), nil
+	creator, err := a.creatorAccess(ctx, k)
+	if err != nil {
+		return httpx.Principal{}, err
+	}
+	return a.keyPrincipal(ctx, k, creator), nil
 }
 
-// keyPrincipal is the REST principal of a resolved key: its scopes narrow its roles' permissions (scopes.go).
-func (a authenticator) keyPrincipal(ctx context.Context, k keyState) httpx.Principal {
+// keyPrincipal is the REST principal of a resolved key: its scopes narrow its roles' permissions (scopes.go), and
+// its creator's CURRENT permissions narrow them again (a key never does more than the person who made it may do
+// now; an owner key whose creator is no longer an owner loses the owner role).
+func (a authenticator) keyPrincipal(ctx context.Context, k keyState, creator *membershipState) httpx.Principal {
 	a.touch(ctx, k.ID, k.TenantID)
 	id := k.ID
 	perms, roles := a.s.restGrant(k.Roles, k.Scopes)
+	if creator != nil {
+		perms = intersect(perms, a.s.rbac.ForRoles(creator.Roles))
+		if !slices.Contains(creator.Roles, rbac.Owner) && slices.Contains(roles, rbac.Owner) {
+			roles = slices.DeleteFunc(slices.Clone(roles), func(r string) bool { return r == rbac.Owner })
+		}
+	}
 	return httpx.Principal{TenantID: k.TenantID, Roles: roles, APIKeyID: &id, Name: "api key: " + k.Name, Permissions: perms}
 }
 
-// resolveKey checks the key's format, finds it (cached 60 s) and refuses revoked keys and workspaces with API keys
-// switched off.
+// creatorAccess re-checks the person who created a key (or approved an assistant's OAuth grant) on every use
+// (cached 30 s): the key stops working when that person is disabled, leaves the workspace, or — while the access
+// list is on (always during the alpha) — is taken off the list. Keys without a recorded creator (created by an
+// operator tool) are not narrowed. This is the safe default for testers' keys (phase-1 review, 2026-12-07): a key
+// never outlives its creator's access.
+func (a authenticator) creatorAccess(ctx context.Context, k keyState) (*membershipState, error) {
+	if k.CreatedBy == nil {
+		return nil, nil
+	}
+	st, err := a.state(ctx, *k.CreatedBy, k.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	if !st.UserFound || st.UserOff || !st.Found || st.Disabled || st.TenantGone {
+		return nil, apperr.UnauthorizedCode("api_key_creator_lost_access",
+			"the person who created this API key no longer has access to the workspace; create a new key")
+	}
+	if !st.Admin && !st.Listed && a.s.allowlistOn(ctx) {
+		return nil, apperr.UnauthorizedCode("api_key_creator_not_allowlisted",
+			"the person who created this API key is not on Owletly's access list any more; the key works again if they are added back")
+	}
+	return &st, nil
+}
+
+// resolveKey checks the key's format, finds it (cached 60 s) and refuses revoked keys, OAuth grants (they have no
+// secret; only their access tokens work, on /mcp) and workspaces with API keys switched off.
 func (a authenticator) resolveKey(ctx context.Context, secret string) (keyState, error) {
 	if err := auth.ValidateAPIKeyFormat(secret); err != nil {
 		return keyState{}, apperr.Unauthorized("invalid API key")
@@ -138,7 +177,7 @@ func (a authenticator) resolveKey(ctx context.Context, secret string) (keyState,
 			_ = a.s.d.Cache.Set(ctx, keyCacheKey(hash), b, keyTTL)
 		}
 	}
-	if !k.Found || k.Revoked {
+	if !k.Found || k.Revoked || k.OAuth {
 		return keyState{}, apperr.Unauthorized("invalid or revoked API key")
 	}
 	if !a.s.d.Flags.Enabled(ctx, k.TenantID, FlagAPIKeys) {

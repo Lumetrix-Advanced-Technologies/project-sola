@@ -1,6 +1,18 @@
 # Alert rules (kb/runbooks/monitoring.md §3 explains each one and what to do). severity=critical reaches the person on
 # duty at any hour; severity=warning waits for the on-call window, 10:00-22:00 Asia/Dhaka (A-20).
 groups:
+  # the dead man's switch (review 2026-12-08): always firing, routed to nobody (render.sh); the heartbeat pings the watch
+  # VPS only while Alertmanager holds it, so a dead VictoriaMetrics, vmalert or Alertmanager stops the pings
+  - name: watchdog
+    interval: 30s
+    rules:
+      - alert: Watchdog
+        expr: vector(1)
+        labels: { severity: none }
+        annotations:
+          summary: "always firing: proves scraping, rule evaluation and Alertmanager work (the heartbeat checks it)"
+          runbook: kb/runbooks/monitoring.md#watchdog
+
   - name: availability
     interval: 30s
     rules:
@@ -33,12 +45,34 @@ groups:
           summary: "the sign-in gate is down: nobody reaches the console, ops or monitoring"
           runbook: kb/runbooks/monitoring.md#gatedown
       - alert: CertificateExpiresSoon
-        expr: probe_ssl_earliest_cert_expiry{job="probe-public"} - time() < 7 * 86400
+        expr: probe_ssl_earliest_cert_expiry{job=~"probe-public|probe-slots"} - time() < 7 * 86400
         for: 1h
         labels: { severity: warning }
         annotations:
           summary: "the certificate of {{ $labels.instance }} expires in {{ $value | humanizeDuration }} (Caddy renews with a third of the lifetime left: renewal is failing)"
           runbook: kb/runbooks/monitoring.md#certificateexpiressoon
+      # review 2026-12-08: the optional slots, probed only while traffic goes to them (scrape.yml probe-slots)
+      - alert: MailServerDown
+        expr: probe_success{job="probe-slots", slot="mail"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "the mail server does not answer properly on {{ $labels.instance }}: invitations, one-time passwords and alert emails stop"
+          runbook: kb/runbooks/monitoring.md#mailserverdown
+      - alert: SMSTunnelDown
+        expr: probe_success{job="probe-slots", slot="sms"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "the SMS tunnel to the team's phone does not answer: SMS one-time codes stop (alpha route)"
+          runbook: kb/runbooks/monitoring.md#smstunneldown
+      - alert: ModelServerDown
+        expr: probe_success{job="probe-slots", slot="ai"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "the local model server is down or has no model loaded: the brain falls back to the next backend or to templates"
+          runbook: kb/runbooks/monitoring.md#modelserverdown
       - alert: CoreRestarting
         expr: changes(process_start_time_seconds{job="owletly-core"}[30m]) >= 3
         labels: { severity: warning }
@@ -87,14 +121,50 @@ groups:
           summary: "{{ $value }} jobs died (max attempts) in the last day"
           runbook: kb/runbooks/monitoring.md#jobsdead
       # review 2026-12-07: invitations carry the testers' one-time passwords; a mail or SMS route that refuses
-      # messages would otherwise go unnoticed until a tester complains
+      # messages would otherwise go unnoticed until a tester complains. Review 2026-12-08: counted from the database
+      # (postgres exporter, notify.delivery_outcomes) — the process counter lives in whichever process sends (the
+      # worker after the live split serves no /metrics) and never counted bounces; the counter stays as a fallback.
       - alert: NotifyDeliveryFailing
-        expr: sum by (channel) (increase(notify_messages_total{status=~"failed|bounced"}[1h])) >= 3
+        expr: |
+          sum by (channel) (owletly_notify_messages{status=~"failed|bounced|complained"}) >= 3
+          or sum by (channel) (increase(notify_messages_total{status=~"failed|bounced"}[1h])) >= 3
         for: 5m
         labels: { severity: warning }
         annotations:
-          summary: "{{ $value | humanize }} {{ $labels.channel }} messages failed or bounced in the last hour"
+          summary: "{{ $value | humanize }} {{ $labels.channel }} messages failed, bounced or were reported as spam in the last hour"
           runbook: kb/runbooks/monitoring.md#notifydeliveryfailing
+      - alert: NotifyQueueStuck
+        expr: sum by (channel) (owletly_notify_messages{status="stuck"}) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanize }} {{ $labels.channel }} messages are still queued 15+ minutes after they were due: the delivery job or the transport is stuck"
+          runbook: kb/runbooks/monitoring.md#notifyqueuestuck
+
+  # review 2026-12-08: sign-in abuse. identity_logins_total{result} counts every core sign-in step (the gate's own
+  # sign-ins have Authelia's regulation); a person who knows a password and guesses two-step codes was invisible.
+  - name: security
+    interval: 1m
+    rules:
+      - alert: TwoStepLockout
+        expr: sum(increase(identity_logins_total{job="owletly-core", result="mfa_lockout"}[1h])) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "two-step sign-in was locked {{ $value | humanize }} time(s) in the last hour: someone with a password is guessing codes"
+          runbook: kb/runbooks/monitoring.md#twosteplockout
+      - alert: TwoStepCodeGuessing
+        expr: sum(increase(identity_logins_total{job="owletly-core", result="mfa_invalid"}[15m])) >= 20
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value | humanize }} wrong two-step codes in 15 minutes (possibly several accounts with known passwords)"
+          runbook: kb/runbooks/monitoring.md#twostepcodeguessing
+      - alert: LoginFailuresHigh
+        expr: sum(increase(identity_logins_total{job="owletly-core", result=~"invalid|rate_limited"}[15m])) >= 100
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value | humanize }} failed or rate-limited password sign-ins in 15 minutes (credential stuffing?)"
+          runbook: kb/runbooks/monitoring.md#loginfailureshigh
 
   - name: database
     interval: 30s

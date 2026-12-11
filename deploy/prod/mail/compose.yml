@@ -11,7 +11,8 @@
 # Contract (kb/runbooks/deploy.md §3.3), kept:
 #   service name   mail             (hostname inside the stack: mail; also mail.<domain> on `backend`, so clients
 #                                   verify the real certificate: owletly-core uses smtp://…@mail.<domain>:587)
-#   networks       backend (core), monitoring (the gate and Alertmanager); mail.<domain> on both
+#   networks       backend (core), mail (the gate and Alertmanager; review 2026-12-08: no longer `monitoring`, which
+#                  carries the unauthenticated metrics and logs stores); mail.<domain> on both
 #   public ports   25 (MX, inbound), 465 and 587 (submission), 993 (IMAPS). POP3S 995 serves core's bounce reader
 #                  on the private network only (never published).
 #   volumes        mail_data (mailboxes), mail_state (queue, DKIM/DMARC state), mail_config (accounts, aliases, DKIM
@@ -46,6 +47,11 @@ services:
       TLS_LEVEL: modern
       # nobody on a Docker network may relay without logging in (core logs in as no-reply@)
       PERMIT_DOCKER: none
+      # sender-spoof protection (2026-12-07): a login may send only with its own address (or an alias it owns) as the
+      # envelope sender, so core's no-reply@ login can never send as security@ or anyone else, and alerts@ only as
+      # alerts@. Address extensions (VERP no-reply+<id>@) are refused under it: core sends MAIL FROM no-reply@ and
+      # matches bounces by the original Message-ID (notify bounce_address empty; email-and-sms.md §6)
+      SPOOF_PROTECTION: 1
       # authentication and signing; inbound checks for the role mailboxes
       ENABLE_OPENDKIM: 1
       ENABLE_OPENDMARC: 1
@@ -76,8 +82,9 @@ services:
         aliases:
           - mail.${OWLETLY_DOMAIN}
       # the gate (one-time codes, OWLETLY_GATE_SMTP_ADDRESS) and Alertmanager (OWLETLY_ALERT_SMTP_SMARTHOST) are not on
-      # `backend`; both are on `monitoring` (rehearsal 2026-12-07: they could not reach the mail server before)
-      monitoring:
+      # `backend` (rehearsal 2026-12-07: they could not reach the mail server before); they share only the internal
+      # `mail` network with it (review 2026-12-08: an internet-facing server must not sit on `monitoring`)
+      mail:
         aliases:
           - mail.${OWLETLY_DOMAIN}
     cap_add: [NET_ADMIN]

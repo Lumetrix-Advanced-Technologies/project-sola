@@ -1,0 +1,15 @@
+[
+  {
+    "name": "eventType",
+    "label": "Event",
+    "type": "select",
+    "required": true,
+    "options": [
+      { "label": "Order created", "value": "sales.order.created" },
+      { "label": "Order dispatched", "value": "sales.order.dispatched" },
+      { "label": "Order delivered", "value": "sales.order.delivered" },
+      { "label": "Stock running low", "value": "stock.reorder.triggered" },
+      { "label": "Channel order imported", "value": "connect.order.imported" }
+    ]
+  }
+]

@@ -1,7 +1,9 @@
 # billing — owletly (platform) · Billing module
 
-> Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-03 (Bangladesh card contingency, dormant; renewals waiting for 3-D Secure, BUG-0567)
-> Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.2.0 · Tier: platform
+> Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-07 (per-module billing, upgrades and refunds, AUD month-end rates; Phase 2 P2a-P2e)
+> Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.3.0 · Tier: platform
+> Founders' answers of 2026-12-07: B-10, NEW-7, P2-05, P2-14, P2-09, P2-08, Q-7, P1-03, C-06 (D-1049, D-1058-D-1060, D-1084, D-1086, D-1095, D-1101, D-1104) ·
+> [ADR-0026 §5](../../adr/0026-alpha-on-production-and-sovereign-stack.md) · price proposal: [`kb/product/pricing.md`](../../product/pricing.md)
 > Decision: [ADR-0021](../../adr/0021-payment-providers.md) (Flow A) · Rails: [ADR-0019](../../adr/0019-country-packs.md) country packs ·
 > Tax research (not advice, not adviser-reviewed): [`kb/legal/tax-per-market.md`](../../legal/tax-per-market.md),
 > [`kb/legal/bangladesh-payments-and-bkash.md`](../../legal/bangladesh-payments-and-bkash.md) · Tax engine: `internal/platform/taxpack` (`contracts.TaxRegimes`, books) ·
@@ -25,6 +27,12 @@ The collection is chosen by **capability** (`payment.Capabilities.Recurring`), n
 that runs subscriptions itself is `provider_managed`, any other is paid by link per cycle (`owletly_managed`). Owletly is
 presented as one OWLETLY team; entity names appear only as the legal issuer on invoices and the subscription summary
 (`legal_issuer`) — counsel item 1 of ADR-0021 decides the final wording, which is a setting.
+
+**Since 0.3 (2026-12-07) every module is billed separately** (§3.11): a workspace picks modules from the catalogue, sees
+the tax-inclusive total and pays only for what it uses; adding modules is immediate with a prorated charge, removing
+them takes effect at the period end (§3.11.4); money paid twice is refunded to the paying wallet or card (§3.12,
+BUG-0571 fixed); the revenue report totals in AUD with month-end rates fetched automatically and approved by a person
+before a month closes (§3.13).
 
 Since 0.2 billing also computes **VAT / GST on Owletly's own invoices, country-locked to the issuing entity** (§3.5),
 records **refunds as credit notes** (§3.6) and reports **revenue per settlement account and per holder entity** (bKash ·
@@ -55,9 +63,9 @@ kind's simulator; live credentials additionally need settings `mode=live` **and*
 | Consumes | `identity.tenant.created` (starts the trial) |
 | Publishes | `billing.subscription.{started,updated,past_due,suspended,reactivated,cancelled}`, `billing.invoice.{issued,paid,voided}`, `billing.payment.failed`, `billing.credit_note.issued` |
 | Permissions | `billing.read` (owner, admin, accountant), `billing.manage` (owner only) — see §10 |
-| Flags | `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off), `billing.provider.bkash.enabled` (on), `billing.provider.nagad.enabled` (on) — per-provider kill switches of the Bangladesh rail (2026-12-02); `billing.bd_card_contingency` (**off**; global or per workspace) — the Bangladesh card contingency (2026-12-03, §3.10) |
-| Actions | `billing.set_plan`, `billing.extend_trial`, `billing.mark_invoice_paid` (dangerous), `billing.void_invoice` (dangerous), `billing.run_dunning` (global), `billing.sync_from_stripe`, `billing.reactivate_tenant`, `billing.set_fx_rate` (global), `billing.list_fx_rates` (global), `billing.record_refund` (dangerous), `billing.record_vds_certificate`, `billing.review_tax_profile` |
-| Jobs | `billing.sweep` (every hour) → `billing.tenant` (one per workspace needing attention) |
+| Flags | `billing.auto_refund` (on; kill switch of automatic refunds, §3.12), `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off), `billing.provider.bkash.enabled` (on), `billing.provider.nagad.enabled` (on) — per-provider kill switches of the Bangladesh rail (2026-12-02); `billing.bd_card_contingency` (**off**; global or per workspace) — the Bangladesh card contingency (2026-12-03, §3.10) |
+| Actions | 0.3: `billing.set_modules`, `billing.enrol_pilot`, `billing.end_pilot`, `billing.migrate_to_modules` (global), `billing.list_refunds` (global), `billing.resolve_refund` (dangerous), `billing.fetch_fx_rates`, `billing.list_fx_proposals`, `billing.review_fx_rates`, `billing.close_month` (dangerous), `billing.list_revenue_months` (all global); earlier: `billing.set_plan`, `billing.extend_trial`, `billing.mark_invoice_paid` (dangerous), `billing.void_invoice` (dangerous), `billing.run_dunning` (global), `billing.sync_from_stripe`, `billing.reactivate_tenant`, `billing.set_fx_rate` (global), `billing.list_fx_rates` (global), `billing.record_refund` (dangerous), `billing.record_vds_certificate`, `billing.review_tax_profile` |
+| Jobs | `billing.sweep` (every hour) → `billing.tenant` (one per workspace needing attention); `billing.refund` (one per refund owed, §3.12); `billing.fx_fetch` (every 6 hours, §3.13) |
 | Integrations | `payment.bkash`, `payment.nagad`, `payment.stripe` (kind owned by `payments`), with the team's PLATFORM credentials |
 | Metrics | `billing_invoices_issued_total{rail,kind}`, `billing_invoices_paid_total{rail}`, `billing_payments_failed_total{rail}`, `billing_webhooks_total{provider,outcome}`, `billing_subscription_transitions_total{to}`, gauges `billing_subscriptions{status}`, `billing_mrr_minor{currency}` (refreshed by health) |
 
@@ -158,7 +166,7 @@ platform-tier modules (identity, ops, billing) are never touched.
 
 | Issuer (holder) | Issuer country (setting) | Customer | Rule (setting `tax.rules`) | Default code | Title |
 |---|---|---|---|---|---|
-| patiHash (bKash rail) | `issuer_bd.country` = **BD** (schema-locked) | BD | `BD.domestic_code` ∈ `VAT15` \| `VAT5` \| `VATEX` (C-BD-6) | `VAT15` (s.15(3)) | "Tax Invoice" (Mushak-6.3) |
+| patiHash (bKash rail) | `issuer_bd.country` = **BD** (schema-locked) | BD | `BD.domestic_code` ∈ `VAT15` \| `VAT5` \| `VATEX` (C-BD-6) | `VAT5` since 2026-12-07 (P1-03, D-1049: IT-enabled services; not adviser-verified, CF-01 / CF-04; `VAT15` before) | "Tax Invoice" (Mushak-6.3) |
 | patiHash | BD | any other country | — | **refused** (`billing_country_locked`) | — |
 | Lumetrix (Stripe rail) | `issuer_intl.country` = AU (never BD) | AU | `AU.domestic_code` | `GST10` | "Tax invoice" |
 | Lumetrix | AU | elsewhere, business, no AU establishment (or operator-reviewed) | `AU.foreign_code` | `GST_EXPORT` 0 % (s.38-190 item 2) | "Tax invoice" |
@@ -175,8 +183,8 @@ platform-tier modules (identity, ops, billing) are never touched.
 * **Issuer not registered** (`issuer_*.tax_registered = false`): no tax, plain "Invoice" (`tax_status not_registered`). **Issuer
   country without a regime**: `UNCONFIGURED`, no tax, footer "No tax has been calculated…" (`tax_status unconfigured`); never a
   fallback to BD or AU.
-* **Price basis** per currency (`tax.price_basis`, default BDT inclusive, AUD inclusive, USD exclusive): inclusive carves the tax out
-  of the catalog price (the Tk 4,990 plan → net Tk 4,339.13 + VAT Tk 650.87), exclusive adds it. Computed by `Regime.Compute`:
+* **Price basis** per currency (`tax.price_basis`; since 2026-12-07 every default is **inclusive**, P2-05 "tax inclusive"; USD was exclusive before): inclusive carves the tax out
+  of the catalog price (the Tk 4,990 plan at VAT15 → net Tk 4,339.13 + VAT Tk 650.87; at VAT5 → net Tk 4,752.38 + VAT Tk 237.62), exclusive adds it. Computed by `Regime.Compute`:
   half up; BD per line, AU per document (ATO total invoice rule). `net + tax = total` is a database CHECK.
 * **Snapshot** (`billing.invoices.tax`, immutable): status, regime + version + status, code, name, rate, treatment, inclusive,
   rounding, the rule that applied and why, issuer and buyer (name, address, country, BIN / ABN label and value, declarations),
@@ -236,7 +244,9 @@ CSV with `?format=csv`) reads every tenant's invoices and credit notes in one pl
 * Groups: account × currency × plan × month in the holder's time zone (`rows`), account × currency (`by_account`), holder × currency
   (`by_holder` = the sum of its accounts), currency (`by_currency` = the sum of the holders). Filters: `holder`, `account` (a legacy
   `holder=bkash|stripe` is read as the account), `currency`.
-* **Figures** (group currency, minor units): invoiced (issue date; void excluded; total / net / tax), collected (payment date: cash
+* **Figures** (group currency, minor units): invoiced (issue date; total / net / tax; an invoice voided in its own month never counts,
+  one voided in a later month counts in its issue month and is **reversed in the month it was voided** — `voided_minor`,
+  `voided_net_minor`, `voided_tax_minor`, `voids` — so a closed month never changes; founders' P2-08, 2026-12-08), collected (payment date: cash
   received = total − VAT withheld), VAT withheld (paid VAT, never a receivable), tax collected (incl. withheld), refunded (credit-note
   date; total / tax), outstanding (owed at `To`, under the month of issue), **net revenue excluding tax** (paid nets − refund nets),
   counts. Tax per **holder** × regime × currency (`tax_by_regime`, legacy invoices under `LEGACY`) is never netted across regimes
@@ -246,7 +256,7 @@ CSV with `?format=csv`) reads every tenant's invoices and credit notes in one pl
   A subscription's `amount_minor` is always the catalog **price** per interval (paying a purchase invoice stores the price, not
   the taxed total — with an exclusive basis the total used to carry the VAT into MRR net and into a renewal priced from it;
   adversarial review 2026-12-02, `TestReviewSubscriptionAmountIsThePriceNotTheTaxedTotal`).
-* **Reporting total** (`reporting.currency`, default USD): each currency converted at the latest rate of the platform FX table
+* **Reporting total** (`reporting.currency`, default **AUD** since 2026-12-07, P2-08; USD before): each currency converted at the latest rate of the platform FX table
   (`billing.fx_rates`, 8-decimal rates, `billing.set_fx_rate`, audited with before / after) dated on or before the end date — the
   direct pair, or the reverse pair inverted when it is newer — half away from zero honouring both currencies' exponents. Rates used are
   listed; a currency without a rate is **left out and named** (`complete: false`). Labelled a **management view (not statutory)**.
@@ -275,7 +285,9 @@ time. Both providers (`countrypack.BillingProviders`: `[bkash, nagad]`, bKash th
 `billing.provider.<name>.enabled`, on; per workspace or global) and each is **ready** only once its PLATFORM credentials are complete in
 billing's global settings (`credentials.bkash.*`; `credentials.nagad.{merchant_id, merchant_number, merchant_private_key,
 pg_public_key}` write-only and masked, `base_url` operator-only) — or in simulator mode. The subscription view lists them
-(`pay_providers`: name, labels, account label, holder, `enabled`, `ready`, `usable`, `reason` killed | credentials_missing) and the
+(`pay_providers`: name, labels, account label, `holder_entity` (the public issuer; the internal `holder` entity is no longer
+serialised to merchants since 2026-12-08, B-01 — revenue reports for operators keep it), `enabled`, `ready`, `usable`, `reason`
+killed | credentials_missing) and the
 collection notice names the usable wallets ("bKash or Nagad"). Choice: `POST /subscription/checkout|change-plan {plan_code, provider}`
 and `POST /invoices/{id}/pay {provider}` (or `?provider=`), the public pay link `?provider=` (invoices carry `pay_urls.{bkash,nagad}`);
 no choice = the invoice's last provider when usable, else the first usable one. 400 for another rail's provider, 503
@@ -371,6 +383,182 @@ checkout's audit record carries it. Test and simulator modes move no money and n
 prefix, mode, the counsel gate, readiness of the team's bKash / Nagad / Stripe platform accounts, the workspaces on the card rail by status).
 Health shows `bd_card_contingency {switch_global, currency, live, counsel_cleared, blocked_by_counsel}` (informational, never degrades).
 
+### 3.11 Per-module billing (0.3, 2026-12-07; B-10, NEW-7, P2-05, P2-14, P2-09)
+
+**The catalogue** (setting `catalog`, global, ops-editable; `catalog.go`). Every product and every future suite is a module
+(NEW-7) with a `kind`:
+
+| Kind | Meaning | Default modules |
+|---|---|---|
+| `core` | what every workspace needs: always included, never removable, priced once | `base` (books, stock, crm, sales, payments; 3 seats) |
+| `paid` | billed per module; `requires` adds dependencies (closer → checkout, live → closer) | checkout, closer, shield, connect, pulse, live, play, try; `pos` listed `coming_soon` (Phase 3) |
+| `free` | free and optional: on unless the owner switches it off (B-10) | `edu` (owlEDU) |
+
+Each module names the platform modules it switches on (`modules`), its limits (summed over the workspace's modules: base
+3 seats, closer 1,000 AI conversations, shield 1,000 checks) and a **monthly, tax-inclusive price per currency** (BDT,
+USD, AUD; minor units). **Bundles** (`social_seller`, `multichannel`, `suite`) are optional discounts: the bundle with the
+largest saving whose modules are all selected replaces their list prices. A yearly selection costs `annual_months` (10)
+months. The default prices are engineering's **proposal** ([`pricing.md`](../../product/pricing.md)); `catalog.status`
+stays `proposal` until an operator records the founders' approval (`approved_by`, `approved_on`). Read-time rules (503
+`billing_settings_invalid`): unique codes, at least one core module, every sold module priced in every catalogue
+currency, free modules unpriced, known requirements without cycles, bundles of paid modules no dearer than their sum,
+exactly one modular plan.
+
+**The quote** (pure `CatalogSettings.quote`): core modules + the selection + what it requires + free modules not switched
+off; each line carries its `reason` (core, selected, required with `required_by`, free), its list price and its amount
+after the bundle and pilot discounts, **allocated so the lines add up to the total exactly** (the rounding remainder on the
+largest line). The tax is then decided exactly as an invoice's (`decideTax`, per-line rounding in Bangladesh, per document
+in Australia): `TaxedQuote` = `net_minor + tax_minor = total_minor`, `tax.label` ("includes VAT 5 %"). Coming-soon modules
+answer 422 `module_not_available`, an unknown code 400, a currency without prices 422 `currency_not_offered`, a non-free
+module in `switch_off` 422 `module_not_optional`. **Modules a workspace already holds** (its items) stay priceable when an
+operator pauses their sale (`coming_soon`) or removes them from the catalogue or a currency (`QuoteInput.Held`: the
+catalogue price when there is one, else the item's stored price per interval): renewals, the configurator and the
+preview keep working for that workspace, and it may keep or drop the module, while nobody else can buy it (money review
+2026-12-08: a paused module used to fail every renewal sweep of its holders, who were then served unbilled).
+
+#### 3.11.1 The modular plan and its items
+
+The plan `modules` (`modular: true`) is the subscription envelope (rail, period, status, dunning, invoices) whose price
+and modules come from **`billing.subscription_items`** (one row per module: `active`, `removing` with `remove_at` = the
+period end, or `scheduled` for the next period). `subscriptions.amount_minor` of a modular subscription is the price the
+next period renews at. `subscriptions.opted_out` keeps the free modules switched off (on any plan).
+
+#### 3.11.2 The configurator: `POST /v1/billing/subscription/modules` (owner)
+
+| Workspace | What happens |
+|---|---|
+| trialing, free, cancelled, or on no paid plan | a **purchase** invoice (kind `subscribe`, plan `modules`, one line per module with `code` and `list_amount_minor`); the modules start when it is paid (`next_action` = the pay link; the payer picks bKash or Nagad) |
+| a paid **ladder** plan (legacy) | the paid period is kept: the modules are `scheduled` and `pending_plan = modules`; the renewal starts them, priced per module |
+| a pilot before charging, or any selection that costs nothing | started at once |
+| a paid modular plan | **added modules at once with a prorated charge** (an `upgrade` invoice: (new price − old price) × the rest of the period ÷ the period, half up, split over the added modules' lines; the modules start when it is paid, at once when nothing is due, e.g. a bundle making the selection no dearer); **removed modules at the period end** (`removing`, still entitled, not renewed); removals cancelled by re-adding (`restored`); free modules switched at once |
+| unpaid (past_due, grace, suspended) | 409 `subscription_unpaid` |
+| the admin-only `alpha` plan | 409 `plan_managed_by_owletly` |
+
+A second call with the same selection reuses the open purchase or upgrade invoice; another selection voids it
+(`superseded`). Unpaid purchase and upgrade invoices are voided after `checkout_invoice_ttl_days` without dunning. An
+upgrade still open when its period renews is voided by the renewal (`period_ended`; the new period was priced without its
+modules), and a payment of an upgrade for a period that has already renewed is never applied: the invoice is voided and
+the money owed back as a payment for a closed invoice (§3.12; an operator cannot mark it paid, 409
+`invoice_period_ended`). A paid
+interval cannot change mid-period (422 `interval_change_at_renewal`). Every change is audited
+(`billing.subscription.modules_changed | modules_upgraded | modules_started | modules_scheduled | free_modules`) and
+publishes `billing.subscription.updated` (reason `modules_changed`, `modules_upgraded`, …). `POST /v1/billing/quote`
+(read roles) prices a selection for the workspace and previews the change (`purchase | scheduled | immediate | upgrade |
+none`, the prorated charge, `remove_at`, the renewal price) without changing anything.
+
+#### 3.11.3 The card rail (Stripe, `stripe_modules.go`)
+
+A purchase is a subscription checkout priced at the total with metadata `owletly_plan=modules`, `owletly_modules`,
+`owletly_switch_off`; the verified subscription's modules become the items. A running card subscription is **updated in
+place** through the new payment port method `payment.SubscriptionUpdater.UpdateSubscription` (never a second checkout):
+any module added → `proration_behavior=always_invoice` with `payment_behavior=error_if_incomplete` (Stripe charges or
+credits the difference at once; a declined card changes nothing, 422 `payment_declined`), removals only →
+`proration_behavior=none` (the price drops from the next period; the modules stay `removing` until it starts). Mirroring
+follows `owletly_modules` and `owletly_change` (`immediate | period_end`): an immediate update ends at once only the
+modules removed BY it (Stripe credited them); a module already `removing` from an earlier period-end change (never
+credited) keeps its access until its `remove_at` (money review 2026-12-08). The update's idempotency key names the
+request (`modules-<16 hex of its parameters>` at the subscription's row version) and a refused update (a declined card)
+moves the row version on (audit `billing.subscription.modules_refused`): Stripe replays a stored decline under its key for
+24 h, so the retry after fixing the card, or another selection, must not reuse it. The Bangladesh card contingency sells plans only
+(422 `modules_not_on_card_contingency`). A ladder plan on a card moves to modules at once (Stripe prorates).
+
+#### 3.11.4 Entitlements (fail-safe)
+
+`Entitlements` of a modular workspace = its `active` and `removing` items resolved through the catalogue (+ core modules +
+free modules not switched off); a code the catalogue no longer knows keeps the platform module of the same id; limits are
+summed. Every other plan: the plan's modules less free modules switched off. With flag `billing.enforce_entitlements` on,
+each change makes the governed modules (those of any catalogue module or plan, with their `DependsOn` closure) the
+enabled ones; platform-tier and protected modules, and modules billing does not govern, are never touched. With the flag
+off only the owner's free-module switch is applied (owlEDU on or off). An unpaid status never disables modules
+(suspension is the `tenant_suspended` path).
+
+#### 3.11.5 Pilot, alpha and migration
+
+* **Alpha** (A-27): the admin-only `alpha` plan (every module, never invoiced) is unchanged.
+* **Pilot** (Q-7): `billing.enrol_pilot {modules?, months?, reason}` sets `pilot_until`; periods starting before it get
+  `catalog.pilot`: **free while `charging` is off** (interim reading of CF-24: no live Bangladeshi rail, tax invoices or
+  legal pages yet), then `discount_bps` off (proposal 50 % for 6 months). `billing.end_pilot` ends the terms.
+* **The ladder** (`closer`, `shield`, `books_stock`, `growth`, `scale`; `legacy: true`) is never on the configurator or
+  the pricing page, and is sold on the old plan endpoints only while `catalog.offer_legacy_plans` is on (default on until
+  the founders approve the prices). Workspaces on it keep it; `billing.migrate_to_modules {tenant_id?, dry_run}` moves
+  paying Bangladeshi workspaces to the same modules (each catalogue module whose platform modules the plan includes)
+  **from their next renewal**, with a notice of the new price; card subscriptions are listed for the owner to move;
+  trials and free workspaces choose modules themselves. `billing.set_modules {modules, switch_off?, reason}` puts a
+  workspace on modules now without payment (support, comp). `billing.set_plan` refuses the modular plan.
+
+#### 3.11.6 Public catalogue and quote (the site's pricing page)
+
+`GET /public/v1/billing/catalog?country=&currency=` and `GET|POST /public/v1/billing/quote` (`modules`, `switch_off`,
+`country`, `currency`, `interval`, `consumer`): no credentials, rate limited per IP and kill-switched by the platform,
+`Cache-Control: public, max-age=300`. The country picks the rail and billing currency (country lock: Bangladesh is
+quoted in BDT only, 422 `currency_not_offered` otherwise; AU in AUD; elsewhere USD); the tax assumes a business customer
+unless `consumer=true` (a held consumer abroad is flagged `tax.held`). Both carry `status: proposal` until the founders
+approve the prices.
+
+#### 3.11.7 Console (apps/console, 2026-12-08)
+
+- **`/billing/modules` (the configurator, P2b / P2c):** modules grouped by suite with their tax-inclusive price in the
+  workspace's currency, bundles to start from, monthly or yearly (fixed until renewal: 422 `interval_change_at_renewal`
+  in words), what a module needs added with it (and what needs it removed with it), owlEDU shown as **free and
+  optional** (a switch, never charged). The summary side asks `POST /quote` and says **what changes when**: an upgrade
+  starts now and charges the prorated difference to the period end (the amount shown before paying, then the wallet's
+  or Stripe's page); a removal keeps working until the period end and is not refunded; a ladder plan's change waits
+  for its renewal. A ladder workspace (no items) starts from the catalogue modules its plan's entitlements already
+  give, so "Move to modules" never silently drops what it has. Owner only (accountants and admins look); the alpha's
+  managed plan shows prices but no changes (409 `plan_managed_by_owletly`). One idempotency key per selection.
+- **`/billing`:** the modules with what ends when (`removing` → "Ends …", `scheduled` → "Starts next period"),
+  "Refunds" (money paid twice: refunded to the paying wallet or card unless the owner asked in writing for a credit)
+  and the checkout return `?result=duplicate` in words. `/billing/plans` keeps the ladder only for workspaces on it
+  (403 `plan_not_offered`, 422 `choose_modules` in words).
+- **Entitlements in the nav (§3.11.4):** a module `/me` reports switched off carries a lock in the sidebar and its pages
+  show what it unlocks with "Add to my plan" (`/billing/modules?add=<code>`, owner) or "ask the owner" (other roles);
+  billing itself is never locked (`shell/locked.ts`, `shell/ModuleLocked.tsx`).
+
+Tests: `apps/console/src/modules/billing/lib/modules.test.ts`, `pages/modules.test.tsx`, `shell/locked.test.tsx`.
+
+### 3.12 Money paid twice is refunded (P2-09 option 1, D-1060; BUG-0571)
+
+* **A second subscription checkout** no longer replaces the first. The open checkout of the same selection and amount
+  is **reused** while Stripe still shows it open (`subscriptions.checkout_session_id | checkout_url |
+  checkout_expires_at | checkout_amount_minor`). If two complete anyway, a second live subscription that does not declare
+  `owletly_replaces` = the current one is a **duplicate**: the first stays, the duplicate is cancelled at once and its
+  first payment refunded to the card (outcome `duplicate`, `?result=duplicate` on the return, audit
+  `billing.subscription.duplicate_cancelled`; a trial charged nothing and is only cancelled).
+* **A wallet capture on a closed invoice** (paid by bKash and by Nagad) is recorded as before (`payment_unapplied`) and now
+  owed back.
+* Owed money is a row of **`billing.payment_refunds`** (one per captured payment, deduplicated), with an owner notice
+  `refund_due` and job `billing.refund`, which refunds on the provider that took the money (bKash, Stripe) by the provider's
+  own payment id (`provider_payment_id`, migration `0032_refund_payment_id.sql`: bKash refunds by its paymentID, while
+  `payment_ref` — the deduplication key — is its trxID; refunding by the trxID always failed); **Nagad has no
+  refund API** → `manual_required`; above `refunds.max_auto_minor` per currency (Tk 50,000, US$500, A$750) or with flag
+  `billing.auto_refund` off → `manual_required`. A refunded duplicate card payment also gets a credit note on its mirrored
+  invoice (it was revenue); a capture on a closed invoice never was.
+* Operators: `billing.list_refunds {status?}` and `billing.resolve_refund {refund_id, resolution: retry | refunded
+  (reference) | credit (written_request_ref)}` — **a credit instead of a refund needs the merchant's written request**
+  (P2-09). The owner reads `GET /v1/billing/refunds`.
+
+### 3.13 Month-end rates for the AUD total (P2-08, D-1095: "an AUD total with automated management with HITL")
+
+* Job `billing.fx_fetch` (every 6 hours; setting `fx.auto_fetch`) reads the **published** rates: the Reserve Bank of
+  Australia's F11.1 table (A$1 = USD, 4 pm Sydney; `fx.rba_url`) and Bangladesh Bank's FX rate sheet (USD/BDT weighted
+  average rate; `fx.bangladesh_bank_url`), and keeps one **proposal** per pair for the current month (months in the
+  Lumetrix issuer's time zone): `AUD→USD`, `USD→BDT` and the cross `AUD→BDT`, each with the published figures it came from
+  (`source_detail`). The proposal standing when the month ends is the month-end rate; in the first days of a month the
+  previous month is refreshed too. A publication more than a week before the month is refused (stale). In simulator
+  integration mode the source is a simulator with fixed rates (no network).
+* **Nothing reaches the report before a person approves it after the month has ended**:
+  `billing.review_fx_rates {month, decision: approve | reject, note}` (422 `month_not_ended` before; approved rates enter
+  `billing.fx_rates` dated as published, audited with the reviewer; `billing.set_fx_rate` stays for corrections).
+* `billing.close_month {month, note}` (dangerous) freezes the month into `billing.revenue_months` (reporting currency,
+  the AUD total with its per-holder and per-account breakdown, the rates used): refused while the month runs, while a
+  proposal waits (`rates_not_reviewed`), while a currency has no approved rate (`rates_missing`), while a rate it would
+  use is dated before the month and was not approved for it (`rates_stale`: the report falls back to older rates, so a month whose fetch failed or
+  whose proposals were rejected would otherwise close at last month's rates with nobody approving one; approve the
+  month's proposals or enter its rate with `billing.set_fx_rate`) or when the report does not reconcile; a closed month's
+  rates never change (`month_closed`).
+* The revenue report (`GET /ops/v1/billing/revenue`) defaults to AUD: `total` and `total.by_holder` / `by_account` are the
+  converted figures.
+
 ## 4. Data (schema `billing`)
 
 | Table | Notes |
@@ -387,6 +575,12 @@ Health shows `bd_card_contingency {switch_global, currency, live, counsel_cleare
 | `fx_rates` | platform FX table (`from`, `to`, `rate numeric(18,8)`, `as_of`, `source`, `note`, `created_by`); `UNIQUE (from, to, as_of)`; platform-level, no tenant data, no RLS |
 | `provider_tax_rates` | `(provider, mode, key) → provider_id` (Stripe `txr_…`); platform-level, no tenant data, no RLS |
 | `subscriptions.contingency` (0004, 2026-12-03) | `'bd_card'` for a Bangladeshi workspace on the card rail through the contingency (§3.10), else NULL; partial index for ops' count |
+| `subscription_items` (0006, 2026-12-07) | the modules of a modular subscription: code, status (`active`, `removing` + `remove_at`, `scheduled`), list price per interval when added, currency, source (checkout, upgrade, migration, operator, provider); `UNIQUE (tenant_id, code)`; tenant table, forced RLS |
+| `subscriptions` (0006) | `opted_out text[]` (free modules switched off), `pilot_until`, `checkout_session_id`, `checkout_url`, `checkout_expires_at`, `checkout_amount_minor` (the open checkout reused, BUG-0571) |
+| `invoices.kind` (0006) | + `upgrade` (prorated charge of added modules) |
+| `payment_refunds` (0006) | money owed back (§3.12): reason, provider, payment reference (unique per tenant and provider), amount, status (pending, refunded, manual_required, credit_requested, failed), provider refund id, written request reference; tenant table, forced RLS. **0032 (2026-12-08):** `provider_payment_id` — the provider's id of the payment to refund when it differs from the reference (bKash paymentID vs trxID); NULL = refund by `payment_ref` |
+| `fx_proposals` (0006) | month-end rates proposed for review (§3.13): month, pair, rate, as_of, source and source detail, status, reviewer; platform-level, no tenant data, no RLS |
+| `revenue_months` (0006) | closed months: reporting currency, totals per holder and account, rates used, who closed it; platform aggregates, no RLS |
 | `invoices` (0005, 2026-12-03) | `action_required_at` (NULL = not waiting), `action_url` (the provider's hosted invoice page, CHECK absolute http(s), ≤ 2000 chars) — cleared by every write of a non-open invoice; `dunning_events.kind` adds `action_required` (BUG-0567) |
 
 Every tenant table has `tenant_id` and forced RLS. Subscription transitions run in **one platform transaction**
@@ -414,6 +608,10 @@ Tenant (`/v1/billing`, read = `billing.read` + owner / admin / accountant, manag
 | GET | `/tax-profile` | buyer details and declarations + `id_label`, `asks`, `missing`, `notes` (UI copy) for the workspace's market |
 | PUT | `/tax-profile` | (owner) merge buyer details / declarations; audited; a declaration change clears an operator review |
 | POST | `/invoices/{id}/vds-certificate` `{certificate_number, certificate_date}` | (owner) record the Mushak-6.6 certificate (422 `vds_not_applicable`) |
+| GET | `/catalog` | (read roles) the module catalogue in the workspace's currency with its tax label and the workspace's modules (`current`, item `status`; on a ladder plan or trial, `current` = the plan entitles every platform module the catalogue module switches on), switched-off free modules, pilot (0.3) |
+| POST | `/quote` `{modules, switch_off?, interval?}` | (read roles) the selection priced with this workspace's tax and a preview of the change (§3.11.2) |
+| POST | `/subscription/modules` `{modules, switch_off?, interval?, provider?, tax_profile?}` | (owner) choose the modules (§3.11.2) → `{subscription, quote, change, invoice?, next_action}` |
+| GET | `/refunds` | (read roles) refunds Owletly owes or made to this workspace (§3.12) |
 
 The checkout / change-plan body accepts an optional `tax_profile` (saved first). Invoice responses carry `net_minor`, `tax_minor`,
 `tax_status`, `tax`, `vds_*`, `amount_due_minor`, `refunded_minor` (and `credit_notes` on the detail read); plans carry
@@ -422,7 +620,7 @@ invoices carry `account` (settlement account) and `pay_urls`, credit notes `acco
 the subscription view carries `card_contingency` and plans carry `card` (Bangladesh card contingency, §3.10; absent while it is off); checkout and
 change-plan accept `provider: "stripe"` (or `"card"`) for it; new problem 503 `card_contingency_off`.
 
-Public (`/public/v1/billing`, no auth, rate limited): `GET /pay/{token}[?provider=bkash|nagad]` (→ 303 provider page, or the console
+Public (`/public/v1/billing`, no auth, rate limited): `GET /catalog`, `GET|POST /quote` (the pricing page, §3.11.6), `GET /pay/{token}[?provider=bkash|nagad]` (→ 303 provider page, or the console
 `?result=paid|closed`), `GET /return/{token}` (the provider sends the payer back — bKash `?paymentID=&status=`, Nagad
 `?payment_ref_id=&status=`; **pull-to-verify** on the provider the token names, then 303 to
 `console_billing_url?result=paid|active|pending|failed|cancelled|unapplied&invoice=`).
@@ -467,7 +665,9 @@ server).
   `invoice.payment_failed` are mirrored as Owletly invoices; a failure starts the same grace / suspension clock as the
   bKash rail (Stripe sends its own reminders).
 * **Renewals waiting for 3-D Secure (§6.2.1)**: `invoice.payment_action_required` is handled since 2026-12-03.
-* **Change plan**: the payment port has no subscription update yet, so a workspace with a Stripe subscription gets a
+* **Modules** (0.3): bought by checkout and changed **in place** with `payment.SubscriptionUpdater` (§3.11.3); a second
+  checkout of the same selection reuses the open session and a duplicate subscription is cancelled and refunded (§3.12).
+* **Change plan** (ladder plans): a workspace with a Stripe subscription gets a
   new checkout for the new plan whose trial runs to the end of the paid period; when the new subscription is
   verified it becomes current and the old one is cancelled (immediately, no refund — the old period was paid in
   full). Requested from the payments owner: `UpdateSubscription` (price change with `proration_behavior`), after
@@ -531,6 +731,11 @@ schema-locked to BD; `issuer_intl.country` can never be BD), `tax.price_basis` (
 `bkash.{collection_mode, max_payment_minor, refund_window_days, max_partial_refunds, source_note, verified_by_adviser}`.
 2026-12-03 (§3.10): flag `billing.bd_card_contingency` (off; global or per workspace); settings `bd_card_contingency_counsel_cleared` (false;
 required for live use, set with a reason) and `bd_card_contingency_currency` (`USD` | `BDT`, default USD).
+2026-12-07 (0.3): `catalog` (§3.11: `status`, `approved_by`, `approved_on`, `note`, `annual_months`, `offer_legacy_plans`, `modules[]`
+{code, name, name_bn, description, description_bn, suite, kind, modules, requires, prices, limits, availability}, `bundles[]`,
+`pilot` {charging, discount_bps, months, note}), plans' `modular` / `legacy`, `refunds.max_auto_minor` (§3.12), `fx` {auto_fetch,
+source published | simulator, rba_url, bangladesh_bank_url} (§3.13); defaults changed: `tax.rules.BD.domestic_code` VAT5,
+`tax.price_basis.USD` inclusive, `reporting.currency` AUD. Flag `billing.auto_refund` (on).
 2026-12-02: `credentials.nagad.{merchant_id, merchant_number, merchant_private_key, pg_public_key}` (writeOnly, masked) and
 `.base_url` (operator only), `nagad.{max_payment_minor, refund_window_days, source_note, verified_by_adviser}`; flags
 `billing.provider.bkash.enabled` / `billing.provider.nagad.enabled` (on). Health shows `bkash_configured`, `nagad_configured` and
@@ -552,6 +757,11 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
 | `billing.record_refund {invoice_id, amount_minor, reference, reason, off_platform?}` | **dangerous**; records a refund as a credit note (§3.6) |
 | `billing.record_vds_certificate {invoice_id, certificate_number, certificate_date}` | records a Mushak-6.6 certificate (§3.5) |
 | `billing.review_tax_profile {note, clear?}` | records an operator's review of the workspace's tax declarations (consumer abroad; export evidence) |
+| `billing.set_modules {modules, switch_off?, reason}` | (0.3) the modular plan with these modules now, without payment (support, comp); refused while unpaid or for a running card subscription |
+| `billing.enrol_pilot {modules?, months?, reason}` / `billing.end_pilot {reason}` | the real-merchant pilot terms (§3.11.5) |
+| `billing.migrate_to_modules {tenant_id?, dry_run?}` | global; ladder plans → the same modules from the next renewal (§3.11.5) |
+| `billing.list_refunds {status?, limit?}` / `billing.resolve_refund {refund_id, resolution, reference?, written_request_ref?}` | global / **dangerous**; refunds owed (§3.12) |
+| `billing.fetch_fx_rates {month?}` · `billing.list_fx_proposals {month?}` · `billing.review_fx_rates {month, decision, note?}` · `billing.close_month {month, note?}` (**dangerous**) · `billing.list_revenue_months` | global; month-end rates and closing (§3.13) |
 
 ## 9. Operations (runbook)
 
@@ -644,10 +854,31 @@ paid-up period kept as the card trial; an older card checkout paid after a newer
 first invoice arriving before the subscription events (adopted, mirrored once, redeliveries change nothing); the real Stripe adapter
 against the fake (team account, USD, `billing_address_collection`, markers, 0 % export rate, no card data).
 
+Per-module billing, refunds and rates (0.3, 2026-12-07; `catalog_test.go`, `modules_integration_test.go`,
+`stripe_modules_integration_test.go`, `fxfetch_test.go`, `fxfetch_integration_test.go`, payment `subscription_update_test.go`): the
+default catalogue is valid and a proposal, owlEDU free, connect paid, POS coming soon, every currency priced, BD VAT5, every basis
+inclusive, AUD reporting; every catalogue rule refused; the quote (core + requirements + free, reasons, best bundle, exact
+allocation, yearly months, pilot free then 50 %, switch-off only of free modules, unknown / coming-soon / currency errors); BD VAT5
+carved out per line; proration and allocation arithmetic; fail-safe entitlements; ladder → modules mapping; end to end on the
+Bangladesh rail (quote preview, purchase with per-module VAT lines, items, entitlements, catalogue `current`), upgrade half way
+(prorated Tk 1,245 started when paid, renewal price), downgrade at the period end (entitled until the renewal, dropped and billed per
+module after), an unpaid upgrade adding nothing, reused on a second click, voided after the TTL without dunning, owlEDU switched off
+and on with the module disabled and enabled, owner-only changes and read roles, enforced entitlements never touching platform
+modules, a ladder plan moving at its renewal, the migration action (dry run, schedule, notice, trials left alone), the pilot (free,
+no invoice, then 50 % on renewal, ended), the alpha and modular-plan guards, the retired ladder refused, the public catalogue and
+quotes (AU GST 1/11 per document, US export yearly, BD country lock, unknown module); the card rail (checkout reused on a second
+click, a duplicate cancelled and refunded with a credit note and notices, once; modules bought by checkout, upgraded in place with one
+subscription and a prorated invoice, removed at the period end, a declined upgrade changing nothing); captures on closed invoices
+(Nagad manual, resolved with a reference, credit only with a written request, kill switch, tenant isolation); month-end rates
+(RBA and Bangladesh Bank parsers incl. format changes and stale sheets, the cross rate, proposals replaced on refetch, nothing used
+before approval, approval and closing refused during the month and while rates wait, the AUD total per holder frozen, closing once,
+the simulator source); the Stripe adapter's subscription update and Connect OAuth request shapes.
+
 ## 12. Known limitations and open questions
 
-1. **Payment port gaps** (requested from the payments owner): `UpdateSubscription` (Stripe price change with
-   proration — today a replacement checkout, §6.2) and clearing `cancel_at_period_end` (today: the portal).
+1. **Payment port gaps**: `UpdateSubscription` exists since 0.3 and is used for modules (§3.11.3); ladder-plan changes on a
+   card still go through a replacement checkout (§6.2: the new one trials to the period end, so nothing is charged twice),
+   and clearing `cancel_at_period_end` still goes through the portal.
 2. **Suspended workspaces cannot reach the console** (identity refuses the session, the guard refuses `/v1`): they
    pay through the public pay link in their notices. Requested from platform / identity: an owner-only,
    billing-only session for suspended workspaces.
@@ -671,6 +902,12 @@ against the fake (team account, USD, `billing_address_collection`, markers, 0 % 
    evidence); what happens to running card subscriptions when the switch is turned off (today: they continue — Q-F2); voiding an overdue BDT
    invoice when the card supersedes it forgives the days between its period start and the card start (a business choice to confirm);
    counsel's answers (legal Q14, P1-16, Bangladesh Bank limits) gate live use; nothing has run against Stripe test mode.
+
+9. **Per-module billing (0.3) not built yet**: usage counters and limit enforcement (limits are published per module, counted
+   and enforced by the modules that count, P2-14: warn first); extra seats as an add-on (pricing.md Q-P4); module purchases
+   by card under the Bangladesh card contingency (dormant; 422 `modules_not_on_card_contingency`); a yearly ↔ monthly switch
+   mid-period; the site's pricing page (UI, P2b; the console configurator is built, §3.11.7). Prices are a **proposal**
+   until the founders approve them (pricing.md §4). Voided invoices reverse in the month voided since 2026-12-08 (§3.7).
 
 ## 13. Change history
 
@@ -705,3 +942,31 @@ against the fake (team account, USD, `billing_address_collection`, markers, 0 % 
   "Owletly suite: Growth"). Nagad stays a Flow A provider (subscriptions only). `LiveGates` (billing live mode, a Bangladesh
   collection account) and `PurgeAlpha` (invoice number series, the simulator's tax rates) for `owletly alpha graduate`
   ([alpha runbook](../../runbooks/alpha.md) §10).
+* 2026-12-08 — money review of the alpha's phases 1-2: an upgrade still open when its period renews is voided
+  (`period_ended`) and a late payment of one is refunded, never applied to the new period; modules a workspace holds stay
+  priceable when an operator pauses or removes them (`QuoteInput.Held`: renewals no longer fail, the owner can keep or
+  drop them); on the card rail a module already `removing` keeps its access when a later change adds a module, and the
+  module update's idempotency key names the request and moves on after a refusal (`billing.subscription.modules_refused`);
+  refunds go to the provider's payment id (`payment_refunds.provider_payment_id`, migration 0032: bKash refunds by
+  paymentID, not trxID); a month closes only on its own rates (`rates_stale`); voided invoices reverse in the month voided
+  (`RevenueFigures.voided_*`, `voids`; contract addition); the catalogue marks a ladder plan's modules `current`. Tests:
+  `money_batch_integration_test.go`.
+* 2026-12-07 — 0.3.0 (Phase 2 P2a-P2e; founders' B-10, NEW-7, P2-05, P2-14, P2-09, P2-08, Q-7, P1-03): per-module billing — the
+  catalogue (`catalog`: core, paid and free modules, bundles, pilot terms; prices a proposal, `pricing.md`), the modular plan
+  `modules` and `subscription_items`, quotes with the invoice's own tax, the configurator (purchase, upgrade at once with a prorated
+  `upgrade` invoice, downgrade at the period end, free modules switched at once), fail-safe entitlements, the pilot (free until
+  CF-24), the ladder marked legacy with `offer_legacy_plans` and `billing.migrate_to_modules`, the public catalogue and quote; the
+  card rail updates subscriptions in place (`payment.SubscriptionUpdater`); BUG-0571 fixed (open checkout reused, a duplicate
+  subscription cancelled and refunded); money paid twice refunded to the paying wallet or card (`payment_refunds`, job
+  `billing.refund`, flag `billing.auto_refund`, Nagad manual, credit only on a written request); month-end rates fetched from the
+  RBA and Bangladesh Bank, approved by a person, months closed with the AUD total per holder (`fx_proposals`, `revenue_months`,
+  job `billing.fx_fetch`); defaults: BD VAT5, every price tax-inclusive, AUD reporting. Migration 0006.
+* 2026-12-07 (platform engineer, alpha-plan P2u and P3-13): **customers who withhold VAT** (founders' P2-07 option 1, D-1053):
+  the declaration needs the BIN (9-13 digits; `bin_required`) and an operator's review (`billing.review_withholding`;
+  until approved the full VAT is charged, with an invoice warning; a changed declaration or BIN clears it), the queue
+  `billing.withholding_queue`, the Mushak-6.6 deadline (settings `withholding.certificate_days` 30,
+  `reminder_days_before` 7) with owner alerts and a daily list to the named chaser (`withholding.chaser_name` /
+  `chaser_email`) by job `billing.vds_certificate_alerts` (`withholding.go`, migration 0021,
+  `TestWithholdingNeedsBINReviewAndCertificates`); **early wallet warning** (P3-13, D-1098): health degraded as soon as
+  either switched-on Bangladeshi wallet lacks credentials (`bd_wallets_missing_credentials`; `wallet_readiness.go`,
+  `TestWalletsMissingCredentials`).

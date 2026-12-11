@@ -253,10 +253,13 @@ Dashboard:
   the server-side pepper of ADR-0010 that also keys the phone hashes, never stored in the database; the catalog adapter
   reads the app-scoped id from `GET /me?fields=id` at the code exchange and never stores it). The erasure job calls `contracts.MetaCatalogReview.FlagMetaCatalogUser(hash, code)`:
   each live catalog connection of that person is **flagged for an operator's review** (`privacy_review {reason
-  meta_data_deletion, ref <confirmation code>}`, audited in its workspace; the request counts them in `catalog_flagged`
-  and the status page says the shop's catalog is being reviewed). The catalog belongs to the shop, so it is not cut
-  automatically: the operator reads `GET /ops/v1/connect/meta/data-deletions` (each request with its `catalog_reviews`)
-  and decides in **one action**, `connect.resolve_privacy_review {connection_id, decision: disconnect | keep, reason}`
+  meta_data_deletion, ref <confirmation code>}`, audited in its workspace; the request counts them in `catalog_flagged`).
+  **Since P2i (NEW-16, 2026-12-07)** connect also **disconnects the catalog at once** (setting
+  `meta_deletion_auto_disconnect`, on by default; the owners are told and reconnect in one click) with the operator's
+  review due within `meta_deletion_review_days` (7); the status page says the access was disconnected straight away and
+  the shop can reconnect through another administrator (review 2026-12-08: it still said "our team reviews it", and the
+  public data-deletion page described a 30-day review — both corrected). The operator reads
+  `GET /ops/v1/connect/meta/data-deletions` (each request with its `catalog_reviews`) and decides in **one action**, `connect.resolve_privacy_review {connection_id, decision: disconnect | keep, reason}`
   (disconnect = the usual disconnect: `catalog_management` revoked, credentials deleted, the hash cleared; keep = the
   flag cleared, e.g. the shop reconnected the catalog with another admin). **Rotating the Meta app secret no longer
   changes the hash** (2026-12-05 minor fixes; before, it was keyed with the app secret and every catalog connected

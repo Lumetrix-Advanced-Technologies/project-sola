@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
-import { Ban, ChevronDown, CirclePause, CirclePlay, Inbox, PackageCheck, RefreshCw, RotateCcw, ShieldAlert, Unplug, Webhook } from 'lucide-react'
+import { ArrowRightLeft, Ban, ChevronDown, CirclePause, CirclePlay, Inbox, PackageCheck, RefreshCw, RotateCcw, ShieldAlert, Unplug, Webhook } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { ops, type Job } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient } from '@owletly/sdk/react'
@@ -20,6 +20,7 @@ import {
   actorName,
   orderLabel,
   owedSentence,
+  privacyReviewOverdue,
   replayBlockedText,
   runKindLabel,
   skipSentence,
@@ -45,7 +46,7 @@ const STREAMS = [
   { id: 'payouts', label: 'Payouts', help: 'Imported by external id; booked only when paid.' },
 ] as const
 
-type Confirm = 'kill' | 'resume' | 'disconnect' | null
+type Confirm = 'kill' | 'resume' | 'disconnect' | 'move' | null
 
 /**
  * A row of the Connections table: the health counters and verdict, plus the connection itself when one workspace was
@@ -189,11 +190,38 @@ function Body({ ctx, entry, rows, tenantName, tenantSlug }: { ctx: ConnectCtx; e
                     </>
                   ) : null}
                   ).
+                  {conn.privacy_review.disconnected_at ? (
+                    <>
+                      {' '}
+                      The catalog was disconnected automatically <DateTime value={conn.privacy_review.disconnected_at} format="date" />; the owner can reconnect it.
+                    </>
+                  ) : null}
+                  {conn.privacy_review.due_at ? (
+                    <>
+                      {' '}
+                      {privacyReviewOverdue(conn.privacy_review, ctx.now) ? 'Overdue: the decision was due' : 'Decide by'} <DateTime value={conn.privacy_review.due_at} format="date" />.
+                    </>
+                  ) : null}
                 </span>
               </span>
             </p>
             <ReviewActions review={{ tenant_id: c.tenant_id, connection_id: c.connection_id, platform: c.platform, ref: conn.privacy_review.ref }} onPick={setReview} />
           </div>
+        ) : null}
+
+        {conn?.account_move_until && Date.parse(conn.account_move_until) > ctx.now ? (
+          <p role="status" className="flex items-start gap-2 rounded-md border border-info/40 bg-info/6 px-3 py-2.5 text-sm text-fg">
+            <ArrowRightLeft className="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
+            <span>
+              <span className="font-medium">Account move allowed</span> until <DateTime value={conn.account_move_until} format="datetime" />: the owner’s next reconnect may sign in to
+              another {name} account. Listings, orders, payouts and books stay with the connection.
+            </span>
+          </p>
+        ) : null}
+        {conn?.moved_from_account ? (
+          <p className="text-xs text-fg-subtle">
+            Moved from account <span className="font-mono">{conn.moved_from_account}</span> (NEW-35).
+          </p>
         ) : null}
 
         {detail.isError ? <ProblemNotice error={detail.error} onRetry={() => void detail.refetch()} retrying={detail.isFetching} compact /> : null}
@@ -238,6 +266,13 @@ function Body({ ctx, entry, rows, tenantName, tenantSlug }: { ctx: ConnectCtx; e
                   Stop syncing
                 </Button>
               )}
+            </span>
+          </Tooltip>
+          <Tooltip content={!canRun ? NO_PERMISSION : 'NEW-35: let the owner’s next reconnect sign in to another account of this platform (a shop sold or re-registered).'}>
+            <span className="inline-flex">
+              <Button size="sm" variant="secondary" icon={<ArrowRightLeft />} disabled={!canRun} onClick={() => setConfirm('move')}>
+                Allow account move…
+              </Button>
             </span>
           </Tooltip>
           <Tooltip content={blocked}>
@@ -330,8 +365,77 @@ function Body({ ctx, entry, rows, tenantName, tenantSlug }: { ctx: ConnectCtx; e
         }}
       />
 
+      <AccountMoveDialog
+        open={confirm === 'move'}
+        onClose={() => setConfirm(null)}
+        platform={name}
+        tenantName={tenantName}
+        tenantSlug={tenantSlug}
+        onRun={async (hours, reason) => {
+          await run('connect.allow_account_move', { input: { connection_id: c.connection_id, reason, hours }, tenant_id: c.tenant_id, confirm: true, reason })
+          setOutcome({ tone: 'ok', text: `Account move allowed for ${hours} hours. The owner was told: Reconnect, then sign in to the other account.` })
+          toast({ tone: 'ok', title: 'Account move allowed', description: `${name}, ${tenantName ?? 'workspace'}` })
+          setConfirm(null)
+        }}
+      />
+
       <ResolveReviewDialog choice={review} onClose={() => setReview(null)} />
     </div>
+  )
+}
+
+/**
+ * NEW-35 (D-1117, connect.allow_account_move, dangerous): a window of 1 to 72 hours in which the owner's reconnect may
+ * sign in to ANOTHER account of the same platform. The connection keeps its id, links, orders, payouts and books; the
+ * old account is kept as moved_from_account. Typed confirmation with the workspace's address.
+ */
+export function AccountMoveDialog({
+  open,
+  onClose,
+  platform,
+  tenantName,
+  tenantSlug,
+  onRun,
+}: {
+  open: boolean
+  onClose: () => void
+  platform: string
+  tenantName: string | null
+  tenantSlug: string | null
+  onRun: (hours: number, reason: string) => Promise<void>
+}) {
+  const [hours, setHours] = useState('24')
+  return (
+    <ReasonDialog
+      open={open}
+      onClose={() => {
+        setHours('24')
+        onClose()
+      }}
+      tone="danger"
+      title={`Allow ${tenantName ?? 'this workspace'} to move ${platform} to another account?`}
+      description={`Until the window closes, the owner’s Reconnect may sign in to a different ${platform} account (a shop that was sold or registered again). The connection keeps its listings, orders, payouts and books; the old account is recorded. The owner is told. An account already connected to another workspace is refused.`}
+      requireText={tenantSlug ?? undefined}
+      reasonRequired
+      reasonPlaceholder="Store sold to the owner’s new company, ticket #1234"
+      reasonHelp="Recorded in the audit log and kept on the connection."
+      confirmLabel="Allow the move"
+      onConfirm={async (reason) => onRun(Number(hours), reason)}
+    >
+      <Field label="Window">
+        <Select
+          size="sm"
+          value={hours}
+          onChange={(e) => setHours(e.target.value)}
+          options={[
+            { value: '6', label: '6 hours' },
+            { value: '24', label: '24 hours' },
+            { value: '48', label: '48 hours' },
+            { value: '72', label: '72 hours (the most)' },
+          ]}
+        />
+      </Field>
+    </ReasonDialog>
   )
 }
 
@@ -806,6 +910,13 @@ function ImportItem({ l, canDismiss, onDismiss }: { l: OrderLinkView; canDismiss
         </p>
       ) : null}
       {owed ? <p className="break-words text-xs text-degraded">Still owed to the channel: {owed}</p> : null}
+      {l.state === 'failed' && l.dismiss_requested_at ? (
+        <p role="note" className="break-words rounded-md border border-degraded/40 bg-degraded/6 px-2.5 py-1.5 text-xs text-fg">
+          <span className="font-medium">The owner asked to dismiss it</span> <DateTime value={l.dismiss_requested_at} format="relative" />
+          {l.dismiss_request_reason ? <>: “{l.dismiss_request_reason}”</> : null}. {l.platform_collected ? 'The channel collected the buyer’s money' : 'A payout names this order'}, so it may
+          already have been paid out: check the payouts before you dismiss it (NEW-33).
+        </p>
+      ) : null}
       {l.state === 'failed' ? (
         <div className="flex flex-wrap items-center gap-2">
           <Tooltip content={canDismiss ? 'Only at the owner’s request: the order is never imported later.' : NO_PERMISSION}>

@@ -13,14 +13,18 @@ import { ConnectionsTab } from './ConnectionsTab'
 import { MetaTab } from './MetaTab'
 import { OpenPlatformTab } from './OpenPlatformTab'
 import { OverviewTab } from './OverviewTab'
+import { QueuesTab } from './QueuesTab'
+import { usePrivacyReviews } from './data'
 import { useModule, type ConnectCtx } from './shared'
 
-const TABS = ['overview', 'connections', 'apps', 'meta', 'open-platform'] as const
+const TABS = ['overview', 'connections', 'queues', 'apps', 'meta', 'open-platform'] as const
 export type ConnectTab = (typeof TABS)[number]
 
 /**
  * ops → Connect: owletly connect across every workspace (ADR-0025). Platforms with their live gates and flags, the
- * connections and their health, owletly's own app at each platform, Meta (closer) and the open platform. The overview
+ * connections and their health, the queues of decisions left with a person (alpha Phase 2: Meta deletion reviews,
+ * assist me, dismissals, account moves, settlements), owletly's own app at each platform, Meta (closer) and the open
+ * platform. The overview
  * comes from the generic control plane (module health, flags, actions); the details from connect's ops read APIs
  * (connect.md §7.1), every read of one workspace's data audited with the operator's access reason. Every change is an
  * audited flag write or a manifest action, the same ones the Modules pages run.
@@ -65,6 +69,8 @@ export function ConnectPage() {
     setParams(sp, { replace: true })
   }
 
+  // the review queue's size for the Queues tab (the same cached read the tab shows)
+  const reviews = usePrivacyReviews()
   const m = q.data
   const globalKill = m?.kill_switches.find((k) => k.tenant_id === null)
   const attention = ctx ? ctx.rows.filter((r) => r.verdict.level === 'down' || r.verdict.level === 'degraded').length : 0
@@ -123,6 +129,7 @@ export function ConnectPage() {
               items={[
                 { value: 'overview', label: 'Platforms' },
                 { value: 'connections', label: 'Connections', count: ctx?.health.counts.connections },
+                { value: 'queues', label: 'Queues', count: reviews.data?.length || undefined },
                 { value: 'apps', label: 'App credentials' },
                 { value: 'meta', label: 'Meta' },
                 { value: 'open-platform', label: 'Open platform' },
@@ -143,6 +150,9 @@ export function ConnectPage() {
               </TabPanel>
               <TabPanel value="connections">
                 <ConnectionsTab ctx={ctx} />
+              </TabPanel>
+              <TabPanel value="queues">
+                <QueuesTab />
               </TabPanel>
               <TabPanel value="apps">
                 <AppCredentialsTab ctx={ctx} />

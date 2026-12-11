@@ -64,7 +64,11 @@ func toolText(j J) string { return j.Get("result.content").Arr()[0].Get("text").
 func TestOpenPlatform(t *testing.T) {
 	e := E2E(t)
 	key := func(label string, scopes ...string) string {
-		r := e.Owner.Post(t, "/v1/identity/api-keys", map[string]any{"name": e.Uniq(label), "roles": []string{"owner"}, "scopes": scopes}).Expect(t, 201)
+		role := "owner"
+		if strings.HasPrefix(scopes[0], "mcp:") {
+			role = "admin" // NEW-18: an AI-assistant key never has the owner role
+		}
+		r := e.Owner.Post(t, "/v1/identity/api-keys", map[string]any{"name": e.Uniq(label), "roles": []string{role}, "scopes": scopes}).Expect(t, 201)
 		got := r.J.Get("api_key.scopes").Arr()
 		Check(t, r, len(got) > 0, "the key carries its scopes")
 		t.Cleanup(func() { e.Owner.Delete(t, "/v1/identity/api-keys/"+r.J.Get("api_key.id").Str()) })

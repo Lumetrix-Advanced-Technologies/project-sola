@@ -39,6 +39,7 @@ import {
   cn,
   useToast,
 } from "@owletly/ui";
+import { MonthEndPanel } from "../components/MonthEndPanel";
 import { FxRatesPanel } from "../components/FxRatesPanel";
 import { MonthlyColumns } from "../components/MonthlyColumns";
 import {
@@ -120,7 +121,8 @@ function useRevenueParams() {
       return customPeriod(customFrom, customTo) ?? presetPeriod("ytd");
     return presetPeriod(preset);
   }, [preset, customFrom, customTo]);
-  const reporting = (params.get("currency") ?? "USD").toUpperCase();
+  // founders P2-08 (D-1095): an AUD total by default
+  const reporting = (params.get("currency") ?? "AUD").toUpperCase();
   const measure = (
     MEASURES.some((m) => m.value === params.get("measure"))
       ? params.get("measure")
@@ -287,6 +289,7 @@ export function RevenuePage() {
             }
           />
           <TaxByRegime rows={q.data.tax_by_regime} />
+          <MonthEndPanel />
           <FxRatesPanel
             reportingCurrency={q.data.reporting_currency}
             missing={q.data.total.missing_currencies}
@@ -365,7 +368,7 @@ function Filters({
           value={reporting}
           onChange={(e) =>
             update({
-              currency: e.target.value === "USD" ? null : e.target.value,
+              currency: e.target.value === "AUD" ? null : e.target.value,
             })
           }
           options={REPORTING_CURRENCIES.map((c) => ({ value: c, label: c }))}

@@ -1,0 +1,14 @@
+{
+  "url": "/v1/sales/orders",
+  "method": "POST",
+  "headers": { "Idempotency-Key": "make-{{parameters.idempotencyKey}}" },
+  "body": {
+    "channel": "manual",
+    "customer": { "name": "{{parameters.customerName}}", "phone": "{{parameters.customerPhone}}" },
+    "shipping_address": { "line1": "{{parameters.addressLine1}}", "district": "{{parameters.district}}" },
+    "lines": "{{map(parameters.lines; 'object'; {sku: item.sku; qty: toString(item.qty)})}}",
+    "payment_method": "{{ifempty(parameters.paymentMethod, 'cod')}}",
+    "submit": true
+  },
+  "response": { "output": "{{body}}" }
+}

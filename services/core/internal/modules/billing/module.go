@@ -68,7 +68,7 @@ func (m *Module) Manifest() module.Manifest {
 		Name:      "Owletly · Billing",
 		Tagline:   "Your Owletly plan, subscription and invoices",
 		Color:     "#0E2E32",
-		Version:   "0.2.0",
+		Version:   "0.3.0",
 		Tier:      module.TierPlatform,
 		DependsOn: []string{"identity"},
 		Permissions: []module.Permission{
@@ -87,6 +87,8 @@ func (m *Module) Manifest() module.Manifest {
 				Description: "Kill switch: Bangladeshi workspaces may pay Owletly invoices by bKash (patiHash's bKash merchant account). Off (per workspace or globally): bKash is not offered; payments already opened still finish."},
 			{Key: FlagProviderNagad, Default: true,
 				Description: "Kill switch: Bangladeshi workspaces may pay Owletly invoices by Nagad (patiHash's Nagad merchant account; ready once credentials.nagad is complete or in simulator mode). Off: Nagad is not offered; payments already opened still finish."},
+			{Key: FlagAutoRefund, Default: true,
+				Description: "Kill switch: refund money paid twice (a duplicate card subscription, a wallet payment on an invoice already closed) to the paying card or wallet automatically (P2-09). Off (per workspace or globally): refunds wait for an operator (billing.resolve_refund)."},
 			{Key: FlagBDCardContingency, Default: false,
 				Description: "Bangladesh card contingency, subscription side (D-585 / D-586): on (globally or per workspace) = Bangladeshi workspaces may also pay their Owletly subscription by Visa / Mastercard through Stripe Billing on the team's Stripe account; the subscription then moves to the card rail (issuer and holder Lumetrix, USD, international invoice sequence, GST export only with evidence, else held for review) until it ends. Use when bKash or Nagad rejects Owletly. Off = dormant: Bangladeshi workspaces never see the card; running card subscriptions continue. Live mode: refused unless setting bd_card_contingency_counsel_cleared is true. " + CounselWarning},
 		},
@@ -109,6 +111,11 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobSweep, m.svc.runSweepJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
 	d.Jobs.Register(JobTenant, m.svc.runTenantJob, jobs.WithMaxAttempts(8), jobs.WithTimeout(2*time.Minute))
 	d.Jobs.Every(JobSweep, SweepInterval)
+	d.Jobs.Register(JobRefund, m.svc.runRefundJob, jobs.WithMaxAttempts(6), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobFXFetch, m.svc.runFXFetchJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(2*time.Minute))
+	d.Jobs.Every(JobFXFetch, FXFetchInterval)
+	d.Jobs.Register(JobVDSAlerts, m.svc.runVDSAlerts, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute)) // withholding.go (P2-07)
+	d.Jobs.Every(JobVDSAlerts, 6*time.Hour)
 	return nil
 }
 
@@ -176,6 +183,10 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		bdReady := cfg.credentialsComplete(payment.NameBkash) || cfg.credentialsComplete(payment.NameNagad)
 		if !simulated && (cfg.Stripe.SecretKey == "" || cfg.Stripe.WebhookSecret == "" || !bdReady) {
 			status = module.HealthDegraded
+		}
+		// P3-13 (D-1098): an early warning as soon as EITHER switched-on wallet lacks credentials (wallet_readiness.go)
+		if missing := walletsMissingCredentials(cfg, func(n string) bool { return s.d.Flags.Enabled(ctx, uuid.Nil, providerFlag(n)) }); !simulated && len(missing) > 0 {
+			degrade("bd_wallets_missing_credentials", missing)
 		}
 		details["tax_setup_warnings"] = taxSetupWarnings(cfg) // informational: never degrades health
 		g := s.cardGate(ctx, cfg)

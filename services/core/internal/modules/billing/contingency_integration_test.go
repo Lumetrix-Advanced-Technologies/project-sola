@@ -169,6 +169,7 @@ func TestCardContingencyIsDormantByDefault(t *testing.T) {
 // running subscription; when it ends the workspace returns to bKash / Nagad.
 func TestCardContingencyBDWorkspacePaysByCard(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	bd := h.env.Tenant
 	other := h.tenant("BD", "BDT")
 	h.setFlag(&bd, FlagBDCardContingency, true)
@@ -598,6 +599,7 @@ func TestCardContingencyFirstInvoiceBeforeSubscriptionEvents(t *testing.T) {
 // the 0 % export tax rate; card data never appears in a request.
 func TestCardContingencyStripeRequestShapes(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	fs := newFakeStripe(t)
 	bd := h.env.Tenant
 	hub := h.s.resolve

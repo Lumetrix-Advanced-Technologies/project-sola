@@ -53,7 +53,7 @@ All service variables are prefixed `OWLETLY_BRAIN_` (contract §3); see `.env.ex
 | `OWLETLY_BRAIN_LLM_BUDGET_{GLOBAL,WORKSPACE}_TOKENS_PER_DAY` | `0` / `300000` | token caps (every backend; 0 = none) |
 | `OWLETLY_BRAIN_LLM_BUDGET_UTC_OFFSET_H` / `_STATE_PATH` | `6` / – | budget day; optional JSON file that survives restarts |
 | `OWLETLY_BRAIN_LLM_BREAKER_FAILURES` / `_COOLDOWN_S` / `_MAX_COOLDOWN_S` | `3` / `30` / `900` | circuit breaker per backend |
-| `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` | `false` | in `prod`, refuse backends whose terms let them train on prompts unless true |
+| `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` | `false` | in `prod`, refuse backends whose terms let them train on prompts unless true (alpha's made-up data only: requests marked `X-Owletly-Data: live` never reach such a backend, and owletly-core's graduation refuses while it is on) |
 | `OWLETLY_BRAIN_LLM_TEMPLATE_INTENTS` | `greeting,provide_phone,provide_address,confirm_order,cancel_order,order_status` | always the template, never a model |
 | `ANTHROPIC_API_KEY` | – | adds Claude to the chain (standard Anthropic SDK variable) |
 | `OWLETLY_BRAIN_LLM_MODEL` | `claude-sonnet-5-5` | Claude model id for chat replies |
@@ -80,7 +80,7 @@ oversize body → `413 payload_too_large`; bad API key → `401 unauthorized`.
 ```bash
 B=http://127.0.0.1:8090
 curl -s $B/healthz
-curl -s $B/v1/info                     # providers, models, intents, lexicon sizes, limits
+curl -s $B/v1/info                     # providers, models, intents, lexicon sizes, limits, data_policy
 ```
 
 ### `POST /v1/understand`

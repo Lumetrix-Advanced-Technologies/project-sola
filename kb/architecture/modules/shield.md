@@ -1,7 +1,7 @@
 # shield — owletly shield module
 
-> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-02 (advance fee on online payments, §3.1)
-> Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.3.0 · Tier: suite
+> Status: Living · Owner: Shield team · Created 2026-11-20 · Last reviewed 2026-12-08 (blacklist reports on platform orders stay local, §10.1; network provenance P2v; courier switch P2j)
+> Manifest: `services/core/internal/modules/shield/module.go` · Version: 0.4.0 · Tier: suite
 
 ## 1. Purpose
 
@@ -28,7 +28,7 @@ it; shield serves the payment step), accounting (books consumes shield's money e
 | Permissions | `shield.read` (every role via `*.read`), `shield.override` (approve/cancel/change treatment, refunds), `shield.verification.manage` (retry calls, re-assess), `shield.dispatch.manage` (book/cancel parcels, payouts — warehouse role via the `shield.dispatch.*` grant, which expands to `shield.dispatch.manage`; `/v1/identity/me` lists it with the viewer's `shield.read`), `shield.blacklist.manage` (report/withdraw), `shield.settings.manage` (tenant settings & credentials). Admin and owner hold all. |
 | Settings | All SRS-2 keys of fraud-scoring §4 with their binding defaults, plus operational keys (§8). |
 | Flags | `shield.voice_enabled` (on), `shield.advance_fee_enabled` (on), `shield.network_sharing` (on), `shield.auto_dispatch` (off; the demo seed turns it on for Dhaka Threads) |
-| Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous), `shield.migrate_advance_payments` (dangerous; `dry_run` default true; one-off, §3.1) (global); `shield.expire_advances {order_id?, as_of?}` (tenant; applies `advance_fee_expired_action` now to unpaid advances past their deadline — what the job `shield.advance_expire` does; `as_of` is a dev/test time lever refused in production, used by the E2E suite; 2026-12-02) |
+| Actions | `shield.reassess_order`, `shield.override_decision` (dangerous), `shield.simulate_score`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (dangerous), `shield.verify_blacklist_report`, `shield.reject_blacklist_report` (tenant); `shield.purge_network` (dangerous), `shield.erase_network_phone` (dangerous), `shield.migrate_advance_payments` (dangerous; `dry_run` default true; one-off, §3.1), `shield.withdraw_platform_contributions` (dangerous; P2v, §10.1) (global); `shield.expire_advances {order_id?, as_of?}` (tenant; applies `advance_fee_expired_action` now to unpaid advances past their deadline — what the job `shield.advance_expire` does; `as_of` is a dev/test time lever refused in production, used by the E2E suite; 2026-12-02) |
 | Publishes | `shield.assessment.completed`, `shield.voice_call.scheduled`, `shield.voice_call.completed`, `shield.verification.review_requested`, `shield.verification.overridden`, `shield.advance_fee.requested`, `shield.advance_fee.paid`, `shield.advance_fee.expired`, `shield.advance_fee.refunded`, `shield.advance_fee.refund_due` (additive 2026-12-02), `shield.advance_fee.refund_overdue` (additive 2026-12-02), `shield.dispatch_sla.breached`, `shield.parcel.booked`, `shield.parcel.status_changed`, `shield.parcel.delivered` (additive), `shield.parcel.returned`, `shield.parcel.settled`, `shield.blacklist.reported`, `shield.blacklist.verified`, `shield.blacklist.rejected`, `shield.blacklist.withdrawn` (→ [event catalog](../event-catalog.md) §3.8) |
 | Consumes | `sales.order.pending_verification` → `shield__assess_order`; `sales.order.amended` → `shield__reassess_amended`; `sales.order.ready_for_dispatch` → `shield__book_parcel`; `sales.order.delivered\|refused\|returned` → `shield__record_outcome`; `sales.order.cancelled` → `shield__close_verification` (and the advance refund, §3.1); `crm.contact.merged` → `shield__repoint_contact`; `crm.contact.archived` → `shield__erase_contact`; `payments.payment.{captured,failed,expired,cancelled,refunded}` → `shield__advance_payment_result` (attempts shield created only) |
 | Integrations | `courier.steadfast`, `courier.pathao`, `courier.redx`, `wallet.bkash`, `wallet.nagad` (**deprecated**, in-flight advances only), `telephony.gateway` (simulators in dev/test); advance fees go through `contracts.Payments` (payments module: `payment.bkash`, `payment.nagad` off by default) |
@@ -192,6 +192,7 @@ merchant panel and confirms it in Owletly (payments `POST /v1/payments/refunds/{
 | `shield.shipments` | courier parcels with events, COD, delivery/return/COD fees, payout (settlement) | RLS; one active per order; `(tenant, courier, tracking_code)` unique |
 | `shield.courier_history_cache` | courier `CustomerHistory` per phone_hmac + provider (TTL setting) | RLS |
 | `shield.local_outcomes` | merchant-local ledger (Dl, Rl), projected from sales outcome events | RLS; `UNIQUE (tenant, order_id)` |
+| `shield.order_origins` | P2v (2026-12-07): each order shield learned from (an outcome or a network-recorded assessment) — `origin` (`owletly` or the platform id; `unknown` when sales no longer has it), `network` (may reach the network), `classified_by`, `withdrawn` (network rows withdrawn by the provenance pass) | FORCED RLS; PK (tenant, order_id) |
 | `shield.blacklist_reports` | tenant-local view of what this merchant reported; `status` active · withdrawn · rejected · expired (past `blacklist_report_ttl_days`; closed when the merchant reports the customer again, shown as expired by `GET /blacklist`) | RLS; one active report per phone |
 | `shield.network_outcomes`, `network_orders`, `network_blacklist` | **network tables** (D-049): `phone_hmac`, `contributor_hmac = HMAC(pepper, 'tenant:'+id)`, `order_key = HMAC(pepper, 'order:'+id)`; no PII, no tenant ids | RLS **enabled, not forced, no policies** — the runtime role sees nothing; only `SECURITY DEFINER` functions (owner) read/write |
 | `shield.hook_routes` | provider reference → tenant for webhooks (same fence) | purged with network retention |
@@ -199,13 +200,16 @@ merchant panel and confirms it in Owletly (payments `POST /v1/payments/refunds/{
 Functions (`0002_core.sql`, `SECURITY DEFINER`, `search_path` pinned, `EXECUTE` granted to `owletly_app` by the
 runner): `net_signals` (aggregates of §3.1/§3.4/§3.5 with exclusion, k-threshold, recency, participation),
 `net_record_outcome`, `net_record_order`, `net_blacklist_add`, `net_blacklist_update`, `net_erase_contribution`,
-`net_erase_phone`, `net_purge`, `net_stats`, `route_put`, `route_get`. Go never SELECTs a network table.
+`net_erase_phone`, `net_purge`, `net_stats`, `route_put`, `route_get`; since `0008_network_provenance.sql`
+`net_withdraw_orders(contributor, order_keys[])` and `provenance_due()` (tenant ids and counts). Go never SELECTs a
+network table.
 
 Migrations: `0001_schema.sql` (schema), `0002_core.sql` (everything above), `0003_review_fixes.sql` (`wallet_payments`,
 refund claim columns, `net_signals` enforces `min_merchants ≥ 2` itself), `0004_review2_fixes.sql` (report status
 `expired`; `net_blacklist_add` never returns an expired report), `0005_prepayment.sql` (mode `prepayment`),
 `0006_payments_rail.sql` (`rail`, `payment_attempt_id`, refund clock, `advance_payment_attempts`,
-`legacy_wallet_advances()`). Retention: network rows older than
+`legacy_wallet_advances()`), `0007_nagad_subscriptions_only.sql`, `0008_network_provenance.sql` (P2v: `order_origins`,
+`net_withdraw_orders`, `provenance_due`). Retention: network rows older than
 `network_max_age_days` (730) and expired reports are deleted daily (`shield.purge_network`).
 
 Demo seed (`seed.go`, idempotent, deterministic UUIDv5 ids): anonymous network history for crm's demo contacts
@@ -347,16 +351,64 @@ manual review; `network_sharing` off → `network_participation = false` (neithe
 | Legacy wallet advances | `Health().legacy_wallet_advances` (open / paid_refundable); run `shield.migrate_advance_payments` with `dry_run` first. |
 | Kill switch | API 503, consumers and jobs pause; orders wait in `pending_verification` and are processed on release. Hooks answer 503 so providers retry (they are not persisted while killed — platform request). |
 | Replay / repair | Dead letters replay safely (idempotent). `shield.reassess_order`, override, `POST /shipments/{id}/refresh`, `shield.flush_courier_cache`, `shield.backfill_network_from_orders` (after enabling sharing). |
-| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.advance_close_attempts`, `shield.advance_refund` (8 attempts), `shield.advance_refund_overdue`, `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily). |
+| Jobs | `shield.voice_call` (5 attempts, unique per order+attempt), `shield.voice_poll`, `shield.advance_request`, `shield.advance_remind`, `shield.advance_expire` (last pull-to-verify first), `shield.advance_close_attempts`, `shield.advance_refund` (8 attempts), `shield.advance_refund_overdue`, `shield.dispatch_sla`, `shield.book_parcel` (6 attempts), `shield.track_parcel` (self-rescheduling), `shield.purge_network` (daily), `shield.network_provenance` (hourly and at start-up; P2v §10.1). |
 | What can wake someone up? | Mass advance-fee / review decisions (SEV2, fraud-scoring §13): raise `high_threshold`, set `voice_exhausted_action = manual_review` or engage the kill switch. |
 
 ## 10. Security and privacy
+
+### 10.1 Network provenance (P2v, 2026-12-07; D-746, NEW-13)
+
+Found in review on 2026-12-07: `onOutcome` and `backfillNetwork` contributed every participating tenant's COD outcomes
+to the shared network with no channel filter, so outcomes of orders imported from Shopify, Daraz, Amazon, the Meta
+catalog or Whop reached other merchants' scores — against D-746 and the platforms' terms (Shopify API terms
+2026-02-27, Amazon's data-protection policy, Meta's platform terms), which let their data serve that merchant only.
+Now (`provenance.go`):
+
+- **What reaches the network.** An order's provenance is `owletly` when it was taken on owletly's own surfaces
+  (closer conversations, checkout links, live sessions, POS, manual and web orders) — shared; the merchant's own
+  **WooCommerce** shop only with shield setting `network_share_woocommerce` (the merchant shows the network notice on
+  the shop; default off); every other platform (`source.marketplace.platform`: shopify, daraz, amazon, meta_catalog,
+  whop, google_merchant, …, or a `marketplace` order without its reference) — never. Outcomes (`network_outcomes`) and
+  placements (`network_orders`, velocity) both follow it; the order's provenance is recorded in `order_origins` with
+  the outcome or the assessment. Platform orders still count in the merchant's own history (Dl, Rl) and the merchant
+  still receives network signals for them (give-to-get is about what it contributes).
+- **Backfill** (`shield.backfill_network_from_orders`) contributes only native (and noticed WooCommerce) outcomes and
+  reports `kept_local`.
+- **Withdrawal of rows contributed before the fix.** Job `shield.network_provenance` (every hour, and once at start-up)
+  takes the workspaces with unclassified outcomes or network-recorded assessments (`provenance_due()`), asks sales for
+  each order (≤ 500 per workspace per pass) and withdraws the workspace's network rows of every order that may not be
+  there (`net_withdraw_orders`: outcomes and placements of that contributor and order key; the network keys orders by
+  HMAC, which SQL cannot compute, so this runs in Go). An order sales no longer has is `unknown` and withdrawn (fail
+  closed). Global action `shield.withdraw_platform_contributions {tenant_id?, dry_run?}` (dangerous) runs it now;
+  `Health()` shows `network_provenance_pending`.
+- **Blacklist reports citing a platform order** (review 2026-12-08): a fake-order report that cites an order whose
+  provenance may not reach the network (`report` → `resolveReportPhone` → `networkOrigin` / `networkEligible`) is
+  filed **merchant-local** (`network_blacklist.shared = false`, audit `shared: false`): it counts for the reporting
+  merchant — and is still verified from that merchant's own outcome — but never reaches other merchants. The privacy
+  policy (§5.4) tells shoppers platform orders are never shared, and the platforms' terms let that data serve the
+  merchant only. Reports filed before the fix exist only in the alpha's made-up network, which graduation purges.
+- **Not covered** (founders' question, alpha-plan §11): a report filed by contact or by phone (no order cited) is
+  shared like any report, whatever channel the merchant first met the buyer on; closer conversations on
+  Messenger / Instagram / WhatsApp count as owletly's own surface.
+
+Tests: `TestNetworkProvenance` (a Shopify-imported order never writes `network_outcomes` or `network_orders`; Daraz,
+Amazon, the Meta catalog, Whop and Google likewise; WooCommerce only with the notice; backfill; the withdrawal of
+earlier rows including an order sales no longer has; isolation of `order_origins`), `TestReviewRLSCoverageAndIsolation`
+(forced RLS on the new table), `TestBlacklistReportOnAPlatformOrderStaysLocal` (a report citing a Shopify order is
+verified but unshared; one citing a native order is shared).
+
+**Courier switch (P2j, NEW-20, D-1077):** auto-dispatch books a courier for an order imported from a channel only
+when the merchant switched automatic courier booking on for that connection (`contracts.ConnectPolicies`; off by
+default; without connect, never); orders taken on owletly are booked as before
+(`TestChannelFulfilledOrdersAreNeverBooked`).
 
 Raw phones exist only in sales/crm; shield stores `phone_hmac` (ADR-0010) in tenant tables and the network.
 Network tables are reachable only through `SECURITY DEFINER` functions returning aggregates with the requester's own
 rows excluded and the k-threshold applied (T22 privacy guard tested against SQL); contributor and order keys are
 HMACs, so reporters and merchants stay anonymous; events carry no phone and no hmac for blacklist reports.
 Give-to-get: non-participating tenants neither contribute nor receive (their reports count only for themselves).
+**Provenance (P2v, §10.1):** only orders taken on owletly's own surfaces reach the network; platform channels' orders
+stay merchant-local.
 Erasure: `crm.contact.archived` (erasure) deletes the merchant's local traces and its own network contributions;
 `shield.erase_network_phone` (ops) deletes a phone across the network. Webhooks: HMAC (simulators, telephony) or
 provider tokens compared in constant time; unsigned updates are hints (pull-to-verify, D-057). Wallet payments are
@@ -501,3 +553,5 @@ collected, verified and accounted exactly like a wallet advance (purpose `advanc
 | 2026-12-03 | Bangladesh card contingency (dormant): `sslcommerz` on the advance page as "Card (Visa / Mastercard)" with a who-is-paid note (`AdvanceProviderOption.note`); card advances and their (pending, then confirmed) refunds through payments | §12.x, D-585 / D-586 |
 | 2026-12-04 | owletly connect run 2: never books a courier for a marketplace order the channel ships itself (`source.marketplace.fulfilled_by_channel`): auto-dispatch skips it and a manual booking answers `409 channel_fulfilled` (the owner marks it ready to ship in connect); merchant-shipped COD marketplace orders reach shield's COD checks (sales `marketplace_cod_verification`) | [connect.md](connect.md), ADR-0025 |
 | 2026-12-07 | Advance fees never offer Nagad (founders: Owletly's subscriptions only): the payments rail follows the pack (bKash); the deprecated wallet kind defaults to bKash and keeps "nagad" only to let an advance started before 2026-12-02 finish; migration `0007_nagad_subscriptions_only.sql` (`shield.remove_nagad_from_advances()`). The late-capture and second-payment review tests run on the SSLCommerz contingency instead of Nagad. `PurgeAlpha` (module.AlphaPurger) empties the network ledger through `net_stats` / `net_purge` for `owletly alpha graduate`. Tests: `TestAdvanceFeeNeverOffersNagad`, `TestAlphaPurgeEmptiesTheNetwork` | founders 2026-12-07, [alpha runbook](../../runbooks/alpha.md) |
+| 2026-12-07 | P2v network provenance: only orders taken on owletly's own surfaces (and, with the notice, the merchant's WooCommerce shop) reach the network; platform orders stay merchant-local; earlier contributions withdrawn by `shield.network_provenance` / `shield.withdraw_platform_contributions` (migration `0008_network_provenance.sql`, `order_origins`); setting `network_share_woocommerce`. P2j: auto-dispatch honours connect's per-connection courier switch. Version 0.4.0. Tests: `TestNetworkProvenance`, `TestChannelFulfilledOrdersAreNeverBooked` | D-746, NEW-13, NEW-20, alpha-plan §5 P2v, P2j |
+| 2026-12-07 | P3-13 (D-1098): health `legacy_wallet_removal` {removable, last_paid_at, removable_after, open, paid} says when the deprecated wallet path may be deleted (nothing open, the newest paid wallet advance past bKash's 60-day refund window); migration 0041 `shield.legacy_wallet_last_paid()` (SECURITY DEFINER, dates only); `TestLegacyWalletRemovalWindow`, `TestLegacyWalletRemovalInHealth` |

@@ -86,6 +86,25 @@ func (f *fakeStripe) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"default_currency": "aud", "charges_enabled": false, "payouts_enabled": false, "details_submitted": false,
 			"requirements": map[string]any{"currently_due": []string{"external_account"}}}
 		reply(200, f.accounts[id])
+	case r.Method == http.MethodPost && p == "/oauth/token": // Connect OAuth: link an existing account (C-15)
+		user, _, _ := r.BasicAuth()
+		switch code := form.Get("code"); {
+		case user != "sk_test_platform_0123456789abcdef" || form.Get("grant_type") != "authorization_code":
+			reply(401, map[string]any{"error": "invalid_client"})
+		case code == "ac_standard" || code == "ac_express":
+			f.acctSeq++
+			id := "acct_linked" + strconv.Itoa(f.acctSeq)
+			typ, ctl := "standard", map[string]any{"type": "account", "is_controller": false}
+			if code == "ac_express" {
+				typ, ctl = "express", expressController()
+			}
+			f.accounts[id] = map[string]any{"id": id, "object": "account", "type": typ, "controller": ctl, "country": "AU", "default_currency": "aud",
+				"charges_enabled": true, "payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}}}
+			reply(200, map[string]any{"stripe_user_id": id, "livemode": false, "scope": "read_write", "token_type": "bearer",
+				"access_token": "sk_test_deprecated_never_stored", "refresh_token": "rt_never_stored"})
+		default:
+			reply(400, map[string]any{"error": "invalid_grant", "error_description": "this authorization code has already been used"})
+		}
 	case r.Method == http.MethodPost && p == "/v1/account_links":
 		reply(200, map[string]any{"object": "account_link", "url": "https://connect.stripe.test/setup/" + form.Get("account"), "expires_at": now + 300})
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/v1/accounts/"):

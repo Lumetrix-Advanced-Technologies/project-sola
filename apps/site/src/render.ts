@@ -21,6 +21,8 @@ import {
 } from './content.js'
 import { html, raw, type Html } from './html.js'
 import { renderMarkdown, splitDraft, type Heading } from './markdown.js'
+import { readSnapshot, type PricingData } from './pricing/catalog.js'
+import { pricingPage } from './pricing/page.js'
 
 export interface SiteOptions {
   /** The site's host (canonical links; the console is app.<domain>). Default owletly.com. */
@@ -31,6 +33,8 @@ export interface SiteOptions {
   legalDir: string
   /** The copyright year (default: this year). */
   year?: number
+  /** The pricing page's catalogue (prerender/plugin.ts loads it; default: the committed snapshot). */
+  pricing?: PricingData
 }
 
 /** Output path (relative to dist/) → the document. */
@@ -45,6 +49,8 @@ interface PageSpec {
   noindex?: boolean
   /** The page's canonical path ('' for the 404 page, which has none). */
   canonical?: string
+  /** Stylesheets of this page only, after the site's (the pricing page's generated rules). */
+  stylesheets?: string[]
 }
 
 const CSP = cspString(metaDirectives('site'))
@@ -67,7 +73,7 @@ ${p.noindex ? raw('<meta name="robots" content="noindex">\n') : ''}${canonical ?
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-${o.stylesheets.map((s) => html`<link rel="stylesheet" href="${s}">\n`)}</head>
+${[...o.stylesheets, ...(p.stylesheets ?? [])].map((s) => html`<link rel="stylesheet" href="${s}">\n`)}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 ${header(o.domain)}
@@ -86,6 +92,7 @@ function header(domain: string): Html {
     <a class="brand" href="/" aria-label="Owletly home">${wordmark({ label: 'Owletly' })}</a>
     <nav aria-label="Main">
       <a href="/#products">Products</a>
+      <a href="/pricing/">Pricing</a>
       <a href="/legal/">Legal</a>
       <a class="nav-signin" href="https://app.${domain}/">Tester sign-in</a>
     </nav>
@@ -248,9 +255,10 @@ function notFound(): PageSpec {
   }
 }
 
-/** Every page of owletly.com. */
+/** Every page of owletly.com, plus the pricing page's generated stylesheet (assets/pricing-<hash>.css). */
 export function renderSite(opts: SiteOptions): Site {
   const o = { ...opts, domain: opts.domain || 'owletly.com' }
+  const pricing = pricingPage(opts.pricing ?? readSnapshot())
   const pages: PageSpec[] = [
     {
       path: 'index.html',
@@ -259,11 +267,21 @@ export function renderSite(opts: SiteOptions): Site {
       description: 'Owletly runs a conversation-driven shop from one place: chats, orders, stock, delivery and books, with an AI shopkeeper that never sleeps.',
       body: landing(),
     },
+    {
+      path: 'pricing/index.html',
+      canonical: '/pricing/',
+      title: 'Pricing · Owletly',
+      description: pricing.description,
+      // proposed prices are not indexed, like the legal drafts
+      noindex: pricing.proposal,
+      stylesheets: [`/${pricing.cssPath}`],
+      body: pricing.body,
+    },
     legalIndex(o),
     ...LEGAL_PAGES.map((l) => legalDoc(o, l)),
     notFound(),
   ]
-  return new Map(pages.map((p) => [p.path, document(o, p)]))
+  return new Map<string, string>([...pages.map((p) => [p.path, document(o, p)] as const), [pricing.cssPath, pricing.css]])
 }
 
 /** The page a dev-server request path serves ('/legal/terms/' → 'legal/terms/index.html'), or null. */

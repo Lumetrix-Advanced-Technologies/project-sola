@@ -28,6 +28,7 @@ import { NO_PERMISSION } from '../../lib/access'
 import { infoOf, remittedTaxNote } from '../../lib/platforms'
 import { fieldError, ProblemNotice } from '../../lib/problem'
 import { Stat } from '../../components/bits'
+import { Settlements } from '../../components/Settlements'
 import type { DetailProps } from './types'
 
 /** "1,234.50" → 123450 (minor units, 2 decimals). null when it is not an amount. */
@@ -93,6 +94,8 @@ export default function MoneyTab({ connection: c, canManage }: DetailProps) {
         {name} collects the buyers’ money and pays it out to you. Owletly never holds it: it records each payment on {name}’s clearing account and books every payout to your bank once {name} marks it paid.
         {remittedTaxNote(c.platform) ? ` ${remittedTaxNote(c.platform)}` : ''}
       </p>
+
+      <Settlements connection={c} canManage={canManage} />
 
       <Card>
         <CardHeader

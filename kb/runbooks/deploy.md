@@ -1,6 +1,7 @@
 # Runbook — Deploying Owletly on one server (the alpha on the production system)
 
-> Status: **Living** · Owner: Platform / infra · Created 2026-12-07 · Design: [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md)
+> Status: **Living** · Owner: Platform / infra · Created 2026-12-07 · Reviewed 2026-12-08 (§6.1 signatures, §6.3 rollback
+> rules, §9 one graduation procedure with alpha §10, `cli-owner`) · Design: [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md)
 > (alpha on the production deployment, one self-managed VPS in Singapore), [ADR-0018](../adr/0018-edge-and-ingress.md) (thin
 > edge), [ADR-0016](../adr/0016-frontend-react-vite-three-apps.md) · Code: `deploy/prod/`, `services/core/Dockerfile`,
 > `services/brain/Dockerfile`, `.github/workflows/` · Related: [alpha](alpha.md) (core's alpha settings, operators, access
@@ -111,8 +112,8 @@ slots). One command per service: `deploy/prod/compose.sh ps | logs -f core-api |
 
 | Service | Image | Networks | Publishes | Volumes | Notes |
 |---|---|---|---|---|---|
-| `caddy` | owletly-web | edge, monitoring (aliases: the public names, for the probes) | 80, 443 tcp+udp | `caddy_data` (certificates, ACME account), `caddy_config` | TLS, routing (§3.2), the gate's forward-auth, the static apps |
-| `gate` | authelia 4.39 | edge, data, monitoring | — | `gate_data` (SQLite: TOTP and WebAuthn devices, encrypted), `./gate/accounts` read-only | §5 |
+| `caddy` | owletly-web | edge, monitoring (aliases: the public names, for the probes), monui (fixed address `OWLETLY_MONUI_CADDY_IP`, default 10.213.47.10: Grafana's auth-proxy whitelist) | 80, 443 tcp+udp | `caddy_data` (certificates, ACME account), `caddy_config` | TLS, routing (§3.2), the gate's forward-auth, the static apps |
+| `gate` | authelia 4.39 | edge, data, monitoring, mail | — | `gate_data` (SQLite: TOTP and WebAuthn devices, encrypted), `./gate/accounts` read-only | §5 |
 | `core-migrate` | owletly-core | data | — | — | one-shot `owletly migrate up` as `owletly_owner` (`OWLETLY_MIGRATE_DATABASE_URL`); api and worker start only after it succeeds |
 | `db-grants` | pgvector | data | — | — | one-shot after the migration: the monitoring role's column grants (`postgres/grants.sh`) |
 | `core-api` | owletly-core `--role=${OWLETLY_CORE_API_ROLE}`: **`all` in the alpha** (API and worker in one process), `api` once live | edge, backend, data, monitoring | — | `sim_state` | runtime login `owletly_app_login` (BUG-0015); read-only root filesystem, all capabilities dropped |
@@ -124,17 +125,23 @@ of 2026-12-07: an advance refund failed with `not_found`, a commerce webhook wen
 `gen-secrets.sh` writes `OWLETLY_CORE_API_ROLE=all` and `OWLETLY_CORE_WORKER_REPLICAS=0`, and `--check` refuses simulator
 mode with a split. Graduation splits them (`api` / `1`, §9): live providers keep no state in owletly-core's memory, and
 the processes keep each other's caches fresh over NATS (`internal/platform/cachesync`).
-| `cli` (profile tools) | owletly-core, entrypoint `owletly` | backend, data | — | `sim_state` | `compose.sh run --rm cli admin create …`, `allowlist add …`, `outbox status`, `alpha status` ([alpha](alpha.md)) |
+| `cli` (profile tools) | owletly-core, entrypoint `owletly` | backend, data | — | `sim_state` | `compose.sh run --rm cli admin create …`, `allowlist add …`, `outbox status`, `alpha status` ([alpha](alpha.md)) — the runtime role only |
+| `cli-owner` (profile tools) | owletly-core, entrypoint `owletly` | backend, data | — | `sim_state` | `cli` plus the owner URL (`OWLETLY_MIGRATE_DATABASE_URL`), **only** for what needs the owner: whole-workspace purges (`dev prune-e2e` on a disposable copy, `alpha graduate --confirm`: books' posted ledger is immutable for the runtime role) and `db create-runtime-role` (review 2026-12-08) |
 | `brain` | owletly-brain | backend | — | `brain_state` | `OWLETLY_BRAIN_API_KEY` enforced: core sends the same key as a bearer (accounts-and-secrets §7 G1 closed 2026-12-07; the rehearsal saw a call without it refused with 401) |
 | `postgres` | pgvector/pgvector:pg17 | data | — | `pg_data` | roles from `postgres/init/10-roles.sh` (§3.5); tuned by `OWLETLY_PG_*` (§4); `synchronous_commit=on`; bind parameters never logged |
 | `redis` | redis:7-alpine | data | — | — | password, 128 MB LRU, no persistence (cache, rate limits, gate sessions) |
 | `nats` | nats:2-alpine | data, monitoring | — | `nats_data` | JetStream, one user with a password (`nats/nats.conf`) |
 | `backup`, `restore-test` (tools) | owletly-backup | data, monitoring, backend / **none** | — | `${OWLETLY_BACKUP_DIR}` (host), gate/caddy/sim read-only | [backups](backups.md) |
-| `victoriametrics`, `vmalert`, `alertmanager`, `victorialogs`, `logship`, `grafana`, `blackbox`, `node-exporter`, `postgres-exporter`, `heartbeat` | see [monitoring](monitoring.md) | monitoring (+ edge for the UIs) | — | `vm_data`, `vlogs_data`, `grafana_data`, `alertmanager_data`, `logship_state` | |
+| `victoriametrics`, `vmalert`, `alertmanager`, `victorialogs`, `logship`, `grafana`, `blackbox`, `node-exporter`, `postgres-exporter`, `heartbeat` | see [monitoring](monitoring.md) | monitoring (+ monui for the UIs Caddy proxies: VictoriaMetrics, VictoriaLogs, Alertmanager; Alertmanager also on mail). **Grafana is on monui only** (review 2026-12-08) | — | `vm_data`, `vlogs_data`, `grafana_data`, `alertmanager_data`, `logship_state` | |
 
 Networks: `edge` (Caddy and what it proxies), `backend` (application services, internet egress for providers and AI
 APIs; fixed name `${OWLETLY_NETWORK:-owletly}` so the AI slot joins it), `data` (**internal**, no internet: Postgres,
-Redis, NATS), `monitoring`. Every service has a memory limit, `restart: unless-stopped` and json-file logs with the
+Redis, NATS), `monitoring`, `monui` (**internal**: Caddy and the monitoring UIs only; subnet `OWLETLY_MONUI_SUBNET`
+10.213.47.0/28 with dynamic addresses from `OWLETLY_MONUI_IP_RANGE` 10.213.47.0/29, so Caddy's fixed address is never
+taken; change the three together if the subnet clashes with the host's), `mail` (**internal**: the mail slot, the gate
+and Alertmanager). Review 2026-12-08: Grafana believes the gate's `Remote-User` only from Caddy's address on `monui`
+(`GF_AUTH_PROXY_WHITELIST`), and the internet-facing mail server is off `monitoring`, where VictoriaMetrics and
+VictoriaLogs answer without authentication (`deploy/prod/tests/run.sh` checks both). Every service has a memory limit, `restart: unless-stopped` and json-file logs with the
 compose project and service as attributes.
 
 ### 3.2 Routing (Caddy)
@@ -164,7 +171,7 @@ volumes, consumers' variables) with an inert placeholder under a profile; `compo
 | service | `mail` (on `backend`) | `sms-gateway` (on `backend`) |
 | ports | publishes 25, 465, 587, 993 | none (receipts through `api.…/hooks/…` or polling) |
 | volumes | `mail_data` (mailboxes, queue), `mail_config` (DKIM keys), `caddy_data` read-only (certificate of `mail.<domain>`) | `sms_data` |
-| consumers | core (its own SMTP settings), `OWLETLY_GATE_SMTP_ADDRESS=submission://mail.<domain>:587`, `OWLETLY_ALERT_SMTP_SMARTHOST=mail.<domain>:587` (the certificate's name; the mail server carries it as an alias on `backend` and `monitoring`, where the gate and Alertmanager are) | core over HTTP `sms-gateway:8085` |
+| consumers | core (its own SMTP settings), `OWLETLY_GATE_SMTP_ADDRESS=submission://mail.<domain>:587`, `OWLETLY_ALERT_SMTP_SMARTHOST=mail.<domain>:587` (the certificate's name; the mail server carries it as an alias on `backend` and on the internal `mail` network, where the gate and Alertmanager are — never on `monitoring`, review 2026-12-08) | core over HTTP `sms-gateway:8085` |
 | backups | mount them under `/files/mail` in the backup service | `/files/sms` |
 
 Provisioning opens the mail ports with `--mail`. Application-to-person SMS to Bangladeshi numbers must go through a
@@ -254,10 +261,20 @@ then the access list: `… cli allowlist add <emails> --note "…"` ([alpha](alp
 2. Run **deploy alpha** (Actions → deploy alpha → version `vX.Y.Z`, confirm `deploy`; a key holder approves the `alpha`
    environment). It syncs `deploy/` of that tag to `/opt/owletly/deploy` (never `.env`, `.env.brain`, the gate accounts
    or the history), logs the server in to GHCR and runs `deploy/prod/deploy.sh vX.Y.Z`:
-   `gen-secrets.sh --check` → `OWLETLY_VERSION` set → `compose pull` (a failed pull changes nothing) → a **backup**
-   of the running database (a failed backup stops the deploy) → `compose up -d --wait`: `core-migrate` as the owner
-   before api and worker, compose recreates what changed → the AI slot when configured → `smoke.sh`.
-   By hand on the server: `cd /opt/owletly && deploy/prod/deploy.sh vX.Y.Z`.
+   `gen-secrets.sh --check` → `OWLETLY_VERSION` set → `compose pull` (a failed pull changes nothing) → the **signature
+   check** → a **backup** of the running database (a failed backup stops the deploy) → `compose up -d --pull never --wait`:
+   `core-migrate` as the owner before api and worker, compose recreates what changed → the AI slot when configured →
+   `smoke.sh`. By hand on the server: `cd /opt/owletly && deploy/prod/deploy.sh vX.Y.Z`.
+
+   **Signatures** (security.md §11, review 2026-12-08): every `${OWLETLY_IMAGE_PREFIX}/…` image of the release is
+   verified by its registry digest with `cosign verify` (installed, pinned, by `provision.sh`) against the keyless
+   signature of **this repository's** release workflow on a version tag (`--certificate-identity-regexp
+   ^https://github.com/<OWLETLY_RELEASE_REPOSITORY>/.github/workflows/release.yml@refs/tags/v`, issuer GitHub Actions).
+   Any failure stops the deploy before anything changes (the env file goes back to the running version), and `up`
+   runs exactly the verified local images (`--pull never`): a tag re-pushed by anyone else (a leaked registry token,
+   another workflow) is refused. `OWLETLY_RELEASE_REPOSITORY` (`<owner>/<repository>`) comes from `.env`, else from the
+   deploy workflow (`$GITHUB_REPOSITORY`); without either the deploy refuses. `OWLETLY_VERIFY_SIGNATURES=off` skips the
+   check with a warning — a disposable copy only (`gen-secrets.sh --check` refuses it in live mode).
 3. The first deploy only: create the first operator and the access list (§5), configure the public addresses (§6.4).
 
 ### 6.2 Smoke test
@@ -271,10 +288,19 @@ Alertmanager.
 
 ### 6.3 Roll back
 
-`deploy/prod/deploy.sh --rollback` redeploys the version before the last (`deploy/prod/.deploy-history`). Migrations are
-forward-only ([migrations](migrations.md) §4, §6): a rollback runs the previous code on the newer schema, which the
-expand-only rule keeps compatible; core's schema guard stops an old **worker** on a newer schema (BUG-0657), so fix
-forward when that happens. A bad migration: restore from backup ([backups](backups.md) §5).
+`deploy/prod/deploy.sh --rollback` goes back to the last release that came up healthy before the running one
+(`deploy/prod/.deploy-history`: `deploy` and `rollback` lines are healthy releases, `failed` lines are attempts that did
+not come up). After a **failed** deploy the env file names the failed release (a reboot or `compose.sh up` would start it
+again: the script says so) and `--rollback` returns to the release that was running before it; two rollbacks in a row
+walk back two releases, never forward again to the one just left (review 2026-12-08).
+
+**A rollback is possible only to a release with the same schema.** Migrations are forward-only ([migrations](migrations.md)
+§4, §6) and core's schema guard refuses to start a worker on a database holding migrations its binary does not embed
+(BUG-0657); in the alpha, api and worker are **one** process (role `all`), so the whole of owletly-core would stop and
+restart in a loop. `--rollback` therefore compares the target image's migrations (`migrate status --json`) with
+`platform.schema_migrations` first and **refuses** — nothing changes — when the database is ahead, naming the
+migrations. Then: fix forward with a new release, or restore the pre-deploy backup ([backups](backups.md) §4-§5; it loses
+everything since). A bad migration: restore from backup ([backups](backups.md) §5).
 
 ### 6.4 After the first deploy: public addresses in module settings
 
@@ -341,7 +367,7 @@ on `127.0.0.1:18081` for the E2E suite; Caddy's root certificate for the service
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | every push to master / `feat/**`, every PR; called by release | Go: the dev infrastructure (`docker compose up --wait`), gofmt, vet, `go test -p 2` with Postgres + pgvector, Redis and NATS JetStream, govulncheck · Python: ruff + pytest (`make test`) · web: `npm ci`, typecheck, lint (apps, packages and `deploy/`), tests (deploy/web included), build, and the alpha console build without Meta's origins · deploy: `deploy/prod/tests/run.sh` (with core's own config validation of the generated secrets), `deploy/web/validate.sh`, actionlint |
+| `ci.yml` | every push to master / `feat/**`, every PR; called by release | Go: the dev infrastructure (`docker compose up --wait`), gofmt, vet, `go test -p 2` with Postgres + pgvector, Redis and NATS JetStream, govulncheck · Python: ruff + pytest (`make test`) · web: `npm ci`, typecheck, lint (apps, packages and `deploy/`), tests (deploy/web included), build, and the alpha console build without Meta's origins · deploy: `deploy/prod/tests/run.sh` (with core's own config validation of the generated secrets), `deploy/web/validate.sh`, actionlint, **every action pinned by commit SHA** (`.github/scripts/check-pinned-actions.sh`) · web also runs the official app scaffolds' tests (`node --test 'integrations/apps/*/test/*.test.*'`) |
 | `release.yml` | tag `v*` | CI, then the four images to `ghcr.io/<owner>/owletly-{core,brain,web,backup}` (tags `vX.Y.Z`, `sha-<sha>`), SBOM and provenance, keyless cosign signature. Repository variables `OWLETLY_DOMAIN`, `OWLETLY_WEB_META` (`off` until live Meta connect is approved, F-2) |
 | `deploy-alpha.yml` | manual (version + "deploy") | §6.1, in the `alpha` environment |
 
@@ -359,7 +385,11 @@ the dashboards, shellcheck, and `provision.sh --dry-run` on a throwaway Ubuntu.
 The same hosts, a new epoch. ADR-0026 is binding; [alpha](alpha.md) §10 has core's `owletly alpha graduate` command and
 its live gates. On this stack:
 
-1. Freeze the alpha; announce the end to testers; export what the Genesis review needs.
+1. Freeze the alpha; announce the end to testers; export what the Genesis review needs. Then the inventory:
+   `compose.sh run --rm cli alpha graduate` (dry run) lists what the alpha holds and the live gates (on the alpha's
+   configuration the platform gates refuse, as they must; [alpha](alpha.md) §10); keep the output. Do **not** run
+   `--confirm` here: the in-place purge serves disposable copies ([alpha](alpha.md) §10.1); the live epoch starts from
+   the fresh data plane below, and `cli alpha status` on it (step 5) must show the platform gates passing.
 2. A final backup (`compose.sh run --rm backup backup`); keep alpha backups only as long as the tester notice allows,
    then delete the restic repositories (a new repository and `RESTIC_PASSWORD` for the live epoch).
 3. Stop the stack: `deploy/prod/compose.sh down` and drop the data plane:

@@ -9,7 +9,7 @@ import { ProblemNotice } from '../../components/QueryState'
 import { NO_PERMISSION, useCan } from '../../lib/access'
 import { count } from '../../lib/format'
 import { TenantStatusBadge } from '../../lib/status'
-import { useTenantLookup } from '../../lib/tenants'
+import { LOOKUP_MAX, useTenantLookup } from '../../lib/tenants'
 import type { ModuleTabProps } from './ModuleDetailPage'
 
 interface Row extends TenantRow {
@@ -81,7 +81,7 @@ export function TenantsTab({ module: m }: ModuleTabProps) {
       <p className="text-sm text-fg-muted">
         {m.manifest.name} is on for {count(enabled)} of {count(rows.length)} tenants
         {m.manifest.depends_on.length ? `. It needs ${m.manifest.depends_on.join(', ')} on for the same tenant.` : '.'}
-        {truncated ? ' Showing the first 200 tenants.' : ''}
+        {truncated ? ` Showing the first ${LOOKUP_MAX.toLocaleString('en')} tenants.` : ''}
       </p>
       {isError ? <ProblemNotice error={error} onRetry={() => void refetch()} /> : null}
       <div className="overflow-hidden rounded-lg border border-line bg-surface">

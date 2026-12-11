@@ -45,6 +45,7 @@ const (
 	TplInviteAdmin       = "invitation_platform_admin"
 	TplPasswordReset     = "password_reset"
 	TplTwoStepReset      = "two_step_reset"
+	TplTwoStepLocked     = "two_step_locked"
 	TplPhoneCode         = "phone_verification"
 	TplOversell          = "connect_oversell"
 	TplSyncFailed        = "connect_sync_failed"
@@ -92,6 +93,11 @@ func init() {
 		Body: both("Hello {{.name}},\n\nAn Owletly operator turned off two-step login for {{.email}}, for example after a lost phone. Sign in with your password and set up two-step login again right away.\n\nIf you did not ask for this, tell us at once: {{.security_email}}.",
 			"প্রিয় {{.name}},\n\nএকজন Owletly অপারেটর {{.email}}-এর দুই-ধাপের লগইন বন্ধ করেছেন, যেমন ফোন হারালে করা হয়। পাসওয়ার্ড দিয়ে সাইন ইন করে এখনই আবার দুই-ধাপের লগইন চালু করুন।\n\nআপনি এটি না চাইলে এখনই আমাদের জানান: {{.security_email}}।"),
 		Action: both("Sign in", "সাইন ইন করুন")})
+	// review 2026-12-08: identity locks two-step sign-in after 10 wrong codes in a week and tells the holder once
+	register(tmpl{ID: TplTwoStepLocked, Category: CatAccount, Urgent: true, Channels: emailOnly, Required: []string{"email", "failures", "locked_until"},
+		Subject: both("Someone is trying to sign in to your Owletly account", "কেউ আপনার Owletly অ্যাকাউন্টে সাইন ইন করার চেষ্টা করছে"),
+		Body: both("Hello {{.name}},\n\nSomeone signed in to {{.email}} with the right password, then entered a wrong two-step login code {{.failures}} times. To protect the account, Owletly has paused sign-in to it until {{.locked_until}}.\n\nIf this was you, wait until then and use a fresh code from your authenticator app, or a recovery code.\n\nIf it was not you, someone knows your password: change it as soon as you can sign in, and tell us at once: {{.security_email}}.",
+			"প্রিয় {{.name}},\n\nকেউ সঠিক পাসওয়ার্ড দিয়ে {{.email}}-এ সাইন ইন করেছে, তারপর {{.failures}} বার ভুল দুই-ধাপের লগইন কোড দিয়েছে। অ্যাকাউন্টটি সুরক্ষিত রাখতে Owletly {{.locked_until}} পর্যন্ত এতে সাইন ইন বন্ধ রেখেছে।\n\nএটি আপনি হলে ততক্ষণ অপেক্ষা করে অথেনটিকেটর অ্যাপের নতুন কোড বা একটি রিকভারি কোড ব্যবহার করুন।\n\nএটি আপনি না হলে আপনার পাসওয়ার্ড অন্য কেউ জানে: সাইন ইন করতে পারলেই পাসওয়ার্ড বদলান এবং এখনই আমাদের জানান: {{.security_email}}।")})
 	register(tmpl{ID: TplPhoneCode, Category: CatAccount, Urgent: true, Channels: smsOnly, Secrets: []string{"code"}, Required: []string{"code"},
 		SMS: both("Owletly code: {{.code}}. It confirms this number for your notifications and expires in 10 minutes. Never share it.",
 			"Owletly কোড: {{.code}}। এটি নোটিফিকেশনের জন্য এই নম্বর নিশ্চিত করে, ১০ মিনিটে মেয়াদ শেষ। কাউকে জানাবেন না।")})

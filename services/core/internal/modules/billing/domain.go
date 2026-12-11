@@ -99,6 +99,9 @@ const (
 	KindSubscribe = "subscribe" // a plan purchase (checkout): paid → the plan starts; unpaid → voided, no dunning
 	KindRenewal   = "renewal"   // the next period of a owletly_managed subscription: dunning applies
 	KindProvider  = "provider"  // mirror of a provider-managed invoice (Stripe)
+	// KindUpgrade: the prorated charge for modules added during a paid period (P2-09 "like Claude's"): the modules
+	// start when it is paid; unpaid ones are voided after checkout_invoice_ttl_days, without dunning. Added 2026-12-07.
+	KindUpgrade = "upgrade"
 )
 
 // Dunning event kinds.
@@ -169,10 +172,22 @@ type Subscription struct {
 	// Contingency is "bd_card" for a Bangladeshi workspace whose subscription moved to the card rail (Stripe Billing on
 	// the team's Stripe account, issuer and holder Lumetrix) through the Bangladesh card contingency (D-586,
 	// contingency.go); "" otherwise. Added 2026-12-03.
-	Contingency string    `json:"contingency,omitempty"`
-	Version     int       `json:"version"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Contingency string `json:"contingency,omitempty"`
+	// OptedOut lists the free catalogue modules the owner switched off (comma-separated, sorted; owlEDU is free and
+	// optional, B-10). Added 2026-12-07.
+	OptedOut string `json:"opted_out,omitempty"`
+	// PilotUntil: the workspace is in the real-merchant pilot (Q-7) and periods starting before this time get the
+	// pilot terms (catalog.pilot). Added 2026-12-07.
+	PilotUntil *time.Time `json:"pilot_until,omitempty"`
+	// The open provider checkout (Stripe Checkout Session) reused while valid for the same plan and amount, so a second
+	// click never opens a second paid subscription (BUG-0571). Added 2026-12-07.
+	CheckoutSessionID   string     `json:"-"`
+	CheckoutURL         string     `json:"-"`
+	CheckoutExpiresAt   *time.Time `json:"-"`
+	CheckoutAmountMinor int64      `json:"-"`
+	Version             int        `json:"version"`
+	CreatedAt           time.Time  `json:"created_at"`
+	UpdatedAt           time.Time  `json:"updated_at"`
 }
 
 // Amount is the price per interval.
@@ -190,6 +205,22 @@ func (s Subscription) owletlyCollected() bool {
 	return !s.providerManaged() || s.ProviderSubscriptionID == ""
 }
 
+// modular reports whether the subscription is on the per-module plan.
+func (s Subscription) modular() bool { return s.PlanCode == PlanModules }
+
+// pilotAt reports whether a period starting at t gets the pilot terms.
+func (s Subscription) pilotAt(t time.Time) bool {
+	return s.PilotUntil != nil && t.Before(*s.PilotUntil)
+}
+
+// optedOut lists the free modules switched off.
+func (s Subscription) optedOut() []string {
+	if s.OptedOut == "" {
+		return nil
+	}
+	return strings.Split(s.OptedOut, ",")
+}
+
 // unpaid reports a dunning state.
 func (s Subscription) unpaid() bool {
 	return s.Status == StatusPastDue || s.Status == StatusGrace || s.Status == StatusSuspended
@@ -199,6 +230,10 @@ func (s Subscription) unpaid() bool {
 // when the invoice's tax snapshot says inclusive, net otherwise); NetMinor + TaxMinor = GrossMinor is the line
 // after tax (legacy invoices: zero tax fields, the amount is the total).
 type InvoiceLine struct {
+	// Code is the catalogue module the line bills (per-module invoices; "" on plan invoices). ListAmountMinor is its
+	// list price before the bundle and pilot discounts (AmountMinor is what it costs). Added 2026-12-07.
+	Code            string `json:"code,omitempty"`
+	ListAmountMinor int64  `json:"list_amount_minor,omitempty"`
 	Description     string `json:"description"`
 	Quantity        int64  `json:"quantity"`
 	UnitAmountMinor int64  `json:"unit_amount_minor"`

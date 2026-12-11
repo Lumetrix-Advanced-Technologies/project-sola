@@ -33,15 +33,19 @@ import (
 
 // SourcingOrder is a supplier (dropship) order.
 type SourcingOrder struct {
-	ID                 uuid.UUID  `json:"id"`
-	ConnectionID       uuid.UUID  `json:"connection_id"`
-	OrderID            uuid.UUID  `json:"order_id"`
-	OrderNumber        string     `json:"order_number,omitempty"`
-	ProductID          *uuid.UUID `json:"product_id,omitempty"`
-	OfferID            string     `json:"offer_id"`
-	VariantID          string     `json:"variant_id,omitempty"`
-	Quantity           int        `json:"quantity"`
-	Status             string     `json:"status"` // draft | confirmed | placed | paid | shipped | delivered | cancelled | failed
+	ID           uuid.UUID  `json:"id"`
+	ConnectionID uuid.UUID  `json:"connection_id"`
+	OrderID      uuid.UUID  `json:"order_id"`
+	OrderNumber  string     `json:"order_number,omitempty"`
+	ProductID    *uuid.UUID `json:"product_id,omitempty"`
+	OfferID      string     `json:"offer_id"`
+	VariantID    string     `json:"variant_id,omitempty"`
+	Quantity     int        `json:"quantity"`
+	Status       string     `json:"status"` // draft | confirmed | placed | paid | shipped | delivered | cancelled | failed
+	// Supplier is the offer's supplier (product attribute "supplier"); Auto: confirmed automatically for a trusted
+	// supplier (P2m, NEW-32) — still placed on the merchant's own account and paid there by the merchant.
+	Supplier           string     `json:"supplier,omitempty"`
+	Auto               bool       `json:"auto"`
 	ExternalOrderID    string     `json:"external_order_id,omitempty"`
 	SupplierTotalMinor *int64     `json:"supplier_total_minor,omitempty"`
 	SupplierCurrency   string     `json:"supplier_currency,omitempty"`
@@ -61,13 +65,13 @@ type SourcingOrder struct {
 
 const sourcingCols = `id, connection_id, order_id, order_number, product_id, offer_id, variant_id, quantity, status, external_order_id,
 	supplier_total_minor, coalesce(supplier_currency,''), carrier, tracking_number, tracking_attached, error, confirmed_by, confirmed_at,
-	placed_at, shipped_at, created_at, updated_at, version, checks`
+	placed_at, shipped_at, created_at, updated_at, version, checks, supplier, auto`
 
 func scanSourcing(row pgx.Row) (SourcingOrder, error) {
 	var o SourcingOrder
 	err := row.Scan(&o.ID, &o.ConnectionID, &o.OrderID, &o.OrderNumber, &o.ProductID, &o.OfferID, &o.VariantID, &o.Quantity, &o.Status,
 		&o.ExternalOrderID, &o.SupplierTotalMinor, &o.SupplierCurrency, &o.Carrier, &o.TrackingNumber, &o.TrackingAttached, &o.Error,
-		&o.ConfirmedBy, &o.ConfirmedAt, &o.PlacedAt, &o.ShippedAt, &o.CreatedAt, &o.UpdatedAt, &o.Version, &o.checks)
+		&o.ConfirmedBy, &o.ConfirmedAt, &o.PlacedAt, &o.ShippedAt, &o.CreatedAt, &o.UpdatedAt, &o.Version, &o.checks, &o.Supplier, &o.Auto)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, apperr.NotFound("sourcing order", nil)
 	}
@@ -106,6 +110,7 @@ type SourcingLine struct {
 	OfferID   string     `json:"offer_id"`
 	VariantID string     `json:"variant_id,omitempty"`
 	Quantity  int        `json:"quantity"`
+	Supplier  string     `json:"-"` // from the product's "supplier" attribute
 }
 
 // SourcingDraftInput drafts supplier orders for an owletly order.
@@ -162,7 +167,7 @@ func (s *service) DraftSourcingOrders(ctx context.Context, tid uuid.UUID, in Sou
 			}
 			pid := l.ProductID
 			lines = append(lines, SourcingLine{ProductID: &pid, OfferID: p.Attributes["supplier_offer"], VariantID: p.Attributes["supplier_variant"],
-				Quantity: int(max(l.Qty.Whole(), 1))})
+				Quantity: int(max(l.Qty.Whole(), 1)), Supplier: cleanText(p.Attributes["supplier"], 80)})
 		}
 	}
 	if len(lines) == 0 {
@@ -182,9 +187,10 @@ func (s *service) DraftSourcingOrders(ctx context.Context, tid uuid.UUID, in Sou
 		for _, l := range lines {
 			id := ids.New()
 			tag, err := tx.Exec(ctx, `INSERT INTO connect.sourcing_orders (id, tenant_id, connection_id, order_id, order_number, product_id,
-				offer_id, variant_id, quantity, status, created_by, created_at, updated_at)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',left($10,200),$11,$11) ON CONFLICT DO NOTHING`,
-				id, tid, c.ID, o.ID, o.Number, l.ProductID, strings.TrimSpace(l.OfferID), strings.TrimSpace(l.VariantID), l.Quantity, actor, now)
+				offer_id, variant_id, quantity, status, created_by, created_at, updated_at, supplier)
+				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'draft',left($10,200),$11,$11,$12) ON CONFLICT DO NOTHING`,
+				id, tid, c.ID, o.ID, o.Number, l.ProductID, strings.TrimSpace(l.OfferID), strings.TrimSpace(l.VariantID), l.Quantity, actor, now,
+				l.Supplier)
 			if err != nil {
 				return err
 			}

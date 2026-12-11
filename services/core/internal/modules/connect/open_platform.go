@@ -99,6 +99,10 @@ func openPlatformSettings(spec module.SettingsSpec) module.SettingsSpec {
 			"mcp_rate_per_minute":            intProp(1, 10000, "MCP requests per API key per minute (429 above)."),
 			"mcp_ip_rate_per_minute":         globalOnly(intProp(1, 100000, "MCP requests per client address per minute, checked before the API key (global only: a workspace value is refused; 429 above): slows key guessing and floods.")),
 			"mcp_max_results":                intProp(1, 200, "Most rows an MCP read tool returns at once."),
+			"mcp_confirm_above": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "integer", "minimum": 0},
+				"propertyNames": map[string]any{"pattern": "^[A-Z]{3}$"},
+				"description":   "Per currency (ISO code → minor units): an order an AI assistant creates above this total waits as a draft until a person confirms it in the console (NEW-18). 0 = every assistant order waits; a currency not listed always waits."},
+			"mcp_confirm_hours": intProp(1, 720, "An assistant's order nobody confirmed in this many hours is cancelled."),
 		}}
 	props["listing_ai"] = map[string]any{"type": "object", "additionalProperties": false,
 		"description": "The AI listing writer (ADR-0025 §5).",
@@ -112,7 +116,8 @@ func openPlatformSettings(spec module.SettingsSpec) module.SettingsSpec {
 	spec.Defaults["open_platform"] = map[string]any{"webhook_max_attempts": 12, "webhook_backoff_base_seconds": 30,
 		"webhook_backoff_max_seconds": 21600, "webhook_timeout_seconds": 10, "webhook_disable_after_failures": 15,
 		"webhook_disable_after_hours": 72, "webhook_max_endpoints": 20, "delivery_retention_days": 30,
-		"mcp_rate_per_minute": 120, "mcp_ip_rate_per_minute": 300, "mcp_max_results": 50}
+		"mcp_rate_per_minute": 120, "mcp_ip_rate_per_minute": 300, "mcp_max_results": 50,
+		"mcp_confirm_above": defaultConfirmAbove, "mcp_confirm_hours": 48}
 	spec.Defaults["listing_ai"] = map[string]any{"max_products": 10, "max_connections": 8}
 	return spec
 }
@@ -131,6 +136,9 @@ type openSettings struct {
 		MCPRatePerMinute            int `json:"mcp_rate_per_minute"`
 		MCPIPRatePerMinute          int `json:"mcp_ip_rate_per_minute"`
 		MCPMaxResults               int `json:"mcp_max_results"`
+		// MCPConfirmAbove: currency → minor units above which an assistant's order waits for a person (mcp_confirm.go)
+		MCPConfirmAbove map[string]int64 `json:"mcp_confirm_above"`
+		MCPConfirmHours int              `json:"mcp_confirm_hours"`
 	} `json:"open_platform"`
 	ListingAI struct {
 		MaxProducts    int `json:"max_products"`
@@ -213,6 +221,7 @@ func (m *Module) openPlatformRoutes(r chi.Router) {
 	r.With(read).Get("/listing-jobs", httpx.H(m.listListingJobs))
 	r.With(read).Get("/listing-jobs/{id}", httpx.H(m.getListingJobRoute))
 	r.With(read).Get("/mcp/tools", httpx.H(m.listMCPTools))
+	m.mcpConfirmRoutes(r) // assistant orders above the amount, waiting for a person (mcp_confirm.go)
 }
 
 // openPlatformSubscriptions are appended to the module's subscriptions (outbound webhook fan-out).
@@ -234,6 +243,12 @@ func (m *Module) RootRoutes(r chi.Router, self func() http.Handler) {
 	}
 	m.op.self = self
 	r.Handle("/mcp", http.HandlerFunc(m.op.serveMCP))
+	// RFC 9728 metadata of the MCP server (oauth_resource.go): the path-inserted form first, then the root form
+	prm := http.HandlerFunc(m.op.serveResourceMetadata)
+	r.Get("/.well-known/oauth-protected-resource/mcp", prm)
+	r.Options("/.well-known/oauth-protected-resource/mcp", prm)
+	r.Get("/.well-known/oauth-protected-resource", prm)
+	r.Options("/.well-known/oauth-protected-resource", prm)
 }
 
 // openPlatformAction runs the open platform's ops actions (handled = false for every other key). It also re-wraps

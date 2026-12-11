@@ -32,6 +32,14 @@ simulator (default mode); live mode is gated per platform (flag `connect.<platfo
 | [`aliexpress.md`](aliexpress.md) | **AliExpress** dropshipping: signed calls, product import, order placement (no payment), tracking | sourcing; **owner-confirmed supplier orders from owletly orders, tracking back onto the order, ship-to / currency settings** | live adapter built, contract-tested; app approval pending |
 | [`meta.md`](meta.md) | **Meta**: one-click connect of Pages, Instagram and WhatsApp (Facebook Login for Business, Embedded Signup v4) in closer, the Meta catalog (platform `meta_catalog`, Catalog Batch API, offsite checkout through landing links), the Conversions API, the data deletion callback and the messaging policy; the Graph / Marketing API version pin and its two lifetimes (§2) | Pages, Instagram and WhatsApp → closer's inbox; catalog →; Conversions API events → | built in closer + connect, simulator end to end, live dormant; gate F-2 |
 
+**2026-12-07 alpha Phase 2 (optional interfaces, `commerce/phase2.go`).** `ShopVerifier` (WooCommerce: a one-time code
+placed as the name of a *disabled* webhook, removed once the owner typed it — NEW-22, [connect.md](../modules/connect.md)
+§15.5), `OrderCanceller` (Shopify `orderCancel` with refund and restock, WooCommerce status cancelled; the order that
+lost the last unit — NEW-10, §15.1; Daraz and Amazon need the owner's approval, Amazon has no seller-cancel call here),
+`SettlementReporter` (gateway settlement reports; no live gateway adapter yet — the owner imports a CSV meanwhile —
+NEW-12, §15.2). The simulator plays all three, per-location stock writes (`SimLocationAvailable`) and second-level
+order times (`placed_seconds_ago`); simulated offers alternate two suppliers (trusted-supplier ordering, NEW-32).
+
 **2026-12-05 reviews (as built).** Shopify (`totalRefundedSet`), WooCommerce (`refunds`) and Whop (`refunded_amount`) report the cumulative refunded amount (`ExternalOrder.Refunded`) so partial refunds are booked per order; Daraz reports items it cancelled while the rest ships; Amazon reads marketplace-facilitator tax from the TAX dataset (`ExternalOrder.TaxRemittedByChannel`, withheld tax netted out of the settlement) and asks for buyer data only with the 30-day retention in force (`Profile.PIIRetentionDays`); Shopify's compliance webhooks reach disconnected connections; Shopify and Whop refresh tokens are spent under a per-connection lock. Details: each document and [`modules/connect.md`](../modules/connect.md) §2, §8.
 
 Provider facts that live elsewhere: bKash (products, subscription terms, limits, refunds) in [`legal/bangladesh-payments-and-bkash.md`](../../legal/bangladesh-payments-and-bkash.md) §3;

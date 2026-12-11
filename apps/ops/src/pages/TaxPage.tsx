@@ -37,6 +37,7 @@ import {
   ProblemNotice,
   SectionTitle,
 } from "../components/QueryState";
+import { TaxRateSchedule } from "../components/TaxRateSchedule";
 import { NO_PERMISSION, useCan } from "../lib/access";
 import { count, plural } from "../lib/format";
 import {
@@ -209,6 +210,8 @@ export function TaxPage() {
         </section>
 
         {books.data ? <OverridesSection view={books.data} /> : null}
+
+        <TaxRateSchedule />
 
         <TaxCollected />
       </div>

@@ -287,7 +287,13 @@ export default function OrdersTab({ connection: c, canManage }: DetailProps) {
           {o.state === 'failed' && o.import_error ? <p className="line-clamp-3 text-xs text-down">{importErrorText(o.import_error)}</p> : null}
           {o.state === 'skipped' ? <p className="line-clamp-3 text-xs text-fg-subtle">{skipText(o)}</p> : null}
           {o.state === 'skipped' && o.dismissed_at ? <DateTime value={o.dismissed_at} className="text-2xs text-fg-faint" /> : null}
-          {o.state === 'failed' && canManage && !gone ? (
+          {o.state === 'failed' && o.dismiss_requested_at ? (
+            <p className="text-xs text-fg-subtle">
+              Dismissal asked{dismissedBy(o.dismiss_requested_by) ? ` by ${dismissedBy(o.dismiss_requested_by)}` : ''}
+              {o.dismiss_request_reason?.trim() ? `: “${o.dismiss_request_reason.trim()}”` : ''}. Owletly’s team checks the payout first.
+            </p>
+          ) : null}
+          {o.state === 'failed' && canManage && !gone && !o.dismiss_requested_at ? (
             <Button
               size="sm"
               variant="ghost"

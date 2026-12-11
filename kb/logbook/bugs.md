@@ -625,7 +625,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0568](#bug-0568) | 2026-12-03 | kb (README.md §2.2) | S4 | KB map does not list the new architecture/integrations/ folder | Open |
 | [BUG-0569](#bug-0569) | 2026-12-03 | ops / runbook (dev environment) | S4 | Running the server restart step can build the CLI instead of the server | Open |
 | [BUG-0570](#bug-0570) | 2026-12-03 | billing | S2 | Paid older contingency checkout would be ignored (money taken, workspace not moved) | Fixed |
-| [BUG-0571](#bug-0571) | 2026-12-03 | billing | S3 | Two completed subscription checkouts: the second replaces the first, which is cancelled without a refund | Open |
+| [BUG-0571](#bug-0571) | 2026-12-03 | billing | S3 | Two completed subscription checkouts: the second replaces the first, which is cancelled without a refund | Fixed (2026-12-07 phase 2: checkout reuse, duplicate cancelled and refunded) |
 | [BUG-0572](#bug-0572) | 2026-12-03 | billing | S4 | billing.sync_from_stripe cannot recover a not-yet-adopted contingency checkout | Open |
 | [BUG-0573](#bug-0573) | 2026-12-03 | payments (integrations/payment/stripe_connect.go, modules/payments/connect.go) | S2 | Stripe Connect used Express accounts, making Lumetrix (the platform) liable for buyer-payment losses (BUG-0565) | Fixed |
 | [BUG-0574](#bug-0574) | 2026-12-03 | payments (kb/runbooks/payments.md §7) | S3 | Runbook told merchants to submit dispute evidence in 'their Stripe dashboard' while Express merchants had only the Express Dashboard (BUG-0566) | Fixed |
@@ -920,8 +920,30 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0863](#bug-0863) | 2026-12-07 | services/core notify/module.go, modules/all tests | S4 | Notify module wears owlKEEPER teal; registry test stale | Fixed |
 | [BUG-0864](#bug-0864) | 2026-12-07 | services/core/e2e | S2 | The E2E suite cannot run on a copy of the production stack | Fixed |
 | [BUG-0865](#bug-0865) | 2026-12-07 | kb/runbooks/deploy.md | S4 | Stale deploy.md: 'brain API key not enforced' | Fixed |
+| [BUG-0866](#bug-0866) | 2026-12-08 | shield | S2 | shield shared platform orders' outcomes with the network (P2v) | Fixed |
+| [BUG-0867](#bug-0867) | 2026-12-08 | connect, sales | S3 | FBA / FBD orders reserved the merchant's own stock (NEW-23) | Fixed |
+| [BUG-0868](#bug-0868) | 2026-12-08 | ops | S3 | The ops access reason is optional (NEW-17 / CF-14 interim) | Open |
+| [BUG-0869](#bug-0869) | 2026-12-08 | billing (lifecycle.go, mirror.go, stripe_modules.go, refunds.go) | S3 | BUG-0571: a second subscription checkout cancelled the first without a refund | Fixed |
+| [BUG-0870](#bug-0870) | 2026-12-08 | billing (helpers_test.go) | S4 | Billing test harness: webhooks the simulator delivers during a request are routed with the outer request's chi state (404) | Fixed |
+| [BUG-0871](#bug-0871) | 2026-12-08 | billing (bd_integration_test.go) | S4 | TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated hangs instead of failing | Open |
+| [BUG-0872](#bug-0872) | 2026-12-08 | platform/migrate (not owned) | S4 | platform/migrate TestMigrationsIdempotent expects 8 migrations, finds 9 | Open |
+| [BUG-0873](#bug-0873) | 2026-12-08 | platform/alpha and identity (not owned) | S3 | platform/alpha TestTesterWorkspacesAndGraduation gets 403 password_change_required | Open |
+| [BUG-0874](#bug-0874) | 2026-12-08 | services/core/internal/platform/httpx, modules/identity | S2 | A one-time password was advisory: a session on it could use the whole API | Fixed |
+| [BUG-0875](#bug-0875) | 2026-12-08 | services/core/internal/modules/identity (authn.go) | S2 | API keys outlived their creator's access on REST and kept the owner role after a demotion | Fixed |
+| [BUG-0876](#bug-0876) | 2026-12-08 | services/core/internal/modules/notify | S3 | Signed Android SMS callbacks could be replayed within their 5-minute window | Fixed |
+| [BUG-0877](#bug-0877) | 2026-12-08 | deploy/prod/compose.yml | S3 | With sender-spoof protection on, the gate's default sender would have been refused | Fixed |
+| [BUG-0878](#bug-0878) | 2026-12-08 | apps/ops (lib/feedback.ts) | S3 | Feedback triage refused lowercase bug numbers | Fixed |
+| [BUG-0879](#bug-0879) | 2026-12-08 | apps/site (src/pricing/page.ts) | S4 | Pricing page showed 'owlLIVE owlLIVE' | Fixed |
+| [BUG-0880](#bug-0880) | 2026-12-08 | apps/ops (pages/pricing/PricingPage.tsx) | S4 | Ops Pricing header overflowed on phones | Fixed |
+| [BUG-0881](#bug-0881) | 2026-12-08 | apps/ops (pages/connect/connect.test.tsx) | S4 | Connect open-platform test broke after OAuth clients were added | Fixed |
+| [BUG-0882](#bug-0882) | 2026-12-08 | console/billing | S2 | Configurator would drop a ladder workspace's modules at renewal | Fixed |
+| [BUG-0883](#bug-0883) | 2026-12-08 | console/billing | S4 | Configurator lint error: setState inside an effect | Fixed |
+| [BUG-0884](#bug-0884) | 2026-12-08 | console/identity (OAuthConsent) | S4 | Consent screen repeated three warnings | Fixed |
+| [BUG-0885](#bug-0885) | 2026-12-08 | console/connect | S4 | Reconciliation showed amounts in minor units in run-on text | Fixed |
+| [BUG-0886](#bug-0886) | 2026-12-08 | console/billing | S4 | owlEDU free text shown twice in the configurator | Fixed |
+| [BUG-0887](#bug-0887) | 2026-12-08 | console/connect (tests) | S4 | Stale test expectation for the location copy | Fixed |
 
-Next free number: **BUG-0866**.
+Next free number: **BUG-0888**.
 
 ---
 
@@ -9749,6 +9771,226 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** G1 was fixed by the AI engineer; the doc was not updated.
 * **Fix:** Doc updated; the rehearsal confirmed the brain answers 401 without the key and core's calls carry it.
 * **Links:** module `kb/runbooks/deploy.md`
+
+### BUG-0866
+
+**shield shared platform orders' outcomes with the network (P2v)** · 2026-12-08 · shield · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** COD outcomes and order placements of orders imported from Shopify, Daraz, Amazon, Meta catalog or Whop were written to the shared network tables and fed other merchants' fraud scores.
+* **Root cause:** Outcome recording, the backfill action, assessment placements and the demo seed contributed every participating tenant's orders with no check on where the order came from.
+* **Fix:** A provenance check plus a recorded origin per order; only Owletly-native orders (and WooCommerce with the notice setting) are shared; earlier contributions are withdrawn by the new job and ops action.
+* **Links:** module `shield`
+
+### BUG-0867
+
+**FBA / FBD orders reserved the merchant's own stock (NEW-23)** · 2026-12-08 · connect, sales · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An order Amazon or Daraz ships from its own warehouse took stock from the merchant's shelf in Owletly.
+* **Root cause:** Imported order lines were always tracked and reserved, even for channel-held listings (a known limitation in connect.md §13).
+* **Fix:** Channel-held lines are imported untracked; the channel's own count is kept separately per listing.
+* **Links:** module `connect, sales`
+
+### BUG-0868
+
+**The ops access reason is optional (NEW-17 / CF-14 interim)** · 2026-12-08 · ops · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Operators can open a workspace's connect, Meta and API-key views without giving a reason; it is saved as 'ops console'.
+* **Root cause:** `readReason` is optional and `cleanReason('')` falls back to 'ops console'; the ops console sends a reason only when one was entered.
+* **Fix:** Not done (outside my ownership): ops `tenantRead` should refuse an empty reason for those resources, and apps/ops should ask for it first.
+* **Links:** module `ops`
+
+### BUG-0869
+
+**BUG-0571: a second subscription checkout cancelled the first without a refund** · 2026-12-08 · billing (lifecycle.go, mirror.go, stripe_modules.go, refunds.go) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Two completed Stripe checkouts: the later one was adopted and the earlier one cancelled at once with no refund, so the merchant paid twice.
+* **Root cause:** Every click opened a new Checkout Session, and mirror() adopted any subscription from the latest checkout, cancelling the current one.
+* **Fix:** The open session is reused for the same selection and amount. A second live subscription that does not declare owletly_replaces is cancelled at once and its payment refunded to the card with a credit note; the first is kept. Tests: TestSecondCheckoutReusesTheOpenSession, TestDuplicateSubscriptionIsCancelledAndRefunded.
+* **Links:** module `billing (lifecycle.go, mirror.go, stripe_modules.go, refunds.go)`
+
+### BUG-0870
+
+**Billing test harness: webhooks the simulator delivers during a request are routed with the outer request's chi state (404)** · 2026-12-08 · billing (helpers_test.go) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Simulator webhooks sent while a billing request was being handled (for example a subscription update) answered 404 route_not_found in tests.
+* **Root cause:** The in-process deliverer reused the outer request's context, which carries chi's route context.
+* **Fix:** The deliverer now resets chi.RouteCtxKey, like a separate request to the running server. Test-only; production delivers over HTTP.
+* **Links:** module `billing (helpers_test.go)`
+
+### BUG-0871
+
+**TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated hangs instead of failing** · 2026-12-08 · billing (bd_integration_test.go) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** When the forced-RLS check failed (it did when the new tables were added), the test hung until the 10-minute timeout instead of reporting.
+* **Root cause:** t.Fatalf is called inside an open InPlatformReadTx, so the pool's Close waits forever on the held connection.
+* **Fix:** The allow-list for platform-level tables was updated (fx_proposals, revenue_months), so the test passes. The Fatal-inside-a-transaction pattern is still there.
+* **Links:** module `billing (bd_integration_test.go)`
+
+### BUG-0872
+
+**platform/migrate TestMigrationsIdempotent expects 8 migrations, finds 9** · 2026-12-08 · platform/migrate (not owned) · **S4** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** second Up applied 0 skipped 9; want 0 and 8
+* **Root cause:** Another engineer added identity migration 0005_oauth_and_key_policy; the test's count was not updated.
+* **Fix:** Not mine to change: update the expected count to 9.
+* **Links:** module `platform/migrate (not owned)`
+
+### BUG-0873
+
+**platform/alpha TestTesterWorkspacesAndGraduation gets 403 password_change_required** · 2026-12-08 · platform/alpha and identity (not owned) · **S3** · Open
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** GET /v1/billing/plans with the tester's token returns 403 password_change_required, so the test sees no plans.
+* **Root cause:** Identity now requires changing a one-time password before any other call; the alpha test signs in with the one-time password and does not change it. Not related to billing.
+* **Fix:** Not mine: the test (or the identity rule) must change the password first.
+* **Links:** module `platform/alpha and identity (not owned)`
+
+### BUG-0874
+
+**A one-time password was advisory: a session on it could use the whole API** · 2026-12-08 · services/core/internal/platform/httpx, modules/identity · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** An account created or reset with a one-time password (possibly emailed) could call every API and ops route without ever choosing its own password.
+* **Root cause:** password_change_required was only shown to the UI; the authenticator and the router did not enforce it.
+* **Fix:** The identity authenticator sets Principal.PasswordChangeRequired; httpx.RequireAuth allows only /me, change-password and logout (403 password_change_required); ChangePassword drops the cached principal state.
+* **Links:** module `services/core/internal/platform/httpx, modules/identity`
+
+### BUG-0875
+
+**API keys outlived their creator's access on REST and kept the owner role after a demotion** · 2026-12-08 · services/core/internal/modules/identity (authn.go) · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A tester taken off the access list, or a member disabled or removed, kept full REST access through any key they had created; an owner key whose creator was demoted kept the owner wildcard.
+* **Root cause:** Only the MCP path checked the creator; the REST path used the key's stored roles and scopes alone.
+* **Fix:** creatorAccess on every key and grant use, with codes api_key_creator_lost_access and api_key_creator_not_allowlisted; REST permissions intersected with the creator's current ones; the owner role is dropped when the creator is not an owner.
+* **Links:** module `services/core/internal/modules/identity (authn.go)`
+
+### BUG-0876
+
+**Signed Android SMS callbacks could be replayed within their 5-minute window** · 2026-12-08 · services/core/internal/modules/notify · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** A captured STOP or START reply (or delivery report) could be re-posted and applied again, e.g. re-suppressing a number after it opted back in.
+* **Root cause:** The signature only had a timestamp window and nothing remembered callbacks already accepted.
+* **Fix:** replayedCallback: an 11-minute Redis nonce of provider, signature headers and body; a repeat answers 204 without being applied.
+* **Links:** module `services/core/internal/modules/notify`
+
+### BUG-0877
+
+**With sender-spoof protection on, the gate's default sender would have been refused** · 2026-12-08 · deploy/prod/compose.yml · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The gate logs in as alerts@ but its default sender was no-reply@; under SPOOF_PROTECTION its one-time codes and reset mails would be rejected.
+* **Root cause:** The sender default was chosen before spoof protection existed.
+* **Fix:** OWLETLY_GATE_SMTP_SENDER defaults to alerts@owletly.com (its own login); documented in the email-and-sms runbook.
+* **Links:** module `deploy/prod/compose.yml`
+
+### BUG-0878
+
+**Feedback triage refused lowercase bug numbers** · 2026-12-08 · apps/ops (lib/feedback.ts) · **S3** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** Typing 'bug-0612' in the triage drawer showed an error and disabled 'Save triage'
+* **Root cause:** isBugRef used a case-sensitive /^BUG-\d{4}$/ while triageDiff upper-cases the reference on save
+* **Fix:** isBugRef now ignores case (the reference is still saved upper-cased); tests added in desks.test.ts and the feedback page test
+* **Links:** module `apps/ops (lib/feedback.ts)`
+
+### BUG-0879
+
+**Pricing page showed 'owlLIVE owlLIVE'** · 2026-12-08 · apps/site (src/pricing/page.ts) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The owlLIVE module card heading repeated the suite name
+* **Root cause:** splitName returned suite plus the whole name when a module's name equals its suite
+* **Fix:** splitName returns no suite label in that case; a shared modHead helper renders card headings; unit test and rendered-page assertion added
+* **Links:** module `apps/site (src/pricing/page.ts)`
+
+### BUG-0880
+
+**Ops Pricing header overflowed on phones** · 2026-12-08 · apps/ops (pages/pricing/PricingPage.tsx) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** At 375 px the page scrolled sideways (384 > 375) and 'Public pricing page' was cut off
+* **Root cause:** The shared PageHeader actions wrapper cannot shrink below its content, and the two link labels were wider than 343 px
+* **Fix:** Shortened the first link to 'Price research'; the re-walk found no horizontal scroll
+* **Links:** module `apps/ops (pages/pricing/PricingPage.tsx)`
+
+### BUG-0881
+
+**Connect open-platform test broke after OAuth clients were added** · 2026-12-08 · apps/ops (pages/connect/connect.test.tsx) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The test expected 1 POST and saw 2
+* **Root cause:** The OAuth clients list read (identity.oauth_clients, a POST) runs when the tab opens, and the test's posts() helper counted it as a change
+* **Fix:** posts() now leaves out read-type actions; fixtures added for the new actions
+* **Links:** module `apps/ops (pages/connect/connect.test.tsx)`
+
+### BUG-0882
+
+**Configurator would drop a ladder workspace's modules at renewal** · 2026-12-08 · console/billing · **S2** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** On /billing/modules a Growth workspace's selection showed only 'Owletly base' and owlEDU, and 'Schedule the change' would have scheduled a base-only plan from the next renewal.
+* **Root cause:** initialSelection relied on CatalogModule.current, which the server sets only from subscription items; ladder workspaces have none.
+* **Fix:** New ladderGives() in apps/console/src/modules/billing/lib/modules.ts; initialSelection and the 'In your plan' badge fall back to subscription.entitlements.modules. Tested.
+* **Links:** module `console/billing`
+
+### BUG-0883
+
+**Configurator lint error: setState inside an effect** · 2026-12-08 · console/billing · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** eslint react-hooks/set-state-in-effect error in Modules.tsx; root lint failed.
+* **Root cause:** useEffect(() => setKey(newIdempotencyKey()), [sel, interval])
+* **Fix:** The idempotency key is derived during render from a selection signature (state updated when the signature changes).
+* **Links:** module `console/billing`
+
+### BUG-0884
+
+**Consent screen repeated three warnings** · 2026-12-08 · console/identity (OAuthConsent) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'cannot verify who made…', 'runs on a computer…' and 'disconnect under Developer → API keys' each appeared twice.
+* **Root cause:** The server's notes duplicate what the screen renders from client.kind, local_redirect and the footer.
+* **Fix:** extraNotes() filters the covered notes; test extended.
+* **Links:** module `console/identity (OAuthConsent)`
+
+### BUG-0885
+
+**Reconciliation showed amounts in minor units in run-on text** · 2026-12-08 · console/connect · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** 'the report settles 656000, Owletly expected 606000 The report's amount…' with no sentence break.
+* **Root cause:** The server's detail was concatenated straight before the help text.
+* **Fix:** reconDetail() capitalises and ends the sentence, hides the minor-unit detail, and renders it on its own line; tested.
+* **Links:** module `console/connect`
+
+### BUG-0886
+
+**owlEDU free text shown twice in the configurator** · 2026-12-08 · console/billing · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The owlEDU card repeated 'Free on every plan; switch it off if you do not need it'.
+* **Root cause:** The catalogue description already says it and the price line appended it again.
+* **Fix:** The price line says only 'on every plan' when the description already mentions switching it off.
+* **Links:** module `console/billing`
+
+### BUG-0887
+
+**Stale test expectation for the location copy** · 2026-12-08 · console/connect (tests) · **S4** · Fixed
+
+* **Found by:** implementing agent (self-test/verification)
+* **Symptom:** The channel-locations test failed on the old sentence 'Owletly sets stock only at the locations you map'.
+* **Root cause:** The copy changed with the NEW-37 unmapped-location default.
+* **Fix:** Expectation updated and a test added for the unmapped-location default.
+* **Links:** module `console/connect (tests)`
 
 ---
 

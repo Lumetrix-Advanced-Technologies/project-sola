@@ -49,6 +49,7 @@ from .providers import (
     build_tts_provider,
     llm_scope,
 )
+from .providers.chain import training_backends
 from .reply import generate_reply
 from .schemas import (
     EmbedRequest,
@@ -345,6 +346,8 @@ def create_app(
         )
 
     # --------------------------------------------------------------------- routes ------------
+    LIVE_DATA_HEADER = "X-Owletly-Data"
+
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, Any]:
         return {"status": "ok", "service": SERVICE_NAME, "version": __version__}
@@ -387,6 +390,12 @@ def create_app(
                 "tts": {"name": tts.name, "configured": tts.configured},
             },
             "models": {"llm": settings.llm_model, "embed": embedder.model},
+            # owletly-core's graduation gate brain.no_training_backends reads this (review 2026-12-08)
+            "data_policy": {
+                "allow_may_train": settings.llm_allow_may_train,
+                "may_train_backends": training_backends(llm),
+                "live_data_guard": True,  # requests marked X-Owletly-Data: live never reach them
+            },
             "intents": list(INTENTS),
             "languages": ["bn", "en", "banglish", "mixed"],
             "lexicons": lexicon_stats,
@@ -433,7 +442,7 @@ def create_app(
         )
 
     @app.post("/v1/reply", response_model=ReplyResponse, dependencies=guarded, tags=["reply"])
-    async def reply_ep(req: ReplyRequest) -> ReplyResponse:
+    async def reply_ep(req: ReplyRequest, request: Request) -> ReplyResponse:
         if req.message and len(req.message) > settings.max_text_chars:
             raise _too_long("message", settings.max_text_chars)
         if req.mode == "llm" and not llm.available:
@@ -443,7 +452,9 @@ def create_app(
                 "no LLM backend is configured (kb/runbooks/ai-models.md: OWLETLY_BRAIN_SELFHOSTED_BASE_URL or an API key)",
             )
         persona = req.persona.model_dump(exclude_none=True) if req.persona else {}
-        with llm_scope(req.workspace_id, "chat"):
+        # owletly-core in live mode marks its requests: real customer text never reaches a training backend (D-746)
+        live = request.headers.get(LIVE_DATA_HEADER, "").strip().lower() == "live"
+        with llm_scope(req.workspace_id, "chat", live_data=live):
             result = await generate_reply(
                 intent=req.intent,
                 language=req.language,

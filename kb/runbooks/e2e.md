@@ -1,6 +1,6 @@
 # Runbook — End-to-end suite (`make e2e`)
 
-> Status: **Living** · Owner: Platform (verification) · Created 2026-12-01 · Last reviewed 2026-12-07 (§1.1: a copy of the production stack, two-step login, closed sign-up) · 2026-12-05 (minor fixes: TestConnect steps m-p; `owletly dev prune-e2e`; TestConnect's run-4 checks) · 2026-12-04 (owletly rebrand: logins and names, the brand scenario, the owlEDU academy scenario, the VAT split of the demo company's invoices; owletly connect: `TestConnect`)
+> Status: **Living** · Owner: Platform (verification) · Created 2026-12-01 · Last reviewed 2026-12-08 (prune-e2e purges as the owner: books' ledger) · 2026-12-07 (§1.1: a copy of the production stack, two-step login, closed sign-up) · 2026-12-05 (minor fixes: TestConnect steps m-p; `owletly dev prune-e2e`; TestConnect's run-4 checks) · 2026-12-04 (owletly rebrand: logins and names, the brand scenario, the owlEDU academy scenario, the VAT split of the demo company's invoices; owletly connect: `TestConnect`)
 > Code: `services/core/e2e/` (Go, stdlib only, black-box over HTTP) · Target: `make e2e`
 
 The E2E suite drives a **running** stack the way a customer (public checkout, play and advance-payment
@@ -74,7 +74,8 @@ until `down`. What differs from a dev stack, inside the suite:
   their state in memory; [deploy §3.1](deploy.md#31-services)).
 * **Development levers** that are refused in production stay available on a disposable copy, and only there: the
   `as_of` time travel of `payments.expire_attempts`, `shield.expire_advances` and `billing.run_dunning`, and
-  `owletly dev prune-e2e` (`deploy/prod/compose.sh run --rm cli dev prune-e2e --older-than 1`). On the alpha and in live
+  `owletly dev prune-e2e` (`deploy/prod/compose.sh run --rm cli-owner dev prune-e2e --older-than 1`: it purges as the
+  database owner, see below). On the alpha and in live
   mode they answer `as_of_not_allowed` / refuse.
 * **Clean-up**: `rehearse.sh down` deletes the whole copy (containers, volumes, files).
 
@@ -207,7 +208,11 @@ database. `owletly dev prune-e2e --older-than=7` (from `services/core`, with the
 unless `OWLETLY_ENV=dev`, and only touches workspaces whose name matches `E2E <label> <run id>` **and** whose slug
 starts with `e2e-` (the demo tenant and look-alikes are never touched). The append-only audit log keeps its rows (they
 name the workspace id only). A workspace that cannot be deleted (a foreign key outside the `tenant_id` convention) is
-reported and left as it was; the command then exits non-zero.
+reported and left as it was; the command then exits non-zero. It purges on the **owner** connection
+(`OWLETLY_MIGRATE_DATABASE_URL`, empty in dev = the compose superuser of `OWLETLY_DATABASE_URL`) and refuses on the runtime
+role before deleting anything: books' posted journal lines and entries and its issued invoices (every E2E workspace has
+some) are immutable for everyone else and deletable only inside the marked purge of that one workspace (books migration
+0042; review 2026-12-08: the prune stopped on BK002/BK005 for every such workspace).
 
 The payment simulators keep their sessions **in memory**: after a owletly-core restart, attempts opened before it are
 unknown to the simulator (their TEST pages 404; the expiry job closes them). Each run opens its own, so the suite

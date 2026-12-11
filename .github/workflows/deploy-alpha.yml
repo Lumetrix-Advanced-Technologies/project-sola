@@ -9,7 +9,8 @@
 #   GHCR_READ_USER, GHCR_READ_TOKEN   a classic PAT with read:packages only (while the packages are private)
 #
 # What it does: syncs deploy/ of that tag to /opt/owletly/deploy (never the server's .env, gate accounts or history),
-# logs the server in to GHCR, then runs deploy/prod/deploy.sh <tag>: pull, backup, migrate, restart, smoke test.
+# logs the server in to GHCR, then runs deploy/prod/deploy.sh <tag>: pull, verify the cosign signatures, backup,
+# migrate, restart, smoke test.
 name: deploy alpha
 
 on:
@@ -40,7 +41,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: '[[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "not a release tag: $VERSION"; exit 1; }'
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ inputs.version }}
       - name: SSH key and pinned host key
@@ -74,4 +75,6 @@ jobs:
           VERSION: ${{ inputs.version }}
         run: |
           # shellcheck disable=SC2029 # the checked tag is meant to expand here, on the runner
-          ssh alpha "cd /opt/owletly && deploy/prod/deploy.sh '$VERSION'"
+          # the repository whose release workflow signs the images: deploy.sh verifies every image against it unless
+          # the server's .env names one (OWLETLY_RELEASE_REPOSITORY; security.md §11)
+          ssh alpha "cd /opt/owletly && OWLETLY_RELEASE_REPOSITORY='$GITHUB_REPOSITORY' deploy/prod/deploy.sh '$VERSION'"

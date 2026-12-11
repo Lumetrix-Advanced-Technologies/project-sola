@@ -1,0 +1,1 @@
+{ "name": "createOrder", "label": "Create an Order", "description": "Creates an order at the current catalogue prices and reserves the stock.", "type": "action", "connection": "owletly-api-key" }

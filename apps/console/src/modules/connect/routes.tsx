@@ -1,4 +1,4 @@
-import { Blocks, MessagesSquare } from 'lucide-react'
+import { Blocks, MessagesSquare, PackageX, Scale } from 'lucide-react'
 import { defineModule } from '../types'
 
 /**
@@ -27,11 +27,27 @@ export default defineModule({
       keywords: ['meta', 'facebook page', 'instagram', 'whatsapp', 'messenger', 'embedded signup', 'connect page'],
       paletteOnly: true,
     },
+    {
+      to: '/apps/last-unit',
+      label: 'Last-unit decisions',
+      icon: PackageX,
+      keywords: ['oversell', 'last unit', 'cancel order', 'daraz', 'amazon', 'sold twice', 'approve cancellation'],
+      paletteOnly: true,
+    },
+    {
+      to: '/apps/reconciliation',
+      label: 'Settlement reconciliation',
+      icon: Scale,
+      keywords: ['settlement report', 'gateway fees', 'reconcile', 'payout mismatch', 'import csv'],
+      paletteOnly: true,
+    },
   ],
   routes: [
     { path: 'apps', lazy: () => import('./pages/Home') },
     { path: 'apps/channels', lazy: () => import('./pages/Home') },
     { path: 'apps/meta', lazy: () => import('./pages/MetaChannels') },
     { path: 'apps/connections/:connectionId', lazy: () => import('./pages/ConnectionDetail') },
+    { path: 'apps/last-unit', lazy: () => import('./pages/LastUnit') },
+    { path: 'apps/reconciliation', lazy: () => import('./pages/Reconciliation') },
   ],
 })

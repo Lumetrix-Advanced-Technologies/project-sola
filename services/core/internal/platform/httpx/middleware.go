@@ -343,16 +343,45 @@ func Authenticate(a Authenticator) Middleware {
 	}
 }
 
-// RequireAuth rejects unauthenticated requests with 401.
+// RequireAuth rejects unauthenticated requests with 401, and a session that still runs on a one-time password with
+// 403 password_change_required on every route but PasswordChangeRoutes.
 func RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := PrincipalFrom(r.Context()); !ok {
+		p, ok := PrincipalFrom(r.Context())
+		if !ok {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="owletly"`)
 			Problem(w, r, apperr.Unauthorized(""))
 			return
 		}
+		if p.PasswordChangeRequired && !p.IsAPIKey() && !passwordChangeAllowed(r.Method, r.URL.Path) {
+			Problem(w, r, apperr.Forbidden(CodePasswordChangeRequired,
+				"you signed in with a one-time password: choose your own first (POST /v1/identity/auth/change-password)"))
+			return
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// CodePasswordChangeRequired is the problem code of a request refused until a one-time password is replaced.
+const CodePasswordChangeRequired = "password_change_required"
+
+// PasswordChangeRoutes are the only routes a session on a one-time password may call (method + path): read who it
+// is, choose a new password, sign out. Everything else, ops included, waits for the new password (phase-1 review gap,
+// 2026-12-07: the flag used to be advisory only).
+var PasswordChangeRoutes = []string{
+	"GET /v1/identity/me",
+	"POST /v1/identity/auth/change-password",
+	"POST /v1/identity/auth/logout",
+}
+
+func passwordChangeAllowed(method, path string) bool {
+	path = strings.TrimRight(path, "/")
+	for _, rt := range PasswordChangeRoutes {
+		if rt == method+" "+path {
+			return true
+		}
+	}
+	return false
 }
 
 // Require rejects callers lacking perm (403 permission_denied). The owner

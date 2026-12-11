@@ -564,7 +564,8 @@ func TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated(t *testing.T) {
 				t.Fatal(err)
 			}
 			// platform-level tables hold no tenant data: invoice counters, the FX table, provider tax-rate ids
-			if !forced && name != "invoice_sequences" && name != "fx_rates" && name != "provider_tax_rates" {
+			if !forced && name != "invoice_sequences" && name != "fx_rates" && name != "provider_tax_rates" &&
+				name != "fx_proposals" && name != "revenue_months" { // month-end rate proposals and closed months: platform aggregates (2026-12-07)
 				t.Fatalf("billing.%s is not under forced RLS", name)
 			}
 		}

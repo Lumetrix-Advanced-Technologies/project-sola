@@ -1,18 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { ArrowRight, Bell, CalendarClock, CreditCard, ExternalLink, Lock, RotateCcw, TriangleAlert, X } from 'lucide-react'
+import { ArrowRight, Bell, Blocks, CalendarClock, CreditCard, ExternalLink, Gift, Lock, RotateCcw, TriangleAlert, Undo2, X } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
-import { billing, billingKeys, returnResult, type BillingProvider, type BillingReturnResult, type Invoice, type Subscription } from '@owletly/sdk/modules/billing'
-import { Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, Skeleton, SuccessBurst, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
+import { billing, billingKeys, isModular, returnResult, type BillingProvider, type CheckoutReturnResult, type Invoice, type Subscription } from '@owletly/sdk/modules/billing'
+import { Badge, Button, Card, CardBody, CardHeader, ConfirmDialog, EmptyState, IconButton, Money, Skeleton, SuccessBurst, buttonClass, cn, formatMoney, useToast } from '@owletly/ui'
 import { BillingPage, IncludedProducts, PlanName, SubscriptionStatusPill } from '../components/bits'
 import { InvoiceTable } from '../components/InvoiceTable'
 import { TaxDetails } from '../components/TaxDetails'
 import { DunningTrack, PeriodRuler } from '../components/Tracks'
 import { OwnerGate, PayButton } from '../components/PayButton'
 import { CardPaySection } from '../components/CardContingency'
-import { RAIL_TEXT, RETURN_TEXT, billedBy, intervalText, limitRows } from '../lib/labels'
-import { goTo, usePayInvoice, usePlans, useRefreshBilling, useSubscription } from '../lib/queries'
+import { ITEM_STATUS, RAIL_TEXT, REFUND_REASON, REFUND_STATUS, RETURN_TEXT, billedBy, intervalText, limitRows } from '../lib/labels'
+import { goTo, useBillingRefunds, useModuleCatalog, usePayInvoice, usePlans, useRefreshBilling, useSubscription } from '../lib/queries'
 import { railPayText } from '../lib/pay'
 import { bannerText, bannerTone } from '../lib/state'
 import { isCardSubscribed } from '../lib/plan'
@@ -73,7 +73,7 @@ function useReturnResult() {
   const refresh = useRefreshBilling()
   // read once on arrival; the effect below only refetches and cleans the URL
   const [shown, setShown] = useState(() => {
-    const r = returnResult(location.search) as { result?: BillingReturnResult; invoiceId?: string }
+    const r = returnResult(location.search) as { result?: CheckoutReturnResult; invoiceId?: string }
     return r.result && RETURN_TEXT[r.result] ? r : null
   })
   const done = useRef(false)
@@ -170,6 +170,9 @@ function Loaded({ sub }: { sub: Subscription }) {
 
   const payer = usePayInvoice(sub)
   const card = cardOffered(sub)
+  const modular = isModular(sub)
+  const catalog = useModuleCatalog()
+  const moduleName = (code: string) => catalog.data?.modules.find((m) => m.code === code)?.name ?? planLabel(code)
   useScrollToHash(Boolean(sub))
 
   return (
@@ -217,8 +220,9 @@ function Loaded({ sub }: { sub: Subscription }) {
               </p>
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <Link to="/billing/plans" className={buttonClass({ variant: unpaid ? 'secondary' : 'primary', size: 'md' })}>
-                {(sub.status === 'trialing' && !cardSubscribed) || sub.status === 'cancelled' ? 'Choose a plan' : 'Change plan'}
+              <Link to="/billing/modules" className={buttonClass({ variant: unpaid ? 'secondary' : 'primary', size: 'md' })}>
+                <Blocks aria-hidden="true" />
+                {modular ? 'Change modules' : (sub.status === 'trialing' && !cardSubscribed) || sub.status === 'cancelled' ? 'Choose modules' : 'Move to modules'}
               </Link>
               {sub.cancel_at_period_end ? (
                 <OwnerGate owner={owner}>
@@ -255,7 +259,15 @@ function Loaded({ sub }: { sub: Subscription }) {
             {open ? (
               <>
                 <p className="text-sm text-fg-muted">
-                  {unpaid ? 'Overdue' : open.kind === 'subscribe' ? `To start ${nameOf(open.plan_code)}` : 'Due now'}
+                  {unpaid
+                    ? 'Overdue'
+                    : (open.kind as string) === 'upgrade'
+                      ? 'For the modules you added'
+                      : open.kind === 'subscribe'
+                        ? open.plan_code === 'modules'
+                          ? 'To start your modules'
+                          : `To start ${nameOf(open.plan_code)}`
+                        : 'Due now'}
                 </p>
                 <Money minor={open.amount_minor} currency={open.currency} fraction="auto" tabular={false} className="font-display text-3xl font-semibold text-fg" />
                 <p className="text-sm text-fg-muted">
@@ -301,9 +313,47 @@ function Loaded({ sub }: { sub: Subscription }) {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
-          <CardHeader title="What your plan includes" />
+          <CardHeader
+            title={modular ? 'Your modules' : 'What your plan includes'}
+            actions={
+              <Link to="/billing/modules" className={buttonClass({ variant: 'ghost', size: 'sm' })}>
+                {modular ? 'Change' : 'See modules'} <ArrowRight aria-hidden="true" />
+              </Link>
+            }
+          />
           <CardBody className="flex flex-col gap-4">
-            <IncludedProducts modules={sub.entitlements.modules} />
+            {sub.pilot ? (
+              <p className="flex items-start gap-2 rounded-md bg-ok/8 px-3 py-2 text-sm text-fg">
+                <Gift className="mt-0.5 size-4 shrink-0 text-ok" aria-hidden="true" />
+                {sub.pilot.charging
+                  ? `Pilot: ${Math.round(sub.pilot.discount_bps / 100)}% off until ${fmt(sub.pilot.until)}.`
+                  : `Pilot: free until ${fmt(sub.pilot.until)}.`}
+              </p>
+            ) : null}
+            {modular && sub.items?.length ? (
+              <ul className="flex flex-col divide-y divide-line" aria-label="Modules in your plan">
+                {sub.items.map((i) => {
+                  const st = ITEM_STATUS[i.status]
+                  return (
+                    <li key={i.code} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                      <span className="min-w-0 text-fg">{moduleName(i.code)}</span>
+                      <span className="flex items-center gap-2">
+                        <Money minor={i.unit_amount_minor} currency={i.currency} fraction="auto" className="text-fg-muted" />
+                        <Badge tone={st.tone}>{i.status === 'removing' && i.remove_at ? `Ends ${fmt(i.remove_at)}` : st.label}</Badge>
+                      </span>
+                    </li>
+                  )
+                })}
+                {(sub.switched_off ?? []).map((code) => (
+                  <li key={code} className="flex items-center justify-between gap-2 py-2 text-sm">
+                    <span className="text-fg-muted">{moduleName(code)}</span>
+                    <Badge tone="neutral">Switched off (free)</Badge>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <IncludedProducts modules={sub.entitlements.modules} />
+            )}
             <dl className="grid grid-cols-2 gap-3">
               {limitRows(sub.entitlements.limits).map((l) => (
                 <div key={l.key} className="rounded-md bg-surface-2 px-3 py-2">
@@ -334,6 +384,8 @@ function Loaded({ sub }: { sub: Subscription }) {
           <InvoiceTable className="rounded-none border-x-0 border-b-0" rows={invoices.data?.data} loading={invoices.isPending} timeZone={ws.timeZone} />
         )}
       </Card>
+
+      <Refunds timeZone={ws.timeZone} />
 
       <TaxDetails owner={owner} />
 
@@ -385,6 +437,55 @@ function useScrollToHash(ready: boolean) {
     const el = document.getElementById(hash.slice(1))
     el?.scrollIntoView?.({ block: 'start' })
   }, [ready, hash])
+}
+
+/** Money Owletly owes back (a duplicate payment): refunded to the paying wallet or card unless the owner asked in writing for a credit (P2-09). */
+function Refunds({ timeZone }: { timeZone: string }) {
+  const refunds = useBillingRefunds()
+  const rows = refunds.data ?? []
+  if (!rows.length) return null
+  return (
+    <Card>
+      <CardHeader
+        title="Refunds"
+        description="Money you paid twice goes back to the wallet or card that paid it. Prefer a credit on your next invoice? Ask Owletly support in writing."
+      />
+      <CardBody>
+        <ul className="divide-y divide-line">
+          {rows.map((r) => {
+            const st = REFUND_STATUS[r.status] ?? { tone: 'neutral' as const, label: r.status, text: '' }
+            return (
+              <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
+                <div className="flex min-w-0 items-start gap-2.5">
+                  <Undo2 className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="font-medium text-fg">{REFUND_REASON[r.reason] ?? r.reason}</p>
+                    <p className="text-fg-muted">{st.text}</p>
+                    <p className="text-xs text-fg-subtle">
+                      {r.provider === 'simulator' ? 'Test payment' : r.provider === 'stripe' ? 'Card' : r.provider === 'nagad' ? 'Nagad' : 'bKash'} ·{' '}
+                      <When value={r.created_at} timeZone={timeZone} format="date" />
+                      {r.invoice_id ? (
+                        <>
+                          {' · '}
+                          <Link to={`/billing/invoices/${r.invoice_id}`} className="underline underline-offset-4">
+                            invoice
+                          </Link>
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
+                </div>
+                <span className="flex items-center gap-2">
+                  <Money minor={r.amount_minor} currency={r.currency} fraction="auto" className="font-medium text-fg" />
+                  <Badge tone={st.tone}>{st.label}</Badge>
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      </CardBody>
+    </Card>
+  )
 }
 
 const DUNNING_TEXT: Record<string, string> = {
@@ -443,8 +544,8 @@ function StatusNotice({
         {unpaid && sub.open_invoice ? (
           <PayButton invoice={sub.open_invoice} owner={owner} sub={sub} pending={pending} onPay={(p) => onPay(sub.open_invoice!, p)} size="sm" />
         ) : (b.state === 'trial_ending' || b.state === 'trial') && !cardSubscribed ? (
-          <Link to="/billing/plans" className={buttonClass({ size: 'sm', variant: 'primary' })}>
-            Choose a plan
+          <Link to="/billing/modules" className={buttonClass({ size: 'sm', variant: 'primary' })}>
+            Choose modules
           </Link>
         ) : null}
       </div>

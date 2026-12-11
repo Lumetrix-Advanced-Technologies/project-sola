@@ -3,7 +3,7 @@ import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { FlaskConical, KeyRound, LockKeyhole, Rocket, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react'
 import { identity } from '@owletly/sdk'
-import { ops, opsKeys } from '@owletly/sdk/modules/ops'
+import { opsKeys } from '@owletly/sdk/modules/ops'
 import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import {
   Badge,
@@ -42,6 +42,7 @@ import {
   type TesterWorkspace,
   type TesterWorkspaceInput,
 } from '../../lib/alpha'
+import { useTenantLookup } from '../../lib/tenants'
 
 const alphaKeys = {
   allowlist: () => ['ops', 'alpha', 'allowlist'] as const,
@@ -186,7 +187,8 @@ function CreateTesterWorkspace({ canRun }: { canRun: boolean }) {
 
 function AddPerson({ canRun }: { canRun: boolean }) {
   const qc = useQueryClient()
-  const tenants = useOwletlyQuery(opsKeys.tenants({ alpha: true }), (c, { signal }) => ops.listTenants(c, { limit: 200 }, { signal }), { staleTime: 60_000 })
+  // every workspace, not the first 200 (review 2 gap: the shared lookup pages through them)
+  const tenants = useTenantLookup()
   const [tenantId, setTenantId] = useState('')
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
@@ -199,7 +201,7 @@ function AddPerson({ canRun }: { canRun: boolean }) {
       void qc.invalidateQueries({ queryKey: alphaKeys.allowlist() })
     },
   })
-  const items = tenants.data?.data ?? []
+  const items = tenants.tenants
   const ready = tenantId && email.includes('@') && name.trim()
   return (
     <Section

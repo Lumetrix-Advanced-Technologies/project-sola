@@ -14,7 +14,7 @@ and variables · 7 Development · 8 Testing · 9 Operating it · 10 Feedback tri
 ```
 owletly-core (notify)                                 the VPS                               the world
   templates, queue, retries, limits,  ──SMTP 587──▶  mail (docker-mailserver)  ──25──▶  recipients' mail servers
-  quiet hours, opt-outs, audit        ◀─POP3S 995──  bounces@ mailbox          ◀─25──  bounces, complaints (DSN, ARF)
+  quiet hours, opt-outs, audit        ◀─POP3S 995──  no-reply@ mailbox         ◀─25──  bounces, complaints (DSN, ARF)
                                       ──HTTPS──────────────────────────────────────▶  SMS aggregator (SSL Wireless, Alpha SMS, Twilio)
                                       ──8085──▶  sms-gateway (WireGuard) ──▶  the team's Android phone  (ALPHA ONLY)
   /hooks/notify/sms/*  ◀── signed receipts and STOP replies (Twilio, the phone)
@@ -52,7 +52,16 @@ deploy/prod/compose.sh up -d core-api core-worker          # core picks up OWLET
 deploy/mail/dns-records.sh --domain owletly.com --ipv4 <VPS IPv4> --from-container   # the records to publish (§3)
 ```
 
-`setup.sh` creates `no-reply@` (core's login), `bounces@` (core's bounce mailbox), `privacy@` (P1-19), `support@`,
+**Sender-spoof protection is on** (`SPOOF_PROTECTION=1` in `deploy/prod/mail/compose.yml`, 2026-12-07): every login
+may send only with its own address (or an alias it owns) as the envelope sender. Core logs in as `no-reply@` and sends
+MAIL FROM `no-reply@` (notify setting `email.bounce_address` empty, the default), so bounces return to the `no-reply@`
+mailbox, which core's bounce reader drains (`OWLETLY_MAIL_BOUNCE_URL=pop3s://no-reply%40<domain>@mail.<domain>:995`,
+same password) and matches to their message by the original `Message-ID`. Address extensions (VERP `bounces+<id>@`) are
+refused under spoof protection; a relay that allows them can still use `email.bounce_address`. The gate logs in as
+`alerts@` and sends as `alerts@` (`OWLETLY_GATE_SMTP_SENDER`), Alertmanager too. A server set up before 2026-12-07 with
+a `bounces@` bounce URL is moved to `no-reply@` by re-running `setup.sh`; the old `bounces@` mailbox can be deleted.
+
+`setup.sh` creates `no-reply@` (core's login and bounce mailbox), `privacy@` (P1-19), `support@`,
 `security@`, `postmaster@`, `alerts@`, the aliases `abuse@`, `dmarc@`, `tls-reports@`, `hostmaster@` → `postmaster@`,
 and the DKIM key (RSA 2048, selector `owl1`). It writes core's four variables into `deploy/prod/.env` (never
 overwriting) and the team mailboxes' first passwords into `deploy/prod/.env.mail` (mode 600, git-ignored): move them to
@@ -105,7 +114,7 @@ verification is refused in production: 409 `sms_not_available`).
 | `sslwireless` (ISMS Plus API v3) | Bangladesh | a contract with SSL Wireless and an approved masking sender ID ("Owletly"); `OWLETLY_SMS_SSLWIRELESS_API_TOKEN`, `_SID` | none documented: stays `sent` |
 | `alphasms` (sms.net.bd) | Bangladesh, second route | an Alpha SMS account; `OWLETLY_SMS_ALPHASMS_API_KEY`, `_SENDER_ID` | polled every 5 minutes |
 | `twilio` | Australia and other countries | Twilio (ACMA-registered sender ID for Australia); `OWLETLY_SMS_TWILIO_*` | signed callbacks to `https://api.<domain>/hooks/notify/sms/twilio` |
-| `android` | **internal alpha only** | §5 | signed webhooks from the phone |
+| `android` | **internal alpha only** | §5 | signed webhooks from the phone (±5 min timestamp; a repeated callback is acknowledged but never applied twice: the nonce store, 2026-12-07) |
 
 Bangladesh's rules (CF-10, accounts-and-secrets C5): application-to-person SMS must go through a **BTRC-enlisted A2P
 aggregator** with a registered sender ID; BTRC cancelled many enlistments in 2025-2026, so check the current list at
@@ -171,8 +180,9 @@ invitation timeout, attempts, feedback addresses and digest hour, retention. Fla
 * Go: `go test ./internal/integrations/messaging/ ./internal/modules/notify/` (integration tests need
   `OWLETLY_TEST_DATABASE_URL`).
 * The real mail server: `deploy/mail/test/live.sh` starts a throw-away docker-mailserver with a self-signed certificate,
-  runs `setup.sh` against it and checks submission with STARTTLS and login, the DKIM signature, VERP delivery to the
-  bounce mailbox, POP3S and the parsing of a real bounce (about 200 MB for a minute; nothing leaves the machine).
+  runs `setup.sh` against it and checks submission with STARTTLS and login, the DKIM signature, **sender-spoof
+  protection** (MAIL FROM `security@` or `no-reply+x@` as `no-reply@` is refused), POP3S from `no-reply@` and the
+  parsing of a real bounce by Message-ID (about 200 MB for a minute; nothing leaves the machine).
 * The SMS tunnel: `docker build deploy/sms`; `init` prints a phone config; `run` brings `wg0` up and listens on 8085.
 
 ## 9. Operating it
@@ -185,7 +195,7 @@ invitation timeout, attempts, feedback addresses and digest hour, retention. Fla
   show passwords to operators. The module kill switch stops everything, including new feedback.
 * **Failures**: after fixing the server or a route, `notify.retry_failed {since_hours: 24}` (dry run first). Account
   messages are never re-sent (their passwords and codes were not stored): re-run the invitation instead.
-* **Bounces and complaints** come back to `bounces@` and are read every 2 minutes; hard bounces and complaints block the
+* **Bounces and complaints** come back to `no-reply@` and are read every 2 minutes; hard bounces and complaints block the
   address (`notify.suppression_list`). Unblock only when you know why (`notify.suppression_remove`, dangerous).
 * **Retention**: delivery records 180 days, screenshots 90, closed reports 365 (job `notify.maintenance`; action
   `notify.purge_messages` for an immediate run).
@@ -225,4 +235,4 @@ invitation timeout, attempts, feedback addresses and digest hour, retention. Fla
 `owletly alpha graduate` refuses while the Android route is configured (live gate `notify.android_gateway_off`) and
 reports whether a real mail server and a licensed SMS route exist. It purges notify's platform rows and every
 suppression. The mail server, its mailboxes and DKIM key stay (the same hosts and domain carry into the live epoch,
-ADR-0026 §1); rotate `no-reply@` and `bounces@` passwords with the other secrets.
+ADR-0026 §1); rotate the `no-reply@` password (SMTP and bounce reader) with the other secrets.

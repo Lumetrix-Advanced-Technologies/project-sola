@@ -1,9 +1,10 @@
-import { Lock, ShieldQuestion } from 'lucide-react'
+import { useState } from 'react'
+import { KeyRound, LifeBuoy, Lock, ShieldQuestion } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type ConnectReturn, type ConsentConfirmReturn, type ConsentResult, type PendingConsent } from '@owletly/sdk/modules/connect'
-import { Button, DateTime, Dialog, Skeleton } from '@owletly/ui'
+import { Button, DateTime, Dialog, Field, Input, Skeleton, useToast } from '@owletly/ui'
 import { useConnectAccess } from '../lib/access'
 import { infoOf } from '../lib/platforms'
 import { ProblemNotice } from '../lib/problem'
@@ -23,7 +24,12 @@ export function pendingAccount(p: Pick<PendingConsent, 'account' | 'shop_domain'
 }
 
 /** Nothing can be done with this token any more (expired, answered, someone else's, another workspace's). */
-const isFinal = (e: unknown) => e instanceof ProblemError && (e.status === 403 || e.status === 404 || e.status === 409)
+const isFinal = (e: unknown) => e instanceof ProblemError && (e.status === 403 || e.status === 404 || (e.status === 409 && e.code !== 'shop_code_unavailable'))
+
+/** The 8-digit WooCommerce shop code as typed (spaces and dashes dropped). Exported for tests. */
+export function normalizeShopCode(v: string): string {
+  return v.replace(/[\s-]/g, '').slice(0, 8)
+}
 
 /**
  * A connect approval that came back without the starting browser's binding cookie (`?connect=confirm&confirm=…`,
@@ -41,15 +47,29 @@ export function ConsentConfirmDialog({ ret, onConfirmed, onClose }: { ret: Conse
     staleTime: Infinity,
     gcTime: 0,
   })
-  const confirm = useOwletlyMutation((c) => connect.confirmConsent(c, ret.confirm), {
+  // NEW-22 (P2k): a WooCommerce request is finished only with the one-time code Owletly placed in the shop's admin
+  const [code, setCode] = useState('')
+  const { toast } = useToast()
+  const confirm = useOwletlyMutation((c) => connect.confirmConsent(c, ret.confirm, verification?.required ? code : undefined), {
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: connectKeys.all })
       onConfirmed(r)
     },
+    // a wrong code: refetch the request so "tries left" is current
+    onError: (e) => (e.code === 'shop_code_invalid' ? void pending.refetch() : undefined),
+  })
+  const assist = useOwletlyMutation((c) => connect.requestAssist(c, { platform: 'woocommerce', shop: pending.data?.shop_domain, message: 'The shop code could not be placed during connect.' }), {
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: connectKeys.assist() })
+      toast({ tone: 'ok', title: 'Owletly’s team will help', description: 'Your request is on Apps & channels. The team gets in touch to connect the shop with you.' })
+      onClose()
+    },
   })
   const decline = useOwletlyMutation((c) => connect.declineConsent(c, ret.confirm), { onSuccess: onClose })
-  const busy = confirm.isPending || decline.isPending
+  const busy = confirm.isPending || decline.isPending || assist.isPending
   const p = pending.data
+  const verification = p?.verification
+  const needCode = Boolean(verification?.required && verification.placed)
   const reconnect = p?.reconnect ?? Boolean(ret.connectionId)
   const name = p?.platform_name || info.short
   const account = p ? pendingAccount(p) : ''
@@ -69,7 +89,11 @@ export function ConsentConfirmDialog({ ret, onConfirmed, onClose }: { ret: Conse
           <span className="min-w-0">{reconnect ? `Renew Owletly’s access to ${name}?` : `Connect ${name} to this workspace?`}</span>
         </span>
       }
-      description={`You approved Owletly on ${name}, but in a browser that did not start the request (another browser, device or tab). So nothing is ${reconnect ? 'renewed' : 'connected'} yet: confirm only if you started it.`}
+      description={
+        verification?.required || ret.verify
+          ? `To prove the shop is yours, Owletly placed a one-time code in its admin. Type it here to ${reconnect ? 'renew access' : 'finish connecting'}.`
+          : `You approved Owletly on ${name}, but in a browser that did not start the request (another browser, device or tab). So nothing is ${reconnect ? 'renewed' : 'connected'} yet: confirm only if you started it.`
+      }
       footer={
         dead ? (
           <Button variant="primary" onClick={onClose}>
@@ -80,9 +104,15 @@ export function ConsentConfirmDialog({ ret, onConfirmed, onClose }: { ret: Conse
             <Button variant="ghost" onClick={() => decline.mutate()} loading={decline.isPending} disabled={busy || !p}>
               No, I did not start this
             </Button>
-            <Button variant="primary" onClick={() => confirm.mutate()} loading={confirm.isPending} disabled={busy || !p}>
-              {reconnect ? 'Yes, renew access' : `Yes, connect ${name}`}
-            </Button>
+            {verification?.required && !verification.placed ? (
+              <Button variant="primary" icon={<LifeBuoy />} onClick={() => assist.mutate()} loading={assist.isPending} disabled={busy}>
+                Assist me
+              </Button>
+            ) : (
+              <Button variant="primary" onClick={() => confirm.mutate()} loading={confirm.isPending} disabled={busy || !p || (needCode && code.length !== 8)}>
+                {needCode ? (reconnect ? 'Check the code and renew' : 'Check the code and connect') : reconnect ? 'Yes, renew access' : `Yes, connect ${name}`}
+              </Button>
+            )}
           </>
         )
       }
@@ -125,6 +155,35 @@ export function ConsentConfirmDialog({ ret, onConfirmed, onClose }: { ret: Conse
                 <DateTime value={p.expires_at} format="relative" />
               </dd>
             </dl>
+            {verification?.required ? (
+              verification.placed ? (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    if (code.length === 8 && !busy) confirm.mutate()
+                  }}
+                >
+                  <Field
+                    label="Code from your shop"
+                    help={`${verification.where ? `Find it in ${verification.where}. ` : ''}${verification.attempts_left} ${verification.attempts_left === 1 ? 'try' : 'tries'} left.`}
+                  >
+                    <Input
+                      value={code}
+                      onChange={(e) => setCode(normalizeShopCode(e.target.value))}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      placeholder="12345678"
+                      className="font-mono tracking-widest sm:max-w-[12rem]"
+                      autoFocus
+                    />
+                  </Field>
+                </form>
+              ) : (
+                <Notice tone="warn" icon={<KeyRound />} title="Owletly could not place the code in your shop">
+                  {verification.error ? `${verification.error} ` : ''}Nothing is connected. Ask Owletly’s team to help: they connect the shop with you and check it is yours.
+                </Notice>
+              )
+            ) : null}
             <p className="flex gap-2 text-sm text-fg-muted">
               <ShieldQuestion className="mt-0.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
               <span>
@@ -135,6 +194,7 @@ export function ConsentConfirmDialog({ ret, onConfirmed, onClose }: { ret: Conse
           </>
         ) : null}
         {answerError ? <ProblemNotice error={answerError} compact /> : null}
+        {assist.error ? <ProblemNotice error={assist.error} compact /> : null}
       </div>
     </Dialog>
   )

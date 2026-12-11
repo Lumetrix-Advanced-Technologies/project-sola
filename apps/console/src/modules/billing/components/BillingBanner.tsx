@@ -71,8 +71,8 @@ export function BillingBanner() {
       <p className="min-w-0 flex-1 basis-56 text-fg">{bannerText(banner, fmt)}</p>
       <div className="flex shrink-0 items-center gap-2">
         {trial ? (
-          <Link to="/billing/plans" className={buttonClass({ size: 'sm', variant: 'primary' })}>
-            Choose a plan
+          <Link to="/billing/modules" className={buttonClass({ size: 'sm', variant: 'primary' })}>
+            Choose modules
           </Link>
         ) : payUrl ? (
           <a href={payUrl} className={buttonClass({ size: 'sm', variant: tone === 'down' ? 'danger' : 'primary' })}>

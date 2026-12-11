@@ -382,17 +382,18 @@ Live mode opens per provider and per platform only when its gate passes. Owner i
 | 3 | **VPS provider in Singapore** (for example Hetzner, Vultr, DigitalOcean, Akamai/Linode or OVHcloud; compare price, Singapore region, and whether outbound port 25 can be opened) | account login; an API token (optional, for scripted provisioning); billing alert; **port-25 unblock request**; reverse DNS for the mail IP | password manager; CI (token, if used) | about US$40-80/month for 8 vCPU / 16-32 GB | NEW-14, Q-3, P2-12 |
 | 4 | **Second small VPS at another provider** (outside monitoring, off-site backup copy, disposable staging runs) | login; API token for CI to create and delete staging servers | password manager; CI secrets | about US$5/month plus hours | A-20, A-23 |
 | 5 | **S3-compatible object storage** for backups (any provider; not the VPS provider) | access key id and secret key, bucket name, endpoint | server env of the backup job | about US$1-5/month | A-22 |
-| 6 | **SSH keys** | one key pair per key holder (on their own devices), one deploy key for CI | `authorized_keys` on the servers; CI secret `DEPLOY_SSH_KEY` (proposed name) and `DEPLOY_KNOWN_HOSTS` | free | A-16 |
-| 7 | **GitHub organisation owned by Lumetrix** (move the repository there; P1-16 says Lumetrix owns the software) | org owner rights for both key holders; Actions; GitHub Container Registry (the built-in `GITHUB_TOKEN` pushes images) | — | free for a private repo at small scale | P1-16, A-23 |
+| 6 | **SSH keys** | one key pair per key holder (on their own devices), one deploy key for CI | `authorized_keys` on the servers (`provision.sh --deploy-keys / --admin-keys`); the `alpha` environment's secrets `ALPHA_SSH_HOST`, `ALPHA_SSH_USER`, `ALPHA_SSH_KEY`, `ALPHA_SSH_KNOWN_HOSTS` (`.github/workflows/deploy-alpha.yml`) | free | A-16 |
+| 7 | **GitHub organisation owned by Lumetrix** (move the repository there; P1-16 says Lumetrix owns the software) | org owner rights for both key holders; Actions; GitHub Container Registry (the built-in `GITHUB_TOKEN` pushes and keylessly signs the images: no signing key to hold); a classic PAT with `read:packages` only for the server's pulls | `alpha` environment secrets `GHCR_READ_USER`, `GHCR_READ_TOKEN`; the server's `OWLETLY_RELEASE_REPOSITORY` names the repository whose signatures `deploy.sh` accepts (deploy.md §6.1) | free for a private repo at small scale | P1-16, A-23 |
 | 8 | **Password manager** for two (a hosted team or family plan, or self-hosted on the second VPS) | the vault; an emergency-access setting between the two holders; printed recovery codes kept offline | — | free to a few US$/month | A-16 |
-| 9 | **SMS aggregator licensed by BTRC** (Bangladesh). *Alpha only if the Bangladeshi contracting party exists (CF-01, CF-10); otherwise the E4 adapter runs on its simulator in the alpha and testers get one-time passwords by email* | API key or user and password; an approved sender ID ("Owletly"); a prepaid balance | `OWLETLY_SMS_*` (proposed) | per-SMS price list; small top-up | A-27, P2-12 |
-| 10 | **AI API fallback** (the cheapest provider whose terms exclude training on our data; Anthropic is already wired) | an API key with a monthly spend cap; the terms recorded | brain.env: `ANTHROPIC_API_KEY`, or `OWLETLY_BRAIN_<ID>_API_KEY` (`<ID>` = `GROQ`, `GEMINI`, `OPENROUTER`, `DEEPSEEK`) and `OWLETLY_BRAIN_SELFHOSTED_BASE_URL` for the local model, ordered by `OWLETLY_BRAIN_LLM_CHAIN` (AI1, being written on 2026-12-07); `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` stays `false` | capped, about US$10-30/month | A-11, A-22 |
+| 9 | **SMS aggregator licensed by BTRC** (Bangladesh). *Alpha only if the Bangladeshi contracting party exists (CF-01, CF-10); otherwise the E4 adapter runs on its simulator in the alpha and testers get one-time passwords by email* | API key or user and password; an approved sender ID ("Owletly"); a prepaid balance | `OWLETLY_SMS_SSLWIRELESS_*` or `OWLETLY_SMS_ALPHASMS_*` (notify; email-and-sms.md) | per-SMS price list; small top-up | A-27, P2-12 |
+| 10 | **AI API fallback** (the cheapest provider whose terms exclude training on our data; Anthropic is already wired) | an API key with a monthly spend cap; the terms recorded | brain.env: `ANTHROPIC_API_KEY`, or `OWLETLY_BRAIN_<ID>_API_KEY` (`<ID>` = `GROQ`, `GEMINI`, `OPENROUTER`, `DEEPSEEK`) and `OWLETLY_BRAIN_SELFHOSTED_BASE_URL` for the local model, ordered by `OWLETLY_BRAIN_LLM_CHAIN` (AI1, built); `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN` stays `false` | capped, about US$10-30/month | A-11, A-22 |
 | 11 | **Hugging Face account** (Lumetrix) | a read token for downloading open-weight models (some are gated); later a private org for our own weights | the model server's download step | free | A-11 |
-| 12 | **Push channel for alerts** (self-hosted on the second VPS, or a messenger bot) | a topic token or a bot token and chat id | the alert manager | free | A-20 |
+| 12 | **Push channel for alerts** (self-hosted on the second VPS, or a messenger bot) | a Telegram bot token and chat id and/or an alert mailbox; the watch VPS's push-monitor URL | `OWLETLY_ALERT_TELEGRAM_BOT_TOKEN`, `OWLETLY_ALERT_TELEGRAM_CHAT_ID`, `OWLETLY_ALERT_EMAIL_TO` (Alertmanager); `OWLETLY_HEARTBEAT_URL` (the heartbeat, monitoring.md §4) | free | A-20 |
 
 ### 10.3 Secrets we generate ourselves (no account)
 
-Generate on the server (`openssl rand -base64 32` or longer); a new set at graduation (ADR-0026 §1).
+`deploy/prod/gen-secrets.sh` generates every one of them on the server (formats checked by `--check`; never printed); a
+new set at graduation with `--rotate` (ADR-0026 §1).
 
 | Variable or secret | Purpose | Notes |
 |---|---|---|
@@ -401,13 +402,13 @@ Generate on the server (`openssl rand -base64 32` or longer); a new set at gradu
 | `OWLETLY_LINK_SECRET` | signs checkout, payment and billing links; derives the staging Meta secret (D-954) | rotating it invalidates outstanding links |
 | `OWLETLY_VAULT_KEY` (`OWLETLY_VAULT_OLD_KEYS` for rotation) | seals every third-party token and app secret (D-745) | losing it makes saved platform logins unrecoverable |
 | `OWLETLY_BRAIN_API_KEY` | core ↔ brain shared secret | required in `prod` (security.md §2) |
-| Database passwords | the owner/migration role, the runtime role (non-owner, BUG-0015), a read-only backup role | in `OWLETLY_DATABASE_URL` and the migrate job (a separate migration URL, `OWLETLY_MIGRATE_DATABASE_URL`, is being added with the BUG-0015 fix) |
+| Database passwords | the owner/migration role, the runtime role (non-owner, BUG-0015), a read-only backup role, the monitoring role | runtime in `OWLETLY_DATABASE_URL`; the owner connection in `OWLETLY_MIGRATE_DATABASE_URL` (migrations, and the `cli-owner` tool service for whole-workspace purges; deploy.md §3.1) |
 | Redis password, NATS user and password (or keys) | internal services | in `OWLETLY_REDIS_URL`, `OWLETLY_NATS_URL` |
 | Sign-in gate secrets | session secret, storage encryption key, the TOTP secrets of each admin and tester | gate configuration |
 | DKIM private key(s) | signs owletly.com mail | mail server; public half in DNS |
-| SMTP submission credentials | core → our mail server | `OWLETLY_SMTP_*` (proposed, E2) |
+| SMTP submission credentials and the bounce mailbox login | core → our mail server; core drains bounces from `no-reply@` | `OWLETLY_SMTP_URL` / `OWLETLY_SMTP_PASSWORD`; `OWLETLY_MAIL_BOUNCE_URL` / `OWLETLY_MAIL_BOUNCE_PASSWORD` |
 | Backup encryption passphrase or key | encrypts every backup | **also kept off the server** by both holders; without it backups are useless |
-| First admin one-time password | from T10's command | shown once |
+| First admin one-time password | `owletly admin create` (T10, built) | shown once |
 | `OWLETLY_SEED_PASSWORD` | dev only | **not set** in `prod` (the demo seed refuses production mode) |
 
 ### 10.4 Sandbox lab during the alpha (Q-2, free test accounts)
@@ -440,7 +441,6 @@ Generate on the server (`openssl rand -base64 32` or longer); a new set at gradu
 | 31 | **Licensed telephony trunk** (IPTSP) for AI voice calls | SIP host, username, password, caller numbers | the telephony switch (Phase 5) | Q-8 |
 | 32 | **SMS sender ID** approved for production volumes | as row 9 | as row 9 | P2-12 |
 | 33 | **Zapier, Make, n8n**: Zapier developer platform app, a Make custom app, an npm organisation for the n8n community node | Zapier and Make app ids; an npm publish token | CI secret `NPM_TOKEN` (proposed) | NEW-27 |
-| 34 | **OAuth signing keys** for the AI-assistant login (owletly is the authorization server) | key pair(s) with key ids for rotation | `OWLETLY_OAUTH_SIGNING_KEY` (proposed, P2q) | NEW-27 |
 | 35 | **Rented GPU account** for fine-tuning (Phase 5) | API key with a budget cap | the training pipeline only, never the production server | A-11, NEW-19 |
 | 36 | **Production secrets storage** (self-managed, chosen after the alpha) | unseal or decryption keys split between the two holders | — | Q-5 |
 | 37 | **Penetration-test firm** | engagement letter, test accounts on the staging set | — | Q-5 |
@@ -455,6 +455,8 @@ Generate on the server (`openssl rand -base64 32` or longer); a new set at gradu
   (P1-15).
 * No mobile app-store developer accounts (the apps are web apps).
 * No outside error-tracking or analytics service (self-hosted, sovereign).
+* No OAuth signing keys for the AI-assistant login (P2q): its tokens are opaque and stored hashed, never signed (row 34
+  of an earlier draft; 2026-12-08).
 
 ---
 

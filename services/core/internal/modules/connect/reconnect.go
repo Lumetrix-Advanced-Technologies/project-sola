@@ -36,6 +36,8 @@ import (
 type ReconnectInput struct {
 	ReturnPath string `json:"return_path,omitempty"`
 	APIKey     string `json:"api_key,omitempty"` // credential_kind api_key only (never stored unsealed, never returned)
+	// ShopDomain: the other shop of an account move an operator allowed (P2n, NEW-35; Shopify, WooCommerce).
+	ShopDomain string `json:"shop_domain,omitempty"`
 }
 
 // Reconnect starts the renewal of a connection's credentials (OAuth platforms: a consent round trip).
@@ -48,7 +50,10 @@ func (s *service) Reconnect(ctx context.Context, tid, id uuid.UUID, in Reconnect
 		return StartResult{}, apperr.Invalid("api key required", apperr.Field("api_key", "required",
 			"this connection uses a pasted account API key: paste a new key of the same account"))
 	}
-	return s.start(ctx, tid, StartInput{Platform: c.Platform, ReturnPath: in.ReturnPath}, actor, &c)
+	if strings.TrimSpace(in.ShopDomain) != "" && !c.moveAllowed(s.now()) {
+		return StartResult{}, apperr.Conflict("account_move_not_allowed", "a connection keeps its shop; ask Owletly's team to allow moving it to another account")
+	}
+	return s.start(ctx, tid, StartInput{Platform: c.Platform, ReturnPath: in.ReturnPath, ShopDomain: in.ShopDomain}, actor, &c)
 }
 
 // reconnectable loads a connection that may be reconnected.
@@ -117,7 +122,11 @@ func (s *service) reconnectConnection(ctx context.Context, tid uuid.UUID, prof c
 		return Connection{}, err
 	}
 	if !sameAccount(c.Platform, acct, c.ExternalAccountID) {
-		return Connection{}, errAccountMismatch(prof, acct)
+		if !c.moveAllowed(s.now()) {
+			return Connection{}, errAccountMismatch(prof, acct)
+		}
+		g.AccountID = acct // an account move an operator allowed (P2n, NEW-35)
+		return s.renewCredentialsMove(ctx, tid, c, g, &st, acct)
 	}
 	g.AccountID = c.ExternalAccountID
 	return s.renewCredentials(ctx, tid, c, g, &st)
@@ -152,10 +161,14 @@ func (s *service) ReconnectAPIKey(ctx context.Context, tid, id uuid.UUID, key st
 		}
 		return Connection{}, err
 	}
+	moveTo := ""
 	if !sameAccount(c.Platform, info.ExternalID, c.ExternalAccountID) {
-		return Connection{}, errAccountMismatch(prof, info.ExternalID)
+		if !c.moveAllowed(s.now()) {
+			return Connection{}, errAccountMismatch(prof, info.ExternalID)
+		}
+		moveTo, g.AccountID = info.ExternalID, info.ExternalID // an account move an operator allowed (P2n, NEW-35)
 	}
-	nc, err := s.renewCredentials(ctx, tid, c, g, nil)
+	nc, err := s.renewCredentialsMove(ctx, tid, c, g, nil, moveTo)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -165,6 +178,13 @@ func (s *service) ReconnectAPIKey(ctx context.Context, tid, id uuid.UUID, key st
 
 // renewCredentials seals g as c's credentials and brings the connection back; st (OAuth) is marked used.
 func (s *service) renewCredentials(ctx context.Context, tid uuid.UUID, c Connection, g commerce.Grant, st *stateRow) (Connection, error) {
+	return s.renewCredentialsMove(ctx, tid, c, g, st, "")
+}
+
+// renewCredentialsMove is renewCredentials that may also move the connection to another platform account (moveTo,
+// P2n NEW-35: only inside a move window an operator opened; the old account is kept in moved_from_account, the
+// window is closed, the move is audited). The connection keeps its id, links, orders, payouts and books.
+func (s *service) renewCredentialsMove(ctx context.Context, tid uuid.UUID, c Connection, g commerce.Grant, st *stateRow, moveTo string) (Connection, error) {
 	cr, err := s.sealGrant(tid, c.ID, g)
 	if err != nil {
 		return Connection{}, err
@@ -179,6 +199,14 @@ func (s *service) renewCredentials(ctx context.Context, tid uuid.UUID, c Connect
 		}
 		if cur.Status == StatusDisconnected { // disconnected while the owner was on the consent page
 			return apperr.Conflict("connection_disconnected", "this connection was disconnected; connect the account again (it comes back as this connection)")
+		}
+		if moveTo != "" {
+			if !cur.moveAllowed(now) {
+				return errAccountMismatch(commerce.Profile{Name: c.Platform}, moveTo)
+			}
+			if err := s.moveAccount(tctx, tx, cur, moveTo, orDefault(g.ShopDomain, ""), cleanText(g.AccountName, 200), now); err != nil {
+				return err
+			}
 		}
 		if err := upsertCred(tctx, tx, tid, cr, now); err != nil {
 			return err

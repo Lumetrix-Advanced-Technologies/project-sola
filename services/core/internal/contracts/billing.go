@@ -158,10 +158,17 @@ type RevenueQuery struct {
 // RevenueFigures are the money figures of one group, in the group's currency (minor units) — or, in
 // RevenueReport.Total, in the reporting currency.
 type RevenueFigures struct {
-	// Invoiced: invoices issued in the period (void excluded): total, net of tax, tax.
+	// Invoiced: invoices issued in the period: total, net of tax, tax. An invoice voided in the month it was issued
+	// is left out; one voided in a later month counts here and is reversed in the month it was voided (Voided), so a
+	// closed month never changes (founders' P2-08: voids reverse in the month voided).
 	InvoicedMinor    int64 `json:"invoiced_minor"`
 	InvoicedNetMinor int64 `json:"invoiced_net_minor"`
 	InvoicedTaxMinor int64 `json:"invoiced_tax_minor"`
+	// Voided: invoices issued in an earlier month and voided in the period (the reversal of what they added to an
+	// earlier month's Invoiced): total, net of tax, tax. Invoiced − Voided is the period's net invoicing.
+	VoidedMinor    int64 `json:"voided_minor"`
+	VoidedNetMinor int64 `json:"voided_net_minor"`
+	VoidedTaxMinor int64 `json:"voided_tax_minor"`
 	// Collected: money received into the holder account for invoices paid in the period.
 	CollectedMinor int64 `json:"collected_minor"`
 	// VATWithheldMinor: VAT the customer withheld at source on invoices paid in the period (Bangladesh VDS). It is
@@ -179,6 +186,7 @@ type RevenueFigures struct {
 	Invoices        int   `json:"invoices"`      // invoices issued
 	PaidInvoices    int   `json:"paid_invoices"` // invoices paid
 	Refunds         int   `json:"refunds"`       // credit notes
+	Voids           int   `json:"voids"`         // reversals (invoices of earlier months voided in the period)
 }
 
 // RevenueRow is one group of a revenue report: a detail row (account × currency × plan × month), an account row

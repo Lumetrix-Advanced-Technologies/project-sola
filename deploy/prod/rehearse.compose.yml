@@ -4,7 +4,7 @@
 #   mailcatcher   Mailpit in place of the mail server: owletly-core and Alertmanager send exactly as in production (SMTP
 #                 with STARTTLS, a real certificate check) to mail.<domain>, whose certificate Caddy's local CA issued;
 #                 every message lands in the catcher's inbox (http://127.0.0.1:18025), none leaves the machine. Like the
-#                 mail slot it sits on `backend` (core) and `monitoring` (Alertmanager, the gate)
+#                 mail slot it sits on `backend` (core) and `mail` (Alertmanager, the gate)
 #   core-api      also on 127.0.0.1:18081: the E2E suite drives owletly-core directly (its ops API sits behind the gate
 #                 on ops.<domain>); loopback only, like Caddy's rehearsal ports
 #   caddy-ca      copies Caddy's local root certificate (readable by root only) for core-*, cli (ca_file= in
@@ -27,7 +27,7 @@ services:
       backend:
         aliases:
           - mail.${OWLETLY_DOMAIN}
-      monitoring:
+      mail:
         aliases:
           - mail.${OWLETLY_DOMAIN}
     depends_on:

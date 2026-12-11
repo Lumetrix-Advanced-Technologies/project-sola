@@ -60,6 +60,12 @@ func (s *service) mirror(ctx context.Context, cfg Settings, tenantID uuid.UUID, 
 				}
 				return nil
 			}
+			// BUG-0571: a second subscription of a workspace whose subscription is running, that does not declare that it
+			// replaces it (a second tab or click), is a duplicate: the first stays, the second is cancelled and refunded
+			if liveProviderSub(prev) && !switching && ps.Metadata["owletly_replaces"] != prev.ProviderSubscriptionID {
+				outcome = resultDuplicate
+				return t.duplicateSubscription(cfg, prev, ps)
+			}
 			if old := prev.ProviderSubscriptionID; old != "" && prev.Status != StatusCancelled && !switching {
 				t.later(func(ctx context.Context) { s.cancelReplaced(ctx, cfg, tenantID, prev.Rail, old) })
 			}
@@ -118,13 +124,40 @@ func (s *service) mirror(ctx context.Context, cfg Settings, tenantID uuid.UUID, 
 				next.Status = StatusSuspended // an operator suspension stays
 			}
 		}
+		// per-module subscriptions (stripe_modules.go): the items follow the subscription's modules
+		itemsChanged := false
+		adopted := ps.ID != prev.ProviderSubscriptionID
+		switch {
+		case next.PlanCode == PlanModules:
+			if itemsChanged, err = t.syncProviderItems(next, ps, adopted); err != nil {
+				return err
+			}
+			if off, ok := ps.Metadata[metaSwitchOff]; ok && adopted {
+				next.OptedOut = strings.Join(splitCodes(off), ",")
+			}
+		case prev.PlanCode == PlanModules:
+			n, err := s.st.deleteAllItems(t.ctx, t.tx, t.tid)
+			if err != nil {
+				return err
+			}
+			itemsChanged = n > 0
+		}
 		if next == prev {
 			outcome = "unchanged"
+			if itemsChanged {
+				outcome = "mirrored"
+				return t.applyModules(prev)
+			}
 			return nil
 		}
 		saved, err := t.save(prev, next)
 		if err != nil {
 			return err
+		}
+		if itemsChanged {
+			if err := t.applyModules(saved); err != nil {
+				return err
+			}
 		}
 		if err := s.announce(t, prev, saved, reason); err != nil {
 			return err
@@ -221,6 +254,17 @@ func (s *service) mirrorInvoice(ctx context.Context, cfg Settings, tenantID uuid
 					return err
 				}
 				if err := s.announce(t, prev, saved, "payment"); err != nil {
+					return err
+				}
+			}
+			if foreignSub && ev.PaymentID != "" {
+				// the payment of a duplicate subscription (BUG-0571) completes its refund
+				if _, err := s.st.refundForSubscription(t.ctx, t.tx, t.tid, provider, ev.SubscriptionID); err == nil {
+					if err := t.owe(PaymentRefund{Reason: RefundDuplicateSubscription, Provider: provider, PaymentRef: ev.PaymentID, InvoiceID: &id,
+						ProviderSubscriptionID: ev.SubscriptionID, AmountMinor: inv.AmountMinor, Currency: inv.Currency}); err != nil {
+						return err
+					}
+				} else if !isNotFound(err) {
 					return err
 				}
 			}
@@ -367,8 +411,8 @@ func (s *service) verifyCheckout(ctx context.Context, cfg Settings, tenantID uui
 	if err != nil {
 		return "", err
 	}
-	if out == resultIgnored {
-		return out, nil
+	if out == resultIgnored || out == resultDuplicate {
+		return out, nil // duplicate: the console says the second payment is being refunded (BUG-0571)
 	}
 	return "active", nil
 }

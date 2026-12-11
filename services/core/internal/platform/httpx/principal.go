@@ -51,6 +51,10 @@ type Principal struct {
 	// two-step login while OWLETLY_OPERATOR_MFA=required: PlatformAdmin is then false (no ops, no support access) and
 	// RequirePlatformAdmin answers 403 mfa_required instead of platform_admin_required.
 	AdminMFARequired bool `json:"admin_mfa_required,omitempty"`
+	// PasswordChangeRequired is set by the authenticator for a person who signed in with a one-time password (an
+	// operator's reset, an invitation, a tester workspace) and has not chosen their own yet: RequireAuth then refuses
+	// every route except the few that let them change it (403 password_change_required; security.md §3.1).
+	PasswordChangeRequired bool `json:"password_change_required,omitempty"`
 }
 
 // HasRole reports whether the principal has role.

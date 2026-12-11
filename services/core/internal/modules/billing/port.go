@@ -47,7 +47,7 @@ func (p port) Entitlements(ctx context.Context, tenantID uuid.UUID) (contracts.E
 	if err != nil {
 		return contracts.Entitlements{}, err
 	}
-	return p.s.entitlements(cfg, sub), nil
+	return p.s.entitlementsOf(ctx, cfg, sub)
 }
 
 // Revenue implements contracts.Billing (platform-wide; callers authorise platform administrators).

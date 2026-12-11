@@ -95,7 +95,12 @@ flowchart LR
 4. With `OWLETLY_ENV=prod` the brain **refuses to start** with a backend whose terms let it train on prompts (Gemini's
    free tier, OpenRouter's free routing, DeepSeek) unless `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`. Setting it is a
    founders' decision, defensible only while the alpha holds made-up data (A-09), and to be removed before real customer
-   text flows. The listing writer never uses such a backend, flag or not (D-746).
+   text flows. The listing writer never uses such a backend, flag or not (D-746). **Enforced since 2026-12-08:**
+   `owletly alpha graduate` refuses while brain reports the switch on or any such backend (live gate
+   `brain.no_training_backends`, read from `GET /v1/info` → `data_policy`), and a live owletly-core marks every request
+   `X-Owletly-Data: live`, which brain never sends to a `may_train` backend whatever the switch says.
+5. Whatever the backend, brain masks the shopper's name, phone numbers and exact address before the prompt leaves it
+   (placeholders put back into the answer before the guardrail; security.md §8.3, 2026-12-08).
 
 ### 2.3 Locally (dev laptop)
 

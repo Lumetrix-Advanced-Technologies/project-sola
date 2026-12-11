@@ -604,7 +604,12 @@ func (s *service) seedParcel(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 		if _, err := s.st.insertLocalOutcome(ctx, tx, tenantID, seedID(tenantID, "outcome", o.ID), o.ID, o.ContactID, phone, outcome, end, "seed", s.now()); err != nil {
 			return err
 		}
-		if !o.IsPrepaid() {
+		origin := networkOrigin(o)
+		share, err := s.st.putOrigin(ctx, tx, tenantID, o.ID, origin, networkEligible(origin, cfg), "seed", s.now())
+		if err != nil {
+			return err
+		}
+		if !o.IsPrepaid() && share { // P2v: a platform channel's order stays merchant-local
 			if _, err := s.st.netRecordOutcome(ctx, tx, seedID(tenantID, "netoutcome", o.ID), orderKey(s.d.Config.PIIPepper, o.ID), phone,
 				contributorKey(s.d.Config.PIIPepper, tenantID), outcome, end); err != nil {
 				return err

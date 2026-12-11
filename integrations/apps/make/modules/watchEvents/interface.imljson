@@ -1,0 +1,12 @@
+[
+  { "name": "id", "label": "Event ID", "type": "text" },
+  { "name": "type", "label": "Event type", "type": "text" },
+  { "name": "created_at", "label": "Created at", "type": "date" },
+  { "name": "data", "label": "Data", "type": "collection", "spec": [
+    { "name": "order_id", "label": "Order ID", "type": "text" },
+    { "name": "number", "label": "Order number", "type": "text" },
+    { "name": "total_minor", "label": "Total (minor units)", "type": "number" },
+    { "name": "currency", "label": "Currency", "type": "text" },
+    { "name": "product_id", "label": "Product ID", "type": "text" }
+  ] }
+]

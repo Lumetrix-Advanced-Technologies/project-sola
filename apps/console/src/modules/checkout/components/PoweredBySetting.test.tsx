@@ -52,7 +52,7 @@ describe('PoweredBySetting', () => {
     const sw = screen.getByRole('switch', { name: /Powered by Owletly/ })
     expect(sw).toBeDisabled()
     expect(sw).toHaveAttribute('aria-checked', 'true') // what shoppers see, whatever was saved before
-    expect(screen.getByRole('link', { name: 'See plans' })).toHaveAttribute('href', '/billing/plans')
+    expect(screen.getByRole('link', { name: 'See plans' })).toHaveAttribute('href', '/billing/modules')
     expect(api.calls.some((c) => c.method === 'PUT')).toBe(false)
   })
 

@@ -427,7 +427,7 @@ func (s *service) resolveImportLines(ctx context.Context, tenantID uuid.UUID, cf
 		}
 		pl := priceLineInput{ProductID: p.ID, ParentID: p.ParentID, SKU: p.SKU, Name: p.Name, Attributes: p.Attributes, Qty: l.Qty,
 			UnitPrice: l.UnitPrice.Minor, Discount: l.Discount.Minor, TaxRateBP: rate, PriceRule: "marketplace",
-			Tracked: p.Tracked, WarehouseID: l.WarehouseID, Note: cleanText(l.Note, 500)}
+			Tracked: p.Tracked && !l.ChannelHeld, WarehouseID: l.WarehouseID, Note: cleanText(l.Note, 500)} // channel-held stock (FBA / FBD) never reserves the merchant's own (P2l)
 		if coster != nil {
 			if c, err := coster.UnitCost(ctx, tenantID, p.ID); err == nil && c.Minor >= 0 {
 				v := c.Minor

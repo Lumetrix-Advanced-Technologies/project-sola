@@ -350,7 +350,9 @@ A console on another *site* than the API binds consent only in browsers that acc
   (`connect.disconnect_connection`) and note it in the privacy log. **Since 2026-12-05 the catalog is matched**: a
   meta_catalog connection keeps closer's HMAC of the Facebook user who granted it, and the erasure job flags that
   person's catalog connections for review (`catalog_flagged` on the request; `privacy_review` on the connection; the
-  status page tells the person). Review queue: `GET /ops/v1/connect/meta/data-deletions` (each request with its
+  status page tells the person). **Since P2i (2026-12-07)** each flagged catalog is also disconnected at once
+  (connect setting `meta_deletion_auto_disconnect`, default on — keep it on: the public data-deletion page and the status
+  page say so) and the review is due within `meta_deletion_review_days` (7, at most what the public page promises). Review queue: `GET /ops/v1/connect/meta/data-deletions` (each request with its
   `catalog_reviews`) or `GET /ops/v1/connect/privacy-reviews`. Decide in one action:
   `connect.resolve_privacy_review {tenant_id, connection_id, decision: "disconnect" | "keep", reason}` — disconnect
   (usually; `catalog_management` revoked, credentials deleted, the hash cleared) or keep (the shop reconnected the
@@ -500,3 +502,19 @@ or every process of that release would refuse to run its worker.
 Development: `make migrate` while an old owletly-core runs stops it within 30 s with the same message (it is the old
 process now); rebuild (`make build`, or the binary you run) and start it again. Tests:
 `TestOldProcessStepsAsideWhenTheSchemaIsNewer` (app), `TestUnknownMigrationsMeanANewerRelease` (migrate).
+
+## 22. Alpha Phase 2 operations (2026-12-07)
+
+Details: [modules/connect.md](../architecture/modules/connect.md) §15.
+
+| Situation | What to do |
+|---|---|
+| A Meta data deletion request disconnected a shop's catalog | The owner was told and reconnects in one click (same catalog → same connection). Review it before `due_at` (`GET /ops/v1/connect/privacy-reviews`, `overdue`); close with `connect.resolve_privacy_review {connection_id, decision: disconnect \| keep, reason}`. To decide by hand again, set `meta_deletion_auto_disconnect` false |
+| An owner asked to dismiss a failed import the channel may have paid out | List the open requests of every workspace: `connect.list_dismiss_requests` (global). The order link carries `dismiss_requested_at / _by / dismiss_request_reason`. Check the channel's payouts; dismiss with `connect.dismiss_import {order_link_id, reason}` or leave it for a retry |
+| A store was sold / re-registered and must move to another account | `connect.allow_account_move {connection_id, reason, hours}` (≤ 72); the owner reconnects with the other account (Shopify / WooCommerce: `reconnect {shop_domain}`) within the window |
+| A merchant asked for help connecting a shop ("assist me") | `connect.list_assist_requests {status: open}`, then `connect.handle_assist_request {request_id, status, note}` (the merchant sees the note). To connect a WooCommerce shop for them by hand, switch the workspace's `woocommerce_shop_code` off for the session and back on afterwards |
+| Two channels sold the last unit | Automatic on Shopify / WooCommerce (cancel AND refund on the channel); Daraz, Amazon and Whop wait for the owner (`GET /v1/connect/last-unit?status=pending_approval`). Flag `connect.last_unit_auto_cancel` off sends every losing order to the owner. Tie window, channel order and auto-cancel channels are settings; do not list a channel whose adapter cannot cancel and refund (Whop, Daraz, Amazon): it would only be handed back |
+| A last-unit decision is `failed` | Owletly could not cancel the losing order on its channel (refused; no cancel API; a WooCommerce gateway without API refunds) and cancelled nothing, not even in Owletly; the owner was told to cancel and refund it on the channel. Once done, the owner (or support with them) approves it: `POST /v1/connect/last-unit/{id}/approve` records it (`by_hand`). Never cancel the Owletly order alone while the buyer's payment is still with the channel |
+| A gateway settlement did not book | Across workspaces: `connect.list_reconciliation_items {status: open}` (global). In the workspace (owner / accountant): `GET /v1/connect/reconciliation?status=open`: accept, ignore or retry; `POST /v1/connect/settlements/{id}/rerun` after fixing the cause (a failed import, an unrecorded refund) |
+| Automatic supplier orders must stop | Flag `connect.sourcing_auto_order` off (per workspace or globally): every supplier order waits for the owner again |
+

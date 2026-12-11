@@ -1,7 +1,7 @@
 # Owletly data deletion page (Facebook, Instagram, WhatsApp and other channels)
 
 > Status: **Draft — not legal advice. Not reviewed by a lawyer.** · Owner: Founders (Lumetrix · Owletly team) ·
-> Created 2026-12-07 · Drafted by engineering (outreach and legal drafting role, AI-assisted) · Counsel status: none
+> Created 2026-12-07 · Revised 2026-12-08 (the Meta catalog disconnect as built) · Drafted by engineering (outreach and legal drafting role, AI-assisted) · Counsel status: none
 >
 > Why this page exists: Meta requires apps that use Facebook Login to give users a way to have their data deleted, either
 > a **Data Deletion Callback URL** or a page of **Data Deletion Instructions**, and its Platform Terms (§3.d.i.2) require
@@ -18,11 +18,14 @@
 >
 > `[TODO: …]` = a founder fact. `<!-- NOTE … -->` = drafting note, delete before publishing.
 
-<!-- NOTE (NEW-16 versus the build; publish gate): the founders chose "disconnect automatically with a human-in-the-loop
+<!-- NOTE (NEW-16 as built; publish gate): the founders chose "disconnect automatically with a human-in-the-loop
 safety fallback and recovery" for a shop's Meta catalog when the person who connected it asks Meta to delete their data.
-As built (2026-12-05), Owletly only FLAGS that catalog connection for an operator's review and the operator chooses
-disconnect or keep (meta.md §12.1, `connect.resolve_privacy_review`). The paragraph marked [A] describes NEW-16 and is
-true only once engineering builds it; until then publish paragraph [B] instead. -->
+Built in P2i (2026-12-07, connect `privacy_review.go`): the catalog connection is disconnected AT ONCE, the shop's owners
+are told and reconnect in one click, and an operator's review is due within connect setting `meta_deletion_review_days`
+(default 7; `connect.resolve_privacy_review`). The closer status page says the same. Review 2026-12-08: the earlier
+[A]/[B] variants are gone (the site published [B], the not-built one). The text below is true only while connect setting
+`meta_deletion_auto_disconnect` stays on (the default) for every workspace and `meta_deletion_review_days` stays at 7
+or less: change this page first if either changes. -->
 
 ---
 
@@ -63,14 +66,10 @@ In every business workspace where you connected Owletly with your Facebook accou
 * the connections you made: the Facebook Pages, Instagram accounts and WhatsApp numbers you connected are disconnected
   from Owletly, and Owletly stops receiving their messages.
 
-**[A] (publish once NEW-16 is built)** If you also connected a business's **Meta catalog**, that catalog connection is
-disconnected automatically. Because the catalog belongs to the business, an Owletly team member checks each such
-disconnection within [TODO: 2] business days, and the business can reconnect its catalog with another administrator.
-Nothing is deleted from the catalog on Meta.
-
-**[B] (publish until NEW-16 is built)** If you also connected a business's **Meta catalog**, the catalog belongs to the
-business, so an Owletly team member reviews that connection within [TODO: 30] days and disconnects it unless the business
-has connected it again through another administrator. Nothing is deleted from the catalog on Meta.
+If you also connected a business's **Meta catalog**, Owletly disconnects that catalog connection straight away. Because
+the catalog belongs to the business, an Owletly team member checks each such disconnection with the business within 7
+days, and the business can connect its catalog again through another administrator. Nothing is deleted from the catalog
+on Meta.
 
 ### What we keep, and why
 

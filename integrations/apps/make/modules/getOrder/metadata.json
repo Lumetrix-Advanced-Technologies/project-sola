@@ -1,0 +1,1 @@
+{ "name": "getOrder", "label": "Get an Order", "description": "Gets an order by its number.", "type": "action", "connection": "owletly-api-key" }

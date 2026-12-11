@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
@@ -170,31 +171,39 @@ func intersect(a, b rbac.Set) rbac.Set {
 // through each other's packages).
 type APIKeyScopesFunc = func(ctx context.Context, secret string) (httpx.Principal, []string, rbac.Set, error)
 
-// AuthenticateAPIKeyScopes authenticates an owletly_sk_ key for a surface outside the REST router: owletly's MCP
-// server (connect) asserts this method on the httpx.Authenticator port (structural typing, so no module imports
-// another). It returns the key's REST principal (tenant, key id and name for audit), its scopes, and the permissions
-// of its roles narrowed to what the key's creator may do NOW: a key never does more than the person who made it
-// (a creator removed from or disabled in the workspace makes the key unusable there; revoke it and create another).
+// AuthenticateAPIKeyScopes authenticates a credential for a surface outside the REST router — owletly's MCP server
+// (connect) — and accepts two kinds: an owletly_sk_ API key, or an owletly_at_ OAuth access token an assistant got
+// through the consent screen (oauth*.go; its audience must be the MCP server). It returns the REST principal of the key
+// or grant (tenant, key id and name for audit), its scopes (a token's own, never more than its grant's), and the
+// permissions of its roles narrowed to what its creator may do NOW: a key never does more than the person who made it
+// (a creator removed from or disabled in the workspace, or taken off the access list, makes it unusable).
 func (a authenticator) AuthenticateAPIKeyScopes(ctx context.Context, secret string) (httpx.Principal, []string, rbac.Set, error) {
-	k, err := a.resolveKey(ctx, secret)
+	var k keyState
+	var tokenScopes []string
+	var err error
+	if auth.IsOAuthAccessToken(secret) {
+		k, tokenScopes, err = a.resolveAccessToken(ctx, secret)
+	} else {
+		k, err = a.resolveKey(ctx, secret)
+	}
 	if err != nil {
 		return httpx.Principal{}, nil, rbac.Set{}, err
 	}
-	p := a.keyPrincipal(ctx, k)
+	creator, err := a.creatorAccess(ctx, k)
+	if err != nil {
+		return httpx.Principal{}, nil, rbac.Set{}, err
+	}
+	p := a.keyPrincipal(ctx, k, creator)
 	perms := a.s.rbac.ForRoles(k.Roles)
-	if k.CreatedBy != nil {
-		st, err := a.state(ctx, *k.CreatedBy, k.TenantID)
-		if err != nil {
-			return httpx.Principal{}, nil, rbac.Set{}, err
-		}
-		if !st.UserFound || st.UserOff || !st.Found || st.Disabled || st.TenantGone {
-			return httpx.Principal{}, nil, rbac.Set{}, apperr.Unauthorized("the person who created this API key no longer has access to the workspace; create a new key")
-		}
-		perms = intersect(perms, a.s.rbac.ForRoles(st.Roles))
+	if creator != nil {
+		perms = intersect(perms, a.s.rbac.ForRoles(creator.Roles))
 	}
 	scopes := k.Scopes
 	if scopes == nil {
 		scopes = append([]string(nil), AllScopes...)
+	}
+	if tokenScopes != nil {
+		scopes = tokenScopes
 	}
 	return p, scopes, perms, nil
 }

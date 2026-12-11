@@ -12,6 +12,7 @@ import { readReturn, stripReturn } from '../lib/returns'
 import { ProblemNotice, problemMessage } from '../lib/problem'
 import { ConnectPage, Notice } from '../components/bits'
 import { ConnectionRow, GalleryCard, PlatformCard } from '../components/Cards'
+import { AssistRequests, DecisionQueues } from '../components/Queues'
 import { ConnectDialog } from '../components/ConnectDialog'
 import { ConsentConfirmDialog, confirmedReturn } from '../components/ConsentConfirmDialog'
 import { MetaOutcome, WhatsAppPinDialog, useMetaConnect, useMetaReturn, type MetaConnectApi } from '../components/MetaFlow'
@@ -140,6 +141,9 @@ export function Component() {
           </details>
         ) : null}
       </section>
+
+      <DecisionQueues />
+      <AssistRequests canManage={access.canManage} />
 
       <section aria-labelledby="add-h" className="flex flex-col gap-5">
         <div>

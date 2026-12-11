@@ -40,6 +40,8 @@ func (m *Module) Routes(r chi.Router) {
 		r.With(httpx.Require(PermAPIKeyManage)).Delete("/api-keys/{id}", httpx.H(m.revokeKey))
 		r.With(httpx.Require(PermCompanyRead)).Get("/company", httpx.H(m.getCompany))
 		r.With(httpx.Require(PermCompanyManage)).Patch("/company", httpx.H(m.updateCompany))
+		// the console's consent screen for AI-assistant sign-in (oauth_authorize.go)
+		m.consentRoutes(r)
 	})
 }
 

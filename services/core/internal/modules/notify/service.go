@@ -474,8 +474,9 @@ func (s *service) rateWait(ctx context.Context, m Message, cfg Settings) time.Du
 	return 0
 }
 
-// buildEmail turns a stored message into an Email: VERP envelope sender bounces+<id>@domain, Message-ID
-// <id>@domain, one-click unsubscribe for the optional categories.
+// buildEmail turns a stored message into an Email: envelope sender = the From mailbox (no-reply@; the mail server's
+// sender-spoof protection allows core nothing else), or VERP <bounce local>+<id>@domain when a relay's bounce_address
+// is set; Message-ID <id>@domain (how a bounce finds its message); one-click unsubscribe for the optional categories.
 func (s *service) buildEmail(m Message, cfg Settings) messaging.Email {
 	from := mail.Address{Name: cfg.Email.FromName, Address: cfg.Email.FromAddress}
 	domain := messaging.DomainOf(cfg.Email.FromAddress)

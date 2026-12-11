@@ -202,7 +202,10 @@ func TestInvitationEmailedThroughIdentity(t *testing.T) {
 		t.Fatalf("emails %+v", sent)
 	}
 	pw := strings.TrimSpace(strings.SplitN(strings.SplitN(sent[0].Text, "One-time password: ", 2)[1], "\n", 2)[0])
-	if len(pw) < 12 || !strings.HasPrefix(sent[0].EnvelopeFrom, "bounces+") || !strings.HasSuffix(sent[0].MessageID, "@owletly.com") {
+	// MAIL FROM is the From mailbox itself (no-reply@): the mail server's sender-spoof protection lets core's login send
+	// only as no-reply@, and an address extension (VERP bounces+<id>@) is refused under it; a bounce finds its message
+	// by the original Message-ID instead (2026-12-07)
+	if len(pw) < 12 || sent[0].EnvelopeFrom != "" || !strings.HasSuffix(sent[0].MessageID, "@owletly.com") {
 		t.Fatalf("password %q envelope %q id %q", pw, sent[0].EnvelopeFrom, sent[0].MessageID)
 	}
 	ms := h.messages()

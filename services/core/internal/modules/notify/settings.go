@@ -92,7 +92,7 @@ var settingsSchema = map[string]any{
 				"from_name":        str("Display name of the sender.", map[string]any{"maxLength": 80}),
 				"from_address":     str("From address (a mailbox on our mail server; never a person's own).", map[string]any{"pattern": emailPattern, "maxLength": 254}),
 				"reply_to":         str("Where replies go (support@).", map[string]any{"pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`, "maxLength": 254}),
-				"bounce_address":   str("Envelope sender (bounces@). Each message is sent as bounces+<message id>@ so a bounce finds its message.", map[string]any{"pattern": emailPattern, "maxLength": 254}),
+				"bounce_address":   str("Envelope sender for a relay that allows address extensions: each message is then sent as <local>+<message id>@. Empty (the default) = the From address itself, as the own mail server's sender-spoof protection requires (core's login may send only as no-reply@); bounces then return to no-reply@ and are matched by the original Message-ID.", map[string]any{"pattern": `^([^@\s<>]+@[^@\s<>]+\.[^@\s<>]+)?$`, "maxLength": 254}),
 				"security_address": str("Shown in two-step and password notices for \"this was not me\" reports.", map[string]any{"pattern": emailPattern, "maxLength": 254}),
 			}},
 		"console_url": str("Origin of the merchant console used in links (empty = derived from OWLETLY_PUBLIC_BASE_URL: pay.<domain> → app.<domain>).", map[string]any{"pattern": urlPattern, "maxLength": 200, "x-global-only": true}),
@@ -148,7 +148,7 @@ var settingsSchema = map[string]any{
 func settingsDefaults() map[string]any {
 	return map[string]any{
 		"email": map[string]any{"from_name": "Owletly", "from_address": "no-reply@owletly.com", "reply_to": "support@owletly.com",
-			"bounce_address": "bounces@owletly.com", "security_address": "security@owletly.com"},
+			"bounce_address": "", "security_address": "security@owletly.com"},
 		"console_url": "",
 		"ops_url":     "",
 		"sms_routes":  map[string]any{"BD": []any{"sslwireless", "alphasms", "android"}, "AU": []any{"twilio"}, "default": []any{"twilio"}},

@@ -25,6 +25,7 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Post("/lessons/{ref}/dismiss", h(m.dismissTip))
 	r.With(read).Get("/progress", h(m.progress))
 	r.With(read).Get("/tips", h(m.tips))
+	r.With(read, requireTeamRole).Get("/team", h(m.team)) // owners see their staff's progress (B-10)
 }
 
 func principal(r *http.Request) (httpx.Principal, error) {

@@ -10,6 +10,8 @@ import { EDU_COPY, bnDigits, minutesLabel, useEduLanguage, pick } from '../lib/l
 import { SHELF_TITLE, percentOf, shelves, streakHint } from '../lib/progress'
 import { eduProblem } from '../lib/problem'
 import { useCourses, useEduProgress } from '../lib/queries'
+import { TeamProgress } from '../components/TeamProgress'
+import { useWorkspace } from '../../payments/lib/access'
 
 const PAGE = {
   en: {
@@ -43,6 +45,8 @@ export function Component() {
   const fallback: EduLanguage = courses.data?.settings.default_language ?? progress.data?.settings.default_language ?? 'en'
   const [lang, setLang] = useEduLanguage(fallback)
   const t = PAGE[lang]
+  const ws = useWorkspace()
+  const manager = ws.roles.includes('owner') || ws.roles.includes('admin')
 
   return (
     <div style={productStyle('edu')} className="min-h-full">
@@ -58,6 +62,9 @@ export function Component() {
           <ContinueCard summary={progress.data} loading={progress.isPending} lang={lang} />
           <StreakCard summary={progress.data} loading={progress.isPending} lang={lang} />
         </div>
+
+        {/* B-10 (P2s): owners see their staff's progress */}
+        {manager ? <TeamProgress /> : null}
 
         <section aria-labelledby="edu-courses-h" className="mt-10">
           <h2 id="edu-courses-h" className="sr-only">

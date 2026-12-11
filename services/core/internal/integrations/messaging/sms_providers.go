@@ -487,6 +487,25 @@ func AndroidSignatureOK(key string, body []byte, ts, sig string, now time.Time) 
 	return subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToLower(sig))) == 1
 }
 
+// CallbackIdentity is what identifies a verified SMS callback for replay protection (review 2026-12-08): each
+// provider's signature in its canonical form plus the signed timestamp. Every supported provider signs the whole
+// content it sends (the Android gateway body+timestamp, Twilio the URL and every form parameter, the simulator the
+// body), so a capture re-sent in a form that still verifies — the gateway's hex signature in another letter case
+// (AndroidSignatureOK compares it case-insensitively), Twilio's parameters in another order or encoding — keeps the
+// same identity, while two different callbacks never share one. "" when the request carries no signature header.
+func CallbackIdentity(r *http.Request) string {
+	parts := []string{
+		strings.ToLower(strings.TrimSpace(r.Header.Get("X-Signature"))), // hex, verified case-insensitively
+		strings.TrimSpace(r.Header.Get("X-Timestamp")),
+		strings.TrimSpace(r.Header.Get("X-Twilio-Signature")),                   // base64, compared exactly
+		strings.ToLower(strings.TrimSpace(r.Header.Get("X-Owletly-Signature"))), // "sha256=<hex>"
+	}
+	if parts[0] == "" && parts[2] == "" && parts[3] == "" {
+		return ""
+	}
+	return strings.Join(parts, "\x00")
+}
+
 // AndroidSign computes the gateway's X-Signature (tests).
 func AndroidSign(key string, body []byte, ts string) string {
 	return hmacHex([]byte(key), append(append([]byte{}, body...), ts...))

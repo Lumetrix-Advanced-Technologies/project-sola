@@ -123,6 +123,7 @@ type assessRequest struct {
 	Prepaid       bool
 	PlacedAt      time.Time
 	Trigger       string
+	Origin        string // where the order was taken (networkOrigin; P2v)
 }
 
 func requestFromOrder(o contracts.OrderSnapshot, trigger string) assessRequest {
@@ -136,13 +137,14 @@ func requestFromOrder(o contracts.OrderSnapshot, trigger string) assessRequest {
 	}
 	return assessRequest{OrderID: o.ID, Number: o.Number, ContactID: o.ContactID, Phone: o.Customer.Phone,
 		AmountMinor: o.Totals.Due.Minor, TotalMinor: o.Totals.Total.Minor, DeliveryMinor: o.Totals.Delivery.Minor, Currency: cur,
-		Channel: o.Channel, Address: o.ShippingAddress, Note: o.Notes, Prepaid: o.IsPrepaid(), PlacedAt: placed, Trigger: trigger}
+		Channel: o.Channel, Address: o.ShippingAddress, Note: o.Notes, Prepaid: o.IsPrepaid(), PlacedAt: placed, Trigger: trigger,
+		Origin: networkOrigin(o)}
 }
 
 func requestFromInput(in contracts.AssessInput, trigger string, at time.Time) assessRequest {
 	return assessRequest{OrderID: in.OrderID, ContactID: in.ContactID, Phone: in.Phone, AmountMinor: in.AmountMinor,
 		TotalMinor: in.AmountMinor, Currency: in.Currency, Channel: in.Channel, Address: in.Address, Prepaid: in.IsPrepaid,
-		PlacedAt: at, Trigger: trigger}
+		PlacedAt: at, Trigger: trigger, Origin: originOfInput(in.Channel)}
 }
 
 // evidenceOverride replaces gathered inputs (what-if simulation).
@@ -250,6 +252,9 @@ type evaluation struct {
 	Participation bool
 	PhoneHMAC     string
 	FeeMode       string
+	// Origin and Network (P2v): where the order was taken and whether its placement may reach the network.
+	Origin  string
+	Network bool
 }
 
 // evaluate gathers the inputs of fraud-scoring §3 and scores them (no writes
@@ -265,6 +270,11 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	in := ScoreInputs{AmountMinor: req.AmountMinor, Currency: cur, Prepaid: req.Prepaid}
 	part := s.participation(ctx, tenantID, cfg)
 	ev.Participation = part
+	ev.Origin = req.Origin
+	if ev.Origin == "" {
+		ev.Origin = originOfInput(req.Channel)
+	}
+	ev.Network = networkEligible(ev.Origin, cfg)
 
 	e164, perr := contracts.NormalizePhone(req.Phone)
 	phoneHMAC := ""
@@ -530,7 +540,15 @@ func (s *service) persist(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev
 	if err := s.st.insertAssessment(ctx, tx, tenantID, a); err != nil {
 		return err
 	}
-	if ev.Participation && ev.PhoneHMAC != "" && (a.Trigger == "order" || a.Trigger == "port") {
+	if ev.PhoneHMAC != "" && (a.Trigger == "order" || a.Trigger == "port") && ev.Origin != "" {
+		// P2v: the order's provenance; a platform channel's order never reaches the network ledger (D-746)
+		eligible, err := s.st.putOrigin(ctx, tx, tenantID, a.OrderID, ev.Origin, ev.Network, "assessment", s.now())
+		if err != nil {
+			return err
+		}
+		ev.Network = eligible
+	}
+	if ev.Participation && ev.Network && ev.PhoneHMAC != "" && (a.Trigger == "order" || a.Trigger == "port") {
 		if _, err := s.st.netRecordOrder(ctx, tx, ids.New(), orderKey(s.d.Config.PIIPepper, a.OrderID), ev.PhoneHMAC,
 			contributorKey(s.d.Config.PIIPepper, tenantID), a.placedAt); err != nil {
 			return err

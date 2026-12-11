@@ -40,6 +40,12 @@ type TaxProfile struct {
 	OperatorReviewedBy      string     `json:"operator_reviewed_by,omitempty"`
 	OperatorNote            string     `json:"operator_note,omitempty"`
 	UpdatedAt               *time.Time `json:"updated_at,omitempty"`
+	// WithholdingReview is the operator's review of the withholding declaration (withholding.go, P2-07): "" (waiting),
+	// approved (invoices net of VAT) or rejected. Cleared when the declaration or the BIN changes.
+	WithholdingReview     string     `json:"withholding_review"`
+	WithholdingReviewedAt *time.Time `json:"withholding_reviewed_at,omitempty"`
+	WithholdingReviewedBy string     `json:"withholding_reviewed_by,omitempty"`
+	WithholdingReviewNote string     `json:"withholding_review_note,omitempty"`
 }
 
 // TaxProfileInput is PUT /v1/billing/tax-profile (and the checkout's optional tax_profile).
@@ -110,7 +116,8 @@ func taxIDRe(s string) bool {
 }
 
 const taxProfileCols = `legal_name, address, tax_id, business_status, withholding_entity, australian_establishment, declared_at,
-	operator_reviewed_at, coalesce(operator_reviewed_by, ''), coalesce(operator_note, ''), updated_at`
+	operator_reviewed_at, coalesce(operator_reviewed_by, ''), coalesce(operator_note, ''), updated_at,
+	withholding_review, withholding_reviewed_at, withholding_reviewed_by, withholding_review_note`
 
 // taxProfile loads the tenant's profile (a zero profile with status unknown when it has none).
 func (store) taxProfile(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, lock bool) (TaxProfile, bool, error) {
@@ -121,7 +128,8 @@ func (store) taxProfile(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, lock
 	var p TaxProfile
 	var updated time.Time
 	err := tx.QueryRow(ctx, q, tenantID).Scan(&p.LegalName, &p.Address, &p.TaxID, &p.BusinessStatus, &p.WithholdingEntity,
-		&p.AustralianEstablishment, &p.DeclaredAt, &p.OperatorReviewedAt, &p.OperatorReviewedBy, &p.OperatorNote, &updated)
+		&p.AustralianEstablishment, &p.DeclaredAt, &p.OperatorReviewedAt, &p.OperatorReviewedBy, &p.OperatorNote, &updated,
+		&p.WithholdingReview, &p.WithholdingReviewedAt, &p.WithholdingReviewedBy, &p.WithholdingReviewNote)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TaxProfile{BusinessStatus: StatusUnknownBuyer}, false, nil
 	}
@@ -136,15 +144,18 @@ func (store) taxProfile(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, lock
 func (store) saveTaxProfile(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, p TaxProfile, now time.Time) error {
 	_, err := tx.Exec(ctx, `INSERT INTO billing.tax_profiles (id, tenant_id, legal_name, address, tax_id, business_status,
 		withholding_entity, australian_establishment, declared_at, operator_reviewed_at, operator_reviewed_by, operator_note,
-		version, created_at, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13,$13)
+		version, created_at, updated_at, withholding_review, withholding_reviewed_at, withholding_reviewed_by, withholding_review_note)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,1,$13,$13,$14,$15,$16,$17)
 		ON CONFLICT (tenant_id) DO UPDATE SET legal_name=EXCLUDED.legal_name, address=EXCLUDED.address, tax_id=EXCLUDED.tax_id,
 		business_status=EXCLUDED.business_status, withholding_entity=EXCLUDED.withholding_entity,
 		australian_establishment=EXCLUDED.australian_establishment, declared_at=EXCLUDED.declared_at,
 		operator_reviewed_at=EXCLUDED.operator_reviewed_at, operator_reviewed_by=EXCLUDED.operator_reviewed_by,
-		operator_note=EXCLUDED.operator_note, version=billing.tax_profiles.version + 1, updated_at=EXCLUDED.updated_at`,
+		operator_note=EXCLUDED.operator_note, version=billing.tax_profiles.version + 1, updated_at=EXCLUDED.updated_at,
+		withholding_review=EXCLUDED.withholding_review, withholding_reviewed_at=EXCLUDED.withholding_reviewed_at,
+		withholding_reviewed_by=EXCLUDED.withholding_reviewed_by, withholding_review_note=EXCLUDED.withholding_review_note`,
 		ids.New(), tenantID, p.LegalName, p.Address, p.TaxID, orStr(p.BusinessStatus, StatusUnknownBuyer), p.WithholdingEntity,
-		p.AustralianEstablishment, p.DeclaredAt, p.OperatorReviewedAt, nullStr(p.OperatorReviewedBy), nullStr(p.OperatorNote), now)
+		p.AustralianEstablishment, p.DeclaredAt, p.OperatorReviewedAt, nullStr(p.OperatorReviewedBy), nullStr(p.OperatorNote), now,
+		p.WithholdingReview, p.WithholdingReviewedAt, truncate(p.WithholdingReviewedBy, 200), truncate(p.WithholdingReviewNote, 500))
 	return err
 }
 
@@ -173,7 +184,13 @@ func profileView(p TaxProfile, country string) TaxProfileView {
 		v.Asks = append(v.Asks, "withholding_entity")
 		v.Notes = append(v.Notes,
 			"Your BIN, legal name and address appear on Owletly's Mushak-6.3 tax invoice; you need them on the invoice to claim input VAT credit, and they are required above Tk 25,000.",
-			"If your company withholds VAT at source (any limited company, or turnover of Tk 10 crore or more), declare it: you then pay invoices net of VAT by bKash and send us the Mushak-6.6 certificate.")
+			"If your company withholds VAT at source (any limited company, or turnover of Tk 10 crore or more), declare it with your BIN: once Owletly has checked it you pay invoices net of VAT by bKash and record each invoice's Mushak-6.6 certificate within 30 days of paying.")
+		if p.WithholdingEntity && p.WithholdingReview == "" {
+			v.Notes = append(v.Notes, "Your VAT withholding declaration waits for Owletly's check of your BIN; until then invoices carry the full VAT.")
+		}
+		if p.WithholdingEntity && p.WithholdingReview == WithholdingRejected {
+			v.Notes = append(v.Notes, "Owletly could not accept your VAT withholding declaration ("+orStr(p.WithholdingReviewNote, "contact support")+"); invoices carry the full VAT.")
+		}
 	case cc != "AU":
 		v.Asks = append(v.Asks, "business_status", "australian_establishment")
 		v.Notes = append(v.Notes,
@@ -247,6 +264,10 @@ func (s *service) putTaxProfile(ctx context.Context, tenantID uuid.UUID, in TaxP
 		now := s.now()
 		if next.BusinessStatus != cur.BusinessStatus || next.AustralianEstablishment != cur.AustralianEstablishment {
 			next.OperatorReviewedAt, next.OperatorReviewedBy, next.OperatorNote = nil, "", ""
+		}
+		// P2-07: a withholding declaration needs the BIN; changing it (or the BIN) waits for a new operator review
+		if err := checkWithholdingDeclaration(prof.Pack.Country, &cur, &next); err != nil {
+			return err
 		}
 		next.DeclaredAt = &now
 		if err := s.st.saveTaxProfile(ctx, tx, tenantID, next, now); err != nil {

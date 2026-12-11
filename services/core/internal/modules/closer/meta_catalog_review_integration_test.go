@@ -74,6 +74,12 @@ func TestMetaDeletionFlagsCatalogConnections(t *testing.T) {
 	if !strings.Contains(page.Body.String(), "product catalog") {
 		t.Fatalf("status page does not mention the catalog: %s", page.Body.String())
 	}
+	// review 2026-12-08 (P2i, NEW-16): connect disconnects the catalog at once, so the page says it was disconnected,
+	// not that a review will disconnect it (Meta app review checks the deletion page against the behaviour)
+	body := strings.Join(strings.Fields(page.Body.String()), " ")
+	if !strings.Contains(body, "disconnected your access to it straight away") || strings.Contains(body, "reviews it with the shop and disconnects") {
+		t.Fatalf("status page describes the old catalog review: %s", body)
+	}
 	list, err := mp.MetaDataDeletions(ctx, contracts.MetaDataDeletionQuery{Code: conf})
 	if err != nil || len(list) != 1 || list[0].CatalogFlagged != 1 || list[0].ConfirmationCode != conf || list[0].Status != "completed" {
 		t.Fatalf("ops listing %+v %v", list, err)

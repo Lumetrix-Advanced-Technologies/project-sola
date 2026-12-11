@@ -19,15 +19,16 @@ workspace (any role, viewers included) can learn; each person's progress is thei
 | Field | Value |
 |---|---|
 | Permissions | `edu.read`: open the academy, take lessons and quizzes, keep your own progress (ends in `.read`, so **every role** holds it). `edu.manage`: authoring by the Owletly team; it is checked nowhere inside a workspace (owners and admins who hold it by role grants gain nothing); authoring needs a platform administrator with the ops permission `ops.edu.manage` on `/ops/v1/edu` |
-| Settings | `default_language` (`bn` \| `en`, default `bn`), `show_tips` (default true), `quiz_pass_percent` (50-100, default 60), `auto_install_starter` (global, default true) |
+| Settings | `default_language` (`bn` \| `en`, default `bn`), `show_tips` (default true), `quiz_pass_percent` (50-100, default 60), `require_quiz_pass` (default true: a quiz must be passed to complete its lesson, B-10), `auto_install_starter` (global, default true) |
 | Flags | `edu.tips` (contextual tips, default on), `edu.quizzes` (quizzes shown and graded, default on) |
 | Actions | `edu.reseed_starter_content` {overwrite?} (global): install / refresh the built-in starter academy · `edu.reset_user_progress` {user_id} (tenant, **dangerous**): delete one member's learning history in the workspace |
 | Publishes | `edu.lesson.completed`, `edu.course.completed` |
 | Consumes | none |
 | Metrics | `edu_lessons_completed_total`, `edu_courses_completed_total`, `edu_quiz_attempts_total{result}`, `edu_tips_served_total` |
 
-`edu` is in every default billing plan (`billing` settings, `coreModules`), so a plan change never switches the academy
-off; an operator can still disable it per workspace.
+`edu` is in every default billing plan (`billing` settings, `coreModules`) and is the catalogue's free, optional module on
+the per-module plan (billing.md §3.11): a plan change never switches the academy off; the owner may switch it off in
+Billing (B-10), and an operator can still disable it per workspace.
 
 ## 3. Domain model
 
@@ -41,6 +42,21 @@ off; an operator can still disable it per workspace.
 - A lesson is visible to workspaces only when **both** it and its course are published.
 - **Progress** (per tenant, user, lesson): `started` → `completed`, quiz attempts, best score, passed.
   A passed quiz (score ≥ `quiz_pass_percent`) completes the lesson. Completing is idempotent.
+- **Quizzes are required** (founders' B-10, D-1084, 2026-12-07): a lesson with a quiz completes **only by passing it**;
+  `POST …/complete` answers 409 `quiz_required` until then (a completion already recorded stays). Setting
+  `require_quiz_pass` (default true, per workspace) relaxes it; while flag `edu.quizzes` is off no quiz is shown, so
+  none is required. Learner settings carry `quiz_required`.
+- **Owners see their staff's progress** (B-10): `GET /v1/edu/team` (owner and admin roles) lists every member's
+  lessons started and completed, quizzes passed and attempted, courses completed, learning days and the last one;
+  members see only their own (`GET /progress`). Console (2026-12-08): the Academy page shows owners and admins a
+  "Your team’s learning" card (`apps/console/src/modules/edu/components/TeamProgress.tsx`): each active member by name (joined
+  from the members list; disabled members left out), lessons completed of those published, quizzes passed and tried,
+  courses completed, learning days and the last one, who has not started, and whether quizzes are required; other
+  roles never call the route. A lesson with a quiz completes by passing it (the "Mark as done" button is offered only
+  on lessons without a quiz) and `quiz_required` is said in words if it comes back.
+- **Free and optional** (B-10, CF-31): owlEDU is the catalogue's `free` module in billing (billing.md §3.11): free on every
+  plan, on by default, and the owner may switch it off in Billing (a one-person shop does not need it); billing then
+  disables the module for the workspace.
 - **Course completion**: recorded once per user and course when every published lesson is completed
   (`edu.course_completions`); lessons added later make the course "in progress" again but the completion stays.
 - **Streak**: learning days (opening, a quiz attempt or completing a lesson) in the workspace's time zone
@@ -92,6 +108,7 @@ Why this is safe, like shield's network tables (§4 of `shield.md`) but readable
 | POST | `/lessons/{ref}/dismiss` | hide a lesson from tips (204) |
 | GET | `/progress` | the member's summary: totals, minutes, quizzes passed, streak, per-course progress, recent, next lesson, settings |
 | GET | `/tips?product=&context=&limit=` | 1-3 unread lessons; `{enabled: false, data: []}` when `show_tips` is off or flag `edu.tips` is off |
+| GET | `/team` | **owner and admin only** (403 otherwise): every member's progress in the workspace (B-10, 2026-12-07); names are joined by the console from the members list |
 
 Progress endpoints need a person: API keys get `403 user_required`.
 
@@ -186,11 +203,15 @@ adviser; thresholds that change with the budget are deliberately not quoted.
   dismiss and both flags and the setting, per-user and per-tenant progress RLS and the reset action, global-content
   RLS and drafts, ops authoring authz (workspace owner refused, read-only operator read-only, platform admin end to
   end, reorder, `has_progress`, audit rows).
+- B-10 (`rules_integration_test.go`, 2026-12-07): completing a lesson with a quiz refused (409 `quiz_required`, no event)
+  until the quiz is passed, a failed attempt not enough, idempotent afterwards, lessons without a quiz unchanged, flag off and
+  setting off relax it; the team view (owner and admin only, every other role 403, figures per member, ordering, another
+  workspace sees nothing, RLS).
 
 ## 12. Known limitations and open questions
 
-- No owner / team view of staff learning progress yet (a `GET /v1/edu/team` behind an owner permission is a natural
-  next step).
+- The team view returns user ids; the console joins names (edu does not read identity's tables). No per-member drill
+  down (lessons per member) yet.
 - No rich media in lessons beyond markdown (images would need an asset store).
 - The event catalog (`kb/architecture/event-catalog.md`) and the contract's module tier table (§4) still need the edu
   rows (KB owner).
@@ -200,3 +221,5 @@ adviser; thresholds that change with the budget are deliberately not quoted.
 ## 13. Change history
 
 - 2026-12-03 v0.1.0: module created with the Owletly rebrand (D-661..D-664).
+- 2026-12-07: founders' B-10 rules — quizzes required to complete (setting `require_quiz_pass`, problem `quiz_required`,
+  learner setting `quiz_required`), owners' team view `GET /v1/edu/team`, owlEDU free and optional in per-module billing.

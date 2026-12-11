@@ -260,7 +260,9 @@ are rendered from Markdown at build time with raw HTML dropped and drafting comm
 | **Platform admin (ops)** | Same JWT format with `pa=true`, `aud=ops`, shorter TTL (≤ 10 min access), issued only after MFA; reachable only on the `ops.` host. **As built (2026-12-07, A-13):** the token carries `mfa=true` after two-step login; with `OWLETLY_OPERATOR_MFA=required` (the prod default) the authenticator treats an operator's password-only session as an ordinary user's — `/ops/v1` answers `403 mfa_required`, no support access to other workspaces (`TestOpsConsoleNeedsOperatorTwoStepLogin`, `TestOperatorsNeedTwoStepLogin`). Optional `OWLETLY_OPS_ALLOWED_CIDRS` restricts `/ops/v1` to client networks (`403 network_not_allowed`); at most `OWLETLY_OPS_MAX_ADMINS` (3) named operators, created by `owletly admin create` ([alpha runbook](../runbooks/alpha.md) §4). The `aud=ops` audience and the shorter TTL are not built yet. |
 | **Passwords** | argon2id with at least OWASP minimum parameters (m = 19 MiB, t = 2, p = 1), parameters encoded in the hash for rehash-on-login; generic login errors; per-account and per-IP throttling with exponential backoff (§9); breached-password check optional (H1). |
 | **API keys** | `owletly_sk_` + ≥ 32 random bytes (base62). Stored as SHA-256 hash (high-entropy secret, so a fast hash is appropriate) plus a display prefix; bound to one tenant and a role set; revocable; `last_used_at` recorded; shown once at creation. |
-| **MFA** | TOTP for owners and platform operators (H1, PRD v2 §8.3); WebAuthn later. **Built 2026-12-07:** RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step, each step accepted once), the secret sealed by `platform/vault` (purpose `identity.totp:<user>`, re-sealed by `connect.rewrap_secrets`), 10 single-use recovery codes stored as SHA-256 digests bound to the user; login answers a 5-minute challenge (5 attempts, per-account rate limit) completed by `POST /public/v1/identity/auth/mfa`; set-up needs the current password; operators cannot switch it off (another operator resets it). Required for operators, optional for owners and staff. |
+| **One-time passwords** | **Enforced since 2026-12-07** (phase-1 review gap): an account created or reset with a one-time password (operator reset, invitation, tester workspace, `owletly admin create`) carries `password_change_required`; until the person chooses their own, `httpx.RequireAuth` answers `403 password_change_required` on every route except `GET /v1/identity/me`, `POST /v1/identity/auth/change-password` and `POST /v1/identity/auth/logout` (ops and two-step set-up included). Changing it drops the cached principal state at once (`TestOneTimePasswordMustBeChanged`, httpx `TestRequireAuthOneTimePassword`). |
+| **AI-assistant tokens (OAuth 2.1)** | **Built 2026-12-07** (NEW-27, P2q; §3.8): `owletly_at_` access tokens (60 min) and `owletly_rt_` refresh tokens (30 days, rotated on every use), opaque, SHA-256-hashed, audience = the MCP server only (refused on `/v1`). |
+| **MFA** | TOTP for owners and platform operators (H1, PRD v2 §8.3); WebAuthn later. **Built 2026-12-07:** RFC 6238 (SHA-1, 6 digits, 30 s, ±1 step, each step accepted once), the secret sealed by `platform/vault` (purpose `identity.totp:<user>`, re-sealed by `connect.rewrap_secrets`), 10 single-use recovery codes stored as SHA-256 digests bound to the user; login answers a 5-minute challenge (5 attempts, per-account rate limit) completed by `POST /public/v1/identity/auth/mfa`; set-up needs the current password; operators cannot switch it off (another operator resets it). Required for operators, optional for owners and staff. **Lockout (review 2026-12-08):** wrong second-step codes are counted per account in `identity.users` (`mfa_failures` over a week from the first one); the 10th locks two-step sign-in for 15 minutes, doubling with every further wrong code up to a day (`429 two_step_locked` with `Retry-After`, no new challenge, a correct code refused too); the holder is emailed once per window (notify `two_step_locked`), each lock is audited (`identity.two_step.locked`) and alerted (vmalert `TwoStepLockout`, `TwoStepCodeGuessing`); a correct code clears the count, an operator's `identity.reset_two_step` lifts a lock (`TestTwoStepLoginLocksAfterRepeatedWrongCodes`). |
 
 ### 3.2 Authorisation
 
@@ -398,6 +400,40 @@ through an API key — an AI assistant over MCP included — is **automated** fo
 | One-time secrets never stored or replayed by the idempotency layer | httpx `TestIdempotencyNeverStoresSecrets`, identity `TestAPIKeySecretIsNotKeptForReplay`, connect `TestWebhookSecretIsNotKeptForReplay` |
 | Staging (`OWLETLY_ENV=prod` + simulator) keeps the SSRF guard and refuses the public simulator Meta secret | config `TestDevExceptionsNeedDevOrTest`, connect `TestStagingKeepsTheWebhookSSRFGuard`, `TestStagingRefusesTheSimulatorMetaSecret` |
 
+**API-key policy (NEW-18, D-1080; built 2026-12-07).** A key created without roles is **Sales**; Admin is an explicit
+choice; **no full-access keys**: a key holding every scope at once (`422 full_access_key_refused`) or an AI-assistant
+(MCP) key with the owner role (`422 assistant_key_owner_refused`) is refused, existing ones are flagged (`full_access`)
+and revoked by the ops action `identity.reissue_full_access_keys` (dry run first); the live gate
+`identity.no_full_access_keys` and the go-live checklist report them. **A key stops working with its creator's access,
+on REST too** (phase-1 review, safe default for testers' keys): the creator disabled, removed from the workspace, or —
+while the access list is on (always during the alpha) — taken off it → `401 api_key_creator_lost_access` /
+`api_key_creator_not_allowlisted`; REST permissions are narrowed to the creator's current ones and an owner key loses
+the owner role when its creator is no longer an owner (`TestAccessAllowlist`, `TestAPIKeyFollowsItsCreatorOnREST`).
+**Assistant orders above an amount wait for a person** (`open_platform.mcp_confirm_above`, per currency; open-platform.md
+§4.5): the order stays a draft until a signed-in person (never an API key) approves it in the console.
+
+### 3.8 AI-assistant sign-in: Owletly as an OAuth 2.1 authorization server for `/mcp`
+
+NEW-27 / P2q, built 2026-12-07; pinned to the MCP authorization specification **2026-07-28** (fetched 2026-12-07);
+design in [open-platform.md](open-platform.md) §4.4.
+
+| Threat | Control |
+|---|---|
+| Code interception / injection | PKCE **S256 only, required**; codes single-use, 60 s, bound to client and redirect URI; a code used twice revokes every token issued with it (`identity.oauth.code_reused`) |
+| Open redirect / phishing via redirect | exact redirect-URI match against the registered list; redirect URIs must be https or http on localhost; an unknown client or unregistered redirect gets an Owletly error page, never a redirect; the consent screen shows the client's name, the redirect **host** and a warning for localhost and for unverified (dynamically registered) clients |
+| Mix-up attacks | RFC 9207 `iss` on every authorization response, success and error; `authorization_response_iss_parameter_supported: true` |
+| Token passthrough / wrong audience | RFC 8707 `resource` must name the MCP server (or the API origin); tokens record it and are refused unless it equals `<OWLETLY_PUBLIC_API_URL>/mcp`; access tokens never authenticate `/v1` |
+| Stolen refresh token | rotation on every use; a spent refresh token presented again revokes its whole family (`identity.oauth.refresh_reused`) |
+| Over-broad consent | scopes are `mcp:read` / `mcp:write` only (the owner can untick writing); role Sales by default, Admin by choice, **never Owner**; never more than the approving person holds; the grant is narrowed to its approver's current access on every request and stops with it (§3.6) |
+| CSRF / clickjacking of consent | the decision is an authenticated JSON call (bearer token, no cookies) made by the console; a request is decided once; 10-minute lifetime |
+| Client metadata documents (SSRF) | fetched through the SSRF-guarded client (public addresses, https, 5 s, ≤ 32 KiB), `client_id` must equal the URL, refreshed at most daily |
+| Registration abuse | per-address limits (30/min on `/oauth/register`, `registrations_per_ip_per_hour` 20); unused dynamic clients pruned after 30 days; ops can block a client (its tokens stop at once) |
+| Revocation | console: revoke the grant like a key; RFC 7009 `/oauth/revoke` (a refresh token disconnects the assistant); flags `identity.oauth` (global / workspace) and `identity.api_keys` |
+| Audit | `identity.oauth.client_registered`, `consent_granted` / `consent_denied`, `code_reused`, `refresh_reused`, `token_revoked`, `client_blocked`; MCP tool calls are audited with the grant as actor |
+
+Tests: identity `TestOAuthAuthorizationServer`, `TestOAuthFollowsTheApproverAndTheSwitches`,
+`TestOAuthClientMetadataDocument`, `TestOAuthTablesAreIsolated`; connect `TestMCPWithOAuth`.
+
 ### 3.7 Connect consent binding (OAuth and key-grant callbacks)
 
 Threat (2026-12-05 review, consent phishing): the OAuth callback found the workspace from the `state` alone. Anyone
@@ -488,6 +524,7 @@ no longer sends it (`OutboundRule`, `TestMessagingPolicyOutsideTheWindow`).
 | Payment processors (bKash and Nagad, `payment` kind) — `/hooks/payments/bkash`, `/hooks/billing/bkash`, `/hooks/billing/nagad?t=…` (v0.3; Nagad's shopper return for Flow B goes through the payments return page) | none offered by bKash or Nagad | Same as wallets: the body is a **hint** that routes by `paymentID`; owletly executes and queries and accepts only a matching, completed payment (D-057). A client redirect never changes payment state. |
 | Payment processor SSLCommerz (`payment` kind; the dormant Bangladesh card contingency, 2026-12-03) — `POST /hooks/payments/sslcommerz` (IPN, form POST) and the shopper's browser return `POST /public/v1/payments/return/{token}` | `verify_sign` is an **MD5** over the posted fields and `md5(store_passwd)` with no timestamp or nonce, so it is only a **filter**: missing, wrong or another store's `store_id` → 401, and a valid one still proves nothing | The notification is a **hint** that routes by `tran_id`; owletly then queries SSLCommerz by `tran_id` and calls its **Order Validation API** with the **merchant's own** credentials, and applies the payment only when `tran_id`, BDT, the stored attempt amount (never the posted one) and a not-yet-used `val_id` match exactly (D-057, D-588, D-589, D-601); a mismatch changes nothing and increments `payments_amount_mismatch_total`. The browser return body is never read. The merchant's `store_passwd` travels in SSLCommerz's query strings, so the adapter never logs a URL and strips it from transport errors; the hosted page URL must be https on the configured host (no open redirect); `base_url` is operator-only and the sandbox host is refused in live mode. |
 | Payment simulators (dev, test, staging) | `X-Owletly-Signature` with a key derived from `OWLETLY_LINK_SECRET` | Endpoints answer 404 outside simulator mode. |
+| SMS delivery reports and replies (`/hooks/notify/sms/{provider}`: the alpha's Android phone gateway, Twilio, the simulator) | the provider's signature (Android: `X-Signature` HMAC over body + `X-Timestamp`, ±5 min; Twilio's; the simulator's) | **Nonce store** (phase-1 review gap, 2026-12-07): after the signature checks out, a digest of the provider, its signature and timestamp headers and the body is remembered for 11 minutes (Redis); a repeat is acknowledged (204) and **not applied**, so a captured STOP or START cannot be replayed inside the window (`TestSMSCallbackReplayIsIgnored`). |
 
 General rules: per-tenant secrets where the provider supports them; base URLs from configuration only
 (prevents SSRF); provider event ids recorded with a unique constraint (idempotency); handlers tolerate
@@ -619,6 +656,8 @@ never cross a country pack's border without that pack's rules.
 | **owletly's app secrets at platforms** (Meta app secret and verify token, Shopify / Daraz / Amazon / Google / Whop / AliExpress client and webhook secrets) and **merchants' platform tokens** (connect credentials, closer's Meta login / asset tokens and WhatsApp PINs, webhook-endpoint secrets) | `platform/vault` (AES-256-GCM envelope, `OWLETLY_VAULT_KEY`); app secrets are read from `OWLETLY_CONNECT_*` variables by `connect.set_app_credentials`, never typed into ops | **vault key rotation**: move the key to `OWLETLY_VAULT_OLD_KEYS`, set a new `OWLETLY_VAULT_KEY`, restart, run **`connect.rewrap_secrets`** — since 2026-12-04 it re-wraps every sealed value of connect, closer and payments and fails if one cannot be opened — then drop the old key ([runbooks/connect.md](../runbooks/connect.md) §11) |
 | **The team's platform payment credentials** (Stripe secret key and webhook secrets on the Lumetrix account; the bKash and Nagad merchant accounts on the patiHash account; **merchants' own SSLCommerz store passwords are tenant settings, masked on every read, never the team's**) | **global** module settings of `payments` and `billing`, secret, ops-managed, masked, never visible to a merchant (`payments` ignores a tenant override of `stripe.*`) | Stripe: roll the endpoint secret with an overlap window and write `whsec_new,whsec_old`; roll the API key; every change is audited; a compromise is an incident, SEV2 at least (revoke at Stripe first; [`payments.md`](../runbooks/payments.md) §6) |
 | DB, NATS, Redis credentials | secret manager | 90 days |
+| **Core's mail login** (`no-reply@`, `OWLETLY_SMTP_*`; also its bounce reader) | env file written by `deploy/mail/setup.sh` | with the other secrets; **the mail server's sender-spoof protection is on** (`SPOOF_PROTECTION=1`, 2026-12-07): a login sends only as its own address, so a leaked `no-reply@` password cannot send as `security@` or anyone else; core's envelope sender is `no-reply@` and bounces are matched by Message-ID (live test `deploy/mail/test/live.sh`) |
+| **AI-assistant OAuth** (§3.8) | no signing key: tokens and codes are opaque random strings stored as SHA-256 digests; a confidential client's secret is shown once at registration and stored hashed | revoke grants / block clients; no rotation needed (the `OWLETLY_OAUTH_SIGNING_KEY` proposed in the alpha plan §10 is therefore not used) |
 
 Rules: never in Git (secret scanning covers the repo and `kb/`), never in logs, never in events or job
 payloads, masked in ops; dev values are obviously fake (`dev-only-insecure-…`) and **refused** by
@@ -668,6 +707,17 @@ addresses and names are masked unless the task needs them (address extraction ru
 first). Provider terms must exclude training on our data; prefer zero-data-retention where available. Evaluation
 runs use synthetic or consented data only.
 
+**As built (review 2026-12-08).** No reply task needs them, so owletly-brain masks them for every backend of the chain
+(self-hosted included): `reply.mask_personal_data` replaces the shopper's name, every Bangladeshi phone number and the
+exact address with placeholders (`[CUSTOMER_NAME]`, `[PHONE_A]`, `[ADDRESS_A]`) in the facts (`customer_name`,
+`phone`, `customer_phone`, `address`, at any depth), in the customer message (phones in ASCII or Bangla digits, the
+known name and address, and an address the deterministic extractor finds) and in the safe draft; the model's text
+gets the values back before the fact guardrail runs, and an unknown placeholder falls back to the template
+(`tests/test_pii_masking.py`). The listing writer sends product data only. **Training-tier backends** (`may_train`)
+never see platform data (purpose `listing`, D-746) nor any request owletly-core marks as live data
+(`X-Owletly-Data: live`, sent once `OWLETLY_INTEGRATIONS_MODE=live`), and graduation refuses while brain still allows
+them (live gate `brain.no_training_backends`, [alpha runbook](../runbooks/alpha.md) §10).
+
 ## 9. Rate limiting and abuse
 
 Implemented in owletly-core (ADR-0018) with Redis token buckets (in-memory fallback). Defaults are platform
@@ -677,7 +727,7 @@ settings, tunable in ops; responses `429` with `Retry-After`.
 |---|---|---|
 | `/public/v1/*` | client IP (trusted proxy aware) | 60 req/min, burst 20 |
 | Checkout submit | link `jti` + IP | 10/hour per link |
-| Login | account and IP | 5 failures/15 min per account, exponential backoff; 30/min per IP |
+| Login | account and IP | 5 failures/15 min per account, exponential backoff; 30/min per IP. **As built:** passwords 10/min per email (token bucket) under the `/public/v1` per-IP limit; second-step codes 5 per challenge and 10/min per account, plus the durable lockout — the 10th wrong code within a week locks two-step sign-in for 15 min, doubling per further wrong code up to 24 h, holder emailed, audited, alerted (§3.1, 2026-12-08). A durable per-account limit on wrong **passwords** is not built yet. |
 | `/v1/*` | API key or user | 600 req/min |
 | `/v1/*` | tenant | 3 000 req/min |
 | `/ops/v1/*` | operator | 300 req/min |
@@ -707,9 +757,10 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | npm | `package-lock.json` committed; `npm ci`; audit/OSV scan in CI; review new packages (maintainers, install scripts); checkout bundle has no third-party runtime scripts |
 | Python | pinned versions with hashes for production images; `pip-audit` in CI; optional heavy extras (`e5`) only in images that need them |
 | Containers | minimal base images pinned by digest; non-root user; read-only filesystem where possible; image scan in CI |
-| Build | SBOM generated per image; images signed (cosign or equivalent) and verified at deploy |
+| Build | SBOM generated per image; images signed (cosign or equivalent) and verified at deploy: the release workflow signs every image keylessly (GitHub OIDC); `deploy/prod/deploy.sh` verifies each owletly image's registry digest against this repository's release workflow on a version tag (`OWLETLY_RELEASE_REPOSITORY`) with a pinned cosign, refuses on any failure and runs only the verified images (`up --pull never`; `deploy/prod/tests/run.sh`, review 2026-12-08; [deploy](../runbooks/deploy.md) §6.1) |
 | Secrets | gitleaks (or equivalent) on every PR, including `kb/` |
 | Automation | Renovate/Dependabot with grouped weekly updates; security updates fast-tracked |
+| CI actions | **Every third-party GitHub Action is pinned by full commit SHA** with its release as a comment (`.github/scripts/check-pinned-actions.sh` in CI and `deploy/prod/tests/run.sh`; a tag fails the build); Dependabot (`.github/dependabot.yml`) proposes SHA bumps weekly (2026-12-07; the release workflow holds `packages:write` and `id-token:write`) |
 | Unofficial Meta automation | forbidden in any manifest (ADR-0013) |
 
 ## 12. Verification matrix
@@ -719,7 +770,7 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | RLS enrolled on every tenant table (ENABLE + FORCE + policy) | platform integration test over `pg_class` | Platform |
 | Cross-tenant read/write impossible | `testkit` leak tests per module | each module |
 | Runtime role non-superuser, non-owner (current_user and session_user) | startup check in prod + test: `TestCheckRuntimeRole`, `TestProdRefusesAnUnsafeDatabaseRole` (2026-12-07) | Platform |
-| Operators' two-step login; TOTP replay and recovery codes single use; console access list; one-time passwords never audited | identity `TestTwoStepLogin`, `TestOperatorsNeedTwoStepLogin`, `TestAccessAllowlist`, `TestAlphaForcesTheAccessList`, `TestCreatePlatformAdmin`; app `TestOpsConsoleNeedsOperatorTwoStepLogin`; auth `TestTOTPMatchesRFC6238`; CLI `TestAlphaCLI` | Identity, Platform |
+| Operators' two-step login; TOTP replay and recovery codes single use; lockout after repeated wrong codes; console access list; one-time passwords never audited | identity `TestTwoStepLogin`, `TestTwoStepLoginLocksAfterRepeatedWrongCodes`, `TestOperatorsNeedTwoStepLogin`, `TestAccessAllowlist`, `TestAlphaForcesTheAccessList`, `TestCreatePlatformAdmin`; app `TestOpsConsoleNeedsOperatorTwoStepLogin`; auth `TestTOTPMatchesRFC6238`; CLI `TestAlphaCLI` | Identity, Platform |
 | Prod refuses the simulator without `OWLETLY_ALPHA=1` and every dev default | config `TestProdSimulatorNeedsTheAlphaAcknowledgement`, `TestAlphaRefusesEveryDevDefault` | Platform |
 | Webhook signatures (valid, tampered, missing, wrong prefix) | closer/live/shield handler tests | module teams |
 | Payment webhooks (Stripe valid, forged, tampered, unsigned, expired, replayed, rotated secret; bKash forged hint pulled, not trusted; SSLCommerz forged, unsigned and replayed IPNs, a validation with another amount and credentials never in logs; simulator) | `integrations/payment` tests, `payments` and `billing` integration tests against an `httptest` fake Stripe | Payments, Billing |

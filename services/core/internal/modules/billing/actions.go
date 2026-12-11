@@ -25,6 +25,10 @@ func objectSchema(required []any, props map[string]any) map[string]any {
 var uuidProp = map[string]any{"type": "string", "format": "uuid"}
 
 func actionSpecs() []module.ActionSpec {
+	return append(append(baseActionSpecs(), moduleActionSpecs()...), withholdingActionSpecs()...)
+}
+
+func baseActionSpecs() []module.ActionSpec {
 	return []module.ActionSpec{
 		{Key: ActionSetPlan, Title: "Set plan", Scope: module.ScopeTenant,
 			Description: "Puts the workspace on a plan now, without payment (comp, migration, support). A new period starts today; a running trial ends. Refused while an invoice is unpaid (settle it first) and for a card subscription managed by Stripe (change it there, then sync).",
@@ -115,6 +119,12 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 	if call.Actor.Type != "" {
 		ctx = audit.WithActor(ctx, call.Actor)
 	}
+	if out, ok, err := s.runModuleAction(ctx, call); ok {
+		return out, err
+	}
+	if out, ok, err := s.runWithholdingAction(ctx, call); ok { // withholding.go (P2-07)
+		return out, err
+	}
 	if call.Key == ActionRunDunning {
 		var in struct {
 			AsOf     *time.Time `json:"as_of"`
@@ -204,7 +214,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			return nil, apperr.Invalid("invalid account", apperr.Field("account", "invalid",
 				"invoice "+inv.Number+" is collected into "+strings.Join(railProviders(inv.Rail), " or ")))
 		}
-		if err := s.applyInvoicePaid(ctx, cfg, tid, inv.ID, "manual:"+strings.TrimSpace(in.Reference), "manual", orStr(account, accountOf(inv))); err != nil {
+		if err := s.applyInvoicePaid(ctx, cfg, tid, inv.ID, "manual:"+strings.TrimSpace(in.Reference), "", "manual", orStr(account, accountOf(inv))); err != nil {
 			return nil, err
 		}
 		return s.readInvoice(ctx, tid, inv.ID)
@@ -267,6 +277,9 @@ func (s *service) setPlan(ctx context.Context, cfg Settings, tid uuid.UUID, code
 	if !ok {
 		return Subscription{}, apperr.Invalid("unknown plan", apperr.Field("plan_code", "unknown", "no plan "+code))
 	}
+	if plan.Modular {
+		return Subscription{}, apperr.Unprocessable("choose_modules", "put a workspace on modules with billing.set_modules")
+	}
 	price, ok := plan.price(sub.Currency)
 	if !ok {
 		return Subscription{}, apperr.Unprocessable("plan_not_available", "plan "+code+" is not sold in "+sub.Currency)
@@ -282,6 +295,9 @@ func (s *service) setPlan(ctx context.Context, cfg Settings, tid uuid.UUID, code
 	err = s.transition(ctx, tid, cfg, func(t *txn) error {
 		prev, err := t.sub()
 		if err != nil {
+			return err
+		}
+		if _, err := s.st.deleteAllItems(t.ctx, t.tx, t.tid); err != nil { // a plan, not modules, from now on
 			return err
 		}
 		next := prev

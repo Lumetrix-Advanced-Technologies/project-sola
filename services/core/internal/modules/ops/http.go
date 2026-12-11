@@ -94,8 +94,9 @@ func (m *Module) routes(r chi.Router) {
 	r.With(req(PermSystemRead)).Get("/metrics/summary", h(m.metricsSummary))
 	r.With(req(PermIntegrationRead)).Get("/integrations", h(m.integrations))
 
-	m.eduRoutes(r)     // owlEDU authoring (edu.go)
-	m.connectRoutes(r) // owletly connect read views (connect_reads.go)
+	m.eduRoutes(r)      // owlEDU authoring (edu.go)
+	m.connectRoutes(r)  // owletly connect read views (connect_reads.go)
+	m.feedbackRoutes(r) // the in-app feedback desk (feedback.go)
 }
 
 // opsPrincipal scopes the (already platform-admin) principal to ops

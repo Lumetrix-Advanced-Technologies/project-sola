@@ -340,8 +340,19 @@ func cmdAlpha(ctx context.Context, cfg config.Config, log *slog.Logger, args []s
 	case "status", "graduate":
 		_, roleErr := a.DB.CheckRuntimeRole(ctx)
 		gates := append(alpha.PlatformGates(cfg, roleErr), alpha.ModuleGates(ctx, a.Registry)...)
+		gates = append(gates, alpha.BrainGate(ctx, cfg.BrainURL, a.Deps.Integr.Brain())) // D-746, review 2026-12-08
 		alpha.SortGates(gates)
 		o := alpha.Options{SimStateDir: *simDir, IncludeUnflagged: *unflagged, Confirm: args[0] == "graduate" && *confirm}
+		if o.Confirm {
+			// the purge runs as the OWNER (OWLETLY_MIGRATE_DATABASE_URL): books' posted ledger and issued invoices are
+			// immutable for the runtime role (review 2026-12-08); Graduate checks it before deleting anything
+			owner, err := db.Open(ctx, cfg.MigrateURL(), db.Options{Admin: true, AppName: "owletly-cli-purge", Log: log, MaxConns: 2})
+			if err != nil {
+				return fmt.Errorf("alpha graduate --confirm: the owner connection (OWLETLY_MIGRATE_DATABASE_URL): %w", err)
+			}
+			defer owner.Close()
+			o.PurgeDB = owner
+		}
 		rep, gerr := alpha.Graduate(ctx, a.Deps, gates, o)
 		if *asJSON {
 			if err := printJSON(out, rep); err != nil {
@@ -475,6 +486,10 @@ func printReport(out io.Writer, cfg config.Config, rep alpha.Report) {
 	}
 	if rep.SimState.Dir != "" {
 		fmt.Fprintf(out, "simulator state: %s (%d files, removed: %v)\n", rep.SimState.Dir, rep.SimState.Files, rep.SimState.Removed)
+		if rep.SimState.Error != "" {
+			fmt.Fprintf(out, "WARNING: the simulator state was not fully removed (%s): delete what is left in %s by hand "+
+				"(graduation itself is complete)\n", rep.SimState.Error, rep.SimState.Dir)
+		}
 	}
 	switch {
 	case rep.Blocked:

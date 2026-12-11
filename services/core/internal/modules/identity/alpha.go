@@ -18,7 +18,7 @@ func (m *Module) LiveGates(ctx context.Context) []module.LiveGate {
 	admins, err := m.svc.ListPlatformAdmins(ctx)
 	if err != nil {
 		g.Detail = "cannot read the operators: " + err.Error()
-		return []module.LiveGate{g}
+		return []module.LiveGate{g, m.fullAccessGate(ctx)}
 	}
 	enabled, without := 0, []string{}
 	for _, a := range admins {
@@ -38,7 +38,7 @@ func (m *Module) LiveGates(ctx context.Context) []module.LiveGate {
 	default:
 		g.OK, g.Detail = true, fmt.Sprintf("%d operator(s), all with two-step login", enabled)
 	}
-	return []module.LiveGate{g}
+	return []module.LiveGate{g, m.fullAccessGate(ctx)}
 }
 
 // PurgeAlpha implements module.AlphaPurger: accounts left without a workspace (testers; operators stay) and the

@@ -33,3 +33,40 @@ modules:
         Accept: text/html
       tls_config:
         insecure_skip_verify: true
+
+  # the optional slots (scrape.yml job probe-slots; review 2026-12-08)
+  # implicit TLS (SMTPS 465, IMAPS 993): the certificate of the target's name is verified and its expiry reported
+  tcp_tls:
+    prober: tcp
+    timeout: 8s
+    tcp:
+      preferred_ip_protocol: ip4
+      tls: true
+
+  # submission (587): the greeting, EHLO offering STARTTLS, the TLS handshake with mail.<domain>'s certificate verified,
+  # EHLO again. Never logs in, never sends.
+  smtp_starttls:
+    prober: tcp
+    timeout: 10s
+    tcp:
+      preferred_ip_protocol: ip4
+      query_response:
+        - expect: "^220 "
+        - send: "EHLO probe.owletly.invalid"
+        - expect: "^250-STARTTLS"
+        - expect: "^250 "
+        - send: "STARTTLS"
+        - expect: "^220 "
+        - starttls: true
+        - send: "EHLO probe.owletly.invalid"
+        - expect: "^250 "
+        - send: "QUIT"
+
+  # something answers HTTP through it (the SMS tunnel: the gateway app answers, with or without its login)
+  http_reachable:
+    prober: http
+    timeout: 8s
+    http:
+      preferred_ip_protocol: ip4
+      no_follow_redirects: true
+      valid_status_codes: [200, 204, 401, 403, 404]

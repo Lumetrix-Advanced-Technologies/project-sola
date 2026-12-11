@@ -67,6 +67,8 @@ func publishedEvents() []string {
 func (m *Module) Manifest() module.Manifest {
 	flags := []module.FlagSpec{
 		{Key: FlagRefunds, Description: "Allow refunds of online payments (off: 503 refunds_disabled; captures and webhooks continue)", Default: true},
+		{Key: FlagLinkExisting, Default: true,
+			Description: "Kill switch: international merchants may link their EXISTING Stripe account (Stripe Connect OAuth, C-15 option 2) besides creating a new one. Only the merchant's own Standard account is kept (D-587). Off: 503 stripe_link_disabled; linked accounts keep working."},
 		{Key: FlagLiveMode, Description: "Allow LIVE payment credentials (real money). Off until the ADR-0021 counsel items and the sandbox run for the rail are closed", Default: false},
 		{Key: FlagBDCardContingency, Default: false,
 			Description: "Bangladesh card contingency (D-585 / D-586): on = Bangladeshi workspaces may connect their OWN SSLCommerz store and their shoppers may pay by Visa / Mastercard at checkout and on the advance-fee page. Use when bKash rejects Owletly (switch it off with its own kill flag). Off = dormant: SSLCommerz is unavailable (reason contingency_off); payments already started still finish. Live money also needs payments.live_mode (counsel)."},

@@ -1,0 +1,4 @@
+{
+  "url": "/v1/connect/webhook-endpoints/{{webhook.externalHookId}}",
+  "method": "DELETE"
+}

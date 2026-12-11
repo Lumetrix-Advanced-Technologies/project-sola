@@ -47,6 +47,7 @@ func (h *harness) lastAttempt(name string) payment.Attempt {
 // VAT-inclusive Tk price (or added on top with an exclusive basis), every line taxed, the snapshot frozen.
 func TestBDInvoicesCarryVAT(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	tid := h.env.Tenant
 	h.setSettings(map[string]any{"issuer_bd": map[string]any{"name": "Lumetrix · Owletly team", "country": "BD", "registration_id": "000999888-0101",
 		"tax_registered": true, "timezone": "Asia/Dhaka", "fiscal_year_start_month": 7}})
@@ -94,7 +95,7 @@ func TestBDInvoicesCarryVAT(t *testing.T) {
 		t.Fatalf("columns %s %s %d %v %s %s", regime, code, rate, incl, cc, status)
 	}
 	// exclusive basis: the Tk price is net, VAT is added (renewal of scale next cycle → check with a new purchase)
-	h.setSettings(map[string]any{"tax": map[string]any{"price_basis": map[string]any{"BDT": BasisExclusive}}})
+	h.setSettings(map[string]any{"tax": legacyTax(map[string]any{"BDT": BasisExclusive})})
 	bd2 := h.tenant("BD", "BDT")
 	_, inv2 := h.checkoutInvoice(bd2, "closer", nil)
 	if inv2.AmountMinor != 149_000+22_350 || inv2.NetMinor != 149_000 || inv2.TaxMinor != 22_350 || inv2.Tax.Inclusive ||
@@ -124,6 +125,7 @@ func TestBDInvoicesCarryVAT(t *testing.T) {
 // certificate, is never dunned and counts as paid VAT in the reports.
 func TestVATWithheldAtSource(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	tid := h.env.Tenant
 	owner := h.token(tid)
 	rec := h.do("PUT", "/v1/billing/tax-profile", owner, map[string]any{"legal_name": "Dhaka Threads Ltd", "address": "Banani, Dhaka",
@@ -131,6 +133,10 @@ func TestVATWithheldAtSource(t *testing.T) {
 	testkit.Status(t, rec, 200)
 	if v := testkit.JSON[TaxProfileView](t, rec); !v.Complete || v.IDLabel != "BIN" || !v.WithholdingEntity || v.DeclaredAt == nil {
 		t.Fatalf("profile %+v", v)
+	}
+	// P2-07: an operator reviews the declaration (BIN) before any invoice is issued net of VAT
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionReviewWithholding, &tid, `{"approve":true,"note":"BIN checked on the NBR register"}`)); err != nil {
+		t.Fatal(err)
 	}
 	res, inv := h.checkoutInvoice(tid, "growth", nil)
 	if inv.VDSWithheldMinor != 65_087 || inv.VDSStatus != VDSPending || inv.AmountDueMinor != 433_913 || !inv.Tax.WithholdingAtSource ||
@@ -230,6 +236,7 @@ func TestBuyerDetailsRequiredAboveThreshold(t *testing.T) {
 // provider charges and billing mirrors.
 func TestInternationalCustomersTax(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	us := h.tenant("US", "USD")
 	owner := h.token(us)
 	h.view(us)
@@ -327,6 +334,7 @@ func TestLegacyInvoicesUntouched(t *testing.T) {
 // never more than paid, bKash's 60-day window and partial-refund limit unless off-platform.
 func TestRefundsAreCreditNotes(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	tid := h.env.Tenant
 	h.activate(tid, "growth")
 	inv := h.invoices(tid)[0]
@@ -398,6 +406,7 @@ func TestRefundsAreCreditNotes(t *testing.T) {
 // The FX table: operator-entered, validated, audited with before / after, listed; the revenue total uses it.
 func TestFXRateActions(t *testing.T) {
 	h := newHarness(t)
+	h.pinLegacyTaxDefaults() // this test's arithmetic predates the 2026-12-07 defaults (VAT5, tax-inclusive USD, AUD total)
 	set := func(in string) (any, error) { return h.mod.RunAction(h.ctx, actionCall(ActionSetFXRate, nil, in)) }
 	out, err := set(`{"from_currency":"bdt","to_currency":"USD","rate":"0.00817","as_of":"2026-12-01","source":"Bangladesh Bank reference rate"}`)
 	if err != nil {

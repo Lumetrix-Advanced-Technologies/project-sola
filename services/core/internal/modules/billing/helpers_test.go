@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -82,6 +83,9 @@ func newHarness(t *testing.T, extra ...module.Module) *harness {
 	ports.Replace[contracts.Workspace](env.Deps.Ports, h.ws)
 	h.ws.owners[env.Tenant] = []contracts.WorkspaceUser{{ID: ids.New(), Name: "Owner", Email: "owner@example.test"}}
 	h.deliver = func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
+		// a delivery made while another request is served (a provider call inside a handler) is a NEW request: drop the
+		// outer request's routing state, like the running server posting to itself
+		ctx = context.WithValue(ctx, chi.RouteCtxKey, nil)
 		req := httptest.NewRequest(http.MethodPost, "/hooks/"+owner+"/simulator", bytes.NewReader(body)).WithContext(ctx)
 		req.Header = hdr.Clone()
 		rec := httptest.NewRecorder()

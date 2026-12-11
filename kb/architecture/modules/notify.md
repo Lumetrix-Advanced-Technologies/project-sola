@@ -82,6 +82,11 @@ checked by their magic bytes, ≤ 2 MiB, attached once by the author within 60 m
   neither read nor write them (tested).
 * `preferences`: tenant RLS.
 * `suppressions`: RLS forced with a bypass-only policy (like edu's global content).
+* Monitoring (2026-12-08): `notify.delivery_outcomes(interval)` (migration 0042) is a SECURITY DEFINER function that
+  returns aggregate counts only — channel, outcome (`failed`, `bounced`, `complained` within the interval; `stuck` =
+  queued or sending 15+ minutes past due) and how many — for the postgres exporter (`owletly_monitor`, EXECUTE granted
+  by `deploy/prod/postgres/grants.sh`). The alerts NotifyDeliveryFailing and NotifyQueueStuck read it, so they cover
+  the worker of the live split (no `/metrics`) and bounces (`TestDeliveryOutcomesForMonitoring`).
 * Retention (job `notify.maintenance`): delivery records 180 days, screenshots 90 days, closed reports 365 days,
   expired blocks and phone codes at once. `owletly alpha graduate` purges every platform row and every suppression
   (`PurgeAlpha`); workspace rows go with their workspace.
@@ -161,6 +166,7 @@ ops view: **ops still has to mount `/ops/v1/feedback`** on it (§12).
 | identity: `owletly admin create`, `identity.create_platform_admin` | `invitation_platform_admin` | account | email (sync) | — |
 | identity: `identity.reset_password` | `password_reset` | account | email (sync) | — |
 | identity: `identity.reset_two_step` (once identity calls it) | `two_step_reset` | account | email (sync) | — |
+| identity: two-step sign-in locked after 10 wrong codes in a week (first lock of the window; review 2026-12-08) | `two_step_locked` (urgent) | account | email | account and lock |
 | member: phone verification | `phone_verification` | account | SMS (sync) | — |
 | `connect.oversell.detected` | `connect_oversell` (urgent) | alerts | email, SMS | alert |
 | `connect.sync.failed` at ≥ `sync_failure_alert_after` | `connect_sync_failed` | alerts | email, SMS | connection and Dhaka day |
@@ -202,9 +208,10 @@ mail server and a licensed SMS route are reported.
   server with STARTTLS and AUTH (5xx permanent, 4xx and 535 temporary, no STARTTLS refused, untrusted certificate
   refused), DSN/ARF parsing, the POP3 reader (dot-unstuffing, delete only handled), GSM-7/UCS-2 segments, each SMS
   adapter against a fake API (including signed callbacks and replay windows), chat forwarders, configuration rules.
-* `deploy/mail/test/live.sh` runs `TestLiveMailServer` against a real docker-mailserver v17: STARTTLS + login, DKIM
-  signature `d=<domain>; s=owl1`, VERP delivery to the bounce mailbox, POP3S, a DSN parsed into a hard bounce of the
-  right message. Measured: about 39 MiB of RAM.
+* `deploy/mail/test/live.sh` runs `TestLiveMailServer` against a real docker-mailserver v17 with sender-spoof protection
+  on: STARTTLS + login, DKIM signature `d=<domain>; s=owl1`, MAIL FROM `security@` or a VERP extension refused for the
+  `no-reply@` login, a DSN returned to `no-reply@` over POP3S and parsed into a hard bounce of the right message (by
+  Message-ID). Measured: about 39 MiB of RAM.
 * `internal/modules/notify`: templates in both languages (no patiHash, secrets only in the sent copy, escaping,
   unsafe links dropped), quiet hours, settings schema, unsubscribe tokens, DNS check; integration tests: identity's
   operator creation emails the password and stores it masked (fallback to the operator on a refusal), alerts to owners
@@ -233,3 +240,11 @@ mail server and a licensed SMS route are reported.
 ## 13. Change history
 
 * 2026-12-07 — v0.1.0: module created (P2-12, A-27, A-19).
+* 2026-12-07 — phase-1 review gaps (platform engineer): **nonce store for signed SMS callbacks** — a repeated delivery
+  report or reply (same provider, signature, timestamp and body) inside 11 minutes is acknowledged (204) but not
+  applied, so a captured STOP or START cannot be replayed within the Android gateway's ±5-minute window
+  (`replayedCallback`, `TestSMSCallbackReplayIsIgnored`); **envelope sender = the From mailbox** (`no-reply@`): setting
+  `email.bounce_address` now defaults to empty because the mail server's sender-spoof protection refuses VERP extensions;
+  bounces return to `no-reply@` and are matched by Message-ID (runbook email-and-sms §2, live test `deploy/mail/test/live.sh`).
+* 2026-12-08 — reliability review: `notify.delivery_outcomes` for the monitoring stack (§4); the delivery alert no longer
+  depends on the counters of whichever process sends ([monitoring](../../runbooks/monitoring.md) §3).

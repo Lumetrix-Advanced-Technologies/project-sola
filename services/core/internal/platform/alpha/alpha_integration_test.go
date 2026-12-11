@@ -13,11 +13,14 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/modules/billing"
+	"github.com/patihash/owletly/core/internal/modules/books"
 	"github.com/patihash/owletly/core/internal/modules/identity"
 	"github.com/patihash/owletly/core/internal/modules/ops"
 	"github.com/patihash/owletly/core/internal/platform/alpha"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/config"
+	"github.com/patihash/owletly/core/internal/platform/db"
+	"github.com/patihash/owletly/core/internal/platform/devprune"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/seed"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -57,7 +60,9 @@ func okGates() []module.LiveGate {
 // the invoice series and the simulator state — operators stay.
 func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	ctx := context.Background()
-	env := testkit.NewWith(t, []module.Module{identity.New(), ops.New(), billing.New()},
+	// books too: a tester's workspace holds posted journal lines and issued invoices, immutable by trigger for the
+	// runtime role (review 2026-12-08: graduation stopped on BK002 for every workspace that ever posted)
+	env := testkit.NewWith(t, []module.Module{identity.New(), ops.New(), billing.New(), books.New()},
 		[]testkit.Option{testkit.WithConfig(func(c *config.Config) { c.Alpha = true })})
 	if _, err := seed.Run(ctx, env.Deps); err != nil { // the dev seed: ops@owletly.local and the demo tenant (plan demo)
 		t.Fatal(err)
@@ -89,6 +94,24 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	tok := testkit.JSON[struct {
 		AccessToken string `json:"access_token"`
 	}](t, rec).AccessToken
+	// a one-time password must be replaced before anything else (2026-12-07: enforced, no longer advisory)
+	if rec := env.Do(t, "GET", "/v1/billing/plans", tok, nil); rec.Code != 403 {
+		t.Fatalf("a one-time password session reached the API: %d", rec.Code)
+	}
+	testkit.Status(t, env.Do(t, "POST", "/v1/identity/auth/change-password", tok, map[string]string{
+		"current_password": owner["temporary_password"].(string), "new_password": "mina-own-password-1"}), 204)
+	rec = env.Do(t, "POST", "/public/v1/identity/auth/login", "", map[string]string{"email": "mina@rangpur.test", "password": "mina-own-password-1"})
+	testkit.Status(t, rec, 200)
+	tok = testkit.JSON[struct {
+		AccessToken string `json:"access_token"`
+	}](t, rec).AccessToken
+	// the tester sells something: a posted invoice and its journal entry (books' immutable ledger)
+	testkit.Status(t, env.Do(t, "POST", "/v1/books/invoices", tok, map[string]any{"kind": "out_invoice", "partner_name": "Test Buyer",
+		"issue_date": "2026-11-10", "post": true,
+		"lines": []map[string]any{{"description": "Nakshi kantha", "qty": "1", "unit_price_minor": 250000, "tax_code": "VAT15"}}}), 201)
+	if n := count(t, env, `SELECT count(*) FROM books.journal_lines WHERE tenant_id=$1`, tid); n == 0 {
+		t.Fatal("fixture: the tester's workspace has no posted journal lines")
+	}
 	// the alpha plan is not offered to other workspaces and not shown as a choice
 	plans := testkit.JSON[struct {
 		Data []struct {
@@ -113,14 +136,24 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	// a workspace nobody flagged (made outside the alpha paths)
 	other := testkit.NewTenant(t, env.DB)
 
+	// the simulator state directory is a volume's mount point in the stack: its parent is not writable (root-owned, on
+	// a read-only root file system), so the directory itself can never be removed — only its contents (review
+	// 2026-12-08: graduation removed the directory, failed after purging everything and never wrote its marker)
 	dir := t.TempDir()
 	simDir := filepath.Join(dir, "commerce-sim")
-	if err := os.MkdirAll(simDir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(simDir, "channels"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(simDir, "orders.json"), []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(simDir, "channels", "meta.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
 	// 1. the alpha's own configuration fails the platform gates
 	cfg := env.Deps.Config
@@ -166,7 +199,7 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	// 3. dry run: the report, nothing deleted
 	before := count(t, env, `SELECT count(*) FROM platform.tenants`)
 	rep, err = alpha.Graduate(ctx, env.Deps, okGates(), alpha.Options{SimStateDir: simDir})
-	if err != nil || !rep.DryRun || rep.Purged || len(rep.Workspaces) != before || rep.SimState.Files != 1 {
+	if err != nil || !rep.DryRun || rep.Purged || len(rep.Workspaces) != before || rep.SimState.Files != 2 {
 		t.Fatalf("dry run %v %+v", err, rep)
 	}
 	if rep.Platform["identity"]["access_list_entries"] != 2 || count(t, env, `SELECT count(*) FROM platform.tenants`) != before {
@@ -181,9 +214,22 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// on the runtime pool it refuses before deleting anything: the purge needs the owner connection
 	rep, err = alpha.Graduate(ctx, env.Deps, okGates(), alpha.Options{SimStateDir: simDir, Confirm: true})
+	if !errors.Is(err, devprune.ErrNotOwner) || rep.Purged || count(t, env, `SELECT count(*) FROM platform.tenants`) != before {
+		t.Fatalf("graduation on the runtime pool: %v %+v", err, rep)
+	}
+	ownerDB, err := db.Open(ctx, testkit.URL(env.DB), db.Options{Admin: true, MaxConns: 2, AppName: "alpha-test-owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ownerDB.Close()
+	rep, err = alpha.Graduate(ctx, env.Deps, okGates(), alpha.Options{SimStateDir: simDir, Confirm: true, PurgeDB: ownerDB})
 	if err != nil || !rep.Purged || rep.Failed != 0 {
 		t.Fatalf("graduation %v %+v", err, rep)
+	}
+	if n := count(t, env, `SELECT count(*) FROM books.journal_lines`) + count(t, env, `SELECT count(*) FROM books.invoices`); n != 0 {
+		t.Fatalf("%d ledger rows of the alpha left", n)
 	}
 	if n := count(t, env, `SELECT count(*) FROM platform.tenants`); n != 0 {
 		t.Fatalf("%d workspaces left", n)
@@ -197,8 +243,8 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	if count(t, env, `SELECT count(*) FROM identity.access_allowlist`) != 0 || count(t, env, `SELECT count(*) FROM billing.invoice_sequences`) != 0 {
 		t.Fatal("the access list or the invoice series survived")
 	}
-	if _, err := os.Stat(simDir); !os.IsNotExist(err) {
-		t.Fatalf("simulator state survived: %v", err)
+	if left, err := os.ReadDir(simDir); err != nil || len(left) != 0 || !rep.SimState.Removed || rep.SimState.Error != "" {
+		t.Fatalf("simulator state: %v left, %v, %+v", left, err, rep.SimState)
 	}
 	// the audit log keeps the alpha's history
 	if count(t, env, `SELECT count(*) FROM platform.audit_log`) == 0 {

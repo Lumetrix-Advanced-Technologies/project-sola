@@ -7,8 +7,11 @@ skipped when
 * its **circuit is open** (it failed repeatedly, was rate limited or rejected the key — :mod:`.breaker`),
 * a **daily budget** would be exceeded — global or per-workspace spend and tokens, or the backend's own daily
   request cap (:mod:`.budget`),
-* the request carries **platform data** (the listing writer, scope ``purpose="listing"``) and the backend's terms
-  let it train on prompts (``data_policy = may_train``): platform terms forbid that (D-746),
+* the request carries **platform data** (the listing writer, scope ``purpose="listing"``) or **live data**
+  (owletly-core runs live and marks its requests ``X-Owletly-Data: live``: real shoppers' messages, Meta platform
+  data; scope ``live_data``) and the backend's terms let it train on prompts (``data_policy = may_train``): platform
+  terms and D-746 forbid that (review 2026-12-08: ``OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN`` is for the alpha's made-up
+  data only and must not reach real customer text even if it is left on),
 * or too little of the request's **deadline** is left (``OWLETLY_BRAIN_LLM_DEADLINE_S``; owletly-core's reply
   timeout is longer, so the template still arrives in time).
 
@@ -74,6 +77,7 @@ def may_have_been_billed(reason: str) -> bool:
 class LLMScope:
     workspace: str = ""
     purpose: str = "chat"  # chat | listing | eval
+    live_data: bool = False  # real customer data (owletly-core in live mode): never a training backend
 
 
 _DEFAULT_SCOPE = LLMScope()
@@ -85,9 +89,11 @@ def current_scope() -> LLMScope:
 
 
 @contextlib.contextmanager
-def llm_scope(workspace: str | None = None, purpose: str = "chat") -> Iterator[LLMScope]:
-    """Run the enclosed LLM calls on behalf of ``workspace`` for ``purpose``."""
-    scope = LLMScope(workspace=(workspace or "").strip(), purpose=purpose)
+def llm_scope(
+    workspace: str | None = None, purpose: str = "chat", *, live_data: bool = False
+) -> Iterator[LLMScope]:
+    """Run the enclosed LLM calls on behalf of ``workspace`` for ``purpose`` (``live_data``: real customer data)."""
+    scope = LLMScope(workspace=(workspace or "").strip(), purpose=purpose, live_data=live_data)
     token = _SCOPE.set(scope)
     try:
         yield scope
@@ -168,7 +174,9 @@ class ProviderChain:
         skipped: list[tuple[str, str]] = []
         for link in self.links:
             spec = link.spec
-            if scope.purpose in PLATFORM_DATA_PURPOSES and spec.data_policy == "may_train":
+            if spec.data_policy == "may_train" and (
+                scope.purpose in PLATFORM_DATA_PURPOSES or scope.live_data
+            ):
                 self._skip(link, skipped, "data_policy")
                 continue
             remaining = self.deadline_s - (self._clock() - start)
@@ -318,6 +326,17 @@ class ProviderChain:
             "links": links,
             "budget": self.budget.snapshot(),
         }
+
+
+def training_backends(llm: Any) -> list[str]:
+    """The ids of the backends ``llm`` may call that may train on prompts (``data_policy = may_train``)."""
+    links = getattr(llm, "links", None)
+    if links is not None:
+        return [link.spec.id for link in links if link.spec.data_policy == "may_train"]
+    spec = getattr(llm, "spec", None)  # a single OpenAI-compatible backend
+    if spec is not None and getattr(spec, "data_policy", "") == "may_train":
+        return [spec.id]
+    return []
 
 
 # ======================================================================================== build =====

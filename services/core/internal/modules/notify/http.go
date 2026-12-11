@@ -272,6 +272,9 @@ func (m *Module) smsHook(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return apperr.BadRequest("invalid_receipt", "the receipt could not be read")
 	}
+	if m.svc.replayedCallback(r.Context(), name, r, body) {
+		rcs = nil // a signed callback seen before (a replay inside the signature's time window): acknowledged, not applied
+	}
 	if err := m.svc.applyReceipts(r.Context(), name, rcs); err != nil {
 		return err
 	}

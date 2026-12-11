@@ -481,6 +481,23 @@ export interface ConnectResult {
   replaced_account_id?: string
 }
 
+/**
+ * POST /v1/payments/providers/stripe/link (founders' C-15 option 2, from 2026-12-07): link the merchant's EXISTING Stripe
+ * account instead of creating a new one. Send the browser to `authorize_url` (Stripe's Connect page; in simulator mode it
+ * returns at once). Stripe sends the merchant back through Owletly to the console's connect page with
+ * `?stripe=link&result=linked|not_merchant_owned|declined|failed|disabled`. Only the merchant's own Standard account is
+ * kept (D-587); refetch the providers afterwards.
+ */
+export interface LinkResult {
+  authorize_url: string
+  expires_at: Timestamp
+  test: boolean
+  relationship?: Relationship
+}
+
+/** `?result=` on the console's connect page after linking an existing Stripe account. */
+export type StripeLinkResult = 'linked' | 'not_merchant_owned' | 'declined' | 'failed' | 'disabled'
+
 export interface AttemptFilter extends PageParams {
   /** Comma-separated statuses. */
   status?: string
@@ -559,6 +576,8 @@ export const payments = {
    * Stripe-hosted onboarding link (send the browser there). A refused account (`reconnect_required`) is replaced.
    */
   connectStripe: (c: OwletlyClient, opts?: Opts) => c.post<ConnectResult>(`${API}/providers/stripe/connect`, undefined, opts),
+  /** Link the merchant's existing Stripe account (Stripe Connect OAuth; see `LinkResult`). 503 `stripe_link_disabled` when switched off. */
+  linkStripe: (c: OwletlyClient, opts?: Opts) => c.post<LinkResult>(`${API}/providers/stripe/link`, undefined, opts),
   /** Refresh the connected account from Stripe (after onboarding returns). */
   stripeStatus: (c: OwletlyClient, opts?: Opts) => c.get<ProviderAccount>(`${API}/providers/stripe/status`, opts),
   disconnectStripe: (c: OwletlyClient, opts?: Opts) => c.delete<ProviderAccount>(`${API}/providers/stripe/connect`, opts),

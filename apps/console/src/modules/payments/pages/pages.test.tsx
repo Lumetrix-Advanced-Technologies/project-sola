@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { AttemptDetail, PaymentProvider, PaymentSettings } from '@owletly/sdk/modules/payments'
@@ -236,6 +236,41 @@ describe('Providers', () => {
     renderAt(<Providers />, { path: '/payments/providers?stripe=return', client, roles: OWNER.roles })
     expect(await screen.findByText('Back from Stripe')).toBeInTheDocument()
     expect(calls.filter((c) => c.path === '/v1/payments/providers/stripe/status')).toHaveLength(1)
+  })
+
+  it('links an existing Stripe account (C-15): the owner goes to Stripe’s page; the return says what happened', async () => {
+    const user = userEvent.setup()
+    const assign = vi.fn()
+    const loc = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...loc, assign } })
+    try {
+      const stripe: PaymentProvider = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'test', methods: ['card'], killed: false, test: true }
+      const { client, calls } = api({
+        who: OWNER,
+        pack: 'INTL',
+        providers: [stripe],
+        extra: [
+          ({ method, path }) =>
+            method === 'POST' && path === '/v1/payments/providers/stripe/link'
+              ? { body: { authorize_url: 'https://connect.stripe.test/oauth/authorize?x=1', expires_at: '2026-12-07T01:00:00Z', test: true } }
+              : undefined,
+        ],
+      })
+      renderAt(<Providers />, { path: '/payments/providers', client, roles: OWNER.roles })
+      await user.click(await screen.findByRole('button', { name: 'Link an existing account' }))
+      await waitFor(() => expect(assign).toHaveBeenCalledWith('https://connect.stripe.test/oauth/authorize?x=1'))
+      expect(calls.some((c) => c.method === 'POST' && c.path === '/v1/payments/providers/stripe/link')).toBe(true)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: loc })
+    }
+  })
+
+  it('explains a refused link: only the merchant’s own Standard account is kept', async () => {
+    const stripe: PaymentProvider = { name: 'stripe', available: true, enabled: true, ready: false, default: true, mode: 'test', methods: ['card'], killed: false, test: true }
+    const { client } = api({ who: OWNER, pack: 'INTL', providers: [stripe] })
+    renderAt(<Providers />, { path: '/payments/providers?stripe=link&result=not_merchant_owned', client, roles: OWNER.roles })
+    expect(await screen.findByText('That account cannot be linked')).toBeInTheDocument()
+    expect(screen.getByText(/Only your own full \(Standard\) Stripe account can be linked/)).toBeInTheDocument()
   })
 })
 

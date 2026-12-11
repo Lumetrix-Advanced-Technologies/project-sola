@@ -212,7 +212,13 @@ type LearnerSettings struct {
 	TipsEnabled     bool   `json:"tips_enabled"`    // show_tips AND flag edu.tips
 	QuizzesEnabled  bool   `json:"quizzes_enabled"` // flag edu.quizzes
 	QuizPassPercent int    `json:"quiz_pass_percent"`
+	// QuizRequired: a lesson with a quiz completes only by passing it (setting require_quiz_pass AND flag edu.quizzes;
+	// B-10). Added 2026-12-07.
+	QuizRequired bool `json:"quiz_required"`
 }
+
+// CodeQuizRequired is the 409 refusing to complete a lesson whose quiz has not been passed (B-10).
+const CodeQuizRequired = "quiz_required"
 
 // Tips is the contextual tips answer.
 type Tips struct {

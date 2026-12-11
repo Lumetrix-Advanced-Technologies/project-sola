@@ -65,6 +65,8 @@ SETTINGS=(
   "OWLETLY_DOMAIN=owletly.com"
   "OWLETLY_ORIGIN_PORT="
   "OWLETLY_IMAGE_PREFIX=ghcr.io/lumetrix"
+  "OWLETLY_RELEASE_REPOSITORY="
+  "OWLETLY_VERIFY_SIGNATURES=on"
   "OWLETLY_VERSION=dev"
   "OWLETLY_ALPHA=1"
   "OWLETLY_INTEGRATIONS_MODE=simulator"
@@ -125,6 +127,13 @@ check() { # file → prints problems, returns 1 if any
   case "$d" in *localhost) problem "OWLETLY_DOMAIN must not be a localhost name (owletly-core refuses it in prod; use owletly.test for a rehearsal)";; esac
   v="$(get OWLETLY_ORIGIN_PORT "$f")"
   [[ -z "$v" || "$v" =~ ^:[0-9]{2,5}$ ]] || problem "OWLETLY_ORIGIN_PORT must be empty or like :18443"
+  v="$(get OWLETLY_RELEASE_REPOSITORY "$f")"
+  [[ -z "$v" || "$v" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || problem "OWLETLY_RELEASE_REPOSITORY must be <owner>/<repository> (or empty: the deploy workflow passes it)"
+  v="$(get OWLETLY_VERIFY_SIGNATURES "$f")"
+  case "${v:-on}" in on|off) ;; *) problem "OWLETLY_VERIFY_SIGNATURES must be on or off";; esac
+  if [ "${v:-on}" = off ] && [ "$(get OWLETLY_INTEGRATIONS_MODE "$f")" = live ]; then
+    problem "OWLETLY_VERIFY_SIGNATURES=off in live mode: only a disposable copy may run unsigned images"
+  fi
   v="$(get OWLETLY_INTEGRATIONS_MODE "$f")"
   case "$v" in simulator|live) ;; *) problem "OWLETLY_INTEGRATIONS_MODE must be simulator or live";; esac
   if [ "$v" = live ] && [ "$(get OWLETLY_ALPHA "$f")" = 1 ]; then problem "OWLETLY_ALPHA=1 with live mode: graduate first (ADR-0026)"; fi

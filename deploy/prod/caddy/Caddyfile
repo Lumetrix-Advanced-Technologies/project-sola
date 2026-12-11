@@ -104,13 +104,18 @@ api.{$OWLETLY_DOMAIN} {
 	}
 }
 
+# HSTS on the gate's own pages and on monitoring as on api. (phase-1 review gap, 2026-12-07): Authelia and Grafana set
+# their frame and content headers themselves but no Strict-Transport-Security. ">" sets it on the response, so an
+# upstream value never weakens it.
 auth.{$OWLETLY_DOMAIN} {
+	header >Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	header -Server
 	reverse_proxy gate:9091
 }
 
 mon.{$OWLETLY_DOMAIN} {
 	import gate
+	header >Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	header -Server
 	handle /vm* {
 		reverse_proxy victoriametrics:8428

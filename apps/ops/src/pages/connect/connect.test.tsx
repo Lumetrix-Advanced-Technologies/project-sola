@@ -256,7 +256,7 @@ const META = {
     { id: 'a2', login_id: 'l2', channel_account_id: 'ca-2', channel: 'whatsapp', name: '+880 1811-386254', status: 'active', token_hint: '••••QSJ9', token_valid: true, subscribed_fields: [], subscription_state: 'failed', registration_state: 'registered', reauth_required: false, info: { quality_rating: 'GREEN' } },
   ],
   capi: { enabled: true, mode: 'meta_sources', sent_24h: 2, failed_24h: 0, pending: 0 },
-  catalog_connections: [apiConn(CATALOG, { platform: 'meta_catalog', platform_name: 'Meta catalog', external_account_name: 'Dhaka Threads catalog', privacy_review: { reason: 'meta_data_deletion', ref: CODE, at: NOW } })],
+  catalog_connections: [apiConn(CATALOG, { platform: 'meta_catalog', platform_name: 'Meta catalog', external_account_name: 'Dhaka Threads catalog', privacy_review: { reason: 'meta_data_deletion', ref: CODE, at: NOW, due_at: '2026-12-01T00:00:00Z' } })],
 }
 
 const REVIEWS = { data: [{ tenant_id: T1, connection_id: CATALOG, platform: 'meta_catalog', status: 'active', reason: 'meta_data_deletion', ref: CODE, at: NOW }] }
@@ -286,7 +286,20 @@ const audit = (over: Partial<AuditEntry> & Pick<AuditEntry, 'action'>): AuditEnt
   ...over,
 })
 
-const AUDIT: AuditEntry[] = [audit({ action: 'connect.mcp.tool_called', resource: 'connect.mcp_tool', resource_id: 'adjust_stock', tenant_id: T1, after: { tool: 'adjust_stock', outcome: 'error', error_code: 'insufficient_scope', api_key_id: 'k1' } })]
+const OL_WAITING = '01a24300-0000-7000-8000-0000000000b1'
+const OL_DECIDED = '01a24300-0000-7000-8000-0000000000b2'
+const ASSIST1 = '01a24400-0000-7000-8000-00000000a551'
+const AUDIT: AuditEntry[] = [
+  audit({ action: 'connect.mcp.tool_called', resource: 'connect.mcp_tool', resource_id: 'adjust_stock', tenant_id: T1, after: { tool: 'adjust_stock', outcome: 'error', error_code: 'insufficient_scope', api_key_id: 'k1' } }),
+  // NEW-33: one dismissal request still waiting, one an operator already decided
+  audit({ action: 'connect.order.dismiss_requested', resource: 'connect.order_link', resource_id: OL_WAITING, tenant_id: T1, at: '2026-12-05T09:00:00Z', actor: { type: 'user', id: 'owner', name: 'Rahim' }, after: { connection_id: DARAZ, external_order_id: 'DZ-7781', reason: 'Buyer cancelled by phone' } }),
+  audit({ action: 'connect.order.dismiss_requested', resource: 'connect.order_link', resource_id: OL_DECIDED, tenant_id: T1, at: '2026-12-04T09:00:00Z', after: { connection_id: DARAZ, external_order_id: 'DZ-7700', reason: 'Duplicate' } }),
+  audit({ action: 'connect.order.import_dismissed', resource: 'connect.order_link', resource_id: OL_DECIDED, tenant_id: T1, at: '2026-12-04T11:00:00Z' }),
+  // NEW-35 and P2h
+  audit({ action: 'connect.connection.account_move_allowed', resource: 'connect.connection', resource_id: SHOP, tenant_id: T1, at: '2026-12-06T08:00:00Z', after: { until: '2026-12-09T08:00:00Z', reason: 'Shop sold to a new company', account: 'old-shop.myshopify.com' } }),
+  audit({ action: 'connect.settlement.booked', resource: 'connect.settlement', resource_id: 'st1', tenant_id: T1, at: '2026-12-06T07:00:00Z', after: { settlement_id: 'ST-2026-11', orders: 3, net_minor: 1234500, fees_minor: 4500, fees_kept_on_refunds_minor: 1200 } }),
+  audit({ action: 'connect.reconciliation.accept', resource: 'connect.reconciliation_item', resource_id: 'r1', tenant_id: T1, at: '2026-12-06T07:30:00Z', before: { reason: 'amount_mismatch' }, after: { note: 'Courier fee changed mid-month' } }),
+]
 
 const tenants = [
   { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', status: 'active', country: 'BD', currency: 'BDT', timezone: 'Asia/Dhaka', locale: 'bn-BD', plan: 'growth', created_at: NOW, updated_at: NOW },
@@ -331,6 +344,15 @@ const ACTION_RESULT: Record<string, unknown> = {
   'connect.rewrap_secrets': { rewrapped: 3, key_id: 'ke81a006f', modules: [{ module: 'closer', installed: true, rewrapped: 4 }, { module: 'payments', installed: true, rewrapped: 0 }] },
   'connect.disable_webhook_endpoint': { ok: true },
   'connect.dismiss_import': { order_link: { id: OL1, state: 'skipped', skip_reason: 'dismissed' } },
+  'connect.list_assist_requests': { data: [{ id: ASSIST1, tenant_id: T1, platform: 'woocommerce', status: 'open', created_at: '2026-12-06T10:00:00Z', updated_at: '2026-12-06T10:00:00Z' }] },
+  'connect.handle_assist_request': { id: ASSIST1, status: 'in_progress' },
+  'identity.oauth_clients': {
+    clients: [
+      { client_id: 'oc_claude', kind: 'dynamic', client_name: 'Claude Desktop', redirect_uris: ['http://127.0.0.1:33418/callback?state=x', 'https://claude.ai/api/mcp/auth_callback'], token_endpoint_auth_method: 'none', created_at: '2026-12-01T00:00:00Z', last_used_at: NOW, active_grants: 2 },
+      { client_id: 'oc_bad', kind: 'metadata_document', client_name: 'Scraper', redirect_uris: ['https://scrape.example/cb'], token_endpoint_auth_method: 'none', created_at: '2026-12-02T00:00:00Z', blocked_at: '2026-12-03T00:00:00Z', blocked_reason: 'Exfiltrating orders', active_grants: 0 },
+    ],
+  },
+  'identity.oauth_block_client': { client_id: 'oc_claude', blocked: true },
 }
 
 function fakeApi() {
@@ -409,7 +431,9 @@ function renderAt(path: string, ui = <ConnectPage />) {
   return api
 }
 
-const posts = (api: ReturnType<typeof fakeApi>) => api.calls.filter((c) => c.method !== 'GET')
+/** Read-type actions a view runs when it opens (audited reads, not changes). */
+const READ_ACTION = /\/actions\/(identity\.oauth_clients|connect\.list_assist_requests)$/
+const posts = (api: ReturnType<typeof fakeApi>) => api.calls.filter((c) => c.method !== 'GET' && !READ_ACTION.test(c.path))
 const reads = (api: ReturnType<typeof fakeApi>, pattern: RegExp) => api.calls.filter((c) => c.method === 'GET' && pattern.test(c.path))
 
 beforeEach(() => window.sessionStorage.setItem('owletly.ops.access-reason', REASON))
@@ -586,6 +610,28 @@ describe('ops → Connect: connections', () => {
     expect(posts(api)[0]).toMatchObject({
       path: '/ops/v1/modules/connect/actions/connect.disconnect_connection',
       body: { input: { connection_id: SHOP, reason: 'Owner asked, ticket 1234' }, tenant_id: T1, confirm: true, reason: 'Owner asked, ticket 1234' },
+    })
+  })
+
+  it('allows an account move (NEW-35) for a chosen window, with the workspace slug typed and a reason', async () => {
+    const user = userEvent.setup()
+    const api = renderAt(`/connect?tab=connections&conn=${SHOP}`)
+    const drawer = await screen.findByRole('dialog', { name: /Shopify · Dhaka Threads Ltd\./ })
+    await user.click(within(drawer).getByRole('button', { name: 'Allow account move…' }))
+    const dlg = await screen.findByRole('dialog', { name: /Allow Dhaka Threads Ltd\. to move Shopify to another account\?/ })
+    await user.selectOptions(within(dlg).getByLabelText('Window'), '48')
+    const confirm = within(dlg).getByRole('button', { name: 'Allow the move' })
+    expect(confirm).toBeDisabled()
+    await user.type(within(dlg).getByLabelText(/Type dhaka-threads to confirm/), 'dhaka-threads')
+    await user.click(confirm)
+    expect(await within(dlg).findByText(/Give a reason/)).toBeInTheDocument()
+    expect(posts(api)).toHaveLength(0)
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'Store sold, ticket 1301')
+    await user.click(confirm)
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.allow_account_move',
+      body: { input: { connection_id: SHOP, reason: 'Store sold, ticket 1301', hours: 48 }, tenant_id: T1, confirm: true, reason: 'Store sold, ticket 1301' },
     })
   })
 
@@ -842,6 +888,9 @@ describe('ops → Connect: Meta', () => {
     const user = userEvent.setup()
     const api = renderAt(`/connect?tab=meta&tenant=${T1}`)
     const section = (await screen.findByRole('heading', { name: 'Meta catalog connections (connect)' })).parentElement as HTMLElement
+    // review 2 gap: the operator's deadline shows with the flag (P2i), overdue in red
+    expect(within(section).getByText('Review overdue')).toBeInTheDocument()
+    expect(within(section).getByText(/decide by/)).toBeInTheDocument()
     await user.click(within(section).getByRole('button', { name: /Keep the Meta catalog connection/ }))
     const dlg = await screen.findByRole('dialog', { name: /Keep the Meta catalog connection of Dhaka Threads Ltd\./ })
     expect(within(dlg).queryByLabelText(/to confirm/)).toBeNull()
@@ -891,6 +940,86 @@ describe('ops → Connect: open platform', () => {
     const ip = await screen.findByLabelText(/ip rate per minute/i)
     await waitFor(() => expect(ip).toBeEnabled())
     expect(screen.queryByText(/Read-only for a workspace: platform-wide, change it with every workspace selected/)).toBeNull()
+  })
+})
+
+describe('ops → Connect: queues (alpha Phase 2)', () => {
+  it('works an assist me request: the operator takes it with a note the merchant reads', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=queues')
+    const table = await screen.findByRole('table', { name: 'Assist me requests' })
+    expect(await within(table).findByText('Dhaka Threads Ltd.')).toBeInTheDocument()
+    expect(within(table).getByText('Waiting')).toBeInTheDocument()
+    expect(api.calls.find((c) => c.path.endsWith('/actions/connect.list_assist_requests'))?.body).toMatchObject({ input: { status: 'open' } })
+    await user.click(within(table).getByRole('button', { name: 'Take it' }))
+    const dlg = await screen.findByRole('dialog', { name: 'Take this request?' })
+    await user.click(within(dlg).getByRole('button', { name: 'Take it' }))
+    expect(await within(dlg).findByText(/Give a reason/)).toBeInTheDocument()
+    expect(posts(api)).toHaveLength(0)
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'We will call you today at 4 pm')
+    await user.click(within(dlg).getByRole('button', { name: 'Take it' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.handle_assist_request',
+      body: { input: { request_id: ASSIST1, status: 'in_progress', note: 'We will call you today at 4 pm' }, tenant_id: T1 },
+    })
+  })
+
+  it('lists only dismissal requests no operator decided yet (NEW-33) and dismisses one with confirmation', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=queues')
+    const table = await screen.findByRole('table', { name: 'Dismissal requests' })
+    expect(await within(table).findByText('DZ-7781')).toBeInTheDocument()
+    expect(within(table).queryByText('DZ-7700')).toBeNull()
+    expect(within(table).getByText('Buyer cancelled by phone')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: /Dismiss/ }))
+    const dlg = await screen.findByRole('dialog', { name: 'Dismiss order DZ-7781?' })
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'Checked: no payout includes it')
+    await user.click(within(dlg).getByRole('button', { name: 'Dismiss import' }))
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/connect/actions/connect.dismiss_import',
+      body: { input: { order_link_id: OL_WAITING, reason: 'Checked: no payout includes it' }, tenant_id: T1, confirm: true },
+    })
+  })
+
+  it('shows account moves and settlement bookings from the audit log', async () => {
+    renderAt('/connect?tab=queues')
+    const moves = await screen.findByRole('table', { name: 'Account moves' })
+    expect(await within(moves).findByText(/Move allowed until/)).toBeInTheDocument()
+    expect(within(moves).getByText('Shop sold to a new company')).toBeInTheDocument()
+    const settle = await screen.findByRole('table', { name: 'Settlement bookings and reconciliation decisions' })
+    expect(await within(settle).findByText('Settlement ST-2026-11 booked: 3 orders')).toBeInTheDocument()
+    expect(within(settle).getByText('net 12,345.00 · fees 45.00 · fees kept on refunds 12.00 (expense)')).toBeInTheDocument()
+    expect(within(settle).getByText('Reconciliation item accepted as reported (amount mismatch)')).toBeInTheDocument()
+  })
+})
+
+describe('ops → Connect: AI-assistant sign-in (P2q)', () => {
+  it('lists registered applications by host only and blocks one with its name typed and a reason', async () => {
+    const user = userEvent.setup()
+    const api = renderAt('/connect?tab=open-platform')
+    const table = await screen.findByRole('table', { name: 'Applications registered for AI-assistant sign-in' })
+    expect(await within(table).findByText('Claude Desktop')).toBeInTheDocument()
+    expect(within(table).getByText('127.0.0.1:33418, claude.ai')).toBeInTheDocument()
+    expect(within(table).queryByText(/state=x/)).toBeNull()
+    // blocked first
+    const rows = within(table).getAllByRole('row').slice(1)
+    expect(within(rows[0]!).getByText('Scraper')).toBeInTheDocument()
+    expect(within(rows[0]!).getByText('Exfiltrating orders')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: /Block/ }))
+    const dlg = await screen.findByRole('dialog', { name: 'Block Claude Desktop?' })
+    expect(within(dlg).getByText(/2 workspaces have it connected/)).toBeInTheDocument()
+    const confirm = within(dlg).getByRole('button', { name: 'Block' })
+    expect(confirm).toBeDisabled()
+    await user.type(within(dlg).getByLabelText(/Type Claude Desktop to confirm/), 'Claude Desktop')
+    await user.type(within(dlg).getByLabelText(/^Reason/), 'INC-0050 abuse report')
+    await user.click(confirm)
+    await waitFor(() => expect(posts(api)).toHaveLength(1))
+    expect(posts(api)[0]).toMatchObject({
+      path: '/ops/v1/modules/identity/actions/identity.oauth_block_client',
+      body: { input: { client_id: 'oc_claude', blocked: true, reason: 'INC-0050 abuse report' }, tenant_id: null, confirm: true },
+    })
   })
 })
 

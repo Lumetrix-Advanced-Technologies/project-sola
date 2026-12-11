@@ -65,9 +65,11 @@ func (s *service) flag(ctx context.Context, tenantID uuid.UUID, key string) bool
 
 func (s *service) learnerSettings(ctx context.Context, tenantID uuid.UUID) LearnerSettings {
 	cfg := s.settings(ctx, tenantID)
-	return LearnerSettings{DefaultLanguage: cfg.DefaultLanguage, ShowTips: cfg.ShowTips,
+	ls := LearnerSettings{DefaultLanguage: cfg.DefaultLanguage, ShowTips: cfg.ShowTips,
 		TipsEnabled: cfg.ShowTips && s.flag(ctx, tenantID, FlagTips), QuizzesEnabled: s.flag(ctx, tenantID, FlagQuizzes),
 		QuizPassPercent: cfg.QuizPassPercent}
+	ls.QuizRequired = cfg.RequireQuizPass && ls.QuizzesEnabled
+	return ls
 }
 
 // location is the workspace's time zone (streak days); Asia/Dhaka when unknown.
@@ -360,6 +362,7 @@ func (s *service) Complete(ctx context.Context, tenantID, userID uuid.UUID, ref 
 		return CompleteResult{}, err
 	}
 	loc := s.location(ctx, tenantID)
+	requireQuiz := s.settings(ctx, tenantID).RequireQuizPass && s.flag(ctx, tenantID, FlagQuizzes)
 	var out CompleteResult
 	var lessonNow, courseNow bool
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -371,7 +374,12 @@ func (s *service) Complete(ctx context.Context, tenantID, userID uuid.UUID, ref 
 		if err != nil {
 			return err
 		}
-		lessonNow, courseNow, err = s.completeTx(ctx, tx, tenantID, userID, l, prev != nil && prev.QuizPassed, loc)
+		passed := prev != nil && prev.QuizPassed
+		// B-10: a lesson with a quiz is completed by passing the quiz (a completion already recorded stays)
+		if len(l.Quiz) > 0 && !passed && (prev == nil || prev.CompletedAt == nil) && requireQuiz {
+			return apperr.Conflict(CodeQuizRequired, "pass this lesson's quiz to complete it").WithMeta("lesson", l.Slug)
+		}
+		lessonNow, courseNow, err = s.completeTx(ctx, tx, tenantID, userID, l, passed, loc)
 		if err != nil {
 			return err
 		}

@@ -44,7 +44,7 @@ Outreach drafts written at the same time: [`../../product/outreach/bkash-email-2
 | Lumetrix's legal name and ABN (and ACN if a company) on every document | Corporations Act 2001 s 153 for a company's public documents, which include invoices and contracts; the GST law for tax invoices | Founders |
 | Privacy Act coverage settled: covered already, or opted in under s 6EA | Otherwise the OAIC complaint route in the privacy policy does not exist (privacy-policy.md §1.3 note) | Founders |
 | privacy@owletly.com receives mail and is read | Promised on every page (P1-19); Meta and Google check that the contact works | Founders + engineering |
-| Statements match the build | NEW-16 (automatic catalog disconnect), per-module billing and immediate pro-rata upgrades (P2-09), checkout consent and merchant settings, B-08 gating, new API keys defaulting to the Sales role (NEW-18, terms §4.3), payment reminders by email (terms §6.5 needs alpha-plan E3) and the network excluding platform orders (terms §8.4 needs alpha-plan P2v) are not built yet | Engineering |
+| Statements match the build | Built since this list was written: NEW-16 (automatic catalog disconnect, P2i; data-deletion.md now describes it, review 2026-12-08) and the network excluding platform orders (P2v; fake-order reports citing a platform order stay local since 2026-12-08). Check again before publishing: per-module billing and immediate pro-rata upgrades (P2-09), checkout consent and merchant settings, B-08 gating, new API keys defaulting to the Sales role (NEW-18, terms §4.3), payment reminders by email (terms §6.5 needs alpha-plan E3) | Engineering |
 | Bangla approved | B-07: the founders approve Bangla directly | Founders |
 
 ## Founder facts needed (the `[TODO]`s)

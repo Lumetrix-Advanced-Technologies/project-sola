@@ -253,6 +253,14 @@ type Option func(*HTTPClient)
 // (owletly-brain requires it on /v1/* when it is set there; security.md §2.6). Empty = no header.
 func WithAPIKey(key string) Option { return func(c *HTTPClient) { c.apiKey = strings.TrimSpace(key) } }
 
+// LiveDataHeader marks a request as carrying real customer data (value "live").
+const LiveDataHeader = "X-Owletly-Data"
+
+// WithLiveData marks every request as real customer data (owletly-core runs OWLETLY_INTEGRATIONS_MODE=live; review
+// 2026-12-08): owletly-brain then never hands it to an AI backend whose terms let it train on prompts (D-746), even
+// when OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN was left on from the alpha.
+func WithLiveData(live bool) Option { return func(c *HTTPClient) { c.liveData = live } }
+
 // WithReplyTimeout overrides DefaultReplyTimeout for POST /v1/reply (<= 0 keeps the default).
 func WithReplyTimeout(d time.Duration) Option {
 	return func(c *HTTPClient) {
@@ -266,6 +274,7 @@ func WithReplyTimeout(d time.Duration) Option {
 type HTTPClient struct {
 	baseURL   string
 	apiKey    string
+	liveData  bool // WithLiveData
 	http      *http.Client
 	replyHTTP *http.Client // longer timeout: replies may be phrased by an LLM
 	log       *slog.Logger
@@ -294,11 +303,67 @@ func New(baseURL string, timeout time.Duration, log *slog.Logger, opts ...Option
 	return c
 }
 
-// authorize adds the shared secret, when one is configured.
+// authorize adds the shared secret, when one is configured, and the live-data mark (WithLiveData).
 func (c *HTTPClient) authorize(req *http.Request) {
 	if c.apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.apiKey)
 	}
+	if c.liveData {
+		req.Header.Set(LiveDataHeader, "live")
+	}
+}
+
+// DataPolicy is owletly-brain's report of the AI backends it may call whose terms let them train on prompts
+// (GET /v1/info, data_policy; added 2026-12-08). Graduation reads it (platform/alpha BrainGate).
+type DataPolicy struct {
+	// AllowMayTrain: OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN is on (meant for the alpha's made-up data only).
+	AllowMayTrain bool `json:"allow_may_train"`
+	// MayTrainBackends are the configured backends with data_policy may_train (free tiers, some providers' terms).
+	MayTrainBackends []string `json:"may_train_backends"`
+	// LiveDataGuard: brain skips those backends for requests marked LiveDataHeader.
+	LiveDataGuard bool `json:"live_data_guard"`
+}
+
+// DataPolicyReporter is implemented by HTTPClient (an optional capability: test doubles of Client need not).
+type DataPolicyReporter interface {
+	DataPolicy(ctx context.Context) (DataPolicy, error)
+}
+
+// ErrNoDataPolicy: owletly-brain answered GET /v1/info without a data policy (a version older than 2026-12-08).
+var ErrNoDataPolicy = errors.New("brain: /v1/info has no data_policy (owletly-brain older than 2026-12-08)")
+
+// DataPolicy implements DataPolicyReporter (GET /v1/info with the shared secret).
+func (c *HTTPClient) DataPolicy(ctx context.Context) (DataPolicy, error) {
+	if c.baseURL == "" {
+		return DataPolicy{}, ErrNotConfigured
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/info", nil)
+	if err != nil {
+		return DataPolicy{}, err
+	}
+	c.authorize(req)
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return DataPolicy{}, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return DataPolicy{}, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return DataPolicy{}, &httpStatusError{path: "/v1/info", status: resp.StatusCode, body: truncate(string(body), 200)}
+	}
+	var info struct {
+		DataPolicy *DataPolicy `json:"data_policy"`
+	}
+	if err := json.Unmarshal(body, &info); err != nil {
+		return DataPolicy{}, fmt.Errorf("brain /v1/info: %w", err)
+	}
+	if info.DataPolicy == nil {
+		return DataPolicy{}, ErrNoDataPolicy
+	}
+	return *info.DataPolicy, nil
 }
 
 // httpStatusError is a non-2xx answer from owletly-brain.

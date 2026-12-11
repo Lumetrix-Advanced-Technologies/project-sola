@@ -21,6 +21,7 @@ import (
 	"embed"
 	"fmt"
 	"io/fs"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,6 +30,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/auth"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
+	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
@@ -60,7 +62,8 @@ var settingsSchema = map[string]any{
 		"password_min_length": map[string]any{"type": "integer", "minimum": 8, "maximum": 128,
 			"description": "Minimum password length for sign-up, invites and resets."},
 		"access_allowlist": map[string]any{"type": "boolean",
-			"description": "Only emails on the access list (and platform operators) may sign in to the console, and sign-up is closed. Always on while OWLETLY_ALPHA=1 (the internal alpha). Manage the list with the identity.access_allowlist_* actions."},
+			"description": "Only emails on the access list (and platform operators) may sign in to the console, and sign-up is closed. Always on while OWLETLY_ALPHA=1 (the internal alpha). Manage the list with the identity.access_allowlist_* actions. While it is on, an API key or a connected AI assistant stops working when the person who created it is taken off the list."},
+		"oauth": oauthSettingsSchema,
 	},
 }
 
@@ -92,11 +95,13 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: PermOwnerManage, Description: "Grant or revoke the owner role (owners only)"},
 		},
 		Settings: module.SettingsSpec{
-			Schema:   settingsSchema,
-			Defaults: map[string]any{"allow_self_signup": true, "session_ttl_hours": 12, "password_min_length": 10, "access_allowlist": false},
+			Schema: settingsSchema,
+			Defaults: map[string]any{"allow_self_signup": true, "session_ttl_hours": 12, "password_min_length": 10, "access_allowlist": false,
+				"oauth": oauthSettingsDefaults},
 		},
 		Flags: []module.FlagSpec{
-			{Key: FlagAPIKeys, Description: "Accept API key authentication for this workspace", Default: true},
+			{Key: FlagAPIKeys, Description: "Accept API key authentication for this workspace (also its connected AI assistants)", Default: true},
+			{Key: FlagOAuth, Default: true, Description: "AI-assistant sign-in (OAuth 2.1 for the MCP server): off globally = no registration, no new connection, every assistant token refused; off for a workspace = its assistants' tokens are refused and no new one can be connected. API keys are not affected."},
 		},
 		Actions: []module.ActionSpec{
 			{Key: "identity.revoke_all_api_keys", Title: "Revoke all API keys",
@@ -145,6 +150,25 @@ func (m *Module) Manifest() module.Manifest {
 			{Key: ActionListPlatformAdmins, Title: "List platform operators",
 				Description: "Every platform operator with their two-step login state.",
 				Scope:       module.ScopeGlobal, InputSchema: noInput},
+			{Key: ActionReissueFullAccessKeys, Title: "Re-issue full-access API keys (NEW-18)",
+				Description: "Lists (dry run, the default) or revokes every active full-access key: one holding every scope at once, or an AI-assistant key with the owner role. Keys they created are revoked with them; owners create narrower keys afterwards. A go-live checklist step.",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
+					"dry_run":   map[string]any{"type": "boolean", "default": true},
+					"tenant_id": map[string]any{"type": "string", "format": "uuid"},
+				}}},
+			{Key: ActionOAuthClients, Title: "AI-assistant sign-in: registered applications",
+				Description: "Every application registered for AI-assistant sign-in (dynamically or by its metadata document), its return addresses and how many workspaces have it connected.",
+				Scope:       module.ScopeGlobal, InputSchema: noInput},
+			{Key: ActionOAuthBlockClient, Title: "AI-assistant sign-in: block an application",
+				Description: "Blocks (or unblocks) a registered application: no new connections, and its tokens stop working at once. Connections are kept, so unblocking restores them.",
+				Dangerous:   true, Scope: module.ScopeGlobal,
+				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"client_id"},
+					"properties": map[string]any{
+						"client_id": map[string]any{"type": "string", "minLength": 8, "maxLength": 512},
+						"blocked":   map[string]any{"type": "boolean", "default": true},
+						"reason":    map[string]any{"type": "string", "maxLength": 200},
+					}}},
 			{Key: ActionResetTwoStep, Title: "Reset a person's two-step login",
 				Description: "Clears the authenticator app and recovery codes of an account (lost phone); the person signs in with their password and sets it up again.",
 				Dangerous:   true, Scope: module.ScopeGlobal,
@@ -179,6 +203,10 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	// modules decorate the httpx.Authenticator port (ops' maintenance guard) and hide its extra methods
 	ports.ProvideAs[APIKeyScopesFunc](d.Ports, ModuleID, authenticator{s: m.svc}.AuthenticateAPIKeyScopes)
 	ports.ProvideAs[contracts.IdentitySealedSecrets](d.Ports, ModuleID, sealedSecrets{s: m.svc})
+	if d.Jobs != nil {
+		d.Jobs.Register(JobOAuthPrune, m.svc.runOAuthPrune, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute))
+		d.Jobs.Every(JobOAuthPrune, time.Hour)
+	}
 	return nil
 }
 
@@ -308,6 +336,31 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 			return nil, err
 		}
 		return map[string]any{"operators": admins, "max": m.deps.Config.OpsMaxAdmins, "two_step_required": m.deps.Config.OperatorMFARequiredNow()}, nil
+	case ActionReissueFullAccessKeys:
+		in := struct {
+			DryRun   *bool      `json:"dry_run"`
+			TenantID *uuid.UUID `json:"tenant_id"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		if in.TenantID == nil {
+			in.TenantID = call.TenantID
+		}
+		return m.svc.ReissueFullAccessKeys(ctx, in.TenantID, in.DryRun == nil || *in.DryRun)
+	case ActionOAuthClients:
+		clients, err := m.svc.OAuthClients(ctx)
+		return map[string]any{"clients": clients}, err
+	case ActionOAuthBlockClient:
+		in := struct {
+			ClientID string `json:"client_id"`
+			Blocked  *bool  `json:"blocked"`
+			Reason   string `json:"reason"`
+		}{}
+		if err := call.DecodeInput(&in); err != nil {
+			return nil, apperr.BadRequest("invalid_input", err.Error())
+		}
+		return m.svc.BlockOAuthClient(ctx, in.ClientID, in.Reason, in.Blocked == nil || *in.Blocked)
 	case ActionResetTwoStep:
 		in := struct {
 			Email string `json:"email"`

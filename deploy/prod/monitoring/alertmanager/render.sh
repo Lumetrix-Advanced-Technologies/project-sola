@@ -5,6 +5,8 @@
 # Routing (A-20: a named primary and backup on duty 10:00-22:00 Asia/Dhaka):
 #   severity=critical   immediately, at any hour, to every configured channel
 #   severity=warning    only inside the on-call window; outside it the notification waits for 10:00
+#   alertname=Watchdog  nobody: the always-firing proof that the alert pipeline works, which the heartbeat checks
+#                       before it pings the watch VPS (monitoring.md §4)
 # Channels: Telegram (bot token + chat id) and email (address + smarthost, the mail slot). With neither, alerts are
 # only visible at https://mon.<domain>/alertmanager/ and the container logs a warning.
 set -eu
@@ -42,6 +44,10 @@ channels=""
   echo "  group_interval: 5m"
   echo "  repeat_interval: 4h"
   echo "  routes:"
+  echo "    # the always-firing dead man's switch: nobody is told; the heartbeat pings the watch VPS only while it is here"
+  echo "    - matchers: ['alertname=\"Watchdog\"']"
+  echo "      receiver: watchdog"
+  echo "      repeat_interval: 24h"
   echo "    - matchers: ['severity=\"critical\"']"
   echo "      receiver: on-duty"
   echo "      repeat_interval: 1h"
@@ -75,6 +81,7 @@ channels=""
     fi
     channels="$channels email"
   fi
+  echo "  - name: watchdog"
 } >"$out"
 chmod 600 "$out"
 

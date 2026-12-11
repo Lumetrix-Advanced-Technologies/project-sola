@@ -1,0 +1,10 @@
+{
+  "url": "https://api.owletly.com/v1/identity/me",
+  "method": "GET",
+  "headers": { "Authorization": "Bearer {{parameters.apiKey}}" },
+  "response": {
+    "metadata": { "type": "text", "value": "{{body.tenant.name}} ({{body.api_key.name}})" },
+    "error": { "message": "[{{statusCode}}] {{body.detail}}" }
+  },
+  "log": { "sanitize": ["request.headers.authorization"] }
+}

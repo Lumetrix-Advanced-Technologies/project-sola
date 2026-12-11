@@ -25,7 +25,8 @@ const connCols = `id, platform, mode, status, display_name, external_account_id,
 	coalesce(currency,''), capabilities, settings, clearing_account_code, api_version, pause_reason, ops_killed, ops_killed_reason,
 	last_success_at, last_error_code, last_error, last_error_at, consecutive_failures, rate_limited_until, next_orders_poll_at,
 	next_payouts_poll_at, next_reconcile_at, connected_by, connected_at, disconnected_at, created_at, updated_at, version,
-	credential_kind, webhooks_url, webhooks_at, webhooks_error, reconnected_at, review_reason, review_ref, review_at`
+	credential_kind, webhooks_url, webhooks_at, webhooks_error, reconnected_at, review_reason, review_ref, review_at, review_due_at,
+	review_disconnected_at, account_move_until, moved_from_account`
 
 func scanConn(row pgx.Row) (Connection, error) {
 	var c Connection
@@ -35,7 +36,8 @@ func scanConn(row pgx.Row) (Connection, error) {
 		&c.Currency, &c.Capabilities, &settings, &c.ClearingAccountCode, &c.APIVersion, &c.PauseReason, &c.OpsKilled, &c.OpsKilledReason,
 		&c.LastSuccessAt, &c.LastErrorCode, &c.LastError, &c.LastErrorAt, &c.ConsecutiveFailures, &c.RateLimitedUntil, &c.NextOrdersPollAt,
 		&c.NextPayoutsPollAt, &c.NextReconcileAt, &c.ConnectedBy, &c.ConnectedAt, &c.DisconnectedAt, &c.CreatedAt, &c.UpdatedAt, &c.Version,
-		&c.CredentialKind, &c.WebhooksURL, &c.WebhooksAt, &c.WebhooksError, &c.ReconnectedAt, &review.Reason, &review.Ref, &review.At)
+		&c.CredentialKind, &c.WebhooksURL, &c.WebhooksAt, &c.WebhooksError, &c.ReconnectedAt, &review.Reason, &review.Ref, &review.At,
+		&review.DueAt, &review.DisconnectedAt, &c.AccountMoveUntil, &c.MovedFromAccount)
 	if err == nil && review.Reason != "" {
 		c.PrivacyReview = &review
 	}
@@ -228,6 +230,13 @@ type stateRow struct {
 	SealedPending  string
 	PendingAt      *time.Time
 	PendingAccount string
+	// Shop verification (P2k, woo_verify.go): the digest of the one-time code placed in the shop, failed tries,
+	// where the owner reads it, the adapter's handle and why it could not be placed.
+	VerifyHash     string
+	VerifyAttempts int
+	VerifyWhere    string
+	VerifyRef      string
+	VerifyError    string
 }
 
 func insertState(ctx context.Context, tx pgx.Tx, tid uuid.UUID, hash string, s stateRow, now time.Time) error {
@@ -243,14 +252,15 @@ func insertState(ctx context.Context, tx pgx.Tx, tid uuid.UUID, hash string, s s
 }
 
 const stateCols = `id, platform, sealed_verifier, redirect_uri, return_url, shop_domain, display_name, settings, created_by, connection_id,
-	expires_at, used_at, reconnect_connection_id, bind_hash, confirm_hash, sealed_pending, pending_at, pending_account`
+	expires_at, used_at, reconnect_connection_id, bind_hash, confirm_hash, sealed_pending, pending_at, pending_account, verify_hash,
+	verify_attempts, verify_where, verify_ref, verify_error`
 
 func scanState(row pgx.Row) (stateRow, error) {
 	var s stateRow
 	var settings []byte
 	err := row.Scan(&s.ID, &s.Platform, &s.SealedVerifier, &s.RedirectURI, &s.ReturnURL, &s.ShopDomain, &s.DisplayName, &settings,
 		&s.CreatedBy, &s.ConnectionID, &s.ExpiresAt, &s.UsedAt, &s.ReconnectID, &s.BindHash, &s.ConfirmHash, &s.SealedPending,
-		&s.PendingAt, &s.PendingAccount)
+		&s.PendingAt, &s.PendingAccount, &s.VerifyHash, &s.VerifyAttempts, &s.VerifyWhere, &s.VerifyRef, &s.VerifyError)
 	s.Settings = settings
 	return s, err
 }
@@ -380,7 +390,7 @@ func dueConnections(ctx context.Context, tx pgx.Tx, kind string, now, cutoff tim
 const linkCols = `id, connection_id, external_listing_id, external_variant_id, inventory_item_id, external_sku, external_barcode,
 	external_title, external_price_minor, coalesce(currency,''), channel_status, product_id, status, match_method, buffer_qty, max_qty,
 	paused, paused_reason, paused_at, push_dirty, last_pushed_qty, last_pushed_at, last_push_error, push_failures, created_at, updated_at,
-	channel_held, issues, issues_at`
+	channel_held, issues, issues_at, channel_qty, channel_qty_at, channel_qty_source`
 
 func scanLink(row pgx.Row) (Link, error) {
 	var l Link
@@ -388,7 +398,8 @@ func scanLink(row pgx.Row) (Link, error) {
 	err := row.Scan(&l.ID, &l.ConnectionID, &l.ExternalListingID, &l.ExternalVariantID, &l.InventoryItemID, &l.ExternalSKU,
 		&l.ExternalBarcode, &l.ExternalTitle, &l.ExternalPriceMinor, &l.Currency, &l.ChannelStatus, &l.ProductID, &l.Status,
 		&l.MatchMethod, &l.BufferQty, &l.MaxQty, &l.Paused, &l.PausedReason, &l.PausedAt, &l.PushDirty, &l.LastPushedQty,
-		&l.LastPushedAt, &l.LastPushError, &l.PushFailures, &l.CreatedAt, &l.UpdatedAt, &l.ChannelHeld, &issues, &l.IssuesAt)
+		&l.LastPushedAt, &l.LastPushError, &l.PushFailures, &l.CreatedAt, &l.UpdatedAt, &l.ChannelHeld, &issues, &l.IssuesAt,
+		&l.ChannelQty, &l.ChannelQtyAt, &l.ChannelQtySource)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return l, apperr.NotFound("listing link", nil)
 	}
@@ -405,6 +416,7 @@ func scanLink(row pgx.Row) (Link, error) {
 type linkMeta struct {
 	ChannelHeld *bool
 	Issues      []commerce.ListingIssue // non-nil = replace
+	ChannelQty  *int64                  // the channel's own count of channel-held stock (P2l)
 }
 
 // setLinkMeta records channel-held stock and issues on a link.
@@ -412,6 +424,12 @@ func setLinkMeta(ctx context.Context, tx pgx.Tx, id uuid.UUID, m linkMeta, now t
 	if m.ChannelHeld != nil {
 		if _, err := tx.Exec(ctx, `UPDATE connect.listing_links SET channel_held=$2, push_dirty = push_dirty AND NOT $2,
 			dirty_since = CASE WHEN $2 THEN NULL ELSE dirty_since END, updated_at=$3 WHERE id=$1`, id, *m.ChannelHeld, now); err != nil {
+			return err
+		}
+	}
+	if m.ChannelQty != nil && *m.ChannelQty >= 0 {
+		if _, err := tx.Exec(ctx, `UPDATE connect.listing_links SET channel_qty=$2, channel_qty_at=$3, channel_qty_source='channel', updated_at=$3
+			WHERE id=$1 AND channel_held`, id, *m.ChannelQty, now); err != nil {
 			return err
 		}
 	}
@@ -571,7 +589,8 @@ const orderLinkCols = `id, connection_id, external_order_id, external_number, or
 	attempts, placed_at, last_synced_at, created_at, payment_method, tax_minor, fee_minor, fee_entry_id, collected_at, settled_payout_id,
 	settled_at, settlement, channel_carrier, channel_tracking, channel_label_ref, rts_at, skip_reason, dismissed_by, dismissed_reason,
 	dismissed_at, payment_ref, refund_recorded_at, status_sync_error, status_sync_failed_at, fulfillment_due_at, fulfillment_error,
-	pii_redacted_at, rts_requested_at, rts_error, reduced_minor, fulfillment_retry_at, closed_at, channel_remitted_tax_minor`
+	pii_redacted_at, rts_requested_at, rts_error, reduced_minor, fulfillment_retry_at, closed_at, channel_remitted_tax_minor,
+	dismiss_requested_at, dismiss_requested_by, dismiss_request_reason`
 
 func scanOrderLink(row pgx.Row) (OrderLink, error) {
 	var o OrderLink
@@ -581,7 +600,8 @@ func scanOrderLink(row pgx.Row) (OrderLink, error) {
 		&o.FeeMinor, &o.FeeEntryID, &o.CollectedAt, &o.SettledPayoutID, &o.SettledAt, &o.Settlement, &o.ChannelCarrier, &o.ChannelTracking,
 		&o.ChannelLabelRef, &o.RTSAt, &o.SkipReason, &o.DismissedBy, &o.DismissedReason, &o.DismissedAt, &o.PaymentRef, &o.RefundRecordedAt,
 		&o.StatusSyncError, &o.StatusSyncFailedAt, &o.FulfillmentDueAt, &o.FulfillmentError, &o.PIIRedactedAt, &o.RTSRequestedAt, &o.RTSError,
-		&o.ReducedMinor, &o.FulfillmentRetryAt, &o.ClosedAt, &o.ChannelRemittedTaxMinor)
+		&o.ReducedMinor, &o.FulfillmentRetryAt, &o.ClosedAt, &o.ChannelRemittedTaxMinor, &o.DismissRequestedAt, &o.DismissRequestedBy,
+		&o.DismissRequestReason)
 	o.RTSPending = o.RTSRequestedAt != nil && o.RTSAt == nil
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, apperr.NotFound("order link", nil)

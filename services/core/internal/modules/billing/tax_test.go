@@ -23,7 +23,7 @@ func decide(t *testing.T, cfg Settings, rail, country, currency string, p TaxPro
 	return decideTax(cfg, taxpack.Builtin(), taxInput{Rail: rail, CustomerCountry: country, CustomerName: "Shop", Currency: currency, Profile: p, On: taxDay})
 }
 
-// The rule per (issuer, customer) pair: patiHash (BD) → BD customers: VAT15; Lumetrix (AU) → AU customers: GST10;
+// The rule per (issuer, customer) pair: patiHash (BD) → BD customers: VAT5 (P1-03, D-1049); Lumetrix (AU) → AU customers: GST10;
 // Lumetrix → customers abroad: GST-free export only with the evidence, else GST10; every other pair is locked.
 func TestTaxDecisionPerIssuerCustomerPair(t *testing.T) {
 	cfg := decodeDefaults(t)
@@ -36,23 +36,33 @@ func TestTaxDecisionPerIssuerCustomerPair(t *testing.T) {
 		inclusive, hold, withhold     bool
 		locked                        bool
 	}{
-		{name: "BD issuer → BD customer", rail: countrypack.RailBkash, country: "BD", currency: "BDT", code: "VAT15", rule: ruleDomestic,
-			title: "Tax Invoice", rate: 1500, inclusive: true},
-		{name: "BD withholding entity", rail: countrypack.RailBkash, country: "BD", currency: "BDT", profile: TaxProfile{WithholdingEntity: true},
-			code: "VAT15", rule: ruleDomestic, title: "Tax Invoice", rate: 1500, inclusive: true, withhold: true},
+		{name: "BD issuer → BD customer", rail: countrypack.RailBkash, country: "BD", currency: "BDT", code: "VAT5", rule: ruleDomestic,
+			title: "Tax Invoice", rate: 500, inclusive: true},
+		{name: "BD withholding entity, reviewed", rail: countrypack.RailBkash, country: "BD", currency: "BDT",
+			profile: TaxProfile{WithholdingEntity: true, TaxID: "000123456-0101", WithholdingReview: WithholdingApproved},
+			code:    "VAT5", rule: ruleDomestic, title: "Tax Invoice", rate: 500, inclusive: true, withhold: true},
+		// P2-07: a declaration alone no longer lowers the invoice (an operator reviews the BIN first)
+		{name: "BD withholding entity, not reviewed", rail: countrypack.RailBkash, country: "BD", currency: "BDT",
+			profile: TaxProfile{WithholdingEntity: true, TaxID: "000123456-0101"},
+			code:    "VAT5", rule: ruleDomestic, title: "Tax Invoice", rate: 500, inclusive: true},
+		{name: "BD withholding entity, rejected", rail: countrypack.RailBkash, country: "BD", currency: "BDT",
+			profile: TaxProfile{WithholdingEntity: true, TaxID: "000123456-0101", WithholdingReview: WithholdingRejected},
+			code:    "VAT5", rule: ruleDomestic, title: "Tax Invoice", rate: 500, inclusive: true},
 		{name: "AU issuer → AU customer", rail: countrypack.RailStripe, country: "AU", currency: "AUD", code: "GST10", rule: ruleDomestic,
 			title: "Tax invoice", rate: 1000, inclusive: true},
 		{name: "AU issuer → US business, no AU establishment: export", rail: countrypack.RailStripe, country: "US", currency: "USD",
-			profile: TaxProfile{BusinessStatus: StatusBusiness, TaxID: "EIN 12-3456789"}, code: "GST_EXPORT", rule: ruleForeign, title: "Tax invoice"},
+			profile: TaxProfile{BusinessStatus: StatusBusiness, TaxID: "EIN 12-3456789"}, code: "GST_EXPORT", rule: ruleForeign, title: "Tax invoice", inclusive: true},
 		{name: "AU issuer → US, status unknown: fallback", rail: countrypack.RailStripe, country: "US", currency: "USD",
-			code: "GST10", rule: ruleForeignFallback, title: "Tax invoice", rate: 1000},
+			code: "GST10", rule: ruleForeignFallback, title: "Tax invoice", rate: 1000, inclusive: true},
 		{name: "AU issuer → US business with an AU establishment: fallback", rail: countrypack.RailStripe, country: "US", currency: "USD",
 			profile: TaxProfile{BusinessStatus: StatusBusiness, AustralianEstablishment: true}, code: "GST10", rule: ruleForeignFallback,
-			title: "Tax invoice", rate: 1000},
+			title: "Tax invoice", rate: 1000, inclusive: true},
 		{name: "AU issuer → foreign consumer: held, fallback", rail: countrypack.RailStripe, country: "GB", currency: "USD",
-			profile: TaxProfile{BusinessStatus: StatusConsumer}, code: "GST10", rule: ruleForeignFallback, title: "Tax invoice", rate: 1000, hold: true},
+			profile: TaxProfile{BusinessStatus: StatusConsumer}, code: "GST10", rule: ruleForeignFallback, title: "Tax invoice", rate: 1000, hold: true,
+			inclusive: true},
 		{name: "AU issuer → reviewed foreign consumer: export", rail: countrypack.RailStripe, country: "GB", currency: "USD",
-			profile: TaxProfile{BusinessStatus: StatusConsumer, OperatorReviewedAt: &reviewed}, code: "GST_EXPORT", rule: ruleForeign, title: "Tax invoice"},
+			profile: TaxProfile{BusinessStatus: StatusConsumer, OperatorReviewedAt: &reviewed}, code: "GST_EXPORT", rule: ruleForeign, title: "Tax invoice",
+			inclusive: true},
 		{name: "AU issuer → BD customer: locked", rail: countrypack.RailStripe, country: "BD", currency: "USD", locked: true},
 		{name: "BD issuer → AU customer: locked", rail: countrypack.RailBkash, country: "AU", currency: "BDT", locked: true},
 		{name: "BD issuer → US customer: locked", rail: countrypack.RailBkash, country: "US", currency: "BDT", locked: true},
@@ -171,6 +181,9 @@ func fmtFields(err error) string {
 // Inclusive / exclusive prices and rounding (half up; BD per line, AU per document — the ATO total invoice rule).
 func TestTaxedLinesInclusiveExclusiveRounding(t *testing.T) {
 	cfg := decodeDefaults(t)
+	rule := cfg.Tax.Rules["BD"] // the arithmetic at 15 % (the default is VAT5 since P1-03; ops may choose VAT15)
+	rule.DomesticCode = "VAT15"
+	cfg.Tax.Rules["BD"] = rule
 	bd, _ := decide(t, cfg, countrypack.RailBkash, "BD", "BDT", TaxProfile{})
 	// Tk 4,990 VAT-inclusive at 15 %: 4,990 × 15 / 115 = 650.869… → Tk 650.87
 	lines, net, tax, err := taxedLines(bd, []InvoiceLine{{AmountMinor: 499_000}})
@@ -389,6 +402,7 @@ func TestBuildRevenue(t *testing.T) {
 		{FromCurrency: "BDT", ToCurrency: "USD", Rate: "0.00817", AsOf: "2026-11-30", Source: "Bangladesh Bank", rate: bdtUSD, asOf: at(29)},
 		{FromCurrency: "AUD", ToCurrency: "USD", Rate: "0.65", AsOf: "2026-11-30", Source: "RBA", rate: audUSD, asOf: at(29)},
 	}
+	cfg.Reporting.Currency = "USD" // these rates convert to USD (the default is AUD since P2-08)
 	q, err := normaliseRevenueQuery(contracts.RevenueQuery{From: from, To: to}, cfg)
 	if err != nil || q.ReportingCurrency != "USD" {
 		t.Fatalf("query %+v %v", q, err)

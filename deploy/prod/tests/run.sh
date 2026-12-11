@@ -125,6 +125,106 @@ test_core_accepts_generated_secrets() {
   grep -qiE 'connect|dial|refused' <<<"$out" || { echo "unexpected: $out"; return 1; }
 }
 
+# ───────────────────────── deploy.sh ─────────────────────────
+# deploy.sh against a fake compose.sh, docker and cosign (no containers): which release a rollback picks, the schema
+# check, the signature check. Each case gets its own copy of the script beside the fakes (deploy.sh finds its siblings
+# next to itself).
+#   FAKE_UP_FAIL=1       `up` fails            FAKE_COSIGN_FAIL=1   cosign verify fails
+#   FAKE_EMBEDDED        the target image's migrations, "module version" per line ("missing" ones are not embedded)
+#   FAKE_APPLIED         platform.schema_migrations, "module version" per line
+deploy_case() { # dir → a fresh deploy.sh copy with fakes and an env file at v0.7.0
+  local d="$1"
+  rm -rf "$d"; mkdir -p "$d/bin"
+  cp "$prod/deploy.sh" "$d/deploy.sh"
+  printf '#!/bin/sh\nexit 0\n' >"$d/gen-secrets.sh"
+  printf '#!/bin/sh\nexit 0\n' >"$d/smoke.sh"
+  cat >"$d/compose.sh" <<'FAKE'
+#!/usr/bin/env bash
+d="$(cd "$(dirname "$0")" && pwd)"
+v="$(grep -E '^OWLETLY_VERSION=' "$d/.env" | tail -n 1 | cut -d= -f2-)"
+echo "compose $* (version $v)" >>"$d/calls.log"
+case "$*" in
+  "config --images") printf 'ghcr.io/acme/owletly-core:%s\nghcr.io/acme/owletly-web:%s\npgvector/pgvector:pg17\n' "$v" "$v" ;;
+  "run --rm -T --no-deps core-migrate migrate status --json")
+    printf '[\n'
+    printf '%s\n' "${FAKE_EMBEDDED:-}" | while read -r m n st; do
+      [ -n "$m" ] || continue
+      printf '  {\n    "module": "%s",\n    "version": %s,\n    "name": "x",\n    "state": "%s"\n  },\n' "$m" "$n" "${st:-applied}"
+    done
+    printf ']\n' ;;
+  exec\ -T\ postgres\ psql*) printf '%s\n' "${FAKE_APPLIED:-}" ;;
+  up\ *) [ -z "${FAKE_UP_FAIL:-}" ] || exit 1 ;;
+esac
+exit 0
+FAKE
+  cat >"$d/bin/docker" <<'FAKE'
+#!/bin/sh
+img="$5"; echo "${img%:*}@sha256:$(printf '%s' "$img" | sha256sum | cut -c1-64)"
+FAKE
+  cat >"$d/bin/cosign" <<'FAKE'
+#!/bin/sh
+echo "cosign $*" >>"$(dirname "$0")/../calls.log"
+[ -z "${FAKE_COSIGN_FAIL:-}" ]
+FAKE
+  chmod +x "$d"/*.sh "$d/bin/docker" "$d/bin/cosign"
+  printf 'OWLETLY_DOMAIN=example.org\nOWLETLY_IMAGE_PREFIX=ghcr.io/acme\nOWLETLY_RELEASE_REPOSITORY=acme/owletly\nOWLETLY_VERSION=v0.7.0\n' >"$d/.env"
+  chmod 600 "$d/.env"
+}
+dep() { local d="$1"; shift; PATH="$d/bin:$PATH" "$d/deploy.sh" "$@"; }
+test_deploy_rollback_targets() {
+  local d="$work/dep1" out
+  deploy_case "$d"
+  dep "$d" v0.7.0 >/dev/null 2>&1 || { cat "$d/calls.log"; return 1; }
+  dep "$d" v0.7.1 >/dev/null 2>&1 || { cat "$d/calls.log"; return 1; }
+  # review 2026-12-08: a failed deploy is not "the last" one: the rollback returns to the release that was running
+  if FAKE_UP_FAIL=1 dep "$d" v0.7.2 >"$d/out" 2>&1; then echo "a failed up exited 0"; return 1; fi
+  grep -q 'now names v0.7.2' "$d/out" || { echo "the failure does not say the env file names the failed release"; cat "$d/out"; return 1; }
+  out="$(dep "$d" --rollback 2>&1)" || { echo "$out"; return 1; }
+  grep -q 'rolling back to v0.7.1' <<<"$out" || { echo "after a failed v0.7.2 the rollback did not pick v0.7.1: $out"; return 1; }
+  # deploy v0.7.2, roll back, roll back again: v0.7.1, then v0.7.0 — never forward again to v0.7.2
+  dep "$d" v0.7.2 >/dev/null 2>&1 || return 1
+  out="$(dep "$d" --rollback 2>&1)" || { echo "$out"; return 1; }
+  grep -q 'rolling back to v0.7.1' <<<"$out" || { echo "first rollback: $out"; return 1; }
+  out="$(dep "$d" --rollback 2>&1)" || { echo "$out"; return 1; }
+  grep -q 'rolling back to v0.7.0' <<<"$out" || { echo "a second rollback did not walk back to v0.7.0: $out"; return 1; }
+  [ "$(grep -E '^OWLETLY_VERSION=' "$d/.env" | cut -d= -f2)" = v0.7.0 ] || return 1
+}
+test_deploy_rollback_refuses_a_newer_schema() {
+  local d="$work/dep2" out
+  deploy_case "$d"
+  dep "$d" v0.7.0 >/dev/null 2>&1 || return 1
+  dep "$d" v0.7.1 >/dev/null 2>&1 || return 1
+  : >"$d/calls.log"
+  # v0.7.1 added books 42 (applied); v0.7.0 does not embed it: its owletly-core would refuse the schema and stop
+  if out="$(FAKE_EMBEDDED=$'platform 1\nbooks 41\nbooks 42 missing' FAKE_APPLIED=$'platform 1\nbooks 41\nbooks 42' dep "$d" --rollback 2>&1)"; then
+    echo "rolled back onto a newer schema: $out"; return 1
+  fi
+  grep -q 'books 42' <<<"$out" || { echo "the refusal does not name the migration: $out"; return 1; }
+  if grep -q '^compose up' "$d/calls.log"; then echo "up ran"; return 1; fi
+  [ "$(grep -E '^OWLETLY_VERSION=' "$d/.env" | cut -d= -f2)" = v0.7.1 ] || { echo "the env file does not name the running release again"; return 1; }
+  # the same schema: the rollback goes ahead
+  out="$(FAKE_EMBEDDED=$'platform 1\nbooks 41' FAKE_APPLIED=$'platform 1\nbooks 41' dep "$d" --rollback 2>&1)" || { echo "$out"; return 1; }
+  grep -q 'v0.7.0 is live' <<<"$out" || { echo "$out"; return 1; }
+}
+test_deploy_verifies_signatures() {
+  local d="$work/dep3" out
+  deploy_case "$d"
+  dep "$d" v0.7.0 >/dev/null 2>&1 || return 1
+  # every owletly image by its digest, against this repository's release workflow; never a third-party image
+  grep -q 'cosign verify --certificate-identity-regexp ^https://github\\.com/acme/owletly/\\.github/workflows/release\\.yml@refs/tags/v --certificate-oidc-issuer https://token.actions.githubusercontent.com ghcr.io/acme/owletly-core@sha256:' "$d/calls.log" \
+    || { echo "no verification of owletly-core by digest"; cat "$d/calls.log"; return 1; }
+  if grep -q 'cosign .*pgvector' "$d/calls.log"; then echo "verified a third-party image"; return 1; fi
+  grep -q '^compose up -d --no-build --pull never ' "$d/calls.log" || { echo "up may pull again after the check"; return 1; }
+  : >"$d/calls.log"
+  if out="$(FAKE_COSIGN_FAIL=1 dep "$d" v0.7.1 2>&1)"; then echo "deployed unsigned images: $out"; return 1; fi
+  if grep -q '^compose up' "$d/calls.log" || grep -q '^compose run --rm -T backup' "$d/calls.log"; then echo "went on after a failed check"; return 1; fi
+  [ "$(grep -E '^OWLETLY_VERSION=' "$d/.env" | cut -d= -f2)" = v0.7.0 ] || return 1
+  # no repository to verify against: refused, unless the deploy workflow passes it
+  sed -i '/^OWLETLY_RELEASE_REPOSITORY=/d' "$d/.env"
+  if dep "$d" v0.7.1 >/dev/null 2>&1; then echo "deployed without knowing the signing repository"; return 1; fi
+  OWLETLY_RELEASE_REPOSITORY=acme/owletly dep "$d" v0.7.1 >/dev/null 2>&1 || { echo "the workflow's repository was not used"; return 1; }
+}
+
 # ───────────────────────── gate/user.sh ─────────────────────────
 fake_hasher() { printf 'Pw%s\t%s%s\n' "$RANDOM$RANDOM" "\$argon2id\$v=19\$m=65536,t=3,p=2\$c2FsdHNhbHQ\$" "$(openssl rand -hex 16)"; }
 export -f fake_hasher
@@ -254,7 +354,28 @@ on = sorted(nets("mail"))
 reach = {n for n, c in nets("mail").items() if alias in ((c or {}).get("aliases") or [])}
 for consumer in ("core-api", "core-worker", "gate", "alertmanager"):
     assert reach & set(nets(consumer)), f"{consumer} cannot reach {alias} (mail is on {on}, aliased on {sorted(reach)})"
+# review 2026-12-08: the internet-facing mail server shares no network with the monitoring stack (Grafana, the
+# unauthenticated VictoriaMetrics and VictoriaLogs): only backend (core) and mail (the gate, Alertmanager)
+assert set(nets("mail")) == {"backend", "mail"}, f"the mail server is on {on}"
 ' || return 1
+  # review 2026-12-08: Grafana trusts the Remote-User header (auth proxy) from Caddy only: its whitelist is Caddy's fixed
+  # address on the one network Grafana is on, and nothing but Caddy and the monitoring UIs Caddy proxies joins it
+  OWLETLY_ENV_FILE="$f" "$prod/compose.sh" --profile mail --profile tools config --format json | python3 -c '
+import json, sys
+c = json.load(sys.stdin)
+d = c["services"]
+nets = lambda s: d[s].get("networks") or {}
+g = nets("grafana")
+assert list(g) == ["monui"], f"grafana is on {sorted(g)}"
+assert c["networks"]["monui"].get("internal") is True, "monui must be internal"
+members = sorted(n for n in d if "monui" in nets(n))
+assert members == ["alertmanager", "caddy", "grafana", "victorialogs", "victoriametrics"], f"monui members {members}"
+env = d["grafana"]["environment"]
+assert env.get("GF_AUTH_PROXY_ENABLED") == "true"
+caddy_ip = (nets("caddy").get("monui") or {}).get("ipv4_address")
+wl = env.get("GF_AUTH_PROXY_WHITELIST")
+assert caddy_ip and wl == caddy_ip, f"whitelist {wl!r} vs caddy {caddy_ip!r}"
+' || { echo "Grafana can be signed in to by another container (auth proxy without a whitelist)"; return 1; }
   # the alpha (simulator mode) runs owletly-core as ONE process: the payment and commerce simulators keep their state
   # in memory per process, and a worker apart from the API could not refund or deliver what the API's simulator
   # started (rehearsal 2026-12-07); live mode splits it again (deploy.md §9)
@@ -292,6 +413,23 @@ test_caddyfile_valid() {
     -v "$prod/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" \
     -v "$d/apps:/etc/caddy/apps:ro" caddy:2.11-alpine sh -c 'caddy fmt --diff /etc/caddy/Caddyfile && caddy adapt --config /etc/caddy/Caddyfile >/dev/null'
 }
+# every host that serves pages or an API over TLS sends HSTS (phase-1 review gap: auth. and mon. did not, 2026-12-07);
+# the static apps get theirs from deploy/web/headers.ts, the others from the Caddyfile itself
+test_caddyfile_hsts() {
+  local host body
+  # shellcheck disable=SC2016 # the literal Caddyfile placeholder, not a shell expansion
+  for host in 'api.{$OWLETLY_DOMAIN}' 'auth.{$OWLETLY_DOMAIN}' 'mon.{$OWLETLY_DOMAIN}'; do
+    body="$(awk -v h="$host {" '$0 == h {c=1; next} c && /^}/ {exit} c' "$prod/caddy/Caddyfile")"
+    [ -n "$body" ] || { echo "no site block $host"; return 1; }
+    grep -qF 'header >Strict-Transport-Security "max-age=31536000; includeSubDomains"' <<<"$body" || { echo "$host sends no HSTS"; return 1; }
+  done
+}
+# GitHub Actions are pinned by commit SHA (phase-1 review gap, 2026-12-07); a tag in any workflow fails
+test_actions_pinned_by_sha() {
+  "$repo/.github/scripts/check-pinned-actions.sh" || return 1
+  printf 'jobs:\n  x:\n    steps:\n      - uses: actions/checkout@v5\n' >"$work/unpinned.yml"
+  if "$repo/.github/scripts/check-pinned-actions.sh" "$work/unpinned.yml" >/dev/null; then echo "a tag passed the check"; return 1; fi
+}
 test_gate_config_valid() {
   local f="$work/a.env"
   "$gen" --env-file "$f" --domain owletly.com >/dev/null
@@ -305,13 +443,51 @@ test_gate_config_valid() {
     authelia/authelia:4.39 authelia validate-config --config /config/configuration.yml
 }
 test_metrics_configs_valid() {
-  docker run --rm --network none -e OWLETLY_DOMAIN=owletly.com -e OWLETLY_PROBE_MODULE=https_2xx \
-    -v "$prod/monitoring/victoriametrics/scrape.yml:/s.yml:ro" victoriametrics/victoria-metrics:v1.157.0 \
-    -promscrape.config=/s.yml -promscrape.config.dryRun -promscrape.config.strictParse
+  local slots
+  for slots in "mail sms-gateway llm" "  "; do # every slot on, then every slot off
+    # shellcheck disable=SC2086 # split on purpose: one word per slot
+    set -- $slots
+    docker run --rm --network none -e OWLETLY_DOMAIN=owletly.com -e OWLETLY_PROBE_MODULE=https_2xx \
+      -e OWLETLY_PROBE_MAIL="${1:-}" -e OWLETLY_PROBE_SMS="${2:-}" -e OWLETLY_PROBE_AI="${3:-}" \
+      -v "$prod/monitoring/victoriametrics/scrape.yml:/s.yml:ro" victoriametrics/victoria-metrics:v1.157.0 \
+      -promscrape.config=/s.yml -promscrape.config.dryRun -promscrape.config.strictParse || return 1
+  done
   docker run --rm --network none -v "$prod/monitoring/vmalert/rules:/rules:ro" victoriametrics/vmalert:v1.157.0 \
     -rule='/rules/*.yml' -dryRun
   docker run --rm --network none -v "$prod/monitoring/blackbox/blackbox.yml:/b.yml:ro" prom/blackbox-exporter:v0.30.0 \
     --config.file=/b.yml --config.check
+}
+# review 2026-12-08: the mail server, the SMS tunnel and the local model server are probed while traffic goes to them
+# (core's SMTP URL, the Android route, the AI profile), or as OWLETLY_MONITOR_* says; the dead man's switch is routed
+# to nobody
+test_slot_probes_follow_settings() {
+  local f="$work/slots.env" out
+  "$gen" --env-file "$f" --domain owletly.com >/dev/null
+  probe() { OWLETLY_ENV_FILE="$f" "$prod/compose.sh" config --format json | python3 -c '
+import json, sys
+e = json.load(sys.stdin)["services"]["victoriametrics"]["environment"]
+print(" ".join(e.get(k) or "-" for k in ("OWLETLY_PROBE_MAIL", "OWLETLY_PROBE_SMS", "OWLETLY_PROBE_AI")))'; }
+  out="$(probe)"; [ "$out" = "- - -" ] || { echo "slots probed with nothing configured: $out"; return 1; }
+  set_kv OWLETLY_SMTP_URL 'smtp://no-reply%40owletly.com@mail.owletly.com:587' "$f"
+  set_kv OWLETLY_SMS_ANDROID_URL http://sms-gateway:8085 "$f"; set_kv OWLETLY_AI_PROFILE vps-8gb "$f"
+  out="$(probe)"; [ "$out" = "mail sms-gateway llm" ] || { echo "slots in use but not probed: $out"; return 1; }
+  set_kv OWLETLY_MONITOR_MAIL '' "$f"
+  out="$(probe)"; [ "$out" = "- sms-gateway llm" ] || { echo "OWLETLY_MONITOR_MAIL= did not turn the mail probes off: $out"; return 1; }
+  grep -q 'alert: Watchdog' "$prod/monitoring/vmalert/rules/owletly.yml" || { echo "no Watchdog rule"; return 1; }
+  out="$(render 2>&1)" || { echo "$out"; return 1; }
+  grep -q 'receiver: watchdog' <<<"$(grep -A1 'alertname="Watchdog"' <<<"$out")" || { echo "the Watchdog is not routed to the silent receiver: $out"; return 1; }
+  grep -q 'Watchdog' "$prod/monitoring/heartbeat.sh" || { echo "the heartbeat does not check the Watchdog"; return 1; }
+}
+# review 2026-12-08: the nightly backup and deploy.sh's pre-deploy backup share /backups and its staging directory: a
+# second run waits for the first (and gives up clearly) instead of deleting the files under it
+test_backup_runs_one_at_a_time() {
+  local d="$work/bk" out
+  mkdir -p "$d/.staging/current/db"; echo keep >"$d/.staging/current/db/owletly.dump"; : >"$d/.backup.lock"
+  out="$(docker run --rm --network none -v "$d:/backups" -v "$prod/backup:/s:ro" -e RESTIC_PASSWORD=x -e OWLETLY_BACKUP_LOCK_WAIT=2 \
+    --entrypoint bash pgvector/pgvector:pg17 -c 'exec 8>/backups/.backup.lock; flock 8; bash /s/backup.sh; echo "rc=$?"' 2>&1)"
+  grep -q 'rc=1' <<<"$out" || { echo "$out"; return 1; }
+  grep -q 'another backup still holds' <<<"$out" || { echo "$out"; return 1; }
+  [ "$(cat "$d/.staging/current/db/owletly.dump" 2>/dev/null)" = keep ] || { echo "the waiting run deleted the running one's dump"; return 1; }
 }
 test_logship_config_valid() {
   docker run --rm --network none -e OWLETLY_COMPOSE_PROJECT=owletly \
@@ -380,6 +556,10 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "gen-secrets --check: refuses dev, short, malformed, equal and unsafe values" test_gen_check_refuses_bad_values
   t "gen-secrets --rotate: every secret new, settings kept, old file kept 600" test_gen_rotate_replaces_every_secret_keeps_settings
   t "gate/user.sh: add, refuse duplicates and a 4th admin, reset, disable, list without hashes, remove" test_gate_users_lifecycle
+  t "GitHub Actions: every action pinned by commit SHA" test_actions_pinned_by_sha
+  t "deploy.sh --rollback: back to the running release after a failed deploy; two rollbacks walk back two" test_deploy_rollback_targets
+  t "deploy.sh --rollback: refused when the database holds migrations the older release lacks" test_deploy_rollback_refuses_a_newer_schema
+  t "deploy.sh: cosign-verifies every owletly image by digest, runs only those (--pull never)" test_deploy_verifies_signatures
   if [ "${OWLETLY_TEST_CORE_CONFIG:-}" = 1 ]; then
     t "owletly-core's prod config validation accepts the generated secrets" test_core_accepts_generated_secrets
   fi
@@ -391,8 +571,11 @@ if [ "$what" = all ] || [ "$what" = configs ]; then
   t "alerts: email trusts a private CA only through OWLETLY_ALERT_SMTP_CA_FILE (amtool)" test_alerts_render_email_ca_file
   t "compose: config resolves; only Caddy publishes; runtime role; brain key toggle" test_compose_config
   t "Caddyfile: caddy fmt and adapt with the generated app bodies" test_caddyfile_valid
+  t "Caddyfile: api., auth. and mon. send HSTS" test_caddyfile_hsts
   t "gate: authelia validate-config" test_gate_config_valid
   t "VictoriaMetrics scrape, vmalert rules, blackbox modules" test_metrics_configs_valid
+  t "monitoring: mail, SMS and AI probes follow their settings; Watchdog silent and checked by the heartbeat" test_slot_probes_follow_settings
+  t "backup.sh: one at a time (lock), a waiting run never touches the running one's files" test_backup_runs_one_at_a_time
   t "Fluent Bit: --dry-run" test_logship_config_valid
   t "Fluent Bit: ships this project's records with their service and JSON fields, drops others" test_logship_ships_only_this_project
   t "Grafana dashboards: JSON, unique uids, datasource" test_dashboards_valid

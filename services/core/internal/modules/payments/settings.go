@@ -108,6 +108,9 @@ type StripePlatform struct {
 	APIVersion           string `json:"api_version"`
 	Mode                 string `json:"mode"`     // test | live (live refused unless flag payments.live_mode)
 	BaseURL              string `json:"base_url"` // endpoint override (tests, Stripe mock); operator-only
+	// ConnectClientID is the platform's Connect OAuth client id (ca_…): merchants link their existing Stripe account
+	// with it (C-15 option 2, connect_link.go). Not a secret. Added 2026-12-07.
+	ConnectClientID string `json:"connect_client_id"`
 }
 
 // Configured reports whether the platform Stripe account has the keys Flow B needs.
@@ -244,6 +247,7 @@ func settingsSchema() map[string]any {
 					"api_version":            map[string]any{"type": "string", "pattern": "^(|[0-9]{4}-[0-9]{2}-[0-9]{2}(\\.[a-z]+)?)$", "description": "Stripe-Version override (empty = the adapter's pinned version)"},
 					"mode":                   map[string]any{"type": "string", "enum": []any{"test", "live"}, "description": "test | live (live refused unless the payments.live_mode flag is on)"},
 					"base_url":               map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300, "description": "API endpoint override (Stripe mock servers in tests); empty = api.stripe.com"},
+					"connect_client_id":      map[string]any{"type": "string", "pattern": "^(|ca_[A-Za-z0-9]+)$", "maxLength": 100, "description": "Connect OAuth client id (ca_…, Stripe Dashboard → Connect → Onboarding options → OAuth): merchants link their EXISTING Stripe account with it (C-15). Register the redirect <return_base_url>/public/v1/payments/stripe/oauth there."},
 				}},
 		},
 	}

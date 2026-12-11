@@ -79,8 +79,12 @@ func TestAPIKeyScopesAreEnforced(t *testing.T) {
 		t.Fatalf("/me shows the key's roles: %v", m.Roles)
 	}
 
-	// MCP-only: no REST at all
-	mcp := mk("assistant", []string{"owner"}, []string{"mcp:write"})
+	// MCP-only: no REST at all (and never the owner role on an assistant key: NEW-18)
+	rec = env.Do(t, "POST", "/v1/identity/api-keys", owner.AccessToken, map[string]any{"name": "assistant", "roles": []string{"owner"}, "scopes": []string{"mcp:write"}})
+	if rec.Code != 422 || testkit.ProblemCode(rec) != "assistant_key_owner_refused" {
+		t.Fatalf("an owner assistant key: %d %s", rec.Code, rec.Body)
+	}
+	mcp := mk("assistant", []string{"admin"}, []string{"mcp:write"})
 	if !slices.Equal(mcp.APIKey.Scopes, []string{"mcp:read", "mcp:write"}) {
 		t.Fatalf("mcp scopes %v", mcp.APIKey.Scopes)
 	}
@@ -132,7 +136,8 @@ func TestAPIKeyScopesAreEnforced(t *testing.T) {
 		t.Fatal("identity's authenticator does not offer AuthenticateAPIKeyScopes")
 	}
 	p, scopes, perms, err := sa.AuthenticateAPIKeyScopes(context.Background(), mcp.Secret)
-	if err != nil || p.APIKeyID == nil || *p.APIKeyID != mcp.APIKey.ID || !slices.Equal(scopes, []string{"mcp:read", "mcp:write"}) || !perms.IsAll() {
+	if err != nil || p.APIKeyID == nil || *p.APIKeyID != mcp.APIKey.ID || !slices.Equal(scopes, []string{"mcp:read", "mcp:write"}) ||
+		!perms.Allows(identity.PermAPIKeyManage) || perms.Allows(identity.PermOwnerManage) {
 		t.Fatalf("scoped auth: %+v %v %v %v", p, scopes, perms.Keys(), err)
 	}
 	if _, _, _, err := sa.AuthenticateAPIKeyScopes(context.Background(), "owletly_sk_"+uuid.NewString()); err == nil {
@@ -199,8 +204,14 @@ func TestAPIKeyCannotMintBroaderKey(t *testing.T) {
 		t.Fatal("a session-created key records its creator")
 	}
 
+	// every scope at once is refused for any caller (NEW-18: no full-access keys)
+	rec = env.Do(t, "POST", "/v1/identity/api-keys", parent.Secret, map[string]any{"name": "child", "roles": []string{"admin"},
+		"scopes": []string{"write", "mcp:write", "webhooks:manage"}})
+	if rec.Code != 422 || testkit.ProblemCode(rec) != "full_access_key_refused" {
+		t.Fatalf("a full-access key: %d %s", rec.Code, rec.Body)
+	}
 	// broader scopes than the calling key: refused
-	for _, sc := range [][]string{{"write", "mcp:write", "webhooks:manage"}, {"webhooks:manage"}, {"mcp:read"}} {
+	for _, sc := range [][]string{{"write", "webhooks:manage"}, {"webhooks:manage"}, {"mcp:read"}} {
 		rec := env.Do(t, "POST", "/v1/identity/api-keys", parent.Secret, map[string]any{"name": "child", "roles": []string{"admin"}, "scopes": sc})
 		if rec.Code != 403 || testkit.ProblemCode(rec) != "scope_exceeds_key" {
 			t.Fatalf("key minted broader scopes %v: %d %s", sc, rec.Code, rec.Body)

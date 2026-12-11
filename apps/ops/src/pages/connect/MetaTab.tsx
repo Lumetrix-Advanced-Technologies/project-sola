@@ -13,6 +13,7 @@ import {
   DELETION_STATUS_LOOK,
   META_APP_SOURCE_LABEL,
   metaAssetProblems,
+  privacyReviewOverdue,
   secretState,
   type MetaAssetView,
   type MetaDeletionView,
@@ -457,8 +458,21 @@ function WorkspaceMeta({ ctx, tenantId, health }: { ctx: ConnectCtx; tenantId: s
                       <span className="block text-xs text-fg-subtle">
                         {STATUS_LABEL[c.status] ?? c.status}
                         {c.privacy_review ? ` · waiting for a privacy review (request ${c.privacy_review.ref})` : ''}
+                        {c.privacy_review?.disconnected_at ? (
+                          <>
+                            {' '}
+                            · disconnected automatically <DateTime value={c.privacy_review.disconnected_at} format="date" />
+                          </>
+                        ) : null}
+                        {c.privacy_review?.due_at ? (
+                          <>
+                            {' '}
+                            · decide by <DateTime value={c.privacy_review.due_at} format="date" />
+                          </>
+                        ) : null}
                       </span>
                     </span>
+                    {c.privacy_review && privacyReviewOverdue(c.privacy_review) ? <Badge tone="down">Review overdue</Badge> : null}
                     {c.privacy_review ? <ReviewActions review={{ tenant_id: tenantId, connection_id: c.id, platform: c.platform, ref: c.privacy_review.ref }} onPick={setReview} /> : null}
                   </li>
                 ))}
@@ -529,9 +543,10 @@ function WorkspaceMeta({ ctx, tenantId, health }: { ctx: ConnectCtx; tenantId: s
 
 /**
  * Meta catalog connections flagged for an operator's privacy review (GET /ops/v1/connect/privacy-reviews): the person who
- * connected the catalog asked Meta to delete their data. The catalog is the shop's, so it is not cut automatically.
+ * connected the catalog asked Meta to delete their data. P2i (NEW-16, CF-29): connect disconnects the catalog at once
+ * and the owner can reconnect it in one click; the operator confirms or keeps it before the deadline (overdue first).
  */
-function PrivacyReviews() {
+export function PrivacyReviews() {
   const q = usePrivacyReviews()
   const { byId } = useTenantLookup()
   const [choice, setChoice] = useState<ReviewChoice | null>(null)
@@ -563,14 +578,44 @@ function PrivacyReviews() {
         </span>
       ),
     },
-    { id: 'status', header: 'Status', hideOnMobile: true, cell: (r) => <Badge tone={r.status === 'active' ? 'ok' : 'neutral'}>{STATUS_LABEL[r.status] ?? r.status}</Badge> },
-    { id: 'act', header: <SrOnlyHeader>Decide</SrOnlyHeader>, align: 'right', cell: (r) => <ReviewActions review={r} onPick={setChoice} compact /> },
+    {
+      id: 'due',
+      header: 'Decide by',
+      cell: (r) =>
+        r.due_at ? (
+          <span className="flex flex-col text-xs">
+            <Badge tone={r.overdue ? 'down' : 'degraded'}>{r.overdue ? 'Overdue' : 'Open'}</Badge>
+            <span className="mt-0.5 text-fg-subtle">
+              <DateTime value={r.due_at} format="date" />
+            </span>
+          </span>
+        ) : (
+          <span className="text-xs text-fg-subtle">no deadline</span>
+        ),
+    },
+    {
+      id: 'status',
+      header: 'Catalog',
+      hideOnMobile: true,
+      cell: (r) =>
+        r.disconnected_at ? (
+          <span className="flex flex-col text-xs">
+            <Badge tone="neutral">Disconnected automatically</Badge>
+            <span className="mt-0.5 text-fg-subtle">
+              <DateTime value={r.disconnected_at} format="relative" />, owner can reconnect
+            </span>
+          </span>
+        ) : (
+          <Badge tone={r.status === 'active' ? 'ok' : 'neutral'}>{STATUS_LABEL[r.status] ?? r.status}</Badge>
+        ),
+    },
+    { id: 'act', header: <SrOnlyHeader>Decide</SrOnlyHeader>, align: 'right', cell: (r) => <ReviewActions review={{ ...r, disconnected: Boolean(r.disconnected_at) }} onPick={setChoice} compact /> },
   ]
   return (
     <section aria-labelledby="cx-meta-reviews-h" id="cx-meta-reviews" className="flex scroll-mt-20 flex-col gap-3">
       <SectionTitle
         id="cx-meta-reviews-h"
-        description="A person who connected a shop’s Meta catalog asked Meta to delete their data. The catalog belongs to the shop, so it keeps running until you decide: disconnect it (usually), or keep it when the shop connected it again with another admin."
+        description="A person who connected a shop’s Meta catalog asked Meta to delete their data. Their data is erased at once and the catalog is disconnected automatically; the owner was told and can reconnect it with another admin in one click. Confirm the disconnection, or keep the connection when the catalog no longer depends on that person, before the deadline."
       >
         Privacy reviews
       </SectionTitle>

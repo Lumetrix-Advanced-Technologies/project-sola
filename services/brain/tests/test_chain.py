@@ -510,3 +510,46 @@ def test_failed_calls_that_may_have_been_billed_keep_their_estimate(error: LLMEr
         gen(chain)
     usd = chain.budget.snapshot()["global"]["usd"]
     assert (usd > 0) is billed, usd
+
+
+# ================================================================== live data (review 2026-12-08) =====
+def test_live_data_never_reaches_a_training_backend() -> None:
+    """Once owletly-core runs live (real shoppers, Meta platform data) it marks every request; a backend that may train
+    on prompts is skipped for it even when OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN let it in for the alpha (D-746)."""
+    trains = ScriptedLLM("gemini", [])
+    safe = ScriptedLLM("groq", [])
+    chain = chain_of((spec("gemini", data_policy="may_train"), trains), (spec("groq"), safe))
+
+    async def go(live: bool) -> LLMResult:
+        with llm_scope("ws-1", "chat", live_data=live):
+            return await chain.generate(system="sys", user="user")
+
+    assert asyncio.run(go(True)).provider == "groq" and trains.calls == 0
+    assert asyncio.run(go(False)).provider == "gemini"
+
+
+def test_reply_endpoint_honours_the_live_data_header() -> None:
+    trains = ScriptedLLM("gemini", [])
+    safe = FakeLLM("Ji, Jamdani Saree er dam 2500 taka.")
+    settings = Settings(llm_backends=(spec("gemini", data_policy="may_train"), spec("groq")))
+    with TestClient(
+        create_app(settings, llm=build_chain(settings, providers={"gemini": trains, "groq": safe}))
+    ) as c:
+        r = c.post("/v1/reply", json=reply_body(), headers={"X-Owletly-Data": "live"}).json()
+    assert r["provider"] == "groq" and trains.calls == 0
+
+
+def test_info_reports_the_data_policy() -> None:
+    """owletly-core's graduation gate (brain.no_training_backends) reads this."""
+    settings = Settings(
+        llm_backends=(spec("gemini", data_policy="may_train"), spec("groq")), llm_allow_may_train=True
+    )
+    chain = build_chain(
+        settings, providers={"gemini": ScriptedLLM("gemini", []), "groq": ScriptedLLM("groq", [])}
+    )
+    with TestClient(create_app(settings, llm=chain)) as c:
+        dp = c.get("/v1/info").json()["data_policy"]
+    assert dp == {"allow_may_train": True, "may_train_backends": ["gemini"], "live_data_guard": True}
+    with TestClient(create_app(Settings(), llm=NoLLM())) as c:
+        dp = c.get("/v1/info").json()["data_policy"]
+    assert dp == {"allow_may_train": False, "may_train_backends": [], "live_data_guard": True}

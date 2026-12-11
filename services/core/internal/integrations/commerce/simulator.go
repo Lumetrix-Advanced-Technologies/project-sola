@@ -49,6 +49,11 @@ type Simulator struct {
 	codes      map[string]*simCode
 	deliveries []SimDelivery
 	configs    map[string]SimConfigSeen // platform/account → the last Config a provider was built with (tests, ops)
+	// Phase 2 (phase2.go, memory only): shop verification codes and gateway settlement reports per platform/account
+	verifications map[string]simVerification
+	verifySeq     uint64 // placement counter of verifications (SimLatestVerificationCode)
+	settlements   map[string][]SettlementReport
+	locAvail      map[string]int64 // platform/account|variant|location → the last quantity set there
 
 	// persistence (simulator_state.go): "" = memory only
 	stateDir  string
@@ -172,6 +177,7 @@ func NewSimulator(cfg ikit.Config, opts SimOptions) *Simulator {
 	s := &Simulator{cfg: cfg, secret: hex.EncodeToString(mac(base, []byte("owletly:commerce-simulator:webhook"))),
 		tokenKey: mac(base, []byte("owletly:commerce-simulator:token")), epoch: hex.EncodeToString(e),
 		deliver: opts.Deliver, accounts: map[string]*simAccount{}, codes: map[string]*simCode{}, configs: map[string]SimConfigSeen{},
+		verifications: map[string]simVerification{}, settlements: map[string][]SettlementReport{}, locAvail: map[string]int64{},
 		saved: map[string]string{}, stamps: map[string]fileStamp{}, touched: map[string]bool{}}
 	s.mu.s = s
 	if dir := opts.StateDir; dir != "" {
@@ -669,6 +675,9 @@ func (p *simProvider) SetInventory(_ context.Context, ups []InventoryUpdate) ([]
 			r.Error, r.Permanent = "available must not be negative", true
 		default:
 			sv.avail = u.Available
+			if u.LocationID != "" { // per-location quantities (Shopify locations; phase2.go SimLocationAvailable)
+				p.s.locAvail[key(a.platform, a.id)+"|"+u.ExternalVariantID+"|"+u.LocationID] = u.Available
+			}
 		}
 		out = append(out, r)
 	}
@@ -838,11 +847,14 @@ func (p *simProvider) ListPayouts(_ context.Context, q PayoutQuery) (Page[Payout
 
 // --- sourcing (AliExpress profile) ------------------------------------------------------------------------------
 
+// simSuppliers are the simulated suppliers (offers alternate between them; trusted-supplier ordering, P2m).
+var simSuppliers = []string{"Sim Supplier Co.", "Sim Wholesale Ltd."}
+
 func (p *simProvider) offer(id string) SourcingOffer {
 	n := hashN(id)
 	price := int64(300+n%2000) * 100
 	return SourcingOffer{ExternalID: id, Title: "Supplier item " + id[len(id)-4:], Description: "Simulated dropshipping offer",
-		Images: []Image{{URL: "https://cdn.owletly.test/sim/offer-" + id + ".jpg"}}, Supplier: "Sim Supplier Co.",
+		Images: []Image{{URL: "https://cdn.owletly.test/sim/offer-" + id + ".jpg"}}, Supplier: simSuppliers[n%uint64(len(simSuppliers))],
 		Price: money.New(price, "USD"), ShippingCost: money.New(int64(200+n%500), "USD"), ShipsFrom: "CN", DeliveryDays: int(10 + n%15),
 		Variants: []Variant{{ExternalID: id + "-v1", SKU: "AE-" + strings.ToUpper(id[len(id)-6:]), Title: "Default", Price: money.New(price, "USD")}},
 		URL:      "https://aliexpress.sim.owletly.test/item/" + id}
@@ -935,6 +947,9 @@ type SimOrderSpec struct {
 	District      string         `json:"district,omitempty"`
 	// PlacedDaysAgo places the order in the past (history before a connection; 0 = now).
 	PlacedDaysAgo int `json:"placed_days_ago,omitempty"`
+	// PlacedSecondsAgo places the order that many seconds earlier still (the channel's own order time; the last-unit
+	// tie-break compares it, P2g).
+	PlacedSecondsAgo int `json:"placed_seconds_ago,omitempty"`
 	// Status is the order's status on the channel (default paid / pending for COD); e.g. delivered for closed history.
 	Status string `json:"status,omitempty"`
 	// TaxMinor is tax the channel charged on top of the line prices (tax-exclusive channels).
@@ -1051,6 +1066,9 @@ func (s *Simulator) newOrder(a *simAccount, spec SimOrderSpec) (*simOrder, error
 	placed := now
 	if spec.PlacedDaysAgo > 0 {
 		placed = now.Add(-time.Duration(spec.PlacedDaysAgo) * 24 * time.Hour)
+	}
+	if spec.PlacedSecondsAgo > 0 {
+		placed = placed.Add(-time.Duration(spec.PlacedSecondsAgo) * time.Second)
 	}
 	h := hashN(id)
 	var lines []ExternalLine

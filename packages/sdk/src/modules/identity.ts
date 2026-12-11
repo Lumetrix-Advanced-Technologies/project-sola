@@ -124,7 +124,14 @@ export function needsSecondStep(r: Pick<AuthResult, 'mfa_required' | 'access_tok
   return r.mfa_required === true && !r.access_token
 }
 
-/** POST /public/v1/identity/auth/mfa: the challenge token and ONE of a TOTP code or a recovery code. */
+/**
+ * POST /public/v1/identity/auth/mfa: the challenge token and ONE of a TOTP code or a recovery code.
+ *
+ * Errors: 401 `invalid_code`, 401 `mfa_challenge_expired` (sign in again), 429 `rate_limited`, and 429
+ * `two_step_locked` (2026-12-08): 10 wrong codes within a week pause two-step sign-in for the account (15 minutes,
+ * doubling per further wrong code, at most a day; `Retry-After` says how long). The login step answers the same 429
+ * while the account is locked. The account holder is emailed.
+ */
 export interface MfaLoginInput {
   mfa_token: string
   code?: string
@@ -232,13 +239,26 @@ export interface UpdateUserInput {
 export interface ApiKey {
   id: ID
   name: string
-  /** Display prefix, e.g. "owletly_sk_3fZk9Q" — the secret is never returned again. */
+  /** Display prefix, e.g. "owletly_sk_3fZk9Q" — the secret is never returned again ("owletly_oauth" for a connected assistant). */
   prefix: string
   roles: Role[]
   created_by: ID | null
   created_at: Timestamp
   last_used_at: Timestamp | null
   revoked_at: Timestamp | null
+  /**
+   * "api_key": a secret was shown once. "oauth": an AI assistant connected through the consent screen (no secret
+   * exists; revoking it disconnects the assistant). 2026-12-07.
+   */
+  kind?: 'api_key' | 'oauth'
+  oauth_client_id?: string
+  oauth_client_name?: string
+  /**
+   * NEW-18: a key to re-issue — it holds every scope at once ("all_scopes", the dev-era default) or gives an AI
+   * assistant the owner role ("assistant_owner"). Show a warning and offer to revoke it.
+   */
+  full_access?: boolean
+  full_access_reason?: 'all_scopes' | 'assistant_owner'
 }
 
 export interface CreatedApiKey {
@@ -249,7 +269,66 @@ export interface CreatedApiKey {
 
 export interface CreateApiKeyInput {
   name: string
-  roles: Role[]
+  /** Empty or omitted = Sales (NEW-18). Admin must be chosen deliberately; an AI-assistant key can never be Owner. */
+  roles?: Role[]
+}
+
+/** The role a new key gets when none is chosen (NEW-18). */
+export const DEFAULT_KEY_ROLE: Role = 'sales'
+
+// ── AI-assistant sign-in (OAuth 2.1 for the MCP server; the console renders the consent screen) ─────────────────
+
+/** One scope on the consent screen. */
+export interface ConsentScope {
+  scope: 'mcp:read' | 'mcp:write'
+  title: string
+  description: string
+  /** The assistant asked for it (pre-tick it). */
+  requested: boolean
+}
+
+/**
+ * GET /v1/identity/oauth/requests/{id}: what the consent screen at `/oauth/consent?request=<id>` shows. Show the
+ * client's name, `redirect_host` plainly, a warning when `local_redirect`, every note, the scopes (untick writing to
+ * connect a look-only assistant) and the role (default `default_role`; never Owner). 404 `oauth_request_expired`
+ * after 10 minutes or once answered; 403 for a person without `identity.api_key.manage` or an API key.
+ */
+export interface ConsentRequest {
+  id: string
+  client: {
+    client_id: string
+    name: string
+    uri?: string
+    logo_uri?: string
+    /** "dynamic" (self-registered: Owletly cannot verify it) or "metadata_document" (identified by `domain`). */
+    kind: 'dynamic' | 'metadata_document'
+    domain?: string
+  }
+  redirect_host: string
+  local_redirect: boolean
+  scopes: ConsentScope[]
+  /** The workspace the assistant will act in (the session's; switch workspace first to connect another). */
+  workspace: { id: ID; slug: string; name: string; roles: Role[] }
+  default_role: Role
+  roles: { role: Role; description: string }[]
+  /** The MCP server the tokens are for. */
+  resource: string
+  expires_at: Timestamp
+  notes: string[]
+}
+
+export interface ConsentDecision {
+  approve: boolean
+  /** A subset of the requested scopes (omit = all requested). */
+  scopes?: ('mcp:read' | 'mcp:write')[]
+  /** Omit = `default_role` (Sales to act, Viewer to look). 422 assistant_key_owner_refused for owner. */
+  role?: Role
+}
+
+/** Send the browser to `redirect_to` (back to the assistant, with a one-time code or access_denied). */
+export interface ConsentResult {
+  redirect_to: string
+  grant?: ApiKey
 }
 
 /** contracts.Address. */
@@ -355,7 +434,15 @@ export const identity = {
   listApiKeys: (c: OwletlyClient, opts?: Opts) => c.get<Page<ApiKey>>('/v1/identity/api-keys', opts),
   createApiKey: (c: OwletlyClient, input: CreateApiKeyInput, opts?: Opts) =>
     c.post<CreatedApiKey>('/v1/identity/api-keys', input, { idempotencyKey: true, ...opts }),
+  /** Revokes a key, or disconnects an AI assistant (kind "oauth"): its tokens stop working at once. */
   revokeApiKey: (c: OwletlyClient, id: ID, opts?: Opts) => c.delete<void>(`/v1/identity/api-keys/${encodeURIComponent(id)}`, opts),
+
+  // ── AI-assistant sign-in: the consent screen (/oauth/consent?request=<id> in the console) ──
+  getConsentRequest: (c: OwletlyClient, requestId: string, opts?: Opts) =>
+    c.get<ConsentRequest>(`/v1/identity/oauth/requests/${encodeURIComponent(requestId)}`, opts),
+  /** Approve or deny; then `window.location.assign(result.redirect_to)`. Answered once (409 / 404 after). */
+  decideConsent: (c: OwletlyClient, requestId: string, input: ConsentDecision, opts?: Opts) =>
+    c.post<ConsentResult>(`/v1/identity/oauth/requests/${encodeURIComponent(requestId)}`, input, opts),
 
   // ── company (the workspace's legal entity) ──
   getCompany: (c: OwletlyClient, opts?: Opts) => c.get<Company>('/v1/identity/company', opts),
@@ -372,5 +459,6 @@ export const identityKeys = {
   users: (params?: ListParams) => ['identity', 'users', params ?? {}] as const,
   roles: () => ['identity', 'roles'] as const,
   apiKeys: () => ['identity', 'api-keys'] as const,
+  consent: (requestId: string) => ['identity', 'oauth-consent', requestId] as const,
   company: () => ['identity', 'company'] as const,
 }

@@ -41,6 +41,18 @@ export const PROBLEM_TEXT: Record<string, string> = {
   payment_provider_unavailable: 'No payment method can collect right now. Try again in a little while.',
   vds_not_applicable: 'This invoice was not issued with VAT deducted at source.',
   tax_unavailable: 'Tax could not be calculated right now, so no invoice was issued. Try again in a little while.',
+  // per-module billing (2026-12-07)
+  plan_managed_by_owletly: 'Your workspace is on a plan Owletly’s team manages (the alpha). Ask them to change your modules.',
+  interval_change_at_renewal: 'Monthly or yearly can change only when your current period renews. Keep the same billing period for now.',
+  module_not_available: 'That module is not sold yet.',
+  module_not_optional: 'Only free modules can be switched off.',
+  currency_not_offered: 'Modules are not priced in your billing currency yet. Contact Owletly support.',
+  catalog_not_configured: 'The module prices are being set up by Owletly’s team. Nothing was charged. Try again later.',
+  choose_modules: 'Pick your modules instead: Owletly now bills each module separately.',
+  plan_not_offered: 'This plan is no longer sold. Pick your modules instead.',
+  modules_not_on_card_contingency: 'Modules cannot be bought by card from Bangladesh. Pay with bKash or Nagad.',
+  payment_declined: 'Your card was declined, so nothing changed. Update the card in the Stripe portal and try again.',
+  stripe_link_disabled: 'Linking an existing Stripe account is switched off for now. Create a new Stripe account instead, or try later.',
 }
 
 /** Plain sentence for a problem+json error. */

@@ -78,7 +78,8 @@ type Simulator struct {
 	refunds    []Refund
 	accounts   map[string]*simAccount
 	acctOrder  []string
-	invoices   map[string]*simInvoice // provider-managed subscription invoices (Renew)
+	oauth      map[string]simOAuthCode // Connect OAuth codes issued (stripe_oauth.go)
+	invoices   map[string]*simInvoice  // provider-managed subscription invoices (Renew)
 	payouts    []simPayout
 	deliveries []Delivery
 	failures   map[string]error
@@ -234,6 +235,7 @@ type simPayout struct {
 type simKeyed struct {
 	id          string
 	fingerprint string
+	err         error // a refusal stored under the key (Stripe replays a request's stored result, declines included)
 }
 
 // NewSimulator builds a simulator (the Hub does this; tests may too).
@@ -1612,6 +1614,7 @@ func (s *Simulator) startSubscription(ss *simSession) []int {
 	if ss.trialDays == 0 {
 		inv := s.invoiceEvent(EventInvoicePaid, rec)
 		inv.Status, inv.PeriodEnd = "paid", ptrTime(end)
+		inv.PaymentID = ss.at.ID // like Stripe's invoice.payment_intent: what a refund of this first payment targets
 		evs = append(evs, inv)
 	}
 	return s.queue(ss.owner, evs...)

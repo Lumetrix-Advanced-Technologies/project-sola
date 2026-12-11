@@ -23,6 +23,18 @@ const STATUS: Record<SourcingOrder['status'], { label: string; tone: 'neutral' |
   failed: { label: 'Failed', tone: 'down' },
 }
 
+/**
+ * Who places supplier orders (NEW-32, P2m): the owner one by one, or by itself for the suppliers the owner trusts. Either
+ * way the order is on the owner's own AliExpress account and the owner pays it there (D-587). Exported for tests.
+ */
+export function sourcingNote(trusted: readonly string[]): string {
+  const base = 'Owletly drafts a supplier order for each AliExpress product in an Owletly order.'
+  const pay = 'You pay the supplier in your own AliExpress account: Owletly never pays or holds money. Tracking comes back onto the Owletly order by itself.'
+  if (!trusted.length) return `${base} Nothing is ordered until you place it. ${pay}`
+  const names = trusted.length <= 3 ? trusted.join(', ') : `${trusted.slice(0, 3).join(', ')} and ${trusted.length - 3} more`
+  return `${base} Orders for your trusted suppliers (${names}) are placed without asking you; the rest wait for you. ${pay}`
+}
+
 /** Cancel is allowed only before the supplier order is placed (409 sourcing_order_placed). */
 export const canCancelSourcing = (s: SourcingOrder['status']) => s === 'draft' || s === 'confirmed'
 
@@ -70,10 +82,20 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
           <p className="truncate font-mono text-xs text-fg-subtle">
             Offer {o.offer_id} × {o.quantity}
           </p>
+          {o.supplier ? <p className="truncate text-xs text-fg-muted">{o.supplier}</p> : null}
         </div>
       ),
     },
-    { id: 'status', header: 'Status', cell: (o) => <Badge tone={STATUS[o.status]?.tone ?? 'neutral'}>{STATUS[o.status]?.label ?? o.status}</Badge> },
+    {
+      id: 'status',
+      header: 'Status',
+      cell: (o) => (
+        <div className="flex flex-col items-start gap-1">
+          <Badge tone={STATUS[o.status]?.tone ?? 'neutral'}>{STATUS[o.status]?.label ?? o.status}</Badge>
+          {o.auto ? <span className="text-2xs text-fg-subtle">Placed automatically (trusted supplier)</span> : null}
+        </div>
+      ),
+    },
     {
       id: 'total',
       header: 'Supplier total',
@@ -130,8 +152,12 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
   return (
     <div className="flex flex-col gap-6">
       <Notice title="You stay in charge of supplier spending">
-        Owletly drafts a supplier order for each AliExpress product in an Owletly order. Nothing is ordered until you place it, and you pay the supplier in your own AliExpress account:
-        Owletly never pays or holds money. Tracking comes back onto the Owletly order by itself.
+        {sourcingNote(c.settings?.auto_order_suppliers ?? [])}{' '}
+        {canManage ? (
+          <Link to="?tab=settings" className="font-medium underline underline-offset-4">
+            {(c.settings?.auto_order_suppliers ?? []).length ? 'Change trusted suppliers' : 'Trust a supplier'}
+          </Link>
+        ) : null}
       </Notice>
 
       {canManage ? (

@@ -265,8 +265,21 @@ func TestConnectOrderLinksDismissAndRunErrors(t *testing.T) {
 	if rec := w.env.Do(t, "POST", "/v1/connect/order-links/"+failed[0].ID.String()+"/dismiss", w.owner, map[string]any{"reason": ""}); rec.Code != 400 {
 		t.Fatalf("no reason %d", rec.Code)
 	}
-	d := testkit.JSON[connect.OrderLink](t, w.call("POST", "/v1/connect/order-links/"+failed[0].ID.String()+"/dismiss",
-		map[string]any{"reason": "test order from the TEST tools"}, 200))
+	// P2n (NEW-33): Daraz collected this order's money (COD), so it may be paid out already: the owner's dismissal
+	// becomes a request and ops decides (connect.dismiss_import)
+	req := testkit.JSON[struct {
+		Requested bool              `json:"requested"`
+		OrderLink connect.OrderLink `json:"order_link"`
+	}](t, w.call("POST", "/v1/connect/order-links/"+failed[0].ID.String()+"/dismiss", map[string]any{"reason": "test order from the TEST tools"}, 202))
+	if !req.Requested || req.OrderLink.State != "failed" || req.OrderLink.DismissRequestedAt == nil || req.OrderLink.DismissRequestReason != "test order from the TEST tools" {
+		t.Fatalf("dismissal request %+v", req)
+	}
+	opsRes, err := w.env.Deps.Platform.Registry.Invoke(w.ctx, module.ActionCall{Key: connect.ActionDismissImport, TenantID: &w.tid,
+		Input: []byte(`{"order_link_id":"` + failed[0].ID.String() + `","reason":"test order from the TEST tools"}`), Actor: audit.System("ops-test")}, w.env.Deps.Audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := opsRes.(map[string]any)["order_link"].(connect.OrderLink)
 	if d.State != "skipped" || d.SkipReason != connect.SkipDismissed || d.DismissedReason != "test order from the TEST tools" || d.DismissedAt == nil || d.DismissedBy == "" {
 		t.Fatalf("dismissed %+v", d)
 	}
@@ -337,6 +350,8 @@ func fakeHash(id string) string {
 func TestConnectMetaCatalogPrivacyReview(t *testing.T) {
 	w := newWorld(t)
 	ports.Replace[contracts.MetaPrivacy](w.env.Deps.Ports, fakeMetaPrivacy{})
+	// the operator decides by hand (P2i's automatic disconnect switched off: TestMetaDeletionDisconnectsTheCatalog)
+	w.openSettings(map[string]any{"meta_deletion_auto_disconnect": false})
 	conn := w.connectPlatform(commerce.PlatformMetaCatalog)
 	c := w.conn(conn)
 	want := fakeHash(commerce.SimMetaUserID(c.ExternalAccountID))

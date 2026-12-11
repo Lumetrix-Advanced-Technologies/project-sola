@@ -51,6 +51,41 @@ func (h *harness) do(t *testing.T, method, path, token string, body any, want in
 	return rec
 }
 
+// finish completes a lesson the way a learner must (B-10): by passing its quiz when it has one (answers from the authoring
+// port), else with POST …/complete. It reports whether this completed the course.
+func (h *harness) finish(t *testing.T, tok, slug string) bool {
+	t.Helper()
+	l := testkit.JSON[edu.Lesson](t, h.do(t, "GET", "/v1/edu/lessons/"+slug, tok, nil, 200))
+	if len(l.Quiz) == 0 {
+		return testkit.JSON[edu.CompleteResult](t, h.do(t, "POST", "/v1/edu/lessons/"+slug+"/complete", tok, nil, 200)).CourseCompleted
+	}
+	full, err := h.academy.GetLesson(h.ctx, l.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answers := map[string]string{}
+	for _, q := range full.Quiz {
+		answers[q.ID] = q.Answer
+	}
+	r := testkit.JSON[edu.QuizResult](t, h.do(t, "POST", "/v1/edu/lessons/"+slug+"/quiz", tok, map[string]any{"answers": answers}, 200))
+	if !r.Passed || !r.LessonCompleted {
+		t.Fatalf("%s: quiz not passed %+v", slug, r)
+	}
+	return r.CourseCompleted
+}
+
+// quizzesIn counts the lessons among slugs that have a quiz.
+func quizzesIn(t *testing.T, h *harness, tok string, slugs ...string) int {
+	t.Helper()
+	n := 0
+	for _, slug := range slugs {
+		if len(testkit.JSON[edu.Lesson](t, h.do(t, "GET", "/v1/edu/lessons/"+slug, tok, nil, 200)).Quiz) > 0 {
+			n++
+		}
+	}
+	return n
+}
+
 func (h *harness) install(t *testing.T) contracts.AcademyStarterResult {
 	t.Helper()
 	res, err := h.academy.InstallStarter(h.ctx, false)
@@ -166,13 +201,13 @@ func TestLearnerFlow(t *testing.T) {
 		t.Fatalf("lesson events %d", n)
 	}
 
-	// complete the rest: the last one completes the course exactly once
-	var last edu.CompleteResult
+	// complete the rest (a lesson with a quiz by passing it, B-10): the last one completes the course exactly once
+	var courseDone bool
 	for _, slug := range []string{"shop-profile", "invite-team", "first-order"} {
-		last = testkit.JSON[edu.CompleteResult](t, h.do(t, "POST", "/v1/edu/lessons/"+slug+"/complete", tok, nil, 200))
+		courseDone = h.finish(t, tok, slug)
 	}
-	if !last.CourseCompleted || last.AlreadyDone {
-		t.Fatalf("last lesson %+v", last)
+	if !courseDone {
+		t.Fatal("the last lesson did not complete the course")
 	}
 	again := testkit.JSON[edu.CompleteResult](t, h.do(t, "POST", "/v1/edu/lessons/first-order/complete", tok, nil, 200))
 	if !again.AlreadyDone || again.CourseCompleted {
@@ -183,7 +218,7 @@ func TestLearnerFlow(t *testing.T) {
 	}
 
 	sum := testkit.JSON[edu.Summary](t, h.do(t, "GET", "/v1/edu/progress", tok, nil, 200))
-	if sum.LessonsCompleted != 4 || sum.CoursesCompleted != 1 || sum.QuizzesPassed != 1 || sum.MinutesLearned == 0 || sum.Streak.Current != 1 ||
+	if sum.LessonsCompleted != 4 || sum.CoursesCompleted != 1 || sum.QuizzesPassed != quizzesIn(t, h, tok, "owletly-tour", "shop-profile", "invite-team", "first-order") || sum.MinutesLearned == 0 || sum.Streak.Current != 1 ||
 		!sum.Streak.ActiveToday || sum.Next == nil || sum.Next.Slug != "books-how-it-works" || len(sum.Recent) == 0 || sum.LessonsTotal < 24 {
 		t.Fatalf("summary %+v", sum)
 	}
@@ -193,7 +228,7 @@ func TestLearnerFlow(t *testing.T) {
 	// a learning day tomorrow keeps the streak going
 	h.Clock.Advance(24 * time.Hour)
 	tok = h.TokenFor(t, h.Tenant, uid, "viewer") // the old token expired with the clock
-	h.do(t, "POST", "/v1/edu/lessons/books-how-it-works/complete", tok, nil, 200)
+	h.finish(t, tok, "books-how-it-works")
 	if sum = testkit.JSON[edu.Summary](t, h.do(t, "GET", "/v1/edu/progress", tok, nil, 200)); sum.Streak.Current != 2 || sum.Streak.Longest != 2 {
 		t.Fatalf("streak %+v", sum.Streak)
 	}
@@ -271,7 +306,7 @@ func TestProgressIsPerUserAndTenant(t *testing.T) {
 	h.install(t)
 	alice, bob := ids.New(), ids.New()
 	ta, tb := h.TokenFor(t, h.Tenant, alice, "owner"), h.TokenFor(t, h.Tenant, bob, "warehouse")
-	h.do(t, "POST", "/v1/edu/lessons/shop-profile/complete", ta, nil, 200)
+	h.finish(t, ta, "shop-profile")
 	if s := testkit.JSON[edu.Summary](t, h.do(t, "GET", "/v1/edu/progress", tb, nil, 200)); s.LessonsCompleted != 0 {
 		t.Fatalf("bob sees alice's progress %+v", s)
 	}

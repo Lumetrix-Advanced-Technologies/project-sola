@@ -237,13 +237,12 @@ days after the order closes); Owletly enforces those limits automatically, which
 want.
 
 <!-- NOTE (publish gate, engineering): 8.4 promises that one business's platform data never reaches another business.
-As built, a merchant-shipped cash-on-delivery order imported from a channel (for example a Shopify or WooCommerce COD
-order, NEW-13) goes through shield, and its delivery outcome appears to feed the Owletly network like any other order
-(no channel filter found in `internal/modules/shield`). For Shopify that is a "derived" use of customer data for other
-merchants, which Shopify's API terms do not allow. Before publishing: exclude orders whose `source.marketplace.platform`
-is a third-party platform (Shopify, Amazon, Daraz, Whop, Meta catalog, Google) from network contributions, or get the
-platform's written consent. WooCommerce runs on the merchant's own website, so its orders may contribute only if the
-merchant's own site tells shoppers (section 10.4). -->
+As built (shield P2v 2026-12-07, shield.md §10.1): outcomes and placements of orders imported from a third-party
+platform (Shopify, Amazon, Daraz, Whop, Meta catalog, Google) never reach the network, rows contributed before were
+withdrawn, and WooCommerce orders contribute only with shield setting `network_share_woocommerce` (the merchant's own
+site tells shoppers, section 10.4). Review 2026-12-08: a fake-order report citing such an order is kept for the
+reporting business only, too. Still open (founders' question, alpha-plan §11): a report filed by phone or contact
+without an order is shared like any report. -->
 
 
 8.5 **WhatsApp and Meta.** WhatsApp runs on your own WhatsApp Business account and number, and Meta bills you directly

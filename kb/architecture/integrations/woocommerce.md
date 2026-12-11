@@ -60,6 +60,21 @@ shipping_total, total_tax, total, customer_id, customer_note, payment_method, bi
    (`state_used`). `success=0` → `access_denied`.
 5. owletly's webhooks are created once the connection exists (best effort; a failure leaves the connection on polling).
 
+### 4.1 Shop code (self-serve, 2026-12-07; NEW-22, CF-17)
+
+Once the keys arrive, owletly creates a **disabled** webhook named "Owletly verification code NNNNNNNN"
+(`POST /wp-json/wc/v3/webhooks`, status `disabled`: it never delivers) and keeps the keys parked; the person who
+started the connection reads the code under WooCommerce → Settings → Advanced → Webhooks and types it in owletly
+(five tries). The webhook is deleted once connected. This closes the documented gap where a starter returning to the
+callback before the shop owner's browser got the shop ([connect.md](../modules/connect.md) §15.5). Cancelling an
+order that lost the last unit (§15.1): `GET /orders/{id}`; a **paid** order (`date_paid` set, not cash on delivery) is
+first refunded through its gateway — `POST /orders/{id}/refunds {amount: total − refunds so far, api_refund: true,
+api_restock: false}` — because moving it to `cancelled` alone refunds nobody; then `PUT /orders/{id}` status `cancelled`
+plus a private order note. A gateway that cannot refund through the API (HTTP 500
+`woocommerce_rest_cannot_create_order_refund`) is `ErrUnsupported`: the order is left as it is and the owner cancels
+and refunds it in the shop. A retry refunds only what is still unrefunded; an order already cancelled is done (money
+review 2026-12-08, `TestWooCancelRefundsAPaidOrder`).
+
 ## 5. Webhooks
 
 Topics registered: `order.created`, `order.updated`, `order.deleted`, `product.updated`, `product.deleted` [P: W4], each named `owletly <topic>`, delivered to

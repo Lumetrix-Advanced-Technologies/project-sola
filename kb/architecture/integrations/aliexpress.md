@@ -53,6 +53,15 @@ A one-person shop finds a supplier product on AliExpress, imports it into owletl
 | `IN_CANCEL` | `cancelled` |
 | `FINISH`, `ARCHIVE` | `delivered`; `cancelled` when a child order has an end reason and nothing shipped |
 
+### 4.1 Trusted suppliers (2026-12-07; NEW-32, D-1114)
+
+The owner may list trusted suppliers on the AliExpress connection (`auto_order_suppliers`, the supplier as recorded on
+the imported product). For an owletly order ready for dispatch, the trusted suppliers' lines are drafted, confirmed
+automatically and placed with `aliexpress.ds.order.create` on the **merchant's own account**, where the merchant pays.
+owletly never pays a supplier on a merchant's behalf (D-587): no payment API is called; the order stays `placed`
+until AliExpress reports it paid. Other suppliers wait for the owner's confirmation. Kill switch
+`connect.sourcing_auto_order` ([connect.md](../modules/connect.md) §15.7).
+
 ## 5. Errors and limits
 
 - Error shapes: TOP `{"error_response":{code, msg, sub_code, sub_msg}}`, GOP `{"type":"ISV|ISP","code","message"}`; a TOP envelope `{"<method>_response": …}` and wrapped lists (`{"x_d_t_o": [...]}`) are unwrapped when present.

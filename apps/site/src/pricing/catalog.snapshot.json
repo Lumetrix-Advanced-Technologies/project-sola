@@ -1,0 +1,738 @@
+{
+  "source": "http://localhost:8080",
+  "fetched_at": "2026-12-07T11:12:54.827Z",
+  "catalogs": [
+    {
+      "currency": "BDT",
+      "country": "BD",
+      "status": "proposal",
+      "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
+      "annual_months": 10,
+      "tax_inclusive": true,
+      "tax_label": "includes VAT 5%",
+      "issuer": "Lumetrix · Owletly team",
+      "modules": [
+        {
+          "code": "base",
+          "name": "Owletly base",
+          "name_bn": "Owletly বেস",
+          "description": "What every shop needs: orders and sales, products and stock, customers, books and online payments into your own accounts; 3 seats.",
+          "suite": "Owletly",
+          "kind": "core",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "books",
+            "stock",
+            "crm",
+            "sales",
+            "payments"
+          ],
+          "monthly_minor": 149000,
+          "yearly_minor": 1490000,
+          "limits": {
+            "seats": 3
+          }
+        },
+        {
+          "code": "checkout",
+          "name": "owlKEEPER Checkout",
+          "name_bn": "owlKEEPER চেকআউট",
+          "description": "Checkout pages, payment links and advance fees on your own bKash, Nagad or card account.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "checkout"
+          ],
+          "monthly_minor": 99000,
+          "yearly_minor": 990000
+        },
+        {
+          "code": "closer",
+          "name": "owlKEEPER Inbox & AI agent",
+          "name_bn": "owlKEEPER ইনবক্স ও এআই এজেন্ট",
+          "description": "One inbox for Messenger, Instagram and WhatsApp with an AI sales agent that answers, quotes and closes orders; 1,000 AI conversations a month.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [
+            "checkout"
+          ],
+          "modules": [
+            "closer"
+          ],
+          "monthly_minor": 299000,
+          "yearly_minor": 2990000,
+          "limits": {
+            "ai_conversations": 1000
+          }
+        },
+        {
+          "code": "shield",
+          "name": "owlERP Shield",
+          "name_bn": "owlERP শিল্ড",
+          "description": "Cash-on-delivery risk scoring, order verification and courier booking; 1,000 checks a month.",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "shield"
+          ],
+          "monthly_minor": 199000,
+          "yearly_minor": 1990000,
+          "limits": {
+            "shield_checks": 1000
+          }
+        },
+        {
+          "code": "connect",
+          "name": "Owletly connect",
+          "name_bn": "Owletly কানেক্ট",
+          "description": "Sell on WooCommerce, Shopify, Daraz, Meta and more from one stock and one order list.",
+          "suite": "Owletly",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "connect"
+          ],
+          "monthly_minor": 249000,
+          "yearly_minor": 2490000
+        },
+        {
+          "code": "pulse",
+          "name": "owlERP Profit",
+          "name_bn": "owlERP প্রফিট",
+          "description": "Profit per order, product and channel, with daily insights.",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "pulse"
+          ],
+          "monthly_minor": 99000,
+          "yearly_minor": 990000
+        },
+        {
+          "code": "live",
+          "name": "owlLIVE",
+          "name_bn": "owlLIVE",
+          "description": "Live selling with comment-to-order and live codes.",
+          "suite": "owlLIVE",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [
+            "closer"
+          ],
+          "modules": [
+            "live"
+          ],
+          "monthly_minor": 199000,
+          "yearly_minor": 1990000
+        },
+        {
+          "code": "play",
+          "name": "owlKEEPER Vouchers & games",
+          "name_bn": "owlKEEPER ভাউচার ও গেম",
+          "description": "Vouchers, spin-to-win and loyalty games for your customers.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "play"
+          ],
+          "monthly_minor": 79000,
+          "yearly_minor": 790000
+        },
+        {
+          "code": "try",
+          "name": "owlXR Try-on & 3D",
+          "name_bn": "owlXR ট্রাই-অন ও থ্রিডি",
+          "description": "Virtual try-on and 3D product views on your shopper pages.",
+          "suite": "owlXR",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "try"
+          ],
+          "monthly_minor": 149000,
+          "yearly_minor": 1490000
+        },
+        {
+          "code": "edu",
+          "name": "owlEDU Academy",
+          "name_bn": "owlEDU একাডেমি",
+          "description": "Short lessons and quizzes for you and your staff, with progress for owners. Free on every plan; switch it off if you do not need it.",
+          "suite": "owlEDU",
+          "kind": "free",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "edu"
+          ],
+          "monthly_minor": 0,
+          "yearly_minor": 0
+        },
+        {
+          "code": "pos",
+          "name": "owlERP POS & branches",
+          "name_bn": "owlERP পিওএস ও শাখা",
+          "description": "Point of sale for physical stores with several branches, offline sales and cash sessions (Phase 3).",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "coming_soon",
+          "requires": [],
+          "modules": [
+            "stock"
+          ],
+          "monthly_minor": 199000,
+          "yearly_minor": 1990000
+        }
+      ],
+      "bundles": [
+        {
+          "code": "social_seller",
+          "name": "Social seller",
+          "name_bn": "সোশ্যাল সেলার",
+          "description": "Inbox & AI agent, checkout and shield: sell in chat and ship cash on delivery safely.",
+          "modules": [
+            "checkout",
+            "closer",
+            "shield"
+          ],
+          "monthly_minor": 479000,
+          "list_minor": 597000,
+          "saving_minor": 118000
+        },
+        {
+          "code": "multichannel",
+          "name": "Multichannel seller",
+          "name_bn": "মাল্টিচ্যানেল সেলার",
+          "description": "Connect, checkout, shield and profit: one stock across every channel.",
+          "modules": [
+            "connect",
+            "checkout",
+            "shield",
+            "pulse"
+          ],
+          "monthly_minor": 499000,
+          "list_minor": 646000,
+          "saving_minor": 147000
+        },
+        {
+          "code": "suite",
+          "name": "Owletly suite",
+          "name_bn": "Owletly স্যুট",
+          "description": "Every product available today.",
+          "modules": [
+            "checkout",
+            "closer",
+            "shield",
+            "connect",
+            "pulse",
+            "live",
+            "play",
+            "try"
+          ],
+          "monthly_minor": 849000,
+          "list_minor": 1372000,
+          "saving_minor": 523000
+        }
+      ]
+    },
+    {
+      "currency": "USD",
+      "country": "US",
+      "status": "proposal",
+      "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
+      "annual_months": 10,
+      "tax_inclusive": true,
+      "tax_label": "GST-free export",
+      "issuer": "Lumetrix · Owletly team",
+      "modules": [
+        {
+          "code": "base",
+          "name": "Owletly base",
+          "name_bn": "Owletly বেস",
+          "description": "What every shop needs: orders and sales, products and stock, customers, books and online payments into your own accounts; 3 seats.",
+          "suite": "Owletly",
+          "kind": "core",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "books",
+            "stock",
+            "crm",
+            "sales",
+            "payments"
+          ],
+          "monthly_minor": 1900,
+          "yearly_minor": 19000,
+          "limits": {
+            "seats": 3
+          }
+        },
+        {
+          "code": "checkout",
+          "name": "owlKEEPER Checkout",
+          "name_bn": "owlKEEPER চেকআউট",
+          "description": "Checkout pages, payment links and advance fees on your own bKash, Nagad or card account.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "checkout"
+          ],
+          "monthly_minor": 1200,
+          "yearly_minor": 12000
+        },
+        {
+          "code": "closer",
+          "name": "owlKEEPER Inbox & AI agent",
+          "name_bn": "owlKEEPER ইনবক্স ও এআই এজেন্ট",
+          "description": "One inbox for Messenger, Instagram and WhatsApp with an AI sales agent that answers, quotes and closes orders; 1,000 AI conversations a month.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [
+            "checkout"
+          ],
+          "modules": [
+            "closer"
+          ],
+          "monthly_minor": 3900,
+          "yearly_minor": 39000,
+          "limits": {
+            "ai_conversations": 1000
+          }
+        },
+        {
+          "code": "shield",
+          "name": "owlERP Shield",
+          "name_bn": "owlERP শিল্ড",
+          "description": "Cash-on-delivery risk scoring, order verification and courier booking; 1,000 checks a month.",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "shield"
+          ],
+          "monthly_minor": 2500,
+          "yearly_minor": 25000,
+          "limits": {
+            "shield_checks": 1000
+          }
+        },
+        {
+          "code": "connect",
+          "name": "Owletly connect",
+          "name_bn": "Owletly কানেক্ট",
+          "description": "Sell on WooCommerce, Shopify, Daraz, Meta and more from one stock and one order list.",
+          "suite": "Owletly",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "connect"
+          ],
+          "monthly_minor": 2900,
+          "yearly_minor": 29000
+        },
+        {
+          "code": "pulse",
+          "name": "owlERP Profit",
+          "name_bn": "owlERP প্রফিট",
+          "description": "Profit per order, product and channel, with daily insights.",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "pulse"
+          ],
+          "monthly_minor": 1200,
+          "yearly_minor": 12000
+        },
+        {
+          "code": "live",
+          "name": "owlLIVE",
+          "name_bn": "owlLIVE",
+          "description": "Live selling with comment-to-order and live codes.",
+          "suite": "owlLIVE",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [
+            "closer"
+          ],
+          "modules": [
+            "live"
+          ],
+          "monthly_minor": 2500,
+          "yearly_minor": 25000
+        },
+        {
+          "code": "play",
+          "name": "owlKEEPER Vouchers & games",
+          "name_bn": "owlKEEPER ভাউচার ও গেম",
+          "description": "Vouchers, spin-to-win and loyalty games for your customers.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "play"
+          ],
+          "monthly_minor": 900,
+          "yearly_minor": 9000
+        },
+        {
+          "code": "try",
+          "name": "owlXR Try-on & 3D",
+          "name_bn": "owlXR ট্রাই-অন ও থ্রিডি",
+          "description": "Virtual try-on and 3D product views on your shopper pages.",
+          "suite": "owlXR",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "try"
+          ],
+          "monthly_minor": 1900,
+          "yearly_minor": 19000
+        },
+        {
+          "code": "edu",
+          "name": "owlEDU Academy",
+          "name_bn": "owlEDU একাডেমি",
+          "description": "Short lessons and quizzes for you and your staff, with progress for owners. Free on every plan; switch it off if you do not need it.",
+          "suite": "owlEDU",
+          "kind": "free",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "edu"
+          ],
+          "monthly_minor": 0,
+          "yearly_minor": 0
+        },
+        {
+          "code": "pos",
+          "name": "owlERP POS & branches",
+          "name_bn": "owlERP পিওএস ও শাখা",
+          "description": "Point of sale for physical stores with several branches, offline sales and cash sessions (Phase 3).",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "coming_soon",
+          "requires": [],
+          "modules": [
+            "stock"
+          ],
+          "monthly_minor": 2500,
+          "yearly_minor": 25000
+        }
+      ],
+      "bundles": [
+        {
+          "code": "social_seller",
+          "name": "Social seller",
+          "name_bn": "সোশ্যাল সেলার",
+          "description": "Inbox & AI agent, checkout and shield: sell in chat and ship cash on delivery safely.",
+          "modules": [
+            "checkout",
+            "closer",
+            "shield"
+          ],
+          "monthly_minor": 5900,
+          "list_minor": 7600,
+          "saving_minor": 1700
+        },
+        {
+          "code": "multichannel",
+          "name": "Multichannel seller",
+          "name_bn": "মাল্টিচ্যানেল সেলার",
+          "description": "Connect, checkout, shield and profit: one stock across every channel.",
+          "modules": [
+            "connect",
+            "checkout",
+            "shield",
+            "pulse"
+          ],
+          "monthly_minor": 5900,
+          "list_minor": 7800,
+          "saving_minor": 1900
+        },
+        {
+          "code": "suite",
+          "name": "Owletly suite",
+          "name_bn": "Owletly স্যুট",
+          "description": "Every product available today.",
+          "modules": [
+            "checkout",
+            "closer",
+            "shield",
+            "connect",
+            "pulse",
+            "live",
+            "play",
+            "try"
+          ],
+          "monthly_minor": 9900,
+          "list_minor": 17000,
+          "saving_minor": 7100
+        }
+      ]
+    },
+    {
+      "currency": "AUD",
+      "country": "AU",
+      "status": "proposal",
+      "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
+      "annual_months": 10,
+      "tax_inclusive": true,
+      "tax_label": "includes GST 10%",
+      "issuer": "Lumetrix · Owletly team",
+      "modules": [
+        {
+          "code": "base",
+          "name": "Owletly base",
+          "name_bn": "Owletly বেস",
+          "description": "What every shop needs: orders and sales, products and stock, customers, books and online payments into your own accounts; 3 seats.",
+          "suite": "Owletly",
+          "kind": "core",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "books",
+            "stock",
+            "crm",
+            "sales",
+            "payments"
+          ],
+          "monthly_minor": 2900,
+          "yearly_minor": 29000,
+          "limits": {
+            "seats": 3
+          }
+        },
+        {
+          "code": "checkout",
+          "name": "owlKEEPER Checkout",
+          "name_bn": "owlKEEPER চেকআউট",
+          "description": "Checkout pages, payment links and advance fees on your own bKash, Nagad or card account.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "checkout"
+          ],
+          "monthly_minor": 1900,
+          "yearly_minor": 19000
+        },
+        {
+          "code": "closer",
+          "name": "owlKEEPER Inbox & AI agent",
+          "name_bn": "owlKEEPER ইনবক্স ও এআই এজেন্ট",
+          "description": "One inbox for Messenger, Instagram and WhatsApp with an AI sales agent that answers, quotes and closes orders; 1,000 AI conversations a month.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [
+            "checkout"
+          ],
+          "modules": [
+            "closer"
+          ],
+          "monthly_minor": 5900,
+          "yearly_minor": 59000,
+          "limits": {
+            "ai_conversations": 1000
+          }
+        },
+        {
+          "code": "shield",
+          "name": "owlERP Shield",
+          "name_bn": "owlERP শিল্ড",
+          "description": "Cash-on-delivery risk scoring, order verification and courier booking; 1,000 checks a month.",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "shield"
+          ],
+          "monthly_minor": 3900,
+          "yearly_minor": 39000,
+          "limits": {
+            "shield_checks": 1000
+          }
+        },
+        {
+          "code": "connect",
+          "name": "Owletly connect",
+          "name_bn": "Owletly কানেক্ট",
+          "description": "Sell on WooCommerce, Shopify, Daraz, Meta and more from one stock and one order list.",
+          "suite": "Owletly",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "connect"
+          ],
+          "monthly_minor": 4500,
+          "yearly_minor": 45000
+        },
+        {
+          "code": "pulse",
+          "name": "owlERP Profit",
+          "name_bn": "owlERP প্রফিট",
+          "description": "Profit per order, product and channel, with daily insights.",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "pulse"
+          ],
+          "monthly_minor": 1900,
+          "yearly_minor": 19000
+        },
+        {
+          "code": "live",
+          "name": "owlLIVE",
+          "name_bn": "owlLIVE",
+          "description": "Live selling with comment-to-order and live codes.",
+          "suite": "owlLIVE",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [
+            "closer"
+          ],
+          "modules": [
+            "live"
+          ],
+          "monthly_minor": 3900,
+          "yearly_minor": 39000
+        },
+        {
+          "code": "play",
+          "name": "owlKEEPER Vouchers & games",
+          "name_bn": "owlKEEPER ভাউচার ও গেম",
+          "description": "Vouchers, spin-to-win and loyalty games for your customers.",
+          "suite": "owlKEEPER",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "play"
+          ],
+          "monthly_minor": 1500,
+          "yearly_minor": 15000
+        },
+        {
+          "code": "try",
+          "name": "owlXR Try-on & 3D",
+          "name_bn": "owlXR ট্রাই-অন ও থ্রিডি",
+          "description": "Virtual try-on and 3D product views on your shopper pages.",
+          "suite": "owlXR",
+          "kind": "paid",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "try"
+          ],
+          "monthly_minor": 2900,
+          "yearly_minor": 29000
+        },
+        {
+          "code": "edu",
+          "name": "owlEDU Academy",
+          "name_bn": "owlEDU একাডেমি",
+          "description": "Short lessons and quizzes for you and your staff, with progress for owners. Free on every plan; switch it off if you do not need it.",
+          "suite": "owlEDU",
+          "kind": "free",
+          "availability": "available",
+          "requires": [],
+          "modules": [
+            "edu"
+          ],
+          "monthly_minor": 0,
+          "yearly_minor": 0
+        },
+        {
+          "code": "pos",
+          "name": "owlERP POS & branches",
+          "name_bn": "owlERP পিওএস ও শাখা",
+          "description": "Point of sale for physical stores with several branches, offline sales and cash sessions (Phase 3).",
+          "suite": "owlERP",
+          "kind": "paid",
+          "availability": "coming_soon",
+          "requires": [],
+          "modules": [
+            "stock"
+          ],
+          "monthly_minor": 3900,
+          "yearly_minor": 39000
+        }
+      ],
+      "bundles": [
+        {
+          "code": "social_seller",
+          "name": "Social seller",
+          "name_bn": "সোশ্যাল সেলার",
+          "description": "Inbox & AI agent, checkout and shield: sell in chat and ship cash on delivery safely.",
+          "modules": [
+            "checkout",
+            "closer",
+            "shield"
+          ],
+          "monthly_minor": 8900,
+          "list_minor": 11700,
+          "saving_minor": 2800
+        },
+        {
+          "code": "multichannel",
+          "name": "Multichannel seller",
+          "name_bn": "মাল্টিচ্যানেল সেলার",
+          "description": "Connect, checkout, shield and profit: one stock across every channel.",
+          "modules": [
+            "connect",
+            "checkout",
+            "shield",
+            "pulse"
+          ],
+          "monthly_minor": 8900,
+          "list_minor": 12200,
+          "saving_minor": 3300
+        },
+        {
+          "code": "suite",
+          "name": "Owletly suite",
+          "name_bn": "Owletly স্যুট",
+          "description": "Every product available today.",
+          "modules": [
+            "checkout",
+            "closer",
+            "shield",
+            "connect",
+            "pulse",
+            "live",
+            "play",
+            "try"
+          ],
+          "monthly_minor": 14900,
+          "list_minor": 26400,
+          "saving_minor": 11500
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { BILLING_CARD_CONTINGENCY_FLAG, billing, cardOffered, confirmationLink, usablePayProviders } from './billing'
+import { BILLING_CARD_CONTINGENCY_FLAG, billing, cardOffered, confirmationLink, currentModules, isModular, usablePayProviders } from './billing'
 import type { CardContingency, PayProvider, Plan } from './billing'
 import { HOLDER_ACCOUNTS, isRevenueHolder, ops } from './ops'
 import type { ContingencyPanel } from './ops'
@@ -109,5 +109,49 @@ describe('renewals waiting for 3-D Secure (BUG-0567; 2026-12-03)', () => {
     expect(confirmationLink({ status: 'paid', action_required: true, action_url: link })).toBeUndefined()
     expect(confirmationLink({ status: 'open', action_required: false })).toBeUndefined()
     expect(confirmationLink({ status: 'open' })).toBeUndefined()
+  })
+})
+
+describe('per-module billing (2026-12-07: B-10, NEW-7, P2-05, P2-09)', () => {
+  it('chooses modules, quotes and reads the catalogue', async () => {
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.setModules(c, { modules: ['closer', 'shield'], switch_off: ['edu'], provider: 'nagad' })
+    await billing.quote(c, { modules: ['closer'], interval: 'year' })
+    await billing.getCatalog(c)
+    await billing.listRefunds(c).catch(() => undefined)
+    const [set, quote, cat, refunds] = m.calls
+    expect(set!.url).toBe('https://api.test/v1/billing/subscription/modules')
+    expect(set!.init.method).toBe('POST')
+    expect(bodyOf(set!)).toEqual({ modules: ['closer', 'shield'], switch_off: ['edu'], provider: 'nagad' })
+    expect((set!.init.headers as Record<string, string>)['Idempotency-Key']).toBeTruthy()
+    expect(quote!.url).toBe('https://api.test/v1/billing/quote')
+    expect(bodyOf(quote!)).toEqual({ modules: ['closer'], interval: 'year' })
+    expect(cat!.url).toBe('https://api.test/v1/billing/catalog')
+    expect(refunds!.url).toBe('https://api.test/v1/billing/refunds')
+  })
+
+  it('reads the public pricing page without credentials', async () => {
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.publicCatalog(c, { country: 'AU' })
+    await billing.publicQuote(c, { modules: ['shield'], country: 'BD' })
+    const [cat, quote] = m.calls
+    expect(cat!.url).toBe('https://api.test/public/v1/billing/catalog?country=AU')
+    expect((cat!.init.headers as Record<string, string>).Authorization).toBeUndefined()
+    expect(quote!.url).toBe('https://api.test/public/v1/billing/quote')
+    expect(bodyOf(quote!)).toEqual({ modules: ['shield'], country: 'BD' })
+    expect((quote!.init.headers as Record<string, string>).Authorization).toBeUndefined()
+  })
+
+  it('reads the modules of a subscription', () => {
+    const items = [
+      { code: 'base', status: 'active', unit_amount_minor: 149000, currency: 'BDT', source: 'checkout', added_at: '' },
+      { code: 'shield', status: 'removing', unit_amount_minor: 199000, currency: 'BDT', source: 'checkout', added_at: '', remove_at: '' },
+      { code: 'connect', status: 'scheduled', unit_amount_minor: 249000, currency: 'BDT', source: 'migration', added_at: '' },
+    ] as const
+    expect(currentModules({ items: [...items] })).toEqual(['base', 'shield'])
+    expect(isModular({ plan: 'modules' })).toBe(true)
+    expect(isModular({ plan: 'growth' })).toBe(false)
   })
 })

@@ -2,7 +2,7 @@ import { useId } from 'react'
 import { Building2, Globe2 } from 'lucide-react'
 import type { ID } from '@owletly/sdk'
 import { Select, cn } from '@owletly/ui'
-import { useTenantLookup } from '../lib/tenants'
+import { LOOKUP_MAX, useTenantLookup } from '../lib/tenants'
 
 export interface ScopePickerProps {
   /** null = global (all tenants). */
@@ -43,7 +43,7 @@ export function ScopePicker({ value, onChange, tenantOnly = false, globalOnly = 
         options={options}
         onChange={(e) => onChange(e.target.value || null)}
       />
-      {truncated ? <span className="text-xs text-fg-subtle">First 200 tenants</span> : null}
+      {truncated ? <span className="text-xs text-fg-subtle">First {LOOKUP_MAX.toLocaleString('en')} tenants</span> : null}
     </div>
   )
 }

@@ -93,6 +93,9 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 	if out, handled, err := m.openPlatformAction(ctx, call); handled { // open_platform.go
 		return out, err
 	}
+	if out, handled, err := m.phase2Action(ctx, call); handled { // phase2.go
+		return out, err
+	}
 	s := m.svc
 	if call.Actor.Type != "" {
 		ctx = audit.WithActor(ctx, call.Actor)
@@ -163,7 +166,7 @@ func (m *Module) RunAction(ctx context.Context, call module.ActionCall) (any, er
 		c, err := s.Disconnect(ctx, tid, *in.ConnectionID, orDefault(in.Reason, "disconnected by operations"))
 		return map[string]any{"connection_id": c.ID, "status": c.Status}, err
 	case ActionDismissImport:
-		l, err := s.DismissImport(ctx, tid, *in.OrderLinkID, in.Reason, call.Actor.String())
+		l, _, err := s.DismissImport(ctx, tid, *in.OrderLinkID, in.Reason, call.Actor.String(), true)
 		return map[string]any{"order_link": l}, err
 	case ActionResolveReview:
 		c, err := s.ResolvePrivacyReview(ctx, tid, *in.ConnectionID, in.Decision, in.Reason)

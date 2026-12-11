@@ -80,3 +80,14 @@ describe('Stripe Connect: the merchant\'s own full Stripe account, no cut (D-587
     expect(p.reason).toBe('reconnect_required')
   })
 })
+
+describe('linking an existing Stripe account (C-15, 2026-12-07)', () => {
+  it('starts the Stripe Connect OAuth link', async () => {
+    const m = mockFetch({ authorize_url: 'https://connect.stripe.com/oauth/authorize?x=1', expires_at: '', test: true })
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    const res = await payments.linkStripe(c)
+    expect(m.calls[0]!.url).toBe('https://api.test/v1/payments/providers/stripe/link')
+    expect(m.calls[0]!.init.method).toBe('POST')
+    expect(res.authorize_url).toContain('oauth/authorize')
+  })
+})

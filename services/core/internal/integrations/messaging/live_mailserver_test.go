@@ -12,8 +12,10 @@ import (
 )
 
 // TestLiveMailServer runs against a real docker-mailserver started by deploy/mail/test/live.sh (skipped otherwise):
-// SMTP submission with STARTTLS and a login, DKIM signing by the server, VERP delivery of bounces+<id>@ into the
-// bounces mailbox, the POP3S bounce reader, and a 5xx refusal mapped to a PermanentError.
+// SMTP submission with STARTTLS and a login, DKIM signing by the server, the server's sender-spoof protection (core's
+// no-reply@ login may send only as no-reply@: another address and a VERP extension are refused, 2026-12-07), bounces
+// returned to no-reply@ and tied to their message by the original Message-ID, the POP3S bounce reader, and a 5xx
+// refusal mapped to a PermanentError.
 func TestLiveMailServer(t *testing.T) {
 	smtpURL, popURL := os.Getenv("OWLETLY_TEST_LIVE_SMTP_URL"), os.Getenv("OWLETLY_TEST_LIVE_POP3_URL")
 	if smtpURL == "" || popURL == "" {
@@ -35,18 +37,28 @@ func TestLiveMailServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	ref := uuid.NewString()
-	e := Email{From: mail.Address{Name: "Owletly", Address: "no-reply@" + domain}, To: mail.Address{Address: "bounces+" + ref + "@" + domain},
-		EnvelopeFrom: "bounces+" + ref + "@" + domain, Subject: "আপনার Owletly পরীক্ষা " + ref[:8], Text: "Hello from the live test",
+	// sent to no-reply@ itself (the mailbox the bounce reader drains), with MAIL FROM no-reply@ (EnvelopeFrom empty)
+	e := Email{From: mail.Address{Name: "Owletly", Address: "no-reply@" + domain}, To: mail.Address{Address: "no-reply@" + domain},
+		Subject: "আপনার Owletly পরীক্ষা " + ref[:8], Text: "Hello from the live test",
 		HTML: "<p>Hello</p>", MessageID: ref + "@" + domain, Headers: map[string]string{"Auto-Submitted": "auto-generated"}}
 	if _, err := m.Send(context.Background(), e); err != nil {
 		t.Fatalf("submission: %v", err)
 	}
+	// sender-spoof protection: the no-reply@ login can send neither as another mailbox nor with a VERP extension
+	for _, forged := range []string{"security@" + domain, "no-reply+" + ref + "@" + domain} {
+		f := e
+		f.EnvelopeFrom = forged
+		if _, err := m.Send(context.Background(), f); err == nil || !IsPermanent(err) {
+			t.Fatalf("MAIL FROM %s as no-reply@ was not refused: %v", forged, err)
+		}
+	}
 	// a mailbox that does not exist: the server accepts the submission, then returns a delivery status notification
-	// to the VERP envelope sender, which the bounce reader parses into a hard bounce tied to the message
+	// to the envelope sender (no-reply@), which the bounce reader parses into a hard bounce tied to the message by
+	// its original Message-ID
 	ref2 := uuid.NewString()
 	bad := e
 	bad.To.Address = "nobody-" + ref2[:8] + "@" + domain
-	bad.EnvelopeFrom, bad.MessageID = "bounces+"+ref2+"@"+domain, ref2+"@"+domain
+	bad.MessageID = ref2 + "@" + domain
 	if _, err := m.Send(context.Background(), bad); err != nil && !IsPermanent(err) {
 		t.Fatalf("unknown mailbox: %v", err)
 	}
@@ -76,7 +88,7 @@ func TestLiveMailServer(t *testing.T) {
 		}
 	}
 	if got == "" {
-		t.Fatal("the message never reached the bounces mailbox (VERP delivery)")
+		t.Fatal("the message never reached the no-reply@ mailbox")
 	}
 	if len(dsn) != 1 || dsn[0].Kind != BounceHard || dsn[0].MessageRef != ref2 || !strings.HasPrefix(dsn[0].Recipient, "nobody-") {
 		t.Fatalf("bounce report %+v", dsn)

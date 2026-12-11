@@ -14,6 +14,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/events"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/jobs"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // Event consumers (event-catalog §4: shield__assess_order, shield__book_parcel, shield__record_outcome,
@@ -129,6 +130,13 @@ func (s *service) onReadyForDispatch(ctx context.Context, e events.Event) error 
 	ctx = sysCtx(ctx)
 	// never book a courier for an order the marketplace ships itself (Daraz logistics, Amazon FBA)
 	auto := s.d.Flags.Enabled(ctx, e.TenantID, FlagAutoDispatch) && !p.Seeded && !channelFulfilled(p.Snapshot)
+	if auto {
+		// P2j (NEW-20): an imported order is booked automatically only when the merchant switched it on for its
+		// connection (off by default: no courier booked or charged unexpectedly)
+		if auto, err = s.marketplaceAutoBooking(ctx, e.TenantID, p.Snapshot); err != nil {
+			return err
+		}
+	}
 	return s.d.DB.InTenantTx(ctx, e.TenantID, func(tx pgx.Tx) error {
 		v, err := s.st.verification(ctx, tx, p.OrderID, true)
 		switch {
@@ -155,6 +163,22 @@ func (s *service) onReadyForDispatch(ctx context.Context, e events.Event) error 
 			UniqueKey: "shield:book:" + p.OrderID.String()})
 		return err
 	})
+}
+
+// marketplaceAutoBooking reports whether auto-dispatch may book a courier for the order: always for orders taken on
+// Owletly's own surfaces; for an order imported from a channel only when the merchant switched automatic courier
+// booking on for that connection (contracts.ConnectPolicies; without connect, or for a marketplace order without its
+// reference, never).
+func (s *service) marketplaceAutoBooking(ctx context.Context, tenantID uuid.UUID, o contracts.OrderSnapshot) (bool, error) {
+	m := o.Source.Marketplace
+	if m == nil {
+		return o.Channel != contracts.ChannelMarketplace, nil
+	}
+	pol, err := ports.Get[contracts.ConnectPolicies](s.d.Ports)
+	if err != nil {
+		return false, nil
+	}
+	return pol.AutoCourierBooking(ctx, tenantID, m.ConnectionID)
 }
 
 // outcomeOf maps a final order status to a ledger outcome.
@@ -193,19 +217,31 @@ func (s *service) onOutcome(ctx context.Context, e events.Event) error {
 	if err != nil {
 		return err
 	}
+	// P2v: only orders taken on Owletly's own surfaces (and the merchant's noticed WooCommerce shop) reach the
+	// network; a platform channel's order stays merchant-local (D-746).
+	origin, snap, err := s.originOf(ctx, e.TenantID, p)
+	if err != nil {
+		return err
+	}
 	share := s.participation(ctx, e.TenantID, cfg)
-	prepaid := p.Snapshot.ID != uuid.Nil && p.Snapshot.IsPrepaid()
-	return s.recordOutcome(ctx, e.TenantID, cfg, p.OrderID, p.ContactID, phone, outcome, at, "event", share && !prepaid)
+	prepaid := snap.ID != uuid.Nil && snap.IsPrepaid()
+	return s.recordOutcome(ctx, e.TenantID, cfg, p.OrderID, p.ContactID, phone, outcome, at, "event", origin, share && !prepaid)
 }
 
-// recordOutcome writes the local and (optionally) network outcome of one order (idempotent).
+// recordOutcome writes the local and (optionally) network outcome of one order (idempotent). The order's provenance
+// is recorded with it; an order whose provenance may not reach the network (networkEligible) is never shared,
+// whatever share says.
 func (s *service) recordOutcome(ctx context.Context, tenantID uuid.UUID, cfg Settings, orderID uuid.UUID, contactID *uuid.UUID,
-	phoneHMAC, outcome string, at time.Time, source string, share bool) error {
+	phoneHMAC, outcome string, at time.Time, source, origin string, share bool) error {
 	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if _, err := s.st.insertLocalOutcome(ctx, tx, tenantID, ids.New(), orderID, contactID, phoneHMAC, outcome, at, source, s.now()); err != nil {
 			return err
 		}
-		if share {
+		eligible, err := s.st.putOrigin(ctx, tx, tenantID, orderID, origin, networkEligible(origin, cfg), "event", s.now())
+		if err != nil {
+			return err
+		}
+		if share && eligible {
 			if _, err := s.st.netRecordOutcome(ctx, tx, ids.New(), orderKey(s.d.Config.PIIPepper, orderID), phoneHMAC,
 				contributorKey(s.d.Config.PIIPepper, tenantID), outcome, at); err != nil {
 				return err

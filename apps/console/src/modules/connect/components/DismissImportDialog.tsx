@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Ban } from 'lucide-react'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { connect, type OrderLink } from '@owletly/sdk/modules/connect'
+import { connect, isDismissalRequested, type OrderLink } from '@owletly/sdk/modules/connect'
 import { Button, Dialog, Field, Textarea, cn, useToast } from '@owletly/ui'
 import { infoOf } from '../lib/platforms'
 import { fieldError, ProblemNotice } from '../lib/problem'
@@ -24,6 +24,11 @@ export function reasonPresets(platformName: string): string[] {
   return ['A test order', 'Handled outside Owletly', `Cancelled on ${platformName}`]
 }
 
+/** What happens after a dismissal that went to Owletly's team (202, NEW-33). Exported for tests. */
+export function dismissalRequestedText(platformName: string): string {
+  return `${platformName} may already have paid this order out, so Owletly’s team checks the payout before it is dismissed. Until then it stays under Not imported yet.`
+}
+
 /**
  * Give up on a failed channel import (`POST /order-links/{id}/dismiss`): it stops being retried and is never imported
  * later, even if the channel sends it again. Nothing is booked or reversed. The reason is kept with who and when.
@@ -41,8 +46,13 @@ function Body({ order: o, platform, onClose }: { order: OrderLink; platform: str
   const [reason, setReason] = useState('')
   const [touched, setTouched] = useState(false)
   const dismiss = useOwletlyMutation((cl, r: string) => connect.dismissImport(cl, o.id, r), {
-    onSuccess: () => {
-      toast({ tone: 'neutral', title: `${number} dismissed`, description: 'It is listed under Skipped with your reason, and Owletly stops importing it.' })
+    onSuccess: (r) => {
+      // NEW-33 (P2n): the channel may have paid this order out, so Owletly's team decides (202), not the owner
+      toast(
+        isDismissalRequested(r)
+          ? { tone: 'info', title: `${number}: sent to Owletly’s team`, description: dismissalRequestedText(name) }
+          : { tone: 'neutral', title: `${number} dismissed`, description: 'It is listed under Skipped with your reason, and Owletly stops importing it.' },
+      )
       void refresh()
       onClose()
     },

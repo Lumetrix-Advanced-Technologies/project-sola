@@ -250,6 +250,46 @@ export interface OpsConnectConnectionRow {
   failed_imports: number
 }
 
+/**
+ * A settlement reconciliation item across workspaces (action connect.list_reconciliation_items {status?}, open by
+ * default; 2026-12-08): ids, reason, amounts (minor units), times; never the report's text.
+ */
+export interface OpsReconciliationRow {
+  id: ID
+  tenant_id: ID
+  connection_id: ID
+  platform: string
+  import_id: ID
+  external_order_id?: string
+  reason: 'no_order' | 'amount_mismatch' | 'already_settled' | 'currency_mismatch' | 'refund_unrecorded' | 'not_collected' | 'unknown_line'
+  gross_minor: number
+  fee_minor: number
+  refund_minor: number
+  expected_minor?: number
+  currency: string
+  status: 'open' | 'accepted' | 'ignored' | 'resolved'
+  attempts: number
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/**
+ * An owner's open request to dismiss a failed import the channel may have paid out (NEW-33), across workspaces
+ * (action connect.list_dismiss_requests; decide with connect.dismiss_import; 2026-12-08).
+ */
+export interface OpsDismissRequest {
+  link_id: ID
+  tenant_id: ID
+  connection_id: ID
+  platform: string
+  external_order_id: string
+  external_number?: string
+  platform_collected: boolean
+  requested_at: Timestamp
+  requested_by: string
+  reason: string
+}
+
 /** An order link as ops sees it (never buyer data); the connect module's OrderLink. */
 export interface OpsConnectOrderLink {
   id: ID
@@ -929,9 +969,17 @@ export interface RevenueParams {
 
 /** Money figures of one group in its currency (minor units). collected + vat_withheld = paid invoice totals. */
 export interface RevenueFigures {
+  /**
+   * Invoices issued in the period. One voided in its own month never counts; one voided in a later month counts here
+   * and is reversed in its void month (`voided_*`), so a closed month never changes (P2-08).
+   */
   invoiced_minor: number
   invoiced_net_minor: number
   invoiced_tax_minor: number
+  /** Invoices of earlier months voided in the period (the reversal); invoiced − voided = the period's net invoicing. */
+  voided_minor?: number
+  voided_net_minor?: number
+  voided_tax_minor?: number
   collected_minor: number
   /** VAT withheld at source by Bangladeshi customers (Mushak-6.6): paid VAT, never a receivable. */
   vat_withheld_minor: number
@@ -944,6 +992,8 @@ export interface RevenueFigures {
   invoices: number
   paid_invoices: number
   refunds: number
+  /** Reversals counted in voided_* (servers before 2026-12-08 omit them). */
+  voids?: number
 }
 
 /**

@@ -48,7 +48,7 @@ export function PoweredBySetting({ on, canChange }: { on: boolean; canChange: bo
   const shown = locked ? true : save.isPending && typeof save.variables === 'boolean' ? save.variables : on
   const needsPaid = save.error?.code === 'paid_plan_required'
   const plansLink = canSeePlans ? (
-    <Link to="/billing/plans" className="font-medium text-accent-strong underline-offset-2 hover:underline">
+    <Link to="/billing/modules" className="font-medium text-accent-strong underline-offset-2 hover:underline">
       See plans
     </Link>
   ) : null

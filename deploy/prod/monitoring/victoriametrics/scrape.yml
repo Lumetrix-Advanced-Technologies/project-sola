@@ -55,6 +55,32 @@ scrape_configs:
       - { source_labels: [__param_target], target_label: instance }
       - { target_label: __address__, replacement: blackbox:9115 }
 
+  # the optional slots (review 2026-12-08: none of them was watched), each probed only while it is in use — the
+  # compose file turns OWLETLY_PROBE_{MAIL,SMS,AI} on from the settings that route traffic to it (core's SMTP URL, the
+  # Android SMS route, the AI profile), or OWLETLY_MONITOR_{MAIL,SMS,AI} set explicitly (empty = off):
+  #   mail   SMTPS 465 and IMAPS 993 with mail.<domain>'s certificate verified (expiry: CertificateExpiresSoon), and
+  #          submission 587 up to STARTTLS — the port core sends through
+  #   sms    the WireGuard tunnel to the team's phone and the gateway app behind it (any HTTP answer = reachable)
+  #   ai     the local model server's /health (200 only once the model is loaded)
+  # A slot that is off leaves an empty name, and the first rule drops its target.
+  - job_name: probe-slots
+    metrics_path: /probe
+    static_configs:
+      - targets: ["%{OWLETLY_PROBE_MAIL}.%{OWLETLY_DOMAIN}:465", "%{OWLETLY_PROBE_MAIL}.%{OWLETLY_DOMAIN}:993"]
+        labels: { slot: mail, module: tcp_tls }
+      - targets: ["%{OWLETLY_PROBE_MAIL}.%{OWLETLY_DOMAIN}:587"]
+        labels: { slot: mail, module: smtp_starttls }
+      - targets: ["http://%{OWLETLY_PROBE_SMS}:8085/health"]
+        labels: { slot: sms, module: http_reachable }
+      - targets: ["http://%{OWLETLY_PROBE_AI}:8080/health"]
+        labels: { slot: ai, module: http_2xx }
+    relabel_configs:
+      - { source_labels: [__address__], regex: '\..*|http://:.*', action: drop }
+      - { source_labels: [module], target_label: __param_module }
+      - { source_labels: [__address__], target_label: __param_target }
+      - { source_labels: [__param_target], target_label: instance }
+      - { target_label: __address__, replacement: blackbox:9115 }
+
   # the public names, straight at Caddy (its monitoring-network aliases): TLS, certificate expiry, routing, the gate.
   # The outside view (DNS, the provider's network) is the watch VPS's job (ADR-0026 §2).
   - job_name: probe-public

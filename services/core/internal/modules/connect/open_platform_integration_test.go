@@ -295,7 +295,7 @@ func TestOpenPlatformAuthzAndIsolation(t *testing.T) {
 	read := w.apiKey("reader", []string{"owner"}, []string{"read"})
 	write := w.apiKey("writer", []string{"owner"}, []string{"read", "write"})
 	viewer := w.apiKey("viewer", []string{"viewer"}, []string{"read", "write", "webhooks:manage"})
-	mcpOnly := w.apiKey("assistant", []string{"owner"}, []string{"mcp:write"})
+	mcpOnly := w.apiKey("assistant", []string{"admin"}, []string{"mcp:write"})
 	for name, c := range map[string]struct {
 		cred       string
 		list, post int
@@ -488,8 +488,8 @@ func TestMCPServer(t *testing.T) {
 	w := newWorld(t)
 	srv := httptest.NewServer(w.env.Handler)
 	defer srv.Close()
-	readKey := w.apiKey("assistant-read", []string{"owner"}, []string{"mcp:read"})
-	writeKey := w.apiKey("assistant", []string{"owner"}, []string{"mcp:write"})
+	readKey := w.apiKey("assistant-read", []string{"admin"}, []string{"mcp:read"})
+	writeKey := w.apiKey("assistant", []string{"admin"}, []string{"mcp:write"})
 	restKey := w.apiKey("rest", []string{"owner"}, []string{"read", "write"})
 	pid := w.product("MCP-1", 120000, 10)
 	conn := w.connectPlatform("shopify")
@@ -841,7 +841,7 @@ func TestMCPInboxTools(t *testing.T) {
 		env.Handler.ServeHTTP(rec, req)
 		testkit.Status(t, rec, 200)
 	}
-	rec := env.Do(t, "POST", "/v1/identity/api-keys", sess.AccessToken, map[string]any{"name": "assistant", "roles": []string{"owner"}, "scopes": []string{"mcp:write"}})
+	rec := env.Do(t, "POST", "/v1/identity/api-keys", sess.AccessToken, map[string]any{"name": "assistant", "roles": []string{"admin"}, "scopes": []string{"mcp:write"}})
 	testkit.Status(t, rec, 201)
 	srv := httptest.NewServer(env.Handler)
 	defer srv.Close()
@@ -890,7 +890,7 @@ func TestMCPWithOpsDecoratedAuthenticator(t *testing.T) {
 	tok := testkit.JSON[struct {
 		AccessToken string `json:"access_token"`
 	}](t, signup).AccessToken
-	rec := env.Do(t, "POST", "/v1/identity/api-keys", tok, map[string]any{"name": "assistant", "roles": []string{"owner"}, "scopes": []string{"mcp:read"}})
+	rec := env.Do(t, "POST", "/v1/identity/api-keys", tok, map[string]any{"name": "assistant", "roles": []string{"admin"}, "scopes": []string{"mcp:read"}})
 	testkit.Status(t, rec, 201)
 	srv := httptest.NewServer(env.Handler)
 	defer srv.Close()

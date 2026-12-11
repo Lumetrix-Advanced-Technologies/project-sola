@@ -245,6 +245,8 @@ type PendingConsent struct {
 	Reconnect    bool       `json:"reconnect"`
 	StartedAt    time.Time  `json:"started_at"`
 	ExpiresAt    time.Time  `json:"expires_at"`
+	// Verification (P2k): the shop code the starter must type (WooCommerce), never the code itself.
+	Verification *PendingVerification `json:"verification,omitempty"`
 }
 
 // ConsentResult is the answer of a confirmation.
@@ -253,9 +255,11 @@ type ConsentResult struct {
 	Connection Connection `json:"connection"`
 }
 
-// ConsentInput carries the one-time confirmation token from ?confirm=.
+// ConsentInput carries the one-time confirmation token from ?confirm= (and, for WooCommerce, the code shown in the
+// shop, P2k).
 type ConsentInput struct {
 	Confirm string `json:"confirm"`
+	Code    string `json:"code,omitempty"`
 }
 
 // pendingFor loads the pending consent of a token for the caller; take=true consumes it (confirm / decline).
@@ -306,11 +310,19 @@ func (s *service) Pending(ctx context.Context, tid uuid.UUID, token string) (Pen
 	prof, _ := commerce.ProfileOf(st.Platform)
 	return PendingConsent{Platform: st.Platform, PlatformName: prof.Name, Account: st.PendingAccount, DisplayName: st.DisplayName,
 		ShopDomain: st.ShopDomain, ConnectionID: st.ReconnectID, Reconnect: st.ReconnectID != nil, StartedAt: st.ExpiresAt.Add(-stateTTL),
-		ExpiresAt: st.PendingAt.Add(confirmWindow)}, nil
+		ExpiresAt: st.PendingAt.Add(confirmWindow), Verification: verificationView(st)}, nil
 }
 
-// Confirm completes a pending connect request: the signed-in starter says "yes, connect this account here".
-func (s *service) Confirm(ctx context.Context, tid uuid.UUID, token string) (ConsentResult, error) {
+// Confirm completes a pending connect request: the signed-in starter says "yes, connect this account here" (with
+// the code shown in the shop for WooCommerce, P2k: checked before the request is consumed).
+func (s *service) Confirm(ctx context.Context, tid uuid.UUID, token, code string) (ConsentResult, error) {
+	pre, err := s.pendingFor(ctx, tid, token, false)
+	if err != nil {
+		return ConsentResult{}, err
+	}
+	if err := s.checkShopCode(ctx, tid, pre, code); err != nil {
+		return ConsentResult{}, err
+	}
 	st, err := s.pendingFor(ctx, tid, token, true)
 	if err != nil {
 		return ConsentResult{}, err
@@ -326,6 +338,13 @@ func (s *service) Confirm(ctx context.Context, tid uuid.UUID, token string) (Con
 	c, outcome, err := s.completeGrant(ctx, tid, prof, st, g)
 	if err != nil {
 		return ConsentResult{}, err
+	}
+	if st.verificationRequired() {
+		s.removeShopCode(ctx, tid, c, st)
+		_ = s.d.DB.InTenantTx(ctx, tid, func(tx pgx.Tx) error {
+			return s.audit(ctx, tx, "connect.connection.shop_code_verified", "connect.connection", c.ID.String(), nil,
+				map[string]any{"platform": c.Platform})
+		})
 	}
 	if c, err = s.Detail(ctx, tid, c.ID); err != nil {
 		return ConsentResult{}, err
@@ -378,7 +397,7 @@ func (m *Module) consentConfirm(w http.ResponseWriter, r *http.Request) error {
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
 	}
-	v, err := m.svc.Confirm(r.Context(), tid, in.Confirm)
+	v, err := m.svc.Confirm(r.Context(), tid, in.Confirm, in.Code)
 	if err != nil {
 		return err
 	}

@@ -142,7 +142,10 @@ Run in order. A box left unchecked blocks the deploy.
 - [ ] **Applied list reviewed.** `schema_migrations` shows exactly the expected new files, none reported `modified`.
 - [ ] **RLS coverage query** (§5) returns only the allow-listed exceptions.
 - [ ] **Smoke:** `GET /readyz` green on every replica; one tenant read and one write succeed; `GET /ops/v1/system` shows the new versions.
-- [ ] **Rollback plan:** schema stays (forward-only); roll back by redeploying the previous code (compatible by the first box), or fix forward. State which.
+- [ ] **Rollback plan:** schema stays (forward-only). A release that **adds a migration cannot be rolled back** by
+  redeploying the previous code: core's schema guard refuses a database holding migrations its binary does not embed, and
+  `deploy.sh --rollback` refuses before changing anything ([deploy](deploy.md) §6.3, 2026-12-08). Plan to fix forward, or
+  to restore the pre-deploy backup. State which.
 - [ ] **KB:** data-model, module doc and changelog updated in the same release.
 
 ## 7. When something goes wrong

@@ -551,3 +551,39 @@ func TestChatForwarders(t *testing.T) {
 		t.Fatalf("403: %v", err)
 	}
 }
+
+// Review 2026-12-08: the replay key of a verified callback is its canonical signature, so a capture re-sent in a form
+// that still verifies (hex in another letter case, Twilio parameters in another order) is the same callback.
+func TestCallbackIdentityIsCanonical(t *testing.T) {
+	now := time.Unix(1_765_000_000, 0)
+	ts := strconv.FormatInt(now.Unix(), 10)
+	body := []byte(`{"event":"sms:received","payload":{"phoneNumber":"+8801711000777","message":"STOP"}}`)
+	sig := AndroidSign("k", body, ts)
+	req := func(h ...string) *http.Request {
+		r := httptest.NewRequest("POST", "/hooks/notify/sms/android", nil)
+		for i := 0; i+1 < len(h); i += 2 {
+			r.Header.Set(h[i], h[i+1])
+		}
+		return r
+	}
+	upper := strings.ToUpper(sig)
+	if !AndroidSignatureOK("k", body, ts, upper, now) {
+		t.Fatal("precondition: the gateway's signature verifies in upper case")
+	}
+	a, b := CallbackIdentity(req("X-Signature", sig, "X-Timestamp", ts)), CallbackIdentity(req("X-Signature", upper, "X-Timestamp", ts))
+	if a == "" || a != b {
+		t.Fatalf("letter case changed the identity: %q vs %q", a, b)
+	}
+	if CallbackIdentity(req("X-Signature", AndroidSign("k", []byte(`{}`), ts), "X-Timestamp", ts)) == a {
+		t.Fatal("two different callbacks share an identity")
+	}
+	// Twilio signs the sorted parameters: a reordered body verifies with the same signature and is the same callback
+	form := url.Values{"MessageSid": {"SM1"}, "MessageStatus": {"delivered"}}
+	tsig := TwilioSignature("tok", "https://api.example.com/hooks/notify/sms/twilio", form)
+	if !twilioSignatureOK("tok", "https://api.example.com/hooks/notify/sms/twilio", form, tsig) {
+		t.Fatal("precondition: twilio signature")
+	}
+	if CallbackIdentity(req("X-Twilio-Signature", tsig)) == "" || CallbackIdentity(req()) != "" {
+		t.Fatal("twilio identity / unsigned request")
+	}
+}

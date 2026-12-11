@@ -1,7 +1,7 @@
 # Runbook — Accounts, credentials and secrets (alpha and public launch)
 
 > Status: **Living** · Owner: the founders (Lumetrix) with Platform · Created 2026-12-07 · Inputs: the founders' answers of
-> 2026-12-07 to the 101-question questionnaire ("Owletly — decisions before the alpha"), [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md) (alpha on the production deployment, sovereign stack), [`security.md`](../architecture/security.md) §7,
+> 2026-12-07 to the 101-question questionnaire ("Owletly — decisions before the alpha") · Reviewed 2026-12-08 (stale rows S7, S15, S20, G4, G8; image signatures) · [ADR-0026](../adr/0026-alpha-on-production-and-sovereign-stack.md) (alpha on the production deployment, sovereign stack), [`security.md`](../architecture/security.md) §7,
 > [`connect.md`](connect.md) §10-§11, [`payments.md`](payments.md) §4-§6, [`web-hosting.md`](web-hosting.md), the integration research in
 > [`../architecture/integrations/`](../architecture/integrations/README.md), `services/core/internal/platform/config/config.go`, `.env.example`,
 > `services/brain/.env.example`.
@@ -66,7 +66,8 @@ The founders chose to run the alpha **on the future production system and switch
 - Column **Alpha** below: **Yes** = needed by the alpha server; **Lab** = open now for sandbox runs on the staging set, never loaded on
   the alpha server; **No** = public launch (or later).
 - Graduation (ADR-0026 §1): fresh data plane, every core secret new, live credentials loaded, flags opened per platform after each
-  platform's gate. Production-mode deploys also wait for BUG-0015 (runtime database role, D-066), see §7 G8.
+  platform's gate. Production mode runs only on the runtime database role of BUG-0015's fix (built 2026-12-07: owletly-core
+  refuses to start otherwise, [alpha](alpha.md) §3); the epoch marker of ADR-0026 is still to build, see §7 G8.
 
 ### 1.2 Custody (A-16) and where values live
 
@@ -168,20 +169,20 @@ value, a value shorter than 32 characters or a missing / dev vault key is set (`
 | S4 | `OWLETLY_VAULT_KEY` | internal secret, **root key** (AES-256-GCM, `v1:<base64 32 bytes>`) | Yes | core.env + offline escrow | C1 + C2 | new at graduation (no `OWLETLY_VAULT_OLD_KEYS`); then yearly or on exposure: old key → `OWLETLY_VAULT_OLD_KEYS`, new key, restart, ops `connect.rewrap_secrets`, drop the old key after a clean run | seals every platform token, app secret and payment credential |
 | S5 | `OWLETLY_VAULT_OLD_KEYS` | internal secret | Yes (empty) | core.env | C1 + C2 | only during a rotation | — |
 | S6 | Postgres superuser password (`POSTGRES_PASSWORD` of the container) | internal secret | Yes | compose env on the server | C1 + C2 | 90 days | used only for break-glass; never by the app |
-| S7 | `owletly_owner` password (migrator, owns schemas, **not** superuser) | internal secret | Yes | `OWLETLY_MIGRATE_DATABASE_URL` (the owner connection migrations run with; being added to `config.go` on 2026-12-07 — until then a separate `migrate.env` with its own `OWLETLY_DATABASE_URL`) | C1 + C2 | 90 days | security.md §3.4 |
+| S7 | `owletly_owner` password (migrator, owns schemas, **not** superuser) | internal secret | Yes | `OWLETLY_MIGRATE_DATABASE_URL` (the owner connection migrations run with, `config.go`; without it migrations use `OWLETLY_DATABASE_URL`). On the server: `core-migrate`, `db-grants` and the `cli-owner` tool service (the only CLI with it: whole-workspace purges and `db create-runtime-role`; deploy.md §3.1) | C1 + C2 | 90 days | security.md §3.4 |
 | S8 | `owletly_app_login` password (runtime pool, `NOBYPASSRLS`, owns nothing) | internal secret | Yes | `OWLETLY_DATABASE_URL` in core.env (`sslmode` as the topology allows) | C1 + C2 | 90 days | D-055: production logs in as this role, never the owner |
 | S9 | Redis password | internal secret | Yes | `OWLETLY_REDIS_URL=redis://:<password>@redis:6379/0` | C1 + C2 | 90 days | Redis bound to the private Docker network only |
 | S10 | NATS user and password (or an nkey) | internal secret | Yes | `OWLETLY_NATS_URL=nats://<user>:<password>@nats:4222` | C1 + C2 | 90 days | NATS bound to the private network; monitoring port closed |
-| S11 | `OWLETLY_BRAIN_API_KEY` | internal secret | **No** (see §7 G1) | brain.env | C1 + C2 | 90 days | owletly-core's brain client sends no key today, so setting it breaks every brain call: keep the brain on the private network with no public route until G1 is fixed |
+| S11 | `OWLETLY_BRAIN_API_KEY` | internal secret (≥ 32 chars) | Yes | core.env **and** brain.env (the same value) | C1 + C2 | 90 days | core sends it as `Authorization: Bearer` (`integrations/brain`); the brain refuses to start in `prod` without one of at least 32 characters (`deploy/prod/gen-secrets.sh` makes it). Keep the brain on the private network anyway |
 | S12 | `OWLETLY_CONNECT_META_VERIFY_TOKEN` | internal secret (we choose it; typed into Meta's webhook form) | Lab now, prod at §4.1 | core.env → `connect.set_app_credentials` extra `verify_token` | C1 + C2 | on exposure; re-verify the webhook after a change | generate when the Meta app's webhooks are set |
 | S13 | `OWLETLY_CONNECT_WOOCOMMERCE_WEBHOOK_SECRET` | internal secret (master for per-shop webhook secrets) | No | core.env → `connect.set_app_credentials` `webhook_secret_env` | C1 + C2 | on exposure (re-run `connect.ensure_webhooks`) | woocommerce.md §10 |
 | S14 | `OWLETLY_SEED_PASSWORD` | dev-only | **Never in production** | — | — | — | `make seed` refuses `prod`; leave unset |
-| S15 | First platform admins (2-3, A-13): passwords + TOTP | account secrets | Yes | Owletly identity (hashed) | each admin | 180 days; TOTP on | created with `owletly admin create` (being added 2026-12-07, capped by `OWLETLY_OPS_MAX_ADMINS`; two-step login enforced by `OWLETLY_OPERATOR_MFA=required`, §7 G4) |
+| S15 | First platform admins (2-3, A-13): passwords + TOTP | account secrets | Yes | Owletly identity (hashed) | each admin | 180 days; TOTP on | created with `owletly admin create` (built 2026-12-07, capped by `OWLETLY_OPS_MAX_ADMINS`; two-step login enforced by `OWLETLY_OPERATOR_MFA=required`, §7 G4) |
 | S16 | Backup encryption key (`RESTIC_PASSWORD`, or an `age` key pair) | internal secret, **root key** | Yes | backup job env on the core and the watch VPS + offline escrow | C1 + C2 | never for an existing repository; a new repository and key at graduation (alpha backups deleted within the tester notice's period, ADR-0026 step 2) | nightly encrypted dumps plus WAL archiving to A10 and a copy on the watch VPS, 14 days kept, one restore test before the friendly shops join (A-22, A-23) |
 | S17 | Cloudflare tunnel token (lab) and, if the ops gate uses a tunnel, the ops tunnel token | secret | Yes (ops) / Lab | `cloudflared` env | C1 + C2 | on exposure | — |
 | S18 | Telegram bot token + chat id | API key | Yes | alerting config on the watch VPS and the core | C1 + C2 | on exposure | A11 |
-| S19 | Mail: DKIM private key (selector `owl1`), mailbox passwords, SMTP submission login for owletly-core | secret | Yes (mailboxes); No (core sending: not built, §7 G3) | mail server; future `OWLETLY_SMTP_*` (proposed names, not in code) | C1 + C2 | DKIM yearly (new selector, then retire the old) | §4.11 |
-| S20 | Container registry pull token (classic PAT, `read:packages` only) **or** a read-only deploy key | secret | Yes (when CI exists) | server's docker login / `~/.ssh` | C1 + C2 | 90 days | GHCR accepts only classic PATs ([GitHub](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)); CI pushes with `GITHUB_TOKEN`. No CI or core Dockerfile exists yet (§7 G5) |
+| S19 | Mail: DKIM private key (selector `owl1`), mailbox passwords, SMTP submission login for owletly-core, the bounce mailbox login core reads | secret | Yes | mail server; core.env `OWLETLY_SMTP_URL` + `OWLETLY_SMTP_PASSWORD` (sending) and `OWLETLY_MAIL_BOUNCE_URL` + `OWLETLY_MAIL_BOUNCE_PASSWORD` (the `no-reply@` mailbox over POP3S, bounces matched by Message-ID; email-and-sms.md) | C1 + C2 | DKIM yearly (new selector, then retire the old); passwords 180 days | §4.11 |
+| S20 | Container registry pull token (classic PAT, `read:packages` only) **or** a read-only deploy key | secret | Yes | server's docker login / `~/.ssh` (the deploy workflow's `GHCR_READ_USER` / `GHCR_READ_TOKEN`) | C1 + C2 | 90 days | GHCR accepts only classic PATs ([GitHub](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry)); CI pushes with `GITHUB_TOKEN` (§7 G5). Image signatures need **no key**: the release workflow signs keylessly (cosign, GitHub OIDC) and `deploy.sh` verifies every image against `OWLETLY_RELEASE_REPOSITORY` (deploy.md §6.1) |
 | S21 | Caddy's ACME account key and Let's Encrypt certificates | certificate | Yes | Caddy data volume | — | automatic | free; HTTP-01 for named subdomains, so **no DNS API token** is needed unless a wildcard is wanted |
 | S22 | `OWLETLY_E2E_*` | test-only | **Never against production** | — | — | — | the end-to-end suite creates data; run it in the lab |
 | S23 | Self-hosted sign-in gate (e.g. Authelia behind Caddy forward-auth): session secret, storage encryption key, its own JWT / reset secret; each admin's and tester's TOTP seed | internal secret | Yes | gate configuration on the core VPS (root-only) | C1 + C2 | new at graduation; tester accounts revoked then | ADR-0026 §3, alpha-plan T11; not needed if the founders choose Cloudflare Access (A4) |
@@ -189,7 +190,7 @@ value, a value shorter than 32 characters or a missing / dev vault key is set (`
 Configuration values that are **not secrets** but must be right on day one: `OWLETLY_ENV=prod`, `OWLETLY_INTEGRATIONS_MODE=simulator`
 (until graduation), `OWLETLY_PUBLIC_BASE_URL=https://pay.owletly.com`, `OWLETLY_PUBLIC_API_URL=https://api.owletly.com`,
 `OWLETLY_CORS_ORIGINS=https://app.owletly.com,https://ops.owletly.com,https://pay.owletly.com`,
-`OWLETLY_CORS_CREDENTIAL_ORIGINS=https://app.owletly.com`, and — being added to `config.go` on 2026-12-07, check `.env.example` once merged — `OWLETLY_ALPHA` (the explicit acknowledgement of a prod-mode alpha), `OWLETLY_OPERATOR_MFA=required`, `OWLETLY_OPS_ALLOWED_CIDRS`, `OWLETLY_OPS_MAX_ADMINS`; connect's global `callback_base_url=https://api.owletly.com` (D-748: it still
+`OWLETLY_CORS_CREDENTIAL_ORIGINS=https://app.owletly.com`, and (in `config.go` and `.env.example` since 2026-12-07) `OWLETLY_ALPHA` (the explicit acknowledgement of a prod-mode alpha), `OWLETLY_OPERATOR_MFA=required`, `OWLETLY_OPS_ALLOWED_CIDRS`, `OWLETLY_OPS_MAX_ADMINS`; on the server's `deploy/prod/.env` also `OWLETLY_RELEASE_REPOSITORY=<owner>/<repository>` (whose release workflow signs the images; the deploy workflow passes it when the file leaves it empty) and `OWLETLY_VERIFY_SIGNATURES=on` (deploy.md §6.1); connect's global `callback_base_url=https://api.owletly.com` (D-748: it still
 defaults to localhost), `OWLETLY_KB_DIR`, log settings. Keep the production addresses fixed from day one: Daraz, Whop and Meta need manual
 updates when they change (NEW-2).
 
@@ -330,7 +331,7 @@ customer-history data: §6 C10.
 | PTR (reverse DNS) `mail.owletly.com` ↔ the VPS IP | configuration | Yes | Lumetrix | VPS control panel | — | — | — | free | minutes | to set |
 | DNS: MX, SPF `v=spf1 ip4:<mail ip> -all`, DKIM public key, DMARC (`p=none` → `quarantine` after 2-4 clean weeks, `rua=mailto:postmaster@`), MTA-STS + TLS-RPT | configuration | Yes | Lumetrix | Cloudflare DNS | — | — | — | free | minutes | to set |
 | DKIM private key (selector `owl1`) | secret | Yes | Lumetrix | generated on the mail server | mail server | C1 + C2 | yearly: publish `owl2`, switch, retire `owl1` | free | — | to generate |
-| SMTP submission login for owletly-core (`no-reply@`) | secret | No (core cannot send yet, A-27 / §7 G3) | Lumetrix | mail server | proposed `OWLETLY_SMTP_URL` (not in code) | C1 + C2 | 180 days | free | — | blocked by G3 |
+| SMTP submission login for owletly-core (`no-reply@`), also the bounce mailbox core drains | secret | Yes | Lumetrix | mail server (`setup.sh` creates `no-reply@`) | `OWLETLY_SMTP_URL` / `OWLETLY_SMTP_PASSWORD`; `OWLETLY_MAIL_BOUNCE_URL` / `OWLETLY_MAIL_BOUNCE_PASSWORD` (same mailbox) | C1 + C2 | 180 days | free | — | to set (email-and-sms.md) |
 
 Gmail and Yahoo reject unauthenticated bulk mail: SPF, DKIM and DMARC aligned on owletly.com, a PTR, TLS and one-click unsubscribe on
 marketing mail ([Google sender guidelines](https://support.google.com/a/answer/81126)). Warm the IP up slowly (logins and alerts first).
@@ -349,11 +350,11 @@ Keep a relay contract as a documented fallback only if deliverability fails; the
 
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Self-hosted model (open weights served by llama.cpp / Ollama / vLLM next to the brain) | none (no third-party secret) | No (research; CPU-only on the VPS-4 core server for 1-4 B quantised models) | Lumetrix | Hugging Face (A22) | `OWLETLY_BRAIN_SELFHOSTED_BASE_URL` (G6, in progress) | — | — | VPS RAM; GPU rental per hour for fine-tuning | weeks | research |
-| Groq API key (free tier, no credit card; inputs not used for training; zero data retention available) | API key | Optional | Lumetrix | [console.groq.com](https://console.groq.com/docs/your-data) | brain.env `OWLETLY_BRAIN_<ID>_API_KEY` (G6, in progress) | C1 + C2 | 90 days | free tier ≈ 30 req/min, 1,000 req/day | minutes | optional |
-| Google AI Studio (Gemini Flash-Lite) API key | API key | Optional, **synthetic data only** | Lumetrix | [AI Studio pricing](https://aistudio.google.com/docs/pricing) | brain.env `OWLETLY_BRAIN_<ID>_API_KEY` (G6, in progress) | C1 + C2 | 90 days | free tier (content **used to improve Google's products**); paid Gemini 3.1 Flash-Lite ≈ US$0.25 in / 1.50 out per 1M tokens | minutes | optional |
-| OpenRouter API key (set "no training" in the privacy settings; free endpoints may train or publish prompts) | API key | Optional, synthetic only on free models | Lumetrix | [OpenRouter privacy](https://openrouter.ai/docs/guides/features/privacy-and-logging) | brain.env `OWLETLY_BRAIN_<ID>_API_KEY` (G6, in progress) | C1 + C2 | 90 days | free models / per token | minutes | optional |
-| DeepSeek API key | API key | No personal data | Lumetrix | [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing) | brain.env `OWLETLY_BRAIN_<ID>_API_KEY` (G6, in progress) | C1 + C2 | 90 days | flash ≈ US$0.30 in / 1.20 out per 1M tokens (Dec 2026) | minutes | optional; data processed in the PRC (APP 8) |
+| Self-hosted model (open weights served by llama.cpp / Ollama / vLLM next to the brain) | none (no third-party secret) | No (research; CPU-only on the VPS-4 core server for 1-4 B quantised models) | Lumetrix | Hugging Face (A22) | `OWLETLY_BRAIN_SELFHOSTED_BASE_URL` (G6) | — | — | VPS RAM; GPU rental per hour for fine-tuning | weeks | research |
+| Groq API key (free tier, no credit card; inputs not used for training; zero data retention available) | API key | Optional | Lumetrix | [console.groq.com](https://console.groq.com/docs/your-data) | brain.env `OWLETLY_BRAIN_<ID>_API_KEY` (G6) | C1 + C2 | 90 days | free tier ≈ 30 req/min, 1,000 req/day | minutes | optional |
+| Google AI Studio (Gemini Flash-Lite) API key | API key | Optional, **synthetic data only** | Lumetrix | [AI Studio pricing](https://aistudio.google.com/docs/pricing) | brain.env `OWLETLY_BRAIN_<ID>_API_KEY` (G6) | C1 + C2 | 90 days | free tier (content **used to improve Google's products**); paid Gemini 3.1 Flash-Lite ≈ US$0.25 in / 1.50 out per 1M tokens | minutes | optional |
+| OpenRouter API key (set "no training" in the privacy settings; free endpoints may train or publish prompts) | API key | Optional, synthetic only on free models | Lumetrix | [OpenRouter privacy](https://openrouter.ai/docs/guides/features/privacy-and-logging) | brain.env `OWLETLY_BRAIN_<ID>_API_KEY` (G6) | C1 + C2 | 90 days | free models / per token | minutes | optional |
+| DeepSeek API key | API key | No personal data | Lumetrix | [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing) | brain.env `OWLETLY_BRAIN_<ID>_API_KEY` (G6) | C1 + C2 | 90 days | flash ≈ US$0.30 in / 1.20 out per 1M tokens (Dec 2026) | minutes | optional; data processed in the PRC (APP 8) |
 | Anthropic API key (the only external provider the brain supports today) | API key | Optional (paid, spend cap) | Lumetrix | [console.anthropic.com](https://console.anthropic.com) | `ANTHROPIC_API_KEY` in brain.env | C1 + C2 | 90 days (security.md §7) | per token; commercial API data not used for training, 30-day retention, zero retention on request ([Anthropic](https://platform.claude.com/docs/en/build-with-claude/api-and-data-retention)) | minutes | optional |
 
 Rule (security.md §8.3, D-058): real merchant or shopper text reaches an external model only if that provider's terms exclude training on
@@ -375,13 +376,16 @@ Calls follow the partner's calling rules (disclosure, hours, opt-out) before any
 - Secret storage: the alpha's model (Bitwarden + root-only env files + escrow) is acceptable for launch on one VPS; revisit a secret
   manager (self-hosted, e.g. OpenBao, or the chosen cloud's) when production moves to the self-managed cloud (Q-3).
 - Book the external penetration test about 6 weeks before launch (Q-5 recommendation); Daraz's own pen test counts only for Daraz.
-- Re-issue full-access development API keys and make "no full-access development keys" a checklist step (NEW-18).
+- Re-issue full-access development API keys (NEW-18): the checklist step exists — [alpha go-live checklist](alpha-go-live-checklist.md)
+  step 10a, `owletly alpha status` check `identity.no_full_access_keys`; repeat it before launch.
 
 ### 4.16 Developer extras and the own model (NEW-27, A-11, NEW-19)
 
+The AI-assistant login (Owletly as the OAuth 2.1 authorization server for `/mcp`, alpha-plan P2q) needs **no signing key**:
+its access and refresh tokens are opaque random values stored hashed (identity `oauth.go`), not signed tokens.
+
 | Name | Type | Alpha | Holder | Get it at | Lives in Owletly | Custodians | Rotation | Cost | Lead time | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| OAuth 2.1 signing key pair(s) for the AI-assistant login (Owletly as the authorization server for `/mcp`, alpha-plan P2q), with key ids | internal secret | No | Lumetrix | generated on the core server | proposed `OWLETLY_OAUTH_SIGNING_KEY` (not in code) | C1 + C2 | yearly with an overlap (publish the new key id first) | free | — | not built |
 | Zapier developer platform account + the Owletly app | account + client id / secret (Zapier's OAuth client registered with Owletly) | No | Lumetrix | [developer.zapier.com](https://developer.zapier.com) | Owletly's OAuth client registry (P2q) | C1 + C2 | on exposure | free to publish | weeks (Zapier review) | after P2q |
 | Make custom app (organisation account) | account + client id / secret | No | Lumetrix | [Make developer hub](https://developers.make.com) | as above | C1 + C2 | on exposure | free | weeks (Make review) | after P2q |
 | npm organisation for the n8n community node + an automation publish token | account + API key | No | Lumetrix | [npmjs.com](https://www.npmjs.com) | CI secret `NPM_TOKEN` (proposed) | C1 + C2 | 90 days (granular token, publish-only) | free for public packages | minutes | after P2r |
@@ -484,25 +488,29 @@ satisfies ADR-0018. Whatever gate is used, core must also refuse non-allow-liste
 
 ## 7. Code gaps that touch secrets (engineering)
 
-- **G1** owletly-core's brain client (`integrations/brain/client.go`) sends no `Authorization` / `X-API-Key`, so `OWLETLY_BRAIN_API_KEY`
-  cannot be set without breaking AI calls. Until fixed: brain on the private network only.
+- **G1** *(fixed 2026-12-07)* owletly-core's brain client sends `OWLETLY_BRAIN_API_KEY` as a bearer key and the brain requires it in
+  `prod` (S11).
 - **G2** The Meta app secret is configured in three places: connect's app credentials (env), live's global `meta_app_secret` /
   `meta_verify_token` (`/hooks/live/meta`) and pulse's `meta_app_secret`; closer also has global fallback settings
   (`meta_app_id`, `meta_app_secret`, `meta_login_config_id`, `whatsapp_signup_config_id`), which connect's credentials override,
   so leave them empty. A rotation must touch all three; live and pulse should read
   connect's app credentials like closer does.
-- **G3** No email or SMS sending exists (A-27, P2-12): no `OWLETLY_SMTP_*` / SMS settings yet.
-- **G4** The first-admin command (`owletly admin create`) and operator two-step login are being added on 2026-12-07; a simulator-only demo loader for production mode (A-27) is still missing.
-- **G5** No core Dockerfile and no CI workflows: the registry token and deploy key (S20) wait for them.
-- **G6** owletly-brain supported only the `anthropic` provider. An OpenAI-compatible provider and a chain are being written on
-  2026-12-07 (`providers/openai_compat.py`, `chain.py`): each backend reads `OWLETLY_BRAIN_<ID>_API_KEY` and `_BASE_URL`
-  (`<ID>` = `SELFHOSTED`, `GEMINI`, `GROQ`, `OPENROUTER`, `DEEPSEEK`), the order is `OWLETLY_BRAIN_LLM_CHAIN`, and in `prod` the
-  brain refuses training-tier backends unless `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`, which stays **false** whenever real
-  merchant text can reach it. Check the names against the merged code.
+- **G3** *(fixed 2026-12-07)* notify sends email (`OWLETLY_SMTP_URL`, `OWLETLY_SMTP_PASSWORD`, bounces through
+  `OWLETLY_MAIL_BOUNCE_URL`) and SMS (`OWLETLY_SMS_*`: SSL Wireless, alpha SMS, Twilio, the Android gateway for the alpha only;
+  live mode refuses the Android gateway); email-and-sms.md.
+- **G4** *(built 2026-12-07)* the first-admin command (`owletly admin create | list | reset-two-step`), operator two-step login and
+  the simulator-only demo shop for production mode (`owletly alpha demo-shop`, A-27; [alpha](alpha.md) §6).
+- **G5** *(built 2026-12-07)* `services/core/Dockerfile`, `deploy/prod/web.Dockerfile` and the workflows `.github/workflows/ci.yml`, `release.yml`, `deploy-alpha.yml`: the registry token and deploy key (S20) are needed now.
+- **G6** *(built 2026-12-07)* owletly-brain's provider chain (`providers/openai_compat.py`, `chain.py`, budgets in `budget.py`):
+  each backend reads `OWLETLY_BRAIN_<ID>_API_KEY` and `_BASE_URL` (`<ID>` = `SELFHOSTED`, `GEMINI`, `GROQ`, `OPENROUTER`,
+  `DEEPSEEK`), the order is `OWLETLY_BRAIN_LLM_CHAIN`, and in `prod` the brain refuses training-tier backends unless
+  `OWLETLY_BRAIN_LLM_ALLOW_MAY_TRAIN=true`, which stays **false** whenever real merchant text can reach it (D-746).
 - **G7** No JWT key id and no pepper versioning in configuration (S1, S2).
-- **G8** BUG-0015 (the runtime database role) is open and D-066 blocks any production-mode deploy while it is: S7 / S8 (the
-  `owletly_owner` and `owletly_app_login` passwords) only make sense once the production roles exist. The epoch marker and the
-  graduation procedure of ADR-0026 are also still to build.
+- **G8** *(partly built)* BUG-0015's fix: production logs in as `owletly_app_login` (S8) and owletly-core refuses to start
+  otherwise (`db.CheckRuntimeRole`; `owletly db create-runtime-role` / `check-role`, [alpha](alpha.md) §3); migrations and
+  whole-workspace purges use the owner (S7). The graduation procedure is written ([deploy](deploy.md) §9: a fresh data plane and
+  a new secret set, ADR-0026). Still to build: ADR-0026's **epoch marker** (core refusing live mode on a database that ran the
+  simulator).
 
 ---
 

@@ -102,14 +102,25 @@ func (t *txn) issueInvoice(sub Subscription, kind string, p Plan, price PlanPric
 }
 
 func (t *txn) issue(sub Subscription, kind string, p Plan, price PlanPrice, start, end, dueAt time.Time, provider *providerInvoice) (Invoice, error) {
-	is := t.cfg.issuer(sub.Rail)
-	loc := is.location()
+	loc := t.cfg.issuer(sub.Rail).location()
 	desc := fmt.Sprintf("%s (%s – %s)", p.Name, start.In(loc).Format("2 Jan 2006"), end.In(loc).Format("2 Jan 2006"))
+	return t.issueLines(sub, kind, p.Code, []InvoiceLine{{Description: desc, Quantity: 1, UnitAmountMinor: price.AmountMinor,
+		AmountMinor: price.AmountMinor}}, start, end, dueAt, provider)
+}
+
+// issueLines is issue with explicit lines (per-module invoices: one line per module, items.go). Lines carry the
+// catalogue price as declared (inclusive or net per tax.price_basis); the total is their sum after tax.
+func (t *txn) issueLines(sub Subscription, kind, planCode string, lines []InvoiceLine, start, end, dueAt time.Time, provider *providerInvoice) (Invoice, error) {
+	is := t.cfg.issuer(sub.Rail)
+	var amount int64
+	for _, l := range lines {
+		amount += l.AmountMinor
+	}
 	inv := Invoice{ID: ids.New(), TenantID: t.tid, SubscriptionID: sub.ID, Rail: sub.Rail, Kind: kind,
-		PlanCode: p.Code, PeriodStart: start, PeriodEnd: end, AmountMinor: price.AmountMinor, Currency: sub.Currency,
-		Lines:  []InvoiceLine{{Description: desc, Quantity: 1, UnitAmountMinor: price.AmountMinor, AmountMinor: price.AmountMinor}},
+		PlanCode: planCode, PeriodStart: start, PeriodEnd: end, AmountMinor: amount, Currency: sub.Currency,
+		Lines:  slices.Clone(lines),
 		Status: InvoiceOpen, IssuedAt: t.now, DueAt: dueAt, LegalIssuer: is, Provider: sub.Rail, CreatedAt: t.now, UpdatedAt: t.now}
-	if err := t.applyTax(&inv, sub.Contingency != "", kind == KindSubscribe, provider); err != nil {
+	if err := t.applyTax(&inv, sub.Contingency != "", kind == KindSubscribe || kind == KindUpgrade, provider); err != nil {
 		return Invoice{}, err
 	}
 	number, err := t.s.st.nextNumber(t.ctx, t.tx, t.cfg.prefix(sub.Rail), is.numberYear(t.now))
@@ -274,6 +285,7 @@ const (
 	resultFailed    = "failed"
 	resultMismatch  = "mismatch"
 	resultIgnored   = "ignored"
+	resultDuplicate = "duplicate" // a second subscription cancelled and refunded (BUG-0571)
 	resultCancelled = "cancelled"
 	// resultUnapplied: money captured on another attempt of an invoice already closed (recorded, owner told)
 	resultUnapplied = "unapplied"
@@ -365,7 +377,7 @@ func (s *service) verifyInvoicePayment(ctx context.Context, tenantID, invoiceID 
 			return resultMismatch, nil
 		}
 		ref := orStr(a.ChargeID, a.ID)
-		if err := s.applyInvoicePaid(ctx, cfg, tenantID, inv.ID, ref, "payment", name); err != nil {
+		if err := s.applyInvoicePaid(ctx, cfg, tenantID, inv.ID, ref, orStr(a.PaymentID, a.ID), "payment", name); err != nil {
 			return "", err
 		}
 		return resultPaid, nil
@@ -410,7 +422,7 @@ func (s *service) closedInvoiceCapture(ctx context.Context, cfg Settings, tenant
 	if ref == inv.PaymentRef {
 		return closed, nil // the payment that closed it (a redelivery)
 	}
-	if err := s.applyInvoicePaid(ctx, cfg, tenantID, inv.ID, ref, "payment", name); err != nil {
+	if err := s.applyInvoicePaid(ctx, cfg, tenantID, inv.ID, ref, orStr(a.PaymentID, a.ID), "payment", name); err != nil {
 		return "", err
 	}
 	return resultUnapplied, nil
@@ -458,8 +470,9 @@ func (s *service) recordPaymentFailure(ctx context.Context, cfg Settings, inv In
 // is recorded on a voided invoice (payment_ref), audited and surfaced to the owner for a refund or credit.
 //
 // account is the settlement account that received the money (the collecting provider, or the account an operator
-// names when marking an invoice paid); "" keeps the invoice's provider.
-func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, invoiceID uuid.UUID, ref, reason, account string) error {
+// names when marking an invoice paid); "" keeps the invoice's provider. paymentID is the provider's own id of the
+// payment when it differs from ref (bKash: ref is the trxID, a refund needs the paymentID); "" for an operator.
+func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, invoiceID uuid.UUID, ref, paymentID, reason, account string) error {
 	return s.transition(ctx, tenantID, cfg, func(t *txn) error {
 		inv, err := s.st.invoice(t.ctx, t.tx, tenantID, invoiceID, true)
 		if err != nil {
@@ -469,13 +482,24 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 			if reason != "payment" || ref == "" || ref == inv.PaymentRef {
 				return nil // a repeat of the payment that closed it, or an operator action
 			}
-			return s.unappliedPayment(t, inv, ref, account)
+			return s.unappliedPayment(t, inv, ref, paymentID, account)
 		}
 		prev, err := t.sub()
 		if err != nil {
 			return err
 		}
 		now := t.now
+		if upgradeOutlived(inv, prev) {
+			// an upgrade for a period that already renewed (it was not voided in time): never applied to the new period
+			if reason != "payment" || ref == "" {
+				return apperr.Conflict("invoice_period_ended", "invoice "+inv.Number+" charges for a period that has ended; it cannot be paid")
+			}
+			if err := t.voidInvoice(inv, VoidPeriodEnded); err != nil {
+				return err
+			}
+			inv.Status, inv.VoidedAt, inv.VoidReason, inv.ProviderPayURL, inv.ProviderPayExpires = InvoiceVoid, &now, VoidPeriodEnded, "", nil
+			return s.unappliedPayment(t, inv, ref, paymentID, account)
+		}
 		inv.Status, inv.PaidAt, inv.PaymentRef = InvoicePaid, &now, ref
 		inv.ProviderPayURL, inv.ProviderPayExpires = "", nil
 		if account != "" {
@@ -489,8 +513,16 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 		}
 		inc(s.met.paid, inv.Rail)
 		next := prev
-		switch inv.Kind {
-		case KindSubscribe:
+		if inv.PlanCode == PlanModules && (inv.Kind == KindSubscribe || inv.Kind == KindUpgrade) {
+			// per-module invoices (items.go): the purchase starts the modular plan, an upgrade adds its modules
+			if _, _, err := t.applyModulesPaid(prev, inv); err != nil {
+				return err
+			}
+			next = prev // applied and announced
+		}
+		switch {
+		case inv.PlanCode == PlanModules && (inv.Kind == KindSubscribe || inv.Kind == KindUpgrade):
+		case inv.Kind == KindSubscribe:
 			interval := IntervalMonth
 			if p, ok := cfg.plan(inv.PlanCode); ok {
 				if pr, ok := p.price(inv.Currency); ok {
@@ -506,7 +538,7 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 			if prev.Status == StatusSuspended && prev.SuspendedByBilling {
 				next.SuspendedAt, next.SuspendedByBilling = nil, false
 			}
-		case KindRenewal:
+		case inv.Kind == KindRenewal:
 			if prev.unpaid() {
 				next.Status, next.PastDueSince, next.GraceUntil = StatusActive, nil, nil
 				if prev.Status == StatusSuspended {
@@ -542,7 +574,7 @@ func (s *service) applyInvoicePaid(ctx context.Context, cfg Settings, tenantID, 
 
 // unappliedPayment records money captured for an invoice that was already closed (inside applyInvoicePaid's
 // transition). The subscription is not changed: the money is the owner's to be refunded or credited.
-func (s *service) unappliedPayment(t *txn, inv Invoice, ref, account string) error {
+func (s *service) unappliedPayment(t *txn, inv Invoice, ref, paymentID, account string) error {
 	account = orStr(account, accountOf(inv))
 	s.d.Log.Error("billing: payment captured for a closed invoice; recorded as unapplied", "tenant_id", inv.TenantID,
 		"invoice", inv.Number, "status", inv.Status, "payment_ref", ref, "account", account)
@@ -556,14 +588,23 @@ func (s *service) unappliedPayment(t *txn, inv Invoice, ref, account string) err
 	id := inv.ID
 	isNew, err := s.st.insertNotification(t.ctx, t.tx, t.tid, Notification{ID: ids.New(), Kind: "payment_unapplied", Severity: SeverityWarning,
 		Title: "Payment received for a closed invoice",
-		Body: fmt.Sprintf("We received %s for invoice %s (%s), which was already %s. Nothing else was charged; contact Owletly support to have it refunded or credited (payment reference %s).",
+		Body: fmt.Sprintf("We received %s for invoice %s (%s), which was already %s. Nothing else was charged; it will be refunded to the wallet it came from unless you ask Owletly support in writing for a credit instead (payment reference %s).",
 			inv.Amount().Format(), inv.Number, accountLabels[account][0], inv.Status, ref), InvoiceID: &id, Recipients: t.owners, CreatedAt: t.now, dedupe: "payment_unapplied:" + ref})
 	if err != nil || !isNew {
 		return err // already surfaced (a redelivery of the same payment)
 	}
-	return t.audit("billing.payment.unapplied", "billing.invoice", inv.ID.String(), before,
+	if err := t.audit("billing.payment.unapplied", "billing.invoice", inv.ID.String(), before,
 		map[string]any{"status": inv.Status, "number": inv.Number, "payment_ref": ref, "amount_minor": inv.AmountMinor, "currency": inv.Currency,
-			"account": account})
+			"account": account}); err != nil {
+		return err
+	}
+	// P2-09 option 1: the extra money goes back to the paying wallet (refunds.go)
+	pid := paymentID
+	if pid == ref {
+		pid = ""
+	}
+	return t.owe(PaymentRefund{Reason: RefundClosedInvoice, Provider: account, PaymentRef: ref, ProviderPaymentID: pid, InvoiceID: &id,
+		AmountMinor: inv.Due().Minor, Currency: inv.Currency})
 }
 
 // announce publishes the events of a subscription change (prev → next).

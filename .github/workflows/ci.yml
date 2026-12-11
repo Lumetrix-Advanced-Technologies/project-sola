@@ -27,13 +27,13 @@ jobs:
       run:
         working-directory: services/core
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # the dev infrastructure itself (docker-compose.yml): pgvector, the extensions in template1, max_connections for
       # the parallel throw-away test databases, NATS with JetStream (a service container cannot pass -js)
       - name: Postgres, Redis and NATS (docker-compose.yml)
         working-directory: .
         run: docker compose up -d --wait
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: services/core/go.mod
           cache-dependency-path: services/core/go.sum
@@ -56,8 +56,8 @@ jobs:
       run:
         working-directory: services/brain
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.12"
           cache: pip
@@ -70,8 +70,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 24
           cache: npm
@@ -80,6 +80,8 @@ jobs:
       - run: npm run lint
       - name: lint deploy/ (not a workspace)
         run: npx eslint --max-warnings=0 deploy
+      - name: official app scaffolds (Zapier, Make, n8n; integrations/apps, not workspaces)
+        run: node --test 'integrations/apps/*/test/*.test.*'
       - run: npm test
         env:
           CI: "true"
@@ -94,8 +96,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: services/core/go.mod
           cache-dependency-path: services/core/go.sum
@@ -107,3 +109,5 @@ jobs:
         run: deploy/web/validate.sh
       - name: workflow lint
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:latest -color
+      - name: every action is pinned by commit SHA (supply chain)
+        run: .github/scripts/check-pinned-actions.sh

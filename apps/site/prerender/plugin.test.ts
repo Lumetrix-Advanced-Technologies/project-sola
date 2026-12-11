@@ -8,7 +8,7 @@ import { build } from 'vite'
 import { afterAll, describe, expect, it } from 'vitest'
 import { securityHeaders } from '../../../deploy/web/headers'
 import { renderCaddySite, referenceTarget } from '../../../deploy/web/hosts'
-import { siteOptions } from './plugin'
+import { contentTypeOf, siteOptions } from './plugin'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const work = mkdtempSync(join(tmpdir(), 'owletly-site-'))
@@ -28,7 +28,12 @@ describe('vite build', () => {
       delete process.env.OWLETLY_EDGE_OUT
     }
     const out = files(outDir).sort()
-    for (const p of ['index.html', '404.html', 'legal/index.html', 'legal/terms/index.html', 'legal/privacy/index.html', '_headers', 'favicon.svg', 'robots.txt']) expect(out).toContain(p)
+    for (const p of ['index.html', '404.html', 'pricing/index.html', 'legal/index.html', 'legal/terms/index.html', 'legal/privacy/index.html', '_headers', 'favicon.svg', 'robots.txt']) expect(out).toContain(p)
+    // the pricing page's generated stylesheet (selection and currency rules), linked from that page only
+    const pricingCss = out.filter((f) => /^assets\/pricing-[0-9a-f]{10}\.css$/.test(f))
+    expect(pricingCss).toHaveLength(1)
+    expect(readFileSync(join(outDir, 'pricing/index.html'), 'utf8')).toContain(`<link rel="stylesheet" href="/${pricingCss[0]}">`)
+    expect(readFileSync(join(outDir, 'index.html'), 'utf8')).not.toContain(pricingCss[0])
     expect(out.filter((f) => f.endsWith('.js'))).toEqual([]) // the entry chunk is dropped
     const css = out.filter((f) => /^assets\/entry-[\w-]+\.css$/.test(f))
     expect(css).toHaveLength(1)
@@ -44,6 +49,11 @@ describe('vite build', () => {
     expect(readFileSync(join(outDir, '_headers'), 'utf8')).toContain(`Content-Security-Policy: ${securityHeaders('site')[0]![1]}`)
     expect(readFileSync(join(edge, 'site', 'site.caddy'), 'utf8')).toBe(renderCaddySite(referenceTarget('site')))
   }, 60_000)
+
+  it('the dev server answers the generated stylesheet as CSS and the pages as HTML', () => {
+    expect(contentTypeOf('assets/pricing-0123456789.css')).toBe('text/css; charset=utf-8')
+    expect(contentTypeOf('pricing/index.html')).toBe('text/html; charset=utf-8')
+  })
 
   it('reads the legal drafts from kb/legal/drafts and the host name from OWLETLY_EDGE_DOMAIN', () => {
     expect(siteOptions('/repo/apps/site', {})).toEqual({ legalDir: '/repo/kb/legal/drafts', domain: 'owletly.com' })

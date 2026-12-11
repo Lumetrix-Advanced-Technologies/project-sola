@@ -122,7 +122,8 @@ func sampleData() map[string]string {
 		"code": "424242", "platform": "shopify", "kind": "orders_pull", "error_code": "timeout", "failures": "3", "display_name": "Shop",
 		"number": "OWL-BD-2026-000001", "amount": "BDT 1,500.00", "title": "Hello", "body": "World", "text": "It broke",
 		"feedback_id": "f1", "open": "2", "date": "2026-12-07", "status_label": "resolved", "links_paused": "2",
-		"action_url": "https://app.owletly.com/apps/channels", "security_email": "security@owletly.com", "server": "smtp"}
+		"action_url": "https://app.owletly.com/apps/channels", "security_email": "security@owletly.com", "server": "smtp",
+		"locked_until": "2026-12-08 14:05 UTC"}
 }
 
 func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {

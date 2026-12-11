@@ -372,6 +372,68 @@ describe('consent that came back to another browser (?connect=confirm)', () => {
     expect(within(dialog).getByRole('button', { name: 'OK' })).toBeInTheDocument()
   })
 
+  it('WooCommerce needs the one-time code Owletly placed in the shop (NEW-22): typed with spaces, sent as 8 digits', async () => {
+    const user = userEvent.setup()
+    const woo = pending({
+      platform: 'woocommerce',
+      platform_name: 'WooCommerce',
+      account: 'Dhaka Threads outlet',
+      shop_domain: 'https://outlet.dhakathreads.test',
+      verification: { required: true, placed: true, where: 'WooCommerce → Settings → Advanced → Owletly', attempts_left: 3 },
+    })
+    const { client, calls } = api(OWNER, [
+      ({ path, method }) => (path === '/v1/connect/consent/pending' && method === 'POST' ? { body: woo } : undefined),
+      ({ path, method }) =>
+        path === '/v1/connect/consent/confirm' && method === 'POST'
+          ? { body: { outcome: 'connected', connection: conn({ id: 'c9', platform: 'woocommerce', display_name: 'Dhaka Threads outlet' }) } }
+          : undefined,
+    ])
+    renderAt(<Home />, { path: '/apps?connect=confirm&platform=woocommerce&confirm=tok1&verify=1', route: '/apps', client, roles: OWNER.roles })
+    const dialog = await screen.findByRole('dialog', { name: /Connect WooCommerce to this workspace\?/ })
+    expect(within(dialog).getByText(/Owletly placed a one-time code in its admin/)).toBeInTheDocument()
+    const field = await within(dialog).findByRole('textbox', { name: 'Code from your shop' })
+    expect(within(dialog).getByText(/Find it in WooCommerce → Settings → Advanced → Owletly\. 3 tries left\./)).toBeInTheDocument()
+    const go = within(dialog).getByRole('button', { name: 'Check the code and connect' })
+    expect(go).toBeDisabled()
+    await user.type(field, '1234 5678')
+    expect(field).toHaveValue('12345678')
+    await user.click(go)
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/connect/consent/confirm')?.body).toEqual({ confirm: 'tok1', code: '12345678' }))
+    expect(await screen.findByText(/is connected$/)).toBeInTheDocument()
+  })
+
+  it('when the code could not be placed, "Assist me" asks Owletly’s team instead of connecting', async () => {
+    const user = userEvent.setup()
+    const woo = pending({
+      platform: 'woocommerce',
+      platform_name: 'WooCommerce',
+      account: 'Dhaka Threads outlet',
+      shop_domain: 'https://outlet.dhakathreads.test',
+      verification: { required: true, placed: false, error: 'The shop refused the request.', attempts_left: 3 },
+    })
+    const { client, calls } = api(OWNER, [
+      ({ path, method }) => (path === '/v1/connect/consent/pending' && method === 'POST' ? { body: woo } : undefined),
+      ({ path, method }) =>
+        path === '/v1/connect/assist-requests' && method === 'POST'
+          ? { status: 201, body: { id: 'a1', platform: 'woocommerce', status: 'open', requested_by: 'u1', created_at: '', updated_at: '' } }
+          : undefined,
+    ])
+    renderAt(<Home />, { path: '/apps?connect=confirm&platform=woocommerce&confirm=tok1&verify=1', route: '/apps', client, roles: OWNER.roles })
+    const dialog = await screen.findByRole('dialog', { name: /Connect WooCommerce/ })
+    expect(await within(dialog).findByText('Owletly could not place the code in your shop')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /Check the code/ })).toBeNull()
+    await user.click(within(dialog).getByRole('button', { name: 'Assist me' }))
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/v1/connect/assist-requests' && c.method === 'POST')?.body).toEqual({
+        platform: 'woocommerce',
+        shop: 'https://outlet.dhakathreads.test',
+        message: 'The shop code could not be placed during connect.',
+      }),
+    )
+    expect(await screen.findByText('Owletly’s team will help')).toBeInTheDocument()
+    expect(calls.some((c) => c.path === '/v1/connect/consent/confirm')).toBe(false)
+  })
+
   it('a reconnect approval lands on the connection and renews it after yes', async () => {
     const user = userEvent.setup()
     const { client, calls } = api(OWNER, [
@@ -536,11 +598,31 @@ describe('channel locations', () => {
     expect(screen.getByText(/Owletly sets its stock from every warehouse while no location is mapped/)).toBeInTheDocument()
     expect(screen.getByText('Not for online orders')).toBeInTheDocument()
     await user.selectOptions(screen.getByRole('combobox', { name: 'Gulshan pickup point' }), 'w1')
-    expect(screen.getByText(/Owletly sets stock only at the locations you map/)).toBeInTheDocument()
+    expect(screen.getByText(/Owletly sets stock at the locations you map, each from its own warehouse\. Unmapped locations are left as they are on Shopify\./)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ version: 3, location_map: { L2: 'w1' } }))
     // no location id is ever typed by hand
     expect(screen.queryByRole('textbox', { name: /location id/ })).toBeNull()
+  })
+
+  it('lets one unmapped location sell the rest (NEW-37), never the same quantity twice', async () => {
+    const user = userEvent.setup()
+    const mapped = conn({ settings: { ...conn().settings, location_map: { L2: 'w1' } } })
+    const { client, calls } = api(OWNER, [
+      ({ path, method }) => (path === '/v1/connect/connections/c1' && method === 'GET' ? { body: mapped } : undefined),
+      ({ path }) => (path === '/v1/connect/connections/c1/locations' ? { body: LOCS } : undefined),
+      ({ path }) => (path === '/v1/stock/warehouses' ? { body: WH } : undefined),
+      ({ path, method }) => (path === '/v1/connect/connections/c1' && method === 'PATCH' ? { body: conn({ version: 4 }) } : undefined),
+    ])
+    renderAt(<Detail />, { path: '/apps/connections/c1?tab=settings', route: '/apps/connections/:connectionId', client, roles: OWNER.roles })
+    const field = await screen.findByRole('combobox', { name: 'Unmapped locations' })
+    expect(screen.getByText(/never puts the same quantity at two locations/)).toBeInTheDocument()
+    // only the unmapped location is offered
+    expect(screen.queryByRole('option', { name: 'Gulshan pickup point gets the rest' })).toBeNull()
+    await user.selectOptions(field, 'L1')
+    expect(screen.getByText(/One unmapped location sells the rest/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ version: 3, default_location_id: 'L1' }))
   })
 
   it('offers to remove a saved mapping of a location the channel no longer lists', async () => {
@@ -649,6 +731,30 @@ describe('channel orders', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Dismiss import' }))
     await waitFor(() => expect(calls.find((c) => c.path === '/v1/connect/order-links/ol1/dismiss')?.body).toEqual({ reason: 'A test order' }))
     expect(await screen.findByText(/Dismissed by Owner: “A test order”/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Dismiss #SH-9034' })).toBeNull()
+  })
+
+  it('a dismissal the channel may have paid out goes to Owletly’s team (202, NEW-33) and the row says so', async () => {
+    const user = userEvent.setup()
+    let asked = false
+    const pendingOl = ol({ dismiss_requested_at: '2026-12-07T03:00:00Z', dismiss_requested_by: 'user:u1 (Owner)', dismiss_request_reason: 'A test order' })
+    const { client, calls } = api(OWNER, [
+      ({ path }) => (path === '/v1/connect/orders' ? { body: { data: [asked ? pendingOl : ol()], next_cursor: null } } : undefined),
+      ({ path, method }) => {
+        if (path !== '/v1/connect/order-links/ol1/dismiss' || method !== 'POST') return undefined
+        asked = true
+        return { status: 202, body: { requested: true, order_link: pendingOl, message: 'ops decides' } }
+      },
+    ])
+    renderAt(<Detail />, { path: '/apps/connections/c1?tab=orders', route: '/apps/connections/:connectionId', client, roles: OWNER.roles })
+    await user.click(await screen.findByRole('button', { name: 'Dismiss #SH-9034' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Stop importing #SH-9034?' })
+    await user.click(within(dialog).getByRole('button', { name: 'A test order' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Dismiss import' }))
+    await waitFor(() => expect(calls.find((c) => c.path === '/v1/connect/order-links/ol1/dismiss')?.body).toEqual({ reason: 'A test order' }))
+    expect(await screen.findByText('#SH-9034: sent to Owletly’s team')).toBeInTheDocument()
+    expect(await screen.findByText(/Dismissal asked by Owner: “A test order”\. Owletly’s team checks the payout first\./)).toBeInTheDocument()
+    // it cannot be asked twice
     expect(screen.queryByRole('button', { name: 'Dismiss #SH-9034' })).toBeNull()
   })
 

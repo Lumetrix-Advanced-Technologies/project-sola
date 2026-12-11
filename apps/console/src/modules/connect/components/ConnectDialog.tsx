@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { ExternalLink, KeyRound, LogIn, ShieldCheck } from 'lucide-react'
+import { ExternalLink, KeyRound, LifeBuoy, LogIn, ShieldCheck } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
+import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { connect, type ConnectApiKey, type PlatformSettingSpec, type PlatformView, type SettingsPatch, type StartConnect } from '@owletly/sdk/modules/connect'
-import { Button, Dialog, Field, Input, Select, SuccessBurst, cn } from '@owletly/ui'
+import { connect, connectKeys, type ConnectApiKey, type PlatformSettingSpec, type PlatformView, type SettingsPatch, type StartConnect } from '@owletly/sdk/modules/connect'
+import { Button, Dialog, Field, Input, Select, SuccessBurst, cn, useToast } from '@owletly/ui'
 import { capabilityWords, gateLine, infoOf, moneyLine, shopifyShop, shopPrompt, validateShop } from '../lib/platforms'
 import { browser, RETURN_PATH, safeConsentUrl } from '../lib/returns'
 import { fieldError, problemMessage, ProblemNotice } from '../lib/problem'
@@ -89,6 +90,19 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
       browser.go(url)
     },
   })
+  const qc = useQueryClient()
+  const { toast } = useToast()
+  const assist = useOwletlyMutation(
+    (c) => connect.requestAssist(c, { platform: p.platform, shop: prompt && shop.trim() ? shop.trim() : undefined, message: 'Asked from the connect dialog.' }),
+    {
+      onSuccess: () => {
+        void qc.invalidateQueries({ queryKey: connectKeys.assist() })
+        toast({ tone: 'ok', title: 'Owletly’s team will help you connect', description: `Your request for ${info.short} is listed on Apps & channels. The team gets in touch with you.` })
+        onClose()
+      },
+      onError: (e) => toast({ tone: 'down', title: 'The request was not sent', description: problemMessage(e) }),
+    },
+  )
   const paste = useOwletlyMutation((c, input: ConnectApiKey) => connect.connectApiKey(c, input), {
     onSuccess: (conn) => {
       setDone(conn.id)
@@ -159,6 +173,10 @@ function ConnectDialogBody({ platform: p, onClose, onConnected }: { platform: Pl
       description={info.pitch}
       footer={
         <>
+          {/* NEW-22: self-serve first, with Owletly's team one click away (human in the loop) */}
+          <Button variant="ghost" icon={<LifeBuoy />} className="sm:mr-auto" onClick={() => assist.mutate()} loading={assist.isPending} disabled={busy}>
+            Assist me
+          </Button>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>

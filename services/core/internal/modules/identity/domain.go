@@ -51,6 +51,8 @@ type Settings struct {
 	// AccessAllowlist: only emails on the access allow-list (and platform operators) get a console session, and
 	// sign-up is closed (A-14). Always on while OWLETLY_ALPHA=1, whatever this says.
 	AccessAllowlist bool `json:"access_allowlist"`
+	// OAuth configures AI-assistant sign-in (oauth.go; global only).
+	OAuth OAuthSettings `json:"oauth"`
 }
 
 // userRow is identity.users (never serialised: it holds the hash).
@@ -156,13 +158,17 @@ func (m Member) MarshalJSON() ([]byte, error) {
 
 // Company is the legal entity of a workspace.
 type Company struct {
-	ID                   *uuid.UUID        `json:"id"` // null until the company is saved
-	TenantID             uuid.UUID         `json:"tenant_id"`
-	Name                 string            `json:"name"`
-	LegalName            string            `json:"legal_name"`
-	Country              string            `json:"country"`
-	Currency             string            `json:"currency"`
+	ID        *uuid.UUID `json:"id"` // null until the company is saved
+	TenantID  uuid.UUID  `json:"tenant_id"`
+	Name      string     `json:"name"`
+	LegalName string     `json:"legal_name"`
+	Country   string     `json:"country"`
+	Currency  string     `json:"currency"`
+	// BINVATRegNo is the company's BIN / VAT (or ABN) registration: ONE field, kept by books (books.companies, PATCH
+	// /v1/books/company; founders' P3-13 clean-up 3, D-1098). identity shows the books value when books is loaded
+	// (BINSource "books") and refuses to change it here.
 	BINVATRegNo          string            `json:"bin_vat_reg_no"`
+	BINSource            string            `json:"bin_source,omitempty"`
 	Address              contracts.Address `json:"address"`
 	FiscalYearStartMonth int               `json:"fiscal_year_start_month"`
 	Timezone             string            `json:"timezone"`
@@ -242,6 +248,33 @@ type APIKeyView struct {
 	CreatedAt    time.Time  `json:"created_at"`
 	LastUsedAt   *time.Time `json:"last_used_at"`
 	RevokedAt    *time.Time `json:"revoked_at"`
+	// Kind is "api_key" (a secret was shown once) or "oauth" (an AI assistant connected through the consent screen:
+	// no secret exists; revoking it ends the connection). 2026-12-07, NEW-27.
+	Kind string `json:"kind"`
+	// OAuthClientID / OAuthClientName name the connected assistant of an "oauth" grant.
+	OAuthClientID   *string `json:"oauth_client_id,omitempty"`
+	OAuthClientName string  `json:"oauth_client_name,omitempty"`
+	// FullAccess marks a key to re-issue (NEW-18): every scope at once, or an assistant key with the owner role.
+	FullAccess       bool   `json:"full_access"`
+	FullAccessReason string `json:"full_access_reason,omitempty"`
+}
+
+// Key kinds (APIKeyView.Kind).
+const (
+	KeyKindAPIKey = "api_key"
+	KeyKindOAuth  = "oauth"
+)
+
+// decorate fills the derived fields.
+func (k *APIKeyView) decorate() {
+	k.Kind = KeyKindAPIKey
+	if k.OAuthClientID != nil {
+		k.Kind = KeyKindOAuth
+	}
+	if k.Kind == KeyKindAPIKey {
+		k.FullAccessReason = FullAccessReason(k.Roles, k.Scopes)
+		k.FullAccess = k.FullAccessReason != ""
+	}
 }
 
 // RoleView is GET /v1/identity/roles.

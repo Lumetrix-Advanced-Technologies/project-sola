@@ -73,9 +73,16 @@ Use this when a source says a statutory rate or its effective date changed (a Fi
 
 1. **Write the evidence down first** in [`kb/legal/tax-per-market.md`](../legal/tax-per-market.md): what changed, the source (URL or gazette reference, access date), the confidence (`high` = statute or official page read; `medium`; `low`) and, if an adviser confirmed it,
    their name and date in the research's *Counsel status* table ([`tax-per-market.md`](../legal/tax-per-market.md) §10). A permanent change also updates `tax-regimes.proposed.json` and the built-in data (engineers, next release): the override is the bridge until then.
-2. **Warn merchants before the effective date.** From `effective_from`, `sales` refuses a catalog line whose rate is not one of the regime's sales rates in force (422 `tax_country_locked`), so products that carry the **old explicit rate** stop being
-   orderable until the merchant updates them (products at 0 % follow the declared status' default). Announce the date and ask merchants to edit their product tax rates in time.
-3. **Check the books side with the books team.** Stored books codes keep the rate they were created with (`drift`, below). Do not announce a date that books cannot honour (§12).
+2. **Owners are warned and moved automatically** (founders' P2-11, D-1096, 2026-12-07): the job `books.tax_rate_switch`
+   turns the override into a row of the dated table `books.tax_rate_changes`, tells the owners of every workspace of that
+   country `tax_rate_change_notice_days` (books global setting, 30) before `effective_from`, and **on the date** moves each
+   workspace's books tax code from the old rate to the new one and every product at the old rate to the new one (stock's
+   `contracts.ProductTaxRates`; prices unchanged), then tells the owners. Products move only when the old rate meant this
+   code alone in the regime (otherwise the row says why in `products_skipped` and merchants choose). So **schedule the
+   override at least 30 days ahead** when the statute allows.
+3. **Watch it:** ops action `books.tax_rate_changes` lists the table (notice sent, applied, workspaces, codes and
+   products moved); `{"run": true}` runs the switch now (idempotent). Removing the override before its date cancels the
+   change (`cancelled_at`).
 
 **The edit.** The override holds, per country and code: `rate_bps` (basis points: 1600 = 16 %), `effective_from` (`YYYY-MM-DD`), `source_url` **or** `source_ref` (required when `rate_bps` changes), `verified_at`, `confidence`, `verified_by_adviser`, `note`.
 `PATCH` deep-merges objects and `null` removes a key, so one code can be edited without resending the rest:
@@ -104,8 +111,9 @@ curl -s -X PATCH "$API/ops/v1/modules/books/settings" -H "authorization: Bearer 
 
 **What does *not* change, and what to do**
 
-* **Stored books tax codes keep their rate.** `GET /v1/books/tax-regime` lists them as `drift`, and the console warns "Some tax codes in your books no longer match the regime's rate". There is **no operator action to migrate them yet**; it is a books-team
-  forward-only migration or action (pattern: `books/migrations/0005_tax_country_lock.sql`). Never edit `books.taxes` by hand (document and ledger guards, BK005 / BK006). Until it runs, merchant books documents that use the stored code still compute at the old rate.
+* **Stored books tax codes move on the date** (2026-12-07, step 2): until then `GET /v1/books/tax-regime` may list them
+  as `drift` only for an override **without** `effective_from` (applies at once: give it a date to get the notice and the
+  switch). Never edit `books.taxes` by hand (document and ledger guards, BK005 / BK006).
 * **Stripe subscriptions** keep the tax rate they were created with: ask the merchant to re-subscribe (plan change) or update the subscription's tax rate in the Stripe dashboard.
 * **One override per code.** A second change replaces the first, and before its `effective_from` the **built-in** rate applies, not the first override's rate. If documents may be backdated into the first window, have engineering move the first rate into
   the built-in data (a release) before you replace the override.
@@ -197,7 +205,17 @@ Both are also buttons in the ops console (**Tax** and **Revenue** pages, Export 
 
 ## 9. VAT withheld at source, credit notes, certificates
 
-* **A customer that is a withholding entity** (any limited company, or turnover of Tk 10 crore or more; the workspace declares it in Tax details) is invoiced in full but pays `amount_due = total − VAT`. The invoice becomes **paid** when that net amount arrives; the VAT part is
+* **The declaration needs the BIN and an operator's review** (founders' P2-07 option 1, D-1053, 2026-12-07): declaring
+  without a BIN (9-13 digits) is refused (`bin_required`); until an operator approves it, invoices carry the full VAT
+  (with a warning on the invoice and a note in Tax details). Work the queue: ops action `billing.withholding_queue`
+  (declarations to review, missing certificates with due dates, late first, and the chaser); check the BIN on the NBR's
+  register and that the customer is a limited company or has turnover of Tk 10 crore or more, then
+  `billing.review_withholding {approve, note}` for that workspace. Changing the declaration or the BIN clears the review.
+* **Certificate deadline:** the Mushak-6.6 certificate is due `withholding.certificate_days` (30) after the invoice was
+  paid; owners are reminded `reminder_days_before` (7) days before and told once when it is late (job
+  `billing.vds_certificate_alerts`), and the **named chaser** (billing settings `withholding.chaser_name` /
+  `chaser_email`; founders to name the person) gets a daily email listing every late certificate.
+* **A customer that is a withholding entity** (any limited company, or turnover of Tk 10 crore or more; the workspace declares it in Tax details and an operator approved it) is invoiced in full but pays `amount_due = total − VAT`. The invoice becomes **paid** when that net amount arrives; the VAT part is
   `vds_status: pending` and is **never dunned** or counted as unpaid. Record the **Mushak-6.6** certificate when the customer sends it: the owner (`POST /v1/billing/invoices/{id}/vds-certificate`) or an operator
   (`billing.record_vds_certificate {invoice_id, certificate_number, certificate_date}`) → `received`. The tax summary's `certificates_pending` counts the rest per month.
 * **Refunds are recorded after the fact:** refund the customer in the provider's merchant panel (bKash, Nagad) or the Stripe dashboard or by bank transfer, then `billing.record_refund {invoice_id, amount_minor, reference, reason, off_platform?}` (dangerous: `confirm: true`).

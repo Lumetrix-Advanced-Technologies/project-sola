@@ -186,7 +186,35 @@ export interface LearnerSettings {
   tips_enabled: boolean
   quizzes_enabled: boolean
   quiz_pass_percent: number
+  /**
+   * A lesson with a quiz completes only by passing it (founders' B-10; setting require_quiz_pass AND flag edu.quizzes).
+   * `completeLesson` on such a lesson answers 409 `quiz_required` until the quiz is passed. From 2026-12-07.
+   */
+  quiz_required?: boolean
 }
+
+/** One member's learning in the workspace (GET /v1/edu/team, owners and admins). Names come from the members list. */
+export interface MemberProgress {
+  user_id: ID
+  lessons_started: number
+  lessons_completed: number
+  quizzes_passed: number
+  quiz_attempts: number
+  courses_completed: number
+  last_activity_day?: Timestamp
+  learning_days: number
+}
+
+/** GET /v1/edu/team: owners see their staff's progress (B-10). From 2026-12-07. */
+export interface TeamProgress {
+  members: MemberProgress[]
+  published_lessons: number
+  published_courses: number
+  quiz_required: boolean
+}
+
+/** The problem code of completing a lesson whose quiz was not passed (B-10). */
+export const EDU_QUIZ_REQUIRED = 'quiz_required'
 
 export interface Summary {
   user_id: ID
@@ -229,6 +257,7 @@ export const eduKeys = {
   course: (ref: string) => ['edu', 'course', ref] as const,
   lesson: (ref: string) => ['edu', 'lesson', ref] as const,
   progress: () => ['edu', 'progress'] as const,
+  team: () => ['edu', 'team'] as const,
   tips: (q: TipsQuery = {}) => ['edu', 'tips', q.product ?? '', q.context ?? '', q.limit ?? 3] as const,
 }
 
@@ -248,6 +277,8 @@ export const edu = {
   dismissTip: (c: OwletlyClient, ref: string, opts?: Opts) => c.post<void>(`${API}/lessons/${enc(ref)}/dismiss`, undefined, opts),
   progress: (c: OwletlyClient, opts?: Opts) => c.get<Summary>(`${API}/progress`, opts),
   tips: (c: OwletlyClient, q: TipsQuery = {}, opts?: Opts) => c.get<Tips>(`${API}/tips`, { ...opts, query: { ...q } }),
+  /** Every member's learning progress in the workspace: owner and admin only (403 otherwise). From 2026-12-07 (B-10). */
+  team: (c: OwletlyClient, opts?: Opts) => c.get<TeamProgress>(`${API}/team`, opts),
 }
 
 /** Pick the text of a bilingual field pair for a language (falls back to the other language when empty). */

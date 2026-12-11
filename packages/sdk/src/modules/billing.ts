@@ -46,8 +46,14 @@ export type BillingRail = 'bkash' | 'stripe'
 export type Collection = 'owletly_managed' | 'provider_managed'
 export type BillingInterval = 'month' | 'year'
 export type InvoiceStatus = 'draft' | 'open' | 'paid' | 'void' | 'uncollectible'
-/** `subscribe`: a plan purchase; `renewal`: the next period (dunning applies); `provider`: mirrored Stripe invoice. */
+/** `subscribe`: a plan or module purchase; `renewal`: the next period (dunning applies); `provider`: mirrored Stripe invoice. */
 export type InvoiceKind = 'subscribe' | 'renewal' | 'provider'
+/**
+ * `InvoiceKind` plus `upgrade` (from 2026-12-07): the prorated charge of modules added during a paid period. A separate
+ * type so exhaustive `Record<InvoiceKind, …>` maps keep compiling; `Invoice.kind` may carry `upgrade` (look it up with a
+ * fallback, or type new maps with `AnyInvoiceKind`).
+ */
+export type AnyInvoiceKind = InvoiceKind | 'upgrade'
 export type BannerState =
   | 'none'
   | 'trial'
@@ -70,6 +76,11 @@ export type ReturnResult = 'paid' | 'active' | 'pending' | 'failed' | 'mismatch'
  * exhaustive `Record<ReturnResult, …>` maps keep compiling; handle it where you read `?result=`.
  */
 export type BillingReturnResult = ReturnResult | 'unapplied'
+/**
+ * `BillingReturnResult` plus `duplicate` (from 2026-12-07, BUG-0571): the checkout completed a second subscription while
+ * one was running; it was cancelled and its payment is being refunded to the card. A separate type for the same reason.
+ */
+export type CheckoutReturnResult = BillingReturnResult | 'duplicate'
 export type LimitKey = 'seats' | 'orders_per_month' | 'ai_conversations' | 'shield_checks'
 
 /**
@@ -88,7 +99,11 @@ export interface PayProvider {
   label_bn: string
   /** "Nagad merchant account" */
   account_label: string
-  holder: BillingHolder
+  /**
+   * @deprecated 2026-12-08: no longer sent (the internal holder entity is never shown to merchants, B-01). Use
+   * `holder_entity`. Kept optional so older payloads still type-check.
+   */
+  holder?: BillingHolder
   /** The public issuer, "Lumetrix · Owletly team" (founders, 2026-12-07). */
   holder_entity: string
   default: boolean
@@ -472,6 +487,205 @@ export interface Subscription {
    * workspaces never see the card while the contingency is off.
    */
   card_contingency?: CardContingency
+  /** The workspace's modules on the per-module plan (`plan: 'modules'`), from 2026-12-07. */
+  items?: SubscriptionItem[]
+  /** Free modules the owner switched off (owlEDU). */
+  switched_off?: string[]
+  /** The real-merchant pilot terms when enrolled (Q-7). */
+  pilot?: { until: Timestamp; charging: boolean; discount_bps: number }
+}
+
+// ── per-module billing (from 2026-12-07: B-10, NEW-7, P2-05, P2-09, P2-14) ──────────────────────────────────────────
+
+/** `core`: every workspace has it (the Owletly base); `paid`: billed per module; `free`: free and optional (owlEDU). */
+export type ModuleKind = 'core' | 'paid' | 'free'
+/** `active`: entitled and billed; `removing`: ends at `remove_at` (a downgrade at the period end); `scheduled`: starts next period. */
+export type ItemStatus = 'active' | 'removing' | 'scheduled'
+
+export interface SubscriptionItem {
+  code: string
+  status: ItemStatus
+  /** Catalogue list price per interval when added. */
+  unit_amount_minor: number
+  currency: Currency
+  source: 'checkout' | 'upgrade' | 'migration' | 'operator' | 'provider'
+  added_at: Timestamp
+  remove_at?: Timestamp
+}
+
+export interface CatalogModule {
+  code: string
+  name: string
+  name_bn?: string
+  description?: string
+  description_bn?: string
+  /** Owletly, owlERP, owlKEEPER, owlLIVE, owlEDU, owlXR. */
+  suite: string
+  kind: ModuleKind
+  /** `coming_soon`: listed with its price, not sold yet (every future suite is a module, NEW-7). */
+  availability: 'available' | 'coming_soon'
+  /** Codes added with this one (owlKEEPER inbox requires checkout). */
+  requires: string[]
+  /** Platform module ids it switches on. */
+  modules: string[]
+  /** Tax-inclusive list prices in the catalogue's currency (minor units). */
+  monthly_minor: number
+  yearly_minor: number
+  limits?: Partial<Record<LimitKey, number>>
+  /** Tenant view: the workspace has it; `status` its item status. */
+  current?: boolean
+  status?: ItemStatus
+}
+
+export interface CatalogBundle {
+  code: string
+  name: string
+  name_bn?: string
+  description?: string
+  modules: string[]
+  monthly_minor: number
+  /** The members' monthly sum and the saving. */
+  list_minor: number
+  saving_minor: number
+}
+
+/** GET /v1/billing/catalog (the workspace's currency and selection) and GET /public/v1/billing/catalog (pricing page). */
+export interface Catalog {
+  currency: Currency
+  country: string
+  /** `proposal`: prices not approved by the founders yet — show them as provisional. */
+  status: 'proposal' | 'approved'
+  note?: string
+  /** A yearly selection costs this many months. */
+  annual_months: number
+  tax_inclusive: boolean
+  /** e.g. "includes VAT 5%", "includes GST 10%", "GST-free export". */
+  tax_label?: string
+  issuer: string
+  modules: CatalogModule[]
+  bundles: CatalogBundle[]
+  switched_off?: string[]
+  pilot?: boolean
+}
+
+export interface QuoteLine {
+  code: string
+  name: string
+  name_bn?: string
+  suite: string
+  kind: ModuleKind
+  /** `core` always, `selected`, `required` (added for `required_by`), `free`. */
+  reason: 'core' | 'selected' | 'required' | 'free'
+  required_by?: string
+  list_minor: number
+  /** After the bundle and pilot discounts; the lines add up to `price_minor` exactly. */
+  amount_minor: number
+  bundle?: string
+}
+
+/** A priced selection with its tax for one country (tax-inclusive prices: `total_minor` is what the merchant pays). */
+export interface Quote {
+  currency: Currency
+  interval: BillingInterval
+  lines: QuoteLine[]
+  switched_off: string[]
+  bundle?: { code: string; name: string; list_minor: number; price_minor: number; saving_minor: number }
+  list_minor: number
+  bundle_saving_minor: number
+  pilot_discount_minor: number
+  price_minor: number
+  entitled_modules: string[]
+  limits: Partial<Record<LimitKey, number>>
+  catalog_status: 'proposal' | 'approved'
+  country: string
+  issuer: string
+  net_minor: number
+  tax_minor: number
+  total_minor: number
+  /** Per month for display (a yearly total / 12). */
+  monthly_minor: number
+  tax: {
+    status: TaxStatus | string
+    inclusive: boolean
+    code?: string
+    name?: string
+    rate_bps: number
+    label?: string
+    /** A paid purchase for this customer would be held for review (a consumer abroad). */
+    held?: boolean
+    note?: string
+    verified_by_adviser: boolean
+  }
+}
+
+/** `purchase`: pay the invoice to start; `scheduled`: starts with the next period; `immediate`; `upgrade`: prorated charge now. */
+export type ModuleChangeKind = 'purchase' | 'scheduled' | 'immediate' | 'upgrade' | 'none'
+
+export interface ModuleChange {
+  kind: ModuleChangeKind
+  added: string[]
+  /** End with the period (`remove_at`). */
+  removed: string[]
+  restored: string[]
+  switched_off: string[]
+  switched_on: string[]
+  remove_at?: Timestamp
+  starts_at?: Timestamp
+  /** The upgrade's charge for the rest of the period (tax-inclusive). */
+  prorated_minor: number
+  /** What the next period costs. */
+  renewal_minor: number
+}
+
+export interface ModulesInput {
+  /** The whole selection (core modules are always included; required modules are added). */
+  modules: string[]
+  /** Free modules to switch off (owlEDU). */
+  switch_off?: string[]
+  /** For a purchase; a paid selection keeps its interval until it renews. */
+  interval?: BillingInterval
+  /** Bangladesh: the payer's choice for the invoice (bkash | nagad). */
+  provider?: BillingProvider
+  tax_profile?: TaxProfileInput
+}
+
+export interface ModulesResult {
+  subscription: Subscription
+  quote: Quote
+  change: ModuleChange
+  invoice?: Invoice
+  next_action: NextAction
+}
+
+/** A refund Owletly owes or made (P2-09: back to the paying wallet or card unless the merchant asked in writing for a credit). */
+export interface BillingRefund {
+  id: ID
+  invoice_id?: ID
+  reason: 'duplicate_subscription' | 'closed_invoice'
+  provider: BillingProvider | 'simulator'
+  payment_ref: string
+  /** The provider's id of the payment refunded, when it differs from payment_ref (bKash paymentID vs trxID; 2026-12-08). */
+  provider_payment_id?: string
+  amount_minor: number
+  currency: Currency
+  status: 'pending' | 'refunded' | 'manual_required' | 'credit_requested' | 'failed'
+  provider_refund_id?: string
+  failure?: string
+  created_at: Timestamp
+  updated_at: Timestamp
+}
+
+/** GET|POST /public/v1/billing/quote input (no credentials). */
+export interface PublicQuoteInput {
+  modules: string[]
+  switch_off?: string[]
+  /** ISO country; default from the currency (BDT → BD, AUD → AU, USD → US). */
+  country?: string
+  /** Must be the country's billing currency (BD → BDT, AU → AUD, elsewhere USD). */
+  currency?: Currency
+  interval?: BillingInterval
+  /** Price for a consumer (default: a business customer). */
+  consumer?: boolean
 }
 
 /**
@@ -637,6 +851,30 @@ export const billing = {
   /** Update buyer details / declarations (owner). Applies to invoices issued afterwards. */
   putTaxProfile: (c: OwletlyClient, input: TaxProfileInput, opts?: Opts) =>
     c.put<TaxProfileView>(`${API}/tax-profile`, input, { idempotencyKey: true, ...opts }),
+  /** The module catalogue in the workspace's currency with its current modules. Needs `billing.read`. From 2026-12-07. */
+  getCatalog: (c: OwletlyClient, opts?: Opts) => c.get<Catalog>(`${API}/catalog`, opts),
+  /**
+   * Price a selection for this workspace (its tax) and preview what choosing it would do (purchase, prorated upgrade,
+   * removals at the period end). Read only. From 2026-12-07.
+   */
+  quote: (c: OwletlyClient, input: Omit<ModulesInput, 'provider' | 'tax_profile'>, opts?: Opts) =>
+    c.post<{ quote: Quote; preview: ModuleChange }>(`${API}/quote`, input, { idempotencyKey: false, ...opts }),
+  /**
+   * Choose the workspace's modules (owner). Not paying for modules yet: a purchase invoice (`next_action` to pay).
+   * Paying: added modules start at once with a prorated charge (an `upgrade` invoice to pay, or immediately when nothing
+   * is due); removed ones end with the period; free modules switch at once. A paid ladder plan moves at its renewal.
+   * Card subscriptions change in place (Stripe charges the prorated difference; a declined card changes nothing).
+   */
+  setModules: (c: OwletlyClient, input: ModulesInput, opts?: Opts) =>
+    c.post<ModulesResult>(`${API}/subscription/modules`, input, { idempotencyKey: true, ...opts }),
+  /** Refunds Owletly owes this workspace (duplicate payments). Needs `billing.read`. */
+  listRefunds: (c: OwletlyClient, opts?: Opts) => c.get<{ data: BillingRefund[] }>(`${API}/refunds`, opts).then((r) => r.data),
+  /** The public catalogue for the site's pricing page (no credentials). */
+  publicCatalog: (c: OwletlyClient, market?: { country?: string; currency?: Currency }, opts?: Opts) =>
+    c.get<Catalog>('/public/v1/billing/catalog', { ...opts, auth: false, query: { ...(market ?? {}) } }),
+  /** The public quote for the pricing page's configurator (no credentials; tax for a business customer by default). */
+  publicQuote: (c: OwletlyClient, input: PublicQuoteInput, opts?: Opts) =>
+    c.post<Quote>('/public/v1/billing/quote', input, { ...opts, auth: false, idempotencyKey: false }),
   /** Record the Mushak-6.6 certificate of an invoice paid net of VAT withheld at source (owner). */
   recordVDSCertificate: (c: OwletlyClient, invoiceId: ID, certificateNumber: string, certificateDate: string, opts?: Opts) =>
     c.post<Invoice>(`${API}/invoices/${enc(invoiceId)}/vds-certificate`, { certificate_number: certificateNumber, certificate_date: certificateDate },
@@ -673,6 +911,16 @@ export const BILLING_CARD_CONTINGENCY_FLAG = 'billing.bd_card_contingency'
 /** Page type for invoice lists, re-exported for convenience. */
 export type InvoicePage = Page<Invoice>
 
+/** True when the workspace is on the per-module plan. */
+export function isModular(s: Pick<Subscription, 'plan'>): boolean {
+  return s.plan === 'modules'
+}
+
+/** The module codes the workspace has now (active and ending at the period end). */
+export function currentModules(s: Pick<Subscription, 'items'>): string[] {
+  return (s.items ?? []).filter((i) => i.status === 'active' || i.status === 'removing').map((i) => i.code)
+}
+
 /** True when the workspace must act (unpaid or suspended). */
 export function needsPayment(s: Pick<Subscription, 'status'>): boolean {
   return s.status === 'past_due' || s.status === 'grace' || s.status === 'suspended'
@@ -696,4 +944,7 @@ export const billingKeys = {
   notifications: (all = false) => ['billing', 'notifications', all] as const,
   dunning: () => ['billing', 'dunning'] as const,
   taxProfile: () => ['billing', 'tax-profile'] as const,
+  catalog: () => ['billing', 'catalog'] as const,
+  quote: (input: unknown) => ['billing', 'quote', input] as const,
+  refunds: () => ['billing', 'refunds'] as const,
 }

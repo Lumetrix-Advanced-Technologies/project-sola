@@ -3,8 +3,8 @@ import { useSearchParams } from 'react-router'
 import { Banknote, Info } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useOwletlyMutation } from '@owletly/sdk/react'
-import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch } from '@owletly/sdk/modules/payments'
-import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, useToast } from '@owletly/ui'
+import { payments, paymentsKeys, type PaymentSettings, type PaymentSettingsPatch, type StripeLinkResult } from '@owletly/sdk/modules/payments'
+import { Badge, Button, Card, CardBody, CardHeader, Field, Input, Skeleton, cn, useToast } from '@owletly/ui'
 import { PaymentsPage } from '../components/PaymentsPage'
 import { BkashCard, NagadCard, StripeCard, stripeStatusLine } from '../components/ProviderCards'
 import { SSLCommerzCard } from '../components/SSLCommerzCard'
@@ -92,6 +92,19 @@ function PackNote({ cards, cod, name }: { cards: boolean; cod: boolean; name: st
   )
 }
 
+/** `?stripe=link&result=` after linking an existing Stripe account (only the merchant's own Standard account is kept, D-587). */
+export const STRIPE_LINK_TEXT: Record<StripeLinkResult, { tone: 'ok' | 'down' | 'info'; title: string; body: string }> = {
+  linked: { tone: 'ok', title: 'Your Stripe account is linked', body: 'Card payments go straight to your own Stripe account. Check below that Stripe has switched charges on.' },
+  not_merchant_owned: {
+    tone: 'down',
+    title: 'That account cannot be linked',
+    body: 'Only your own full (Standard) Stripe account can be linked, so the money and the risk stay with you and Stripe. Nothing was linked; connect a new Stripe account instead.',
+  },
+  declined: { tone: 'info', title: 'Nothing was linked', body: 'You chose not to allow Owletly on the Stripe page. You can link it, or connect a new account, any time.' },
+  failed: { tone: 'down', title: 'Linking did not finish', body: 'Stripe did not confirm the link, so nothing changed. Try again in a minute.' },
+  disabled: { tone: 'info', title: 'Linking is switched off for now', body: 'Owletly’s team has paused linking existing Stripe accounts. Connect a new Stripe account instead, or try again later.' },
+}
+
 /** After Stripe onboarding: refresh the account once and say where it stands; offer a new link when it expired. */
 function useStripeReturn() {
   const [search, setSearch] = useSearchParams()
@@ -101,6 +114,8 @@ function useStripeReturn() {
   const handled = useRef(false)
   // the refresh_url means the onboarding link expired: offer a fresh one (read once on arrival)
   const [expired] = useState(() => marker === 'refresh')
+  // linking an existing account (C-15) comes back with ?stripe=link&result=…
+  const [linked, setLinked] = useState(() => (marker === 'link' ? (search.get('result') as StripeLinkResult | null) : null))
   const status = useOwletlyMutation((c) => payments.stripeStatus(c), {
     onSuccess: (acc) => {
       void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
@@ -116,11 +131,33 @@ function useStripeReturn() {
     if (!marker || handled.current) return
     handled.current = true
     if (marker === 'return') status.mutate()
+    if (marker === 'link') void qc.invalidateQueries({ queryKey: paymentsKeys.providers() })
     const next = new URLSearchParams(search)
     next.delete('stripe')
+    next.delete('result')
     setSearch(next, { replace: true })
   }, [marker]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  if (linked) {
+    const t = STRIPE_LINK_TEXT[linked] ?? STRIPE_LINK_TEXT.failed
+    return (
+      <div
+        role="status"
+        className={cn(
+          'flex flex-wrap items-start gap-3 rounded-lg border px-4 py-3 text-sm',
+          t.tone === 'ok' ? 'border-ok/30 bg-ok/6' : t.tone === 'down' ? 'border-down/25 bg-down/6' : 'border-info/30 bg-info/6',
+        )}
+      >
+        <div className="min-w-0 flex-1 basis-64">
+          <p className="font-medium text-fg">{t.title}</p>
+          <p className="text-fg-muted">{t.body}</p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={() => setLinked(null)}>
+          Dismiss
+        </Button>
+      </div>
+    )
+  }
   if (!expired) return null
   return (
     <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-info/30 bg-info/6 px-4 py-3 text-sm">

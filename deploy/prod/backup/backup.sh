@@ -13,6 +13,18 @@ set -euo pipefail
 # shellcheck source=lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
+# One backup at a time (review 2026-12-08). The nightly run (schedule.sh in the long-running container) and deploy.sh's
+# pre-deploy run (a second container on the same /backups) share the staging directory, whose fixed path the restore
+# test reads back from the snapshot: without the lock each run deleted the other's dump. The second run waits for the
+# first (OWLETLY_BACKUP_LOCK_WAIT seconds, default 1800) and fails clearly if it is still running then.
+mkdir -p /backups/.staging
+exec 9>/backups/.backup.lock
+lock_wait="${OWLETLY_BACKUP_LOCK_WAIT:-1800}"
+if ! flock -n 9; then
+  log "another backup is running: waiting up to ${lock_wait}s for it"
+  flock -w "$lock_wait" 9 || die "another backup still holds /backups/.backup.lock after ${lock_wait}s: not starting a second one"
+fi
+
 started=$(date +%s)
 stage=/backups/.staging/current
 rm -rf "$stage"

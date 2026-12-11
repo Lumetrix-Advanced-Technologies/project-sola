@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end test of the mail slot (kb/runbooks/email-and-sms.md §8): a throw-away docker-mailserver with a self-signed
 # certificate laid out like Caddy's storage, deploy/mail/setup.sh against it, then owletly-core's own SMTP client and
-# bounce reader (go test -run TestLiveMailServer): STARTTLS + login, DKIM signing, VERP delivery, POP3S, 5xx mapping.
+# bounce reader (go test -run TestLiveMailServer): STARTTLS + login, DKIM signing, sender-spoof protection (no-reply@
+# may send only as no-reply@; a VERP extension or another address is refused), bounces back to no-reply@ over POP3S.
 # Nothing leaves the machine (ports bound to 127.0.0.1, mail only to the test domain). About 200 MB of RAM for a minute.
 #
 #   deploy/mail/test/live.sh            run and clean up
@@ -35,7 +36,7 @@ start() {
     -e OVERRIDE_HOSTNAME="mail.$domain" -e POSTMASTER_ADDRESS="postmaster@$domain" -e SSL_TYPE=manual \
     -e SSL_CERT_PATH="/certs/caddy/certificates/local/mail.$domain/mail.$domain.crt" \
     -e SSL_KEY_PATH="/certs/caddy/certificates/local/mail.$domain/mail.$domain.key" \
-    -e PERMIT_DOCKER=none -e ENABLE_OPENDKIM=1 -e ENABLE_OPENDMARC=1 -e ENABLE_POLICYD_SPF=1 -e ENABLE_FAIL2BAN=0 \
+    -e PERMIT_DOCKER=none -e SPOOF_PROTECTION=1 -e ENABLE_OPENDKIM=1 -e ENABLE_OPENDMARC=1 -e ENABLE_POLICYD_SPF=1 -e ENABLE_FAIL2BAN=0 \
     -e ENABLE_AMAVIS=0 -e ENABLE_CLAMAV=0 -e ENABLE_SPAMASSASSIN=0 -e ENABLE_RSPAMD=0 -e ENABLE_POSTGREY=0 \
     -e ENABLE_UPDATE_CHECK=0 -e ENABLE_POP3=1 -e ENABLE_IMAP=1 -e ENABLE_DNSBL=0 -e LOG_LEVEL=info \
     -v "$work/certs:/certs:ro" -v "$name-config:/tmp/docker-mailserver" -m 384m "$image" >/dev/null
@@ -70,6 +71,6 @@ cd "$repo/services/core"
 OWLETLY_TEST_LIVE_DOMAIN="$domain" \
 OWLETLY_TEST_LIVE_SMTP_URL="smtp://no-reply%40$domain@127.0.0.1:52587?server_name=mail.$domain&ca_file=$certdir/mail.$domain.crt" \
 OWLETLY_TEST_LIVE_SMTP_PASSWORD="$(get OWLETLY_SMTP_PASSWORD)" \
-OWLETLY_TEST_LIVE_POP3_URL="pop3s://bounces%40$domain@127.0.0.1:52995?server_name=mail.$domain&ca_file=$certdir/mail.$domain.crt" \
+OWLETLY_TEST_LIVE_POP3_URL="pop3s://no-reply%40$domain@127.0.0.1:52995?server_name=mail.$domain&ca_file=$certdir/mail.$domain.crt" \
 OWLETLY_TEST_LIVE_POP3_PASSWORD="$(get OWLETLY_MAIL_BOUNCE_PASSWORD)" \
   go test -count=1 -run TestLiveMailServer -v ./internal/integrations/messaging/

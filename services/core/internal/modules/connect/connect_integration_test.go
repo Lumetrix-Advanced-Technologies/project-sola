@@ -186,6 +186,9 @@ func (w *world) connectPlatform(platform string) uuid.UUID {
 	cb := w.env.Do(w.t, "GET", pathOf(w.t, dec.Header().Get("Location")), "", nil, "Cookie", cookie)
 	testkit.Status(w.t, cb, http.StatusSeeOther)
 	back, _ := url.Parse(cb.Header().Get("Location"))
+	if back.Query().Get("verify") == "1" { // WooCommerce (P2k): the starter types the code placed in the shop
+		back = w.confirmShopCode(back)
+	}
 	if back.Query().Get("connect") != "connected" || back.Path != "/apps" {
 		w.t.Fatalf("callback redirect %s", back)
 	}
@@ -199,6 +202,20 @@ func (w *world) connectPlatform(platform string) uuid.UUID {
 		w.t.Fatal(err)
 	}
 	return id
+}
+
+// confirmShopCode answers a WooCommerce confirmation (P2k) with the code the simulated shop shows and returns the
+// console URL the connection would land on.
+func (w *world) confirmShopCode(back *url.URL) *url.URL {
+	w.t.Helper()
+	code := w.env.Deps.Integr.CommerceSimulator().SimLatestVerificationCode(commerce.PlatformWooCommerce)
+	if code == "" {
+		w.t.Fatal("no shop verification code was placed")
+	}
+	res := testkit.JSON[connect.ConsentResult](w.t, w.call("POST", "/v1/connect/consent/confirm",
+		map[string]any{"confirm": back.Query().Get("confirm"), "code": code}, 200))
+	u, _ := url.Parse("/apps?connect=" + res.Outcome + "&platform=woocommerce&connection=" + res.Connection.ID.String())
+	return u
 }
 
 func (w *world) simulate(conn uuid.UUID, body map[string]any) map[string]any {

@@ -3,7 +3,7 @@ import { ExternalLink, KeyRound, ShieldCheck } from 'lucide-react'
 import { ProblemError } from '@owletly/sdk'
 import { useOwletlyMutation } from '@owletly/sdk/react'
 import { connect, type Connection, type StartResult } from '@owletly/sdk/modules/connect'
-import { Button, Dialog, Field, Input, SuccessBurst } from '@owletly/ui'
+import { Button, Dialog, Field, Input, SuccessBurst, formatDateTime } from '@owletly/ui'
 import { connectionName, infoOf } from '../lib/platforms'
 import { fieldError, problemMessage, ProblemNotice } from '../lib/problem'
 import { usePutConnection } from '../lib/queries'
@@ -52,10 +52,20 @@ function Title({ c }: { c: Connection }) {
   )
 }
 
+/** NEW-35 (P2n): an operator opened a window in which the next reconnect may sign in to ANOTHER account. Exported for tests. */
+export function accountMoveOpen(c: Pick<Connection, 'account_move_until'>, now = Date.now()): boolean {
+  return Boolean(c.account_move_until && Date.parse(c.account_move_until) > now)
+}
+
+/** Platforms whose other account is named by its shop address (the reconnect takes `shop_domain`). */
+const MOVE_BY_SHOP = new Set(['shopify', 'woocommerce'])
+
 function ConsentReconnect({ connection: c, onClose }: { connection: Connection; onClose: () => void }) {
   const name = infoOf(c.platform).short
   const [leaving, setLeaving] = useState(false)
-  const start = useOwletlyMutation((cl) => connect.reconnect(cl, c.id, { return_path: reconnectReturnPath(c.id) }), {
+  const moving = accountMoveOpen(c)
+  const [shop, setShop] = useState('')
+  const start = useOwletlyMutation((cl) => connect.reconnect(cl, c.id, { return_path: reconnectReturnPath(c.id), shop_domain: moving && shop.trim() ? shop.trim() : undefined }), {
     onSuccess: (r) => {
       const url = isStart(r) ? safeConsentUrl(r.authorize_url) : null
       if (!url) return
@@ -88,13 +98,20 @@ function ConsentReconnect({ connection: c, onClose }: { connection: Connection; 
         <div className="rounded-lg border border-line bg-surface-2 px-3 py-2.5 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <ModeBadge mode={c.mode} />
-            <span className="text-fg-muted">Sign in to the same account:</span>
+            <span className="text-fg-muted">{moving ? 'Now on:' : 'Sign in to the same account:'}</span>
           </div>
           <p className="mt-1 break-words font-medium text-fg">{accountLabel(c)}</p>
           <p className="mt-1 text-xs text-fg-subtle">
-            If you sign in to a different {name} account, nothing changes here. Connect that account as a new channel from Apps & channels instead.
+            {moving
+              ? `Owletly’s team allowed moving this channel to another ${name} account until ${formatDateTime(c.account_move_until!, 'datetime')}. Sign in to the new account; orders, money and history stay with this channel.`
+              : `If you sign in to a different ${name} account, nothing changes here. Connect that account as a new channel from Apps & channels instead, or ask Owletly’s team to move it.`}
           </p>
         </div>
+        {moving && MOVE_BY_SHOP.has(c.platform) ? (
+          <Field label={`The new ${name} shop`} help="Its address, for example newshop.myshopify.com. Leave it empty to sign in to the same shop again.">
+            <Input value={shop} onChange={(e) => setShop(e.target.value)} placeholder={c.shop_domain ?? 'shop address'} autoComplete="off" spellCheck={false} />
+          </Field>
+        ) : null}
         <EffectsList title="Kept" items={reconnectKeeps(c)} tone="kept" />
         <p className="flex items-start gap-2 text-xs text-fg-subtle">
           <ShieldCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />

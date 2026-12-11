@@ -1,4 +1,4 @@
-import { FileText, LayoutGrid, Receipt } from 'lucide-react'
+import { Blocks, FileText, LayoutGrid, Receipt } from 'lucide-react'
 import { defineModule } from '../types'
 
 /**
@@ -17,11 +17,19 @@ export default defineModule({
       icon: Receipt,
       keywords: ['subscription', 'plan', 'invoice', 'pay Owletly', 'upgrade', 'trial', 'cancel plan'],
     },
-    { to: '/billing/plans', label: 'Choose a plan', icon: LayoutGrid, keywords: ['upgrade', 'pricing', 'plans', 'downgrade'], paletteOnly: true },
+    {
+      to: '/billing/modules',
+      label: 'Choose modules',
+      icon: Blocks,
+      keywords: ['modules', 'upgrade', 'pricing', 'add module', 'remove module', 'downgrade', 'configurator', 'owlEDU'],
+      paletteOnly: true,
+    },
+    { to: '/billing/plans', label: 'Choose a plan', icon: LayoutGrid, keywords: ['plans', 'legacy plans'], paletteOnly: true },
     { to: '/billing/invoices', label: 'Owletly invoices', icon: FileText, keywords: ['invoice', 'receipt', 'billing history'], paletteOnly: true },
   ],
   routes: [
     { path: 'billing', lazy: () => import('./pages/Billing') },
+    { path: 'billing/modules', lazy: () => import('./pages/Modules') },
     { path: 'billing/plans', lazy: () => import('./pages/Plans') },
     { path: 'billing/invoices', lazy: () => import('./pages/Invoices') },
     { path: 'billing/invoices/:invoiceId', lazy: () => import('./pages/InvoiceDetail') },

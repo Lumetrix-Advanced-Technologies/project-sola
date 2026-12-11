@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/ids"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
@@ -34,6 +36,8 @@ type service struct {
 	st     store
 	rbac   *rbac.Map
 	logins *prometheus.CounterVec
+	// cimdHTTP fetches OAuth client metadata documents (nil = the SSRF-guarded client; tests replace it)
+	cimdHTTP *http.Client
 }
 
 // loginRate limits login attempts per email address (on top of the per-IP
@@ -84,6 +88,10 @@ func (s *service) LoginStep(ctx context.Context, in LoginInput) (Session, *MFACh
 	}
 	u := in.verified
 	if u.TOTPEnabledAt != nil {
+		// too many wrong codes (review 2026-12-08): no new challenge while two-step sign-in is locked
+		if err := s.refuseIfTwoStepLocked(ctx, u.ID); err != nil {
+			return Session{}, nil, err
+		}
 		ch, err := s.newChallenge(ctx, u, in.TenantSlug)
 		if err != nil {
 			return Session{}, nil, err
@@ -722,7 +730,8 @@ func (s *service) UpdateMember(ctx context.Context, p httpx.Principal, userID uu
 
 // CreateKeyInput is POST /v1/identity/api-keys.
 type CreateKeyInput struct {
-	Name  string   `json:"name"`
+	Name string `json:"name"`
+	// Roles: empty = Sales (NEW-18: Admin and Owner are always an explicit choice; keypolicy.go).
 	Roles []string `json:"roles"`
 	// Scopes narrow where the key works (scopes.go); empty = read + write (the REST API).
 	Scopes []string `json:"scopes"`
@@ -743,6 +752,9 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 	if in.Name == "" || len(in.Name) > 100 {
 		return CreatedKey{}, apperr.Invalid("name required", apperr.Field("name", "required", "1-100 characters"))
 	}
+	if len(in.Roles) == 0 {
+		in.Roles = []string{DefaultKeyRole}
+	}
 	roles, err := validateRoles("roles", in.Roles)
 	if err != nil {
 		return CreatedKey{}, err
@@ -754,11 +766,14 @@ func (s *service) CreateKey(ctx context.Context, p httpx.Principal, in CreateKey
 	if err != nil {
 		return CreatedKey{}, err
 	}
+	if err := checkKeyPolicy(roles, scopes); err != nil { // NEW-18: no full-access keys
+		return CreatedKey{}, err
+	}
 	gen, err := auth.GenerateAPIKey()
 	if err != nil {
 		return CreatedKey{}, err
 	}
-	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, Scopes: scopes, CreatedAt: s.d.Clock.Now()}
+	k := APIKeyView{ID: ids.New(), Name: in.Name, Prefix: gen.Prefix, Roles: roles, Scopes: scopes, CreatedAt: s.d.Clock.Now(), Kind: KeyKindAPIKey}
 	if p.UserID != uuid.Nil {
 		uid := p.UserID
 		k.CreatedBy = &uid
@@ -880,15 +895,31 @@ func (s *service) Company(ctx context.Context) (Company, error) {
 	}); err != nil {
 		return Company{}, err
 	}
-	if c != nil {
-		return *c, nil
+	if c == nil {
+		t, err := s.d.Platform.Tenancy.GetTenant(ctx, tid)
+		if err != nil {
+			return Company{}, err
+		}
+		c = &Company{TenantID: tid, Name: t.Name, LegalName: t.Name, Country: t.Country, Currency: t.Currency,
+			FiscalYearStartMonth: 7, Timezone: t.Timezone}
 	}
-	t, err := s.d.Platform.Tenancy.GetTenant(ctx, tid)
+	s.booksBIN(ctx, c)
+	return *c, nil
+}
+
+// booksBIN replaces the company's BIN with the books company's (the single source, P3-13 clean-up 3) when books is
+// loaded. Without books (tests, a reduced build) identity's own column stays.
+func (s *service) booksBIN(ctx context.Context, c *Company) {
+	tr, err := ports.Get[contracts.TaxRegimes](s.d.Ports)
 	if err != nil {
-		return Company{}, err
+		return
 	}
-	return Company{TenantID: tid, Name: t.Name, LegalName: t.Name, Country: t.Country, Currency: t.Currency,
-		FiscalYearStartMonth: 7, Timezone: t.Timezone}, nil
+	ws, err := tr.Workspace(ctx, c.TenantID)
+	if err != nil {
+		s.d.Log.Warn("identity: books BIN unavailable", "err", err)
+		return
+	}
+	c.BINVATRegNo, c.BINSource = ws.RegistrationID, "books"
 }
 
 func (s *service) UpdateCompany(ctx context.Context, patch CompanyPatch) (Company, error) {
@@ -899,6 +930,10 @@ func (s *service) UpdateCompany(ctx context.Context, patch CompanyPatch) (Compan
 	next := cur
 	if err := patch.apply(&next); err != nil {
 		return Company{}, err
+	}
+	if cur.BINSource == "books" && next.BINVATRegNo != cur.BINVATRegNo { // one BIN field: books keeps it (P3-13)
+		return Company{}, apperr.Unprocessable("bin_managed_in_books",
+			"the BIN / VAT registration is kept in Books → Company (PATCH /v1/books/company), where invoices read it")
 	}
 	id := ids.New()
 	if cur.ID != nil {
@@ -919,6 +954,7 @@ func (s *service) UpdateCompany(ctx context.Context, patch CompanyPatch) (Compan
 	if err != nil {
 		return Company{}, err
 	}
+	s.booksBIN(ctx, out)
 	return *out, nil
 }
 

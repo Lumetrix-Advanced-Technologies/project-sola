@@ -1022,6 +1022,10 @@ func (x *connectRun) codAndChannelFulfilled(t *testing.T) {
 	// channel-fulfilled order is never auto-dispatched; switched on for this fresh workspace and this step only (the
 	// other steps keep their orders ready for dispatch)
 	x.e.OpsTenantFlag(t, "shield.auto_dispatch", x.w.ID, true)
+	// P2j (NEW-20): automatic courier booking of a channel's orders is the merchant's per-connection switch, off by
+	// default; the owner switches it on for the Shopify store
+	sw := x.c.Patch(t, "/v1/connect/connections/"+x.shop.ID, map[string]any{"auto_courier_booking": true}).Expect(t, 200)
+	Eq(t, sw, "auto courier booking", sw.J.Get("settings.auto_courier_booking").Bool(), true)
 	// a COD order on the Shopify store: the merchant ships it, so shield verifies it like any COD order
 	x.hPhone = Phone(1) // no courier history: a new customer, auto-approved by the default policy
 	v := x.link(t, x.shop.ID, x.pSKU.ID).Get("external_variant_id").Str()

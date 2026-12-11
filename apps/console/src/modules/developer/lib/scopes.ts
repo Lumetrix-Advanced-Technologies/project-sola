@@ -1,5 +1,5 @@
 import type { Role } from '@owletly/sdk'
-import { SCOPE_PRESETS, type ApiKeyScope, type ScopedApiKey } from '@owletly/sdk/modules/developer'
+import { PRESET_DEFAULT_ROLE, SCOPE_PRESETS, keyPolicyProblem, type ApiKeyScope, type ScopedApiKey } from '@owletly/sdk/modules/developer'
 
 /**
  * Access presets for a new key, in the owner's words (open-platform.md §2). The scopes come from the SDK's
@@ -26,7 +26,7 @@ export const PRESETS: AccessPreset[] = [
     blurb: 'Your tool can look at orders, products, stock and contacts through the REST API. It cannot change anything.',
     examples: 'Reports, dashboards, spreadsheets',
     scopes: SCOPE_PRESETS.readonly,
-    defaultRole: 'viewer',
+    defaultRole: PRESET_DEFAULT_ROLE.readonly,
   },
   {
     id: 'rest',
@@ -34,7 +34,7 @@ export const PRESETS: AccessPreset[] = [
     blurb: 'Your tool can read and change data through the REST API, within the role you choose below.',
     examples: 'Your website, a courier, your own code',
     scopes: SCOPE_PRESETS.rest,
-    defaultRole: 'admin',
+    defaultRole: PRESET_DEFAULT_ROLE.rest,
   },
   {
     id: 'zapier',
@@ -42,7 +42,7 @@ export const PRESETS: AccessPreset[] = [
     blurb: 'Read and write through the REST API, and subscribe to events with webhooks.',
     examples: 'Zapier, Make, n8n',
     scopes: SCOPE_PRESETS.zapier,
-    defaultRole: 'admin',
+    defaultRole: PRESET_DEFAULT_ROLE.zapier,
   },
   {
     id: 'assistant_read',
@@ -50,15 +50,15 @@ export const PRESETS: AccessPreset[] = [
     blurb: 'An AI assistant can look up orders, stock, payouts and the inbox through MCP. It cannot change anything.',
     examples: 'Claude, ChatGPT, Cursor',
     scopes: SCOPE_PRESETS.assistant_read,
-    defaultRole: 'viewer',
+    defaultRole: PRESET_DEFAULT_ROLE.assistant_read,
   },
   {
     id: 'assistant',
     label: 'AI assistant: look and act',
-    blurb: 'An AI assistant can also adjust stock, create orders, reply to customers and publish products. Every action is recorded.',
+    blurb: 'An AI assistant can also adjust stock, create orders and reply to customers. Large orders wait for a person to confirm. Every action is recorded.',
     examples: 'Claude, ChatGPT, Cursor',
     scopes: SCOPE_PRESETS.assistant,
-    defaultRole: 'admin',
+    defaultRole: PRESET_DEFAULT_ROLE.assistant,
   },
 ]
 
@@ -130,6 +130,38 @@ export const ROLE_CHOICES: { value: Role; label: string; help: string }[] = [
 ]
 
 export const roleLabel = (r: string) => ROLE_CHOICES.find((c) => c.value === r)?.label ?? r
+
+/**
+ * The roles a new key of this kind may carry (NEW-18, D-1080): only owners create owner keys, and an AI assistant
+ * (an MCP key) never acts as the owner.
+ */
+export function rolesFor(preset: PresetId, isOwner: boolean): typeof ROLE_CHOICES {
+  const mcp = effectiveScopes(presetById(preset).scopes).has('mcp:read')
+  return ROLE_CHOICES.filter((r) => r.value !== 'owner' || (isOwner && !mcp))
+}
+
+/** Why the key policy refuses a key, in the owner's words (the server answers the same codes with 422). */
+export const KEY_POLICY_TEXT: Record<'full_access_key_refused' | 'assistant_key_owner_refused', string> = {
+  full_access_key_refused: 'A key cannot hold every kind of access at once. Give each tool its own key with only what it needs.',
+  assistant_key_owner_refused: 'An AI assistant cannot act as the owner. Pick Sales (or Admin, if it must publish listings).',
+}
+
+/** The policy problem of a key about to be created, or null (mirrors the server's NEW-18 rule). */
+export function newKeyProblem(role: Role, preset: PresetId): string | null {
+  const code = keyPolicyProblem([role], presetById(preset).scopes)
+  return code ? KEY_POLICY_TEXT[code] : null
+}
+
+/** Why an existing key should be re-issued (NEW-18: development-era full-access keys, assistants acting as owner). */
+export function reissueReason(k: Pick<ScopedApiKey, 'full_access' | 'full_access_reason' | 'revoked_at'>): string | null {
+  if (!k.full_access || k.revoked_at) return null
+  return k.full_access_reason === 'assistant_owner'
+    ? 'This AI assistant acts as the owner. Revoke it and create a new key that acts as Sales.'
+    : 'This key holds every kind of access at once. Revoke it and create keys with only what each tool needs.'
+}
+
+/** An AI assistant connected through the consent screen (OAuth): no secret; revoking it disconnects the assistant. */
+export const isConnectedAssistant = (k: Pick<ScopedApiKey, 'kind'>) => k.kind === 'oauth'
 
 /** Client-side check of a key name (the API allows 1-100 characters). */
 export function keyNameError(name: string): string | null {

@@ -13,6 +13,8 @@ export interface ReviewChoice {
   platform: string
   /** The Meta data deletion confirmation code that flagged it. */
   ref: string
+  /** P2i: connect already disconnected the catalog automatically (the decision confirms it or asks the owner to reconnect). */
+  disconnected?: boolean
   decision: 'disconnect' | 'keep'
 }
 
@@ -23,14 +25,14 @@ export function ReviewActions({ review, onPick, compact = false }: { review: Omi
   const name = platformLook(review.platform).short
   return (
     <span className="flex flex-wrap justify-end gap-1.5">
-      <Tooltip content={canRun ? 'Disconnects it: the usual disconnect, with its erasure.' : NO_PERMISSION}>
+      <Tooltip content={canRun ? (review.disconnected ? 'Confirms the automatic disconnection.' : 'Disconnects it: the usual disconnect, with its erasure.') : NO_PERMISSION}>
         <span className="inline-flex">
-          <Button size="sm" variant="danger" icon={<Unplug />} disabled={!canRun} onClick={() => onPick({ ...review, decision: 'disconnect' })} aria-label={`Disconnect the ${name} connection ${shortId(review.connection_id)}`}>
-            {compact ? 'Disconnect' : 'Disconnect…'}
+          <Button size="sm" variant="danger" icon={<Unplug />} disabled={!canRun} onClick={() => onPick({ ...review, decision: 'disconnect' })} aria-label={`${review.disconnected ? 'Confirm disconnecting' : 'Disconnect'} the ${name} connection ${shortId(review.connection_id)}`}>
+            {review.disconnected ? (compact ? 'Confirm' : 'Confirm…') : compact ? 'Disconnect' : 'Disconnect…'}
           </Button>
         </span>
       </Tooltip>
-      <Tooltip content={canRun ? 'Clears the flag: the catalog keeps syncing.' : NO_PERMISSION}>
+      <Tooltip content={canRun ? (review.disconnected ? 'Clears the flag and tells the owner again to reconnect the catalog.' : 'Clears the flag: the catalog keeps syncing.') : NO_PERMISSION}>
         <span className="inline-flex">
           <Button size="sm" variant="secondary" icon={<ShieldCheck />} disabled={!canRun} onClick={() => onPick({ ...review, decision: 'keep' })} aria-label={`Keep the ${name} connection ${shortId(review.connection_id)}`}>
             {compact ? 'Keep' : 'Keep…'}
@@ -58,16 +60,20 @@ export function ResolveReviewDialog({ choice, onClose }: { choice: ReviewChoice 
       open={choice !== null}
       onClose={onClose}
       tone={disconnect ? 'danger' : 'default'}
-      title={choice ? (disconnect ? `Disconnect the ${name} connection of ${ws}?` : `Keep the ${name} connection of ${ws}?`) : ''}
+      title={choice ? (disconnect ? (choice.disconnected ? `Confirm disconnecting the ${name} connection of ${ws}?` : `Disconnect the ${name} connection of ${ws}?`) : `Keep the ${name} connection of ${ws}?`) : ''}
       description={
         disconnect
-          ? `The person who connected this catalog asked Meta to delete their data (request ${choice?.ref ?? ''}). Owletly revokes its catalog access where Meta allows, deletes the sealed credentials and runs the usual disconnect erasure. The shop’s products, orders and books stay. The shop can connect its catalog again with another admin.`
-          : 'The flag is cleared and the catalog keeps syncing. Choose this only when the catalog no longer depends on that person, for example because the shop connected it again with another admin.'
+          ? choice?.disconnected
+            ? `The catalog was disconnected automatically when the person who connected it asked Meta to delete their data (request ${choice?.ref ?? ''}). Confirming closes the review; the shop’s products, orders and books stay, and the shop can still reconnect its catalog with another admin.`
+            : `The person who connected this catalog asked Meta to delete their data (request ${choice?.ref ?? ''}). Owletly revokes its catalog access where Meta allows, deletes the sealed credentials and runs the usual disconnect erasure. The shop’s products, orders and books stay. The shop can connect its catalog again with another admin.`
+          : choice?.disconnected
+            ? 'The flag is cleared and the owner is told again that one click reconnects the catalog. Choose this when the catalog no longer depends on that person.'
+            : 'The flag is cleared and the catalog keeps syncing. Choose this only when the catalog no longer depends on that person, for example because the shop connected it again with another admin.'
       }
       requireText={disconnect ? (t?.slug ?? 'disconnect') : undefined}
       reasonRequired
       reasonPlaceholder={disconnect ? `Meta data deletion ${choice?.ref ?? ''}` : 'Shop reconnected with another admin, ticket #1234'}
-      confirmLabel={disconnect ? 'Disconnect' : 'Keep connected'}
+      confirmLabel={disconnect ? (choice?.disconnected ? 'Confirm' : 'Disconnect') : choice?.disconnected ? 'Keep, owner reconnects' : 'Keep connected'}
       onConfirm={async (reason) => {
         if (!choice) return
         await run('connect.resolve_privacy_review', {

@@ -265,6 +265,10 @@ describe('platform settings', () => {
       auto_pause: 'default' as const,
       warehouse_id: '',
       location_map: {} as Record<string, string>,
+      default_location_id: '',
+      auto_courier_booking: false,
+      withhold: 'default' as const,
+      auto_order_suppliers: [] as string[],
       platform: { country: 'BD' },
     }
     expect(settingsPatch(c, base, [{ key: 'country' }])).toEqual({ version: 3 })
@@ -284,6 +288,40 @@ describe('platform settings', () => {
     const mapped = conn({ settings: { ...c.settings, location_map: { a: 'w1', b: 'w2' } } })
     expect(settingsPatch(mapped, { ...base, version: mapped.version, location_map: { b: 'w2', a: 'w1' } }, [{ key: 'country' }])).not.toHaveProperty('location_map')
     expect(settingsPatch(mapped, { ...base, location_map: {} })).toMatchObject({ location_map: {} })
+  })
+
+  it('sends the Phase 2 connection settings only when they change (courier booking, last units, unmapped locations, trusted suppliers)', () => {
+    const c = conn()
+    const base = {
+      version: 3,
+      display_name: c.display_name,
+      catalog_source: 'owletly' as const,
+      create_missing_products: false,
+      sync: { ...c.settings.sync },
+      default_buffer: '0',
+      auto_pause: 'default' as const,
+      warehouse_id: '',
+      location_map: {} as Record<string, string>,
+      default_location_id: '',
+      auto_courier_booking: false,
+      withhold: 'default' as const,
+      auto_order_suppliers: [] as string[],
+      platform: {},
+    }
+    expect(settingsPatch(c, { ...base, auto_courier_booking: true, withhold: 'on', default_location_id: 'loc-9', auto_order_suppliers: [' Shenzhen Co ', 'Shenzhen Co', ''] })).toEqual({
+      version: 3,
+      auto_courier_booking: true,
+      withhold_safety_buffer: true,
+      default_location_id: 'loc-9',
+      auto_order_suppliers: ['Shenzhen Co'],
+    })
+    const set = conn({ settings: { ...c.settings, withhold_safety_buffer: false, default_location_id: 'loc-9', auto_order_suppliers: ['A'] } })
+    expect(settingsPatch(set, { ...base, withhold: 'default', default_location_id: '', auto_order_suppliers: [] })).toEqual({
+      version: set.version,
+      clear_withhold_safety_buffer: true,
+      default_location_id: '',
+      auto_order_suppliers: [],
+    })
   })
 
   it('maps channel locations honestly: primary by default, only mapped ones once any is mapped', () => {

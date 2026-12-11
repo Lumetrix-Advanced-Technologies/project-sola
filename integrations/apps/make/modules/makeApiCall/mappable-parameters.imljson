@@ -1,0 +1,9 @@
+[
+  { "name": "url", "label": "URL", "type": "text", "required": true, "help": "A path such as /v1/sales/orders; the API origin and your key are added." },
+  { "name": "method", "label": "Method", "type": "select", "default": "GET", "required": true, "options": [
+    { "label": "GET", "value": "GET" }, { "label": "POST", "value": "POST" }, { "label": "PATCH", "value": "PATCH" }, { "label": "DELETE", "value": "DELETE" }
+  ] },
+  { "name": "headers", "label": "Headers", "type": "array", "spec": [ { "name": "key", "label": "Key", "type": "text" }, { "name": "value", "label": "Value", "type": "text" } ] },
+  { "name": "qs", "label": "Query string", "type": "array", "spec": [ { "name": "key", "label": "Key", "type": "text" }, { "name": "value", "label": "Value", "type": "text" } ] },
+  { "name": "body", "label": "Body", "type": "any" }
+]

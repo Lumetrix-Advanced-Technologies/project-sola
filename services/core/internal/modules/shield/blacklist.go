@@ -63,30 +63,34 @@ func (in ReportInput) validate() error {
 	return nil
 }
 
-// resolveReportPhone finds the customer phone of a report (order → contact → raw phone).
-func (s *service) resolveReportPhone(ctx context.Context, tenantID uuid.UUID, in *ReportInput) (string, error) {
+// resolveReportPhone finds the customer phone of a report (order → contact → raw phone) and, when the report cites
+// an order, where that order was taken (networkOrigin; "" without an order).
+func (s *service) resolveReportPhone(ctx context.Context, tenantID uuid.UUID, in *ReportInput) (phone, origin string, err error) {
 	if in.OrderID != nil {
 		o, err := s.orderOf(ctx, tenantID, *in.OrderID)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		if in.ContactID == nil {
 			in.ContactID = o.ContactID
 		}
-		return contracts.NormalizePhone(o.Customer.Phone)
+		phone, err := contracts.NormalizePhone(o.Customer.Phone)
+		return phone, networkOrigin(o), err
 	}
 	if in.ContactID != nil && strings.TrimSpace(in.Phone) == "" {
 		c, ok := s.contacts()
 		if !ok {
-			return "", apperr.Unavailable("contacts_unavailable", "owlKEEPER CRM is not available: report by order or phone")
+			return "", "", apperr.Unavailable("contacts_unavailable", "owlKEEPER CRM is not available: report by order or phone")
 		}
 		ct, err := c.GetContact(ctx, tenantID, *in.ContactID)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
-		return contracts.NormalizePhone(ct.Phone)
+		phone, err := contracts.NormalizePhone(ct.Phone)
+		return phone, "", err
 	}
-	return contracts.NormalizePhone(in.Phone)
+	phone, err = contracts.NormalizePhone(in.Phone)
+	return phone, "", err
 }
 
 // report files (or returns the existing active) report for a customer.
@@ -99,12 +103,19 @@ func (s *service) report(ctx context.Context, tenantID uuid.UUID, in ReportInput
 	if err != nil {
 		return BlacklistReport{}, err
 	}
-	e164, err := s.resolveReportPhone(ctx, tenantID, &in)
+	e164, origin, err := s.resolveReportPhone(ctx, tenantID, &in)
 	if err != nil {
 		return BlacklistReport{}, err
 	}
 	phone := s.phoneKey(e164)
 	share := s.participation(ctx, tenantID, cfg)
+	// D-746 (review 2026-12-08): a report citing an order imported from a platform channel (Shopify, Daraz, Amazon,
+	// the Meta catalog …) is built on that platform's data, which its terms let serve this merchant only, and the
+	// privacy policy (§5.4) tells shoppers platform orders are never shared. It is filed merchant-local: it counts
+	// for this merchant (and is still verified from its own outcome) but never reaches other merchants.
+	if origin != "" && !networkEligible(origin, cfg) {
+		share = false
+	}
 	actor := audit.ActorFrom(ctx)
 	var out BlacklistReport
 	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
@@ -162,7 +173,8 @@ func (s *service) report(ctx context.Context, tenantID uuid.UUID, in ReportInput
 			return err
 		}
 		if err := s.d.Audit.Record(ctx, tx, audit.Entry{Action: "shield.blacklist.reported", Resource: "shield.blacklist_report",
-			ResourceID: r.ID.String(), After: map[string]any{"reason_code": r.ReasonCode, "order_id": r.OrderID, "verified": r.Verified}, At: now}); err != nil {
+			ResourceID: r.ID.String(), After: map[string]any{"reason_code": r.ReasonCode, "order_id": r.OrderID, "verified": r.Verified,
+				"shared": share}, At: now}); err != nil {
 			return err
 		}
 		out = r

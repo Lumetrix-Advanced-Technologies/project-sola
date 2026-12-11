@@ -19,6 +19,7 @@ import { FlagsPanel } from '../../panels/FlagsPanel'
 import { SettingsPanel } from '../../panels/SettingsPanel'
 import { patchFromChanges } from '../module/SettingsTab'
 import { useAuditByAction, useTenantApiKeys } from './data'
+import { OAuthClients } from './OAuthClients'
 import { OutcomeLine, Provenance, ReasonDialog, useModule, useRunAction, type ConnectCtx, type Outcome, SrOnlyHeader } from './shared'
 
 const OP_FLAGS = ['connect.open_platform.mcp', 'connect.open_platform.webhooks', 'connect.listing_ai', 'identity.api_keys']
@@ -116,6 +117,8 @@ export function OpenPlatformTab({ ctx }: { ctx: ConnectCtx }) {
       </section>
 
       <ProblemEndpoints endpoints={op?.problem_endpoints ?? []} />
+
+      <OAuthClients />
 
       {tenantId ? <WorkspaceOpenPlatform tenantId={tenantId} /> : null}
 

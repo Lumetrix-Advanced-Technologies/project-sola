@@ -1,0 +1,28 @@
+{
+  "name": "n8n-nodes-owletly",
+  "version": "0.1.0",
+  "description": "n8n community node for Owletly, the online shop back office: orders, stock and sales-channel events.",
+  "keywords": ["n8n-community-node-package", "owletly", "ecommerce", "orders", "inventory"],
+  "license": "MIT",
+  "homepage": "https://owletly.com/docs/automations",
+  "author": { "name": "Lumetrix · Owletly team", "email": "support@owletly.com" },
+  "repository": { "type": "git", "url": "https://github.com/lumetrix/n8n-nodes-owletly.git" },
+  "engines": { "node": ">=22" },
+  "main": "index.js",
+  "scripts": {
+    "build": "tsc && cp nodes/Owletly/owletly.svg dist/nodes/Owletly/ && cp nodes/Owletly/owletly.svg dist/nodes/OwletlyTrigger/",
+    "lint": "npx @n8n/scan-community-package n8n-nodes-owletly",
+    "test": "node --test"
+  },
+  "files": ["dist"],
+  "n8n": {
+    "n8nNodesApiVersion": 1,
+    "credentials": ["dist/credentials/OwletlyApi.credentials.js"],
+    "nodes": ["dist/nodes/Owletly/Owletly.node.js", "dist/nodes/OwletlyTrigger/OwletlyTrigger.node.js"]
+  },
+  "devDependencies": {
+    "n8n-workflow": "*",
+    "typescript": "~5.9.0"
+  },
+  "comment": "No runtime dependencies (n8n verification). Not published: integrations/apps/README.md lists what n8n's verification needs."
+}

@@ -16,7 +16,7 @@ import (
 // priced from the subscription amount would tax the tax.
 func TestReviewSubscriptionAmountIsThePriceNotTheTaxedTotal(t *testing.T) {
 	h := newHarness(t)
-	h.setSettings(map[string]any{"tax": map[string]any{"price_basis": map[string]any{"BDT": BasisExclusive}}})
+	h.setSettings(map[string]any{"tax": legacyTax(map[string]any{"BDT": BasisExclusive})})
 	tid := h.tenant("BD", "BDT")
 	res, inv := h.checkoutInvoice(tid, "closer", nil)
 	if inv.AmountMinor != 171_350 || inv.NetMinor != 149_000 || inv.TaxMinor != 22_350 {

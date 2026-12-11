@@ -65,6 +65,7 @@ func (m *Module) Routes(r chi.Router) {
 	r.With(read).Get("/sourcing/orders", httpx.H(m.listSourcingOrders))
 	r.With(manage).Post("/sourcing/orders/{id}/confirm", httpx.H(m.confirmSourcing))
 	r.With(manage).Post("/sourcing/orders/{id}/cancel", httpx.H(m.cancelSourcing))
+	m.phase2Routes(r)       // phase2.go: last unit, settlements, assist, channel stock (alpha Phase 2)
 	m.consentRoutes(r)      // consent.go: confirm a connect request that came back without its binding cookie
 	m.metaRoutes(r)         // meta.go (owned by the Meta engineer)
 	m.openPlatformRoutes(r) // open_platform.go (outbound webhooks, MCP)
@@ -636,6 +637,9 @@ func (m *Module) simulate(w http.ResponseWriter, r *http.Request) error {
 		VariantIDs      []string              `json:"external_variant_ids"`
 		VariantID       string                `json:"external_variant_id"`
 		AmountMinor     int64                 `json:"amount_minor"`
+		// settlement (P2h): a gateway settlement report the simulated gateway pays (lines as given)
+		SettlementID string                    `json:"settlement_id"`
+		Lines        []commerce.SettlementLine `json:"lines"`
 	}
 	if err := httpx.Decode(r, &in); err != nil {
 		return err
@@ -710,6 +714,16 @@ func (m *Module) simulate(w http.ResponseWriter, r *http.Request) error {
 			out = append(out, row)
 		}
 		return httpx.OK(w, map[string]any{"data": out})
+	case "settlement": // P2h: the simulated gateway settles orders (reported to connect on the next orders poll)
+		st, ok := p.(commerce.SimGatewaySettler)
+		if !ok || len(in.Lines) == 0 || len(in.Lines) > 500 {
+			return apperr.Invalid("invalid settlement", apperr.Field("lines", "invalid", "1 to 500 settlement lines"))
+		}
+		rep, err := st.SimulateGatewaySettlement(cleanText(in.SettlementID, 100), in.Lines)
+		if err != nil {
+			return err
+		}
+		return httpx.OK(w, map[string]any{"settlement": rep})
 	case "auto_orders":
 		if in.EveryMinutes < 0 || in.EveryMinutes > 1440 {
 			return apperr.Invalid("invalid interval", apperr.Field("every_minutes", "out_of_range", "0 to 1440"))

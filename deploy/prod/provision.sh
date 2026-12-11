@@ -192,6 +192,27 @@ write /etc/docker/daemon.json 0644 <<'EOF' && { [ "$DRY" = 1 ] || systemctl rest
 EOF
 run systemctl enable --now docker
 
+# deploy.sh verifies every release image's keyless signature before it runs it (security.md §11, review 2026-12-08):
+# a pinned cosign release, checked against its published sha256
+say "cosign (image signature verification for deploy.sh)"
+cosign_version=v2.5.3
+case "$(dpkg --print-architecture 2>/dev/null || echo amd64)" in
+  amd64) cosign_arch=amd64; cosign_sha=783b5d6c74105401c63946c68d9b2a4e1aab3c8abce043e06b8510b02b623ec9 ;;
+  arm64) cosign_arch=arm64; cosign_sha=bffabe4cf183122b7de3111257a863c99e7dc6cf1093bfd7bf961de1795589b8 ;;
+  *) die "no pinned cosign for $(dpkg --print-architecture)" ;;
+esac
+if ! { command -v cosign >/dev/null 2>&1 && grep -qF "$cosign_version" <<<"$(cosign version 2>/dev/null)"; }; then
+  if [ "$DRY" = 1 ]; then
+    echo "+ install cosign $cosign_version (linux-$cosign_arch, sha256 $cosign_sha) as /usr/local/bin/cosign"
+  else
+    cosign_tmp="$(mktemp)"
+    curl -fsSL -o "$cosign_tmp" "https://github.com/sigstore/cosign/releases/download/$cosign_version/cosign-linux-$cosign_arch"
+    echo "$cosign_sha  $cosign_tmp" | sha256sum -c --quiet - || { rm -f "$cosign_tmp"; die "the cosign download does not match its pinned sha256"; }
+    install -m 0755 "$cosign_tmp" /usr/local/bin/cosign
+    rm -f "$cosign_tmp"
+  fi
+fi
+
 say "swap ($swap_size when none) and kernel settings"
 if [ -z "$(swapon --show --noheadings 2>/dev/null)" ]; then
   run fallocate -l "$swap_size" /swapfile

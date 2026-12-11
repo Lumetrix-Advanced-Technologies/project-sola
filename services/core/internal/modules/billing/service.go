@@ -3,7 +3,6 @@ package billing
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +36,8 @@ type service struct {
 	// integrationsLive reports live integrations (OWLETLY_INTEGRATIONS_MODE=live): one of the three conditions of the
 	// card contingency's counsel gate (contingency.go). Tests replace it to exercise the live-mode refusal.
 	integrationsLive func() bool
+	// fxSrc replaces the month-end rate sources in tests (fxfetch.go); nil = by settings and integration mode.
+	fxSrc fxSource
 
 	sweepMu   sync.Mutex
 	lastSweep sweepReport
@@ -245,43 +246,7 @@ func (t *txn) syncTenant(prev *Subscription, next Subscription) error {
 		}
 	}
 	if t.enforce && (prev == nil || prev.PlanCode != next.PlanCode) {
-		return t.applyEntitlements(next.PlanCode)
-	}
-	return nil
-}
-
-// applyEntitlements makes the plan's modules (and what they depend on) the tenant's enabled modules. It never
-// touches platform-tier modules (identity, ops, billing): they are always on.
-func (t *txn) applyEntitlements(planCode string) error {
-	p, ok := t.cfg.plan(planCode)
-	if !ok || t.s.d.Platform == nil || t.s.d.Platform.Registry == nil || t.s.d.Platform.Tenancy == nil {
-		return nil
-	}
-	reg := t.s.d.Platform.Registry
-	want := map[string]bool{}
-	var add func(id string)
-	add = func(id string) {
-		if want[id] {
-			return
-		}
-		want[id] = true
-		if m, ok := reg.Get(id); ok {
-			for _, dep := range m.Manifest().DependsOn {
-				add(dep)
-			}
-		}
-	}
-	for _, id := range p.Entitlements.Modules {
-		add(id)
-	}
-	for _, m := range reg.Modules() {
-		man := m.Manifest()
-		if man.Tier == module.TierPlatform || slices.Contains(protectedModules, man.ID) {
-			continue
-		}
-		if err := t.s.d.Platform.Tenancy.SetModuleEnabledTx(t.ctx, t.tx, t.tid, man.ID, want[man.ID], "billing:plan:"+planCode); err != nil {
-			return err
-		}
+		return t.applyModules(next)
 	}
 	return nil
 }

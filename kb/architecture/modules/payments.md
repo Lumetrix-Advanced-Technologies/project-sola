@@ -163,6 +163,7 @@ workspace whose explicit `providers_enabled` contains bkash gets nagad added, re
 | `GET /v1/payments/providers` | read | providers with availability, enablement, readiness, reason, mode, capabilities, account; `simulated` |
 | `POST /v1/payments/providers/{bkash\|stripe}/enable` · `/disable` | manage | writes `providers_enabled` (tenant layer) validated against the pack; syncs `provider_accounts`; audit |
 | `POST /v1/payments/providers/stripe/connect` | manage | creates/reuses the merchant's **own full Stripe account** (Standard controller properties, D-587) with the **platform** key, returns `onboarding_url` (Stripe-hosted account link `account_onboarding`, or the TEST page), `relationship` and, when a refused (not merchant-owned) account was replaced, `replaced_account_id`; 503 `account_not_merchant_owned` if Stripe ever answered with another configuration (nothing stored) |
+| `POST /v1/payments/providers/stripe/link` | manage | (2026-12-07, founders' C-15 option 2, D-1093) link the merchant's **existing** Stripe account: Stripe Connect OAuth authorise URL (`scope=read_write`, a signed state binding the workspace for 30 minutes, redirect `<return_base_url>/public/v1/payments/stripe/oauth`, client id `stripe.connect_client_id`); in simulator mode approved at once with a TEST Standard account. 503 `stripe_link_disabled` (flag `payments.stripe.link_existing`) / `stripe_connect_client_missing` |
 | `GET /v1/payments/providers/stripe/status` | read | pulls the connected account from Stripe (charges / details / requirements and the controller properties: a non-merchant-owned account is refused, `reconnect_required`) |
 | `DELETE /v1/payments/providers/stripe/connect` | manage | stops using the account (it stays the merchant's at Stripe) |
 | `GET /v1/payments/settings` · `PUT` | read · manage | masked view (secrets `••••••••1234`, platform account as presence only); partial update, masked placeholders keep stored secrets, null drops an override; 403 `setting_operator_only` / `setting_global_only` |
@@ -177,7 +178,12 @@ Public (`/public/v1/payments`, no credential, rate-limited): `GET /return/{token
 after the provider: pulls (bKash `status=success` → execute; Stripe `?cancelled=1` → void + cancelled), then 303 to
 the attempt's `return_url` (or `cancel_url` when failed/cancelled/expired) with `?status=&payment_attempt=` — a
 hint, never proof. `GET /return/{token}/status` — polling view (no PII). `GET /sim/{token}` and
-`POST /sim/{token}/complete {outcome: approve|decline|cancel}` — the simulator TEST page API used by
+`GET /stripe/oauth?code=&state=` (2026-12-07) — Stripe's OAuth return: the state is verified (400
+`stripe_link_state_invalid`), the one-time code exchanged once with the platform key (`POST connect.stripe.com/oauth/token`;
+the deprecated access and refresh tokens are never stored), the account pulled and kept **only if it is the merchant's own
+Standard account** (D-587; otherwise refused, audited `payments.provider.link_refused`, nothing stored), then 303 to
+`connect_return_url?stripe=link&result=linked|not_merchant_owned|declined|failed|disabled`; audited
+`payments.provider.linked` (with any account it replaced). `POST /sim/{token}/complete {outcome: approve|decline|cancel}` — the simulator TEST page API used by
 `apps/checkout` (`/pay/sim/:token`) for **every** simulator session (payments, billing, Connect onboarding, and since
 2026-12-03 billing's renewal confirmations — kind `invoice`, outcomes approve / cancel);
 **404 outside simulator mode** and for forged tokens. The return token is `base64url(v1 | attempt | tenant ⊕
@@ -283,6 +289,15 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 
 ## 11. Testing
 
+Linking an existing Stripe account (2026-12-07): `connect_link_test.go` — the authorise URL (client id, read_write, redirect,
+signed state), an Express account refused and not stored, a Standard account linked and ready, audit rows without tokens, a
+reused code failing, forged and tampered states 400, viewers 403, the kill switch 503, the simulator path (approved at once,
+single-use code, Bangladesh without Stripe); adapter `subscription_update_test.go` (OAuth URL and token exchange, a mode
+mismatch refused). The simulator's `UpdateSubscription` behaves like Stripe with idempotency keys (2026-12-08): a refusal
+(`FailWith("subscription_update", ErrDeclined)`, not an outage) is stored under its key and replayed to the same key, and
+the key reused with other parameters is `ErrIdempotencyConflict` — so billing's key policy after a decline is tested
+(`TestDeclinedCardRailChangeCanBeRetried`).
+
 `OWLETLY_TEST_DATABASE_URL=… go test -p 2 ./internal/modules/payments/...` — unit tests (Luhn/redaction, return
 tokens, settings rules, schema/defaults, state helpers) and DB integration tests with testkit: rails per pack and
 kill switch; bKash flow through the simulator (TEST page, signed hint, execute, return redirect, idempotency,
@@ -337,6 +352,16 @@ the advance fee through this module and its simulator (shield.md §11).
 | 2026-12-03 | **Stripe Connect on the merchant's own full Stripe account** (D-587, BUG-0565 / BUG-0566): accounts created with the Standard controller properties instead of `type=express`; non-merchant-owned accounts refused for charges (reason `reconnect_required`) and replaced on the next connect; `payment.PaymentRequest` loses its application-fee field, `platform_fee_bps` capped at 0; providers and connect results carry `relationship`; simulator accounts are Standard-equivalent; TEST page kind `invoice` for billing's 3-D Secure renewals. No migration (nothing live) | D-587 |
 | 2026-12-02 | Founders' decision: **Nagad first-class** next to bKash in Bangladesh — enabled by default (pack `ProvidersEnabledByDefault`, flag default on), manual refunds (origin `manual`, confirm / cancel endpoints, `refund_mode`), migration 0004 (backfill) | founders 2026-12-02 (supersedes the "off by default" decision point) |
 | 2026-12-07 | **Nagad is Owletly's own subscription rail only** (founders, 2026-12-07: "Nagad only for our subscriptions"): the Bangladesh pack offers shoppers bKash (and cash on delivery at checkout; cards only under the dormant contingency); Nagad is no longer listed, enableable (`/providers/nagad/*` 404) or payable, its kill flag is gone; migration `0006_nagad_subscriptions_only.sql` (`payments.remove_nagad_from_checkout()`) removed it from every stored `providers_enabled`. The adapter stays (billing collects Owletly's invoices by Nagad); a Nagad attempt or manual refund started before still finishes. Tests: `TestNagadIsNotAShopperRail`, `TestRailsFollowTheCountryPack` | founders 2026-12-07, [alpha runbook](../../runbooks/alpha.md) §8 |
+
+* 2026-12-07 — linking an EXISTING Stripe account at launch (founders' C-15 option 2, D-1093; alpha-plan P2f): Stripe Connect
+  OAuth (`POST /v1/payments/providers/stripe/link`, public return `/public/v1/payments/stripe/oauth`), only merchant-owned
+  Standard accounts kept (D-587), setting `stripe.connect_client_id`, flag `payments.stripe.link_existing`; payment port
+  `payment.AccountLinker` (Stripe and simulator) and `payment.SubscriptionUpdater` (billing's in-place plan and module changes).
+* 2026-12-08 — console (apps/console, Payments → Providers): the Stripe card offers "Link an existing account" next to
+  creating a new one (manage permission); the owner goes to Stripe's own page and the return (`?stripe=link&result=…`)
+  says in words what happened — linked, not the merchant's own Standard account (refused, D-587), declined, failed or
+  switched off — and is removed from the address (`modules/payments/components/ProviderCards.tsx`, tests in
+  `modules/payments/pages/pages.test.tsx`).
 
 ## 14. The Bangladesh card contingency (SSLCommerz, dormant)
 
