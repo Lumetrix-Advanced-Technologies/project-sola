@@ -871,12 +871,12 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0814](#bug-0814) | 2026-12-07 | repo (.gitignore) | S4 | A 63 MB CLI binary was untracked and not ignored | Fixed |
 | [BUG-0815](#bug-0815) | 2026-12-07 | services/brain reply.py (guardrail) | S3 | English handoff template tripped the stock guardrail | Fixed |
 | [BUG-0816](#bug-0816) | 2026-12-07 | services/brain reply.py (guardrail) | S2 | Guardrail let promises without numbers through | Fixed |
-| [BUG-0817](#bug-0817) | 2026-12-07 | services/core internal/integrations/brain | S2 | Core brain client never sent the brain's shared key (secrets runbook gap G1) | In progress |
+| [BUG-0817](#bug-0817) | 2026-12-07 | services/core internal/integrations/brain | S2 | Core brain client never sent the brain's shared key (secrets runbook gap G1) | Fixed (brain API key wired in integrations/hub.go) |
 | [BUG-0818](#bug-0818) | 2026-12-07 | services/core internal/integrations/brain | S2 | Core reply timeout (4 s) too short for a CPU-served model | Fixed |
-| [BUG-0819](#bug-0819) | 2026-12-07 | services/core brain client + services/brain API | S3 | No per-workspace identity reached the brain | In progress |
+| [BUG-0819](#bug-0819) | 2026-12-07 | services/core brain client + services/brain API | S3 | No per-workspace identity reached the brain | Fixed (closer and connect send WorkspaceID) |
 | [BUG-0820](#bug-0820) | 2026-12-07 | services/brain providers | S3 | llama.cpp 'prompt exceeds context' would have opened the circuit | Fixed |
 | [BUG-0821](#bug-0821) | 2026-12-07 | services/brain reply.py (template), product decision with closer and shield | S3 | confirm_order template says 'confirmed' for orders still awaiting verification | Open |
-| [BUG-0822](#bug-0822) | 2026-12-07 | services/core integrations/metaapi, modules/closer | S4 | Meta version tests fail during another engineer's casing change | Open |
+| [BUG-0822](#bug-0822) | 2026-12-07 | services/core integrations/metaapi, modules/closer | S4 | Meta version tests fail during another engineer's casing change | Fixed (metaapi and closer tests pass) |
 | [BUG-0823](#bug-0823) | 2026-12-07 | deploy/prod/postgres (payments and connect migrations) | S1 | Production migrations fail when the owner is not a superuser: CREATE FUNCTION … SET app.bypass_rls is refused | Fixed |
 | [BUG-0824](#bug-0824) | 2026-12-07 | deploy/prod/compose.sh | S2 | Exported shell variables silently override the server's env file in docker compose | Fixed |
 | [BUG-0825](#bug-0825) | 2026-12-07 | deploy/prod/caddy, compose.yml | S2 | Caddy refuses to start when OWLETLY_ACME_EMAIL is empty | Fixed |
@@ -898,7 +898,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0841](#bug-0841) | 2026-12-07 | billing | S3 | Merchant-facing 422 billing_country_locked named patiHash | Fixed |
 | [BUG-0842](#bug-0842) | 2026-12-07 | e2e (connect) | S3 | e2e TestConnect/n_fulfillment_catch_up raced the store's order-updated webhook | Fixed |
 | [BUG-0843](#bug-0843) | 2026-12-07 | billing migrations / kb tool | S4 | Name-casing pass edited an applied migration's comment | Fixed |
-| [BUG-0844](#bug-0844) | 2026-12-07 | services/core/internal/modules/ops (http.go carriesSecret) — core-owned, not fixed by me | S2 | ops.create_tester_workspace stores the owner's one-time password in the idempotency store for 24 h | Open |
+| [BUG-0844](#bug-0844) | 2026-12-07 | services/core/internal/modules/ops (http.go carriesSecret) — core-owned, not fixed by me | S2 | ops.create_tester_workspace stores the owner's one-time password in the idempotency store for 24 h | Fixed (2026-12-11: secret check searches nested results; secret_result_test.go) |
 | [BUG-0845](#bug-0845) | 2026-12-07 | apps/ops (LoginPage, RequireAdmin) | S1 | Ops was unusable for operators once two-step login is required | Fixed |
 | [BUG-0846](#bug-0846) | 2026-12-07 | apps/checkout (form.ts initialState) | S3 | Shopper checkout could preselect a payment choice it does not show | Fixed |
 | [BUG-0847](#bug-0847) | 2026-12-07 | packages/ui (twostep/QrCode) | S3 | Two-step set-up QR code shrank inside its card | Fixed |
@@ -922,12 +922,12 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0865](#bug-0865) | 2026-12-07 | kb/runbooks/deploy.md | S4 | Stale deploy.md: 'brain API key not enforced' | Fixed |
 | [BUG-0866](#bug-0866) | 2026-12-08 | shield | S2 | shield shared platform orders' outcomes with the network (P2v) | Fixed |
 | [BUG-0867](#bug-0867) | 2026-12-08 | connect, sales | S3 | FBA / FBD orders reserved the merchant's own stock (NEW-23) | Fixed |
-| [BUG-0868](#bug-0868) | 2026-12-08 | ops | S3 | The ops access reason is optional (NEW-17 / CF-14 interim) | Open |
+| [BUG-0868](#bug-0868) | 2026-12-08 | ops | S3 | The ops access reason is optional (NEW-17 / CF-14 interim) | Fixed (ops tenantRead requires a reason) |
 | [BUG-0869](#bug-0869) | 2026-12-08 | billing (lifecycle.go, mirror.go, stripe_modules.go, refunds.go) | S3 | BUG-0571: a second subscription checkout cancelled the first without a refund | Fixed |
 | [BUG-0870](#bug-0870) | 2026-12-08 | billing (helpers_test.go) | S4 | Billing test harness: webhooks the simulator delivers during a request are routed with the outer request's chi state (404) | Fixed |
 | [BUG-0871](#bug-0871) | 2026-12-08 | billing (bd_integration_test.go) | S4 | TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated hangs instead of failing | Open |
-| [BUG-0872](#bug-0872) | 2026-12-08 | platform/migrate (not owned) | S4 | platform/migrate TestMigrationsIdempotent expects 8 migrations, finds 9 | Open |
-| [BUG-0873](#bug-0873) | 2026-12-08 | platform/alpha and identity (not owned) | S3 | platform/alpha TestTesterWorkspacesAndGraduation gets 403 password_change_required | Open |
+| [BUG-0872](#bug-0872) | 2026-12-08 | platform/migrate (not owned) | S4 | platform/migrate TestMigrationsIdempotent expects 8 migrations, finds 9 | Fixed (platform/migrate passes in make test) |
+| [BUG-0873](#bug-0873) | 2026-12-08 | platform/alpha and identity (not owned) | S3 | platform/alpha TestTesterWorkspacesAndGraduation gets 403 password_change_required | Fixed (platform/alpha passes in make test) |
 | [BUG-0874](#bug-0874) | 2026-12-08 | services/core/internal/platform/httpx, modules/identity | S2 | A one-time password was advisory: a session on it could use the whole API | Fixed |
 | [BUG-0875](#bug-0875) | 2026-12-08 | services/core/internal/modules/identity (authn.go) | S2 | API keys outlived their creator's access on REST and kept the owner role after a demotion | Fixed |
 | [BUG-0876](#bug-0876) | 2026-12-08 | services/core/internal/modules/notify | S3 | Signed Android SMS callbacks could be replayed within their 5-minute window | Fixed |
@@ -942,8 +942,32 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0885](#bug-0885) | 2026-12-08 | console/connect | S4 | Reconciliation showed amounts in minor units in run-on text | Fixed |
 | [BUG-0886](#bug-0886) | 2026-12-08 | console/billing | S4 | owlEDU free text shown twice in the configurator | Fixed |
 | [BUG-0887](#bug-0887) | 2026-12-08 | console/connect (tests) | S4 | Stale test expectation for the location copy | Fixed |
+| [BUG-0888](#bug-0888) | 2026-12-11 | apps/console billing (lib/modules.ts, pages/Modules.tsx) | S4 | Module configurator always says 'tax included', even when the quote carries no tax | Fixed |
+| [BUG-0889](#bug-0889) | 2026-12-11 | apps/console shell/ModuleLocked.tsx | S4 | Locked-module page quotes only the module's own price and promises an immediate prorated start | Fixed |
+| [BUG-0890](#bug-0890) | 2026-12-11 | apps/site public/robots.txt | S4 | robots.txt blocked the tester agreement, so crawlers never saw its noindex | Fixed |
+| [BUG-0891](#bug-0891) | 2026-12-11 | apps/console edu/components/TeamProgress.tsx | S4 | owlEDU team view showed a skeleton forever when the members list failed | Fixed |
+| [BUG-0892](#bug-0892) | 2026-12-11 | apps/site src/render.test.ts | S4 | Stale site test asserted the not-built Meta catalog paragraph | Fixed |
+| [BUG-0893](#bug-0893) | 2026-12-11 | apps/console connect/pages/LastUnit.tsx, lib/decisions.ts | S4 | Last-unit page ignored the channel order numbers the server sends | Fixed |
+| [BUG-0894](#bug-0894) | 2026-12-11 | ops | S4 | Ops feedback list returned every workspace's full reports with no audited view | Fixed |
+| [BUG-0895](#bug-0895) | 2026-12-11 | notify / integrations/messaging | S4 | SMS callback nonce could be bypassed by adding a header the provider never verifies | Fixed |
+| [BUG-0896](#bug-0896) | 2026-12-11 | closer / connect | S3 | Core never sent workspace_id to brain, so all workspaces shared one daily LLM budget | Fixed |
+| [BUG-0897](#bug-0897) | 2026-12-11 | billing | S4 | Merchant-facing billing API still named patiHash, through issuer.entity and legal_issuer.entity (B-01) | Fixed |
+| [BUG-0898](#bug-0898) | 2026-12-11 | services/core/internal/modules/connect/settlement_reports.go | S4 | Settlement 'accept' booked the payment-time fee again (confirmed finding) | Fixed |
+| [BUG-0899](#bug-0899) | 2026-12-11 | services/core/internal/modules/billing (contingency.go cardModules/cardQuote/cardRequest, items.go configureModules, quote.go, stripe_modules.go, lifecycle.go) | S3 | Bangladesh card contingency could not sell modules | Fixed |
+| [BUG-0900](#bug-0900) | 2026-12-11 | services/core/internal/modules/billing/usage.go, contracts/billing.go, identity|sales|shield|closer usage.go | S3 | Published limits were never counted (P2-14 usage counters missing) | Fixed |
+| [BUG-0901](#bug-0901) | 2026-12-11 | kb/runbooks/accounts-and-secrets.md | S4 | Stale runbook row: Anthropic named the brain's only external provider | Fixed |
+| [BUG-0902](#bug-0902) | 2026-12-11 | kb/architecture/modules/ops.md | S4 | ops.md said there was no cross-workspace read of open dismissal requests | Fixed |
+| [BUG-0903](#bug-0903) | 2026-12-11 | kb/runbooks/web-hosting.md | S4 | web-hosting.md said the release pricing check was still to be wired | Fixed |
+| [BUG-0904](#bug-0904) | 2026-12-11 | deploy/prod/web.Dockerfile | S3 | web.Dockerfile relied implicitly on an unset OWLETLY_PRICING_API and never checked the pricing page | Fixed |
+| [BUG-0905](#bug-0905) | 2026-12-11 | services/core/e2e (TestConnect a_connect_two_stores) | S4 | e2e TestConnect step a times out right after a long core downtime | Open |
+| [BUG-0906](#bug-0906) | 2026-12-11 | services/core/e2e (card_contingency_test.go, tax_revenue_test.go) | S4 | E2E still expected the internal holder 'patihash' on merchant pay providers | Fixed |
+| [BUG-0907](#bug-0907) | 2026-12-11 | services/core/e2e (quote_to_cash_test.go, harness_test.go) | S4 | TestQuoteToCash fails whenever owletly-brain is down | Fixed |
+| [BUG-0908](#bug-0908) | 2026-12-11 | services/core/internal/modules/ops (http.go carriesSecret) | S2 | BUG-0844: ops.create_tester_workspace kept the owner's one-time password in the idempotency store for 24 h | Fixed |
+| [BUG-0909](#bug-0909) | 2026-12-11 | kb/README.md | S4 | KB index missing the v0.7 documents and ADR-0026 | Fixed |
+| [BUG-0910](#bug-0910) | 2026-12-11 | kb/architecture/modules/notify.md | S4 | notify.md header named the owlKEEPER teal colour | Fixed |
+| [BUG-0911](#bug-0911) | 2026-12-11 | kb/product/name-casing-inventory.md, services/core/e2e/brand_test.go | S4 | Name-casing inventory listed fixed rows as Open; brand_test comment garbled | Fixed |
 
-Next free number: **BUG-0888**.
+Next free number: **BUG-0912**.
 
 ---
 
@@ -9284,6 +9308,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0817
 
+> **Status 2026-12-11:** Fixed (brain API key wired in integrations/hub.go).
+
 **Core brain client never sent the brain's shared key (secrets runbook gap G1)** · 2026-12-07 · services/core internal/integrations/brain · **S2** · In progress
 
 * **Found by:** implementing agent (self-test/verification)
@@ -9303,6 +9329,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Links:** module `services/core internal/integrations/brain`
 
 ### BUG-0819
+
+> **Status 2026-12-11:** Fixed (closer and connect send WorkspaceID).
 
 **No per-workspace identity reached the brain** · 2026-12-07 · services/core brain client + services/brain API · **S3** · In progress
 
@@ -9333,6 +9361,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Links:** module `services/brain reply.py (template), product decision with closer and shield`
 
 ### BUG-0822
+
+> **Status 2026-12-11:** Fixed (metaapi and closer tests pass).
 
 **Meta version tests fail during another engineer's casing change** · 2026-12-07 · services/core integrations/metaapi, modules/closer · **S4** · Open
 
@@ -9553,6 +9583,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Links:** module `billing migrations / kb tool`
 
 ### BUG-0844
+
+> **Status 2026-12-11:** Fixed (2026-12-11: secret check searches nested results; secret_result_test.go).
 
 **ops.create_tester_workspace stores the owner's one-time password in the idempotency store for 24 h** · 2026-12-07 · services/core/internal/modules/ops (http.go carriesSecret) — core-owned, not fixed by me · **S2** · Open
 
@@ -9794,6 +9826,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0868
 
+> **Status 2026-12-11:** Fixed (ops tenantRead requires a reason).
+
 **The ops access reason is optional (NEW-17 / CF-14 interim)** · 2026-12-08 · ops · **S3** · Open
 
 * **Found by:** implementing agent (self-test/verification)
@@ -9834,6 +9868,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0872
 
+> **Status 2026-12-11:** Fixed (platform/migrate passes in make test).
+
 **platform/migrate TestMigrationsIdempotent expects 8 migrations, finds 9** · 2026-12-08 · platform/migrate (not owned) · **S4** · Open
 
 * **Found by:** implementing agent (self-test/verification)
@@ -9843,6 +9879,8 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Links:** module `platform/migrate (not owned)`
 
 ### BUG-0873
+
+> **Status 2026-12-11:** Fixed (platform/alpha passes in make test).
 
 **platform/alpha TestTesterWorkspacesAndGraduation gets 403 password_change_required** · 2026-12-08 · platform/alpha and identity (not owned) · **S3** · Open
 
@@ -9991,6 +10029,246 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The copy changed with the NEW-37 unmapped-location default.
 * **Fix:** Expectation updated and a test added for the unmapped-location default.
 * **Links:** module `console/connect (tests)`
+
+### BUG-0888
+
+**Module configurator always says 'tax included', even when the quote carries no tax** · 2026-12-11 · apps/console billing (lib/modules.ts, pages/Modules.tsx) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** When the issuer is not tax-registered, the summary said 'No tax' while the what-changes copy, pay area and phone bar said 'tax included'.
+* **Root cause:** The 'tax included' wording was hard-coded in changeCopy and Modules.tsx.
+* **Fix:** taxAside(quote.tax) and catalogTaxLine(catalog) produce the wording from the quote's own tax. This run also fixed the exclusive-list sentence ('VAT 15% is added to every price.').
+* **Links:** module `apps/console billing (lib/modules.ts, pages/Modules.tsx)`
+
+### BUG-0889
+
+**Locked-module page quotes only the module's own price and promises an immediate prorated start** · 2026-12-11 · apps/console shell/ModuleLocked.tsx · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The owlLIVE page said 'Tk 1,990 a month ... starts as soon as you add it', but the configurator also adds Inbox and Checkout, and on a ladder or trial plan the module starts at renewal.
+* **Root cause:** The page ignored requiresClosure() and the plan's preview kind.
+* **Fix:** The page names the required modules the workspace lacks and shows the price together ('5,970 a month together'). It now says 'You see your total, and when it starts, before you pay.'
+* **Links:** module `apps/console shell/ModuleLocked.tsx`
+
+### BUG-0890
+
+**robots.txt blocked the tester agreement, so crawlers never saw its noindex** · 2026-12-11 · apps/site public/robots.txt · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The unlisted agreement URL could still be indexed from outside links.
+* **Root cause:** A Disallow line kept crawlers from fetching the page, so they never read its meta noindex.
+* **Fix:** robots.txt blocks nothing. A test checks that no noindex page is under any Disallow rule.
+* **Links:** module `apps/site public/robots.txt`
+
+### BUG-0891
+
+**owlEDU team view showed a skeleton forever when the members list failed** · 2026-12-11 · apps/console edu/components/TeamProgress.tsx · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** After a 5xx or 403 from identity.listUsers, the loading skeleton never went away.
+* **Root cause:** Rows were built only when members.data existed, and members.isError was never handled.
+* **Fix:** The page shows progress as 'Member <id>' rows, with an alert explaining why names are missing (403 is reported as missing users.read) and a retry button.
+* **Links:** module `apps/console edu/components/TeamProgress.tsx`
+
+### BUG-0892
+
+**Stale site test asserted the not-built Meta catalog paragraph** · 2026-12-11 · apps/site src/render.test.ts · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** apps/site vitest failed: 'reviews that connection within' was not found on /legal/data-deletion/.
+* **Root cause:** kb/legal/drafts/data-deletion.md was revised on 2026-12-08 to the built NEW-16 text, but the test was not updated.
+* **Fix:** The test now asserts the built paragraph ('disconnects that catalog connection straight away', 'within 7') and that the old wording and [A]/[B] markers are gone.
+* **Links:** module `apps/site src/render.test.ts`
+
+### BUG-0893
+
+**Last-unit page ignored the channel order numbers the server sends** · 2026-12-11 · apps/console connect/pages/LastUnit.tsx, lib/decisions.ts · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The owner saw 'Daraz order 660123987 lost the last unit' and an anonymous 'Order that kept it', and could not find either order by its number on the channel.
+* **Root cause:** The page used loser_external_order_id only. loser_order_number and winner_* were never read.
+* **Fix:** New lastUnitOrders(d) helper. The title, the 'Kept by Shopify order #1042' link, the cancel dialog title and the keep-both description all name the orders. Covered by a regression test in phase2.test.tsx.
+* **Links:** module `apps/console connect/pages/LastUnit.tsx, lib/decisions.ts`
+
+### BUG-0894
+
+**Ops feedback list returned every workspace's full reports with no audited view** · 2026-12-11 · ops · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** GET /ops/v1/feedback returned the report text, submitter name and email, page URL and user agent from every workspace, with no ops.tenant_data.viewed entry. The per-report audit therefore covered nothing beyond the screenshot.
+* **Root cause:** listFeedback passed desk.ListFeedback's page through without calling viewedTenantData. Only the item and screenshot reads were audited, and the test asserted that the list was not a workspace read.
+* **Fix:** auditFeedbackPage records one ops.tenant_data.viewed entry for each distinct workspace in the page (resource notify.feedback, no id) with readReason(r), deduplicated in the window. It returns an error and serves nothing if an entry cannot be written. TestOpsFeedbackDesk now checks the per-workspace list entries, the reason, the dedupe and that the ops team's own reports are skipped.
+* **Links:** module `ops`
+
+### BUG-0895
+
+**SMS callback nonce could be bypassed by adding a header the provider never verifies** · 2026-12-11 · notify / integrations/messaging · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** A captured, signed Android gateway STOP, re-sent inside the 5-minute window with an extra X-Twilio-Signature or X-Owletly-Signature header, was applied again. The same worked for a simulator callback with an added X-Timestamp. The reported upper-case-hex variant had been fixed on 2026-12-08.
+* **Root cause:** messaging.CallbackIdentity(r) joined X-Signature, X-Timestamp, X-Twilio-Signature and X-Owletly-Signature whichever provider received the callback, so headers that provider does not verify changed the nonce.
+* **Fix:** CallbackIdentity(provider, r) uses only the receiving provider's verified headers: Android the lower-cased X-Signature plus X-Timestamp, Twilio X-Twilio-Signature, the simulator X-Owletly-Signature. Any other provider returns "" and falls back to the body. replayedCallback passes the provider. TestSMSCallbackReplayIsIgnored and TestCallbackIdentityIsCanonical are extended.
+* **Links:** module `notify / integrations/messaging`
+
+### BUG-0896
+
+**Core never sent workspace_id to brain, so all workspaces shared one daily LLM budget** · 2026-12-11 · closer / connect · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Once total LLM traffic across all tenants reached brain's per-workspace cap (US$0.25 or 300k tokens a day), every workspace's replies and listing drafts fell back to templates for the rest of the day.
+* **Root cause:** brain.ReplyRequest in closer/agent.go compose and brain.ListingRequest in connect/listing_ai.go generateProduct were built without WorkspaceID (omitempty), so brain mapped every call to UNKNOWN_WORKSPACE.
+* **Fix:** Set WorkspaceID to t.tid.String() in compose and tid.String() in generateProduct. New tests closer TestReplyRequestsCarryTheWorkspace and connect TestListingRequestsCarryTheWorkspace record the requests brain receives.
+* **Links:** module `closer / connect`
+
+### BUG-0897
+
+**Merchant-facing billing API still named patiHash, through issuer.entity and legal_issuer.entity (B-01)** · 2026-12-11 · billing · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** GET /v1/billing/subscription returned issuer.entity "patiHash", and invoices (list, item, checkout result, pay pages) returned legal_issuer.entity. The reported pay_providers holder field was already hidden on 2026-12-08.
+* **Root cause:** billing.Issuer serialised its internal Entity field (json:"entity,omitempty") wherever an Issuer was served. The 2026-12-08 B-01 pass hid only PayProvider.Holder.
+* **Fix:** Issuer.MarshalJSON leaves out Entity. insertInvoice marshals issuerRecord(i.LegalIssuer), so the stored snapshot keeps the entity. TestBDWorkspacesChooseBkashOrNagad now checks that the raw subscription and invoice bodies contain no "patihash" and still contain the public issuer, and that the stored snapshot keeps entity patiHash.
+* **Links:** module `billing`
+
+### BUG-0898
+
+**Settlement 'accept' booked the payment-time fee again (confirmed finding)** · 2026-12-11 · services/core/internal/modules/connect/settlement_reports.go · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** An amount_mismatch item accepted for an order whose fee was booked at payment: fees overstated by that fee, and a shortfall shown as other income.
+* **Root cause:** The accept path passed the whole reported fee as the fee debit (Dr fees) and computed the adjustment from it, ignoring l.FeeMinor (matchGroup already subtracts it).
+* **Fix:** Already in HEAD ed8d944 from the interrupted earlier attempt: fee = max(cur.FeeMinor - l.FeeMinor, 0) when the order matched, and adj = reported - (credit - fee). Regression test TestAcceptedSettlementDoesNotBookTheFeeTwice (connect/money_batch_integration_test.go) re-verified to fail without the fix via a go build overlay.
+* **Links:** module `services/core/internal/modules/connect/settlement_reports.go`
+
+### BUG-0899
+
+**Bangladesh card contingency could not sell modules** · 2026-12-11 · services/core/internal/modules/billing (contingency.go cardModules/cardQuote/cardRequest, items.go configureModules, quote.go, stripe_modules.go, lifecycle.go) · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** A Bangladeshi workspace whose wallets were rejected could not buy the modules the console sells: provider stripe got 400 invalid provider, and a workspace already on the card rail got 422 modules_not_on_card_contingency.
+* **Root cause:** The contingency was built for ladder plans only. stripeModules refused any contingency subscription.
+* **Fix:** Added cardModules (a Stripe checkout for the selection in the card currency with the contingency marker and the modules) and cardQuote. Module changes on the card rail now run in place while the contingency is offered (503 card_contingency_off otherwise), use the contingency tax decision and metadata, and re-price items on adoption. Tests: TestCardContingencySellsModules, TestCardContingencyModulesDormantAndCounselGate.
+* **Links:** module `services/core/internal/modules/billing (contingency.go cardModules/cardQuote/cardRequest, items.go configureModules, quote.go, stripe_modules.go, lifecycle.go)`
+
+### BUG-0900
+
+**Published limits were never counted (P2-14 usage counters missing)** · 2026-12-11 · services/core/internal/modules/billing/usage.go, contracts/billing.go, identity|sales|shield|closer usage.go · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Plans and modules publish seats, orders, AI and shield limits, but nothing counted usage and owners were never warned.
+* **Root cause:** Engineering gap left open in billing.md §12 item 9.
+* **Fix:** Added contracts.UsageCounter with four counters, GET /v1/billing/usage, the hourly billing.usage_check job with deduplicated owner notices, and setting usage {warn_percent, notify}. Nothing is enforced. Tests: TestUsageCountersWarnFirst, TestUsageState, modules/all TestUsageCountersOnTheRealModules.
+* **Links:** module `services/core/internal/modules/billing/usage.go, contracts/billing.go, identity|sales|shield|closer usage.go`
+
+### BUG-0901
+
+**Stale runbook row: Anthropic named the brain's only external provider** · 2026-12-11 · kb/runbooks/accounts-and-secrets.md · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** §4.13 said Anthropic is the only external provider the brain supports.
+* **Root cause:** The G6 openai_compat chain was built without updating the row.
+* **Fix:** The row now describes Anthropic as the last link of OWLETLY_BRAIN_LLM_CHAIN beside the openai_compat providers.
+* **Links:** module `kb/runbooks/accounts-and-secrets.md`
+
+### BUG-0902
+
+**ops.md said there was no cross-workspace read of open dismissal requests** · 2026-12-11 · kb/architecture/modules/ops.md · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The ops doc said the dismissal queue could only be rebuilt from the audit log, and did not list connect.list_dismiss_requests / connect.list_reconciliation_items for the Connect → Queues page.
+* **Root cause:** The doc was not updated when the 2026-12-08 money review added the global actions (migration 0052_ops_money_queues.sql).
+* **Fix:** Backend column and paragraph now describe both actions and their fields, and say the ops app still derives the dismissal queue from the audit log (an apps task).
+* **Links:** module `kb/architecture/modules/ops.md`
+
+### BUG-0903
+
+**web-hosting.md said the release pricing check was still to be wired** · 2026-12-11 · kb/runbooks/web-hosting.md · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Step 3 of "pricing snapshot refresh" said a release workflow step was still to be wired, but release.yml already gates images on pricing:check.
+* **Root cause:** The runbook was not updated with release.yml.
+* **Fix:** Step 3 now describes the pricing job, the repository variable OWLETLY_PRICING_API, the skip-with-notice behaviour, and the Dockerfile's committed-snapshot rule.
+* **Links:** module `kb/runbooks/web-hosting.md`
+
+### BUG-0904
+
+**web.Dockerfile relied implicitly on an unset OWLETLY_PRICING_API and never checked the pricing page** · 2026-12-11 · deploy/prod/web.Dockerfile · **S3** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** An OWLETLY_PRICING_API in the build environment, or a future ARG, would make the image read a live API (non-reproducible, and different from what ops → Pricing compares). An image without /pricing/ would also pass the build's checks.
+* **Root cause:** The committed-snapshot contract existed only in prose (web-hosting.md, release.yml comments); neither the Dockerfile nor any test enforced it.
+* **Fix:** The site build runs with OWLETLY_PRICING_API= and the build requires apps/site/dist/pricing/index.html; the header documents the release gate. New deploy test test_pricing_page_from_committed_snapshot (scripts group) checks: no ARG/ENV OWLETLY_PRICING_API, the variable cleared for the site build, /pricing/ required, a committed snapshot exists, the pricing job runs pricing:check, and images need pricing. It fails on the HEAD Dockerfile.
+* **Links:** module `deploy/prod/web.Dockerfile`
+
+### BUG-0905
+
+**e2e TestConnect step a times out right after a long core downtime** · 2026-12-11 · services/core/e2e (TestConnect a_connect_two_stores) · **S4** · Open
+
+* **Found by:** adversarial review agent
+* **Symptom:** "shopify's catalog to be pulled" timed out after 20 s on a freshly started core; the links appeared 2 s later.
+* **Root cause:** Hundreds of due periodic jobs (467 pending) queued while core was down delayed the first connect.pull_catalog job by 22 s, past OWLETLY_E2E_WAIT_SECONDS (20). The harness was correct; the timing came from the environment.
+* **Fix:** Documented in kb/runbooks/e2e.md: wait until no due job is pending, or raise OWLETLY_E2E_WAIT_SECONDS. Also documented the stale-binary failure of step h (courier-booking switch, P2j). The rerun passed.
+* **Links:** module `services/core/e2e (TestConnect a_connect_two_stores)`
+
+### BUG-0906
+
+**E2E still expected the internal holder 'patihash' on merchant pay providers** · 2026-12-11 · services/core/e2e (card_contingency_test.go, tax_revenue_test.go) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** `make e2e` failed TestBangladeshCardContingency/subscription_by_card and TestTaxAndRevenue/bd_invoice_vat_mushak with "BDT invoices' holder: got , want patihash".
+* **Root cause:** The B-01 review fix of 2026-12-08 made billing.PayProvider.Holder json:"-", but these two assertions were not updated.
+* **Fix:** Both tests now require that no `holder` field is shown, that `holder_entity` is the public issuer (issuer_bd), and that the subscription body never contains 'patihash'. The e2e.md rows for both scenarios are updated.
+* **Links:** module `services/core/e2e (card_contingency_test.go, tax_revenue_test.go)`
+
+### BUG-0907
+
+**TestQuoteToCash fails whenever owletly-brain is down** · 2026-12-11 · services/core/e2e (quote_to_cash_test.go, harness_test.go) · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** With the brain down, all three subtests failed with "the agent quoted the list price instead of today's price". The reply was: "এর দাম ৳1,350। নিয়মিত দাম ৳1,800। (… অফার)".
+* **Root cause:** When the brain is unavailable, core's heuristic fallback (integrations/brain/heuristic.go productSentences) adds the regular (list) price after today's price. The assertion forbade any mention of the list price, so the suite silently required the brain, which e2e.md calls optional.
+* **Fix:** Added an `amountAt` helper. The test now requires today's price to be mentioned before any list price. It passes with the brain down and with it up. e2e.md is updated.
+* **Links:** module `services/core/e2e (quote_to_cash_test.go, harness_test.go)`
+
+### BUG-0908
+
+**BUG-0844: ops.create_tester_workspace kept the owner's one-time password in the idempotency store for 24 h** · 2026-12-11 · services/core/internal/modules/ops (http.go carriesSecret) · **S2** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** When the invitation email is not sent, the action's result holds owner.temporary_password. The response was stored for idempotent replay and sent without Cache-Control: no-store.
+* **Root cause:** carriesSecret checked only the top-level keys temporary_password, secret and access_token.
+* **Fix:** carriesSecret now marshals the result to JSON and searches maps and lists recursively (holdsSecret, depth limit 8). New test secret_result_test.go covers nested structs, typed results, raw JSON and negative cases; it failed before the fix and passes after. security.md §'Secrets shown once' is updated.
+* **Links:** module `services/core/internal/modules/ops (http.go carriesSecret)`
+
+### BUG-0909
+
+**KB index missing the v0.7 documents and ADR-0026** · 2026-12-11 · kb/README.md · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** These were not in the index: ADR-0026, the identity.md and notify.md module docs, product/alpha-plan.md, product/pricing.md, product/outreach/, legal/drafts/, and the runbooks accounts-and-secrets, ai-models, alpha-go-live-checklist, backups, deploy, email-and-sms and monitoring. The ADR index said 0001-0025 and 'next free 0026'. The identity row said 'no document yet; 17 modules'.
+* **Root cause:** The KB index was not updated during phases 0-2.
+* **Fix:** Added rows in §2.1, §2.3, §2.5 and §2.6, the ADR-0026 row and 'Next free number: 0027', set 18 modules, and updated the review line. All links resolve.
+* **Links:** module `kb/README.md`
+
+### BUG-0910
+
+**notify.md header named the owlKEEPER teal colour** · 2026-12-11 · kb/architecture/modules/notify.md · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** The header said the module colour is #239588. The code (notify/module.go) and TestOwletlyBrand use #0E2E32.
+* **Root cause:** The doc was not updated when BUG-0863 was fixed.
+* **Fix:** The header now says #0E2E32, the Owletly ink (BUG-0863).
+* **Links:** module `kb/architecture/modules/notify.md`
+
+### BUG-0911
+
+**Name-casing inventory listed fixed rows as Open; brand_test comment garbled** · 2026-12-11 · kb/product/name-casing-inventory.md, services/core/e2e/brand_test.go · **S4** · Fixed
+
+* **Found by:** adversarial review agent
+* **Symptom:** Four rows (the README rename note and file map, local-dev.md, the security.md vendor row) said Open although the text is gone or corrected. brand_test.go read 'mentions neither Owletly nor Owletly'.
+* **Root cause:** Leftovers from the mechanical rename that were never closed.
+* **Fix:** The inventory rows are marked Fixed (checked 2026-12-11). The comment now reads 'never names owletly, in any casing'.
+* **Links:** module `kb/product/name-casing-inventory.md, services/core/e2e/brand_test.go`
 
 ---
 

@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import type { AssistRequest, LastUnitDecision, ReconciliationItem, SourcingOrder } from '@owletly/sdk/modules/connect'
 import { fakeApi, me, renderAt, type Handler } from '../test/harness'
 import { conn } from '../test/fixtures'
-import { lastUnitOutcome, reconActions, reconDetail, settlementCsvProblem } from '../lib/decisions'
+import { lastUnitOrders, lastUnitOutcome, reconActions, reconDetail, settlementCsvProblem } from '../lib/decisions'
 import { normalizeShopCode } from '../components/ConsentConfirmDialog'
 import { dismissalRequestedText } from '../components/DismissImportDialog'
 import { AssistRequests, visibleAssist, waitingText } from '../components/Queues'
@@ -187,6 +187,29 @@ describe('last-unit decisions (P2g)', () => {
     await user.type(within(dialog).getByRole('textbox'), 'One more unit arrives Tuesday')
     await user.click(within(dialog).getByRole('button', { name: 'Keep both' }))
     await waitFor(() => expect(calls.find((c) => c.path === '/v1/connect/last-unit/d1/keep')?.body).toEqual({ note: 'One more unit arrives Tuesday' }))
+  })
+
+  // Review 2 gap: the server names both orders by their channel numbers (loser_order_number, winner_*) since
+  // 2026-12-08, but the page showed the losing order's channel id and an anonymous "Order that kept it".
+  it('names both orders by the numbers the owner looks up on the channels', async () => {
+    const user = userEvent.setup()
+    const d = decision({ loser_order_number: '#DA-9499', winner_platform: 'shopify', winner_external_order_id: '5551234', winner_order_number: '#1042' })
+    const { client } = api(OWNER, [({ path }) => (path === '/v1/connect/last-unit' ? { body: { data: [d] } } : undefined)])
+    renderAt(<LastUnit />, { path: '/apps/last-unit', client, roles: OWNER.roles })
+    expect(await screen.findByText('Daraz order #DA-9499 lost the last unit')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Kept by Shopify order #1042' })).toHaveAttribute('href', '/sales/orders/o1')
+    await user.click(screen.getByRole('button', { name: 'Keep both' }))
+    expect(await screen.findByText(/^Daraz order #DA-9499 and Shopify order #1042 both stay\./)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Not now' }))
+    await user.click(screen.getByRole('button', { name: 'Cancel the Daraz order' }))
+    expect(await screen.findByRole('dialog', { name: 'Cancel Daraz order #DA-9499?' })).toBeInTheDocument()
+    // without numbers: the channel's id; a winner Owletly has no channel link for stays unnamed
+    expect(lastUnitOrders(decision())).toEqual({ loser: 'Daraz order 660123', winner: null })
+    expect(lastUnitOrders(decision({ loser_order_number: ' ', winner_platform: 'woocommerce', winner_external_order_id: '88' }))).toEqual({
+      loser: 'Daraz order 660123',
+      winner: 'WooCommerce order 88',
+    })
+    expect(lastUnitOrders(decision({ winner_platform: '', winner_order_number: '#1' })).winner).toBeNull()
   })
 
   it('a role without connect.manage sees the decision but cannot act', async () => {

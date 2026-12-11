@@ -35,6 +35,156 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.7 alpha platform and founders decisions — 2026-12-08
+
+The founders answered the 101-question alpha questionnaire on 2026-12-07 (decisions D-1019 to D-1120). This release records those answers, builds the platform for the internal alpha (phase 1) and builds the product decisions (phase 2). An adversarial review followed (5 lenses, 34 of 39 findings confirmed and fixed) and then a final verification. Design: [ADR-0026](adr/0026-alpha-on-production-and-sovereign-stack.md). Plan: [alpha-plan](product/alpha-plan.md). Built on `feat/alpha` and rehearsed on one machine. **Nothing is deployed**, and every integration still runs in simulator mode. The founders' later answers (D-1121 to D-1128, 2026-12-11) are recorded, and most of them are not built yet (see *Not done*).
+
+### Added
+
+* (adr) [ADR-0026](adr/0026-alpha-on-production-and-sovereign-stack.md), accepted 2026-12-07:
+  * The alpha runs on the production deployment with simulator integrations (`OWLETLY_ALPHA=1`) and graduates to live with a one-shot procedure.
+  * It runs on one self-managed VPS in Singapore, on a sovereign stack.
+  * Lumetrix is the only public entity.
+  * It also sets per-module billing, branches and the owner-as-proxy direction.
+* (product) Phase 0 documents:
+  * The [alpha and launch plan](product/alpha-plan.md): phases 1 to 5, launch gates, the accounts Lumetrix needs, and 31 conflicts with proposals.
+  * The [pricing proposal](product/pricing.md), which is not approved.
+  * Outreach drafts: the [bKash email](product/outreach/bkash-email-2026-12.md) and the [Nagad note](product/outreach/nagad-note-2026-12.md).
+  * The [accounts and secrets runbook](runbooks/accounts-and-secrets.md), which names every account, key and secret and holds no values.
+  * [Legal drafts](legal/drafts/README.md): terms, privacy policy, acceptable use, data deletion, the alpha tester agreement and shopper footers. These are not legal advice and have not been reviewed by counsel.
+* (deploy) `deploy/prod/` holds the single-VPS production stack ([deploy](runbooks/deploy.md), [backups](runbooks/backups.md), [monitoring](runbooks/monitoring.md), [go-live checklist](runbooks/alpha-go-live-checklist.md)):
+  * Images: core, brain, web (console, ops, checkout and site) and backup.
+  * Edge and sign-in: Caddy in front of an Authelia sign-in gate. Admins on `ops.` and `mon.` use TOTP, and allow-listed testers use `app.`.
+  * Data services: Postgres 17 with pgvector, plus Redis and NATS JetStream, both with passwords.
+  * Database roles: the migration owner and the runtime role are separate.
+  * Secrets and provisioning: `gen-secrets.sh` generates secrets and `provision.sh` provisions the server; both are idempotent.
+  * Releases: `deploy.sh` verifies each signed image by digest and can roll back.
+  * Backups: restic backups with an automated restore test.
+  * Monitoring: VictoriaMetrics, vmalert, Alertmanager (Telegram and email), VictoriaLogs with Fluent Bit, Grafana, blackbox probes and a heartbeat.
+  * Optional slots: a mail server (docker-mailserver with DKIM, DMARC and MTA-STS), an SMS gateway and an AI model server (`deploy/ai/profiles`).
+  * Local rehearsal: `rehearse.sh` runs the stack on `owletly.test` and walks it with 74 checks.
+* (ci) GitHub Actions, every action pinned by commit SHA:
+  * `ci.yml` runs the go, brain, web and deploy jobs.
+  * `release.yml` runs CI, checks the pricing snapshot, then builds and signs the images with cosign keyless signing.
+  * `deploy-alpha.yml` deploys the alpha. It runs only when started by hand.
+* (platform) Alpha production readiness:
+  * Simulator integrations on the prod system need `OWLETLY_ALPHA=1`. The prod config refuses every dev default.
+  * The runtime database role is checked at start (BUG-0015).
+  * One-shot graduation: `owletly alpha graduate`. A second run is refused (BUG-0811).
+  * `owletly admin create` creates the first admin.
+  * Operators must sign in with two-step login (TOTP and recovery codes). After 10 wrong codes in a week, the account's two-step sign-in is locked.
+  * The console has an allow-list, and sign-up is closed.
+  * Tester workspaces and a demo shop.
+  * A person who signs in with a one-time password must change it before using the API.
+* (notify) New 18th module `notify` ([modules/notify.md](architecture/modules/notify.md), [email-and-sms runbook](runbooks/email-and-sms.md)):
+  * Owletly's own email over SMTP submission, with per-message bounce addresses. Bounce and complaint handling blocks the address, which is stored hashed.
+  * An SMS router: the licensed Bangladeshi aggregators SSL Wireless and Alpha SMS, Twilio, an alpha-only Android phone gateway, and a simulator.
+  * Invitations, owners' alerts, and in-app feedback with screenshots, triaged in ops.
+* (brain) AI provider chain ([ai-models runbook](runbooks/ai-models.md)):
+  * One OpenAI-compatible adapter. The default order is self-hosted (llama.cpp, Ollama or vLLM), then Gemini, Groq, OpenRouter, DeepSeek and Anthropic. The template always answers last.
+  * Daily USD, token and request budgets, overall and per workspace.
+  * A circuit breaker per backend and a 12 s deadline for the whole chain.
+  * In prod, any backend that may train on prompts is refused.
+  * Personal data is masked for every backend.
+  * The provider scorecard.
+* (site) `apps/site` builds owletly.com, pre-rendered with no client script:
+  * The landing page, a real 404, and the legal drafts under `/legal/`, each marked "Draft for review" and noindex.
+  * The pricing page, built from the committed catalogue snapshot. `npm run pricing:check` compares the snapshot with a live API.
+* (billing) Per-module billing (P2a to P2f, P2s):
+  * A module catalogue with tax-inclusive BDT, USD and AUD prices and bundles. Ops can edit it, and it stays a `proposal` until approved.
+  * `billing.subscription_items` and an exact quote engine.
+  * The configurator, `POST /v1/billing/subscription/modules`. Upgrades are immediate and prorated. Downgrades take effect at the end of the period.
+  * Duplicate payments are refunded to the paying wallet.
+  * AUD month-end rates come from the RBA and Bangladesh Bank, and a person approves them. A voided invoice is reversed in the month it is voided.
+  * Linking an existing Stripe account.
+  * owlEDU is free and optional.
+  * Old-plan workspaces move to modules at renewal with `billing.migrate_to_modules`.
+  * Modules can be bought by card under the Bangladesh card contingency.
+  * Warn-first usage counters (P2-14) for seats, orders per month, shield checks and AI conversations. `GET /v1/billing/usage` reports them, and an hourly `billing.usage_check` job sends one notice per limit, level and month. Nothing is enforced.
+* (connect, shield) Phase 2 answers (P2g to P2n, P2v):
+  * Last unit: an atomic reservation, a per-product safety buffer, and automatic cancellation of the losing order on Shopify, WooCommerce and Whop. On Daraz and Amazon the owner approves the cancellation.
+  * Settlement report imports, with fees kept on refunds booked as an expense, and a reconciliation queue.
+  * A Meta data-deletion request disconnects the catalog, offers a one-click reconnect, and opens an ops review with a deadline.
+  * A per-connection switch for automatic courier booking. It is off by default.
+  * A WooCommerce one-time shop code, and "Assist me".
+  * Channel-held stock (FBA and FBD) with audited corrections.
+  * Trusted-supplier AliExpress auto-orders. These are placed and paid on the merchant's own account, never by Owletly.
+  * Ops decisions on dismissals, account moves, default locations and settlements.
+  * The shared fraud network receives outcomes only from orders taken on Owletly's own surfaces (D-746). Earlier contributions from platform orders are withdrawn.
+* (identity, open platform) Phase 2 platform tasks:
+  * An OAuth 2.1 authorization server for `/mcp` (P2q): server and resource metadata, dynamic client registration, PKCE S256, resource binding, a consent screen, refresh rotation and revocation.
+  * API-key policy (P2p): new keys get the Sales role by default, and full-access and owner-role assistant keys are refused. An assistant's orders above a set amount wait for a person's confirmation.
+  * Official app scaffolds for Zapier, Make and n8n in `integrations/apps/` (P2r).
+  * Scheduled tax-rate changes with advance notice (P2t).
+  * VAT withholding review with certificate deadlines (P2u).
+* (console, ops) Screens:
+  * Console: the plan configurator, locked-module navigation, refunds, Stripe linking, key policy, assistant confirmations, the OAuth consent page, owlEDU team progress, and the connect phase-2 pages (last units, reconciliation, settlements, channel-held stock, decisions, help connecting).
+  * Ops: the alpha page, Pricing, the billing desk, Feedback, Queues, month-end rates, the tax-rate schedule, and OAuth clients.
+
+### Changed
+
+* (brand) The name is written "Owletly" in running text (B-01). The issuer is "Lumetrix · Owletly team", and patiHash appears in no merchant-facing text or API field. The `notify` module uses the Owletly ink colour.
+* (payments, checkout, shield) Nagad is used only for Owletly's own subscriptions (D-1120, D-1123). It is removed from shopper checkout and advance fees by migrations `checkout/0005`, `payments/0006` and `shield/0007`.
+* (core) A reply from the brain may take longer when it is served by a self-hosted model on a CPU. The core client sends the brain's shared key and the workspace id. The id stays local: brain keeps budgets per workspace and never sends the id to API providers.
+* (ops) Opening a workspace's connect, Meta or API-key data requires an access reason (P2o). The feedback list records one audited read for each workspace it shows.
+* (kb) The KB index now lists ADR-0026, the alpha plan, the pricing proposal, the outreach and legal drafts, the `identity` and `notify` module documents, and seven new runbooks. The decision log adds D-1019 to D-1128.
+
+### Fixed
+
+* (platform) Concurrent checkouts and sales-order creation deadlocked the database pool (BUG-0836, BUG-0837).
+* (platform) Settings, flag and kill-switch changes reached the worker only after the cache expired (BUG-0859).
+* (closer, connect) Five SECURITY DEFINER helpers returned nothing under the production roles (BUG-0860).
+* (deploy) Production migrations failed when the owner was not a superuser (BUG-0823).
+* (deploy) Rehearsal fixes for compose, Caddy, the gate, Grafana, Fluent Bit, the backup alerts, the restore test and the mail slot (BUG-0824 to BUG-0833, BUG-0850, BUG-0851, BUG-0853 to BUG-0855, BUG-0858).
+* (billing) BUG-0571: a second subscription checkout cancelled the first without a refund (BUG-0869).
+* (billing) A ladder workspace's configurator would have dropped its modules at renewal (BUG-0882).
+* (billing) A settlement "accept" no longer books the fee twice.
+* (connect, sales) FBA and FBD orders no longer reserve the merchant's own stock (BUG-0867).
+* (ops, apps) Ops was unusable once operators had to use two-step login (BUG-0845). The console sign-in SDK path is fixed (BUG-0835). Phase-2 screen fixes: BUG-0878 to BUG-0881 and BUG-0883 to BUG-0887.
+* (connect, console) Last-unit decisions show both orders' channel numbers. Reconciliation amounts are shown in major units.
+* (deploy) The owletly-web image builds the pricing page from the committed snapshot and refuses an image without it. The release checks the snapshot before building any image.
+* (e2e) Three stale assertions are fixed, found by the final verification:
+  * TestBangladeshCardContingency and TestTaxAndRevenue still expected the internal holder `patihash` on the merchant's pay providers. They now check that no holder is shown and that the subscription never names patiHash.
+  * TestQuoteToCash failed whenever owletly-brain was down. The core fallback names the regular price after today's price, and the test now accepts that.
+
+### Security
+
+* Two-step login for operators. After 10 wrong second-step codes in a week, the account's two-step sign-in is locked, and an alert is raised.
+* A session opened with a one-time password can only change the password (BUG-0874).
+* API keys lose their access with their creator, and lose the owner role on a demotion (BUG-0875).
+* SMS callback replay is closed (BUG-0876, review 2026-12-08). The nonce uses only the signature headers of the provider that verified the callback, so adding another provider's header no longer gets past it.
+* Sender-spoof protection on the mail server (BUG-0877).
+* HSTS on `api.`, `auth.` and `mon.`.
+* The brain refuses to start in prod without a key of at least 32 characters (BUG-0812).
+* Action results are no longer audited raw, so shown-once secrets stay out of the audit log (BUG-0839).
+* A one-time password nested in an ops action result is no longer kept for an idempotent replay. This covers `owner.temporary_password` from `ops.create_tester_workspace` (BUG-0844, fixed 2026-12-11).
+* Images are signed in the release and verified by digest at deploy. The runtime database role has no superuser, BYPASSRLS or ownership rights (BUG-0015, BUG-0834).
+
+### Not done
+
+* Nothing is deployed. No live provider, platform, mail or SMS route has been used. The live gates F-1 to F-6 and the public-launch gates in alpha-plan §9 are open. The accounts are being set up as needed (D-1127).
+* Prices are not approved:
+  * D-1121 asks for a recalibration a bit above Zatiq.
+  * D-1124 moves billing to prepaid, usage-based action tokens, with Free, Pay as you go and monthly plans. This is not built.
+  * Usage limits only warn. Nothing is enforced, and the console has no usage screen yet.
+* No real model has been measured. The model will be chosen by the scorecard (D-1125). The Android SMS route is alpha-only and blocks graduation (D-1126).
+* There are no live adapters for gateway settlement reports (CSV only). Cancellations on Daraz and Amazon are done by hand after the owner approves.
+* The official apps have not been submitted for the vendors' review. MCP confirmation covers `create_manual_order` only, and there is no per-tool consent.
+* Open bugs:
+  * BUG-0861: a core restart loses open TEST payment sessions.
+  * BUG-0852: an operator's two-step reset is not announced to the person.
+  * BUG-0821: the confirm_order template wording.
+* Founders' answers still needed: CF-01, CF-04, CF-05, CF-12 and CF-13 (each blocks a public-launch gate), CF-03, CF-15, CF-16, CF-18, CF-31, Q-3, and the named admins and on-call pair (A-13, A-16, A-20).
+* Phases 3 to 5 have not started: branches and physical stores, the owner as proxy, and sovereign AI and voice.
+* Verified at this tree (2026-12-11):
+  * gofmt, go vet and go build pass; `make test` passes 56 packages.
+  * `make e2e` passes all 24 scenarios against the restarted dev stack.
+  * owletly-brain: ruff clean and 651 pytest tests pass.
+  * Root typecheck and lint pass with 0 warnings; vitest passes 1,208 tests in 6 workspaces; the build passes.
+  * `deploy/prod/tests/run.sh all` passes 27 of 27.
+  * The official-app scaffold tests pass 16 of 16.
+  * `pricing:check` passes.
+
 ## v0.6 owletly connect — 2026-12-05
 
 [ADR-0025](adr/0025-owletly-connect-commerce-platforms.md) (founders, 2026-12-04, D-739 onward): one cockpit over every platform a small business sells on. Built in five build-and-review runs on `feat/owletly-connect`, **in simulator mode only**: no adapter has called a real platform, and every live gate (F-1 to F-6) is open. As built: [overview §10.11](architecture/overview.md); module: [`modules/connect.md`](architecture/modules/connect.md).

@@ -570,12 +570,16 @@ func TestCallbackIdentityIsCanonical(t *testing.T) {
 	if !AndroidSignatureOK("k", body, ts, upper, now) {
 		t.Fatal("precondition: the gateway's signature verifies in upper case")
 	}
-	a, b := CallbackIdentity(req("X-Signature", sig, "X-Timestamp", ts)), CallbackIdentity(req("X-Signature", upper, "X-Timestamp", ts))
+	a, b := CallbackIdentity(ProviderAndroid, req("X-Signature", sig, "X-Timestamp", ts)), CallbackIdentity(ProviderAndroid, req("X-Signature", upper, "X-Timestamp", ts))
 	if a == "" || a != b {
 		t.Fatalf("letter case changed the identity: %q vs %q", a, b)
 	}
-	if CallbackIdentity(req("X-Signature", AndroidSign("k", []byte(`{}`), ts), "X-Timestamp", ts)) == a {
+	if CallbackIdentity(ProviderAndroid, req("X-Signature", AndroidSign("k", []byte(`{}`), ts), "X-Timestamp", ts)) == a {
 		t.Fatal("two different callbacks share an identity")
+	}
+	// review 2026-12-11: a header the provider does not verify (another provider's signature) leaves the identity alone
+	if c := CallbackIdentity(ProviderAndroid, req("X-Signature", sig, "X-Timestamp", ts, "X-Twilio-Signature", "x", "X-Owletly-Signature", "sha256=00")); c != a {
+		t.Fatalf("an unverified header changed the identity: %q vs %q", c, a)
 	}
 	// Twilio signs the sorted parameters: a reordered body verifies with the same signature and is the same callback
 	form := url.Values{"MessageSid": {"SM1"}, "MessageStatus": {"delivered"}}
@@ -583,7 +587,19 @@ func TestCallbackIdentityIsCanonical(t *testing.T) {
 	if !twilioSignatureOK("tok", "https://api.example.com/hooks/notify/sms/twilio", form, tsig) {
 		t.Fatal("precondition: twilio signature")
 	}
-	if CallbackIdentity(req("X-Twilio-Signature", tsig)) == "" || CallbackIdentity(req()) != "" {
-		t.Fatal("twilio identity / unsigned request")
+	tw := CallbackIdentity(ProviderTwilio, req("X-Twilio-Signature", tsig))
+	if tw == "" || CallbackIdentity(ProviderTwilio, req()) != "" || CallbackIdentity(ProviderAndroid, req("X-Twilio-Signature", tsig)) != "" {
+		t.Fatal("twilio identity / unsigned request / another provider's header")
+	}
+	if CallbackIdentity(ProviderTwilio, req("X-Twilio-Signature", tsig, "X-Signature", "ab", "X-Timestamp", ts)) != tw {
+		t.Fatal("headers Twilio does not sign changed its identity")
+	}
+	sim := NewSMSSimulator([]byte("k"))
+	ss := CallbackIdentity(ProviderSimulator, req("X-Owletly-Signature", sim.Sign(body)))
+	if ss == "" || CallbackIdentity(ProviderSimulator, req("X-Owletly-Signature", sim.Sign(body), "X-Timestamp", ts)) != ss {
+		t.Fatal("simulator identity / a timestamp it does not sign")
+	}
+	if CallbackIdentity("sslwireless", req("X-Signature", sig)) != "" {
+		t.Fatal("a provider without callbacks has no identity (the body is the key)")
 	}
 }

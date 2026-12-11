@@ -17,9 +17,10 @@ import (
 // The ops feedback desk (A-19 in-app feedback; phase-1 review gap, 2026-12-07: triage worked only through the generic
 // notify.feedback_* actions and screenshots could not be viewed). Reports come from every workspace through the
 // notify module's contracts.FeedbackDesk port; reading them is support work (ops.incident.read), triaging them
-// (status, assignee, BUG-NNNN reference, note, telling the submitter) is ops.incident.manage. Opening a report or its
-// screenshot is audited as a view of that workspace's data with the operator's access reason (?reason= or
-// X-Ops-Reason), like every other tenant read.
+// (status, assignee, BUG-NNNN reference, note, telling the submitter) is ops.incident.manage. Listing reports,
+// opening one or its screenshot is audited as a view of that workspace's data with the operator's access reason
+// (?reason= or X-Ops-Reason), like every other tenant read: the list once per workspace in the page (its rows are
+// the full reports), a report or screenshot per item (review 2026-12-11).
 //
 //	GET   /ops/v1/feedback?status=new,triaged&severity=&tenant_id=&limit=&cursor=
 //	GET   /ops/v1/feedback/{fid}
@@ -74,7 +75,30 @@ func (m *Module) listFeedback(w http.ResponseWriter, r *http.Request) error {
 	if page.Data == nil {
 		page.Data = []contracts.FeedbackItem{}
 	}
+	if err := m.auditFeedbackPage(r, page.Data); err != nil {
+		return err
+	}
 	return httpx.OK(w, page)
+}
+
+// auditFeedbackPage records the list as a view of every workspace whose reports it carries (review 2026-12-11, S4):
+// the rows are the reports in full (text, submitter name and email, page, user agent), so a page is a read of each
+// of those workspaces' data like the single report, with the operator's access reason. One entry per workspace and
+// page (resource "notify.feedback" without an id), deduplicated in the read-audit window like every other ops read;
+// the ops team's own reports (no workspace) are platform data. Nothing is served when an entry cannot be written.
+func (m *Module) auditFeedbackPage(r *http.Request, items []contracts.FeedbackItem) error {
+	seen := map[uuid.UUID]bool{}
+	reason := readReason(r)
+	for _, it := range items {
+		if it.TenantID == nil || seen[*it.TenantID] {
+			continue
+		}
+		seen[*it.TenantID] = true
+		if err := m.svc.viewedTenantData(r.Context(), *it.TenantID, "notify.feedback", "", reason); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // feedbackItem loads one report and audits the view (its workspace, with the access reason).

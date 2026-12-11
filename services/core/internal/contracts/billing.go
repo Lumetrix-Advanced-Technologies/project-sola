@@ -83,6 +83,30 @@ func (e Entitlements) Limit(key string) (int64, bool) {
 	return v, ok
 }
 
+// Limit keys of Entitlements.Limits (billing's plans and module catalogue).
+const (
+	LimitSeats           = "seats"            // members of the workspace now (point in time)
+	LimitOrdersPerMonth  = "orders_per_month" // orders that left draft in the month
+	LimitAIConversations = "ai_conversations" // conversations the AI agent answered in the month
+	LimitShieldChecks    = "shield_checks"    // COD risk assessments in the month
+)
+
+// UsageCounter counts how much of a limit a workspace used (founders' P2-14, D-1059: limits are published per module,
+// COUNTED by the module that owns the data and, for now, only WARNED about — billing compares the counts with
+// Entitlements.Limits and tells the owner; nothing is refused). It is an optional extension of the port the counting
+// module already provides, asserted at call time (test fakes of those ports need not implement it):
+//
+//	seats             identity  (contracts.Workspace)
+//	orders_per_month  sales     (contracts.Orders)
+//	shield_checks     shield    (contracts.Risk)
+//	ai_conversations  closer    (contracts.Messenger)
+//
+// A monthly key counts [from, to); a point-in-time key (seats) ignores them. ok=false: this provider does not count key.
+// Counts only: never a name, phone or message.
+type UsageCounter interface {
+	CountUsage(ctx context.Context, tenantID uuid.UUID, key string, from, to time.Time) (n int64, ok bool, err error)
+}
+
 // Billing is provided by billing.
 type Billing interface {
 	// Subscription returns the tenant's subscription summary (Status SubscriptionNone when it has none).

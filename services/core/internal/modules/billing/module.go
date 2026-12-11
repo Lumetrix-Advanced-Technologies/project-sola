@@ -116,6 +116,8 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Every(JobFXFetch, FXFetchInterval)
 	d.Jobs.Register(JobVDSAlerts, m.svc.runVDSAlerts, jobs.WithMaxAttempts(3), jobs.WithTimeout(5*time.Minute)) // withholding.go (P2-07)
 	d.Jobs.Every(JobVDSAlerts, 6*time.Hour)
+	d.Jobs.Register(JobUsage, m.svc.runUsageJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute)) // usage.go (P2-14: warn first)
+	d.Jobs.Every(JobUsage, UsageInterval)
 	return nil
 }
 

@@ -166,6 +166,8 @@ describe('what changes when (P2c)', () => {
     expect(taxAside({ status: 'unconfigured', inclusive: false, rate_bps: 0 })).toBe('no tax charged')
     // the catalogue's line above the modules
     expect(catalogTaxLine({ tax_label: 'includes VAT 5%' })).toBe('Every price includes VAT 5%.')
+    // a tax-exclusive price list reads as a sentence, not "Every price plus VAT 15%."
+    expect(catalogTaxLine({ tax_label: 'plus VAT 15%' })).toBe('VAT 15% is added to every price.')
     expect(catalogTaxLine({ tax_label: 'GST-free export' })).toBe('GST-free export: no tax is added to these prices.')
     expect(catalogTaxLine({ tax_label: '' })).toBe('No tax is charged on these prices.')
   })

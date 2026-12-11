@@ -65,8 +65,10 @@ func TestTaxAndRevenue(t *testing.T) {
 			if p.Get("usable").Bool() {
 				offered = append(offered, p.Get("name").Str())
 			}
-			Eq(t, s, "BD pay provider holder", p.Get("holder").Str(), "patihash")
+			// operators see the holder in the revenue reports; the merchant only the public issuer (B-01, review 2026-12-08)
+			Check(t, s, !p.Get("holder").Exists() && p.Get("holder_entity").Str() != "", "BD pay provider %s: internal holder shown or no issuer: %s", p.Get("name").Str(), p)
 		}
+		Check(t, s, !strings.Contains(strings.ToLower(string(s.Body)), "patihash"), "the subscription names patiHash to the merchant")
 		Eq(t, s, "a Bangladeshi workspace pays Owletly by bKash or Nagad", strings.Join(offered, ","), "bkash,nagad")
 		Soft(t, s, strings.Contains(s.J.Get("collection_notice").String(), "Nagad"), "the collection notice should name both wallets: %s", s.J.Get("collection_notice"))
 		price := planPrice(t, w, "closer", "BDT")

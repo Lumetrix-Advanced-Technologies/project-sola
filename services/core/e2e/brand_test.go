@@ -13,8 +13,8 @@ import (
 //	                          owlXR (try), owlEDU (edu) and the owletly parent (identity, ops, payments, billing), in the
 //	                          product's colour; no module carries the retired name
 //	problems_are_owletly      error answers carry urn:owletly:problem:<code> (also checked by every Problem assertion)
-//	shopper_page_names_shop   a shopper's checkout page presents the business owner as the seller and mentions neither
-//	                          Owletly nor Owletly; the "Powered by Owletly" footer is on by default and the owner of a paid plan can turn it
+//	shopper_page_names_shop   a shopper's checkout page presents the business owner as the seller and never
+//	                          names owletly, in any casing; the "Powered by Owletly" footer is on by default and the owner of a paid plan can turn it
 //	                          off (a viewer cannot; operator-only keys stay operator-only)
 //	agent_speaks_for_the_shop the AI shopkeeper greets the shopper in the shop's name (no "Ltd.." after a name that
 //	                          ends in a full stop) and never introduces itself as owletly, in any casing

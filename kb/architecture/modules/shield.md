@@ -276,6 +276,7 @@ Error codes: `phone_required`, `order_not_assessable`, `not_in_verification`, `n
 | Port / integration | Direction | Notes |
 |---|---|---|
 | `contracts.Risk` | provides | `Assess`, `LatestAssessment`, `Simulate`, `CustomerRisk` (risk badge for crm/closer) |
+| `contracts.UsageCounter` | provides (extension of `Risk`, 2026-12-11) | `CountUsage(shield_checks)`: assessments in the month, re-assessments included, the demo seed's excluded — billing's warn-first limit ([billing.md](billing.md) §3.11.8; `usage.go`) |
 | `contracts.Orders` | consumes (sales, lazy `ports.Get`) | `GetOrder`, `Transition` / `AttachTracking` / `UpdateShippingAddress` **inside shield's transaction** (`db.WithTx`), `ListOrdersByContact` (seed) |
 | `contracts.Contacts` | consumes (crm, lazy) | blacklist report by contact; seed |
 | `contracts.Messenger` | consumes (closer, lazy, optional) | payment link + one reminder (`send_advance_link`); idempotency keys `shield:advance:<id>[:reminder]` |

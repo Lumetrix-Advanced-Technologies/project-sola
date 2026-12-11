@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -148,7 +149,8 @@ func (s *service) stripeReady(cfg Settings) bool {
 // /v1/billing/subscription, card_contingency). Present only for a Bangladeshi workspace while the card is offered,
 // or while its subscription is on the card rail; absent otherwise (D-508 stays true while the switch is off).
 type CardContingencyView struct {
-	// Offered: a plan can be bought by card now (POST /v1/billing/subscription/checkout {plan_code, provider: "stripe"}).
+	// Offered: a plan or a module selection can be bought by card now (POST /v1/billing/subscription/checkout
+	// {plan_code, provider: "stripe"}, or POST /v1/billing/subscription/modules {modules, provider: "stripe"} since 2026-12-11).
 	Offered bool `json:"offered"`
 	// Active: the workspace's subscription is on the card rail (renewed by Stripe, invoiced by the international issuer).
 	Active   bool   `json:"active"`
@@ -374,6 +376,169 @@ func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription
 		return CheckoutResult{}, err
 	}
 	return s.result(ctx, sub, nil, NextAction{Type: NextRedirect, URL: a.NextAction.URL}, false)
+}
+
+// cardRequest reports whether a request asks to pay by card under the contingency — a Bangladeshi workspace on its own
+// rail choosing the card — and the contingency's state for that workspace: Offered goes to the card; Switch with
+// Gate.Blocked is refused with the counsel reason (errCardCounsel); otherwise the request takes the usual path (D-508).
+func (s *service) cardRequest(ctx context.Context, cfg Settings, sub Subscription, provider string) (cardState, bool, error) {
+	if !isWalletRail(sub.Rail) || sub.Contingency != "" || !isCardChoice(provider) {
+		return cardState{}, false, nil
+	}
+	prof, err := s.profile(ctx, sub.TenantID)
+	if err != nil {
+		return cardState{}, false, err
+	}
+	return s.cardState(ctx, cfg, sub.TenantID, prof.Pack), true, nil
+}
+
+// errCardCounsel refuses a card purchase in live mode without counsel's clearance (logged with the warning).
+func (s *service) errCardCounsel(tenantID uuid.UUID, what string) error {
+	s.d.Log.Warn("billing: Bangladesh card contingency refused in live mode: counsel not cleared", "tenant_id", tenantID, "purchase", what,
+		"setting", "bd_card_contingency_counsel_cleared", "warning", CounselWarning)
+	return apperr.Unavailable("provider_disabled", "paying Owletly by card is not available right now: choose another way to pay").
+		WithMeta("provider", payment.NameStripe).WithMeta("reason", cardReasonCounsel)
+}
+
+// errFreeOnCard: a card selection with nothing to charge (the pilot before charging) — it takes the workspace's own rail.
+var errFreeOnCard = errors.New("billing: nothing to charge on the card")
+
+// cardModules is cardChoose for a module selection (POST /v1/billing/subscription/modules {modules, provider: "stripe"};
+// review 2026-12-11: the contingency sold plans only while the catalogue sells modules). The selection is priced from the
+// catalogue in the card currency (USD), taxed as the international issuer's export (held without the evidence, like a
+// plan), and bought through a Stripe subscription checkout on the team's account that carries the contingency marker
+// and the modules. Adoption (mirror: adoptCard, then syncProviderItems) moves the workspace to the card rail with
+// exactly those modules, priced in the card currency; later changes update the card subscription in place
+// (stripeModules). Trial as for a plan: the rest of an Owletly trial or of a paid-up bKash / Nagad period; otherwise the
+// card is charged at once and the open BDT invoices are superseded on adoption.
+func (s *service) cardModules(ctx context.Context, cfg Settings, sub Subscription, in ModulesInput, st cardState) (ModulesResult, error) {
+	cur := cfg.cardCurrency()
+	now := s.now()
+	interval := orStr(in.Interval, IntervalMonth)
+	q, err := cfg.Catalog.quote(QuoteInput{Modules: in.Modules, SwitchOff: in.SwitchOff, Currency: cur, Interval: interval, Pilot: sub.pilotAt(now)})
+	if err != nil {
+		return ModulesResult{}, err
+	}
+	if q.PriceMinor == 0 {
+		return ModulesResult{}, errFreeOnCard
+	}
+	if !s.stripeReady(cfg) {
+		return ModulesResult{}, apperr.Unavailable("provider_not_ready", "paying Owletly by card is not set up yet: choose another way to pay").
+			WithMeta("provider", payment.NameStripe)
+	}
+	p, err := s.provider(ctx, cfg, countrypack.RailStripe)
+	if err != nil {
+		return ModulesResult{}, err
+	}
+	if !p.Capabilities().Recurring {
+		return ModulesResult{}, apperr.Unprocessable("recurring_not_supported", "the card provider cannot run subscriptions")
+	}
+	dec, err := s.checkoutDecision(ctx, cfg, sub.TenantID, countrypack.RailStripe, cur, true)
+	if err != nil {
+		return ModulesResult{}, err
+	}
+	if err := strictCheckout(&dec, q.PriceMinor, cur); err != nil {
+		return ModulesResult{}, err
+	}
+	openRenewal := false
+	if err := s.d.DB.InTenantReadTx(ctx, sub.TenantID, func(tx pgx.Tx) error {
+		open, err := s.st.openInvoices(ctx, tx, sub.TenantID, KindRenewal)
+		openRenewal = len(open) > 0
+		return err
+	}); err != nil {
+		return ModulesResult{}, err
+	}
+	marker := map[string]string{metaContingency: ContingencyBDCard, metaCountry: countrypack.CodeBD}
+	if sub, err = s.ensureCustomer(ctx, cfg, sub, p, marker); err != nil {
+		return ModulesResult{}, err
+	}
+	var taxRates []string
+	if id, err := s.providerTaxRate(ctx, p, sub.TenantID, dec); err != nil {
+		return ModulesResult{}, err
+	} else if id != "" {
+		taxRates = []string{id}
+	}
+	trial := 0
+	switch {
+	case sub.Status == StatusTrialing && sub.TrialEnd != nil:
+		trial = remainingDays(now, *sub.TrialEnd)
+	case sub.Status == StatusActive && sub.AmountMinor > 0 && sub.PlanCode != cfg.FreePlan && !openRenewal:
+		trial = remainingDays(now, sub.CurrentPeriodEnd)
+	}
+	codes, optedOut := q.Codes(), strings.Join(q.SwitchedOff, ",")
+	is := cfg.issuer(countrypack.RailStripe)
+	if err := s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
+		after := map[string]any{"plan": PlanModules, "modules": codes, "currency": cur, "amount_minor": q.PriceMinor, "interval": interval,
+			"trial_days": trial, "issuer": is.Name, "tax_code": dec.Code, "live": st.Gate.Live, "counsel_cleared": st.Gate.CounselCleared}
+		if st.Gate.Live {
+			after["counsel_warning"] = CounselWarning
+		}
+		return t.audit("billing.card_contingency.checkout", "billing.subscription", sub.ID.String(),
+			map[string]any{"rail": sub.Rail, "currency": sub.Currency, "status": sub.Status}, after)
+	}); err != nil {
+		return ModulesResult{}, err
+	}
+	if st.Gate.Live {
+		s.d.Log.Warn("billing: Bangladesh card contingency used in live mode (counsel cleared)", "tenant_id", sub.TenantID,
+			"modules", codes, "warning", CounselWarning)
+	}
+	price := payment.Price{Code: PlanModules, Name: "Owletly modules: " + strings.Join(codes, ", "),
+		Amount: (PlanPrice{AmountMinor: q.PriceMinor}).amount(cur), Interval: interval, IntervalCount: 1}
+	meta := map[string]string{"owletly_plan": PlanModules, metaModules: strings.Join(codes, ","), metaSwitchOff: optedOut,
+		metaContingency: ContingencyBDCard, metaCountry: countrypack.CodeBD}
+	url, err := s.openSubscriptionCheckout(ctx, cfg, sub, p, price, "card-modules:"+truncate(strings.Join(codes, "+"), 200), trial, meta, taxRates)
+	if err != nil {
+		return ModulesResult{}, err
+	}
+	prof, err := s.profile(ctx, sub.TenantID)
+	if err != nil {
+		return ModulesResult{}, err
+	}
+	tq, err := taxQuote(q, dec, prof.Pack.Country, is.Name)
+	if err != nil {
+		return ModulesResult{}, err
+	}
+	fresh, err := s.read(ctx, sub.TenantID)
+	if err != nil {
+		return ModulesResult{}, err
+	}
+	v, err := s.viewOf(ctx, fresh)
+	if err != nil {
+		return ModulesResult{}, err
+	}
+	chg := ModuleChange{Kind: ChangePurchase, Added: codes, Removed: []string{}, Restored: []string{},
+		SwitchedOff: minus(q.SwitchedOff, sub.optedOut()), SwitchedOn: minus(sub.optedOut(), q.SwitchedOff), RenewalMinor: q.PriceMinor}
+	return ModulesResult{Subscription: v, Quote: tq, Change: chg, NextAction: NextAction{Type: NextRedirect, URL: url}}, nil
+}
+
+// cardQuote prices a module selection for paying by card under the contingency (POST /v1/billing/quote {…, provider:
+// "stripe"} while offered): the card currency, the international issuer and the export treatment (Held without the
+// evidence: the console asks for Billing → Tax details first).
+func (s *service) cardQuote(ctx context.Context, cfg Settings, sub Subscription, in ModulesInput) (TenantQuoteResult, error) {
+	cur := cfg.cardCurrency()
+	q, err := cfg.Catalog.quote(QuoteInput{Modules: in.Modules, SwitchOff: in.SwitchOff, Currency: cur, Interval: orStr(in.Interval, IntervalMonth),
+		Pilot: sub.pilotAt(s.now())})
+	if err != nil {
+		return TenantQuoteResult{}, err
+	}
+	dec, err := s.checkoutDecision(ctx, cfg, sub.TenantID, countrypack.RailStripe, cur, true)
+	if err != nil {
+		return TenantQuoteResult{}, err
+	}
+	prof, err := s.profile(ctx, sub.TenantID)
+	if err != nil {
+		return TenantQuoteResult{}, err
+	}
+	tq, err := taxQuote(q, dec, prof.Pack.Country, cfg.issuer(countrypack.RailStripe).Name)
+	if err != nil {
+		return TenantQuoteResult{}, err
+	}
+	pv := ModuleChange{Kind: ChangePurchase, Added: q.Codes(), Removed: []string{}, Restored: []string{},
+		SwitchedOff: minus(q.SwitchedOff, sub.optedOut()), SwitchedOn: minus(sub.optedOut(), q.SwitchedOff), RenewalMinor: q.PriceMinor}
+	if q.PriceMinor == 0 {
+		pv.Kind = ChangeImmediate
+	}
+	return TenantQuoteResult{Quote: tq, Preview: pv}, nil
 }
 
 // errCardOff refuses a new card purchase or plan change of a subscription on the card rail while the contingency

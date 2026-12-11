@@ -14,6 +14,8 @@ API keys and the AI assistants an owner connected. It provides the request authe
 (`httpx.Authenticator`), the role → permission map built from every module's manifest, and the ports
 `contracts.Workspace`, `contracts.APIKeyDirectory`, `contracts.IdentitySealedSecrets` and the API-key resolution the MCP
 server uses (`APIKeyScopesFunc`). It is platform tier: it may read across workspaces (sign-in, key resolution).
+`contracts.Workspace` also counts `seats` for billing's warn-first limits (`contracts.UsageCounter`, `usage.go`: memberships not
+disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 
 ## 2. API
 

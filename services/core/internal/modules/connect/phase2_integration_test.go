@@ -19,6 +19,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/connect"
 	"github.com/patihash/owletly/core/internal/platform/audit"
 	"github.com/patihash/owletly/core/internal/platform/module"
+	"github.com/patihash/owletly/core/internal/platform/money"
 	"github.com/patihash/owletly/core/internal/platform/ports"
 	"github.com/patihash/owletly/core/internal/platform/qty"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -285,7 +286,7 @@ func TestGatewaySettlementsAndReconciliation(t *testing.T) {
 	}
 	aID, aTotal := place("")
 	bID, bTotal := place("")
-	cID, _ := place("")
+	cID, cTotal := place("")
 	w.simulate(shop, map[string]any{"action": "status", "external_order_id": bID, "status": "refunded"})
 	w.settle()
 	if lb := w.orderLinks(shop)[bID]; lb.Settlement != "refunded" {
@@ -343,6 +344,13 @@ func TestGatewaySettlementsAndReconciliation(t *testing.T) {
 	}
 	if len(items) != 2 || reasons["no_order"].ExternalOrderID != "NOT-OURS-9" || reasons["amount_mismatch"].ExternalOrderID != cID {
 		t.Fatalf("queue %+v", items)
+	}
+	// review gap (2026-12-11): the detail a person reads names the amounts in major units with the currency, and the
+	// amounts are structured fields too (gross_minor, expected_minor) — never a bare count of minor units in the text
+	mm := reasons["amount_mismatch"]
+	if want := "the report settles ৳0.01, Owletly expected " + money.New(cTotal, "BDT").Format(); mm.Detail != want ||
+		mm.GrossMinor != 1 || mm.ExpectedMinor == nil || *mm.ExpectedMinor != cTotal || mm.Currency != "BDT" {
+		t.Fatalf("amount_mismatch detail %q (want %q), gross %d, expected %v", mm.Detail, want, mm.GrossMinor, mm.ExpectedMinor)
 	}
 	// human decisions: ignore needs a note; accept books as reported (the difference is an adjustment)
 	w.call("POST", "/v1/connect/reconciliation/"+reasons["no_order"].ID.String()+"/ignore", map[string]any{}, 400)

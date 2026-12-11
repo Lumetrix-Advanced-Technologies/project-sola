@@ -140,6 +140,7 @@ Hooks (`/hooks/closer`, no auth — closer verifies):
 | Port / integration | Direction | Notes |
 |---|---|---|
 | `contracts.Messenger` | provides | `SendToContact` (idempotency key → sent once; marketing needs opt-in; window rules; `""` channel = latest thread, else opens a thread from a crm identity or the WhatsApp phone) and `ReplyToComment` (Meta Private Replies) |
+| `contracts.UsageCounter` | provides (extension of `Messenger`, 2026-12-11) | `CountUsage(ai_conversations)`: conversations with at least one AI message in the month (counts only) — billing's warn-first limit ([billing.md](billing.md) §3.11.8; `usage.go`) |
 | `contracts.Contacts` | consumes (lazy) | identity → contact on first inbound; `UpsertByPhone` with collected details; prefill for returning customers |
 | `contracts.Catalog` | consumes (lazy) | `GetProductByCode`, `SearchProducts`, `ListVariants`, `QuotePrice` (the **only** price source) |
 | `contracts.Inventory` | consumes (lazy, optional) | `Available` to state in-stock and offer only stocked sizes/colours |

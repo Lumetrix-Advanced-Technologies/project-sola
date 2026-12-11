@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { BILLING_CARD_CONTINGENCY_FLAG, billing, cardOffered, confirmationLink, currentModules, isModular, usablePayProviders } from './billing'
+import { BILLING_CARD_CONTINGENCY_FLAG, billing, billingKeys, cardOffered, confirmationLink, currentModules, isModular, usablePayProviders } from './billing'
 import type { CardContingency, PayProvider, Plan } from './billing'
 import { HOLDER_ACCOUNTS, isRevenueHolder, ops } from './ops'
 import type { ContingencyPanel } from './ops'
@@ -129,6 +129,20 @@ describe('per-module billing (2026-12-07: B-10, NEW-7, P2-05, P2-09)', () => {
     expect(bodyOf(quote!)).toEqual({ modules: ['closer'], interval: 'year' })
     expect(cat!.url).toBe('https://api.test/v1/billing/catalog')
     expect(refunds!.url).toBe('https://api.test/v1/billing/refunds')
+  })
+
+  it('quotes and buys modules by card and reads the usage (2026-12-11)', async () => {
+    const m = mockFetch({})
+    const c = createClient({ baseUrl: 'https://api.test', getToken: () => 'jwt', fetch: m.fetch })
+    await billing.quote(c, { modules: ['shield'], provider: 'stripe' })
+    await billing.setModules(c, { modules: ['shield'], provider: 'stripe' })
+    await billing.getUsage(c)
+    const [quote, set, usage] = m.calls
+    expect(bodyOf(quote!)).toEqual({ modules: ['shield'], provider: 'stripe' })
+    expect(bodyOf(set!)).toEqual({ modules: ['shield'], provider: 'stripe' })
+    expect(usage!.url).toBe('https://api.test/v1/billing/usage')
+    expect(usage!.init.method ?? 'GET').toBe('GET')
+    expect(billingKeys.usage()).toEqual(['billing', 'usage'])
   })
 
   it('reads the public pricing page without credentials', async () => {

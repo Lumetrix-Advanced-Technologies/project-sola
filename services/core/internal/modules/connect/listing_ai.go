@@ -337,7 +337,10 @@ func (s *service) generateProduct(ctx context.Context, tid uuid.UUID, plan gener
 	if err != nil {
 		return nil, "", err
 	}
-	res, err := s.writer().WriteListings(ctx, brain.ListingRequest{Product: facts, Channels: plan.platforms, Languages: plan.langs, Tone: plan.tone})
+	// WorkspaceID keys owletly-brain's per-workspace daily LLM budget (review 2026-12-11: it was never sent, so
+	// every workspace's drafts shared one "unknown workspace" budget)
+	res, err := s.writer().WriteListings(ctx, brain.ListingRequest{Product: facts, Channels: plan.platforms, Languages: plan.langs, Tone: plan.tone,
+		WorkspaceID: tid.String()})
 	if err != nil {
 		return nil, "", err
 	}

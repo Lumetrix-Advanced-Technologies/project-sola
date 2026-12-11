@@ -82,10 +82,14 @@ describe('owletly.com pages', () => {
       expect(doc, l.slug).toContain(`<h1>${title.replace(/&/g, '&amp;')}</h1>`)
       expect(doc, l.slug).toContain(`<link rel="canonical" href="https://owletly.com/legal/${l.slug}/">`)
     }
-    // the data-deletion page publishes the catalog paragraph that is true today (NEW-16 not built yet)
+    // the data-deletion page publishes the catalog paragraph that is true today: NEW-16 is built (P2i), the catalog
+    // connection is disconnected at once and reviewed within 7 days; the not-built "reviews that connection" wording and
+    // the [A]/[B] variant markers are gone from the draft (revised 2026-12-08)
     const del = page('legal/data-deletion/index.html')
-    expect(del).toContain('reviews that connection within')
-    expect(del).not.toContain('disconnected automatically. Because the catalog belongs to the business')
+    expect(del).toContain('Owletly disconnects that catalog connection straight away')
+    expect(del).toContain('within 7')
+    expect(del).not.toContain('reviews that connection within')
+    expect(del).not.toMatch(/\[A\]|\[B\]|publish (once|until) NEW-16/)
     // cross-links between the drafts point at their pages
     expect(page('legal/privacy/index.html')).toContain('href="/legal/alpha-tester-agreement/"')
     expect(page('legal/terms/index.html')).toContain('href="/legal/acceptable-use/"')

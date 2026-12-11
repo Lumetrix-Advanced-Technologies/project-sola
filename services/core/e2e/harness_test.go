@@ -868,3 +868,14 @@ func MentionsAmount(text string, minor int64) bool {
 	a := Taka(minor)
 	return strings.Contains(text, a) || strings.Contains(text, BanglaDigits(a))
 }
+
+// amountAt is the byte offset of the first mention of a taka amount (Latin or Bangla digits) in text, or len(text).
+func amountAt(text string, minor int64) int {
+	at := len(text)
+	for _, s := range []string{Taka(minor), BanglaDigits(Taka(minor))} {
+		if i := strings.Index(text, s); i >= 0 && i < at {
+			at = i
+		}
+	}
+	return at
+}

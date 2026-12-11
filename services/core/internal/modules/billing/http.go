@@ -67,6 +67,8 @@ func (m *Module) routes(r chi.Router) {
 	r.With(read).Post("/quote", httpx.H(m.postQuote))
 	r.With(manage).Post("/subscription/modules", httpx.H(m.postModules))
 	r.With(read).Get("/refunds", httpx.H(m.getRefunds))
+	// usage of the limits (usage.go, P2-14: counted and warned about, never enforced yet)
+	r.With(read).Get("/usage", httpx.H(m.getUsage))
 }
 
 func (m *Module) getCatalog(w http.ResponseWriter, r *http.Request) error {

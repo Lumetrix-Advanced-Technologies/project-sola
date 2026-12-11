@@ -53,7 +53,9 @@ Billing (B-10), and an operator can still disable it per workspace.
   from the members list; disabled members left out), lessons completed of those published, quizzes passed and tried,
   courses completed, learning days and the last one, who has not started, and whether quizzes are required; other
   roles never call the route. A lesson with a quiz completes by passing it (the "Mark as done" button is offered only
-  on lessons without a quiz) and `quiz_required` is said in words if it comes back.
+  on lessons without a quiz) and `quiz_required` is said in words if it comes back. A failed read says why with a
+  retry (review 2): the team route's error in place of the list; a failed members list (a 5xx, or a custom admin role
+  without `users.read`) still shows the progress as "Member <id>", without the members who never started.
 - **Free and optional** (B-10, CF-31): owlEDU is the catalogue's `free` module in billing (billing.md §3.11): free on every
   plan, on by default, and the owner may switch it off in Billing (a one-person shop does not need it); billing then
   disables the module for the workspace.

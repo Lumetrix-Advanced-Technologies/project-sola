@@ -170,12 +170,13 @@ const callbackReplayTTL = 11 * time.Minute
 // The key is the provider and the callback's canonical signature (messaging.CallbackIdentity), not the raw headers
 // and body (review 2026-12-08): the gateway's hex signature verifies in any letter case and Twilio's covers its
 // parameters in any order, so a raw-bytes key let the same capture through again with the signature upper-cased.
-// Only a callback without any signature header (no supported provider sends one) falls back to the body.
+// Only the headers that provider verified count (review 2026-12-11: another provider's signature header added to a
+// capture made it "new" again). A provider without a signature scheme there falls back to the body.
 func (s *service) replayedCallback(ctx context.Context, provider string, r *http.Request, body []byte) bool {
 	h := sha256.New()
 	h.Write([]byte(provider))
 	h.Write([]byte{0})
-	if id := messaging.CallbackIdentity(r); id != "" {
+	if id := messaging.CallbackIdentity(provider, r); id != "" {
 		h.Write([]byte(id))
 	} else {
 		h.Write(body)

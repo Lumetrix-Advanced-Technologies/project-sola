@@ -425,6 +425,22 @@ test_caddyfile_hsts() {
   done
 }
 # GitHub Actions are pinned by commit SHA (phase-1 review gap, 2026-12-07); a tag in any workflow fails
+# owletly.com/pricing is the reviewed, COMMITTED snapshot of billing's public catalogue (never a live read at image build),
+# and a release whose snapshot differs from production stops before any image is built (review gap 2026-12-11: the image
+# could ship a stale or live-read pricing page without anything noticing)
+test_pricing_page_from_committed_snapshot() {
+  local df="$prod/web.Dockerfile" rel="$repo/.github/workflows/release.yml"
+  grep -Eq '^[[:space:]]*(ARG|ENV)[[:space:]]+OWLETLY_PRICING_API' "$df" && { echo "web.Dockerfile takes OWLETLY_PRICING_API (the site would read a live API)"; return 1; }
+  # shellcheck disable=SC2016 # the Dockerfile's literal text, not an expansion
+  grep -q 'OWLETLY_PRICING_API= OWLETLY_EDGE_DOMAIN="${OWLETLY_DOMAIN}" npm run build -w @owletly/site' "$df" \
+    || { echo "web.Dockerfile does not clear OWLETLY_PRICING_API for the site build"; return 1; }
+  grep -q 'test -s apps/site/dist/pricing/index.html' "$df" || { echo "web.Dockerfile does not require the pricing page"; return 1; }
+  [ -s "$repo/apps/site/src/pricing/catalog.snapshot.json" ] || { echo "no committed pricing snapshot"; return 1; }
+  awk '/^  pricing:/{p=1;next} /^  [a-z]/{p=0} p && /npm run pricing:check -w @owletly\/site/{f=1} END{exit !f}' "$rel" \
+    || { echo "release.yml has no pricing job running pricing:check"; return 1; }
+  awk '/^  images:/{p=1;next} /^  [a-z]/{p=0} p && /^    needs:.*pricing/{f=1} END{exit !f}' "$rel" \
+    || { echo "release.yml builds images without waiting for the pricing check"; return 1; }
+}
 test_actions_pinned_by_sha() {
   "$repo/.github/scripts/check-pinned-actions.sh" || return 1
   printf 'jobs:\n  x:\n    steps:\n      - uses: actions/checkout@v5\n' >"$work/unpinned.yml"
@@ -557,6 +573,7 @@ if [ "$what" = all ] || [ "$what" = scripts ]; then
   t "gen-secrets --rotate: every secret new, settings kept, old file kept 600" test_gen_rotate_replaces_every_secret_keeps_settings
   t "gate/user.sh: add, refuse duplicates and a 4th admin, reset, disable, list without hashes, remove" test_gate_users_lifecycle
   t "GitHub Actions: every action pinned by commit SHA" test_actions_pinned_by_sha
+  t "owletly-web: pricing page from the committed snapshot; the release checks it before building images" test_pricing_page_from_committed_snapshot
   t "deploy.sh --rollback: back to the running release after a failed deploy; two rollbacks walk back two" test_deploy_rollback_targets
   t "deploy.sh --rollback: refused when the database holds migrations the older release lacks" test_deploy_rollback_refuses_a_newer_schema
   t "deploy.sh: cosign-verifies every owletly image by digest, runs only those (--pull never)" test_deploy_verifies_signatures

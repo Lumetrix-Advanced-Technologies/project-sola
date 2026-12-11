@@ -403,7 +403,8 @@ type ModulesInput struct {
 	SwitchOff []string `json:"switch_off"`
 	// Interval: month | year, for a purchase (a paid modular subscription keeps its interval until it renews).
 	Interval string `json:"interval"`
-	// Provider is the payer's choice for the invoice on the Bangladesh rail (bkash | nagad).
+	// Provider is the payer's choice for the invoice on the Bangladesh rail (bkash | nagad), or stripe (card) for a
+	// Bangladeshi workspace paying by card under the card contingency while it is offered (contingency.go, cardModules).
 	Provider   string           `json:"provider"`
 	TaxProfile *TaxProfileInput `json:"tax_profile,omitempty"`
 }
@@ -464,6 +465,24 @@ func (s *service) configureModules(ctx context.Context, tenantID uuid.UUID, in M
 	}
 	if p, ok := cfg.plan(sub.PlanCode); ok && p.AdminOnly {
 		return ModulesResult{}, apperr.Conflict("plan_managed_by_owletly", "the "+p.Name+" plan is managed by the Owletly team and includes every module")
+	}
+	// the Bangladesh card contingency (contingency.go, cardModules): a Bangladeshi workspace on its own rail asking to pay
+	// its modules by card moves to the card rail while the contingency is offered, exactly as a plan purchase does — also
+	// while an invoice is unpaid (the card subscription supersedes it). While it is not offered the request takes the
+	// usual path below (D-508: the card is not a provider of the Bangladesh rail).
+	if st, card, err := s.cardRequest(ctx, cfg, sub, in.Provider); err != nil {
+		return ModulesResult{}, err
+	} else if _, sold := modPlan.price(cfg.cardCurrency()); card && sold {
+		switch {
+		case st.Offered:
+			res, err := s.cardModules(ctx, cfg, sub, in, st)
+			if !errors.Is(err, errFreeOnCard) {
+				return res, err
+			}
+			in.Provider = "" // nothing to pay (the pilot before charging): the selection starts on the workspace's own rail
+		case st.Switch && st.Gate.Blocked:
+			return ModulesResult{}, s.errCardCounsel(sub.TenantID, "modules")
+		}
 	}
 	if sub.unpaid() {
 		return ModulesResult{}, apperr.Conflict("subscription_unpaid", "pay the open invoice before changing your modules")

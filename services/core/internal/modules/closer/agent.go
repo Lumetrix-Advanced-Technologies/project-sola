@@ -1498,8 +1498,10 @@ func (t *turn) compose(ctx context.Context) (text, provider string) {
 	if t.intent == "" {
 		return t.closerText, "closer"
 	}
+	// WorkspaceID keys owletly-brain's per-workspace daily LLM budget (review 2026-12-11: without it every
+	// workspace shared one "unknown workspace" budget, and one busy shop sent every other shop to templates)
 	req := brain.ReplyRequest{Intent: t.intent, Language: t.lang, Facts: t.facts, Persona: t.persona(ctx), Message: t.text,
-		Mode: t.cfg.ReplyMode()}
+		Mode: t.cfg.ReplyMode(), WorkspaceID: t.tid.String()}
 	var r brain.Reply
 	var err error
 	if t.s.d.Integr != nil {

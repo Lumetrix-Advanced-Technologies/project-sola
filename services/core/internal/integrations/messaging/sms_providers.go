@@ -487,23 +487,34 @@ func AndroidSignatureOK(key string, body []byte, ts, sig string, now time.Time) 
 	return subtle.ConstantTimeCompare([]byte(want), []byte(strings.ToLower(sig))) == 1
 }
 
-// CallbackIdentity is what identifies a verified SMS callback for replay protection (review 2026-12-08): each
-// provider's signature in its canonical form plus the signed timestamp. Every supported provider signs the whole
-// content it sends (the Android gateway body+timestamp, Twilio the URL and every form parameter, the simulator the
-// body), so a capture re-sent in a form that still verifies — the gateway's hex signature in another letter case
-// (AndroidSignatureOK compares it case-insensitively), Twilio's parameters in another order or encoding — keeps the
-// same identity, while two different callbacks never share one. "" when the request carries no signature header.
-func CallbackIdentity(r *http.Request) string {
-	parts := []string{
-		strings.ToLower(strings.TrimSpace(r.Header.Get("X-Signature"))), // hex, verified case-insensitively
-		strings.TrimSpace(r.Header.Get("X-Timestamp")),
-		strings.TrimSpace(r.Header.Get("X-Twilio-Signature")),                   // base64, compared exactly
-		strings.ToLower(strings.TrimSpace(r.Header.Get("X-Owletly-Signature"))), // "sha256=<hex>"
-	}
-	if parts[0] == "" && parts[2] == "" && parts[3] == "" {
+// CallbackIdentity is what identifies a callback that provider's ReceiptParser verified, for replay protection
+// (review 2026-12-08): that provider's signature in its canonical form, plus the signed timestamp. Every supported
+// provider signs the whole content it sends (the Android gateway body+timestamp, Twilio the URL and every form
+// parameter, the simulator the body), so a capture re-sent in a form that still verifies — the gateway's hex
+// signature in another letter case (AndroidSignatureOK compares it case-insensitively), Twilio's parameters in another
+// order or encoding — keeps the same identity, while two different callbacks never share one.
+//
+// Only the headers the receiving provider verified count (review 2026-12-11): the identity used to join every
+// provider's signature header, so the same capture with a header that provider never checks (another provider's
+// signature, a timestamp the simulator does not sign) was a "new" callback and was applied again. "" for a provider
+// without a signature scheme here or a request without its signature (the caller falls back to the body).
+func CallbackIdentity(provider string, r *http.Request) string {
+	h := func(k string) string { return strings.TrimSpace(r.Header.Get(k)) }
+	var parts []string
+	switch provider {
+	case ProviderAndroid: // hex HMAC of body+timestamp, verified case-insensitively
+		parts = []string{strings.ToLower(h("X-Signature")), h("X-Timestamp")}
+	case ProviderTwilio: // base64 HMAC of the URL and the sorted parameters, compared exactly
+		parts = []string{h("X-Twilio-Signature")}
+	case ProviderSimulator: // "sha256=<hex>" of the body, compared exactly
+		parts = []string{h("X-Owletly-Signature")}
+	default:
 		return ""
 	}
-	return strings.Join(parts, "\x00")
+	if parts[0] == "" {
+		return ""
+	}
+	return provider + "\x00" + strings.Join(parts, "\x00")
 }
 
 // AndroidSign computes the gateway's X-Signature (tests).

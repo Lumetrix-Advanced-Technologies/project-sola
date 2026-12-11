@@ -173,7 +173,7 @@ func (store) insertInvoice(ctx context.Context, tx pgx.Tx, i Invoice) error {
 	if err != nil {
 		return err
 	}
-	issuer, err := json.Marshal(i.LegalIssuer)
+	issuer, err := json.Marshal(issuerRecord(i.LegalIssuer)) // the full snapshot, legal entity included (never served)
 	if err != nil {
 		return err
 	}

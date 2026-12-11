@@ -186,11 +186,16 @@ export function taxAside(tax: QuoteTax, opts: { total?: boolean } = {}): string 
   return tax.inclusive || opts.total ? 'tax included' : label || 'tax added'
 }
 
-/** The catalogue's tax line above the modules: "Every price includes VAT 5%.", a zero-rated label, or no tax at all. */
+/**
+ * The catalogue's tax line above the modules: "Every price includes VAT 5%.", "VAT 15% is added to every price." (a
+ * tax-exclusive price list: the server's label is "plus VAT 15%"), a zero-rated label, or no tax at all.
+ */
 export function catalogTaxLine(catalog: Pick<Catalog, 'tax_label'>): string {
   const label = catalog.tax_label?.trim() ?? ''
   if (!label) return 'No tax is charged on these prices.'
-  if (/^(includes|plus)\s/i.test(label)) return `Every price ${label}.`
+  if (/^includes\s/i.test(label)) return `Every price ${label}.`
+  const plus = /^plus\s+(.+)$/i.exec(label)
+  if (plus) return `${plus[1]} is added to every price.`
   return `${label}: no tax is added to these prices.`
 }
 

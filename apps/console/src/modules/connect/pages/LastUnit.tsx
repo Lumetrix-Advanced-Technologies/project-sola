@@ -6,7 +6,7 @@ import { useOwletlyMutation, useOwletlyQuery } from '@owletly/sdk/react'
 import { connect, connectKeys, type LastUnitDecision } from '@owletly/sdk/modules/connect'
 import { Badge, Button, DateTime, Dialog, EmptyState, Field, Skeleton, TabList, Tabs, Textarea, useToast } from '@owletly/ui'
 import { NO_PERMISSION, useConnectAccess } from '../lib/access'
-import { LAST_UNIT_RULE, LAST_UNIT_STATUS, lastUnitOutcome } from '../lib/decisions'
+import { LAST_UNIT_RULE, LAST_UNIT_STATUS, lastUnitOrders, lastUnitOutcome } from '../lib/decisions'
 import { infoOf } from '../lib/platforms'
 import { problemMessage, ProblemNotice } from '../lib/problem'
 import { productLabel, useCatalog } from '../lib/queries'
@@ -109,15 +109,14 @@ function Back() {
 function DecisionRow({ d, product, canManage, onCancel, onKeep }: { d: LastUnitDecision; product: string; canManage: boolean; onCancel: () => void; onKeep: () => void }) {
   const st = LAST_UNIT_STATUS[d.status]
   const ch = infoOf(d.loser_platform).short
+  const orders = lastUnitOrders(d)
   return (
     <li className="flex flex-col gap-3 rounded-xl border border-line bg-surface p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-3">
           <PlatformTile platform={d.loser_platform} size={32} />
           <div className="min-w-0">
-            <p className="font-medium text-fg">
-              {ch} order {d.loser_external_order_id} lost the last unit
-            </p>
+            <p className="font-medium text-fg">{orders.loser} lost the last unit</p>
             <p className="text-sm text-fg-muted">{product}</p>
           </div>
         </div>
@@ -130,7 +129,7 @@ function DecisionRow({ d, product, canManage, onCancel, onKeep }: { d: LastUnitD
         </div>
         <div className="flex flex-wrap gap-x-3 sm:justify-end">
           <Link to={`/sales/orders/${d.winner_order_id}`} className="text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg">
-            Order that kept it
+            {orders.winner ? `Kept by ${orders.winner}` : 'Order that kept it'}
           </Link>
           <Link to={`/sales/orders/${d.loser_order_id}`} className="text-fg underline decoration-line-strong underline-offset-4 hover:decoration-fg">
             The {ch} order
@@ -170,6 +169,7 @@ function DecideDialog({ d, kind, onClose }: { d: LastUnitDecision; kind: 'cancel
   const [note, setNote] = useState('')
   const [touched, setTouched] = useState(false)
   const ch = infoOf(d.loser_platform).short
+  const orders = lastUnitOrders(d)
   const m = useOwletlyMutation((c) => (kind === 'cancel' ? connect.approveLastUnit(c, d.id, note.trim() || undefined) : connect.keepLastUnit(c, d.id, note.trim())), {
     onSuccess: (r) => {
       void qc.invalidateQueries({ queryKey: ['connect', 'last-unit'] })
@@ -189,11 +189,11 @@ function DecideDialog({ d, kind, onClose }: { d: LastUnitDecision; kind: 'cancel
     <Dialog
       open
       onClose={() => !m.isPending && onClose()}
-      title={kind === 'cancel' ? `Cancel ${ch} order ${d.loser_external_order_id}?` : 'Keep both orders?'}
+      title={kind === 'cancel' ? `Cancel ${orders.loser}?` : 'Keep both orders?'}
       description={
         kind === 'cancel'
           ? `Owletly cancels it on ${ch} and in your order list. ${ch} may count a seller cancellation against your rating.`
-          : `Both orders stay. You need a second unit to fulfil both: say how, so your team knows.`
+          : `${orders.loser} and ${orders.winner ?? 'the order that kept the unit'} both stay. You need a second unit to fulfil both: say how, so your team knows.`
       }
       footer={
         <>

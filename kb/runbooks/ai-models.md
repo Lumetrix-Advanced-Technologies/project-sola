@@ -125,7 +125,7 @@ With a real model on a laptop: run `llama-server -m <file>.gguf --alias owletly-
 | `fake` profile | `llm-fake` (the brain image running `owletly_brain.fakellm`, read-only, uid 10001) became healthy; a brain container in `OWLETLY_ENV=prod` on the same network answered a Banglish price question through the chain with `provider: selfhosted` |
 | Context overflow | llama.cpp answers HTTP 400 `exceed_context_size_error` when a prompt does not fit a slot; the brain maps it to `context_overflow`, which does not open the circuit; the profiles give each slot ≥ 3k tokens |
 | `deploy/ai/fetch-model.sh` | `--list`, abort, a full download, verify, skip-if-present and SHA-256 mismatch (quarantined as `.bad`, exit 1) exercised with the 1 MB test model |
-| owletly-core brain client | sends `Authorization: Bearer` when configured (`brain.WithAPIKey`), `workspace_id`, and gives `/v1/reply` 15 s (`brain.DefaultReplyTimeout`) while the deterministic calls keep 4 s; tests in `client_auth_test.go` |
+| owletly-core brain client | sends `Authorization: Bearer` when configured (`brain.WithAPIKey`), `workspace_id` (the tenant id, set by closer's replies and connect's listing drafts since the 2026-12-11 review; before it every workspace shared the "unknown workspace" budget), and gives `/v1/reply` 15 s (`brain.DefaultReplyTimeout`) while the deterministic calls keep 4 s; tests in `client_auth_test.go` |
 
 ## 3. Candidate models and the downloads to approve
 

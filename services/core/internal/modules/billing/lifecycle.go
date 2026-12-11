@@ -668,7 +668,7 @@ func (s *service) openSubscriptionCheckout(ctx context.Context, cfg Settings, su
 	a, err := p.CreateSubscriptionCheckout(ctx, payment.SubscriptionCheckoutRequest{IdempotencyKey: idem, TenantID: sub.TenantID,
 		Owner: payment.OwnerBilling, Reference: ref, CustomerID: sub.ProviderCustomerID, Price: price,
 		TrialDays: trial, SuccessURL: ret + "?session_id={CHECKOUT_SESSION_ID}", CancelURL: ret + "?cancelled=1", Metadata: meta,
-		TaxRateIDs: taxRates, BillingAddressRequired: sub.Contingency != ""})
+		TaxRateIDs: taxRates, BillingAddressRequired: sub.Contingency != "" || meta[metaContingency] != ""})
 	if err != nil {
 		return "", err
 	}

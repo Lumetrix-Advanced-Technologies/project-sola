@@ -1,6 +1,6 @@
 # notify — Owletly · Notifications (own email and SMS, owners' alerts, in-app feedback)
 
-> Module id `notify` · product parent **Owletly** (`owletly`, colour `#239588`) · tier `platform` · version 0.1.0 · depends on `identity`
+> Module id `notify` · product parent **Owletly** (`owletly`, colour `#0E2E32`, the Owletly ink, BUG-0863) · tier `platform` · version 0.1.0 · depends on `identity`
 > Decisions: founders' answers of 2026-12-07 — **P2-12** (self-managed email and SMS: "we want to be sovereign"), **A-27**
 > (build the email/SMS sending for the alpha), **A-19** (in-app feedback button), **A-20** (on-call 10:00-22:00 Dhaka),
 > **B-01** ("Owletly" in prose, "Lumetrix · Owletly team", never patiHash), **A-09** (no real shopper data) · design:
@@ -121,8 +121,10 @@ checked by their magic bytes, ≤ 2 MiB, attached once by the author within 60 m
 
 Manifest actions (`/ops/v1/modules/notify/actions/{key}`, audited by ops): see §2. The feedback queue is
 `notify.feedback_list` (texts shortened, no screenshots: the result is audited) and `notify.feedback_triage`.
-`contracts.FeedbackDesk` (`ListFeedback`, `GetFeedback`, `TriageFeedback`, `FeedbackScreenshot`) serves a dedicated
-ops view: **ops still has to mount `/ops/v1/feedback`** on it (§12).
+`contracts.FeedbackDesk` (`ListFeedback`, `GetFeedback`, `TriageFeedback`, `FeedbackScreenshot`) serves ops'
+feedback desk (`/ops/v1/feedback`, [ops.md](ops.md) §9.1): every read of it is audited as a view of the workspace
+(`ops.tenant_data.viewed`) with the operator's access reason, the list once per workspace in the page since its rows
+are the full reports (2026-12-11).
 
 ## 6. Ports and integrations
 
@@ -222,8 +224,6 @@ mail server and a licensed SMS route are reported.
 
 ## 12. Known limitations and open questions
 
-* **ops**: mount `/ops/v1/feedback` (list, get, patch, screenshot) on `contracts.FeedbackDesk` and add a feedback panel;
-  until then triage runs through the generic action runner (`notify.feedback_list`, `notify.feedback_triage`).
 * **identity**: call `deliverInvitation(… Kind: contracts.InvitationTwoStepReset …)` from `ResetTwoStep` (one line) so
   an operator's two-step reset is announced; self-service "forgot password" and email verification for self sign-up
   (A-14 "later they register first") are identity's to build on `contracts.Invitations`.
@@ -248,3 +248,9 @@ mail server and a licensed SMS route are reported.
   bounces return to `no-reply@` and are matched by Message-ID (runbook email-and-sms §2, live test `deploy/mail/test/live.sh`).
 * 2026-12-08 — reliability review: `notify.delivery_outcomes` for the monitoring stack (§4); the delivery alert no longer
   depends on the counters of whichever process sends ([monitoring](../../runbooks/monitoring.md) §3).
+* 2026-12-08 / 2026-12-11 — reviews: the nonce of a signed SMS callback is the provider plus **the signature that
+  provider verified, in canonical form** (`messaging.CallbackIdentity(provider, r)`: Android the lower-cased hex
+  `X-Signature` and `X-Timestamp`, Twilio `X-Twilio-Signature`, the simulator `X-Owletly-Signature`), not the raw
+  headers and body: the gateway's hex verifies in any letter case (12-08), and a header the receiving provider never
+  checks, such as another provider's signature, made the same capture "new" again (12-11). A provider without a
+  signature scheme there falls back to the body (`TestSMSCallbackReplayIsIgnored`, `TestCallbackIdentityIsCanonical`).

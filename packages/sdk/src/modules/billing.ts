@@ -644,9 +644,44 @@ export interface ModulesInput {
   switch_off?: string[]
   /** For a purchase; a paid selection keeps its interval until it renews. */
   interval?: BillingInterval
-  /** Bangladesh: the payer's choice for the invoice (bkash | nagad). */
+  /**
+   * Bangladesh: the payer's choice for the invoice (bkash | nagad), or `stripe` to pay the selection by card while the
+   * Bangladesh card contingency is offered (`subscription.card_contingency.offered`; from 2026-12-11): a Stripe checkout in
+   * the card currency, after which the workspace is on the card rail with these modules.
+   */
   provider?: BillingProvider
   tax_profile?: TaxProfileInput
+}
+
+/** How a limit's use compares with it (warn first, P2-14: nothing is refused while `enforced` is false). */
+export type UsageState = 'ok' | 'near' | 'over' | 'unlimited' | 'unknown'
+
+/** One limit's use (`GET /v1/billing/usage`, from 2026-12-11). */
+export interface UsageItem {
+  /** seats | orders_per_month | ai_conversations | shield_checks (or a limit an operator added). */
+  key: string
+  label: string
+  /** `month`: counted from the start of the month in the workspace's time zone; `now`: a point in time (seats). */
+  period: 'month' | 'now'
+  used: number
+  /** Absent: unlimited. */
+  limit?: number
+  /** used / limit, floor (0 when unlimited or unknown). */
+  percent: number
+  /** `near`: at or above `warn_percent`; `unknown`: the counting module is not running (never a guess). */
+  state: UsageState
+}
+
+/** The workspace's usage of its plan and module limits. */
+export interface Usage {
+  plan: string
+  period_start: Timestamp
+  period_end: Timestamp
+  timezone: string
+  warn_percent: number
+  /** false: limits are counted and warned about, never refused yet (P2-14). */
+  enforced: boolean
+  items: UsageItem[]
 }
 
 export interface ModulesResult {
@@ -857,7 +892,7 @@ export const billing = {
    * Price a selection for this workspace (its tax) and preview what choosing it would do (purchase, prorated upgrade,
    * removals at the period end). Read only. From 2026-12-07.
    */
-  quote: (c: OwletlyClient, input: Omit<ModulesInput, 'provider' | 'tax_profile'>, opts?: Opts) =>
+  quote: (c: OwletlyClient, input: Omit<ModulesInput, 'tax_profile'>, opts?: Opts) =>
     c.post<{ quote: Quote; preview: ModuleChange }>(`${API}/quote`, input, { idempotencyKey: false, ...opts }),
   /**
    * Choose the workspace's modules (owner). Not paying for modules yet: a purchase invoice (`next_action` to pay).
@@ -869,6 +904,8 @@ export const billing = {
     c.post<ModulesResult>(`${API}/subscription/modules`, input, { idempotencyKey: true, ...opts }),
   /** Refunds Owletly owes this workspace (duplicate payments). Needs `billing.read`. */
   listRefunds: (c: OwletlyClient, opts?: Opts) => c.get<{ data: BillingRefund[] }>(`${API}/refunds`, opts).then((r) => r.data),
+  /** Each limit's use this month (seats now), its limit and state: counted and warned about, never enforced yet (P2-14). Needs `billing.read`. */
+  getUsage: (c: OwletlyClient, opts?: Opts) => c.get<Usage>(`${API}/usage`, opts),
   /** The public catalogue for the site's pricing page (no credentials). */
   publicCatalog: (c: OwletlyClient, market?: { country?: string; currency?: Currency }, opts?: Opts) =>
     c.get<Catalog>('/public/v1/billing/catalog', { ...opts, auth: false, query: { ...(market ?? {}) } }),
@@ -947,4 +984,5 @@ export const billingKeys = {
   catalog: () => ['billing', 'catalog'] as const,
   quote: (input: unknown) => ['billing', 'quote', input] as const,
   refunds: () => ['billing', 'refunds'] as const,
+  usage: () => ['billing', 'usage'] as const,
 }

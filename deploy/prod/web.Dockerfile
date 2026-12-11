@@ -14,6 +14,14 @@
 #
 # Each app's build writes its Caddy site body (site.caddy, generated from deploy/web/headers.ts, the one source of truth
 # for the headers) into /etc/caddy/apps/<app>/; deploy/prod/caddy/Caddyfile imports them.
+#
+# owletly.com/pricing is built from the COMMITTED snapshot apps/site/src/pricing/catalog.snapshot.json, never from a live
+# API: OWLETLY_PRICING_API is unset here on purpose (the build is reproducible, and ops → Pricing compares production's
+# catalogue with the snapshot this same image carries). A stale snapshot is stopped before this image is built: the
+# release workflow's `pricing` job runs `npm run pricing:check -w @owletly/site` against production and `images` needs
+# it (.github/workflows/release.yml; kb/runbooks/web-hosting.md, "pricing snapshot refresh"). To publish new prices,
+# refresh the snapshot (`OWLETLY_PRICING_API=https://api.<domain> npm run pricing:snapshot -w @owletly/site`), commit it
+# and release.
 ARG NODE_VERSION=24
 ARG CADDY_VERSION=2.11
 
@@ -43,9 +51,10 @@ RUN case "$OWLETLY_DOMAIN" in *[!a-z0-9.-]*|"") echo "bad OWLETLY_DOMAIN: $OWLET
        npm run build -w @owletly/console \
     && VITE_OWLETLY_API_URL= OWLETLY_EDGE_DOMAIN="ops.${OWLETLY_DOMAIN}" npm run build -w @owletly/ops \
     && VITE_OWLETLY_API_URL= OWLETLY_EDGE_DOMAIN="pay.${OWLETLY_DOMAIN}" npm run build -w @owletly/checkout \
-    && OWLETLY_EDGE_DOMAIN="${OWLETLY_DOMAIN}" npm run build -w @owletly/site \
+    && OWLETLY_PRICING_API= OWLETLY_EDGE_DOMAIN="${OWLETLY_DOMAIN}" npm run build -w @owletly/site \
     && for app in site console ops checkout; do test -s "/edge/$app/site.caddy" && test -s "apps/$app/dist/index.html"; done \
     && test -s apps/site/dist/404.html && test -s apps/site/dist/legal/alpha-tester-agreement/index.html \
+    && test -s apps/site/dist/pricing/index.html \
     && if [ "$OWLETLY_WEB_META" = off ] && grep -q "facebook" apps/console/dist/index.html /edge/console/site.caddy; then \
          echo "OWLETLY_WEB_META=off but the console's policy still admits Meta's origins" >&2; exit 1; fi
 

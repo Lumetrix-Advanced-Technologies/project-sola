@@ -22,6 +22,22 @@ export const LAST_UNIT_STATUS: Record<LastUnitDecision['status'], { tone: Tone; 
   failed: { tone: 'down', label: 'Not cancelled' },
 }
 
+/**
+ * The orders of a decision as the owner finds them on their channels: the channel's order number ("#DA-9499"), else
+ * its id (a channel without numbers, or a server before 2026-12-08). `winner` is null when Owletly has no channel link
+ * for the order that kept the unit (an order entered in Owletly itself).
+ */
+export function lastUnitOrders(
+  d: Pick<LastUnitDecision, 'loser_platform' | 'loser_external_order_id' | 'loser_order_number' | 'winner_platform' | 'winner_external_order_id' | 'winner_order_number'>,
+): { loser: string; winner: string | null } {
+  const loserNo = d.loser_order_number?.trim() || d.loser_external_order_id
+  const winnerNo = d.winner_order_number?.trim() || d.winner_external_order_id?.trim() || ''
+  return {
+    loser: `${infoOf(d.loser_platform).short} order ${loserNo}`,
+    winner: d.winner_platform && winnerNo ? `${infoOf(d.winner_platform).short} order ${winnerNo}` : null,
+  }
+}
+
 /** One sentence on what happened to the losing order, and what (if anything) the owner still has to do. */
 export function lastUnitOutcome(d: Pick<LastUnitDecision, 'status' | 'action' | 'cancel_on_channel' | 'loser_platform' | 'error'>): string {
   const ch = infoOf(d.loser_platform).short

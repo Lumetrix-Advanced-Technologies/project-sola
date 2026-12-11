@@ -65,7 +65,7 @@ kind's simulator; live credentials additionally need settings `mode=live` **and*
 | Permissions | `billing.read` (owner, admin, accountant), `billing.manage` (owner only) — see §10 |
 | Flags | `billing.auto_refund` (on; kill switch of automatic refunds, §3.12), `billing.suspend_on_nonpayment` (on), `billing.enforce_entitlements` (off), `billing.live_mode` (off), `billing.provider.bkash.enabled` (on), `billing.provider.nagad.enabled` (on) — per-provider kill switches of the Bangladesh rail (2026-12-02); `billing.bd_card_contingency` (**off**; global or per workspace) — the Bangladesh card contingency (2026-12-03, §3.10) |
 | Actions | 0.3: `billing.set_modules`, `billing.enrol_pilot`, `billing.end_pilot`, `billing.migrate_to_modules` (global), `billing.list_refunds` (global), `billing.resolve_refund` (dangerous), `billing.fetch_fx_rates`, `billing.list_fx_proposals`, `billing.review_fx_rates`, `billing.close_month` (dangerous), `billing.list_revenue_months` (all global); earlier: `billing.set_plan`, `billing.extend_trial`, `billing.mark_invoice_paid` (dangerous), `billing.void_invoice` (dangerous), `billing.run_dunning` (global), `billing.sync_from_stripe`, `billing.reactivate_tenant`, `billing.set_fx_rate` (global), `billing.list_fx_rates` (global), `billing.record_refund` (dangerous), `billing.record_vds_certificate`, `billing.review_tax_profile` |
-| Jobs | `billing.sweep` (every hour) → `billing.tenant` (one per workspace needing attention); `billing.refund` (one per refund owed, §3.12); `billing.fx_fetch` (every 6 hours, §3.13) |
+| Jobs | `billing.sweep` (every hour) → `billing.tenant` (one per workspace needing attention); `billing.refund` (one per refund owed, §3.12); `billing.fx_fetch` (every 6 hours, §3.13); `billing.usage_check` (every hour, §3.11.8) |
 | Integrations | `payment.bkash`, `payment.nagad`, `payment.stripe` (kind owned by `payments`), with the team's PLATFORM credentials |
 | Metrics | `billing_invoices_issued_total{rail,kind}`, `billing_invoices_paid_total{rail}`, `billing_payments_failed_total{rail}`, `billing_webhooks_total{provider,outcome}`, `billing_subscription_transitions_total{to}`, gauges `billing_subscriptions{status}`, `billing_mrr_minor{currency}` (refreshed by health) |
 
@@ -286,7 +286,7 @@ time. Both providers (`countrypack.BillingProviders`: `[bkash, nagad]`, bKash th
 billing's global settings (`credentials.bkash.*`; `credentials.nagad.{merchant_id, merchant_number, merchant_private_key,
 pg_public_key}` write-only and masked, `base_url` operator-only) — or in simulator mode. The subscription view lists them
 (`pay_providers`: name, labels, account label, `holder_entity` (the public issuer; the internal `holder` entity is no longer
-serialised to merchants since 2026-12-08, B-01 — revenue reports for operators keep it), `enabled`, `ready`, `usable`, `reason`
+serialised to merchants since 2026-12-08, B-01 — revenue reports for operators keep it; likewise the issuer's internal `entity` is left out of every served issuer — the subscription's `issuer` and invoices' `legal_issuer` — since 2026-12-11, while the invoice's stored snapshot keeps it), `enabled`, `ready`, `usable`, `reason`
 killed | credentials_missing) and the
 collection notice names the usable wallets ("bKash or Nagad"). Choice: `POST /subscription/checkout|change-plan {plan_code, provider}`
 and `POST /invoices/{id}/pay {provider}` (or `?provider=`), the public pay link `?provider=` (invoices carry `pay_urls.{bkash,nagad}`);
@@ -335,7 +335,11 @@ only while the card is offered to this Bangladeshi workspace, or while it is on 
 enabled for international online payments, the bank's own charges and Bangladesh Bank limits apply). `GET /v1/billing/plans` → each paid
 plan carries `card {amount, interval, tax_label, issuer, tax_review_required}` while offered. `pay_providers` is unchanged (bKash and
 Nagad): **the card never pays a BDT invoice** — it replaces the patiHash subscription. Buying: `POST /subscription/checkout` or
-`/change-plan` with `{plan_code, provider: "stripe"}` (or `"card"`) → a Stripe Checkout `next_action`.
+`/change-plan` with `{plan_code, provider: "stripe"}` (or `"card"`) → a Stripe Checkout `next_action`. **Modules too** (since 2026-12-11,
+review gap): `POST /subscription/modules {modules, switch_off, interval, provider: "stripe"}` → the same Stripe Checkout for the selection
+priced from the catalogue in the card currency (`contingency.go` `cardModules`; quote first with `POST /quote {…, provider: "stripe"}` →
+the USD total, the international issuer and the export tax, `tax.held` without the evidence). A selection with nothing to charge (the
+pilot before charging) takes the workspace's own rail.
 
 **Lifecycle.**
 
@@ -459,8 +463,12 @@ modules removed BY it (Stripe credited them); a module already `removing` from a
 credited) keeps its access until its `remove_at` (money review 2026-12-08). The update's idempotency key names the
 request (`modules-<16 hex of its parameters>` at the subscription's row version) and a refused update (a declined card)
 moves the row version on (audit `billing.subscription.modules_refused`): Stripe replays a stored decline under its key for
-24 h, so the retry after fixing the card, or another selection, must not reuse it. The Bangladesh card contingency sells plans only
-(422 `modules_not_on_card_contingency`). A ladder plan on a card moves to modules at once (Stripe prorates).
+24 h, so the retry after fixing the card, or another selection, must not reuse it. The Bangladesh card contingency sells modules
+the same way (§3.10; until 2026-12-11 it sold plans only, 422 `modules_not_on_card_contingency`): the purchase is a contingency
+checkout carrying `owletly_modules` and the contingency marker, adoption moves the workspace to the card rail with exactly those
+modules (items re-priced in the card currency when adopted from BDT), and later changes are the in-place updates above, taxed as the
+contingency's export and refused 503 `card_contingency_off` while the contingency is not offered. A ladder plan on a card moves to
+modules at once (Stripe prorates).
 
 #### 3.11.4 Entitlements (fail-safe)
 
@@ -505,16 +513,49 @@ approve the prices.
   or Stripe's page); a removal keeps working until the period end and is not refunded; a ladder plan's change waits
   for its renewal. A ladder workspace (no items) starts from the catalogue modules its plan's entitlements already
   give, so "Move to modules" never silently drops what it has. Owner only (accountants and admins look); the alpha's
-  managed plan shows prices but no changes (409 `plan_managed_by_owletly`). One idempotency key per selection.
+  managed plan shows prices but no changes (409 `plan_managed_by_owletly`). One idempotency key per selection. Every
+  amount states its tax from the quote's own `tax` (review 2, `lib/modules.ts` `taxAside` / `catalogTaxLine`): "tax
+  included" only when the amount carries tax, the zero-rated label ("GST-free export") at a 0 % rate, "no tax charged"
+  when the issuer is not tax-registered or the regime is unconfigured (`not_registered` / `unconfigured`, no code), and
+  "VAT 15% is added to every price" on a tax-exclusive list; the summary, "what changes when", the pay button and the
+  phone total bar all use it.
 - **`/billing`:** the modules with what ends when (`removing` → "Ends …", `scheduled` → "Starts next period"),
   "Refunds" (money paid twice: refunded to the paying wallet or card unless the owner asked in writing for a credit)
   and the checkout return `?result=duplicate` in words. `/billing/plans` keeps the ladder only for workspaces on it
   (403 `plan_not_offered`, 422 `choose_modules` in words).
 - **Entitlements in the nav (§3.11.4):** a module `/me` reports switched off carries a lock in the sidebar and its pages
   show what it unlocks with "Add to my plan" (`/billing/modules?add=<code>`, owner) or "ask the owner" (other roles);
-  billing itself is never locked (`shell/locked.ts`, `shell/ModuleLocked.tsx`).
+  billing itself is never locked (`shell/locked.ts`, `shell/ModuleLocked.tsx`). The locked page's price names the
+  modules the configurator adds with it (its `requires`, transitively, minus what the workspace keeps) and their price
+  together, and promises no start date: a purchase, a prorated upgrade or a change at renewal is the configurator's
+  "what changes when" (review 2).
 
 Tests: `apps/console/src/modules/billing/lib/modules.test.ts`, `pages/modules.test.tsx`, `shell/locked.test.tsx`.
+
+#### 3.11.8 Usage of the limits: counted, warned about, never enforced yet (P2-14, D-1059; 2026-12-11)
+
+The limits the plans and modules publish (`Entitlements.Limits`: `seats`, `orders_per_month`, `ai_conversations`,
+`shield_checks`; absent = unlimited) are **counted by the module that owns the data** and only **warned about** — the
+founders' P2-14 recommendation "warn first, enforce with the first paid plans". Billing never reads another schema: each
+counting module implements `contracts.UsageCounter` (`CountUsage(ctx, tenantID, key, from, to) (n, ok, err)`) as an optional
+extension of the port it already provides, asserted at call time.
+
+| Key | Counted by | What counts | Period |
+|---|---|---|---|
+| `seats` | identity (`contracts.Workspace`) | memberships not disabled (owners included; a pending invitation is not a seat) | now |
+| `orders_per_month` | sales (`contracts.Orders`) | orders that left draft (`confirmed_at`), imported channel orders included | month |
+| `shield_checks` | shield (`contracts.Risk`) | risk assessments, re-assessments included, the demo seed's excluded | month |
+| `ai_conversations` | closer (`contracts.Messenger`) | conversations with at least one AI message | month |
+
+The month is the calendar month in the workspace's time zone. `GET /v1/billing/usage` (read roles) →
+`{plan, period_start, period_end, timezone, warn_percent, enforced: false, items[{key, label, period, used, limit?, percent,
+state}]}` with `state` `ok` | `near` (at or above `usage.warn_percent`, default 80) | `over` | `unlimited` | `unknown` (the counting
+module is not running or its count failed: never a guess). Job **`billing.usage_check`** (hourly) gives the owner one billing
+notice per limit, level and month — `usage_near` (info) and `usage_over` (warning), "nothing is blocked" — audited
+`billing.usage.near` / `billing.usage.over`; setting `usage.notify` off stops the notices (the counts are still shown). Nothing is
+refused: when enforcement comes with the paid plans, the counting modules refuse at their own boundary, asking billing for the
+limit (`port.Usage` is the extension for them and ops). Tests: `usage_integration_test.go` (fakes: states, the month, notices
+once, a failing counter), `modules/all/usage_integration_test.go` (the real counters on the real schemas).
 
 ### 3.12 Money paid twice is refunded (P2-09 option 1, D-1060; BUG-0571)
 
@@ -609,9 +650,10 @@ Tenant (`/v1/billing`, read = `billing.read` + owner / admin / accountant, manag
 | PUT | `/tax-profile` | (owner) merge buyer details / declarations; audited; a declaration change clears an operator review |
 | POST | `/invoices/{id}/vds-certificate` `{certificate_number, certificate_date}` | (owner) record the Mushak-6.6 certificate (422 `vds_not_applicable`) |
 | GET | `/catalog` | (read roles) the module catalogue in the workspace's currency with its tax label and the workspace's modules (`current`, item `status`; on a ladder plan or trial, `current` = the plan entitles every platform module the catalogue module switches on), switched-off free modules, pilot (0.3) |
-| POST | `/quote` `{modules, switch_off?, interval?}` | (read roles) the selection priced with this workspace's tax and a preview of the change (§3.11.2) |
+| POST | `/quote` `{modules, switch_off?, interval?, provider?}` | (read roles) the selection priced with this workspace's tax and a preview of the change (§3.11.2); `provider: "stripe"` while the card contingency is offered → the card quote (USD, the international issuer, the export tax; §3.10) |
 | POST | `/subscription/modules` `{modules, switch_off?, interval?, provider?, tax_profile?}` | (owner) choose the modules (§3.11.2) → `{subscription, quote, change, invoice?, next_action}` |
 | GET | `/refunds` | (read roles) refunds Owletly owes or made to this workspace (§3.12) |
+| GET | `/usage` | (read roles) each limit's use this month (seats now), its limit and state; warned about, never enforced (§3.11.8) |
 
 The checkout / change-plan body accepts an optional `tax_profile` (saved first). Invoice responses carry `net_minor`, `tax_minor`,
 `tax_status`, `tax`, `vds_*`, `amount_due_minor`, `refunded_minor` (and `credit_notes` on the detail read); plans carry
@@ -736,6 +778,7 @@ required for live use, set with a reason) and `bd_card_contingency_currency` (`U
 `pilot` {charging, discount_bps, months, note}), plans' `modular` / `legacy`, `refunds.max_auto_minor` (§3.12), `fx` {auto_fetch,
 source published | simulator, rba_url, bangladesh_bank_url} (§3.13); defaults changed: `tax.rules.BD.domestic_code` VAT5,
 `tax.price_basis.USD` inclusive, `reporting.currency` AUD. Flag `billing.auto_refund` (on).
+2026-12-11: `usage` {warn_percent (80), notify (true)} (§3.11.8).
 2026-12-02: `credentials.nagad.{merchant_id, merchant_number, merchant_private_key, pg_public_key}` (writeOnly, masked) and
 `.base_url` (operator only), `nagad.{max_payment_minor, refund_window_days, source_note, verified_by_adviser}`; flags
 `billing.provider.bkash.enabled` / `billing.provider.nagad.enabled` (on). Health shows `bkash_configured`, `nagad_configured` and
@@ -776,6 +819,9 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
 * **A merchant needs time**: `billing.reactivate_tenant` (lifted now, `days` more before a new suspension) or
   `billing.extend_trial`.
 * **Stop suspensions platform-wide**: flag `billing.suspend_on_nonpayment` off (dunning stops at grace).
+* **"You are close to / went over a plan limit"** (§3.11.8): nothing is blocked — limits are counted and warned about only.
+  `GET /v1/billing/usage` (as the workspace) shows the counts; a count `unknown` means the counting module is not running.
+  Stop the notices platform-wide with setting `usage.notify` false; move the warning line with `usage.warn_percent`.
 * **Kill switch**: the module kill switch stops checkout, payments, the sweep (paused, not dead-lettered) and the
   public pay link; verified webhooks keep their dedupe record and are retried by the provider.
 
@@ -903,14 +949,22 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
    invoice when the card supersedes it forgives the days between its period start and the card start (a business choice to confirm);
    counsel's answers (legal Q14, P1-16, Bangladesh Bank limits) gate live use; nothing has run against Stripe test mode.
 
-9. **Per-module billing (0.3) not built yet**: usage counters and limit enforcement (limits are published per module, counted
-   and enforced by the modules that count, P2-14: warn first); extra seats as an add-on (pricing.md Q-P4); module purchases
-   by card under the Bangladesh card contingency (dormant; 422 `modules_not_on_card_contingency`); a yearly ↔ monthly switch
-   mid-period; the site's pricing page (UI, P2b; the console configurator is built, §3.11.7). Prices are a **proposal**
-   until the founders approve them (pricing.md §4). Voided invoices reverse in the month voided since 2026-12-08 (§3.7).
+9. **Per-module billing (0.3) not built yet**: limit ENFORCEMENT (usage is counted and warned about since 2026-12-11, §3.11.8;
+   enforcement comes with the first paid plans, P2-14); extra seats as an add-on (pricing.md Q-P4); a yearly ↔ monthly switch
+   mid-period; the site's pricing page (UI, P2b; the console configurator is built, §3.11.7); the console's usage panel and the
+   card choice in the configurator for a Bangladeshi workspace (apps; the API is built). Prices are a **proposal** until the
+   founders approve them (pricing.md §4). Voided invoices reverse in the month voided since 2026-12-08 (§3.7); module purchases
+   by card under the Bangladesh card contingency are built since 2026-12-11 (§3.10, §3.11.3).
 
 ## 13. Change history
 
+* 2026-12-11 — review gaps (money batch): **usage counters with warn-first limits** (§3.11.8; P2-14): `contracts.UsageCounter`
+  implemented by identity (seats), sales (orders), shield (checks) and closer (AI conversations), `GET /v1/billing/usage`, job
+  `billing.usage_check`, setting `usage`, notices `usage_near` / `usage_over`; nothing enforced. **Modules on the Bangladesh card
+  contingency** (§3.10): `POST /subscription/modules {…, provider: "stripe"}` (`cardModules`) and the card quote; module changes on
+  the card rail while the contingency is offered (503 `card_contingency_off` otherwise), taxed as its export; items adopted from
+  BDT are re-priced in the card currency; 422 `modules_not_on_card_contingency` is gone. Tests: `card_modules_integration_test.go`,
+  `usage_integration_test.go`, `modules/all/usage_integration_test.go`.
 * 2026-12-01 — 0.1.0: first version (ADR-0021 Flow A): plans, subscriptions, invoices, dunning, suspension through
   `tenant_suspended`, entitlements, bKash and Stripe rails, ops actions, demo seed.
 * 2026-12-02 — 0.2.0 (founders' request: tax per market, revenue by holder account, bKash terms): country-locked VAT / GST on
@@ -936,7 +990,10 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   migration 0005. Contract additions only.
 * 2026-12-07 — founders' answers: the public issuer is **"Lumetrix · Owletly team"** on both rails (B-01, NEW-4: Owletly is
   Lumetrix's trading name; no other entity name in public); the new internal issuer field `entity` (BD `patiHash`, intl
-  `Lumetrix`) feeds operators' revenue and tax reports (`holder_entity`) and is never printed. The admin-only free plan
+  `Lumetrix`) feeds operators' revenue and tax reports (`holder_entity`) and is never printed. *(Review 2026-12-11: it
+  was served, though: `GET /v1/billing/subscription` carried `issuer.entity: "patiHash"` and invoices `legal_issuer.entity`;
+  `Issuer` now serialises without it and the invoice snapshot is stored through `issuerRecord`, entity included;
+  `TestBDWorkspacesChooseBkashOrNagad` checks the raw subscription and invoice bodies.)* The admin-only free plan
   **`alpha`** (`admin_only`: hidden from `GET /plans` unless current, refused by checkout and change-plan with
   `403 plan_not_offered`; every module, no limits) for the internal alpha (A-27). Plan names capitalised ("Owletly free",
   "Owletly suite: Growth"). Nagad stays a Flow A provider (subscriptions only). `LiveGates` (billing live mode, a Bangladesh

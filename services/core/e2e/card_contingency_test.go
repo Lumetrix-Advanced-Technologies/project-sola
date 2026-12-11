@@ -516,8 +516,12 @@ func TestBangladeshCardContingency(t *testing.T) {
 		for _, p := range s.J.Get("pay_providers").Arr() {
 			pays = append(pays, p.Get("name").Str())
 			Check(t, s, !p.Get("usable").Bool(), "the killed wallet %s is still usable for Owletly's invoices: %s", p.Get("name").Str(), p)
-			Eq(t, s, "BDT invoices' holder", p.Get("holder").Str(), "patihash")
+			// the internal holder entity is for operators' revenue reports only (B-01, review 2026-12-08): the merchant
+			// sees the public issuer
+			Check(t, s, !p.Get("holder").Exists(), "the merchant is shown the internal holder of %s: %s", p.Get("name").Str(), p)
+			Eq(t, s, "BDT invoices' issuer", p.Get("holder_entity").Str(), bdIssuer)
 		}
+		Check(t, s, !strings.Contains(strings.ToLower(string(s.Body)), "patihash"), "the subscription names patiHash to the merchant")
 		Eq(t, s, "pay buttons of BDT invoices", strings.Join(pays, ","), "bkash,nagad")
 
 		// paying Owletly by wallet is impossible while both wallets are off: refused, no invoice left behind

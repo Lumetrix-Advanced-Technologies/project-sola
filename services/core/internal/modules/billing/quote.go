@@ -103,6 +103,12 @@ func (s *service) quoteForTenant(ctx context.Context, tenantID uuid.UUID, in Mod
 	if err != nil {
 		return TenantQuoteResult{}, err
 	}
+	// paying by card under the Bangladesh card contingency (while offered): the card quote (contingency.go)
+	if st, card, err := s.cardRequest(ctx, cfg, sub, in.Provider); err != nil {
+		return TenantQuoteResult{}, err
+	} else if card && st.Offered {
+		return s.cardQuote(ctx, cfg, sub, in)
+	}
 	now := s.now()
 	paidModular := sub.modular() && sub.Status == StatusActive && !sub.CancelAtPeriodEnd
 	interval := orStr(in.Interval, IntervalMonth)

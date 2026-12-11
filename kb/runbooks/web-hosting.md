@@ -86,8 +86,12 @@ release was built from, "Matches this catalogue" or "Behind this catalogue", and
    page's own rules before anything is written, so a broken answer never replaces a good snapshot);
 2. review the diff of `catalog.snapshot.json`, commit, and release (`owletly-web`);
 3. `OWLETLY_PRICING_API=https://api.owletly.com npm run pricing:check -w @owletly/site` lists what the committed
-   snapshot shows differently from production and exits 1 while anything does: run it before a release (a release
-   workflow step is still to be wired, see the alpha review's open items).
+   snapshot shows differently from production and exits 1 while anything does. **The release runs it** (2026-12-08):
+   `.github/workflows/release.yml` job `pricing` compares the snapshot with the API named by the repository variable
+   `OWLETLY_PRICING_API`, and the image builds (`images`) need it, so a release whose public pricing page would differ
+   from production's catalogue stops before any image is built or signed. Until that variable is set (once production
+   answers) the job is skipped with a notice. `deploy/prod/web.Dockerfile` clears `OWLETLY_PRICING_API` for the site
+   build and refuses an image without `/pricing/`, so the page is always the reviewed, committed snapshot.
 
 The single-server edge (`deploy/prod/caddy/Caddyfile`) serves the apex from `/srv/owletly/site` with
 `import /etc/caddy/apps/site/site.caddy`: `deploy/prod/web.Dockerfile` builds `@owletly/site` with `kb/legal/drafts/` in its

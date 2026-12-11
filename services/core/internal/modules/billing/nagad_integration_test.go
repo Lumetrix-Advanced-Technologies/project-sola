@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
@@ -53,6 +55,11 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 		v.PayProviders[1].HolderEntity != "Lumetrix · Owletly team" || v.PayProviders[1].Mode != payment.ModeSimulator {
 		t.Fatalf("BD pay providers %+v", v.PayProviders)
 	}
+	// B-01 (review 2026-12-11 re-check): the internal holder never reaches a merchant in any field, not only "holder"
+	// (the subscription's issuer carried "entity":"patiHash")
+	if raw := h.do("GET", "/v1/billing/subscription", h.token(tid), nil).Body.String(); strings.Contains(strings.ToLower(raw), "patihash") {
+		t.Fatalf("the subscription a Bangladeshi merchant reads names patiHash: %s", raw)
+	}
 	if v.CollectionNotice == nil || !slices.Equal(v.CollectionNotice.Providers, []string{"bkash", "nagad"}) ||
 		!strings.Contains(v.CollectionNotice.Text, "bKash or Nagad") {
 		t.Fatalf("notice %+v", v.CollectionNotice)
@@ -97,6 +104,20 @@ func TestBDWorkspacesChooseBkashOrNagad(t *testing.T) {
 	res := testkit.JSON[CheckoutResult](t, rec)
 	if res.Invoice == nil || res.Invoice.Account != "nagad" || res.Invoice.Provider != "nagad" {
 		t.Fatalf("fallback to Nagad %+v", res.Invoice)
+	}
+	// B-01: the invoice's issuer as a merchant reads it names the public issuer only (its "entity" was served too);
+	// the stored snapshot keeps the legal entity for the operators' records
+	for _, raw := range []string{rec.Body.String(), h.do("GET", "/v1/billing/invoices", owner, nil).Body.String(),
+		h.do("GET", "/v1/billing/invoices/"+res.Invoice.ID.String(), owner, nil).Body.String()} {
+		if strings.Contains(strings.ToLower(raw), "patihash") || !strings.Contains(raw, "Lumetrix · Owletly team") {
+			t.Fatalf("an invoice a Bangladeshi merchant reads names patiHash (or no issuer): %s", raw)
+		}
+	}
+	var entity string
+	if err := h.env.DB.InTenantReadTx(h.ctx, tid, func(tx pgx.Tx) error {
+		return tx.QueryRow(h.ctx, `SELECT coalesce(legal_issuer->>'entity','') FROM billing.invoices WHERE id=$1`, res.Invoice.ID).Scan(&entity)
+	}); err != nil || entity != "patiHash" {
+		t.Fatalf("the invoice snapshot lost its legal entity: %q (%v)", entity, err)
 	}
 	// the operator can still settle it by hand into either patiHash account, never into Stripe
 	tidp := tid

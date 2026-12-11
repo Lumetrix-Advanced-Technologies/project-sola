@@ -13,6 +13,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
 // Per-module billing on the card rail (Stripe Billing on the team's account; P2a, P2c, BUG-0571).
@@ -26,6 +27,9 @@ import (
 //   - A second subscription completed for a workspace that already has a live one, without declaring that it replaces it
 //     (two tabs, two clicks), is a DUPLICATE: it is cancelled at once and its payment refunded to the card (BUG-0571,
 //     P2-09); the first one stays.
+//   - The Bangladesh card contingency (contingency.go) sells modules too since 2026-12-11: the purchase is cardModules
+//     (a Bangladeshi workspace on its own rail); once the workspace is on the card rail its changes run here like any
+//     card subscription's, only while the contingency is offered, taxed as the contingency's export.
 
 // Subscription metadata keys of per-module subscriptions.
 const (
@@ -51,9 +55,23 @@ func splitCodes(s string) []string {
 
 // stripeModules is the configurator on the card rail.
 func (s *service) stripeModules(ctx context.Context, cfg Settings, sub Subscription, in ModulesInput) (ModulesResult, error) {
-	if sub.Contingency != "" || isWalletRail(sub.Rail) {
-		return ModulesResult{}, apperr.Unprocessable("modules_not_on_card_contingency",
-			"the Bangladesh card contingency sells plans only; choose modules on bKash or Nagad")
+	if isWalletRail(sub.Rail) { // a Bangladeshi workspace reaches the card through cardModules (contingency.go)
+		return ModulesResult{}, apperr.Unprocessable("provider_not_on_rail", "choose your modules with bKash or Nagad, or by card while it is offered")
+	}
+	// a Bangladeshi workspace on the card rail (the contingency): module changes only while the contingency is offered
+	// (switch on, counsel gate passed), as plan changes; its running card subscription is not touched otherwise
+	if sub.Contingency != "" {
+		prof, err := s.profile(ctx, sub.TenantID)
+		if err != nil {
+			return ModulesResult{}, err
+		}
+		if st := s.cardState(ctx, cfg, sub.TenantID, prof.Pack); !st.Offered {
+			reason := cardReasonOff
+			if st.Switch && st.Gate.Blocked {
+				reason = cardReasonCounsel
+			}
+			return ModulesResult{}, errCardOff(reason)
+		}
 	}
 	p, err := s.provider(ctx, cfg, sub.Rail)
 	if err != nil {
@@ -83,7 +101,7 @@ func (s *service) stripeModules(ctx context.Context, cfg Settings, sub Subscript
 	optedOut := strings.Join(q.SwitchedOff, ",")
 	chg := ModuleChange{Kind: ChangeNone, Added: []string{}, Removed: []string{}, Restored: []string{},
 		SwitchedOff: minus(q.SwitchedOff, sub.optedOut()), SwitchedOn: minus(sub.optedOut(), q.SwitchedOff), RenewalMinor: q.PriceMinor}
-	dec, err := s.checkoutDecision(ctx, cfg, sub.TenantID, sub.Rail, sub.Currency, false)
+	dec, err := s.checkoutDecision(ctx, cfg, sub.TenantID, sub.Rail, sub.Currency, sub.Contingency != "")
 	if err != nil {
 		return ModulesResult{}, err
 	}
@@ -102,6 +120,9 @@ func (s *service) stripeModules(ctx context.Context, cfg Settings, sub Subscript
 	price := payment.Price{Code: PlanModules, Name: "Owletly modules: " + strings.Join(q.Codes(), ", "),
 		Amount: (PlanPrice{AmountMinor: q.PriceMinor}).amount(sub.Currency), Interval: interval, IntervalCount: 1}
 	meta := map[string]string{"owletly_plan": PlanModules, metaModules: strings.Join(q.Codes(), ","), metaSwitchOff: optedOut}
+	if sub.Contingency != "" { // keep the contingency marker on the card subscription (cardSwitchPending, tax)
+		meta[metaContingency], meta[metaCountry] = sub.Contingency, countrypack.CodeBD
+	}
 	if !live {
 		trial := 0
 		if sub.Status == StatusTrialing && sub.TrialEnd != nil {
@@ -279,7 +300,14 @@ func (t *txn) syncProviderItems(prev Subscription, ps payment.Subscription, adop
 	for _, it := range items {
 		switch {
 		case slices.Contains(want, it.Code):
-			if it.Status != ItemActive {
+			// adopted in another currency (a Bangladeshi workspace's BDT modules moving to the card contingency's USD):
+			// the item is priced in the subscription's currency from now on, like a module added by the card
+			reprice := adopted && !strings.EqualFold(it.Currency, prev.Currency)
+			if reprice {
+				m, _ := t.cfg.Catalog.module(it.Code)
+				it.UnitAmountMinor, it.Currency, it.Source = m.Prices[prev.Currency]*t.cfg.Catalog.months(prev.Interval), prev.Currency, SourceProvider
+			}
+			if it.Status != ItemActive || reprice {
 				it.Status, it.RemoveAt = ItemActive, nil
 				if err := t.s.st.putItem(t.ctx, t.tx, t.tid, prev.ID, it, t.now); err != nil {
 					return false, err

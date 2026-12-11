@@ -2,6 +2,7 @@ package billing
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
@@ -88,6 +89,8 @@ type Settings struct {
 	FX FXSettings `json:"fx"`
 	// Withholding: customers who withhold VAT at source (withholding.go, P2-07): review, certificate deadline, chaser.
 	Withholding WithholdingSettings `json:"withholding"`
+	// Usage: the warn-first limits (usage.go, P2-14): when the owner is told a limit is near; never enforced yet.
+	Usage UsageSettings `json:"usage"`
 }
 
 // ReportingSettings configure the revenue report.
@@ -163,6 +166,20 @@ type Issuer struct {
 	// July); 1 = calendar year.
 	FiscalYearStartMonth int `json:"fiscal_year_start_month"`
 }
+
+// MarshalJSON writes the issuer as workspaces may read it: without Entity (review 2026-12-11, B-01). An Issuer is
+// served to merchants as the subscription's issuer and every invoice's legal_issuer (console, pay pages, the API),
+// and the subscription carried "entity":"patiHash". The settings are only read into this type (never written from
+// it); the invoice snapshot keeps the entity through issuerRecord; the operators' reports take it from the settings.
+func (is Issuer) MarshalJSON() ([]byte, error) {
+	pub := issuerRecord(is)
+	pub.Entity = ""
+	return json.Marshal(pub)
+}
+
+// issuerRecord is an Issuer with every field, Entity included: the invoice's stored snapshot (billing.invoices.
+// legal_issuer), never served.
+type issuerRecord Issuer
 
 // registrationID returns the registration number (falling back to the pre-0.2 tax_id).
 func (is Issuer) registrationID() string {
@@ -615,6 +632,8 @@ var settingsSchema = map[string]any{
 		"fx":      fxSchema(),
 		// customers who withhold VAT at source (withholding.go, P2-07, 2026-12-07)
 		"withholding": withholdingSchema(),
+		// usage of the limits, warned about and never enforced yet (usage.go, P2-14, 2026-12-11)
+		"usage": usageSchema(),
 	},
 }
 
@@ -730,6 +749,7 @@ func settingsDefaults() map[string]any {
 		"refunds":                             refundsDefaults(),
 		"fx":                                  fxDefaults(),
 		"withholding":                         withholdingDefaults(),
+		"usage":                               usageDefaults(),
 	}
 }
 
