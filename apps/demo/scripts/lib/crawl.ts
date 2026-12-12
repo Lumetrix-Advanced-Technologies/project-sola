@@ -1,5 +1,5 @@
 /**
- * The recorder's browser half (kb/runbooks/demo.md §4): Playwright walks an app the way a person would (every screen in
+ * The recorder's browser half (kb/runbooks/demo.md §5): Playwright walks an app the way a person would (every screen in
  * its route table, then every in-app link it finds, up to a per-screen-shape limit, and each tab on a screen) while
  * every owletly-core API answer the page receives is captured, keyed as the mock layer looks it up (fixtureKey).
  * Navigation only: the walk never submits a form or presses a button other than a tab.

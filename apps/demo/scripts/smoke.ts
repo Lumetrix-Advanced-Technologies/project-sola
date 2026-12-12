@@ -6,11 +6,17 @@
  * Checks: the banner on every part; the console and ops open signed in on real data; the payment link opens at /pay/;
  * a write answers 202 with the "not saved" toast; an unrecorded read answers the not_in_demo problem; no Content
  * Security Policy violation and no uncaught error on any page; the console's policy carries no Meta origin; noindex.
+ * What the recording must show (kb/runbooks/demo.md §5): the approved prices (no "Proposed prices" on /pricing/, no
+ * "Prices under review" in the console) and the site's currency switch; the token pages (balance, use, packs, plans);
+ * customer conversations charged as an auto-reply and as an AI chat in the inbox and the token statement; Plan & billing
+ * with its refunds, tax details and dunning history; ops' pricing approved and without Owletly's own costs; ops'
+ * revenue in every reporting currency; none of these screens asking for anything outside the recording.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { chromium, type Page } from 'playwright'
+import { isApiPath } from '../src/fixtures.ts'
 
 const { values: args } = parseArgs({ options: { url: { type: 'string' }, shots: { type: 'string' } } })
 const BANNER = 'Owletly demo — sample data, nothing is saved'
@@ -63,6 +69,10 @@ async function main(): Promise<void> {
     await shot('site')
     await page.goto(`${base}/pricing/`, { waitUntil: 'load' })
     check(await bannerOn(), 'site: /pricing/ is served')
+    const pricing = await page.content()
+    check(!/Proposed prices/i.test(pricing), 'site: /pricing/ shows the approved prices (no “Proposed prices”)')
+    const currencies = await page.locator('input[name="currency"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))
+    check(['BDT', 'USD', 'AUD'].every((c) => currencies.includes(c)), `site: /pricing/ switches currency (${currencies.join(', ')})`)
 
     // the console
     const app = await page.goto(`${base}/app/`, { waitUntil: 'load' })
@@ -98,6 +108,59 @@ async function main(): Promise<void> {
       `console: /app (no slash) opens /app/ signed in (${new URL(page.url()).pathname})`,
     )
 
+    // what the recording must show: every screen below answered from the recording (no not_in_demo answer)
+    // (a recorded 404 is an answer like any other: only the mock's not_in_demo problem means "outside the recording")
+    let outside: Promise<string | null>[] = []
+    let answered = 0
+    page.on('response', (r) => {
+      const u = new URL(r.url())
+      if (!isApiPath(u.pathname)) return
+      answered++
+      if (r.status() !== 404) return
+      outside.push(
+        r
+          .json()
+          .then((b: { code?: string }) => (b?.code === 'not_in_demo' ? u.pathname : null))
+          .catch(() => null),
+      )
+    })
+    const screen = async (path: string, ready: RegExp | string, name: string): Promise<string[]> => {
+      outside = []
+      await page.goto(`${base}${path}`, { waitUntil: 'load' })
+      await page.getByText(ready).first().waitFor({ timeout: 20_000 }).catch(() => undefined)
+      await page.waitForTimeout(2000)
+      await shot(name)
+      return (await Promise.all(outside)).filter((p): p is string => p !== null)
+    }
+    let gaps = await screen('/app/closer', /Tanvir Hasan|Imran Chowdhury/, 'console-inbox')
+    check(answered > 0, `smoke: the mock API's answers are observed (${answered})`)
+    const autoReply = await page.locator('span[title^="Charged as an auto-reply"]').count()
+    const aiChat = await page.locator('span[title^="Charged as an AI chat"]').count()
+    check(autoReply > 0 && aiChat > 0, `console: the inbox labels conversations “Auto-reply” (${autoReply}) and “AI chat” (${aiChat})`)
+    const inboxText = (await page.locator('main').first().textContent()) ?? ''
+    // a preview cut inside the recording stack's origin; the demo's own origin (localhost when served locally) is fine
+    check(!/https?:\/\/(?:127(?:\.\d*){0,3}|localh?o?s?t?)(?::\d*)?…/.test(inboxText.split(base).join('')), 'console: no cut recording-stack URL in the inbox (“http://127…”)')
+    check(gaps.length === 0, `console: the inbox is in the recording${gaps.length ? ` (not: ${gaps.join(', ')})` : ''}`)
+    gaps = await screen('/app/billing/tokens', /What used tokens/, 'console-tokens')
+    const tokensText = (await page.locator('main').first().textContent()) ?? ''
+    const billedAuto = await page.locator('[title^="Customer conversation charged as an auto-reply"]').count()
+    const billedAi = await page.locator('[title^="Customer conversation charged as an AI chat"]').count()
+    check(billedAuto > 0 && billedAi > 0, `console: the token statement labels conversations “Auto-reply” (${billedAuto}) and “AI chat” (${billedAi})`)
+    check(/per 1,000/.test(tokensText), 'console: the token packs on sale')
+    check(!/Prices under review/.test(tokensText), 'console: action tokens at the approved prices (no “Prices under review”)')
+    check(gaps.length === 0, `console: the token pages are in the recording${gaps.length ? ` (not: ${gaps.join(', ')})` : ''}`)
+    gaps = await screen('/app/billing/products', /Monthly/, 'console-plans')
+    const plansText = (await page.locator('main').first().textContent()) ?? ''
+    check(/Yearly/.test(plansText) && !/Plans are not available yet/.test(plansText), 'console: the plans to compare')
+    check(!/Prices under review/.test(plansText), 'console: the plans at the approved prices (no “Prices under review”)')
+    check(gaps.length === 0, `console: the plans are in the recording${gaps.length ? ` (not: ${gaps.join(', ')})` : ''}`)
+    gaps = await screen('/app/billing', /Tax details/, 'console-billing')
+    const billingText = (await page.locator('main').first().textContent()) ?? ''
+    check(/Refunds/.test(billingText), 'console: Plan & billing lists the refunds')
+    check(/Tax details/.test(billingText), 'console: Plan & billing shows the tax details')
+    check(/A payment attempt failed/.test(billingText), 'console: Plan & billing shows the dunning history')
+    check(gaps.length === 0, `console: Plan & billing is in the recording${gaps.length ? ` (not: ${gaps.join(', ')})` : ''}`)
+
     // ops
     await page.goto(`${base}/ops/`, { waitUntil: 'load' })
     await page.waitForTimeout(2500)
@@ -106,6 +169,15 @@ async function main(): Promise<void> {
     await page.goto(`${base}/ops/modules`, { waitUntil: 'load' })
     await page.waitForTimeout(2000)
     check((await page.getByText(/closer|Closer|books|Books/).count()) > 0, 'ops: deep link /ops/modules lists modules')
+    gaps = await screen('/ops/pricing', /Approved by the founders/, 'ops-pricing')
+    const opsPricing = (await page.locator('main').first().textContent()) ?? ''
+    check(/Approved by the founders/.test(opsPricing), 'ops: the pricing page shows the founders’ approval')
+    check(!/Owletly pays|costs Owletly|Owletly['’]s (?:own )?costs?\b/i.test(opsPricing), 'ops: the pricing page shows none of Owletly’s own costs')
+    check(gaps.length === 0, `ops: the pricing page is in the recording${gaps.length ? ` (not: ${gaps.join(', ')})` : ''}`)
+    for (const cur of ['AUD', 'USD', 'BDT']) {
+      gaps = await screen(`/ops/revenue?currency=${cur}`, /Revenue/, `ops-revenue-${cur.toLowerCase()}`)
+      check(gaps.length === 0, `ops: revenue in ${cur} is in the recording${gaps.length ? ` (not: ${gaps.join(', ')})` : ''}`)
+    }
 
     // the checkout
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })

@@ -119,6 +119,25 @@ describe('Scrubber', () => {
     expect(s.value({ ip: '::1' })).toEqual({ ip: '2001:db8::1' })
   })
 
+  it('turns a local URL a preview cut short into the demo’s origin, and leaves other cut URLs alone', () => {
+    const s = make()
+    expect(s.string('pay cash on delivery: http://127…')).toBe(`pay cash on delivery: ${PLACEHOLDER.origin}…`)
+    expect(s.string('link: http://127.0.0.1:80…')).toBe(`link: ${PLACEHOLDER.origin}…`)
+    expect(s.string('link: http://localh…')).toBe(`link: ${PLACEHOLDER.origin}…`)
+    expect(s.string('see https://owletly.com/pri…')).toBe('see https://owletly.com/pri…')
+    expect(s.string('a cut public IP http://10.2…')).toBe('a cut public IP http://10.2…')
+  })
+
+  it('drops Owletly’s own costs from an operator’s note', () => {
+    const s = make()
+    const note =
+      'SMS 8 tokens in Bangladesh (Tk 0.80; Owletly pays Tk 0.31-0.64 an SMS, so 5 tokens could lose money); no per-reply price is quoted.'
+    expect(s.string(note)).toBe('SMS 8 tokens in Bangladesh (Tk 0.80); no per-reply price is quoted.')
+    expect(s.string('SMS 8 tokens (Owletly pays Tk 0.31-0.64 an SMS).')).toBe('SMS 8 tokens.')
+    expect(s.value({ note: 'WhatsApp 6 tokens, costs Owletly Tk 0.40; promotion 112' })).toEqual({ note: 'WhatsApp 6 tokens; promotion 112' })
+    expect(s.string('Owletly’s own messages to you are free')).toBe('Owletly’s own messages to you are free')
+  })
+
   it('maps each app’s origin to its path on the demo site', () => {
     const s = new Scrubber({ origins: ['http://127.0.0.1:5293', ['http://127.0.0.1:5291', `${PLACEHOLDER.origin}/app`], ['http://localhost:5173', `${PLACEHOLDER.origin}/app`]] })
     expect(s.string('http://127.0.0.1:5291/billing')).toBe(`${PLACEHOLDER.origin}/app/billing`)
@@ -143,5 +162,11 @@ describe('audit', () => {
       expect.arrayContaining(['a JWT', 'an owletly API key', 'a local host', 'a service URL', 'a home directory', 'a Bangladesh mobile number', 'a webmail address', 'the word “alice”']),
     )
     expect(audit('{"x":"very-secret-value"}', { secrets: ['very-secret-value'] })).toEqual(['one of the run’s secrets'])
+  })
+
+  it('finds Owletly’s own costs and a local URL cut short', () => {
+    const findings = audit(JSON.stringify({ note: '(Tk 0.80; Owletly pays Tk 0.31-0.64 an SMS)', preview: 'pay on delivery: http://127…' }))
+    expect(findings.map((f) => f.split(':')[0])).toEqual(['Owletly’s own costs', 'a local URL cut short'])
+    expect(audit(JSON.stringify({ preview: `pay on delivery: ${PLACEHOLDER.origin}…`, link: 'https://owletly.com/pri…' }))).toEqual([])
   })
 })

@@ -1,5 +1,5 @@
 /**
- * The demo site's host rules (Netlify's `_headers` and `_redirects`, kb/runbooks/demo.md §1) and the mock worker
+ * The demo site's host rules (Netlify's `_headers` and `_redirects`, kb/runbooks/demo.md §2.4) and the mock worker
  * script, as pure functions of the build's parts: scripts/build.ts writes them, host.test.ts pins what they promise.
  */
 import { API_PREFIXES, type DemoApp } from '../../src/fixtures.ts'

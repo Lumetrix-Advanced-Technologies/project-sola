@@ -1,9 +1,12 @@
 /**
- * The recorder's scratch stack (kb/runbooks/demo.md §4): a throwaway database on the dev Postgres, its own Redis
+ * The recorder's scratch stack (kb/runbooks/demo.md §5): a throwaway database on the dev Postgres, its own Redis
  * database index, an owletly-core on its own port in simulator mode with the in-process event bus (never the dev NATS
- * stream), and Vite dev servers of the console, ops and checkout pointed at it. Every secret is random for the run and
- * thrown away with it. `Stack.stop()` undoes all of it: processes stopped, database dropped, Redis index flushed,
- * temporary files removed. Nothing here touches the dev core (:8080), the brain (:8090) or any other database.
+ * stream), and Vite dev servers of the console, ops and checkout pointed at it. While the recorder adds its sample
+ * conversations (scenes.ts), a scratch owletly-brain runs on its own port with the brain package's fake model server
+ * (`owletly_brain.fakellm`, no model at all) as its only LLM backend; the core is then restarted on the heuristic brain
+ * for the walk. Every secret is random for the run and thrown away with it. `Stack.stop()` undoes all of it: processes
+ * stopped, database dropped, Redis index flushed, temporary files removed. Nothing here touches the dev core (:8080),
+ * the brain (:8090) or any other database.
  */
 import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -25,12 +28,19 @@ export interface StackConfig {
   corePort: number
   /** Vite dev server ports. */
   ports: { console: number; ops: number; checkout: number }
+  /** The scratch owletly-brain's and its fake model server's ports (only while the scenes run). Default 8098, 8097. */
+  brainPorts: { brain: number; model: number }
   /** Directory holding the `owletly` and `owletly-core` binaries; built into a temporary directory when unset. */
   binDir?: string
   log: (line: string) => void
 }
 
 export type AppName = keyof StackConfig['ports']
+
+/** The brain package's virtualenv (`make -C services/brain venv`), or OWLETLY_DEMO_BRAIN_PYTHON. */
+export const BRAIN_PYTHON = process.env.OWLETLY_DEMO_BRAIN_PYTHON || join(ROOT, 'services/brain/.venv/bin/python')
+/** The model id the fake model server answers with (owletly_brain.fakellm's default). */
+const FAKE_MODEL = 'fake-local-1'
 
 const hex = (n: number) => randomBytes(n).toString('hex')
 
@@ -104,8 +114,12 @@ export class Stack {
   readonly cfg: StackConfig
   readonly tmp: string
   /** The run's secrets and passwords (random, never written anywhere but this process's environment). */
-  readonly secrets: { jwt: string; pepper: string; link: string; vault: string; seedPassword: string }
+  readonly secrets: { jwt: string; pepper: string; link: string; vault: string; seedPassword: string; brainKey: string; modelKey: string }
   private core?: ChildProcess
+  private brain?: ChildProcess
+  private model?: ChildProcess
+  /** owletly-core's OWLETLY_BRAIN_URL: the scratch brain while it runs, else '' (the heuristic brain). */
+  private brainUrl = ''
   private readonly vites = new Map<AppName, ChildProcess>()
   private dbCreated = false
   private redisUsed = false
@@ -120,6 +134,8 @@ export class Stack {
       link: `demo-rec-link-${hex(24)}`,
       vault: randomBytes(32).toString('base64'),
       seedPassword: `Demo-${hex(16)}`,
+      brainKey: `demo-rec-brain-${hex(24)}`,
+      modelKey: `demo-rec-model-${hex(24)}`,
     }
   }
 
@@ -164,9 +180,10 @@ export class Stack {
       OWLETLY_SEED_PASSWORD: this.secrets.seedPassword,
       OWLETLY_INTEGRATIONS_MODE: 'simulator',
       OWLETLY_SIM_STATE_DIR: join(this.tmp, 'sim'),
-      // the heuristic fallback, never the shared brain on :8090
-      OWLETLY_BRAIN_URL: '',
-      // an empty knowledge base: the demo never carries the internal KB (kb/runbooks/demo.md §4)
+      // the scratch brain while the scenes run (startBrain), else the heuristic fallback: never the shared brain on :8090
+      OWLETLY_BRAIN_URL: this.brainUrl,
+      OWLETLY_BRAIN_API_KEY: this.brainUrl ? this.secrets.brainKey : '',
+      // an empty knowledge base: the demo never carries the internal KB (kb/runbooks/demo.md §6)
       OWLETLY_KB_DIR: kb,
       OWLETLY_PUBLIC_BASE_URL: this.appUrl('checkout'),
       OWLETLY_CORS_ORIGINS: (['console', 'ops', 'checkout'] as const).map((a) => this.appUrl(a)).join(','),
@@ -188,7 +205,7 @@ export class Stack {
     }
     const size = Number(redis(redisDb, 'DBSIZE'))
     if (size !== 0) throw new Error(`Redis index ${redisDb} holds ${size} keys: it is not a scratch index (OWLETLY_DEMO_REDIS_DB picks another)`)
-    for (const port of [corePort, ...Object.values(ports)]) if (await portBusy(port)) throw new Error(`port ${port} is in use`)
+    for (const port of [corePort, ...Object.values(ports), ...Object.values(this.cfg.brainPorts)]) if (await portBusy(port)) throw new Error(`port ${port} is in use`)
   }
 
   /** The owletly and owletly-core binaries: OWLETLY_DEMO_BIN_DIR, else a fresh `go build` into the temp directory. */
@@ -228,6 +245,70 @@ export class Stack {
     this.cfg.log(`owletly-core on ${this.coreUrl}`)
   }
 
+  /** Stops owletly-core and starts it again with the current environment (the brain it talks to changed). */
+  async restartCore(): Promise<void> {
+    await stopProcess(this.core)
+    this.core = undefined
+    await this.startCore()
+  }
+
+  /** Whether the scratch brain is up (the scenes' AI chats need it). */
+  get brainRunning(): boolean {
+    return this.brainUrl !== ''
+  }
+
+  /**
+   * The brain package's fake model server and a scratch owletly-brain whose only LLM backend it is (the "selfhosted"
+   * link of the chain), each on its own port with a random key; owletly-core started after this talks to that brain.
+   * The fake server runs no model: asked to phrase a reply it returns the brain's own safe draft, so a conversation is
+   * charged as an AI chat while every word in it is the brain's template (the same lever as the brain's tests). The
+   * brain's environment is built from scratch: no provider key of this machine ever reaches it. Returns false (and
+   * starts nothing) when the brain's virtualenv is missing.
+   */
+  async startBrain(): Promise<boolean> {
+    if (!existsSync(BRAIN_PYTHON)) {
+      this.cfg.log(`! no owletly-brain virtualenv at ${BRAIN_PYTHON} (make -C services/brain venv): the AI chat examples are skipped`)
+      return false
+    }
+    const { brain, model } = this.cfg.brainPorts
+    const brainDir = join(ROOT, 'services/brain')
+    const base: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: this.tmp, LANG: 'C.UTF-8', PYTHONDONTWRITEBYTECODE: '1', OWLETLY_ENV: 'dev' }
+    const start = (name: string, args: string[], env: NodeJS.ProcessEnv): ChildProcess => {
+      const fd = openSync(join(this.tmp, `${name}.log`), 'a')
+      const p = spawn(BRAIN_PYTHON, args, { cwd: brainDir, env, stdio: ['ignore', fd, fd], detached: true })
+      closeSync(fd)
+      return p
+    }
+    this.model = start('fake-model', ['-m', 'owletly_brain.fakellm', '--host', '127.0.0.1', '--port', String(model), '--api-key', this.secrets.modelKey], base)
+    await waitFor(`http://127.0.0.1:${model}/health`, 'the fake model server', 30_000, this.model, join(this.tmp, 'fake-model.log'))
+    this.brain = start('brain', ['-m', 'owletly_brain'], {
+      ...base,
+      OWLETLY_BRAIN_HOST: '127.0.0.1',
+      OWLETLY_BRAIN_PORT: String(brain),
+      OWLETLY_BRAIN_LOG_LEVEL: 'WARNING',
+      OWLETLY_BRAIN_API_KEY: this.secrets.brainKey,
+      OWLETLY_BRAIN_LLM_PROVIDER: 'chain',
+      OWLETLY_BRAIN_LLM_CHAIN: 'selfhosted',
+      OWLETLY_BRAIN_SELFHOSTED_BASE_URL: `http://127.0.0.1:${model}/v1`,
+      OWLETLY_BRAIN_SELFHOSTED_MODEL: FAKE_MODEL,
+      OWLETLY_BRAIN_SELFHOSTED_API_KEY: this.secrets.modelKey,
+      OWLETLY_BRAIN_EMBED_PROVIDER: 'hash',
+      OWLETLY_BRAIN_STT_PROVIDER: 'none',
+      OWLETLY_BRAIN_TTS_PROVIDER: 'none',
+    })
+    await waitFor(`http://127.0.0.1:${brain}/healthz`, 'the scratch owletly-brain', 60_000, this.brain, join(this.tmp, 'brain.log'))
+    this.brainUrl = `http://127.0.0.1:${brain}`
+    this.cfg.log(`scratch owletly-brain on ${this.brainUrl}, its fake model server on :${model} (no model)`)
+    return true
+  }
+
+  /** Stops the scratch brain and its fake model server; owletly-core started after this uses the heuristic brain. */
+  async stopBrain(): Promise<void> {
+    await Promise.all([stopProcess(this.brain, 5000), stopProcess(this.model, 5000)])
+    this.brain = this.model = undefined
+    this.brainUrl = ''
+  }
+
   async startVite(app: AppName): Promise<void> {
     const log = join(this.tmp, `vite-${app}.log`)
     const fd = openSync(log, 'a')
@@ -251,6 +332,7 @@ export class Stack {
     this.vites.clear()
     await stopProcess(this.core)
     this.core = undefined
+    await this.stopBrain()
     if (this.dbCreated) {
       try {
         psql(`DROP DATABASE IF EXISTS ${this.cfg.db} WITH (FORCE)`)

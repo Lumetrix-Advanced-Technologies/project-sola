@@ -29,6 +29,15 @@ Netlify CLI, 4.3 Verify) · 5 Refresh the recording · 6 Privacy and security ·
 Every page carries the banner **"Owletly demo — sample data, nothing is saved"** with links to the four parts. The
 shopper pages' own paths work too: `/o/<token>`, `/try/<token>` and `/play/<token>` redirect into `/pay/` (§2.3).
 
+Besides the dev seed, the recording holds a little sample activity the recorder adds through the API before it walks
+the apps (§5): in the console's inbox, customer conversations labelled **Auto-reply** (answered by templates only) and
+**AI chat** (one upgraded from an auto-reply when the AI replied, one answered by the AI from the start), the same
+labels in the token statement; under **Plan & billing**, a token pack whose first bKash attempt was declined (the
+dunning history), a pack refunded on request (Refunds) and the shop's tax details (left blank, so the page shows what
+is missing). The prices everywhere are the approved ones (no "Proposed prices", no "Prices under review"). The console
+shows the shop's own currency (taka): the BDT / USD / AUD switch is on `/pricing/`, and ops' revenue page switches its
+reporting currency (AUD, USD, BDT).
+
 ## 2. How it works
 
 ### 2.1 The mock API
@@ -165,40 +174,51 @@ curl -s $SITE/robots.txt                                                   # Dis
 
 Or all of it, and more, in a headless browser: `npm run demo:smoke -- --url $SITE` (the banner on every part, the
 console and ops signed in on data, the payment link, a write answered 202 with its toast, an unrecorded read answered
-`not_in_demo`, no CSP violation, the console's policy without Meta, noindex). Then open `/`, `/app/`, `/ops/` and
-`/pay/` in a browser (a normal window), as in §3.
+`not_in_demo`, no CSP violation, the console's policy without Meta, noindex; and what the recording must show: the
+approved prices and the currency switch on `/pricing/`, the inbox's and the token statement's "Auto-reply" and "AI
+chat" labels, the token pages, the plans, Plan & billing's refunds, tax details and dunning, ops' Pricing approved and
+without Owletly's own costs, ops' revenue in every reporting currency, none of them answering `not_in_demo`; `--shots
+DIR` saves screenshots). Then open `/`, `/app/`,
+`/ops/` and `/pay/` in a browser (a normal window), as in §3.
 
 ## 5. Refresh the recording
 
 Record again when screens or the API change (a screen shows "Not in the demo" where it used to work, or the data
-looks wrong). It takes about 45 minutes on a laptop (most of it walking the console's 400 screens) and needs the dev
-infrastructure, Go and Playwright's Chromium:
+looks wrong). It takes about 45 minutes on a laptop (most of it walking the console's 500 screens) and needs the dev
+infrastructure, Go, Playwright's Chromium and the brain's virtualenv:
 
 ```bash
 make up                          # the dev Postgres and Redis (docker compose); the dev core on :8080 may keep running
 npx playwright install chromium  # once per machine
+make -C services/brain venv      # once per machine: the scratch brain of the AI chat examples (skipped without it)
 npm run demo:record              # writes apps/demo/fixtures/{console,ops,checkout}.json
 npm run demo:build && npm run demo:serve
 git diff --stat apps/demo/fixtures
 ```
 
-What `demo:record` does (`apps/demo/scripts/record.ts`, `lib/stack.ts`, `lib/crawl.ts`):
+What `demo:record` does (`apps/demo/scripts/record.ts`, `lib/stack.ts`, `lib/scenes.ts`, `lib/crawl.ts`):
 
 | Step | Detail |
 |---|---|
 | scratch database | `owletly_demo_rec` on the dev Postgres, migrated, loaded with the dev seed (`owletly seed`: *Dhaka Threads* with its staff, orders, conversations, channel connections in simulator mode, billing on the Growth plan, owlEDU, every module's demo data, and the platform operator) |
-| scratch owletly-core | `go build` of the working tree, on **:8099**, `OWLETLY_ENV=dev`, simulator mode, the **in-process event bus** (never the dev NATS stream), **Redis index 13**, random secrets and seed password for the run, the heuristic brain (never the brain on :8090), an empty knowledge base |
+| scratch owletly-core | `go build` of the working tree, on **:8099**, `OWLETLY_ENV=dev`, simulator mode, the **in-process event bus** (never the dev NATS stream), **Redis index 13**, random secrets and seed password for the run, an empty knowledge base; first talking to the scratch brain (next row), then restarted on the heuristic brain for the walk (never the brain on :8090) |
+| scratch brain | only while the sample activity runs: owletly-brain from `services/brain/.venv` on **:8098**, its only LLM backend the brain package's **fake model server** (`owletly_brain.fakellm`, **:8097**, no model: asked to phrase a reply it returns the brain's own safe draft), each with a random key; the brain's environment is built from scratch, so no provider key of the machine reaches it. Stopped before the walk |
+| sample activity | `lib/scenes.ts`, through the API and the simulators only (never the database): three customers write to the shop's simulated WhatsApp number through closer's signed webhook (the simulated Meta app's public secret, accepted in dev simulator mode only) and the agent answers, metered: one with AI replies off (**Auto-reply**), one that starts as an auto-reply and is upgraded when the AI replies (**AI chat**, the difference charged), one answered by the AI from the start (**AI chat**). The AI replies are switched on for the shop by the operator (closer's `llm_enabled`, an audited setting) only for those turns and back to the seed's default afterwards. Then the owner buys token packs with bKash on the payment simulator: the smallest one's first attempt declined (a "payment failed" dunning event), the second paid; the next one paid and refunded on request (Refunds). Without the brain's virtualenv only the auto-reply conversation is added (a warning says so) |
 | dev servers | the console, ops and checkout on **:5291, :5292, :5293**, proxied to :8099 |
 | walk | Playwright (its own headless browser, a fresh context per app): the console as the owner and ops as the operator (with an access reason stated, so the audited reads of the shop's workspace are recorded), every static screen of their route tables, then every in-app link found (at most 16 screens of one shape, such as order details, in the console and 10 in ops), every tab on a screen; then the shop's open payment links in the checkout, and one shopper order placed end to end (form, quote, order, its status page, then that page opened fresh). Navigation only: no other form is submitted, no button but tabs is pressed |
 | scrub and audit | §6; a fixture with any finding is **not written** |
-| take down | processes stopped, the database dropped, Redis index 13 flushed, temporary files removed; also on Ctrl-C |
+| take down | processes stopped (the scratch brain and fake model server too), the database dropped, Redis index 13 flushed, temporary files removed; also on Ctrl-C |
 
 Options: `--only=console,ops,checkout` (the others keep their files; link tokens are numbered per run, so the console's
-payment links open the checkout's recordings only when both were recorded in the same run), `--max-pages=N` (default 400 per app), `--keep` (leave the stack up after recording and
+payment links open the checkout's recordings only when both were recorded in the same run), `--max-pages=N` (default 500 per app), `--keep` (leave the stack up after recording and
 print the run's password; Ctrl-C takes it down). Environment: `OWLETLY_DEMO_DB`, `OWLETLY_DEMO_REDIS_DB`,
-`OWLETLY_DEMO_CORE_PORT`, `OWLETLY_DEMO_PORTS` (three ports), `OWLETLY_DEMO_BIN_DIR` (prebuilt `owletly` and
-`owletly-core` instead of `go build`), `OWLETLY_DEMO_BROWSER` (a Chrome or Chromium executable),
-`OWLETLY_DEMO_DEBUG_DIR` (a screenshot of the placed order).
+`OWLETLY_DEMO_CORE_PORT`, `OWLETLY_DEMO_PORTS` (three ports), `OWLETLY_DEMO_BRAIN_PORTS` (the scratch brain's and the
+fake model server's, default `8098,8097`), `OWLETLY_DEMO_BRAIN_PYTHON` (the brain's virtualenv Python),
+`OWLETLY_DEMO_BIN_DIR` (prebuilt `owletly` and `owletly-core` instead of `go build`), `OWLETLY_DEMO_BROWSER` (a Chrome or
+Chromium executable), `OWLETLY_DEMO_DEBUG_DIR` (a screenshot of the placed order).
+
+The walk also opens ops' revenue page in each reporting currency (`/revenue?currency=USD`, `…=BDT`; AUD is the
+default), so its currency switch works in the demo.
 
 The recorder refuses to start when the database name is not `owletly_demo_*`, the Redis index is 0 or holds keys, or
 a port is taken. If it was killed hard (`kill -9`), clean up by hand:
@@ -220,13 +240,21 @@ A screen the walk never reached answers "Not in the demo": link it from a screen
   secret-looking field** (`password`, `secret`, `client_secret`, `signing_key`, `api_key`, `access_token`,
   `recovery_codes`, …) → `demo-redacted`; email addresses outside reserved test domains (`.test`, `.example`,
   `.invalid`, `.local`, `example.com`) → `userN@example.test`; **phone numbers** → numbers no operator issues
-  (Bangladesh `+880 10…`, elsewhere `+1 202 555 01xx`); IP addresses → `203.0.113.0/24`; home directories → `/srv/owletly`.
-  Response headers (cookies included) are never recorded, only status, content type and body.
-- **Audit**: the finished file is searched for JWTs, bearer tokens, keys, local hosts, service URLs, home directories,
-  Bangladesh mobile numbers, webmail addresses, the run's own secrets and the recording machine's user and host
-  name. One finding and the file is not written.
+  (Bangladesh `+880 10…`, elsewhere `+1 202 555 01xx`); IP addresses → `203.0.113.0/24`; home directories → `/srv/owletly`;
+  a local URL a preview cut short (an inbox line ending `http://127…`) → the demo's own origin; **Owletly's own costs**
+  in an operator's note (the pricing catalogue's "Owletly pays Tk … an SMS, so 5 tokens could lose money", shown on
+  ops' Pricing page) → removed, up to the next `;` or `)`. Response headers (cookies included) are never recorded,
+  only status, content type and body.
+- **Audit**: the finished file is searched for JWTs, bearer tokens, keys, local hosts (whole or cut short), service
+  URLs, home directories, Bangladesh mobile numbers, webmail addresses, Owletly's own costs, the run's own secrets and
+  the recording machine's user and host name. One finding and the file is not written.
 - **No internal knowledge base**: the scratch core serves an empty knowledge base (one README saying so); ops' KB page
   shows only that.
+- **Sample activity is made up** (§5): the three customers (Tanvir Hasan, Rumana Akter, Imran Chowdhury) are invented,
+  their WhatsApp ids are on Bangladesh's unissued `010` prefix (`8801000000101` …), the payments are the simulator's.
+  No model ran: the "AI chat" replies are the brain's own template text returned by the fake model server, so the label
+  and the tokens charged are real (billing's meter) while the wording is a template's. The scratch brain gets no
+  provider key and reaches nothing outside the machine.
 - **What anyone with the URL sees**: the sample shop and the apps' code (the same JavaScript as a production build).
   The URL is unlisted and not indexed (header, meta tag and `robots.txt`), not secret: share it in the team's channel,
   not publicly. Never record from a database with real people's data; the recorder only ever seeds its own.
@@ -239,6 +267,12 @@ A screen the walk never reached answers "Not in the demo": link it from a screen
 - Screens and dialogs the walk did not reach say "Not in the demo".
 - A query nobody recorded gets the closest recording (a filter may show more rows than it should).
 - No live updates; AI replies, live sessions and sync are whatever was recorded.
+- The "AI chat" examples were phrased by no model (the fake model server returns the brain's template, §6): they read
+  like the auto-replies.
+- The console prices plans and packs in the shop's own currency (taka) and has no currency switch: the BDT / USD / AUD
+  switch is on `/pricing/`. Picking other plans on the Plans page shows the recorded quote (a quote is a POST: one
+  answer per path).
+- The sample shop is paid up: its dunning history is the one declined pack payment, never an overdue plan.
 - Dates move forward in whole days; totals for "today" or "this month" stay as recorded.
 - The try-on page's 3D models load from the seed's asset URLs and may not appear.
 - A browser with service workers off (some private windows) cannot run the demo: a toast says so.
@@ -252,7 +286,9 @@ A screen the walk never reached answers "Not in the demo": link it from a screen
 | `npm run demo:build` fails: "fixtures … missing" | The fixture files are not in the checkout: run `npm run demo:record` or restore them from git. |
 | `npm run demo:build` fails: "mockServiceWorker.js changed shape" | msw was upgraded and its worker changed: update `patchWorker` in `apps/demo/scripts/lib/host.ts`. |
 | `demo:record` refuses: "Redis index 13 holds N keys" | Another tool uses that index: `OWLETLY_DEMO_REDIS_DB=<empty index>`. |
-| `demo:record` refuses: "port … is in use" | Another dev server: `OWLETLY_DEMO_PORTS=a,b,c`, `OWLETLY_DEMO_CORE_PORT=…`. |
+| `demo:record` refuses: "port … is in use" | Another dev server: `OWLETLY_DEMO_PORTS=a,b,c`, `OWLETLY_DEMO_CORE_PORT=…`, `OWLETLY_DEMO_BRAIN_PORTS=a,b`. |
+| `demo:record`: "no owletly-brain virtualenv … the AI chat examples are skipped" | `make -C services/brain venv` once (Python 3.12+), or `OWLETLY_DEMO_BRAIN_PYTHON=<a python with owletly_brain installed>`; then record again. |
+| `demo:record`: "… the agent's reply is flagged […], expected …" | The agent or billing's meter changed how it labels a customer conversation: the message lists the thread; fix `lib/scenes.ts` (or the regression) and record again. |
 | `demo:record`: "still holds something private; nothing was written" | The audit found something (§6): read the finding, extend the scrubber in `src/scrub.ts` (with a test), record again. Never relax the audit. |
 | `demo:record`: Playwright could not start Chromium | `npx playwright install chromium`, or `OWLETLY_DEMO_BROWSER=/usr/bin/google-chrome`. |
 | Netlify build fails on Node | The site needs Node 24 (`NODE_VERSION` in `netlify.toml`): the build script is TypeScript run by Node itself. |

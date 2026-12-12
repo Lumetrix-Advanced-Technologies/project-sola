@@ -1,5 +1,5 @@
 /**
- * Scrubbing a recording before it becomes a fixture (kb/runbooks/demo.md §4): no session token, API key, signing secret,
+ * Scrubbing a recording before it becomes a fixture (kb/runbooks/demo.md §6): no session token, API key, signing secret,
  * cookie, real email address, real phone number, internal host name or local path leaves the scratch stack. Every
  * value goes through the same rules; `audit` then reads the finished fixture text and lists anything that still looks
  * like one, and the recorder refuses to write a fixture with findings.
@@ -12,7 +12,10 @@
  *  - owletly_sk_ keys, whsec_ secrets, provider keys and every value under a secret-looking field → redacted;
  *  - email addresses outside reserved test domains → userN@example.test; phone numbers → numbers no operator issues
  *    (Bangladesh +880 10…, elsewhere +1 202 555 01xx); IP addresses → 203.0.113.0/24 (documentation range);
- *  - home directories → /srv/owletly.
+ *  - home directories → /srv/owletly;
+ *  - a local URL a preview cut short ("http://127…") → PLACEHOLDER.origin + "…";
+ *  - Owletly's own costs in an operator's note ("Owletly pays Tk 0.31-0.64 an SMS, …") → removed, up to the next ";"
+ *    or ")": what a supplier charges Owletly is not for the demo's audience.
  */
 import { PLACEHOLDER } from './fixtures.ts'
 
@@ -44,6 +47,17 @@ const LOOPBACK_V6 = /(?<![\w:])::1(?![\w:])/g
 const HOME_DIR = /(?:\/home|\/Users)\/[^/\s"'<>]+/g
 const IPV4 = /(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/g
 const DOC_IP = /^(?:192\.0\.2|198\.51\.100|203\.0\.113)\.|^0\.0\.0\.0$/
+/**
+ * A URL a preview cut short ("…: http://127…" in an inbox's last-message line): the host is too short for the origin
+ * and local-URL rules, which need the whole host. Only a cut that is the start of a local host is replaced.
+ */
+const CUT_URL = /https?:\/\/([A-Za-z0-9.:[\]-]*)(?:…|\.\.\.)/g
+const LOCAL_HOSTS = ['127.0.0.1', 'localhost', '[::1]', '0.0.0.0']
+/**
+ * Owletly's own costs in an operator's note: the pricing catalogue's note says what an SMS costs Owletly ("(Tk 0.80;
+ * Owletly pays Tk 0.31-0.64 an SMS, so 5 tokens could lose money)"). The clause goes, up to the next ";" or ")".
+ */
+const OWN_COST = /(?:[;,]\s*)?\b(?:Owletly pays|costs Owletly|Owletly['’]s (?:own )?costs?)\b[^;)]*/gi
 
 /** Bangladesh mobile numbers in any common spelling: +8801711500001, 8801711500001, 01711500001, +880 1711-500001. */
 const BD_PHONE = /(?<![\dA-Za-z])(\+880|880|0)[ -]?(1[3-9]\d{2}[ -]?\d{6})(?![\dA-Za-z])/g
@@ -201,6 +215,7 @@ export class Scrubber {
     s = this.replaceTokens(s)
     for (const [from, to] of this.origins) if (s.includes(from)) s = s.split(from).join(to)
     s = s.replace(SERVICE_URL, (_m, scheme: string) => `${scheme}://demo.invalid`)
+    s = s.replace(CUT_URL, (m, host: string) => (isLocalStart(host) ? `${PLACEHOLDER.origin}…` : m))
     s = s.replace(LOCAL_URL, 'https://demo.invalid')
     s = s.replace(LOCAL_HOST, 'demo.invalid')
     s = s.replace(OWLETLY_KEY, (k) => this.apiKey(k))
@@ -212,6 +227,9 @@ export class Scrubber {
     s = s.replace(E164, (_m, digits: string) => this.intlPhone(digits))
     s = s.replace(IPV4, (a) => this.ip(a))
     s = s.replace(LOOPBACK_V6, '2001:db8::1')
+    const costless = s.replace(OWN_COST, '')
+    // "(Owletly pays …)" on its own leaves an empty pair of brackets behind
+    if (costless !== s) s = costless.replace(/\s*\(\s*\)/g, '')
     return s
   }
 
@@ -244,6 +262,12 @@ export class Scrubber {
   }
 }
 
+
+/** Whether a cut URL's host ("127", "127.0.0.1:80", "localh") is the start of a local host. */
+function isLocalStart(host: string): boolean {
+  const name = host.replace(/:\d*$/, '')
+  return name.length > 0 && LOCAL_HOSTS.some((l) => l.startsWith(name))
+}
 
 function walkStrings(v: unknown, visit: (s: string) => void): void {
   if (typeof v === 'string') visit(v)
@@ -294,6 +318,12 @@ export function audit(text: string, opts: AuditOptions = {}): string[] {
   check('a home directory', /\/(?:home|Users)\/(?!owletly)[^/\s"]+\//)
   check('a Bangladesh mobile number', /(?<![\dA-Za-z])(?:\+880|880|0)[ -]?1[3-9]\d{2}[ -]?\d{6}(?![\dA-Za-z])/)
   check('a webmail address', /@(?:gmail|googlemail|yahoo|outlook|hotmail|icloud|proton(?:mail)?)\.[a-z.]+/i)
+  check('Owletly’s own costs', /\b(?:Owletly pays|costs Owletly|Owletly['’]s (?:own )?costs?)\b/i)
+  for (const m of text.matchAll(CUT_URL)) {
+    if (!isLocalStart(m[1] ?? '')) continue
+    findings.push(`a local URL cut short: …${text.slice(Math.max(0, m.index - 40), m.index + m[0].length + 40)}…`)
+    break
+  }
   for (const s of opts.secrets ?? []) if (s.length >= 6 && text.includes(s)) findings.push('one of the run’s secrets')
   for (const w of opts.forbidden ?? []) if (w.length >= 3 && new RegExp(`\\b${escapeRegExp(w)}\\b`, 'i').test(text)) findings.push(`the word “${w}”`)
   return findings

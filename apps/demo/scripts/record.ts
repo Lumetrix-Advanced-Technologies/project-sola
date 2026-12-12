@@ -1,23 +1,30 @@
 /**
  * npm run demo:record: records the demo's fixtures (apps/demo/fixtures/<app>.json) from a scratch stack
- * (kb/runbooks/demo.md §4).
+ * (kb/runbooks/demo.md §5).
  *
  *   1. a throwaway database (owletly_demo_rec) on the dev Postgres, migrated and loaded with the dev seed: the
  *      "Dhaka Threads" shop with orders, conversations, simulator channel connections, billing on a plan and owlEDU;
  *   2. owletly-core on :8099 in simulator mode, with its own Redis index (13), the in-process event bus, random secrets
- *      and an empty knowledge base; Vite dev servers of the console, ops and checkout pointed at it;
- *   3. Playwright (its own browser, a fresh context per app) walks every screen of the console as the shop owner and of
+ *      and an empty knowledge base, first talking to a scratch owletly-brain (:8098) whose only model is the brain's
+ *      fake model server (:8097, no model);
+ *   3. sample activity through the API and the simulators (lib/scenes.ts): customer conversations charged as an
+ *      auto-reply and as AI chats, token packs bought (one declined first) and one refunded; then the scratch brain is
+ *      stopped and owletly-core restarted on the heuristic brain; Vite dev servers of the console, ops and checkout;
+ *   4. Playwright (its own browser, a fresh context per app) walks every screen of the console as the shop owner and of
  *      ops as the platform operator, then opens the shop's payment links in the checkout; every API answer is captured;
- *   4. the answers are scrubbed (src/scrub.ts) and audited: a fixture with anything private left is not written;
- *   5. the stack is taken down: processes stopped, the database dropped, the Redis index flushed.
+ *   5. the answers are scrubbed (src/scrub.ts) and audited: a fixture with anything private left is not written;
+ *   6. the stack is taken down: processes stopped, the database dropped, the Redis index flushed.
  *
- * Needs the dev infrastructure (`make up`), Go (or OWLETLY_DEMO_BIN_DIR with prebuilt owletly + owletly-core) and
- * Playwright's Chromium (`npx playwright install chromium` once). Options:
+ * Needs the dev infrastructure (`make up`), Go (or OWLETLY_DEMO_BIN_DIR with prebuilt owletly + owletly-core),
+ * Playwright's Chromium (`npx playwright install chromium` once) and the brain's virtualenv for the AI chat examples
+ * (`make -C services/brain venv` once; without it they are skipped). Options:
  *   --only=console,ops,checkout   record these apps only (the other fixture files stay as they are)
- *   --max-pages=N                 screens walked per app (default 400)
+ *   --max-pages=N                 screens walked per app (default 500)
  *   --keep                        leave the stack running after recording (Ctrl-C takes it down)
  * Environment: OWLETLY_DEMO_DB (owletly_demo_rec), OWLETLY_DEMO_REDIS_DB (13), OWLETLY_DEMO_CORE_PORT (8099),
- * OWLETLY_DEMO_PORTS (5291,5292,5293), OWLETLY_DEMO_BIN_DIR, OWLETLY_DEMO_BROWSER (a Chrome/Chromium executable).
+ * OWLETLY_DEMO_PORTS (5291,5292,5293), OWLETLY_DEMO_BRAIN_PORTS (8098,8097: the scratch brain, its fake model server),
+ * OWLETLY_DEMO_BRAIN_PYTHON (the brain's virtualenv python), OWLETLY_DEMO_BIN_DIR, OWLETLY_DEMO_BROWSER (a
+ * Chrome/Chromium executable).
  */
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { hostname, userInfo } from 'node:os'
@@ -27,6 +34,7 @@ import { chromium, type Browser, type Page } from 'playwright'
 import { DEMO_APPS, countByKind, fixtureKey, type DemoApp, type DemoClaims, type FixtureFile, type RecordedResponse } from '../src/fixtures.ts'
 import { Scrubber, audit } from '../src/scrub.ts'
 import { Capture, crawl } from './lib/crawl.ts'
+import { conversations, tokenPacks } from './lib/scenes.ts'
 import { ROOT, Stack, type AppName } from './lib/stack.ts'
 
 const { values: args } = parseArgs({
@@ -41,8 +49,11 @@ const log = (line: string) => console.log(`[demo:record] ${line}`)
 const FIXTURES = join(import.meta.dirname, '../fixtures')
 const apps = (args.only ? args.only.split(',').map((s) => s.trim()) : [...DEMO_APPS]) as DemoApp[]
 for (const a of apps) if (!DEMO_APPS.includes(a)) throw new Error(`--only: unknown app ${a}`)
-const maxPages = Number(args['max-pages'] ?? 400)
+// 500: the console's walk reaches every screen the seed and the sample activity give it (400 left owlEDU lessons and
+// ledger drill-downs out once the sample conversations and packs were added)
+const maxPages = Number(args['max-pages'] ?? 500)
 const [cPort, oPort, kPort] = (process.env.OWLETLY_DEMO_PORTS ?? '5291,5292,5293').split(',').map(Number)
+const [bPort, mPort] = (process.env.OWLETLY_DEMO_BRAIN_PORTS ?? '8098,8097').split(',').map(Number)
 
 const DEMO_OWNER = 'owner@dhakathreads.test'
 const DEMO_OPERATOR = 'ops@owletly.local'
@@ -77,7 +88,8 @@ function consoleSeeds(): string[] {
 }
 
 function opsSeeds(): string[] {
-  return staticPaths([join(ROOT, 'apps/ops/src/app/router.tsx')])
+  // the revenue page's reporting-currency switch (AUD by default): every currency it offers
+  return [...staticPaths([join(ROOT, 'apps/ops/src/app/router.tsx')]), '/revenue?currency=USD', '/revenue?currency=BDT']
 }
 
 interface Login {
@@ -186,6 +198,7 @@ async function main(): Promise<void> {
     redisDb: Number(process.env.OWLETLY_DEMO_REDIS_DB ?? 13),
     corePort: Number(process.env.OWLETLY_DEMO_CORE_PORT ?? 8099),
     ports: { console: cPort ?? 5291, ops: oPort ?? 5292, checkout: kPort ?? 5293 },
+    brainPorts: { brain: bPort ?? 8098, model: mPort ?? 8097 },
     binDir: process.env.OWLETLY_DEMO_BIN_DIR || undefined,
     log,
   })
@@ -208,9 +221,21 @@ async function main(): Promise<void> {
     )
     stack.binaries()
     stack.database()
+    const ai = await stack.startBrain()
     await stack.startCore()
     const owner = await login(stack.coreUrl, DEMO_OWNER, stack.secrets.seedPassword)
     const operator = await login(stack.coreUrl, DEMO_OPERATOR, stack.secrets.seedPassword)
+    // sample activity the seed does not have (lib/scenes.ts), through the API and the simulators
+    const scene = { core: stack.coreUrl, owner: owner.token, operator: operator.token, tenantId: owner.claims.tid ?? '', ai, log }
+    log('adding sample conversations (auto-reply, AI chat) …')
+    for (const line of await conversations(scene)) log(`  ${line}`)
+    log('buying token packs on the payment simulator …')
+    for (const line of await tokenPacks(scene)) log(`  ${line}`)
+    if (stack.brainRunning) {
+      // the walk runs on the heuristic brain, as before: ops never shows the scratch brain or its fake model as the brain
+      await stack.stopBrain()
+      await stack.restartCore()
+    }
     // the owner's public links, in the order the console lists them: they number the demo's link tokens (demo-link-1, …),
     // so a recording of some apps only keeps the numbers the others use
     const lists = await Promise.all(
