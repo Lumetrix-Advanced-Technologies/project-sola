@@ -26,6 +26,9 @@ export type PricingCurrency = (typeof PRICING_CURRENCIES)[number]
 
 export const SNAPSHOT_PATH = new URL('./catalog.snapshot.json', import.meta.url)
 
+/** billing's public catalogue, relative to an owletly-core API origin. */
+export const CATALOG_PATH = '/public/v1/billing/catalog'
+
 export type TierKind = 'free' | 'payg' | 'plan' | 'add_on'
 export type Availability = 'available' | 'coming_soon'
 export type PricingStatus = 'proposal' | 'approved'
@@ -95,13 +98,30 @@ export interface PricedBundle {
   saving_minor: number
 }
 
+/** How unused plan tokens carry over (D-1131): once, into the next month, at most `cap_months` of the plan's allowance. */
+export interface PlanRollover {
+  enabled: boolean
+  cap_months: number
+}
+
 export interface TokenInfo {
   name: string
   name_bn: string
   what: string
   /** The smallest pack's price per 1,000 tokens. */
   list_price_per_1000_minor: number
+  /** Unused plan tokens carry over once (D-1131; billing's buckets.plan_rollover). */
+  plan_rollover: PlanRollover
+  /** An untouched pack is refunded on request within this many business days of buying it (D-1133; 0: never). */
+  pack_refund_business_days: number
 }
+
+/**
+ * The token rules of a catalogue read before the endpoint carried them (N-11, 2026-12-12): the founders' D-1131 (plan
+ * tokens carry over once, up to one month's allowance) and D-1133 (an untouched pack is refundable within 3 business
+ * days). Only an older snapshot or API falls back to them; the page states what the catalogue says.
+ */
+export const TOKEN_RULES_BEFORE_N11 = { plan_rollover: { enabled: true, cap_months: 1 }, pack_refund_business_days: 3 } as const
 
 /** One currency's catalogue (CatalogView, v2 part). */
 export interface CatalogView {
@@ -125,7 +145,10 @@ export interface CatalogView {
 }
 
 export interface PricingData {
-  /** Where the catalogue came from: the API origin, or the snapshot's origin. */
+  /**
+   * Where the catalogue came from: the endpoint's path (CATALOG_PATH), never the API origin it was read from. The snapshot
+   * is bundled into ops and the demo, so a local URL must not end up in it (N-07); pricing-snapshot.mjs prints the origin.
+   */
   source: string
   fetched_at: string
   catalogs: CatalogView[]
@@ -241,6 +264,22 @@ function parsePack(raw: unknown, where: string): PricedPack {
   return { code: str(raw, 'code', where), tokens, price_minor: price, per_1000_minor: int(raw, 'per_1000_minor', where), expiry_days: int(raw, 'expiry_days', where, false) || 365 }
 }
 
+function parseRollover(token: Obj, where: string): PlanRollover {
+  const raw = token.plan_rollover
+  if (raw === undefined || raw === null) return { ...TOKEN_RULES_BEFORE_N11.plan_rollover }
+  if (!isObj(raw) || typeof raw.enabled !== 'boolean') throw new Error(`pricing: ${where}.plan_rollover must be {enabled, cap_months}`)
+  const cap = int(raw, 'cap_months', `${where}.plan_rollover`, false)
+  if (raw.enabled && (cap < 1 || cap > 12)) throw new Error(`pricing: ${where}.plan_rollover.cap_months must be 1 to 12`)
+  return { enabled: raw.enabled, cap_months: cap }
+}
+
+function parseRefundDays(token: Obj, where: string): number {
+  if (token.pack_refund_business_days === undefined || token.pack_refund_business_days === null) return TOKEN_RULES_BEFORE_N11.pack_refund_business_days
+  const days = int(token, 'pack_refund_business_days', where)
+  if (days > 30) throw new Error(`pricing: ${where}.pack_refund_business_days must be 0 to 30`)
+  return days
+}
+
 function parseBundle(raw: unknown, where: string): PricedBundle {
   if (!isObj(raw)) throw new Error(`pricing: ${where} is not an object`)
   return {
@@ -286,6 +325,8 @@ export function parseCatalog(raw: unknown): CatalogView {
       name_bn: str(token, 'name_bn', `${where}.token`, false),
       what: str(token, 'what', `${where}.token`, false),
       list_price_per_1000_minor: int(token, 'list_price_per_1000_minor', `${where}.token`, false),
+      plan_rollover: parseRollover(token, `${where}.token`),
+      pack_refund_business_days: parseRefundDays(token, `${where}.token`),
     },
     actions,
     products,
@@ -322,13 +363,13 @@ export async function fetchPricing(api: string, fetchFn: typeof fetch = fetch, n
   const origin = api.replace(/\/+$/, '')
   const catalogs = await Promise.all(
     PRICING_CURRENCIES.map(async (currency) => {
-      const url = `${origin}/public/v1/billing/catalog?currency=${currency}`
+      const url = `${origin}${CATALOG_PATH}?currency=${currency}`
       const res = await fetchFn(url, { headers: { accept: 'application/json' } })
       if (!res.ok) throw new Error(`pricing: ${url} answered ${res.status}`)
       return (await res.json()) as unknown
     }),
   )
-  return parsePricing({ source: origin, fetched_at: now.toISOString(), catalogs })
+  return parsePricing({ source: CATALOG_PATH, fetched_at: now.toISOString(), catalogs })
 }
 
 /** The build's pricing data: the API when OWLETLY_PRICING_API is set (a failure stops the build), else the snapshot. */
@@ -359,6 +400,10 @@ export function pricingDiff(published: PricingData, live: PricingData): string[]
     if (x.annual_months !== y.annual_months) out.push(`${currency}: a year costs ${x.annual_months} months in the snapshot, ${y.annual_months} in the catalogue`)
     if (x.tax_label !== y.tax_label || x.tax_inclusive !== y.tax_inclusive) out.push(`${currency}: tax "${x.tax_label}" in the snapshot, "${y.tax_label}" in the catalogue`)
     if (x.issuer !== y.issuer) out.push(`${currency}: issuer "${x.issuer}" in the snapshot, "${y.issuer}" in the catalogue`)
+    const rollover = (v: CatalogView) => (v.token.plan_rollover.enabled ? `carry over once, up to ${v.token.plan_rollover.cap_months} month(s)` : 'do not carry over')
+    if (rollover(x) !== rollover(y)) out.push(`${currency}: unused plan tokens ${rollover(x)} in the snapshot, ${rollover(y)} in the catalogue`)
+    if (x.token.pack_refund_business_days !== y.token.pack_refund_business_days)
+      out.push(`${currency}: an untouched pack is refundable within ${x.token.pack_refund_business_days} business days in the snapshot, ${y.token.pack_refund_business_days} in the catalogue`)
     const items = <T extends { code: string }>(kind: string, xs: T[], ys: T[], diff: (m: T, n: T) => string) => {
       for (const m of xs) {
         const n = ys.find((o) => o.code === m.code)

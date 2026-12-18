@@ -140,6 +140,9 @@ type OrderSnapshot struct {
 	CreatedAt       time.Time   `json:"created_at"`
 	UpdatedAt       time.Time   `json:"updated_at"`
 	Version         int         `json:"version"` // optimistic locking
+	// HasPreOrder: a line is a pre-order (no stock to ship yet; never reserved). Added 2026-12-12 by sales for
+	// shield's ready-to-ship check (Bangladesh: DCOG 2021 ৩.২.১০, at most 10 % of the price in advance; BUG-0502).
+	HasPreOrder bool `json:"has_pre_order,omitempty"`
 }
 
 // IsPrepaid reports whether the customer paid the whole order before delivery (money held covers the total).

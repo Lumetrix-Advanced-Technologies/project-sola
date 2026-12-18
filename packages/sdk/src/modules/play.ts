@@ -26,6 +26,7 @@
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, Page, Timestamp } from '../types'
+import type { PublicMerchant } from './checkout'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 type PublicOpts = Omit<Opts, 'auth'>
@@ -551,6 +552,12 @@ export interface PublicResult {
 
 /** `GET /public/v1/play/games/{token}`. */
 export interface PublicGame {
+  /**
+   * The seller, as the shop's checkout pages show it: name, initials, colour and whether "Powered by owletly" shows
+   * (`show_powered_by`: on unless a paid plan turned it off). `campaign.theme`'s `brand_name`, `logo_url` and
+   * `primary` override it on this page. Absent from servers before BUG-0625 (show the footer then).
+   */
+  merchant?: PublicMerchant
   campaign: PublicCampaign
   /** What the wheel / card can land on right now, in display order. Unavailable prizes are not shown. */
   segments: PublicPrize[]

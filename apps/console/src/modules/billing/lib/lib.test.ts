@@ -78,6 +78,12 @@ describe('planEffect (mirrors billing.md §3.2 and §6.2)', () => {
     expect(planEffect(sub({ rail: 'stripe', status: 'trialing', next_invoice: undefined }), aud('growth', 5900), fmt).kind).toBe('stripe')
     expect(isCardSubscribed(subscribed)).toBe(true)
     expect(isCardSubscribed({ ...subscribed, rail: 'bkash' })).toBe(false)
+    // BUG-0462: the server's flag wins over the next charge (a card trial whose plan is cancelled has none, yet keeping
+    // the plan only drops the cancellation)
+    const cancelled = { ...subscribed, next_invoice: undefined, cancel_at_period_end: true, has_provider_subscription: true }
+    expect(isCardSubscribed(cancelled)).toBe(true)
+    expect(planEffect(cancelled, aud('growth', 5900), fmt).kind).toBe('keep')
+    expect(isCardSubscribed({ ...subscribed, has_provider_subscription: false })).toBe(false)
   })
   it('says what happened after a change that stayed in the console', () => {
     const r = (s: Partial<Subscription>, scheduled = false): CheckoutResult => ({ subscription: sub(s), next_action: { type: 'none' }, scheduled })

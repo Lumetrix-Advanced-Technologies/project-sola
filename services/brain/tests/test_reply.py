@@ -403,6 +403,38 @@ def test_checkout_link_turn_points_to_the_link_without_an_in_chat_confirmation(l
     assert any(t in text for t in ("1,850", "১,৮৫০")), text
 
 
+_CONFIRMED_CLAIMS = ("is confirmed", "কনফার্ম হয়েছে", "confirm hoyeche")
+
+
+@pytest.mark.parametrize("status", ["pending_verification", "voice_confirming", "advance_required"])
+@pytest.mark.parametrize("lang", ["en", "bn", "banglish"])
+def test_confirm_order_does_not_claim_confirmed_before_verification(lang: str, status: str) -> None:
+    """BUG-0821: the customer's "yes" on an order still in shield's checks answered "Your order SO-1042 is confirmed",
+    although verification may still cancel it or require an advance. It is received; confirmed comes at
+    ready_for_dispatch (D-796)."""
+    facts = {"order": {"number": "SO-1042", "status": status, "total_minor": 176000, "payment_method": "cod"}}
+    text = template_reply("confirm_order", lang, facts, {}, None)
+    for claim in _CONFIRMED_CLAIMS:
+        assert claim not in text, text
+    assert "SO-1042" in text, text
+    assert any(t in text for t in ("1,760", "১,৭৬০")), text
+    assert any(w in text for w in ("received", "পেয়েছি", "peyechi")), text
+    assert check_grounding(text, facts).ok, check_grounding(text, facts).violations
+    # the LLM (facts prompt) is told the same, so its reply is not rejected into the template on every such turn
+    assert "confirmed only from status ready_for_dispatch on" in SYSTEM_PROMPT
+
+
+@pytest.mark.parametrize("status", ["ready_for_dispatch", "dispatched", "delivered"])
+@pytest.mark.parametrize("lang", ["en", "bn", "banglish"])
+def test_confirm_order_says_confirmed_once_it_is(lang: str, status: str) -> None:
+    """BUG-0821 companion: from ready_for_dispatch on the order is confirmed and the template says so."""
+    facts = {"order": {"number": "SO-1042", "status": status, "total_minor": 176000}}
+    text = template_reply("confirm_order", lang, facts, {}, None)
+    assert any(claim in text for claim in _CONFIRMED_CLAIMS), text
+    assert "SO-1042" in text, text
+    assert check_grounding(text, facts).ok, check_grounding(text, facts).violations
+
+
 def test_guardrail_rejects_vendor_name() -> None:
     """D-587: the agent speaks for the shop; a reply naming the software vendor falls back to the template."""
     facts = {"shop_name": "Dhaka Threads"}

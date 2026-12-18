@@ -61,7 +61,8 @@ func TestExperienceHappyPath(t *testing.T) {
 	if e.Viewer.DefaultMode != try.Mode3D || strings.Join(e.Viewer.Modes, ",") != "3d,ar" || !e.Viewer.AR.QuickLook || !e.Viewer.AR.SceneViewer {
 		t.Fatalf("viewer = %+v", e.Viewer)
 	}
-	if e.Viewer.Theme.Primary != "#5048E0" || e.Viewer.Theme.CTALabel != "Order now" || !e.Viewer.Theme.AutoRotate {
+	// BUG-0624: a shop that picked no colour gets no accent (neutral ink), never owlXR indigo
+	if e.Viewer.Theme.Primary != "" || e.Viewer.Theme.CTALabel != "Order now" || !e.Viewer.Theme.AutoRotate {
 		t.Fatalf("theme = %+v", e.Viewer.Theme)
 	}
 	for _, a := range e.Assets {

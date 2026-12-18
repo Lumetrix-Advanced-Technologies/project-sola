@@ -50,3 +50,35 @@ func TestBuildRoleGrants(t *testing.T) {
 		t.Fatal("IsReadOnly")
 	}
 }
+
+// BUG-0439: billing.read belongs to owner, admin and accountant only (not through the viewer rule), billing.manage to
+// the owner only (denied to admin), so GET /v1/identity/roles lists only what billing lets each role use.
+func TestBillingPermissions(t *testing.T) {
+	m := Build([]string{"billing.read", "billing.manage", "books.read", "crm.read", "ops.billing.read"})
+	type check struct {
+		role, perm string
+		want       bool
+	}
+	cases := []check{
+		{Owner, "billing.read", true},
+		{Owner, "billing.manage", true},
+		{Admin, "billing.read", true},
+		{Admin, "billing.manage", false},
+		{Accountant, "billing.read", true},
+		{Accountant, "billing.manage", false},
+		{Accountant, "books.read", true},
+	}
+	for _, role := range []string{Sales, Warehouse, Marketer, Viewer} {
+		cases = append(cases, check{role, "billing.read", false}, check{role, "billing.manage", false},
+			check{role, "books.read", true}, check{role, "crm.read", true}, // the viewer rule still gives every other read
+			check{role, "ops.billing.read", true}) // exempt is the exact key, not every key ending in it
+	}
+	for _, c := range cases {
+		if got := m.ForRoles([]string{c.role}).Allows(c.perm); got != c.want {
+			t.Errorf("%s / %s = %v, want %v", c.role, c.perm, got, c.want)
+		}
+	}
+	if u := m.ForRoles([]string{Viewer, Accountant}); !u.Allows("billing.read") || u.Allows("billing.manage") {
+		t.Error("an accountant who is also a viewer reads billing and manages nothing")
+	}
+}

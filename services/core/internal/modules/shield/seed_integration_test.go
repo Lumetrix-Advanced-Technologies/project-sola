@@ -2,11 +2,13 @@ package shield_test
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/shield"
@@ -151,5 +153,95 @@ func TestSeedIsIdempotentAndCoherent(t *testing.T) {
 	}
 	if st := testkit.JSON[shield.Stats](t, h.do(t, "GET", "/v1/shield/stats?from=2026-08-01", nil)); st.Assessed < 7 {
 		t.Fatalf("stats after seed %+v", st)
+	}
+}
+
+// BUG-0523: the demo seed records a historical paid advance on the payments rail, with no payments attempt and no
+// fake wallet id (it used to be the deprecated wallet rail with SEEDPAY-<order>, which a refund sent to a wallet that
+// never saw it and which kept the D-1098 legacy-wallet removal from clearing). A refund answers 422
+// refund_outside_owletly; migration 0042 moves the rows older seeds left on the wallet rail.
+func TestSeedAdvancesAreNotOnTheLegacyWalletRail(t *testing.T) {
+	h := newHarness(t)
+	now := h.env.Clock.Now()
+	// the prank contact (verified reports from two shops: an advance is always required) paid its advance; the order
+	// is ready for dispatch
+	cid := ids.New()
+	h.contacts.byID[cid] = contracts.Contact{ID: cid, Name: "Contact 40", Phone: crmPhone(40)}
+	o := h.newOrder(t, crmPhone(40), 150000, 6000)
+	delete(h.contacts.byID, *o.ContactID)
+	o.ContactID, o.Status = &cid, contracts.StatusReadyForDispatch
+	placed := now.Add(-6 * time.Hour)
+	o.ConfirmedAt, o.CreatedAt, o.UpdatedAt = &placed, placed, placed.Add(time.Hour)
+	o.Totals.Paid.Minor, o.Totals.Due.Minor = 6000, o.Totals.Total.Minor-6000
+	delete(h.orders.orders, o.ID)
+	h.orders.byContact = map[uuid.UUID][]uuid.UUID{}
+	h.orders.put(o)
+	if err := findShield(t, h).(module.Seeder).Seed(h.ctx, h.env.Deps, h.env.Tenant); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	v := h.view(t, o.ID)
+	if len(v.Advances) != 1 {
+		t.Fatalf("seeded advances: %+v", v.Advances)
+	}
+	adv := v.Advances[0]
+	if adv.Status != shield.PayPaid || adv.Rail != shield.RailPayments || adv.ProviderPaymentID != nil || adv.PaymentAttemptID != nil ||
+		adv.TrxID == nil || adv.PaidAmountMinor == nil || *adv.PaidAmountMinor != 6000 {
+		t.Fatalf("seeded paid advance: %+v", adv)
+	}
+	q := func(sql string) int { return h.queryInt(t, h.env.Tenant, sql) }
+	if n := q(`SELECT count(*) FROM shield.advance_payments WHERE rail = 'wallet' OR provider_payment_id LIKE 'SEEDPAY-%'`); n != 0 {
+		t.Fatalf("%d seeded advances on the legacy wallet rail", n)
+	}
+	if n := q(`SELECT paid_count::int FROM shield.legacy_wallet_last_paid()`); n != 0 {
+		t.Fatalf("legacy wallet paid count %d", n)
+	}
+	rm := findShield(t, h).(module.HealthChecker).Health(h.ctx).Details["legacy_wallet_removal"].(shield.LegacyWalletRemoval)
+	if !rm.Removable || rm.Paid != 0 {
+		t.Fatalf("legacy wallet removal after the seed: %+v", rm)
+	}
+	// a refund never reaches a wallet that does not know the payment: refund outside Owletly
+	rec := h.do(t, "POST", "/v1/shield/advance-payments/"+adv.ID.String()+"/refund", map[string]any{"reason": "customer asked"})
+	if rec.Code != 422 || !strings.Contains(rec.Body.String(), `"refund_outside_owletly"`) || !strings.Contains(rec.Body.String(), "bKash merchant panel") {
+		t.Fatalf("refund of a seeded advance: %d %s", rec.Code, rec.Body)
+	}
+	// migration 0042 on a stack seeded before the fix: the old wallet-rail row and its fake wallet route move off the
+	// wallet rail; a real wallet route stays (replayed as the database owner, like the migration runner)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if err := h.env.DB.InTenantTx(h.ctx, h.env.Tenant, func(tx pgx.Tx) error { _, err := tx.Exec(h.ctx, sql, args...); return err }); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	exec(`UPDATE shield.advance_payments SET rail = 'wallet', provider_payment_id = 'SEEDPAY-' || order_id WHERE id = $1`, adv.ID)
+	exec(`SELECT shield.route_put('wallet', 'bkash', 'SEEDPAY-' || $1::text, $2)`, o.ID.String(), h.env.Tenant)
+	exec(`SELECT shield.route_put('wallet', 'bkash', 'REALPAY-1', $1)`, h.env.Tenant)
+	if n := q(`SELECT paid_count::int FROM shield.legacy_wallet_last_paid()`); n != 1 {
+		t.Fatalf("legacy wallet paid count before migration 0042: %d", n)
+	}
+	sql, err := os.ReadFile("migrations/0042_seeded_advances_off_wallet_rail.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, err := pgx.Connect(h.ctx, testkit.URL(h.env.DB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Close(h.ctx)
+	if err := pgx.BeginFunc(h.ctx, owner, func(tx pgx.Tx) error { _, err := tx.Exec(h.ctx, string(sql)); return err }); err != nil {
+		t.Fatalf("migration 0042: %v", err)
+	}
+	if n := q(`SELECT count(*) FROM shield.advance_payments WHERE rail = 'wallet' OR provider_payment_id IS NOT NULL`); n != 0 {
+		t.Fatalf("migration 0042 left %d seeded advances on the wallet rail", n)
+	}
+	if n := q(`SELECT paid_count::int FROM shield.legacy_wallet_last_paid()`); n != 0 {
+		t.Fatalf("legacy wallet paid count after migration 0042: %d", n)
+	}
+	var fake, kept int
+	if err := owner.QueryRow(h.ctx, `SELECT count(*) FILTER (WHERE ref LIKE 'SEEDPAY-%'), count(*) FILTER (WHERE ref = 'REALPAY-1')
+		FROM shield.hook_routes WHERE kind = 'wallet'`).Scan(&fake, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if fake != 0 || kept != 1 {
+		t.Fatalf("wallet routes after migration 0042: %d fake, %d real", fake, kept)
 	}
 }

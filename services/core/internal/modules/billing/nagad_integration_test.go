@@ -273,7 +273,7 @@ func TestNagadDeclineThenBkashAndALateNagadCapture(t *testing.T) {
 	}
 	found := false
 	for _, n := range h.view(tid).Notifications {
-		if n.Kind == "payment_unapplied" && strings.Contains(n.Body, "(Nagad)") {
+		if n.Kind == "payment_unapplied" && strings.Contains(n.Body, "refunded to the Nagad wallet it came from") { // N-04: the wallet's name
 			found = true
 		}
 	}

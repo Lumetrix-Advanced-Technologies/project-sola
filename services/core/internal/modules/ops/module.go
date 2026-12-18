@@ -112,6 +112,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 
 	d.Jobs.Register(JobAuditRetention, m.svc.runAuditRetentionJob, jobs.WithMaxAttempts(3), jobs.WithTimeout(10*time.Minute))
 	d.Jobs.Every(JobAuditRetention, 24*time.Hour)
+	d.Jobs.Register(JobFinishTenantCreation, m.svc.runFinishTenantCreationJob, jobs.WithMaxAttempts(5), jobs.WithTimeout(time.Minute))
 	return nil
 }
 

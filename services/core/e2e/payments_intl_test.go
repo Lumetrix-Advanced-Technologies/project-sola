@@ -57,7 +57,9 @@ func TestPaymentsInternational(t *testing.T) {
 	Check(t, pr, provs["stripe"].Get("ready").Bool() && provs["stripe"].Get("enabled").Bool(), "stripe not ready after onboarding")
 
 	// --- card checkout -----------------------------------------------------------------------------------
-	pid := w.Product(t, e, 4500, 2000, 3, "AUD")
+	pid := w.Product(t, e, 4500, 2000, 3, "") // no currency: stock prices it in the workspace's AUD (BUG-0490; was D-491's workaround)
+	prod := w.Owner.Get(t, "/v1/stock/products/"+pid).Expect(t, 200)
+	Eq(t, prod, "product currency defaults to the workspace's", prod.J.Get("currency").Str(), "AUD")
 	token := w.Link(t, pid, 2)
 	page := e.Public.Get(t, "/public/v1/checkout/links/"+token).Expect(t, 200)
 	opts := page.J.Get("payment.options").Arr()

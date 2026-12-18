@@ -1,4 +1,4 @@
-import type { CustomerStage, PublicStatus } from '@owletly/sdk/modules/checkout'
+import type { CustomerStage, NextAction, PublicStatus } from '@owletly/sdk/modules/checkout'
 
 /**
  * The customer's progress as four steps: placed → confirmed → shipped → delivered. Verifying and awaiting the
@@ -41,4 +41,15 @@ export function pollDelay(s: Pick<PublicStatus, 'poll_after_seconds'> | undefine
 export function paymentReturn(search: string): 'paid' | 'failed' | 'pending' | 'unallocated' | null {
   const v = new URLSearchParams(search).get('payment')
   return v === 'paid' || v === 'failed' || v === 'pending' || v === 'unallocated' ? v : null
+}
+
+/**
+ * What the status page shows for shield's advance fee (BUG-0563): `pay` once the payment link exists; `preparing` for
+ * `pay_advance` without a link, which is shield still issuing it (the page keeps polling); `expired` when every link
+ * lapsed unpaid (`advance_expired`: nothing can be paid, the shop reviews the order); null for anything else.
+ */
+export function advanceNotice(action: Pick<NextAction, 'type' | 'payment_url'> | undefined): 'pay' | 'preparing' | 'expired' | null {
+  if (action?.type === 'pay_advance') return action.payment_url ? 'pay' : 'preparing'
+  if (action?.type === 'advance_expired') return 'expired'
+  return null
 }

@@ -378,7 +378,7 @@ function Filters({
         />
       </Field>
       <p className="pb-1.5 text-xs text-fg-subtle tabular-nums">
-        {period.from} to {inclusiveEnd(period.to)} (UTC)
+        {period.from} to {inclusiveEnd(period.to)} (each holder’s own days)
       </p>
     </div>
   );

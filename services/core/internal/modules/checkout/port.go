@@ -14,7 +14,10 @@ import (
 // carrying their own tenant transaction (db.WithTx): the link then exists iff the caller commits.
 type linksPort struct{ s *service }
 
-var _ contracts.Links = linksPort{}
+var (
+	_ contracts.Links         = linksPort{}
+	_ contracts.MerchantBrand = linksPort{}
+)
 
 // IssueOrderLink creates (or, for one-link-per-subject purposes, re-uses) a link and returns its public
 // URL and token. The token is a bearer secret: hand it to the customer, never log it.
@@ -36,6 +39,17 @@ func (p linksPort) ResolveLink(ctx context.Context, token string) (contracts.Lin
 		return contracts.LinkInfo{}, err
 	}
 	return r.Link.Info(), nil
+}
+
+// PublicMerchant is the seller header of the workspace's shopper pages, exactly as checkout's own page shows it
+// (contracts.MerchantBrand, BUG-0625): the store's name (else the workspace's), its colour, and whether the "Powered by
+// owletly" footer shows (on unless a paid plan turned it off, B-08). Read-only, so it answers while checkout is killed.
+func (p linksPort) PublicMerchant(ctx context.Context, tenantID uuid.UUID) (contracts.PublicMerchant, error) {
+	cfg, err := p.s.settings(ctx, tenantID)
+	if err != nil {
+		return contracts.PublicMerchant{}, err
+	}
+	return p.s.merchant(ctx, tenantID, cfg), nil
 }
 
 // RevokeLink invalidates one link (idempotent: unknown or already revoked links are a no-op).

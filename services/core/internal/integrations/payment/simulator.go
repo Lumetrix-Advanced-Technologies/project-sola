@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,8 +52,10 @@ import (
 // customer authenticates a renewal on the invoice TEST page), Dispute / ResolveDispute, Payout (settlement with
 // fees), CompleteOnboarding, ExpireDue, FailWith (inject errors).
 //
-// State lives in memory. Tokens are signed and self-describing, so a session whose process restarted is
-// re-adopted from its token (amount, owner, tenant, reference); everything else is lost on restart.
+// State lives in memory and, with SimOptions.StateDir (OWLETLY_SIM_STATE_DIR), in a file that survives restarts
+// (simulator_state.go, BUG-0861): attempts captured before a restart are still retrieved, refunded and expired after
+// it. Tokens are signed and self-describing too, so a session another process created (without a shared state
+// directory) is re-adopted from its token (amount, owner, tenant, reference).
 type Simulator struct {
 	name   string
 	caps   Capabilities
@@ -64,7 +65,8 @@ type Simulator struct {
 	base   string // TEST page base URL
 	nonce  string
 
-	mu         sync.Mutex
+	mu         simMutex // with a state file, Unlock writes what the critical section changed (simulator_state.go)
+	store      simStore
 	deliver    Deliverer
 	seq        int
 	sessions   map[string]*simSession // attempt id → session
@@ -92,6 +94,9 @@ type SimOptions struct {
 	PublicBaseURL string
 	// Deliver posts webhooks to the owner (nil: deliveries are only recorded).
 	Deliver Deliverer
+	// StateDir keeps the simulator's state across restarts in <StateDir>/payment/<name>.json (simulator_state.go;
+	// OWLETLY_SIM_STATE_DIR, simulator mode only, never live). "" = memory only.
+	StateDir string
 }
 
 // Deliverer posts one signed simulator webhook to POST /hooks/<owner>/simulator.
@@ -120,6 +125,9 @@ const (
 	SimKindSubscription = "subscription"
 	SimKindOnboarding   = "onboarding"
 	SimKindInvoice      = "invoice" // a renewal waiting for the customer's confirmation (3-D Secure TEST page)
+	// SimKindPortal is the customer portal's TEST page (CustomerPortal): nothing to manage there in simulator mode,
+	// only the way back to the return URL. Added 2026-12-12 (BUG-0492).
+	SimKindPortal = "portal"
 )
 
 // Delivery statuses.
@@ -201,7 +209,7 @@ type simSession struct {
 	taxRates    []TaxRate // subscription checkouts: applied to every invoice
 	trialDays   int
 	outcome     string
-	disputeLost int64 // minor units lost to chargebacks (included in at.AmountRefunded)
+	disputeLost int64 // minor units lost to chargebacks (NOT in at.AmountRefunded, like Stripe's amount_refunded; BUG-0442)
 	settledCap  int64 // captured minor units already paid out
 	settledRef  int64 // refunded minor units already paid out (refunds proper)
 	settledDisp int64 // lost-dispute minor units already paid out
@@ -254,13 +262,17 @@ func NewSimulator(cfg ikit.Config, opts SimOptions) *Simulator {
 	}
 	var n [6]byte
 	_, _ = rand.Read(n[:])
-	return &Simulator{
+	s := &Simulator{
 		name: name, caps: simCapabilities(name), clk: clk, key: SimulatorWebhookKey(cfg.WebhookSecret),
 		tokKey: simTokenKey(cfg.WebhookSecret), base: base, nonce: hex.EncodeToString(n[:]), deliver: opts.Deliver,
 		sessions: map[string]*simSession{}, tokens: map[string]string{}, keys: map[string]simKeyed{},
 		customers: map[string]*Customer{}, subs: map[string]*simSub{}, accounts: map[string]*simAccount{},
 		invoices: map[string]*simInvoice{}, failures: map[string]error{},
 	}
+	if opts.StateDir != "" {
+		s.openState(opts.StateDir, cfg.Log)
+	}
+	return s
 }
 
 func simCapabilities(name string) Capabilities {
@@ -298,16 +310,17 @@ func (s *Simulator) Capabilities() Capabilities { return s.caps }
 
 // SetDeliverer replaces the webhook deliverer (nil: record only).
 func (s *Simulator) SetDeliverer(d Deliverer) {
-	s.mu.Lock()
+	s.mu.memLock()
 	s.deliver = d
-	s.mu.Unlock()
+	s.mu.memUnlock()
 }
 
 // FailWith makes op fail with err until cleared with nil. Ops: create, retrieve, capture, void, refund,
-// refund_status, settlements, customer, subscription, portal, account, complete.
+// refund_status, settlements, customer, subscription, subscription_update, subscription_resume, portal, account,
+// complete.
 func (s *Simulator) FailWith(op string, err error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.memLock()
+	defer s.mu.memUnlock()
 	if err == nil {
 		delete(s.failures, op)
 		return
@@ -354,8 +367,13 @@ type simClaims struct {
 	R string    `json:"r,omitempty"` // reference
 	U string    `json:"u,omitempty"` // customer (subscription)
 	N string    `json:"n,omitempty"` // interval (subscription)
+	L string    `json:"l,omitempty"` // return URL (portal: signed, so the page is no open redirect)
 	E int64     `json:"e"`           // expiry (unix)
 }
+
+// simMaxToken is the longest TEST page token (the checkout app's /pay/sim/<token> route and the public API take as
+// much).
+const simMaxToken = 2048
 
 func signToken(key string, c simClaims) string {
 	b, _ := json.Marshal(c)
@@ -368,7 +386,7 @@ func signToken(key string, c simClaims) string {
 func parseToken(key, token string) (simClaims, error) {
 	notFound := apperr.NotFound("simulator session", nil)
 	rest, ok := strings.CutPrefix(token, "sim_")
-	if !ok || len(token) > 2048 {
+	if !ok || len(token) > simMaxToken {
 		return simClaims{}, notFound
 	}
 	payload, sig, ok := strings.Cut(rest, ".")
@@ -488,31 +506,31 @@ func (s *Simulator) signedHeader(eventID string, body []byte) http.Header {
 
 // flush delivers queued webhooks outside the lock (a Deliverer may call back into the simulator).
 func (s *Simulator) flush(ctx context.Context, idx []int) {
-	s.mu.Lock()
+	s.mu.memLock()
 	d := s.deliver
-	s.mu.Unlock()
+	s.mu.memUnlock()
 	if d == nil {
 		return
 	}
 	for _, i := range idx {
-		s.mu.Lock()
+		s.mu.memLock()
 		del := s.deliveries[i]
-		s.mu.Unlock()
+		s.mu.memUnlock()
 		err := d(ctx, del.Owner, del.Body, del.Header.Clone())
-		s.mu.Lock()
+		s.mu.memLock()
 		s.deliveries[i].Attempts++
 		s.deliveries[i].Status, s.deliveries[i].Error = DeliveryDelivered, ""
 		if err != nil {
 			s.deliveries[i].Status, s.deliveries[i].Error = DeliveryFailed, err.Error()
 		}
-		s.mu.Unlock()
+		s.mu.memUnlock()
 	}
 }
 
 // Deliveries lists every webhook the simulator produced, oldest first.
 func (s *Simulator) Deliveries() []Delivery {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.memLock()
+	defer s.mu.memUnlock()
 	out := make([]Delivery, len(s.deliveries))
 	for i, d := range s.deliveries {
 		d.Header = d.Header.Clone()
@@ -524,7 +542,7 @@ func (s *Simulator) Deliveries() []Delivery {
 
 // Redeliver re-signs (fresh timestamp) and re-sends a delivery through the Deliverer.
 func (s *Simulator) Redeliver(ctx context.Context, eventID string) error {
-	s.mu.Lock()
+	s.mu.memLock()
 	i := -1
 	for j := range s.deliveries {
 		if s.deliveries[j].ID == eventID {
@@ -532,18 +550,18 @@ func (s *Simulator) Redeliver(ctx context.Context, eventID string) error {
 		}
 	}
 	if i < 0 {
-		s.mu.Unlock()
+		s.mu.memUnlock()
 		return apperr.NotFound("simulator delivery", eventID)
 	}
 	if s.deliver == nil {
-		s.mu.Unlock()
+		s.mu.memUnlock()
 		return apperr.Unprocessable("no_deliverer", "the simulator has no webhook deliverer")
 	}
 	s.deliveries[i].Header = s.signedHeader(eventID, s.deliveries[i].Body)
-	s.mu.Unlock()
+	s.mu.memUnlock()
 	s.flush(ctx, []int{i})
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.memLock()
+	defer s.mu.memUnlock()
 	if s.deliveries[i].Status == DeliveryFailed {
 		return ikit.Unavailable("simulator delivery", errors.New(s.deliveries[i].Error))
 	}
@@ -560,7 +578,7 @@ func (s *Simulator) lookup(id string) (*simSession, bool) { // caller holds s.mu
 		return s.sessions[aid], true
 	}
 	if strings.HasPrefix(id, "sim_") {
-		if c, err := parseToken(s.tokKey, id); err == nil && c.P == s.name && c.K != SimKindOnboarding && c.K != SimKindInvoice {
+		if c, err := parseToken(s.tokKey, id); err == nil && c.P == s.name && (c.K == SimKindPayment || c.K == SimKindSubscription) {
 			return s.adopt(id, c), true
 		}
 	}
@@ -587,6 +605,7 @@ func (s *Simulator) adopt(token string, c simClaims) *simSession { // caller hol
 	s.sessions[c.I] = ss
 	s.tokens[token] = c.I
 	s.order = append(s.order, c.I)
+	s.changed() // the TEST page and Retrieve only read otherwise (rLock)
 	return ss
 }
 
@@ -653,8 +672,8 @@ func (s *Simulator) Session(token string) (SimSession, error) {
 	if err != nil || c.P != s.name {
 		return SimSession{}, apperr.NotFound("simulator session", nil)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	if c.K == SimKindOnboarding {
 		a, ok := s.accounts[c.I]
 		if !ok {
@@ -666,6 +685,10 @@ func (s *Simulator) Session(token string) (SimSession, error) {
 		}
 		return SimSession{Token: token, Kind: c.K, Provider: s.name, Owner: c.O, TenantID: c.T, ID: c.I, Status: st,
 			ExpiresAt: time.Unix(c.E, 0).UTC(), Test: true}, nil
+	}
+	if c.K == SimKindPortal { // nothing to show but the way back (no state: the token says it all)
+		return SimSession{Token: token, Kind: c.K, Provider: s.name, Owner: c.O, TenantID: c.T, ID: c.I, Status: "open",
+			Description: "Manage your subscription (TEST)", ReturnURL: c.L, RedirectURL: c.L, ExpiresAt: time.Unix(c.E, 0).UTC(), Test: true}, nil
 	}
 	if c.K == SimKindInvoice {
 		si, ok := s.invoices[c.I]
@@ -682,14 +705,17 @@ func (s *Simulator) Session(token string) (SimSession, error) {
 		}
 		return v, nil
 	}
-	ss, _ := s.lookup(token)
+	ss, ok := s.lookup(token)
+	if !ok { // a kind without a hosted session (none today; never a nil session)
+		return SimSession{}, apperr.NotFound("simulator session", nil)
+	}
 	return s.view(ss), nil
 }
 
 // Sessions lists hosted sessions (oldest first).
 func (s *Simulator) Sessions() []SimSession {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	out := make([]SimSession, 0, len(s.order))
 	for _, id := range s.order {
 		out = append(out, s.view(s.sessions[id]))
@@ -699,8 +725,8 @@ func (s *Simulator) Sessions() []SimSession {
 
 // Attempts lists attempts (oldest first).
 func (s *Simulator) Attempts() []Attempt {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	out := make([]Attempt, 0, len(s.order))
 	for _, id := range s.order {
 		out = append(out, cloneAttempt(s.sessions[id].at))
@@ -737,12 +763,19 @@ func (s *Simulator) Complete(ctx context.Context, token, outcome string) (SimSes
 		}
 		return s.Session(token)
 	}
+	if c.K == SimKindPortal { // nothing to finish: the page only goes back
+		return s.Session(token)
+	}
 	s.mu.Lock()
 	if err := s.failure("complete"); err != nil {
 		s.mu.Unlock()
 		return SimSession{}, err
 	}
-	ss, _ := s.lookup(token)
+	ss, ok := s.lookup(token)
+	if !ok {
+		s.mu.Unlock()
+		return SimSession{}, apperr.NotFound("simulator session", nil)
+	}
 	var pending []int
 	if s.expireIfDue(ss) {
 		pending = s.queue(ss.owner, s.event(EventPaymentExpired, ss))
@@ -760,6 +793,7 @@ func (s *Simulator) expireIfDue(ss *simSession) bool { // caller holds s.mu
 	if open && ss.at.ExpiresAt != nil && !s.clk.Now().Before(*ss.at.ExpiresAt) {
 		ss.at.Status = StatusExpired
 		ss.at.NextAction = NextAction{Type: NextActionNone}
+		s.changed() // Retrieve and the TEST page only read otherwise (rLock)
 		return true
 	}
 	return false
@@ -769,20 +803,11 @@ func (s *Simulator) method(ss *simSession) *PaymentMethod {
 	if slices.Contains(s.caps.Methods, "card") {
 		return &PaymentMethod{Type: "card", Brand: "visa", Last4: "4242", ExpMonth: 12, ExpYear: s.clk.Now().Year() + 3}
 	}
-	digits := ""
-	for _, r := range ss.payer.Phone {
-		if r >= '0' && r <= '9' {
-			digits += string(r)
-		}
-	}
-	if len(digits) > 4 {
-		digits = digits[len(digits)-4:]
-	}
 	typ := "bkash"
 	if len(s.caps.Methods) > 0 {
 		typ = s.caps.Methods[0] // the wallet the simulator mimics (bkash, nagad)
 	}
-	return &PaymentMethod{Type: typ, Last4: digits}
+	return &PaymentMethod{Type: typ, Last4: last4Digits(ss.payer.Phone)}
 }
 
 // fee is the simulated provider fee: card 2.9 % + 30 minor units, bKash 1.5 %, SSLCommerz 2.5 % (its published
@@ -985,14 +1010,14 @@ func (s *Simulator) CreatePayment(_ context.Context, req PaymentRequest) (Attemp
 // Retrieve implements Provider (by attempt id or TEST page token). An open session past its expiry is expired
 // here (and payment.expired delivered).
 func (s *Simulator) Retrieve(ctx context.Context, id string) (Attempt, error) {
-	s.mu.Lock()
+	s.mu.rLock()
 	if err := s.failure("retrieve"); err != nil {
-		s.mu.Unlock()
+		s.mu.rUnlock()
 		return Attempt{}, err
 	}
 	ss, ok := s.lookup(id)
 	if !ok {
-		s.mu.Unlock()
+		s.mu.rUnlock()
 		return Attempt{}, apperr.NotFound("payment", id)
 	}
 	var pending []int
@@ -1000,7 +1025,7 @@ func (s *Simulator) Retrieve(ctx context.Context, id string) (Attempt, error) {
 		pending = s.queue(ss.owner, s.event(EventPaymentExpired, ss))
 	}
 	out := cloneAttempt(ss.at)
-	s.mu.Unlock()
+	s.mu.rUnlock()
 	s.flush(ctx, pending)
 	return out, nil
 }
@@ -1123,7 +1148,7 @@ func (s *Simulator) Refund(ctx context.Context, req RefundRequest) (Refund, erro
 		s.mu.Unlock()
 		return Refund{}, ErrInvalidState.WithMessage("payment %s is %s; only captured payments can be refunded", ss.at.ID, ss.at.Status)
 	}
-	remaining := ss.at.AmountCaptured.Minor - ss.at.AmountRefunded.Minor
+	remaining := ss.at.AmountCaptured.Minor - ss.at.AmountRefunded.Minor - ss.disputeLost
 	if !strings.EqualFold(req.Amount.Currency, ss.at.Amount.Currency) || req.Amount.Minor <= 0 || req.Amount.Minor > remaining {
 		s.mu.Unlock()
 		return Refund{}, apperr.Invalid("invalid refund", apperr.Field("amount", "invalid",
@@ -1146,10 +1171,7 @@ func (s *Simulator) Refund(ctx context.Context, req RefundRequest) (Refund, erro
 	s.refunds = append(s.refunds, r)
 	s.keys["refund|"+req.IdempotencyKey] = simKeyed{id: r.ID, fingerprint: fp}
 	ss.at.AmountRefunded = money.New(ss.at.AmountRefunded.Minor+r.Amount.Minor, r.Amount.Currency)
-	ss.at.Status = StatusPartiallyRefunded
-	if ss.at.AmountRefunded.Minor == ss.at.AmountCaptured.Minor {
-		ss.at.Status = StatusRefunded
-	}
+	ss.at.Status = refundedStatus(ss)
 	ev := s.event(EventPaymentRefunded, ss)
 	ev.RefundID = r.ID
 	pending := s.queue(ss.owner, ev)
@@ -1177,17 +1199,14 @@ func (s *Simulator) RefundStatus(_ context.Context, refundID string) (Refund, er
 		if !ok {
 			return Refund{}, apperr.NotFound("payment", r.PaymentID)
 		}
-		remaining := ss.at.AmountCaptured.Minor - ss.at.AmountRefunded.Minor
+		remaining := ss.at.AmountCaptured.Minor - ss.at.AmountRefunded.Minor - ss.disputeLost
 		if r.Amount.Minor > remaining {
 			r.Status, r.FailureCode = RefundFailed, "exceeds_captured"
 			s.refunds[i] = r
 			return r, nil
 		}
 		ss.at.AmountRefunded = money.New(ss.at.AmountRefunded.Minor+r.Amount.Minor, r.Amount.Currency)
-		ss.at.Status = StatusPartiallyRefunded
-		if ss.at.AmountRefunded.Minor == ss.at.AmountCaptured.Minor {
-			ss.at.Status = StatusRefunded
-		}
+		ss.at.Status = refundedStatus(ss)
 		r.Status = RefundSucceeded
 		s.refunds[i] = r
 		return r, nil
@@ -1197,8 +1216,8 @@ func (s *Simulator) RefundStatus(_ context.Context, refundID string) (Refund, er
 
 // Refunds lists refunds (oldest first).
 func (s *Simulator) Refunds() []Refund {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	return append([]Refund(nil), s.refunds...)
 }
 
@@ -1218,7 +1237,7 @@ func (s *Simulator) Dispute(ctx context.Context, id string) (Attempt, error) {
 	ev := s.event(EventDisputeOpened, ss)
 	ev.DisputeID = s.id("simdp", ss.at.ID)
 	ev.Status = "needs_response"
-	amt := money.New(ss.at.AmountCaptured.Minor-ss.at.AmountRefunded.Minor, ss.at.Amount.Currency)
+	amt := money.New(ss.at.AmountCaptured.Minor-ss.at.AmountRefunded.Minor-ss.disputeLost, ss.at.Amount.Currency)
 	ev.Amount = &amt
 	pending := s.queue(ss.owner, ev)
 	out := cloneAttempt(ss.at)
@@ -1227,7 +1246,8 @@ func (s *Simulator) Dispute(ctx context.Context, id string) (Attempt, error) {
 	return out, nil
 }
 
-// ResolveDispute closes a dispute: won → captured again; lost → refunded (the disputed amount is gone).
+// ResolveDispute closes a dispute: won → captured again; lost → refunded (the disputed amount is gone). A lost amount
+// is kept apart from AmountRefunded, which counts refunds only, like Stripe's charge.amount_refunded (BUG-0442).
 func (s *Simulator) ResolveDispute(ctx context.Context, id string, won bool) (Attempt, error) {
 	s.mu.Lock()
 	ss, ok := s.lookup(id)
@@ -1246,9 +1266,8 @@ func (s *Simulator) ResolveDispute(ctx context.Context, id string, won bool) (At
 	}
 	if !won { // the disputed (not yet refunded) amount is gone; it settles as a dispute line, not a refund
 		result = "lost"
-		ss.disputeLost += ss.at.AmountCaptured.Minor - ss.at.AmountRefunded.Minor
-		ss.at.Status = StatusRefunded
-		ss.at.AmountRefunded = ss.at.AmountCaptured
+		ss.disputeLost += ss.at.AmountCaptured.Minor - ss.at.AmountRefunded.Minor - ss.disputeLost
+		ss.at.Status = refundedStatus(ss)
 	}
 	ev := s.event(EventDisputeClosed, ss)
 	ev.DisputeID = s.id("simdp", ss.at.ID)
@@ -1258,6 +1277,14 @@ func (s *Simulator) ResolveDispute(ctx context.Context, id string, won bool) (At
 	s.mu.Unlock()
 	s.flush(ctx, pending)
 	return out, nil
+}
+
+// refundedStatus is a paid attempt's status once refunds and lost disputes are taken off (caller holds s.mu).
+func refundedStatus(ss *simSession) string {
+	if ss.at.AmountRefunded.Minor+ss.disputeLost >= ss.at.AmountCaptured.Minor {
+		return StatusRefunded
+	}
+	return StatusPartiallyRefunded
 }
 
 // Payout settles everything captured (minus refunds and fees) for a tenant and not yet paid out, one
@@ -1276,7 +1303,7 @@ func (s *Simulator) Payout(ctx context.Context, tenantID uuid.UUID) ([]Settlemen
 		if ss.tenant != tenantID || ss.kind != SimKindPayment {
 			continue
 		}
-		refunded := ss.at.AmountRefunded.Minor - ss.disputeLost
+		refunded := ss.at.AmountRefunded.Minor
 		capd, refd, lost := ss.at.AmountCaptured.Minor-ss.settledCap, refunded-ss.settledRef, ss.disputeLost-ss.settledDisp
 		if capd == 0 && refd == 0 && lost == 0 {
 			continue
@@ -1334,8 +1361,8 @@ func (s *Simulator) ListSettlements(_ context.Context, q SettlementQuery) ([]Set
 	if !s.caps.Settlements {
 		return nil, notSupported(s.name, "settlement reports")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	if err := s.failure("settlements"); err != nil {
 		return nil, err
 	}
@@ -1701,8 +1728,8 @@ func (s *Simulator) RetrieveInvoice(_ context.Context, id string) (ProviderInvoi
 	if err := s.requireRecurring("invoices"); err != nil {
 		return ProviderInvoice{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	if err := s.failure("invoice"); err != nil {
 		return ProviderInvoice{}, err
 	}
@@ -1755,8 +1782,8 @@ func (s *Simulator) RetrieveSubscription(_ context.Context, id string) (Subscrip
 	if err := s.requireRecurring("subscriptions"); err != nil {
 		return Subscription{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	if err := s.failure("subscription"); err != nil {
 		return Subscription{}, err
 	}
@@ -1785,6 +1812,14 @@ func (s *Simulator) CancelSubscription(ctx context.Context, req CancelSubscripti
 	switch {
 	case rec.sub.Status == SubscriptionCanceled:
 	case req.AtPeriodEnd:
+		// like Stripe (whose POST carries the key; the immediate DELETE does not): a key already used replays and
+		// applies nothing again, so a cancellation after a resume needs a key of its own (BUG-0440)
+		if _, found, err := s.keyed("subcancel", req.IdempotencyKey, req.ID); err != nil || found {
+			out := cloneSub(rec.sub)
+			s.mu.Unlock()
+			return out, err
+		}
+		s.keys["subcancel|"+req.IdempotencyKey] = simKeyed{id: req.ID, fingerprint: req.ID}
 		if !rec.sub.CancelAtPeriodEnd {
 			rec.sub.CancelAtPeriodEnd = true
 			pending = s.queue(rec.owner, s.subEvent(EventSubscriptionUpdated, rec))
@@ -1801,8 +1836,8 @@ func (s *Simulator) CancelSubscription(ctx context.Context, req CancelSubscripti
 
 // Subscriptions lists subscriptions (oldest first).
 func (s *Simulator) Subscriptions() []Subscription {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	out := make([]Subscription, 0, len(s.subOrder))
 	for _, id := range s.subOrder {
 		out = append(out, cloneSub(s.subs[id].sub))
@@ -1812,8 +1847,8 @@ func (s *Simulator) Subscriptions() []Subscription {
 
 // Customers lists customers (oldest first).
 func (s *Simulator) Customers() []Customer {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	out := make([]Customer, 0, len(s.custOrder))
 	for _, id := range s.custOrder {
 		out = append(out, *s.customers[id])
@@ -1821,7 +1856,13 @@ func (s *Simulator) Customers() []Customer {
 	return out
 }
 
-// CustomerPortal implements Provider (a TEST portal page).
+// simPortalTTL is how long a TEST portal link stays valid (Stripe's portal sessions are short-lived too).
+const simPortalTTL = time.Hour
+
+// CustomerPortal implements Provider: a TEST portal page on the checkout app's single-segment TEST page route
+// (/pay/sim/<token>), whose signed token carries the return URL (BUG-0492: the old /pay/sim/portal/<customer> path was
+// not served). There is nothing to manage on it: plan changes, cancellation and resume go through the owner's
+// console (UpdateSubscription, CancelSubscription, ResumeSubscription).
 func (s *Simulator) CustomerPortal(_ context.Context, req PortalRequest) (PortalSession, error) {
 	if err := s.requireRecurring("customer portal"); err != nil {
 		return PortalSession{}, err
@@ -1829,15 +1870,26 @@ func (s *Simulator) CustomerPortal(_ context.Context, req PortalRequest) (Portal
 	if err := validURL("return_url", req.ReturnURL, true); err != nil {
 		return PortalSession{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	if err := s.failure("portal"); err != nil {
 		return PortalSession{}, err
 	}
 	if _, ok := s.customers[req.CustomerID]; !ok {
 		return PortalSession{}, apperr.NotFound("customer", req.CustomerID)
 	}
-	return PortalSession{URL: s.base + SimPagePath + "portal/" + url.PathEscape(req.CustomerID) + "?return_url=" + url.QueryEscape(req.ReturnURL)}, nil
+	owner, tenant := OwnerBilling, uuid.Nil // the customer's subscription says whose it is (customers carry no tenant)
+	for _, id := range s.subOrder {
+		if rec := s.subs[id]; rec.sub.CustomerID == req.CustomerID {
+			owner, tenant = rec.owner, rec.tenant
+		}
+	}
+	tok := signToken(s.tokKey, simClaims{V: 1, P: s.name, K: SimKindPortal, O: owner, T: tenant, I: req.CustomerID, L: req.ReturnURL,
+		E: s.clk.Now().Add(simPortalTTL).Unix()})
+	if len(tok) > simMaxToken {
+		return PortalSession{}, apperr.Invalid("invalid portal request", apperr.Field("return_url", "too_long", "the return URL is too long"))
+	}
+	return PortalSession{URL: s.pageURL(tok)}, nil
 }
 
 // --- Accounts (connected-account onboarding) -----------------------------------------------------------------
@@ -1889,8 +1941,8 @@ func (s *Simulator) AccountLink(_ context.Context, req AccountLinkRequest) (Acco
 	if err := validURL("refresh_url", req.RefreshURL, true); err != nil {
 		return AccountLink{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	a, ok := s.accounts[req.AccountID]
 	if !ok {
 		return AccountLink{}, apperr.NotFound("account", req.AccountID)
@@ -1905,8 +1957,8 @@ func (s *Simulator) RetrieveAccount(_ context.Context, id string) (Account, erro
 	if err := s.requireConnect(); err != nil {
 		return Account{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	a, ok := s.accounts[id]
 	if !ok {
 		return Account{}, apperr.NotFound("account", id)
@@ -1937,10 +1989,51 @@ func (s *Simulator) CompleteOnboarding(ctx context.Context, accountID string) (A
 	return out, nil
 }
 
-// Accounts lists connected accounts (oldest first).
-func (s *Simulator) Accounts() []Account {
+// RestoreAccount puts back a connected account this simulator lost — a restart without a state directory (memory
+// only), or a directory emptied at alpha graduation — from the platform's own record of it (payments'
+// provider_accounts row), so RetrieveAccount, AccountLink and the TEST onboarding page work again instead of
+// answering not_found after every deploy (BUG-0493). An account the simulator knows is never overwritten: its state
+// is returned unchanged. A zero Type and Controller restore the merchant's own Standard account (what CreateAccount
+// and CompleteOAuth make). No event is delivered.
+func (s *Simulator) RestoreAccount(tenant uuid.UUID, ref string, a Account) (Account, error) {
+	if err := s.requireConnect(); err != nil {
+		return Account{}, err
+	}
+	if strings.TrimSpace(a.ID) == "" {
+		return Account{}, apperr.Invalid("invalid account", apperr.Field("id", "required", "the account id is required"))
+	}
+	known := func() (Account, bool) { // caller holds s.mu
+		if cur, ok := s.accounts[a.ID]; ok {
+			return cloneAccount(cur.acct), true
+		}
+		return Account{}, false
+	}
+	s.mu.rLock() // the usual case (every status pull): known, nothing to write
+	got, ok := known()
+	s.mu.rUnlock()
+	if ok {
+		return got, nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if got, ok := known(); ok { // another process restored it meanwhile (shared state directory)
+		return got, nil
+	}
+	if a.Type == "" && a.Controller == nil {
+		ctl := MerchantOwnedController
+		a.Type, a.Controller = "standard", &ctl
+	}
+	a.Country = strings.ToUpper(a.Country)
+	sa := &simAccount{tenant: tenant, ref: ref, acct: cloneAccount(a)}
+	s.accounts[a.ID] = sa
+	s.acctOrder = append(s.acctOrder, a.ID)
+	return cloneAccount(sa.acct), nil
+}
+
+// Accounts lists connected accounts (oldest first).
+func (s *Simulator) Accounts() []Account {
+	s.mu.rLock()
+	defer s.mu.rUnlock()
 	out := make([]Account, 0, len(s.acctOrder))
 	for _, id := range s.acctOrder {
 		out = append(out, cloneAccount(s.accounts[id].acct))

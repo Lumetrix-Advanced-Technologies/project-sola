@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/clock"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
@@ -118,6 +119,7 @@ const (
 // gameView is the data behind GET /public/v1/play/games/{token}.
 type gameView struct {
 	Settings       Settings
+	Merchant       contracts.PublicMerchant // the seller header (BUG-0625)
 	Campaign       Campaign
 	Segments       []Prize // what the wheel / card can currently land on, in display order
 	State          string
@@ -210,6 +212,7 @@ func (s *service) ViewGame(ctx context.Context, token string, meta clientMeta) (
 		}
 	}
 	v.Campaign.Phase = v.Campaign.PhaseAt(now)
+	v.Merchant = s.merchant(ctx, tp.TenantID)
 	v.PlaysRemaining = max(v.Campaign.MaxPlaysPerContact-v.PlaysUsed, 0)
 	switch phase := v.Campaign.PhaseAt(now); {
 	case v.PlaysRemaining == 0:

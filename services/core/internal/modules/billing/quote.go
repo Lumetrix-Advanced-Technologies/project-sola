@@ -356,6 +356,10 @@ type TokenUnitView struct {
 	What             string `json:"what,omitempty"`
 	ListPricePer1000 int64  `json:"list_price_per_1000_minor"`
 	AnnualMonths     int    `json:"annual_months"`
+	// The token rules the pricing page states (N-11): plan tokens carry over once (D-1131), an untouched pack is refundable
+	// within this many business days (D-1133; 0: never).
+	PlanRollover           PlanRollover `json:"plan_rollover"`
+	PackRefundBusinessDays int          `json:"pack_refund_business_days"`
 }
 
 // withTokens adds the v2 catalogue to a catalogue view.
@@ -364,7 +368,8 @@ func (v *CatalogView) withTokens(tc *TokenCatalogView) {
 		return
 	}
 	v.PricingStatus = tc.Status
-	v.Token = &TokenUnitView{Name: tc.TokenName, NameBN: tc.TokenNameBN, What: tc.TokenWhat, ListPricePer1000: tc.ListPricePer1000, AnnualMonths: tc.AnnualMonths}
+	v.Token = &TokenUnitView{Name: tc.TokenName, NameBN: tc.TokenNameBN, What: tc.TokenWhat, ListPricePer1000: tc.ListPricePer1000, AnnualMonths: tc.AnnualMonths,
+		PlanRollover: tc.PlanRollover, PackRefundBusinessDays: tc.PackRefundBusinessDays}
 	v.Actions, v.Products, v.Packs, v.TierBundles, v.NeverMetered = tc.Actions, tc.Products, tc.Packs, tc.Bundles, tc.NeverMetered
 }
 

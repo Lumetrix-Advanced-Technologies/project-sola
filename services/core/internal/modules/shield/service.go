@@ -114,6 +114,7 @@ type assessRequest struct {
 	ContactID     *uuid.UUID
 	Phone         string // any format; normalised here
 	AmountMinor   int64  // due on delivery
+	DueKnown      bool   // AmountMinor is an order's own Totals.Due: it caps the advance fee even at 0 (BUG-0198)
 	TotalMinor    int64
 	DeliveryMinor int64
 	Currency      string
@@ -136,7 +137,7 @@ func requestFromOrder(o contracts.OrderSnapshot, trigger string) assessRequest {
 		cur = o.Totals.Total.Currency
 	}
 	return assessRequest{OrderID: o.ID, Number: o.Number, ContactID: o.ContactID, Phone: o.Customer.Phone,
-		AmountMinor: o.Totals.Due.Minor, TotalMinor: o.Totals.Total.Minor, DeliveryMinor: o.Totals.Delivery.Minor, Currency: cur,
+		AmountMinor: o.Totals.Due.Minor, DueKnown: true, TotalMinor: o.Totals.Total.Minor, DeliveryMinor: o.Totals.Delivery.Minor, Currency: cur,
 		Channel: o.Channel, Address: o.ShippingAddress, Note: o.Notes, Prepaid: o.IsPrepaid(), PlacedAt: placed, Trigger: trigger,
 		Origin: networkOrigin(o)}
 }
@@ -361,7 +362,11 @@ func (s *service) evaluate(ctx context.Context, tenantID uuid.UUID, cfg Settings
 	}
 	ev.FeeMode = cfg.AdvanceFeeMode
 	if res.Decision == contracts.DecisionAdvanceFee {
-		fee := AdvanceFeeMinor(cfg, req.DeliveryMinor, req.TotalMinor)
+		due := req.AmountMinor // the amount due; a simulation or an assess call may leave it out
+		if !req.DueKnown {
+			due = dueOrUnknown(due)
+		}
+		fee := AdvanceFeeMinor(cfg, req.DeliveryMinor, req.TotalMinor, due)
 		if fee > 0 {
 			a.AdvanceFeeMinor = &fee
 			snapshot["advance_fee"] = map[string]any{"amount_minor": fee, "currency": cur, "mode": cfg.AdvanceFeeMode}

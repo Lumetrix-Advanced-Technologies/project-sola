@@ -294,7 +294,8 @@ type ProvisionResult struct {
 	Journals  int       `json:"journals_added"`
 }
 
-// provisionChart adds every missing template account, tax and journal (never changes existing rows).
+// provisionChart adds every missing template account, tax and journal. Existing rows are kept, except that tax accounts
+// still named for another regime take the company's regime's names (nameTaxAccounts).
 func (s *service) provisionChart(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Company) (ProvisionResult, error) {
 	now := s.now()
 	res := ProvisionResult{CompanyID: c.ID}
@@ -316,6 +317,9 @@ func (s *service) provisionChart(ctx context.Context, tx pgx.Tx, tid uuid.UUID, 
 			return res, fmt.Errorf("provision account %s: %w", a.Code, err)
 		}
 		res.Accounts += int(tag.RowsAffected())
+	}
+	if err := s.nameTaxAccounts(ctx, tx, c, reg); err != nil { // an older chart's tax accounts (BUG-0498)
+		return res, fmt.Errorf("name tax accounts: %w", err)
 	}
 	if !reg.Configured() {
 		s.d.Log.Warn("books: tax is not configured for the workspace country; no tax codes provisioned", "tenant_id", tid, "country", c.Country)

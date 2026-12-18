@@ -171,7 +171,7 @@ func lineTax(taxable int64, bp int64, inclusive bool, cur, mode string) (int64, 
 
 func computePricing(in pricingInput) (pricing, error) {
 	cur := strings.ToUpper(strings.TrimSpace(in.Currency))
-	if cur == "" {
+	if cur == "" { // not reached from the service, which always resolves one (resolveLines, ImportOrder: BUG-0490)
 		cur = money.DefaultCurrency
 	}
 	p := pricing{Currency: cur, VATInclusive: in.Settings.VATInclusive, Zone: deliveryZone(in.District, in.Settings.InsideDhakaDistricts)}

@@ -108,6 +108,28 @@ export function advanceWallet(p: Pick<AdvancePayment, 'provider'>): string {
   return (p.provider && WALLET[p.provider]) || (p.provider ? String(p.provider) : 'Wallet not chosen yet')
 }
 
+type HeldFields = Pick<AdvancePayment, 'refund_due_at' | 'paid_amount_minor' | 'refunded_amount_minor' | 'status'>
+
+/** What the customer still has on the advance: paid − refunded, 0 once refunded in full (shield's NetPaid). */
+export function advanceHeld(p: Omit<HeldFields, 'refund_due_at'>): number {
+  if (p.paid_amount_minor == null) return 0
+  if (p.refunded_amount_minor != null) return Math.max(p.paid_amount_minor - p.refunded_amount_minor, 0)
+  return p.status === 'refunded' ? 0 : p.paid_amount_minor
+}
+
+/**
+ * A refund still owed by a deadline: refund_due_at with money still held. The money decides, not the date alone: a
+ * legacy wallet refund made before 2026-12-12 left refund_due_at on an advance refunded in full (BUG-0503).
+ */
+export function refundOwed(p: HeldFields): boolean {
+  return Boolean(p.refund_due_at) && advanceHeld(p) > 0
+}
+
+/** The refund deadline passed with the money still held. */
+export function refundOverdue(p: HeldFields, now: number): boolean {
+  return refundOwed(p) && new Date(p.refund_due_at!).getTime() < now
+}
+
 /** Nagad has no refund API: its refunds are recorded in owletly and made in the Nagad merchant panel. */
 export function advanceRefundsManually(p: AdvancePayment): boolean {
   const mode = (p as AdvancePayment & { refund_mode?: string }).refund_mode
@@ -123,6 +145,10 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
   const link = open ? (payment.link_url ?? payment.payment_url) : null
   const expired = open && new Date(payment.expires_at).getTime() < now
   const viaPayments = payment.rail === 'payments'
+  // paid without a payments attempt (the demo seed's history, BUG-0523): no payment Owletly can refund, so shield
+  // answers refund_outside_owletly; say so instead of offering a refund that fails
+  const outside = viaPayments && !payment.payment_attempt_id && (payment.status === 'paid' || payment.status === 'refunded')
+  const overdue = refundOverdue(payment, now)
   const attempt = useOwletlyQuery(
     paymentsKeys.attempt(payment.payment_attempt_id ?? ''),
     (c, { signal }) => payments.getAttempt(c, payment.payment_attempt_id!, { signal }),
@@ -152,15 +178,20 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
         </span>
       </div>
       <p className="mt-1 text-xs text-fg-subtle">
-        {viaPayments ? 'Collected through Payments, into your own wallet account.' : 'Collected by the earlier wallet connection (requested before 2 Dec 2026).'}
+        {outside
+          ? `Recorded without an online payment in Owletly: refund the customer from your ${advanceWallet(payment)} merchant panel.`
+          : viaPayments
+            ? 'Collected through Payments, into your own wallet account.'
+            : 'Collected by the earlier wallet connection (requested before 2 Dec 2026).'}
       </p>
-      {payment.refund_due_at ? (
-        <p className="mt-2 flex items-start gap-1.5 rounded-sm bg-degraded/8 px-2 py-1.5 text-xs text-fg">
-          <Clock className="mt-px size-3.5 shrink-0 text-degraded" aria-hidden="true" />
-          <span>
-            Refund due by <DateTime value={payment.refund_due_at} />
-            {payment.refund_due_reason ? `: ${refundDueText(payment.refund_due_reason)}` : ''}. The money goes back to the customer&rsquo;s{' '}
-            {advanceWallet(payment)} account.
+      {refundOwed(payment) ? (
+        <p className={cn('mt-2 flex items-start gap-1.5 rounded-sm px-2 py-1.5 text-xs text-fg', overdue ? 'bg-down/6' : 'bg-degraded/8')}>
+          <Clock className={cn('mt-px size-3.5 shrink-0', overdue ? 'text-down' : 'text-degraded')} aria-hidden="true" />
+          <span className={overdue ? 'font-medium' : undefined}>
+            {overdue ? 'Refund overdue since ' : 'Refund due by '}
+            <DateTime value={payment.refund_due_at} />
+            {payment.refund_due_reason ? `: ${refundDueText(payment.refund_due_reason)}` : ''}. {overdue ? 'Refund it now: the' : 'The'} money goes back
+            to the customer&rsquo;s {advanceWallet(payment)} account.
           </span>
         </p>
       ) : null}
@@ -197,7 +228,7 @@ export function AdvanceCard({ payment, canRefund }: { payment: AdvancePayment; c
         </div>
       ) : null}
       {viaPayments && payment.payment_attempt_id ? <AdvanceAttempt attemptId={payment.payment_attempt_id} q={attempt} /> : null}
-      {payment.status === 'paid' && canRefund && !refundPending ? (
+      {payment.status === 'paid' && canRefund && !refundPending && !outside ? (
         <div className="mt-2.5 flex justify-end border-t border-line pt-2.5">
           <Button size="sm" variant="secondary" onClick={() => setRefund(true)}>
             Refund to the customer

@@ -14,9 +14,9 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
-// Permissions. billing.read is meant for owner, admin and accountant and billing.manage for the owner only;
-// the platform RBAC map grants every *.read key to every role and every key to admin, so the HTTP layer also
-// gates on roles (readRoles / manageRoles) until rbac can express it (reported as a platform request).
+// Permissions. billing.read is for owner, admin and accountant and billing.manage for the owner only; the platform
+// RBAC map expresses both (rbac.ReadExempt, Grants[accountant], Denies[admin]; BUG-0439) and the HTTP layer still
+// gates on roles (readRoles / manageRoles) as defence in depth (rbac_roles_test.go keeps the two in step).
 const (
 	PermRead   = "billing.read"
 	PermManage = "billing.manage"
@@ -206,6 +206,12 @@ func (s Subscription) providerManaged() bool {
 // ops comp) — nobody else would renew it.
 func (s Subscription) owletlyCollected() bool {
 	return !s.providerManaged() || s.ProviderSubscriptionID == ""
+}
+
+// hasProviderSubscription reports a live provider subscription (a card plan bought, Stripe Billing renews it): during
+// the trial it means the card plan starts when the trial ends, so nobody should be asked to choose a plan (BUG-0462).
+func (s Subscription) hasProviderSubscription() bool {
+	return s.providerManaged() && s.ProviderSubscriptionID != "" && s.Status != StatusCancelled
 }
 
 // modular reports whether the subscription is on the per-module plan.
@@ -547,9 +553,27 @@ func bannerFor(sub Subscription, open *Invoice, cfg Settings, now time.Time) Ban
 		}
 	case StatusTrialing:
 		b.State, b.Severity, b.TrialEnd = BannerTrial, SeverityInfo, sub.TrialEnd
-		if sub.TrialEnd != nil {
+		if sub.CancelAtPeriodEnd {
+			// BUG-0495: the owner ended the trial at its end date (or cancelled the card plan bought during it): the
+			// trial does not continue, so the banner says so like any scheduled cancellation, never "choose a plan"
+			b.State = BannerCancelScheduled
+			switch {
+			case sub.TrialEnd == nil:
+				b.Message = "Your trial will not continue; the workspace then moves to the free plan."
+			case sub.hasProviderSubscription():
+				b.Message = fmt.Sprintf("Your trial runs until %s; your card plan is cancelled, so the workspace then moves to the free plan.",
+					sub.TrialEnd.Format("2 Jan 2006"))
+			default:
+				b.Message = fmt.Sprintf("Your %s trial ends on %s and will not continue; the workspace then moves to the free plan.",
+					sub.PlanCode, sub.TrialEnd.Format("2 Jan 2006"))
+			}
+		} else if sub.TrialEnd != nil {
 			b.Message = fmt.Sprintf("You are trying %s until %s.", sub.PlanCode, sub.TrialEnd.Format("2 Jan 2006"))
-			if cfg.TrialReminderDays > 0 && !now.Before(sub.TrialEnd.Add(-time.Duration(cfg.TrialReminderDays)*24*time.Hour)) {
+			switch {
+			case sub.hasProviderSubscription():
+				// the plan is bought (BUG-0462): the card is charged when the trial ends, never "choose a plan"
+				b.Message = fmt.Sprintf("Your trial runs until %s; your card plan starts then.", sub.TrialEnd.Format("2 Jan 2006"))
+			case cfg.TrialReminderDays > 0 && !now.Before(sub.TrialEnd.Add(-time.Duration(cfg.TrialReminderDays)*24*time.Hour)):
 				b.State, b.Severity = BannerTrialEnding, SeverityWarning
 				b.Message = fmt.Sprintf("Your trial ends on %s. Choose a plan to keep every feature.", sub.TrialEnd.Format("2 Jan 2006"))
 			}

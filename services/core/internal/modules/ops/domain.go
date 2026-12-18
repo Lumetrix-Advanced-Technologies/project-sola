@@ -92,7 +92,8 @@ const (
 
 // Job kinds.
 const (
-	JobAuditRetention = "ops.audit_retention"
+	JobAuditRetention       = "ops.audit_retention"
+	JobFinishTenantCreation = "ops.finish_tenant_creation" // BUG-0133: finishes or rolls back an interrupted tenant creation
 )
 
 // Events published by ops (kb/architecture/event-catalog.md §3.1).

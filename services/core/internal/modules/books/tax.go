@@ -13,6 +13,7 @@ package books
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -150,8 +151,55 @@ func (s *service) insertRegimeTax(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 // Australian workspace had BD VAT codes, now archived, and no GST codes). Codes the merchant archived stay archived
 // (ON CONFLICT DO NOTHING); nothing is added for UNCONFIGURED countries.
 func (s *service) ensureSeedCodes(ctx context.Context, tx pgx.Tx, tid uuid.UUID, c Company) error {
-	for _, r := range s.regimeOf(ctx, c).SeedRates() {
+	reg := s.regimeOf(ctx, c)
+	for _, r := range reg.SeedRates() {
 		if _, err := s.insertRegimeTax(ctx, tx, tid, c, r); err != nil {
+			return err
+		}
+	}
+	return s.nameTaxAccounts(ctx, tx, c, reg)
+}
+
+// nameTaxAccounts gives the company's system tax accounts (2210, 1170) its regime's names where they still carry
+// another regime's template name: charts provisioned while every country got the Bangladeshi "VAT output payable
+// (Mushak)", or before the workspace country changed (BUG-0498). A name the merchant chose is kept; renames are
+// audited.
+func (s *service) nameTaxAccounts(ctx context.Context, tx pgx.Tx, c Company, reg taxpack.Regime) error {
+	regimes := append(s.taxRegistry(ctx).All(), taxpack.For(""))
+	for _, code := range slices.Sorted(maps.Keys(reg.TaxAccountNames)) {
+		name, nameBn := reg.TaxAccountNames[code], reg.TaxAccountNames[code]
+		var old, oldBn []string // template names (and Bengali names) of the other regimes
+		for _, a := range bdChart {
+			if a.Code != code {
+				continue
+			}
+			if a.Name == name {
+				nameBn = a.NameBn
+			} else {
+				old, oldBn = append(old, a.Name), append(oldBn, a.NameBn)
+			}
+		}
+		for _, r := range regimes {
+			if n, ok := r.TaxAccountNames[code]; ok && n != name {
+				old, oldBn = append(old, n), append(oldBn, n)
+			}
+		}
+		var id uuid.UUID
+		var before string
+		err := tx.QueryRow(ctx, `SELECT id, name FROM books.accounts
+			WHERE company_id = $1 AND code = $2 AND is_system AND name <> $3 AND name = ANY($4) FOR UPDATE`, c.ID, code, name, old).Scan(&id, &before)
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE books.accounts SET name = $2, name_bn = CASE WHEN name_bn = ANY($4) THEN $3 ELSE name_bn END,
+			updated_at = $5 WHERE id = $1`, id, name, nameBn, oldBn, s.now()); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, "books.account.updated", "books.account", id.String(), map[string]any{"code": code, "name": before},
+			map[string]any{"code": code, "name": name, "reason": "tax account named for the " + reg.Code + " regime"}); err != nil {
 			return err
 		}
 	}
@@ -283,7 +331,10 @@ func (s *service) TaxRegime(ctx context.Context, tid uuid.UUID) (TaxRegimeView, 
 		return nil
 	})
 	if len(out.Drift) > 0 {
-		out.Warnings = append(out.Warnings, "Some tax codes in your books no longer match the regime's rate; Owletly support will migrate them.")
+		// no manual migration is promised any more (BUG-0555): every rate change is dated and books.tax_rate_switch
+		// moves the stored codes within the hour of its date; a drift that stays is an operator's undated override
+		out.Warnings = append(out.Warnings, "Some tax codes in your books do not match the rate in force yet. Owletly moves them to the "+
+			"new rate automatically within the hour of a rate change; you do not need to edit them. If this message stays, contact Owletly support.")
 	}
 	return out, err
 }

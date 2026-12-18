@@ -180,7 +180,11 @@ describe('scheduled tax-rate changes (P2t)', () => {
     const s = parseTaxSchedule({ changes: [change({ id: 'a', effective_from: '2027-01-01' }), change({ id: 'b' }), { nope: true }], notice_days: 45 })
     expect(s.changes.map((c) => c.id)).toEqual(['b', 'a'])
     expect(s.noticeDays).toBe(45)
-    expect(parseTaxSchedule(undefined)).toEqual({ changes: [], noticeDays: 30 })
+    expect(parseTaxSchedule(undefined)).toEqual({ changes: [], noticeDays: 30, undated: [] })
+  })
+
+  it('names the overrides that change a rate without an effective date (BUG-0555)', () => {
+    expect(parseTaxSchedule({ changes: [], undated: ['BD.VAT5 5% → 4%', 7, null] }).undated).toEqual(['BD.VAT5 5% → 4%'])
   })
 
   it('a change is scheduled, then its notice is due inside the window, then owners are told, then applied', () => {

@@ -29,6 +29,7 @@ package integrations
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -80,8 +81,9 @@ type Options struct {
 	// SelfURL is owletly-core's own base URL (e.g. http://127.0.0.1:8080): payment simulators POST their signed
 	// webhooks to <SelfURL>/hooks/<owner>/simulator. "" = record only (unless SetPaymentDeliverer is used).
 	SelfURL string
-	// SimStateDir keeps the commerce simulator's channels across restarts (config OWLETLY_SIM_STATE_DIR, dev / test
-	// only; ignored in live mode). "" = memory only.
+	// SimStateDir keeps the commerce simulator's channels and the payment simulators' sessions, refunds and
+	// subscriptions across restarts (config OWLETLY_SIM_STATE_DIR: dev, test and the alpha; ignored in live mode).
+	// "" = memory only.
 	SimStateDir string
 	Clock       clock.Clock
 	Log         *slog.Logger
@@ -252,7 +254,9 @@ func (h *Hub) Payment(name string, creds Credentials) (payment.Provider, error) 
 	if s, ok := h.sims[key]; ok {
 		return s.(payment.Provider), nil
 	}
-	sim := payment.NewSimulator(h.cfg(name, nil), payment.SimOptions{PublicBaseURL: h.opts.PublicBaseURL, Deliver: h.paymentDeliverer()})
+	// the state directory keeps what a restart (every deploy) used to lose: refunds of earlier captures (BUG-0861)
+	sim := payment.NewSimulator(h.cfg(name, nil), payment.SimOptions{PublicBaseURL: h.opts.PublicBaseURL, Deliver: h.paymentDeliverer(),
+		StateDir: h.opts.SimStateDir})
 	h.sims[key] = sim
 	return sim, nil
 }
@@ -387,17 +391,27 @@ func (h *Hub) CommerceSimulator() *commerce.Simulator {
 	return h.commerceSim
 }
 
-// Close releases what the hub keeps open: the commerce simulator writes its last changes (its state directory is
-// shared with other processes, e.g. the CLI seed next to the server; 2026-12-05 review: nothing was written on exit).
-// owletly-core and the CLI call it through app.App.Close.
+// Close releases what the hub keeps open: the commerce and payment simulators write their last changes and close
+// their state files (the state directory is shared with other processes, e.g. the CLI seed next to the server;
+// 2026-12-05 review: nothing was written on exit). owletly-core and the CLI call it through app.App.Close.
 func (h *Hub) Close() error {
 	h.mu.Lock()
 	sim := h.commerceSim
-	h.mu.Unlock()
-	if sim == nil {
-		return nil
+	var pays []*payment.Simulator
+	for k, s := range h.sims {
+		if strings.HasPrefix(k, KindPayment+"/") {
+			pays = append(pays, s.(*payment.Simulator))
+		}
 	}
-	return sim.Close()
+	h.mu.Unlock()
+	var errs []error
+	for _, p := range pays {
+		errs = append(errs, p.Close())
+	}
+	if sim != nil {
+		errs = append(errs, sim.Close())
+	}
+	return errors.Join(errs...)
 }
 
 // SetCommerceDeliverer makes the commerce simulator deliver its webhooks through d (tests: in-process). nil

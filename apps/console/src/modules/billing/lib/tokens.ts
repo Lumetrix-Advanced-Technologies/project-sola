@@ -88,8 +88,8 @@ export function conversationsText(tokens: number, perChat = AI_CHAT_TOKENS, perA
 
 /**
  * One action's price at the smallest pack, exact: its tokens at the catalogue's rate per 1,000 tokens. Abroad a few tokens
- * cost a fraction of a cent, which the catalogue's whole-cent `price_minor` rounds down (an auto-reply, 3 tokens at US$6
- * per 1,000, is 1.8 cents, not "$0.01"), so a fraction is shown as it is ("$0.018"). Without a rate: `price_minor`.
+ * cost a fraction of a cent, which the catalogue's whole-cent `price_minor` rounds (an auto-reply, 3 tokens at US$6 per
+ * 1,000, is 1.8 cents, not "$0.02"; N-10), so a fraction is shown as it is ("$0.018"). Without a rate: `price_minor`.
  */
 export function actionMoney(a: Pick<TokenAction, 'price_minor' | 'tokens'>, currency: string, per1000 = 0): string {
   if (!(per1000 > 0)) return formatMoney(a.price_minor, { currency, fraction: 'auto' })
@@ -237,7 +237,7 @@ export function actionName(code: string, actions?: readonly Pick<TokenAction, 'c
  * the owner's request (a `refund` whose reference is `request:<invoice>`, D-1133).
  */
 export function ledgerText(
-  r: Pick<TokenLedgerRow, 'kind' | 'action' | 'source' | 'action_id' | 'upgrade' | 'reason'>,
+  r: Pick<TokenLedgerRow, 'kind' | 'action' | 'source' | 'action_id' | 'upgrade' | 'reason' | 'billed'>,
   actions?: readonly Pick<TokenAction, 'code' | 'name'>[],
 ): string {
   if (r.kind === 'adjust' && r.action === 'rollover') return 'Carried over to the next month · Plan tokens'
@@ -245,6 +245,9 @@ export function ledgerText(
   const kind = LEDGER_KIND[r.kind] ?? humanize(r.kind)
   // the difference of an auto-reply conversation that an AI reply made an AI chat (2026-12-12)
   if (isUpgrade(r)) return `${kind} · Upgrade to ${actionName('ai_chat', actions)}`
+  // the first row of that conversation: its badge says what the whole conversation is billed as, the text what this row
+  // charged and that it was upgraded later, so the two agree (N-05)
+  if (wasUpgraded(r)) return `${kind} · ${actionName(r.action!, actions)}, then upgraded to ${actionName(r.billed!, actions)}`
   if (r.action && r.action !== 'overdraft') return `${kind} · ${actionName(r.action, actions)}`
   if (r.source) return `${kind} · ${SOURCE_LABEL[r.source] ?? humanize(r.source)}`
   return kind
@@ -253,6 +256,12 @@ export function ledgerText(
 /** The row charged only the difference of an auto-reply conversation upgraded to an AI chat. */
 export function isUpgrade(r: Pick<TokenLedgerRow, 'upgrade' | 'reason' | 'action'>): boolean {
   return r.upgrade === true || (r.action === 'ai_chat' && r.reason === 'upgrade from auto_reply')
+}
+
+/** The row charged a conversation as a cheaper type (auto-reply) that a later row upgraded (to an AI chat). */
+function wasUpgraded(r: Pick<TokenLedgerRow, 'action' | 'billed' | 'upgrade' | 'reason'>): boolean {
+  if (!isConversationAction(r.action) || !isConversationAction(r.billed) || isUpgrade(r)) return false
+  return CONVERSATION_ACTIONS.indexOf(r.billed) > CONVERSATION_ACTIONS.indexOf(r.action)
 }
 
 /**
@@ -286,6 +295,15 @@ export function businessDaysText(pack: string | undefined): string {
 export function packRefundText(days: number | undefined, pack: string | undefined): string {
   if (!days || days <= 0) return 'Unused tokens are not refunded except where the law requires.'
   return `A pack you have not used at all is refunded in full if you ask within ${days} business ${days === 1 ? 'day' : 'days'} of buying it (${businessDaysText(pack)}, not counting public holidays; the day you buy it does not count).`
+}
+
+/**
+ * The tokens' refund rule in the packs' small print, with the catalogue's window (D-1133; N-03): "Apart from an untouched
+ * pack in its first 3 business days, unused tokens are not refunded …", or the rule alone when the window is off (0 days).
+ */
+export function tokenRefundRule(days: number | undefined): string {
+  if (!days || days <= 0) return 'Unused tokens are not refunded except where the law requires.'
+  return `Apart from an untouched pack in its first ${days} business ${days === 1 ? 'day' : 'days'}, unused tokens are not refunded except where the law requires.`
 }
 
 /**
@@ -560,6 +578,14 @@ export function featureText(code: string): string {
   return FEATURE_LABEL[code] ?? humanize(code)
 }
 
+/** Labels that keep their capitals mid-sentence: acronyms (AI, SMS, VAT, POS, 3D), mixed-case names (WhatsApp) and names. */
+const KEEPS_CAPITALS = /^(?:[A-Z]{2,}|[A-Z][a-z]*[A-Z]|\d|(?:Shield|Owletly|Nagad|Stripe|Visa|Mastercard|Facebook|Instagram|Messenger|Google|Daraz|Shopify|Pathao|Steadfast)\b)/
+
+/** A label inside a sentence ("Adds marketplaces"): its first letter lower-cased, unless it opens with an acronym or a name ("Adds AI listing drafts"; N-02). */
+export function lowerFirst(s: string): string {
+  return KEEPS_CAPITALS.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1)
+}
+
 const LIMIT_TEXT: Record<string, (n: number) => string> = {
   products: (n) => `${formatTokens(n)} products`,
   locations: (n) => (n === 1 ? '1 location' : `${n} locations`),
@@ -604,7 +630,7 @@ export function tierHighlights(
   const before = new Set(ctx.previous?.features ?? [])
   // full Shield names its advance-fee gate already (the founder's wording)
   const fresh = t.features.filter((f) => !before.has(f) && !(f === 'advance_fee_gate' && t.features.includes('full_shield')))
-  if (ctx.previous && fresh.length) out.push(...fresh.map(featureText).map((s, i) => (i === 0 ? `Adds ${s.charAt(0).toLowerCase()}${s.slice(1)}` : s)))
+  if (ctx.previous && fresh.length) out.push(...fresh.map(featureText).map((s, i) => (i === 0 ? `Adds ${lowerFirst(s)}` : s)))
   else if (!ctx.previous) out.push(...fresh.map(featureText))
   return out
 }

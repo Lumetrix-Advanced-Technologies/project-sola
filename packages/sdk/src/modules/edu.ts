@@ -281,10 +281,15 @@ export const edu = {
   team: (c: OwletlyClient, opts?: Opts) => c.get<TeamProgress>(`${API}/team`, opts),
 }
 
-/** Pick the text of a bilingual field pair for a language (falls back to the other language when empty). */
-export function pick<T extends Record<string, unknown>>(obj: T, field: string, lang: EduLanguage): string {
-  const want = obj[`${field}_${lang}`]
-  const other = obj[`${field}_${lang === 'bn' ? 'en' : 'bn'}`]
+/**
+ * Pick the text of a bilingual field pair (`title_en` / `title_bn`) for a language (falls back to the other language
+ * when empty). Takes any object: the SDK's interfaces (Course, LessonSummary, QuizQuestion, …) have no index signature,
+ * so a `Record<string, unknown>` constraint refused them (BUG-0617).
+ */
+export function pick(obj: object, field: string, lang: EduLanguage): string {
+  const rec = obj as Record<string, unknown>
+  const want = rec[`${field}_${lang}`]
+  const other = rec[`${field}_${lang === 'bn' ? 'en' : 'bn'}`]
   return typeof want === 'string' && want !== '' ? want : typeof other === 'string' ? other : ''
 }
 

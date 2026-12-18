@@ -41,7 +41,7 @@ for an idempotent retry: the idempotency layer never stores it, so a repeat with
   (migration default, dev-era backward compatibility).
 * Enforcement (identity `authn.go`, `scopes.go`): the REST principal of a scoped key carries only the permissions its
   scopes allow and **never the owner wildcard**, so every `httpx.Require` route enforces scopes. Owner-only permissions
-  (`identity.owner.*`) never travel on a scoped key. An MCP-only key gets 403 on every `/v1` route.
+  (`identity.owner.*`, `billing.manage`) never travel on a scoped key. An MCP-only key gets 403 on every `/v1` route.
 * `/mcp` resolves keys through identity's `APIKeyScopesFunc` port: scopes + the key's role permissions **narrowed to
   what its creator may do now** (demote the creator → the key loses the same rights; disable or remove the creator →
   the key stops working on `/mcp`).

@@ -106,8 +106,8 @@ func ModeFrom(ctx context.Context) Mode {
 // ErrNotSimulated refuses the alpha demo shop outside simulator mode.
 var ErrNotSimulated = errors.New("alpha demo-shop: the demo shop loads only in simulator mode (OWLETLY_INTEGRATIONS_MODE=simulator)")
 
-// alphaSkip are seeders whose data is platform-wide demo content or a paid plan (ops: demo incidents; billing: a
-// growth subscription with invoices): the alpha's demo shop leaves them out.
+// alphaSkip are seeders whose data is platform-wide demo content or a paid plan (ops: demo incidents; billing: paid
+// product tiers with invoices): the alpha's demo shop leaves them out.
 var alphaSkip = map[string]bool{"ops": true, "billing": true}
 
 // RunAlphaDemo loads the alpha's demo shop (ModeAlphaDemo). It refuses outside simulator mode. The tenant is flagged

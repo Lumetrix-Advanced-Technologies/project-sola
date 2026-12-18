@@ -6,7 +6,7 @@ import { useOwletlyClient, useOwletlyMutation, useOwletlyQuery } from '@owletly/
 import { connect, connectKeys, type SourcingOffer, type SourcingOrder } from '@owletly/sdk/modules/connect'
 import { sales } from '@owletly/sdk/modules/sales'
 import { Badge, Button, ConfirmDialog, DataTable, Dialog, Field, Input, Money, SkeletonText, useToast, type Column } from '@owletly/ui'
-import { NO_PERMISSION } from '../../lib/access'
+import { NO_PERMISSION, useConnectAccess } from '../../lib/access'
 import { fieldError, problemMessage, ProblemNotice } from '../../lib/problem'
 import { Notice } from '../../components/bits'
 import { parseMajor } from './Money'
@@ -185,7 +185,7 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
         />
       )}
 
-      {canManage ? <OfferSearch connectionId={c.id} currency={c.currency ?? 'BDT'} /> : null}
+      {canManage ? <OfferSearch connectionId={c.id} /> : null}
 
       <ConfirmDialog
         open={Boolean(confirming)}
@@ -221,7 +221,7 @@ export default function SourcingTab({ connection: c, canManage }: DetailProps) {
 }
 
 /** Find supplier offers and add one to your products at your own selling price. */
-function OfferSearch({ connectionId, currency }: { connectionId: string; currency: string }) {
+function OfferSearch({ connectionId }: { connectionId: string }) {
   const [q, setQ] = useState('')
   const [term, setTerm] = useState('')
   const [importing, setImporting] = useState<SourcingOffer | null>(null)
@@ -274,18 +274,28 @@ function OfferSearch({ connectionId, currency }: { connectionId: string; currenc
           ))}
         </ul>
       )}
-      {importing ? <ImportOfferDialog connectionId={connectionId} currency={currency} offer={importing} onClose={() => setImporting(null)} /> : null}
+      {importing ? <ImportOfferDialog connectionId={connectionId} offer={importing} onClose={() => setImporting(null)} /> : null}
     </section>
   )
 }
 
-function ImportOfferDialog({ connectionId, currency, offer, onClose }: { connectionId: string; currency: string; offer: SourcingOffer; onClose: () => void }) {
+/**
+ * The import request (BUG-0490). It names no currency: the selling price is what the owner's buyers pay, so the server
+ * prices it in the workspace's currency. The connection's currency is the one the supplier quotes offers in (USD on
+ * AliExpress), and 'BDT' was assumed when it had none.
+ */
+function offerImport(offerId: string, sku: string, priceMinor: number): { offer_id: string; sku: string; price_minor: number } {
+  return { offer_id: offerId, sku: sku.trim(), price_minor: priceMinor }
+}
+
+function ImportOfferDialog({ connectionId, offer, onClose }: { connectionId: string; offer: SourcingOffer; onClose: () => void }) {
   const { toast } = useToast()
+  const { currency } = useConnectAccess() // the workspace's: the label only
   const [sku, setSku] = useState(`AE-${offer.external_id.slice(-6).toUpperCase()}`)
   const [price, setPrice] = useState('')
   const [touched, setTouched] = useState(false)
   const minor = parseMajor(price)
-  const imp = useOwletlyMutation((cl, input: { offer_id: string; sku: string; price_minor: number; currency: string }) => connect.importOffer(cl, connectionId, input), {
+  const imp = useOwletlyMutation((cl, input: ReturnType<typeof offerImport>) => connect.importOffer(cl, connectionId, input), {
     onSuccess: (r) => {
       toast({ tone: 'ok', title: 'Added to your products', description: `${r.product.name} (${r.product.sku}).` })
       onClose()
@@ -317,7 +327,7 @@ function ImportOfferDialog({ connectionId, currency, offer, onClose }: { connect
           e.preventDefault()
           setTouched(true)
           if (!minor || minor <= 0 || !sku.trim()) return
-          imp.mutate({ offer_id: offer.external_id, sku: sku.trim(), price_minor: minor, currency })
+          imp.mutate(offerImport(offer.external_id, sku, minor))
         }}
         className="flex flex-col gap-3 pb-2"
       >

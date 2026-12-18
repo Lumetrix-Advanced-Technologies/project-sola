@@ -2,8 +2,9 @@
 
 > **Status:** Accepted · **Owner:** Brand (product strategy) with the frontend lead · **Date:** 2026-12-03 ·
 > **Decisions:** D-661 (rebrand), D-662 (product map), D-663 (owlEDU), D-664 (rename depth), D-587 (owletly never takes
-> buyer payments) · ADR-0023 (to be written; supersedes [ADR-0017](../adr/0017-brand-system-flat-family.md), the Owletly
-> identity).
+> buyer payments) · [ADR-0023](../adr/0023-rebrand-to-owletly.md) (accepted 2026-12-03; supersedes
+> [ADR-0017](../adr/0017-brand-system-flat-family.md), the Owletly identity; its rename depth amended by
+> [ADR-0024](../adr/0024-full-rename-to-owletly.md), D-738).
 > **Sources of truth:** colours, contrast variants, type, motion and logo geometry in [`brand/tokens.json`](../../brand/tokens.json);
 > generated logos in [`brand/logos/`](../../brand/logos/) (built by [`brand/scripts/build_logos.py`](../../brand/scripts/build_logos.py));
 > the founders' samples in [`brand/source/`](../../brand/source/). If this document and the tokens disagree, the tokens win and this
@@ -359,7 +360,10 @@ Bangla register: everyday চলিত Bangla with the loanwords merchants alrea
 
 Money: `৳1,450`, `৳1,25,000` (lakh grouping); Bangla `৳১,৪৫০`. Bengali digits for amounts, quantities, dates and durations in
 Bangla copy; Latin digits for IDs, tracking numbers, SKUs, comment codes and phone numbers (they get copied). Dates `9 April
-2027` / `৯ এপ্রিল ২০২৭`; Asia/Dhaka unless the tenant's country pack says otherwise.
+2027` / `৯ এপ্রিল ২০২৭`; Asia/Dhaka unless the tenant's country pack says otherwise. Times `3:04 pm` / `৩:০৪ দুপুর`,
+`5:04 pm` / `৫:০৪ বিকেল`: Bangla names the time of day, never AM/PM, by CLDR's hours in চলিত spelling: ভোর 04:00–06:00,
+সকাল 06:00–12:00, দুপুর 12:00–16:00, বিকেল 16:00–18:00, সন্ধ্যা 18:00–20:00, রাত 20:00–04:00 (`formatDateTime` in
+`@owletly/ui` does this, and its tests hold it to these examples and hours).
 
 ## 9. Shopper-facing pages (D-587)
 

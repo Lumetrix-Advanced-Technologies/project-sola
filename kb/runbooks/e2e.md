@@ -1,6 +1,6 @@
 # Runbook — End-to-end suite (`make e2e`)
 
-> Status: **Living** · Owner: Platform (verification) · Created 2026-12-01 · Last reviewed 2026-12-11 (v0.7 final verification: merchant-facing billing never shows the internal holder, B-01; TestQuoteToCash accepts the regular price after today's price, so it passes with owletly-brain down) · 2026-12-08 (prune-e2e purges as the owner: books' ledger) · 2026-12-07 (§1.1: a copy of the production stack, two-step login, closed sign-up) · 2026-12-05 (minor fixes: TestConnect steps m-p; `owletly dev prune-e2e`; TestConnect's run-4 checks) · 2026-12-04 (owletly rebrand: logins and names, the brand scenario, the owlEDU academy scenario, the VAT split of the demo company's invoices; owletly connect: `TestConnect`)
+> Status: **Living** · Owner: Platform (verification) · Created 2026-12-01 · Last reviewed 2026-12-13 (the start waits for owletly-core's job backlog, BUG-0905; a fresh workspace's default warehouse is awaited, BUG-0965) · 2026-12-11 (v0.7 final verification: merchant-facing billing never shows the internal holder, B-01; TestQuoteToCash accepts the regular price after today's price, so it passes with owletly-brain down) · 2026-12-08 (prune-e2e purges as the owner: books' ledger) · 2026-12-07 (§1.1: a copy of the production stack, two-step login, closed sign-up) · 2026-12-05 (minor fixes: TestConnect steps m-p; `owletly dev prune-e2e`; TestConnect's run-4 checks) · 2026-12-04 (owletly rebrand: logins and names, the brand scenario, the owlEDU academy scenario, the VAT split of the demo company's invoices; owletly connect: `TestConnect`)
 > Code: `services/core/e2e/` (Go, stdlib only, black-box over HTTP) · Target: `make e2e`
 
 The E2E suite drives a **running** stack the way a customer (public checkout, play and advance-payment
@@ -23,7 +23,8 @@ make e2e E2E_RUN='TestOwlEDU|TestOwletlyBrand'  # the owlEDU academy and the Owl
 make e2e E2E_RUN=TestConnect                    # owletly connect: stores, marketplaces, Meta, payouts, ops (~25 s, ADR-0025)
 ```
 
-`go test ./...` stays hermetic: the package skips itself unless `OWLETLY_E2E_BASE_URL` is set (`make e2e` sets it).
+`go test ./...` stays hermetic: the scenarios skip themselves unless `OWLETLY_E2E_BASE_URL` is set (`make e2e` sets it);
+the harness's own unit tests (`settle_test.go`, `warehouse_test.go`) always run, against stubs.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -32,10 +33,20 @@ make e2e E2E_RUN=TestConnect                    # owletly connect: stores, marke
 | `OWLETLY_E2E_OWNER_EMAIL` / `_ACCOUNTANT_EMAIL` / `_OPS_EMAIL` | `owner@dhakathreads.test` / `accounts@dhakathreads.test` / `ops@owletly.local` | logins |
 | `OWLETLY_E2E_WEBHOOK_SECRET` | `OWLETLY_LINK_SECRET`, else the `.env.example` value | HMAC key the simulator providers sign webhooks with (`X-Owletly-Signature`); the payment simulators sign with a key derived from it |
 | `OWLETLY_E2E_WAIT_SECONDS` | 20 | how long asynchronous effects (events, consumers, jobs) are awaited |
+| `OWLETLY_E2E_SETTLE_SECONDS` | 120 | how long the start waits for owletly-core's job backlog to drain (below); `0` looks once and never waits |
 | `OWLETLY_E2E_RUSH` | 12 | concurrent buyers in the inventory race (> 60 from one IP meets the public rate limit) |
 | `OWLETLY_E2E_KEEP_DATA` | — | `1` keeps the scenario products in the catalog (they are archived otherwise) |
 | `OWLETLY_E2E_OWNER_PASSWORD` / `_ACCOUNTANT_PASSWORD` / `_OPS_PASSWORD` | `OWLETLY_E2E_PASSWORD` | per-person passwords: a copy of the production stack has no dev seed (§1.1) |
 | `OWLETLY_E2E_OPS_TOTP_SECRET` | — | the operator's two-step secret (base32): the suite answers the sign-in challenge with an RFC 6238 code (production requires two-step login for operators) |
+
+Before the first scenario (after the stack check below) the suite waits until owletly-core's job queue has caught up:
+`GET /ops/v1/jobs/stats` as the operator, once a second, until no job has been due for more than 5 s
+(`oldest_due_seconds`; BUG-0905). After a long downtime hundreds of periodic jobs are due at once and run first, which
+used to push a scenario's own job (the first `connect.pull_catalog`) past `OWLETLY_E2E_WAIT_SECONDS`. The wait never
+fails the run: when the stats cannot be read, when `OWLETLY_E2E_SETTLE_SECONDS` passes, or when the oldest due job has
+not moved for 15 s while rows of kinds no worker runs are due (a kind renamed or removed since they were queued: they
+stay due for ever), it prints one `e2e: …` line with what is left and goes on. A wait that took longer than one look
+is printed too.
 
 The stack must run with `OWLETLY_INTEGRATIONS_MODE=simulator` (never against real providers): the suite checks it first
 (`GET /ops/v1/system`, `integrations_mode`) and refuses anything else.
@@ -96,7 +107,7 @@ harness, on the dev stack (`make e2e`).
 | `TestPaymentsBkashPrepaid` | BD checkout page → "Pay now with bKash" (`online:bkash`, never a card) → submit (idempotent) → TEST page **approve** → the payer's return redirect → partial refund through `POST /v1/payments/attempts/{id}/refund` | draft order holds its stock; one attempt for the order total; bKash executes only on the pulled approval; order draft → `pending_verification` (paid) → shield `auto_approve` reason `PREPAID` → dispatched, parcel COD 0; books: capture = Dr bKash merchant wallet / Cr customer advances (posting key `attempt:<id>:captured`), applied to the invoice at dispatch; refund: accountant 403, too much 422 `refund_exceeds_captured`, attempt `partially_refunded`, books outbound refund Dr customer advances / Cr wallet, invoice and sales order show the same paid / due; ledger balanced |
 | `TestPaymentsDeclineAndExpiry/{decline_then_retry,expiry_then_cash_on_delivery}` | TEST page **decline** → retry (`POST /public/v1/checkout/orders/{token}/pay`) → approve; an attempt left to **expire** (ops `payments.expire_attempts {as_of}`) → late approval → cash on delivery (`…/cod`) | hold released on decline / expiry and taken again on retry; attempt #2 captured, books holds one capture; the expired bKash session is never executed; COD fallback idempotent, then `409 cod_chosen` for pay; order confirmed as COD, parcel collects the total, nothing booked from payments |
 | `TestPaymentsWebhooks/*` | replay of a delivered simulator webhook; a new notification about a settled payment; a bKash callback hint; forged / expired signatures; a forged `Stripe-Signature` | replay → `duplicate`, processed once; re-notification and hint pull but change nothing (one `payments.payment.captured`, one books payment, order paid once); forged → 401, outside the 5-minute window → 401, `/hooks/payments/stripe` 404 in simulator mode, `/hooks/billing/stripe` 401; the open attempt, its trail and its draft order unchanged |
-| `TestPaymentsInternational` | a workspace signed up with country **AU** | pack `INTL`, providers available = stripe only; AU cannot enable bkash and the demo (BD) workspace cannot enable stripe (422 `provider_unavailable`, `not_in_country_pack`); Stripe Connect onboarding on the TEST page → charges enabled; checkout offers only `online:stripe` in AUD; approve → captured, card shown as brand + last four only; order confirmed and paid; the AU workspace's books post Dr card clearing 1156 / Cr customer advances 2310 in AUD; trial balance balanced |
+| `TestPaymentsInternational` | a workspace signed up with country **AU** | pack `INTL`, providers available = stripe only; AU cannot enable bkash and the demo (BD) workspace cannot enable stripe (422 `provider_unavailable`, `not_in_country_pack`); Stripe Connect onboarding on the TEST page → charges enabled; a product created without a currency is AUD (the workspace's, BUG-0490); checkout offers only `online:stripe` in AUD; approve → captured, card shown as brand + last four only; order confirmed and paid; the AU workspace's books post Dr card clearing 1156 / Cr customer advances 2310 in AUD; trial balance balanced |
 | `TestBillingBkash` | a fresh BD workspace buys `closer` → bKash TEST page; then `billing.run_dunning {tenant_id, as_of}` steps it through its renewal: due → +1 d → +7 d → +14 d; the owner pays the stable pay link | rail bkash / `owletly_managed` (a kept identifier, D-668) / BDT, issuer "… · owletly team"; `OWL-BD-` invoice paid → active; ops panel in good standing; renewal invoice (day 0 still active, banner `invoice_due`) → `past_due` → `grace` (banner with the pay link) → **suspended**: every `/v1` route 403 `tenant_suspended`, platform tenant suspended, login refused; paying the link (works while suspended) → active at once, tenant active, invoice paid, dunning record has past_due / grace / suspended; the paid link no longer opens a payment |
 | `TestBillingStripe` | a fresh AU workspace: ops `billing.set_plan free` (trial over) → card checkout of `closer` (TEST page) → customer portal → cancel at period end | rail stripe / provider_managed / AUD, simulator mode badge; portal 422 before a plan; state mirrored from verified webhooks (never the redirect) → active on closer; portal redirect; cancel scheduled (still active until the period end), idempotent; ops shows the scheduled cancellation |
 | `TestBillingActionTokens` | the public catalogue for BD; a fresh BD workspace `BD Tokens <run>` metered in **shadow** mode (ops settings `tokens.mode`); the operator grants 5,000 tokens (`billing.grant_tokens`, kind pilot, a reason); the owner buys the first token pack with **bKash** on its TEST page (ADR-0027, D-1124; added 2026-12-11) | the catalogue says `pricing_status proposal` and lists owlKEEPER with at least three tiers, the `ai_chat` action with its tokens and the packs; the workspace sees mode `shadow` and its tiers; the grant is `granted` at once (below the second-approver threshold) and is in the balance; the pack checkout makes an invoice of kind `tokens` for the tax-inclusive pack price, issued by the "Owletly team" (Lumetrix); once approved the invoice is `paid` and the balance is the start + 5,000 + the pack's tokens |
@@ -215,10 +226,13 @@ role before deleting anything: books' posted journal lines and entries and its i
 some) are immutable for everyone else and deletable only inside the marked purge of that one workspace (books migration
 0042; review 2026-12-08: the prune stopped on BK002/BK005 for every such workspace).
 
-The payment simulators keep their sessions **in memory**: after a owletly-core restart, attempts opened before it are
-unknown to the simulator (their TEST pages 404; the expiry job closes them). Each run opens its own, so the suite
-is unaffected. The **commerce** simulator (owletly connect) keeps its simulated channels across restarts in dev
-(`OWLETLY_SIM_STATE_DIR`, default `services/core/tmp/commerce-sim`; [connect runbook](connect.md) §18).
+The payment simulators keep their sessions, refunds, subscriptions and connected accounts across owletly-core restarts
+in `<OWLETLY_SIM_STATE_DIR>/payment/<provider>.json` (BUG-0861, 2026-12-12; before, a restart lost them and the refund
+of an earlier capture failed with `not_found`). Without a state directory they live in memory only: attempts opened
+before a restart are then unknown to the simulator (the expiry job closes them). Each run opens its own, so the suite
+is unaffected either way. The file grows with every run and each change rewrites it (about 10 ms per change at 1,000
+sessions); to start afresh, stop owletly-core and delete `<OWLETLY_SIM_STATE_DIR>/payment`. The **commerce** simulator (owletly connect) keeps its simulated channels in the same
+directory (default in dev `services/core/tmp/commerce-sim`; [connect runbook](connect.md) §18).
 
 ## 4. Reading a failure
 
@@ -250,17 +264,19 @@ they waited for and show the last poll. Typical causes:
 | `TestConnect`: `the channel buyer to reach crm` times out | sales' crm upsert failed (`sales: contact upsert failed` in the log): before 2026-12-04 crm lost the contact when the webhook and the poll imported the same new buyer at once (a shadowed error); rebuild |
 | `TestConnect`: `the channel's refund to reach books and sales` times out, or `refund due` ≠ 0 | the running binary predates channel refunds (books `PaymentRefunds`, connect migration 0005): `make migrate`, rebuild, restart |
 | `TestConnect` `h_cod_and_channel_fulfilled`: `PATCH /v1/connect/connections/{id}` answers 400 for `auto_courier_booking`, or the COD order is never dispatched | the running binary predates the per-connection courier-booking switch (P2j, connect migration `0016_alpha_phase2.sql`; shield books a channel's order only when it is on): `make migrate`, rebuild, restart (review 2026-12-11: passes against a fresh core) |
-| `TestConnect` `a_connect_two_stores`: `<platform>'s catalog to be pulled` times out right after owletly-core started | a backlog of periodic jobs queued while owletly-core was down (hundreds of due `platform.jobs` rows) delays the first `connect.pull_catalog` past the 20 s wait: wait until no due job is pending (`SELECT count(*) FROM platform.jobs WHERE status='pending' AND run_at <= now()`), or raise `OWLETLY_E2E_WAIT_SECONDS`, then rerun |
+| `TestConnect` `a_connect_two_stores`: `<platform>'s catalog to be pulled` times out right after owletly-core started | a backlog of periodic jobs queued while owletly-core was down (hundreds of due `platform.jobs` rows) delays the first `connect.pull_catalog` past the 20 s wait. Since 2026-12-13 the suite waits for the backlog itself before the first scenario (§1, BUG-0905); if it still happens, the output starts with an `e2e: …` line saying why the wait stopped (`OWLETLY_E2E_SETTLE_SECONDS` passed: raise it; kinds no worker runs: cancel those rows in ops → Jobs; the stats could not be read: the operator lacks `ops.job.read`) |
+| `POST /v1/stock/moves` 400 `invalid UUID length: 0`, then `409 sku_taken`, in a fresh workspace (`TestTenantIsolation`, `TestOperatorControl`) right after owletly-core started | before 2026-12-13 the suite read a fresh workspace's warehouse list once, but stock creates the default warehouse from the tenant-created event, after the sign-up has answered (and later while owletly-core's consumers start); a failed receipt also left the next scenario to create the same SKU again. `e.DefaultWarehouse` now waits for the warehouse and `TenantB.product` keeps the product as soon as it exists (BUG-0965). A time-out on "the workspace's default warehouse" means stock's `provision_tenant` consumer did not run: ops → events / dead letters |
 | `TestConnect` `i_meta` skipped | the stack has no Meta connect (`GET /v1/connect/meta` 404) or it is off (flag `closer.meta_connect`, or not simulator mode) |
 | `TestConnect`: `invalid webhook signature` / 401 on the suite's re-delivery | `OWLETLY_E2E_WEBHOOK_SECRET` ≠ the stack's `OWLETLY_LINK_SECRET` (the commerce simulator's key is derived from it) |
 | `settlement accounts with revenue in the window: got N` (card contingency) | another workspace was invoiced during the subscription step (a sweep, another run on the same stack) |
-| a card refund stays `pending` | the reconcile action did not reach SSLCommerz (the simulator): `GET /v1/payments/attempts/{id}` → `refunds`; the simulator keeps refunds in memory, so a owletly-core restart between the refund and the reconcile loses it |
+| a card refund stays `pending` | the reconcile action did not reach SSLCommerz (the simulator): `GET /v1/payments/attempts/{id}` → `refunds`. A restart between the refund and the reconcile keeps it since 2026-12-12 (BUG-0861) when `OWLETLY_SIM_STATE_DIR` is set (the dev default); without one the simulator loses the refund |
 
 ## 5. Adding a scenario
 
 One file per scenario in `services/core/e2e/`, `Test<Name>(t)` starting with `e := E2E(t)`. Create your own data
 (`e.NewProduct`, `NewCustomer(name, lastDigit)`, `e.StaffLink`, `e.TenantB(t)`, `e.NewWorkspace(t, country, label)`
-with `w.Product` / `w.Link`), drive it through public/tenant/ops APIs and signed hooks (`e.SignedHook`,
+with `w.Product` / `w.Link`; a fresh workspace's warehouse comes from `e.DefaultWarehouse(t, owner)`, which waits
+for stock to provision it), drive it through public/tenant/ops APIs and signed hooks (`e.SignedHook`,
 `e.CourierHook`, `e.SimHook`), pay through the TEST page (`e.OnlineSubmit`, `SimToken`, `e.SimPage`,
 `e.SimComplete`, `e.PayLink`), wait for asynchronous effects with `e.Eventually` / `e.WaitAttempt` /
 `e.WaitOnlineState` / `e.WaitSubscription` (never `sleep`), and assert on the other modules' APIs

@@ -64,6 +64,42 @@ func TestStripeUpdateSubscriptionRequestShape(t *testing.T) {
 	}
 }
 
+// BUG-0440: resuming clears cancel_at_period_end in place (POST cancel_at_period_end=false with the caller's key on the
+// team's own account), instead of sending the owner to the customer portal.
+func TestStripeResumeSubscriptionRequestShape(t *testing.T) {
+	e := newStripeEnv(t)
+	p := e.provider(t, nil)
+	if _, ok := AsSubscriptionResumer(p); !ok {
+		t.Fatal("the Stripe adapter resumes subscriptions")
+	}
+	e.fake.reply("POST", "/v1/subscriptions/sub_1", 200, map[string]any{"id": "sub_1", "customer": "cus_1", "status": "active",
+		"cancel_at_period_end": false, "metadata": map[string]any{"owletly_plan": "growth"}})
+	k, err := IdempotencyKey(uuid.MustParse("01a25018-688e-7821-8fc0-88eee548b666"), PurposeSubscription, "sub_1", 7, "resume")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ps, err := p.ResumeSubscription(context.Background(), ResumeSubscriptionRequest{ID: "sub_1", IdempotencyKey: k})
+	if err != nil || ps.ID != "sub_1" || ps.CancelAtPeriodEnd || ps.Status != SubscriptionActive {
+		t.Fatalf("resumed %+v %v", ps, err)
+	}
+	c := e.fake.last()
+	assertHeaders(t, c, k, "")
+	if c.Method != "POST" || c.Path != "/v1/subscriptions/sub_1" || len(c.Form) != 1 || c.Form.Get("cancel_at_period_end") != "false" {
+		t.Fatalf("resume call %+v", c)
+	}
+	// validation before any call
+	e.fake.reset()
+	if _, err := p.ResumeSubscription(context.Background(), ResumeSubscriptionRequest{ID: "sub_1"}); apperr.From(err).Kind != apperr.KindInvalid {
+		t.Fatalf("missing key: %v", err)
+	}
+	if _, err := p.ResumeSubscription(context.Background(), ResumeSubscriptionRequest{ID: "simsub_1", IdempotencyKey: k}); !apperr.IsNotFound(err) {
+		t.Fatalf("not a Stripe subscription: %v", err)
+	}
+	if n := len(e.fake.all()); n != 0 {
+		t.Fatalf("%d calls for refused requests", n)
+	}
+}
+
 // Linking an existing account: Stripe's authorise URL (read_write, signed state, our redirect) and the token exchange
 // with the platform key; a refused code and a mode mismatch are errors, the deprecated tokens are not returned.
 func TestStripeConnectOAuth(t *testing.T) {

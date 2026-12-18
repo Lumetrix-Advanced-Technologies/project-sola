@@ -65,11 +65,7 @@ func TestConnect(t *testing.T) {
 	// stock pushes are debounced (inventory_debounce_seconds, 5 s by default): 1 s for this workspace keeps the
 	// scenario quick without changing what is pushed
 	e.OpsTenantSettings(t, "connect", x.w.ID, map[string]any{"inventory_debounce_seconds": 1})
-	e.Eventually(t, "the fresh workspace's default warehouse", func() (*Res, bool) { // provisioned right after sign-up
-		r := x.c.Get(t, "/v1/stock/warehouses").Expect(t, 200)
-		x.wh = r.J.Get("data.0.id").Str()
-		return r, x.wh != ""
-	})
+	x.wh = e.DefaultWarehouse(t, x.c) // provisioned right after sign-up
 
 	steps := []struct {
 		name string

@@ -14,8 +14,11 @@ import {
   requestLines,
   shopperOptions,
   submitRequest,
+  taxShown,
   validate,
 } from './form'
+import copyEn from './copy.en'
+import copyBn from './copy.bn'
 import { paymentReturn, pollDelay, progressOf } from './status'
 import { serverErrors, serverFieldKey } from './submitErrors'
 
@@ -237,5 +240,34 @@ describe('the line under a payment choice', () => {
     expect(choiceLine({ kind: 'online', channel: 'qr' }, 'en', text)).toBe('Other text')
     expect(choiceLine({ kind: 'cod' }, 'en', text)).toBe('COD text')
     expect(choiceLine({ kind: 'advance', channel: 'bkash' }, 'en', text)).toBe('Advance text')
+  })
+})
+
+// BUG-0549: the page printed a fixed "Prices include VAT." (an Australian shopper saw VAT, a shopper in a country with no
+// regime saw a tax line although none was computed); the line now follows the server's totals.tax_label
+describe('the tax line', () => {
+  const totals = { tax_minor: 16957, tax_included: true, tax_label: 'GST' }
+  it('names the tax the server sends, in English and Bengali', () => {
+    const gst = taxShown(totals)!
+    expect(gst).toEqual({ label: 'GST', minor: 16957, included: true })
+    expect(copyEn.taxIncluded(gst.label)).toBe('Prices include GST.')
+    expect(copyBn.taxIncluded('VAT')).toBe('দামের মধ্যে ভ্যাট ধরা আছে।')
+    expect(copyBn.taxIncluded('GST')).toBe('দামের মধ্যে জিএসটি ধরা আছে।')
+    expect(copyEn.taxIncluded('VAT')).not.toBe(copyEn.taxIncluded('GST'))
+  })
+  it('says nothing where no tax is computed or the tax has no name', () => {
+    expect(taxShown({ ...totals, tax_label: '' })).toBeNull()
+    expect(taxShown({ ...totals, tax_label: '  ' })).toBeNull()
+    expect(taxShown({ ...totals, tax_minor: 0 })).toBeNull() // e.g. a Bangladeshi seller not registered for VAT
+    expect(taxShown({ tax_minor: 500 })).toBeNull() // totals from a server that predates the label
+    expect(taxShown(undefined)).toBeNull()
+  })
+  it('gives a tax added on top of the prices its own line, so the total adds up', () => {
+    expect(taxShown({ tax_minor: 1500, tax_included: false, tax_label: 'VAT' })).toEqual({ label: 'VAT', minor: 1500, included: false })
+    expect(copyEn.taxLine('VAT')).toBe('VAT')
+    expect(copyBn.taxLine('VAT')).toBe('ভ্যাট')
+    const unnamed = taxShown({ tax_minor: 1500, tax_included: false, tax_label: '' })!
+    expect(copyEn.taxLine(unnamed.label)).toBe('Tax')
+    expect(copyBn.taxLine(unnamed.label)).toBe('কর')
   })
 })

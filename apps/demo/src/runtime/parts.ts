@@ -1,7 +1,12 @@
 import type { DemoApp } from '../fixtures'
 
 /** The words on the demo banner (kb/runbooks/demo.md). */
-export const BANNER_TEXT = 'Owletly demo — sample data, nothing is saved'
+export const BANNER_TEXT = 'Owletly demo — sample data, changes stay in this tab only'
+/** The banner's words on a phone, where the long ones would be cut off before what matters. */
+export const BANNER_SHORT = 'Demo · changes stay in this tab'
+
+/** The banner's button that forgets the tab's changes (src/runtime/overlay.ts). */
+export const RESET_LABEL = 'Reset demo'
 
 /** Where each part of the demo lives on the one demo site (the banner's links; apps/demo/scripts/build.ts). */
 export const DEMO_PARTS: { app: DemoApp | 'site'; label: string; href: string }[] = [

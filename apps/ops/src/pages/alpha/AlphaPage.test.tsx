@@ -51,16 +51,16 @@ describe('the Alpha page (A-27, A-14, A-13)', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: /Workspace name/ })).toBeEnabled()) // once /ops/v1/me allows actions
     await userEvent.type(screen.getByRole('textbox', { name: /Workspace name/ }), 'Rangpur Crafts')
     expect(screen.getByRole('textbox', { name: /Address name/ })).toHaveValue('rangpur-crafts')
-    await userEvent.type(screen.getByRole('textbox', { name: /Owner’s email/ }), 'mina@rangpur-crafts.com')
+    await userEvent.type(screen.getByRole('textbox', { name: /Owner’s email/ }), 'mina@rangpur-crafts.example')
     await userEvent.type(screen.getByRole('textbox', { name: /Owner’s name/ }), 'Mina')
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
     const secret = await screen.findByRole('status')
-    expect(secret).toHaveTextContent('One-time password for mina@rangpur-crafts.com')
+    expect(secret).toHaveTextContent('One-time password for mina@rangpur-crafts.example')
     expect(secret).toHaveTextContent('Otp-7Kq2-xY9')
     expect(screen.getByText('Alpha plan')).toBeInTheDocument()
     expect(screen.getByText('Owner on the access list')).toBeInTheDocument()
     const call = core.calls.find((c) => c.path === '/ops/v1/modules/ops/actions/ops.create_tester_workspace')!
-    expect(call.body).toEqual({ input: { name: 'Rangpur Crafts', slug: 'rangpur-crafts', owner_email: 'mina@rangpur-crafts.com', owner_name: 'Mina', profile: 'shop', country: 'BD' }, tenant_id: null })
+    expect(call.body).toEqual({ input: { name: 'Rangpur Crafts', slug: 'rangpur-crafts', owner_email: 'mina@rangpur-crafts.example', owner_name: 'Mina', profile: 'shop', country: 'BD' }, tenant_id: null })
     expect(call.headers['idempotency-key']).toBeTruthy()
     await userEvent.click(within(secret).getByRole('button', { name: /I passed it on/ }))
     expect(screen.queryByText('Otp-7Kq2-xY9')).toBeNull()
@@ -84,10 +84,10 @@ describe('the Alpha page (A-27, A-14, A-13)', () => {
     renderOps(<AlphaPage />, { core, path: '/alpha' })
     await waitFor(() => expect(screen.getByRole('textbox', { name: /Workspace name/ })).toBeEnabled())
     await userEvent.type(screen.getByRole('textbox', { name: /Workspace name/ }), 'Rangpur Crafts')
-    await userEvent.type(screen.getByRole('textbox', { name: /Owner’s email/ }), 'mina@rangpur-crafts.com')
+    await userEvent.type(screen.getByRole('textbox', { name: /Owner’s email/ }), 'mina@rangpur-crafts.example')
     await userEvent.type(screen.getByRole('textbox', { name: /Owner’s name/ }), 'Mina')
     await userEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
-    expect(await screen.findByText('The one-time password was emailed to mina@rangpur-crafts.com; it is not shown here.')).toBeInTheDocument()
+    expect(await screen.findByText('The one-time password was emailed to mina@rangpur-crafts.example; it is not shown here.')).toBeInTheDocument()
     expect(screen.queryByText(/One-time password for/)).toBeNull()
   })
 
@@ -114,27 +114,27 @@ describe('the Alpha page (A-27, A-14, A-13)', () => {
   it('keeps the console access list: add several emails, remove one with a typed confirmation', async () => {
     const core = fakeCore([
       me(['ops.action.run']),
-      allowlist([{ email: 'mina@rangpur-crafts.com', note: 'owner of rangpur-crafts' }]),
+      allowlist([{ email: 'mina@rangpur-crafts.example', note: 'owner of rangpur-crafts' }]),
       operators,
       tenants,
       action('identity.access_allowlist_add', { added: 2 }),
       action('identity.access_allowlist_remove', { removed: 1 }),
     ])
     renderOps(<AlphaPage />, { core, path: '/alpha' })
-    expect(await screen.findByText('mina@rangpur-crafts.com')).toBeInTheDocument()
+    expect(await screen.findByText('mina@rangpur-crafts.example')).toBeInTheDocument()
     expect(screen.getByText('On (alpha)')).toBeInTheDocument()
     await userEvent.type(screen.getByRole('textbox', { name: /Emails to add/ }), 'a@shop.test, b@shop.test')
     await userEvent.click(screen.getByRole('button', { name: 'Add 2 emails' }))
     await waitFor(() => expect(core.calls.find((c) => c.path.endsWith('identity.access_allowlist_add'))?.body).toEqual({ input: { emails: ['a@shop.test', 'b@shop.test'], note: '' }, tenant_id: null }))
-    await userEvent.click(screen.getByRole('button', { name: 'Remove mina@rangpur-crafts.com' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Remove mina@rangpur-crafts.example' }))
     const dialog = await screen.findByRole('dialog')
     const confirm = within(dialog).getByRole('button', { name: 'Remove' })
     expect(confirm).toBeDisabled()
-    await userEvent.type(within(dialog).getByRole('textbox'), 'mina@rangpur-crafts.com')
+    await userEvent.type(within(dialog).getByRole('textbox'), 'mina@rangpur-crafts.example')
     await userEvent.click(confirm)
     await waitFor(() =>
       expect(core.calls.find((c) => c.path.endsWith('identity.access_allowlist_remove'))?.body).toEqual({
-        input: { emails: ['mina@rangpur-crafts.com'] },
+        input: { emails: ['mina@rangpur-crafts.example'] },
         tenant_id: null,
         confirm: true,
         reason: 'removed from the alpha access list in ops',

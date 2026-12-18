@@ -179,4 +179,29 @@ describe('product marks', () => {
     const { container } = render(<OwlDot pulse product="xr" />)
     expect(container.querySelector('svg')).toHaveClass('owl-breathe')
   })
+
+  // BUG-0619: the sidebar wordmark kept data-owl="idle-blink" under reduced motion (only CSS stopped the loop)
+  it('Wordmark and OwlDot hold still under prefers-reduced-motion', () => {
+    const restore = mockReducedMotion(true)
+    try {
+      const { container } = render(
+        <>
+          <Wordmark owl="idle-blink" />
+          <OwlDot blink />
+        </>,
+      )
+      const [word, dot] = Array.from(container.querySelectorAll('svg.owl'))
+      expect(word).toHaveAttribute('data-owl', 'static')
+      expect(dot).toHaveAttribute('data-owl', 'static')
+    } finally {
+      restore()
+    }
+    const { container } = render(
+      <>
+        <Wordmark owl="idle-blink" />
+        <OwlDot blink />
+      </>,
+    )
+    for (const svg of Array.from(container.querySelectorAll('svg.owl'))) expect(svg).toHaveAttribute('data-owl', 'idle-blink')
+  })
 })

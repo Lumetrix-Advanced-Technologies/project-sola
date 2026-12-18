@@ -516,7 +516,37 @@ func (s *service) settings(ctx context.Context) (Settings, error) {
 	if err := cfg.validate(); err != nil {
 		return Settings{}, err
 	}
+	cfg.PublicAPIBaseURL, cfg.ConsoleBillingURL = s.publicURLs(cfg.PublicAPIBaseURL, cfg.ConsoleBillingURL)
 	return cfg, nil
+}
+
+// publicURLs resolves public_api_base_url and console_billing_url: an operator's value wins; unset, they come from the
+// deployment (BUG-0464: the localhost defaults put the pay links, provider return URLs and bKash callbacks of a
+// production deployment on a dev port). Pay and return links use owletly-core's public API origin (config APIBaseURL:
+// OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL in prod, localhost:<port> in dev and test); payers land on the
+// console's billing page (config ConsoleBaseURL).
+func (s *service) publicURLs(apiBase, consoleBilling string) (string, string) {
+	apiBase = strings.TrimRight(strings.TrimSpace(apiBase), "/")
+	if apiBase == "" {
+		apiBase = strings.TrimRight(s.d.Config.APIBaseURL(), "/")
+	}
+	if consoleBilling = strings.TrimSpace(consoleBilling); consoleBilling == "" {
+		consoleBilling = s.d.Config.ConsoleBaseURL() + "/billing"
+	}
+	return apiBase, consoleBilling
+}
+
+// unreachableURLs names the resolved URLs that point at this machine on a production deployment (config
+// UnreachableURL): an operator's value left from development, which would put pay links, provider returns and bKash
+// callbacks on a dev port (BUG-0464). Health reports them.
+func (s *service) unreachableURLs(cfg Settings) []string {
+	out := []string{}
+	for _, u := range [][2]string{{"public_api_base_url", cfg.PublicAPIBaseURL}, {"console_billing_url", cfg.ConsoleBillingURL}} {
+		if s.d.Config.UnreachableURL(u[1]) {
+			out = append(out, u[0])
+		}
+	}
+	return out
 }
 
 // --- schema and defaults ------------------------------------------------------------------------------------
@@ -606,8 +636,8 @@ var settingsSchema = map[string]any{
 			}, "description": "Invoice number prefix per rail; each rail has its own gapless yearly sequence."},
 		"issuer_bd":           issuerSchema("Legal issuer of Bangladesh (bKash rail) invoices; holder of the bKash and Nagad merchant accounts.", []any{"BD"}),
 		"issuer_intl":         issuerSchema("Legal issuer of international (Stripe rail) invoices; holder of the Stripe account.", nil),
-		"public_api_base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Operator only."},
-		"console_billing_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s?#]+$", "maxLength": 300, "description": "Console billing page payers return to."},
+		"public_api_base_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s?#]+)$", "maxLength": 300, "description": "Public origin of owletly-core (pay links, provider return URLs, bKash callbacks). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator only."},
+		"console_billing_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s?#]+)$", "maxLength": 300, "description": "Console billing page payers return to. Empty = <console>/billing, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development)."},
 		"credentials": map[string]any{"type": "object", "additionalProperties": false,
 			"description": "The team's PLATFORM payment credentials (write-only; masked in responses).",
 			"properties": map[string]any{
@@ -762,8 +792,8 @@ func settingsDefaults() map[string]any {
 		"issuer_intl": map[string]any{"name": "Lumetrix · Owletly team", "entity": "Lumetrix", "address": "Australia", "tax_id": "",
 			"country": "AU", "registration_id": "", "tax_registered": true, "account_label": "Stripe account",
 			"timezone": "Australia/Sydney", "fiscal_year_start_month": 1},
-		"public_api_base_url": "http://localhost:8080",
-		"console_billing_url": "http://localhost:5173/billing",
+		"public_api_base_url": "", // derived from the deployment (settings, BUG-0464)
+		"console_billing_url": "",
 		"credentials":         map[string]any{"bkash": map[string]any{}, "nagad": map[string]any{}},
 		"stripe":              map[string]any{"api_version": ""},
 		"mode":                ModeTest,

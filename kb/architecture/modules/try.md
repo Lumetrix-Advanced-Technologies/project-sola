@@ -1,4 +1,4 @@
-# try — owletly try · WebAR try-on and 3D module
+# try — owlXR · Try-on & 3D module (WebAR try-on and 3D viewers)
 
 > Status: Living · Owner: try team · Created 2026-11-21 · Last reviewed 2026-11-21
 > Manifest: `services/core/internal/modules/try/module.go` · Version: 0.2.0 · Tier: extension
@@ -8,8 +8,8 @@
 try lets a merchant show a product in 3D, 360° or augmented reality and measure whether that helps sell it. The
 merchant registers **assets by URL** (a `.glb` / `.usdz` model, a 360° image, a face / ear / wrist overlay) per
 product, then issues a **signed, expiring share link** to a customer in chat. The customer opens it on a mobile page
-and sees the product, its **live price from owletly stock**, the viewers its assets allow, and an **order button backed
-by owletly checkout**. Every visit is recorded without personal data (views, AR launches, rotations, button taps,
+and sees the product, its **live price from the stock module (owlERP)**, the viewers its assets allow, and an **order button backed
+by the checkout module (owlKEEPER)**. Every visit is recorded without personal data (views, AR launches, rotations, button taps,
 orders), so the console can show which products win with try-on (PRD §5.8).
 
 Out of scope: the customer page itself (a public SPA route `/try/<token>` in `apps/checkout`, see §12), file upload and
@@ -21,7 +21,7 @@ them), pricing (stock) and creating orders (checkout / sales).
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `try` / `try` / `owletly try` |
+| ID / Product / Name | `try` / `xr` / `owlXR · Try-on & 3D` |
 | Colour | `#6E56CF` |
 | DependsOn | `stock` (D-027: the page shows a catalog product and its price). `checkout` (cart links) and `crm` (contacts) are used through ports resolved at call time; the module works without them (the order button turns off, links lose their contact) |
 | Permissions | `try.read` (every role incl. viewer) · `try.asset.manage` (marketer, admin, owner) · `try.link.manage` (marketer, admin, owner; **not** sales, see §12) |
@@ -109,7 +109,7 @@ Public API, `/public/v1/try` (no credentials, per-IP rate limit by the platform;
 
 | Method and path | Purpose |
 |---|---|
-| `GET /experiences/{token}` | `{state, link, product (name, SKU, live price quote), assets, viewer {theme, modes, default_mode, ar}, checkout {available, label, url, reason}}`; records nothing |
+| `GET /experiences/{token}` | `{state, link, merchant {name, initials, logo_color, show_powered_by}, product (name, SKU, live price quote), assets, viewer {theme, modes, default_mode, ar}, checkout {available, label, url, reason}}`; records nothing. `merchant` is the seller header the shop's checkout pages show (`contracts.MerchantBrand` on the Links port; without checkout: the workspace's name, `show_powered_by` true), so "Powered by owletly" follows checkout's `show_powered_by` (B-08); the theme's `brand_name`, `logo_url` and `primary` override it on this page (BUG-0625) |
 | `POST /experiences/{token}/events` | `{type: view\|ar_launch\|rotate\|cta_click\|heartbeat, duration_ms?, session_id?}` → `{session_id, recorded, started}`; a `view` without `session_id` starts a visit, other events join the latest visit fresher than `session_window_minutes` |
 | `POST /experiences/{token}/checkout` | the order button when `checkout.url` is null: records the tap, issues the single-use cart link |
 
@@ -156,7 +156,7 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 | `max_asset_mb` | setting | 20 | the check refuses larger files (`too_large`); phones struggle above ~20 MiB | 1–200 |
 | `enabled_kinds` | setting | all | kinds that may be created and are served; turning one off hides existing assets | |
 | `share_link_ttl_hours` / `max_share_link_ttl_hours` | setting | 168 / 720 | default and cap of a link's life | up to 8760 |
-| `viewer_theme` | setting | brand `#6E56CF`, "Order now" / "অর্ডার করুন" | how the customer page looks and behaves; merged key by key into the defaults | colours are `#RRGGBB` |
+| `viewer_theme` | setting | `primary` "" (no accent: neutral ink on mist, never an owletly colour, BUG-0624), "Order now" / "অর্ডার করুন" | how the customer page looks and behaves; merged key by key into the defaults | colours are `#RRGGBB`; `primary` may also be empty |
 | `max_assets_per_product` | setting | 12 | 422 `asset_limit` beyond | |
 | `probe_assets` | setting | true | check URLs in the background before they go live; off = assets are ready at once and never re-checked | off removes the only guard against dead links |
 | `probe_timeout_seconds` | setting | 8 | one check's budget | 1–30 |
@@ -246,3 +246,4 @@ revokes the link (`contact_erased`), a plain archive keeps them. A malformed pay
 |---|---|---|
 | 2026-11-21 | Module implemented: assets, SSRF-safe checker, share links, public page API, visits and conversion attribution, analytics, actions, maintenance chain, seeder, SDK client | — |
 | 2026-12-01 | UI review: `reused` flag, sales role manages try links | §12.1 |
+| 2026-12-12 | BUG-0624: `viewer_theme.primary` defaults to "" (neutral ink) instead of owlXR indigo `#5048E0`; the schema accepts an empty accent; the demo seed uses the shop's checkout colour `#F26B0F` | BUG-0624 |

@@ -316,6 +316,19 @@ func TestMigrateURL(t *testing.T) {
 	}
 }
 
+// BUG-0094: OWLETLY_MIGRATE_STRICT turns checksum drift into a migrate error; off by default.
+func TestMigrateStrict(t *testing.T) {
+	if c, err := FromLookup(lookup(nil)); err != nil || c.MigrateStrict {
+		t.Fatalf("default strict %v %v", c.MigrateStrict, err)
+	}
+	if c, err := FromLookup(lookup(map[string]string{"OWLETLY_MIGRATE_STRICT": "1"})); err != nil || !c.MigrateStrict {
+		t.Fatalf("OWLETLY_MIGRATE_STRICT=1: %v %v", c.MigrateStrict, err)
+	}
+	if _, err := FromLookup(lookup(map[string]string{"OWLETLY_MIGRATE_STRICT": "maybe"})); err == nil {
+		t.Fatal("OWLETLY_MIGRATE_STRICT=maybe accepted")
+	}
+}
+
 // The commerce simulator's state survives restarts on the alpha only when OWLETLY_SIM_STATE_DIR is set explicitly.
 func TestAlphaSimStateDir(t *testing.T) {
 	alpha := with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")
@@ -369,5 +382,55 @@ func TestDisposable(t *testing.T) {
 	live := with(prodEnv(), "OWLETLY_PUBLIC_BASE_URL", "https://pay.owletly.test")
 	if c, err := FromLookup(lookup(live)); err != nil || c.Disposable() {
 		t.Fatalf("live mode on a test domain: disposable=%v err=%v", c.Disposable(), err)
+	}
+}
+
+// BUG-0464: the console's public origin for links back into it (payments connect_return_url, billing
+// console_billing_url left unset): app.<domain> of OWLETLY_PUBLIC_BASE_URL, the dev console when that base is local.
+func TestConsoleBaseURL(t *testing.T) {
+	for base, want := range map[string]string{
+		"http://localhost:5175":          DevConsoleURL,
+		"http://127.0.0.1:5175":          DevConsoleURL,
+		"http://checkout:5175":           DevConsoleURL,
+		"":                               DevConsoleURL,
+		"https://pay.owletly.com":        "https://app.owletly.com",
+		"https://pay.owletly.test:18443": "https://app.owletly.test:18443",
+		"https://api.owletly.com/":       "https://app.owletly.com",
+		"https://owletly.com":            "https://app.owletly.com",
+	} {
+		c := Default()
+		c.PublicBaseURL = base
+		if got := c.ConsoleBaseURL(); got != want {
+			t.Errorf("%q: %q, want %q", base, got, want)
+		}
+	}
+}
+
+// BUG-0464: a link on this machine reaches no one on a production deployment (the alpha on owletly.com); development,
+// tests and a disposable rehearsal are exempt.
+func TestUnreachableURL(t *testing.T) {
+	alpha, err := FromLookup(lookup(with(prodEnv(), "OWLETLY_INTEGRATIONS_MODE", "simulator", "OWLETLY_ALPHA", "1")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rehearsal := alpha
+	rehearsal.PublicBaseURL, rehearsal.PublicAPIURL = "https://pay.owletly.test:18443", "https://api.owletly.test:18443"
+	for _, tc := range []struct {
+		c    Config
+		raw  string
+		want bool
+	}{
+		{alpha, "http://localhost:8080", true},
+		{alpha, " http://127.0.0.1:5173/billing", true},
+		{alpha, "http://[::1]:8080", true},
+		{alpha, "http://app.localhost:5173/payments/providers", true},
+		{alpha, "https://api.owletly.com", false},
+		{alpha, "", false},
+		{rehearsal, "http://localhost:8080", false},
+		{Default(), "http://localhost:8080", false},
+	} {
+		if got := tc.c.UnreachableURL(tc.raw); got != tc.want {
+			t.Errorf("%s %q: %v, want %v", tc.c.PublicBaseURL, tc.raw, got, tc.want)
+		}
 	}
 }

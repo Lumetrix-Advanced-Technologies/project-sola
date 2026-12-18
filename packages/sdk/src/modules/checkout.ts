@@ -60,7 +60,10 @@ export type NextActionType =
   | 'await_call'
   | 'pay_advance'
   | 'advance_expired'
-  /** pay-first order: go to `payment_url` (the provider's hosted page; simulator: the TEST page) */
+  /**
+   * pay-first order: go to `payment_url` (the provider's hosted page; simulator: the TEST page), or, when
+   * `cod_available`, `chooseCOD` (it cancels the open attempt)
+   */
   | 'pay_online'
   /** pay-first order: the attempt failed / expired / was abandoned; retry (`payOnline`) or, when `cod_available`, `chooseCOD` */
   | 'payment_failed'

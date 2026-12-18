@@ -400,12 +400,17 @@ func (s *service) createTenant(ctx context.Context, in CreateTenantInput) (Creat
 				return err
 			}
 		}
-		return nil
+		// BUG-0133: the owner (identity's own transaction) and the announcement below cannot commit with the tenant. If
+		// the process dies in between, this job finishes the creation or rolls it back (tenant_recovery.go).
+		return s.enqueueTenantRecovery(ctx, tx, t.ID, in.Reason, actor, in.Owner != nil)
 	})
 	if err != nil {
 		return CreatedTenant{}, err
 	}
 	s.d.Platform.Tenancy.Invalidate()
+	if err := s.crashPoint("before_owner"); err != nil {
+		return CreatedTenant{}, err
+	}
 	var owner *OwnerResult
 	if in.Owner != nil {
 		p, _ := httpx.PrincipalFrom(ctx)
@@ -423,37 +428,23 @@ func (s *service) createTenant(ctx context.Context, in CreateTenantInput) (Creat
 		}
 		owner = &res
 	}
-	modules := s.moduleState(state)
+	if err := s.crashPoint("after_owner"); err != nil {
+		return CreatedTenant{}, err
+	}
 	// The tenant (and its owner) exist now: finish the audit and the
 	// ops.tenant.created announcement even if the client disconnects.
 	ctx = context.WithoutCancel(ctx)
-	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		after := map[string]any{"tenant": t, "modules": modules, "reason": in.Reason}
-		if owner != nil {
-			after["owner"] = map[string]any{"user_id": owner.UserID, "email": owner.Email, "created": owner.Created}
-		}
-		if err := s.d.Audit.Record(ctx, tx, audit.Entry{TenantID: &t.ID, Action: "ops.tenant.created",
-			Resource: "platform.tenant", ResourceID: t.ID.String(), After: after}); err != nil {
-			return err
-		}
-		if err := s.publish(ctx, tx, t.ID, EventTenantCreated, t.ID.String(), tenantCreatedData{TenantID: t.ID, Slug: t.Slug,
-			Country: t.Country, Currency: t.Currency, Timezone: t.Timezone, Plan: t.Plan}); err != nil {
-			return err
-		}
-		for _, id := range s.reg.IDs() {
-			if !modules[id] {
-				if err := s.publish(ctx, tx, t.ID, EventModuleDisabled, t.ID.String(),
-					moduleToggledData{TenantID: t.ID, ModuleID: id, By: actor}); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
+	var extra map[string]any
+	if owner != nil {
+		extra = map[string]any{"owner": map[string]any{"user_id": owner.UserID, "email": owner.Email, "created": owner.Created}}
+	}
+	modules, announced, err := s.announceTenant(ctx, t.ID, in.Reason, actor, extra)
 	if err != nil {
 		return CreatedTenant{}, fmt.Errorf("ops: tenant %s created but its audit/event failed: %w", t.Slug, err)
 	}
-	s.tenantChanges.WithLabelValues("created").Inc()
+	if announced {
+		s.tenantChanges.WithLabelValues("created").Inc()
+	}
 	s.dropOverview()
 	return CreatedTenant{Tenant: t, Modules: modules, Owner: owner}, nil
 }

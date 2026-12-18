@@ -215,20 +215,32 @@ func (t *txn) owe(r PaymentRefund) error {
 	return t.refundDue(r, true)
 }
 
+// payerText names what paid, for an owner's notice ("refunded to the bKash wallet that paid"): the wallet with its
+// display name, or the card. Never the provider id (N-04: "the bkash that paid").
+func payerText(provider string) string {
+	switch p := strings.ToLower(strings.TrimSpace(provider)); p {
+	case payment.NameBkash, payment.NameNagad:
+		return accountLabels[p][0] + " wallet"
+	case payment.NameStripe, payment.NameSSLCommerz, "card":
+		return "card"
+	}
+	return "account"
+}
+
+// refundNotice is the owner's refund_due notice: a duplicate payment, or a token pack refunded on request.
+func refundNotice(r PaymentRefund) (title, body string) {
+	payer := payerText(r.Provider)
+	if r.Reason == RefundPackUnused {
+		return "We will refund your token pack", fmt.Sprintf("You asked for a refund of a token pack you had not used. Its tokens left your balance and %s will be refunded to the %s that paid.",
+			r.Amount().Format(), payer)
+	}
+	return "We will refund a duplicate payment", fmt.Sprintf("We received %s twice. The extra %s will be refunded to the %s it came from. If you would rather have it credited to your next invoice, write to Owletly support.",
+		r.Amount().Format(), r.Amount().Format(), payer)
+}
+
 // refundDue tells the owner and schedules the refund.
 func (t *txn) refundDue(r PaymentRefund, fresh bool) error {
-	label := accountLabels[r.Provider][0]
-	if label == "" {
-		label = r.Provider
-	}
-	title := "We will refund a duplicate payment"
-	body := fmt.Sprintf("We received %s twice. The extra %s will be refunded to the %s it came from. If you would rather have it credited to your next invoice, write to Owletly support.",
-		r.Amount().Format(), r.Amount().Format(), strings.ToLower(label))
-	if r.Reason == RefundPackUnused {
-		title = "We will refund your token pack"
-		body = fmt.Sprintf("You asked for a refund of a token pack you had not used. Its tokens left your balance and %s will be refunded to the %s that paid.",
-			r.Amount().Format(), strings.ToLower(label))
-	}
+	title, body := refundNotice(r)
 	if _, err := t.s.st.insertNotification(t.ctx, t.tx, t.tid, Notification{ID: ids.New(), Kind: "refund_due", Severity: SeverityInfo,
 		Title: title, Body: body, InvoiceID: r.InvoiceID, Recipients: t.owners, CreatedAt: t.now,
 		dedupe: "refund_due:" + r.ID.String()}); err != nil {

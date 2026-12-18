@@ -1,7 +1,7 @@
-# edu — owlEDU · the Owletly merchant academy
+# edu — owlEDU · Academy (the Owletly merchant academy)
 
 > Module id `edu` · product **owlEDU** (`edu`, colour `#1D85C4`) · tier `suite` · version 0.1.0 · depends on `identity`
-> Decisions: D-661 (rebrand), D-662 (product map), D-663 (owlEDU is a merchant academy), D-664 (rename depth) · ADR-0023 (to be written)
+> Decisions: D-661 (rebrand), D-662 (product map), D-663 (owlEDU is a merchant academy), D-664 (rename depth) · [ADR-0023](../../adr/0023-rebrand-to-owletly.md) (accepted 2026-12-03; its rename depth amended by [ADR-0024](../../adr/0024-full-rename-to-owletly.md), D-738)
 > Code: `services/core/internal/modules/edu` · port `internal/contracts/academy.go` · ops routes `internal/modules/ops/edu.go` · SDK `packages/sdk/src/modules/edu.ts`
 
 ## 1. Purpose
@@ -158,7 +158,7 @@ Demo progress written by `owletly seed` publishes no events.
 
 ## 8. The starter academy
 
-`starter_content.go` (`StarterVersion` 1): 9 courses, 31 lessons, every one in English and Bangla, 13 with a quiz:
+`starter_content.go` (`StarterVersion` 2; 2 = Bangla numbered lists written with `1.` markers, BUG-0626): 9 courses, 31 lessons, every one in English and Bangla, 13 with a quiz:
 
 1. Getting started with Owletly (owletly): dashboard tour, shop profile (the shop is the seller; the "Powered by
    owletly" footer can be turned off), team roles, first product and order.
@@ -178,9 +178,14 @@ Demo progress written by `owletly seed` publishes no events.
 
 Installation: `edu.reseed_starter_content` (or `POST /ops/v1/edu/starter`), `owletly seed`, and every worker at start
 when `auto_install_starter` is on and the installed version is older than `StarterVersion`. Missing rows are created
-(published); existing starter rows change only with `overwrite` (text restored, status and order kept); rows created in
-ops (`source = authored`) are never touched. Tax and legal lessons describe what the product does and point to an
-adviser; thresholds that change with the budget are deliberately not quoted.
+(published); existing starter rows change with `overwrite` (text restored, status and order kept) and, when the
+installed version is older (an upgrade, by any of the three paths), where nobody edited them since the starter wrote
+them: `updated_by` is still `system:edu`, which the installer writes on every row it writes, whoever ran it (the audit
+entry names them). Rows an operator edited (or unpublished) keep the operator's version until a reseed with `overwrite`
+(BUG-0626); rows created in ops (`source = authored`) are never touched. Bump `StarterVersion` whenever lesson text
+changes, or installed academies never see the change. Markdown lists use ASCII markers (`1.`, `-`) in both languages:
+`১.` is not a list marker and renders as one run-on paragraph. Tax and legal lessons describe what the product does
+and point to an adviser; thresholds that change with the budget are deliberately not quoted.
 
 ## 9. Operations
 
@@ -199,7 +204,10 @@ adviser; thresholds that change with the budget are deliberately not quoted.
 ## 11. Testing
 
 - Unit (`domain_test.go`): manifest, starter content validity (≥ 6 courses, ≥ 24 lessons, both languages, no old brand
-  name), quiz grading and validation, answer stripping, streaks, tip ranking, `user_required`.
+  name, no Bengali-digit list markers), quiz grading and validation, answer stripping, streaks, tip ranking, `user_required`.
+- Starter upgrades (`starter_upgrade_integration_test.go`, BUG-0626): an academy at version 1 gets the new text on its
+  untouched lessons through the installer and at worker start, operator edits and unpublishes are kept, a reseed with
+  `overwrite` hands the rows back to the starter.
 - DB integration (`edu_integration_test.go`): idempotent starter install and overwrite, the learner flow (lesson,
   wrong and right quiz, completion events once, course completion, summary, streak across days), tips with start /
   dismiss and both flags and the setting, per-user and per-tenant progress RLS and the reset action, global-content

@@ -19,16 +19,18 @@ Contents: 1 How migrations work · 2 Running them · 3 Writing a migration · 4 
 | Atomicity | Each file runs in **one transaction** and is recorded together with its checksum in `platform.schema_migrations(module, version, name, checksum, applied_at, duration_ms)` |
 | Order | The platform schema first, then modules in topological `DependsOn` order (overview.md §4); within a module by number |
 | Idempotent runs | Re-running applies nothing new |
-| Edited applied file | Detected by checksum: reported as `modified` and logged, **never re-run** |
+| Edited applied file | Detected by checksum: reported as `modified` and logged, **never re-run**. `owletly migrate verify` (`make migrate-verify`) exits 1 when an applied file is `modified` or `missing`; `owletly migrate up --strict` (or `OWLETLY_MIGRATE_STRICT=1`, also for `owletly-core --migrate`) refuses to apply anything while one is `modified` (a `missing` file, applied by a newer release, is left to the old-process check) (BUG-0094). The default stays warn-only |
 | Concurrency | A Postgres advisory lock serialises concurrent runners; two deploys cannot interleave |
-| Privileges | The runner connects as the database **owner** (dev: the compose superuser `owletly`). It creates `owletly_app` (`NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`) if missing and, after each module, grants it `USAGE` on the module schema, DML on its tables and `USAGE, SELECT` on its sequences (plus default privileges for future objects). `platform.audit_log` is append-only for `owletly_app` |
+| Privileges | The runner connects as the database **owner** (dev: the compose superuser `owletly`). It creates `owletly_app` (`NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE`) if missing and, after each module, grants it `USAGE` on the module schema, DML on its tables and `USAGE, SELECT` on its sequences (plus default privileges for future objects). `platform.audit_log` is append-only for `owletly_app`. In production the owner, `owletly_owner`, is **not** a superuser ([deploy](deploy.md) §3.5), so a migration may need nothing more than that: a function's `SET` clause may name a custom parameter only when `deploy/prod/postgres/init/10-roles.sh` grants `SET ON PARAMETER` on it (today `app.bypass_rls` only); set any other one with `set_config` in the function body (BUG-0132 review: `SET owletly.audit_prune` stopped core-migrate). `TestMigrationsApplyAsNonSuperuserOwner` (`internal/modules/all`) applies every migration as such an owner, with exactly the grants and extensions of 10-roles.sh |
 
 ## 2. Running them
 
 ```bash
 cd services/core
-go run ./cmd/owletly migrate              # apply everything pending (dev, CI, one-off jobs)
-go run ./cmd/owletly migrate --help       # confirm the status/dry-run options in your build
+go run ./cmd/owletly migrate up           # apply everything pending (dev, CI, one-off jobs)
+go run ./cmd/owletly migrate up --strict  # the same, but refuse when an applied file changed on disk
+go run ./cmd/owletly migrate status       # every file and its state (applied | pending | modified | missing)
+go run ./cmd/owletly migrate verify       # exit 1 on checksum drift (modified or missing); pending is fine
 ```
 
 Inspect state:
@@ -139,7 +141,7 @@ Run in order. A box left unchecked blocks the deploy.
       (BUG-0015); `owletly db check-role` runs the same check by hand, `owletly db create-runtime-role` creates the role
       ([alpha runbook](alpha.md) §3).
 - [ ] **Migrations run as a separate job** with the owner role (`owletly migrate`, owner URL in `OWLETLY_MIGRATE_DATABASE_URL`), before the rollout — never from the api/worker boot path.
-- [ ] **Applied list reviewed.** `schema_migrations` shows exactly the expected new files, none reported `modified`.
+- [ ] **Applied list reviewed.** `schema_migrations` shows exactly the expected new files; `owletly migrate verify` passes (none `modified` or `missing`).
 - [ ] **RLS coverage query** (§5) returns only the allow-listed exceptions.
 - [ ] **Smoke:** `GET /readyz` green on every replica; one tenant read and one write succeed; `GET /ops/v1/system` shows the new versions.
 - [ ] **Rollback plan:** schema stays (forward-only). A release that **adds a migration cannot be rolled back** by
@@ -154,7 +156,7 @@ Run in order. A box left unchecked blocks the deploy.
 |---|---|
 | Migration fails in CI/dev | The file's transaction rolled back; fix the SQL **in place** (it was never recorded as applied) and re-run |
 | Migration failed in production | Same: nothing was recorded. Fix forward under the same number only if the file never applied anywhere; otherwise add a new file. Open an incident if it blocks a deploy (SEV3/SEV2) |
-| `modified` checksum reported | An applied file's text changed. Restore the original from Git; if the change is needed, put it in a new migration. Do **not** update the checksum row by hand |
+| `modified` checksum reported (`migrate verify` fails) | An applied file's text changed. Restore the original from Git; if the change is needed, put it in a new migration. Do **not** update the checksum row by hand. In dev, when the file was applied while still being edited (someone's `migrate up` ran it early), rebuild the dev database instead so the final text runs |
 | Two branches both add `0007_…` in the same module | The later merge renumbers its file **before** it is applied anywhere shared |
 | Lock timeout / long-running migration | Cancel the session (`pg_cancel_backend`), check for blocking transactions (`pg_stat_activity`), retry in a quiet window |
 | Need to undo a data change | Write a forward migration or an ops action that reverses it; for the ledger use reversal entries |

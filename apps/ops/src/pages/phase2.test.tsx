@@ -49,7 +49,10 @@ describe('ops → Pricing, module prices (v1)', () => {
   it('shows the proposal per currency; free modules have no price and coming-soon modules are marked', async () => {
     const core = fakeCore([opsMe(ALL), billingSettings(CATALOG), noAudit])
     renderOps(<PricingPage />, { core, path: '/pricing?tab=modules' })
-    expect(await screen.findByText('Proposal, not approved')).toBeInTheDocument()
+    // N-06: the v1 catalogue is the legacy one, superseded by plans and tokens (v2.2); its prices were never approved
+    expect(await screen.findByText('Legacy (v1), not approved')).toBeInTheDocument()
+    expect(screen.getByText(/superseded by plans and tokens/)).toBeInTheDocument()
+    expect(screen.queryByText(/until the founders approve pricing v2/)).toBeNull()
     const modules = screen.getAllByRole('table')[0]!
     expect(within(modules).getByRole('columnheader', { name: 'BDT a month' })).toBeInTheDocument()
     expect(within(modules).getByRole('columnheader', { name: 'AUD a month' })).toBeInTheDocument()
@@ -339,9 +342,13 @@ describe('ops → Billing desk', () => {
     const table = await screen.findByRole('table', { name: 'Refunds' })
     expect(await within(table).findByText('Paid twice')).toBeInTheDocument()
     expect(within(table).getByText('wallet closed')).toBeInTheDocument()
+    // N-04: the provider by its display name, never the raw id ("bkash")
+    expect(within(table).getByText(/^bKash ·/)).toBeInTheDocument()
+    expect(within(table).queryByText(/\bbkash\b/)).toBeNull()
     expect(actionCalls(core.calls, 'billing.list_refunds')[0]!.body).toMatchObject({ input: { status: 'manual_required', limit: 200 } })
     await user.click(within(table).getByRole('button', { name: 'Resolve…' }))
     const dlg = await screen.findByRole('dialog', { name: 'Resolve this refund' })
+    expect(within(dlg).getByText(/paid with bKash \(TRX9A1\)/)).toBeInTheDocument()
     await user.click(within(dlg).getByLabelText('The merchant asked in writing for a credit instead'))
     await user.click(within(dlg).getByRole('button', { name: 'Resolve' }))
     expect(await within(dlg).findByText(/A credit needs the merchant’s written request/)).toBeInTheDocument()
@@ -553,5 +560,12 @@ describe('ops → Tax: scheduled rate changes', () => {
     await waitFor(() => expect(actionCalls(core.calls, 'books.tax_rate_changes').filter((c) => (c.body as { input: { run: boolean } }).input.run)).toHaveLength(1))
     // the schedule is read again afterwards
     await waitFor(() => expect(actionCalls(core.calls, 'books.tax_rate_changes')).toHaveLength(3))
+  })
+
+  it('warns about a rate override without an effective date (BUG-0555)', async () => {
+    const core = fakeCore([opsMe(ALL), opsAction('books.tax_rate_changes', { changes: [], undated: ['BD.VAT5 5% → 4%'], notice_days: 30 })])
+    renderOps(<TaxRateSchedule now={NOW} />, { core, path: '/tax' })
+    const warning = await screen.findByText(/Rate overrides without an effective date: BD\.VAT5 5% → 4%/)
+    expect(warning).toHaveTextContent('Give each an effective date')
   })
 })

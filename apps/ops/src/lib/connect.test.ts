@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import type { AuditEntry, Job } from '@owletly/sdk/modules/ops'
 import {
+  channelSummary,
   connectionVerdict,
   credentialInput,
   filterConnections,
   gateCodes,
+  healthRead,
+  healthUnreadReason,
   jobLabel,
   jobTrigger,
   lagLimitSeconds,
   mcpCallsFromAudit,
+  metaRowProblems,
   metaWorkspaceProblems,
+  metaWorkspaceRows,
+  parseChannelHealth,
   parseConnectHealth,
   parseMetaHealth,
   parsePlatformFlag,
@@ -237,6 +243,58 @@ describe('Meta health', () => {
     expect(h.present).toBe(true)
     expect(metaWorkspaceProblems(h.workspaces[0]!)).toEqual(['1 invalid token: the owner must reconnect', '2 tokens expire within 7 days'])
     expect(parseMetaHealth({ status: 'ok', details: {} }).present).toBe(false)
+  })
+
+  // N-08: the connected inbox channels (one-click or not) come apart from the one-click assets
+  it('reads closer’s channels and words them', () => {
+    const h = parseChannelHealth({ details: { channels: { workspaces: [{ tenant_id: T1, messenger: 1, instagram: 1, whatsapp: 1, needs_attention: 0 }, { tenant_id: T2, whatsapp: 3 }] } } })
+    expect(h.present).toBe(true)
+    expect(h.workspaces).toEqual([
+      { tenant_id: T1, messenger: 1, instagram: 1, whatsapp: 1, needs_attention: 0 },
+      { tenant_id: T2, messenger: 0, instagram: 0, whatsapp: 3, needs_attention: 0 },
+    ])
+    expect(channelSummary(h.workspaces[0]!)).toBe('Facebook Page, Instagram and WhatsApp number')
+    expect(channelSummary(h.workspaces[1]!)).toBe('3 WhatsApp numbers')
+    expect(channelSummary({ tenant_id: T1, messenger: 2, instagram: 0, whatsapp: 1, needs_attention: 0 })).toBe('2 Facebook Pages and WhatsApp number')
+    expect(channelSummary({ tenant_id: T1, messenger: 0, instagram: 0, whatsapp: 0, needs_attention: 0 })).toBe('')
+    expect(parseChannelHealth({ details: { channels: { error: 'internal' } } })).toEqual({ workspaces: [], present: true, error: 'internal' })
+    expect(parseChannelHealth(null).present).toBe(false)
+  })
+
+  // N-08 review: a list closer could not read must not read as "none connected"
+  it('keeps why a health list could not be read', () => {
+    const read = parseChannelHealth({ details: { channels: { workspaces: [] } } })
+    expect(healthRead(read)).toBe(true)
+    // closer's channel_health() failed
+    const failed = parseChannelHealth({ details: { channels: { error: 'internal' } } })
+    expect(healthRead(failed)).toBe(false)
+    expect(healthUnreadReason(failed)).toBe('internal')
+    // ops' health check timed out: every detail replaced by {error}
+    const timedOut = { status: 'degraded', details: { error: 'health check timed out' } }
+    expect(parseChannelHealth(timedOut)).toEqual({ workspaces: [], present: false, error: 'health check timed out' })
+    expect(parseMetaHealth(timedOut)).toMatchObject({ present: false, error: 'health check timed out' })
+    // an owletly-core older than closer migration 0011: meta_connect without channels
+    const older = parseChannelHealth({ details: { meta_connect: { workspaces: [] } } })
+    expect(healthRead(older)).toBe(false)
+    expect(healthUnreadReason(older)).toBe('this owletly-core does not report it')
+    // closer's meta_health() failed
+    const meta = parseMetaHealth({ status: 'degraded', details: { meta_connect: { error: 'internal' } } })
+    expect(meta).toMatchObject({ present: true, error: 'internal', workspaces: [] })
+    expect(healthRead(meta)).toBe(false)
+    expect(parseMetaHealth({ status: 'ok', details: { meta_connect: { workspaces: [] } } }).error).toBeNull()
+  })
+
+  it('joins the one-click assets and the inbox channels per workspace', () => {
+    const meta = parseMetaHealth({ details: { meta_connect: { workspaces: [{ tenant_id: T1, assets: 4, invalid_tokens: 1 }] } } }).workspaces
+    const ch = parseChannelHealth({ details: { channels: { workspaces: [{ tenant_id: T1, messenger: 2, instagram: 1, whatsapp: 1, needs_attention: 1 }, { tenant_id: T2, whatsapp: 1, needs_attention: 2 }] } } }).workspaces
+    const rows = metaWorkspaceRows(meta, ch)
+    expect(rows.map((r) => [r.tenant_id, r.assets, r.channels?.whatsapp])).toEqual([
+      [T1, 4, 1],
+      [T2, 0, 1],
+    ])
+    expect(metaRowProblems(rows[0]!)).toEqual(['1 invalid token: the owner must reconnect', '1 channel needs attention in the inbox settings'])
+    expect(metaRowProblems(rows[1]!)).toEqual(['2 channels need attention in the inbox settings'])
+    expect(metaWorkspaceRows(meta, [])[0]!.channels).toBeNull()
   })
 })
 

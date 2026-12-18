@@ -82,9 +82,15 @@ Use this when a source says a statutory rate or its effective date changed (a Fi
    override at least 30 days ahead** when the statute allows.
 3. **Watch it:** ops action `books.tax_rate_changes` lists the table (notice sent, applied, workspaces, codes and
    products moved); `{"run": true}` runs the switch now (idempotent). Removing the override before its date cancels the
-   change (`cancelled_at`).
+   change (`cancelled_at`). Its `undated` list names overrides that change a rate **without** `effective_from` (stored
+   before 2026-12-13; the hourly run also logs them): date them (step 4).
+4. **Every rate change is dated** (since 2026-12-13, BUG-0555): a write that sets `rate_bps` of a taxable code without
+   `effective_from` is refused (400 `validation_failed`, the field error names `effective_from`). For an **immediate
+   correction** use today's date: the switch applies it on its next hourly run, or at once with
+   `books.tax_rate_changes {"run": true}` (no advance notice is possible then). Without a date, billing, sales and new
+   workspaces would move at once while the codes stored in merchants' books kept the old rate, and no tool moves those.
 
-**The edit.** The override holds, per country and code: `rate_bps` (basis points: 1600 = 16 %), `effective_from` (`YYYY-MM-DD`), `source_url` **or** `source_ref` (required when `rate_bps` changes), `verified_at`, `confidence`, `verified_by_adviser`, `note`.
+**The edit.** The override holds, per country and code: `rate_bps` (basis points: 1600 = 16 %), `effective_from` (`YYYY-MM-DD`; required with the `rate_bps` of a taxable code, step 4), `source_url` **or** `source_ref` (required when `rate_bps` changes), `verified_at`, `confidence`, `verified_by_adviser`, `note`.
 `PATCH` deep-merges objects and `null` removes a key, so one code can be edited without resending the rest:
 
 ```bash
@@ -97,7 +103,7 @@ curl -s -X PATCH "$API/ops/v1/modules/books/settings" -H "authorization: Bearer 
 ```
 
 (Use the ops **Tax** page for the same edit with the schema's inline errors.) A write that breaks a rule answers **400 `validation_failed`** with field errors: `tax_country_locked` (the code belongs to another country: `AU.VAT15`),
-`tax_regime_unconfigured` (a country with no regime), `out_of_range` (a 0 % code must stay 0, a taxable code needs a rate above 0, 0–10000), `source_required`, `invalid` (dates, URL, confidence).
+`tax_regime_unconfigured` (a country with no regime), `out_of_range` (a 0 % code must stay 0, a taxable code needs a rate above 0, 0–10000), `source_required`, `invalid` (dates, URL, confidence), and an error on the code itself whose message names `effective_from` (a rate change without its date, step 4).
 
 **What changes by itself**
 
@@ -111,9 +117,11 @@ curl -s -X PATCH "$API/ops/v1/modules/books/settings" -H "authorization: Bearer 
 
 **What does *not* change, and what to do**
 
-* **Stored books tax codes move on the date** (2026-12-07, step 2): until then `GET /v1/books/tax-regime` may list them
-  as `drift` only for an override **without** `effective_from` (applies at once: give it a date to get the notice and the
-  switch). Never edit `books.taxes` by hand (document and ledger guards, BK005 / BK006).
+* **Stored books tax codes move on the date** (2026-12-07, step 2): `GET /v1/books/tax-regime` lists them as `drift`
+  from the date until the next hourly run, and for good only under an undated override stored before 2026-12-13
+  (`books.tax_rate_changes` → `undated`: give it a date, step 4). The merchant's warning says the codes move
+  automatically and to contact support if it stays. Never edit `books.taxes` by hand (document and ledger guards,
+  BK005 / BK006).
 * **Stripe subscriptions** keep the tax rate they were created with: ask the merchant to re-subscribe (plan change) or update the subscription's tax rate in the Stripe dashboard.
 * **One override per code.** A second change replaces the first, and before its `effective_from` the **built-in** rate applies, not the first override's rate. If documents may be backdated into the first window, have engineering move the first rate into
   the built-in data (a release) before you replace the override.
@@ -248,9 +256,9 @@ regime to reviewed on a partial review.
 | Symptom | Likely cause | Check or fix |
 |---|---|---|
 | Merchant says the console shows another country's tax names or codes | the workspace country is wrong, or the company predates the lock | `GET /v1/books/tax-regime`: `country` must equal the workspace's; migration 0005 aligned companies, a later country change is not guarded (§12) |
-| `drift` is not empty | a rate override changed the regime after the company's codes were stored | §4: books migration; do not edit by hand |
+| `drift` is not empty | a dated change whose date came and the hourly switch has not run yet, or an undated override stored before 2026-12-13 | `books.tax_rate_changes`: `{"run": true}`; if it lists the code under `undated`, date the override (§4 step 4); do not edit by hand |
 | An order fails 422 `tax_country_locked` on a catalog line | the product's explicit rate is not one of the regime's sales rates in force (a rate change, or a wrong rate typed) | merchant edits the product's tax rate (or clears it to follow the status default) |
-| An Australian merchant's storefront says "Prices include VAT" | the checkout app prints a fixed label although the API sends `totals.tax_label` | known gap, [`checkout.md`](../architecture/modules/checkout.md); tell the merchant it means GST |
+| An Australian merchant's storefront says "Prices include VAT" | the workspace's country is wrong (the page prints the API's `totals.tax_label` since 2026-12-13, BUG-0549) | `GET /v1/books/tax-regime`: `country` must be `AU` (§12); [`checkout.md`](../architecture/modules/checkout.md) §11 |
 | A Bangladeshi invoice has no tax | the merchant's declared status charges none, no status is declared and the settings' default is 0 (a VAT-exempt SME), or it is a legacy invoice | `GET /v1/books/tax-regime`; for owletly's own: `tax_status` on the invoice (`legacy`, `not_registered`, `unconfigured`, `computed`, `provider`) |
 | A owletly invoice shows "tax_status: not_registered" | `issuer_*.tax_registered` is false | §5 |
 | A Stripe invoice warns "provider charged …" | the subscription carries an old tax rate (rate or price-basis change) | update the subscription's tax rate in Stripe or re-subscribe |
@@ -264,9 +272,9 @@ regime to reviewed on a partial review.
 
 * **Nothing here is adviser-verified.** The configuration is *proposed*; the live gate is §10.
 * **Only `BD` and `AU` have regimes.** Every other country is `UNCONFIGURED`; there is no sales-tax, EU VAT or GST-for-India logic and no reverse-charge text. The customer country's own tax on owletly's invoices is not computed.
-* **Rate changes are half-automatic:** billing, sales and new workspaces follow an override; **stored books codes and existing Stripe subscriptions do not** (§4). One override per code.
+* **Rate changes:** billing, sales and new workspaces follow an override at once; stored books codes and products move on its `effective_from` (`books.tax_rate_switch`, §4; a date is required since 2026-12-13); **existing Stripe subscriptions do not**. One override per code. Removing an override **after** it was applied, or setting the built-in rate back, is not switched: stored codes keep the applied rate (engineering).
 * **Changing a workspace's country** after taxed documents exist is not a guarded action (research C-LOCK-5): the company keeps its old country, its lines then refuse the old codes, and engineering must migrate it.
-* **Not built:** the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor, Mushak-9.1 and BAS exports, the Mushak-6.3 PDF, the turnover-tax invoice (Mushak-6.9), non-creditable GST (`INPUT_TAXED_P`), a list of workspaces in unconfigured countries, executing refunds on the provider, mirroring Stripe refunds, an ops action to
-  migrate stored codes. The checkout app still prints a fixed "Prices include VAT." line.
+* **Not built:** the Tk 30 lakh / 50 lakh and A$75,000 threshold monitor, Mushak-9.1 and BAS exports, the Mushak-6.3 PDF, the turnover-tax invoice (Mushak-6.9), non-creditable GST (`INPUT_TAXED_P`), a list of workspaces in unconfigured countries, executing refunds on the provider, mirroring Stripe refunds, switching
+  stored codes back when an applied override is removed.
 * **Rounding** is implemented in `taxpack` (half up on the tax amount) and in books' own line computation (D-518); they agree on all tested cases.
 * Dates in this runbook are 2026-12-02 research. Re-check Bangladeshi rules after each June Finance Act and at least every six months ([`kb/legal/README.md`](../legal/README.md)).

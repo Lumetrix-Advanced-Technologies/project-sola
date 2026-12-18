@@ -103,7 +103,7 @@ type unitCoster interface {
 type lineRequest struct {
 	ProductID         uuid.UUID
 	Qty               qty.Qty
-	ExpectedUnitPrice *money.Amount // price the customer was shown (port); must equal the quote
+	ExpectedUnitPrice *money.Amount // price the customer was shown; must equal the quote (no currency: the line's)
 	DiscountMinor     int64
 	WarehouseID       *uuid.UUID
 	Note              string
@@ -164,6 +164,12 @@ func (s *service) validateLineRequests(cfg Settings, lines []lineRequest) error 
 func (s *service) resolveLines(ctx context.Context, tenantID uuid.UUID, cfg Settings, req priceRequest) ([]priceLineInput, string, error) {
 	cur := strings.ToUpper(strings.TrimSpace(req.Currency))
 	if len(req.Lines) == 0 {
+		if cur == "" { // a draft without lines: the workspace's currency, so its AUD products can be added later (BUG-0490)
+			var err error
+			if cur, err = s.workspaceCurrency(ctx, tenantID); err != nil {
+				return nil, "", err
+			}
+		}
 		return nil, cur, nil
 	}
 	cat, err := s.catalog()
@@ -215,7 +221,7 @@ func (s *service) resolveLines(ctx context.Context, tenantID uuid.UUID, cfg Sett
 			return nil, "", apperr.Unprocessable("currency_mismatch",
 				fmt.Sprintf("%s is priced in %s but the order is in %s", p.SKU, pc, cur))
 		}
-		if l.ExpectedUnitPrice != nil && !l.ExpectedUnitPrice.Equal(money.New(q.Price.Minor, pc)) {
+		if l.ExpectedUnitPrice != nil && !shownIn(*l.ExpectedUnitPrice, pc).Equal(money.New(q.Price.Minor, pc)) {
 			return nil, "", apperr.Unprocessable("price_changed",
 				fmt.Sprintf("the price of %s is now %s", p.SKU, money.New(q.Price.Minor, pc).Format())).
 				WithMeta("product_id", p.ID).WithMeta("unit_price_minor", q.Price.Minor).WithMeta("line", i)
@@ -245,6 +251,35 @@ func (s *service) resolveLines(ctx context.Context, tenantID uuid.UUID, cfg Sett
 		out = append(out, pl)
 	}
 	return out, cur, nil
+}
+
+// shownIn is the price a customer was shown, in the line's currency cur when the request named none (BUG-0490: read
+// as taka, every shown price of an AUD product was refused as price_changed).
+func shownIn(shown money.Amount, cur string) money.Amount {
+	if strings.TrimSpace(shown.Currency) == "" {
+		shown.Currency = cur
+	}
+	return shown
+}
+
+// workspaceCurrency is the currency of an order that names none and has no line to take one from (a draft without
+// lines, a marketplace order sent without a currency): the workspace's operating currency (its country pack, read
+// through contracts.Workspace), never an assumed BDT (BUG-0490: an Australian draft was stored in BDT and then refused
+// its AUD products as currency_mismatch). BDT only where no module provides the port; when the profile cannot be
+// read the request fails (503 workspace_unavailable) instead of storing the order in a guessed currency.
+func (s *service) workspaceCurrency(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	ws, err := ports.Get[contracts.Workspace](s.d.Ports)
+	if err != nil {
+		return money.DefaultCurrency, nil
+	}
+	p, err := ws.Profile(ctx, tenantID)
+	if err != nil {
+		return "", apperr.Unavailable("workspace_unavailable", "the workspace's currency could not be read; try again").Wrap(err)
+	}
+	if cur := strings.ToUpper(strings.TrimSpace(p.Currency)); len(cur) == 3 && strings.Trim(cur, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "" {
+		return cur, nil
+	}
+	return money.DefaultCurrency, nil
 }
 
 // price resolves catalog quotes and the voucher, then runs the pure pricing.

@@ -42,8 +42,8 @@ const money = (minor: number | undefined, currency: string) => (minor === undefi
  * - **Plans and tokens** (default; ADR-0027, founders D-1121 and D-1124 of 2026-12-11): the `pricing` setting, pricing
  *   v2: each product's tiers, the token packs, the bundles of plans and the metered actions' tokens (PricingV2Editor).
  *   owletly.com/pricing shows these, from a released snapshot (the card there says how far behind it is).
- * - **Module prices** (v1, ADR-0026 §5; founders B-10, NEW-7, P2-05, P2-14): the `catalog` setting, the per-module
- *   prices that subscriptions still renew at until the founders approve v2, which retires them.
+ * - **Module prices** (v1, ADR-0026 §5; founders B-10, NEW-7, P2-05, P2-14): the `catalog` setting, the legacy per-module
+ *   prices, superseded by plans and tokens (v2.2, approved by the founders); workspaces that pay per module renew at them (N-06).
  *
  * Operators edit the proposed prices per currency and record the founders' approval; every save is an audited PATCH of
  * one setting with the operator's reason (and the layer version read, so two operators never overwrite each other).
@@ -144,8 +144,8 @@ function CatalogEditor({ view, catalog }: { view: SettingsView; catalog: Catalog
   return (
     <div className="flex flex-col gap-8">
       <p className="max-w-3xl text-sm text-fg-muted">
-        The per-module prices of 2026-12-07 (v1). Subscriptions keep renewing at them until the founders approve pricing v2, which retires them; the public
-        pricing page no longer shows them.
+        The per-module prices of 2026-12-07 (v1): the legacy catalogue, superseded by plans and tokens (v2.2, approved by the founders). Workspaces that pay
+        per module keep renewing at them; the public pricing page no longer shows them.
       </p>
       <StatusCard catalog={catalog} canWrite={canWrite} onApprove={() => setSaving('approve')} onProposal={() => setSaving('proposal')} />
 
@@ -277,7 +277,7 @@ function StatusCard({ catalog, canWrite, onApprove, onProposal }: { catalog: Cat
                 Approved by the founders
               </Badge>
             ) : (
-              <Badge tone="degraded">Proposal, not approved</Badge>
+              <Badge tone="degraded">Legacy (v1), not approved</Badge>
             )}
             {approved ? (
               <span className="text-sm text-fg-muted">
@@ -288,7 +288,7 @@ function StatusCard({ catalog, canWrite, onApprove, onProposal }: { catalog: Cat
           <p className="max-w-3xl text-sm text-fg-muted">
             {approved
               ? 'These are the founders’ prices: the console quotes them without the “proposed” mark. owletly.com/pricing shows them as final, and is indexed, only from the site release whose snapshot carries the approval (below).'
-              : 'Engineering’s proposal (P2-14: premium, attracts buyers, does not undersell). The console marks these prices as proposed, and owletly.com/pricing does too (not indexed) while the snapshot it is built from is a proposal.'}
+              : 'Engineering’s v1 prices (P2-14), never approved: the founders approved plans and tokens (v2.2) instead. The console marks them as subject to change (Owletly’s prices are the plans per product); owletly.com/pricing no longer shows them.'}
           </p>
           {catalog.note ? <p className="max-w-3xl text-xs text-fg-subtle">{catalog.note}</p> : null}
         </div>

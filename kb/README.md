@@ -357,11 +357,23 @@ Review checklist (copy into PR descriptions):
     skipping code fences; GitHub-style heading slugs.
   * **Mermaid:** every block parsed with the repo's package (`node_modules/mermaid`, `mermaid.parse` under jsdom); only
     `flowchart`, `sequenceDiagram` and `stateDiagram-v2` are used (D-060). The one exception is the `gantt` block in
-    `product/roadmap.md` §1, which parses but predates the rule and is outside the D-060 subset. On 2026-12-04 (after v0.5) 78 blocks were checked (77 on 2026-12-03, 69 on 2026-12-02) and **the same one fails**: the second block of
-    [`modules/play.md`](architecture/modules/play.md) §3.3 has a `;` inside a sequence label (`BEGIN; lock campaign, …`), which Mermaid reads as a statement separator. It is a module document (the
-    play team's) and was left unchanged; replace the `;` with a comma.
+    `product/roadmap.md` §1, which parses but predates the rule and is outside the D-060 subset. On 2026-12-04 (after v0.5) 78 blocks were checked (77 on 2026-12-03, 69 on 2026-12-02) and the same one failed: the second block of
+    [`modules/play.md`](architecture/modules/play.md) §3.3 had a `;` inside a sequence label (`BEGIN; lock campaign, …`), which Mermaid reads as a statement separator.
+    Fixed on 2026-12-12 (BUG-0425), with [`architecture/ai.md`](architecture/ai.md) §7.3 (a flowchart node named `call`, a Mermaid keyword) and two
+    `;` that parsed but broke §4.7 (`modules/books.md` §3, `product/roadmap.md` §1): all 83 blocks parse. **Automated since 2026-12-12:**
+    `packages/ui/src/markdown/kb-diagrams.test.ts` (`npm test -w @owletly/ui`) parses every block with the mermaid the ops console renders
+    with and fails on a type outside D-060 or a `;` / `#` in a block.
   * **Events:** the catalog was re-derived from `go run ./cmd/owletly modules --json` (every `Publishes` type has exactly one row;
     status from the D-054 rule) and the consumers from each module's `Subscriptions()` (147 published types and 121 consumed patterns on 2026-12-02 and again on 2026-12-03: v0.4 added no event; 149 and 121 on 2026-12-04: v0.5 added the two `edu.*` events and no consumer; every `Publishes` type is in the catalog, some through the `/ .expired / .cancelled` shorthand rows).
   * **Schema:** the table list in `data-model.md` was compared with a database migrated from the migration files
     (147 tables from 50 files on 2026-12-02, again 147 tables from 53 files on 2026-12-03, and 155 tables in 17 schemas from 55 files on 2026-12-04 (the eight `edu` tables added) against the dev database migrated by `migrate up`, 55 migrations applied, no differences; foreign keys checked on 2026-12-02: none across module schemas).
-  Writing `scripts/kb-lint` from these four checks is the first KB tooling task.
+  * **Module index** (automated 2026-12-12, BUG-0482 / BUG-0649): `services/core/internal/modules/all/kb_docs_test.go` checks that
+    [`modules/README.md`](architecture/modules/README.md) has one row per registered module with its manifest's brand product, tier and
+    dependencies, and that each module document's title and "ID / Product / Name" row quote the manifest.
+  * **Tables, ADR citations, module counts** (automated 2026-12-13, BUG-0601 / BUG-0642 / BUG-0795):
+    `services/core/internal/modules/all/kb_consistency_test.go` checks that every table in `kb/**` and the root
+    `README.md` renders as written on GitHub (each row has its header's cell count, a pipe inside code is escaped as
+    `\|`, no text glued under a table; `logbook/bugs.md` is skipped), that no document except the decision log, the
+    changelog and the logbook cites an existing ADR as "to be written", and that the root `README.md` and
+    [`architecture/overview.md`](architecture/overview.md) §10.2 count and list the modules `all.go` registers.
+  Writing `scripts/kb-lint` for the checks still run by hand (links, events, schema) is the first KB tooling task.

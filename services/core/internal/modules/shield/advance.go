@@ -553,17 +553,34 @@ func (s *service) advanceView(ctx context.Context, tenantID uuid.UUID, adv Advan
 		v.Providers = []string{}
 	}
 	v.ProviderOptions = providerOptions(v.Providers, s.refundModes(ctx, tenantID))
-	if v.Provider == "" && len(usable) > 0 {
-		v.Provider = usable[0]
+	// the refund statement names the provider the money comes back to (BUG-0589): once paid, the one actually used;
+	// before, only when the page offers exactly one — with several the shopper still chooses, and the provider stored
+	// at the request may have been switched off since (generic wording, refundTo)
+	refundVia := v.Provider
+	if st != "paid" {
+		// the page never preselects a provider it does not offer
+		if !contains(usable, v.Provider) {
+			v.Provider = ""
+		}
+		if v.Provider == "" && len(usable) > 0 {
+			v.Provider = usable[0]
+		}
+		refundVia = ""
+		if len(usable) == 1 {
+			refundVia = usable[0]
+		}
 	}
-	if d := disclosuresFor(rules, cfg, money.New(adv.AmountMinor, adv.Currency), v.Provider); d != nil {
+	if d := disclosuresFor(rules, cfg, money.New(adv.AmountMinor, adv.Currency), refundVia); d != nil {
 		v.Disclosures = d
 	}
 	if adv.PaymentAttemptID != nil && st == "awaiting_payment" {
 		if pay, ok := s.payments(); ok {
 			if a, err := pay.GetAttempt(ctx, tenantID, *adv.PaymentAttemptID); err == nil {
 				v.AttemptStatus = a.Status
-				if contracts.PaymentStatusOpen(a.Status) && a.NextAction.Type == contracts.PaymentNextRedirect && a.NextAction.URL != "" {
+				// resumable only on the provider the page preselects: an open attempt on a provider switched off since
+				// must not hang on another provider's button (BUG-0589)
+				if contracts.PaymentStatusOpen(a.Status) && a.NextAction.Type == contracts.PaymentNextRedirect && a.NextAction.URL != "" &&
+					a.Provider == v.Provider {
 					na := a.NextAction
 					v.NextAction = &na
 				}
@@ -1149,6 +1166,9 @@ func (s *service) refundAdvance(ctx context.Context, tenantID, advanceID uuid.UU
 			amount = rf.AmountMinor
 		}
 		cur.Status, cur.RefundedAt, cur.RefundRef, cur.RefundedAmountMinor = PayRefunded, &now, &ref, &amount
+		if cur.NetPaid() == 0 { // nothing owed back any more: stop the refund clock, as applyRefundTx does (BUG-0503)
+			cur.RefundDueAt, cur.RefundDueReason = nil, nil
+		}
 		if err := s.st.updateAdvance(ctx, tx, &cur, now); err != nil {
 			return err
 		}

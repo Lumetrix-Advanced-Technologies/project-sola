@@ -137,12 +137,12 @@ describe('owletly.com/pricing (v2: products, tiers, Pay as you go, token packs)'
 
   it('token packs with their price per 1,000, and the token rules stated where the prices are (D-587)', () => {
     const packs = /<table class="packs">[\s\S]*?<\/table>/.exec(doc)![0]
-    expect(packs).toContain('<th scope="row">1,000</th>')
+    expect(packs).toContain('<th scope="row" data-label="Tokens">1,000</th>')
     expect(packs).toContain('<span class="c-bdt">Tk 100</span>')
-    expect(packs).toContain('<th scope="row">100,000</th>')
+    expect(packs).toContain('<th scope="row" data-label="Tokens">100,000</th>')
     expect(packs).toContain('<span class="c-bdt">Tk 8,000</span>')
     expect(packs).toContain('<span class="c-bdt">Tk 80</span>')
-    expect(packs).toContain('<td>6,666 AI chats</td>')
+    expect(packs).toContain('<td data-label="About">6,666 AI chats</td>')
     // D-1132 365 days, D-1133 an untouched pack refunded within 3 business days, D-1131 plan tokens roll over once
     expect(doc).toContain('Packs need no plan and last 365 days. A pack you have not used at all is refunded in full if you ask within 3 business days of buying it. Pay with bKash or Nagad in Bangladesh, by card elsewhere.')
     expect(doc).toContain('not money, not transferable between workspaces and not redeemable for cash')
@@ -150,6 +150,26 @@ describe('owletly.com/pricing (v2: products, tiers, Pay as you go, token packs)'
     expect(doc).toContain('Unused plan tokens carry over once into the next month, up to one month’s allowance, and are spent first.')
     expect(doc).toContain('Unused plan tokens carry over once.</p></li>')
     expect(doc).toContain('Tax is charged when you buy tokens, not when you use them.')
+  })
+
+  // N-11: the rollover and the pack refund window come from the catalogue (its token object), not from constants of the page
+  it('takes the rollover and pack-refund rules from the catalogue', () => {
+    expect(bdt.token.plan_rollover).toEqual({ enabled: true, cap_months: 1 })
+    expect(bdt.token.pack_refund_business_days).toBe(3)
+    const withRules = (plan_rollover: { enabled: boolean; cap_months: number }, pack_refund_business_days: number) =>
+      renderSite({ legalDir, stylesheets: [], pricing: { ...data, catalogs: data.catalogs.map((c) => ({ ...c, token: { ...c.token, plan_rollover, pack_refund_business_days } })) } }).get('pricing/index.html')!
+    const longer = withRules({ enabled: true, cap_months: 2 }, 5)
+    expect(longer).toContain('A pack you have not used at all is refunded in full if you ask within 5 business days of buying it.')
+    expect(longer).toContain('Apart from an untouched pack in its first 5 business days, unused tokens are not refunded except where the law requires.')
+    expect(longer).toContain('Unused plan tokens carry over once into the next month, up to 2 months’ allowance, and are spent first.')
+    expect(longer).toContain('Unused plan tokens carry over once.</p></li>')
+    expect(longer).not.toMatch(/3 business days|one month’s allowance/)
+    expect(withRules({ enabled: true, cap_months: 1 }, 1)).toContain('within 1 business day of buying it.')
+    const none = withRules({ enabled: false, cap_months: 0 }, 0)
+    expect(none).not.toMatch(/carry over|business day|refunded in full/)
+    expect(none).toContain('Packs need no plan and last 365 days. Pay with bKash or Nagad in Bangladesh, by card elsewhere.')
+    expect(none).toContain('not redeemable for cash. Unused tokens are not refunded except where the law requires. Tax is charged when you buy tokens')
+    expect(none).toContain('<li><h2>Monthly plans</h2><p>Tokens every month, more seats and the full feature set. <span class="c-bdt">Keeper and Keeper Pro cost less per token than any pack.</span><span class="c-usd">')
   })
 
   it('what never uses tokens, and what happens at zero: selling never stops', () => {
@@ -279,6 +299,51 @@ describe('owletly.com/pricing (v2: products, tiers, Pay as you go, token packs)'
     for (const r of onTable) expect(r.body, r.selectors.join(', ')).not.toMatch(/display\s*:\s*(flex|grid|block)/)
     expect(site.get('index.html')).toContain('<div class="hero-actions">')
     expect(site.get('index.html')).not.toContain('class="actions"')
+  })
+
+  // N-01: at 375 px the actions table was 664 px wide in a 341 px scroll box (two columns visible, rows about 530 px tall)
+  it('on a phone the actions and packs tables become cards: no min-width, a label on every cell', () => {
+    const siteCss = readFileSync(new URL('../site.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const blocks = [...siteCss.matchAll(/@media \(max-width: (\d+)rem\) \{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((m) => ({
+      rem: Number(m[1]),
+      body: m[2]!,
+      rules: [...m[2]!.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((r) => ({ selectors: r[1]!.split(',').map((x) => x.trim()), body: r[2]! })),
+    }))
+    const cardsOf = (name: string) => blocks.find((b) => b.rules.some((r) => r.selectors.includes(`.table-wrap .${name}`)))!
+    // N-01 (repair): each table turns into cards below the width where it fits beside the page's gutters (.wrap: 16 px a
+    // side, 32 px from 40rem). Least widths laid out as a table, measured in Chromium (BDT, USD, AUD): the actions table
+    // is wider than its 40rem because its names do not wrap: 664 px in Noto Sans, 703 px in DejaVu Sans, the widest
+    // system font measured, for "Confirmation call" with its badge. The 44rem first chosen left 705-729 px scrolling.
+    // The packs table is its 28rem (its cells need under 400 px). A longer name, or a wider min-width, means measuring
+    // again (demo:smoke checks the widths either side of each switch in a browser).
+    const least = { actions: 703, packs: 448 }
+    const measuredName = 'Confirmation call Coming soon'
+    const gutters = (px: number) => (px >= 40 * 16 ? 64 : 32)
+    for (const name of ['actions', 'packs'] as const) {
+      const block = cardsOf(name)
+      expect(block, name).toBeTruthy()
+      const minWidth = Number(new RegExp(`\\n\\.${name} \\{\\s*min-width: (\\d+)rem;`).exec(siteCss)![1])
+      expect(least[name], `${name}: measured at its min-width or wider`).toBeGreaterThanOrEqual(minWidth * 16)
+      expect(block.rem * 16, `${name}: cards up to where the table fits`).toBeGreaterThanOrEqual(least[name] + gutters(block.rem * 16))
+      // the phone rules come after the desktop min-width, so they win
+      expect(siteCss.lastIndexOf(`min-width: ${minWidth}rem`)).toBeLessThan(siteCss.indexOf(block.body))
+      const ruleFor = (selector: string) => block.rules.find((r) => r.selectors.includes(selector))?.body ?? ''
+      expect(ruleFor(`.table-wrap .${name}`)).toMatch(/min-width:\s*0/)
+      expect(ruleFor(`.${name} tr`)).toMatch(/display:\s*grid/)
+      expect(ruleFor(`.${name} thead`)).toMatch(/clip-path/)
+      expect(ruleFor(`.${name} [data-label]::before`)).toMatch(/content:\s*attr\(data-label\)/)
+      const table = new RegExp(`<table class="${name}">[\\s\\S]*?</table>`).exec(doc)![0]
+      const cells = [...table.matchAll(/<td\b[^>]*>/g)].map((m) => m[0])
+      expect(cells.length).toBeGreaterThan(4)
+      for (const td of cells) expect(td, name).toMatch(/ data-label="[^"]+"/)
+    }
+    // the packs table stays a table where it fits (a tablet compares the packs row by row); the actions switch later
+    expect(cardsOf('packs').rem).toBeLessThan(cardsOf('actions').rem)
+    // no action name is longer than the one measured
+    const actionsTable = /<table class="actions">[\s\S]*?<\/table>/.exec(doc)![0]
+    const names = [...actionsTable.matchAll(/<th scope="row">([\s\S]*?)<\/th>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, '').trim())
+    expect(names).toContain(measuredName)
+    for (const n of names) expect(n.length, `${n}: longer than the name the table was measured with`).toBeLessThanOrEqual(measuredName.length)
   })
 
   it('equivalents are the founder’s words in taka and a plain AI-chat count elsewhere', () => {

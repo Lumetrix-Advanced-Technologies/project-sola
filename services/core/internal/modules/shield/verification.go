@@ -228,11 +228,16 @@ func (s *service) enterAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 		return err
 	}
 	v.Decision, v.NextAttemptAt = contracts.DecisionAdvanceFee, nil
+	if o.Totals.Due.Minor <= 0 {
+		// paid in full since it was assessed (sales does not tell shield): no advance is asked of a customer who owes
+		// nothing (BUG-0198)
+		return s.manualReview(ctx, tx, tenantID, v, nothingToCollect)
+	}
 	if !s.d.Flags.Enabled(ctx, tenantID, FlagAdvanceFee) {
 		return s.manualReview(ctx, tx, tenantID, v, "advance-fee collection is turned off (shield.advance_fee_enabled): collect the advance and approve, or cancel")
 	}
 	if feeMinor <= 0 {
-		feeMinor = AdvanceFeeMinor(cfg, o.Totals.Delivery.Minor, o.Totals.Total.Minor)
+		feeMinor = AdvanceFeeMinor(cfg, o.Totals.Delivery.Minor, o.Totals.Total.Minor, o.Totals.Due.Minor)
 		mode = cfg.AdvanceFeeMode
 	}
 	if feeMinor <= 0 {
@@ -240,6 +245,10 @@ func (s *service) enterAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 	}
 	return s.startAdvance(ctx, tx, tenantID, cfg, o, v, feeMinor, mode)
 }
+
+// nothingToCollect is the review reason of an advance-fee order with nothing left to pay (a live snapshot's
+// Totals.Due of 0: sales counts the order paid in full).
+const nothingToCollect = "nothing is left to collect: the order is paid in full; approve it, or cancel"
 
 type advanceJob struct {
 	AdvanceID uuid.UUID `json:"advance_id,omitempty"`
@@ -258,6 +267,14 @@ func (s *service) startAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 	if cur == "" {
 		cur = "BDT"
 	}
+	// never more than the amount still due (BUG-0198): the assessment's fee may predate a payment recorded since. A
+	// live snapshot's due is always known, so 0 means the order is paid in full, not "unknown".
+	if feeMinor = min(feeMinor, max(o.Totals.Due.Minor, 0)); feeMinor <= 0 {
+		if err := s.cancelOpenAdvances(ctx, tx, v.OrderID, "superseded"); err != nil {
+			return err
+		}
+		return s.manualReview(ctx, tx, tenantID, v, nothingToCollect)
+	}
 	// goods not ready to ship: at most advance_fee_cap_percent_not_ready % of the goods value (Bangladesh, DCOG ৩.২.১০)
 	rules := s.rulesFor(ctx, tenantID, cfg)
 	if capped := rules.capFee(feeMinor, o); capped < feeMinor {
@@ -265,9 +282,9 @@ func (s *service) startAdvance(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 			if err := s.cancelOpenAdvances(ctx, tx, v.OrderID, "superseded"); err != nil {
 				return err
 			}
-			return s.manualReview(ctx, tx, tenantID, v, fmt.Sprintf("the goods are not ready to ship, so at most %d%% of the goods value may be "+
+			return s.manualReview(ctx, tx, tenantID, v, fmt.Sprintf("%s, so at most %d%% of the goods value may be "+
 				"taken in advance (Digital Commerce Operation Guidelines 2021 ৩.২.১০): confirm the order with the customer, or ship it and approve",
-				rules.CapPercentNotReady))
+				notReadyReason(o), rules.CapPercentNotReady))
 		}
 		feeMinor = capped
 	}
@@ -450,10 +467,18 @@ func (s *service) override(ctx context.Context, tenantID, orderID uuid.UUID, in 
 	default:
 		return Verification{}, apperr.Conflict("not_in_verification", fmt.Sprintf("the order is %s; only orders in verification can be overridden", snap.Status))
 	}
-	if in.AmountMinor != nil && snap.Totals.Total.Minor > 0 && *in.AmountMinor > snap.Totals.Total.Minor {
-		// never more than the order total (fraud-scoring §11; Bangladesh: DCOG 2021 ৩.১.১৯)
-		return Verification{}, apperr.Invalid("invalid override", apperr.Field("amount_minor", "exceeds_total",
-			"the advance cannot exceed the order total ("+taka(snap.Totals.Total.Minor, snap.Currency)+")"))
+	if in.AmountMinor != nil {
+		switch due, total := max(snap.Totals.Due.Minor, 0), snap.Totals.Total.Minor; {
+		case total > 0 && *in.AmountMinor > total:
+			// never more than the order total (fraud-scoring §11; Bangladesh: DCOG 2021 ৩.১.১৯)
+			return Verification{}, apperr.Invalid("invalid override", apperr.Field("amount_minor", "exceeds_total",
+				"the advance cannot exceed the order total ("+taka(total, snap.Currency)+")"))
+		case *in.AmountMinor > due:
+			// nor more than the amount still due (fraud-scoring §11; BUG-0198: a partially prepaid order, or ৳0 when
+			// the order was paid in full: a live snapshot's due is always known)
+			return Verification{}, apperr.Invalid("invalid override", apperr.Field("amount_minor", "exceeds_due",
+				"the advance cannot exceed the amount still due ("+taka(due, snap.Currency)+")"))
+		}
 	}
 	// an order never assessed (e.g. shield was off) gets an assessment first
 	var ev *evaluation
@@ -532,7 +557,7 @@ func (s *service) override(ctx context.Context, tenantID, orderID uuid.UUID, in 
 			}
 			if snap.Status == contracts.StatusAdvanceRequired {
 				if fee <= 0 {
-					fee = AdvanceFeeMinor(cfg, snap.Totals.Delivery.Minor, snap.Totals.Total.Minor)
+					fee = AdvanceFeeMinor(cfg, snap.Totals.Delivery.Minor, snap.Totals.Total.Minor, snap.Totals.Due.Minor)
 				}
 				v.Decision = contracts.DecisionAdvanceFee
 				err = s.startAdvance(ctx, tx, tenantID, cfg, snap, &v, fee, mode)

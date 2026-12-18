@@ -4,6 +4,8 @@
  * job books.tax_rate_switch records it in books.tax_rate_changes, tells the owners of every workspace of that country
  * tax_rate_change_notice_days (30) before, and on the date moves their books tax code and products to the new rate.
  * The action books.tax_rate_changes {run} lists the schedule (and with run: true runs the switch now). Pure helpers.
+ * Since 2026-12-13 a rate change must carry its effective date (BUG-0555); `undated` names the overrides stored before
+ * that, which change a rate without one and so never move merchants' stored tax codes ("BD.VAT5 5% → 4%").
  */
 
 export interface TaxRateChange {
@@ -27,6 +29,8 @@ export interface TaxRateChange {
 export interface TaxSchedule {
   changes: TaxRateChange[]
   noticeDays: number
+  /** Overrides that change a rate without an effective date: the switch cannot move stored codes for them. */
+  undated: string[]
 }
 
 type Obj = Record<string, unknown>
@@ -39,7 +43,8 @@ export function parseTaxSchedule(result: unknown): TaxSchedule {
     .map((c) => c as unknown as TaxRateChange)
     .filter((c) => typeof c.country === 'string' && typeof c.code === 'string')
     .sort((a, b) => b.effective_from.localeCompare(a.effective_from))
-  return { changes, noticeDays: typeof r.notice_days === 'number' ? r.notice_days : 30 }
+  const undated = (Array.isArray(r.undated) ? r.undated : []).filter((u): u is string => typeof u === 'string')
+  return { changes, noticeDays: typeof r.notice_days === 'number' ? r.notice_days : 30, undated }
 }
 
 export type ChangeState = 'cancelled' | 'applied' | 'noticed' | 'notice_due' | 'scheduled'

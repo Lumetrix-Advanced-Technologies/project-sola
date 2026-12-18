@@ -762,6 +762,8 @@ function RiskCard({ order: o }: { order: Order }) {
     staleTime: 5 * 60_000,
   })
   const reasons = a.data?.reasons ?? []
+  // reasons list only the adjustments; the summary says what drove the score (BUG-0299)
+  const summary = a.data?.summary?.trim()
   return (
     <Card>
       <CardBody className="flex flex-col gap-2">
@@ -784,6 +786,7 @@ function RiskCard({ order: o }: { order: Order }) {
               <span className="text-sm text-fg-muted">{riskDecisionLabel(o.risk_decision)}</span>
             </div>
             <RiskMeter score={o.risk_score} />
+            {summary ? <p className="text-sm text-fg-muted">{summary}</p> : null}
             {reasons.length ? (
               <ul className="flex flex-col gap-1 text-sm">
                 {reasons.map((r) => (
@@ -793,7 +796,7 @@ function RiskCard({ order: o }: { order: Order }) {
                   </li>
                 ))}
               </ul>
-            ) : a.data ? (
+            ) : a.data && !summary ? (
               <p className="text-xs text-fg-subtle">No individual reasons were recorded for this score.</p>
             ) : null}
             {canShield ? (

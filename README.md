@@ -19,14 +19,14 @@ COD fraud defence, live commerce and operations. It **never takes a buyer's paym
 
 | Product | Modules | What it does |
 |---|---|---|
-| **owletly** (parent) | `identity`, `ops`, `payments`, `billing` | workspaces, users, roles, API keys, the operations control plane ("owletly ops"); online payments from shoppers straight to merchants (`payments`) and merchants' owletly subscriptions (`billing`) |
+| **owletly** (parent) | `identity`, `ops`, `payments`, `billing`, `connect`, `notify` | workspaces, users, roles, API keys, the operations control plane ("owletly ops"); online payments from shoppers straight to merchants (`payments`) and merchants' owletly subscriptions (`billing`); stores, marketplaces and catalogs through official APIs (`connect`, *Apps & channels*); Owletly's own email and SMS, owners' alerts and in-app feedback (`notify`) |
 | **owlERP** — business, stock and accounts | `books`, `stock`, `shield`, `pulse` | double-entry ledger, VAT and Mushak invoices; catalog, seasonal pricing, warehouses, reservations, purchasing; delivery and COD safety (fraud scoring, Bengali voice confirmation, advance fees, courier dispatch); ad attribution and net realised profit |
 | **owlKEEPER** — AI sales agent, "your AI shopkeeper that never sleeps" | `crm`, `sales`, `closer`, `checkout`, `play` | contacts, orders and returns, AI sales agent and omnichannel inbox, mobile checkout, in-chat games and vouchers |
 | **owlLIVE** — live selling | `live` | live-stream selling with timed stock locks |
 | **owlXR** — AR try-on and 3D | `try` | 3D / AR product viewers and try-on |
 | **owlEDU** — learning | `edu` | the merchant academy: short lessons in Bangla and English, contextual tips, per-user progress ([module doc](kb/architecture/modules/edu.md)) |
 
-Sixteen modules in all; module ids never change with the brand, and the map above is binding in [contract §1](kb/architecture/00-architecture-contract.md).
+Eighteen modules in all; module ids never change with the brand, and the map above is binding in [contract §1](kb/architecture/00-architecture-contract.md).
 Since 2026-12-04 the internal identifiers carry the name too (D-738, [ADR-0024](kb/adr/0024-full-rename-to-owletly.md)): the Go module path,
 the `OWLETLY_` settings prefix, `owletly-core` / `owletly-brain`, the `owletly` CLI, the `@owletly/*` packages, the database, roles and event names.
 
@@ -81,7 +81,7 @@ Demo workspace **Dhaka Threads Ltd.** (password `owletly-dev-password`, set by `
 | `warehouse@dhakathreads.test` | warehouse | console (stock) |
 | `ops@owletly.local` | platform administrator | owletly ops (`/ops/v1`), owlEDU authoring |
 
-Other commands: `make help` (all targets) · `make modules` (manifests) · `make migrate-status` · `make test` (Go unit and
+Other commands: `make help` (all targets) · `make modules` (manifests) · `make migrate-status` · `make migrate-verify` (fails on an applied migration edited afterwards) · `make test` (Go unit and
 integration tests, needs `make up`) · `make test-unit` · `make brain-test` · `make web-test` · `make web-typecheck` ·
 `make web-lint` · `make web-build` · `make vet` · `make fmt` · `make down` (keeps volumes).
 
@@ -95,7 +95,7 @@ Two money flows, one provider port, and the **country pack** of a workspace pick
 | any other country | card (Visa, Mastercard) through Stripe-hosted Checkout, into the merchant's own Stripe account | Stripe Billing subscription in USD (AUD for Australia) |
 
 With `OWLETLY_INTEGRATIONS_MODE=simulator` (the default in `.env.example`) nothing leaves your machine: every provider is a simulator whose hosted page is a clearly labelled **TEST page**
-(`http://localhost:5175/pay/sim/<token>`, buttons Approve, Decline, Cancel). The demo workspace is on the Bangladesh pack with bKash already enabled (Nagad since the 2026-12-02 backfill) and the Growth plan paid up.
+(`http://localhost:5175/pay/sim/<token>`, buttons Approve, Decline, Cancel). The demo workspace is on the Bangladesh pack with bKash already enabled (Nagad since the 2026-12-02 backfill) and paid up on the v2 product tiers owlKEEPER Pro, owlERP, owlCONNECT, owlLIVE and owlXR (plan `modules`, monthly; owlEDU's Free start joins). A database seeded before 2026-12-12 keeps the legacy Growth plan: the seeder never resets billing.
 
 **1. A shopper pays by bKash** (needs `make run` and `make web-dev-checkout`):
 
@@ -219,7 +219,7 @@ flowchart LR
         ops["owletly ops :5174"]
         checkout["shopper pages :5175<br/>checkout, status, play, try"]
     end
-    core["owletly-core :8080<br/>Go modular monolith<br/>17 modules, api + worker"]
+    core["owletly-core :8080<br/>Go modular monolith<br/>18 modules, api + worker"]
     brain["owletly-brain :8090<br/>Python FastAPI"]
     pg[("PostgreSQL 17 + pgvector<br/>schema per module, forced RLS")]
     nats[["NATS JetStream<br/>transactional outbox"]]
@@ -233,12 +233,12 @@ flowchart LR
     core -.-> ext
 ```
 
-* **One Go binary, seventeen modules** (`identity`, `ops`, `payments`, `billing`, `connect`, `books`, `stock`, `crm`, `sales`, `checkout`, `shield`, `closer`, `live`, `pulse`, `try`, `play`, `edu`), grouped into the five products in the table above and the owletly parent (`connect` is owletly connect, *Apps & channels*: stores, marketplaces and catalogs through official APIs, [ADR-0025](kb/adr/0025-owletly-connect-commerce-platforms.md)).
+* **One Go binary, eighteen modules** (`identity`, `ops`, `payments`, `billing`, `connect`, `notify`, `books`, `stock`, `crm`, `sales`, `checkout`, `shield`, `closer`, `live`, `pulse`, `try`, `play`, `edu`), grouped into the five products in the table above and the owletly parent (`connect` is owletly connect, *Apps & channels*: stores, marketplaces and catalogs through official APIs, [ADR-0025](kb/adr/0025-owletly-connect-commerce-platforms.md); `notify` is Owletly's own email and SMS, owners' alerts and in-app feedback, [ADR-0026](kb/adr/0026-alpha-on-production-and-sovereign-stack.md)).
   A module owns its Postgres schema and its migrations, never imports another module, and talks to others through typed ports
   (`internal/contracts`) and events ([ADR-0002](kb/adr/0002-go-modular-monolith.md)).
 * **Tenancy by row-level security**: every tenant table has `tenant_id` and *forced* RLS; the runtime role is not a superuser
-  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)). 181 tables, 76 migrations.
-* **Events through a transactional outbox** to NATS JetStream with idempotent consumers: 167 event types
+  ([ADR-0003](kb/adr/0003-postgres-schema-per-module-forced-rls.md)).
+* **Events through a transactional outbox** to NATS JetStream with idempotent consumers
   ([ADR-0005](kb/adr/0005-transactional-outbox-nats-jetstream.md), [catalog](kb/architecture/event-catalog.md)).
 * **Money is integer minor units**, the ledger is immutable and balanced by a database trigger
   ([ADR-0007](kb/adr/0007-money-integer-minor-units.md), [ADR-0008](kb/adr/0008-immutable-double-entry-ledger.md)).
@@ -249,13 +249,13 @@ flowchart LR
 * **owletly-brain** understands Bengali, English and Banglish, answers only with facts from the catalog, and works with no API key
   ([ADR-0011](kb/adr/0011-owletly-brain-ai-service.md)).
 
-Details: [architecture overview](kb/architecture/overview.md) (§10 is the as-built state) · [data model](kb/architecture/data-model.md).
+Details: [architecture overview](kb/architecture/overview.md) (§10 is the as-built state; §10.2 counts each module's permissions, settings, flags, actions and events) · [data model](kb/architecture/data-model.md).
 
 ## Repository map
 
 | Path | What is in it |
 |---|---|
-| `services/core/` | **owletly-core**: Go API and workers; `cmd/owletly` (CLI), `cmd/owletly-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 17 modules). Guide: [`services/core/README.md`](services/core/README.md) |
+| `services/core/` | **owletly-core**: Go API and workers; `cmd/owletly` (CLI), `cmd/owletly-core` (server), `internal/platform` (kernel), `internal/contracts` (ports), `internal/integrations` (providers + simulators), `internal/modules/<id>` (the 18 modules). Guide: [`services/core/README.md`](services/core/README.md) |
 | `services/brain/` | **owletly-brain**: Python FastAPI NLU, replies, embeddings and voice scripts. Guide: [`services/brain/README.md`](services/brain/README.md) |
 | `apps/console` | the merchant console: every owletly product, plus the owlEDU academy |
 | `apps/ops` | owletly ops, the operations control plane (also where the owletly team writes the academy) |

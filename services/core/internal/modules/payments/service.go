@@ -42,10 +42,13 @@ type service struct {
 	d      *module.Deps
 	tokens tokenSigner
 	met    metrics
+	// beforeManualFinish, when set (tests only, SetBeforeManualFinishForTest), runs in a manual refund's confirm or cancel
+	// between its read and finishRefund: the window a concurrent confirm or cancel can win (BUG-0547).
+	beforeManualFinish func(refundID uuid.UUID)
 }
 
 func newService(d *module.Deps) *service {
-	s := &service{d: d, tokens: newTokenSigner(d.Config.LinkSecret)}
+	s := &service{d: d, tokens: newTokenSigner(d.Config.LinkSecret, d.Config.LinkSecretPrevious...)}
 	if d.Metrics != nil {
 		s.met = metrics{
 			created:   d.Metrics.Counter(ModuleID, "attempts_created_total", "Payment attempts created", "provider", "purpose"),
@@ -498,7 +501,9 @@ func statusFromAmounts(a *Attempt) string {
 //   - money the provider reports captured is always recorded, even after Owletly closed the attempt
 //     (late capture: flagged, never silently dropped);
 //   - disputes are driven by dispute events only (Stripe keeps a charge "disputed" after the dispute closes);
-//   - refunded amounts beyond Owletly's record settle pending refunds first, then become provider-made refunds.
+//   - refunded amounts beyond Owletly's record settle pending refunds first, then become provider-made refunds; the
+//     provider's refunded amount never includes a lost dispute (payment.Attempt, BUG-0442), so it is compared with
+//     Owletly's refunds alone.
 func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, a *Attempt, r payment.Attempt, now time.Time) ([]pendingEvent, error) {
 	cur := a.Amount.Currency
 	if (r.Amount.Currency != "" && !strings.EqualFold(r.Amount.Currency, cur)) || (r.Amount.Minor > 0 && r.Amount.Minor != a.Amount.Minor) ||
@@ -507,6 +512,15 @@ func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 		s.d.Log.Error("payments: provider record disagrees with the attempt; not applied", "tenant_id", tenantID, "attempt_id", a.ID,
 			"provider", a.Provider, "remote_status", r.Status)
 		return nil, apperr.From(contracts.ErrAmountMismatch).WithMessage("the provider reports a different amount or currency for this payment")
+	}
+	// a first capture must carry its amount: a paid record with no positive amount (a Stripe Checkout Session
+	// no_payment_required with amount_total 0, a wallet query without the amount) is never recorded as the full
+	// attempt amount (BUG-0473)
+	if paidRemote(r.Status) && a.AmountCaptured.Minor == 0 && r.Amount.Minor <= 0 && r.AmountCaptured.Minor <= 0 {
+		inc(s.met.mismatch, a.Provider)
+		s.d.Log.Error("payments: provider reports a payment with no amount; not applied", "tenant_id", tenantID, "attempt_id", a.ID,
+			"provider", a.Provider, "remote_status", r.Status)
+		return nil, apperr.From(contracts.ErrAmountMismatch).WithMessage("the provider reports a payment with no amount")
 	}
 	if r.PaymentID != "" && r.PaymentID != a.ProviderRef {
 		a.ProviderPaymentID = r.PaymentID
@@ -554,7 +568,7 @@ func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 			}
 			captured := r.AmountCaptured.Minor
 			if captured <= 0 {
-				captured = a.Amount.Minor
+				captured = r.Amount.Minor // the provider's own amount (positive and equal to the attempt's: checked above)
 			}
 			a.AmountCaptured = money.New(captured, cur)
 			a.CapturedAt = r.CapturedAt
@@ -569,7 +583,7 @@ func (s *service) transition(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID,
 			a.AmountCaptured = money.New(r.AmountCaptured.Minor, cur)
 		}
 		if a.Status != stDisputed {
-			delta := r.AmountRefunded.Minor - a.AmountRefunded.Minor - a.AmountDisputeLost.Minor
+			delta := r.AmountRefunded.Minor - a.AmountRefunded.Minor
 			if delta > 0 {
 				revs, err := s.settleRefunds(ctx, tx, tenantID, a, delta, now)
 				if err != nil {
@@ -1003,8 +1017,13 @@ func (s *service) ConfirmManualRefund(ctx context.Context, tenantID, refundID uu
 	if err != nil || done {
 		return r, err
 	}
-	if err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{ID: ref, Status: payment.RefundSucceeded}); err != nil {
+	s.manualWindow(r.ID)
+	settled, err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{ID: ref, Status: payment.RefundSucceeded})
+	if err != nil {
 		return Refund{}, err
+	}
+	if !settled {
+		return s.settledMeanwhile(ctx, tenantID, r.ID, payment.RefundSucceeded)
 	}
 	if err := s.d.Audit.RecordStandalone(ctx, auditEntry(tenantID, "payments.refund.manual_confirmed", "payments.attempt", r.AttemptID.String(), nil,
 		map[string]any{"refund_id": r.ID, "amount": r.Amount, "external_ref": ref, "note": note, "confirmed_by": truncate(actor, 200)})); err != nil {
@@ -1025,14 +1044,43 @@ func (s *service) CancelManualRefund(ctx context.Context, tenantID, refundID uui
 	if err != nil || done {
 		return r, err
 	}
-	if err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: "manual_refund_cancelled"}); err != nil {
+	s.manualWindow(r.ID)
+	settled, err := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: "manual_refund_cancelled"})
+	if err != nil {
 		return Refund{}, err
+	}
+	if !settled {
+		return s.settledMeanwhile(ctx, tenantID, r.ID, payment.RefundFailed)
 	}
 	if err := s.d.Audit.RecordStandalone(ctx, auditEntry(tenantID, "payments.refund.manual_cancelled", "payments.attempt", r.AttemptID.String(), nil,
 		map[string]any{"refund_id": r.ID, "amount": r.Amount, "reason": reason, "cancelled_by": truncate(actor, 200)})); err != nil {
 		return Refund{}, err
 	}
 	return s.refundByID(ctx, tenantID, r.ID)
+}
+
+// manualWindow runs the test hook between a manual refund's read and its finishRefund (BUG-0547).
+func (s *service) manualWindow(refundID uuid.UUID) {
+	if s.beforeManualFinish != nil {
+		s.beforeManualFinish(refundID)
+	}
+}
+
+// settledMeanwhile answers a confirm or cancel whose manual refund another request (a concurrent confirm or cancel,
+// or a provider pull settling pending refunds) settled between manualRefund's read and finishRefund's lock: this call
+// changed nothing, so it records no audit entry and no metric (BUG-0547). The refund is returned unchanged when it ended
+// as this call wanted (idempotent, like a replay); otherwise 409 refund_not_manual_pending, never a confirmation of a
+// cancelled refund or the reverse.
+func (s *service) settledMeanwhile(ctx context.Context, tenantID, refundID uuid.UUID, want string) (Refund, error) {
+	r, err := s.refundByID(ctx, tenantID, refundID)
+	if err != nil {
+		return Refund{}, err
+	}
+	if r.Status != want {
+		return Refund{}, apperr.From(errNotManualRefund).WithMessage("this manual refund was settled meanwhile and is %s", r.Status).
+			WithMeta("status", r.Status)
+	}
+	return r, nil
 }
 
 func (s *service) refundByID(ctx context.Context, tenantID, id uuid.UUID) (Refund, error) {
@@ -1068,7 +1116,7 @@ func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 			return r, nil // stays pending: the reconcile job retries with the same key
 		}
 		e := apperr.From(err)
-		if ferr := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: orDefault(e.Code, "refund_failed")}); ferr != nil {
+		if _, ferr := s.finishRefund(ctx, tenantID, r.ID, payment.Refund{Status: payment.RefundFailed, FailureCode: orDefault(e.Code, "refund_failed")}); ferr != nil {
 			return Refund{}, ferr
 		}
 		return Refund{}, err
@@ -1076,7 +1124,7 @@ func (s *service) sendRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 	if pr.Status == payment.RefundPending && pr.ID == "" && pr.FailureCode == payment.RefundReferenceLost {
 		return s.refundToMerchant(ctx, tenantID, a, r)
 	}
-	if err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
+	if _, err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
 		return Refund{}, err
 	}
 	var out Refund
@@ -1140,15 +1188,18 @@ func (s *service) pollRefund(ctx context.Context, tenantID uuid.UUID, a Attempt,
 		return r, nil
 	}
 	pr.ID = ""
-	if err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
+	if _, err := s.finishRefund(ctx, tenantID, r.ID, pr); err != nil {
 		return Refund{}, err
 	}
 	return s.refundByID(ctx, tenantID, r.ID)
 }
 
-// finishRefund records the provider's answer for a refund (a webhook may have settled it already).
-func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID, pr payment.Refund) error {
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+// finishRefund records the provider's answer for a refund (a webhook may have settled it already). settled is true only
+// when this call moved the refund out of pending; a refund settled meanwhile (by a webhook, a pull, or a concurrent
+// manual confirm or cancel) is left as it is (BUG-0547).
+func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID, pr payment.Refund) (settled bool, err error) {
+	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		settled = false
 		r, err := getRefund(ctx, tx, refundID, false)
 		if err != nil {
 			return err
@@ -1161,12 +1212,20 @@ func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID
 			return err
 		}
 		now := s.now()
+		if r.Status != payment.RefundPending { // settled already (a webhook, a pull, a concurrent manual confirm or cancel)
+			// only a reference it lacks is recorded, from an answer that agrees with how it ended. A MANUAL refund never
+			// takes the reference of a confirm that lost the race (to a cancel, another confirm or a provider pull
+			// settling pending refunds): that call changed nothing and is not audited, like a confirm of a refund
+			// already settled when it was read (BUG-0547)
+			if pr.ID == "" || r.ProviderRefundID != "" || r.Origin == originManual ||
+				(pr.Status != r.Status && pr.Status != payment.RefundPending) {
+				return nil
+			}
+			r.ProviderRefundID, r.UpdatedAt = truncate(pr.ID, 200), now
+			return updateRefund(ctx, tx, r)
+		}
 		if pr.ID != "" && r.ProviderRefundID == "" {
 			r.ProviderRefundID = truncate(pr.ID, 200)
-		}
-		if r.Status != payment.RefundPending { // settled by a webhook already
-			r.UpdatedAt = now
-			return updateRefund(ctx, tx, r)
 		}
 		var evs []pendingEvent
 		switch pr.Status {
@@ -1202,8 +1261,13 @@ func (s *service) finishRefund(ctx context.Context, tenantID, refundID uuid.UUID
 			map[string]any{"refund_id": r.ID, "amount": r.Amount, "status": r.Status, "failure_code": r.FailureCode})); err != nil {
 			return err
 		}
+		settled = r.Status != payment.RefundPending
 		return s.emit(ctx, tx, tenantID, a, evs)
 	})
+	if err != nil {
+		return false, err
+	}
+	return settled, nil
 }
 
 // retryPendingRefunds re-sends stale pending refunds (same idempotency key: never refunds twice).

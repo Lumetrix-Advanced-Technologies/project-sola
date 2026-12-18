@@ -270,7 +270,8 @@ function monthFigures(detail: RevenueRow[], months: string[]): MonthFigures[] {
     if (isAccount(r.account)) x.accounts[r.account] = addFigures(x.accounts[r.account] ?? zeroFigures(), pickFigures(r))
     byMonth.set(k, x)
   }
-  // A row dated outside the requested months (holder time zone vs UTC edges) is kept, never dropped.
+  // A row dated outside the requested months is kept, never dropped. Date periods follow each holder's days, so this
+  // only happens for an RFC 3339 instant period near a holder's month edge (BUG-0548).
   const all = [...new Set([...months, ...[...byMonth.keys()].filter(Boolean)])].sort()
   return all.map((month) => byMonth.get(month) ?? { month, figures: zeroFigures(), accounts: {} })
 }
@@ -347,15 +348,18 @@ export const PERIOD_OPTIONS: Array<{ value: PeriodPreset; label: string }> = [
 ]
 
 export interface Period {
-  /** YYYY-MM-DD (UTC), inclusive. */
+  /** YYYY-MM-DD, inclusive: a calendar day in each holder's time zone (the server counts its months there, BUG-0548). */
   from: string
-  /** YYYY-MM-DD (UTC), exclusive. */
+  /** YYYY-MM-DD, exclusive. */
   to: string
 }
 
 const ymd = (y: number, m: number, d = 1) => new Date(Date.UTC(y, m - 1, d)).toISOString().slice(0, 10)
 
-/** Calendar periods in UTC (the API's default zone); `to` is the first day after the period. */
+/**
+ * Calendar periods (the month of `now` in UTC); `to` is the first day after the period. Each holder's figures cover
+ * these days in its own time zone.
+ */
 export function presetPeriod(preset: Exclude<PeriodPreset, 'custom'>, now: Date = new Date()): Period {
   const y = now.getUTCFullYear()
   const m = now.getUTCMonth() + 1

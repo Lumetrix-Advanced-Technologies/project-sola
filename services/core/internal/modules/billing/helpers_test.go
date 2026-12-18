@@ -3,6 +3,7 @@ package billing
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -82,6 +83,14 @@ func newHarness(t *testing.T, extra ...module.Module) *harness {
 	h.ws = &fakeWorkspace{ten: env.Deps.Platform.Tenancy, owners: map[uuid.UUID][]contracts.WorkspaceUser{}}
 	ports.Replace[contracts.Workspace](env.Deps.Ports, h.ws)
 	h.ws.owners[env.Tenant] = []contracts.WorkspaceUser{{ID: ids.New(), Name: "Owner", Email: "owner@example.test"}}
+	h.wireSimulator()
+	return h
+}
+
+// wireSimulator delivers the payment simulator's webhooks into the test server (newHarness does it; a harness built
+// by hand calls it).
+func (h *harness) wireSimulator() {
+	env := h.env
 	h.deliver = func(ctx context.Context, owner string, body []byte, hdr http.Header) error {
 		// a delivery made while another request is served (a provider call inside a handler) is a NEW request: drop the
 		// outer request's routing state, like the running server posting to itself
@@ -99,7 +108,6 @@ func newHarness(t *testing.T, extra ...module.Module) *harness {
 		return nil
 	}
 	env.Deps.Integr.SetPaymentDeliverer(h.deliver)
-	return h
 }
 
 // tenant creates a workspace in country with an owner.
@@ -193,6 +201,48 @@ func (h *harness) events(tenantID uuid.UUID) []string {
 		h.t.Fatal(err)
 	}
 	return out
+}
+
+// eventPayloads returns the payloads of the tenant's billing events of type typ in publishing order (BUG-0478: a
+// payload is binding only once a test asserts it, D-054).
+func (h *harness) eventPayloads(tenantID uuid.UUID, typ string) []map[string]any {
+	h.t.Helper()
+	var out []map[string]any
+	err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(h.ctx, `SELECT data FROM platform.outbox WHERE tenant_id = $1 AND source = 'billing' AND type = $2
+			ORDER BY occurred_at, created_at, id`, tenantID, typ)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var raw []byte
+			if err := rows.Scan(&raw); err != nil {
+				return err
+			}
+			var m map[string]any
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return err
+			}
+			out = append(out, m)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return out
+}
+
+// noPII fails when an event payload carries a person's name, email or phone (event-catalog.md §2: ids, codes, amounts
+// and states only).
+func noPII(t *testing.T, what string, payload map[string]any) {
+	t.Helper()
+	for k := range payload {
+		if k == "name" || k == "email" || k == "phone" || strings.Contains(k, "email") || strings.Contains(k, "phone") {
+			t.Fatalf("%s carries %q: %v", what, k, payload)
+		}
+	}
 }
 
 func count(list []string, s string) int {

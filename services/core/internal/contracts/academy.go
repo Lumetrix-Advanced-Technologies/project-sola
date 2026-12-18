@@ -55,8 +55,9 @@ type Academy interface {
 	ReorderLessons(ctx context.Context, courseID uuid.UUID, lessonIDs []uuid.UUID) error
 	// Stats returns platform-wide learning aggregates (counts only: no tenant or user ids).
 	Stats(ctx context.Context) (AcademyStats, error)
-	// InstallStarter installs the built-in starter academy by slug. Existing starter content is updated only with
-	// overwrite (operator edits otherwise win); authored content is never touched.
+	// InstallStarter installs the built-in starter academy by slug. Existing starter content is updated with
+	// overwrite, and when the installed starter version is older only where no operator edited it (operator edits
+	// otherwise win); authored content is never touched.
 	InstallStarter(ctx context.Context, overwrite bool) (AcademyStarterResult, error)
 }
 

@@ -1,6 +1,7 @@
 import type { MoneyValue } from '@owletly/sdk'
 import type { AttemptDetail } from '@owletly/sdk/modules/payments'
 import { DISPUTE_STATUS, humanize, providerLabel } from './labels'
+import { PROBLEM_TEXT } from './problem'
 
 export type TimelineKind = 'created' | 'action' | 'authorised' | 'captured' | 'finished' | 'refund' | 'dispute' | 'webhook' | 'synced'
 
@@ -21,6 +22,15 @@ const FINISH_TITLE: Record<string, { title: string; tone: TimelineEntry['tone'] 
   cancelled: { title: 'Cancelled', tone: 'neutral' },
   voided: { title: 'Voided at the provider', tone: 'neutral' },
   refunded: { title: 'Fully refunded', tone: 'neutral' },
+}
+
+/**
+ * Refund refusals the merchant can act on: the next step instead of a bare code (BUG-0505; an automatic refund, such
+ * as a cancelled order's, shows its refusal only here).
+ */
+const REFUND_NEXT_STEP: Record<string, string | undefined> = {
+  refund_window_closed: PROBLEM_TEXT.refund_window_closed,
+  insufficient_provider_balance: PROBLEM_TEXT.insufficient_provider_balance,
 }
 
 /** Webhook event types as one line ("payment.succeeded" → "Provider reported: payment succeeded"). */
@@ -63,7 +73,10 @@ export function buildTimeline(a: AttemptDetail): TimelineEntry[] {
       at: r.completed_at ?? r.created_at,
       kind: 'refund',
       title: `${status}${origin}`,
-      detail: [r.reason, r.failure_code ? `Code ${r.failure_code}` : ''].filter(Boolean).join('. ') || undefined,
+      detail:
+        [r.reason, r.failure_code ? (REFUND_NEXT_STEP[r.failure_code] ?? `Code ${r.failure_code}`) : '']
+          .filter(Boolean)
+          .join('. ') || undefined,
       amount: r.amount,
       tone: r.status === 'failed' ? 'down' : r.status === 'pending' ? 'info' : 'neutral',
     })

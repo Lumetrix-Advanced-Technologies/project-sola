@@ -247,6 +247,21 @@ func TestOAuthAuthorizationServer(t *testing.T) {
 	if grant.OAuthClientName != "Claude" || !slices.Equal(grant.Roles, []string{"sales"}) || grant.FullAccess || grant.CreatedBy == nil {
 		t.Fatalf("grant %+v", grant)
 	}
+	// and announced like a key, with kind oauth (BUG-0424, event-catalog.md §3.1)
+	var announced bool
+	for _, ev := range publishedEvents(t, e.Env, owner.Tenant.ID, identity.EventAPIKeyCreated) {
+		if ev.Subject == grant.ID.String() {
+			if d := ev.Data; announced || d["api_key_id"] != grant.ID.String() || d["kind"] != identity.KeyKindOAuth ||
+				!slices.Equal(jsonStrings(d["roles"]), []string{"sales"}) || !slices.Equal(jsonStrings(d["scopes"]), []string{"mcp:read", "mcp:write"}) ||
+				strings.Contains(ev.Raw, access) || strings.Contains(ev.Raw, refresh) {
+				t.Fatalf("api_key.created of the grant: %+v", ev)
+			}
+			announced = true
+		}
+	}
+	if !announced {
+		t.Fatal("the grant was not announced (identity.api_key.created)")
+	}
 	rec = e.exchange(client, code, p)
 	if rec.Code != 400 || jsonMap(t, rec)["error"] != "invalid_grant" {
 		t.Fatalf("code reused: %d %s", rec.Code, rec.Body)

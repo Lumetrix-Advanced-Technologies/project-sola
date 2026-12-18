@@ -174,6 +174,7 @@ type fakePayments struct {
 	requests  []contracts.PaymentRequest
 	cancels   []uuid.UUID
 	failNext  error // returned by the next CreatePayment
+	down      error // returned by GetAttempt and CancelAttempt while set (payments not answering)
 }
 
 func newFakePayments(providers ...contracts.PaymentProviderStatus) *fakePayments {
@@ -236,6 +237,9 @@ func (f *fakePayments) CreatePayment(_ context.Context, _ uuid.UUID, in contract
 func (f *fakePayments) GetAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID) (contracts.PaymentAttempt, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down != nil {
+		return contracts.PaymentAttempt{}, f.down
+	}
 	a, ok := f.attempts[id]
 	if !ok {
 		return contracts.PaymentAttempt{}, contracts.ErrPaymentAttemptNotFound
@@ -246,6 +250,9 @@ func (f *fakePayments) GetAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID) 
 func (f *fakePayments) CancelAttempt(_ context.Context, _ uuid.UUID, id uuid.UUID, _ string) (contracts.PaymentAttempt, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.down != nil {
+		return contracts.PaymentAttempt{}, f.down
+	}
 	a, ok := f.attempts[id]
 	if !ok {
 		return contracts.PaymentAttempt{}, contracts.ErrPaymentAttemptNotFound

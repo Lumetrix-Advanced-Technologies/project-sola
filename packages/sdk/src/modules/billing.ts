@@ -481,6 +481,12 @@ export interface Subscription {
   /** Undismissed billing notices, newest first (max 5). */
   notifications: Notification[]
   portal_available: boolean
+  /**
+   * A card plan is bought and the provider (Stripe Billing) renews it. During a trial the status stays `trialing` and
+   * the card is charged when the trial ends, so do not ask for a plan (BUG-0462, from 2026-12-12; absent from older
+   * servers).
+   */
+  has_provider_subscription?: boolean
   provider_mode: ProviderMode
   /** Bangladesh rail: show next to the plan purchase and on invoices. */
   collection_notice?: CollectionNotice
@@ -562,8 +568,12 @@ export interface CatalogBundle {
 export interface Catalog {
   currency: Currency
   country: string
-  /** `proposal`: prices not approved by the founders yet — show them as provisional. */
+  /**
+   * The v1 module prices' status. `proposal`: never approved by the founders — the legacy per-module catalogue, superseded
+   * by plans and tokens (`pricing_status`, v2.2); show its prices as subject to change (N-06).
+   */
   status: 'proposal' | 'approved'
+  /** Says what this catalogue is (by default: the legacy v1 catalogue, superseded by v2.2). */
   note?: string
   /** A yearly selection costs this many months. */
   annual_months: number
@@ -613,6 +623,10 @@ export interface TokenUnit {
   /** The smallest pack's price per 1,000 tokens in the view's currency ("10 tokens = Tk 1"). */
   list_price_per_1000_minor: number
   annual_months: number
+  /** Unused plan tokens carry over once, at most `cap_months` of the plan's allowance (D-1131; the pricing page states it, N-11). */
+  plan_rollover?: { enabled: boolean; cap_months: number }
+  /** An untouched pack is refundable on request within this many business days of its purchase (D-1133; 0 = never). */
+  pack_refund_business_days?: number
 }
 
 export interface TokenAction {
@@ -630,7 +644,10 @@ export interface TokenAction {
   included_with?: string
   extra_tokens?: number
   extra_unit?: string
+  /** The list price at the smallest pack in whole minor units, rounded half to even (US$0.018 shows as 2 cents; N-10). */
   price_minor: number
+  /** The exact list price of 1,000 such actions at the smallest pack (1800 = US$0.018 each); absent from older servers. */
+  price_per_1000_minor?: number
   /**
    * The cheaper action this one replaces for the same customer conversation (`ai_chat` supersedes `auto_reply`): a
    * conversation is charged at the highest type used in it, never both (2026-12-12).
@@ -1176,7 +1193,10 @@ export const billing = {
   },
   /** End the paid plan (or trial) at the period end; the workspace then moves to the free plan. */
   cancel: (c: OwletlyClient, opts?: Opts) => c.post<CheckoutResult>(`${API}/subscription/cancel`, undefined, { idempotencyKey: true, ...opts }),
-  /** Undo a scheduled cancellation (card subscriptions: `next_action` opens the Stripe portal). */
+  /**
+   * Undo a scheduled cancellation. Card subscriptions are resumed at Stripe in place since 2026-12-12 (`next_action`
+   * `none`, BUG-0440); a `redirect` (the provider's portal) remains possible for a provider that cannot resume in place.
+   */
   resume: (c: OwletlyClient, opts?: Opts) => c.post<CheckoutResult>(`${API}/subscription/resume`, undefined, { idempotencyKey: true, ...opts }),
   /** Stripe customer portal (card, invoices). 422 `portal_not_available` on the bKash rail. */
   portal: (c: OwletlyClient, opts?: Opts) =>

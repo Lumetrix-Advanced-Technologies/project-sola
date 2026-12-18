@@ -1,12 +1,12 @@
 {
-  "source": "http://localhost:8080",
+  "source": "/public/v1/billing/catalog",
   "fetched_at": "2026-12-11T17:34:56.930Z",
   "catalogs": [
     {
       "currency": "BDT",
       "country": "BD",
       "pricing_status": "approved",
-      "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
+      "note": "Legacy per-module catalogue (v1, engineering's prices of 2026-12-07), superseded by the plans and tokens the founders approved (pricing v2.2). It prices only workspaces that pay per module; new workspaces buy a plan per product. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
       "annual_months": 10,
       "tax_inclusive": true,
       "tax_label": "includes VAT 5%",
@@ -15,7 +15,12 @@
         "name": "action token",
         "name_bn": "অ্যাকশন টোকেন",
         "what": "A prepaid unit of Owletly's own metered services. Not money: not transferable between workspaces, not redeemable for cash, not usable for anything but Owletly's own services, never used to pay a merchant or a shopper (D-587).",
-        "list_price_per_1000_minor": 10000
+        "list_price_per_1000_minor": 10000,
+        "plan_rollover": {
+          "enabled": true,
+          "cap_months": 1
+        },
+        "pack_refund_business_days": 3
       },
       "actions": [
         {
@@ -734,7 +739,7 @@
       "currency": "USD",
       "country": "US",
       "pricing_status": "approved",
-      "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
+      "note": "Legacy per-module catalogue (v1, engineering's prices of 2026-12-07), superseded by the plans and tokens the founders approved (pricing v2.2). It prices only workspaces that pay per module; new workspaces buy a plan per product. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
       "annual_months": 10,
       "tax_inclusive": true,
       "tax_label": "GST-free export",
@@ -743,7 +748,12 @@
         "name": "action token",
         "name_bn": "অ্যাকশন টোকেন",
         "what": "A prepaid unit of Owletly's own metered services. Not money: not transferable between workspaces, not redeemable for cash, not usable for anything but Owletly's own services, never used to pay a merchant or a shopper (D-587).",
-        "list_price_per_1000_minor": 600
+        "list_price_per_1000_minor": 600,
+        "plan_rollover": {
+          "enabled": true,
+          "cap_months": 1
+        },
+        "pack_refund_business_days": 3
       },
       "actions": [
         {
@@ -769,7 +779,7 @@
           "at_zero": "a conversation already paid for keeps its auto-replies (an order in progress completes); a new conversation gets a short holding reply and goes to the merchant's team; orders keep working",
           "extra_tokens": 0,
           "extra_unit": "",
-          "price_minor": 1,
+          "price_minor": 2,
           "supersedes": ""
         },
         {
@@ -834,7 +844,7 @@
           "at_zero": "template messages pause; replies inside the 24-hour window continue (AI or person)",
           "extra_tokens": 0,
           "extra_unit": "",
-          "price_minor": 0,
+          "price_minor": 1,
           "supersedes": ""
         },
         {
@@ -847,7 +857,7 @@
           "at_zero": "broadcasts pause (never half-sent: a broadcast reserves its tokens before it starts)",
           "extra_tokens": 0,
           "extra_unit": "",
-          "price_minor": 3,
+          "price_minor": 4,
           "supersedes": ""
         },
         {
@@ -1462,7 +1472,7 @@
       "currency": "AUD",
       "country": "AU",
       "pricing_status": "approved",
-      "note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
+      "note": "Legacy per-module catalogue (v1, engineering's prices of 2026-12-07), superseded by the plans and tokens the founders approved (pricing v2.2). It prices only workspaces that pay per module; new workspaces buy a plan per product. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
       "annual_months": 10,
       "tax_inclusive": true,
       "tax_label": "includes GST 10%",
@@ -1471,7 +1481,12 @@
         "name": "action token",
         "name_bn": "অ্যাকশন টোকেন",
         "what": "A prepaid unit of Owletly's own metered services. Not money: not transferable between workspaces, not redeemable for cash, not usable for anything but Owletly's own services, never used to pay a merchant or a shopper (D-587).",
-        "list_price_per_1000_minor": 900
+        "list_price_per_1000_minor": 900,
+        "plan_rollover": {
+          "enabled": true,
+          "cap_months": 1
+        },
+        "pack_refund_business_days": 3
       },
       "actions": [
         {
@@ -1484,7 +1499,7 @@
           "at_zero": "the AI model stops: replies fall back to auto-replies while the balance pays for them, then each new conversation gets a short holding reply and goes to the merchant's team (their quick replies are one click away); orders keep working",
           "extra_tokens": 0,
           "extra_unit": "",
-          "price_minor": 13,
+          "price_minor": 14,
           "supersedes": "auto_reply"
         },
         {
@@ -1497,7 +1512,7 @@
           "at_zero": "a conversation already paid for keeps its auto-replies (an order in progress completes); a new conversation gets a short holding reply and goes to the merchant's team; orders keep working",
           "extra_tokens": 0,
           "extra_unit": "",
-          "price_minor": 2,
+          "price_minor": 3,
           "supersedes": ""
         },
         {
@@ -1562,7 +1577,7 @@
           "at_zero": "template messages pause; replies inside the 24-hour window continue (AI or person)",
           "extra_tokens": 0,
           "extra_unit": "",
-          "price_minor": 2,
+          "price_minor": 3,
           "supersedes": ""
         },
         {

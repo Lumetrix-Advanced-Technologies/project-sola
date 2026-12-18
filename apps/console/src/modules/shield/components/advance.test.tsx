@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react'
 import type { AdvancePayment } from '@owletly/sdk/modules/shield'
 import type { AttemptDetail } from '@owletly/sdk/modules/payments'
 import { fakeApi, renderAt } from '../../payments/test/harness'
-import { AdvanceCard, advanceRefundsManually, advanceWallet, humanizeCode, refundDueText } from './Panels'
+import { AdvanceCard, advanceHeld, advanceRefundsManually, advanceWallet, humanizeCode, refundDueText, refundOverdue, refundOwed } from './Panels'
 
 const adv = (over: Partial<AdvancePayment> = {}): AdvancePayment =>
   ({
@@ -53,7 +53,7 @@ describe('advance fees through payments (ADR-0021 step 4)', () => {
 
   it('shows the payments attempt: provider, status, TEST mode and a manual Nagad refund waiting', async () => {
     const { client } = fakeApi([({ path }) => (path === '/v1/payments/attempts/pa1' ? { body: attempt } : undefined)])
-    renderAt(<AdvanceCard payment={adv({ refund_due_at: '2026-12-05T00:00:00Z', refund_due_reason: 'order cancelled: out of stock' })} canRefund />, {
+    renderAt(<AdvanceCard payment={adv({ refund_due_at: '2099-12-05T00:00:00Z', refund_due_reason: 'order cancelled: out of stock' })} canRefund />, {
       path: '/shield/verification',
       client,
       roles: ['owner'],
@@ -63,6 +63,42 @@ describe('advance fees through payments (ADR-0021 step 4)', () => {
     expect(screen.getByRole('link', { name: 'Open in Payments' })).toHaveAttribute('href', '/payments/transactions/pa1')
     const refunds = await screen.findByRole('list', { name: 'Refunds of this payment' })
     expect(within(refunds).getByText(/refund it in the Nagad merchant panel/)).toBeInTheDocument()
+  })
+
+  // BUG-0503: a deadline that passed with the money still held is not a passive "due by" line
+  it('says when a refund is overdue', () => {
+    const now = Date.parse('2026-12-06T00:00:00Z')
+    expect(refundOverdue(adv({ refund_due_at: '2026-12-05T00:00:00Z' }), now)).toBe(true)
+    expect(refundOverdue(adv({ refund_due_at: '2026-12-07T00:00:00Z' }), now)).toBe(false)
+    expect(refundOverdue(adv(), now)).toBe(false)
+    const { client } = fakeApi([({ path }) => (path === '/v1/payments/attempts/pa1' ? { body: attempt } : undefined)])
+    renderAt(<AdvanceCard payment={adv({ refund_due_at: '2020-12-05T00:00:00Z', refund_due_reason: 'order cancelled: out of stock' })} canRefund />, {
+      path: '/shield/verification',
+      client,
+      roles: ['owner'],
+    })
+    expect(screen.getByText(/Refund overdue since/)).toHaveTextContent(/Refund it now/)
+    expect(screen.queryByText(/Refund due by/)).toBeNull()
+  })
+
+  // BUG-0503 review: a legacy wallet refund left refund_due_at on an advance refunded in full; the money held decides
+  it('says nothing is owed once the advance is refunded in full, whatever refund_due_at says', () => {
+    const now = Date.parse('2026-12-06T00:00:00Z')
+    const due = { refund_due_at: '2026-12-05T00:00:00Z', refund_due_reason: 'order cancelled' }
+    const full = adv({ ...due, rail: 'wallet', provider: 'bkash', payment_attempt_id: null, status: 'refunded', refunded_amount_minor: 7000 })
+    expect(advanceHeld(full)).toBe(0)
+    expect(refundOwed(full)).toBe(false)
+    expect(refundOverdue(full, now)).toBe(false)
+    // refunded before refunded_amount_minor existed: the whole amount
+    expect(advanceHeld(adv({ status: 'refunded', refunded_amount_minor: null }))).toBe(0)
+    // a partial refund keeps the rest owed
+    const part = adv({ ...due, status: 'refunded', refunded_amount_minor: 2000 })
+    expect(advanceHeld(part)).toBe(5000)
+    expect(refundOverdue(part, now)).toBe(true)
+    const { client } = fakeApi([])
+    renderAt(<AdvanceCard payment={full} canRefund />, { path: '/shield/verification', client, roles: ['owner'] })
+    expect(screen.queryByText(/Refund overdue/)).toBeNull()
+    expect(screen.queryByText(/Refund due by/)).toBeNull()
   })
 
   it('a legacy wallet advance says so and fetches nothing from payments', () => {

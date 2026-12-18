@@ -99,14 +99,17 @@ a `<meta http-equiv="Content-Security-Policy">` tag in production builds and as 
 | `script-src` | `'self'`, **`https://connect.facebook.net/en_US/`** (the Facebook JS SDK: `sdk.js` and its own hashed follow-up bundle) |
 | `style-src` | `'self'`, `'unsafe-inline'`, `https://fonts.googleapis.com` |
 | `font-src` | `'self'`, `https://fonts.gstatic.com` |
-| `img-src` | `'self'`, `data:`, `blob:` (a blocked SDK log pixel does not break the login) |
+| `img-src` | `'self'`, `data:`, `blob:`, **`https://*.fbcdn.net`, `https://*.fbsbx.com`, `https://*.cdninstagram.com`** (Meta's media CDN: Messenger and Instagram photos in the inbox, BUG-0269; images only, and dropped with the other Meta sources in a build without Meta). No other image host: a blocked SDK log pixel does not break the login |
 | `connect-src` | `'self'`, the API origin when it is cross-origin (`VITE_OWLETLY_API_URL` at build time), `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com`, `https://graph.facebook.com`, `https://connect.facebook.net` |
 | `frame-src` | `'self'`, `https://www.facebook.com`, `https://web.facebook.com`, `https://business.facebook.com` (Meta's dialog in an iframe on some phones and in-app browsers) |
 | `base-uri` · `form-action` · `object-src` | `'self'` · `'self'` · `'none'` |
 
 **Why Meta is allowed.** Live Meta connect (Facebook Login for Business, WhatsApp Embedded Signup v4;
 [integrations/meta.md](integrations/meta.md) §4-§5) only runs through Meta's JS SDK (`connect/lib/metaSdk.ts`). The
-Meta sources are on by default (`consolePolicy({meta})`); a build without Meta connect can drop them. **Accepted risk:**
+Meta sources are on by default (`consolePolicy({meta})`); a build without Meta connect can drop them. The inbox also
+shows customer photos straight from Meta's media CDN (the attachment URL a Messenger or Instagram webhook carries), so
+`img-src` admits the three CDN domains' subdomains (2026-12-12, BUG-0269): an image runs no script, and Meta already
+hosts the photo; a WhatsApp photo (media id only) stays a chip until core proxies media. **Accepted risk:**
 every production console page trusts Meta's SDK bundle on the console origin, so a compromised or malicious bundle at
 `connect.facebook.net/en_US/` could run script with the merchant's in-memory access token in reach. Mitigations: the path
 source admits nothing outside `/en_US/`, no inline script or eval is allowed, the access token is memory-only and the
@@ -594,7 +597,7 @@ Binding in ADR-0010 and contract §5:
 | Chat messages, voice notes, call recordings | `closer.messages`, object storage (tenant-prefixed) | RLS / bucket policies; retention below |
 | Phone pseudonym + outcomes | `shield.network_*` | HMAC key outside DB; k-threshold; no names/addresses |
 | Merchant users (email, name) | identity tables | RLS where tenant-scoped; argon2id passwords |
-| Payment references (wallet `trxID`, provider payment ids) | books, shield, `payments.attempts`, `billing.invoices` | RLS; **no card data ever** (PCI **SAQ A** target, ADR-0021): card entry happens on Stripe-hosted pages, owletly stores provider ids and, for display, brand, last four and expiry only; card-like numbers are redacted from free text and logs of the payments module and refused in paths and queries (400 `card_data_rejected`) |
+| Payment references (wallet `trxID`, provider payment ids) | books, shield, `payments.attempts`, `billing.invoices` | RLS; **no card data ever** (PCI **SAQ A** target, ADR-0021): card entry happens on Stripe-hosted pages, owletly stores provider ids and, for display, brand, last four and expiry only; card-like numbers are redacted from free text and logs of the payments module and refused in its paths and queries (400 `card_data_rejected`); in every module's path the platform masks them as `{card}` before the access log, problem `instance` and idempotency keys see them (`httpx.RedactPath`, BUG-0443) |
 | Payer details at payment time | sent to the provider only (prefill); **not stored** by `payments` | no name, phone or e-mail in `payments.*` tables or events; webhook bodies are kept as a SHA-256 digest, not as payloads |
 
 ### 6.2 Minimisation and purpose
@@ -650,7 +653,7 @@ never cross a country pack's border without that pack's rules.
 |---|---|---|
 | `OWLETLY_JWT_SECRET` | secret manager → env | `kid`-based dual validation, 90 days |
 | `OWLETLY_PII_PEPPER` | secret manager → env | on compromise or yearly, via `pepper_version` (ADR-0010) |
-| `OWLETLY_LINK_SECRET` | secret manager → env | `kid`-based, 90 days (designed; **payments and billing links** — payment return links, invoice pay and return links, simulator tokens — derive their keys from this one secret with no `kid` overlap yet, so changing it invalidates them: rotate as a planned change, [`payments.md`](../runbooks/payments.md) §6) |
+| `OWLETLY_LINK_SECRET` | secret manager → env | 90 days, with an overlap: the old secret moves to **`OWLETLY_LINK_SECRET_PREVIOUS`** (comma separated, verify only; same bar as the current secret, refused when it equals it or, in prod, a dev or other owletly secret) and new links are signed with the new one (2026-12-12, BUG-0479). Honoured by **payments** (return links, the Stripe link state) and **billing** (invoice pay and return links); still **not** by checkout links, shield's advance links, notify's unsubscribe links, closer's simulated Meta secret, play / try links and the simulators' own tokens and webhook key — those die at a rotation. Rotate as a planned change, [`payments.md`](../runbooks/payments.md) §6 |
 | `OWLETLY_BRAIN_API_KEY`, `ANTHROPIC_API_KEY` | secret manager → env (brain) | 90 days / provider policy |
 | Provider credentials (courier/wallet keys, merchants' own bKash credentials) | per-tenant module settings marked secret, encrypted at rest by the settings store (payments' credentials sealed by `platform/vault`) | on merchant request or compromise |
 | **owletly's app secrets at platforms** (Meta app secret and verify token, Shopify / Daraz / Amazon / Google / Whop / AliExpress client and webhook secrets) and **merchants' platform tokens** (connect credentials, closer's Meta login / asset tokens and WhatsApp PINs, webhook-endpoint secrets) | `platform/vault` (AES-256-GCM envelope, `OWLETLY_VAULT_KEY`); app secrets are read from `OWLETLY_CONNECT_*` variables by `connect.set_app_credentials`, never typed into ops | **vault key rotation**: move the key to `OWLETLY_VAULT_OLD_KEYS`, set a new `OWLETLY_VAULT_KEY`, restart, run **`connect.rewrap_secrets`** — since 2026-12-04 it re-wraps every sealed value of connect, closer and payments and fails if one cannot be opened — then drop the old key ([runbooks/connect.md](../runbooks/connect.md) §11) |
@@ -739,8 +742,13 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 
 ## 10. Audit
 
-* `platform.audit_log` is append-only: triggers reject `UPDATE`, `DELETE` and `TRUNCATE` for everyone;
-  `owletly_app` has `INSERT`/`SELECT` only (implemented in `0001_platform.sql`).
+* `platform.audit_log` is append-only: triggers reject `UPDATE` and `TRUNCATE` for everyone, and `DELETE` for
+  everyone with one exception, retention (§6.3): a row **older than 7 years** may be deleted by the table's owner
+  with the setting `owletly.audit_prune` on, which is what `platform.prune_audit_log(cutoff)` does (SECURITY DEFINER,
+  cutoff capped at 7 years, the setting turned on with `set_config` around its DELETE only; the daily
+  `ops.audit_retention` job). `owletly_app` has `INSERT`/`SELECT` only plus
+  `EXECUTE` on that function; turning the setting on does not let it delete (implemented in `0001_platform.sql` and
+  `0004_audit_prune.sql`, BUG-0132).
 * Written with `Audit.Record(ctx, tx, entry)` **inside the business transaction**, so the change and its audit
   row commit together. Fields: tenant, actor type (`user`, `api_key`, `system`, `platform_admin`), actor id
   and name, action, resource and id, before/after JSON, IP, request id, timestamp.
@@ -774,7 +782,7 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | Prod refuses the simulator without `OWLETLY_ALPHA=1` and every dev default | config `TestProdSimulatorNeedsTheAlphaAcknowledgement`, `TestAlphaRefusesEveryDevDefault` | Platform |
 | Webhook signatures (valid, tampered, missing, wrong prefix) | closer/live/shield handler tests | module teams |
 | Payment webhooks (Stripe valid, forged, tampered, unsigned, expired, replayed, rotated secret; bKash forged hint pulled, not trusted; SSLCommerz forged, unsigned and replayed IPNs, a validation with another amount and credentials never in logs; simulator) | `integrations/payment` tests, `payments` and `billing` integration tests against an `httptest` fake Stripe | Payments, Billing |
-| No card data in any app; card-like values dropped from payments logs, settings and paths | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app), payments `security_test.go`, `unit_test.go` | Payments, Checkout |
+| No card data in any app; card-like values dropped from payments logs, settings and paths; card-like numbers masked in every module's path in the access log and problems | `apps/checkout/src/lib/nocarddata.test.ts` (scans every app), payments `security_test.go`, `unit_test.go`; httpx `TestRedactPath`, `TestAccessLogNeverRecordsCardNumbers`, `TestRedactPathIsLinear` (the scan stays linear on hostile URLs), `TestCardSpansMatchesTheExhaustiveSearch` (BUG-0443) | Payments, Checkout, Platform |
 | Wallet acceptance only after server-side verify; trxID unique | shield tests with simulator outcomes | Shield |
 | Link tokens (tampered, expired, wrong purpose, revoked, rotated kid) | checkout unit tests | Checkout |
 | problem+json without internals; tenant from credential only | httpx tests | Platform |
@@ -814,4 +822,4 @@ Abuse signals feed Shield (velocity) and ops metrics; repeated signature failure
 | `frame-ancestors` / COOP cannot be set by the console's meta-tag CSP | since 2026-12-05 generated for every host (`deploy/web`, §2.1.2; Netlify / Cloudflare Pages `_headers` in each build); the production host is not chosen yet: deploy it with one of these configs and check it with [web-hosting runbook](../runbooks/web-hosting.md) §4 |
 | No CSP violation reporting (`report-to`) | no collecting endpoint yet |
 | One Meta API version pin serves Graph (about 2 years) and Marketing API calls (about 12-13 months); settings accept any version | yearly move of the pin; a version-expiry guard is not built ([meta.md §2](integrations/meta.md)) |
-| `payments` card redaction is a module logger and request guard, not a platform-wide request / response log filter | a future module that handles card-like strings would need the same guard; revisit with the platform logger |
+| `payments` card redaction is a module logger and request guard, not a platform-wide request / response log filter | paths are masked platform-wide since 2026-12-13 (`httpx.RedactPath`, BUG-0443); free text and module logs are not: a future module that handles card-like strings would need the same guard; revisit with the platform logger |

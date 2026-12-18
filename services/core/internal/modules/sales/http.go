@@ -73,11 +73,9 @@ func toLineRequests(in []LineInput, currency string) []lineRequest {
 	for i, l := range in {
 		out[i] = lineRequest{ProductID: l.ProductID, Qty: l.Qty, DiscountMinor: l.DiscountMinor, WarehouseID: l.WarehouseID, Note: l.Note}
 		if l.ExpectedUnitPriceMinor != nil {
-			cur := strings.ToUpper(strings.TrimSpace(currency))
-			if cur == "" {
-				cur = money.DefaultCurrency
-			}
-			a := money.New(*l.ExpectedUnitPriceMinor, cur)
+			// in the order's currency, or (none named: the console never sends one) in the line's own price currency,
+			// which resolveLines fills in; a BDT default refused every shown price of an AUD product (BUG-0490)
+			a := money.Amount{Minor: *l.ExpectedUnitPriceMinor, Currency: strings.ToUpper(strings.TrimSpace(currency))}
 			out[i].ExpectedUnitPrice = &a
 		}
 	}

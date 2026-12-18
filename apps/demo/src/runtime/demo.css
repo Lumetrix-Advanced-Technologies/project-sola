@@ -1,5 +1,6 @@
 /*
- * The demo's chrome (apps/demo, kb/runbooks/demo.md): the persistent top banner and the toasts of the mock layer.
+ * The demo's chrome (apps/demo, kb/runbooks/demo.md): the persistent top banner (with "Reset demo" in the apps) and
+ * the toasts of the mock layer.
  * Loaded with the demo module only, so no other build carries it. The banner takes the top of the viewport and the
  * app's full-height shell is moved under it (AppShell's sticky sidebar and top bar, min-h-dvh pages); dialogs keep
  * the whole screen.
@@ -55,6 +56,37 @@ html.owl-demo #root .h-\[calc\(100dvh-var\(--topbar-h\)\)\] {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.owl-demo-bar__short {
+  display: none;
+}
+/* Reset demo: quiet until the tab holds changes of its own, then outlined in the banner's amber */
+.owl-demo-bar__reset {
+  flex: none;
+  appearance: none;
+  margin: 0;
+  padding: 3px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: transparent;
+  color: #bfe3dd;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.owl-demo-bar__reset[data-changed] {
+  border-color: #fcbf5a;
+  color: #ffffff;
+}
+.owl-demo-bar__reset:hover,
+.owl-demo-bar__reset:focus-visible {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
+  outline: none;
+}
+.owl-demo-bar__reset:focus-visible {
+  box-shadow: 0 0 0 2px rgba(252, 191, 90, 0.6);
+}
 .owl-demo-bar__nav {
   display: flex;
   gap: 2px;
@@ -82,7 +114,17 @@ html.owl-demo #root .h-\[calc\(100dvh-var\(--topbar-h\)\)\] {
   }
   .owl-demo-bar {
     justify-content: flex-start;
+    gap: 10px;
     font-size: 12px;
+  }
+  .owl-demo-bar__reset {
+    margin-left: auto;
+  }
+  .owl-demo-bar__long {
+    display: none;
+  }
+  .owl-demo-bar__short {
+    display: inline;
   }
 }
 

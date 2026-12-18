@@ -1,5 +1,9 @@
 import type { CheckoutCopy } from './copy.en'
 
+/** The server's tax name (`totals.tax_label`) as Bengali readers say it; another name is shown as sent. */
+const TAX_NAME: Record<string, string> = { VAT: 'ভ্যাট', GST: 'জিএসটি' }
+const taxName = (label: string) => TAX_NAME[label.toUpperCase()] ?? label
+
 /** Checkout form copy, Bengali (চলিত register, everyday loanwords: অর্ডার, ডেলিভারি, কনফার্ম). */
 const bn: CheckoutCopy = {
   docTitle: 'অর্ডার কনফার্ম করুন',
@@ -67,7 +71,8 @@ const bn: CheckoutCopy = {
   payOnDelivery: 'ডেলিভারির সময় দেবেন',
   payNowNote: 'পরের পেজে এখনই পেমেন্ট করবেন',
   updating: 'মোট হিসাব আপডেট হচ্ছে',
-  taxIncluded: 'দামের মধ্যে ভ্যাট ধরা আছে।',
+  taxIncluded: (label) => `দামের মধ্যে ${taxName(label)} ধরা আছে।`,
+  taxLine: (label) => taxName(label) || 'কর',
 
   ctaPlace: 'অর্ডার করুন',
   placing: 'অর্ডার হচ্ছে',

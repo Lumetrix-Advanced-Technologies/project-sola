@@ -56,9 +56,13 @@ export function TagInput({ value, onChange, parse = (s) => s, placeholder = 'Typ
       onClick={() => inputRef.current?.focus()}
       aria-disabled={p.disabled || undefined}
       className={cn(
-        'flex min-h-8.5 w-full flex-wrap items-center gap-1.5 rounded-md border border-line-strong bg-surface px-1.5 py-1 shadow-xs',
-        'transition-[border-color,box-shadow] duration-150 focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/20',
-        p['aria-invalid'] && 'border-down focus-within:ring-down/15',
+        'flex min-h-8.5 w-full flex-wrap items-center gap-1.5 rounded-md border bg-surface px-1.5 py-1 shadow-xs transition-[border-color,box-shadow] duration-150',
+        // The Input's focus cue (form.tsx): a border in the focus colour, or a solid ring round the red border of an invalid
+        // field, never a faint ring alone (BUG-0271). One border colour per state: cn() does not merge classes, and the
+        // invalid border-down lost to border-line-strong in the CSS order.
+        p['aria-invalid']
+          ? 'border-down focus-within:ring-2 focus-within:ring-down'
+          : 'border-line-strong focus-within:border-focus focus-within:ring-3 focus-within:ring-focus/20',
         p.disabled && 'cursor-not-allowed bg-surface-2 opacity-70',
         className,
       )}
@@ -77,7 +81,7 @@ export function TagInput({ value, onChange, parse = (s) => s, placeholder = 'Typ
               e.stopPropagation()
               onChange(items.filter((_, j) => j !== i))
             }}
-            className="inline-flex size-5 items-center justify-center rounded-xs text-fg-subtle outline-none hover:bg-fg/8 hover:text-fg focus-visible:ring-2 focus-visible:ring-accent/40"
+            className="inline-flex size-5 items-center justify-center rounded-xs text-fg-subtle outline-none hover:bg-fg/8 hover:text-fg focus-visible:ring-2 focus-visible:ring-focus"
           >
             <X className="size-3" aria-hidden="true" />
           </button>

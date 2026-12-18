@@ -197,6 +197,11 @@ func (s *service) readiness(ctx context.Context, tenantID uuid.UUID, name string
 	if acct != nil && acct.ExternalAccountID != "" && acct.LastError == errNotMerchantOwned {
 		return false, reasonReconnect // never charge on an account the platform would be liable for (D-587; also in simulator mode)
 	}
+	if acct != nil && acct.ExternalAccountID != "" && otherEnvironment(acct.Mode, s.modeOf(name, cfg)) {
+		// a simulated account does not exist at Stripe, nor a Stripe account in the simulator: connect again, as its
+		// status pull says (409 account_other_environment), in both directions (BUG-0493)
+		return false, reasonReconnect
+	}
 	if s.d.Integr.Simulated() {
 		return true, ""
 	}

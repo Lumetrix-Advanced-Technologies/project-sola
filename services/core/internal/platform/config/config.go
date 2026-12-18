@@ -77,13 +77,19 @@ type Config struct {
 	// VaultOldKeys is OWLETLY_VAULT_OLD_KEYS (comma separated, same format): previous keys, decrypt only (rotation).
 	VaultOldKeys []string
 	Version      string // set at build time (-ldflags), not from env
+	// LinkSecretPrevious is OWLETLY_LINK_SECRET_PREVIOUS (comma separated): earlier link secrets, verify only, so a
+	// rotation of OWLETLY_LINK_SECRET keeps the links signed before it working until they expire (BUG-0479). New links
+	// are always signed with LinkSecret. Honoured by payments (return links, the Stripe link state) and billing (invoice
+	// pay and return links); other links still die at a rotation (kb/runbooks/payments.md §6). "" = none.
+	LinkSecretPrevious []string
 	// PublicAPIURL is OWLETLY_PUBLIC_API_URL: the public origin of owletly-core's own API (e.g. https://api.owletly.com),
 	// announced to external clients such as AI assistants (the MCP endpoint <PublicAPIURL>/mcp). "" = derived:
 	// dev/test → http://localhost:<OWLETLY_HTTP_ADDR port>, prod → OWLETLY_PUBLIC_BASE_URL (APIBaseURL).
 	PublicAPIURL string
 	// SimStateDir is OWLETLY_SIM_STATE_DIR: where the commerce simulator keeps its simulated channels (orders,
-	// listings with prices, payouts) across restarts — simulator mode and dev/test only, never live. "" = in memory
-	// only; default in dev with the simulator: tmp/commerce-sim (relative to the working directory).
+	// listings with prices, payouts) and the payment simulators their sessions, refunds and subscriptions (<dir>/payment,
+	// BUG-0861) across restarts — simulator mode only (dev/test, and the alpha's explicit setting), never live. "" = in
+	// memory only; default in dev with the simulator: tmp/commerce-sim (relative to the working directory).
 	SimStateDir string
 	// CORSCredentialOrigins is OWLETLY_CORS_CREDENTIAL_ORIGINS (comma separated, exact origins; never "*"): the
 	// console's origins. Only these get credentialed CORS (Access-Control-Allow-Credentials: true), so a console served
@@ -100,6 +106,10 @@ type Config struct {
 	// `owletly-core --migrate`). "" = OWLETLY_DATABASE_URL (dev: the compose owner). In prod the runtime URL logs in as
 	// a non-owner role (owletly_app_login, BUG-0015), so migrations need this separate owner URL.
 	MigrateDatabaseURL string
+	// MigrateStrict is OWLETLY_MIGRATE_STRICT (1 | true | yes): `owletly migrate up` and `owletly-core --migrate` refuse
+	// to run when an applied migration file changed on disk (checksum drift) instead of only logging it (BUG-0094).
+	// Default off (forward-only). `owletly migrate verify` checks the same without applying anything.
+	MigrateStrict bool
 	// OperatorMFA is OWLETLY_OPERATOR_MFA: required | optional. Required (the default in prod): platform operators
 	// reach /ops/v1 and enter other workspaces only with a session that passed two-step login (TOTP or a recovery
 	// code). Optional is refused in prod unless OWLETLY_OPS_ALLOWED_CIDRS restricts the ops console's network.
@@ -187,6 +197,9 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 	if v, ok := lookup("OWLETLY_VAULT_OLD_KEYS"); ok {
 		c.VaultOldKeys = splitList(v)
 	}
+	if v, ok := lookup("OWLETLY_LINK_SECRET_PREVIOUS"); ok {
+		c.LinkSecretPrevious = splitList(v)
+	}
 	if v, ok := lookup("OWLETLY_CORS_ORIGINS"); ok {
 		c.CORSOrigins = splitList(v)
 	}
@@ -204,6 +217,13 @@ func FromLookup(lookup func(string) (string, bool)) (Config, error) {
 			errs = append(errs, fmt.Errorf("OWLETLY_ALPHA: %w", err))
 		}
 		c.Alpha = b
+	}
+	if v, ok := lookup("OWLETLY_MIGRATE_STRICT"); ok && strings.TrimSpace(v) != "" {
+		b, err := parseBool(v)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("OWLETLY_MIGRATE_STRICT: %w", err))
+		}
+		c.MigrateStrict = b
 	}
 	if v, ok := lookup("OWLETLY_OPS_ALLOWED_CIDRS"); ok {
 		for _, p := range splitList(v) {
@@ -343,6 +363,14 @@ func (c Config) Validate() error {
 			errs = append(errs, fmt.Errorf("%s must be at least 32 characters", name))
 		}
 	}
+	for i, v := range c.LinkSecretPrevious { // never echo a secret: only its position
+		if len(v) < 32 {
+			errs = append(errs, fmt.Errorf("OWLETLY_LINK_SECRET_PREVIOUS: entry %d must be at least 32 characters", i+1))
+		}
+		if v == c.LinkSecret {
+			errs = append(errs, fmt.Errorf("OWLETLY_LINK_SECRET_PREVIOUS: entry %d is the current OWLETLY_LINK_SECRET (list only earlier secrets)", i+1))
+		}
+	}
 	if _, err := vault.New(c.VaultKey, c.VaultOldKeys...); err != nil {
 		// never echo the key: only the parse problem
 		errs = append(errs, fmt.Errorf("OWLETLY_VAULT_KEY / OWLETLY_VAULT_OLD_KEYS: %w", err))
@@ -376,6 +404,11 @@ func (c Config) Validate() error {
 		}
 		if c.JWTSecret == c.PIIPepper || c.JWTSecret == c.LinkSecret || c.PIIPepper == c.LinkSecret {
 			errs = append(errs, errors.New("OWLETLY_JWT_SECRET, OWLETLY_PII_PEPPER and OWLETLY_LINK_SECRET must be three different secrets in prod"))
+		}
+		for i, v := range c.LinkSecretPrevious { // a previous secret still verifies links: the same bar as the current one
+			if v == DevLinkSecret || strings.HasPrefix(strings.ToLower(v), "dev-only") || v == c.JWTSecret || v == c.PIIPepper {
+				errs = append(errs, fmt.Errorf("OWLETLY_LINK_SECRET_PREVIOUS: entry %d is a dev secret or another owletly secret; refused with OWLETLY_ENV=prod", i+1))
+			}
 		}
 		if c.SeedPassword == DevSeedPassword {
 			errs = append(errs, errors.New("refusing the dev OWLETLY_SEED_PASSWORD with OWLETLY_ENV=prod (leave it unset)"))
@@ -428,6 +461,12 @@ func (c Config) MigrateURL() string {
 		return c.MigrateDatabaseURL
 	}
 	return c.DatabaseURL
+}
+
+// LinkSecrets is OWLETLY_LINK_SECRET followed by OWLETLY_LINK_SECRET_PREVIOUS: the secrets a signed link is verified
+// with, current first (BUG-0479). Links are signed with LinkSecret only.
+func (c Config) LinkSecrets() []string {
+	return append([]string{c.LinkSecret}, c.LinkSecretPrevious...)
 }
 
 // OperatorMFARequiredNow reports whether platform operators need a two-step session (OWLETLY_OPERATOR_MFA=required).
@@ -489,6 +528,41 @@ func (c Config) APIBaseURL() string {
 		}
 	}
 	return c.PublicBaseURL
+}
+
+// DevConsoleURL is the merchant console's origin in development (apps/console's Vite dev server).
+const DevConsoleURL = "http://localhost:5173"
+
+// ConsoleBaseURL is the public origin of the merchant console (no trailing slash), for links that send a merchant back
+// into it: app.<domain> derived from OWLETLY_PUBLIC_BASE_URL (https://pay.<domain> → https://app.<domain>, the port
+// kept), else the dev console when that base is local (localhost, a loopback address or a host without a dot). Modules
+// whose settings leave a console URL unset use it (payments connect_return_url, billing console_billing_url; BUG-0464).
+func (c Config) ConsoleBaseURL() string {
+	u, err := url.Parse(strings.TrimSpace(c.PublicBaseURL))
+	if err != nil || u.Host == "" || isLocalHost(u.Hostname()) || !strings.Contains(u.Hostname(), ".") {
+		return DevConsoleURL
+	}
+	host := u.Hostname()
+	if first, rest, ok := strings.Cut(host, "."); ok && (first == "pay" || first == "api" || first == "app" || first == "ops") {
+		host = rest
+	}
+	host = "app." + host
+	if p := u.Port(); p != "" {
+		host = net.JoinHostPort(host, p)
+	}
+	return u.Scheme + "://" + host
+}
+
+// UnreachableURL reports whether a public link built on raw reaches no one: a production deployment (OWLETLY_ENV=prod,
+// not Disposable) whose raw names this machine (localhost, a loopback address). Only an operator's explicit setting can
+// do that since the modules derive unset URLs from the deployment (APIBaseURL, ConsoleBaseURL; BUG-0464), so the
+// payments and billing health report such a setting.
+func (c Config) UnreachableURL(raw string) bool {
+	if !c.IsProd() || c.Disposable() {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && u.Host != "" && isLocalHost(u.Hostname())
 }
 
 // IsProd reports OWLETLY_ENV=prod.

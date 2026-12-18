@@ -707,7 +707,8 @@ func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
 	if err := dec.Decode(&cfg); err != nil {
 		t.Fatalf("defaults do not decode into Settings: %v", err)
 	}
-	if cfg.MaxAssetMB != 20 || cfg.ShareLinkTTLHours != 168 || len(cfg.EnabledKinds) != 6 || cfg.ViewerTheme.Primary != "#5048E0" {
+	// BUG-0624: no accent by default: the shopper page stays neutral ink, never owlXR indigo (D-587)
+	if cfg.MaxAssetMB != 20 || cfg.ShareLinkTTLHours != 168 || len(cfg.EnabledKinds) != 6 || cfg.ViewerTheme.Primary != "" {
 		t.Fatalf("spec defaults wrong: %+v", cfg)
 	}
 	// every Settings field has a default and a schema property
@@ -740,6 +741,22 @@ func TestSettingsSchemaValidatesItsOwnDefaults(t *testing.T) {
 		}
 		if err := sch.Validate(doc); err == nil {
 			t.Errorf("schema accepted %v", b)
+		}
+	}
+	// a shop's own accent, and none (neutral ink), are both valid
+	for _, primary := range []string{"#F26B0F", ""} {
+		doc := map[string]any{}
+		for k, v := range settingsDefaults() {
+			doc[k] = v
+		}
+		theme := map[string]any{}
+		for k, v := range settingsDefaults()["viewer_theme"].(map[string]any) {
+			theme[k] = v
+		}
+		theme["primary"] = primary
+		doc["viewer_theme"] = theme
+		if err := sch.Validate(doc); err != nil {
+			t.Errorf("schema refused primary %q: %v", primary, err)
 		}
 	}
 }

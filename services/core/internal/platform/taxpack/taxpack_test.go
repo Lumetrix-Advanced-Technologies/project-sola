@@ -46,6 +46,15 @@ func TestForCountryLock(t *testing.T) {
 	if f := ke.Footer(); !strings.Contains(f, "Tax rules for KE are not configured") {
 		t.Fatalf("footer %q", f)
 	}
+	// BUG-0498: every regime names both books tax accounts, and only BD's names say VAT or Mushak
+	for _, r := range []Regime{For("BD"), For("AU"), ke, For("")} {
+		for _, code := range []string{"2210", "1170"} {
+			n := r.TaxAccountNames[code]
+			if n == "" || (r.Code != RegimeBDVAT && (strings.Contains(n, "Mushak") || strings.Contains(n, "VAT"))) {
+				t.Errorf("%s: tax account %s named %q", r.Code, code, n)
+			}
+		}
+	}
 	if got := Builtin().Countries(); !slices.Equal(got, []string{"AU", "BD"}) {
 		t.Fatalf("countries %v", got)
 	}
@@ -443,6 +452,25 @@ func TestOverridesSchema(t *testing.T) {
 			}
 		}
 	}
+	// BUG-0555: a taxable rate change is written with the date it applies from (books.tax_rate_switch, which moves the
+	// codes stored in merchants' books, only sees dated changes; an immediate correction is dated today). Reading stays
+	// lenient: an undated override stored before keeps applying, never a fall-back to the built-in rates.
+	undated := `{"BD":{"VAT15":{"rate_bps":1600,"source_ref":"x"}}}`
+	err = sch.Validate(decode(undated))
+	onDate := false
+	for _, f := range apperr.From(err).Fields {
+		onDate = onDate || (f.Field == "BD.VAT15" && strings.Contains(f.Message, "effective_from"))
+	}
+	if err == nil || !onDate {
+		t.Errorf("an undated rate change was not refused on effective_from: %v %+v", err, apperr.From(err).Fields)
+	}
+	var stored Overrides
+	if err := json.Unmarshal([]byte(undated), &stored); err != nil || stored.Validate() != nil {
+		t.Errorf("a stored undated override must still read: %v %v", err, stored.Validate())
+	}
+	if err := sch.Validate(decode(`{"AU":{"GST10":{"rate_bps":1100,"effective_from":"2026-12-13","source_ref":"x"}}}`)); err != nil {
+		t.Errorf("a rate change dated today: %v", err)
+	}
 	ov, err := ParseOverrides(decode(ok[1]))
 	if err != nil || *ov["BD"]["VAT15"].RateBps != 1600 {
 		t.Fatalf("parse: %v %+v", err, ov)
@@ -524,6 +552,31 @@ func TestParityWithResearchJSON(t *testing.T) {
 			if !ok || st.DefaultSalesCode != want {
 				t.Errorf("%s/%s: default %q, research %q", jr.Country, status, st.DefaultSalesCode, want)
 			}
+		}
+	}
+}
+
+// TestEveryRateCitesASourceOrIsMarkedUnresearched (BUG-0562, legal care): every rate of a configured regime cites its
+// source (source_url or source_ref) with the date it was checked, or says plainly that it is unresearched. Five AU
+// codes used to carry only a confidence value.
+func TestEveryRateCitesASourceOrIsMarkedUnresearched(t *testing.T) {
+	for _, cc := range Builtin().Countries() {
+		for _, r := range For(cc).Rates {
+			cited := strings.TrimSpace(r.SourceURL) != "" || strings.TrimSpace(r.SourceRef) != ""
+			if !cited && !strings.HasPrefix(r.Note, "Unresearched") {
+				t.Errorf("%s %s cites no source and is not marked unresearched", cc, r.Code)
+			}
+			if r.SourceURL != "" && !urlRe.MatchString(r.SourceURL) {
+				t.Errorf("%s %s source_url %q", cc, r.Code, r.SourceURL)
+			}
+			if r.VerifiedByAdviser {
+				t.Errorf("%s %s claims adviser verification", cc, r.Code)
+			}
+		}
+	}
+	for _, code := range []string{"GST_FREE", "INPUT_TAXED", "GST10_CAP", "GST_FREE_P", "INPUT_TAXED_P"} {
+		if r, _ := For("AU").Rate(code); r.SourceURL == "" || r.SourceRef == "" || !dateRe.MatchString(r.VerifiedAt) {
+			t.Errorf("AU %s: %+v", code, r.Provenance)
 		}
 	}
 }

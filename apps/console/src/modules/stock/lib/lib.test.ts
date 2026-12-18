@@ -157,6 +157,10 @@ describe('product draft', () => {
     expect(input.variants).toEqual([{ attributes: { size: 'M', color: 'Black' } }, { attributes: { size: 'L', color: 'Black' } }])
     expect(variantMatrix([], [])).toEqual([])
   })
+  it('leaves the currency to the server (BUG-0490: an AU workspace got BDT products)', () => {
+    const input = draftToInput({ ...emptyDraft(), sku: 'AU-1', name: 'Tee', list_price: '45' })
+    expect('currency' in input).toBe(false)
+  })
   it('validates before the server does', () => {
     const e = validateDraft({ ...emptyDraft(), list_price: 'abc', is_seasonal: true, active_months: [] })
     expect(Object.keys(e).sort()).toEqual(['active_months', 'list_price_minor', 'name', 'sku'])

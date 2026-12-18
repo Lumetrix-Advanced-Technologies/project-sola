@@ -38,6 +38,7 @@ type Config struct {
 	OpsEmail        string // OWLETLY_E2E_OPS_EMAIL (default ops@owletly.local)
 	HookSecret      string // OWLETLY_E2E_WEBHOOK_SECRET | OWLETLY_LINK_SECRET | the .env.example dev value
 	Timeout         time.Duration
+	Settle          time.Duration // OWLETLY_E2E_SETTLE_SECONDS: how long the start waits for the job backlog (settleJobs)
 	// A copy of the production stack (kb/runbooks/e2e.md §1.1) has no dev seed: its people have their own passwords
 	// and the operator signs in with two-step login.
 	OwnerPassword      string // OWLETLY_E2E_OWNER_PASSWORD (default Password)
@@ -64,6 +65,7 @@ func loadConfig() (Config, string) {
 		OpsEmail:        getenv("ops@owletly.local", "OWLETLY_E2E_OPS_EMAIL"),
 		HookSecret:      getenv("dev-only-insecure-link-secret-change-me-000", "OWLETLY_E2E_WEBHOOK_SECRET", "OWLETLY_LINK_SECRET"),
 		Timeout:         20 * time.Second,
+		Settle:          120 * time.Second,
 		OpsTOTPSecret:   getenv("", "OWLETLY_E2E_OPS_TOTP_SECRET"),
 	}
 	c.OwnerPassword = getenv(c.Password, "OWLETLY_E2E_OWNER_PASSWORD")
@@ -72,6 +74,11 @@ func loadConfig() (Config, string) {
 	if v := getenv("", "OWLETLY_E2E_WAIT_SECONDS"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			c.Timeout = time.Duration(n) * time.Second
+		}
+	}
+	if v := getenv("", "OWLETLY_E2E_SETTLE_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 { // 0: look once, never wait
+			c.Settle = time.Duration(n) * time.Second
 		}
 	}
 	if c.BaseURL == "" {
@@ -160,6 +167,7 @@ func newEnv(cfg Config) (*Env, error) {
 	if err := e.checkStack(cfg); err != nil {
 		return nil, err
 	}
+	e.settleJobs()
 	for _, lg := range []struct {
 		dst      **Client
 		name     string
@@ -311,6 +319,98 @@ func (e *Env) checkStack(cfg Config) error {
 			"live deployment); run the suite against a copy on a reserved test domain (deploy/prod/rehearse.sh e2e)", cfg.BaseURL)
 	}
 	return nil
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The job backlog
+// ---------------------------------------------------------------------------------------------------------
+
+const (
+	// settleLag is how long a due job may have waited in owletly-core's queue (GET /ops/v1/jobs/stats,
+	// oldest_due_seconds) for the queue to count as caught up.
+	settleLag = 5.0
+	// settleStall is how long the oldest due job may stay unclaimed, while rows of kinds no worker runs are due,
+	// before the wait stops counting it: such rows (a kind renamed or removed since they were queued) stay due for ever.
+	settleStall = 15 * time.Second
+)
+
+// settleJobs waits, before any scenario starts, until owletly-core's job queue has caught up (BUG-0905). Periodic
+// jobs pile up while owletly-core is down (hundreds after a long downtime) and are run first when it starts, so a
+// scenario's own job (connect.pull_catalog) could wait past OWLETLY_E2E_WAIT_SECONDS. It never fails the run: when
+// the stats cannot be read or the queue does not catch up within OWLETLY_E2E_SETTLE_SECONDS it says so and goes on.
+func (e *Env) settleJobs() {
+	_, note := waitSettled(e.jobStats, time.Now, time.Sleep, e.Cfg.Settle, settleLag)
+	if note != "" {
+		fmt.Fprintf(os.Stderr, "e2e: %s\n", note)
+	}
+}
+
+// jobStats reads the queue's overview as the operator.
+func (e *Env) jobStats() (J, int, error) {
+	r := e.Ops.call(http.MethodGet, "/ops/v1/jobs/stats", nil, nil)
+	return r.J, r.Status, r.Err
+}
+
+// settled reports whether the job queue has caught up: no job has been due for more than maxLag seconds.
+func settled(stats J, maxLag float64) bool { return stats.Get("oldest_due_seconds").Float() <= maxLag }
+
+// orphanKinds lists the kinds with pending or failed rows that no worker of the stack runs, as "kind (rows)".
+func orphanKinds(stats J) []string {
+	registered := map[string]bool{}
+	for _, k := range stats.Get("registered_kinds").Arr() {
+		registered[k.Get("kind").Str()] = true
+	}
+	if len(registered) == 0 { // nothing to compare with
+		return nil
+	}
+	var out []string
+	for _, k := range stats.Get("by_kind").Arr() {
+		if n := k.Get("pending").Int() + k.Get("failed").Int(); n > 0 && !registered[k.Get("kind").Str()] {
+			out = append(out, fmt.Sprintf("%s (%d)", k.Get("kind").Str(), n))
+		}
+	}
+	return out
+}
+
+// waitSettled polls the queue's stats (fetch, once a second) until the queue has caught up. It gives up when the
+// stats cannot be read (an operator without ops.job.read, a binary without the route), when bound has passed, or
+// when the oldest due job has not moved for settleStall while rows of kinds no worker runs are due (they would hold
+// the lag up for ever). It returns whether the queue caught up and a line for the log ("" when it was caught up at
+// the first look).
+func waitSettled(fetch func() (J, int, error), now func() time.Time, sleep func(time.Duration), bound time.Duration,
+	maxLag float64) (bool, string) {
+	start := now()
+	var dueAt, movedAt time.Time // the oldest due job's run_at (on this clock) and when that last moved
+	for polls := 1; ; polls++ {
+		stats, status, err := fetch()
+		if err != nil {
+			return false, fmt.Sprintf("the job backlog is not checked: GET /ops/v1/jobs/stats: %v", err)
+		}
+		if status != http.StatusOK {
+			return false, fmt.Sprintf("the job backlog is not checked: GET /ops/v1/jobs/stats answered %d", status)
+		}
+		t := now()
+		if settled(stats, maxLag) {
+			if polls == 1 {
+				return true, ""
+			}
+			return true, fmt.Sprintf("waited %s for owletly-core's job backlog to drain", t.Sub(start).Round(time.Second))
+		}
+		lag := stats.Get("oldest_due_seconds").Float()
+		if due := t.Add(-time.Duration(lag * float64(time.Second))); dueAt.IsZero() || due.Sub(dueAt) > time.Second {
+			dueAt, movedAt = due, t
+		}
+		left := fmt.Sprintf("the oldest due job waiting %.0f s, %d jobs pending in all", lag, stats.Get("by_status.pending").Int())
+		if orphans := orphanKinds(stats); len(orphans) > 0 && t.Sub(movedAt) >= settleStall {
+			return false, fmt.Sprintf("not waiting for the job backlog any longer (%s): the oldest due job has not moved for %s and "+
+				"no worker runs %s (cancel those rows: ops → Jobs)", left, t.Sub(movedAt).Round(time.Second), strings.Join(orphans, ", "))
+		}
+		if t.Sub(start) >= bound {
+			return false, fmt.Sprintf("owletly-core's job backlog did not drain within %s (%s): asynchronous waits may time out "+
+				"(OWLETLY_E2E_SETTLE_SECONDS)", bound, left)
+		}
+		sleep(time.Second)
+	}
 }
 
 // ---------------------------------------------------------------------------------------------------------

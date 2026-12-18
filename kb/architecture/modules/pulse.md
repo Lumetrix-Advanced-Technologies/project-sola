@@ -1,4 +1,4 @@
-# pulse — owletly pulse module (ad attribution and net realised profit)
+# pulse — owlERP · Profit module (ad attribution and net realised profit)
 
 > Status: Living · Owner: pulse team · Created 2026-11-21 · Last reviewed 2026-11-21
 > Manifest: `services/core/internal/modules/pulse/module.go` · Version: 0.2.0 · Tier: suite
@@ -25,7 +25,7 @@ tax reporting.
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `pulse` / `pulse` / `owletly pulse` |
+| ID / Product / Name | `pulse` / `erp` / `owlERP · Profit` |
 | Colour | `#BE185D` |
 | DependsOn | `sales` (orders are what pulse measures), `books` (D-027: initialisation and seed order; pulse reads nothing from it). `closer`, `shield`, `stock`, `checkout`, `crm` are event producers / lazy ports, not dependencies. |
 | Permissions | `pulse.read` (every role, via the viewer rule), `pulse.settings.manage` (owner, admin, marketer) |
@@ -157,6 +157,16 @@ in one fixed order — the order's advisory lock, then the ad-cost groups the or
 re-reads the allocation after the locks, recomputes, saves, and re-splits the groups. Ads sync and rebuild take group locks
 in the same order. Test: `TestConcurrentEventsKeepAllocationConsistent` (56 shuffled events + a sync in flight, repeated
 under `-race`).
+
+The global lock order every transaction follows (`store.go`): at most one order lock, then group locks ascending by
+(day, campaign), then rows, then `kpi_dirty` days ascending. A transaction never holds the locks of two orders: code
+that re-derives several orders (a late touch re-attributing a contact's orders, the rebuild, the orders an ads sync
+resolves) runs one transaction per order (`mutateEach`), and the ads sync transaction itself takes group locks only;
+the attributions that waited for the synced ads are re-derived after it commits (a failure there leaves them for the
+next sync). Until BUG-0113 the sync re-resolved pending orders inside its own transaction before locking the window's
+groups, which inverted the order against a concurrent order event. Tests: `TestSpendSyncTakesGroupLocksInGlobalOrder`,
+`TestLateTouchAndRebuildLockOneOrderPerTransaction`, `TestSpendSyncAndOrderEventsDoNotDeadlock` (they record every
+lock request per transaction through the test-only `ObserveLocks` seam and fail on any inversion).
 
 ## 4. Data
 

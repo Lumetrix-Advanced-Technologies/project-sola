@@ -267,7 +267,8 @@ describe('Action tokens page', () => {
     expect(within(rules).getByText(/Last 365 days from the day you buy them\. A pack you have not used at all is refunded in full if you ask within 3 business days of buying it \(Sunday to Thursday/)).toBeInTheDocument()
     // next to the packs on sale, too
     expect(screen.getByText('Changed your mind?')).toBeInTheDocument()
-    expect(screen.getByText(/Apart from an untouched pack in its first business days, unused tokens are not refunded except where the law requires\./)).toBeInTheDocument()
+    // the catalogue's window in the small print, too (N-03: it said "in its first business days")
+    expect(screen.getByText(/Apart from an untouched pack in its first 3 business days, unused tokens are not refunded except where the law requires\./)).toBeInTheDocument()
     expect(screen.getByText(/Test mode: the payment page is a simulation/)).toBeInTheDocument()
   })
 
@@ -402,6 +403,10 @@ describe('Action tokens page', () => {
     // each conversation row carries its label: x (upgraded) is an AI chat on both rows, y an auto-reply
     const labels = within(table).getAllByText(/^(AI chat|Auto-reply)$/).map((e) => e.textContent?.replace('Conversation charged as ', ''))
     expect(labels).toEqual(['AI chat', 'AI chat', 'Auto-reply'])
+    // N-05: the upgraded conversation's first row says so, so its text and its "AI chat" badge agree
+    const first = within(table).getByText('Used · Auto-reply, then upgraded to AI chat').closest('tr')!
+    expect(within(first).getByText('AI chat')).toHaveAttribute('title', expect.stringMatching(/^Customer conversation charged as an AI chat\./))
+    expect(within(table).getAllByText('Used · Auto-reply')).toHaveLength(1)
 
     await user.click(screen.getByRole('tab', { name: /By action/ }))
     expect(screen.getByText(/A customer conversation counts once, under what it was charged as/)).toBeInTheDocument()

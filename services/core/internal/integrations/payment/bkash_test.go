@@ -32,7 +32,8 @@ type fakeBkash struct {
 	calls   []bkashCall
 	status  string // transactionStatus the query (and execute) report
 	execute func() (int, any)
-	refund  string // refund transactionStatus
+	refund  string         // refund transactionStatus
+	refused map[string]any // the refund's answer instead (bKash's error codes, BUG-0505)
 	create  func(body map[string]string) (int, any)
 	grantSC int
 }
@@ -76,6 +77,10 @@ func (f *fakeBkash) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/tokenized/checkout/payment/status":
 		reply(200, payment(body["paymentID"]))
 	case "/tokenized/checkout/payment/refund":
+		if f.refused != nil {
+			reply(200, f.refused)
+			return
+		}
 		reply(200, map[string]any{"originalTrxID": body["trxID"], "refundTrxID": "RFD123", "transactionStatus": f.refund, "amount": body["amount"],
 			"currency": "BDT", "statusCode": "0000"})
 	default:
@@ -369,6 +374,22 @@ func TestBkashStatesErrorsAndUnsupported(t *testing.T) {
 	}
 	if _, ok := AsAccounts(p); ok {
 		t.Fatal("bkash has no connected accounts")
+	}
+}
+
+// BUG-0505: bKash's refund refusals reach payments with their own codes (payments records the code as the refund's
+// failure_code and returns it): past the 60-day window and a too-low collection balance are distinct, final states,
+// never retried by themselves; another code is a rejection.
+func TestBkashRefundRefusalsKeepTheirCode(t *testing.T) {
+	ctx := context.Background()
+	f, p := newBkashEnv(t)
+	rk := key(t, PurposeOrderPrepayment, "order-1", 1, "refund-1")
+	for code, want := range map[string]string{"2071": "refund_window_closed", "2023": "insufficient_provider_balance", "2029": "payment_rejected"} {
+		f.refused = map[string]any{"statusCode": code, "statusMessage": "refused " + code}
+		_, err := p.Refund(ctx, RefundRequest{PaymentID: "TR0011abc", Amount: money.New(10000, "BDT"), IdempotencyKey: rk})
+		if !apperr.HasCode(err, want) || IsRetryable(err) || apperr.From(err).Kind != apperr.KindUnprocessable {
+			t.Errorf("bKash %s: %v, want %s", code, err, want)
+		}
 	}
 }
 

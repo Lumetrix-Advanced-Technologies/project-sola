@@ -36,12 +36,12 @@ export function advanceChoices(
   view: Pick<AdvanceView, 'providers' | 'provider' | 'next_action' | 'provider_options'> | undefined,
   fallback: readonly WalletProvider[],
 ): AdvanceChoice[] {
-  // shield's `providers` may carry `sslcommerz` while the card contingency is on (typed as wallets in the SDK)
-  const offered: AdvanceProvider[] = view?.providers?.length ? [...(view.providers as AdvanceProvider[])] : [...fallback]
+  // shield's `providers` carry `sslcommerz` while the card contingency is on
+  const offered: AdvanceProvider[] = view?.providers?.length ? [...view.providers] : [...fallback]
   // a stale store setting or an old server never puts Nagad in front of a shopper
   const list = offered.filter((p) => !NOT_FOR_SHOPPERS.includes(p))
   const resume = view?.next_action?.type === 'redirect' && view.next_action.url ? view.next_action.url : undefined
-  const current = view?.provider as AdvanceProvider | undefined
+  const current = view?.provider
   const open = resume && current && list.includes(current) ? current : undefined
   const ordered = open ? [open, ...list.filter((p) => p !== open)] : list
   return ordered.map((provider, i) => {

@@ -450,6 +450,42 @@ func TestCreatePlatformAdmin(t *testing.T) {
 	}
 }
 
+// BUG-0852: an operator's two-step reset (identity.reset_two_step, `owletly admin reset-two-step`) is announced to the
+// person through contracts.Invitations (kind two_step_reset: a "not me → security@" notice, never a password). Without
+// a notifications module the reset still works and says nobody was told; resetting an account whose two-step login
+// is already off announces nothing.
+func TestResetTwoStepTellsThePerson(t *testing.T) {
+	env := seeded(t)
+	const email = "owner@dhakathreads.test"
+	s := login(t, env, email, pw)
+	enableTwoStep(t, env, s.AccessToken, pw)
+	out, err := invoke(t, env, identity.ActionResetTwoStep, map[string]string{"email": email})
+	if err != nil || out["two_step_enabled"] != false || out["was_enabled"] != true || out["notice_sent"] != false {
+		t.Fatalf("reset without a notifications module: %v %v", out, err)
+	}
+
+	env.Clock.Advance(2 * time.Minute)
+	s = login(t, env, email, pw) // the password alone signs in again
+	enableTwoStep(t, env, s.AccessToken, pw)
+	inv := &fakeInvitations{}
+	ports.ProvideAs[contracts.Invitations](env.Deps.Ports, "notify-test", inv)
+	out, err = invoke(t, env, identity.ActionResetTwoStep, map[string]string{"email": " Owner@DhakaThreads.test "})
+	if err != nil || out["two_step_enabled"] != false || out["notice_sent"] != true || len(inv.sent) != 1 {
+		t.Fatalf("reset with a notifications module: %v %v %+v", out, err, inv.sent)
+	}
+	if n := inv.sent[0]; n.Kind != contracts.InvitationTwoStepReset || n.Email != email || n.Name == "" || n.TemporaryPassword != "" {
+		t.Fatalf("notice %+v", n)
+	}
+	if s := login(t, env, email, pw); s.AccessToken == "" {
+		t.Fatal("password sign-in after the reset")
+	}
+
+	out, err = invoke(t, env, identity.ActionResetTwoStep, map[string]string{"email": email})
+	if err != nil || out["was_enabled"] != false || out["notice_sent"] != false || len(inv.sent) != 1 {
+		t.Fatalf("reset of an account without two-step login: %v %v %+v", out, err, inv.sent)
+	}
+}
+
 // connect.rewrap_secrets re-seals two-step secrets too (identity provides contracts.IdentitySealedSecrets).
 func TestTwoStepSecretsAreRewrapped(t *testing.T) {
 	env := seeded(t)

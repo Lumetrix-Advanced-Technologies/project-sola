@@ -67,7 +67,7 @@ func (s *service) checkoutPack(ctx context.Context, tenantID uuid.UUID, code str
 		return PackCheckoutResult{}, apperr.Unprocessable("currency_not_offered", "token packs are not sold in "+sub.Currency).
 			WithMeta("currency", sub.Currency).WithMeta("offered", cfg.Pricing.currencyList())
 	}
-	view := PackView{Code: pack.Code, Tokens: pack.Tokens, PriceMinor: price, Per1000: price * 1000 / pack.Tokens,
+	view := PackView{Code: pack.Code, Tokens: pack.Tokens, PriceMinor: price, Per1000: fracMinor(price, 1000, pack.Tokens, sub.Currency),
 		ExpiryDays: cfg.Pricing.Buckets.PackExpiryDays}
 	var inv Invoice
 	found := false

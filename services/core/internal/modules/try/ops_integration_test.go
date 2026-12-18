@@ -283,7 +283,7 @@ func TestMetaAndSettings(t *testing.T) {
 	}
 	// the spec's defaults
 	s := meta.Settings
-	if s.MaxAssetMB != 20 || s.ShareLinkTTLHours != 168 || len(s.EnabledKinds) != 6 || s.ViewerTheme.Primary != "#5048E0" {
+	if s.MaxAssetMB != 20 || s.ShareLinkTTLHours != 168 || len(s.EnabledKinds) != 6 || s.ViewerTheme.Primary != "" { // BUG-0624: no owlXR indigo
 		t.Fatalf("settings = %+v", s)
 	}
 	if !meta.Flags[try.FlagViewer3D] || meta.Flags["try.face_ar"] || meta.CanAssets || meta.CanLinks {
@@ -300,11 +300,15 @@ func TestMetaAndSettings(t *testing.T) {
 	ctx := context.Background()
 	for name, bad := range map[string]map[string]any{
 		"asset size zero": {"max_asset_mb": 0}, "unknown kind": {"enabled_kinds": []any{"stl"}}, "bad colour": {"viewer_theme": map[string]any{"primary": "purple"}},
-		"unknown key": {"nope": 1}, "ttl too long": {"share_link_ttl_hours": 99999},
+		"unknown key": {"nope": 1}, "ttl too long": {"share_link_ttl_hours": 99999}, "short colour": {"viewer_theme": map[string]any{"primary": "#FFF"}},
 	} {
 		if err := h.env.Deps.Settings.Validate(ctx, &h.tenant, try.ModuleID, bad); err == nil {
 			t.Errorf("%s: invalid settings accepted", name)
 		}
+	}
+	// BUG-0624: clearing the accent back to none (neutral ink) is a valid write
+	if err := h.env.Deps.Settings.Validate(ctx, &h.tenant, try.ModuleID, map[string]any{"viewer_theme": map[string]any{"primary": ""}}); err != nil {
+		t.Errorf("an empty accent refused: %v", err)
 	}
 	h.set(t, map[string]any{"max_asset_mb": 5})
 	var cfg try.Settings
@@ -477,8 +481,9 @@ func TestSeed(t *testing.T) {
 	if ev := h.events(t, "try."); len(ev) != 0 {
 		t.Fatalf("the seeder published %d events", len(ev))
 	}
-	// brand name for the page
-	if eff, _ := h.env.Deps.Settings.Effective(context.Background(), h.tenant, try.ModuleID); eff["viewer_theme"].(map[string]any)["brand_name"] != "Dhaka Threads" {
+	// brand name for the page, and the shop's own accent (its checkout colour, never owlXR indigo: BUG-0624)
+	if eff, _ := h.env.Deps.Settings.Effective(context.Background(), h.tenant, try.ModuleID); eff["viewer_theme"].(map[string]any)["brand_name"] != "Dhaka Threads" ||
+		eff["viewer_theme"].(map[string]any)["primary"] != "#F26B0F" {
 		t.Fatalf("theme = %v", eff["viewer_theme"])
 	}
 	if countJobs(t, h, try.JobMaintenance) != 1 {

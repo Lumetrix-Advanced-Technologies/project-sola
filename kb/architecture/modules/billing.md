@@ -1,4 +1,4 @@
-# billing — owletly (platform) · Billing module
+# billing — Owletly · Billing module
 
 > Status: Living · Owner: billing team · Created 2026-12-01 · Last reviewed 2026-12-11 (founders' approval of the v2 prices, D-1130 to D-1136: tiers on sale, plan token rollover, pack refunds within 3 business days; action tokens, ADR-0027; before: per-module billing, upgrades and refunds, AUD month-end rates; Phase 2 P2a-P2e)
 > Manifest: `services/core/internal/modules/billing/module.go` · Version: 0.4.1 · Tier: platform
@@ -12,7 +12,7 @@
 
 ## 1. Purpose
 
-billing is **Flow A** of ADR-0021: a merchant (tenant) pays **OWLETLY** for its Owletly subscription. It owns the plan
+billing is **Flow A** of ADR-0021: a merchant (tenant) pays **Owletly** for its Owletly subscription. It owns the plan
 catalog, the one current subscription per workspace, the platform invoices, dunning, owner notices and
 entitlements, and maps subscription state onto `platform.tenants` (plan label, `tenant_suspended`).
 
@@ -20,14 +20,15 @@ The **rail follows the workspace's country pack** (via `contracts.Workspace`, ne
 
 | Pack | Rail | Collection | Currency | Legal issuer (settings) | Who renews and retries |
 |---|---|---|---|---|---|
-| BD | `bkash` (the Bangladesh rail) | `owletly_managed` | BDT | `issuer_bd`: "patiHash · OWLETLY team" | billing: an invoice and a pay link each cycle, paid by **bKash or Nagad** (the payer's choice; both patiHash merchant accounts, founders 2026-12-02), Owletly-run dunning |
-| every other country (INTL) | `stripe` | `provider_managed` | USD (AUD for Australia) | `issuer_intl`: "Lumetrix · OWLETLY team" | Stripe Billing on the team's Stripe account; billing mirrors verified webhooks |
-| BD, **card contingency** (dormant; only while `billing.bd_card_contingency` is on, §3.10) | the subscription **moves** to `stripe` | `provider_managed` | USD (`bd_card_contingency_currency`) | `issuer_intl`: "Lumetrix · OWLETLY team" | Stripe Billing, exactly as INTL; back to `bkash` when the card subscription ends |
+| BD | `bkash` (the Bangladesh rail) | `owletly_managed` | BDT | `issuer_bd`: "Lumetrix · Owletly team" (internal entity patiHash, never shown; B-01, D-1081) | billing: an invoice and a pay link each cycle, paid by **bKash or Nagad** (the payer's choice; both patiHash merchant accounts, founders 2026-12-02), Owletly-run dunning |
+| every other country (INTL) | `stripe` | `provider_managed` | USD (AUD for Australia) | `issuer_intl`: "Lumetrix · Owletly team" (internal entity Lumetrix) | Stripe Billing on the team's Stripe account; billing mirrors verified webhooks |
+| BD, **card contingency** (dormant; only while `billing.bd_card_contingency` is on, §3.10) | the subscription **moves** to `stripe` | `provider_managed` | USD (`bd_card_contingency_currency`) | `issuer_intl`: "Lumetrix · Owletly team" (internal entity Lumetrix) | Stripe Billing, exactly as INTL; back to `bkash` when the card subscription ends |
 
 The collection is chosen by **capability** (`payment.Capabilities.Recurring`), not by provider name: a provider
 that runs subscriptions itself is `provider_managed`, any other is paid by link per cycle (`owletly_managed`). Owletly is
-presented as one OWLETLY team; entity names appear only as the legal issuer on invoices and the subscription summary
-(`legal_issuer`) — counsel item 1 of ADR-0021 decides the final wording, which is a setting.
+presented as one Owletly team: the public issuer on invoices and the subscription summary (`legal_issuer`) is
+"Lumetrix · Owletly team" on every rail, and the entity behind it (`issuer_*.entity`: patiHash, Lumetrix) appears only in
+operators' reports (B-01, D-1081) — counsel item 1 of ADR-0021 decides the final wording, which is a setting.
 
 **Since 0.3 (2026-12-07) every module is billed separately** (§3.11): a workspace picks modules from the catalogue, sees
 the tax-inclusive total and pays only for what it uses; adding modules is immediate with a prorated charge, removing
@@ -59,7 +60,7 @@ kind's simulator; live credentials additionally need settings `mode=live` **and*
 | | |
 |---|---|
 | Depends on | `identity` (`contracts.Workspace`: profile + country pack, owners) |
-| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`, and since 2026-12-03 `CardContingencyGate` / `CardContingencyDetail` for ops' Bangladesh contingency panel); since 2026-12-11 the optional **`contracts.Tokens`** (`Charge`, `Reserve`, `Settle`, `Release`, `Balance`; §3.14) |
+| Provides | `contracts.Billing` (`Subscription`, `Entitlements`, `Revenue`, `TaxSummary`; the port also offers ops' optional `Stats`, and since 2026-12-03 `CardContingencyGate` / `CardContingencyDetail` for ops' Bangladesh contingency panel; since 2026-12-12 `SuspendedPayment` (`contracts.SuspendedPayLink`, identity's sign-in of a suspended workspace's owner, §10) and `RecentInvoices` (`contracts.BillingInvoices`, ops' tenant billing view)); since 2026-12-11 the optional **`contracts.Tokens`** (`Charge`, `Reserve`, `Settle`, `Release`, `Balance`; §3.14) |
 | Uses (optional) | `contracts.TaxRegimes` (books: the effective tax registry with operator overrides); falls back to `taxpack.Builtin()` |
 | Consumes | `identity.tenant.created` (starts the trial), `shield.assessment.completed` (meters a full Shield check, §3.14) |
 | Publishes | `billing.subscription.{started,updated,past_due,suspended,reactivated,cancelled}`, `billing.invoice.{issued,paid,voided}`, `billing.payment.failed`, `billing.credit_note.issued`, `billing.tokens.{granted,low,empty,expired}` |
@@ -128,7 +129,10 @@ and degrades health instead of charging a wrong price.
   plan **now** (a `subscribe` invoice; unpaid ones are voided after `checkout_invoice_ttl_days`, without dunning).
   On the Stripe rail see §6.2.
 * **Cancel** = at the period end (the trial runs out too); the workspace then lands on `free_plan` with status
-  `cancelled`. **Resume** clears it (Stripe: through the customer portal, §12).
+  `cancelled`. **Resume** clears it (Stripe: in place, `payment.SubscriptionResumer`, §6.2). A trial cancelled this
+  way keeps status `trialing` but its banner is `cancel_scheduled` ("Your <plan> trial ends on <date> and will not
+  continue; the workspace then moves to the free plan"), never `trial` / `trial_ending` / "Choose a plan", and the
+  `trial_ending` reminder says the same (BUG-0495, 2026-12-13).
 * A late sweep takes every overdue step at once; every step is idempotent (state checks under `FOR UPDATE`,
   dunning records unique per `(tenant, dedupe_key)`).
 
@@ -228,15 +232,26 @@ merchant panel. Invoices paid net of VAT withheld at source are refused
 
 ### 3.7 Revenue by settlement account and holder entity
 
-`contracts.Billing.Revenue(RevenueQuery{From, To, ReportingCurrency, Holder, Account, Currency})` (ops: `GET /ops/v1/billing/revenue`,
+`contracts.Billing.Revenue(RevenueQuery{From, To, FromDate, ToDate, ReportingCurrency, Holder, Account, Currency})` (ops: `GET /ops/v1/billing/revenue`,
 CSV with `?format=csv`) reads every tenant's invoices and credit notes in one platform read transaction and aggregates (pure
 `buildRevenue`) on **two levels that always reconcile** (founders, 2026-12-02):
 
+* **Period** (BUG-0548, 2026-12-12): months are counted in each holder's time zone (patiHash: Asia/Dhaka; Lumetrix:
+  Australia/Sydney), so a period given as **calendar dates** (`FromDate` / `ToDate`, `to` exclusive; ops: `from` / `to` as
+  `YYYY-MM-DD`, and the default current month) is those days **in each holder's zone** too: each holder's figures start and
+  end at its own midnight, every month row falls inside the period, and `billing.close_month` freezes each holder's own month
+  (it used to bound both holders by Lumetrix's Australian month while the rows were labelled in Dhaka time). The report echoes
+  `from_date` / `to_date`; `from` / `to` then carry the dates at 00:00 UTC. A period given as **instants** (RFC 3339 on either
+  side) is the same for every holder, so a row near its edges can name a neighbouring month (the report's notes say so). A single
+  reporting zone (UTC or one entity's, founders' Q46 / P3-10) remains open as a possible `reporting_tz` setting. The tax summary
+  and the token figures follow the same bounds (a token bucket its holder's; a promotional bucket, which has no holder, its
+  workspace's, by its subscription's rail).
+
 | Settlement account (`account`) | Holder entity (`holder`) | Rail |
 |---|---|---|
-| `bkash` — bKash merchant account | `patihash` — patiHash · OWLETLY team (BD) | Bangladesh (`bkash`) |
+| `bkash` — bKash merchant account | `patihash` — patiHash (internal, BD; public issuer Lumetrix · Owletly team) | Bangladesh (`bkash`) |
 | `nagad` — Nagad merchant account | `patihash` | Bangladesh (`bkash`) |
-| `stripe` — Stripe account | `lumetrix` — Lumetrix · OWLETLY team (AU) | international (`stripe`) |
+| `stripe` — Stripe account | `lumetrix` — Lumetrix (AU; public issuer Lumetrix · Owletly team) | international (`stripe`) |
 
 * An invoice's **account** is the provider that collected it (`invoices.provider`, set on payment, or by the operator's
   `mark_invoice_paid {account}`); an unpaid invoice is shown under the account it was last offered on, else the rail's default —
@@ -247,7 +262,9 @@ CSV with `?format=csv`) reads every tenant's invoices and credit notes in one pl
   `holder=bkash|stripe` is read as the account), `currency`.
 * **Figures** (group currency, minor units): invoiced (issue date; total / net / tax; an invoice voided in its own month never counts,
   one voided in a later month counts in its issue month and is **reversed in the month it was voided** — `voided_minor`,
-  `voided_net_minor`, `voided_tax_minor`, `voids` — so a closed month never changes; founders' P2-08, 2026-12-08), collected (payment date: cash
+  `voided_net_minor`, `voided_tax_minor`, `voids` — so a closed month never changes; founders' P2-08, 2026-12-08; a period that ends or
+  starts inside a month is reported as at its own end, BUG-0548: an invoice not voided yet when the period ends counts in it and is
+  outstanding at that end, and its later void is reversed in the period it falls in, so a past period never changes either), collected (payment date: cash
   received = total − VAT withheld), VAT withheld (paid VAT, never a receivable), tax collected (incl. withheld), refunded (credit-note
   date; total / tax), outstanding (owed at `To`, under the month of issue), **net revenue excluding tax** (paid nets − refund nets),
   counts. Tax per **holder** × regime × currency (`tax_by_regime`, legacy invoices under `LEGACY`) is never netted across regimes
@@ -314,7 +331,7 @@ subscription** by Visa / Mastercard. Research: [`stripe-bd-cardholders.md`](../i
 **The model — the subscription moves to the card rail (chosen).** While the switch is on, a Bangladeshi workspace may buy a plan by
 card; once Stripe confirms, its subscription **becomes a Lumetrix subscription**, exactly like an international workspace's: rail
 `stripe`, `provider_managed` (Stripe Billing renews and retries), currency `bd_card_contingency_currency` (USD), legal issuer **and**
-holder Lumetrix · OWLETLY team, settlement account `stripe`, invoices mirrored from Stripe's verified invoices on the **international
+holder Lumetrix · Owletly team, settlement account `stripe`, invoices mirrored from Stripe's verified invoices on the **international
 sequence** (`OWL-INT-<calendar year>-…`), tax under Lumetrix's regime (AU GST). The subscription carries `contingency = 'bd_card'`.
 
 | | A. patiHash BDT invoice paid by a Stripe one-off payment | **B. The subscription moves to the Lumetrix / Stripe rail (chosen)** |
@@ -329,10 +346,12 @@ B keeps tax, issuer and revenue-holder attribution correct by construction and i
 another entity's invoice. Its open questions are counsel's (Lumetrix's Bangladeshi exposure, legal Q14 and decision report P1-16; the
 Bangladesh Bank card limits for a business paying a foreign SaaS), which is why live use is gated (below).
 
-**What the merchant sees** (API; the console UI is not built yet, §12): `GET /v1/billing/subscription` → `card_contingency` (present
+**What the merchant sees** (API; in the console: Plan & billing → "Pay by card", `CardPaySection` in
+`apps/console/src/modules/billing/components/CardContingency.tsx`, card prices on Choose a plan, `pages/Plans.tsx`): `GET /v1/billing/subscription` → `card_contingency` (present
 only while the card is offered to this Bangladeshi workspace, or while it is on the card rail): `offered`, `active`, `provider: stripe`,
 `currency`, `issuer`, `holder`, `ready`, `mode`, `reason` (`credentials_missing` | `contingency_off` | `counsel_not_cleared`) and a
-`notice` (English and Bangla: renews automatically on the card in USD, invoices from Lumetrix instead of patiHash, the card must be
+`notice` (English and Bangla: renews automatically on the card in USD, invoices issued by the card rail's public issuer, Lumetrix · Owletly
+team (it adds "instead of" the bKash rail's issuer only if the two settings differ), the card must be
 enabled for international online payments, the bank's own charges and Bangladesh Bank limits apply). `GET /v1/billing/plans` → each paid
 plan carries `card {amount, interval, tax_label, issuer, tax_review_required}` while offered. `pay_providers` is unchanged (bKash and
 Nagad): **the card never pays a BDT invoice** — it replaces the patiHash subscription. Buying: `POST /subscription/checkout` or
@@ -403,8 +422,11 @@ Each module names the platform modules it switches on (`modules`), its limits (s
 3 seats, closer 1,000 AI conversations, shield 1,000 checks) and a **monthly, tax-inclusive price per currency** (BDT,
 USD, AUD; minor units). **Bundles** (`social_seller`, `multichannel`, `suite`) are optional discounts: the bundle with the
 largest saving whose modules are all selected replaces their list prices. A yearly selection costs `annual_months` (10)
-months. The default prices are engineering's **proposal** ([`pricing.md`](../../product/pricing.md)); `catalog.status`
-stays `proposal` until an operator records the founders' approval (`approved_by`, `approved_on`). Read-time rules (503
+months. The default prices are engineering's **proposal** of 2026-12-07 ([`pricing.md`](../../product/pricing.md)): since the
+founders approved plans and tokens instead (pricing v2.2, §3.14) this is the **legacy v1 catalogue**, which prices only workspaces
+that pay per module. `catalog.status` stays `proposal` (the founders never approved these v1 prices) unless an operator records
+their approval (`approved_by`, `approved_on`); the default `note` says it is the legacy catalogue superseded by v2.2 (N-06).
+Read-time rules (503
 `billing_settings_invalid`): unique codes, at least one core module, every sold module priced in every catalogue
 currency, free modules unpriced, known requirements without cycles, bundles of paid modules no dearer than their sum,
 exactly one modular plan.
@@ -569,7 +591,9 @@ once, a failing counter), `modules/all/usage_integration_test.go` (the real coun
 * **A wallet capture on a closed invoice** (paid by bKash and by Nagad) is recorded as before (`payment_unapplied`) and now
   owed back.
 * Owed money is a row of **`billing.payment_refunds`** (one per captured payment, deduplicated), with an owner notice
-  `refund_due` and job `billing.refund`, which refunds on the provider that took the money (bKash, Stripe) by the provider's
+  `refund_due` (and `payment_unapplied`) naming what paid by its display name, "the bKash wallet", "the Nagad wallet" or "the
+  card", never the provider id (`payerText`, N-04), and job `billing.refund`, which refunds on the provider that took the
+  money (bKash, Stripe) by the provider's
   own payment id (`provider_payment_id`, migration `0032_refund_payment_id.sql`: bKash refunds by its paymentID, while
   `payment_ref` — the deduplication key — is its trxID; refunding by the trxID always failed); **Nagad has no
   refund API** → `manual_required`; above `refunds.max_auto_minor` per currency (Tk 50,000, US$500, A$750) or with flag
@@ -589,10 +613,13 @@ once, a failing counter), `modules/all/usage_integration_test.go` (the real coun
   previous month is refreshed too. A publication more than a week before the month is refused (stale). In simulator
   integration mode the source is a simulator with fixed rates (no network).
 * **Nothing reaches the report before a person approves it after the month has ended**:
-  `billing.review_fx_rates {month, decision: approve | reject, note}` (422 `month_not_ended` before; approved rates enter
+  `billing.review_fx_rates {month, decision: approve | reject, note}` (422 `month_not_ended` until the month has ended in
+  every holder's zone and in UTC — 00:00 UTC on the 1st, both holders being ahead of UTC; the same instant as closing and as
+  the ops Month-end panel, BUG-0548; approved rates enter
   `billing.fx_rates` dated as published, audited with the reviewer; `billing.set_fx_rate` stays for corrections).
 * `billing.close_month {month, note}` (dangerous) freezes the month into `billing.revenue_months` (reporting currency,
-  the AUD total with its per-holder and per-account breakdown, the rates used): refused while the month runs, while a
+  the AUD total with its per-holder and per-account breakdown, the rates used; each holder's own month in its time zone,
+  §3.7, BUG-0548): refused while the month runs (until it has ended in every holder's zone and in UTC), while a
   proposal waits (`rates_not_reviewed`), while a currency has no approved rate (`rates_missing`), while a rate it would
   use is dated before the month and was not approved for it (`rates_stale`: the report falls back to older rates, so a month whose fetch failed or
   whose proposals were rejected would otherwise close at last month's rates with nobody approving one; approve the
@@ -878,8 +905,12 @@ and `GET|POST /public/v1/billing/quote` accept `tiers` (with `extra_seats`, `out
 (bundle, pilot, tax), with `tiers` = {products, tokens per period, Free start tokens, seats (the highest tier's plus extra seats),
 features, modules, `purchasable` true while the catalogue is approved}; errors 400 unknown tier, 422 `one_tier_per_product`,
 `module_not_available` (POS), `tier_requires`, `currency_not_offered`. The catalogues (`GET /v1/billing/catalog`,
-`/public/v1/billing/catalog`) add `pricing_status`, `token`, `actions` (tokens for the country, `price_minor` at the smallest
-pack), `products` with their `tiers`, `packs`, `tier_bundles`, `never_metered` and, for a workspace, `current_tiers`.
+`/public/v1/billing/catalog`) add `pricing_status`, `token` (with the token rules the pricing page states:
+`plan_rollover` {`enabled`, `cap_months`} and `pack_refund_business_days`, from `buckets.plan_rollover` and
+`refunds.unused_pack_refund_business_days`; N-11), `actions` (tokens for the country, `price_minor` at the smallest
+pack rounded half to even to whole minor units, and the exact `price_per_1000_minor`, the price of 1,000 such actions: abroad
+a few tokens cost a fraction of a cent, e.g. an auto-reply US$0.018 = `price_minor` 2, `price_per_1000_minor` 1800; N-10),
+`products` with their `tiers`, `packs`, `tier_bundles`, `never_metered` and, for a workspace, `current_tiers`.
 
 #### 3.14.10 Settings
 
@@ -909,7 +940,7 @@ not both (422 `tiers_and_modules`).
   period (held tiers not wanted `removing`, new ones `scheduled`; fewer extra seats or outlets apply at once, billed less from
   the next period). A paid v1 module selection or a paying ladder plan moves to tiers at the end of its period.
 * *Entitlements*: the tiers' modules (owlERP's and owlEDU's Free start always), **seats = the highest tier's seats plus extra
-  seats** (D-1134, never summed across products; warned about, never enforced, D-1010), the tiers' other limits (the highest).
+  seats** (D-1134, never summed across products; warned about, never enforced, D-1315), the tiers' other limits (the highest).
 * *Guards kept*: the alpha (admin-only plan) never buys (409 `plan_managed_by_owletly`) and charges nothing; the pilot is free
   while `catalog.pilot.charging` is off (CF-24) and then pays 50 % of the plan fee for 6 months (D-1136; packs at list price);
   test mode moves only sandbox money; an unapproved price edit stops the sale (422 `tiers_not_on_sale`). Bangladeshi workspaces
@@ -959,11 +990,11 @@ Tenant (`/v1/billing`, read = `billing.read` + owner / admin / accountant, manag
 
 | Method | Path | |
 |---|---|---|
-| GET | `/subscription` | summary + rail, collection, issuer, next invoice, open invoice, **banner** (`state`, severity, message, pay URL, due / suspend dates), entitlements, notices, `provider_mode` (TEST badge). Starts the trial when the workspace has no subscription. |
+| GET | `/subscription` | summary + rail, collection, issuer, next invoice, open invoice, **banner** (`state`, severity, message, pay URL, due / suspend dates), entitlements, notices, `provider_mode` (TEST badge), `has_provider_subscription` (a card plan is bought and Stripe renews it: during a trial the status stays `trialing` and the banner stays `trial` with "your card plan starts then", never `trial_ending` / "Choose a plan"; BUG-0462, 2026-12-12; once the card plan is cancelled the banner is `cancel_scheduled`, like any trial cancelled at its end date, BUG-0495). Starts the trial when the workspace has no subscription. |
 | GET | `/plans` | catalog priced in the billing currency (`current`, `pending`, `placeholder`) |
 | POST | `/subscription/checkout` `{plan_code, provider?}` | → `{subscription, invoice?, next_action, scheduled}` (bKash / Nagad pay page — `provider` is the payer's choice, §3.9 — / Stripe Checkout URL, or a scheduled change) |
 | POST | `/subscription/change-plan` `{plan_code, provider?}` | same rules (§3.2, §6.2) |
-| POST | `/subscription/cancel` · `/subscription/resume` | at period end · undo (Stripe: portal) |
+| POST | `/subscription/cancel` · `/subscription/resume` | at period end · undo (Stripe: in place, `next_action` none; the portal only for a provider without `SubscriptionResumer`) |
 | POST | `/portal` | Stripe customer portal URL (422 `portal_not_available` on the bKash rail) |
 | GET | `/invoices` · `/invoices/{id}` | paged, newest first; open invoices carry `pay_url` |
 | POST | `/invoices/{id}/pay` `{provider?}` (or `?provider=`) | → `{invoice, next_action}` (Bangladesh: bkash or nagad, §3.9; Stripe-collected invoices: the portal) |
@@ -1028,10 +1059,18 @@ server).
   `CreateSubscriptionCheckout` (mode=subscription, inline `price_data`, `trial_period_days` = the rest of the Owletly
   trial, metadata `owletly_tenant`, `owletly_plan`; success URL carries `{CHECKOUT_SESSION_ID}`).
 * State is **mirrored from verified webhooks**: the event only routes; the subscription is pulled
-  (`RetrieveSubscription`) and copied (status, plan from `owletly_plan`, price, period, cancel flag). A subscription of
+  (`RetrieveSubscription`) and copied (status, plan, price, period, cancel flag). The plan is the price actually
+  charged (its `owletly_plan` metadata or lookup key) when that names a plan, else the subscription's `owletly_plan`
+  metadata: a plan switched in the customer portal changes the price, not the metadata (BUG-0474, 2026-12-13). A subscription of
   another customer, a Connect event (`account` set) or another owner's event is ignored. `invoice.paid` /
   `invoice.payment_failed` are mirrored as Owletly invoices; a failure starts the same grace / suspension clock as the
-  bKash rail (Stripe sends its own reminders).
+  bKash rail (Stripe sends its own reminders). A mirrored invoice's plan (its `plan_code`, its line and the `plan` of
+  `billing.invoice.issued` / `.paid`) follows the same rule on the invoice itself: the prices its lines charge first
+  (the subscription's own period line, then the other charging lines; a credit for unused time is on the old price and
+  names nothing), then the `subscription_details.metadata` it carries, then the workspace's plan. The metadata an
+  invoice carries is as stale as the subscription's after a portal switch, and the switch's proration invoice can
+  arrive before `customer.subscription.updated`, so neither the metadata nor the workspace's plan alone would do
+  (BUG-0474 review, 2026-12-13).
 * **Renewals waiting for 3-D Secure (§6.2.1)**: `invoice.payment_action_required` is handled since 2026-12-03.
 * **Modules** (0.3): bought by checkout and changed **in place** with `payment.SubscriptionUpdater` (§3.11.3); a second
   checkout of the same selection reuses the open session and a duplicate subscription is cancelled and refunded (§3.12).
@@ -1039,8 +1078,11 @@ server).
   new checkout for the new plan whose trial runs to the end of the paid period; when the new subscription is
   verified it becomes current and the old one is cancelled (immediately, no refund — the old period was paid in
   full). Requested from the payments owner: `UpdateSubscription` (price change with `proration_behavior`), after
-  which Stripe prorates as ADR-0021 intends. **Resume** goes through the customer portal for the same reason
-  (no "un-cancel" in the port).
+  which Stripe prorates as ADR-0021 intends. **Resume** clears `cancel_at_period_end` at Stripe in place since 2026-12-12
+  (`payment.SubscriptionResumer`, BUG-0440) and mirrors the answer at once. Cancel and resume keys carry the subscription
+  row's version (`…:<sub_id>:<version>:cancel|resume`), so a cancellation after a resume is a new request: Stripe replays a
+  reused key's stored response for 24 h without applying it, so with the old fixed key such a cancellation never took
+  effect. In simulator mode the customer portal is a TEST page (kind `portal`) that only leads back to the console.
 
 #### 6.2.1 Renewals that wait for the customer (`invoice.payment_action_required`, BUG-0567, 2026-12-03)
 
@@ -1070,12 +1112,12 @@ forged event, pulled link wins over the event's, replay, `not_waiting`, paid cle
 | Type | When | Payload (no PII) |
 |---|---|---|
 | `billing.subscription.started` | trial created; a paid plan starts | `SubscriptionEvent`: `subscription_id, plan, previous_plan, pending_plan, status, previous_status, rail, collection, currency, amount_minor, interval, current_period_end, trial_end, cancel_at_period_end, past_due_since, reason` |
-| `billing.subscription.updated` | plan scheduled / changed, renewal, trial extended, grace, mirror | same |
+| `billing.subscription.updated` | plan scheduled / changed, renewal, trial extended, cancel scheduled / resumed, grace, mirror | same (payload asserted since 2026-12-13, BUG-0478) |
 | `billing.subscription.past_due` | an invoice is overdue / a card payment failed | same |
 | `billing.subscription.suspended` | grace ended (flag on) | same (`reason: nonpayment`) |
 | `billing.subscription.reactivated` | a payment / ops lifted a billing suspension | same |
 | `billing.subscription.cancelled` | the paid plan ended (cancellation, Stripe deletion) | same |
-| `billing.invoice.issued` / `.paid` / `.voided` | invoice lifecycle | `InvoiceEvent`: `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at, reason` |
+| `billing.invoice.issued` / `.paid` / `.voided` | invoice lifecycle (`.voided`: `reason` = `superseded`, `superseded_by_card`, `expired`, `ops: <reason>`…; payload asserted since 2026-12-13, BUG-0478) | `InvoiceEvent`: `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at, reason` |
 | `billing.payment.failed` | a provider attempt failed / mismatched / a Stripe invoice failed | `invoice_id, subscription_id, rail, provider, failure_code, currency, amount_minor` |
 | `billing.credit_note.issued` | a refund was recorded | `credit_note_id, invoice_id, number, invoice_number, rail, currency, amount_minor, tax_minor, off_platform` |
 | `billing.tokens.granted` / `.expired` | a bucket of action tokens started / expired (§3.14) | `bucket_id, source, product, tier, pack, grant_kind, tokens, expires_at, reason` |
@@ -1086,7 +1128,7 @@ Since 0.2 `InvoiceEvent` also carries `net_minor, tax_minor, tax_status, tax_reg
 Consumed (0.4): `identity.tenant.created` (the trial), `shield.assessment.completed` (meters `shield_full_check`) and
 `live.session.started` (meters `live_session`); a metering consumer never fails (a billing fault queues the charge).
 
-The section for billing in `kb/architecture/event-catalog.md` is pending (that file is not owned by billing).
+The catalog entry for these events is §3.15 of [event-catalog.md](../event-catalog.md).
 
 ## 8. Settings, flags and actions
 
@@ -1095,7 +1137,10 @@ Settings are **global only**: billing always reads `defaults ⊕ global` (a tena
 `plans`, `free_plan`, `trial_plan`, `trial_days_default` (14), `trial_end_action` (`downgrade_to_free`),
 `trial_reminder_days` (3), `dunning_schedule_days` ([0, 3, 7]), `grace_days` (7), `payment_terms_days` (0),
 `checkout_invoice_ttl_days` (7), `invoice_prefixes` ({bkash: OWL-BD, stripe: OWL-INT}), `issuer_bd` /
-`issuer_intl` ({name, address, tax_id, timezone}), `public_api_base_url` and `console_billing_url` (operator only),
+`issuer_intl` ({name, address, tax_id, timezone}), `public_api_base_url` and `console_billing_url` (operator only;
+empty since 2026-12-12, BUG-0464: owletly-core's public API origin `OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`,
+and `app.<domain>/billing` of `OWLETLY_PUBLIC_BASE_URL`; localhost in development; an operator's value wins, and one
+left on localhost on a production deployment degrades health: `unreachable_urls`),
 `credentials.bkash.{app_key, app_secret, username, password}` (writeOnly, masked by ops) and `.base_url`,
 `stripe.{secret_key, webhook_secret}` (writeOnly) and `stripe.{api_version, base_url}`, `mode` (test | live).
 0.2: `issuer_*.{country, registration_id, tax_registered, account_label, fiscal_year_start_month}` (`issuer_bd.country` is
@@ -1129,7 +1174,7 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
 | `billing.mark_invoice_paid {invoice_id, reference, account?}` | **dangerous**; manual reconciliation (`payment_ref = manual:<reference>`), applied like a payment; `account` = the settlement account the money was checked in (Bangladesh: bkash or nagad; default the invoice's) |
 | `billing.void_invoice {invoice_id, reason}` | **dangerous**; voiding the unpaid renewal forgives it: dunning ends, a billing suspension is lifted |
 | `billing.run_dunning {as_of?, tenant_id?}` | global; runs the sweep now and returns a report; `tenant_id` restricts it to one workspace (always pass it with a dev `as_of` on a shared stack: without it every workspace is renewed, dunned and suspended as of that time); `as_of` refused in production |
-| `billing.sync_from_stripe` | pull + mirror the Stripe subscription |
+| `billing.sync_from_stripe` | pull + mirror the Stripe subscription. The latest checkout's remembered session is pulled first (BUG-0572: every webhook lost, return link never opened): a subscription it created that is not the stored one goes through the same adoption rules as its webhook — a first card checkout, a Bangladesh card contingency checkout, a new card plan after a cancelled one, a plan change through a new checkout (the replaced subscription is cancelled) — outcome `active` (or `duplicate`); an unpaid, expired or no-longer-adoptable checkout, or one whose subscription is already the stored one, leaves the stored subscription mirrored (`mirrored`, `unchanged`); with nothing stored: `pending` (not paid yet), `failed`, `ignored`, else `nothing_to_sync` |
 | `billing.reactivate_tenant {days?, reason?}` | lifts a billing suspension without payment: status `grace` with `grace_until = now + days` (default grace_days) |
 | `billing.set_fx_rate {from_currency, to_currency, rate, as_of, source, note?}` | global; records / corrects a dated FX rate (audited with before / after) |
 | `billing.list_fx_rates {currency?, limit?}` | global; the FX table, newest first |
@@ -1152,7 +1197,9 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
   subscriptions; yearly prices / 12), last sweep report, `tax_setup_warnings` (missing BIN / ABN, rules awaiting a decision
   or an adviser; informational, never degrades).
 * Tax, refunds, VDS certificates, the FX table and the revenue report: [runbook](../../runbooks/payments.md) §10.1–10.3.
-* **A merchant paid but billing did not notice** (lost webhook): `billing.sync_from_stripe` (card) or open the
+* **A merchant paid but billing did not notice** (lost webhook): `billing.sync_from_stripe` (card; the latest card
+  checkout not adopted yet — a first, contingency, re-subscription or plan-change checkout — is pulled by its session,
+  BUG-0572) or open the
   invoice's pay link (bKash: the open attempt is pulled and executed); for money received outside the rail,
   `billing.mark_invoice_paid` with the transaction reference.
 * **A merchant needs time**: `billing.reactivate_tenant` (lifted now, `days` more before a new suspension) or
@@ -1175,13 +1222,38 @@ Actions (all audited by the platform; tenant-scoped ones take `tenant_id` from t
   replays are acknowledged as duplicates. Unsigned bKash hints and client redirects are never trusted: the attempt is
   pulled, its reference and tenant checked, amount and currency matched (D-057).
 * Public links are HMAC-signed with a key derived from `OWLETLY_LINK_SECRET` (label `owletly/billing/link/v1`), carry the
-  tenant (needed under forced RLS) and expire (pay links 120 days after the due date, return links 7 days).
+  tenant (needed under forced RLS) and expire (pay links 120 days after the due date, return links 7 days). They are
+  verified with `OWLETLY_LINK_SECRET`, then each `OWLETLY_LINK_SECRET_PREVIOUS`, so a rotation keeps the links issued
+  before it working while the old secret is listed (2026-12-12, BUG-0479; runbooks/payments.md §6;
+  `TestLinkTokensSurviveRotation`, `TestBillingLinksSurviveALinkSecretRotation`).
 * **Suspended workspaces can still pay.** The platform guard returns 403 `tenant_suspended` on every `/v1` route
   (billing included) and identity refuses sessions for suspended workspaces, so the public pay link deliberately
   skips the tenant-status check (kill switches still apply). Every dunning notice and the banner carry it.
-* **Roles.** The platform RBAC map grants every `*.read` key to every role and every key to admin; billing narrows
-  `billing.read` to owner / admin / accountant and `billing.manage` to the owner with an extra role gate in its
-  router (requested from platform: express both in `rbac`).
+  **The owner learns it at sign-in too** (BUG-0438, 2026-12-12): login, the two-step step and switch-tenant answer the
+  workspace's **owner** with 403 `tenant_suspended` plus `workspace`, `pay_url`, `pay_via`, `invoice_number` and `amount` —
+  still no token — from `port.SuspendedPayment` (`contracts.SuspendedPayLink`): while billing holds the suspension, the
+  link of the suspension notice, i.e. the pay link of the oldest open renewal invoice (`pay_link`; once that link would
+  end within a week — pay links end 120 days after the due date — a fresh link to the same invoice valid for 7 days, so
+  an owner back after a long suspension never gets a dead link); on the card rail the
+  provider's page of a payment waiting for 3-D Secure (`confirm_card`), else a fresh customer-portal session
+  (`card_portal`, the same as `POST /invoices/{id}/pay` of a card invoice). An operator suspension (not billing's) has no
+  link (paying would not lift it: "contact Owletly support"); other members keep `no_workspace` / `not_a_member`. The
+  console sign-in shows the reason and the button (`apps/console/src/pages/LoginPage.tsx`). An owner who also has an
+  active workspace signs in to that one instead; the session and `GET /me` then list the suspended workspace in
+  `suspended_workspaces`, and the console shows it in the workspace switcher (group "Suspended") and in a shell notice
+  ("Your workspace … is suspended", dismissible for the browser session): choosing it calls switch-tenant, and its 403
+  opens a dialog with the same link (`apps/console/src/shell/SuspendedWorkspace.tsx`). An owner **already signed in**
+  when the sweep suspended the workspace (sessions last 12 hours) keeps a session that reaches nothing — billing, `/me`
+  and switch-tenant all answer 403 `tenant_suspended` — so the console's billing banner keeps the pay link it had read
+  ("Pay now") and, when it has none (a reload, a new tab), offers **Sign in again to pay**, on the billing pages too:
+  it ends the session and opens the sign-in, which says why and whose refusal then carries the link; admins and
+  accountants are told to ask the owner, and the workspace switcher offers **Sign in again** to everyone, also when a
+  switch from that session is refused by the guard (its `tenant_suspended` names no workspace, identity's always does)
+  (`BillingBanner.tsx`, `useSignInAgain`; `BillingBanner.test.tsx`, `SuspendedWorkspace.test.tsx`).
+* **Roles.** The platform RBAC map gives `billing.read` to owner / admin / accountant and `billing.manage` to the owner
+  only (`rbac.ReadExempt` keeps `billing.read` out of the viewer rule, `Grants[accountant]` adds it, `Denies[admin]`
+  removes `billing.manage`; BUG-0439, 2026-12-13), so `GET /v1/identity/roles` and `/me` list only what each role can
+  use. Billing keeps its role gate in the router as defence in depth (`rbac_roles_test.go` keeps the two in step).
 * Events carry no PII; notifications store owner user ids, not emails; credentials are never logged
   (`payment.Credentials` masks itself) and ops shows them masked.
 * Tax profiles hold the buyer's legal name, address and tax id (business data; for a consumer, personal data): tenant table under
@@ -1228,12 +1300,17 @@ and a superseded invoice); the dunning state machine with a fixed clock (day 0 /
 extension) and end to end (past_due → grace → suspended → reactivated by paying the public link while the API is
 closed); flag off; operator suspension kept; trial reminder / end; scheduled change at renewal; cancel / resume;
 bKash approve / decline / retry and the lost-webhook hint; Stripe through the simulator (trial, renewals, failure →
-suspension → recovery, plan change replacing the subscription, portal, cancellation); the **real Stripe adapter
+suspension → recovery, plan change replacing the subscription, the portal's TEST page, cancel → resume in place → cancel
+again, cancellation); the **real Stripe adapter
 against an httptest fake** (request shapes, idempotency keys, signed fixture events, forged / tampered / unsigned /
 expired refused, replay dedupe, foreign customer and Connect events ignored, invoice mirroring, deletion); tenant
 isolation and forced RLS; owner-only manage; ops actions (confirmation, audit, `as_of`); entitlement enforcement
 never disabling platform modules; settings schema and rules; the periodic job path; the demo seed (idempotent, no
-dunning); health counts and MRR.
+dunning; since N-08 on 2026-12-12 the dev demo workspace holds v2 product tiers only — plan `modules` with the items
+`tier_keeper_pro`, `tier_erp`, `tier_connect`, `tier_live`, `tier_xr` priced from the v2 catalogue, three paid monthly
+invoices of one line per tier, token tiers derived from those items at once — never the ladder plan Growth next to v2
+tiers; the ladder plan only while the v2 catalogue is not approved; an existing database keeps the subscription it has,
+`TestSeedPutsDhakaThreadsOnTiersIdempotently`); health counts and MRR.
 
 0.2 (`tax_test.go`, `tax_integration_test.go`, `stripe_integration_test.go`, ops `billing_revenue_integration_test.go`, payment
 `taxrates_test.go`): the decision per (issuer, customer) pair (BD→BD VAT15, AU→AU GST10, AU→abroad export / fallback / held consumer /
@@ -1296,14 +1373,20 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
 ## 12. Known limitations and open questions
 
 1. **Payment port gaps**: `UpdateSubscription` exists since 0.3 and is used for modules (§3.11.3); ladder-plan changes on a
-   card still go through a replacement checkout (§6.2: the new one trials to the period end, so nothing is charged twice),
-   and clearing `cancel_at_period_end` still goes through the portal.
+   card still go through a replacement checkout (§6.2: the new one trials to the period end, so nothing is charged twice).
+   Clearing `cancel_at_period_end` goes through the port since 2026-12-12 (BUG-0440).
 2. **Suspended workspaces cannot reach the console** (identity refuses the session, the guard refuses `/v1`): they
-   pay through the public pay link in their notices. Requested from platform / identity: an owner-only,
-   billing-only session for suspended workspaces.
+   pay through the public pay link in their notices, and since 2026-12-12 the owner's refused sign-in carries the same
+   link, as does the switch to it of an owner signed in to another workspace (the switcher and a shell notice list it;
+   BUG-0438, §10); a session open when the suspension came gets "Sign in again to pay" in the billing banner. Still
+   not built: an owner-only, billing-only session (invoice history, tax profile) for a
+   suspended workspace; notices are console-only (no e-mail yet), so an owner who never signs in learns of the
+   suspension only from the notices they read before it.
 3. **RBAC** cannot express "read for owner, admin and accountant" or "owner only"; billing gates roles itself.
-4. bKash recurring (agreement) charging is not used: a pay link per cycle until bKash confirms agreement terms
-   (ADR-0021 counsel item 3).
+4. bKash automatic renewal is not built: a pay link per cycle (`pay_link_per_cycle`). A bKash agreement (tokenized checkout
+   with agreement) would not change that, since each payment still needs the payer's PIN on bKash's page; automatic
+   renewal needs bKash's Subscription Payment or Direct Charge product, enabled by bKash (§3.8, ADR-0021 counsel item 3,
+   BUG-0500).
 5. Tax is computed (§3.5) but **not adviser-verified**: the BD rate decision (VAT15 vs VAT5 vs VATEX), patiHash's BIN and VAT
    registration, Lumetrix's GST registration and the export evidence rules are open questions (kb/legal/tax-per-market.md §9).
    Not built yet: a Mushak-6.3 / tax-invoice PDF (the API carries every field), electronic Mushak-6.3 / NBR-approved software,
@@ -1314,8 +1397,11 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
 7. The revenue report reads the whole period in one query (bounded to 400 days); a materialised monthly table is the next
    step at scale. The reporting total is a management view; how revenue is attributed and reported between patiHash and
    Lumetrix is counsel item Q13.
-6. The event catalog section for billing is pending (§7).
-8. **Bangladesh card contingency (§3.10), not built yet**: the console UI for `card_contingency` / `plans[].card` (apps are not billing's);
+6. The event catalog section for billing is §3.15 of [event-catalog.md](../event-catalog.md) (done).
+8. **Bangladesh card contingency (§3.10)** — the screens are built: console Plan & billing → "Pay by card" and card prices on
+   Choose a plan (`apps/console/src/modules/billing/components/CardContingency.tsx`, `pages/Plans.tsx`), console Payments →
+   Providers → SSLCommerz (shoppers' cards, `payments/components/SSLCommerzCard.tsx`), ops Payments → Bangladesh contingency
+   (`apps/ops/src/pages/contingency/`). Still open:
    `invoice.payment_action_required` is handled since 2026-12-03 (§6.2.1; the Stripe webhook endpoint must subscribe to it — runbook
    §4; founders' Q-F4 on also enabling Stripe's own confirmation email stays open); the BIN is not sent to Stripe as a `bd_bin` customer tax id (Owletly's tax profile holds the
    evidence); what happens to running card subscriptions when the switch is turned off (today: they continue — Q-F2); voiding an overdue BDT
@@ -1329,8 +1415,8 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
    founders approve them (pricing.md §4). Voided invoices reverse in the month voided since 2026-12-08 (§3.7); module purchases
    by card under the Bangladesh card contingency are built since 2026-12-11 (§3.10, §3.11.3).
 
-10. **Action tokens (§3.14) not built yet**: the console's token page, pack purchase, pack refund and tier purchase UI (apps are
-   not billing's; the API and SDK are built), the site's v2 pricing page refreshed to the approved USD / AUD prices (its
+10. **Action tokens (§3.14) not built yet** (the console's screens are built: Action tokens with pack purchase and pack refund,
+   `apps/console/src/modules/billing/pages/Tokens.tsx`, and the tier purchase on Plans, `pages/Products.tsx`): the site's v2 pricing page refreshed to the approved USD / AUD prices (its
    committed snapshot, `npm run pricing:snapshot -w @owletly/site`); retiring the v1 module selection from the console (the API
    still sells modules to keep existing module subscribers working); tier sales by card for Bangladeshi workspaces under the card
    contingency (bKash and Nagad sell them); a Bangladeshi public-holiday calendar for the pack refund window
@@ -1349,6 +1435,20 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
    before `enforce` with real money.
 
 ## 13. Change history
+
+* 2026-12-12 — **a suspended workspace's owner is told where to pay at sign-in** (BUG-0438, §10): port extension
+  `contracts.SuspendedPayLink` (`SuspendedPayment`: pay link, 3-D Secure page or customer portal), used by identity's
+  session answer (403 `tenant_suspended` with `pay_url`, no token); an owner signed in to another workspace finds the
+  suspended one in `suspended_workspaces` (session and `GET /me`), the console's switcher and a shell notice, and its
+  switch answers with the link; a console session open when the suspension came offers "Sign in again to pay" (billing
+  banner) and "Sign in again" (switcher), which end it for that sign-in. **Ops lists a tenant's invoices from billing**
+  (BUG-0453): port extension `contracts.BillingInvoices` (`RecentInvoices`, newest first, at most 50, `more`), served as
+  `invoices` / `invoices_more` by `GET /ops/v1/tenants/{tid}/billing` (latest 25; the ops app no longer folds ~7 days of
+  invoice events when billing answers). No migration. Tests: `suspended_pay_integration_test.go`,
+  `identity/suspended_owner_integration_test.go` (login by default and by slug, switch-tenant by slug and id, other
+  members, billing failing, `suspended_workspaces` in the session and `GET /me`), console
+  `shell/SuspendedWorkspace.test.tsx`, `ops/payments_billing_integration_test.go` (`TestOpsTenantBillingListsInvoices`), e2e
+  `TestBillingBkash` (the refused sign-in carries the pay link).
 
 * 2026-12-12 — **0.4.2: the founders' pricing fixes** (pricing.md §8.1, ADR-0027): catalogue v2.2 (`approved_on` 2026-12-12) —
   a new action **`auto_reply`** (rules and templates, no AI model: 3 tokens per customer conversation) beside `ai_chat` (15), the
@@ -1453,3 +1553,9 @@ the simulator source); the Stripe adapter's subscription update and Connect OAut
   `TestWithholdingNeedsBINReviewAndCertificates`); **early wallet warning** (P3-13, D-1098): health degraded as soon as
   either switched-on Bangladeshi wallet lacks credentials (`bd_wallets_missing_credentials`; `wallet_readiness.go`,
   `TestWalletsMissingCredentials`).
+* 2026-12-12 — BUG-0464: `public_api_base_url` and `console_billing_url` default to "" and resolve from the deployment
+  (config `APIBaseURL`: `OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`; config `ConsoleBaseURL`: `app.<domain>`
+  of `OWLETLY_PUBLIC_BASE_URL`; localhost in development) instead of localhost dev ports, which a production deployment's
+  pay links, provider return URLs and bKash callbacks used (`TestPublicURLsFromTheDeployment`); an operator's localhost
+  value on a production deployment degrades health (`unreachable_urls`, config `UnreachableURL`). BUG-0475: migration
+  `0074_tenant_fk` gives the 14 tenant tables their foreign key to `platform.tenants` (`TestTenantTablesReferenceTenants`).

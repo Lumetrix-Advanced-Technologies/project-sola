@@ -19,7 +19,7 @@ import (
 //     (belt and braces), runs reorder rules / low-stock checks and season-start alerts, then reschedules itself.
 //     Started by tenant provisioning, warehouse/product creation and the seeder; unique per tenant and slot;
 //   - stock.reorder_check      — debounced (1 min) per tenant after stock-decreasing operations;
-//   - stock.embed_product      — (re)computes one product embedding through owletly-brain.
+//   - stock.embed_product      — (re)computes one product embedding through owletly-brain (coalesced per product).
 
 func (s *service) tickInterval(ctx context.Context, tenantID uuid.UUID) time.Duration {
 	if cfg, err := s.settings(ctx, tenantID); err == nil && cfg.TickIntervalMinutes > 0 {
@@ -56,10 +56,13 @@ func (s *service) scheduleReorderCheck(ctx context.Context, tx pgx.Tx, tenantID 
 		UniqueKey: fmt.Sprintf("%s:%s", JobRunReorder, tenantID), Payload: jobs.MustJSON(map[string]any{})})
 }
 
-// scheduleEmbed (re)computes a product embedding in the background (deduped while pending).
+// scheduleEmbed (re)computes a product embedding in the background: one job per product, coalesced. A pending job
+// simply runs later; an edit committed while the job runs (it read the product text at its start) gets exactly one
+// follow-up run that reads the new text. BUG-0120: without Coalesce that request was dropped, the embedding stayed
+// computed from the old text and nothing re-embedded it (the tick does not, the reindex is a manual ops action).
 func (s *service) scheduleEmbed(ctx context.Context, tx pgx.Tx, tenantID, productID uuid.UUID) error {
 	return s.enqueue(ctx, tx, tenantID, jobs.Job{Kind: JobEmbedProduct, UniqueKey: fmt.Sprintf("%s:%s", JobEmbedProduct, productID),
-		Payload: jobs.MustJSON(map[string]any{"product_id": productID})})
+		Coalesce: true, Payload: jobs.MustJSON(map[string]any{"product_id": productID})})
 }
 
 func tenantOf(j jobs.Job) (uuid.UUID, error) {

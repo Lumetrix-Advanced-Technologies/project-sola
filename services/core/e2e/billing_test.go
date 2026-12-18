@@ -91,7 +91,20 @@ func TestBillingBkash(t *testing.T) {
 	Eq(t, ten, "platform tenant status", ten.J.Get("status").Str(), "suspended")
 	ob = e.Ops.Get(t, "/ops/v1/tenants/"+w.ID+"/billing?reason=e2e").Expect(t, 200)
 	Eq(t, ob, "ops: subscription status", ob.J.Get("subscription.status").Str(), "suspended")
-	e.Public.Post(t, "/public/v1/identity/auth/login", map[string]any{"email": w.Email, "password": "e2e-only-" + w.Slug}).Expect(t, 401, 403)
+	// BUG-0453: ops lists the workspace's invoices from billing, newest first, with the ids billing's actions take
+	Eq(t, ob, "ops: the latest invoice is the unpaid renewal", ob.J.Get("invoices.0.id").Str(), renewal.Get("id").Str())
+	Eq(t, ob, "ops: the unpaid renewal is open", ob.J.Get("invoices.0.status").Str(), "open")
+	_, purchased := ob.J.Get("invoices").Find(func(r J) bool {
+		return r.Get("id").Str() == inv.Get("id").Str() && r.Get("status").Str() == "paid" && r.Get("paid_at").Exists()
+	})
+	Check(t, ob, purchased, "ops: the paid purchase invoice is not listed")
+	// BUG-0438: the owner's sign-in is refused without a session but says where to pay (the notice's link)
+	li := e.Public.Post(t, "/public/v1/identity/auth/login", map[string]any{"email": w.Email, "password": "e2e-only-" + w.Slug}).Problem(t, 403, "tenant_suspended")
+	Check(t, li, li.J.Get("access_token").Str() == "", "a suspended workspace's owner got a session")
+	Eq(t, li, "the refused sign-in names the workspace", li.J.Get("workspace").Str(), w.Slug)
+	Eq(t, li, "the refused sign-in carries the pay link", li.J.Get("pay_url").Str(), payURL)
+	Eq(t, li, "the refused sign-in pays by pay link", li.J.Get("pay_via").Str(), "pay_link")
+	Eq(t, li, "the refused sign-in names the invoice", li.J.Get("invoice_number").Str(), renewal.Get("number").Str())
 
 	// --- the owner pays the link from the notice (it works while suspended) → reactivated ---------------------
 	tok := e.PayLink(t, payURL)

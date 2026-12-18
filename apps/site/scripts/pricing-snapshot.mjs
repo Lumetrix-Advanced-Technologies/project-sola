@@ -7,7 +7,8 @@
 //
 // The answer is parsed with the page's own rules (catalog.ts parsePricing) BEFORE anything is written, so a broken or
 // partial answer never replaces a good snapshot. Node 24 runs the TypeScript module directly (type stripping).
-// OWLETLY_PRICING_API defaults to a local owletly-core (http://localhost:8080).
+// OWLETLY_PRICING_API defaults to a local owletly-core (http://localhost:8080). The origin is printed here, never stored:
+// the snapshot's `source` is the endpoint's path, since ops and the demo bundle the file (N-07).
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { SNAPSHOT_PATH, fetchPricing, pricingDiff, readSnapshot } from '../src/pricing/catalog.ts'

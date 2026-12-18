@@ -97,6 +97,25 @@ func (e *Env) Receive(t *testing.T, p Product, qty int) {
 		"lines": []map[string]any{{"product_id": p.ID, "qty": fmt.Sprint(qty), "warehouse_id": e.Warehouse, "unit_cost_minor": p.Cost}}}).Expect(t, 201)
 }
 
+// DefaultWarehouse returns the id of the default warehouse of c's workspace. stock provisions it from the workspace's
+// tenant-created event, so right after a sign-up (and while owletly-core's consumers start) the list can still be
+// empty: a fresh workspace's warehouse is always awaited, never read once (BUG-0965).
+func (e *Env) DefaultWarehouse(t *testing.T, c *Client) string {
+	t.Helper()
+	var id string
+	e.Eventually(t, "the workspace's default warehouse (provisioned by stock after sign-up)", func() (*Res, bool) {
+		r := c.Get(t, "/v1/stock/warehouses").Expect(t, 200)
+		ws := r.J.Get("data")
+		if w, ok := ws.Find(func(w J) bool { return w.Get("is_default").Bool() }); ok {
+			id = w.Get("id").Str()
+		} else if all := ws.Arr(); len(all) == 1 {
+			id = all[0].Get("id").Str()
+		}
+		return r, id != ""
+	})
+	return id
+}
+
 // StockLevel is a product's position in the default warehouse.
 type StockLevel struct{ OnHand, Reserved, Available int64 }
 
@@ -391,7 +410,8 @@ type TenantB struct {
 	Owner  *Client
 	Signup *Res
 
-	productID string // a stocked product (TenantB.product)
+	productID      string // the workspace's product (TenantB.product), kept as soon as it exists
+	productStocked bool   // its stock has been received
 }
 
 // TenantB signs up (once per run) a fresh workspace through POST /public/v1/identity/auth/signup (e.SignUp).

@@ -305,6 +305,15 @@ func scanFXP(row pgx.Row) (FXProposal, error) {
 // reportLocation is the time zone months are counted in for the AUD report (the international issuer's: Lumetrix).
 func (s Settings) reportLocation() *time.Location { return s.IssuerIntl.location() }
 
+// monthEndedAt is when the month starting at start (its first day, in any zone) has ended everywhere it is reported: in
+// every holder's time zone (each holder's figures cover its own month, BUG-0548) and in UTC. Both holders are ahead of
+// UTC (Dhaka, Sydney), so that is 00:00 UTC on the next month's first day. Its rates are approved and it is closed from
+// then; the ops Month-end panel uses the same instant (apps/ops monthEnded).
+func (s Settings) monthEndedAt(start time.Time) time.Time {
+	day1 := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return holders(s).envelope(day1, day1.AddDate(0, 1, 0), true).to
+}
+
 // monthOfTime is "YYYY-MM" of t in loc.
 func monthOfTime(t time.Time, loc *time.Location) string { return t.In(loc).Format("2006-01") }
 
@@ -472,21 +481,22 @@ type FXReview struct {
 }
 
 // reviewFX approves (into billing.fx_rates, dated as published) or rejects the month's proposed rates. Approval waits for
-// the month to end (a month-end rate does not exist before) and for a closed month never changes.
+// the month to end everywhere (a month-end rate does not exist before; monthEndedAt, the same instant as closing) and
+// for a closed month never changes.
 func (s *service) reviewFX(ctx context.Context, in FXReview) ([]FXProposal, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
 		return nil, err
 	}
 	loc := cfg.reportLocation()
-	_, next, err := monthBounds(in.Month, loc)
+	start, _, err := monthBounds(in.Month, loc)
 	if err != nil {
 		return nil, err
 	}
 	if in.Decision != "approve" && in.Decision != "reject" {
 		return nil, apperr.Invalid("invalid decision", apperr.Field("decision", "invalid", "approve | reject"))
 	}
-	if in.Decision == "approve" && s.now().Before(next) {
+	if in.Decision == "approve" && s.now().Before(cfg.monthEndedAt(start)) {
 		return nil, apperr.Unprocessable("month_not_ended", "month-end rates can be approved once "+in.Month+" has ended")
 	}
 	by := audit.ActorFrom(ctx).String()
@@ -567,7 +577,9 @@ type CloseMonthInput struct {
 }
 
 // closeMonth freezes a month's revenue in the reporting currency: refused while the month runs, while any of its rates
-// waits for review, or while a currency has no approved rate (the total would be incomplete).
+// waits for review, or while a currency has no approved rate (the total would be incomplete). Each holder's figures
+// cover its own month, in its time zone (the zone its month rows are counted in, BUG-0548), so the month closes once it
+// has ended for every holder (monthEndedAt).
 func (s *service) closeMonth(ctx context.Context, in CloseMonthInput) (RevenueMonth, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
@@ -579,7 +591,8 @@ func (s *service) closeMonth(ctx context.Context, in CloseMonthInput) (RevenueMo
 		return RevenueMonth{}, err
 	}
 	month := start.Format("2006-01")
-	if s.now().Before(next) {
+	q := contracts.RevenueQuery{FromDate: start.Format(time.DateOnly), ToDate: next.Format(time.DateOnly)}
+	if s.now().Before(cfg.monthEndedAt(start)) { // ended in every holder's zone and in UTC
 		return RevenueMonth{}, apperr.Unprocessable("month_not_ended", month+" has not ended")
 	}
 	var pending int
@@ -591,7 +604,7 @@ func (s *service) closeMonth(ctx context.Context, in CloseMonthInput) (RevenueMo
 	if pending > 0 {
 		return RevenueMonth{}, apperr.Unprocessable("rates_not_reviewed", fmt.Sprintf("%d proposed rate(s) for %s wait for review (billing.review_fx_rates)", pending, month))
 	}
-	rep, err := s.revenue(ctx, contracts.RevenueQuery{From: start, To: next})
+	rep, err := s.revenue(ctx, q)
 	if err != nil {
 		return RevenueMonth{}, err
 	}

@@ -118,6 +118,9 @@ const (
 	JobAdvanceRefund        = "shield.advance_refund"         // refund a paid advance in full (order cancelled; setting advance_refund_on_cancel)
 	JobAdvanceRefundOverdue = "shield.advance_refund_overdue" // at refund_due_at: alert when money is still held
 	JobAdvanceCloseAttempts = "shield.advance_close_attempts" // cancel the open payments attempts of a closed advance
+	// JobAdvanceRefundCheck follows a refund payments answered as pending until it settles: a failure, or a refund
+	// handed to the merchant (manual), is told to the owners through refund_due. Added 2026-12-12 (BUG-0503).
+	JobAdvanceRefundCheck = "shield.advance_refund_check"
 )
 
 // Verification states (fraud-scoring §10).
@@ -248,7 +251,10 @@ func (a Assessment) Summary() string {
 	if d+r < 0.5 {
 		sb.WriteString("No delivery history for this customer yet")
 	} else {
-		fmt.Fprintf(&sb, "Delivery history: %s refused or returned out of %s parcels with an outcome", trimFloat(r), trimFloat(d+r))
+		// the counts are weighted (older parcels and other shops' count less): whole parcels, "about" where rounded
+		total, n := wholeParcels(d + r)
+		refused, _ := wholeParcels(r)
+		fmt.Fprintf(&sb, "Delivery history: %s refused or returned out of %s parcel%s with an outcome", refused, total, plural(n))
 	}
 	fmt.Fprintf(&sb, "; estimated refusal risk %d%%.", int(math.Round(a.Probability*100)))
 	var adj []string
@@ -267,6 +273,19 @@ func (a Assessment) Summary() string {
 		fmt.Fprintf(&sb, " Reported by %d other shop%s: an advance is always required.", in.Blacklist, plural(in.Blacklist))
 	}
 	return sb.String()
+}
+
+// wholeParcels prints a weighted parcel count in whole parcels, "about N" when rounded and "less than 1" for a trace
+// (BUG-0299: the summary used to say "out of 40.7929 parcels"), with the whole number for the plural.
+func wholeParcels(x float64) (string, int) {
+	n := math.Round(x)
+	switch {
+	case math.Abs(x-n) < 0.05:
+		return fmt.Sprintf("%.0f", n), int(n)
+	case n == 0:
+		return "less than 1", 1
+	}
+	return fmt.Sprintf("about %.0f", n), int(n)
 }
 
 // Contract converts to the port DTO.

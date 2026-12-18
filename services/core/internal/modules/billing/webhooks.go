@@ -184,7 +184,7 @@ func (s *service) nagadHint(ctx context.Context, token string, q url.Values) (st
 
 // walletHint turns an unsigned wallet callback into a pull of the named attempt on provider name.
 func (s *service) walletHint(ctx context.Context, name, token string, q url.Values) (string, error) {
-	c, err := parseLink(s.d.Config.LinkSecret, token, tokenReturn, s.now())
+	c, err := parseLink(s.d.Config.LinkSecrets(), token, tokenReturn, s.now())
 	if err != nil || c.G != targetInvoice {
 		return "", errBadLink
 	}
@@ -215,7 +215,7 @@ func (s *service) walletHint(ctx context.Context, name, token string, q url.Valu
 // works for a suspended workspace (the guard's tenant_suspended check is not applied): paying is how a
 // billing suspension ends. Kill switches still apply.
 func (s *service) payLink(ctx context.Context, token, provider string) (string, error) {
-	c, err := parseLink(s.d.Config.LinkSecret, token, tokenPay, s.now())
+	c, err := parseLink(s.d.Config.LinkSecrets(), token, tokenPay, s.now())
 	if err != nil {
 		return "", err
 	}
@@ -241,7 +241,7 @@ func (s *service) payLink(ctx context.Context, token, provider string) (string, 
 // query is trusted: the attempt (or checkout session) is pulled from the provider, then the payer is sent to
 // the console billing page with the verified result.
 func (s *service) returnFrom(ctx context.Context, token string, q url.Values) (string, error) {
-	c, err := parseLink(s.d.Config.LinkSecret, token, tokenReturn, s.now())
+	c, err := parseLink(s.d.Config.LinkSecrets(), token, tokenReturn, s.now())
 	if err != nil {
 		return "", err
 	}

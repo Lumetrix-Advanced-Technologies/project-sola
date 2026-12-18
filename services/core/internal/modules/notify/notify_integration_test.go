@@ -307,6 +307,84 @@ func TestConnectAlertsReachOwnersOnceWithPreferences(t *testing.T) {
 	}
 }
 
+// TestShieldRefundAlertsOncePerDeadline (BUG-0503): shield's refund clock reaches the owners. A refund Owletly makes
+// itself says nothing; one to make by hand is told once per advance and deadline (redeliveries and repeated
+// refund_due events add nothing), again when the automatic refund was refused, again for each payments refund that
+// failed later or waits for the merchant (manual: the provider's merchant panel), and an overdue refund once, urgently.
+func TestShieldRefundAlertsOncePerDeadline(t *testing.T) {
+	h := newHarness(t)
+	tid := h.env.Tenant
+	h.owner(tid, "aa@example.com")
+	adv, order := uuid.New(), uuid.New()
+	due := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	ev := map[string]any{"advance_fee_id": adv, "order_id": order, "order_number": "DT-000042", "amount_minor": 12000, "currency": "BDT",
+		"due_at": due, "reason": "order cancelled: out of stock", "automatic": true, "rail": "payments", "provider": "bkash"}
+	of := func(tpl string) []Message {
+		var out []Message
+		for _, m := range h.messages() {
+			if m.Template == tpl {
+				out = append(out, m)
+			}
+		}
+		return out
+	}
+	h.publish(tid, evAdvanceRefundDue, ev)
+	if n := len(h.messages()); n != 0 {
+		t.Fatalf("automatic refund told the owner: %d", n)
+	}
+	ev["automatic"] = false
+	h.publish(tid, evAdvanceRefundDue, ev)
+	h.publish(tid, evAdvanceRefundDue, ev) // published again (a redelivered cancellation)
+	ms := of(TplAdvanceRefundDue)
+	if len(ms) != 1 || !strings.Contains(ms[0].Subject, "BDT 120.00") || !strings.Contains(ms[0].Subject, "5 Dec 2026, 16:00") ||
+		!strings.Contains(ms[0].BodyText, "DT-000042") || !strings.Contains(ms[0].BodyText, "out of stock") ||
+		!strings.Contains(ms[0].BodyText, "/shield/orders/"+order.String()) {
+		t.Fatalf("refund due %+v", ms)
+	}
+	ev["failure_code"] = "refund_window_closed"
+	h.publish(tid, evAdvanceRefundDue, ev)
+	h.publish(tid, evAdvanceRefundDue, ev)
+	if ms = of(TplAdvanceRefundDue); len(ms) != 2 || !strings.Contains(ms[1].BodyText, "could not refund") || !strings.Contains(ms[1].BodyText, "refund window closed") {
+		t.Fatalf("refused refund %+v", ms)
+	}
+	// a refund payments answered as pending and that failed later (shield's refund check names the payments refund):
+	// news even after an earlier refusal, once per payments refund
+	ev["failure_code"], ev["payment_refund_id"] = "refund_failed", uuid.NewString()
+	h.publish(tid, evAdvanceRefundDue, ev)
+	h.publish(tid, evAdvanceRefundDue, ev)
+	if ms = of(TplAdvanceRefundDue); len(ms) != 3 || !strings.Contains(ms[2].BodyText, "could not refund") || !strings.Contains(ms[2].BodyText, "(refund failed)") {
+		t.Fatalf("refund failed after pending %+v", ms)
+	}
+	// a refund handed to the merchant (no refund API, or the provider lost its reference): refunded in the provider's
+	// merchant panel, then confirmed under Payments — not "Owletly could not refund … choose Refund to the customer"
+	ev["failure_code"], ev["payment_refund_id"], ev["provider"] = "refund_manual_required", uuid.NewString(), "sslcommerz"
+	h.publish(tid, evAdvanceRefundDue, ev)
+	h.publish(tid, evAdvanceRefundDue, ev)
+	if ms = of(TplAdvanceRefundDue); len(ms) != 4 || !strings.Contains(ms[3].BodyText, "SSLCommerz merchant panel by 5 Dec 2026, 16:00") ||
+		!strings.Contains(ms[3].BodyText, "confirm it under Payments") || strings.Contains(ms[3].BodyText, "could not refund") ||
+		strings.Contains(ms[3].BodyText, "Refund to the customer") || !strings.Contains(ms[3].BodyText, "DT-000042") {
+		t.Fatalf("manual refund %+v", ms)
+	}
+	delete(ev, "payment_refund_id")
+	delete(ev, "provider")
+	delete(ev, "automatic")
+	delete(ev, "failure_code")
+	h.publish(tid, evAdvanceRefundOverdue, ev)
+	h.publish(tid, evAdvanceRefundOverdue, ev)
+	od := of(TplAdvanceRefundOverdue)
+	if len(od) != 1 || !strings.HasPrefix(od[0].Subject, "Overdue") || !templates[TplAdvanceRefundOverdue].Urgent {
+		t.Fatalf("overdue %+v", od)
+	}
+	// a new deadline (a late payment applied, then owed back again) is a new alert; nothing without one
+	ev["due_at"] = due.Add(72 * time.Hour)
+	h.publish(tid, evAdvanceRefundOverdue, ev)
+	delete(ev, "due_at")
+	h.publish(tid, evAdvanceRefundOverdue, ev)
+	if n := len(of(TplAdvanceRefundOverdue)); n != 2 {
+		t.Fatalf("overdue alerts %d", n)
+	}
+}
+
 func TestQuietHoursPhoneVerificationAndUrgentAlerts(t *testing.T) {
 	h := newHarness(t)
 	tid := h.env.Tenant

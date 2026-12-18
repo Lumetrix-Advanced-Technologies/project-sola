@@ -135,7 +135,7 @@ function CreateTesterWorkspace({ canRun }: { canRun: boolean }) {
           />
         </Field>
         <Field label="Owner’s email" required>
-          <Input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="mina@rangpur-crafts.com" disabled={!canRun} />
+          <Input type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} placeholder="mina@rangpur-crafts.example" disabled={!canRun} />
         </Field>
         <Field label="Owner’s name" required>
           <Input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Mina" disabled={!canRun} />
@@ -312,7 +312,7 @@ function AccessList({ canRun }: { canRun: boolean }) {
           }}
         >
           <Field label="Emails to add" help="One per line, or separated by commas." error={parsed.invalid.length ? `Not an email: ${parsed.invalid.join(', ')}` : undefined}>
-            <Textarea rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="rafi@rangpur-crafts.com" />
+            <Textarea rows={2} value={emails} onChange={(e) => setEmails(e.target.value)} placeholder="rafi@rangpur-crafts.example" />
           </Field>
           <Field label="Note">
             <Input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Rangpur Crafts (friendly shop 1)" />

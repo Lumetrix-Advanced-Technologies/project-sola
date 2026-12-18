@@ -114,7 +114,7 @@
 
   "modes": {
     "setting": "tokens.mode",
-    "values": {"off": "nothing metered (today)", "shadow": "metered, shown and warned about, nothing refused (the alpha and the first paid weeks; same rule as usage D-1010)", "enforce": "metered actions stop at zero as listed under at_zero"},
+    "values": {"off": "nothing metered (today)", "shadow": "metered, shown and warned about, nothing refused (the alpha and the first paid weeks; same rule as usage D-1315)", "enforce": "metered actions stop at zero as listed under at_zero"},
     "default": "off"
   },
 

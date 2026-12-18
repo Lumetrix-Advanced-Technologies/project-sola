@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,14 +20,31 @@ type store struct{}
 
 // --- locks --------------------------------------------------------------------------------------
 
+// The global lock order (deadlock free): a transaction takes at most one order lock, then ad-cost group locks sorted
+// by (day, campaign), then rows, then kpi_dirty days sorted. A transaction never holds the locks of two orders:
+// code that re-derives several orders runs one transaction per order (mutateEach), and code that re-splits many
+// groups (ads sync, rebuild) takes no order lock at all (BUG-0113).
+
+// lockObserver, when set, sees every advisory lock request in the order a transaction makes it (orderID is
+// uuid.Nil for a group lock). Tests only (export_test.go) use it to assert the global lock order; nil in production.
+var lockObserver atomic.Pointer[func(tx pgx.Tx, orderID, campaignID uuid.UUID, day string)]
+
+func observeLock(tx pgx.Tx, orderID, campaignID uuid.UUID, day string) {
+	if f := lockObserver.Load(); f != nil {
+		(*f)(tx, orderID, campaignID, day)
+	}
+}
+
 // lockOrder serialises every mutation of one order's economics (events of different consumers race).
 func (store) lockOrder(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid.UUID) error {
+	observeLock(tx, orderID, uuid.Nil, "")
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "pulse:order:"+tenantID.String()+":"+orderID.String())
 	return err
 }
 
 // lockGroup serialises ad-cost allocation of one (campaign, day).
 func (store) lockGroup(ctx context.Context, tx pgx.Tx, tenantID, campaignID uuid.UUID, day string) error {
+	observeLock(tx, uuid.Nil, campaignID, day)
 	_, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "pulse:alloc:"+tenantID.String()+":"+campaignID.String()+":"+day)
 	return err
 }
@@ -480,9 +498,14 @@ func (store) resolveCampaign(ctx context.Context, tx pgx.Tx, ref string) (*uuid.
 	return &c, nil
 }
 
-// unresolvedAttributions lists attributions whose ad / campaign rows were unknown when recorded.
+// unresolvedAttributions lists attributions whose ad / campaign rows were unknown when recorded and are known now
+// (the ones a re-derivation resolves; references that are still unknown are left for a later sync).
 func (store) unresolvedAttributions(ctx context.Context, tx pgx.Tx, limit int) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT order_id FROM pulse.attributions WHERE campaign_id IS NULL ORDER BY created_at LIMIT $1`, limit)
+	rows, err := tx.Query(ctx, `SELECT a.order_id FROM pulse.attributions a
+		WHERE a.campaign_id IS NULL
+		  AND ((a.ad_ref <> '' AND EXISTS (SELECT 1 FROM pulse.ads x WHERE x.external_id = a.ad_ref))
+		    OR (a.campaign_ref <> '' AND EXISTS (SELECT 1 FROM pulse.campaigns c WHERE c.external_id = a.campaign_ref)))
+		ORDER BY a.created_at, a.order_id LIMIT $1`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -864,9 +887,13 @@ func (store) saveKPI(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, day str
 	return err
 }
 
+// markDirty queues KPI days. Days are inserted once each in ascending order: a concurrent insert of the same new
+// kpi_dirty row waits for the first transaction, so two transactions inserting [D1, D2] and [D2, D1] deadlocked.
 func (store) markDirty(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, days []string, at time.Time) error {
-	for _, d := range days {
-		if d == "" {
+	days = append([]string(nil), days...)
+	sortStrings(days)
+	for i, d := range days {
+		if d == "" || (i > 0 && d == days[i-1]) {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO pulse.kpi_dirty (tenant_id, date, marked_at) VALUES ($1, $2::date, $3)

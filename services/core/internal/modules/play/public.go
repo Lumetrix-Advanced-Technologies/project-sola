@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 )
 
@@ -84,12 +85,15 @@ type PublicResult struct {
 
 // PublicGame is GET /public/v1/play/games/{token}.
 type PublicGame struct {
-	Campaign       PublicCampaign `json:"campaign"`
-	Segments       []PublicPrize  `json:"segments"`
-	State          string         `json:"state"`
-	CanPlay        bool           `json:"can_play"`
-	PlaysRemaining int            `json:"plays_remaining"`
-	Result         *PublicResult  `json:"result,omitempty"`
+	// Merchant is the seller header, the same one the shop's checkout pages show (name, colour and the "Powered by
+	// owletly" footer choice, BUG-0625); campaign.theme's brand_name, logo_url and primary override it on this page.
+	Merchant       contracts.PublicMerchant `json:"merchant"`
+	Campaign       PublicCampaign           `json:"campaign"`
+	Segments       []PublicPrize            `json:"segments"`
+	State          string                   `json:"state"`
+	CanPlay        bool                     `json:"can_play"`
+	PlaysRemaining int                      `json:"plays_remaining"`
+	Result         *PublicResult            `json:"result,omitempty"`
 }
 
 // PublicPlay is POST /public/v1/play/games/{token}/play.
@@ -146,6 +150,7 @@ func (m *Module) publicGame(w http.ResponseWriter, r *http.Request) error {
 	}
 	c := v.Campaign
 	out := PublicGame{
+		Merchant: v.Merchant,
 		Campaign: PublicCampaign{ID: c.ID, Kind: c.Kind, Name: c.Name, NameBN: c.NameBN, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Theme: c.Theme},
 		Segments: make([]PublicPrize, 0, len(v.Segments)),
 		State:    v.State, CanPlay: v.State == StateReady, PlaysRemaining: v.PlaysRemaining,

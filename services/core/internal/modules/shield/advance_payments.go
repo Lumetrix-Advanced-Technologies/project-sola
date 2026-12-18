@@ -541,14 +541,18 @@ func (s *service) applyPaymentResult(ctx context.Context, tenantID uuid.UUID, r 
 		// cancelled, and shield saw the cancellation first) is money held for a cancelled order: with
 		// advance_refund_on_cancel it is refunded automatically, like an advance paid just before the cancellation
 		// (refundOnCancel). Adversarial review 2026-12-02: it used to wait for a manual refund.
-		autoRefund := adv.Unallocated && cfg.AdvanceRefundOnCancel && s.orderCancelled(ctx, tx, tenantID, adv.OrderID)
+		cancelled := adv.Unallocated && s.orderCancelled(ctx, tx, tenantID, adv.OrderID)
+		autoRefund := cancelled && cfg.AdvanceRefundOnCancel
 		if adv.Unallocated {
 			// a late, duplicate or mismatching payment is owed back to the shopper (DCOG ৩.৫.১, ৩.১.১৯; legal §5 A11)
 			why := "late or duplicate advance payment: reinstate the order or refund it"
-			if autoRefund {
-				why = "order cancelled: the advance was paid after the cancellation"
+			if cancelled {
+				why = reasonOrderCancelled + ": the advance was paid after the cancellation"
 			}
 			s.startRefundClock(&adv, rules, paidAt, why, false)
+			if cancelled && adv.RefundDueReason == nil {
+				adv.RefundDueReason = &why // the cancellation is handled for it (cancelHandled), with or without a clock
+			}
 		}
 		if err := s.st.updateAdvance(ctx, tx, &adv, now); err != nil {
 			return err
@@ -799,9 +803,6 @@ func (s *service) runCloseAttempts(ctx context.Context, j jobs.Job) error {
 // also arrives as payments.payment.refunded, applied idempotently by applyRefundTx.
 func (s *service) refundViaPayments(ctx context.Context, tenantID uuid.UUID, cfg Settings, advanceID uuid.UUID, reason string, amountMinor *int64) (AdvancePayment, error) {
 	pay, ok := s.payments()
-	if !ok {
-		return AdvancePayment{}, apperr.Unavailable("payments_unavailable", "online payments are not available to refund the advance")
-	}
 	rules := s.rulesFor(ctx, tenantID, cfg)
 	var adv AdvancePayment
 	var amount int64
@@ -810,8 +811,22 @@ func (s *service) refundViaPayments(ctx context.Context, tenantID uuid.UUID, cfg
 		if err != nil {
 			return err
 		}
-		if (cur.Status != PayPaid && cur.Status != PayRefunded) || cur.PaymentAttemptID == nil || cur.NetPaid() <= 0 {
+		if (cur.Status != PayPaid && cur.Status != PayRefunded) || cur.NetPaid() <= 0 {
 			return apperr.Conflict("not_refundable", "only paid advances with money left can be refunded")
+		}
+		if cur.PaymentAttemptID == nil {
+			// paid, but not through a payments attempt Owletly holds (the demo seed's historical advances, BUG-0523):
+			// there is no payment to refund online, the merchant refunds from its own wallet account
+			where := "your own merchant account"
+			if contains(walletProviders, cur.Provider) {
+				label, _ := providerLabel(cur.Provider)
+				where = "your " + label + " merchant panel"
+			}
+			return apperr.Unprocessable("refund_outside_owletly", fmt.Sprintf("this advance was not collected through Owletly's online "+
+				"payments, so Owletly cannot refund it: refund the customer from %s, then record the refund in Books", where))
+		}
+		if !ok {
+			return apperr.Unavailable("payments_unavailable", "online payments are not available to refund the advance")
 		}
 		now := s.now()
 		if cur.RefundStartedAt != nil && now.Sub(*cur.RefundStartedAt) < refundClaimTTL {
@@ -881,6 +896,11 @@ func (s *service) refundViaPayments(ctx context.Context, tenantID uuid.UUID, cfg
 			s.d.Log.Warn("shield: audit of a manual refund failed", "advance", advanceID, "err", aerr)
 		}
 	}
+	if rf.Status == contracts.PaymentRefundPending {
+		// payments publishes only a success: follow the pending refund so the owners hear at once when it fails or
+		// waits for them, not only at the deadline (BUG-0503)
+		s.followRefund(context.WithoutCancel(ctx), tenantID, adv, rf, manual)
+	}
 	err = s.d.DB.InTenantReadTx(context.WithoutCancel(ctx), tenantID, func(tx pgx.Tx) error {
 		var err error
 		adv, err = s.st.advance(ctx, tx, advanceID, false)
@@ -909,6 +929,7 @@ func (s *service) startRefundClock(adv *AdvancePayment, rules advanceRules, from
 type refundDueEvent struct {
 	AdvanceFeeID     uuid.UUID  `json:"advance_fee_id"`
 	OrderID          uuid.UUID  `json:"order_id"`
+	OrderNumber      string     `json:"order_number,omitempty"` // added 2026-12-12 for notify's owner alert (BUG-0503)
 	AmountMinor      int64      `json:"amount_minor"`
 	Currency         string     `json:"currency"`
 	DueAt            *time.Time `json:"due_at"`
@@ -917,12 +938,43 @@ type refundDueEvent struct {
 	Rail             string     `json:"rail"`
 	Provider         string     `json:"provider"`
 	PaymentAttemptID *uuid.UUID `json:"payment_attempt_id,omitempty"`
+	// FailureCode: a refund was refused for good (refund_window_closed, refund_failed …) or waits for the merchant
+	// (refund_manual_required: the provider has no refund API, or lost the refund's reference); the event is
+	// published again with automatic false so the owners refund by hand before due_at. Added 2026-12-12 (BUG-0503).
+	FailureCode string `json:"failure_code,omitempty"`
+	// PaymentRefundID: the payments refund FailureCode is about, when payments made one. Added 2026-12-12 (BUG-0503).
+	PaymentRefundID *uuid.UUID `json:"payment_refund_id,omitempty"`
 }
 
+// failureManualRefund is refund_due's failure_code for a refund payments handed to the merchant (a pending manual
+// refund: made in the provider's merchant panel, then confirmed under Payments).
+const failureManualRefund = "refund_manual_required"
+
 func (s *service) publishRefundDue(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, adv AdvancePayment, automatic bool) error {
+	return s.publishRefundDueAfter(ctx, tx, tenantID, adv, automatic, "", nil)
+}
+
+// publishRefundDueAfter publishes refund_due; failure is the code of a refund refused for good or handed to the
+// merchant ("" when none), refundID the payments refund it is about (nil when none).
+func (s *service) publishRefundDueAfter(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, adv AdvancePayment, automatic bool, failure string,
+	refundID *uuid.UUID) error {
 	return s.publish(ctx, tx, tenantID, EvAdvanceRefundDue, adv.OrderID.String(), refundDueEvent{AdvanceFeeID: adv.ID, OrderID: adv.OrderID,
-		AmountMinor: adv.NetPaid(), Currency: adv.Currency, DueAt: adv.RefundDueAt, Reason: deref(adv.RefundDueReason), Automatic: automatic,
-		Rail: adv.Rail, Provider: adv.Provider, PaymentAttemptID: adv.PaymentAttemptID})
+		OrderNumber: s.orderNumber(ctx, tx, tenantID, adv.OrderID), AmountMinor: adv.NetPaid(), Currency: adv.Currency, DueAt: adv.RefundDueAt,
+		Reason: deref(adv.RefundDueReason), Automatic: automatic, FailureCode: failure, PaymentRefundID: refundID, Rail: adv.Rail,
+		Provider: adv.Provider, PaymentAttemptID: adv.PaymentAttemptID})
+}
+
+// orderNumber is the order's human number for the owners' alerts ("" when sales cannot say), read through the
+// orders port in the caller's transaction (a second transaction while one is held can exhaust the pool; db.Ambient).
+func (s *service) orderNumber(ctx context.Context, tx pgx.Tx, tenantID, orderID uuid.UUID) string {
+	o, err := s.orders()
+	if err != nil {
+		return ""
+	}
+	if snap, err := o.GetOrder(db.WithTx(ctx, tx), tenantID, orderID); err == nil {
+		return snap.Number
+	}
+	return ""
 }
 
 // scheduleRefundJobs enqueues the overdue check at the deadline and, when refund is true, the refund itself.
@@ -943,30 +995,45 @@ func (s *service) scheduleRefundJobs(ctx context.Context, tx pgx.Tx, tenantID uu
 	return err
 }
 
+// reasonOrderCancelled opens the refund reason of an advance owed back because its order was cancelled, set by the
+// cancellation (refundOnCancel) or by a payment that landed after it (applyPaymentResult).
+const reasonOrderCancelled = "order cancelled"
+
+// cancelHandled reports an advance whose order's cancellation was already handled: its refund reason is the
+// cancellation's (cleared with the clock once nothing is owed back, or when a late payment is applied to the order).
+func cancelHandled(adv AdvancePayment) bool {
+	return adv.RefundDueReason != nil && strings.HasPrefix(*adv.RefundDueReason, reasonOrderCancelled)
+}
+
 // refundOnCancel starts the refund of every advance the cancelled order still holds: the refund clock (BD:
 // advance_refund_due_days, 72 h for force majeure / out of stock), shield.advance_fee.refund_due and, with
 // advance_refund_on_cancel (default on), an automatic full refund to the original payment.
+//
+// Once per advance: a cancellation delivered again (under a new event id, which the inbox cannot dedupe) finds it
+// handled (cancelHandled) and starts nothing — no second refund_due, and no second automatic refund after one that is
+// pending at the provider or was refused for good (the merchant refunds by hand then). Until 2026-12-13 every delivery
+// published refund_due again and queued the refund again once the first job had finished (BUG-0546). An advance owed
+// back since a late or duplicate payment keeps its clock and takes the cancellation's reason and automatic refund.
 func (s *service) refundOnCancel(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, rules advanceRules, orderID uuid.UUID, reason string) error {
 	advs, err := s.st.refundableAdvances(ctx, tx, orderID)
 	if err != nil {
 		return err
 	}
 	fm := forceMajeureReason(reason)
-	why := "order cancelled"
+	why := reasonOrderCancelled
 	if strings.TrimSpace(reason) != "" {
 		why += ": " + strings.TrimSpace(reason)
 	}
 	now := s.now()
 	for i := range advs {
 		adv := advs[i]
-		if adv.RefundDueAt == nil {
-			s.startRefundClock(&adv, rules, now, why, fm)
-			if adv.RefundDueReason == nil {
-				adv.RefundDueReason = &why
-			}
-			if err := s.st.updateAdvance(ctx, tx, &adv, now); err != nil {
-				return err
-			}
+		if cancelHandled(adv) {
+			continue
+		}
+		s.startRefundClock(&adv, rules, now, why, fm) // no-op when a late payment's clock already runs
+		adv.RefundDueReason = &why
+		if err := s.st.updateAdvance(ctx, tx, &adv, now); err != nil {
+			return err
 		}
 		if err := s.scheduleRefundJobs(ctx, tx, tenantID, adv, cfg.AdvanceRefundOnCancel); err != nil {
 			return err
@@ -1015,15 +1082,139 @@ func (s *service) runAdvanceRefund(ctx context.Context, j jobs.Job) error {
 	case transient(err) && !j.IsLastAttempt():
 		return err
 	}
-	// refused for good (window closed, provider cannot refund, balance too low): the overdue alert follows at the deadline
+	// refused for good (window closed, provider cannot refund, balance too low): refund_due again, no longer
+	// automatic and with the refusal, so notify tells the owners to refund by hand before the deadline rather than
+	// only at it (BUG-0503: this used to be a log line)
+	code := orDefault(apperr.From(err).Code, "refund_failed")
 	inc(s.met.advance, "refund_failed")
-	s.d.Log.Warn("shield: automatic advance refund failed; refund it by hand", "advance", adv.ID, "order", adv.OrderID, "code", apperr.From(err).Code)
-	return nil
+	s.d.Log.Warn("shield: automatic advance refund failed; refund it by hand", "advance", adv.ID, "order", adv.OrderID, "code", code)
+	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		cur, err := s.st.advance(ctx, tx, adv.ID, false)
+		if err != nil || cur.NetPaid() <= 0 {
+			if apperr.IsNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		return s.publishRefundDueAfter(ctx, tx, tenantID, cur, false, code, nil)
+	})
+}
+
+// A refund payments answered as pending is followed (job shield.advance_refund_check) until it settles: first at
+// once when it waits for the merchant, else after refundCheckFirst, then at doubling intervals up to refundCheckMax,
+// for refundCheckFor after it was made (payments' reconcile job keeps sending or polling it meanwhile).
+const (
+	refundCheckFirst = 15 * time.Minute
+	refundCheckMax   = 6 * time.Hour
+	refundCheckFor   = 7 * 24 * time.Hour
+)
+
+// refundCheckJob is the payload of shield.advance_refund_check.
+type refundCheckJob struct {
+	OrderID   uuid.UUID `json:"order_id"`
+	AdvanceID uuid.UUID `json:"advance_id"`
+	RefundID  uuid.UUID `json:"refund_id"` // the payments refund
+	Check     int       `json:"check,omitempty"`
+}
+
+// refundCheckDelay is the wait before check n (n ≥ 1) of a pending refund; check 0 runs refundCheckFirst after it.
+func refundCheckDelay(n int) time.Duration {
+	d := refundCheckFirst
+	for i := 0; i < n && d < refundCheckMax; i++ {
+		d *= 2
+	}
+	return min(d, refundCheckMax)
+}
+
+// followRefund schedules the first check of a refund payments answered as pending. A failure to schedule is logged:
+// the refund itself was made, and the overdue alert at the deadline still follows.
+func (s *service) followRefund(ctx context.Context, tenantID uuid.UUID, adv AdvancePayment, rf contracts.PaymentRefund, manual bool) {
+	at := s.now().Add(refundCheckFirst)
+	if manual {
+		at = s.now()
+	}
+	if err := s.enqueueRefundCheck(ctx, tenantID, refundCheckJob{OrderID: adv.OrderID, AdvanceID: adv.ID, RefundID: rf.ID}, at); err != nil {
+		s.d.Log.Warn("shield: could not schedule the check of a pending advance refund", "advance", adv.ID, "refund", rf.ID, "err", err)
+	}
+}
+
+func (s *service) enqueueRefundCheck(ctx context.Context, tenantID uuid.UUID, p refundCheckJob, at time.Time) error {
+	tid := tenantID
+	_, err := s.d.Jobs.Enqueue(ctx, jobs.Job{Kind: JobAdvanceRefundCheck, TenantID: &tid, RunAt: at, Payload: jobs.MustJSON(p),
+		UniqueKey: fmt.Sprintf("shield:refcheck:%s:%d", p.RefundID, p.Check)})
+	return err
+}
+
+// runRefundCheck reads a refund payments answered as pending (job shield.advance_refund_check). Settled: a success
+// reaches shield as payments.payment.refunded, nothing to do; a failure, or a refund handed to the merchant (a pending
+// manual refund), publishes refund_due again with automatic false, the failure code and the payments refund, so
+// notify tells the owners to refund by hand before the deadline (BUG-0503). Still being sent or polled by payments:
+// checked again later. Only money owed back by a deadline (refund_due_at) is announced; a merchant who withdrew a
+// manual refund did so knowingly (the overdue alert still follows at the deadline).
+func (s *service) runRefundCheck(ctx context.Context, j jobs.Job) error {
+	var p refundCheckJob
+	if err := j.Decode(&p); err != nil || j.TenantID == nil || p.AdvanceID == uuid.Nil || p.RefundID == uuid.Nil {
+		return jobs.Permanent(fmt.Errorf("shield: bad refund check job payload: %v", err))
+	}
+	tenantID := *j.TenantID
+	ctx = sysCtx(ctx)
+	pay, ok := s.payments()
+	if !ok {
+		return nil
+	}
+	rf, err := pay.GetRefund(ctx, tenantID, p.RefundID)
+	if err != nil {
+		if apperr.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+	var failure string
+	switch {
+	case rf.Status == contracts.PaymentRefundSucceeded:
+		return nil
+	case rf.Status == contracts.PaymentRefundFailed:
+		if rf.FailureCode == "manual_refund_cancelled" {
+			return nil
+		}
+		failure = orDefault(rf.FailureCode, "refund_failed")
+	case rf.Origin == contracts.PaymentRefundOriginManual:
+		failure = failureManualRefund
+	default:
+		if s.now().Sub(rf.CreatedAt) >= refundCheckFor {
+			s.d.Log.Warn("shield: advance refund still pending at payments; no longer followed", "advance", p.AdvanceID, "refund", p.RefundID)
+			return nil
+		}
+		next := p
+		next.Check++
+		return s.enqueueRefundCheck(ctx, tenantID, next, s.now().Add(refundCheckDelay(next.Check)))
+	}
+	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		adv, err := s.st.advance(ctx, tx, p.AdvanceID, false)
+		if err != nil {
+			if apperr.IsNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		if adv.NetPaid() <= 0 || adv.RefundDueAt == nil { // refunded meanwhile, or not owed back by a deadline
+			return nil
+		}
+		if failure == failureManualRefund {
+			inc(s.met.advance, "refund_manual_notice")
+		} else {
+			inc(s.met.advance, "refund_failed")
+			s.d.Log.Warn("shield: advance refund failed at payments; refund it by hand", "advance", adv.ID, "order", adv.OrderID, "code", failure)
+		}
+		id := rf.ID
+		return s.publishRefundDueAfter(ctx, tx, tenantID, adv, false, failure, &id)
+	})
 }
 
 type refundOverdueEvent struct {
 	AdvanceFeeID     uuid.UUID  `json:"advance_fee_id"`
 	OrderID          uuid.UUID  `json:"order_id"`
+	OrderNumber      string     `json:"order_number,omitempty"` // added 2026-12-12 for notify's owner alert (BUG-0503)
 	AmountMinor      int64      `json:"amount_minor"`
 	Currency         string     `json:"currency"`
 	DueAt            time.Time  `json:"due_at"`
@@ -1056,8 +1247,8 @@ func (s *service) runRefundOverdue(ctx context.Context, j jobs.Job) error {
 		inc(s.met.advance, "refund_overdue")
 		s.d.Log.Warn("shield: advance refund overdue", "advance", adv.ID, "order", adv.OrderID, "due_at", adv.RefundDueAt)
 		return s.publish(ctx, tx, tenantID, EvAdvanceRefundOverdue, adv.OrderID.String(), refundOverdueEvent{AdvanceFeeID: adv.ID,
-			OrderID: adv.OrderID, AmountMinor: adv.NetPaid(), Currency: adv.Currency, DueAt: *adv.RefundDueAt, Reason: deref(adv.RefundDueReason),
-			Rail: adv.Rail, Provider: adv.Provider, PaymentAttemptID: adv.PaymentAttemptID})
+			OrderID: adv.OrderID, OrderNumber: s.orderNumber(ctx, tx, tenantID, adv.OrderID), AmountMinor: adv.NetPaid(), Currency: adv.Currency,
+			DueAt: *adv.RefundDueAt, Reason: deref(adv.RefundDueReason), Rail: adv.Rail, Provider: adv.Provider, PaymentAttemptID: adv.PaymentAttemptID})
 	})
 }
 

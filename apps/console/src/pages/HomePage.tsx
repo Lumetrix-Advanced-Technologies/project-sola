@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ArrowRight, CircleCheck, RotateCw, TriangleAlert } from 'lucide-react'
-import { identity, identityKeys, type ProblemError } from '@owletly/sdk'
+import { identity, identityKeys, type ProblemError, type Tenant } from '@owletly/sdk'
 import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 import { sales, salesKeys, type SalesStats } from '@owletly/sdk/modules/sales'
 import { shield, shieldKeys, type Stats as ShieldStats } from '@owletly/sdk/modules/shield'
@@ -42,8 +42,58 @@ import { addDays, dhakaToday, shortDay } from '../modules/pulse/lib/range'
 
 // ── time and words ──────────────────────────────────────────────────────────────────────────────
 
-function dhakaHour(now: Date): number {
-  return Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: DHAKA_TZ }).format(now))
+/**
+ * The workspace's own clock (BUG-0465: the page was fixed to Dhaka, BDT and a Bengali date line, so an Australian
+ * workspace read "Dhaka"): the hour for the greeting, the date line and the place beside it come from tenant.timezone
+ * (an IANA zone; empty or unknown falls back to Asia/Dhaka, as on the server). The Bengali date is shown only to a
+ * Bangladesh-pack or Bengali-locale workspace (never decided on `country`, identity.ts). Until /me answers there is no
+ * place and no Bengali line rather than a guess.
+ */
+interface WorkspaceClock {
+  /** False until /me answered. */
+  known: boolean
+  timeZone: string
+  /** The zone's city, as merchants say it: Asia/Dhaka → Dhaka, Australia/Sydney → Sydney. */
+  place: string
+  hour: number
+  longDate: string
+  /** The date in Bengali, for a Bangladesh workspace only. */
+  bnDate?: string
+}
+
+function validZone(tz: string | undefined): string {
+  if (!tz) return DHAKA_TZ
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: tz })
+    return tz
+  } catch {
+    return DHAKA_TZ
+  }
+}
+
+function workspaceClock(tenant: Pick<Tenant, 'timezone' | 'locale' | 'pack'> | null | undefined, now: Date): WorkspaceClock {
+  const timeZone = validZone(tenant?.timezone)
+  const bengali = Boolean(tenant) && (tenant?.pack?.code === 'BD' || /^bn\b/i.test(tenant?.locale ?? ''))
+  return {
+    known: Boolean(tenant),
+    timeZone,
+    place: (timeZone.split('/').pop() ?? timeZone).replace(/_/g, ' '),
+    hour: Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone }).format(now)),
+    longDate: new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(now),
+    bnDate: bengali ? new Intl.DateTimeFormat('bn-BD', { day: 'numeric', month: 'long', year: 'numeric', timeZone }).format(now) : undefined,
+  }
+}
+
+/**
+ * The footer's account of the figures, which must stay true (BUG-0465). Pulse and sales count days by Asia/Dhaka on the
+ * server whatever the workspace's zone, so a workspace elsewhere is told that rather than shown its own zone: between
+ * 00:00 and 05:00 in Sydney, "today" is still the Dhaka day before. Money is named in the currencies the figures came
+ * in (each API says which), the workspace's until they load.
+ */
+function figuresNote(timeZone: string, figureCurrencies: readonly (string | undefined)[], workspaceCurrency: string): string {
+  const days = timeZone === DHAKA_TZ ? 'Figures in Dhaka time' : 'Figures count days in Dhaka time (UTC+6)'
+  const shown = [...new Set(figureCurrencies.filter((c): c is string => Boolean(c)))]
+  return `${days}; money in ${(shown.length ? shown : [workspaceCurrency]).join(' and ')}.`
 }
 
 function greeting(hour: number): string {
@@ -60,11 +110,10 @@ function partOfDay(hour: number): string {
   return 'this evening'
 }
 
-const LONG_DATE = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: DHAKA_TZ })
-const BN_DATE = new Intl.DateTimeFormat('bn-BD', { day: 'numeric', month: 'long', year: 'numeric', timeZone: DHAKA_TZ })
 const NUMBER_WORDS = ['Nothing', 'One thing', 'Two things', 'Three things', 'Four things', 'Five things', 'Six things', 'Seven things', 'Eight things', 'Nine things']
 
-const money = (minor: number, cur = 'BDT') => formatMoneyCompact(minor, { currency: cur })
+/** Always in the currency the figure came with (no BDT default: an AUD workspace's money is never shown as ৳). */
+const money = (minor: number, cur: string) => formatMoneyCompact(minor, { currency: cur })
 
 // ── data ───────────────────────────────────────────────────────────────────────────────────────
 
@@ -242,7 +291,11 @@ export function HomePage() {
   const palette = usePalette()
   const { me, can, canAct, session } = useAccess()
   const now = new Date()
-  const hour = dhakaHour(now)
+  const tenant = me.data?.tenant
+  const clock = workspaceClock(tenant, now)
+  const hour = clock.hour
+  // the day the week's range ends on, as the server counts days: pulse and sales still bucket by Asia/Dhaka days (the
+  // footer says so to a workspace in another zone)
   const today = dhakaToday(now)
   const week = { from: addDays(today, -6), to: today }
   const first = (me.data?.user.name ?? session?.claims.name ?? '').split(' ')[0]
@@ -288,10 +341,15 @@ export function HomePage() {
     <PageContainer width="wide">
       <header className="flex flex-col gap-1.5 pb-8 pt-2">
         <p className="flex flex-wrap items-baseline gap-x-3 text-sm text-fg-subtle">
-          <span>{LONG_DATE.format(now)}, Dhaka</span>
-          <span className="font-bengali" lang="bn">
-            {BN_DATE.format(now)}
+          <span>
+            {clock.longDate}
+            {clock.known ? `, ${clock.place}` : ''}
           </span>
+          {clock.bnDate ? (
+            <span className="font-bengali" lang="bn">
+              {clock.bnDate}
+            </span>
+          ) : null}
         </p>
         <h1 className="font-display text-3xl font-semibold tracking-[-0.02em] text-fg sm:text-[34px] sm:leading-[42px]">
           {greeting(hour)}
@@ -318,8 +376,9 @@ export function HomePage() {
 
       <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4 text-sm text-fg-subtle">
         <span>
-          {me.data?.tenant?.name ?? 'Your workspace'}
-          {me.data?.roles.length ? `, signed in as ${me.data.roles.join(', ')}` : ''}. Figures in Dhaka time; money in {me.data?.tenant?.currency ?? 'BDT'}.
+          {tenant?.name ?? 'Your workspace'}
+          {me.data?.roles.length ? `, signed in as ${me.data.roles.join(', ')}` : ''}.
+          {tenant ? ` ${figuresNote(clock.timeZone, [salesQ.data?.currency, pulseQ.data?.currency], tenant.currency)}` : ''}
         </span>
         <button
           type="button"

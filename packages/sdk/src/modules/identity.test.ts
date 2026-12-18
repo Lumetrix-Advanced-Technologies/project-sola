@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
-import { identity, needsSecondStep } from './identity'
+import { identity, needsSecondStep, suspendedSignIn } from './identity'
 
 type Call = { url: string; init: RequestInit }
 
@@ -93,5 +93,64 @@ describe('identity AI-assistant consent', () => {
     const out = await identity.createApiKey(c, { name: 'Claude' })
     expect(body(m.calls[0]!)).toEqual({ name: 'Claude' })
     expect(out.api_key.roles).toEqual(['sales'])
+  })
+})
+
+// BUG-0438: the owner of a suspended workspace gets 403 tenant_suspended with where to pay, never a session.
+describe('identity suspended-workspace sign-in', () => {
+  it('reads the workspace and the pay link from the refused login', async () => {
+    const m = mockFetch(
+      json(
+        {
+          type: 'about:blank', title: 'Forbidden', status: 403, code: 'tenant_suspended', detail: 'workspace Shop is suspended',
+          workspace: 'shop', pay_url: 'https://api.owletly.test/public/v1/billing/pay/t', pay_via: 'pay_link',
+          invoice_number: 'OWL-BD-2026-000042', amount: { minor: 499000, currency: 'BDT' },
+        },
+        403,
+      ),
+    )
+    const c = createClient({ fetch: m.fetch, retries: 0 })
+    const err = await identity.login(c, { email: 'owner@shop.test', password: 'pw' }).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(suspendedSignIn(err)).toEqual({
+      workspace: 'shop',
+      pay_url: 'https://api.owletly.test/public/v1/billing/pay/t',
+      pay_via: 'pay_link',
+      invoice_number: 'OWL-BD-2026-000042',
+      amount: { minor: 499000, currency: 'BDT' },
+    })
+  })
+
+  it('is null for any other refusal, and has no link for a suspension by the Owletly team', async () => {
+    const refuse = (b: object, status = 403) => createClient({ fetch: mockFetch(json({ type: 'about:blank', title: 'x', status, ...b }, status)).fetch, retries: 0 })
+    const fail = (c: ReturnType<typeof createClient>) => identity.login(c, { email: 'a@b.test', password: 'pw' }).then(() => null, (e: unknown) => e)
+    expect(suspendedSignIn(await fail(refuse({ code: 'no_workspace' })))).toBeNull()
+    expect(suspendedSignIn(await fail(refuse({ code: 'invalid_credentials' }, 401)))).toBeNull()
+    expect(suspendedSignIn(new Error('x'))).toBeNull()
+    const s = suspendedSignIn(await fail(refuse({ code: 'tenant_suspended', workspace: 'shop' })))
+    expect(s).toEqual({ workspace: 'shop', pay_url: undefined, pay_via: undefined, invoice_number: undefined, amount: undefined })
+    // the link is rendered as an anchor: anything but a web address is dropped
+    for (const pay_url of ['javascript:alert(1)', 'data:text/html,x', '//evil.test/x']) {
+      expect(suspendedSignIn(await fail(refuse({ code: 'tenant_suspended', workspace: 'shop', pay_url })))?.pay_url).toBeUndefined()
+    }
+  })
+
+  it('an owner with another workspace gets the suspended one listed apart, and switching to it says where to pay', async () => {
+    const shop = { id: 't-shop', slug: 'shop', name: 'Shop', roles: ['owner'] }
+    const m = mockFetch(
+      json({ access_token: 'jwt', token_type: 'Bearer', tenant: { id: 't-other', slug: 'other', name: 'Other', roles: ['owner'] }, tenants: [], suspended_workspaces: [shop] }),
+      json({ type: 'about:blank', title: 'Forbidden', status: 403, code: 'tenant_suspended', workspace: 'shop', pay_url: 'https://api.owletly.test/public/v1/billing/pay/t', pay_via: 'pay_link' }, 403),
+    )
+    const c = createClient({ fetch: m.fetch, getToken: () => 'jwt', retries: 0 })
+    const signedIn = await identity.login(c, { email: 'owner@shop.test', password: 'pw' })
+    expect(signedIn.suspended_workspaces).toEqual([shop])
+    const err = await identity.switchTenant(c, shop.id).then(
+      () => null,
+      (e: unknown) => e,
+    )
+    expect(body(m.calls[1]!)).toEqual({ tenant_id: 't-shop' })
+    expect(suspendedSignIn(err)).toMatchObject({ workspace: 'shop', pay_url: 'https://api.owletly.test/public/v1/billing/pay/t', pay_via: 'pay_link' })
   })
 })

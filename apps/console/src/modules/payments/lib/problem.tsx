@@ -22,7 +22,8 @@ export const PROBLEM_TEXT: Record<string, string> = {
   refund_not_manual_pending: 'This refund is not waiting for a manual confirmation any more. Reload the payment.',
   refund_outside_owletly: 'Nagad has no refund API: refund it in the Nagad merchant panel, then confirm it here with its reference.',
   refund_window_closed: 'bKash refunds only within 60 days of the payment. Refund this one outside Owletly.',
-  refund_failed: 'The provider refused the refund (for example, the bKash collection balance is too low). Try again later.',
+  refund_failed: 'The provider refused the refund. Check the payment in the provider’s merchant panel, then try again later.',
+  insufficient_provider_balance: 'Your bKash merchant account’s collection balance is too low for this refund (bKash pays refunds from it). Add funds to it, then refund again.',
   // billing
   subscription_unpaid: 'Pay the open invoice first, then change the plan.',
   nothing_to_cancel: 'There is no paid plan to cancel.',
@@ -33,7 +34,8 @@ export const PROBLEM_TEXT: Record<string, string> = {
   recurring_not_supported: 'Automatic renewal is not available on this payment method.',
   invoice_collected_by_provider: 'Stripe collects this invoice automatically. Update your card in the Stripe portal.',
   billing_settings_invalid: 'Billing is being reconfigured by the Owletly team. Nothing was charged. Try again later.',
-  tenant_suspended: 'This workspace is suspended for non-payment. Pay the open invoice to reactivate it.',
+  // BUG-0438: this session cannot reach billing any more; a new sign-in gives the owner the pay link
+  tenant_suspended: 'This workspace is suspended for non-payment. Its owner can sign in again to get the link to pay the open invoice, which reactivates it at once.',
   tax_profile_required: 'Your tax invoice needs your business details first. Add them under Plan & billing, then try again.',
   tax_review_required: 'Owletly support reviews your tax declarations before this purchase. You will get an email when it is done.',
   billing_country_locked: 'Your workspace’s country cannot be billed this way. Contact Owletly support.',

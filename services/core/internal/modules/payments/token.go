@@ -23,20 +23,38 @@ import (
 //
 // The token only routes the shopper; it grants nothing: the handler pulls the provider (pull-to-verify) and
 // redirects to the attempt's own return URL.
+//
+// Rotation (BUG-0479): tokens are issued with OWLETLY_LINK_SECRET and verified with it, then with each
+// OWLETLY_LINK_SECRET_PREVIOUS, so a shopper still on the provider's page when the secret changes comes back to a
+// working link. The simulator's own session tokens (integrations/payment, minutes long, simulator mode only) are not
+// covered.
 const (
 	returnTokenVersion = 1
 	returnTokenRawLen  = 1 + 16 + 16 + 16
 )
 
-type tokenSigner struct{ macKey, maskKey []byte }
+type tokenSigner struct {
+	macKey, maskKey []byte
+	previous        []tokenSigner // verify only: earlier link secrets (rotation)
+}
 
-func newTokenSigner(secret string) tokenSigner {
-	derive := func(label string) []byte {
+// newTokenSigner issues with secret and also accepts tokens of the previous secrets.
+func newTokenSigner(secret string, previous ...string) tokenSigner {
+	derive := func(secret, label string) []byte {
 		m := hmac.New(sha256.New, []byte(secret))
 		m.Write([]byte(label))
 		return m.Sum(nil)
 	}
-	return tokenSigner{macKey: derive("owletly/payments/return/mac/v1"), maskKey: derive("owletly/payments/return/tenant-mask/v1")}
+	keys := func(secret string) tokenSigner {
+		return tokenSigner{macKey: derive(secret, "owletly/payments/return/mac/v1"), maskKey: derive(secret, "owletly/payments/return/tenant-mask/v1")}
+	}
+	s := keys(secret)
+	for _, p := range previous {
+		if p != "" && p != secret {
+			s.previous = append(s.previous, keys(p))
+		}
+	}
+	return s
 }
 
 func (s tokenSigner) mask(attempt uuid.UUID) []byte {
@@ -75,14 +93,17 @@ func (s tokenSigner) parse(tok string) (uuid.UUID, uuid.UUID, error) {
 	if err != nil || len(raw) != returnTokenRawLen || raw[0] != returnTokenVersion {
 		return uuid.Nil, uuid.Nil, bad
 	}
-	if !hmac.Equal(raw[33:], s.mac(raw[:33])) {
-		return uuid.Nil, uuid.Nil, bad
+	for _, k := range append([]tokenSigner{s}, s.previous...) { // current secret first, then the previous ones
+		if !hmac.Equal(raw[33:], k.mac(raw[:33])) {
+			continue
+		}
+		var attempt, tenant uuid.UUID
+		copy(attempt[:], raw[1:17])
+		mk := k.mask(attempt) // the tenant is masked with the secret that signed the token
+		for i := 0; i < 16; i++ {
+			tenant[i] = raw[17+i] ^ mk[i]
+		}
+		return tenant, attempt, nil
 	}
-	var attempt, tenant uuid.UUID
-	copy(attempt[:], raw[1:17])
-	mk := s.mask(attempt)
-	for i := 0; i < 16; i++ {
-		tenant[i] = raw[17+i] ^ mk[i]
-	}
-	return tenant, attempt, nil
+	return uuid.Nil, uuid.Nil, bad
 }

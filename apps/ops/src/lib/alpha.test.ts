@@ -13,12 +13,12 @@ describe('the alpha actions in ops', () => {
   it('run through the audited action endpoint, confirming only a dangerous one', async () => {
     const post = vi.fn(async (_path: string, _body: unknown) => ({ result: { removed: 1 } }))
     const c = { post } as unknown as OwletlyClient
-    await expect(runAlpha(c, 'allowlistRemove', { emails: ['a@b.co'] }, { reason: 'left the alpha' })).resolves.toEqual({ removed: 1 })
+    await expect(runAlpha(c, 'allowlistRemove', { emails: ['a@b.example'] }, { reason: 'left the alpha' })).resolves.toEqual({ removed: 1 })
     expect(post.mock.calls[0]![0]).toBe('/ops/v1/modules/identity/actions/identity.access_allowlist_remove')
-    expect(post.mock.calls[0]![1]).toEqual({ input: { emails: ['a@b.co'] }, tenant_id: null, confirm: true, reason: 'left the alpha' })
-    await runAlpha(c, 'addWorkspaceMember', { email: 'x@y.co', name: 'X' }, { tenantId: 't1' })
+    expect(post.mock.calls[0]![1]).toEqual({ input: { emails: ['a@b.example'] }, tenant_id: null, confirm: true, reason: 'left the alpha' })
+    await runAlpha(c, 'addWorkspaceMember', { email: 'x@y.example', name: 'X' }, { tenantId: 't1' })
     expect(post.mock.calls[1]![0]).toBe('/ops/v1/modules/ops/actions/ops.add_workspace_member')
-    expect(post.mock.calls[1]![1]).toEqual({ input: { email: 'x@y.co', name: 'X' }, tenant_id: 't1', confirm: undefined, reason: undefined })
+    expect(post.mock.calls[1]![1]).toEqual({ input: { email: 'x@y.example', name: 'X' }, tenant_id: 't1', confirm: undefined, reason: undefined })
   })
 
   it('make a workspace slug from its name', () => {
@@ -29,7 +29,7 @@ describe('the alpha actions in ops', () => {
   })
 
   it('read emails one per line or comma-separated, once each', () => {
-    expect(parseEmails('Mina@Shop.com, rafi@shop.com\nmina@shop.com nope')).toEqual({ valid: ['mina@shop.com', 'rafi@shop.com'], invalid: ['nope'] })
+    expect(parseEmails('Mina@Shop.example, rafi@shop.example\nmina@shop.example nope')).toEqual({ valid: ['mina@shop.example', 'rafi@shop.example'], invalid: ['nope'] })
     expect(parseEmails('  ')).toEqual({ valid: [], invalid: [] })
   })
 

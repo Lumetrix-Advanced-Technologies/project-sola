@@ -182,9 +182,25 @@ func Score(in ScoreInputs, cfg Settings) ScoreResult {
 	return res
 }
 
+// DueUnknown is the amount due of an input that does not know it (a what-if or an assess call without an amount,
+// the seed's rebuilt history): AdvanceFeeMinor then applies no amount-due cap. An order snapshot's Totals.Due is
+// always known: 0 there means nothing is left to collect (BUG-0198).
+const DueUnknown int64 = -1
+
+// dueOrUnknown reads an amount due given by such an input: 0 or less means "not given".
+func dueOrUnknown(m int64) int64 {
+	if m > 0 {
+		return m
+	}
+	return DueUnknown
+}
+
 // AdvanceFeeMinor computes the advance fee of fraud-scoring §11 in integer
-// arithmetic. deliveryChargeMinor and totalMinor are the order's.
-func AdvanceFeeMinor(cfg Settings, deliveryChargeMinor, totalMinor int64) int64 {
+// arithmetic. deliveryChargeMinor and totalMinor are the order's; dueMinor is what the customer still owes
+// (Totals.Due) and caps the fee, since a partially prepaid order was asked for more than it owed (BUG-0198): 0
+// gives no fee, DueUnknown no due cap. The base is not reduced by earlier payments (in delivery_charge mode a
+// delivery charge paid upfront is still asked again): that is a product policy, not changed here.
+func AdvanceFeeMinor(cfg Settings, deliveryChargeMinor, totalMinor, dueMinor int64) int64 {
 	step := cfg.AdvanceFeeRoundToMinor
 	if step < 1 {
 		step = 1
@@ -201,6 +217,9 @@ func AdvanceFeeMinor(cfg Settings, deliveryChargeMinor, totalMinor int64) int64 
 	}
 	if totalMinor > 0 {
 		fee = min(fee, totalMinor)
+	}
+	if dueMinor >= 0 {
+		fee = min(fee, dueMinor)
 	}
 	if cfg.AdvanceFeeCapMinor > 0 {
 		fee = min(fee, cfg.AdvanceFeeCapMinor)

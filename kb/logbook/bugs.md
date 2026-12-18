@@ -69,7 +69,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0012](#bug-0012) | 2026-11-18 | spec / shield | S2 | SRS-2 first draft auto-cancelled orders on advance-fee expiry | Fixed in design (ADR-0009) |
 | [BUG-0013](#bug-0013) | 2026-11-18 | spec / shield | S4 | SRS-2 first draft gave the 730-day recency weight as 0.0625 | Fixed in design (ADR-0009) |
 | [BUG-0014](#bug-0014) | 2026-11-18 | kb | S4 | `fraud-scoring.md` sections numbered differently from the references to them | Fixed |
-| [BUG-0015](#bug-0015) | 2026-11-18 | platform / security | S2 | Runtime pool connects as a superuser and relies on `SET ROLE`; `RESET ROLE` regains it | Open (blocks first production deploy) |
+| [BUG-0015](#bug-0015) | 2026-11-18 | platform / security | S2 | Runtime pool connects as a superuser and relies on `SET ROLE`; `RESET ROLE` regains it | Fixed |
 | [BUG-0016](#bug-0016) | 2026-11-18 | spec / sales | S3 | Contract §6 example `sales.order.confirmed` contradicts §7 `sales.order.<status>` | Fixed in design (D-047) |
 | [BUG-0017](#bug-0017) | 2026-11-18 | platform | S2 | RLS policy cast `''::uuid` raises on pooled connections after a tenant transaction | Fixed |
 | [BUG-0018](#bug-0018) | 2026-11-18 | kb | S4 | Kill-switch release in `overview.md` §6.4 updated a `released_at` column that does not exist | Fixed |
@@ -114,7 +114,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0057](#bug-0057) | 2026-11-19 | sales | S3 | Template products with variants could be ordered | Fixed |
 | [BUG-0058](#bug-0058) | 2026-11-19 | sales | S4 | Seeder created duplicate contacts instead of using crm's demo contacts | Fixed |
 | [BUG-0059](#bug-0059) | 2026-11-19 | sales | S4 | Stale sweep cancelled advance_required orders by default | Fixed |
-| [BUG-0060](#bug-0060) | 2026-11-19 | sales | S3 | Whole-repo build broken by other modules | Open |
+| [BUG-0060](#bug-0060) | 2026-11-19 | sales | S3 | Whole-repo build broken by other modules | Fixed |
 | [BUG-0061](#bug-0061) | 2026-11-19 | stock | S2 | Search returned 500 for products without a barcode | Fixed |
 | [BUG-0062](#bug-0062) | 2026-11-19 | stock | S2 | Catalog.SearchProducts with an empty query failed, so sales' seeder silently seeded no orders | Fixed |
 | [BUG-0063](#bug-0063) | 2026-11-19 | stock | S3 | stock.purchase_order.received lacked the fields books reads, so partial receipts could collide | Fixed |
@@ -136,7 +136,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0079](#bug-0079) | 2026-11-20 | checkout | S4 | Seeded history left an abandoned link open but pre-stamped as expired | Fixed |
 | [BUG-0080](#bug-0080) | 2026-11-20 | checkout | S4 | Quote endpoint rejected the same form body the submit endpoint accepts | Fixed |
 | [BUG-0081](#bug-0081) | 2026-11-20 | checkout | S3 | Events could not be correlated by closer or live | Fixed |
-| [BUG-0082](#bug-0082) | 2026-11-20 | checkout | S4 | go build ./... currently fails in the play module | Open |
+| [BUG-0082](#bug-0082) | 2026-11-20 | checkout | S4 | go build ./... currently fails in the play module | Fixed |
 | [BUG-0083](#bug-0083) | 2026-11-20 | play | S3 | Link expiry was capped by the campaign window | Fixed |
 | [BUG-0084](#bug-0084) | 2026-11-20 | play | S3 | Read-only roles could rebuild masked voucher codes | Fixed |
 | [BUG-0085](#bug-0085) | 2026-11-20 | play | S3 | Voucher quote currency came from the caller's subtotal | Fixed |
@@ -145,10 +145,10 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0088](#bug-0088) | 2026-11-20 | play | S4 | Single-campaign responses omitted 'prizes' when empty | Fixed |
 | [BUG-0089](#bug-0089) | 2026-11-20 | play | S4 | Several compile and test slips found by the first runs | Fixed |
 | [BUG-0090](#bug-0090) | 2026-11-20 | play | S4 | Process: migration 0002 was applied to the shared dev DB by another engineer before I finished | Fixed |
-| [BUG-0091](#bug-0091) | 2026-11-20 | play | S4 | Other modules' in-progress code broke the shared build (not mine) | Open |
+| [BUG-0091](#bug-0091) | 2026-11-20 | play | S4 | Other modules' in-progress code broke the shared build (not mine) | Fixed |
 | [BUG-0092](#bug-0092) | 2026-11-21 | shield | S4 | Demo seed showed unexplained overrides for in-flight orders | Fixed |
-| [BUG-0093](#bug-0093) | 2026-11-21 | shield | S3 | Whole-repo build broken by closer module (not shield) | Open |
-| [BUG-0094](#bug-0094) | 2026-11-21 | shield | S4 | Applied-migration checksum drift only logs a warning | Open |
+| [BUG-0093](#bug-0093) | 2026-11-21 | shield | S3 | Whole-repo build broken by closer module (not shield) | Fixed |
+| [BUG-0094](#bug-0094) | 2026-11-21 | shield | S4 | Applied-migration checksum drift only logs a warning | Fixed |
 | [BUG-0095](#bug-0095) | 2026-11-21 | closer | S2 | Interrupted previous attempt left the module unbuildable | Fixed |
 | [BUG-0096](#bug-0096) | 2026-11-21 | closer | S4 | Skipped agent turns returned the inbound message without the flags just stored | Fixed |
 | [BUG-0097](#bug-0097) | 2026-11-21 | closer | S3 | Variant purchases lost their template product in closer.purchases | Fixed |
@@ -167,14 +167,14 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0110](#bug-0110) | 2026-11-21 | pulse | S3 | pulse.attribution.recorded fired on every order event | Fixed |
 | [BUG-0111](#bug-0111) | 2026-11-21 | pulse | S3 | Invalid operator-edited settings could fail every pulse handler of a workspace | Fixed |
 | [BUG-0112](#bug-0112) | 2026-11-21 | pulse | S4 | Seeder was not strictly idempotent (extra sync_runs row per run) | Fixed |
-| [BUG-0113](#bug-0113) | 2026-11-21 | pulse | S4 | Rare lock-order inversion between the ads-sync tail and concurrent order events | Open |
+| [BUG-0113](#bug-0113) | 2026-11-21 | pulse | S4 | Rare lock-order inversion between the ads-sync tail and concurrent order events | Fixed |
 | [BUG-0114](#bug-0114) | 2026-11-21 | try | S3 | Interrupted earlier attempt left try unwired | Fixed |
 | [BUG-0115](#bug-0115) | 2026-11-21 | try | S3 | Asset edited during a probe stays 'processing' forever | Fixed |
 | [BUG-0116](#bug-0116) | 2026-11-21 | try | S4 | NaN/Inf asset metadata reported as 'too_large' | Fixed |
-| [BUG-0117](#bug-0117) | 2026-11-21 | try | S4 | Spec flag key try.3d_viewer is not a valid platform flag key | Open |
+| [BUG-0117](#bug-0117) | 2026-11-21 | try | S4 | Spec flag key try.3d_viewer is not a valid platform flag key | Fixed |
 | [BUG-0118](#bug-0118) | 2026-11-21 | try | S4 | Flaky token test (random token without '-') | Fixed |
-| [BUG-0119](#bug-0119) | 2026-11-21 | try | S4 | data-model.md §4.11 contradicts the module spec | Open |
-| [BUG-0120](#bug-0120) | 2026-11-21 | try | S3 | Unique-keyed job swallows re-enqueue while it is running (platform behaviour) | Open |
+| [BUG-0119](#bug-0119) | 2026-11-21 | try | S4 | data-model.md §4.11 contradicts the module spec | Fixed |
+| [BUG-0120](#bug-0120) | 2026-11-21 | try | S3 | Unique-keyed job swallows re-enqueue while it is running (platform behaviour) | Fixed |
 | [BUG-0121](#bug-0121) | 2026-11-21 | sales | S2 | Refunds (books outbound payments) counted as money received | Fixed |
 | [BUG-0122](#bug-0122) | 2026-11-21 | sales | S2 | Data-subject erasure ignored by sales | Fixed |
 | [BUG-0123](#bug-0123) | 2026-11-21 | sales | S2 | Stale sweep / advance-fee expiry cancel orders paid or verified in the meantime | Fixed |
@@ -185,9 +185,9 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0128](#bug-0128) | 2026-11-21 | sales | S4 | unit_cost_minor not taken at confirmation when reprice_on_confirm=false | Fixed |
 | [BUG-0129](#bug-0129) | 2026-11-21 | ops | S3 | Owner provisioning routed the outer /ops/v1/tenants path inside identity's router | Fixed |
 | [BUG-0130](#bug-0130) | 2026-11-21 | ops | S2 | KB path check could be bypassed with percent-encoded traversal | Fixed |
-| [BUG-0131](#bug-0131) | 2026-11-21 | ops | S3 | Maintenance mode does not cover /public routes until the platform wires Guard | Open |
-| [BUG-0132](#bug-0132) | 2026-11-21 | ops | S4 | Audit retention cannot delete rows | Open |
-| [BUG-0133](#bug-0133) | 2026-11-21 | ops | S4 | Crash window in three-step tenant creation | Open |
+| [BUG-0131](#bug-0131) | 2026-11-21 | ops | S3 | Maintenance mode does not cover /public routes until the platform wires Guard | Fixed |
+| [BUG-0132](#bug-0132) | 2026-11-21 | ops | S4 | Audit retention cannot delete rows | Fixed |
+| [BUG-0133](#bug-0133) | 2026-11-21 | ops | S4 | Crash window in three-step tenant creation | Fixed |
 | [BUG-0134](#bug-0134) | 2026-11-22 | stock | S2 | Chunked bodies ignored: a partial PO receipt was booked in full | Fixed |
 | [BUG-0135](#bug-0135) | 2026-11-22 | stock | S3 | Template type/tracking change bypassed the stock guard on its variants | Fixed |
 | [BUG-0136](#bug-0136) | 2026-11-22 | stock | S3 | Bulk import with update_existing skipped the product rules | Fixed |
@@ -243,7 +243,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0186](#bug-0186) | 2026-11-27 | shield | S3 | R7 Refunded advance still deducted from COD | Fixed |
 | [BUG-0187](#bug-0187) | 2026-11-27 | shield | S2 | R8 net_signals trusted the caller's min_merchants | Fixed |
 | [BUG-0188](#bug-0188) | 2026-11-27 | shield | S4 | R9 No RLS coverage/isolation proof for all shield tables | Fixed |
-| [BUG-0189](#bug-0189) | 2026-11-27 | shield | S2 | R10 Simulate bypassed give-to-get | Open |
+| [BUG-0189](#bug-0189) | 2026-11-27 | shield | S2 | R10 Simulate bypassed give-to-get | Fixed |
 | [BUG-0190](#bug-0190) | 2026-11-27 | shield | S2 | R11 SSRF through merchant-writable provider URLs | Fixed |
 | [BUG-0191](#bug-0191) | 2026-11-27 | shield | S3 | R12 Expired blacklist report blocked re-reporting forever | Fixed |
 | [BUG-0192](#bug-0192) | 2026-11-27 | shield | S3 | R13 Date filters used UTC days and an exclusive end day | Fixed |
@@ -252,8 +252,8 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0195](#bug-0195) | 2026-11-27 | shield | S3 | R16 Short secrets mostly revealed by masking | Fixed |
 | [BUG-0196](#bug-0196) | 2026-11-27 | shield | S2 | R17 Provider token caches reusable with wrong credentials | Fixed |
 | [BUG-0197](#bug-0197) | 2026-11-27 | shield | S4 | R18 Voice override in retry_wait placed no call | Fixed |
-| [BUG-0198](#bug-0198) | 2026-11-27 | shield | S3 | Advance fee can exceed the amount still due (spec) | Open |
-| [BUG-0199](#bug-0199) | 2026-11-27 | shield | S4 | Sales counts unallocated advances in paid_minor (cross-module) | Open |
+| [BUG-0198](#bug-0198) | 2026-11-27 | shield | S3 | Advance fee can exceed the amount still due (spec) | Fixed |
+| [BUG-0199](#bug-0199) | 2026-11-27 | shield | S4 | Sales counts unallocated advances in paid_minor (cross-module) | Duplicate of BUG-1009 |
 | [BUG-0200](#bug-0200) | 2026-11-27 | ops | S2 | Read-only operators got full ops write access when one stored ops setting was stale | Fixed |
 | [BUG-0201](#bug-0201) | 2026-11-27 | ops | S2 | Masked settings revealed the last 4 characters of merchant passwords and private keys | Fixed |
 | [BUG-0202](#bug-0202) | 2026-11-27 | ops | S2 | Action audit row and ops.action.executed lost when the client disconnected after the action ran | Fixed |
@@ -273,8 +273,8 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0216](#bug-0216) | 2026-11-27 | ops | S4 | Tenant country, currency and locale only length-checked | Fixed |
 | [BUG-0217](#bug-0217) | 2026-11-27 | ops | S4 | Tenant-read reason truncated mid-rune | Fixed |
 | [BUG-0218](#bug-0218) | 2026-11-27 | ops | S4 | Unknown job status on module jobs returned an empty 200 | Fixed |
-| [BUG-0219](#bug-0219) | 2026-11-27 | ops | S3 | BUG-0131: maintenance does not cover /public until the platform wires Guard | Open |
-| [BUG-0220](#bug-0220) | 2026-11-27 | ops | S4 | BUG-0133: crash window in three-step tenant creation | Open |
+| [BUG-0219](#bug-0219) | 2026-11-27 | ops | S3 | BUG-0131: maintenance does not cover /public until the platform wires Guard | Duplicate of BUG-0131 |
+| [BUG-0220](#bug-0220) | 2026-11-27 | ops | S4 | BUG-0133: crash window in three-step tenant creation | Duplicate of BUG-0133 |
 | [BUG-0221](#bug-0221) | 2026-11-27 | checkout | S2 | R17 Unallocated advance payment completed the current advance-fee link | Fixed |
 | [BUG-0222](#bug-0222) | 2026-11-27 | checkout | S3 | R18 Advance-fee page offered no wallet on a COD-only store | Fixed |
 | [BUG-0223](#bug-0223) | 2026-11-27 | checkout | S3 | R19 Per-link-only rate limit let another link holder lock the customer out | Fixed |
@@ -298,8 +298,8 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0241](#bug-0241) | 2026-11-28 | ops-ui | S4 | Tenant job-status breakdown showed raw lowercase keys | Fixed |
 | [BUG-0242](#bug-0242) | 2026-11-28 | ops-ui | S4 | 5 ESLint errors in ops sources | Fixed |
 | [BUG-0243](#bug-0243) | 2026-11-28 | ops-ui | S4 | Overview health matrix overflowed 11 px at 1100 px after the column rename | Fixed |
-| [BUG-0244](#bug-0244) | 2026-11-28 | ui | S4 | PageHeader actions wrapper cannot wrap on narrow screens | Open |
-| [BUG-0245](#bug-0245) | 2026-11-28 | identity (sdk) | S3 | identity SDK login calls a route that doesn't exist | Open |
+| [BUG-0244](#bug-0244) | 2026-11-28 | ui | S4 | PageHeader actions wrapper cannot wrap on narrow screens | Fixed |
+| [BUG-0245](#bug-0245) | 2026-11-28 | identity (sdk) | S3 | identity SDK login calls a route that doesn't exist | Fixed |
 | [BUG-0246](#bug-0246) | 2026-11-28 | closer | S3 | Sandbox composer below the fold on 1440x900 | Fixed |
 | [BUG-0247](#bug-0247) | 2026-11-28 | closer | S2 | Customer name missing from mobile thread header | Fixed |
 | [BUG-0248](#bug-0248) | 2026-11-28 | closer | S4 | Sticky day label covers message text | Fixed |
@@ -321,12 +321,12 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0264](#bug-0264) | 2026-11-28 | closer | S4 | Sandbox photo example triggers CSP errors | Fixed |
 | [BUG-0265](#bug-0265) | 2026-11-28 | closer | S4 | Sandbox copy overclaims and odd role notice | Fixed |
 | [BUG-0266](#bug-0266) | 2026-11-28 | closer/checkout | S4 | Small copy and polish fixes | Fixed |
-| [BUG-0267](#bug-0267) | 2026-11-28 | identity SDK + console shell (apps/console/src/pages/LoginPage.tsx) | S1 | Console sign-in broken: SDK login route and response shape | Open |
-| [BUG-0268](#bug-0268) | 2026-11-28 | console shell | S3 | Shell topbar overflows 12px horizontally at 375px | Open |
-| [BUG-0269](#bug-0269) | 2026-11-28 | console shell (apps/console/vite.config.ts CSP) | S3 | Console CSP blocks remote attachment images | Open |
-| [BUG-0270](#bug-0270) | 2026-11-28 | packages/ui | S4 | @sola/ui cn() doesn't merge Tailwind classes | Open |
-| [BUG-0271](#bug-0271) | 2026-11-28 | packages/ui | S4 | Design-system focus rings below 3:1 | Open |
-| [BUG-0272](#bug-0272) | 2026-11-28 | crm (apps/console/src/modules/crm/shared/ui.tsx) | S3 | Typecheck currently fails in crm (parallel work) | Open |
+| [BUG-0267](#bug-0267) | 2026-11-28 | identity SDK + console shell (apps/console/src/pages/LoginPage.tsx) | S1 | Console sign-in broken: SDK login route and response shape | Fixed |
+| [BUG-0268](#bug-0268) | 2026-11-28 | console shell | S3 | Shell topbar overflows 12px horizontally at 375px | Fixed |
+| [BUG-0269](#bug-0269) | 2026-11-28 | console shell (apps/console/vite.config.ts CSP) | S3 | Console CSP blocks remote attachment images | Fixed |
+| [BUG-0270](#bug-0270) | 2026-11-28 | packages/ui | S4 | @sola/ui cn() doesn't merge Tailwind classes | Fixed |
+| [BUG-0271](#bug-0271) | 2026-11-28 | packages/ui | S4 | Design-system focus rings below 3:1 | Fixed |
+| [BUG-0272](#bug-0272) | 2026-11-28 | crm (apps/console/src/modules/crm/shared/ui.tsx) | S3 | Typecheck currently fails in crm (parallel work) | Fixed |
 | [BUG-0273](#bug-0273) | 2026-11-28 | shield (console) + shield (core) | S2 | Cancelled parcel cannot be booked again from the UI; the wording promised it would be | Fixed |
 | [BUG-0274](#bug-0274) | 2026-11-28 | shield (console) / packages/ui DataTable | S3 | Dispatch page about 706 px wide on phones | Fixed |
 | [BUG-0275](#bug-0275) | 2026-11-28 | shield (console) | S3 | Long call id overflowed the page on phones | Fixed |
@@ -338,11 +338,11 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0281](#bug-0281) | 2026-11-28 | shield (console) | S4 | Savings explanation did not match what the backend counts | Fixed |
 | [BUG-0282](#bug-0282) | 2026-11-28 | shield (console) | S4 | Area tabs on phones: focus ring clipped, scrollbar visible, current tab off screen | Fixed |
 | [BUG-0283](#bug-0283) | 2026-11-28 | shield (console) | S4 | Smaller wording and accessibility fixes | Fixed |
-| [BUG-0284](#bug-0284) | 2026-11-28 | shield (core) | S3 | Cancelling a parcel leaves the order 'dispatched' with a stale tracking id | Open |
-| [BUG-0285](#bug-0285) | 2026-11-28 | shield (core) | S4 | Simulate accepts evidence.q outside 0–1 | Open |
-| [BUG-0286](#bug-0286) | 2026-11-28 | shield (core seed) | S4 | Demo seed calls are timed after the escalation they caused, and use placeholder scripts | Open |
-| [BUG-0287](#bug-0287) | 2026-11-28 | sdk/identity (packages/sdk/src/modules/identity.ts) and identity | S2 | Console sign-in, signup and tenant switch are broken: SDK identity paths do not match sola-core | Open |
-| [BUG-0288](#bug-0288) | 2026-11-28 | crm (backend) / crm UI | S3 | Contact page Orders tab showed stale statuses from crm's projection | Open |
+| [BUG-0284](#bug-0284) | 2026-11-28 | shield (core) | S3 | Cancelling a parcel leaves the order 'dispatched' with a stale tracking id | Fixed |
+| [BUG-0285](#bug-0285) | 2026-11-28 | shield (core) | S4 | Simulate accepts evidence.q outside 0–1 | Fixed |
+| [BUG-0286](#bug-0286) | 2026-11-28 | shield (core seed) | S4 | Demo seed calls are timed after the escalation they caused, and use placeholder scripts | Fixed |
+| [BUG-0287](#bug-0287) | 2026-11-28 | sdk/identity (packages/sdk/src/modules/identity.ts) and identity | S2 | Console sign-in, signup and tenant switch are broken: SDK identity paths do not match sola-core | Fixed |
+| [BUG-0288](#bug-0288) | 2026-11-28 | crm (backend) / crm UI | S3 | Contact page Orders tab showed stale statuses from crm's projection | Fixed |
 | [BUG-0289](#bug-0289) | 2026-11-28 | sales (console UI) | S3 | Orders table overflowed at desktop widths and hid status and total on phones | Fixed |
 | [BUG-0290](#bug-0290) | 2026-11-28 | crm / sales (console UI) | S3 | Horizontal page overflow at 375 px on contact and order detail | Fixed |
 | [BUG-0291](#bug-0291) | 2026-11-28 | crm/sales (console UI) | S4 | Delivery address repeated the area | Fixed |
@@ -353,10 +353,10 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0296](#bug-0296) | 2026-11-28 | crm (console UI) | S4 | Segment rule summaries showed raw values | Fixed |
 | [BUG-0297](#bug-0297) | 2026-11-28 | crm/sales (console UI) | S4 | Validation errors read as lowercase fragments with an unhelpful heading | Fixed |
 | [BUG-0298](#bug-0298) | 2026-11-28 | sales (console UI) | S4 | Sales dashboard tiles cramped at 1024 px; order numbers wrapped on phones | Fixed |
-| [BUG-0299](#bug-0299) | 2026-11-28 | shield (backend) | S4 | Shield reason text leaks decision_basis and assessments carry no reasons | Open |
-| [BUG-0300](#bug-0300) | 2026-11-28 | crm (backend) | S4 | crm ignores returns and refunds | Open |
-| [BUG-0301](#bug-0301) | 2026-11-28 | ui (packages/ui misc.tsx initials) | S4 | Avatar initials include punctuation | Open |
-| [BUG-0302](#bug-0302) | 2026-11-28 | console shell (apps/console/src/shell) | S4 | Console shell top bar overflows at 375 px | Open |
+| [BUG-0299](#bug-0299) | 2026-11-28 | shield (backend) | S4 | Shield reason text leaks decision_basis and assessments carry no reasons | Fixed |
+| [BUG-0300](#bug-0300) | 2026-11-28 | crm (backend) | S4 | crm ignores returns and refunds | Fixed |
+| [BUG-0301](#bug-0301) | 2026-11-28 | ui (packages/ui misc.tsx initials) | S4 | Avatar initials include punctuation | Fixed |
+| [BUG-0302](#bug-0302) | 2026-11-28 | console shell (apps/console/src/shell) | S4 | Console shell top bar overflows at 375 px | Fixed |
 | [BUG-0303](#bug-0303) | 2026-11-29 | books (apps/console) | S3 | Overview balance tiles cramped at 1280px | Fixed |
 | [BUG-0304](#bug-0304) | 2026-11-29 | books (apps/console) | S2 | Journal list Amount column cut off at 1280px | Fixed |
 | [BUG-0305](#bug-0305) | 2026-11-29 | books (apps/console) | S3 | General ledger description pushes money columns off-screen | Fixed |
@@ -369,10 +369,10 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0312](#bug-0312) | 2026-11-29 | books (apps/console) | S4 | Statement header shows only the account code | Fixed |
 | [BUG-0313](#bug-0313) | 2026-11-29 | books (apps/console) | S4 | VAT summary Part 3 and Part 4 columns misaligned | Fixed |
 | [BUG-0314](#bug-0314) | 2026-11-29 | books (apps/console) | S4 | Journal line partner placeholder unlabeled below xl | Fixed |
-| [BUG-0315](#bug-0315) | 2026-11-29 | identity (packages/sdk/src/modules/identity.ts) | S2 | SDK identity login/signup/switch-tenant call non-existent routes | Open |
-| [BUG-0316](#bug-0316) | 2026-11-29 | console shell | S4 | Shell top-bar avatar clipped at 375px | Open |
-| [BUG-0317](#bug-0317) | 2026-11-29 | identity (packages/sdk/src/modules/identity.ts) | S2 | Console sign-in and sign-up call routes the backend does not serve | Open |
-| [BUG-0318](#bug-0318) | 2026-11-29 | console shell (apps/console top bar) | S3 | Shell header is 13 px too wide at 375 px | Open |
+| [BUG-0315](#bug-0315) | 2026-11-29 | identity (packages/sdk/src/modules/identity.ts) | S2 | SDK identity login/signup/switch-tenant call non-existent routes | Fixed |
+| [BUG-0316](#bug-0316) | 2026-11-29 | console shell | S4 | Shell top-bar avatar clipped at 375px | Fixed |
+| [BUG-0317](#bug-0317) | 2026-11-29 | identity (packages/sdk/src/modules/identity.ts) | S2 | Console sign-in and sign-up call routes the backend does not serve | Fixed |
+| [BUG-0318](#bug-0318) | 2026-11-29 | console shell (apps/console top bar) | S3 | Shell header is 13 px too wide at 375 px | Fixed |
 | [BUG-0319](#bug-0319) | 2026-11-29 | stock | S3 | Stock tables cut off row actions at laptop widths | Fixed |
 | [BUG-0320](#bug-0320) | 2026-11-29 | stock | S3 | Purchase-order detail scrolls sideways on phones | Fixed |
 | [BUG-0321](#bug-0321) | 2026-11-29 | stock | S4 | Default hold reference stamped in UTC | Fixed |
@@ -395,8 +395,8 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0338](#bug-0338) | 2026-12-01 | try (console) | S4 | Spinner rendered huge in the 3D preview | Fixed |
 | [BUG-0339](#bug-0339) | 2026-12-01 | pulse (console) | S4 | Refused segment indistinguishable from delivered (magenta vs red) | Fixed |
 | [BUG-0340](#bug-0340) | 2026-12-01 | console home | S4 | Home product dots and bars under 3:1 in dark mode | Fixed |
-| [BUG-0341](#bug-0341) | 2026-12-01 | sdk/identity | S1 | Console login form cannot sign in (SDK identity path mismatch) | Open |
-| [BUG-0342](#bug-0342) | 2026-12-01 | console shell | S4 | Console shell header overflows at 375 px | Open |
+| [BUG-0341](#bug-0341) | 2026-12-01 | sdk/identity | S1 | Console login form cannot sign in (SDK identity path mismatch) | Fixed |
+| [BUG-0342](#bug-0342) | 2026-12-01 | console shell | S4 | Console shell header overflows at 375 px | Fixed |
 | [BUG-0343](#bug-0343) | 2026-12-01 | live | S2 | SSE live stream dies every 60 s; behind the dev proxy the control room freezes silently | Fixed |
 | [BUG-0344](#bug-0344) | 2026-12-01 | live | S3 | Ending a session left one released hold showing as locked | Fixed |
 | [BUG-0345](#bug-0345) | 2026-12-01 | live | S3 | Switching the on-screen product did not show until a stream event arrived | Fixed |
@@ -411,8 +411,8 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0354](#bug-0354) | 2026-12-01 | play | S4 | Header actions overflowed at 375 px | Fixed |
 | [BUG-0355](#bug-0355) | 2026-12-01 | play | S3 | Voucher code search put the bearer code in the page URL | Fixed |
 | [BUG-0356](#bug-0356) | 2026-12-01 | play | S4 | Play drawer content unpadded; Bengali customer names under 14 px; rates of 0% with no data; cost per play in paisa | Fixed |
-| [BUG-0357](#bug-0357) | 2026-12-01 | identity (SDK) / console | S1 | Console sign-in fails: identity SDK and API disagree | Open |
-| [BUG-0358](#bug-0358) | 2026-12-01 | console shell / @sola/ui AppShell | S4 | Console topbar overflows at 375 px | Open |
+| [BUG-0357](#bug-0357) | 2026-12-01 | identity (SDK) / console | S1 | Console sign-in fails: identity SDK and API disagree | Fixed |
+| [BUG-0358](#bug-0358) | 2026-12-01 | console shell / @sola/ui AppShell | S4 | Console topbar overflows at 375 px | Fixed |
 | [BUG-0359](#bug-0359) | 2026-12-01 | apps/checkout | S2 | Every 3D model rendered untextured under the production CSP | Fixed |
 | [BUG-0360](#bug-0360) | 2026-12-01 | apps/checkout | S2 | Checkout route JS over budget (116.8 KB gz) | Fixed |
 | [BUG-0361](#bug-0361) | 2026-12-01 | apps/checkout | S3 | Keystrokes typed after opening the voucher field landed in the address box | Fixed |
@@ -426,8 +426,8 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0369](#bug-0369) | 2026-12-01 | apps/checkout | S4 | Line row cramped in Bengali; attributes repeated the size already in the name | Fixed |
 | [BUG-0370](#bug-0370) | 2026-12-01 | apps/checkout | S4 | Voucher code broke mid-code in Bengali; the scratch drag selected text; result focus was lost | Fixed |
 | [BUG-0371](#bug-0371) | 2026-12-01 | apps/checkout | S4 | Smaller UI polish defects found in the walkthrough | Fixed |
-| [BUG-0372](#bug-0372) | 2026-12-01 | checkout (backend) | S2 | Quote never applies contact-bound vouchers (play vouchers always refused on quote) | Open |
-| [BUG-0373](#bug-0373) | 2026-12-01 | packages/ui | S4 | Dark-mode wordmark and light-mode focus colour miss brand contrast rules | Open |
+| [BUG-0372](#bug-0372) | 2026-12-01 | checkout (backend) | S2 | Quote never applies contact-bound vouchers (play vouchers always refused on quote) | Fixed |
+| [BUG-0373](#bug-0373) | 2026-12-01 | packages/ui | S4 | Dark-mode wordmark and light-mode focus colour miss brand contrast rules | Fixed |
 | [BUG-0374](#bug-0374) | 2026-12-01 | platform (settings, flags, tenancy, db) - surfaced via checkout/sales | S1 | Concurrent checkouts deadlock the DB pool (settings/flags/kill-switch reads opened a second connection inside the business transaction) | Fixed |
 | [BUG-0375](#bug-0375) | 2026-12-01 | platform (events relay, jobs queue, app wiring) | S2 | Kill switches did not pause the killed module's own event consumers and jobs | Fixed |
 | [BUG-0376](#bug-0376) | 2026-12-01 | platform/httpx (idempotency) | S3 | Idempotent replay drops the caching/privacy headers of public responses | Fixed |
@@ -458,7 +458,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0401](#bug-0401) | 2026-12-01 | brain, closer | S3 | Checkout-link turn asked for an in-chat confirmation and stated no total | Fixed |
 | [BUG-0402](#bug-0402) | 2026-12-01 | closer | S4 | Sandbox wrote the test phone into crm by phone | Fixed |
 | [BUG-0403](#bug-0403) | 2026-12-01 | closer | S4 | Terse broadcast validation message | Fixed |
-| [BUG-0404](#bug-0404) | 2026-12-01 | sales, shield | S3 | Cancelled courier booking left its tracking id on the order | In progress |
+| [BUG-0404](#bug-0404) | 2026-12-01 | sales, shield | S3 | Cancelled courier booking left its tracking id on the order | Duplicate of BUG-0284 |
 | [BUG-0405](#bug-0405) | 2026-12-01 | shield | S4 | Shield simulate didn't validate evidence; settings errors had no path prefix | Fixed |
 | [BUG-0406](#bug-0406) | 2026-12-01 | shield (seed) | S4 | Seeded voice calls came after the advance they triggered; scripts were English placeholders | Fixed |
 | [BUG-0407](#bug-0407) | 2026-12-01 | shield | S4 | Order history reason showed the internal basis code; assessments with no reasons | Fixed |
@@ -476,12 +476,12 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0419](#bug-0419) | 2026-12-01 | shield | S4 | No exact count for the manual-review queue | Fixed |
 | [BUG-0420](#bug-0420) | 2026-12-01 | platform/httpx | S3 | Link tokens in logs, error responses and idempotency rows | Fixed |
 | [BUG-0421](#bug-0421) | 2026-12-01 | platform/rbac | S4 | Sales role couldn't manage try links | Fixed |
-| [BUG-0422](#bug-0422) | 2026-12-01 | identity | S3 | identity.user.created event carries email and name (PII in an event payload) | Open |
-| [BUG-0423](#bug-0423) | 2026-12-01 | books / crm / identity / sales | S4 | Dead subscriptions: books__seed_chart_of_accounts (identity.company.created) and crm__quote_activity (sales.quote.*) | Open |
-| [BUG-0424](#bug-0424) | 2026-12-01 | identity, books, stock, sales, shield, closer | S3 | 21 published event types have no test that asserts them (implemented-dagger) | Open |
-| [BUG-0425](#bug-0425) | 2026-12-01 | kb (play) | S4 | modules/play.md section 7 sequence diagram does not parse | Open |
-| [BUG-0426](#bug-0426) | 2026-12-01 | kb / sdk / identity | S4 | bugs.md still lists the console sign-in S1/S2 bugs as Open although the SDK now matches the backend | Open |
-| [BUG-0427](#bug-0427) | 2026-12-01 | e2e (in progress) | S4 | go vet fails in the new services/core/e2e package | In progress |
+| [BUG-0422](#bug-0422) | 2026-12-01 | identity | S3 | identity.user.created event carries email and name (PII in an event payload) | Fixed |
+| [BUG-0423](#bug-0423) | 2026-12-01 | books / crm / identity / sales | S4 | Dead subscriptions: books__seed_chart_of_accounts (identity.company.created) and crm__quote_activity (sales.quote.*) | Won't fix |
+| [BUG-0424](#bug-0424) | 2026-12-01 | identity, books, stock, sales, shield, closer | S3 | 21 published event types have no test that asserts them (implemented-dagger) | Fixed |
+| [BUG-0425](#bug-0425) | 2026-12-01 | kb (play) | S4 | modules/play.md section 7 sequence diagram does not parse | Fixed |
+| [BUG-0426](#bug-0426) | 2026-12-01 | kb / sdk / identity | S4 | bugs.md still lists the console sign-in S1/S2 bugs as Open although the SDK now matches the backend | Fixed |
+| [BUG-0427](#bug-0427) | 2026-12-01 | e2e (in progress) | S4 | go vet fails in the new services/core/e2e package | Fixed |
 | [BUG-0428](#bug-0428) | 2026-12-01 | kb (runbooks) | S4 | local-dev runbook documented commands that do not exist | Fixed |
 | [BUG-0429](#bug-0429) | 2026-12-01 | kb (architecture) | S3 | KB docs had drifted from the code: event catalog statuses, consumers and names; data model all 'planned'; overview kill-switch flow described event-driven guard | Fixed |
 | [BUG-0430](#bug-0430) | 2026-12-01 | kb (event-catalog) | S4 | Misplaced kill-switch paragraph in the event catalog consumption table | Fixed |
@@ -490,54 +490,54 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0433](#bug-0433) | 2026-12-02 | integrations/payment (tests) | S4 | Wrong fee expectation in the bKash simulator test | Fixed |
 | [BUG-0434](#bug-0434) | 2026-12-02 | integrations/wallet (shared with payment) | S4 | bKash wallet refund hardcodes sku "advance" | Fixed |
 | [BUG-0435](#bug-0435) | 2026-12-02 | integrations/payment (tests) | S4 | provider_test.go not gofmt-clean | Fixed |
-| [BUG-0436](#bug-0436) | 2026-12-02 | packages/sdk (identity.ts) | S4 | SDK SignupInput lacks the new optional `country` field | Open |
-| [BUG-0437](#bug-0437) | 2026-12-02 | packages/ui (brand/products.ts) and apps/console shell | S3 | Console sidebar never renders platform-product nav groups | Open |
-| [BUG-0438](#bug-0438) | 2026-12-02 | platform (httpx ModuleGuard / tenancy.Check) + identity (usable()) | S2 | A workspace suspended for non-payment cannot reach billing to pay | Open |
-| [BUG-0439](#bug-0439) | 2026-12-02 | platform/rbac | S3 | RBAC cannot express billing.read for owner/admin/accountant or billing.manage for owner only | Open |
-| [BUG-0440](#bug-0440) | 2026-12-02 | integrations/payment (owner: payments) | S3 | Payment port lacks subscription update and un-cancel | Open |
-| [BUG-0441](#bug-0441) | 2026-12-02 | billing / integrations/payment | S4 | Stripe events without sola_tenant metadata cannot be routed by billing | Open |
-| [BUG-0442](#bug-0442) | 2026-12-02 | integrations/payment (kind; read-only for me) | S3 | Payment simulator and Stripe adapter disagree on what AmountRefunded means | Open |
-| [BUG-0443](#bug-0443) | 2026-12-02 | platform/httpx (RedactPath) | S3 | Platform access log records path segments up to 31 characters verbatim, card-like numbers included | Open |
-| [BUG-0444](#bug-0444) | 2026-12-02 | payments / ops (deployment order) | S4 | Payments periodic jobs went dead when the server started before migration 0002 was applied | Open |
+| [BUG-0436](#bug-0436) | 2026-12-02 | packages/sdk (identity.ts) | S4 | SDK SignupInput lacks the new optional `country` field | Fixed |
+| [BUG-0437](#bug-0437) | 2026-12-02 | packages/ui (brand/products.ts) and apps/console shell | S3 | Console sidebar never renders platform-product nav groups | Fixed |
+| [BUG-0438](#bug-0438) | 2026-12-02 | platform (httpx ModuleGuard / tenancy.Check) + identity (usable()) | S2 | A workspace suspended for non-payment cannot reach billing to pay | Fixed |
+| [BUG-0439](#bug-0439) | 2026-12-02 | platform/rbac | S3 | RBAC cannot express billing.read for owner/admin/accountant or billing.manage for owner only | Fixed |
+| [BUG-0440](#bug-0440) | 2026-12-02 | integrations/payment (owner: payments) | S3 | Payment port lacks subscription update and un-cancel | Fixed |
+| [BUG-0441](#bug-0441) | 2026-12-02 | billing / integrations/payment | S4 | Stripe events without sola_tenant metadata cannot be routed by billing | Won't fix |
+| [BUG-0442](#bug-0442) | 2026-12-02 | integrations/payment (kind; read-only for me) | S3 | Payment simulator and Stripe adapter disagree on what AmountRefunded means | Fixed |
+| [BUG-0443](#bug-0443) | 2026-12-02 | platform/httpx (RedactPath) | S3 | Platform access log records path segments up to 31 characters verbatim, card-like numbers included | Fixed |
+| [BUG-0444](#bug-0444) | 2026-12-02 | payments / ops (deployment order) | S4 | Payments periodic jobs went dead when the server started before migration 0002 was applied | Fixed |
 | [BUG-0445](#bug-0445) | 2026-12-02 | payments (my own seed.go, found during the live smoke test) | S4 | First seeder version found no prepaid orders | Fixed |
 | [BUG-0446](#bug-0446) | 2026-12-02 | sales | S3 | Refused/returned/cancelled orders still showed the whole total as due | Fixed |
 | [BUG-0447](#bug-0447) | 2026-12-02 | sales (contracts/orders.go) | S2 | OrderSnapshot.IsPrepaid derived from Due would mark closed COD orders as prepaid | Fixed |
 | [BUG-0448](#bug-0448) | 2026-12-02 | sales / books | S2 | books' echo of online payments would double-count money on sales orders | Fixed |
-| [BUG-0449](#bug-0449) | 2026-12-02 | books | S3 | Partial refund un-applies the whole payment allocation | In progress |
+| [BUG-0449](#bug-0449) | 2026-12-02 | books | S3 | Partial refund un-applies the whole payment allocation | Fixed |
 | [BUG-0450](#bug-0450) | 2026-12-02 | books | S2 | Advance 'retain' policy would forfeit full online order prepayments as income | Fixed |
 | [BUG-0451](#bug-0451) | 2026-12-02 | checkout / shield | S2 | Legacy 'pay in advance with bKash/Nagad' choice would never be collected with collect_prepayment off | Fixed |
-| [BUG-0452](#bug-0452) | 2026-12-02 | ops (services/core/internal/modules/ops/payments_billing.go, paymentProviders) | S3 | Tenant payment-provider credentials mix in billing's platform (team) credentials | Open |
-| [BUG-0453](#bug-0453) | 2026-12-02 | ops / billing (GET /ops/v1/tenants/{id}/billing) | S3 | No ops-readable list of a tenant's invoices | Open |
+| [BUG-0452](#bug-0452) | 2026-12-02 | ops (services/core/internal/modules/ops/payments_billing.go, paymentProviders) | S3 | Tenant payment-provider credentials mix in billing's platform (team) credentials | Fixed |
+| [BUG-0453](#bug-0453) | 2026-12-02 | ops / billing (GET /ops/v1/tenants/{id}/billing) | S3 | No ops-readable list of a tenant's invoices | Fixed |
 | [BUG-0454](#bug-0454) | 2026-12-02 | apps/checkout (checkout/StatusScreen.tsx) | S3 | Status screen called useDocTitle after early returns (hook order changes between renders) | Fixed |
-| [BUG-0455](#bug-0455) | 2026-12-02 | packages/ui SchemaForm (as used by apps/ops SettingsPanel for billing.plans) | S3 | The plans catalog is edited as one raw JSON textarea (SchemaForm limitation) | Open |
-| [BUG-0456](#bug-0456) | 2026-12-02 | checkout (services/core/internal/modules/checkout/online.go fillOnline) | S4 | Cash-on-delivery fallback not offered while a payment attempt is open | Open |
-| [BUG-0457](#bug-0457) | 2026-12-02 | apps/checkout (play/Confetti.tsx, play/Wheel.tsx, play/ScratchCard.tsx, try/model-viewer.d.ts, checkout/CheckoutForm.tsx:85) | S4 | Old lint errors in apps/checkout | Open |
-| [BUG-0458](#bug-0458) | 2026-12-02 | apps/checkout (lib/lang.ts fmtFor via @sola/ui formatDateTime) | S4 | Bengali dates show AM/PM instead of সকাল/দুপুর/বিকেল/রাত | Open |
+| [BUG-0455](#bug-0455) | 2026-12-02 | packages/ui SchemaForm (as used by apps/ops SettingsPanel for billing.plans) | S3 | The plans catalog is edited as one raw JSON textarea (SchemaForm limitation) | Fixed |
+| [BUG-0456](#bug-0456) | 2026-12-02 | checkout (services/core/internal/modules/checkout/online.go fillOnline) | S4 | Cash-on-delivery fallback not offered while a payment attempt is open | Fixed |
+| [BUG-0457](#bug-0457) | 2026-12-02 | apps/checkout (play/Confetti.tsx, play/Wheel.tsx, play/ScratchCard.tsx, try/model-viewer.d.ts, checkout/CheckoutForm.tsx:85) | S4 | Old lint errors in apps/checkout | Fixed |
+| [BUG-0458](#bug-0458) | 2026-12-02 | apps/checkout (lib/lang.ts fmtFor via @sola/ui formatDateTime) | S4 | Bengali dates show AM/PM instead of সকাল/দুপুর/বিকেল/রাত | Fixed |
 | [BUG-0459](#bug-0459) | 2026-12-02 | console shell (nav.ts buildNavGroups) | S3 | Console sidebar drops nav items of platform-family modules | Fixed |
 | [BUG-0460](#bug-0460) | 2026-12-02 | console shell (ConsoleLayout / TenantSwitcher) | S4 | Console topbar overflows at 375 px | Fixed |
 | [BUG-0461](#bug-0461) | 2026-12-02 | billing (server, banner message) | S4 | Billing banner message dates in UTC and shows the plan code | Fixed |
-| [BUG-0462](#bug-0462) | 2026-12-02 | billing (server, subscription view) | S3 | Server keeps 'trial' banner and status after a Stripe subscription exists | Open |
-| [BUG-0463](#bug-0463) | 2026-12-02 | payments / payment simulator (sim session view) | S4 | Simulator Stripe onboarding session reports amount currency BDT for an AU workspace | Open |
-| [BUG-0464](#bug-0464) | 2026-12-02 | billing and payments settings (dev defaults) | S4 | Return and onboarding URLs point to :5173 and :5175 with no live app in this environment | Open |
-| [BUG-0465](#bug-0465) | 2026-12-02 | console HomePage (not my ownership) | S3 | Home page hardcodes Dhaka and BDT for international workspaces | Open |
-| [BUG-0466](#bug-0466) | 2026-12-02 | packages/ui format (not my ownership) | S4 | Design system Money has no symbol for AUD | Open |
-| [BUG-0467](#bug-0467) | 2026-12-02 | apps/checkout (not my ownership) | S4 | Repo-wide lint fails in apps/checkout | Open |
+| [BUG-0462](#bug-0462) | 2026-12-02 | billing (server, subscription view) | S3 | Server keeps 'trial' banner and status after a Stripe subscription exists | Fixed |
+| [BUG-0463](#bug-0463) | 2026-12-02 | payments / payment simulator (sim session view) | S4 | Simulator Stripe onboarding session reports amount currency BDT for an AU workspace | Fixed |
+| [BUG-0464](#bug-0464) | 2026-12-02 | billing and payments settings (dev defaults) | S4 | Return and onboarding URLs point to :5173 and :5175 with no live app in this environment | Fixed |
+| [BUG-0465](#bug-0465) | 2026-12-02 | console HomePage (not my ownership) | S3 | Home page hardcodes Dhaka and BDT for international workspaces | Fixed |
+| [BUG-0466](#bug-0466) | 2026-12-02 | packages/ui format (not my ownership) | S4 | Design system Money has no symbol for AUD | Fixed |
+| [BUG-0467](#bug-0467) | 2026-12-02 | apps/checkout (not my ownership) | S4 | Repo-wide lint fails in apps/checkout | Fixed |
 | [BUG-0468](#bug-0468) | 2026-12-02 | billing | S2 | Approved bKash invoice payments are never executed with the real adapter (Flow A Bangladesh broken outside the simulator) | Fixed |
 | [BUG-0469](#bug-0469) | 2026-12-02 | payments + books | S2 | Stripe payouts that are pending, in transit, failed or cancelled are published as settlements, and books moves the money into the bank | Fixed |
 | [BUG-0470](#bug-0470) | 2026-12-02 | payments | S3 | A redelivered webhook whose first processing failed or was cut off is dropped as a duplicate | Fixed |
 | [BUG-0471](#bug-0471) | 2026-12-02 | billing | S3 | Money captured for an invoice that was closed meanwhile is silently dropped | Fixed |
-| [BUG-0472](#bug-0472) | 2026-12-02 | payments (hooks) | S3 | Verified provider webhooks are refused (403) for suspended workspaces or a disabled payments module | Open |
-| [BUG-0473](#bug-0473) | 2026-12-02 | payments / integrations/payment | S4 | A paid provider record with zero amounts is recorded as a full capture | Open |
-| [BUG-0474](#bug-0474) | 2026-12-02 | billing | S4 | The Stripe plan mirror prefers subscription metadata over the price actually charged | Open |
-| [BUG-0475](#bug-0475) | 2026-12-02 | payments, billing (also play and try, pre-existing) | S4 | payments and billing tenant tables have no foreign key to platform.tenants | Open |
-| [BUG-0476](#bug-0476) | 2026-12-02 | payments (contracts/payments.go) | S4 | payments.* event payloads use money.Amount objects instead of _minor pairs | Open |
-| [BUG-0477](#bug-0477) | 2026-12-02 | payments | S3 | In-flight payments finishing while a provider kill flag is off is not tested | Open |
-| [BUG-0478](#bug-0478) | 2026-12-02 | billing | S4 | billing.subscription.updated and billing.invoice.voided published but never asserted by a test | Open |
-| [BUG-0479](#bug-0479) | 2026-12-02 | payments, billing (security.md) | S3 | SOLA_LINK_SECRET rotation invalidates payment and billing links with no overlap | Open |
-| [BUG-0480](#bug-0480) | 2026-12-02 | books | S4 | Ledger invariants for online payments are tested as scenarios, not as a randomised property test | Open |
+| [BUG-0472](#bug-0472) | 2026-12-02 | payments (hooks) | S3 | Verified provider webhooks are refused (403) for suspended workspaces or a disabled payments module | Fixed |
+| [BUG-0473](#bug-0473) | 2026-12-02 | payments / integrations/payment | S4 | A paid provider record with zero amounts is recorded as a full capture | Fixed |
+| [BUG-0474](#bug-0474) | 2026-12-02 | billing | S4 | The Stripe plan mirror prefers subscription metadata over the price actually charged | Fixed |
+| [BUG-0475](#bug-0475) | 2026-12-02 | payments, billing (also play and try, pre-existing) | S4 | payments and billing tenant tables have no foreign key to platform.tenants | Fixed |
+| [BUG-0476](#bug-0476) | 2026-12-02 | payments (contracts/payments.go) | S4 | payments.* event payloads use money.Amount objects instead of _minor pairs | Won't fix |
+| [BUG-0477](#bug-0477) | 2026-12-02 | payments | S3 | In-flight payments finishing while a provider kill flag is off is not tested | Fixed |
+| [BUG-0478](#bug-0478) | 2026-12-02 | billing | S4 | billing.subscription.updated and billing.invoice.voided published but never asserted by a test | Fixed |
+| [BUG-0479](#bug-0479) | 2026-12-02 | payments, billing (security.md) | S3 | SOLA_LINK_SECRET rotation invalidates payment and billing links with no overlap | Fixed |
+| [BUG-0480](#bug-0480) | 2026-12-02 | books | S4 | Ledger invariants for online payments are tested as scenarios, not as a randomised property test | Fixed |
 | [BUG-0481](#bug-0481) | 2026-12-02 | payments, ops | S4 | ADR-0021 'ops can override per tenant' is not implemented as a pack override | Open |
-| [BUG-0482](#bug-0482) | 2026-12-02 | kb/architecture/modules (payments.md, billing.md, README.md) | S4 | Stale or missing cross-references in module documents | Open |
-| [BUG-0483](#bug-0483) | 2026-12-02 | repository (process) | S3 | No CI pipeline exists although ADR confirmations rely on 'runs in CI' | Open |
+| [BUG-0482](#bug-0482) | 2026-12-02 | kb/architecture/modules (payments.md, billing.md, README.md) | S4 | Stale or missing cross-references in module documents | Fixed |
+| [BUG-0483](#bug-0483) | 2026-12-02 | repository (process) | S3 | No CI pipeline exists although ADR confirmations rely on 'runs in CI' | Fixed |
 | [BUG-0484](#bug-0484) | 2026-12-02 | kb (README.md, security.md) | S4 | KB index drifted from the files and one table row had broken pipes | Fixed |
 | [BUG-0485](#bug-0485) | 2026-12-02 | books | S2 | An international workspace's books company was set up in BDT/BD, so every AUD posting was dead-lettered | Fixed |
 | [BUG-0486](#bug-0486) | 2026-12-02 | pulse | S3 | Every order projection of an international workspace failed in pulse with fx_rate_missing and was retried until dead-lettered | Fixed |
@@ -545,21 +545,21 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0488](#bug-0488) | 2026-12-02 | payments | S3 | An open payment attempt that the provider no longer knows could never be expired or cancelled | Fixed |
 | [BUG-0489](#bug-0489) | 2026-12-02 | billing | S3 | billing.run_dunning with a dev as_of could only run for every workspace at once | Fixed |
 | [BUG-0490](#bug-0490) | 2026-12-02 | checkout / sales / stock | S2 | International checkout still uses the Bangladesh address and delivery model, and products default to BDT | Open |
-| [BUG-0491](#bug-0491) | 2026-12-02 | payments | S4 | Spurious payments.provider.disconnected while a merchant connects Stripe in simulator mode | Open |
-| [BUG-0492](#bug-0492) | 2026-12-02 | payment kind (simulator) / apps/checkout | S4 | Simulator customer portal link is not served by the checkout app | Open |
-| [BUG-0493](#bug-0493) | 2026-12-02 | payments | S4 | The hourly payments.refresh_connect job warns not_found for workspaces whose simulated Connect account was lost at a restart | Open |
-| [BUG-0494](#bug-0494) | 2026-12-02 | checkout / crm | S4 | Concurrent identical checkout submits log 'contact upsert failed: not_found' | Open |
-| [BUG-0495](#bug-0495) | 2026-12-02 | billing | S4 | Cancelling during a trial does not change the billing banner | Open |
-| [BUG-0496](#bug-0496) | 2026-12-02 | billing | S2 | Billing has no VAT-withholding settlement path for Bangladesh subscriptions | Open |
-| [BUG-0497](#bug-0497) | 2026-12-02 | sales | S4 | Per-line VAT/GST rounding in sales differs from the ATO rule and from books | Open |
-| [BUG-0498](#bug-0498) | 2026-12-02 | books | S4 | Books chart template names tax accounts 'VAT (Mushak)' for every country | Open |
-| [BUG-0499](#bug-0499) | 2026-12-02 | kb/legal (bangladesh-payments-and-bkash.md, owned by another agent) | S4 | Sibling legal doc still says Bangladesh VAT returns are quarterly | Open |
-| [BUG-0500](#bug-0500) | 2026-12-02 | integrations/payment (bkash.go) / billing | S3 | bKash recurring TODO rests on a wrong premise: agreement-based payments are not auto-debit | Open |
+| [BUG-0491](#bug-0491) | 2026-12-02 | payments | S4 | Spurious payments.provider.disconnected while a merchant connects Stripe in simulator mode | Fixed |
+| [BUG-0492](#bug-0492) | 2026-12-02 | payment kind (simulator) / apps/checkout | S4 | Simulator customer portal link is not served by the checkout app | Fixed |
+| [BUG-0493](#bug-0493) | 2026-12-02 | payments | S4 | The hourly payments.refresh_connect job warns not_found for workspaces whose simulated Connect account was lost at a restart | Fixed |
+| [BUG-0494](#bug-0494) | 2026-12-02 | checkout / crm | S4 | Concurrent identical checkout submits log 'contact upsert failed: not_found' | Fixed |
+| [BUG-0495](#bug-0495) | 2026-12-02 | billing | S4 | Cancelling during a trial does not change the billing banner | Fixed |
+| [BUG-0496](#bug-0496) | 2026-12-02 | billing | S2 | Billing has no VAT-withholding settlement path for Bangladesh subscriptions | Fixed |
+| [BUG-0497](#bug-0497) | 2026-12-02 | sales | S4 | Per-line VAT/GST rounding in sales differs from the ATO rule and from books | Fixed |
+| [BUG-0498](#bug-0498) | 2026-12-02 | books | S4 | Books chart template names tax accounts 'VAT (Mushak)' for every country | Fixed |
+| [BUG-0499](#bug-0499) | 2026-12-02 | kb/legal (bangladesh-payments-and-bkash.md, owned by another agent) | S4 | Sibling legal doc still says Bangladesh VAT returns are quarterly | Fixed |
+| [BUG-0500](#bug-0500) | 2026-12-02 | integrations/payment (bkash.go) / billing | S3 | bKash recurring TODO rests on a wrong premise: agreement-based payments are not auto-debit | Fixed |
 | [BUG-0501](#bug-0501) | 2026-12-02 | integrations/payment (bkash) / payments / shield | S3 | bKash adapter targets v1.2.0-beta while bKash now documents v2 with Auth & Capture, Void and webhook IPN | Open |
-| [BUG-0502](#bug-0502) | 2026-12-02 | shield | S2 | Shield has no 10% advance cap or ready-to-ship check for Bangladesh | Open |
-| [BUG-0503](#bug-0503) | 2026-12-02 | shield / payments | S2 | Shield advance refunds have no legal-deadline clock or overdue alert | Open |
-| [BUG-0504](#bug-0504) | 2026-12-02 | shield (settings.go) | S3 | dispatch_sla_hours accepts up to 720 hours for Bangladeshi tenants | Open |
-| [BUG-0505](#bug-0505) | 2026-12-02 | integrations/payment (bkash) / shield / payments | S4 | bKash refund limits are probably not surfaced as distinct states | Open |
+| [BUG-0502](#bug-0502) | 2026-12-02 | shield | S2 | Shield has no 10% advance cap or ready-to-ship check for Bangladesh | Fixed |
+| [BUG-0503](#bug-0503) | 2026-12-02 | shield / payments | S2 | Shield advance refunds have no legal-deadline clock or overdue alert | Fixed |
+| [BUG-0504](#bug-0504) | 2026-12-02 | shield (settings.go) | S3 | dispatch_sla_hours accepts up to 720 hours for Bangladeshi tenants | Won't fix |
+| [BUG-0505](#bug-0505) | 2026-12-02 | integrations/payment (bkash) / shield / payments | S4 | bKash refund limits are probably not surfaced as distinct states | Fixed |
 | [BUG-0506](#bug-0506) | 2026-12-02 | kb/legal (docs) | S4 | Sibling tax doc's conflict note U5 is now stale | Fixed |
 | [BUG-0507](#bug-0507) | 2026-12-02 | books | S2 | Every workspace was provisioned with Bangladesh VAT codes | Fixed |
 | [BUG-0508](#bug-0508) | 2026-12-02 | books | S3 | Default tax rate was Bangladesh's 15 % for every country | Fixed |
@@ -568,71 +568,71 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0511](#bug-0511) | 2026-12-02 | sales | S3 | Sales labelled every tax 'VAT<n>', including GST in Australia | Fixed |
 | [BUG-0512](#bug-0512) | 2026-12-02 | sales | S4 | Sales used banker's rounding for tax; the ATO rounds 0.5 cent up | Fixed |
 | [BUG-0513](#bug-0513) | 2026-12-02 | books | S4 | books parseTaxCode only understood VAT-prefixed labels | Fixed |
-| [BUG-0514](#bug-0514) | 2026-12-02 | billing | S3 | Billing test fails on the stripe simulator's tax rates (observed, not mine) | Open |
+| [BUG-0514](#bug-0514) | 2026-12-02 | billing | S3 | Billing test fails on the stripe simulator's tax rates (observed, not mine) | Fixed |
 | [BUG-0515](#bug-0515) | 2026-12-02 | billing | S3 | Platform invoices were numbered per calendar year, not per fiscal year as Mushak-6.3 requires | Fixed |
 | [BUG-0516](#bug-0516) | 2026-12-02 | billing / ops | S4 | Ops overview scanned tenants because the billing port lacked the Stats extension | Fixed |
-| [BUG-0517](#bug-0517) | 2026-12-02 | billing (tests) | S4 | A failing assertion inside an open platform read transaction hangs the whole billing test package | Open |
+| [BUG-0517](#bug-0517) | 2026-12-02 | billing (tests) | S4 | A failing assertion inside an open platform read transaction hangs the whole billing test package | Fixed |
 | [BUG-0518](#bug-0518) | 2026-12-02 | books, sales | S2 | Moving the advance onto payments would have double-posted it in books and sales | Fixed |
 | [BUG-0519](#bug-0519) | 2026-12-02 | payments | S3 | payments.provider_accounts CHECK allowed only bkash/stripe/simulator | Fixed |
 | [BUG-0520](#bug-0520) | 2026-12-02 | integrations/payment | S4 | Payment simulator refunded for any provider name | Fixed |
 | [BUG-0521](#bug-0521) | 2026-12-02 | shield | S3 | Opening a payments attempt for an advance that closed meanwhile could lose the attempt record | Fixed |
-| [BUG-0522](#bug-0522) | 2026-12-02 | packages/sdk (shield) | S4 | SDK AdvanceMode lacks 'prepayment' | Open |
-| [BUG-0523](#bug-0523) | 2026-12-02 | shield (seed) | S4 | Seeded paid advances carry fake wallet ids (SEEDPAY-…) | Open |
+| [BUG-0522](#bug-0522) | 2026-12-02 | packages/sdk (shield) | S4 | SDK AdvanceMode lacks 'prepayment' | Fixed |
+| [BUG-0523](#bug-0523) | 2026-12-02 | shield (seed) | S4 | Seeded paid advances carry fake wallet ids (SEEDPAY-…) | Fixed |
 | [BUG-0524](#bug-0524) | 2026-12-02 | billing | S2 | Money captured on a switched-away attempt of an already paid/void invoice was silently dropped | Fixed |
 | [BUG-0525](#bug-0525) | 2026-12-02 | checkout | S1 | Checkout submit deadlocked the DB pool under concurrent submits (tax label read inside the order transaction) | Fixed |
-| [BUG-0526](#bug-0526) | 2026-12-02 | books / sales (tax engine wiring) | S1 | Sales order creation deadlocks the DB pool: books TaxRegimes.Workspace calls Workspace.Profile inside the order transaction | Open |
+| [BUG-0526](#bug-0526) | 2026-12-02 | books / sales (tax engine wiring) | S1 | Sales order creation deadlocks the DB pool: books TaxRegimes.Workspace calls Workspace.Profile inside the order transaction | Fixed |
 | [BUG-0527](#bug-0527) | 2026-12-02 | billing | S3 | Credit-note refund rules keyed on the rail would apply bKash's 60-day / 10-refund limits to Nagad-collected invoices | Fixed |
 | [BUG-0528](#bug-0528) | 2026-12-02 | identity (test only) | S4 | Identity test hard-coded the old BD pack (methods [cod, bkash]) | Fixed |
-| [BUG-0529](#bug-0529) | 2026-12-02 | e2e (services/core/e2e) | S3 | e2e advance-fee scenario still drives the deprecated wallet flow | Open |
-| [BUG-0530](#bug-0530) | 2026-12-02 | live / stock | S3 | e2e live-commerce lock expiry reports 'released' instead of 'expired' | Open |
+| [BUG-0529](#bug-0529) | 2026-12-02 | e2e (services/core/e2e) | S3 | e2e advance-fee scenario still drives the deprecated wallet flow | Fixed |
+| [BUG-0530](#bug-0530) | 2026-12-02 | live / stock | S3 | e2e live-commerce lock expiry reports 'released' instead of 'expired' | Duplicate of BUG-0561 |
 | [BUG-0531](#bug-0531) | 2026-12-02 | packages/sdk payments.ts, checkout.ts, shield.ts | S3 | Payments SDK still documented Nagad as 'off by default' and lacked the manual-refund calls | Fixed |
 | [BUG-0532](#bug-0532) | 2026-12-02 | ops (apps/ops) | S3 | Ops Revenue page built on the pre-Nagad model (holder = account id) | Fixed |
 | [BUG-0533](#bug-0533) | 2026-12-02 | payments (apps/console) | S3 | Transaction 'Kept' ignored refunds | Fixed |
 | [BUG-0534](#bug-0534) | 2026-12-02 | shield (apps/console) | S4 | Shield advance drawer stale after refund; refund button offered twice | Fixed |
 | [BUG-0535](#bug-0535) | 2026-12-02 | ops (apps/ops) | S4 | Holder split omitted accounts without activity | Fixed |
 | [BUG-0536](#bug-0536) | 2026-12-02 | books (apps/console) | S4 | 'Add a Australian GST code' grammar | Fixed |
-| [BUG-0537](#bug-0537) | 2026-12-02 | shield (services/core) | S3 | Advance refund statement always says 'the same bKash account' | Open |
-| [BUG-0538](#bug-0538) | 2026-12-02 | billing (services/core) | S4 | Tax-profile note says withholding customers pay 'by bKash' | Open |
-| [BUG-0539](#bug-0539) | 2026-12-02 | payments (services/core / SDK) | S4 | Manual refund reference sent as provider_refund_id, not external_ref | Open |
+| [BUG-0537](#bug-0537) | 2026-12-02 | shield (services/core) | S3 | Advance refund statement always says 'the same bKash account' | Duplicate of BUG-0589 |
+| [BUG-0538](#bug-0538) | 2026-12-02 | billing (services/core) | S4 | Tax-profile note says withholding customers pay 'by bKash' | Fixed |
+| [BUG-0539](#bug-0539) | 2026-12-02 | payments (services/core / SDK) | S4 | Manual refund reference sent as provider_refund_id, not external_ref | Fixed |
 | [BUG-0540](#bug-0540) | 2026-12-02 | sales (pricing) / books | S2 | Sales charged rates outside the workspace's regime (15% as 'GST15' in AU, 10% as 'VAT10' in BD) and books then created those codes | Fixed |
 | [BUG-0541](#bug-0541) | 2026-12-02 | books (orders.go / tax.go) | S2 | Books delivery tax (delivery_tax_bps) not country-locked: tax and self-made codes in unconfigured countries, foreign rates in AU, GST extracted for unregistered | Fixed |
 | [BUG-0542](#bug-0542) | 2026-12-02 | shield (advance_payments.go) | S3 | A payment that landed after its order was cancelled was not refunded automatically (webhook race) | Fixed |
 | [BUG-0543](#bug-0543) | 2026-12-02 | billing (invoices.go) | S3 | Subscription amount set to the invoice total including tax after a purchase: MRR net included VAT; a renewal priced from it would tax the tax | Fixed |
 | [BUG-0544](#bug-0544) | 2026-12-02 | sales (tax.go) / books (invoice.go) | S4 | Unregistered merchants' lines labelled GST_FREE / VATEX (C-AU-4) | Fixed |
-| [BUG-0545](#bug-0545) | 2026-12-02 | billing (taxprofile.go / bkash.go) | S3 | VAT withholding (VDS) is self-declared and self-certified with no deadline or verification | Open |
-| [BUG-0546](#bug-0546) | 2026-12-02 | shield (refundOnCancel) | S4 | refund_due is published again when a cancellation event is redelivered | Open |
-| [BUG-0547](#bug-0547) | 2026-12-02 | payments (ConfirmManualRefund) | S4 | Confirming a manual refund that was cancelled concurrently is still audited as confirmed | Open |
-| [BUG-0548](#bug-0548) | 2026-12-02 | billing (revenue.go) / ops | S4 | Revenue months are bucketed in the holder's time zone while the period is in UTC; voided invoices are removed from 'invoiced' retroactively | Open |
-| [BUG-0549](#bug-0549) | 2026-12-02 | checkout (apps/checkout) | S3 | Checkout app prints a hard-coded 'Prices include VAT.' although the API now sends totals.tax_label | Open |
-| [BUG-0550](#bug-0550) | 2026-12-02 | kb/decisions (owned by the orchestrator) | S4 | decision-log.md has no rows for ADR-0022, the Nagad first-class decision (D-538 is superseded) or revenue by settlement account and holder | Open |
+| [BUG-0545](#bug-0545) | 2026-12-02 | billing (taxprofile.go / bkash.go) | S3 | VAT withholding (VDS) is self-declared and self-certified with no deadline or verification | Fixed |
+| [BUG-0546](#bug-0546) | 2026-12-02 | shield (refundOnCancel) | S4 | refund_due is published again when a cancellation event is redelivered | Fixed |
+| [BUG-0547](#bug-0547) | 2026-12-02 | payments (ConfirmManualRefund) | S4 | Confirming a manual refund that was cancelled concurrently is still audited as confirmed | Fixed |
+| [BUG-0548](#bug-0548) | 2026-12-02 | billing (revenue.go) / ops | S4 | Revenue months are bucketed in the holder's time zone while the period is in UTC; voided invoices are removed from 'invoiced' retroactively | Fixed |
+| [BUG-0549](#bug-0549) | 2026-12-02 | checkout (apps/checkout) | S3 | Checkout app prints a hard-coded 'Prices include VAT.' although the API now sends totals.tax_label | Fixed |
+| [BUG-0550](#bug-0550) | 2026-12-02 | kb/decisions (owned by the orchestrator) | S4 | decision-log.md has no rows for ADR-0022, the Nagad first-class decision (D-538 is superseded) or revenue by settlement account and holder | Fixed |
 | [BUG-0551](#bug-0551) | 2026-12-02 | kb/adr (ADR-0021) | S4 | ADR-0021's status block contradicted the code after v0.3 (step 4 'not started', advance fee on the wallet kind, bKash-only Bangladesh) | Fixed |
 | [BUG-0552](#bug-0552) | 2026-12-02 | kb (README, data-model, event-catalog, overview, changelog, root README) | S4 | KB counts were stale after v0.3 (142 tables, 43 migrations, 144 events, 116 consumed, 77/324/37/66) | Fixed |
-| [BUG-0553](#bug-0553) | 2026-12-02 | kb/architecture/modules/play.md (play team) | S4 | Mermaid parse error in play.md section 3.3 (second block) is still present | Open |
-| [BUG-0554](#bug-0554) | 2026-12-02 | platform/taxpack (overrides.go applyOverrides) | S3 | A rate override holds one change per code; replacing it drops the interim rate | Open |
-| [BUG-0555](#bug-0555) | 2026-12-02 | books (with ops) | S3 | No operator tool migrates stored books tax codes after a rate change | Open |
+| [BUG-0553](#bug-0553) | 2026-12-02 | kb/architecture/modules/play.md (play team) | S4 | Mermaid parse error in play.md section 3.3 (second block) is still present | Duplicate of BUG-0425 |
+| [BUG-0554](#bug-0554) | 2026-12-02 | platform/taxpack (overrides.go applyOverrides) | S3 | A rate override holds one change per code; replacing it drops the interim rate | Won't fix |
+| [BUG-0555](#bug-0555) | 2026-12-02 | books (with ops) | S3 | No operator tool migrates stored books tax codes after a rate change | Fixed |
 | [BUG-0556](#bug-0556) | 2026-12-02 | kb/runbooks/payments.md | S4 | payments runbook still said bKash-only in the advance-fee section and had no pointer to the tax runbook | Fixed |
 | [BUG-0557](#bug-0557) | 2026-12-02 | platform/tenancy (reached via sales → books tax regime → identity workspace profile) | S1 | Checkout deadlocks the database connection pool under concurrent submits | Fixed |
 | [BUG-0558](#bug-0558) | 2026-12-02 | platform/flags (same race in platform/settings) | S2 | Per-tenant kill switch can be ignored until the flag cache expires | Fixed |
 | [BUG-0559](#bug-0559) | 2026-12-02 | billing | S3 | Stripe rail silently ignores a payer's provider choice | Fixed |
 | [BUG-0560](#bug-0560) | 2026-12-02 | e2e harness (payments_fixtures_test.go) | S4 | E2E flag helper would wipe a tenant's flag instead of restoring it | Fixed |
-| [BUG-0561](#bug-0561) | 2026-12-02 | live / stock | S4 | Expired live lock's reservation sometimes ends 'released' instead of 'expired' | Open |
-| [BUG-0562](#bug-0562) | 2026-12-02 | platform/taxpack (data_au.go) | S4 | Five AU tax codes have no cited source | Open |
-| [BUG-0563](#bug-0563) | 2026-12-02 | checkout / shield | S4 | Order status page asks for the advance before the payment link exists | Open |
-| [BUG-0564](#bug-0564) | 2026-12-02 | e2e | S3 | TestQuoteToCash failed once in 7 full make e2e runs (not reproduced in 6 reruns) | Open |
-| [BUG-0565](#bug-0565) | 2026-12-03 | payments (integrations/payment/stripe_connect.go) | S2 | Stripe Connect uses Express accounts, which makes Lumetrix (the platform) liable for buyer-payment losses | Open |
-| [BUG-0566](#bug-0566) | 2026-12-03 | payments (kb/runbooks/payments.md §7) | S3 | Runbook tells merchants to submit dispute evidence in 'their Stripe dashboard', but Express merchants get only the Express Dashboard | Open |
-| [BUG-0567](#bug-0567) | 2026-12-03 | billing (Stripe Billing webhooks) | S3 | Stripe renewals that need 3-D Secure do not tell the merchant to authenticate | Open |
-| [BUG-0568](#bug-0568) | 2026-12-03 | kb (README.md §2.2) | S4 | KB map does not list the new architecture/integrations/ folder | Open |
-| [BUG-0569](#bug-0569) | 2026-12-03 | ops / runbook (dev environment) | S4 | Running the server restart step can build the CLI instead of the server | Open |
+| [BUG-0561](#bug-0561) | 2026-12-02 | live / stock | S4 | Expired live lock's reservation sometimes ends 'released' instead of 'expired' | Fixed |
+| [BUG-0562](#bug-0562) | 2026-12-02 | platform/taxpack (data_au.go) | S4 | Five AU tax codes have no cited source | Fixed |
+| [BUG-0563](#bug-0563) | 2026-12-02 | checkout / shield | S4 | Order status page asks for the advance before the payment link exists | Fixed |
+| [BUG-0564](#bug-0564) | 2026-12-02 | e2e | S3 | TestQuoteToCash failed once in 7 full make e2e runs (not reproduced in 6 reruns) | Fixed |
+| [BUG-0565](#bug-0565) | 2026-12-03 | payments (integrations/payment/stripe_connect.go) | S2 | Stripe Connect uses Express accounts, which makes Lumetrix (the platform) liable for buyer-payment losses | Fixed |
+| [BUG-0566](#bug-0566) | 2026-12-03 | payments (kb/runbooks/payments.md §7) | S3 | Runbook tells merchants to submit dispute evidence in 'their Stripe dashboard', but Express merchants get only the Express Dashboard | Fixed |
+| [BUG-0567](#bug-0567) | 2026-12-03 | billing (Stripe Billing webhooks) | S3 | Stripe renewals that need 3-D Secure do not tell the merchant to authenticate | Fixed |
+| [BUG-0568](#bug-0568) | 2026-12-03 | kb (README.md §2.2) | S4 | KB map does not list the new architecture/integrations/ folder | Fixed |
+| [BUG-0569](#bug-0569) | 2026-12-03 | ops / runbook (dev environment) | S4 | Running the server restart step can build the CLI instead of the server | Fixed |
 | [BUG-0570](#bug-0570) | 2026-12-03 | billing | S2 | Paid older contingency checkout would be ignored (money taken, workspace not moved) | Fixed |
 | [BUG-0571](#bug-0571) | 2026-12-03 | billing | S3 | Two completed subscription checkouts: the second replaces the first, which is cancelled without a refund | Fixed (2026-12-07 phase 2: checkout reuse, duplicate cancelled and refunded) |
-| [BUG-0572](#bug-0572) | 2026-12-03 | billing | S4 | billing.sync_from_stripe cannot recover a not-yet-adopted contingency checkout | Open |
+| [BUG-0572](#bug-0572) | 2026-12-03 | billing | S4 | billing.sync_from_stripe cannot recover a not-yet-adopted contingency checkout | Fixed |
 | [BUG-0573](#bug-0573) | 2026-12-03 | payments (integrations/payment/stripe_connect.go, modules/payments/connect.go) | S2 | Stripe Connect used Express accounts, making Lumetrix (the platform) liable for buyer-payment losses (BUG-0565) | Fixed |
 | [BUG-0574](#bug-0574) | 2026-12-03 | payments (kb/runbooks/payments.md §7) | S3 | Runbook told merchants to submit dispute evidence in 'their Stripe dashboard' while Express merchants had only the Express Dashboard (BUG-0566) | Fixed |
 | [BUG-0575](#bug-0575) | 2026-12-03 | billing (webhooks / mirror / sweep) | S3 | Stripe renewals needing 3-D Secure did not tell the owner to authenticate (BUG-0567) | Fixed |
 | [BUG-0576](#bug-0576) | 2026-12-03 | billing (sweep.go) | S3 | Stripe-rail final and suspension notices said 'Pay with bKash:' followed by an empty link | Fixed |
-| [BUG-0577](#bug-0577) | 2026-12-03 | apps/console (billing pages.test.tsx, card contingency UI) | S3 | Console billing page tests fail: 'Paid by bKash or Nagad' is never rendered | Open |
-| [BUG-0578](#bug-0578) | 2026-12-03 | apps/console (billing/lib/card.test.ts) | S4 | Console typecheck fails in card.test.ts (open_invoice: null) | Open |
+| [BUG-0577](#bug-0577) | 2026-12-03 | apps/console (billing pages.test.tsx, card contingency UI) | S3 | Console billing page tests fail: 'Paid by bKash or Nagad' is never rendered | Fixed |
+| [BUG-0578](#bug-0578) | 2026-12-03 | apps/console (billing/lib/card.test.ts) | S4 | Console typecheck fails in card.test.ts (open_invoice: null) | Fixed |
 | [BUG-0579](#bug-0579) | 2026-12-03 | ops (apps/ops/src/pages/contingency/ProcedureDialog.tsx) | S3 | The procedure's list of switches showed the new state as 'already set' right after applying | Fixed |
 | [BUG-0580](#bug-0580) | 2026-12-03 | ops (ProcedureDialog, SwitchDialog) | S4 | Double full stop after workspace names ending in '.' | Fixed |
 | [BUG-0581](#bug-0581) | 2026-12-03 | ops (ContingencyPage) | S4 | Workspace summary left out wallets switched off for that workspace | Fixed |
@@ -643,19 +643,19 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0586](#bug-0586) | 2026-12-03 | checkout (AdvancePay.tsx, advance.ts) | S3 | Advance-fee page would label the card button with the raw gateway name | Fixed |
 | [BUG-0587](#bug-0587) | 2026-12-03 | checkout (online.ts, statusCopy.ts, sim/copy.ts) | S4 | Status page, simulator and failure text did not know SSLCommerz | Fixed |
 | [BUG-0588](#bug-0588) | 2026-12-03 | console billing (lib/card.test.ts, pages/pages.test.tsx) | S4 | Typecheck error and failing billing tests left by the interrupted attempt | Fixed |
-| [BUG-0589](#bug-0589) | 2026-12-03 | shield (services/core/internal/modules/shield/compliance.go disclosuresFor) | S3 | Advance-page refund statement names bKash while bKash is switched off for the workspace | Open |
-| [BUG-0590](#bug-0590) | 2026-12-03 | sdk (packages/sdk/src/modules/shield.ts AdvanceView) | S4 | SDK types the advance page's `providers` / `provider` as wallets although they can be 'sslcommerz' | Open |
-| [BUG-0591](#bug-0591) | 2026-12-03 | checkout (apps/checkout/src/checkout/CheckoutForm.tsx:86) | S4 | Lint error in checkout voucher handling (already present at HEAD) | Open |
+| [BUG-0589](#bug-0589) | 2026-12-03 | shield (services/core/internal/modules/shield/compliance.go disclosuresFor) | S3 | Advance-page refund statement names bKash while bKash is switched off for the workspace | Fixed |
+| [BUG-0590](#bug-0590) | 2026-12-03 | sdk (packages/sdk/src/modules/shield.ts AdvanceView) | S4 | SDK types the advance page's `providers` / `provider` as wallets although they can be 'sslcommerz' | Fixed |
+| [BUG-0591](#bug-0591) | 2026-12-03 | checkout (apps/checkout/src/checkout/CheckoutForm.tsx:86) | S4 | Lint error in checkout voucher handling (already present at HEAD) | Fixed |
 | [BUG-0592](#bug-0592) | 2026-12-03 | payments (service.go sendRefund) + integrations/payment (sslcommerz.go Refund) | S3 | SSLCommerz refund whose answer was lost stays pending forever and is re-sent every reconcile run | Fixed |
 | [BUG-0593](#bug-0593) | 2026-12-03 | integrations/payment (sslcommerz.go newSSLCommerz) | S3 | SSLCommerz live mode accepted the sandbox host; the test-mode live-host check was bypassable by case, port or path | Fixed |
 | [BUG-0594](#bug-0594) | 2026-12-03 | books (settings.go schema, payments_events.go captureFee) | S4 | books `capture_fee_providers` accepted stripe, so Stripe fees were booked twice | Fixed |
 | [BUG-0595](#bug-0595) | 2026-12-03 | integrations/payment (sslcommerz.go sslVerifySign) | S4 | SSLCommerz IPN filter refused genuine IPNs whose verify_key lists a field the post does not carry | Fixed |
-| [BUG-0596](#bug-0596) | 2026-12-03 | kb (architecture/modules/billing.md §3.10 line ~317 and §12 item 8 line ~666) | S4 | Billing module doc says the console UI for the card contingency is not built, but it is | Open |
+| [BUG-0596](#bug-0596) | 2026-12-03 | kb (architecture/modules/billing.md §3.10 line ~317 and §12 item 8 line ~666) | S4 | Billing module doc says the console UI for the card contingency is not built, but it is | Fixed |
 | [BUG-0597](#bug-0597) | 2026-12-03 | kb (runbooks/payments.md) | S4 | Payments runbook had stale or missing lines around the engineers' contingency sections | Fixed |
 | [BUG-0598](#bug-0598) | 2026-12-03 | kb (README.md §2.2) | S4 | KB map did not list the new architecture/integrations/ folder (BUG-0568) | Fixed |
 | [BUG-0599](#bug-0599) | 2026-12-03 | kb (architecture/integrations/sslcommerz.md §13; stripe-bd-cardholders.md §7 and §8) | S4 | Research documents described proposals and the former Express set-up as current | Fixed |
 | [BUG-0600](#bug-0600) | 2026-12-03 | checkout (apps/checkout, Sola-hosted shopper pages) | S3 | Sola checkout page shows none of the merchant content SSLCommerz's website review lists | Open |
-| [BUG-0601](#bug-0601) | 2026-12-03 | kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438) | S4 | Markdown table defects in module docs and the legal research | Open |
+| [BUG-0601](#bug-0601) | 2026-12-03 | kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438) | S4 | Markdown table defects in module docs and the legal research | Fixed |
 | [BUG-0602](#bug-0602) | 2026-12-03 | checkout + shield | S3 | Pages a shopper sees name no seller for workspaces that never set merchant_name | Fixed |
 | [BUG-0603](#bug-0603) | 2026-12-04 | closer | S2 | AI agent default persona named the software vendor | Fixed |
 | [BUG-0604](#bug-0604) | 2026-12-04 | brain | S2 | sola-brain LLM system prompt introduced the agent as 'sola closer' | Fixed |
@@ -665,23 +665,23 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0608](#bug-0608) | 2026-12-04 | packages/ui (brand generator) | S3 | Checkout critical path would exceed 100 KB once Button used the owl spinner | Fixed |
 | [BUG-0609](#bug-0609) | 2026-12-04 | packages/ui OwlMark | S4 | Closed owl eyes showed a faint white ring | Fixed |
 | [BUG-0610](#bug-0610) | 2026-12-04 | brand/scripts | S4 | build_logos.py --no-png wiped the PNG and favicon folders | Fixed |
-| [BUG-0611](#bug-0611) | 2026-12-04 | apps/console play (lib/draft.ts SEGMENT_COLORS) | S3 | Play wheel segments repeat colours after the family merge | Open |
-| [BUG-0612](#bug-0612) | 2026-12-04 | apps/console, apps/ops, apps/checkout public/ | S3 | Apps still serve Sola favicons and apple-touch icons | Open |
-| [BUG-0613](#bug-0613) | 2026-12-04 | apps/console billing (components/bits.tsx) | S4 | Billing 'Included products' sorts by the old Sola product list | Open |
-| [BUG-0614](#bug-0614) | 2026-12-04 | kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) | S4 | KB links point at moved Sola brand files | Open |
+| [BUG-0611](#bug-0611) | 2026-12-04 | apps/console play (lib/draft.ts SEGMENT_COLORS) | S3 | Play wheel segments repeat colours after the family merge | Fixed |
+| [BUG-0612](#bug-0612) | 2026-12-04 | apps/console, apps/ops, apps/checkout public/ | S3 | Apps still serve Sola favicons and apple-touch icons | Fixed |
+| [BUG-0613](#bug-0613) | 2026-12-04 | apps/console billing (components/bits.tsx) | S4 | Billing 'Included products' sorts by the old Sola product list | Fixed |
+| [BUG-0614](#bug-0614) | 2026-12-04 | kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) | S4 | KB links point at moved Sola brand files | Fixed |
 | [BUG-0615](#bug-0615) | 2026-12-04 | console/play | S3 | New Games wheels defaulted to repeated segment colours | Fixed |
 | [BUG-0616](#bug-0616) | 2026-12-04 | console/payments | S4 | Payments overview scrolled sideways at 375 px | Fixed |
-| [BUG-0617](#bug-0617) | 2026-12-04 | packages/sdk (edu) | S4 | SDK `pick()` rejects the SDK's own types | Open |
-| [BUG-0618](#bug-0618) | 2026-12-04 | services/core edu (starter_content.go) | S4 | Academy starter content writes "Owletly" with a capital O | Open |
-| [BUG-0619](#bug-0619) | 2026-12-04 | packages/ui (Wordmark/SidebarBrand) | S4 | Wordmark keeps `data-owl=idle-blink` under reduced motion | Open |
+| [BUG-0617](#bug-0617) | 2026-12-04 | packages/sdk (edu) | S4 | SDK `pick()` rejects the SDK's own types | Fixed |
+| [BUG-0618](#bug-0618) | 2026-12-04 | services/core edu (starter_content.go) | S4 | Academy starter content writes "Owletly" with a capital O | Won't fix |
+| [BUG-0619](#bug-0619) | 2026-12-04 | packages/ui (Wordmark/SidebarBrand) | S4 | Wordmark keeps `data-owl=idle-blink` under reduced motion | Fixed |
 | [BUG-0620](#bug-0620) | 2026-12-04 | checkout (apps/checkout) | S3 | Shopper pages showed owletly branding and colour | Fixed |
 | [BUG-0621](#bug-0621) | 2026-12-04 | checkout (apps/checkout/src/lib/contrast.ts) | S4 | Merchant label contrast used the old Sola ink | Fixed |
 | [BUG-0622](#bug-0622) | 2026-12-04 | ops ModuleCard, checkout try ModelStage | S4 | Progress bars animated width (causes layout work) | Fixed |
 | [BUG-0623](#bug-0623) | 2026-12-04 | ops ModuleCard and ModuleDetailPage | S4 | Module titles all read 'owlERP' or 'owlKEEPER' | Fixed |
-| [BUG-0624](#bug-0624) | 2026-12-04 | checkout (services/core settings) and try (viewer_theme) | S3 | Shopper pages default to owletly colours | Open |
-| [BUG-0625](#bug-0625) | 2026-12-04 | try, play (public API) | S4 | Try and play payloads lack show_powered_by and a merchant brand | Open |
-| [BUG-0626](#bug-0626) | 2026-12-04 | edu (starter_content.go) | S4 | Starter academy content: capitalised 'Owletly' and broken Bangla lists | Open |
-| [BUG-0627](#bug-0627) | 2026-12-04 | checkout (play/Confetti.tsx, play/Wheel.tsx, checkout/CheckoutForm.tsx:87, play/ScratchCard.tsx, try/model-viewer.d.ts) | S4 | Existing lint errors in checkout | Open |
+| [BUG-0624](#bug-0624) | 2026-12-04 | checkout (services/core settings) and try (viewer_theme) | S3 | Shopper pages default to owletly colours | Fixed |
+| [BUG-0625](#bug-0625) | 2026-12-04 | try, play (public API) | S4 | Try and play payloads lack show_powered_by and a merchant brand | Fixed |
+| [BUG-0626](#bug-0626) | 2026-12-04 | edu (starter_content.go) | S4 | Starter academy content: capitalised 'Owletly' and broken Bangla lists | Fixed |
+| [BUG-0627](#bug-0627) | 2026-12-04 | checkout (play/Confetti.tsx, play/Wheel.tsx, checkout/CheckoutForm.tsx:87, play/ScratchCard.tsx, try/model-viewer.d.ts) | S4 | Existing lint errors in checkout | Fixed |
 | [BUG-0628](#bug-0628) | 2026-12-04 | checkout, shield | S2 | Shopper pages named the vendor in the card note and the seller disclosure, even with the footer off | Fixed |
 | [BUG-0629](#bug-0629) | 2026-12-04 | checkout (Go), sdk, console, edu | S2 | Merchants could not turn off 'Powered by owletly' (D-587 says they can) | Fixed |
 | [BUG-0630](#bug-0630) | 2026-12-04 | checkout | S2 | Default merchant colour became owl teal on every shopper page | Fixed |
@@ -690,20 +690,20 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0633](#bug-0633) | 2026-12-04 | packages/ui, apps/console, apps/ops | S3 | Focus indicators too faint or missing where components removed the outline | Fixed |
 | [BUG-0634](#bug-0634) | 2026-12-04 | kb, README, console (live) | S4 | Leftover 'Sola' and stale rebrand facts in living docs and one console preview | Fixed |
 | [BUG-0635](#bug-0635) | 2026-12-04 | console (checkout) | S4 | Console Checkout links page labelled payment method 'card' as 'Nagad' | Fixed |
-| [BUG-0636](#bug-0636) | 2026-12-04 | e2e / books (not the rebrand) | S3 | E2E TestQuoteToCash (3 subtests) and TestRefusal fail every time on the VAT split | Open |
-| [BUG-0637](#bug-0637) | 2026-12-04 | apps/checkout | S4 | `npm run lint` fails on pre-existing react-hooks errors in apps/checkout | Open |
+| [BUG-0636](#bug-0636) | 2026-12-04 | e2e / books (not the rebrand) | S3 | E2E TestQuoteToCash (3 subtests) and TestRefusal fail every time on the VAT split | Fixed |
+| [BUG-0637](#bug-0637) | 2026-12-04 | apps/checkout | S4 | `npm run lint` fails on pre-existing react-hooks errors in apps/checkout | Fixed |
 | [BUG-0638](#bug-0638) | 2026-12-04 | e2e (books expectations) | S3 | BUG-0636: TestQuoteToCash and TestRefusal fail on every run because their books expectation ignores VAT | Fixed |
 | [BUG-0639](#bug-0639) | 2026-12-04 | platform/db (seen in shield GET /v1/shield/orders/{id}) | S3 | Read-only transactions could see half of a concurrent commit (read skew) | Fixed |
 | [BUG-0640](#bug-0640) | 2026-12-04 | sola-brain reply templates + core heuristic fallback (closer) | S4 | The AI agent's greeting doubled a full stop after a shop name ending in a period | Fixed |
 | [BUG-0641](#bug-0641) | 2026-12-04 | contracts/academy.go (edu) | S4 | Academy contract documented 422 for validation errors; the API returns 400 validation_failed | Fixed |
-| [BUG-0642](#bug-0642) | 2026-12-04 | kb/brand/brand-guidelines.md (line 5) and kb/architecture/modules/edu.md (line 4) | S4 | ADR-0023 is cited as 'to be written' now that it exists | Open |
+| [BUG-0642](#bug-0642) | 2026-12-04 | kb/brand/brand-guidelines.md (line 5) and kb/architecture/modules/edu.md (line 4) | S4 | ADR-0023 is cited as 'to be written' now that it exists | Fixed |
 | [BUG-0643](#bug-0643) | 2026-12-04 | kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) | S4 | KB links to moved Sola brand files (BUG-0614) | Fixed |
 | [BUG-0644](#bug-0644) | 2026-12-04 | kb (contract, roadmap, PRD v2, glossary, KB README) | S4 | References to 'brand guidelines §2.4' pointed at a section that no longer exists | Fixed |
 | [BUG-0645](#bug-0645) | 2026-12-04 | kb/architecture/00-architecture-contract.md | S4 | The contract's brand text disagreed with the tokens | Fixed |
 | [BUG-0646](#bug-0646) | 2026-12-04 | kb/architecture/event-catalog.md, kb/architecture/data-model.md | S4 | Stale totals in the event catalog and the data model | Fixed |
 | [BUG-0647](#bug-0647) | 2026-12-04 | README.md | S4 | README said 56 migration files, but 55 are applied | Fixed |
 | [BUG-0648](#bug-0648) | 2026-12-04 | kb/runbooks/e2e.md, kb/product/glossary.md | S4 | The mass rename produced nonsense where Sola and Owletly shared a sentence | Fixed |
-| [BUG-0649](#bug-0649) | 2026-12-04 | kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments) | S4 | Module documents still use the Sola product names and the old issuer string | Open |
+| [BUG-0649](#bug-0649) | 2026-12-04 | kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments) | S4 | Module documents still use the Sola product names and the old issuer string | Fixed |
 | [BUG-0650](#bug-0650) | 2026-12-04 | Project SOLA Draft.docx and Project SOLA PRD v2.docx | S4 | The two Word files at the repository root still say Sola | Fixed (2026-12-05: owletly PRD v2.docx generated from prd-v2.md by kb/product/tools/prd_docx.py; the founders' original draft stays as the record) |
 | [BUG-0651](#bug-0651) | 2026-12-04 | services/core (manifest descriptions, the issuer name, e2e assertions on 'Owletly team'), kb | S4 | The name is written inconsistently across the product and the docs | Blocked on founders' B-01 (inventory and scan tool ready: kb/product/name-casing-inventory.md) |
 | [BUG-0652](#bug-0652) | 2026-12-04 | connect | S2 | Two connections created in the same millisecond shared one clearing account | Fixed |
@@ -844,13 +844,13 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0787](#bug-0787) | 2026-12-05 | kb/logbook/bugs.md (orchestrator-owned) | S4 | bugs.md lists several bugs as Open that later runs fixed | Fixed (2026-12-05: 17 stale rows closed) |
 | [BUG-0788](#bug-0788) | 2026-12-05 | connect | S2 | A disconnect erasure running while the owner reconnects erases the buyers and overwrites the cancellation | Fixed |
 | [BUG-0789](#bug-0789) | 2026-12-05 | sdk (packages/sdk client) / connect | S2 | Connect Start fails with 'Failed to fetch' when the console's origin is missing from OWLETLY_CORS_CREDENTIAL_ORIGINS | Fixed |
-| [BUG-0790](#bug-0790) | 2026-12-05 | apps/console (modules/connect/pages/detail/Privacy.tsx; another engineer's file) | S3 | Root typecheck fails: console privacy status map lacks 'cancelled' | Open |
-| [BUG-0791](#bug-0791) | 2026-12-05 | apps/console (src/csp.ts; not my file) | S4 | apps/console/src/csp.ts header comment is stale after the move to deploy/web | Open |
+| [BUG-0790](#bug-0790) | 2026-12-05 | apps/console (modules/connect/pages/detail/Privacy.tsx; another engineer's file) | S3 | Root typecheck fails: console privacy status map lacks 'cancelled' | Fixed |
+| [BUG-0791](#bug-0791) | 2026-12-05 | apps/console (src/csp.ts; not my file) | S4 | apps/console/src/csp.ts header comment is stale after the move to deploy/web | Fixed |
 | [BUG-0792](#bug-0792) | 2026-12-05 | kb/product/tools/name_casing_scan.py | S4 | Name-casing scanner pointed to the wrong inventory section after --apply | Fixed |
 | [BUG-0793](#bug-0793) | 2026-12-05 | kb/product/name-casing-inventory.md | S4 | Inventory miscounted documentation code-span hits | Fixed |
 | [BUG-0794](#bug-0794) | 2026-12-05 | kb/product/roadmap.md §3.8, kb/adr/0025 | S4 | Roadmap and ADR-0025 said nothing warns before a Meta Marketing API version expires | Fixed |
-| [BUG-0795](#bug-0795) | 2026-12-05 | README.md (root) | S4 | Root README still has three sentences garbled by the mechanical rename | Open |
-| [BUG-0796](#bug-0796) | 2026-12-05 | kb/changelog.md, kb/decisions/decision-log.md, kb/logbook/incidents/README.md | S4 | Six KB links still point to the pre-rename ADR-0011 filename | Open |
+| [BUG-0795](#bug-0795) | 2026-12-05 | README.md (root) | S4 | Root README still has three sentences garbled by the mechanical rename | Fixed |
+| [BUG-0796](#bug-0796) | 2026-12-05 | kb/changelog.md, kb/decisions/decision-log.md, kb/logbook/incidents/README.md | S4 | Six KB links still point to the pre-rename ADR-0011 filename | Fixed |
 | [BUG-0797](#bug-0797) | 2026-12-05 | connect | S4 | Resuming a paused connection left owed shipments and supplier orders waiting for the next tick | Fixed |
 | [BUG-0798](#bug-0798) | 2026-12-05 | e2e (connect_test.go) | S4 | E2E steps n and p asserted the wrong contract | Fixed |
 | [BUG-0799](#bug-0799) | 2026-12-05 | console connect (lib/rtsQueue.ts rtsState; pages/detail/Orders.tsx) and sales (components/Marketplace.tsx) | S3 | Ready to ship queued by the server showed as refused | Fixed |
@@ -875,7 +875,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0818](#bug-0818) | 2026-12-07 | services/core internal/integrations/brain | S2 | Core reply timeout (4 s) too short for a CPU-served model | Fixed |
 | [BUG-0819](#bug-0819) | 2026-12-07 | services/core brain client + services/brain API | S3 | No per-workspace identity reached the brain | Fixed (closer and connect send WorkspaceID) |
 | [BUG-0820](#bug-0820) | 2026-12-07 | services/brain providers | S3 | llama.cpp 'prompt exceeds context' would have opened the circuit | Fixed |
-| [BUG-0821](#bug-0821) | 2026-12-07 | services/brain reply.py (template), product decision with closer and shield | S3 | confirm_order template says 'confirmed' for orders still awaiting verification | Open |
+| [BUG-0821](#bug-0821) | 2026-12-07 | services/brain reply.py (template), product decision with closer and shield | S3 | confirm_order template says 'confirmed' for orders still awaiting verification | Fixed |
 | [BUG-0822](#bug-0822) | 2026-12-07 | services/core integrations/metaapi, modules/closer | S4 | Meta version tests fail during another engineer's casing change | Fixed (metaapi and closer tests pass) |
 | [BUG-0823](#bug-0823) | 2026-12-07 | deploy/prod/postgres (payments and connect migrations) | S1 | Production migrations fail when the owner is not a superuser: CREATE FUNCTION … SET app.bypass_rls is refused | Fixed |
 | [BUG-0824](#bug-0824) | 2026-12-07 | deploy/prod/compose.sh | S2 | Exported shell variables silently override the server's env file in docker compose | Fixed |
@@ -892,7 +892,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0835](#bug-0835) | 2026-12-07 | packages/sdk identity | S1 | Console sign-in SDK path/shape mismatch (BUG-0267, BUG-0341, BUG-0357) | Fixed |
 | [BUG-0836](#bug-0836) | 2026-12-07 | platform settings/flags/tenancy | S1 | Concurrent checkouts deadlocked the DB pool through settings/flags reads (BUG-0374) | Fixed |
 | [BUG-0837](#bug-0837) | 2026-12-07 | books / identity / tenancy | S1 | Sales order creation deadlocked the pool through books TaxRegimes.Workspace calling Workspace.Profile (BUG-0526) | Fixed |
-| [BUG-0838](#bug-0838) | 2026-12-07 | kb logbook | S4 | bugs.md lists fixed sign-in bugs as Open (BUG-0426 note) | Open |
+| [BUG-0838](#bug-0838) | 2026-12-07 | kb logbook | S4 | bugs.md lists fixed sign-in bugs as Open (BUG-0426 note) | Duplicate of BUG-0426 |
 | [BUG-0839](#bug-0839) | 2026-12-07 | platform/module | S2 | Registry.Invoke audited raw action results and inputs, including shown-once secrets | Fixed |
 | [BUG-0840](#bug-0840) | 2026-12-07 | billing | S3 | Card-contingency notice would read 'issued by X instead of X' | Fixed |
 | [BUG-0841](#bug-0841) | 2026-12-07 | billing | S3 | Merchant-facing 422 billing_country_locked named patiHash | Fixed |
@@ -903,10 +903,10 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0846](#bug-0846) | 2026-12-07 | apps/checkout (form.ts initialState) | S3 | Shopper checkout could preselect a payment choice it does not show | Fixed |
 | [BUG-0847](#bug-0847) | 2026-12-07 | packages/ui (twostep/QrCode) | S3 | Two-step set-up QR code shrank inside its card | Fixed |
 | [BUG-0848](#bug-0848) | 2026-12-07 | apps/site | S2 | Site plugin directory was git-ignored | Fixed |
-| [BUG-0849](#bug-0849) | 2026-12-07 | deploy/prod (gate, alertmanager) and deploy.md §3.3 | S3 | The mail slot's documented consumer addresses (mail:587) would fail certificate checks | Open |
+| [BUG-0849](#bug-0849) | 2026-12-07 | deploy/prod (gate, alertmanager) and deploy.md §3.3 | S3 | The mail slot's documented consumer addresses (mail:587) would fail certificate checks | Fixed |
 | [BUG-0850](#bug-0850) | 2026-12-07 | deploy/mail | S3 | docker-mailserver loads a new DKIM key only in a recreated container | Fixed |
 | [BUG-0851](#bug-0851) | 2026-12-07 | deploy/mail | S4 | docker-mailserver shuts down if no account exists within 120 s of first start | Fixed |
-| [BUG-0852](#bug-0852) | 2026-12-07 | identity | S3 | An operator's two-step reset is not announced to the person | Open |
+| [BUG-0852](#bug-0852) | 2026-12-07 | identity | S3 | An operator's two-step reset is not announced to the person | Fixed |
 | [BUG-0853](#bug-0853) | 2026-12-07 | deploy/prod/gate/user.sh | S2 | Gate account added without its groups: every page 'forbidden' | Fixed |
 | [BUG-0854](#bug-0854) | 2026-12-07 | deploy/prod/gate/user.sh | S2 | Gate misses an account change made within about a second of the previous one | Fixed |
 | [BUG-0855](#bug-0855) | 2026-12-07 | deploy/prod/mail/compose.yml | S2 | The gate and Alertmanager cannot reach the self-hosted mail server | Fixed |
@@ -915,7 +915,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0858](#bug-0858) | 2026-12-07 | deploy/prod/web.Dockerfile, deploy/prod/caddy/Caddyfile | S2 | owletly.com served a placeholder; the tester agreement linked from the console was a 404 | Fixed |
 | [BUG-0859](#bug-0859) | 2026-12-07 | services/core platform (settings, flags, tenancy, app) | S2 | Settings, flag and kill-switch changes reach the worker only after the cache TTL | Fixed |
 | [BUG-0860](#bug-0860) | 2026-12-07 | services/core closer (migration 0004), connect (migration 0007) | S1 | Five SECURITY DEFINER helpers return nothing under the production database roles | Fixed |
-| [BUG-0861](#bug-0861) | 2026-12-07 | services/core integrations/payment and commerce simulators, deploy/prod/compose.yml | S1 | Simulators keep state per process: the worker cannot refund or deliver what the API started | Open |
+| [BUG-0861](#bug-0861) | 2026-12-07 | services/core integrations/payment and commerce simulators, deploy/prod/compose.yml | S1 | Simulators keep state per process: the worker cannot refund or deliver what the API started | Fixed |
 | [BUG-0862](#bug-0862) | 2026-12-07 | services/core ops (domain.go) | S3 | Operator-created AU workspaces get BDT, Asia/Dhaka and bn-BD | Fixed |
 | [BUG-0863](#bug-0863) | 2026-12-07 | services/core notify/module.go, modules/all tests | S4 | Notify module wears owlKEEPER teal; registry test stale | Fixed |
 | [BUG-0864](#bug-0864) | 2026-12-07 | services/core/e2e | S2 | The E2E suite cannot run on a copy of the production stack | Fixed |
@@ -925,7 +925,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0868](#bug-0868) | 2026-12-08 | ops | S3 | The ops access reason is optional (NEW-17 / CF-14 interim) | Fixed (ops tenantRead requires a reason) |
 | [BUG-0869](#bug-0869) | 2026-12-08 | billing (lifecycle.go, mirror.go, stripe_modules.go, refunds.go) | S3 | BUG-0571: a second subscription checkout cancelled the first without a refund | Fixed |
 | [BUG-0870](#bug-0870) | 2026-12-08 | billing (helpers_test.go) | S4 | Billing test harness: webhooks the simulator delivers during a request are routed with the outer request's chi state (404) | Fixed |
-| [BUG-0871](#bug-0871) | 2026-12-08 | billing (bd_integration_test.go) | S4 | TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated hangs instead of failing | Open |
+| [BUG-0871](#bug-0871) | 2026-12-08 | billing (bd_integration_test.go) | S4 | TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated hangs instead of failing | Duplicate of BUG-0517 |
 | [BUG-0872](#bug-0872) | 2026-12-08 | platform/migrate (not owned) | S4 | platform/migrate TestMigrationsIdempotent expects 8 migrations, finds 9 | Fixed (platform/migrate passes in make test) |
 | [BUG-0873](#bug-0873) | 2026-12-08 | platform/alpha and identity (not owned) | S3 | platform/alpha TestTesterWorkspacesAndGraduation gets 403 password_change_required | Fixed (platform/alpha passes in make test) |
 | [BUG-0874](#bug-0874) | 2026-12-08 | services/core/internal/platform/httpx, modules/identity | S2 | A one-time password was advisory: a session on it could use the whole API | Fixed |
@@ -954,12 +954,12 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0897](#bug-0897) | 2026-12-11 | billing | S4 | Merchant-facing billing API still named patiHash, through issuer.entity and legal_issuer.entity (B-01) | Fixed |
 | [BUG-0898](#bug-0898) | 2026-12-11 | services/core/internal/modules/connect/settlement_reports.go | S4 | Settlement 'accept' booked the payment-time fee again (confirmed finding) | Fixed |
 | [BUG-0899](#bug-0899) | 2026-12-11 | services/core/internal/modules/billing (contingency.go cardModules/cardQuote/cardRequest, items.go configureModules, quote.go, stripe_modules.go, lifecycle.go) | S3 | Bangladesh card contingency could not sell modules | Fixed |
-| [BUG-0900](#bug-0900) | 2026-12-11 | services/core/internal/modules/billing/usage.go, contracts/billing.go, identity|sales|shield|closer usage.go | S3 | Published limits were never counted (P2-14 usage counters missing) | Fixed |
+| [BUG-0900](#bug-0900) | 2026-12-11 | services/core/internal/modules/billing/usage.go, contracts/billing.go, identity\|sales\|shield\|closer usage.go | S3 | Published limits were never counted (P2-14 usage counters missing) | Fixed |
 | [BUG-0901](#bug-0901) | 2026-12-11 | kb/runbooks/accounts-and-secrets.md | S4 | Stale runbook row: Anthropic named the brain's only external provider | Fixed |
 | [BUG-0902](#bug-0902) | 2026-12-11 | kb/architecture/modules/ops.md | S4 | ops.md said there was no cross-workspace read of open dismissal requests | Fixed |
 | [BUG-0903](#bug-0903) | 2026-12-11 | kb/runbooks/web-hosting.md | S4 | web-hosting.md said the release pricing check was still to be wired | Fixed |
 | [BUG-0904](#bug-0904) | 2026-12-11 | deploy/prod/web.Dockerfile | S3 | web.Dockerfile relied implicitly on an unset OWLETLY_PRICING_API and never checked the pricing page | Fixed |
-| [BUG-0905](#bug-0905) | 2026-12-11 | services/core/e2e (TestConnect a_connect_two_stores) | S4 | e2e TestConnect step a times out right after a long core downtime | Open |
+| [BUG-0905](#bug-0905) | 2026-12-11 | services/core/e2e (TestConnect a_connect_two_stores) | S4 | e2e TestConnect step a times out right after a long core downtime | Fixed |
 | [BUG-0906](#bug-0906) | 2026-12-11 | services/core/e2e (card_contingency_test.go, tax_revenue_test.go) | S4 | E2E still expected the internal holder 'patihash' on merchant pay providers | Fixed |
 | [BUG-0907](#bug-0907) | 2026-12-11 | services/core/e2e (quote_to_cash_test.go, harness_test.go) | S4 | TestQuoteToCash fails whenever owletly-brain is down | Fixed |
 | [BUG-0908](#bug-0908) | 2026-12-11 | services/core/internal/modules/ops (http.go carriesSecret) | S2 | BUG-0844: ops.create_tester_workspace kept the owner's one-time password in the idempotency store for 24 h | Fixed |
@@ -989,7 +989,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0932](#bug-0932) | 2026-12-11 | services/core/e2e/connect_test.go | S4 | e2e TestConnect step f depended on a 1 ms race between two simulated orders | Fixed |
 | [BUG-0933](#bug-0933) | 2026-12-11 | apps/site (pricing/catalog.snapshot.json, pricing/page.test.ts) | S3 | owletly.com/pricing promised at-zero behaviour the code does not have | Fixed |
 | [BUG-0934](#bug-0934) | 2026-12-11 | kb/README.md, kb/runbooks/e2e.md | S4 | KB index and e2e runbook out of date | Fixed |
-| [BUG-0935](#bug-0935) | 2026-12-11 | apps/demo (fixtures/*.json, dist) | S4 | The Netlify demo's recordings and build predate the catalogue correction and the refreshed snapshot | Open |
+| [BUG-0935](#bug-0935) | 2026-12-11 | apps/demo (fixtures/*.json, dist) | S4 | The Netlify demo's recordings and build predate the catalogue correction and the refreshed snapshot | Fixed |
 | [BUG-0936](#bug-0936) | 2026-12-11 | apps/ops feedback | S4 | Feedback report drawer content touched the drawer edges | Fixed |
 | [BUG-0937](#bug-0937) | 2026-12-11 | notify | S4 | Feedback-resolved email ignored the tester's feedback email preference | Fixed |
 | [BUG-0938](#bug-0938) | 2026-12-11 | .github/workflows/release.yml | S2 | release.yml did not parse as YAML | Fixed |
@@ -1011,7 +1011,7 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0954](#bug-0954) | 2026-12-11 | closer | S3 | A person's template refused at zero was reported as a provider failure (502) | Fixed |
 | [BUG-0955](#bug-0955) | 2026-12-11 | apps/console (billing labels) | S4 | Root typecheck broke after the SDK added the 'tokens' invoice kind | Fixed |
 | [BUG-0956](#bug-0956) | 2026-12-11 | billing | S4 | Four billing files were not gofmt-clean | Fixed |
-| [BUG-0957](#bug-0957) | 2026-12-11 | connect (e2e) | S3 | e2e TestConnect is order-dependent (oversell race between Shopify and Daraz) | Open |
+| [BUG-0957](#bug-0957) | 2026-12-11 | connect (e2e) | S3 | e2e TestConnect is order-dependent (oversell race between Shopify and Daraz) | Fixed |
 | [BUG-0958](#bug-0958) | 2026-12-11 | apps/ops (tenant TokensPanel) | S4 | The ops tenant page scrolled sideways at 375 px | Fixed |
 | [BUG-0959](#bug-0959) | 2026-12-11 | apps/ops lib/publicPricing.ts | S3 | The ops public-page card compared the wrong prices | Fixed |
 | [BUG-0960](#bug-0960) | 2026-12-11 | apps/console shell | S4 | Two sidebar items could highlight at once | Fixed |
@@ -1019,9 +1019,108 @@ production. One S2 bug can cause a SEV1 incident, and a SEV2 incident can be cau
 | [BUG-0962](#bug-0962) | 2026-12-12 | billing | S2 | A product dropped from a subscription kept its plan tier and monthly plan tokens | Fixed |
 | [BUG-0963](#bug-0963) | 2026-12-12 | billing | S4 | Public GET quote ignored extra_seats and outlets | Fixed |
 | [BUG-0964](#bug-0964) | 2026-12-12 | billing | S3 | WhatsApp promotion reserved 112 tokens per message in every country | Fixed |
-| [BUG-0965](#bug-0965) | 2026-12-12 | stock / e2e harness | S4 | e2e isolation/operator scenarios fail right after a core restart (stock default warehouse provisioned asynchronously) | Open |
+| [BUG-0965](#bug-0965) | 2026-12-12 | stock / e2e harness | S4 | e2e isolation/operator scenarios fail right after a core restart (stock default warehouse provisioned asynchronously) | Fixed |
+| [BUG-0966](#bug-0966) | 2026-12-12 | kb/decisions (orchestrator consolidation script) | S3 | Decision log reused the numbers D-1000 to D-1082 (283 rows, up to eight rows per number), colliding with the founders' D-1019 to D-1082 | Fixed |
+| [BUG-0967](#bug-0967) | 2026-12-12 | kb/decisions (orchestrator consolidation script) | S4 | 449 decision-log link cells pointed at module documents that do not exist (titles used as file names) | Fixed |
+| [BUG-0968](#bug-0968) | 2026-12-13 | apps/site pricing | S4 | The site hard-codes the rollover and refund text instead of reading it from the pricing catalogue snapshot | Fixed |
+| [BUG-0969](#bug-0969) | 2026-12-13 | apps/site (pricing page) | S3 | At 375 px the 'What each action costs' table on /pricing/ is 664 px wide inside a 341 px scroll box; only the Action and Tokens columns show and each row is abo | Fixed |
+| [BUG-0970](#bug-0970) | 2026-12-13 | seed data (dev/demo seed) | S4 | Seed uses placeholder emails on rangpur-crafts.com (may be a real domain); ops pricing bundle embeds the snapshot source 'http://localhost:8080' | Fixed |
+| [BUG-0971](#bug-0971) | 2026-12-13 | billing pricing (USD/AUD price_minor) | S3 | Sub-cent USD/AUD per-token prices round in price_minor | Fixed |
+| [BUG-0972](#bug-0972) | 2026-12-13 | billing catalogue (pricing status) | S3 | The plan catalogue status is still 'proposal' with the note 'Engineering's proposal … not approved by the founders', although the founders approved prices (D-11 | Fixed |
+| [BUG-0973](#bug-0973) | 2026-12-13 | apps/console billing (refund notice) | S4 | Console refund notice says 'refunded to the bkash that paid' with the provider id in lowercase | Fixed |
+| [BUG-0974](#bug-0974) | 2026-12-13 | seed data / ops tenant page | S4 | Seed inconsistency: ops tenant page says 'No Facebook, Instagram or WhatsApp connected' while the console inbox shows all three channels connected (simulator);  | Fixed |
+| [BUG-0975](#bug-0975) | 2026-12-13 | apps/console billing (lib/tokens.ts:607) | S4 | Console Plans page says 'Adds aI listing drafts': a helper lowercases the first letter of 'AI' | Fixed |
+| [BUG-0976](#bug-0976) | 2026-12-13 | apps/console billing (pages/Tokens.tsx:459) | S4 | Action tokens footer says 'Apart from an untouched pack in its first business days' and is missing the '3' | Fixed |
+| [BUG-0977](#bug-0977) | 2026-12-13 | apps/console billing token statement (+ billing API if needed) | S4 | Token statement: a 'Used · Auto-reply' row carries an 'AI chat' badge because the badge shows the conversation's final type | Fixed |
+| [BUG-0978](#bug-0978) | 2026-12-13 | billing pricing note (ops) | S4 | Ops pricing note lists internal decision ids (D-1130…D-1136), the pilot discount and kb paths | Fixed |
+| [BUG-0979](#bug-0979) | 2026-12-13 | services/core billing (tokens_http.go, tokens_jobs.go) | S4 | Console token note and the 'plan tokens mostly unused' reminder hard-coded the rollover cap and promised a carry-over even with rollover off | Fixed |
+| [BUG-0980](#bug-0980) | 2026-12-13 | services/core billing (catalog.go default catalogue note) / apps/site snapshot | S4 | The public catalogue's (v1) note still says the prices are 'not approved by the founders' while pricing_status is approved | Fixed |
+| [BUG-0981](#bug-0981) | 2026-12-13 | services/core tests, packages/ui, packages/sdk | S4 | Real-looking email domains remain in tests outside apps/ops and apps/console | Open |
+| [BUG-0982](#bug-0982) | 2026-12-13 | apps/ops (lib/publicPricing.ts pricingDrift) | S4 | ops → Pricing 'owletly.com/pricing' drift card ignores the token rules | Open |
+| [BUG-0983](#bug-0983) | 2026-12-13 | services/core billing (tokens_http.go tokensView notes) | S4 | The console's token note says '1 business days' when the pack refund window is 1 | Open |
+| [BUG-0984](#bug-0984) | 2026-12-13 | apps/site (site.css .actions tbody th) | S4 | From 730 px up the desktop actions table wastes a 262 px nowrap name column, so 'What counts' rows are 450-530 px tall | Open |
+| [BUG-0985](#bug-0985) | 2026-12-13 | apps/ops pricing (v1 module catalogue StatusCard and page description) | S4 | ops Pricing page still says owletly.com/pricing shows the v1 module prices once approved | Open |
+| [BUG-0986](#bug-0986) | 2026-12-13 | demo (apps/demo/fixtures/ops.json) | S4 | Demo ops fixture records tenant billing without the invoice list (and on the old Growth plan) | Open |
+| [BUG-0987](#bug-0987) | 2026-12-13 | identity (service.go suspendedOwner) | S4 | Owner of several suspended workspaces (none active) is told only about the oldest, which may hide another's pay link | Open |
+| [BUG-0988](#bug-0988) | 2026-12-13 | console (apps/console/src/shell/SuspendedWorkspace.tsx useSwitchWorkspace) | S4 | Console treats a platform admin's refused switch into a just-suspended workspace as 'this session's workspace was suspended' | Open |
+| [BUG-0989](#bug-0989) | 2026-12-13 | billing (sweep.go notifications) | S4 | A 'trial ending, choose a plan' notice stays in the billing notices after a plan is bought during the reminder window | Open |
+| [BUG-0990](#bug-0990) | 2026-12-13 | billing (taxsummary.go) | S4 | Tax summary drops an invoice voided in a later month from its issue month and never shows the reversal | Open |
+| [BUG-0991](#bug-0991) | 2026-12-13 | apps/ops (pages/tenant/BillingPanel.tsx) | S4 | Ops tenant Billing panel hides 'Sync from Stripe' for a Bangladesh workspace with an unadopted card contingency checkout | Open |
+| [BUG-0992](#bug-0992) | 2026-12-13 | kb/architecture/modules/billing.md, contracts/billing.go, apps/ops/src/lib/revenue.ts (comments) | S4 | Docs say every month row of a date-period revenue report falls inside the period, but outstanding rows use the month of issue | Open |
+| [BUG-0993](#bug-0993) | 2026-12-13 | billing | S4 | Tax-profile withholding note names both wallets even when one is switched off | Open |
+| [BUG-0994](#bug-0994) | 2026-12-13 | integrations/payment (simulator) | S4 | In simulator mode, the proration invoice from an in-place plan change is built from the subscription as it was before the change, so billing mirrors it under th | Open |
+| [BUG-0995](#bug-0995) | 2026-12-13 | services/core integrations/payment (simulator_state.go) | S4 | Payment simulator state file grows without bound and every change rewrites it whole | Open |
+| [BUG-0996](#bug-0996) | 2026-12-13 | platform/alpha (Graduate clearDir), integrations/commerce and payment simulators | S4 | In-place alpha graduation with owletly-core still running: the simulators rewrite the emptied state directory from memory | Duplicate of BUG-0997 |
+| [BUG-0997](#bug-0997) | 2026-12-13 | services/core integrations/payment (simulator_state.go openState/syncLocked), platform/alpha (clearDir) | S4 | Emptying the simulator state directory also deletes the payment simulators' lock files: processes across the purge stop excluding each other and lose writes | Open |
+| [BUG-0998](#bug-0998) | 2026-12-13 | services/core integrations/payment (simulator_state.go syncLocked) | S4 | Payment simulator reads re-read and hash the whole state file for 2 seconds after every write, including the process's own | Open |
+| [BUG-0999](#bug-0999) | 2026-12-13 | integrations/payment (simulator) / apps/checkout | S4 | Simulator TEST page token expiry is never enforced for stateless kinds (portal, onboarding) | Open |
+| [BUG-1000](#bug-1000) | 2026-12-13 | billing (kb/architecture/modules/billing.md §6.2) | S4 | billing.md still says UpdateSubscription is 'requested' for Stripe ladder-plan proration | Open |
+| [BUG-1001](#bug-1001) | 2026-12-13 | checkout / shield / notify (security) | S3 | Checkout links, shield advance links and notify links still die at an OWLETLY_LINK_SECRET rotation | Open |
+| [BUG-1002](#bug-1002) | 2026-12-13 | payments / integrations/wallet (bkash) | S3 | A bKash refund whose answer was lost is re-sent by the reconcile job and can be executed twice | Open |
+| [BUG-1003](#bug-1003) | 2026-12-13 | apps/console payments | S4 | The console Stripe card shows the raw last_error code (e.g. account_other_environment, not_found) | Open |
+| [BUG-1004](#bug-1004) | 2026-12-13 | console payments (apps/console/src/modules/payments/components/ProviderCards.tsx) | S4 | Console Stripe card offers no Connect button for a charges-enabled account whose reason is reconnect_required (account_other_environment) | Open |
+| [BUG-1005](#bug-1005) | 2026-12-13 | payments (connect.go otherEnvironment / RefreshStripe / ConnectStripe) | S3 | Switching the platform Stripe keys from test to live strands connected accounts created in test mode (not_found every hour, Connect Stripe can never replace the | Open |
+| [BUG-1006](#bug-1006) | 2026-12-13 | payments (jobs: expire_attempts, reconcile_pending) | S4 | An attempt whose provider record disagrees (amount_mismatch) never closes on bKash, Nagad or SSLCommerz; the jobs retry it forever and inflate the mismatch metr | Open |
+| [BUG-1007](#bug-1007) | 2026-12-13 | payments (connect_link.go completeLink) | S4 | A Stripe account linked over a simulator-mode placeholder inherits the placeholder's connected_at | Open |
+| [BUG-1008](#bug-1008) | 2026-12-13 | kb/architecture/modules/payments.md | S4 | payments module doc cites a removed test (TestNagadRefundsAreManual) as proof of manual refunds | Fixed |
+| [BUG-1009](#bug-1009) | 2026-12-13 | sales / shield / books | S4 | Sales' paid_minor and due still count held (unallocated) advances: design item left from BUG-0199 | Open |
+| [BUG-1010](#bug-1010) | 2026-12-13 | sales / books (follow-up of BUG-0199) | S4 | COD collected at delivery is sales' own due, not the parcel's COD: books' courier receivable goes negative while a held advance exists | Open |
+| [BUG-1011](#bug-1011) | 2026-12-13 | shield | S4 | An advance link already sent is not re-capped when the order is paid meanwhile | Open |
+| [BUG-1012](#bug-1012) | 2026-12-13 | checkout | S2 | Checkout pay-first takes the full price online for a cart with a pre-order line (Bangladesh, DCOG ৩.২.১০) | Open |
+| [BUG-1013](#bug-1013) | 2026-12-13 | shield / console | S4 | Assessment detail says 'Advance asked' with the uncapped policy fee when the real advance was capped or sent to review | Open |
+| [BUG-1014](#bug-1014) | 2026-12-13 | shield | S3 | An open advance is not re-checked when the order is amended: a pre-order line added later keeps the uncapped advance (Bangladesh, DCOG ৩.২.১০) | Open |
+| [BUG-1015](#bug-1015) | 2026-12-13 | console / shield | S3 | Advance card says 'Refund overdue … Refund it now' but hides the refund button on a partly refunded advance | Open |
+| [BUG-1016](#bug-1016) | 2026-12-13 | shield | S4 | A pending advance refund that later fails is silent outside Bangladesh, but an immediate refusal is announced | Open |
+| [BUG-1017](#bug-1017) | 2026-12-13 | books | S4 | Historical aged report ends a no-transfer-entry allocation's un-apply on the recording day, not the refund's business date | Open |
+| [BUG-1018](#bug-1018) | 2026-12-13 | books | S2 | Books ledger left a won chargeback held for good when its closing was delivered before its opening | Fixed |
+| [BUG-1019](#bug-1019) | 2026-12-13 | demo | S4 | Recorded demo fixtures still carry pre-fix shield wording and seeded wallet-rail advances | Open |
+| [BUG-1020](#bug-1020) | 2026-12-13 | shield | S4 | Risk card shows raw scoring formulas as reason text ('D+R = 0.7929 < 2') | Open |
+| [BUG-1021](#bug-1021) | 2026-12-13 | shield | S4 | A seeded paid advance on a cancelled order can never be cleared in Shield after the merchant refunds it outside Owletly | Open |
+| [BUG-1022](#bug-1022) | 2026-12-13 | platform/settings + platform/taxpack (books setting tax_rate_overrides) | S4 | A stored undated tax-rate override blocks every ops write of books settings, not only tax_rate_overrides edits | Open |
+| [BUG-1023](#bug-1023) | 2026-12-13 | books (tax.go TaxRegime) | S4 | Books tax-regime drift (and its new 'contact support' warning) shows for the whole notice window of every scheduled rate change | Open |
+| [BUG-1024](#bug-1024) | 2026-12-13 | console / stock / sales | S3 | Console stock and sales money inputs and labels are hard-coded to taka for every workspace | Open |
+| [BUG-1025](#bug-1025) | 2026-12-13 | sales | S3 | Sales dashboard stats are labelled BDT and add up every order currency | Open |
+| [BUG-1026](#bug-1026) | 2026-12-13 | pulse | S4 | kpi_dirty days inserted in caller order deadlock two pulse transactions | Fixed |
+| [BUG-1027](#bug-1027) | 2026-12-13 | pulse | S4 | Ads sync re-resolved the same 500 oldest never-resolvable attributions every time, starving newer pending orders | Fixed |
+| [BUG-1028](#bug-1028) | 2026-12-13 | closer / ops | S4 | Ops says 'No Facebook, Instagram or WhatsApp connected' for workspaces beyond the closer health row caps | Open |
+| [BUG-1029](#bug-1029) | 2026-12-13 | ops / closer docs | S4 | N-08 docs and decision overstate when ops says 'none connected': the code checks only the inbox-channel list | Open |
+| [BUG-1030](#bug-1030) | 2026-12-13 | checkout (services/core/internal/modules/checkout/online.go fillOnline) | S4 | Pay-first status loses the payment row when the attempt cannot be opened before the row is read | Fixed |
+| [BUG-1031](#bug-1031) | 2026-12-13 | demo (apps/demo/fixtures/ops.json, apps/demo/fixtures/console.json) | S4 | Recorded demo fixtures still carry owlXR indigo as Dhaka Threads' try viewer_theme.primary | Open |
+| [BUG-1032](#bug-1032) | 2026-12-13 | demo | S4 | Demo ops fixtures still show the pre-BUG-0132 audit retention settings | Open |
+| [BUG-1033](#bug-1033) | 2026-12-13 | platform | S3 | No test catches migrations that the non-superuser production owner cannot apply (function SET clauses with custom parameters) | Fixed |
+| [BUG-1034](#bug-1034) | 2026-12-13 | console/payments (lib/access.ts) | S4 | Console billing access helper comment still says billing narrows the RBAC map | Open |
+| [BUG-1035](#bug-1035) | 2026-12-13 | payments (cardsafe.go) | S2 | payments card scanner is cubic: unauthenticated request with a long '1+1+1…' query burns seconds to minutes of CPU | Open |
+| [BUG-1036](#bug-1036) | 2026-12-13 | ops console (apps/ops/src/pages/alpha/AlphaPage.tsx) | S4 | ops Alpha page ignores notice_sent after 'Reset two-step', so the operator is not told to inform the person | Open |
+| [BUG-1037](#bug-1037) | 2026-12-13 | closer (seed.go) | S4 | closer demo seed conversations tell the customer an unverified order is 'confirmed' | Open |
+| [BUG-1038](#bug-1038) | 2026-12-13 | edu (port.go ReorderCourses/ReorderLessons, starter.go) | S4 | edu reorder stamps updated_by, so a starter upgrade treats reordered starter lessons/courses as operator-edited and never refreshes their text | Open |
+| [BUG-1039](#bug-1039) | 2026-12-13 | edu (module.go ActionReseed) | S4 | edu.reseed_starter_content action description does not mention the upgrade refresh | Open |
+| [BUG-1040](#bug-1040) | 2026-12-13 | platform/httpx (request decoding) / stock | S4 | An empty UUID string in a JSON body is answered as 400 invalid_json 'invalid UUID length: 0' rather than a field validation error | Open |
+| [BUG-1041](#bug-1041) | 2026-12-13 | services/core/e2e (harness_test.go waitSettled) | S4 | e2e settle wait gives up after 15 s whenever rows of an unregistered job kind exist, even with a registered backlog still due | Open |
+| [BUG-1042](#bug-1042) | 2026-12-13 | services/core/e2e (settle_test.go TestNewEnvWaitsForTheJobBacklog) | S4 | The harness unit test prints a fake backlog-wait line into every make e2e run | Open |
+| [BUG-1043](#bug-1043) | 2026-12-13 | pulse / sales (core day bucketing) and console range helpers (pulse/lib/range.ts dhakaToday, crm/shared/format.ts) | S3 | Day ranges and server day buckets stay on Asia/Dhaka days for international workspaces | Open |
+| [BUG-1044](#bug-1044) | 2026-12-13 | closer (core media proxy) / console inbox MessageBubble | S4 | Inbox photos without a Meta CDN URL (WhatsApp media ids, images merchants send from their own hosts) still show only a 'Photo' chip | Open |
+| [BUG-1045](#bug-1045) | 2026-12-13 | packages/ui schema-form (useSchemaForm.ts errors / visibleError; SchemaForm.tsx MapEntries) | S3 | SchemaForm: a server error on a removed map entry re-folds onto the map and blocks Save | Fixed |
+| [BUG-1046](#bug-1046) | 2026-12-13 | apps/console HomePage (BUG-0465 follow-up) | S4 | Home page footer says 'Figures in <workspace city> time' while the figures are counted in Asia/Dhaka days | Fixed |
+| [BUG-1047](#bug-1047) | 2026-12-13 | sales (core): GET /v1/sales/stats, services/core/internal/modules/sales/jobs.go stats() | S3 | Sales stats always report currency BDT and sum order totals across currencies | Duplicate of BUG-1025 |
+| [BUG-1048](#bug-1048) | 2026-12-13 | shield (core) GET shield stats, services/core/internal/modules/shield/stats.go:65; console apps/console/src/pages/HomePage.tsx figuresNote | S4 | Shield stats always report currency BDT, and the home footer's money clause leaves shield out | Open |
+| [BUG-1049](#bug-1049) | 2026-12-13 | packages/ui (schema-form/TagInput.tsx) | S4 | TagInput's invalid state never showed a red border | Fixed |
+| [BUG-1050](#bug-1050) | 2026-12-13 | apps/checkout (lib/merchant.ts initialsOf) | S4 | Checkout initialsOf() keeps punctuation in shop initials | Open |
+| [BUG-1051](#bug-1051) | 2026-12-13 | apps/console (stock/components/ProductPicker.tsx, stock/components/VendorPicker.tsx, sales/pages/NewOrder.tsx) | S4 | Three console inputs lose a visible focus cue when invalid (same pattern as BUG-0271) | Open |
+| [BUG-1052](#bug-1052) | 2026-12-13 | packages/sdk (shield) / apps/console shield | S4 | SDK AdvancePayment.provider typed WalletProvider although the server stores '' or 'sslcommerz' on the payments rail | Open |
+| [BUG-1053](#bug-1053) | 2026-12-13 | packages/sdk (shield) | S4 | SDK AdvanceProvider omits payment providers outside Bangladesh (e.g. 'stripe') that shield's advance page can list | Open |
+| [BUG-1054](#bug-1054) | 2026-12-13 | checkout (apps/checkout CheckoutForm) | S4 | Checkout summary's pre-quote total leaves out a tax added on top of the prices | Open |
+| [BUG-1055](#bug-1055) | 2026-12-13 | apps/console payments/billing (apps/console/src/modules/payments/lib/problem.tsx:65, shown by the Tokens page refund dialog) | S4 | Pack-refund refusal says 'The 3 business days …' with the window hard-coded, not taken from the catalogue | Open |
+| [BUG-1056](#bug-1056) | 2026-12-13 | apps/console (billing/components/CardContingency.tsx) | S4 | Card contingency component comment names a label the console no longer shows | Open |
+| [BUG-1057](#bug-1057) | 2026-12-13 | kb/architecture/00-architecture-contract.md §1 | S4 | Contract §1 product map omits notify and writes the manifest names in lower case | Open |
+| [BUG-1058](#bug-1058) | 2026-12-13 | kb/architecture/modules/README.md (index footnote); packages/ui/src/markdown/kb-diagrams.test.ts (doc comments) | S4 | Notes around the new KB checks contradict the tests or cite the wrong README section | Open |
+| [BUG-1059](#bug-1059) | 2026-12-13 | kb/logbook/bugs.md (line ~957, index row of BUG-0900) | S4 | Bug index row for BUG-0900 has unescaped pipes and breaks the bugs.md index table | Open |
+| [BUG-1060](#bug-1060) | 2026-12-13 | kb/architecture/00-architecture-contract.md (§1 product map, tier table ~l.186-193) | S4 | Architecture contract does not list the notify module | Open |
+| [BUG-1061](#bug-1061) | 2026-12-13 | kb/architecture/event-catalog.md | S4 | Event catalog has no rows for notify.* and billing.tokens.* events | Open |
+| [BUG-1062](#bug-1062) | 2026-12-13 | kb/architecture/modules/ops.md §5 | S4 | ops.md API table did not list the /ops/v1/feedback endpoints | Fixed |
+| [BUG-1063](#bug-1063) | 2026-12-13 | kb/architecture/overview.md §10.3 (Ports: provided and consumed, ~l.815-857) | S4 | Architecture overview §10.3 port tables omit notify's ports and the alpha ports | Open |
+| [BUG-1064](#bug-1064) | 2026-12-13 | web tooling (eslint.config.js, deploy/eslint.config.js) | S4 | `npx eslint .` broken by two ESLint configs and unparsed n8n TypeScript tests | Fixed |
 
-Next free number: **BUG-0966**.
+Next free number: **BUG-1065**.
 
 ---
 
@@ -1252,7 +1351,7 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0015
 
-**Runtime pool connects as a superuser and relies on `SET ROLE`; `RESET ROLE` regains the privileges** · 2026-11-18 · platform / security · **S2** · Open (blocks first production deploy)
+**Runtime pool connects as a superuser and relies on `SET ROLE`; `RESET ROLE` regains the privileges** · 2026-11-18 · platform / security · **S2** · Fixed
 
 * **Found by:** architecture review of `platform/db` and the platform migration.
 * **Symptom:** `db.Open` connects with `SOLA_DATABASE_URL` (in dev the compose superuser `sola`) and runs
@@ -1267,6 +1366,7 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
   Owner: Platform. **Not yet implemented** — must land before any production deployment; the deploy checklist in
   [`../runbooks/migrations.md`](../runbooks/migrations.md) §6 includes it.
 * **Links:** [ADR-0003](../adr/0003-postgres-schema-per-module-forced-rls.md), D-004, D-055.
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/platform/db/roles.go:12-47 CheckRuntimeRole inspects session_user and every role it can become (SUPERUSER/BYPASSRLS/CREATEROLE/CREATEDB/REPLICATION, database/schema/table ownership); services/core/internal/platform/app/app.go:103 calls CheckDatabaseRole at start and app.go:147-162 refuses to start with OWLETLY_ENV=prod on an unsafe role; role provisioning deploy/prod/postgres/init/10-roles.sh; …
 
 ### BUG-0016
 
@@ -1732,13 +1832,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0060
 
-**Whole-repo build broken by other modules** · 2026-11-19 · sales · **S3** · Open
+**Whole-repo build broken by other modules** · 2026-11-19 · sales · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** go build ./... fails in books (undefined portImpl, integrityJob, routes, Provision, seed) and stock (undefined seed), so `sola migrate up` and `sola seed` cannot run.
 * **Root cause:** Other teams' work in progress; nothing in sales.
 * **Fix:** Verified sales in isolation, and ran migration 0002 on the dev DB in a rolled-back transaction. migrate and seed still need a re-run once books and stock compile.
 * **Links:** module `sales`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Every symbol the entry reports as undefined now exists: services/core/internal/modules/books/connect_port.go:23 (portImpl), books/admin.go:430 (integrityJob), books/module.go:120-127 (wired), books/module.go:136 (Routes), books/module.go:237 (Seed), stock/module.go:282-283 (Seed -> m.svc.seed). CI builds and tests the whole module on every push: .github/workflows/ci.yml:44-47 (go vet ./..., go test -p 2 ./...). cmd/owletly/owletly is a current build (2026-12-07). The phase-2 commits 43ef7e8 and e0d7fbe followed it.
 
 ### BUG-0061
 
@@ -1952,13 +2053,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0082
 
-**go build ./... currently fails in the play module** · 2026-11-20 · checkout · **S4** · Open
+**go build ./... currently fails in the play module** · 2026-11-20 · checkout · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** internal/modules/play does not compile (undefined JobTick, releaseLocked, m.svc; `max` shadowed by an int), so cmd/sola cannot be rebuilt
 * **Root cause:** Another engineer's in-progress work. Not caused by checkout and not touched.
 * **Fix:** None by checkout. Verified checkout and contracts build, vet and test cleanly in isolation. My earlier binary also applied play's pending 0002_core migration to the shared dev database when it ran migrate up; this is harmless and would have been applied anyway.
 * **Links:** module `checkout`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/play/jobs.go:26 (const JobTick), play/vouchers.go:151 (releaseLocked), play/events.go:160 (caller), play/module.go:43 and :104 (svc field, set). There is no local `max` variable left in play/*.go (grep for `max :=` and `var max` finds nothing). Regression use: play/jobs_test.go:47,56,66 (h.env.RunJobs(t, play.JobTick)). CI gate: .github/workflows/ci.yml:44-47.
 
 ### BUG-0083
 
@@ -2042,13 +2144,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0091
 
-**Other modules' in-progress code broke the shared build (not mine)** · 2026-11-20 · play · **S4** · Open
+**Other modules' in-progress code broke the shared build (not mine)** · 2026-11-20 · play · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The courier integration briefly failed to compile (CancelParcel), which blocked every testkit-based package, and go build ./... currently fails in internal/modules/shield (settings.go: undefined service / ModuleID)
 * **Root cause:** The shield and courier engineers are mid-work
 * **Fix:** None needed from play; play builds, vets and tests on its own
 * **Links:** module `play`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Transient mid-work build break. Both missing identifiers now exist: services/core/internal/modules/shield/domain.go:17 const ModuleID = "shield", services/core/internal/modules/shield/service.go:39 type service struct (used by settings.go:484-486); courier CancelParcel is declared in services/core/internal/integrations/courier/provider.go:131 and implemented by simulator.go:294, redx.go:138, steadfast.go:117, covered by integrations/courier/adapters_test.go:69,184,250. Later commits (43ef7e8 'phase 2 review completed and verified') build the whole tree.
 
 ### BUG-0092
 
@@ -2062,23 +2165,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0093
 
-**Whole-repo build broken by closer module (not shield)** · 2026-11-21 · shield · **S3** · Open
+**Whole-repo build broken by closer module (not shield)** · 2026-11-21 · shield · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** go build ./... fails: internal/modules/closer/http.go 'm.svc undefined', 'undefined: context', later module.go 's.seed undefined'; `go run ./cmd/sola migrate up\|seed` cannot build.
 * **Root cause:** Another engineer's in-progress closer code.
 * **Fix:** None in shield. Verified shield in isolation and ran migrate+seed using a binary built with `go build -overlay` replacing all.go in memory with a copy omitting closer and live (live DependsOn closer); no repository file touched. Needs a normal re-run once closer compiles.
 * **Links:** module `shield`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/closer/module.go:41 (svc *service) and :133 (m.svc = newService(d)), closer/http.go:4 (imports "context"), closer/module.go:178 -> closer/seed.go:319 (func (s *service) seed). Both closer and live are registered in modules/all/all.go:13,18,41. CI gate: .github/workflows/ci.yml:44-47.
 
 ### BUG-0094
 
-**Applied-migration checksum drift only logs a warning** · 2026-11-21 · shield · **S4** · Open
+**Applied-migration checksum drift only logs a warning** · 2026-11-21 · shield · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** If another engineer's `migrate up` applies a module's migration while it is still being edited, later edits never reach the dev DB and nothing fails (only a WARN line), so seeders can fail on a stale schema.
 * **Root cause:** platform/migrate Runner.Up treats checksum mismatch as a warning (forward-only policy).
 * **Fix:** Checked manually: shield 0001/0002 checksums in platform.schema_migrations equal sha256 of the files on disk. Suggested a platform `migrate verify` / fail-in-dev mode (platform_requests).
 * **Links:** module `shield`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. migrate.Runner.Strict(on). In strict mode, Up runs checkDrift after taking the advisory lock and bootstrapping, before applying anything. It fails and names every drifted file (module/NNNN_name.sql, 'checksum drift'), so a refused run changes nothing. New migrate.Drifted(st) returns the 'modified' and 'missing' rows. Status now lists 'missing' rows in version order, so output is stable. Config: OWLETLY_MIGRATE_STRICT (bool, default off; invalid values rejected) sets cfg.MigrateStrict. app.Migrate honours it, which covers both `owletly migrate up` and `owletly-core --migrate`. CLI: `owletly migrate up --strict` and a new `owletly migrate verify [--json]` that prints the drifted rows and exits non-zero when any exist. Usage strings updated. Makefile: new migrate-verify target; `make migrate` is unchanged. Without strict, the default stays warn-only and forward-only. … Regression tests: services/core/internal/platform/migrate/migrate_integration_test.go: TestChecksumDriftIsReportedAndFailsInStrictMode; services/core/cmd/owletly/migrate_cli_integration_test.go: TestMigrateVerifyAndStrict; services/core/internal/platform/config/config_test.go: TestMigrateStrict
 
 ### BUG-0095
 
@@ -2262,13 +2367,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0113
 
-**Rare lock-order inversion between the ads-sync tail and concurrent order events** · 2026-11-21 · pulse · **S4** · Open
+**Rare lock-order inversion between the ads-sync tail and concurrent order events** · 2026-11-21 · pulse · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Found in review (not reproduced): afterSpendChange locks the groups of unresolved orders first and then all groups of the window in sorted order, which can invert the global (day, campaign) order and deadlock with a concurrent order event. Postgres aborts one transaction.
 * **Root cause:** Two phases take group locks in different orders.
 * **Fix:** Not changed: the aborted transaction is retried by the relay (event) or the job queue (sync, 4 attempts) and the concurrency test never hit it. A fix would pre-lock the union of groups before the first mutation.
 * **Links:** module `pulse`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T4-commerce-b), confirmed by an independent reviewer. The global lock order is now written down in store.go: at most one order lock per transaction, then group locks ascending by (day, campaign), then rows, then kpi_dirty days ascending. Every code path follows it. In ads.go, afterSpendChange keeps only the sorted group locks with reallocate and markDirty, and takes no order lock. The new resolvePending reads the attributions that can now resolve in a read transaction, then re-derives each order in its own transaction through the new mutateEach. It runs after the sync transaction commits, and a failure there is logged without failing the sync; the next sync retries. The rebuild (actions.go) and the late-touch re-attribution (service.go recordConversation) also go through mutateEach, one order per transaction. markDirty sorts and dedupes its days. unresolvedAttributions now returns only attributions whose ad or campaign reference is known. … Regression tests: TestSpendSyncTakesGroupLocksInGlobalOrder (BUG-0113: an order pending on a later day plus an earlier attributed group; a sync must keep every transaction's lock sequence in global order, and the pending order is still resolved and charged); TestLateTouchAndRebuildLockOneOrderPerTransaction (BUG-0113: a late touch re-attributing 3 orders and a rebuild each lock one order per transaction; allocation totals preserved); …
 
 ### BUG-0114
 
@@ -2302,13 +2408,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0117
 
-**Spec flag key try.3d_viewer is not a valid platform flag key** · 2026-11-21 · try · **S4** · Open
+**Spec flag key try.3d_viewer is not a valid platform flag key** · 2026-11-21 · try · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** module.ValidateManifest rejects 'try.3d_viewer': a dot segment must start with a letter (keyRe ^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_*]*)+$).
 * **Root cause:** The module spec names a key the platform grammar cannot express.
 * **Fix:** Flag registered as try.viewer_3d (default on); documented in the manifest description, module doc and SDK. Spec/KB should use the new name.
 * **Links:** module `try`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Flag registered as try.viewer_3d: services/core/internal/modules/try/domain.go:31-35 (FlagViewer3D = "try.viewer_3d"), module.go:85-86; KB uses the new name: kb/architecture/modules/try.md:29,64,169,181; recorded as D-201 (kb/decisions/decision-log.md:229). Remaining 'try.3d_viewer' mentions are only the historical explanation. Tests: services/core/internal/modules/try/domain_test.go:747 TestManifest, public_integration_test.go:93 TestExperienceFlagsAndKinds.
 
 ### BUG-0118
 
@@ -2322,23 +2429,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0119
 
-**data-model.md §4.11 contradicts the module spec** · 2026-11-21 · try · **S4** · Open
+**data-model.md §4.11 contradicts the module spec** · 2026-11-21 · try · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** data-model.md describes try.assets with storage_key and published status and a try.viewer_sessions table; the module spec (URL-based assets, share_links, sessions, status ready\|processing\|failed) and the implementation differ.
 * **Root cause:** Genesis docs were written before the module spec.
 * **Fix:** Implemented the module spec; new table list handed to the orchestrator under contract_changes (shared KB file, not edited by me).
 * **Links:** module `try`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. kb/architecture/data-model.md:763-786 (section 4.11) now lists try.assets (unique (product_id, kind, md5(url)), status), try.sessions and try.share_links, with no storage_key/published status and no viewer_sessions; matches services/core/internal/modules/try/migrations/0002_core.sql:10 (try.assets), :41 (try.share_links), :71 (try.sessions).
 
 ### BUG-0120
 
-**Unique-keyed job swallows re-enqueue while it is running (platform behaviour)** · 2026-11-21 · try · **S3** · Open
+**Unique-keyed job swallows re-enqueue while it is running (platform behaviour)** · 2026-11-21 · try · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Jobs.EnqueueTx with a UniqueKey returns the running job's id and inserts nothing, so work requested after the running job read its input is lost.
 * **Root cause:** Unique index covers status in ('pending','running','failed'); the platform doc only says 'dedupes active jobs'. Any module that changes an entity and re-enqueues a per-entity job may hit it.
 * **Fix:** Worked around inside try (re-probe in-process, see above). Not changed (platform package).
 * **Links:** module `try`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T4-commerce-b), confirmed by an independent reviewer. stock.embed_product is now enqueued with Coalesce: true. An edit made while the job runs gets exactly one follow-up run, which reads and embeds the new text. No MergePayload is needed because the payload {product_id} is always the same. Regression test: an integration test edits the product from inside the first Embed call. It asserts exactly two runs (old name, then new name), that the stored content_hash is the new text's, and that nothing further is queued. Docs updated: the stock.md jobs row and change history, and the kb/runbooks/jobs.md rule that a job which reads an entity's current state and is re-enqueued on change must use Coalesce. Regression tests: services/core/internal/modules/stock/embed_rerun_integration_test.go: TestEmbedJobRerunsForAnEditMadeWhileItRuns (BUG-0120)
 
 ### BUG-0121
 
@@ -2442,33 +2551,36 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0131
 
-**Maintenance mode does not cover /public routes until the platform wires Guard** · 2026-11-21 · ops · **S3** · Open
+**Maintenance mode does not cover /public routes until the platform wires Guard** · 2026-11-21 · ops · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** With maintenance_mode on, unauthenticated /public/v1/* routes keep serving in the real app. Authenticated /v1 correctly returns 503 maintenance.
 * **Root cause:** app.NewHandler passes d.Platform.Tenancy as RouterConfig.Guard and offers no hook for a decorated ModuleChecker.
 * **Fix:** Workaround inside ops: the authenticator decoration covers /v1, and Guard is provided as the httpx.ModuleChecker port. The fix itself is a one-line platform change (see platform_requests). The integration test shows /public returns 503 once Guard is wired.
 * **Links:** module `ops`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/platform/app/app.go:279 NewHandler passes Guard(d); services/core/internal/platform/app/deps.go:196-205 Guard returns the httpx.ModuleChecker port ops provides (ops/module.go:104) before falling back to Tenancy, so /public and /hooks KillGuard go through ops' maintenance guard. Regression: services/core/internal/modules/ops/ops_integration_test.go:345 TestMaintenanceMode lines 359-363 assert GET /public/v1/probe/ping returns 503 maintenance through the default app.NewHandler (testkit/env.go:44).
 
 ### BUG-0132
 
-**Audit retention cannot delete rows** · 2026-11-21 · ops · **S4** · Open
+**Audit retention cannot delete rows** · 2026-11-21 · ops · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** ops.enforce_audit_retention and the daily ops.audit_retention job only count rows past retention (metric ops_audit_rows_past_retention) and return a note.
 * **Root cause:** platform.audit_log is append-only for sola_app (platform.audit_log_immutable trigger), and no prune function exists.
 * **Fix:** Detected with to_regprocedure, and degrades gracefully. Needs the platform function platform.prune_audit_log (see platform_requests).
 * **Links:** module `ops`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer after a repair round. Original fix (kept): new platform migration 0004_audit_prune.sql. The audit_log trigger lets a DELETE through only when three things hold: owletly.audit_prune is on, the deleting role is the table owner, and the row is older than 7 years. UPDATE and TRUNCATE are still refused for everyone. platform.prune_audit_log(cutoff) is SECURITY DEFINER, caps the cutoff at now() - 7 years, and only owletly_app may EXECUTE it (PUBLIC revoked). owletly_app still has no DELETE privilege. The ops action and daily job prune through the function and share one effective cutoff, and a run that deletes rows writes an ops.audit_log.pruned audit row in the same transaction. audit_retention_days now has default and minimum 2555 (AuditRetentionFloorDays), and normalized() reads anything shorter as 2555. … Regression tests: services/core/internal/modules/all/prod_owner_migrate_integration_test.go: TestMigrationsApplyAsNonSuperuserOwner (all migrations as a non-superuser owner mirroring 10-roles.sh, plus the runtime-role prune in that layout); services/core/internal/modules/ops/ops_integration_test.go: TestAuditRetentionGaugeFollowsCommit (a deferred constraint trigger fails the prune's COMMIT; gauge must stay 1, rows must remain; …
 
 ### BUG-0133
 
-**Crash window in three-step tenant creation** · 2026-11-21 · ops · **S4** · Open
+**Crash window in three-step tenant creation** · 2026-11-21 · ops · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** If the process dies after identity created the owner but before the audit and ops.tenant.created transaction, the tenant exists with an owner but downstream defaults (warehouse, number series, pipeline) are never set up, and a retry hits a slug conflict.
 * **Root cause:** The identity write runs in identity's own transaction, so the tenant, owner and event cannot commit together.
 * **Fix:** A failed owner is already compensated by deleting the tenant. The remaining crash window and its recovery are documented in ops.md section 12. A typed identity port that accepts the caller's tx would close it.
 * **Links:** module `ops`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. The tenant's first transaction also enqueues ops.finish_tenant_creation, unique per tenant and due 15 minutes later. The payload carries the tenant id, reason, actor and owner_requested. The announcement is extracted into s.announceTenant. It locks the tenant row, skips a tenant that already has an ops.tenant.created audit row (store.tenantAnnounced) and publishes exactly as before. createTenant and the job both use it, so a late request and the job never both announce. The job does one of three things: (1) the tenant is gone or already announced: no-op; (2) an owner was requested and contracts.Workspace.Owners returns none: delete the tenant like the existing compensation (re-checked under lock), which frees the slug; (3) otherwise: announce, with system actor ops.finish_tenant_creation and after.recovered/after.requested_by. … Regression tests: services/core/internal/modules/ops/tenant_recovery_integration_test.go: TestTenantCreationRecoversAfterCrash; services/core/internal/modules/ops/tenant_recovery_integration_test.go: TestTenantCreationCrashBeforeOwnerIsRolledBack; services/core/internal/modules/ops/tenant_recovery_integration_test.go: TestTenantCreationRecoveryWithoutOwner (normal-path job is a no-op); …
 
 ### BUG-0134
 
@@ -3022,13 +3134,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0189
 
-**R10 Simulate bypassed give-to-get** · 2026-11-27 · shield · **S2** · Open
+**R10 Simulate bypassed give-to-get** · 2026-11-27 · shield · **S2** · Fixed
 
 * **Found by:** adversarial review agent
 * **Symptom:** A workspace with network_participation=false read other merchants' outcomes via POST /simulate {settings:{network_participation:true}}; every role holds shield.read.
 * **Root cause:** simulate replaced the whole config with the what-if settings, so participation came from the simulated value.
 * **Fix:** Simulated network_participation is ANDed with the tenant's real setting (service.go simulate).
 * **Links:** module `shield`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/shield/service.go:699-701: what-if settings may only narrow network access (c2.NetworkParticipation = c2.NetworkParticipation && cfg.NetworkParticipation). Regression test: shield/review2_integration_test.go:48 TestReview2SimulateCannotWidenNetworkAccess, which sets network_participation=false, simulates with {settings:{network_participation:true}} and asserts that no network evidence is read.
 
 ### BUG-0190
 
@@ -3112,23 +3225,26 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0198
 
-**Advance fee can exceed the amount still due (spec)** · 2026-11-27 · shield · **S3** · Open
+**Advance fee can exceed the amount still due (spec)** · 2026-11-27 · shield · **S3** · Fixed
 
 * **Found by:** adversarial review agent
 * **Symptom:** For a partially prepaid COD order (e.g. delivery charge paid upfront), fraud-scoring §11 asks for an advance up to the order total, more than is owed; in delivery_charge mode the delivery charge is asked for again.
 * **Root cause:** §11 caps at order.total_minor, not at the amount due, and ignores prior payments.
 * **Fix:** Not changed (binding formula). Architecture to decide whether to cap at the amount due and/or deduct prior payments (new model_version / ADR).
 * **Links:** module `shield`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. The advance fee is never more than the amount still due. AdvanceFeeMinor(cfg, delivery, total, due) caps the fee at due after the existing order-total cap. A due of 0 or less means unknown, so no cap. The percent and delivery-charge base is unchanged. Callers pass the amount due: evaluate passes req.AmountMinor, which is Totals.Due for orders and the simulate amount otherwise. enterAdvance and the override pass o/snap.Totals.Due. The seed passes dueAtConfirmation(o), because Totals.Due is 0 for closed historical orders. startAdvance caps again at Totals.Due, because an assessment's fee can predate a payment recorded since. This covers a re-request by override or retry. A manual override amount_minor above the amount due is refused with 400 field error exceeds_due, 'the advance cannot exceed the amount still due (<taka>)'. … Regression tests: TestAdvanceFeeTable: new due column, plus five BUG-0198 rows (delivery_charge with ৳50 due gives 5000; percent with ৳300 due gives 30000; due above the fee leaves it unchanged; due equal to the total; due versus cap picks the smaller); TestAdvanceFeeNeverExceedsAmountDue (verification_integration_test.go): assessed with ৳50 due gives a 5000 advance in both the assessment and attempt 1; an override of 6000 gets 400 exceeds_due on amount_minor; …
 
 ### BUG-0199
 
-**Sales counts unallocated advances in paid_minor (cross-module)** · 2026-11-27 · shield · **S4** · Open
+**Sales counts unallocated advances in paid_minor (cross-module)** · 2026-11-27 · shield · **S4** · Duplicate of BUG-1009
 
 * **Found by:** adversarial review agent
 * **Symptom:** Until a duplicate/late advance is refunded, the order's due amount, and a parcel booked meanwhile, is lowered by the duplicate.
 * **Root cause:** sales' apply_payment consumer counts every shield.advance_fee.paid, including unallocated=true.
 * **Fix:** Sales owner should treat unallocated=true as a customer advance not applied to the order (or shield could stop publishing unallocated payments as paid; needs a joint decision with books).
 * **Links:** module `shield`
+* **Note (2026-12-13):** Partly fixed in the 2026-12-12/13 round (track T3-commerce-a). Done: Shield now books parcels for the right cash-on-delivery amount even when it is holding a late or duplicate advance. A new store query, heldAdvances, adds up the order's unallocated advance_payments rows (status paid or refunded), net of refunds, using NetPaid. bookParcel reads it in the same read transaction as the allocated advance. codDue(o, allocated, held) starts from sales' due and takes the held money back out of paid, but never more than paid holds beyond the allocated advance. It keeps the existing cap at total minus allocated. The courier now collects total minus the allocated advance minus other payments, so a held duplicate no longer lowers COD, before or after it is refunded. … Left: Only the COD money loss is fixed. Sales' paid_minor and the due shown to merchants still count a held duplicate or late advance until it is refunded. Books also applies it to the order invoice. Removing that needs a go-commerce design across sales, books and shield. (1) A held state per sales.order_payments row, or shield no longer publishing unallocated payments as paid. (2) An event when allocateLateAdvance applies a late advance on reinstatement; today it publishes none. …
+* **Note (2026-12-18):** Round-two triage: COD part verified fixed: services/core/internal/modules/shield/dispatch.go:120-126 codDue(o, allocated, held) takes held money back out of paid, and shield/store.go:414 heldAdvances is read in bookParcel's read tx. Regression tests: shield/dispatch_test.go TestCODDue, shield/dispatch_integration_test.go:147 TestCODIgnoresAHeldDuplicateAdvance and :198 TestCODAfterReinstatingALateAdvanceSalesCounted. The part still open is BUG-1009's root cause. …
 
 ### BUG-0200
 
@@ -3322,23 +3438,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0219
 
-**BUG-0131: maintenance does not cover /public until the platform wires Guard** · 2026-11-27 · ops · **S3** · Open
+**BUG-0131: maintenance does not cover /public until the platform wires Guard** · 2026-11-27 · ops · **S3** · Duplicate of BUG-0131
 
 * **Found by:** adversarial review agent
 * **Symptom:** Re-verified: unauthenticated /public traffic is not blocked during maintenance with today's app.NewHandler (Guard = Tenancy).
 * **Root cause:** Platform passes d.Platform.Tenancy as RouterConfig.Guard; nothing consumes the httpx.ModuleChecker port ops provides.
 * **Fix:** Unchanged workaround (the authenticator decoration covers /v1). The one-line platform change is in platform_requests.
 * **Links:** module `ops`
+* **Note (2026-12-12):** Triage (two independent reviews): same root cause as BUG-0131. Same root cause re-verified by the review agent (title 'BUG-0131: maintenance does not cover /public ...'). It is fixed with BUG-0131: services/core/internal/platform/app/deps.go:196-205 and app.go:279 wire ops' ModuleChecker port as RouterConfig.Guard; regression services/core/internal/modules/ops/ops_integration_test.go:359-363 (TestMaintenanceMode).
 
 ### BUG-0220
 
-**BUG-0133: crash window in three-step tenant creation** · 2026-11-27 · ops · **S4** · Open
+**BUG-0133: crash window in three-step tenant creation** · 2026-11-27 · ops · **S4** · Duplicate of BUG-0133
 
 * **Found by:** adversarial review agent
 * **Symptom:** Narrowed: client cancellation now rolls back or finishes correctly (R3). A process crash between owner creation and the audit/ops.tenant.created transaction still leaves a tenant without the event.
 * **Root cause:** The owner is created through identity's API in its own transaction.
 * **Fix:** The cancellation part is fixed. The remainder needs an identity port that joins the caller's transaction (platform_requests).
 * **Links:** module `ops`
+* **Note (2026-12-12):** Triage (two independent reviews): same root cause as BUG-0133. Same root cause (title 'BUG-0133: crash window in three-step tenant creation'); the remaining crash window is at services/core/internal/modules/ops/control.go:409-452, fixed by the BUG-0133 plan.
 
 ### BUG-0221
 
@@ -3572,23 +3690,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0244
 
-**PageHeader actions wrapper cannot wrap on narrow screens** · 2026-11-28 · ui · **S4** · Open
+**PageHeader actions wrapper cannot wrap on narrow screens** · 2026-11-28 · ui · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Wide header actions push the page past 375 px; any app with two long header buttons will hit it.
 * **Root cause:** packages/ui/src/components/PageHeader.tsx line 28 wraps actions in `flex shrink-0 flex-wrap`; shrink-0 keeps the full content width, so the buttons never wrap.
 * **Fix:** Worked around in ops with a shorter mobile label. Suggested UI fix: drop `shrink-0` or add `max-w-full min-w-0` on that wrapper. packages/ui is outside my area.
 * **Links:** module `ui`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. The actions wrapper is now `flex min-w-0 max-w-full flex-wrap items-center gap-2` (shrink-0 removed). The header row already wraps, so the actions stay on the title's line when both fit. Otherwise they move to their own line, where the wrapper is capped at the row's width and the buttons wrap. The existing caller workarounds (play, live, books, crm) are left in place; they do no harm. In a browser at 375 px, two long buttons wrapped onto two lines with no horizontal scroll. Regression tests: packages/ui/src/components/components.test.tsx: describe('<PageHeader>') 'lets its actions wrap on a narrow screen instead of widening the page' (BUG-0244)
 
 ### BUG-0245
 
-**identity SDK login calls a route that doesn't exist** · 2026-11-28 · identity (sdk) · **S3** · Open
+**identity SDK login calls a route that doesn't exist** · 2026-11-28 · identity (sdk) · **S3** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** `identity.login` posts to /public/v1/identity/login and reads `token`; sola-core serves POST /public/v1/identity/auth/login and returns `access_token`.
 * **Root cause:** packages/sdk/src/modules/identity.ts line 159 doesn't match services/core/internal/modules/identity/http.go line 14.
 * **Fix:** Ops uses its own signIn helper (apps/ops/src/app/auth.ts). Identity owns the SDK fix.
 * **Links:** module `identity (sdk)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. packages/sdk/src/modules/identity.ts:384-385: login now posts to '/public/v1/identity/auth/login'. identity.ts:377-379: session() maps access_token onto the deprecated `token` alias. Both match services/core/internal/modules/identity/http.go:14 (r.Post("/auth/login")). Regression test: packages/sdk/src/client.test.ts:95 'login is public: no Authorization header, public path' asserts the URL is /public/v1/identity/auth/login and that res.access_token and res.token are both 't'. Fixed in commit 18cff8a; logged as BUG-0835 (Fixed).
 
 ### BUG-0246
 
@@ -3802,63 +3922,69 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0267
 
-**Console sign-in broken: SDK login route and response shape** · 2026-11-28 · identity SDK + console shell (apps/console/src/pages/LoginPage.tsx) · **S1** · Open
+**Console sign-in broken: SDK login route and response shape** · 2026-11-28 · identity SDK + console shell (apps/console/src/pages/LoginPage.tsx) · **S1** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Submitting the console login form cannot sign anyone in.
 * **Root cause:** identity.login posts to POST /public/v1/identity/login → 404 {code:'route_not_found'}. sola-core serves POST /public/v1/identity/auth/login and answers {access_token, token_type, expires_at, user, tenant, roles, tenants}, while LoginPage reads res.token. apps/ops already works around this in apps/ops/src/app/auth.ts.
 * **Fix:** Not mine to change: fix packages/sdk/src/modules/identity.ts (path + map access_token→token) or the route. My walk-through used sessions already stored in both browsers; the accountant test signed in through the real route.
 * **Links:** module `identity SDK + console shell (apps/console/src/pages/LoginPage.tsx)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. packages/sdk/src/modules/identity.ts:384-385 posts to /public/v1/identity/auth/login, and identity.ts:378-379 sets token = access_token. apps/console/src/pages/LoginPage.tsx:103 calls auth.setToken(res.token), which is now filled. Regression tests: packages/sdk/src/client.test.ts:95 'login is public: no Authorization header, public path'. apps/console/src/pages/LoginPage.test.tsx (e.g. :68 'a wrong password stays a plain mismatch', :76 'asks for the code from the app, then signs in') mock exactly '/public/v1/identity/auth/login'. Logged fixed as BUG-0835.
 
 ### BUG-0268
 
-**Shell topbar overflows 12px horizontally at 375px** · 2026-11-28 · console shell · **S3** · Open
+**Shell topbar overflows 12px horizontally at 375px** · 2026-11-28 · console shell · **S3** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** At 375px the account avatar is clipped on every page (e.g. '/': scrollWidth 387 vs 375); the page can scroll sideways.
 * **Root cause:** Topbar user-menu avatar wrapper (DIV.relative inline-flex > BUTTON.rounded-full) ends at x=387.
 * **Fix:** Shell owner to fix (shrink or wrap topbar actions on phones).
 * **Links:** module `console shell`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/shell/ConsoleLayout.tsx:266-269 wraps TenantSwitcher in a shrinkable `flex min-w-0 shrink [&>div]:max-w-full` container (fix logged as BUG-0460, commit 4b2d5ae). apps/console/src/shell/TenantSwitcher.tsx:80 makes the trigger `min-w-0 max-w-[240px]`, and :83 truncates the name. The search pill is hidden below md (ConsoleLayout.tsx:274), leaving only an icon button (:281). The feedback button added later shows only the owl on phones (packages/ui/src/feedback/FeedbackButton.tsx:54, max-sm:sr-only). …
 
 ### BUG-0269
 
-**Console CSP blocks remote attachment images** · 2026-11-28 · console shell (apps/console/vite.config.ts CSP) · **S3** · Open
+**Console CSP blocks remote attachment images** · 2026-11-28 · console shell (apps/console/vite.config.ts CSP) · **S3** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** img-src 'self' data: blob: blocks any https image, so customer photos from Meta's CDN would never render in the inbox.
 * **Root cause:** Strict CSP in the production build.
 * **Fix:** Shell owner: allow the Meta CDN hosts (or proxy media through sola-core). MessageBubble already falls back to a 'Photo' label when an image fails.
 * **Links:** module `console shell (apps/console/vite.config.ts CSP)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. Added META_MEDIA_SOURCES = https://*.fbcdn.net, https://*.fbsbx.com, https://*.cdninstagram.com to img-src only. They are dropped along with the other Meta sources in a meta:false build, and the policy comment now says why they are there. csp.test.ts: the host matcher understands '*.' wildcards (subdomains only, never the bare domain or a look-alike suffix); the pinned policy expects the three hosts; a test checks the CDN hosts appear in no directive other than img-src; the meta:false policy is back to self/data/blob. The committed console host configs (_headers, nginx.conf, Caddyfile, site.caddy, envoy.yaml) carry the new policy, and deploy/web headers.test.ts and edge.test.ts pass. Updated the security.md §2.1.1 img-src row and the 'Why Meta is allowed' paragraph, and the web-hosting runbook's console CSP row. WhatsApp photos (media id only, no URL) still show the chip; … Regression tests: apps/console/src/csp.test.ts: "lets customer photos from Meta's CDN load in the inbox, and no other image host" (BUG-0269; scontent-*.xx.fbcdn.net, lookaside/cdn.fbsbx.com, scontent.cdninstagram.com allowed; evil.example, fbcdn.net.evil.example, evilfbcdn.net and http:// refused), plus assertions that the CDN hosts are in no other directive and absent with meta:false
 
 ### BUG-0270
 
-**@sola/ui cn() doesn't merge Tailwind classes** · 2026-11-28 · packages/ui · **S4** · Open
+**@sola/ui cn() doesn't merge Tailwind classes** · 2026-11-28 · packages/ui · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Passing a conflicting display class (e.g. `hidden`) to Badge or Button silently loses to the component's own inline-flex.
 * **Root cause:** cn is a plain join by design (no tailwind-merge).
 * **Fix:** Design-system request: document this or adopt tailwind-merge. I worked around it with wrapper spans.
 * **Links:** module `packages/ui`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. Kept cn() as a plain join. Fixed both live call sites with wrapper elements. In ops OpsLayout the role Badge now sits in `<span className="hidden sm:inline-flex">`. In the checkout TryRoute the desktop order Button sits in `<div className="mt-7 hidden lg:block">`, and the bg-product!/text-white! overrides stay on the Button. Documented the rule in cn()'s JSDoc and in the className prop docs of Button and Badge: use the `!` modifier or a wrapper, because there is no tailwind-merge and the checkout budget is the reason. Added a guard test, packages/ui/src/overrides.test.ts. It parses every apps/*/src and packages/*/src .tsx with the TypeScript AST and fails when a component that owns its display (Button, IconButton, Badge, StatusPill, OrderStatusPill, Avatar, Kbd, CardHeader, CardFooter, TabList, EmptyState) gets a bare display utility in className. … Regression tests: packages/ui/src/overrides.test.ts: 'the scan catches the BUG-0270 pattern and lets the fixes through'; packages/ui/src/overrides.test.ts: 'no app or package hands a component a display utility that loses to its own'
 
 ### BUG-0271
 
-**Design-system focus rings below 3:1** · 2026-11-28 · packages/ui · **S4** · Open
+**Design-system focus rings below 3:1** · 2026-11-28 · packages/ui · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Some DS components use focus-visible:ring-accent/20–40 (and ring-down/15), which is below the brand's 3:1 focus rule.
 * **Root cause:** Low-alpha rings.
 * **Fix:** Design-system request: rely on the global :focus-visible outline.
 * **Links:** module `packages/ui`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. SchemaForm.tsx (both buttons) and the TagInput remove button now use focus-visible:ring-focus. TagInput's box now follows the Input pattern: focus-within:border-focus plus ring-3 ring-focus/20. Its invalid state is a separate, complete class set: border-down with a solid focus-within:ring-2 ring-down. This also fixes the invalid border, which was never red because bare border-down lost to border-line-strong (cn does not merge). In form.tsx CONTROL, `aria-invalid:focus-visible:ring-down/15` became `aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down`, so a focused invalid field has a solid ring of at least 4.2:1. Console ContactPicker got the same invalid-focus classes. The ops LessonEditorPage contexts box now uses border-focus/ring-focus. focus.test.ts now scans all of packages/ui/src recursively and also every apps/*/src. … Regression tests: packages/ui/src/focus.test.ts: 'never use a faint translucent accent ring as the focus cue' (now all of src, incl. ring-down/NN); packages/ui/src/focus.test.ts: 'nor do the apps'; packages/ui/src/focus.test.ts: 'an invalid field keeps a solid focus cue round its red border'; packages/ui/src/schema-form/TagInput.test.tsx (2 tests)
 
 ### BUG-0272
 
-**Typecheck currently fails in crm (parallel work)** · 2026-11-28 · crm (apps/console/src/modules/crm/shared/ui.tsx) · **S3** · Open
+**Typecheck currently fails in crm (parallel work)** · 2026-11-28 · crm (apps/console/src/modules/crm/shared/ui.tsx) · **S3** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** npm run typecheck exits 2: TS2305 Module './labels' has no exported member 'tagLabel'.
 * **Root cause:** In-progress edit by the other engineer (files modified about 2 minutes before my run).
 * **Fix:** Owner of crm.
 * **Links:** module `crm (apps/console/src/modules/crm/shared/ui.tsx)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/modules/crm/shared/ui.tsx:6 now imports `tagLabel` from './format', and apps/console/src/modules/crm/shared/format.ts:82 exports it (only channelLabel/LIFECYCLE/RISK_DECISION/riskBand come from './labels', ui.tsx:5). Commit 941f731 records root typecheck/lint passing.
 
 ### BUG-0273
 
@@ -3972,53 +4098,58 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0284
 
-**Cancelling a parcel leaves the order 'dispatched' with a stale tracking id** · 2026-11-28 · shield (core) · **S3** · Open
+**Cancelling a parcel leaves the order 'dispatched' with a stale tracking id** · 2026-11-28 · shield (core) · **S3** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** POST /v1/shield/shipments/01a21fb4-f67f-7eb4-a7e8-877f4f90676b/cancel {"reason":"UI test: booked with the wrong courier"} → 200, status cancelled. GET /v1/sales/orders/f08f0c47-1d58-59c3-9562-9c8fa64b1cf7 then still returns status 'dispatched', courier 'pathao', tracking_id 'SIM-PATH-tp6tyz-2O4D1BA8'.
 * **Root cause:** cancelShipment (dispatch.go ~583) updates only the shipment; no Orders.Transition back to ready_for_dispatch and no tracking reset (dispatch_on=booking).
 * **Fix:** Handled in the UI with Book again. The backend should return the order to ready_for_dispatch, or document that 'dispatched' with a cancelled parcel means it needs re-booking.
 * **Links:** module `shield (core)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Tracking part fixed: services/core/internal/modules/sales/events.go:323 registers the parcel_cancelled consumer, and sales/events.go:479-497 onParcelCancelled clears courier and tracking_id when they belong to the cancelled parcel (audited as sales.order.tracking_cleared). Regression test: sales/sales_review_test.go:378 TestCancelledParcelClearsTracking. Status part is intended and documented: kb/architecture/modules/sales.md:413-417 and kb/architecture/modules/shield.md:520-521. Under dispatch_on = booking the order stays 'dispatched' because its stock left at booking, and the re-booking attaches the new tracking. …
 
 ### BUG-0285
 
-**Simulate accepts evidence.q outside 0–1** · 2026-11-28 · shield (core) · **S4** · Open
+**Simulate accepts evidence.q outside 0–1** · 2026-11-28 · shield (core) · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** POST /v1/shield/simulate {"amount_minor":1000,"evidence":{"q":3}} → 200 (no POOR_ADDRESS reason) instead of a 400 on field evidence.q.
 * **Root cause:** Evidence overrides are not range-checked.
 * **Fix:** The UI checks it before sending; the backend should reject it with a 400.
 * **Links:** module `shield (core)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/shield/service.go:163-192 evidenceOverride.validate rejects q outside [0,1] or NaN with field evidence.q (lines 186-187). It is called first in simulate at service.go:669-671. Regression test: shield/uireview_integration_test.go:100 TestSimulateValidation, which posts {amount_minor:1000, evidence:{q:3}} and expects 400 with "field":"evidence.q" (lines 102-103).
 
 ### BUG-0286
 
-**Demo seed calls are timed after the escalation they caused, and use placeholder scripts** · 2026-11-28 · shield (core seed) · **S4** · Open
+**Demo seed calls are timed after the escalation they caused, and use placeholder scripts** · 2026-11-28 · shield (core seed) · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** SO-2026-000043: assessment and verification last changed 26 Nov 06:20 Dhaka, while its 3 no-answer calls are 27 Nov 10:01–11:01. Call script turns are ["demo call"] with language 'bn'.
 * **Root cause:** seed.go stamps calls relative to the seed time instead of the order's timeline, and uses a placeholder script.
 * **Fix:** Shown as delivered by the API; the seed needs fixing.
 * **Links:** module `shield (core seed)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/shield/seed.go:337 seedCallScript gives seeded calls a Bengali confirmation script instead of the 'demo call' placeholder (used at seed.go:391). seed.go:459-478: escalated orders take the escalation time from the order's updated_at and place the voice_max_attempts unanswered calls between the assessment and the advance request. Regression test: shield/seed_integration_test.go:24 TestSeedIsIdempotentAndCoherent, lines 116-124: every escalated call is after the assessment and before the advance request, the script does not contain 'demo call', and it contains Bengali text. …
 
 ### BUG-0287
 
-**Console sign-in, signup and tenant switch are broken: SDK identity paths do not match sola-core** · 2026-11-28 · sdk/identity (packages/sdk/src/modules/identity.ts) and identity · **S2** · Open
+**Console sign-in, signup and tenant switch are broken: SDK identity paths do not match sola-core** · 2026-11-28 · sdk/identity (packages/sdk/src/modules/identity.ts) and identity · **S2** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** On /login, submitting valid credentials shows 'no route for POST /public/v1/identity/login'; nobody can sign in to the console (existing sessions keep working until they expire).
 * **Root cause:** identity.ts calls /public/v1/identity/login, /public/v1/identity/signup and /v1/identity/switch-tenant, but services/core/internal/modules/identity/http.go mounts /auth/login, /auth/signup (public) and /auth/switch-tenant. Verified: POST /public/v1/identity/login returns 404 and /public/v1/identity/auth/login returns 401/200; signup returns 404 vs 400; switch-tenant returns 404 vs 400.
 * **Fix:** Change the three SDK paths to /public/v1/identity/auth/login, /public/v1/identity/auth/signup and /v1/identity/auth/switch-tenant, or add alias routes in identity. Outside my ownership, so not changed.
 * **Links:** module `sdk/identity (packages/sdk/src/modules/identity.ts) and identity`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. All three paths now match services/core/internal/modules/identity/http.go:14-16 and :24. Login is '/public/v1/identity/auth/login' (packages/sdk/src/modules/identity.ts:385), signup is '/public/v1/identity/auth/signup' (:387) and switch-tenant is '/v1/identity/auth/switch-tenant' (:417). Regression tests: packages/sdk/src/client.test.ts:95 'login is public: no Authorization header, public path' and :106 'identity session routes match owletly-core (auth/signup, auth/switch-tenant, auth/logout)'. Logged fixed as BUG-0835.
 
 ### BUG-0288
 
-**Contact page Orders tab showed stale statuses from crm's projection** · 2026-11-28 · crm (backend) / crm UI · **S3** · Open
+**Contact page Orders tab showed stale statuses from crm's projection** · 2026-11-28 · crm (backend) / crm UI · **S3** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** SO-2026-000054 shows 'Verifying' on the contact page while sales has it at 'Advance required'.
 * **Root cause:** GET /v1/crm/contacts/{id}/orders returns status 'pending_verification' for an order that sales holds in advance_required. crm only follows placed/dispatched/delivered-type events, not intermediate transitions.
 * **Fix:** UI: overlay live statuses from sales.listOrders({contact_id}). Backend: crm should consume sales.order status changes (or every transition) for its order facts.
 * **Links:** module `crm (backend) / crm UI`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. UI: apps/console/src/modules/crm/pages/ContactDetail.tsx:126-138 overlays the live status from sales.listOrders({contact_id}) on crm's contact orders, when the role has sales read. Backend: crm subscribes to every order event (crm/events.go:27 EvSalesOrderAll = 'sales.order.*'); orderObservation takes any valid status suffix (events.go:64-66), and statusRank includes advance_required (crm/domain.go:510-511), so the transition moves the fact forward. Sales publishes every transition (sales/transitions.go:269-273), and seeded open orders publish their final step (sales/seed.go:429 SeedLive on the last step). …
 
 ### BUG-0289
 
@@ -4122,43 +4253,47 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0299
 
-**Shield reason text leaks decision_basis and assessments carry no reasons** · 2026-11-28 · shield (backend) · **S4** · Open
+**Shield reason text leaks decision_basis and assessments carry no reasons** · 2026-11-28 · shield (backend) · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Order status reason 'shield: advance fee required (risk 70, score)'; GET /v1/shield/assessments/01a21fb2-c8aa-7d03-b0a6-fcf952cfffb1 returns score 70 with reasons: [], so the risk card can only say 'No individual reasons were recorded'.
 * **Root cause:** verification.go:166 formats a.DecisionBasis ('score') into the merchant-facing reason; the srs-2 model does not emit reason codes (inputs show courier D=6/R=24 driving the score).
 * **Fix:** Word the reason without decision_basis (e.g. 'shield: advance fee required, risk 70') and emit reasons such as courier return history.
 * **Links:** module `shield (backend)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. SDK: added summary?: string to Assessment, with a doc comment, and documented that reasons list only the SRS-2 adjustments. OrderDetail RiskCard now shows the summary under the risk meter and above any adjustments. It shows 'No individual reasons were recorded for this score.' only when a server sends no summary. AssessmentDetail shows the summary in the decision header under BASIS_LONG. shield/domain.go Summary now prints whole parcels through the new wholeParcels helper: 'about N' when a weighted count was rounded, 'less than 1' for a trace, and singular or plural to match. kb/architecture/modules/shield.md is updated. Regression tests: services/core/internal/modules/shield/summary_test.go: TestAssessmentSummaryWholeParcels (BUG-0299); apps/console/src/modules/sales/pages/riskCard.test.tsx: summary replaces the placeholder; summary comes above the adjustments; placeholder kept when no summary is sent; apps/console/src/modules/shield/pages/assessmentSummary.test.tsx: summary appears in the decision header
 
 ### BUG-0300
 
-**crm ignores returns and refunds** · 2026-11-28 · crm (backend) · **S4** · Open
+**crm ignores returns and refunds** · 2026-11-28 · crm (backend) · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** After RET-2026-000005 refunded ৳1,850 on SO-2026-000065, Afsana Mimi's LTV stayed ৳7,730 and the timeline has no return entries.
 * **Root cause:** crm/events.go has no handler for sales return events.
 * **Fix:** Consume sales.return.* (refunded at least) to adjust LTV and add timeline items.
 * **Links:** module `crm (backend)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/crm/events.go:28 subscribes return_activity to sales.return.*. crm/events.go:242-312 onReturnEvent writes timeline items (return.requested, received, refunded, rejected; returnTimeline at :316-333) and, for sales.return.refunded, inserts into crm.order_refunds (events.go:300). LTV subtracts refunds at crm/store_activity.go:336. Regression test: crm/events_integration_test.go:248 TestReturnsReduceLTVAndReachTheTimeline, which uses the reported case (RET-2026-000005, refund 185000).
 
 ### BUG-0301
 
-**Avatar initials include punctuation** · 2026-11-28 · ui (packages/ui misc.tsx initials) · **S4** · Open
+**Avatar initials include punctuation** · 2026-11-28 · ui (packages/ui misc.tsx initials) · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** 'Shuvo (prank orders)' shows avatar 'S('.
 * **Root cause:** initials() splits only on whitespace and @._- and takes the first code unit.
 * **Fix:** Ignore non-letter characters (e.g. drop parentheticals, match \p{L}).
 * **Links:** module `ui (packages/ui misc.tsx initials)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. Original fix: initials() drops parenthetical notes, including an unclosed '(…', and removes apostrophes so O'Brien and রিনা'স stay one word. It splits on anything that is not part of a word, takes the first letter or digit (a whole code point) of each of the first two words, uppercases them, and falls back to '·'. Repair: the word boundary is now a named constant, NOT_IN_WORD = /[^‍\p{L}\p{M}\p{N}­‌⁠]+/u. It keeps the in-word invisible format characters inside the word: ZWJ, ZWNJ, the soft hyphen and the word joiner. A zero-width space still separates words. Results: 'ব্র‍্যাক ব্যাংক' gives 'বব', 'র‍্যাংগস ইলেকট্রনিক্স' gives 'রই', 'র‍্যাব' gives 'র', 'শ্রী‌কান্ত দাস' gives 'শদ', and 'Donau­dampf Shop' gives 'DS'. All earlier results are unchanged: 'S', 'AB', 'রউ', 'রক', 'OP', '·'. … Regression tests: packages/ui/src/components/components.test.tsx: describe('initials') 'initials ignore punctuation and parentheticals' (BUG-0301), extended with ZWJ/ZWNJ Bengali cases (ব্র‍্যাক ব্যাংক → বব, র‍্যাংগস ইলেকট্রনিক্স → রই, র‍্যাব → র, শ্রী‌কান্ত দাস → শদ), soft hyphen (DS), word joiner (NT) and a zero-width space that still separates (RC); packages/ui/src/components/components.test.tsx: 'the avatar shows them'
 
 ### BUG-0302
 
-**Console shell top bar overflows at 375 px** · 2026-11-28 · console shell (apps/console/src/shell) · **S4** · Open
+**Console shell top bar overflows at 375 px** · 2026-11-28 · console shell (apps/console/src/shell) · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Document is 386 px wide on every route at 375 px; the account avatar button sits at x 357-387.
 * **Root cause:** The top-bar right cluster does not fit at phone width.
 * **Fix:** Let the tenant switcher truncate/shrink, or reduce the right-side gaps below sm.
 * **Links:** module `console shell (apps/console/src/shell)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Same defect as BUG-0268, fixed by BUG-0460. apps/console/src/shell/ConsoleLayout.tsx:266-269 gives the switcher a shrinkable `min-w-0 shrink` wrapper, and TenantSwitcher.tsx:80/83 truncates the name with `min-w-0 max-w-[240px]`. Below md the search is only an icon (ConsoleLayout.tsx:274/281), and FeedbackButton.tsx:54 hides its label on phones. At 375 px the right cluster needs about 292 px, leaving about 83 px for the switcher (minimum about 66 px), so there is no overflow.
 
 ### BUG-0303
 
@@ -4282,43 +4417,47 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0315
 
-**SDK identity login/signup/switch-tenant call non-existent routes** · 2026-11-29 · identity (packages/sdk/src/modules/identity.ts) · **S2** · Open
+**SDK identity login/signup/switch-tenant call non-existent routes** · 2026-11-29 · identity (packages/sdk/src/modules/identity.ts) · **S2** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Console login page cannot sign in: POST /public/v1/identity/login -> 404 route_not_found (same for /public/v1/identity/signup); switchTenant posts /v1/identity/switch-tenant.
 * **Root cause:** Backend mounts them under /auth/: services/core/internal/modules/identity/http.go PublicRoutes r.Post("/auth/login"), r.Post("/auth/signup"); Routes r.Post("/auth/switch-tenant"). POST /public/v1/identity/auth/login and /auth/signup answer 400 to an empty body.
 * **Fix:** Change SDK paths to /public/v1/identity/auth/login, /public/v1/identity/auth/signup and /v1/identity/auth/switch-tenant (identity team owns the file; not edited here).
 * **Links:** module `identity (packages/sdk/src/modules/identity.ts)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. packages/sdk/src/modules/identity.ts:385 calls /public/v1/identity/auth/login, :387 calls /public/v1/identity/auth/signup and :417 calls /v1/identity/auth/switch-tenant. These match identity/http.go:14,16,24. Regression test: packages/sdk/src/client.test.ts:106 'identity session routes match owletly-core (auth/signup, auth/switch-tenant, auth/logout)'.
 
 ### BUG-0316
 
-**Shell top-bar avatar clipped at 375px** · 2026-11-29 · console shell · **S4** · Open
+**Shell top-bar avatar clipped at 375px** · 2026-11-29 · console shell · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** The account avatar (NJ/TA) is cut off at the right edge of the header at 375px.
 * **Root cause:** Shell header layout does not fit org switcher + search + theme + avatar at phone width.
 * **Fix:** Shell owner to tighten header at small widths.
 * **Links:** module `console shell`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Same defect as BUG-0268, fixed by BUG-0460. apps/console/src/shell/ConsoleLayout.tsx:266-269 (shrinkable switcher wrapper), TenantSwitcher.tsx:80 and :83 (truncating trigger), ConsoleLayout.tsx:274/281 (search collapses to an icon below md) and FeedbackButton.tsx:54 (label hidden on phones). At 375 px the avatar fits: the fixed items need about 292 px, leaving about 83 px for the switcher (minimum about 66 px).
 
 ### BUG-0317
 
-**Console sign-in and sign-up call routes the backend does not serve** · 2026-11-29 · identity (packages/sdk/src/modules/identity.ts) · **S2** · Open
+**Console sign-in and sign-up call routes the backend does not serve** · 2026-11-29 · identity (packages/sdk/src/modules/identity.ts) · **S2** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** The console login page shows 'no route for POST /public/v1/identity/login' and nobody can sign in. Sign-up fails the same way.
 * **Root cause:** The SDK posts to /public/v1/identity/login and /public/v1/identity/signup. The backend serves POST /public/v1/identity/auth/login and /auth/signup (identity/http.go PublicRoutes, edited after the SDK). Verified with curl: the SDK paths return 404 route_not_found; /auth/login returns 401 for bad credentials and 200 for good ones; /auth/signup returns 400 for an empty body.
 * **Fix:** Not fixed (outside my area). The identity owner should change the SDK paths to /public/v1/identity/auth/login and /auth/signup.
 * **Links:** module `identity (packages/sdk/src/modules/identity.ts)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. packages/sdk/src/modules/identity.ts:384-387: login and signup post to /public/v1/identity/auth/login and /public/v1/identity/auth/signup, matching identity/http.go:14,16. Regression tests: packages/sdk/src/client.test.ts:95 and :106. apps/console/src/pages/LoginPage.test.tsx mocks '/public/v1/identity/auth/login'.
 
 ### BUG-0318
 
-**Shell header is 13 px too wide at 375 px** · 2026-11-29 · console shell (apps/console top bar) · **S3** · Open
+**Shell header is 13 px too wide at 375 px** · 2026-11-29 · console shell (apps/console top bar) · **S3** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** At 375 px every page (Home, /books, /stock/*) scrolls sideways by 13 px and the account avatar is clipped: documentElement.scrollWidth is 388 against 375, header scrollWidth 387.
 * **Root cause:** The top bar's workspace switcher plus search, theme and avatar buttons do not shrink below about 387 px.
 * **Fix:** Not fixed (not in my ownership). The shell owner should let the workspace name truncate or hide the theme button under the sm breakpoint.
 * **Links:** module `console shell (apps/console top bar)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Same defect as BUG-0268, fixed by BUG-0460. apps/console/src/shell/ConsoleLayout.tsx:266-269 makes the workspace switcher shrinkable as the entry suggested, and TenantSwitcher.tsx:83 truncates the name. The search is icon-only below md (ConsoleLayout.tsx:274/281). The header's fixed items total about 292 px at 375 px, so the workspace name truncates instead of widening the page.
 
 ### BUG-0319
 
@@ -4542,23 +4681,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0341
 
-**Console login form cannot sign in (SDK identity path mismatch)** · 2026-12-01 · sdk/identity · **S1** · Open
+**Console login form cannot sign in (SDK identity path mismatch)** · 2026-12-01 · sdk/identity · **S1** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** The login page shows 'no route for POST /public/v1/identity/login'.
 * **Root cause:** packages/sdk/src/modules/identity.ts posts to /public/v1/identity/login and expects `token`. The server route is /public/v1/identity/auth/login (services/core/internal/modules/identity/http.go:14) and it answers `access_token` and `token_type`. The client test asserts the wrong path too.
 * **Fix:** Owning team: change the path to /public/v1/identity/auth/login (and signup to /auth/signup) and map access_token to token, or alias it server-side.
 * **Links:** module `sdk/identity`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. packages/sdk/src/modules/identity.ts:385 calls /public/v1/identity/auth/login, :387 calls /auth/signup, and :378-379 maps access_token to token. The client test now asserts the right path: packages/sdk/src/client.test.ts:95 'login is public: no Authorization header, public path' (expects '/public/v1/identity/auth/login', res.access_token and res.token). Logged fixed as BUG-0835, which names BUG-0341.
 
 ### BUG-0342
 
-**Console shell header overflows at 375 px** · 2026-12-01 · console shell · **S4** · Open
+**Console shell header overflows at 375 px** · 2026-12-01 · console shell · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** document.scrollWidth is 386 at a 375 px viewport; the account avatar sits 11 px off-screen.
 * **Root cause:** Header row items do not shrink or hide at phone width (shell, not my area).
 * **Fix:** Owning team: let the tenant switcher truncate, or hide the theme button under sm.
 * **Links:** module `console shell`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Same defect as BUG-0268, fixed by BUG-0460. apps/console/src/shell/ConsoleLayout.tsx:266-269 makes the tenant switcher shrink and truncate (TenantSwitcher.tsx:80,83). Search is icon-only below md (:274/:281), and the feedback label is hidden under sm (packages/ui/src/feedback/FeedbackButton.tsx:54). The fixed items need about 292 px of 375 px.
 
 ### BUG-0343
 
@@ -4702,23 +4843,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0357
 
-**Console sign-in fails: identity SDK and API disagree** · 2026-12-01 · identity (SDK) / console · **S1** · Open
+**Console sign-in fails: identity SDK and API disagree** · 2026-12-01 · identity (SDK) / console · **S1** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** The login form shows 'no route for POST /public/v1/identity/login'; nobody can sign in through the UI
 * **Root cause:** SDK identity.login posts /public/v1/identity/login and reads `token`. The server mounts POST /public/v1/identity/auth/login and returns `access_token` (also `token_type`, `roles`).
 * **Fix:** Not my area. Owner should fix packages/sdk/src/modules/identity.ts (path auth/login, map access_token to token) or the server routes. For verification I put a token from the real endpoint into localStorage.
 * **Links:** module `identity (SDK) / console`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. packages/sdk/src/modules/identity.ts:384-385 posts to /public/v1/identity/auth/login, and :378-379 sets the token alias from access_token. apps/console/src/pages/LoginPage.tsx:103 stores res.token. Regression tests: packages/sdk/src/client.test.ts:95 and apps/console/src/pages/LoginPage.test.tsx (:68, :76, :144 'never stores a session before the last step'). Logged fixed as BUG-0835, which names BUG-0357.
 
 ### BUG-0358
 
-**Console topbar overflows at 375 px** · 2026-12-01 · console shell / @sola/ui AppShell · **S4** · Open
+**Console topbar overflows at 375 px** · 2026-12-01 · console shell / @sola/ui AppShell · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Page scrolls horizontally by 11 px on phones; the avatar button's right edge is at 387 px in a 375 px viewport
 * **Root cause:** Topbar content (workspace switcher, search, theme, avatar) does not shrink
 * **Fix:** Not my area: the AppShell or ConsoleLayout topbar needs min-w-0 or shrinking at narrow widths
 * **Links:** module `console shell / @sola/ui AppShell`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Same defect as BUG-0268. The ConsoleLayout topbar now applies exactly the suggested min-w-0/shrink: apps/console/src/shell/ConsoleLayout.tsx:266-269 (`flex min-w-0 shrink [&>div]:max-w-full` around TenantSwitcher) and TenantSwitcher.tsx:80 (`min-w-0 max-w-[240px]`). The AppShell content column is already `min-w-0` (packages/ui/src/components/AppShell.tsx:95). Fixed as BUG-0460.
 
 ### BUG-0359
 
@@ -4852,23 +4995,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0372
 
-**Quote never applies contact-bound vouchers (play vouchers always refused on quote)** · 2026-12-01 · checkout (backend) · **S2** · Open
+**Quote never applies contact-bound vouchers (play vouchers always refused on quote)** · 2026-12-01 · checkout (backend) · **S2** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** The voucher won by contact 01a23083-89f5-7795-b582-c3b89947bc65 is refused on a checkout link issued to that same contact.
 * **Root cause:** services/core/internal/modules/checkout/public.go quoteInput() builds CreateOrderInput without ContactID (place() sets it at submit), so sales validates the voucher against no contact.
 * **Fix:** Backend: set in.ContactID from the link's contact (or resolved prefill) in quoteInput. Frontend handles it gracefully by showing the refusal under the field.
 * **Links:** module `checkout (backend)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/checkout/public.go:922-932: quoteInput sets ContactID: l.ContactID (line 929), so the quote prices contact-bound and play vouchers with the link's contact. place() replaces it with the resolved contact at submit. Regression tests: checkout/checkout_integration_test.go:1623 TestUIReviewCheckoutRegressions (asserts the quote's ContactID equals the link's contact, line 1634), and e2e/play_test.go:58-62 (a play voucher won by the link's contact is applied on the quote: voucher_applied true, discount_minor matches).
 
 ### BUG-0373
 
-**Dark-mode wordmark and light-mode focus colour miss brand contrast rules** · 2026-12-01 · packages/ui · **S4** · Open
+**Dark-mode wordmark and light-mode focus colour miss brand contrast rules** · 2026-12-01 · packages/ui · **S4** · Fixed
 
 * **Found by:** UI build agent (browser + test verification)
 * **Symptom:** Footer 'sola shield' word in dark mode is master blue #2563EB on ink (3.38:1); focus outline is #F26B0F on cream (2.88:1).
 * **Root cause:** Wordmark uses product master colours in dark lock-ups instead of the -on-dark variants (brand §4.3/§7.2, A-04); --color-focus is still #F26B0F (brand A-02 says #AF4B08).
 * **Fix:** UI owner: use -on-dark colours for dark lock-ups and update the light focus token.
 * **Links:** module `packages/ui`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Light focus token is now #19756b (packages/ui/src/styles/tokens.css:88), dark #4bb5a7 (tokens.css:200); the brand table gives 5.16:1 / 5.82:1 (kb/brand/brand-guidelines.md:134). Wordmark colours the owl and suffix with markColor() (brand/products.ts:203-207) = var(--color-p-<id>-mark). Dark mode overrides those with the on-dark variants (tokens.css:206-210, e.g. erp #5eb774). The 'shield' master blue is gone after the family merge. …
 
 ### BUG-0374
 
@@ -5172,13 +5317,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0404
 
-**Cancelled courier booking left its tracking id on the order** · 2026-12-01 · sales, shield · **S3** · In progress
+**Cancelled courier booking left its tracking id on the order** · 2026-12-01 · sales, shield · **S3** · Duplicate of BUG-0284
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The order stayed dispatched and showed the dead parcel's tracking id.
 * **Root cause:** Nothing reacted to the cancellation event.
 * **Fix:** New sales consumer parcel_cancelled clears the courier and tracking when they belong to the cancelled parcel. The status stays dispatched under shield's dispatch_on=booking, because stock left at booking; this is documented.
 * **Links:** module `sales, shield`
+* **Note (2026-12-12):** Triage (two independent reviews): same root cause as BUG-0284. Same defect and root cause as BUG-0284: nothing reacted to a courier booking's cancellation, so the dead tracking id stayed on the order. This entry records the fix, now in code at services/core/internal/modules/sales/events.go:479-497 (consumer registered at :323). Tested by sales/sales_review_test.go:378 TestCancelledParcelClearsTracking. Documented at kb/architecture/modules/sales.md:413-417.
 
 ### BUG-0405
 
@@ -5352,63 +5498,69 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0422
 
-**identity.user.created event carries email and name (PII in an event payload)** · 2026-12-01 · identity · **S3** · Open
+**identity.user.created event carries email and name (PII in an event payload)** · 2026-12-01 · identity · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Payload is {user_id, email, name}; event-catalog section 2 rule 5 and D-063 forbid PII in events. Nothing consumes it, but it sits in the outbox, JetStream and the ops events view for the retention window.
 * **Root cause:** identity/service.go builds the event with email and name for both sign-up and invite flows; the first catalog sketch was never reconciled with the code.
 * **Fix:** Not fixed (not my files). Publish user_id only and let consumers read through a port; add a test that asserts the payload (the type is implemented-dagger, no test). Flagged in event-catalog section 3.2.
 * **Links:** module `identity`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. identity.user.created now carries {user_id} only, from one helper (userCreatedData) used by both the sign-up and the invite path. A consumer that needs the person's email or name reads them through a port (there are no consumers today). Regression test TestUserCreatedEventCarriesNoPII signs up a workspace and invites a member. It reads both identity.user.created rows from platform.outbox and checks that each payload has exactly one key, user_id (a UUID), and contains no email, name or domain text. BUG-0424's TestIdentityEventsArePublished also checks that the payload is user_id only. In event-catalog.md (§3.1 table, the PII note and reconciliation §7) the exception is marked closed and user.created is now 'implemented'. identity.md lists the test. Regression tests: services/core/internal/modules/identity/identity_test.go: TestUserCreatedEventCarriesNoPII (BUG-0422)
 
 ### BUG-0423
 
-**Dead subscriptions: books__seed_chart_of_accounts (identity.company.created) and crm__quote_activity (sales.quote.*)** · 2026-12-01 · books / crm / identity / sales · **S4** · Open
+**Dead subscriptions: books__seed_chart_of_accounts (identity.company.created) and crm__quote_activity (sales.quote.*)** · 2026-12-01 · books / crm / identity / sales · **S4** · Won't fix
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Handlers are registered and listed in Manifest.Consumes, but no module publishes identity.company.created or sales.quote.*; the paths can never fire. books creates its company lazily and via the books.provision_chart_of_accounts action instead.
 * **Root cause:** Subscriptions were built to the original design (identity.company.created, sales quotes) that was not built.
 * **Fix:** Documented in event-catalog sections 3.2, 3.5 and 4. Either remove the subscriptions or add the producers.
 * **Links:** module `books / crm / identity / sales`
+* **Note (2026-12-12):** Triage (two independent reviews): intended behaviour, accepted by the decision cited. The spec keeps these subscriptions on purpose for producers that are designed but not built. kb/architecture/event-catalog.md:195 lists identity.company.created as 'planned', and :285 lists sales.quote.* as 'planned' with no quote entity yet. :515 and :534 mark both as 'never fires: no producer yet'. :569-571 ('Dead subscriptions') says they are harmless, never fire, and become live when their producer ships. Handlers exist and are tested by direct publish: books/events.go:35 and :474-505 (onCompanyCreated; …
 
 ### BUG-0424
 
-**21 published event types have no test that asserts them (implemented-dagger)** · 2026-12-01 · identity, books, stock, sales, shield, closer · **S3** · Open
+**21 published event types have no test that asserts them (implemented-dagger)** · 2026-12-01 · identity, books, stock, sales, shield, closer · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** D-054 requires a test per implemented event. Untested: all 6 identity.*, books.period.closed/reopened, stock.product.updated, stock.reservation.released, sales.order.tracking_attached, sales.return.rejected, shield.voice_call.scheduled, shield.blacklist.verified/rejected/withdrawn, closer.brain.degraded/recovered, closer.channel_account.connected/disconnected/needs_attention.
 * **Root cause:** The emitting code and manifests were written and tested at the flow level, not at event level, for these paths (found by a source and test scan; the scan is a heuristic).
 * **Fix:** Marked in the catalog; each owning team should add one publish-and-assert test.
 * **Links:** module `identity, books, stock, sales, shield, closer`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. Added a publish-and-assert test for each of the 21 event types, one new published_events_integration_test.go per owning module. Each test triggers the event through the real API or flow and checks the type and the catalog payload fields. Books: lock and reopen publish books.period.closed for every closed period, plus a lock_date event when the lock falls mid-period, and books.period.reopened with the reason. Stock: an edit publishes stock.product.updated for the template and the variants it propagates to (with changed_fields), as do a new variant and a restore; an edit that changes nothing publishes nothing; an explicit release publishes stock.reservation.released once. Sales: tracking_attached fires on a new courier/tracking pair only; return.rejected fires once with the return payload. … Regression tests: TestPeriodEventsArePublished (books); TestProductUpdatedAndReservationReleasedArePublished (stock); TestTrackingAttachedAndReturnRejectedArePublished (sales); TestVoiceCallScheduledIsPublished (shield); TestBlacklistModerationEventsArePublished (shield); TestBrainDegradedAndRecoveredArePublished (closer); TestChannelAccountEventsArePublished (closer); TestIdentityEventsArePublished (identity)
 
 ### BUG-0425
 
-**modules/play.md section 7 sequence diagram does not parse** · 2026-12-01 · kb (play) · **S4** · Open
+**modules/play.md section 7 sequence diagram does not parse** · 2026-12-01 · kb (play) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Mermaid parse error at 'BEGIN; lock campaign, link, daily budget' (line ~90, block 2): a semicolon in a message label breaks the sequenceDiagram; the diagram would not render on GitHub or in apps/ops.
 * **Root cause:** Violates D-060 / README 4.7 (no ';' in labels).
 * **Fix:** Not fixed (module teams own modules/*.md): replace ';' with ',' or 'then'.
 * **Links:** module `kb (play)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T7-kb), confirmed by an independent reviewer. play.md section 3.3: the label is now `S->>DB: BEGIN, then lock campaign, link, daily budget, prizes`. books.md section 3: `cancel (no settlements, entry reversed)`. roadmap.md gantt title: ';' replaced with ','. ai.md section 7.3: the flowchart node `call` is renamed `gen`, and its edges are updated. kb/README.md section 7, Mermaid bullet: the 'the same one fails … replace the `;`' text is replaced with a dated note. It says the block was fixed on 2026-12-12 (BUG-0425), that all 83 blocks parse, and that the check is now automated. Added the regression test packages/ui/src/markdown/kb-diagrams.test.ts. It collects every ```mermaid block in kb/** and the root README.md and runs mermaid.parse with the package the ops console renders with. It also enforces the D-060 type subset (roadmap.md's gantt is the recorded exception) and rejects ';' or '#' in any block, per section 4.7. Regression tests: packages/ui/src/markdown/kb-diagrams.test.ts (BUG-0425): finds the diagrams; they parse with the renderer's mermaid; they use only the D-060 types; they keep ';' and '#' out of the diagram text
 
 ### BUG-0426
 
-**bugs.md still lists the console sign-in S1/S2 bugs as Open although the SDK now matches the backend** · 2026-12-01 · kb / sdk / identity · **S4** · Open
+**bugs.md still lists the console sign-in S1/S2 bugs as Open although the SDK now matches the backend** · 2026-12-01 · kb / sdk / identity · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** BUG-0245, 0267, 0287, 0315, 0317, 0341 and 0357 describe SDK identity paths that do not match sola-core. packages/sdk/src/modules/identity.ts now calls /public/v1/identity/auth/login, /signup, /v1/identity/auth/switch-tenant, and a login against the running stack returned 200 with a token.
 * **Root cause:** The log's status lines were not updated when the SDK was fixed (orchestrator owns bugs.md).
 * **Fix:** Not fixed (orchestrator-owned). Verify with the console login and mark Fixed with the commit.
 * **Links:** module `kb / sdk / identity`
+* **Note (2026-12-12):** The sign-in bugs BUG-0245, 0267, 0287, 0315, 0317, 0341 and 0357 and BUG-0526 are now marked Fixed with their evidence (SDK identity routes in packages/sdk/src/modules/identity.ts, tests in packages/sdk/src/client.test.ts; commit 18cff8a).
 
 ### BUG-0427
 
-**go vet fails in the new services/core/e2e package** · 2026-12-01 · e2e (in progress) · **S4** · In progress
+**go vet fails in the new services/core/e2e package** · 2026-12-01 · e2e (in progress) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** vet: e2e/harness_test.go:97: undefined: TenantB, so go vet ./... is not clean right now.
 * **Root cause:** Another agent is mid-way through building the black-box e2e suite (untracked, 7 tests so far; make e2e and kb/runbooks/e2e.md do not exist yet).
 * **Fix:** Not mine. Re-run go vet when that work lands; if it lands, README and the KB runbook index need an e2e entry.
 * **Links:** module `e2e (in progress)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. TenantB now exists: services/core/e2e/fixtures_test.go:387-413 (type TenantB, func (e *Env) TenantB), and harness_test.go:110 holds the tenantB field. The suite has landed: Makefile:78-81 (target e2e), kb/runbooks/e2e.md exists, README.md:187 and :211 mention it. CI runs `go vet ./...` over the whole module, e2e included (.github/workflows/ci.yml:44-45). The changelog's v0.7 verification (kb/changelog.md:180) records that gofmt, go vet and go build pass.
 
 ### BUG-0428
 
@@ -5492,93 +5644,102 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0436
 
-**SDK SignupInput lacks the new optional `country` field** · 2026-12-02 · packages/sdk (identity.ts) · **S4** · Open
+**SDK SignupInput lacks the new optional `country` field** · 2026-12-02 · packages/sdk (identity.ts) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The TypeScript signup input cannot pass a country even though the API now accepts one.
 * **Root cause:** The server contract changed in this phase; identity.ts is outside my file ownership.
 * **Fix:** Add `country?: string` (ISO 3166-1 alpha-2, default BD; 400 invalid_country) to SignupInput in packages/sdk/src/modules/identity.ts.
 * **Links:** module `packages/sdk (identity.ts)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. Added the documented optional `country?: string` to SignupInput in packages/sdk/src/modules/identity.ts, next to the other edits in that file, which I left as they were. The SDK route test now passes country 'AU' to identity.signup and asserts it in the request body. That object literal fails tsc as an excess property without the fix. Regression tests: packages/sdk/src/client.test.ts: 'identity session routes match owletly-core' now sends and asserts country (BUG-0436)
 
 ### BUG-0437
 
-**Console sidebar never renders platform-product nav groups** · 2026-12-02 · packages/ui (brand/products.ts) and apps/console shell · **S3** · Open
+**Console sidebar never renders platform-product nav groups** · 2026-12-02 · packages/ui (brand/products.ts) and apps/console shell · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** When payments or billing add nav entries, buildNavGroups drops them: they resolve to product 'platform', which is not in PRODUCT_ORDER. They would show only in the command palette.
 * **Root cause:** PRODUCT_ORDER lists only product families; no module rendered under 'platform' before.
 * **Fix:** The ui/shell owner should add explicit MODULE_PRODUCT entries (payments and billing map to 'platform') and render a parent-family group or Settings area. Latent until the module teams add pages.
 * **Links:** module `packages/ui (brand/products.ts) and apps/console shell`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/shell/nav.ts:69-74 platformNavEntries() collects the 'platform' modules. ConsoleLayout.tsx:52 and :78 render them in the Owletly section of the sidebar. Test: apps/console/src/shell/nav.test.ts:39 'lists the Owletly parent (apps & channels, payments, plan & billing, developer) after the products'.
 
 ### BUG-0438
 
-**A workspace suspended for non-payment cannot reach billing to pay** · 2026-12-02 · platform (httpx ModuleGuard / tenancy.Check) + identity (usable()) · **S2** · Open
+**A workspace suspended for non-payment cannot reach billing to pay** · 2026-12-02 · platform (httpx ModuleGuard / tenancy.Check) + identity (usable()) · **S2** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Once billing suspends a tenant, every /v1 route returns 403 tenant_suspended, platform-tier /v1/billing included, and identity refuses a session for the suspended workspace. The owner cannot open the billing page to pay.
 * **Root cause:** tenancy.Check applies the tenant-status check to platform-tier modules too, and identity's tenantMembership.usable() requires status active.
 * **Fix:** Workaround inside billing: a signed public pay link (/public/v1/billing/pay/{token}) that skips the tenant-status check, included in every dunning and suspension notice and in the banner. The payments sim endpoints already skip the check for billing-owned tokens. Requested from platform/identity: an owner-only, billing-only session or route exemption for suspended tenants.
 * **Links:** module `platform (httpx ModuleGuard / tenancy.Check) + identity (usable())`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. Identity now tells the owner of a suspended workspace where to pay. It still issues no token, and tenancy.Check is unchanged. Login, the two-step step and switch-tenant answer that owner with 403 tenant_suspended carrying workspace, pay_url, pay_via, invoice_number and amount. These come from a new optional billing port extension, contracts.SuspendedPayLink (port.SuspendedPayment), and the URL is the same link the suspension notice carries: - On the bKash/Nagad rail it is the pay link of the oldest open renewal invoice. If that link would expire within 7 days, the owner gets a fresh 7-day link to the same invoice, through the new payURLUntil. - On the card rail it is the provider's 3-D Secure confirmation page, or else a fresh customer-portal session. … Regression tests: services/core/internal/modules/identity/suspended_owner_integration_test.go TestSuspendedOwnerIsToldWhereToPay (BUG-0438); services/core/internal/modules/billing/suspended_pay_integration_test.go TestSuspendedOwnerSignInGetsThePayLink, TestSuspendedPaymentOnTheCardRail (BUG-0438); services/core/e2e/billing_test.go TestBillingBkash: refused sign-in carries workspace, pay_url (same as notice), pay_via, invoice_number; …
 
 ### BUG-0439
 
-**RBAC cannot express billing.read for owner/admin/accountant or billing.manage for owner only** · 2026-12-02 · platform/rbac · **S3** · Open
+**RBAC cannot express billing.read for owner/admin/accountant or billing.manage for owner only** · 2026-12-02 · platform/rbac · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** billing.read is auto-granted to viewer, sales, warehouse and marketer through the *.read rule. billing.manage is granted to admin through '*'. GET /v1/identity/roles therefore lists permissions those roles cannot actually use.
 * **Root cause:** rbac.Build has no per-key exceptions to the viewer rule and no admin deny besides identity.owner.*.
 * **Fix:** Billing adds its own role gate in its router, and tests cover it. Requested from platform: add Grants accountant 'billing.read', exempt billing.read from the viewer rule, and add Denies admin 'billing.manage'.
 * **Links:** module `platform/rbac`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. rbac.go gains ReadExempt = ["billing.read"]: read keys the viewer rule does not give every role (matched by exact glob, so ops.billing.read is unaffected). Grants[accountant] adds billing.read and Denies[admin] adds billing.manage. The package doc and role descriptions are updated. Billing's router role gate (readRoles / manageRoles) stays as defence in depth, and its comments now say so. One side effect: scoped API keys build their set through the admin role (identity scopes.go setOf), so billing.manage, like identity.owner.*, never travels on a scoped key. Before this change billing's owner-only gate already refused such keys; the comment and open-platform.md now say so. Regression tests: rbac TestBillingPermissions covers every role, a role union, and keeps books.read / crm.read / ops.billing.read on the viewer rule. … Regression tests: services/core/internal/platform/rbac/rbac_test.go: TestBillingPermissions (BUG-0439); services/core/internal/modules/billing/rbac_roles_test.go: TestRBACGrantsBillingToTheGatedRolesOnly (BUG-0439)
 
 ### BUG-0440
 
-**Payment port lacks subscription update and un-cancel** · 2026-12-02 · integrations/payment (owner: payments) · **S3** · Open
+**Payment port lacks subscription update and un-cancel** · 2026-12-02 · integrations/payment (owner: payments) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Stripe plan changes cannot be prorated by Stripe as ADR-0021 intends, and resume cannot clear cancel_at_period_end through the port.
 * **Root cause:** The Provider interface has no UpdateSubscription (price change with proration_behavior) and CancelSubscription cannot clear cancel_at_period_end.
 * **Fix:** Requested from the payments owner: UpdateSubscription(ctx, UpdateSubscriptionRequest{ID, Price, ProrationBehavior, CancelAtPeriodEnd *bool, IdempotencyKey}) (Subscription, error). Until it exists, billing uses a replacement checkout for plan changes and the portal for resume.
 * **Links:** module `integrations/payment (owner: payments)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. Added payment.ResumeSubscriptionRequest, the optional SubscriptionResumer interface and AsSubscriptionResumer (Recurring providers only) in integrations/payment/subscription_update.go. Stripe sends POST /v1/subscriptions/{id} with cancel_at_period_end=false and the caller's Idempotency-Key, and refuses ids without the sub_ prefix. The simulator clears the flag and delivers subscription.updated, does nothing when no cancellation is scheduled, refuses a canceled subscription, and can be made to fail with FailWith("subscription_resume"). Like Stripe, the simulator's cancel-at-period-end and resume now replay a key that was already used without applying it again. billing resume() resumes in place through the resumer, mirrors the result at once and returns next_action none. It falls back to the portal only for a provider without a resumer. … Regression tests: integrations/payment TestStripeResumeSubscriptionRequestShape (BUG-0440); integrations/payment TestSimulatorResumeSubscription (BUG-0440); modules/billing TestStripeRailThroughTheSimulator: resume in place, then a second cancel takes effect; modules/billing TestStripeAdapterMirrorsVerifiedFixtureEvents: cancel, resume, cancel request shapes and distinct keys; modules/billing TestKeyVersionWraps (BUG-0440)
 
 ### BUG-0441
 
-**Stripe events without sola_tenant metadata cannot be routed by billing** · 2026-12-02 · billing / integrations/payment · **S4** · Open
+**Stripe events without sola_tenant metadata cannot be routed by billing** · 2026-12-02 · billing / integrations/payment · **S4** · Won't fix
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Billing ignores a Stripe event that lacks the subscription or subscription_details metadata (possible on older API versions) as foreign. State still converges through subscription events and the sync_from_stripe action.
 * **Root cause:** Billing deliberately routes webhooks from the metadata hint plus a customer-id check. It does not do a cross-tenant lookup in the webhook path.
 * **Fix:** Documented. Keep the Stripe endpoint on the pinned API version (2024-06-20), which includes subscription_details.
 * **Links:** module `billing / integrations/payment`
+* **Note (2026-12-12):** Triage (two independent reviews): intended behaviour, accepted by the decision cited. Billing deliberately routes webhooks only from the verified metadata hint and never does a cross-tenant lookup (modules/billing/webhooks.go:36-38 defines outcomeForeign as 'another owner, a connected account, or no routing hint'; webhooks.go:48-50 applies it). The Stripe API version is pinned to 2024-06-20 (integrations/payment/stripe.go:51). …
 
 ### BUG-0442
 
-**Payment simulator and Stripe adapter disagree on what AmountRefunded means** · 2026-12-02 · integrations/payment (kind; read-only for me) · **S3** · Open
+**Payment simulator and Stripe adapter disagree on what AmountRefunded means** · 2026-12-02 · integrations/payment (kind; read-only for me) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** After a lost dispute the simulator reports AmountRefunded = AmountCaptured (lost dispute included), while Stripe's amount_refunded excludes disputes. A consumer comparing refund amounts would count a chargeback as a refund made outside Sola.
 * **Root cause:** Simulator.ResolveDispute(won=false) adds the lost amount to at.AmountRefunded; the stripe adapter maps charge.amount_refunded only. The port does not define the field.
 * **Fix:** payments works around it: it skips refund matching while an attempt is disputed and subtracts dispute_lost; covered by TestDisputesSettlementsAndStats. Change request to the kind: document AmountRefunded as refunds only and add a separate disputed/lost amount in the simulator.
 * **Links:** module `integrations/payment (kind; read-only for me)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. provider.go now documents Attempt.AmountRefunded as refunds made through the provider only (Stripe's amount_refunded); a lost chargeback is reported by dispute events only. The simulator keeps the lost amount in simSession.disputeLost only. Status is refunded when refunds plus the lost amount cover the capture, otherwise partially_refunded (refundedStatus helper). Refund, RefundStatus and Dispute compute the remaining amount as captured - refunded - disputeLost, and Payout no longer subtracts disputeLost from refunds. In modules/payments/service.go transition() the refund delta is now r.AmountRefunded - a.AmountRefunded, and the doc comment explains why. Regression tests: integrations/payment TestSimulatorDisputeOutcomesAndSettlementLines: after a lost dispute AmountRefunded stays 2500, also after Retrieve; a refund after the loss is refused; payout lines are unchanged (charges 20000, refunds -5000, disputes -7500); modules/payments TestDisputesSettlementsAndStats: partial refund, lost dispute, then /sync books no extra refund row or payments.payment.refunded event; …
 
 ### BUG-0443
 
-**Platform access log records path segments up to 31 characters verbatim, card-like numbers included** · 2026-12-02 · platform/httpx (RedactPath) · **S3** · Open
+**Platform access log records path segments up to 31 characters verbatim, card-like numbers included** · 2026-12-02 · platform/httpx (RedactPath) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** A request such as GET /v1/<module>/x/4111111111111111 to any module logs the card number in the 'http request' access log line (RedactPath only blanks token-like segments of 32+ characters).
 * **Root cause:** Observe logs r.URL.Path through RedactPath, which has no check for card numbers.
 * **Fix:** payments routes now refuse card-like paths and queries and rewrite the URL before the access log reads it (TestCardNumbersAreNeverLogged). The platform should add a card-number check to RedactPath for every module, as ADR-0021 Confirmation asks.
 * **Links:** module `platform/httpx (RedactPath)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. New httpx/cardsafe.go, a port of the loose mode in payments' cardsafe. It finds card-like numbers: 13 to 19 Luhn-valid digits, either unbroken or in groups of 1 to 6 digits separated by single spaces or dashes. RedactPath now replaces each such number inside a segment with {card}. The fast path covers short paths with fewer than 13 digits. Token segments still become {token} first, and canonical UUIDs are kept whole. The scan is linear in the path, because RedactPath runs on every request, unauthenticated and unrouted ones included. An earlier port was cubic in the number of digit groups; the linear finder is checked against the exhaustive search on 4,000 random inputs. Matching for idempotency still hashes the real path, so only the stored copy is masked. The platform logs no query strings. Payments keeps its stricter 400 card_data_rejected refusal. … Regression tests: services/core/internal/platform/httpx/httpx_unit_test.go: TestRedactPath card cases, TestAccessLogNeverRecordsCardNumbers (BUG-0443); services/core/internal/platform/httpx/cardsafe_test.go: TestCardSpansMatchesTheExhaustiveSearch, TestRedactPathIsLinear (BUG-0443)
 
 ### BUG-0444
 
-**Payments periodic jobs went dead when the server started before migration 0002 was applied** · 2026-12-02 · payments / ops (deployment order) · **S4** · Open
+**Payments periodic jobs went dead when the server started before migration 0002 was applied** · 2026-12-02 · payments / ops (deployment order) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** payments.expire_attempts, payments.reconcile_pending, payments.sync_settlements and payments.refresh_connect died after 3 attempts with 'function payments.due_tenants does not exist' at 23:50; the next occurrences were rescheduled and run fine.
 * **Root cause:** Another engineer restarted :8080 with the new binary before `sola migrate up` applied payments 0002. This is an ordering issue, not a code defect.
 * **Fix:** Migration now applied; jobs are running. Process note: migrate before restarting. Optionally clear the four dead rows in platform.jobs.
 * **Links:** module `payments / ops (deployment order)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. The deployment order is now enforced in code. deploy/prod/compose.yml:149-160 defines the one-shot core-migrate (`owletly migrate up` as the owner role). core-api waits for it with `core-migrate: { condition: service_completed_successfully }` at compose.yml:192-194, and core-worker shares that anchor (*core-deps, compose.yml:210). The regression check is deploy/prod/tests/run.sh test_compose_config (:339-347): every one-shot must be a service_completed_successfully dependency. In dev, cmd/owletly-core/main.go:56-65 offers --migrate and logs a warning when migrations are pending. …
 
 ### BUG-0445
 
@@ -5622,13 +5783,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0449
 
-**Partial refund un-applies the whole payment allocation** · 2026-12-02 · books · **S3** · In progress
+**Partial refund un-applies the whole payment allocation** · 2026-12-02 · books · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Refunding part of an inbound payment already applied to an invoice (refundTx) un-allocates whole allocations; the remainder stays in customer advances (2310) and the invoice shows its full total due again.
 * **Root cause:** refundTx un-applies newest allocations in full and never re-applies what is left.
 * **Fix:** For payments refunds, books re-applies the remaining unapplied amount to the order's open invoice (reapply) and pays an open credit note first. The generic POST /v1/books/payments/{id}/refund path still has the old behaviour.
 * **Links:** module `books`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. Fixed once in books refund(), so every caller gets it: the generic POST /v1/books/payments/{id}/refund, wallet advance refunds (onAdvanceRefunded), payments refunds, lost chargebacks and connect's RefundRecordedPayment. refund() still un-applies whole allocations, newest first, but now records them. After booking the outbound refund it calls the new reallocate(), which applies what was un-applied beyond the refund back to the same invoices, oldest allocation first. Each invoice is reloaded and locked; it is skipped unless it is posted or partial in the payment's currency, and it gets min(unapplied, amount due). A review of the first version found a second defect: the re-application was dated on the refund alone. … Regression tests: TestPartialManualRefundKeepsTheRestApplied (books/invoice_integration_test.go): ৳1,500 advance applied to two invoices, ৳700 refund leaves ৳800 on the older invoice, 2310 = 0, history before the refund unchanged; ৳1,100 payment on a ৳1,000 invoice, ৳200 refund leaves ৳100 due; assertBooksSound; …
 
 ### BUG-0450
 
@@ -5652,23 +5814,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0452
 
-**Tenant payment-provider credentials mix in billing's platform (team) credentials** · 2026-12-02 · ops (services/core/internal/modules/ops/payments_billing.go, paymentProviders) · **S3** · Open
+**Tenant payment-provider credentials mix in billing's platform (team) credentials** · 2026-12-02 · ops (services/core/internal/modules/ops/payments_billing.go, paymentProviders) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** GET /ops/v1/integrations?tenant_id= returns payment_providers[].credentials with duplicate paths (bkash app_key, app_secret, password twice) plus credentials.bkash.username and stripe.webhook_secret, which are billing's Flow A team credentials. credentials_configured would turn true for a tenant once the team's bKash account is configured, even though the merchant stored nothing.
 * **Root cause:** paymentProviders loops over every module's integrations (`for _, mi := range mods`) and matches kind == payment and the provider name, without limiting to module_id == payments.
 * **Fix:** Backend: only take credentials from the payments module's entry. Worked around in the ops UI by reading the payments module's providers directly (merchantCredentials, unit-tested).
 * **Links:** module `ops (services/core/internal/modules/ops/payments_billing.go, paymentProviders)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/ops/payments_billing.go:151-153 defines paymentsModuleID. paymentProviders (lines 172-175) now skips every module except payments, and lines 171 and 181-184 dedupe by credential path, so billing's platform credentials are no longer mixed in. …
 
 ### BUG-0453
 
-**No ops-readable list of a tenant's invoices** · 2026-12-02 · ops / billing (GET /ops/v1/tenants/{id}/billing) · **S3** · Open
+**No ops-readable list of a tenant's invoices** · 2026-12-02 · ops / billing (GET /ops/v1/tenants/{id}/billing) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The ops Billing panel cannot list invoices older than the outbox retention (7 days). mark_invoice_paid and void_invoice need an invoice_id that operators otherwise cannot find in ops. The Dhaka Threads seed subscription showed no invoices.
 * **Root cause:** TenantBilling carries only subscription and entitlements, and tenant billing reads need a tenant principal (owner, admin or accountant).
 * **Fix:** The UI folds billing.invoice.* events into an invoice list (labelled as covering about 7 days) and accepts a pasted invoice id. Backend should add the recent invoices to TenantBilling; the UI already prefers an `invoices` array when one is present.
 * **Links:** module `ops / billing (GET /ops/v1/tenants/{id}/billing)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. Added contracts.InvoiceSummary and an optional port extension, contracts.BillingInvoices (port.RecentInvoices). It lists the tenant's latest invoices newest first from store.listInvoices in a tenant read transaction, with the limit clamped to 1..50, and returns `more` when older ones exist. Each row carries id, number, kind, plan, rail, status, currency, amount, amount due, settlement account, period, due, paid/voided with reason, payment ref, issued_at and updated_at. GET /ops/v1/tenants/{tid}/billing now serves the latest 25 as `invoices` plus `invoices_more`. `invoices` is null when billing lacks the extension or the read fails; the failure is logged and the rest of the view still answers. The SDK has a typed TenantInvoice. The ops BillingPanel uses the served list, so the cast is gone. … Regression tests: services/core/internal/modules/billing/suspended_pay_integration_test.go TestRecentInvoicesForTheControlPlane (BUG-0453: ordering, fields, wire names, clamping, more, tenant isolation); services/core/internal/modules/billing/ops_integration_test.go TestSeedPutsDhakaThreadsOnTiersIdempotently: RecentInvoices lists the seeded Dhaka Threads paid history (the original symptom), added this run; …
 
 ### BUG-0454
 
@@ -5682,43 +5846,47 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0455
 
-**The plans catalog is edited as one raw JSON textarea (SchemaForm limitation)** · 2026-12-02 · packages/ui SchemaForm (as used by apps/ops SettingsPanel for billing.plans) · **S3** · Open
+**The plans catalog is edited as one raw JSON textarea (SchemaForm limitation)** · 2026-12-02 · packages/ui SchemaForm (as used by apps/ops SettingsPanel for billing.plans) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** billing settings `plans` (array of objects with `prices` maps per currency and an `entitlements.limits` map) renders as a 5-row JSON textarea. A JSON edit saves and round-trips: verified by save plus reset. But there are no per-field controls, no client-side validation inside the JSON (a negative amount_minor passes), the diff preview shows the whole array before and after, and the server error for /plans/1/prices/BDT/amount_minor is folded onto the Plans field as 'minimum: got -5, want 0' without the plan or currency.
 * **Root cause:** In packages/ui/src/schema-form/SchemaForm.tsx, ArrayField falls back to JsonField for any items schema that is neither primitive nor enum. SchemaNode renders an object structurally only when it has `properties`, so maps (additionalProperties) also fall back to JSON. Deep server error pointers are mapped to the nearest rendered field and lose their sub-path.
 * **Fix:** Not edited (packages/ui is outside my ownership, per the brief). Suggested: an array-of-objects editor with one fieldset per item, a key/value map editor for additionalProperties objects, and keeping the sub-path of deep server errors in the message.
 * **Links:** module `packages/ui SchemaForm (as used by apps/ops SettingsPanel for billing.plans)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer after a repair round. Original fix: billing.plans is edited field by field instead of as JSON. - A list of objects gets one fieldset per item, labelled 'Item N: <name/code>', with Remove on each item and Add at the end, within minItems/maxItems. A new item starts from its schema defaults. - An object whose additionalProperties is a schema (prices per currency, entitlements.limits) is a key/value editor: one row per key, drawn with the value schema and labelled with the key. Each row has Remove, and an 'Add to <map>' key input is checked against propertyNames, min/maxProperties and duplicate keys. - Clearing a map value keeps its key as null; Remove deletes the key. A read-only list or map makes everything inside it read-only. - validate() now checks map values, propertyNames and min/maxProperties. Item errors in a list of objects stay on their own fields. … Regression tests: packages/ui/src/schema-form/SchemaForm.test.tsx (BUG-0455 review): 'drops the server error of a removed currency or meter instead of moving it onto the map'. Server errors are set on plans.1.prices.USD.amount_minor and plans.1.entitlements.limits.seats. After Remove USD and Remove seats: no alert, BDT untouched, and onSubmit is called once with USD and seats removed.; …
 
 ### BUG-0456
 
-**Cash-on-delivery fallback not offered while a payment attempt is open** · 2026-12-02 · checkout (services/core/internal/modules/checkout/online.go fillOnline) · **S4** · Open
+**Cash-on-delivery fallback not offered while a payment attempt is open** · 2026-12-02 · checkout (services/core/internal/modules/checkout/online.go fillOnline) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** On pay_online, payment.cod_available is false, even though POST /public/v1/checkout/orders/{token}/cod accepts an awaiting order (it cancels the open attempt). A shopper who decides not to pay online has to cancel on the provider page or wait for the attempt to expire (30 min) before the fallback appears.
 * **Root cause:** CODAvailable = retryable && offersCOD(), and retryable is false while the attempt is open.
 * **Fix:** Backend could expose cod_available = offersCOD() while awaiting. The UI shows the button whenever the flag is true, so it would light up with no UI change.
 * **Links:** module `checkout (services/core/internal/modules/checkout/online.go fillOnline)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T4-commerce-b), confirmed by an independent reviewer. Backend (online.go fillOnline): cash on delivery is offered whenever the store offers it and the order is unpaid, both while an attempt is open (pay_online now carries cod_available) and after a failure. can_retry still means a failed attempt only. COD is held back in one case: payments does not answer for the attempt on record, because POST …/cod could not cancel it and the button would only lead to a 503. In this resumed run I added the case where payments no longer knows the attempt (NotFound): ChooseCOD treats that attempt as closed, so COD is now offered there too. Before, the shopper was stuck because retry failed with a 404. I also fixed a defect in the same function: when ensureAttempt refused before reading the row (payments port missing), it zeroed the row and the payment state came back as "". The stored row is now kept. … Regression tests: services/core/internal/modules/checkout/online_test.go: TestCODOfferedWhileAwaitingPayment (BUG-0456), with subtests: offered while the attempt is open (POST cod cancels it, cod_fallback); not offered by a store without COD; not offered while payments does not answer (503); offered when payments no longer knows the attempt; not offered once paid; apps/checkout/src/checkout/online.test.ts: 'the buttons each view renders' (onlineChoicesOf); …
 
 ### BUG-0457
 
-**Old lint errors in apps/checkout** · 2026-12-02 · apps/checkout (play/Confetti.tsx, play/Wheel.tsx, play/ScratchCard.tsx, try/model-viewer.d.ts, checkout/CheckoutForm.tsx:85) · **S4** · Open
+**Old lint errors in apps/checkout** · 2026-12-02 · apps/checkout (play/Confetti.tsx, play/Wheel.tsx, play/ScratchCard.tsx, try/model-viewer.d.ts, checkout/CheckoutForm.tsx:85) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** `npm run lint` (max-warnings 0) fails on 7 react-hooks/purity, refs and set-state-in-effect errors plus 2 unused-disable warnings in code this change does not touch.
 * **Root cause:** Older code written before the stricter react-hooks rules.
 * **Fix:** Not changed, to keep this change scoped to payments. The two errors in StatusScreen, which I touched, are fixed.
 * **Links:** module `apps/checkout (play/Confetti.tsx, play/Wheel.tsx, play/ScratchCard.tsx, try/model-viewer.d.ts, checkout/CheckoutForm.tsx:85)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Commit 0eadcc8 (2026-12-04) 'Fixed render-purity lint errors already on master in checkout (confetti, voucher error, prize wheel)'. apps/checkout/src/play/Confetti.tsx:3-7 uses a deterministic scatter() (no Math.random in render). CheckoutForm.tsx:84-93 derives the voucher error from the quote error with the previous-value-in-state pattern (useEffect is no longer imported, line 1). Wheel.tsx:31-33 uses the same pattern. grep finds no eslint-disable directives left in play/*.tsx or try/model-viewer.d.ts (the unused-directive warnings). Commit 941f731 records 'root typecheck/lint' passing.
 
 ### BUG-0458
 
-**Bengali dates show AM/PM instead of সকাল/দুপুর/বিকেল/রাত** · 2026-12-02 · apps/checkout (lib/lang.ts fmtFor via @sola/ui formatDateTime) · **S4** · Open
+**Bengali dates show AM/PM instead of সকাল/দুপুর/বিকেল/রাত** · 2026-12-02 · apps/checkout (lib/lang.ts fmtFor via @sola/ui formatDateTime) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Bengali pages read '৮:০৮ PM', against brand guidelines §10.5.
 * **Root cause:** formatDateTime with locale bn-BD and a 12-hour clock prints the Latin day period.
 * **Fix:** Not changed here.
 * **Links:** module `apps/checkout (lib/lang.ts fmtFor via @sola/ui formatDateTime)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. Original fix: clock() in packages/ui/src/lib/format.ts formats bn locales with dayPeriod:'short'. It rewrites the dayPeriod part into the everyday চলিত spelling (বিকাল→বিকেল, রাত্রি→রাত) and is applied to both 'time' and 'datetime'. Other locales are unchanged ('8:08 pm'). Repair: I kept the pure-CLDR behaviour, because overriding the period boundaries is a founders' call, and corrected every example. The brand guidelines §8.4 now says: Times `3:04 pm` / `৩:০৪ দুপুর`, `5:04 pm` / `৫:০৪ বিকেল`. It also lists the hours copywriters must follow (ভোর 04:00–06:00, সকাল 06:00–12:00, দুপুর 12:00–16:00, বিকেল 16:00–18:00, সন্ধ্যা 18:00–20:00, রাত 20:00–04:00). The BN_DAY_PERIOD JSDoc now lists the CLDR hours and gives '৩:০৪ দুপুর' / '৫:০৪ বিকেল'. The clock() JSDoc says '৩:০৪ দুপুর'. The formatDateTime JSDoc says '৩:০৪ দুপুর', '৫:০৪ বিকেল'. Only the Times sentence in brand-guidelines.md is mine; … Regression tests: packages/ui/src/lib/format.test.ts: 'Bengali times say সকাল / দুপুর / বিকেল / সন্ধ্যা / রাত, never AM/PM' (BUG-0458); packages/ui/src/lib/format.test.ts: 'Bengali times match the examples and hours of brand guidelines §8.4' (BUG-0458 review). It reads kb/brand/brand-guidelines.md §8.4 and checks each `h:mm am|pm` / `<Bangla>` example pair: en-GB and bn-BD must render exactly those strings. …
 
 ### BUG-0459
 
@@ -5752,63 +5920,69 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0462
 
-**Server keeps 'trial' banner and status after a Stripe subscription exists** · 2026-12-02 · billing (server, subscription view) · **S3** · Open
+**Server keeps 'trial' banner and status after a Stripe subscription exists** · 2026-12-02 · billing (server, subscription view) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** After Stripe Checkout during a trial, the subscription stays 'trialing' with banner state 'trial' and nothing says a card subscription exists, so clients keep prompting to choose a plan.
 * **Root cause:** The view does not expose provider_subscription_id or a 'subscribed' flag for provider_managed trials.
 * **Fix:** Console infers it from next_invoice (isCardSubscribed). Suggested server fix: expose a has_provider_subscription boolean or a banner state for 'trial, card on file'.
 * **Links:** module `billing (server, subscription view)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. Added Subscription.hasProviderSubscription() (providerManaged, ProviderSubscriptionID set, not cancelled) and SubscriptionView.HasProviderSubscription (json has_provider_subscription), set in viewOf. bannerFor in trialing with a card plan stays State trial with Severity info and the message 'Your trial runs until <date>; your card plan starts then.'. It never becomes trial_ending or says 'Choose a plan'. A cancelled card plan is cancel_scheduled; that branch is shared with BUG-0495, whose agent edited the same switch. The SDK Subscription type gained has_provider_subscription?. The console's isCardSubscribed now prefers the server flag and falls back to next_invoice for older servers. billing.md GET /subscription row documents the field. The sweep already skips provider-side trials, so no 'choose a plan' trial reminder is sent. Resumed run: the earlier attempt's edits were complete. … Regression tests: services/core/internal/modules/billing/domain_test.go: TestBanner card-trial case (BUG-0462: trialing + provider_managed + sub_1 inside the reminder window -> state trial, info, no 'Choose a plan'; cancelled card plan -> cancel_scheduled); services/core/internal/modules/billing/stripe_integration_test.go: TestStripeRailThroughTheSimulator asserts has_provider_subscription=true and banner.state trial after the trial-time checkout (BUG-0462); …
 
 ### BUG-0463
 
-**Simulator Stripe onboarding session reports amount currency BDT for an AU workspace** · 2026-12-02 · payments / payment simulator (sim session view) · **S4** · Open
+**Simulator Stripe onboarding session reports amount currency BDT for an AU workspace** · 2026-12-02 · payments / payment simulator (sim session view) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** GET /public/v1/payments/sim/{token} for an AU workspace's Connect onboarding returns amount {minor: 0, currency: 'BDT'}.
 * **Root cause:** The onboarding sim session defaults the currency to BDT instead of the workspace currency.
 * **Fix:** Use the workspace currency (or omit the amount) for onboarding sessions; for the payments / integration owner.
 * **Links:** module `payments / payment simulator (sim session view)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. payments/public.go simView now fills the currency of an amount-less TEST page from its owner (simCurrency): the workspace's currency (else its pack's) for merchant pages, the pack's billing currency (USD when the pack names none) for billing pages, and ISO 4217 'XXX' (no currency) when the workspace is unknown or its profile cannot be read. Pages with no tenant (a portal of a customer without a subscription) no longer look up a profile. The plan only covered onboarding; this covers every amount-less page kind. The checkout UI already hides the amount on onboarding and portal pages. Regression tests: TestSimCurrency (payments, unit); TestSimPageWithoutAnAmount (payments, DB: AU portal AUD, NZ portal USD, unreadable profile XXX); TestOpsActionsAndConnectSimulator: AU onboarding page amount is {0, AUD} before and after completion; TestSimPortalPage: portal without a subscription is {0, XXX}
 
 ### BUG-0464
 
-**Return and onboarding URLs point to :5173 and :5175 with no live app in this environment** · 2026-12-02 · billing and payments settings (dev defaults) · **S4** · Open
+**Return and onboarding URLs point to :5173 and :5175 with no live app in this environment** · 2026-12-02 · billing and payments settings (dev defaults) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** connect_return_url and console_billing_url default to http://localhost:5173, and simulator pages are at http://localhost:5175/pay/sim/..., but nothing listens on those ports here. Browser walks on other ports must complete simulator sessions through the API.
 * **Root cause:** Dev defaults assume the Vite dev servers are running.
 * **Fix:** None needed in code. I completed the simulator sessions with POST /public/v1/payments/sim/{token}/complete and opened the console return URL by hand.
 * **Links:** module `billing and payments settings (dev defaults)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. The four settings now default to "" (schema pattern ^(|https?://...)$). Each module's settings() resolves an empty value from config: return_base_url and public_api_base_url use Config.APIBaseURL() (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL, localhost:<port> in dev/test). connect_return_url and console_billing_url use the new Config.ConsoleBaseURL() (app.<domain> of OWLETLY_PUBLIC_BASE_URL, http://localhost:5173 when local) plus /payments/providers or /billing. An operator's value always wins. In payments UpdateSettings, a merchant who echoes the resolved URLs back does not pin them in the tenant layer. Added this session: Config.UnreachableURL(); payments and billing health now degrade with `unreachable_urls` when an effective URL still points at localhost on a non-disposable production deployment. … Regression tests: payments TestPublicURLsFromTheDeployment (dev, prod with and without OWLETLY_PUBLIC_API_URL, operator value wins, schema, unreachableURLs prod vs dev); billing TestPublicURLsFromTheDeployment (same cases); config TestConsoleBaseURL; config TestUnreachableURL; TestSettingsSecretsAndOperatorOnlyKeys: resolved URLs shown; an echoed value is not written to the tenant layer
 
 ### BUG-0465
 
-**Home page hardcodes Dhaka and BDT for international workspaces** · 2026-12-02 · console HomePage (not my ownership) · **S3** · Open
+**Home page hardcodes Dhaka and BDT for international workspaces** · 2026-12-02 · console HomePage (not my ownership) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The AU workspace home shows 'Dhaka', a Bengali date line and ৳ amounts.
 * **Root cause:** HomePage formats with fixed Asia/Dhaka, BDT and Bengali instead of tenant.timezone / currency / pack.
 * **Fix:** For the home page owner: use tenant.timezone, tenant.currency and the pack.
 * **Links:** module `console HomePage (not my ownership)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. Original fix: the home page uses the workspace's own settings. - workspaceClock(tenant, now) takes tenant.timezone (an invalid or empty zone falls back to Asia/Dhaka, as on the server) and gives the greeting hour, the long date and the place name (the IANA city, e.g. 'Sydney'). - The Bengali date line appears only for a BD-pack workspace or a 'bn' locale, never based on country. - Until /me answers, the page shows no place and no Bengali line. - money() has no BDT default: every figure is shown in the currency its API returned. Repair, after review: the footer no longer claims the workspace's zone for the figures. A new figuresNote() says how days are actually counted. - An Asia/Dhaka workspace keeps 'Figures in Dhaka time; money in BDT.' - A workspace in any other zone reads 'Figures count days in Dhaka time (UTC+6); … Regression tests: apps/console/src/pages/HomePage.test.tsx (BUG-0465 review), 'an Australian workspace sees Sydney time, no Bengali date and no ৳': at 01:30 Sunday in Sydney (20:30 Saturday in Dhaka), the footer reads exactly 'Figures count days in Dhaka time (UTC+6); money in AUD.', never 'Sydney time', and it is the only place Dhaka is named.; …
 
 ### BUG-0466
 
-**Design system Money has no symbol for AUD** · 2026-12-02 · packages/ui format (not my ownership) · **S4** · Open
+**Design system Money has no symbol for AUD** · 2026-12-02 · packages/ui format (not my ownership) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** AUD prices render as 'AUD 59' while USD renders '$12'.
 * **Root cause:** The SYMBOL map in lib/format.ts lacks AUD (A$) and other international pack currencies.
 * **Fix:** For the UI owner: add currency symbols for the currencies the international pack sells in.
 * **Links:** module `packages/ui format (not my ownership)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. Added AUD 'A$', NZD 'NZ$', CAD 'CA$' and SGD 'S$', written as CLDR writes them. CAD is CA$ rather than the triage's 'C$', which is the Nicaraguan córdoba. USD stays '$'. Regression tests: packages/ui/src/lib/format.test.ts: 'the other dollars carry their country symbol' (A$59, A$29.50, currencySymbol('aud') === 'A$', NZ$/CA$/S$, USD stays $12, unknown currencies keep the code)
 
 ### BUG-0467
 
-**Repo-wide lint fails in apps/checkout** · 2026-12-02 · apps/checkout (not my ownership) · **S4** · Open
+**Repo-wide lint fails in apps/checkout** · 2026-12-02 · apps/checkout (not my ownership) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** npx eslint --max-warnings=0 packages apps reports 10 problems (8 errors), in CheckoutForm.tsx, play/Confetti.tsx, ScratchCard.tsx, Wheel.tsx and try/model-viewer.d.ts.
 * **Root cause:** Pre-existing or in-progress work by the checkout engineer.
 * **Fix:** Checkout owner to fix before commit.
 * **Links:** module `apps/checkout (not my ownership)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Same lint findings as BUG-0457 (CheckoutForm, Confetti, ScratchCard, Wheel, model-viewer.d.ts), fixed in commit 0eadcc8: Confetti.tsx:3-7 deterministic scatter; CheckoutForm.tsx:84-93 and Wheel.tsx:31-33 have no setState in effects; no eslint-disable directives remain. 941f731 records root lint passing.
 
 ### BUG-0468
 
@@ -5852,93 +6026,102 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0472
 
-**Verified provider webhooks are refused (403) for suspended workspaces or a disabled payments module** · 2026-12-02 · payments (hooks) · **S3** · Open
+**Verified provider webhooks are refused (403) for suspended workspaces or a disabled payments module** · 2026-12-02 · payments (hooks) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** For a workspace that billing has suspended, or that has payments disabled after an entitlement downgrade, `/hooks/payments/stripe` and `/bkash` answer 403 (`tenant_suspended` / `module_disabled`). Stripe retries for about 3 days and then stops. Captures are recovered by the reconcile job, but disputes and refunds made outside Sola on paid attempts are lost. ADR-0021 says verified webhooks keep persisting.
 * **Root cause:** The hook handlers call `httpx.CheckModuleFor`, which applies the full module guard (tenant status and enablement), not only the kill switch.
 * **Fix:** Not changed, because this is platform semantics shared with other modules' hooks. Recommendation: in the payments hooks, refuse only on module_killed (503) and persist and process verified events whatever the tenant's status or module enablement, since money already moved.
 * **Links:** module `payments (hooks)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. In hooks.go the stripe, bkash, nagad, sslcommerz and simulator hooks now call s.d.RefuseIfKilled(ctx, tid). Only the kill switch refuses an event (503 module_killed, so the provider retries). Verified events are persisted and processed whatever the tenant's status or module enablement, because the money already moved. The header comment records the rule. Shopper-facing public pages (public.go) and the OAuth return still use the full guard. Regression tests: TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces: workspace suspended and payments disabled; the workspace API answers 403; the capture and dispute webhooks answer 200 and are applied (captured event, disputed); with a kill switch the webhook gets 503 module_killed and nothing changes; after revive the retry lands
 
 ### BUG-0473
 
-**A paid provider record with zero amounts is recorded as a full capture** · 2026-12-02 · payments / integrations/payment · **S4** · Open
+**A paid provider record with zero amounts is recorded as a full capture** · 2026-12-02 · payments / integrations/payment · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** A Stripe Checkout Session with `payment_status=no_payment_required` and `amount_total=0`, or a bKash query that omits the amount, gets past the mismatch check (which skips `Amount=0`) and is recorded with `captured = attempt amount`.
 * **Root cause:** The amount check in `transition` is skipped when the remote amount is 0, and the captured amount then falls back to `a.Amount`.
 * **Fix:** Not changed: nothing reaches it today, because Sola never enables discounts or promotion codes and the bKash query always returns an amount. Hardening to do: treat a paid status with no positive amount as `amount_mismatch`.
 * **Links:** module `payments / integrations/payment`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. transition now refuses a first capture (paid status: captured, partially refunded, refunded or disputed, with nothing captured yet) when the provider reports no positive amount and no positive captured amount. It increments payments_amount_mismatch_total, logs, and returns amount_mismatch, and the attempt stays open. The captured fallback now uses the provider's own r.Amount.Minor, which the guards have already made equal to the attempt amount, never the attempt's amount blindly. Regression tests: TestStripePaidSessionWithoutAmountIsNotACapture: session complete, no_payment_required, amount_total 0. The sync answers 422 amount_mismatch. The webhook is recorded as failed with amount_mismatch. The attempt stays requires_action with 0 captured and no payments.payment.captured event.
 
 ### BUG-0474
 
-**The Stripe plan mirror prefers subscription metadata over the price actually charged** · 2026-12-02 · billing · **S4** · Open
+**The Stripe plan mirror prefers subscription metadata over the price actually charged** · 2026-12-02 · billing · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** If the Stripe customer portal is ever set up to allow plan switching, the subscription's price changes but `metadata.sola_plan` stays the same, so the workspace keeps the old plan's entitlements at the new price.
 * **Root cause:** `planOf` reads `ps.Metadata["sola_plan"]` before `ps.Price.Code`.
 * **Fix:** Not changed. Keep plan switching off in the portal (ops runbook), or make `planOf` prefer the price code.
 * **Links:** module `billing`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. Original fix (kept): mirror.go planCodes(ps) lists the charged price's code (the price's owletly_plan metadata, else its lookup key) before the subscription's owletly_plan metadata. planOf(cfg, ps) returns the first of those codes that is a known plan; a price code that is not a plan (another product's lookup key) or an empty one falls back to the metadata, and if neither names a plan the workspace keeps its plan. Repair (the reviewer's invoice path), as the reviewer's second option: the invoice's own charged price codes are carried into the event. (1) payment.Event has a new field PriceCodes []string (json price_codes, omitempty). (2) The Stripe invoice parser now reads amount, proration, type and price on each invoice line. stInvoice.priceCodes() lists the price codes, the subscription's own non-proration period lines first and then the other lines that charge. … Regression tests: services/core/internal/modules/billing/planswitch_integration_test.go TestPortalPlanSwitchFollowsThePriceCharged (BUG-0474), through the real Stripe adapter and a fake Stripe. The checkout uses an inline Growth price, then the portal switches to a Scale catalogue price; the metadata stays growth throughout. …
 
 ### BUG-0475
 
-**payments and billing tenant tables have no foreign key to platform.tenants** · 2026-12-02 · payments, billing (also play and try, pre-existing) · **S4** · Open
+**payments and billing tenant tables have no foreign key to platform.tenants** · 2026-12-02 · payments, billing (also play and try, pre-existing) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Convention C3 requires tenant_id to reference platform.tenants(id). On a migrated database the 7 payments tables and 5 tenant-scoped billing tables declare no such FK, and neither do play or try.
 * **Root cause:** The module migrations declare tenant_id uuid NOT NULL with forced RLS but omit the REFERENCES clause.
 * **Fix:** Documented in data-model.md §3.1 as a deviation. A forward migration per module adding the FK is recommended; tenants are archived, never deleted, so no orphan can arise today.
 * **Links:** module `payments, billing (also play and try, pre-existing)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. Added forward migrations payments/0007_tenant_fk.sql (7 tables) and billing/0074_tenant_fk.sql (14 tenant tables; the platform-wide tables without tenant_id are unchanged). Each adds <table>_tenant_id_fkey NOT VALID, so it is enforced at once for new and changed rows and for tenant deletes, then validates it in its own exception sub-block. A legacy orphan in the alpha production database therefore leaves that one key NOT VALID with a warning instead of failing the deploy. Checked that tenant deletion paths stay compatible: devprune deletes tenant tables until no FK blocks; ops' compensation delete runs before billing or payments rows can exist. data-model.md §3.1 and the payments and billing module docs record it; play, try and edu remain without the FK (go-platform lane). Regression tests: payments TestTenantTablesReferenceTenants (every BASE TABLE in the payments schema with tenant_id has a validated FK on tenant_id to platform.tenants; at least 7 tables); billing TestTenantTablesReferenceTenants (same check; at least 14 tables)
 
 ### BUG-0476
 
-**payments.* event payloads use money.Amount objects instead of _minor pairs** · 2026-12-02 · payments (contracts/payments.go) · **S4** · Open
+**payments.* event payloads use money.Amount objects instead of _minor pairs** · 2026-12-02 · payments (contracts/payments.go) · **S4** · Won't fix
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Event convention §2.4 says money is `<name>_minor` plus `currency`; payments events carry {minor, currency} objects. billing events follow the convention, so the two new modules disagree.
 * **Root cause:** The payments port reuses money.Amount directly as the event payload type.
 * **Fix:** Recorded as an exception in event-catalog.md §3.14 and the ADR note. Either migrate the payloads (event version 2) or declare the exception in the contract.
 * **Links:** module `payments (contracts/payments.go)`
+* **Note (2026-12-12):** Triage (two independent reviews): intended behaviour, accepted by the decision cited. The contract declares the exception explicitly: kb/architecture/event-catalog.md:400-404 §3.14 'Convention exception (§2 rule 4): every amount in a payments.* payload is a money.Amount object {"minor":…,"currency":…} … Consumers decode with money.Amount', repeated at event-catalog.md:429 and :632. The payload type is contracts.PaymentEvent (services/core/internal/contracts/payments.go:154-173). The logbook's own fix offers 'declare the exception in the contract', and that has been done. …
 
 ### BUG-0477
 
-**In-flight payments finishing while a provider kill flag is off is not tested** · 2026-12-02 · payments · **S3** · Open
+**In-flight payments finishing while a provider kill flag is off is not tested** · 2026-12-02 · payments · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** ADR-0021 Confirmation says started attempts still finish through verified webhooks when payments.provider.<name>.enabled is false. The code does this by design (the client builder ignores enablement and the hooks are not stopped by the flag), but no test asserts it; only the 503 for new payments is tested.
 * **Root cause:** TestRailsFollowTheCountryPack covers CreatePayment under the flag only.
 * **Fix:** Add a test that opens an attempt, turns the flag off, then delivers the signed webhook and expects a capture. ADR status marks this item 'mostly proven'.
 * **Links:** module `payments`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. The test now exists. services/core/e2e/payments_ops_test.go:66-111, TestPaymentsOps/provider_kill_flag, opens a bKash payment before the switch (lines 68-71) and turns payments.provider.bkash.enabled off for the tenant (line 75). With the flag still off, it completes the simulator session, whose signed webhook goes to /hooks/payments/simulator, and asserts the attempt reaches captured and the order is paid (lines 103-106) before restore() at line 108. The unit test modules/payments/flow_test.go:114-123 (TestRailsFollowTheCountryPack) still covers the 503 for new payments. …
 
 ### BUG-0478
 
-**billing.subscription.updated and billing.invoice.voided published but never asserted by a test** · 2026-12-02 · billing · **S4** · Open
+**billing.subscription.updated and billing.invoice.voided published but never asserted by a test** · 2026-12-02 · billing · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Both events are in Manifest.Publishes and published from lifecycle, sweep and actions code, but no test checks them, so their payloads are not binding under D-054.
 * **Root cause:** The billing tests count started, past_due, suspended, reactivated, cancelled, invoice issued and paid, and payment failed events only.
 * **Fix:** Marked implemented† in the event catalog. Add assertions in the plan-change and void tests.
 * **Links:** module `billing`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. Added two test helpers in helpers_test.go. harness.eventPayloads(tenant, type) reads the tenant's billing outbox payloads in publishing order, and noPII(t, what, payload) fails when a payload has name, email or phone keys. Payloads are now asserted in four places. (1) Trial-ends test, cancel then resume: reason cancel_scheduled / resumed, cancel_at_period_end true / false, subscription_id, plan scale, status active, rail bkash, collection owletly_managed, currency BDT, amount_minor, interval and current_period_end. (2) TestOpsActions: the void_invoice event (invoice_id, number, status void, reason 'ops: goodwill', kind, plan, rail, currency, amount_minor, subscription_id), plus subscription.updated for trial_extended (the new trial_end) and for the ops plan set. (3) Card-contingency supersede test: invoice.voided with reason superseded_by_card. … Regression tests: bd_integration_test.go TestTrialEndsOnTheFreePlanAndRenewalsHonourScheduledChanges: subscription.updated payload assertions (BUG-0478); bd_integration_test.go TestOpsActions: invoice.voided and subscription.updated (trial_extended, ops) payload assertions (BUG-0478); contingency_integration_test.go TestCardContingencySupersedesAnOverdueBDTInvoice: invoice.voided superseded_by_card payload (BUG-0478)
 
 ### BUG-0479
 
-**SOLA_LINK_SECRET rotation invalidates payment and billing links with no overlap** · 2026-12-02 · payments, billing (security.md) · **S3** · Open
+**SOLA_LINK_SECRET rotation invalidates payment and billing links with no overlap** · 2026-12-02 · payments, billing (security.md) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** security.md promises kid-based rotation, but payment return tokens, invoice pay links and simulator keys derive from one secret, so changing it kills every outstanding link.
 * **Root cause:** tokenSigner derives its keys from a single secret with no previous-key support.
 * **Fix:** Documented in the runbook and security.md; recommended a kid/previous-key overlap before live rails open.
 * **Links:** module `payments, billing (security.md)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. config: new LinkSecretPrevious, read from OWLETLY_LINK_SECRET_PREVIOUS (comma separated, verify only), plus Config.LinkSecrets() (current secret first). Validate refuses an entry shorter than 32 characters or equal to the current secret in every environment; in prod it also refuses a dev secret or the JWT secret or PII pepper. Errors give only the entry's position, never the secret. payments: newTokenSigner(secret, previous...) issues with the current secret only and parse tries the current then each previous key. The tenant is unmasked with the key that signed the token, and every failure is the same 404. service.go passes LinkSecretPrevious. parseLinkState takes the list of secrets. billing: parseLink(secrets, …) tries each secret; webhooks.go walletHint / payLink / returnFrom pass Config.LinkSecrets(); signing still uses LinkSecret only. Kind and expiry are still checked. … Regression tests: TestLinkSecretPrevious (platform/config/linksecret_test.go); TestReturnTokensSurviveRotation and TestLinkStateSurvivesRotation (modules/payments/unit_test.go); TestReturnLinksSurviveALinkSecretRotation (modules/payments/rotation_test.go, HTTP end to end); TestLinkTokensSurviveRotation (modules/billing/domain_test.go); …
 
 ### BUG-0480
 
-**Ledger invariants for online payments are tested as scenarios, not as a randomised property test** · 2026-12-02 · books · **S4** · Open
+**Ledger invariants for online payments are tested as scenarios, not as a randomised property test** · 2026-12-02 · books · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** ADR-0021 Confirmation asks for a property test over any sequence of capture, partial refund, chargeback and settlement events. The existing tests cover captures, a refund against a credit note, lost and won chargebacks and a payout with duplicate deliveries, and assert clearing nets to zero, but no generator exists.
 * **Root cause:** Scenario tests were written; the generator was not.
 * **Fix:** Reported in the ADR status as 'proven as scenarios'; a randomised sequence test is still owed (same position as Genesis G4).
 * **Links:** module `books`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. Added TestPaymentsLedgerPropertyRandomSequences in a new file, payments_property_integration_test.go. Each run generates random sequences over Stripe, SSLCommerz and bKash: captures (some with SSLCommerz capture fees), partial refunds (some delivered before their capture), chargebacks (left open, closed at once, or closed before their opening; won or lost), partial and final payouts, and duplicate and late-duplicate deliveries. After every delivery it checks against a model: each provider's clearing account, the dispute hold 1157, customer advances 2310, bank 1110, gateway fees 6310 and a balanced trial balance. assertBooksSound runs every 5 deliveries and at the end. At the end, clearing and the hold must be zero. CI runs 12 fixed seeds. OWLETLY_PROP_SEED=<n> replays one seed and <from>-<to> explores a range; a failure prints its seed and the event sequence. … Regression tests: services/core/internal/modules/books/payments_property_integration_test.go: TestPaymentsLedgerPropertyRandomSequences (BUG-0480); services/core/internal/modules/books/payments_property_integration_test.go: TestDisputeWonDeliveredBeforeItsOpening
 
 ### BUG-0481
 
@@ -5949,26 +6132,29 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The code treats the pack as data, not a setting.
 * **Fix:** Recorded in the ADR implementation status. Changing a tenant's rail means changing its country; decide whether a real override is wanted.
 * **Links:** module `payments, ops`
+* **Note (2026-12-12):** Triage: still present and blocked (founder decision). Needed: The founders must decide whether operators may override a tenant's country-pack payment providers, and if so which providers in which countries (for example, whether Stripe or cards may ever be offered to a Bangladeshi workspace outside the counsel-gated card contingency, D-585/D-586/D-587). Until then the ADR-0021 §3 clause cannot be built or removed.
 
 ### BUG-0482
 
-**Stale or missing cross-references in module documents** · 2026-12-02 · kb/architecture/modules (payments.md, billing.md, README.md) · **S4** · Open
+**Stale or missing cross-references in module documents** · 2026-12-02 · kb/architecture/modules (payments.md, billing.md, README.md) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** payments.md §7 and billing.md §7 say the event catalog has no section for their events; the catalog now has §3.14 and §3.15. modules/README.md's module index lacks payments and billing, and play.md's second diagram does not parse.
 * **Root cause:** The module docs were written before the catalog and index were reconciled; the play.md diagram predates the checks.
 * **Fix:** Not edited because module documents belong to their owners. Update the two sentences, add two index rows, and replace the `;` in play.md §3.3 with a comma.
 * **Links:** module `kb/architecture/modules (payments.md, billing.md, README.md)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T7-kb), confirmed by an independent reviewer. payments.md events table: the payload header now reads 'Payload (summary; the full payloads are in the [event catalog](../event-catalog.md) §3.14)'. billing.md section 12 item 6 now reads 'The event catalog section for billing is §3.15 of [event-catalog.md](../event-catalog.md) (done).' The numbering is kept, and billing.md's events section points to §3.15. Added index rows to modules/README.md, matching the manifests: payments (Owletly parent, core, identity), billing (platform, identity), notify (platform, identity), edu (owlEDU, suite, identity). The index footnote now names the contract section 1 map and the automated check. The play.md section 10 row 'Event catalog needs …' is struck through as resolved, because catalog §3.13 and §4 now list play's events and subscriptions. The play.md diagram part is fixed under BUG-0425. … Regression tests: services/core/internal/modules/all/kb_docs_test.go: TestModuleIndexMatchesManifests (BUG-0482)
 
 ### BUG-0483
 
-**No CI pipeline exists although ADR confirmations rely on 'runs in CI'** · 2026-12-02 · repository (process) · **S3** · Open
+**No CI pipeline exists although ADR confirmations rely on 'runs in CI'** · 2026-12-02 · repository (process) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** There is no .github or other CI configuration in the repository; several Confirmation items and the kb-lint plan assume one.
 * **Root cause:** Only Make targets exist.
 * **Fix:** ADR status states 'runs in make test'. A pipeline is still needed before any live rail opens.
 * **Links:** module `repository (process)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. A CI pipeline exists: .github/workflows/ci.yml has jobs go (:19, with gofmt, `go vet ./...` at :44, `go test -p 2 ./...` against Postgres/NATS at :46, and govulncheck), brain (:51), web (:68, typecheck, lint, test, build) and deploy (:94, deploy/prod/tests/run.sh, validate.sh, actionlint, pinned-action check). release.yml and deploy-alpha.yml sit beside it, and the workflow also runs as workflow_call. ADR-0021:284 ('no CI pipeline in the repository yet') is a status note dated 2026-12-02 and is accurate for that date. The planned scripts/kb-lint (ADR-0020:70) is a separate planned feature, not this defect.
 
 ### BUG-0484
 
@@ -6039,106 +6225,118 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The address/district list, delivery zones and the stock default currency are BD-pack defaults. The INTL country pack (new this phase) defines payment rails but no address or delivery model.
 * **Fix:** Not fixed; it needs a product decision on the INTL address and delivery model. Recommendation: per-pack delivery and address defaults, and stock and sales defaulting currency to the workspace currency. The e2e works around it by creating AUD products explicitly.
 * **Links:** module `checkout / sales / stock`
+* **Note (2026-12-13):** Partly fixed in the 2026-12-12/13 round (track T4-commerce-b). Done: Fixed the currency part. A product, a bulk-import row, a product created through contracts.Catalog.CreateProduct (connect channel imports), a price event or a purchase order that names no currency now takes the workspace's operating currency instead of BDT. Stock reads that currency through contracts.Workspace Profile.Currency (new service.workspaceCurrency), once and before the transaction opens. If identity cannot be reached it falls back to BDT and logs a warning. Variants (created with the template or added later) keep their template's currency. A product-scoped price event with no currency takes its product's currency, because a fixed price in another currency never applies. … Left: Still open, retitled as the roadmap item under D-1097 (P3-03) and alpha-plan §5.1, 'international checkout after the Bangladesh launch'. Non-BD checkouts still list Bangladeshi districts and require one (checkout/public.go:539, 1035-1039). The inside/outside-Dhaka delivery zones are still priced in the order currency (checkout/public.go:27-31, 773-788; sales/settings.go:16-18, 57-59). …
+* **Note (2026-12-18):** Round-two triage: blocked (founder decision). The currency part is fixed: stock/service.go:361 workspaceCurrency (D-1486), test stock/workspace_currency_integration_test.go:40 TestNewRecordsTakeTheWorkspaceCurrency. What is left needs a product model that does not exist yet. D-1486 says 'the open address and delivery model ... stays with the founders (D-1097)', and D-1097 with kb/product/alpha-plan.md:245 (§5.1) makes international checkout 'roadmap only, after launch'. …
 
 ### BUG-0491
 
-**Spurious payments.provider.disconnected while a merchant connects Stripe in simulator mode** · 2026-12-02 · payments · **S4** · Open
+**Spurious payments.provider.disconnected while a merchant connects Stripe in simulator mode** · 2026-12-02 · payments · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** For one AU workspace the events are connected (enable creates an active simulated account), then disconnected (connect replaces it with a pending Express account), then connected again after onboarding.
 * **Root cause:** In simulator mode, enabling Stripe creates an active placeholder provider_accounts row. Connecting then moves it from active to pending, which accountTransition publishes as a disconnect.
 * **Fix:** Not fixed. Suggestion: do not mark the simulated Stripe rail active (or do not publish) until a connected account exists.
 * **Links:** module `payments`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. New replacedState(existing, found) treats a found row with no ExternalAccountID (the simulator-mode placeholder, never a connected account) as pending when it is the 'before' state. ConnectStripe and completeLink (connect_link.go) both use it. Replacing the placeholder is no longer a disconnect, and the connected account publishes payments.provider.connected with its external_account_id once active. The connect_started audit is unchanged. Another agent's BUG-0493 change in the same function, the other-environment replacement, is kept and also treated as no disconnect. Regression tests: TestOpsActionsAndConnectSimulator: no disconnected event after connect or after onboarding; exactly one new connected event whose external_account_id is the onboarded account; TestLinkExistingStripeAccountInSimulatorMode: the latest connected event carries the linked account id; no disconnected event
 
 ### BUG-0492
 
-**Simulator customer portal link is not served by the checkout app** · 2026-12-02 · payment kind (simulator) / apps/checkout · **S4** · Open
+**Simulator customer portal link is not served by the checkout app** · 2026-12-02 · payment kind (simulator) / apps/checkout · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** POST /v1/billing/portal in simulator mode returns http://localhost:5175/pay/sim/portal/<customer>?return_url=…. apps/checkout only routes the single-segment /pay/sim/:token, so 'Manage billing' leads to a not-found page.
 * **Root cause:** Simulator.CustomerPortal builds a two-segment URL that the TEST page route does not cover.
 * **Fix:** Not fixed (apps/** is out of my scope). Either add a portal TEST page route or give the simulator a single-segment portal URL.
 * **Links:** module `payment kind (simulator) / apps/checkout`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. Added SimKindPortal. CustomerPortal now issues a signed single-segment TEST page token: the owner and tenant come from the customer's subscription, the return URL sits in a signed L claim so the page is no open redirect, it is valid for 1 h (simPortalTTL), and a token over 2048 characters is refused. Session() serves a portal token from the token alone, with status open and ReturnURL/RedirectURL set to the signed URL. Complete() changes nothing on a portal token and delivers no webhook. lookup() adopts only payment and subscription tokens, so a portal token is never adopted as a payment. payments' public simView gives the portal no outcomes. In the SDK, SimPage.kind includes 'portal'. … Regression tests: integrations/payment TestSimulatorSubscriptions portal section (BUG-0492): single-segment token matching the checkout route's character set, no query, Session and Complete return kind portal with the signed return URL and no deliveries, Retrieve does not adopt it, a forged token is not found, an over-long return URL is refused; …
 
 ### BUG-0493
 
-**The hourly payments.refresh_connect job warns not_found for workspaces whose simulated Connect account was lost at a restart** · 2026-12-02 · payments · **S4** · Open
+**The hourly payments.refresh_connect job warns not_found for workspaces whose simulated Connect account was lost at a restart** · 2026-12-02 · payments · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** 'payments: periodic job failed for a tenant job=connect code=not_found' every hour after a sola-core restart in simulator mode.
 * **Root cause:** The simulator keeps connected accounts in memory, so after a restart RefreshStripe's pull returns not_found and the job only logs it.
 * **Fix:** Not fixed. Consider treating not_found as account removed (disconnected) or skipping it in simulator mode.
 * **Links:** module `payments`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. Original fix: - New payment.Simulator.RestoreAccount puts back an account the simulator lost, using the platform's record. It never overwrites an account the simulator knows, delivers no event, writes the state file when there is one, and refuses on rails without Connect. - In payments, restoreSimAccount runs before RetrieveAccount in RefreshStripe and before AccountLink in ConnectStripe. It applies only in simulator mode and only to rows recorded in simulator mode. A refused account (account_not_merchant_owned) comes back refused. - An account recorded in the other environment is never copied across: - its status pull answers 409 account_other_environment without calling either side, and writes that to last_error once (a refused account stays refused); - the hourly refresh job skips it quietly; … Regression tests: TestSimulatorRestoreAccount (integrations/payment/simulator_test.go); TestSimConnectAccountLostAtRestart (modules/payments/connect_restart_test.go): covers the refresh job, the status page, a pending onboarding finished after a restart, and a refused account staying refused. …
 
 ### BUG-0494
 
-**Concurrent identical checkout submits log 'contact upsert failed: not_found'** · 2026-12-02 · checkout / crm · **S4** · Open
+**Concurrent identical checkout submits log 'contact upsert failed: not_found'** · 2026-12-02 · checkout / crm · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Each TestInventoryConcurrency run logs 5 warnings 'checkout: contact upsert failed; the order keeps the customer snapshot only (not_found)'. This already happened in the Genesis e2e runs of Dec 1, 20:54.
 * **Root cause:** Probably crm upsertByPhone losing a race with a concurrent submit transaction that later rolls back, so the re-read after ON CONFLICT finds nothing. The affected submits are duplicates (replays of the same link), so no order loses its contact.
 * **Fix:** Not fixed; this predates the payments phase. Suggest retrying the insert when the re-read finds nothing.
 * **Links:** module `checkout / crm`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/crm/service.go:711-715: the race loser re-reads with `c, err = s.st.contactByPhone(...)` into the outer err. The old `:=` shadowed err, so every loser returned the first lookup's not_found, which is the logged 'contact upsert failed: not_found'. Fixed in commit 419a1fb (2026-12-05). Regression test: services/core/internal/modules/crm/upsert_race_integration_test.go TestUpsertByPhoneConcurrentNewPhone (8 concurrent upserts of a new phone x 10 rounds, no error, one contact).
 
 ### BUG-0495
 
-**Cancelling during a trial does not change the billing banner** · 2026-12-02 · billing · **S4** · Open
+**Cancelling during a trial does not change the billing banner** · 2026-12-02 · billing · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** After POST /v1/billing/subscription/cancel during a trial (cancel_at_period_end=true), the banner still reads 'You are trying <plan> until <date>' and does not say the trial will then end.
 * **Root cause:** bannerFor ignores cancel_at_period_end for trialing subscriptions.
 * **Fix:** Not fixed (cosmetic).
 * **Links:** module `billing`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. A trialing subscription with cancel_at_period_end now gets the cancel_scheduled banner with info severity and trial_end set. Its message: 'Your <plan> trial ends on <date> and will not continue; the workspace then moves to the free plan.' Without a trial end date it reads 'Your trial will not continue…'; for a cancelled card plan bought during the trial it says the card plan is cancelled. The trial_ending reminder branch is skipped, and the uncancelled trial keeps its trial / trial_ending banners. In sweep.go, the trial_ending notice for a cancelled trial is now info severity and says the trial will not continue and the workspace moves to the free plan. The console needs no change: cancel_scheduled is excluded from the global banner and the Billing page banner, and the plan card already shows 'Ends on … The workspace then moves to the free plan.' billing.md §3 documents it. Regression tests: domain_test.go TestBanner: cancelled trial at t0 and in the reminder window gives cancel_scheduled, info, trial_end, 'will not continue' and 'free plan', never 'Choose a plan'; also a cancelled trial without an end date (BUG-0495); …
 
 ### BUG-0496
 
-**Billing has no VAT-withholding settlement path for Bangladesh subscriptions** · 2026-12-02 · billing · **S2** · Open
+**Billing has no VAT-withholding settlement path for Bangladesh subscriptions** · 2026-12-02 · billing · **S2** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Once BD subscription invoices carry VAT, a limited-company customer (or any customer with turnover of Tk 10 crore or more) that lawfully withholds the VAT and pays net would leave the invoice part-paid. Billing would mark it past_due, run dunning and suspend a compliant customer. There is also no way to record a Mushak-6.6 certificate.
 * **Root cause:** Billing models invoices as net prices with no tax (billing.md section 12 item 5) and treats any shortfall as unpaid. Under s.49 of the VAT & SD Act 2012 and the VDS Guidelines 2025, withholding is mandatory for listed services, including S099.10 and S099.20.
 * **Fix:** Constraint C-BD-3 in kb/legal/tax-per-market.md: a 'withholding entity' flag on the customer, amount due = total minus VAT, a 'VAT withheld, certificate pending' state cleared by a Mushak-6.6 reference, excluded from dunning and suspension, and counted as VAT (not receivable) in revenue reports.
 * **Links:** module `billing`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Implemented per C-BD-3. Invoice fields: services/core/internal/modules/billing/domain.go:288-293 (VDSWithheldMinor, VDSStatus, VDSCertificate; comment: 'Never dunned'). Amount due: domain.go:327 Due() = AmountMinor - VDSWithheldMinor, and store.go:142 AmountDueMinor. Set at issue: invoicetax.go:80-82 (dec.Withhold → VDSWithheldMinor=tax, VDSStatus=pending). Withholding flag: tax.go:433. Mushak-6.6 recording: http.go:65 POST /invoices/{id}/vds-certificate and actions.go:99 billing.record_vds_certificate. Revenue: revenue.go:226 and :295-296 count withheld VAT as VAT, not receivable. …
 
 ### BUG-0497
 
-**Per-line VAT/GST rounding in sales differs from the ATO rule and from books** · 2026-12-02 · sales · **S4** · Open
+**Per-line VAT/GST rounding in sales differs from the ATO rule and from books** · 2026-12-02 · sales · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** For an Australian workspace with GST-exclusive prices, a line of A$10.05 has GST of 100.5 cents. sales rounds it to A$1.00 (half to even); the ATO rule rounds half-cents up, giving A$1.01. Books' manual documents round half away from zero, so the same amount rounds differently in sales and books.
 * **Root cause:** sales/pricing.go uses platform/money's half-to-even MulFrac; books uses divRoundHalfAway (D-035). Rounding is not regime data.
 * **Fix:** Make rounding a per-regime setting (half_up for AU, and by proposal for BD) and apply it in sales pricing. Add table tests for exact half-minor-unit cases.
 * **Links:** module `sales`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/modules/sales/pricing.go:150-157: lineTax rounds with the regime's mode through taxpack.TaxOn when a mode is known. sales/tax.go:103-108 roundingMode returns t.Regime.Rounding.Mode. services/core/internal/platform/taxpack/data_au.go:37 sets AU Rounding Mode RoundHalfUp (and data_bd.go:45 sets BD half_up). Regression test: services/core/internal/modules/sales/tax_integration_test.go TestPricingFollowsTheTaxRegime (lines 72-77: A$10.05 GST-exclusive gives tax 101, 'banker's rounding gave A$1.00'). The changelog lists the same defect as fixed BUG-0512.
 
 ### BUG-0498
 
-**Books chart template names tax accounts 'VAT (Mushak)' for every country** · 2026-12-02 · books · **S4** · Open
+**Books chart template names tax accounts 'VAT (Mushak)' for every country** · 2026-12-02 · books · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** An Australian workspace would see 'VAT output payable (Mushak)' and 'VAT input (Mushak credit)' on accounts 2210 and 1170 instead of 'GST collected' and 'GST paid'.
 * **Root cause:** coa.go holds a single BD-oriented chart template. ADR-0019 lists the chart template as country-pack data, but it is not yet per pack.
 * **Fix:** Move account names (and the tax-code seed) into country-pack regime data. The AU names are given in tax-regimes.proposed.json notes.
 * **Links:** module `books`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. taxpack/data_au.go: the UNCONFIGURED regime now names the books tax accounts neutrally: 2210 'Tax collected (output)' and 1170 'Tax paid (input)', exported as UnconfiguredOutputTaxAccount and UnconfiguredInputTaxAccount. Added books/tax.go nameTaxAccounts, called from provisionChart and ensureSeedCodes (which ListTaxes and TaxRegime run). It renames a company's system accounts 2210 and 1170 to the company's regime names only while they still carry another regime's template name (BD's English or Bengali names, AU's, or the unconfigured ones). A name the merchant chose is kept. Each rename is audited as books.account.updated. Docs: ADR-0019, kb/architecture/modules/books.md and kb/legal/tax-per-market.md. Regression tests: services/core/internal/platform/taxpack/taxpack_test.go TestForCountryLock: BD, AU, KE and the empty-country regime all name 2210 and 1170, and only BD's names say VAT or Mushak (BUG-0498); services/core/internal/modules/books/tax_integration_test.go TestTaxUnconfiguredCountry: a KE company gets the neutral names and no Bengali VAT name; an older chart still on the BD names is renamed on the next tax read, and a merchant's own name is kept
 
 ### BUG-0499
 
-**Sibling legal doc still says Bangladesh VAT returns are quarterly** · 2026-12-02 · kb/legal (bangladesh-payments-and-bkash.md, owned by another agent) · **S4** · Open
+**Sibling legal doc still says Bangladesh VAT returns are quarterly** · 2026-12-02 · kb/legal (bangladesh-payments-and-bkash.md, owned by another agent) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Section 1 item 6 says the Finance Act 2026 moved VAT returns to quarterly. The VAT and SD (Amendment) Ordinance 2026, gazetted 14 Oct 2026, restored monthly returns (The Daily Star, 16 Oct 2026). A books return calendar built from that doc would be wrong.
 * **Root cause:** That doc does not yet include the October 2026 ordinance.
 * **Fix:** The owning agent should update the statement and point to tax-per-market.md section 3.5. I did not edit it because it is not my file. Its planned section 7 'Bangladesh tax configuration seed' should also point to tax-regimes.proposed.json so there is a single seed.
 * **Links:** module `kb/legal (bangladesh-payments-and-bkash.md, owned by another agent)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T7-kb), confirmed by an independent reviewer. tax-per-market.md U5 'Why uncertain' cell: the 'still says quarterly' text is replaced with 'The sibling doc `bangladesh-payments-and-bkash.md` §1 item 6 agrees (monthly, the ordinance reversing the FA 2026 rule) since 2026-12 (BUG-0499)'. The FA 2026 / ordinance text is kept. In bangladesh-payments-and-bkash.md section 1 item 6, '; detail in [tax-per-market.md](tax-per-market.md) §3.5' is added after '[S21]'. Section 3.5 is 'Inclusive pricing, rounding, returns' and states monthly Mushak-9.1 returns citing the ordinance. The section 7 seed already names tax-regimes.proposed.json with vat.return_frequency monthly. No automated test is possible: these are prose cross-references between legal research docs. What prevents recurrence: both docs now cite the same section (3.5) for return periodicity, so a future change has one place to update.
 
 ### BUG-0500
 
-**bKash recurring TODO rests on a wrong premise: agreement-based payments are not auto-debit** · 2026-12-02 · integrations/payment (bkash.go) / billing · **S3** · Open
+**bKash recurring TODO rests on a wrong premise: agreement-based payments are not auto-debit** · 2026-12-02 · integrations/payment (bkash.go) / billing · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The TODO at bkash.go lines 27–30 says agreement-based charging would let billing renew Bangladeshi subscriptions 'without a pay link per cycle'. Building it that way would still need the customer to enter their PIN on a bKash page every cycle.
 * **Root cause:** bKash's developer docs (create-payment-with-agreement and FAQ) say payments with an agreementId redirect to bkashURL for a PIN every time. True auto-debit is a separate product: Subscription Payment (fixed amount and cycle) or Direct Charge.
 * **Fix:** Reword the TODO and the ADR-0021 recurring item to point at Subscription Payment / Direct Charge. Implement the recurring tri-state (pay_link_per_cycle \| agreement_pin_each_cycle \| auto_debit_fixed).
 * **Links:** module `integrations/payment (bkash.go) / billing`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. Corrected the premise everywhere it appeared, as documentation and comments only. The code already behaves correctly: Recurring stays false and billing sends one pay link per cycle. The TODO in integrations/payment/bkash.go now says agreement payments are not auto-debit and need the PIN every time, names Subscription Payment and Direct Charge as the real auto-debit products, lists the three collection modes (pay_link_per_cycle, agreement_pin_each_cycle, auto_debit_fixed) with only pay_link_per_cycle built, and points to billing's collection_mode setting and the pinning test. Billing's BkashRules.CollectionMode comment gives the same explanation. ADR-0021's Flow A bKash bullet has a dated correction note (BUG-0500) and counsel item 3 is reworded. kb/architecture/modules/billing.md open item 4 is reworded. …
 
 ### BUG-0501
 
@@ -6149,46 +6347,51 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The adapter was written against the older API; bKash's v2 docs were updated around Sep–Oct 2026.
 * **Fix:** Migrate to v2 after the sandbox run, set auth_capture/void to true, and verify webhook signatures if bKash documents a scheme (otherwise keep pull-to-verify per D-057). Ask bKash for the v1.2.0-beta deprecation date (counsel/bKash Q6).
 * **Links:** module `integrations/payment (bkash) / payments / shield`
+* **Note (2026-12-12):** Triage: still present and blocked (external account). Needed: The migration has to be validated against bKash's v2 tokenized-checkout sandbox. That needs v2 sandbox credentials (app_key/app_secret/username/password) and bKash's confirmation of the v2 endpoints, hold/capture/void semantics and whether IPN webhooks carry a verifiable signature (otherwise D-057 pull-to-verify stays). The deprecation date of v1.2.0-beta (counsel/bKash Q6) is also needed, and must come from bKash via the founders. bKash shopper payments are also pending bKash's partner answer (P1-14, D-1120). The repository cannot supply any of this.
 
 ### BUG-0502
 
-**Shield has no 10% advance cap or ready-to-ship check for Bangladesh** · 2026-12-02 · shield · **S2** · Open
+**Shield has no 10% advance cap or ready-to-ship check for Bangladesh** · 2026-12-02 · shield · **S2** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Defaults are advance_fee_mode=delivery_charge (৳120) and advance_fee_cap_minor=0. On a goods value under ৳1,200, the advance exceeds 10% of the price. If the goods are not ready to ship (pre-order or out of stock), that breaches DCOG 3.2.10, and the merchant carries the exposure. This is latent: live money is gated.
 * **Root cause:** The advance-fee rules (fraud-scoring §11) were designed for fraud deterrence without the Digital Commerce Guidelines' advance-payment rules, and the country pack sets no cap.
 * **Fix:** BD-pack advance_fee_cap_percent_not_ready=10, a ready_to_ship input (from stock, or merchant attestation), out-of-stock lines to manual_review, and an escrow_approved override (doc §5 A2–A4).
 * **Links:** module `shield`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. Added the additive field HasPreOrder (json has_pre_order) to contracts.OrderSnapshot. Sales toSnapshot sets it, so GetOrder and the order events' snapshot both carry it. Shield's capFee now uses a per-order readyToShip check: the attestation counts only when the order has no pre-order line. In a BD workspace an order with a pre-order line is capped at advance_fee_cap_percent_not_ready (10 %) of the goods value even when the workspace attests ready goods. A prepayment above the cap goes to manual review, and the review reason names the pre-order (notReadyReason). The A3 compliance note, the settings-schema descriptions and kb/architecture/modules/shield.md and sales.md were updated. Per the triage, the escrow_approved override was left out: no Bangladesh Bank-approved escrow exists (D-1052). Out-of-stock lines that are not pre-orders are already refused by sales at order time. Regression tests: shield TestAdvanceIsCappedForPreOrders (BUG-0502, integration with real payments: a pre-order COD advance is capped from BDT 120 to BDT 88, the same order without a pre-order line keeps BDT 120, and a pre-order prepayment goes to manual review with a reason naming the pre-order and ৩.২.১০); shield TestAdvanceRulesAreCountryLocked: pre-order cases (capped in BD with the attestation on, not capped in AU, notReadyReason); …
 
 ### BUG-0503
 
-**Shield advance refunds have no legal-deadline clock or overdue alert** · 2026-12-02 · shield / payments · **S2** · Open
+**Shield advance refunds have no legal-deadline clock or overdue alert** · 2026-12-02 · shield / payments · **S2** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Refunds are operator-initiated only (POST /advance-payments/{id}/refund) with no refund_due_at. A merchant who cancels an advance-paid order, or holds an unallocated late payment, can silently miss the 10-day same-channel refund (DCOG 3.5.1), the 72h force-majeure refund (3.4.4) and the reported 3-day Bangladesh Bank rule, which exposes the merchant under CRPA s.45.
 * **Root cause:** D-046 (the merchant decides) was implemented without a compliance clock.
 * **Fix:** On cancel, return, or an unallocated payment: set refund_due_at (BD default 3 days, max 10; 72h for force majeure), emit shield.advance_fee.refund_due / refund_overdue, show it in pulse/ops, offer the refund in the cancel action, and always refund the full amount to the original transaction (doc §5 A7–A11).
 * **Links:** module `shield / payments`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. Notify now subscribes, as notify__shield_refunds, to shield.advance_fee.refund_due and shield.advance_fee.refund_overdue. It emails or texts the workspace owners in the alerts category: a refund to make by hand (refund_due without automatic, or with a failure_code, including a manual refund to make in the provider's merchant panel), and an urgent alert once the deadline has passed. There is one message per advance and deadline, plus one per refusal and one per payments refund. Redeliveries and repeated refund_due events (BUG-0546) do not reach the owners twice. New Bangla and English templates are shield_advance_refund_due and shield_advance_refund_overdue. In shield: runAdvanceRefund re-publishes refund_due with automatic=false and the failure_code when the automatic refund is refused for good. … Regression tests: shield TestAdvanceRefundAlertsReachTheOwners (BUG-0503, real notify: a hand refund is told once even after a redelivered cancellation; the overdue alert is sent once even after a republish; an automatic refund refused for good (60-day bKash window) re-publishes refund_due with automatic=false and refund_window_closed, and the owner is told why); …
 
 ### BUG-0504
 
-**dispatch_sla_hours accepts up to 720 hours for Bangladeshi tenants** · 2026-12-02 · shield (settings.go) · **S3** · Open
+**dispatch_sla_hours accepts up to 720 hours for Bangladeshi tenants** · 2026-12-02 · shield (settings.go) · **S3** · Won't fix
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** A BD merchant can set the hand-over alert to 30 days, while DCOG 3.3.1 requires hand-over to the courier within 48h of full payment.
 * **Root cause:** The settings validation intP(1, 720) is country-agnostic.
 * **Fix:** BD pack: maximum 48 (lower allowed). Keep the existing shield.dispatch_sla.breached alert.
 * **Links:** module `shield (settings.go)`
+* **Note (2026-12-12):** Triage (two independent reviews): intended behaviour, accepted by the decision cited. D-540 (kb/decisions/decision-log.md:568) decides that only certain primary-source numeric bounds are hard rules for BD, and lists 'A5's dispatch SLA > 48 h' among the uncertain items kept as warnings in GET /compliance. Whether the 48 h hand-over applies to a partial advance is counsel question Q8c. The code follows this: shield/compliance.go:93 MaxDispatchSLAHours=48 is 'warning only', compliance.go:244-246 warns when dispatch_sla_hours > 48, settings.go:331 keeps intP(1,720), and the default is 48 (settings.go:213). …
 
 ### BUG-0505
 
-**bKash refund limits are probably not surfaced as distinct states** · 2026-12-02 · integrations/payment (bkash) / shield / payments · **S4** · Open
+**bKash refund limits are probably not surfaced as distinct states** · 2026-12-02 · integrations/payment (bkash) / shield / payments · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** bKash rejects refunds after 60 days (error 2071) and when the merchant's collection balance is too low (2023). The adapter's bkashErr maps only wallet_rejected and payment_not_refundable specially, so the operator likely sees a generic refund_failed with no next step. Inferred from the code; not tested.
 * **Root cause:** The bKash refund error codes weren't modelled.
 * **Fix:** Map 2071 to refund_window_expired (disable the refund button after day 60 and link the off-platform runbook) and 2023 to insufficient_provider_balance (retryable).
 * **Links:** module `integrations/payment (bkash) / shield / payments`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. wallet/bkash.go Refund now also decodes statusCode / errorCode / errorMessage. When the refund is not Completed, bkashRefundErr maps 2071 (past bKash's 60-day refund window) to 422 refund_window_closed, the same code shield's own 60-day pre-check uses, and 2023 (the merchant's collection balance is too low) to 422 insufficient_provider_balance. Any other code maps to 422 wallet_rejected with bKash's message and code. Each error carries meta provider_code. Errors are Unprocessable, so they are final and never retried silently. A refund that failed with no code stays a plain failed Refund. payment/bkash.go bkashErr already passes these codes through, and payments' sendRefund records them as the refund's failure_code. Shield's own wallet path returns them unchanged. Console: PROBLEM_TEXT now has insufficient_provider_balance and a neutral refund_failed text; … Regression tests: TestBkashRefundErrorCodes (integrations/wallet/adapters_test.go): 2071 and 2023 via statusCode and errorCode, an unknown code keeps bKash's message, a Completed refund is unchanged, and a Failed refund with code 0000 stays a failed Refund; TestBkashRefundRefusalsKeepTheirCode (integrations/payment/bkash_test.go): the codes reach payments, are not retryable and are Unprocessable; …
 
 ### BUG-0506
 
@@ -6272,13 +6475,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0514
 
-**Billing test fails on the stripe simulator's tax rates (observed, not mine)** · 2026-12-02 · billing · **S3** · Open
+**Billing test fails on the stripe simulator's tax rates (observed, not mine)** · 2026-12-02 · billing · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** TestStripeAdapterMirrorsVerifiedFixtureEvents: 404 'stripe: no such /v1/tax_rates' on /v1/billing/subscription/checkout; also gofmt is not clean on billing/port.go, settings.go, tax.go.
 * **Root cause:** The billing tax work running in parallel is still in progress (simulator not yet serving tax_rates).
 * **Fix:** Left to the billing engineer.
 * **Links:** module `billing`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. The test's fake Stripe server now serves POST /v1/tax_rates (services/core/internal/modules/billing/stripe_integration_test.go:210-212). TestStripeAdapterMirrorsVerifiedFixtureEvents (stripe_integration_test.go:273) asserts the tax rate is created once and reused (:323-345). The simulator implements EnsureTaxRate (integrations/payment/taxrates.go:121-142; taxrates_test.go:141). `gofmt -l port.go settings.go tax.go` in services/core/internal/modules/billing prints nothing, so formatting is clean.
 
 ### BUG-0515
 
@@ -6302,13 +6506,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0517
 
-**A failing assertion inside an open platform read transaction hangs the whole billing test package** · 2026-12-02 · billing (tests) · **S4** · Open
+**A failing assertion inside an open platform read transaction hangs the whole billing test package** · 2026-12-02 · billing (tests) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated calls t.Fatalf inside InPlatformReadTx while rows are open. The cleanup then deadlocks and `go test` hits its 10-minute timeout with no other output. This was seen when new platform-level tables appeared.
 * **Root cause:** t.Fatalf (runtime.Goexit) inside a DB callback with open rows; the test cleanup waits on the pool.
 * **Fix:** Added fx_rates and provider_tax_rates to the RLS-exempt list. The underlying pattern (Fatalf inside tx callbacks) is unchanged; it should collect failures and assert after the transaction returns.
 * **Links:** module `billing (tests)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. Fixed both the root cause and the billing tests. (1) In platform/db/db.go run(), a returned flag is set once fn returns, and the deferred cleanup rolls back when fn never returned (Goexit), so the connection is always released and nothing is committed. (2) In TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated, the RLS check now collects the names of tables not under forced RLS inside the callback, returns Query/Scan/rows errors, and asserts after the transaction; the tenant-leak read now checks its error. (3) TestInvoiceNumbersAreGaplessPerRail records the next invoice number inside the InTenantTx callback and asserts it after the rollback. I checked by hand with a temporary build-tagged test, since removed, that calls t.Fatalf inside InPlatformReadTx with rows open: it now fails in 0.16s instead of hanging. Regression tests: services/core/internal/platform/db/goexit_integration_test.go TestGoexitInsideATransactionReleasesTheConnection (BUG-0517): Goexit inside tenant, tenant-read, platform and platform-read transactions with rows open releases every connection (AcquiredConns()==0) and commits nothing
 
 ### BUG-0518
 
@@ -6352,23 +6557,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0522
 
-**SDK AdvanceMode lacks 'prepayment'** · 2026-12-02 · packages/sdk (shield) · **S4** · Open
+**SDK AdvanceMode lacks 'prepayment'** · 2026-12-02 · packages/sdk (shield) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** advance_payments.mode can be 'prepayment' (shield migration 0005) but the TS type omits it.
 * **Root cause:** Pre-existing omission.
 * **Fix:** Not changed: adding it would break the console's exhaustive label map (apps are not mine). Needs the console owner.
 * **Links:** module `packages/sdk (shield)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. The SDK's AdvanceMode now includes 'prepayment', with a doc comment: it is the whole amount due of an order the customer chose to prepay by wallet (legacy collect_prepayment, off by default since ADR-0021, shield migration 0005). The console has a new label map, ADVANCE_MODE: Record<AdvanceMode, string>, in shield/lib/labels.ts, so typecheck fails if a mode is ever missing. The advance drawer in Verification.tsx now uses `ADVANCE_MODE[selected.mode] ?? 'an advance'` in place of the ternary, which had called a prepayment 'an amount set by a teammate'. Regression tests: apps/console/src/modules/shield/lib/labels.test.ts: 'names a prepayment as the whole amount due, and every mode in words' (BUG-0522)
 
 ### BUG-0523
 
-**Seeded paid advances carry fake wallet ids (SEEDPAY-…)** · 2026-12-02 · shield (seed) · **S4** · Open
+**Seeded paid advances carry fake wallet ids (SEEDPAY-…)** · 2026-12-02 · shield (seed) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** A refund of a seeded paid advance fails at the wallet simulator; the migration action lists 11 of them as legacy paid_refundable on the dev stack.
 * **Root cause:** Pre-existing demo-data design: historical rows are not known to the simulator.
 * **Fix:** Documented in the report; rows left as wallet rail.
 * **Links:** module `shield (seed)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. (1) shield/seed.go now records a seeded paid advance on the payments rail with no payments attempt and no provider payment id; the demo reference stays in trx_id. (2) shield/advance_payments.go refundViaPayments: a paid advance with no PaymentAttemptID now answers 422 refund_outside_owletly ('refund the customer from your bKash merchant panel, then record the refund in Books') instead of the generic 409 not_refundable. The payments-unavailable check moved after this, so the merchant always gets this answer. (3) New migration shield/migrations/0042_seeded_advances_off_wallet_rail.sql: on stacks seeded before the fix it moves wallet-rail rows whose id starts with SEEDPAY- to the payments rail (provider_payment_id cleared) and deletes their fake wallet hook routes. Real wallet advances are untouched. … Regression tests: services/core/internal/modules/shield/seed_integration_test.go: TestSeedAdvancesAreNotOnTheLegacyWalletRail (BUG-0523). It checks no wallet-rail or SEEDPAY rows after seeding, legacy_wallet_last_paid() = 0, the legacy_wallet_removal health detail is removable, a refund answers 422 refund_outside_owletly naming the bKash merchant panel, and migration 0042 replayed on an old-style row moves it, drops its fake route and keeps a real one.; …
 
 ### BUG-0524
 
@@ -6392,13 +6599,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0526
 
-**Sales order creation deadlocks the DB pool: books TaxRegimes.Workspace calls Workspace.Profile inside the order transaction** · 2026-12-02 · books / sales (tax engine wiring) · **S1** · Open
+**Sales order creation deadlocks the DB pool: books TaxRegimes.Workspace calls Workspace.Profile inside the order transaction** · 2026-12-02 · books / sales (tax engine wiring) · **S1** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** e2e TestInventoryConcurrency: all 12 concurrent checkout submits time out and 0 orders are created. pg_stat_activity shows about 9 sessions 'idle in transaction' right after reading books.companies, waiting for a connection. The pool recovers only when clients disconnect.
 * **Root cause:** sales.applyTax (during CreateOrderWith, inside checkout's order transaction via db.WithTx) calls contracts.TaxRegimes.Workspace → books.WorkspaceTax. That reads the company within the joined transaction, then calls contracts.Workspace.Profile(ctx), a platform read on a NEW pool connection. With at least pool-size (10) concurrent orders, every connection is held by an outer transaction waiting for an inner one.
 * **Fix:** Not fixed: outside my ownership (books, sales). Suggested fix: resolve the tax regime/profile BEFORE the order transaction (sales: pass it into CreateOrderWith or cache it per request), or have WorkspaceTax take the country from the books company / a cached profile instead of a platform read when called inside a joined transaction. Add a concurrency test.
 * **Links:** module `books / sales (tax engine wiring)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/platform/tenancy/tenancy.go:216-227: GetTenant reads through the caller's ambient transaction (db.Ambient) instead of opening a second pool connection. Regression tests: services/core/internal/modules/books/bug0526_integration_test.go TestTaxRegimeInsideTheOrderTransactionNeedsNoSecondConnection (books, identity and tenancy chain on a 1-connection pool) and services/core/internal/platform/tenancy/tenancy_integration_test.go TestGetTenantReadsThroughTheCallersTransaction. The logbook row BUG-0837 (kb/logbook/bugs.md:9571) records it fixed and e2e TestInventoryConcurrency green; …
 
 ### BUG-0527
 
@@ -6422,23 +6630,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0529
 
-**e2e advance-fee scenario still drives the deprecated wallet flow** · 2026-12-02 · e2e (services/core/e2e) · **S3** · Open
+**e2e advance-fee scenario still drives the deprecated wallet flow** · 2026-12-02 · e2e (services/core/e2e) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** TestQuoteToCash/advance_fee: 'GET /pay/sim/… want 302/303, got 0'.
 * **Root cause:** Since ADR-0021 step 4, shield's advance pay returns the payments attempt's next_action (the simulator TEST page /pay/sim/:token on the checkout app), not a wallet redirect back to Sola. The e2e helper payAdvance (unchanged since 2026-12-01) follows it as if it were a wallet callback.
 * **Fix:** Not fixed (outside my ownership). The e2e should complete the payments simulator session (POST /public/v1/payments/sim/{token}/complete approve), then follow the payments return to shield's return endpoint, as TestPaymentsBkashPrepaid does.
 * **Links:** module `e2e (services/core/e2e)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/e2e/quote_to_cash_test.go:264-277: payAdvance now calls payAdvanceOnline(t, a, "bkash", "approve"), then followReturn, then waitAdvancePaid. The steps live in advance_payments_test.go:206-234: POST /public/v1/shield/advance/{token}/pay, then SimToken plus SimPage for the /pay/sim/ TEST page, then SimComplete. SimComplete (payments_fixtures_test.go:46-50) is POST /public/v1/payments/sim/{token}/complete. followReturn (advance_payments_test.go:236-250) follows the payments return through shield's return redirect. git log -L shows the helper was rewritten in 909caff (v0.3, 2026-12-02). …
 
 ### BUG-0530
 
-**e2e live-commerce lock expiry reports 'released' instead of 'expired'** · 2026-12-02 · live / stock · **S3** · Open
+**e2e live-commerce lock expiry reports 'released' instead of 'expired'** · 2026-12-02 · live / stock · **S3** · Duplicate of BUG-0561
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** TestLiveCommerce/expired_lock: reservation state after expiry is 'released', want 'expired'.
 * **Root cause:** Not investigated; it does not touch any payments, billing or country-pack code.
 * **Fix:** Route to the live/stock owner.
 * **Links:** module `live / stock`
+* **Note (2026-12-12):** Triage (two independent reviews): same root cause as BUG-0561. Same symptom (TestLiveCommerce/expired_lock: reservation 'released', want 'expired') and the same root cause, analysed in BUG-0561. live/claims.go:788 expireClaim calls inv.Release, and stock/service_inventory.go:1709 always records ReservationReleased. It races stock's own TTL expiry (service_inventory.go:1903). services/core/e2e/live_test.go:141-145 currently accepts either end state.
 
 ### BUG-0531
 
@@ -6502,33 +6712,36 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0537
 
-**Advance refund statement always says 'the same bKash account'** · 2026-12-02 · shield (services/core) · **S3** · Open
+**Advance refund statement always says 'the same bKash account'** · 2026-12-02 · shield (services/core) · **S3** · Duplicate of BUG-0589
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The Bangladesh 'refund' statement on the advance page says the advance is refunded 'to the same bKash account', even though the shopper can choose Nagad on the same page.
 * **Root cause:** The server's disclosure text hard-codes bKash.
 * **Fix:** Backend: say 'the same wallet account' (or name the wallet actually used) in both Bangla and English.
 * **Links:** module `shield (services/core)`
+* **Note (2026-12-12):** Triage (two independent reviews): same root cause as BUG-0589. bKash is no longer hard-coded: shield/compliance.go:334, 343-346 build the refund statement from providerLabel(provider). What remains is that the statement names one provider (adv.Provider, or the first usable one, advance.go:556-559) instead of the one the shopper pays with. That is BUG-0589's root cause (disclosuresFor computed for a single default provider).
 
 ### BUG-0538
 
-**Tax-profile note says withholding customers pay 'by bKash'** · 2026-12-02 · billing (services/core) · **S4** · Open
+**Tax-profile note says withholding customers pay 'by bKash'** · 2026-12-02 · billing (services/core) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The Tax details note reads 'you then pay invoices net of VAT by bKash'.
 * **Root cause:** Server copy predates Nagad.
 * **Fix:** Backend copy: 'by bKash or Nagad'.
 * **Links:** module `billing (services/core)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. The BD withholding note in profileView now reads '...you pay invoices net of VAT by bKash or Nagad and record each invoice's Mushak-6.6 certificate within 30 days of paying.' apps/demo/fixtures/console.json already has the new sentence. Only the gitignored build output apps/demo/dist/app/assets/console-*.json still has the old one, and the next demo build replaces it. Regression tests: tax_test.go TestBDTaxProfileNoteNamesBothWallets (BUG-0538)
 
 ### BUG-0539
 
-**Manual refund reference sent as provider_refund_id, not external_ref** · 2026-12-02 · payments (services/core / SDK) · **S4** · Open
+**Manual refund reference sent as provider_refund_id, not external_ref** · 2026-12-02 · payments (services/core / SDK) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** After confirming a Nagad refund with reference SIMNAGADREF001, the refund has provider_refund_id set and no external_ref, although the SDK documents external_ref.
 * **Root cause:** Mismatch between the server response and the SDK contract.
 * **Fix:** The UI reads both fields (payments/lib/refunds.ts manualRef). Backend or SDK should agree on one field.
 * **Links:** module `payments (services/core / SDK)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. Refund now has a derived field, ExternalRef (json external_ref, omitempty). It equals ProviderRefundID when the origin is manual and is empty otherwise. scanRefund fills it on every read, and toContract uses the same Refund.externalRef() helper, so the API and payments.payment.refunded carry the same value. There is no new column, and provider_refund_id stays for compatibility. The SDK comment on PaymentRefund.external_ref and the console's manualRef comment now say the field is sent from 2026-12-12; the console still falls back to provider_refund_id for older servers. kb/architecture/modules/payments.md §8 and its changelog are updated. Regression test, extended TestSSLCommerzRefundWhoseAnswerWasLost: the confirm answer has external_ref == "59bd63fea5455", origin manual and provider_refund_id kept; the attempt's refunds carry external_ref; payments.payment.refunded carries external_ref. Regression tests: services/core/internal/modules/payments/sslcommerz_review_test.go TestSSLCommerzRefundWhoseAnswerWasLost (BUG-0539 assertions on the confirm answer, attempt refunds and event)
 
 ### BUG-0540
 
@@ -6582,63 +6795,69 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0545
 
-**VAT withholding (VDS) is self-declared and self-certified with no deadline or verification** · 2026-12-02 · billing (taxprofile.go / bkash.go) · **S3** · Open
+**VAT withholding (VDS) is self-declared and self-certified with no deadline or verification** · 2026-12-02 · billing (taxprofile.go / bkash.go) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Any Bangladeshi workspace can set withholding_entity=true, pay every invoice net of 15/115 VAT, and record any Mushak-6.6 number itself. Pending certificates have no deadline, alert or dunning. patiHash then owes the VAT without a certificate.
 * **Root cause:** C-BD-3 was implemented as a pure self-declaration. VDS-pending invoices are excluded from dunning by design, and there is no certificate clock.
 * **Fix:** Not fixed: this is a product and legal decision (see the questions for the founders). The tax summary already counts certificates_pending.
 * **Links:** module `billing (taxprofile.go / bkash.go)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Founders decided P2-07 (D-1053, kb/decisions/decision-log.md:1345): BIN, operator review, 30-day certificate deadline with alerts, and a named chaser. Implemented in services/core/internal/modules/billing/withholding.go: header :23-35. checkWithholdingDeclaration :115-125 refuses a BD declaration without a 9-13 digit BIN and clears the review when the BIN or declaration changes. withholdingAccepted :106-112 nets VAT only after an operator approves (used at tax.go:433). reviewWithholding :164 is audited. pendingCertificates/withholdingQueue give due dates and late lists. …
 
 ### BUG-0546
 
-**refund_due is published again when a cancellation event is redelivered** · 2026-12-02 · shield (refundOnCancel) · **S4** · Open
+**refund_due is published again when a cancellation event is redelivered** · 2026-12-02 · shield (refundOnCancel) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** A sales.order.cancelled event that arrives again under a new event id makes refundOnCancel publish shield.advance_fee.refund_due again for an advance whose clock is already running, which can duplicate merchant notifications.
 * **Root cause:** publishRefundDue is called unconditionally for every refundable advance. The clock and job writes are idempotent; the event is not.
 * **Fix:** Not fixed. Proposal: publish only when the clock is newly set or the automatic refund job is newly enqueued.
 * **Links:** module `shield (refundOnCancel)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. The check is now based on the advance's own stored state. A cancellation is handled once per advance. When handled, the advance's refund_due_reason starts with "order cancelled" (new const reasonOrderCancelled and helper cancelHandled). refundOnCancel skips handled advances entirely: no refund_due, no refund job, no clock change. A first cancellation starts the clock, which is a no-op if a late payment's clock already runs. It also sets the cancellation reason, schedules the overdue check and, with advance_refund_on_cancel, the automatic refund, and publishes refund_due once. A payment that lands after its order was cancelled (applyPaymentResult late path) now carries the cancellation reason even when automatic refunds are off, and also outside Bangladesh where no clock is set. A later redelivery therefore stays silent in those cases too. … Regression tests: TestRefundDueIsPublishedOnceWhenTheCancellationIsRedelivered (review_refund_race_integration_test.go): five cases — redelivered before and after the automatic refund; refund in flight at bKash; automatic refunds off (deadline unchanged); refund refused for good (bKash 60-day window: exactly 2 refund_due, no retry, no refund at payments); …
 
 ### BUG-0547
 
-**Confirming a manual refund that was cancelled concurrently is still audited as confirmed** · 2026-12-02 · payments (ConfirmManualRefund) · **S4** · Open
+**Confirming a manual refund that was cancelled concurrently is still audited as confirmed** · 2026-12-02 · payments (ConfirmManualRefund) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** If a confirm and a cancel of a pending Nagad manual refund race and the cancel wins, ConfirmManualRefund still records the audit entry payments.refund.manual_confirmed. The response shows the refund as failed.
 * **Root cause:** finishRefund returns nil when the refund is no longer pending, and the caller does not re-check the final status before auditing.
 * **Fix:** Not fixed. Proposal: re-read the status after finishRefund and return 409 refund_not_manual_pending when it is not succeeded.
 * **Links:** module `payments (ConfirmManualRefund)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. finishRefund now returns (settled bool, err). settled is true only when this call moved the refund out of pending; other callers ignore it. In the already-settled branch it records a reference only when the refund lacks one, the answer agrees with how the refund ended (or is pending), and the refund is not manual. A manual refund therefore never takes the reference of a losing confirm. ConfirmManualRefund and CancelManualRefund call a new settledMeanwhile when !settled: no audit and no metric. If the refund ended the way the caller wanted, it is returned unchanged with 200 (idempotent, like a replay). Otherwise the answer is 409 refund_not_manual_pending, with the message 'this manual refund was settled meanwhile and is <status>' and status meta. A test-only hook, service.beforeManualFinish, runs between manualRefund's read and finishRefund; … Regression tests: services/core/internal/modules/payments/manual_refund_race_test.go TestManualRefundConfirmThatLostToACancel (409, refund failed/manual_refund_cancelled with empty provider_refund_id, 0 manual_confirmed audits, 1 manual_cancelled, nothing refunded); TestManualRefundCancelThatLostToAConfirm (409, refund succeeded with the confirm's ref, 0 manual_cancelled, 1 manual_confirmed, one refunded event); …
 
 ### BUG-0548
 
-**Revenue months are bucketed in the holder's time zone while the period is in UTC; voided invoices are removed from 'invoiced' retroactively** · 2026-12-02 · billing (revenue.go) / ops · **S4** · Open
+**Revenue months are bucketed in the holder's time zone while the period is in UTC; voided invoices are removed from 'invoiced' retroactively** · 2026-12-02 · billing (revenue.go) / ops · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** A UTC-month report can contain a month row of the next or previous month near the edges (for example, Dhaka time on 1 December). An invoice voided after the period end drops out of that period's invoiced figure but still counts in outstanding at the period end.
 * **Root cause:** The period filter is in UTC; monthOf uses the holder's location. Invoiced excludes status=void regardless of voided_at.
 * **Fix:** Not fixed; this is documented behaviour that needs a reporting-basis decision (see the questions). Proposal: count as invoiced when voided_at >= to.
 * **Links:** module `billing (revenue.go) / ops`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. Period boundaries now follow the basis that was already documented: each holder's own time zone. contracts.RevenueQuery and TaxSummaryQuery gained optional FromDate/ToDate (YYYY-MM-DD, to exclusive), and the reports echo them back. ops reportPeriod passes date-only from/to and the default current month as calendar dates. If either side is an RFC 3339 instant, the period stays the same instant for every holder. revenue.go builds per-holder bounds [from 00:00, to 00:00) in each holder's zone (reportSpan, holderMap.span/byHolder/envelope) and applies them everywhere: invoiced at issue, voids, collected, refunds, and outstanding at each holder's own period end. Facts are loaded over the envelope of all holders' bounds, and FX rates are taken from the period's last day. The tax summary uses the same bounds. Token revenue uses per-holder bounds in SQL; … Regression tests: services/core/internal/modules/billing/revenue_period_test.go: TestRevenuePeriodFollowsEachHoldersDays (BUG-0548: patiHash invoice at 2026-11-30T19:00Z is December's, no 2027-01 row in December, Lumetrix Sydney edges, refunds/outstanding, tax summary, instant periods unchanged, date validation, per-holder spans/envelope); services/core/internal/modules/billing/revenue_period_test.go: TestRevenuePeriodVoidAfterThePeriodEnd (BUG-0548 void half); …
 
 ### BUG-0549
 
-**Checkout app prints a hard-coded 'Prices include VAT.' although the API now sends totals.tax_label** · 2026-12-02 · checkout (apps/checkout) · **S3** · Open
+**Checkout app prints a hard-coded 'Prices include VAT.' although the API now sends totals.tax_label** · 2026-12-02 · checkout (apps/checkout) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** An Australian shopper sees 'Prices include VAT.' on the checkout page and an unconfigured-country shopper sees a tax line although no tax is computed.
 * **Root cause:** `apps/checkout/src/checkout/copy.en.ts` line 70 (`taxIncluded`) is fixed text, and the app does not read the `tax_label` that checkout's quote, submit and status totals now carry. `checkout.md` already records the request to the app owners.
 * **Fix:** Render the label from `totals.tax_label` ('VAT', 'GST', or nothing when empty) in en and bn copy. App owners to implement; I recorded the gap in ADR-0022, the changelog and tax.md section 11.
 * **Links:** module `checkout (apps/checkout)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. The fixed 'Prices include VAT.' copy is gone. copy.en/copy.bn now have taxIncluded(label) and taxLine(label); the bn copy maps VAT to ভ্যাট and GST to জিএসটি. A new pure helper, taxShown(totals) in checkout/form.ts, reads the server's tax_minor, tax_included and tax_label. It returns nothing when no tax is computed (tax_minor 0: a country with no regime, or a seller who charges none), when the totals come from an older server without the label, or when an included tax has no name. Included tax becomes a muted note under the total ('Prices include GST.'). Tax added on top of the prices (sales vat_inclusive turned off) gets its own line, so the total adds up. The checkout Summary (which DesktopSummary also uses) and StatusScreen both render it. Docs updated: checkout.md §11 and history; tax.md troubleshooting row and the 'still prints' clause; overview.md §10 limitation; … Regression tests: apps/checkout/src/checkout/form.test.ts: describe 'the tax line' (GST and VAT wording in en and bn; nothing for an empty label, tax_minor 0, missing label or no totals; a line for added tax with a generic fallback name) (BUG-0549); apps/checkout/src/checkout/StatusScreen.test.ts: 'names the workspace's tax, and none where no tax is computed' renders the real screen (BUG-0549)
 
 ### BUG-0550
 
-**decision-log.md has no rows for ADR-0022, the Nagad first-class decision (D-538 is superseded) or revenue by settlement account and holder** · 2026-12-02 · kb/decisions (owned by the orchestrator) · **S4** · Open
+**decision-log.md has no rows for ADR-0022, the Nagad first-class decision (D-538 is superseded) or revenue by settlement account and holder** · 2026-12-02 · kb/decisions (owned by the orchestrator) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** kb/README section 4.1 requires a decision-log row for every ADR; D-538 still says Nagad is off by default, which the founders reversed on 2026-12-02.
 * **Root cause:** Founders' decisions of 2026-12-02 (Nagad first-class, patiHash holds a Nagad merchant account, revenue by account and by holder) were taken after the existing D-495 to D-544 rows.
 * **Fix:** The orchestrator adds rows for: ADR-0022 accepted; Nagad first-class (supersedes D-538); revenue reported on two reconciling levels (account, holder); advance-fee exactly-once rule already in D-534.
 * **Links:** module `kb/decisions (owned by the orchestrator)`
+* **Note (2026-12-12):** Added D-1422 (ADR-0022 accepted). The Nagad and revenue rows were already there (D-545 to D-555, D-571 supersedes D-538).
 
 ### BUG-0551
 
@@ -6662,33 +6881,36 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0553
 
-**Mermaid parse error in play.md section 3.3 (second block) is still present** · 2026-12-02 · kb/architecture/modules/play.md (play team) · **S4** · Open
+**Mermaid parse error in play.md section 3.3 (second block) is still present** · 2026-12-02 · kb/architecture/modules/play.md (play team) · **S4** · Duplicate of BUG-0425
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The `BEGIN; lock campaign, ...` sequence label fails to parse, so the diagram does not render on GitHub or in apps/ops.
 * **Root cause:** A `;` inside a sequence message is read by Mermaid as a statement separator.
 * **Fix:** Replace the `;` with a comma. I did not change it because module documents are outside my ownership; kb/README section 7 already notes it.
 * **Links:** module `kb/architecture/modules/play.md (play team)`
+* **Note (2026-12-12):** Triage (two independent reviews): same root cause as BUG-0425. Same defect and root cause as BUG-0425: the `;` in the sequence label at kb/architecture/modules/play.md:99 (`S->>DB: BEGIN; lock campaign, ...`), section 3.3, second mermaid block.
 
 ### BUG-0554
 
-**A rate override holds one change per code; replacing it drops the interim rate** · 2026-12-02 · platform/taxpack (overrides.go applyOverrides) · **S3** · Open
+**A rate override holds one change per code; replacing it drops the interim rate** · 2026-12-02 · platform/taxpack (overrides.go applyOverrides) · **S3** · Won't fix
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** After a second change of the same code, a backdated document that falls in the first window computes at the built-in rate, not at the first override's rate.
 * **Root cause:** `PreviousRateBps` is always the built-in rate, so only one effective-dated change is representable.
 * **Fix:** Documented the limit and the safe procedure in tax.md section 4 (engineering moves the interim rate into the built-in data before the override is replaced). A dated rate history (option R3 in ADR-0022) would remove it.
 * **Links:** module `platform/taxpack (overrides.go applyOverrides)`
+* **Note (2026-12-12):** Triage (two independent reviews): intended behaviour, accepted by the decision cited. ADR-0022 (kb/adr/0022-tax-per-market-country-locked.md:321-329) chose R2 (operator overrides in a global setting) and records 'one override per code: a second change replaces the first, so a backdated document in the first window would use the built-in rate' as an accepted consequence. R3 (a dated-rate table) is deferred 'until a third country makes the settings approach awkward'; the revisit trigger is at line 404. Behaviour as decided: services/core/internal/platform/taxpack/overrides.go:127-145 (PreviousRateBps = built-in rate). …
 
 ### BUG-0555
 
-**No operator tool migrates stored books tax codes after a rate change** · 2026-12-02 · books (with ops) · **S3** · Open
+**No operator tool migrates stored books tax codes after a rate change** · 2026-12-02 · books (with ops) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** After an operator rate override, billing, sales defaults and new workspaces follow the new rate, but merchants' stored books codes keep the old rate (`drift` is reported). Merchant books documents that use the stored code then compute at the old rate.
 * **Root cause:** There is no cut-over action. books.md section 12 already lists it as a gap.
 * **Fix:** A forward-only books migration or ops action (pattern: books migration 0005). tax.md section 4 tells operators to warn merchants and not to announce a date books cannot honour. I recommend building the action before the June 2027 Finance Act.
 * **Links:** module `books (with ops)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. (Kept from the interrupted run, then re-verified.) taxpack.OverridesSchema now requires effective_from together with a source whenever rate_bps of a taxable code is written (dependentSchemas allOf). Zero-rate codes still need only a source. An undated write gets 400 validation_failed with a field error on the code naming effective_from. An immediate correction is dated today and is applied by the hourly switch, or at once with ops action books.tax_rate_changes {"run": true}. Overrides.Validate and ParseOverrides still accept stored undated overrides at read time, so the registry never falls back to built-in rates. scheduledChanges now also returns those undated overrides: runTaxRateSwitch logs them, and the ops action lists them under "undated". … Regression tests: TestRateChangeWithoutADateIsRefused (books/taxrate_switch_integration_test.go): an undated write is refused on effective_from; a change dated today shows drift until the switch runs, then the stored code and 3 products move and no drift remains; the warning no longer says 'will migrate'; a stored legacy undated override still reads and is listed under 'undated'; …
 
 ### BUG-0556
 
@@ -6742,93 +6964,102 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0561
 
-**Expired live lock's reservation sometimes ends 'released' instead of 'expired'** · 2026-12-02 · live / stock · **S4** · Open
+**Expired live lock's reservation sometimes ends 'released' instead of 'expired'** · 2026-12-02 · live / stock · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** TestLiveCommerce/expired_lock failed on the baseline with 'reservation state after expiry: got released, want expired'. The claim is expired and the stock is freed either way.
 * **Root cause:** With expiry_grace_seconds 0, stock's own reservation expiry job and live's claim expiry job are due at the same moment. When live's job wins, it calls Inventory.Release, which always records state released / reason 'released'.
 * **Fix:** Not fixed in the product. The E2E test now accepts either end state. Suggested fix for the live/stock owners: either live's job defers to stock's own expiry while the reservation is still active, or the inventory port gets a way to record 'expired' as the reason.
 * **Links:** module `live / stock`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T4-commerce-b), confirmed by an independent reviewer. Added the optional, additive interface contracts.ReservationExpirer.ExpireReservation(ctx, tenant, ref). Callers type-assert it, so existing Inventory fakes still compile. Stock implements it: Release and the new service.ExpireReservation share endActive, with the same locking and the same no-op, 409 and 404 rules. ExpireReservation ends an active reservation as expired / ttl_elapsed and publishes stock.reservation.expired, exactly as the TTL job does. The port method refuses with module_killed like Release (D-064). live.expireClaim uses ExpireReservation when it is available and falls back to Release otherwise. It still only runs once due, after the adopting-order check, with the same reservation_not_active and NotFound handling. Staff release and pinning keep Release. … Regression tests: services/core/internal/modules/stock/inventory_integration_test.go: TestExpireReservationEndsAsExpired (BUG-0561). Covers: state expired with reason ttl_elapsed; stock given back; exactly one stock.reservation.expired event and no release event; a second call and the later TTL job are no-ops; a released reservation stays released; committed gives 409 reservation_not_active; unknown gives 404; …
 
 ### BUG-0562
 
-**Five AU tax codes have no cited source** · 2026-12-02 · platform/taxpack (data_au.go) · **S4** · Open
+**Five AU tax codes have no cited source** · 2026-12-02 · platform/taxpack (data_au.go) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** GET /v1/books/tax-regime for an AU workspace lists GST_FREE, INPUT_TAXED, GST10_CAP, GST_FREE_P and INPUT_TAXED_P with no source_url. This breaks the legal-care rule (cite URL + access date). The suite logs it on every run.
 * **Root cause:** The research data has a confidence value but no source URL or access date for these codes.
 * **Fix:** Open, for the tax research owner: add ATO sources with access dates, or mark these codes as unresearched. Nothing was invented.
 * **Links:** module `platform/taxpack (data_au.go)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. (Kept from the interrupted run; the source was re-opened today to confirm it.) Each of the five AU codes now cites the A New Tax System (Goods and Services Tax) Act 1999 (Cth) on the Federal Register of Legislation (https://www.legislation.gov.au/C2004A00446/latest/text, compilation C2026C00081 in force 1 January 2026, opened 2026-12-13). Each citation names its specific provision: Division 38 (GST_FREE); Division 40 / s.40-5 (INPUT_TAXED); s.11-5, s.11-25 and s.9-70 (GST10_CAP); Division 38 and s.9-5(d) (GST_FREE_P); s.11-15(2)(a) (INPUT_TAXED_P). All of these provisions were confirmed present on the page. VerifiedAt is 2026-12-13, confidence is unchanged, and VerifiedByAdviser is not set. Notes say what was not checked, for example that the G10 capital/non-capital split comes from ATO BAS instructions that were not re-verified. Nothing was invented. … Regression tests: TestEveryRateCitesASourceOrIsMarkedUnresearched (taxpack_test.go): every rate of every built-in regime cites source_url or source_ref, or has a Note starting 'Unresearched'; any source_url is well formed; no rate claims adviser verification; the five AU codes carry URL, reference and a dated VerifiedAt
 
 ### BUG-0563
 
-**Order status page asks for the advance before the payment link exists** · 2026-12-02 · checkout / shield · **S4** · Open
+**Order status page asks for the advance before the payment link exists** · 2026-12-02 · checkout / shield · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Between shield's advance decision and its request job, GET /public/v1/checkout/orders/{token}/status returns next_action {type: pay_advance} with no amount_minor and no payment_url. The E2E test now waits for the link.
 * **Root cause:** The status page maps order status advance_required to pay_advance while the advance is still advance_pending and no link has been issued.
 * **Fix:** Not changed. Suggestion: show a 'preparing your payment link' state, or only return pay_advance once a link exists. Worth checking that the checkout app handles the missing URL.
 * **Links:** module `checkout / shield`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. New pure helper advanceNotice(action) in checkout/status.ts. pay_advance with a payment_url gives 'pay'; pay_advance without one gives 'preparing' (shield is still issuing the link and the page keeps polling); advance_expired gives 'expired'; anything else gives null. StatusScreen uses it. 'preparing' keeps the pay-advance headline and the wallet mark and adds a neutral role=status notice, payPreparing: EN 'Preparing your payment link. This page updates by itself.', with BN copy. advance_expired was not handled anywhere before; it now gets its own headline, payExpiredTitle ('The advance was not paid in time', with BN), over the existing payExpired text. The degraded 'expired' notice no longer appears for the transient no-link state. Regression tests: apps/checkout/src/checkout/status.test.ts: advanceNotice cases plus en/bn copy presence (BUG-0563); apps/checkout/src/checkout/StatusScreen.test.ts: renders StatusScreen with renderToStaticMarkup (window.location stubbed) and asserts the preparing notice for pay_advance without a link, and the expired headline and text only for advance_expired (BUG-0563)
 
 ### BUG-0564
 
-**TestQuoteToCash failed once in 7 full make e2e runs (not reproduced in 6 reruns)** · 2026-12-02 · e2e · **S3** · Open
+**TestQuoteToCash failed once in 7 full make e2e runs (not reproduced in 6 reruns)** · 2026-12-02 · e2e · **S3** · Fixed
 
 * **Found by:** orchestrator verification runs (make e2e, 2026-12-02)
 * **Symptom:** First full `make e2e` after the v0.3 agents finished reported `--- FAIL: TestQuoteToCash`; running the scenario alone and 5 further full runs all passed. The failing run's detail was not captured.
 * **Root cause:** Unknown. Hypothesis (unconfirmed): state accumulated by repeated E2E runs within 24 h (e.g. shield network velocity for reused shapes, hourly billing/sales sweeps) shifting a decision path at the start of the run.
 * **Fix:** Not fixed. Next time it fails, keep the full log (`make e2e > e2e.log`) and inspect the printed request/response exchanges; consider isolating each subtest's shield inputs from cross-run velocity.
 * **Links:** module `e2e`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. The only intermittent TestQuoteToCash failure diagnosed since then was BUG-0639: read skew in GET /v1/shield/orders/{id}, about 1 run in 3, present in the code since 18cff8a and therefore on 2026-12-02. It is fixed: read transactions are READ ONLY at REPEATABLE READ (services/core/internal/platform/db/db.go:252-261, readOnly), with regression test TestReadTxIsOneSnapshot (internal/platform/db/snapshot_integration_test.go:21). …
 
 ### BUG-0565
 
-**Stripe Connect uses Express accounts, which makes Lumetrix (the platform) liable for buyer-payment losses** · 2026-12-03 · payments (integrations/payment/stripe_connect.go) · **S2** · Open
+**Stripe Connect uses Express accounts, which makes Lumetrix (the platform) liable for buyer-payment losses** · 2026-12-03 · payments (integrations/payment/stripe_connect.go) · **S2** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Each international merchant gets a type=express connected account and is charged by direct charge. Stripe's table puts fraud and dispute liability on the platform for Express, and Express maps to controller.losses.payments=application. When a merchant's Stripe balance cannot cover refunds or chargebacks, the team's Stripe account (Lumetrix) absorbs the loss. Stripe also does not recommend direct charges on legacy Express, and Express may cost A$2 per active account plus per-payout fees.
 * **Root cause:** Express was chosen at Genesis/v0.2 for onboarding convenience. The liability side of that choice was not weighed against the rule that Sola never carries buyer-payment risk.
 * **Fix:** Create Standard-equivalent accounts instead: controller[losses][payments]=stripe, controller[fees][payer]=account, controller[requirement_collection]=stripe, controller[stripe_dashboard][type]=full (or the Accounts v2 equivalent). Keep direct charges and no application fee, and offer OAuth for merchants who already have Stripe. Update payments.md, runbook §4/§7 and ADR-0021 counsel item 6. Nothing is live, so no migration is needed.
 * **Links:** module `payments (integrations/payment/stripe_connect.go)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. services/core/internal/integrations/payment/stripe_connect.go:14-17 and :73-90: CreateAccount sends no `type` and sets the Standard-equivalent controller properties (controller[losses][payments]=stripe, controller[fees][payer]=account, controller[requirement_collection]=stripe, controller[stripe_dashboard][type]=full), with no application fee. Docs are updated in kb/architecture/modules/payments.md:26, :132, :352 and kb/runbooks/payments.md:24, :213 (Express refused, reconnect_required). …
 
 ### BUG-0566
 
-**Runbook tells merchants to submit dispute evidence in 'their Stripe dashboard', but Express merchants get only the Express Dashboard** · 2026-12-03 · payments (kb/runbooks/payments.md §7) · **S3** · Open
+**Runbook tells merchants to submit dispute evidence in 'their Stripe dashboard', but Express merchants get only the Express Dashboard** · 2026-12-03 · payments (kb/runbooks/payments.md §7) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** With Express, the platform typically handles disputes and refunds unless it enables them in the Express Dashboard. Merchants may find nowhere to respond to a chargeback, and the platform would have to.
 * **Root cause:** The runbook was written as if merchants held full Stripe accounts.
 * **Fix:** This goes away with the Standard-equivalent change above. Otherwise, enable dispute management in the Express Dashboard settings and correct the runbook.
 * **Links:** module `payments (kb/runbooks/payments.md §7)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. The runbook no longer assumes Express. kb/runbooks/payments.md:298: 'Evidence is submitted in the merchant's own full Stripe Dashboard (every connected account has one since 2026-12-03: `stripe_dashboard.type=full`...)'. Also :24 ('Standard-equivalent, never Express — D-587') and :205-208. The code creates Standard-equivalent accounts with a full dashboard: services/core/internal/integrations/payment/stripe_connect.go:87-90 (controller[losses][payments], [fees][payer], [requirement_collection], [stripe_dashboard][type]) and services/core/internal/modules/payments/connect.go:21,36. …
 
 ### BUG-0567
 
-**Stripe renewals that need 3-D Secure do not tell the merchant to authenticate** · 2026-12-03 · billing (Stripe Billing webhooks) · **S3** · Open
+**Stripe renewals that need 3-D Secure do not tell the merchant to authenticate** · 2026-12-03 · billing (Stripe Billing webhooks) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** When a renewal needs customer authentication, Stripe sends invoice.payment_action_required plus invoice.payment_failed, with the PaymentIntent in requires_action. Billing handles only payment_failed, so it starts dunning, but the notice carries no link to authenticate. The merchant can drift into suspension even though their card works. This is likely to matter more for Bangladeshi OTP cards on the contingency rail.
 * **Root cause:** /hooks/billing/stripe does not subscribe to invoice.payment_action_required, and Stripe's hosted confirmation email is not part of the documented account set-up.
 * **Fix:** Subscribe to invoice.payment_action_required and put the invoice's hosted_invoice_url in the dunning notice, or turn on 'Send a Stripe-hosted link for customers to confirm their payments when required' on Lumetrix's account. Add it to the runbook §4 event list.
 * **Links:** module `billing (Stripe Billing webhooks)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. invoice.payment_action_required is handled. services/core/internal/integrations/payment/provider.go:480-481 (EventInvoiceActionRequired). billing/webhooks.go:22 pulls the invoice before the link reaches the owner. billing/actionrequired.go:66-142 invoiceActionRequired notifies 'Confirm your card payment' with the hosted confirmation link (dedupe payment_action_required:<invoice>). billing/mirror.go:304. The banner sends the owner to the confirm page (domain.go:570-589). Runbook event list: kb/runbooks/payments.md:195 and :542. …
 
 ### BUG-0568
 
-**KB map does not list the new architecture/integrations/ folder** · 2026-12-03 · kb (README.md §2.2) · **S4** · Open
+**KB map does not list the new architecture/integrations/ folder** · 2026-12-03 · kb (README.md §2.2) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The two new integration research documents cannot be found from the KB index.
 * **Root cause:** The folder is new in this phase, and README.md is owned by Architecture, not by me.
 * **Fix:** Add an 'architecture/integrations/' row to kb/README.md §2.2, and link both documents from payments.md and runbook §3/§4.
 * **Links:** module `kb (README.md §2.2)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. The kb/README.md map lists the folder and every document in it: line 78 (architecture/integrations/README.md, the provider-research index) and lines 79-88 (sslcommerz.md, stripe-bd-cardholders.md, shopify.md, woocommerce.md, daraz.md, amazon.md, whop.md, google-merchant.md, aliexpress.md, meta.md). Linked from kb/architecture/modules/payments.md:26 and kb/runbooks/payments.md:6, :103, :222.
 
 ### BUG-0569
 
-**Running the server restart step can build the CLI instead of the server** · 2026-12-03 · ops / runbook (dev environment) · **S4** · Open
+**Running the server restart step can build the CLI instead of the server** · 2026-12-03 · ops / runbook (dev environment) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The task's restart step says to restart 'the rebuilt binary'. Building `./cmd/sola` into `./tmp/sola-core` produces the CLI, which prints its usage text and exits, so nothing serves :8080.
 * **Root cause:** `services/core` has two mains: `cmd/sola` (CLI and migrations) and `cmd/sola-core` (the server, run as `./tmp/sola-core --role=all`). The restart instructions don't say which one to build.
 * **Fix:** I rebuilt from `./cmd/sola-core`; the server is up with /readyz ok after about one minute of downtime. The dev runbook or the services/core README (not in my ownership) should spell out `go build -o ./tmp/sola-core ./cmd/sola-core`.
 * **Links:** module `ops / runbook (dev environment)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. kb/runbooks/local-dev.md:124-131 says to build `./cmd/owletly-core`, the server, and not `./cmd/owletly`, the CLI that prints usage and exits (it cites BUG-0569). It gives `go build -o ./tmp/owletly-core ./cmd/owletly-core` and `nohup ./tmp/owletly-core --role=all`. services/core/README.md:11-12 separates cmd/owletly-core/ (HTTP API and workers) from cmd/owletly/ (CLI). The mains are services/core/cmd/owletly and services/core/cmd/owletly-core.
 
 ### BUG-0570
 
@@ -6852,13 +7083,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0572
 
-**billing.sync_from_stripe cannot recover a not-yet-adopted contingency checkout** · 2026-12-03 · billing · **S4** · Open
+**billing.sync_from_stripe cannot recover a not-yet-adopted contingency checkout** · 2026-12-03 · billing · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** If every webhook of a contingency checkout is lost and the merchant never opens the return link, the operator's sync action answers nothing_to_sync, because no provider subscription id is stored yet.
 * **Root cause:** Sync pulls by the stored provider subscription id, which only exists after adoption.
 * **Fix:** Documented the recovery in runbook §10.5: the merchant reopens the return link, or the operator resends the event from Stripe's dashboard. A later fix could list the customer's subscriptions on Stripe.
 * **Links:** module `billing`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T1-billing), confirmed by an independent reviewer. contingency.go: opening a contingency checkout now clears any older remembered session. Once the session is created, its id and expiry are stored, guarded by CheckoutRef == ref; a failure is only logged. No URL or amount is stored, so openSubscriptionCheckout never reuses a contingency session as a plan checkout. returnFromCard also forgets the session. mirror.go: before mirroring the stored subscription, sync() pulls the latest remembered checkout session (shared helpers checkoutProvider/checkoutSession, also used by verifyCheckout). If that session's subscription differs from the stored one, it goes through mirror exactly as its verified webhook would, with the same adoptable/duplicate/cancel-replaced rules. This covers a BD contingency checkout, a first card checkout, a new plan after a cancelled one, and a plan change through a new checkout (the replaced subscription is cancelled). … Regression tests: services/core/internal/modules/billing/contingency_integration_test.go: TestSyncFromStripeAdoptsAnUnadoptedContingencyCheckout (BUG-0572: BD contingency paid with every webhook lost and no return link -> sync outcome active, rail stripe, Contingency bd_card, trial kept, audited; session stored without URL/amount; pending before payment; plan change and first Stripe-rail checkout recovered the same way); …
 
 ### BUG-0573
 
@@ -6902,23 +7134,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0577
 
-**Console billing page tests fail: 'Paid by bKash or Nagad' is never rendered** · 2026-12-03 · apps/console (billing pages.test.tsx, card contingency UI) · **S3** · Open
+**Console billing page tests fail: 'Paid by bKash or Nagad' is never rendered** · 2026-12-03 · apps/console (billing pages.test.tsx, card contingency UI) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** 2 of 19 tests in apps/console/src/modules/billing/pages/pages.test.tsx fail deterministically ('stays out of sight while the card is not offered' and 'says who bills and in which currency …'), so root `npm test` fails.
 * **Root cause:** The test expects the text 'Paid by bKash or Nagad', which no console source file contains. The test and the component disagree; both came from the earlier card-contingency console work (files last changed 08:30–08:33, before this task).
 * **Fix:** Not fixed: outside my files. The console owner should align the component or the test.
 * **Links:** module `apps/console (billing pages.test.tsx, card contingency UI)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/modules/billing/pages/Billing.tsx:319 renders 'Paid by {railPayText(sub.rail, sub)}', and railPayText (billing/lib/pay.ts:63-68) joins the wallets as 'bKash or Nagad'. Tests pages.test.tsx:237 (expects 'Paid by bKash or Nagad'), :328 'stays out of sight while the card is not offered' and :335 'says who bills and in which currency…' now match the component. 941f731 records all vitest passing.
 
 ### BUG-0578
 
-**Console typecheck fails in card.test.ts (open_invoice: null)** · 2026-12-03 · apps/console (billing/lib/card.test.ts) · **S4** · Open
+**Console typecheck fails in card.test.ts (open_invoice: null)** · 2026-12-03 · apps/console (billing/lib/card.test.ts) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Root `npm run typecheck` fails: TS2322 "Type 'null' is not assignable to type 'Invoice \| undefined'" at lines 56 and 59.
 * **Root cause:** The test fixtures pass open_invoice: null, but the SDK type is open_invoice?: Invoice. This was already there; my SDK changes did not touch this type.
 * **Fix:** Not fixed: outside my files. Use undefined in the fixtures, or widen the console helper's parameter type.
 * **Links:** module `apps/console (billing/lib/card.test.ts)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/modules/billing/lib/card.test.ts:57 and :60 now pass open_invoice: undefined, matching the SDK type open_invoice?: Invoice (packages/sdk/src/modules/billing.ts:478).
 
 ### BUG-0579
 
@@ -7022,33 +7256,36 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0589
 
-**Advance-page refund statement names bKash while bKash is switched off for the workspace** · 2026-12-03 · shield (services/core/internal/modules/shield/compliance.go disclosuresFor) · **S3** · Open
+**Advance-page refund statement names bKash while bKash is switched off for the workspace** · 2026-12-03 · shield (services/core/internal/modules/shield/compliance.go disclosuresFor) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Dhaka Threads with bKash switched off: the shopper can only pay with Nagad or card, but the Bangla-first refund statement says the advance is refunded 'to the same bKash account'.
 * **Root cause:** The statements are computed for the workspace's default provider (bkash), not the providers the shopper can use or chooses.
 * **Fix:** Suggested: compute the refund statement for the usable providers (or per button), and use D-606's 'same card account' wording for SSLCommerz. Not my module.
 * **Links:** module `shield (services/core/internal/modules/shield/compliance.go disclosuresFor)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T3-commerce-a), confirmed by an independent reviewer. (Kept from the interrupted run, then re-verified.) In advanceView, the refund statement names the provider the money actually goes back to: for a paid or refunded advance, the provider used; for an unpaid one, the provider only when the page offers exactly one; otherwise none. The page never preselects a provider it does not offer: it falls back to usable[0]. next_action is only offered when the open attempt is on the preselected provider. compliance.go uses a providerLabels map plus a new refundTo helper. Known providers say 'the same bKash/Nagad account', and card gateways say 'the same card account' (D-606). Unknown or empty providers get generic wording in English and Bangla: 'to the same account you paid from'. The old fallback could never yield 'the same the same payment method'. kb shield.md is updated (public advance view and the card contingency section). … Regression tests: TestAdvanceRulesAreCountryLocked extension (compliance_test.go, BUG-0589): the generic EN/BN refund wording for '' and unknown providers never says bKash or 'the same the same'; card and Nagad wording checked; TestRefundStatementNamesOnlyUsableProviders (advance_payments_integration_test.go): bKash only → names bKash; bKash + card → generic wording, open bKash attempt stays resumable; …
 
 ### BUG-0590
 
-**SDK types the advance page's `providers` / `provider` as wallets although they can be 'sslcommerz'** · 2026-12-03 · sdk (packages/sdk/src/modules/shield.ts AdvanceView) · **S4** · Open
+**SDK types the advance page's `providers` / `provider` as wallets although they can be 'sslcommerz'** · 2026-12-03 · sdk (packages/sdk/src/modules/shield.ts AdvanceView) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The frontend needs a cast to handle the card provider.
 * **Root cause:** `providers: WalletProvider[]` and `provider: WalletProvider` predate the contingency.
 * **Fix:** Suggested: type both as `AdvanceProvider`. I worked around it in advance.ts.
 * **Links:** module `sdk (packages/sdk/src/modules/shield.ts AdvanceView)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. In the SDK, AdvanceView.providers is now AdvanceProvider[]. AdvanceView.provider is AdvanceProvider | '', matching the server: publicView sets '' when the workspace has no usable provider. PayStart.provider is AdvanceProvider. Doc comments explain that the card contingency adds 'sslcommerz'. The casts in apps/checkout advance.ts (`view.providers as AdvanceProvider[]`, `view?.provider as AdvanceProvider | undefined`) and their stale comment are removed. The existing truthiness check narrows '' away. The three `'sslcommerz' as never` casts in advance.test.ts are gone, so the app typecheck now proves the SDK type accepts the card provider. Regression tests: apps/checkout/src/checkout/advance.test.ts: the card-contingency cases now pass 'sslcommerz' with no cast; the checkout typecheck covers this file (BUG-0590 comment)
 
 ### BUG-0591
 
-**Lint error in checkout voucher handling (already present at HEAD)** · 2026-12-03 · checkout (apps/checkout/src/checkout/CheckoutForm.tsx:86) · **S4** · Open
+**Lint error in checkout voucher handling (already present at HEAD)** · 2026-12-03 · checkout (apps/checkout/src/checkout/CheckoutForm.tsx:86) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** `react-hooks/set-state-in-effect` makes `npm run lint` fail on CheckoutForm.tsx.
 * **Root cause:** The voucher-error effect calls setState directly; present at HEAD, not introduced this phase.
 * **Fix:** Derive the voucher error from the quote error, or set it in the quote query's onError. Outside the payment-choice scope I own.
 * **Links:** module `checkout (apps/checkout/src/checkout/CheckoutForm.tsx:86)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/checkout/src/checkout/CheckoutForm.tsx:84-93: the refused-voucher error is set during render from the changed quote error (seenQErr previous-value state), not in an effect. useEffect is no longer imported (line 1). Fixed in commit 0eadcc8 ('voucher error').
 
 ### BUG-0592
 
@@ -7092,13 +7329,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0596
 
-**Billing module doc says the console UI for the card contingency is not built, but it is** · 2026-12-03 · kb (architecture/modules/billing.md §3.10 line ~317 and §12 item 8 line ~666) · **S4** · Open
+**Billing module doc says the console UI for the card contingency is not built, but it is** · 2026-12-03 · kb (architecture/modules/billing.md §3.10 line ~317 and §12 item 8 line ~666) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Both places say the console UI for `card_contingency` / `plans[].card` is not built yet. apps/console has billing/components/CardContingency.tsx, Plans.tsx and Billing.tsx changes, payments/components/SSLCommerzCard.tsx, and ops has the contingency page.
 * **Root cause:** The module doc was written before the app work landed; modules/*.md are not mine to edit.
 * **Fix:** Billing team: change both statements to say the screens exist (console Plan & billing 'Pay Sola by card', Payments → Providers → SSLCommerz; ops Payments → Bangladesh contingency). The same stale sentence in runbooks/payments.md §3.3 is already fixed.
 * **Links:** module `kb (architecture/modules/billing.md §3.10 line ~317 and §12 item 8 line ~666)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T7-kb), confirmed by an independent reviewer. billing.md section 3.10, 'What the merchant sees': the '(API; the console UI is not built yet, §12)' text now names the screen: Plan & billing → "Pay by card", `CardPaySection` in apps/console/src/modules/billing/components/CardContingency.tsx, and card prices on Choose a plan in pages/Plans.tsx. Section 12 item 8 now says the screens are built: console Plan & billing → "Pay by card" and card prices on Choose a plan; console Payments → Providers → SSLCommerz (payments/components/SSLCommerzCard.tsx); ops Payments → Bangladesh contingency (apps/ops/src/pages/contingency/). It then reads 'Still open:', and the Q-F4, bd_bin, Q-F2, void-forgiveness and counsel gates are kept. Item 10 now says the console's Action tokens page with pack purchase and pack refund (pages/Tokens.tsx: useBuyPack, RefundPackDialog) and the tier purchase on Plans (pages/Products.tsx, page title 'Plans') are built. …
 
 ### BUG-0597
 
@@ -7139,16 +7377,18 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 * **Root cause:** The contingency was built around the payment mechanics; the merchant-policy surface was not in scope. It also overlaps legal R14 (consent checkbox on BD checkout).
 * **Fix:** A product decision (founders' Q73): build the merchant policy pages and consent checkbox from merchant settings, or wait for SSLCommerz's answer on whether a Sola-hosted page counts as the merchant's site. The contingency should not go live before it is settled.
 * **Links:** module `checkout (apps/checkout, Sola-hosted shopper pages)`
+* **Note (2026-12-12):** Triage: still present and blocked (founder decision). Needed: Needs the founders' answer to Q73 (build merchant policy pages and an unchecked consent checkbox from merchant settings, or wait) and SSLCommerz's written answer to Q-S2 via the founders. The merchant-supplied policy texts also touch legal R12-R15 (D-509). The contingency must not go live before this is settled.
 
 ### BUG-0601
 
-**Markdown table defects in module docs and the legal research** · 2026-12-03 · kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438) · **S4** · Open
+**Markdown table defects in module docs and the legal research** · 2026-12-03 · kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** A table-column check flags rows with the wrong cell count: checkout.md's change-history rows sit directly under the five-column review-log table without their own header; one ops.md change-history row has two cells for a three-column table; the legal A16 row has six cells for five columns. They will render wrongly on GitHub.
 * **Root cause:** Likely a missing blank line and header before the change-history table, a missing cell, and an unescaped pipe. Not confirmed whether each predates this phase; my own edits introduced no mismatch after I fixed one.
 * **Fix:** Module teams fix checkout.md and ops.md; the legal row (my file) is left because it is the legal research role's table and the cause needs a source check.
 * **Links:** module `kb (architecture/modules/checkout.md ~l.548-552, architecture/modules/ops.md ~l.314, legal/bangladesh-payments-and-bkash.md l.438)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T7-kb), confirmed by an independent reviewer. Moved the seven change-history rows in checkout.md from under the 2026-11-27 review-log table into the section 13 'Change history' table, in date order after the 2026-12-01 pay-first row. This includes another agent's 2026-12-12 BUG-0456 row, moved word for word. ops.md: gave the 2026-12-02 revenue row its missing cell '§5' and the 2026-12-07 feedback desk row '§5, A-19'. So that '§5' is true, added the /ops/v1/feedback endpoints (list, report, screenshot, triage, with permissions, audit and 503 notify_unavailable) to the §5 API table, where they were missing. Legal A16: wrote the code span as `advance_fee_capture_on = payment \| dispatch`. … Regression tests: services/core/internal/modules/all/kb_consistency_test.go: TestKBTablesRenderAsWritten (BUG-0601); services/core/internal/modules/all/kb_consistency_test.go: TestGFMTableDefects (unit test of the table parser)
 
 ### BUG-0602
 
@@ -7242,43 +7482,47 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0611
 
-**Play wheel segments repeat colours after the family merge** · 2026-12-04 · apps/console play (lib/draft.ts SEGMENT_COLORS) · **S3** · Open
+**Play wheel segments repeat colours after the family merge** · 2026-12-04 · apps/console play (lib/draft.ts SEGMENT_COLORS) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** SEGMENT_COLORS uses PRODUCTS.play/closer/books/live/shield/try/stock/pulse. These now collapse to the family colours (play = closer = teal; books = shield = stock = pulse = green), so adjacent wheel segments can share a colour.
 * **Root cause:** The wheel palette was built from per-module product colours, which no longer exist after D-662.
 * **Fix:** Proposed: the console owner switches the wheel to the validated chart palette (--color-chart-1..8 / tokens color.chart).
 * **Links:** module `apps/console play (lib/draft.ts SEGMENT_COLORS)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/modules/play/lib/draft.ts:12 SEGMENT_COLORS is now the 8-hue chart palette (#1F9A8A, #C47F14, #2450D3, #228041, #5048E0, #D2633A, #1D85C4, #B03E86, = --color-chart-1..8 in packages/ui/src/styles/tokens.css:101-108). Test: apps/console/src/modules/play/lib/draft.test.ts:129 'offers eight distinct hues so a new wheel never has twin neighbours'.
 
 ### BUG-0612
 
-**Apps still serve Sola favicons and apple-touch icons** · 2026-12-04 · apps/console, apps/ops, apps/checkout public/ · **S3** · Open
+**Apps still serve Sola favicons and apple-touch icons** · 2026-12-04 · apps/console, apps/ops, apps/checkout public/ · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Browser tabs and home-screen icons still show the Sola dot.
 * **Root cause:** The app public/ folders are outside brand ownership, so the generator no longer writes there by default.
 * **Fix:** Proposed: app owners run build_logos.py --apps, or copy from brand/logos/favicon, and link site.webmanifest.
 * **Links:** module `apps/console, apps/ops, apps/checkout public/`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/public/favicon.svg and apps/ops/public/favicon.svg are the owletly owl (aria-label 'Owletly'). Their apple-touch-icon.png files are byte-identical to brand/logos/favicon/apple-touch-icon.png, and both index.html files link the favicons and site.webmanifest (console index.html:11-15, ops :10-13). apps/checkout/public/favicon.svg and apple-touch-icon.png are a neutral shopping bag on purpose: shopper pages never name the vendor (D-711, D-587).
 
 ### BUG-0613
 
-**Billing 'Included products' sorts by the old Sola product list** · 2026-12-04 · apps/console billing (components/bits.tsx) · **S4** · Open
+**Billing 'Included products' sorts by the old Sola product list** · 2026-12-04 · apps/console billing (components/bits.tsx) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The order is ['books','stock','closer',...]; with family ids every indexOf returns -1, so wordmarks appear in encounter order.
 * **Root cause:** A hard-coded legacy order list.
 * **Fix:** Proposed: sort by PRODUCT_ORDER from @sola/ui.
 * **Links:** module `apps/console billing (components/bits.tsx)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/modules/billing/components/bits.tsx:67-78: IncludedProducts maps modules through productOf() and sorts with PRODUCT_ORDER from @owletly/ui (family order erp, keeper, live, edu, xr). The legacy list is gone. No dedicated regression test.
 
 ### BUG-0614
 
-**KB links point at moved Sola brand files** · 2026-12-04 · kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) · **S4** · Open
+**KB links point at moved Sola brand files** · 2026-12-04 · kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Links to brand/source/sola-*.png and brand/logos/svg/sola-*.svg now 404 in the repo.
 * **Root cause:** The assets moved to brand/legacy-sola/ as briefed.
 * **Fix:** Proposed: the KB owner repoints them to brand/legacy-sola/ or the owletly files when writing ADR-0023.
 * **Links:** module `kb (adr/0017, architecture/00-architecture-contract.md, product/evaluation-v1.md)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. No Markdown link in kb/** or README.md targets brand/source/sola-* or brand/logos/svg/sola-* (grep for '](.*brand/[^)]*sola' finds none). kb/adr/0017-brand-system-flat-family.md:18-19 has a note that these files moved to brand/legacy-sola/, which exists and holds sola-brand-family.png and sola-gradient-logo.png. kb/product/evaluation-v1.md:9 points to brand/legacy-sola/. kb/architecture/00-architecture-contract.md:61 names brand/source/owletly-wordmark.png, owletly-owlkeeper-appicon.png and owletly-family.png, all present in brand/source/. The fix is recorded as BUG-0643 (Fixed, kb/logbook/bugs.md:7565-7572).
 
 ### BUG-0615
 
@@ -7302,33 +7546,36 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0617
 
-**SDK `pick()` rejects the SDK's own types** · 2026-12-04 · packages/sdk (edu) · **S4** · Open
+**SDK `pick()` rejects the SDK's own types** · 2026-12-04 · packages/sdk (edu) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** pick(course, 'title', lang) fails to typecheck for Course, LessonSummary, QuizQuestion and the other edu types.
 * **Root cause:** The signature requires `T extends Record<string, unknown>`; TypeScript interfaces have no index signature, so they don't satisfy it.
 * **Fix:** Not fixed in the SDK (not my ownership). The console uses its own `pick(obj: object, …)` in modules/edu/lib/lang.ts. Suggested SDK fix: change the signature to `pick(obj: object, field, lang)`.
 * **Links:** module `packages/sdk (edu)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. The SDK's edu pick() is now `pick(obj: object, field, lang)`, reading through a Record cast; the behaviour is unchanged. The old constraint, `T extends Record<string, unknown>`, rejected the SDK's own interfaces (Course, LessonSummary, QuizQuestion), which have no index signature. The console's duplicate in modules/edu/lib/lang.ts is replaced by a re-export of the SDK function. Its seven importers and its lib.test.ts are unchanged and pass. Regression tests: packages/sdk/src/modules/edu.test.ts: 'picks from the SDK's own interfaces' calls pick() with a typed QuizQuestion and Course. Before the fix this failed the SDK's tsc, which includes src tests (BUG-0617)
 
 ### BUG-0618
 
-**Academy starter content writes "Owletly" with a capital O** · 2026-12-04 · services/core edu (starter_content.go) · **S4** · Open
+**Academy starter content writes "Owletly" with a capital O** · 2026-12-04 · services/core edu (starter_content.go) · **S4** · Won't fix
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Course and lesson titles such as "Getting started with Owletly" and "Your Owletly dashboard in five minutes" appear in the console, against brand rule §3.2 (always lowercase).
 * **Root cause:** The server's starter lesson text.
 * **Fix:** Not fixed (backend ownership): lowercase "owletly" in the starter content and reinstall it with overwrite.
 * **Links:** module `services/core edu (starter_content.go)`
+* **Note (2026-12-12):** Triage (two independent reviews): intended behaviour, accepted by the decision cited. Founders' answer B-01 'Owletly everywhere' (D-1081, kb/decisions/decision-log.md:1373; applied per D-1036 :1225 and D-1048 :1237) supersedes the old lowercase rule: kb/brand/brand-guidelines.md:15-23 says running text writes 'Owletly' and 'always lowercase' now describes the logo only. services/core/internal/modules/edu/starter_content.go:37,43 ('Getting started with Owletly') follow the current rule.
 
 ### BUG-0619
 
-**Wordmark keeps `data-owl=idle-blink` under reduced motion** · 2026-12-04 · packages/ui (Wordmark/SidebarBrand) · **S4** · Open
+**Wordmark keeps `data-owl=idle-blink` under reduced motion** · 2026-12-04 · packages/ui (Wordmark/SidebarBrand) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** With reduced motion on, the sidebar wordmark's SVG still says idle-blink. CSS stops the animation, so nothing moves.
 * **Root cause:** Unlike OwlMark, Wordmark does not switch its state to static when the viewer prefers reduced motion.
 * **Fix:** Not fixed (packages/ui ownership): suggest Wordmark use usePrefersReducedMotion as OwlMark does.
 * **Links:** module `packages/ui (Wordmark/SidebarBrand)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T6-web), confirmed by an independent reviewer. Wordmark now calls usePrefersReducedMotion() and renders data-owl={reduced ? 'static' : owl}, as OwlMark does. OwlDot had the same gap for blink and now uses data-owl={blink && !reduced ? 'idle-blink' : 'static'}. Prop docs updated. kb/brand/motion.md rule 3 now says Wordmark and OwlDot also render the static state. The SidebarBrand expectation in motion.test.tsx (idle-blink without reduced motion) still holds. Regression tests: packages/ui/src/brand/brand.test.tsx: 'Wordmark and OwlDot hold still under prefers-reduced-motion' (static under reduce, idle-blink without it) (BUG-0619). I checked that it fails with the fix reverted.
 
 ### BUG-0620
 
@@ -7372,43 +7619,47 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0624
 
-**Shopper pages default to owletly colours** · 2026-12-04 · checkout (services/core settings) and try (viewer_theme) · **S3** · Open
+**Shopper pages default to owletly colours** · 2026-12-04 · checkout (services/core settings) and try (viewer_theme) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** A shop that never picked a colour gets owl teal #239588 (checkout logo_color default) on its checkout, and owlXR indigo #5048E0 (try viewer_theme.primary default) on its try-on page. Even with Powered-by turned off, owletly's colour still reaches shoppers. The same shop also gets different avatar colours on different pages: orange on checkout, indigo on try.
 * **Root cause:** The backend defaults were set to owletly brand colours: checkout/settings.go logo_color '#239588' and try/settings.go primary '#5048E0'.
 * **Fix:** Not mine to change. Recommendation: make these defaults empty or ink #0E2E32; the frontend already renders neutral ink for an empty colour. Better still, have try and play use the checkout merchant's logo_color.
 * **Links:** module `checkout (services/core settings) and try (viewer_theme)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T4-commerce-b), confirmed by an independent reviewer. viewer_theme.primary now defaults to "": no accent, so the page stays neutral ink on mist, which TryRoute already renders for an empty primary. The schema accepts ^(#[0-9A-Fa-f]{6})?$ and describes empty as neutral ink. background and text keep the neutral mist and ink. The demo seed gives Dhaka Threads its checkout colour #F26B0F, so the shop has one colour on every shopper page. The three tests that pinned #5048E0 now expect "". New assertions cover: the schema accepts a shop accent and an empty one, an empty accent is a valid settings write, a 3-digit colour is refused, and the seed sets the shop's checkout colour. Docs: the try.md settings table and change history; the SDK ViewerTheme doc already said empty = neutral ink. The module manifest colour #5048E0 is the console brand colour and is unchanged. … Regression tests: services/core/internal/modules/try/domain_test.go: TestSettingsSchemaValidatesItsOwnDefaults expects primary "" and accepts #F26B0F and "" (BUG-0624); services/core/internal/modules/try/ops_integration_test.go: TestMetaAndSettings (default "", empty accent is a valid write, '#FFF' refused); TestSeed (seeded primary #F26B0F); services/core/internal/modules/try/public_integration_test.go: TestExperienceHappyPath (theme primary "")
 
 ### BUG-0625
 
-**Try and play payloads lack show_powered_by and a merchant brand** · 2026-12-04 · try, play (public API) · **S4** · Open
+**Try and play payloads lack show_powered_by and a merchant brand** · 2026-12-04 · try, play (public API) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The shop cannot control 'Powered by owletly' on try-on and game pages (it is hidden there), and those pages take the merchant's identity from per-feature theme colours instead of the shop's own.
 * **Root cause:** PublicMerchant (with show_powered_by) exists only on checkout links.
 * **Fix:** Add a shared PublicMerchant to the try experience and play game payloads.
 * **Links:** module `try, play (public API)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. Added a shared contracts.PublicMerchant plus an optional extension of the Links port, contracts.MerchantBrand.PublicMerchant(tenant). checkout's linksPort implements it by returning exactly the header its own page shows (store name or workspace name, logo colour, and show_powered_by after the paid-plan check). checkout.PublicMerchant is now a type alias, and initials moved to contracts.MerchantInitials. try's Experience and play's PublicGame (through gameView) now carry `merchant`. When checkout is missing, lacks the extension or returns an error, contracts.FallbackMerchant(workspace name) is used with show_powered_by=true, so a missing answer never hides the footer. On the web side, the SDK's Experience and PublicGame types gain an optional `merchant`. … Regression tests: services/core/internal/modules/checkout/merchant_brand_integration_test.go TestLinksPortGivesTheShopperPageMerchant (port header == checkout page header; shop colour; hidden only on a paid plan; back when the plan lapses); services/core/internal/modules/try/merchant_integration_test.go TestExperienceCarriesMerchant, TestExperienceMerchantWithoutCheckout; services/core/internal/modules/play/merchant_test.go TestPublicGameCarriesMerchant; …
 
 ### BUG-0626
 
-**Starter academy content: capitalised 'Owletly' and broken Bangla lists** · 2026-12-04 · edu (starter_content.go) · **S4** · Open
+**Starter academy content: capitalised 'Owletly' and broken Bangla lists** · 2026-12-04 · edu (starter_content.go) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** - Course and lesson text says 'Getting started with Owletly' and 'Owletly dashboard'; brand §3.2 says always lowercase 'owletly'. - Bangla ordered lists written with Bengali digits ('১. …') are not markdown lists, so they render as one run-on paragraph (visible in the ops preview of the 'owletly-tour' lesson).
 * **Root cause:** Content authoring.
 * **Fix:** For the edu owner: lowercase 'owletly'. For the lists, either use ASCII '1.' list markers (react-markdown renders Latin digits) or write them as unordered lists.
 * **Links:** module `edu (starter_content.go)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. In starter_content.go, replaced the Bengali-digit markers in all five Bangla lists (owletly-tour, month-end checklist, refund rules, live prep, comment flow) with ASCII '1.' markers. StarterVersion is bumped to 2, with a version history in the comment. On an upgrade (installed version older than StarterVersion), installStarter now also refreshes starter courses and lessons that nobody edited since the starter wrote them (updated_by is still system:edu). Operator-edited or unpublished rows keep the operator's version until a reseed with overwrite. Status and order are always kept, and authored rows are never touched. The installer now always writes updated_by=system:edu, and the audit entry still names whoever ran it (now including installed_version), so a later upgrade can recognise untouched rows. … Regression tests: services/core/internal/modules/edu/domain_test.go TestStarterContentIsValidAndBilingual: no BodyEN/BodyBN line matches ^\s*[০-৯]+[.)]\s (BUG-0626); services/core/internal/modules/edu/starter_upgrade_integration_test.go TestStarterUpgradeRefreshesUntouchedLessons (version-1 academy: untouched lesson refreshed, operator rewrite and unpublish kept, state becomes 2, idempotent afterwards, overwrite reseed hands rows back to system:edu, and the audit …
 
 ### BUG-0627
 
-**Existing lint errors in checkout** · 2026-12-04 · checkout (play/Confetti.tsx, play/Wheel.tsx, checkout/CheckoutForm.tsx:87, play/ScratchCard.tsx, try/model-viewer.d.ts) · **S4** · Open
+**Existing lint errors in checkout** · 2026-12-04 · checkout (play/Confetti.tsx, play/Wheel.tsx, checkout/CheckoutForm.tsx:87, play/ScratchCard.tsx, try/model-viewer.d.ts) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** `eslint --max-warnings=0` fails: Math.random during render, ref access during render, setState inside effects, and unused eslint-disable directives.
 * **Root cause:** The code predates the current react-hooks compiler rules. None of these lines were changed in this work.
 * **Fix:** Not changed, to avoid behaviour changes to the play animations. Needs a small refactor: compute confetti with useState initialisers, and move the wheel's ref and setState logic into handlers.
 * **Links:** module `checkout (play/Confetti.tsx, play/Wheel.tsx, checkout/CheckoutForm.tsx:87, play/ScratchCard.tsx, try/model-viewer.d.ts)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Commit 0eadcc8 (2026-12-04, 'Fixed render-purity lint errors already on master in checkout (confetti, voucher error, prize wheel)') fixed every named file. apps/checkout/src/play/Confetti.tsx:4-7 uses a deterministic scatter() instead of Math.random. play/Wheel.tsx:26-43 updates the ref in an effect and adjusts state during render on a phase change, with no setState in effects. checkout/CheckoutForm.tsx:84-93 adjusts the voucher-error state during render. The unused eslint-disable directives were removed from try/model-viewer.d.ts:33 and play/ScratchCard.tsx:180-181. …
 
 ### BUG-0628
 
@@ -7492,23 +7743,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0636
 
-**E2E TestQuoteToCash (3 subtests) and TestRefusal fail every time on the VAT split** · 2026-12-04 · e2e / books (not the rebrand) · **S3** · Open
+**E2E TestQuoteToCash (3 subtests) and TestRefusal fail every time on the VAT split** · 2026-12-04 · e2e / books (not the rebrand) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** 'invoice entry: Cr revenue + delivery income: got 241783, want 277000' and 'credit note entry: Dr revenue + delivery income: got 198304, want 227000'. Also 'verification state while calling: got voice_pending'.
 * **Root cause:** Not traced. Books posts VAT for the demo company (the seed sets `registered_vat`, as at v0.4), while these scenarios, unchanged since v0.3, expect revenue plus delivery to equal the order total. The rebrand's diffs in books, sales and stock are text-only, and manifest `Product` is display-only.
 * **Fix:** Not fixed. The test expectation or the books VAT behaviour for the demo workspace needs triage by the books / e2e owners.
 * **Links:** module `e2e / books (not the rebrand)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. The VAT expectations were updated under BUG-0638. services/core/e2e/downstream_test.go:101-108 (VerifyBooksDelivered) asserts invoice tax == order tax, net + tax == total, Cr output VAT == invoice tax, and Cr revenue + delivery income + output VAT == total. refusal_test.go:56-62 asserts the same for the credit note. The 'got voice_pending' part was read skew (BUG-0639), fixed in services/core/internal/platform/db/db.go:252-261 (read tx at REPEATABLE READ, READ ONLY), with regression test TestReadTxIsOneSnapshot in internal/platform/db/snapshot_integration_test.go:21. kb/runbooks/e2e.md:244 documents it.
 
 ### BUG-0637
 
-**`npm run lint` fails on pre-existing react-hooks errors in apps/checkout** · 2026-12-04 · apps/checkout · **S4** · Open
+**`npm run lint` fails on pre-existing react-hooks errors in apps/checkout** · 2026-12-04 · apps/checkout · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** 8 errors and 2 warnings: set-state-in-effect in CheckoutForm.tsx:87 and Wheel.tsx, purity in Confetti.tsx (Math.random during render), plus unused disable directives in ScratchCard.tsx and model-viewer.d.ts.
 * **Root cause:** Newer eslint-plugin-react-hooks rules apply to code that is identical at HEAD. None of it was introduced by the rebrand.
 * **Fix:** Not fixed.
 * **Links:** module `apps/checkout`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Same errors as BUG-0457/0467, fixed in commit 0eadcc8: CheckoutForm.tsx:84-93 and Wheel.tsx:31-33 have no set-state-in-effect; Confetti.tsx:3-7 is pure (no Math.random); no unused eslint-disable directives remain in ScratchCard.tsx or try/model-viewer.d.ts. 941f731 records root lint passing.
 
 ### BUG-0638
 
@@ -7552,13 +7805,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0642
 
-**ADR-0023 is cited as 'to be written' now that it exists** · 2026-12-04 · kb/brand/brand-guidelines.md (line 5) and kb/architecture/modules/edu.md (line 4) · **S4** · Open
+**ADR-0023 is cited as 'to be written' now that it exists** · 2026-12-04 · kb/brand/brand-guidelines.md (line 5) and kb/architecture/modules/edu.md (line 4) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Two files still say 'ADR-0023 (to be written)'. The decision log rows D-661 to D-664 also name it as 'to be written'.
 * **Root cause:** The documents were written before the ADR. I do not own kb/brand/** or modules/*.md, so I did not touch them.
 * **Fix:** Replace the phrase with a link to kb/adr/0023-rebrand-to-owletly.md. The orchestrator should add the decision-log row for ADR-0023.
 * **Links:** module `kb/brand/brand-guidelines.md (line 5) and kb/architecture/modules/edu.md (line 4)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T7-kb), confirmed by an independent reviewer. edu.md:4 now links [ADR-0023](../../adr/0023-rebrand-to-owletly.md) (accepted 2026-12-03; its rename depth amended by [ADR-0024], D-738). brand-guidelines.md:5-7 now links [ADR-0023] (accepted 2026-12-03; supersedes [ADR-0017], the Owletly identity; its rename depth amended by [ADR-0024], D-738). Both docs cite D-664 'rename depth', which ADR-0024 / D-738 superseded, so the amendment is named too. The decision log is left unchanged: it is append-only, and D-662 to D-664, D-732 and D-734 already cite ADR-0023, so no new row is needed. Added a regression test that fails when any current document (everything except decision-log.md, changelog.md and kb/logbook/**) cites an ADR as 'to be written' while kb/adr/NNNN-*.md exists. Regression tests: services/core/internal/modules/all/kb_consistency_test.go: TestKBCitesWrittenADRsAsWritten (BUG-0642)
 
 ### BUG-0643
 
@@ -7622,13 +7876,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0649
 
-**Module documents still use the Sola product names and the old issuer string** · 2026-12-04 · kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments) · **S4** · Open
+**Module documents still use the Sola product names and the old issuer string** · 2026-12-04 · kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Examples: 'sola books', 'sola closer', '\| sola \| platform \|' in the modules README, and billing.md quoting the issuer as 'patiHash · SOLA team'. The code now says 'patiHash · Owletly team'. billing.md also has a mechanically produced 'pays SOLA for its Owletly subscription'.
 * **Root cause:** These documents are outside my ownership and are being handled by their module teams or the orchestrator.
 * **Fix:** Apply the product map in contract §1 and quote exact code strings. The KB README module table already uses the new product names.
 * **Links:** module `kb/architecture/modules/*.md (README, books, shield, stock, pulse, try, play, ops, live, closer, crm, checkout, billing, payments)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T7-kb), confirmed by an independent reviewer. Applied the contract section 1 product map and quoted the manifest strings exactly. In the kb/architecture/modules/README.md index, the 'Brand product (manifest `Product`)' column now reads 'Owletly, the parent (`owletly`)', 'owlERP (`erp`)', 'owlKEEPER (`keeper`)', 'owlLIVE (`live`)', 'owlXR (`xr`)' or 'owlEDU (`edu`)'. Fixed the titles and 'ID / Product / Name' rows of books, stock, shield, pulse, crm, sales, checkout, closer, play, live and try (for example `books` / `erp` / `owlERP · Books`, `pulse` / `erp` / `owlERP · Profit`, `closer` / `keeper` / `owlKEEPER · Inbox & AI agent`). Fixed the prose names: 'owlERP Books' and 'owlERP Shield'; 'the stock module (owlERP)' in try and play; 'the play module (owlKEEPER vouchers)' in checkout and sales. In billing.md, '**Owletly**' replaces '**OWLETLY**'. … Regression tests: services/core/internal/modules/all/kb_docs_test.go: TestModuleIndexMatchesManifests (BUG-0482 / BUG-0649); services/core/internal/modules/all/kb_docs_test.go: TestModuleDocsQuoteTheirManifest (BUG-0649)
 
 ### BUG-0650
 
@@ -9092,23 +9347,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0790
 
-**Root typecheck fails: console privacy status map lacks 'cancelled'** · 2026-12-05 · apps/console (modules/connect/pages/detail/Privacy.tsx; another engineer's file) · **S3** · Open
+**Root typecheck fails: console privacy status map lacks 'cancelled'** · 2026-12-05 · apps/console (modules/connect/pages/detail/Privacy.tsx; another engineer's file) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** npm run typecheck exits 2 with Privacy.tsx(19,7) TS2741: Property 'cancelled' is missing in the Record<'received'\|'export_ready'\|'completed'\|'failed'\|'cancelled', …> look-up.
 * **Root cause:** packages/sdk/src/modules/connect.ts (another engineer, run 6) added status 'cancelled' to privacy requests (a disconnect erasure overtaken by a reconnect). The console's status-to-label map was not extended.
 * **Fix:** Add a cancelled entry to the map in Privacy.tsx, e.g. {label: 'Cancelled', tone: 'neutral'}, with wording for 'nothing was erased'. This is the console engineer's file; I did not edit it.
 * **Links:** module `apps/console (modules/connect/pages/detail/Privacy.tsx; another engineer's file)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/modules/connect/pages/detail/Privacy.tsx:27 now has `cancelled: { label: 'Cancelled', tone: 'neutral' }` in the STATUS map. 941f731 records root typecheck passing.
 
 ### BUG-0791
 
-**apps/console/src/csp.ts header comment is stale after the move to deploy/web** · 2026-12-05 · apps/console (src/csp.ts; not my file) · **S4** · Open
+**apps/console/src/csp.ts header comment is stale after the move to deploy/web** · 2026-12-05 · apps/console (src/csp.ts; not my file) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The comment says 'vite.config.ts injects it' and 'Dev has none: Vite's HMR preamble is inline'. deploy/web/vite.ts now injects it, and dev sends the header CSP plus the hot-reload additions.
 * **Root cause:** The policy moved to deploy/web/headers.ts, which imports consoleDirectives. Only the comment in csp.ts is out of date; the policy and its pin test are unchanged.
 * **Fix:** Reword the comment to point at deploy/web/headers.ts and kb/runbooks/web-hosting.md (console engineer).
 * **Links:** module `apps/console (src/csp.ts; not my file)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. apps/console/src/csp.ts:1-12 header now says deploy/web/headers.ts is the one source of truth and that deploy/web/vite.ts sends the header on the dev and preview servers. It describes the dev-only HMR additions and the generated host configs. The old 'vite.config.ts injects it' and 'Dev has none' wording is gone.
 
 ### BUG-0792
 
@@ -9142,23 +9399,25 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0795
 
-**Root README still has three sentences garbled by the mechanical rename** · 2026-12-05 · README.md (root) · **S4** · Open
+**Root README still has three sentences garbled by the mechanical rename** · 2026-12-05 · README.md (root) · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Line 197: 'The code name stays in internal identifiers on purpose … `OWLETLY_*`' and 'issued `OWLETLY-…` numbers never change'. Line 258: 'the 16 modules'. Line 263: 'the npm names keep the code name'.
 * **Root cause:** The v0.5.1 mechanical rename rewrote sentences about the former name; connect added a 17th module.
 * **Fix:** Proposed replacement for line 197: 'Everything was renamed, in two steps: v0.5 renamed what people see, and v0.5.1 (ADR-0024) every internal identifier too (Go module path, schemas, OWLETLY_*, owletly-core, owletly-brain, @owletly/*, event subjects, headers); module ids never change with the brand. New platform invoices are numbered OWL-BD-… / OWL-INT-…; invoice numbers already issued (SOLA-BD-…, SOLA-INT-…) never change.' Line 258: 'the 17 modules'. Line 263: drop 'the npm names keep the code name'.
 * **Links:** module `README.md (root)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T7-kb), confirmed by an independent reviewer. README: 'Eighteen modules in all'; the diagram reads '18 modules'; 'One Go binary, eighteen modules' with `notify` added to the list and a sentence on what notify is (ADR-0026); the file map reads 'the 18 modules'; the product table's parent row now lists `connect` and `notify` with what they do (matching contract §1 and the manifests). Dropped the drifting '181 tables, 76 migrations' and '167 event types' figures and pointed to overview §10.2 for per-module counts. overview.md: diagram '18 modules, schema per module'; heading '10.2 The eighteen modules'; 'registers **18 modules**' with notify added (ADR-0026, platform tier, document link) and identity's now-existing document linked (it said 'no module document yet'). Re-derived the whole §10.2 table and totals from `go run ./cmd/owletly modules --json` on 2026-12-13: a notify row was added; … Regression tests: services/core/internal/modules/all/kb_consistency_test.go: TestReadmeAndOverviewCountTheRegisteredModules (BUG-0795)
 
 ### BUG-0796
 
-**Six KB links still point to the pre-rename ADR-0011 filename** · 2026-12-05 · kb/changelog.md, kb/decisions/decision-log.md, kb/logbook/incidents/README.md · **S4** · Open
+**Six KB links still point to the pre-rename ADR-0011 filename** · 2026-12-05 · kb/changelog.md, kb/decisions/decision-log.md, kb/logbook/incidents/README.md · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Links to adr/0011-sola-brain-ai-service.md do not resolve; the file is now adr/0011-owletly-brain-ai-service.md.
 * **Root cause:** Records kept their link text when ADR-0011 was renamed in v0.5.1.
 * **Fix:** Point the link targets (not the record text) at 0011-owletly-brain-ai-service.md: changelog.md:422 and :537, decision-log.md:40, :66, :67, incidents/README.md:60.
 * **Links:** module `kb/changelog.md, kb/decisions/decision-log.md, kb/logbook/incidents/README.md`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. No link to adr/0011-sola-brain-ai-service.md remains in kb/**, README.md, services, apps, packages or deploy. All six targets now point to 0011-owletly-brain-ai-service.md: kb/changelog.md:592 and :707, kb/decisions/decision-log.md:40, :66 and :67, kb/logbook/incidents/README.md:60. The only other mention, kb/adr/0023-rebrand-to-owletly.md:213, is the old filename inside a code span in the kept-identifiers table (historical, not a link). kb/adr/0011-owletly-brain-ai-service.md exists.
 
 ### BUG-0797
 
@@ -9406,13 +9665,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0821
 
-**confirm_order template says 'confirmed' for orders still awaiting verification** · 2026-12-07 · services/brain reply.py (template), product decision with closer and shield · **S3** · Open
+**confirm_order template says 'confirmed' for orders still awaiting verification** · 2026-12-07 · services/brain reply.py (template), product decision with closer and shield · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** For an order in pending_verification, the template answers 'Your order SO-1042 is confirmed', although shield verification may still cancel it.
 * **Root cause:** The template treats every status except draft and cancelled as confirmed.
 * **Fix:** Not changed (product wording). Proposal: for pending_verification say 'received, we will confirm after a quick check'.
 * **Links:** module `services/brain reply.py (template), product decision with closer and shield`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. In reply.py, _confirm_order now says 'is confirmed' only for ready_for_dispatch, dispatched, shipped, in_transit and delivered. For pending_verification it says received and that the order will be confirmed after a quick check (en, bn and banglish wording as proposed in the triage). For voice_confirming, advance_required and other known statuses it says received followed by the _STATUS_TEXT phrase (for example, it needs an advance payment before dispatch). Unknown statuses say received and that we will report once it is confirmed. The order number and total are always kept. In the guardrail, 'confirmed' is backed only when the status is not draft, cancelled, canceled, pending_verification, voice_confirming or advance_required. 'Order placed' became its own action kind, which any existing order backs. … Regression tests: services/brain/tests/test_reply.py test_confirm_order_does_not_claim_confirmed_before_verification (3 langs x pending_verification/voice_confirming/advance_required: no confirmed claim, number and total present, says received, grounding ok, prompt rule present); services/brain/tests/test_reply.py test_confirm_order_says_confirmed_once_it_is (3 langs x ready_for_dispatch/dispatched/delivered); …
 
 ### BUG-0822
 
@@ -9578,13 +9838,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0838
 
-**bugs.md lists fixed sign-in bugs as Open (BUG-0426 note)** · 2026-12-07 · kb logbook · **S4** · Open
+**bugs.md lists fixed sign-in bugs as Open (BUG-0426 note)** · 2026-12-07 · kb logbook · **S4** · Duplicate of BUG-0426
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** BUG-0267, 0341, 0357 (and 0245, 0287, 0315, 0317 per BUG-0426) and BUG-0526 are still marked Open.
 * **Root cause:** The orchestrator owns bugs.md, and the statuses were never updated when the fixes landed.
 * **Fix:** The orchestrator should mark BUG-0267, 0341, 0357 and 0526 Fixed with the 2026-12-07 verification above, and close BUG-0426.
 * **Links:** module `kb logbook`
+* **Note (2026-12-12):** Triage (two independent reviews): same root cause as BUG-0426. Same root cause as BUG-0426: bugs.md status lines were not updated when the sign-in fixes landed. It covers the same ids (0245, 0267, 0287, 0315, 0317, 0341, 0357) plus BUG-0526, which is fixed: services/core/internal/modules/books/bug0526_integration_test.go TestTaxRegimeInsideTheOrderTransactionNeedsNoSecondConnection, recorded in BUG-0837 (Fixed). …
 
 ### BUG-0839
 
@@ -9690,13 +9951,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0849
 
-**The mail slot's documented consumer addresses (mail:587) would fail certificate checks** · 2026-12-07 · deploy/prod (gate, alertmanager) and deploy.md §3.3 · **S3** · Open
+**The mail slot's documented consumer addresses (mail:587) would fail certificate checks** · 2026-12-07 · deploy/prod (gate, alertmanager) and deploy.md §3.3 · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** The slot contract tells the sign-in gate to use submission://mail:587 and Alertmanager to use smarthost mail:587. The mail server presents a certificate for mail.<domain>, so a client that verifies TLS against the name 'mail' fails.
 * **Root cause:** The certificate name does not match the internal service name.
 * **Fix:** The mail service now also answers as mail.<domain> on the backend network, and core uses smtp://…@mail.<domain>:587. The infra owner should change the gate and Alertmanager to mail.<domain>:587 (runbook email-and-sms §2).
 * **Links:** module `deploy/prod (gate, alertmanager) and deploy.md §3.3`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. deploy/prod/setup.sh:588-597 now writes OWLETLY_GATE_SMTP_ADDRESS=submission://mail.$domain:587 and OWLETLY_ALERT_SMTP_SMARTHOST=mail.$domain:587 (the certificate's name). deploy/prod/mail/compose.yml:80-89 gives the mail server the alias mail.${OWLETLY_DOMAIN} on both the backend and mail networks. Two regression tests cover it. deploy/prod/tests/run.sh test_compose_config (:348-360) asserts that core-api, core-worker, gate and alertmanager each share a network where mail.<domain> is aliased. test_setup_installs_and_resumes (:886, check at :903) asserts the gate address is submission://mail.owletly.test:587. …
 
 ### BUG-0850
 
@@ -9720,13 +9982,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0852
 
-**An operator's two-step reset is not announced to the person** · 2026-12-07 · identity · **S3** · Open
+**An operator's two-step reset is not announced to the person** · 2026-12-07 · identity · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** identity.reset_two_step / `owletly admin reset-two-step` clears TOTP silently, with no security notice to the account's email.
 * **Root cause:** ResetTwoStep never calls contracts.Invitations; there was no notifier until now.
 * **Fix:** notify supports contracts.InvitationTwoStepReset with a template carrying a 'not me → security@' notice. identity needs one call: deliverInvitation(ctx, uuid.Nil, contracts.Invitation{Kind: contracts.InvitationTwoStepReset, Email: u.Email, Name: u.Name}) in ResetTwoStep.
 * **Links:** module `identity`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. After clearing two-step login, ResetTwoStep sends contracts.InvitationTwoStepReset (tenant uuid.Nil, the account's email and name, no password) through deliverInvitation. It sends only when two-step login was actually on, so the notice is never untrue. The result gains was_enabled and notice_sent. `owletly admin reset-two-step` now prints one of three outcomes: the notice was emailed; two-step login was already off, so nothing was sent; or nothing was emailed and the operator must tell the person through a channel known to be theirs. Tests: identity TestResetTwoStepTellsThePerson covers three cases. With no notifications module the reset works and reports notice_sent=false. With a fake port there is exactly one two_step_reset call carrying the email and name and no password, and the response says notice_sent=true. Resetting an account that is already off sends nothing. … Regression tests: services/core/internal/modules/identity/alpha_access_integration_test.go: TestResetTwoStepTellsThePerson (BUG-0852); services/core/internal/modules/notify/two_step_reset_integration_test.go: TestTwoStepResetNoticeThroughIdentity (BUG-0852); services/core/cmd/owletly/alpha_cli_integration_test.go: TestAlphaCLI reset-two-step step (BUG-0852)
 
 ### BUG-0853
 
@@ -9810,13 +10073,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0861
 
-**Simulators keep state per process: the worker cannot refund or deliver what the API started** · 2026-12-07 · services/core integrations/payment and commerce simulators, deploy/prod/compose.yml · **S1** · Open
+**Simulators keep state per process: the worker cannot refund or deliver what the API started** · 2026-12-07 · services/core integrations/payment and commerce simulators, deploy/prod/compose.yml · **S1** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Advance refunds after a cancellation failed with not_found ('refund it by hand'); commerce simulator webhooks from the worker went to 127.0.0.1:8080 and were refused.
 * **Root cause:** In-memory simulator state, plus a separate worker process without an HTTP listener.
 * **Fix:** The alpha runs owletly-core as one process (OWLETLY_CORE_API_ROLE=all, OWLETLY_CORE_WORKER_REPLICAS=0); gen-secrets --check refuses simulator mode with a split; tests cover the compose model; documented in deploy.md §3.1 and the graduation steps. Still open: a core restart (every deploy) loses open TEST payment sessions.
 * **Links:** module `services/core integrations/payment and commerce simulators, deploy/prod/compose.yml`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T2-payments), confirmed by an independent reviewer. The payment simulators now keep their state across restarts when OWLETLY_SIM_STATE_DIR is set (dev default tmp/commerce-sim; the alpha's sim_state volume; never in live mode, because the hub only builds simulators in simulator mode). **What is saved:** one versioned JSON file per simulator, <dir>/payment/<provider>.json, mode 0600, written atomically with a temp file and rename. It holds hosted sessions with their attempts, captures, refunds, disputes and what was already paid out, plus idempotency keys, refunds, customers, subscriptions and renewal invoices, connected accounts and OAuth codes, payouts and tax rates. **What is not saved:** webhook deliveries, injected failures, refusals stored by FailWith, and the payer's name and phone number (only the last four digits the TEST method shows). **Write-through:** the simulator mutex is now a simMutex. … Regression tests: payment.TestSimulatorStateSurvivesRestart (BUG-0861: Retrieve captured, Refund by attempt id after a restart, idempotent refund replay, open session requires_action instead of not_found, payer details never written, file mode 0600); payment.TestSimulatorStatePersistsEveryOperation (every mutating operation: what a restart reads equals the running state); …
 
 ### BUG-0862
 
@@ -9912,13 +10176,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0871
 
-**TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated hangs instead of failing** · 2026-12-08 · billing (bd_integration_test.go) · **S4** · Open
+**TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated hangs instead of failing** · 2026-12-08 · billing (bd_integration_test.go) · **S4** · Duplicate of BUG-0517
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** When the forced-RLS check failed (it did when the new tables were added), the test hung until the 10-minute timeout instead of reporting.
 * **Root cause:** t.Fatalf is called inside an open InPlatformReadTx, so the pool's Close waits forever on the held connection.
 * **Fix:** The allow-list for platform-level tables was updated (fx_proposals, revenue_months), so the test passes. The Fatal-inside-a-transaction pattern is still there.
 * **Links:** module `billing (bd_integration_test.go)`
+* **Note (2026-12-12):** Triage (two independent reviews): same root cause as BUG-0517. Same test and same root cause as BUG-0517: services/core/internal/modules/billing/bd_integration_test.go:553-573 TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated calls t.Fatalf inside InPlatformReadTx with rows open. platform/db/db.go:316-335 run() does not roll back on runtime.Goexit, so the pool's Close waits forever. …
 
 ### BUG-0872
 
@@ -10256,13 +10521,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0905
 
-**e2e TestConnect step a times out right after a long core downtime** · 2026-12-11 · services/core/e2e (TestConnect a_connect_two_stores) · **S4** · Open
+**e2e TestConnect step a times out right after a long core downtime** · 2026-12-11 · services/core/e2e (TestConnect a_connect_two_stores) · **S4** · Fixed
 
 * **Found by:** adversarial review agent
 * **Symptom:** "shopify's catalog to be pulled" timed out after 20 s on a freshly started core; the links appeared 2 s later.
 * **Root cause:** Hundreds of due periodic jobs (467 pending) queued while core was down delayed the first connect.pull_catalog job by 22 s, past OWLETLY_E2E_WAIT_SECONDS (20). The harness was correct; the timing came from the environment.
 * **Fix:** Documented in kb/runbooks/e2e.md: wait until no due job is pending, or raise OWLETLY_E2E_WAIT_SECONDS. Also documented the stale-binary failure of step h (courier-booking switch, P2j). The rerun passed.
 * **Links:** module `services/core/e2e (TestConnect a_connect_two_stores)`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. newEnv now calls e.settleJobs() after checkStack and before the merchants sign in. It reads GET /ops/v1/jobs/stats as the operator once a second until oldest_due_seconds <= 5 (pure func settled). It is bounded by the new OWLETLY_E2E_SETTLE_SECONDS setting (default 120; 0 means look once and never wait). It never fails the run. It stops and prints one `e2e: ...` line to stderr in three cases: the stats cannot be read (403/404/transport error), the bound passes, or the oldest due job has not moved for 15 s while pending/failed rows of kinds no worker runs exist (orphanKinds: by_kind minus registered_kinds). That last check exists because rows of an unregistered kind stay due for ever and would otherwise cost the whole bound on every run. A wait longer than one look is also printed. The loop (waitSettled) takes fetch/now/sleep functions so it can be tested. … Regression tests: services/core/e2e/settle_test.go: TestSettleJobsWaitsForTheBacklog (9 cases on an httptest stub of /ops/v1/jobs/stats with a fake clock: drains 300->40->0 and returns after the 3rd poll; caught up at once with no log line; gives up at the bound; busy workers waited for until the bound; rows no worker runs not waited for after 15 s; a moving queue with orphans still waited for; zero bound looks once; 403 and 404 give up after one poll; …
 
 ### BUG-0906
 
@@ -10556,13 +10822,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0935
 
-**The Netlify demo's recordings and build predate the catalogue correction and the refreshed snapshot** · 2026-12-11 · apps/demo (fixtures/*.json, dist) · **S4** · Open
+**The Netlify demo's recordings and build predate the catalogue correction and the refreshed snapshot** · 2026-12-11 · apps/demo (fixtures/*.json, dist) · **S4** · Fixed
 
 * **Found by:** adversarial review agent
 * **Symptom:** The demo console and ops still show the old at_zero texts: 1 occurrence in console.json, 6 in ops.json. The demo's /pricing/ was built from the stale snapshot.
 * **Root cause:** The recordings were made at 22:44 from a stack still serving the pre-correction catalogue, and the dist was built at 22:58, before the snapshot refresh.
 * **Fix:** Not fixed: the demo belongs to another stage. Run `npm run demo:record`, then `npm run demo:build` (and `demo:smoke`), before sharing the demo URL.
 * **Links:** module `apps/demo (fixtures/*.json, dist)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. Commit e0d7fbe (2026-12-12 12:54 'demo: re-record at approved prices…') re-recorded apps/demo/fixtures/{console,ops,checkout}.json at 12:18-12:19, after the catalogue correction and the snapshot refresh (apps/site/src/pricing/catalog.snapshot.json at 04:34). grep finds 0 occurrences of the old at_zero texts ('answer known questions', 'basic check runs instead', 'the AI stops;') in the fixtures, while the corrected 'holding reply' text appears (console.json 1, ops.json 4). apps/demo/dist (built 12:19, gitignored) has /pricing/index.html with the corrected 'holding reply' text and 'first 3 business days'.
 
 ### BUG-0936
 
@@ -10776,13 +11043,14 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0957
 
-**e2e TestConnect is order-dependent (oversell race between Shopify and Daraz)** · 2026-12-11 · connect (e2e) · **S3** · Open
+**e2e TestConnect is order-dependent (oversell race between Shopify and Daraz)** · 2026-12-11 · connect (e2e) · **S3** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** Full run: f_oversell_pauses_everywhere timed out waiting for Shopify to show 0. Two solo reruns: step f passed and g_payout_reaches_books failed with 'want the two paid Shopify orders, got [O-1]': step f's Shopify order was cancelled and refunded.
 * **Root cause:** Suspected: the scenario assumes Shopify's order survives the last-unit race. When Daraz wins, the Shopify order is cancelled and step g's payout set changes. No connect, sales, stock or integrations file changed in the working tree.
 * **Fix:** Not mine to fix: the connect owner should make step g tolerate either winner, or decide the race deterministically.
 * **Links:** module `connect (e2e)`
+* **Note (2026-12-12):** Triage (two independent reviews): already fixed in the code. The race is now decided deterministically. services/core/e2e/connect_test.go:832-845 places the Shopify order 30 s earlier on its channel (placedAgo := []int{30, 0}, sent as placed_seconds_ago). connect_test.go:889-891 asserts the Shopify order is the winner and the Daraz order is the loser with action owner_approval / pending_approval, so step g's two paid Shopify orders hold. Supporting code: placed_seconds_ago in integrations/commerce/simulator.go:950-952 and :1070-1071, and the earlier-channel-time tie-break in modules/connect/lastunit.go:38-41 and :136-137. …
 
 ### BUG-0958
 
@@ -10856,13 +11124,1011 @@ remediation, the platform code and the KB itself on 2026-11-18, before the first
 
 ### BUG-0965
 
-**e2e isolation/operator scenarios fail right after a core restart (stock default warehouse provisioned asynchronously)** · 2026-12-12 · stock / e2e harness · **S4** · Open
+**e2e isolation/operator scenarios fail right after a core restart (stock default warehouse provisioned asynchronously)** · 2026-12-12 · stock / e2e harness · **S4** · Fixed
 
 * **Found by:** implementing agent (self-test/verification)
 * **Symptom:** First make e2e after restarting :8080: TestTenantIsolation got 400 'invalid UUID length: 0' on POST /v1/stock/moves; TestOperatorControl then got 409 sku_taken. Both pass on rerun and in two later full runs.
 * **Root cause:** A new workspace's default warehouse is created by stock's tenant-created event consumer. TenantB.product (e2e/operator_test.go) reads GET /v1/stock/warehouses immediately and gets an empty list while the consumers start up.
 * **Fix:** Not mine to fix: the stock owner could provision synchronously on tenant creation, or the e2e harness could poll until the warehouse exists.
 * **Links:** module `stock / e2e harness`
+* **Note (2026-12-13):** Fixed in the 2026-12-12/13 bug-fix round (track T5-platform), confirmed by an independent reviewer. Added Env.DefaultWarehouse(t, client) in fixtures_test.go. It polls GET /v1/stock/warehouses with e.Eventually and returns the row with is_default true (or the only warehouse when there is exactly one). TenantB.product resolves the warehouse first. It keeps productID under e.mu as soon as POST /v1/stock/products answers 201, and marks a separate productStocked flag after the receipt. A scenario that failed before the receipt therefore leaves the next one to stock the same product rather than re-create its SKU. Workspace.Product and TestConnect's inline poll now use the helper. kb/runbooks/e2e.md: a new troubleshooting row (400 invalid UUID length: 0 / 409 sku_taken in a fresh workspace, and what a time-out on the warehouse wait means) and the helper added to §5 'Adding a scenario'. Regression tests: services/core/e2e/warehouse_test.go: TestDefaultWarehouseWaitsForStock (stub stock API that answers an empty list first: provisioned after the sign-up, default not the first row, a single unflagged warehouse); services/core/e2e/warehouse_test.go: TestTenantBProductWaitsForTheWarehouseAndIsMadeOnce (the receipt goes into the provisioned warehouse, never ""; one product for two calls; a kept-but-unstocked product is stocked, not re-created). …
+
+### BUG-0966
+
+**Decision log reused the numbers D-1000 to D-1082 (283 rows, up to eight rows per number), colliding with the founders' D-1019 to D-1082** · 2026-12-12 · kb/decisions (orchestrator consolidation script) · **S3** · Fixed
+
+* **Found by:** orchestrator (bug triage, 2026-12-12)
+* **Symptom:** kb/decisions/decision-log.md had several rows for each of D-1000 to D-1082; D-1010 alone named six different decisions, and a citation such as 'D-1010' in ADR-0027 or billing/tiers_sale.go could not be resolved. Rows from later passes sat above earlier ones, directly below D-999.
+* **Root cause:** The orchestrator's consolidate.py found the highest id with the pattern D-(\d{3}) and inserted below the last three-digit row, so after D-999 every pass restarted at D-1000 and inserted its rows below D-999.
+* **Fix:** Renumbered the 283 colliding rows D-1138 to D-1420 in date order and moved them below D-1137; the founders' rows D-1019 to D-1137 keep their numbers (the KB and code cite them). D-1421 records the repair and kb/decisions/decision-log-renumbering-2026-12-12.md maps old to new. The one cited old number (D-1010, warn first) became D-1315 in ADR-0027, billing.md, billing/tiers_sale.go and both pricing-v2.json copies. consolidate.py now reads ids of any length and appends at the end. Check: no duplicate D-id; the only gap is D-999 to D-1019.
+* **Links:** module `kb/decisions (orchestrator consolidation script)`
+
+### BUG-0967
+
+**449 decision-log link cells pointed at module documents that do not exist (titles used as file names)** · 2026-12-12 · kb/decisions (orchestrator consolidation script) · **S4** · Fixed
+
+* **Found by:** orchestrator (bug triage, 2026-12-12)
+* **Symptom:** Rows D-276 to D-734 and the consolidated rows had link cells such as [modules/ops (apps/ops, the sola ops control plane, platform-admin only).md](../architecture/modules/ops (apps/ops, …).md); none resolved.
+* **Root cause:** consolidate.py built the link from the agent's free-text area label instead of a module id.
+* **Fix:** Each broken link now points at the document for its area (the module doc, the e2e or tax runbook, ADR-0022, the brand guidelines, PRD v2 or the KB README): 449 fixed, 0 broken left. consolidate.py links a module doc only when the label is a module id with a document, otherwise writes '—'.
+* **Links:** module `kb/decisions (orchestrator consolidation script)`
+
+### BUG-0968
+
+**The site hard-codes the rollover and refund text instead of reading it from the pricing catalogue snapshot** · 2026-12-13 · apps/site pricing · **S4** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** apps/site pricing pages hard-code plan-token rollover and pack refund wording (D-1131..D-1133: plan tokens roll over, packs valid 365 days, untouched packs refundable within 3 business days). These should come from the catalogue snapshot (apps/site/src/pricing/catalog.snapshot.json) so they cannot drift.
+* **Root cause:** The public catalogue (GET /public/v1/billing/catalog, quote.go TokenUnitView / pricing_quote.go TokenCatalogView) did not carry billing's plan rollover (buckets.plan_rollover) or the refund window of an untouched pack (refunds.unused_pack_refund_business_days). So the site hard-coded them in page.ts as PLAN_ROLLOVER and PACK_REFUND_BUSINESS_DAYS = 3, plus a fixed 'Unused plan tokens carry over once.' in the hero. The same drift existed in Go: the console tokens-view note and the plan_tokens_unused reminder hard-coded "one month's allowance", and the reminder promised a carry-over even when rollover was off.
+* **Fix:** Each catalogue view's token object now carries plan_rollover {enabled, cap_months} and pack_refund_business_days, taken from the same pricing settings the console's tokens view uses. The SDK TokenUnit type has the two fields. Site catalog.ts parses them; when a catalogue lacks them it falls back to the founders' D-1131/D-1133 values (TOKEN_RULES_BEFORE_N11), and it refuses invalid values (cap 1-12 when enabled, days 0-30). pricingDiff reports a changed rule. page.ts builds the rollover sentence from cap_months: 'one month's allowance' for 1, 'N months' allowance' otherwise. That sentence and the hero's 'carry over once' are left out when rollover is off. The refund sentences (lede and fine print) use the catalogue's days with singular/plural, and at 0 the fine print says unused tokens are not refunded. The Go tokens-view note and the plan_tokens_unused reminder now use the catalogue cap (new rolloverAllowance helper), and the reminder makes no carry-over promise when rollover is off (planUnusedBody). catalog.snapshot.json gained the two fields with the KB values (true/1/3) by hand. … Regression tests: services/core/internal/modules/billing/pricing_approved_test.go TestCatalogueViewsCarryTokenRules (N-11: tokenCatalog/withTokens JSON for BDT/USD/AUD, rules follow settings, rolloverAllowance, planUnusedBody on/off); services/core/internal/modules/billing/pricing_approved_integration_test.go TestPublicCatalogueCarriesTokenRules (N-11: GET /public/v1/billing/catalog?currency=BDT\|USD\|AUD); …
+* **Links:** module `apps/site pricing`
+
+### BUG-0969
+
+**At 375 px the 'What each action costs' table on /pricing/ is 664 px wide inside a 341 px scroll box; only the Action and Tokens columns show and each row is abo** · 2026-12-13 · apps/site (pricing page) · **S3** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** Found by the demo checker walking https://owletly-demo.netlify.app/pricing/ at 375 px. The table should be readable on a phone without sideways scrolling (e.g. stacked cards or a compact layout), with BDT/USD/AUD prices visible.
+* **Root cause:** In site.css, .actions has min-width 40rem and .packs has 28rem, both inside .table-wrap {overflow-x:auto}. Only .tiers had a phone card layout, so at 375 px the actions table was 664 px wide in a 341 px scroll box. The first fix put the card breakpoint at 44rem on the assumption that the actions table is 40rem (640 px) wide. That assumption is wrong. `.actions tbody th { white-space: nowrap }` keeps "Confirmation call" and its "Coming soon" badge on one line, so the table can get no narrower than 664 px (system-ui or Noto Sans), 646 px (Liberation Sans) or 703 px (DejaVu Sans). Measured in Chromium, the same in BDT, USD and AUD. 664 px + 64 px of gutters = 728 px, so from 705 to 729 px the desktop table still scrolled sideways, and its rows were about 530 px tall. The reviewer is right.
+* **Fix:** Original fix: page.ts gives every body cell of both tables a data-label (actions: Tokens, Price, What counts; packs: Tokens on the row header, Price, Per 1,000 tokens, About). site.css adds media blocks after the min-width rules that reset min-width on .table-wrap .actions/.packs, hide the thead visually (as .tiers does), make each row a two-column grid and show each cell's column name through ::before { content: attr(data-label) }. Only rows and cells change display, so the 'laid out as a table' test still holds. An action card shows the name full width, then Tokens and Price side by side in the selected currency, then What counts full width. A pack card is a 2x2 grid. Repair: each table now has its own breakpoint, set where it really fits beside the .wrap gutters (16 px a side, 32 px from 40rem). Actions: cards up to 50rem (800 px). The widest least table width measured is 703 px (DejaVu Sans), + 64 px = 767 px, which leaves room for a longer name or price. Below 50rem the action name may wrap (`white-space: normal`). … Regression tests: apps/site/src/pricing/page.test.ts 'on a phone the actions and packs tables become cards: no min-width, a label on every cell' (N-01). Checks each card breakpoint against the measured least table width (actions 703 px, packs 448 px) plus the gutters at that breakpoint, and that the packs switch before the actions. …
+* **Links:** module `apps/site (pricing page)`
+
+### BUG-0970
+
+**Seed uses placeholder emails on rangpur-crafts.com (may be a real domain); ops pricing bundle embeds the snapshot source 'http://localhost:8080'** · 2026-12-13 · seed data (dev/demo seed) · **S4** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** Placeholder people must use reserved domains (example.com / example.org / *.test per RFC 2606/6761). Find every seed/fixture/test-visible use of a possibly real domain (rangpur-crafts.com and others) in services/core seed, apps/ops, apps/console. Also apps/ops' pricing page bundles a snapshot whose 'source' is http://localhost:8080 — the snapshot generator should record a neutral source (e.g. the API path) not a local URL.
+* **Root cause:** fetchPricing (apps/site/src/pricing/catalog.ts) stored the API origin as the snapshot's source, so catalog.snapshot.json held "http://localhost:8080", and ops (publicPricing.ts) and the demo bundle that file. Separately, placeholders and test addresses in ops and console used domains someone may own: mina@/rafi@rangpur-crafts.com in AlphaPage (also bundled into the demo), shop.com, b.co and y.co in ops alpha tests, you@business.com on the console login, and rangpur-crafts.com in kb/runbooks/alpha.md. The core seed was already clean (rangpur.test, dhakathreads.test, example.com, owletly.local, rangdhonu.example).
+* **Fix:** The snapshot's source is now the endpoint path (new CATALOG_PATH = '/public/v1/billing/catalog'); pricing-snapshot.mjs still prints the origin in its console output. catalog.snapshot.json's source is set to that path. AlphaPage placeholders and tests now use @rangpur-crafts.example. alpha.test.ts uses shop.example, b.example and y.example. The console login placeholder is you@example.com. kb/runbooks/alpha.md uses @rangpur-crafts.example, as deploy.md already does. New guard tests in ops (src/test/reservedDomains.test.ts) and console (src/reservedDomains.test.ts) scan every .ts/.tsx under src, tests included, for email addresses. They fail on any domain outside owletly.com, example.com/.org/.net (and subdomains) and *.example/*.test/*.invalid/*.localhost/*.local. The console guard also allows *.myshopify.com, which Connect's shop validation test needs. Regression tests: apps/site/src/pricing/catalog.test.ts 'N-07: the committed snapshot names the endpoint, not the API origin it was read from' + fetchPricing records source '/public/v1/billing/catalog' and no origin; apps/ops/src/test/reservedDomains.test.ts (N-07 guard: no email on a domain someone may own in ops src/tests); apps/console/src/reservedDomains.test.ts (N-07 guard for the console)
+* **Links:** module `seed data (dev/demo seed)`
+
+### BUG-0971
+
+**Sub-cent USD/AUD per-token prices round in price_minor** · 2026-12-13 · billing pricing (USD/AUD price_minor) · **S3** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** Known item from the pricing v2.2 work: per-action/per-token prices in USD and AUD are below one cent, so integer price_minor rounds them (possibly to 0 or 1 cent), which can misstate prices or totals. Investigate services/core/internal/modules/billing (catalog.go, pricing.go, tokens*), the API shape and the site/console display; fix without breaking money invariants (e.g. carry price per 1,000 tokens or a decimal string / micro-units for display, compute totals in minor units with documented rounding).
+* **Root cause:** tokenCatalog (services/core/internal/modules/billing/pricing_quote.go) computed an action's list price as tokens * list_price_per_1000 / 1000 using integer division, which truncates. Abroad a few tokens cost less than a cent, so the API showed US$0 for a WhatsApp update (0.6 cents) and US$0.01 for an auto-reply (1.8 cents). A pack's per_1000_minor (here and in tokens_packs.go checkoutPack) also truncated, and divided by zero when a pack had 0 tokens.
+* **Fix:** Actions now carry a new exact field, price_per_1000_minor (tokens x list price per 1,000: the price of 1,000 such actions, with no rounding). price_minor is rounded half to even to whole minor units through a new helper, fracMinor, which wraps money.MulFrac (the same rounding as all other money) instead of truncating. Pack per_1000_minor uses fracMinor in the catalogue and in pack checkout, and gives 0 instead of a panic when the divisor is 0. Charging and totals are unaffected because they run in tokens and whole-minor pack or plan prices. Follow-ups are done: the SDK TokenAction type has price_per_1000_minor? and documents the price_minor rounding. The USD and AUD action price_minor values in apps/site/src/pricing/catalog.snapshot.json are updated by hand (USD auto_reply 2, whatsapp_utility 1, whatsapp_marketing 4; AUD ai_chat 14, auto_reply 3, whatsapp_utility 3, whatsapp_marketing 14) and guarded by a site test. kb/architecture/modules/billing.md section 3.14.9 documents both fields. … Regression tests: services/core/internal/modules/billing/tokens_test.go TestActionPricesAbroadAreExact (N-10): USD/AUD/BDT price_minor and price_per_1000_minor per action, the JSON field name, exact pack per-1,000 prices, fracMinor half-to-even cases and the zero divisor; apps/site/src/pricing/catalog.test.ts 'carries billing's rounded action prices and the legacy note of the v1 catalogue' (N-10/N-06)
+* **Links:** module `billing pricing (USD/AUD price_minor)`
+
+### BUG-0972
+
+**The plan catalogue status is still 'proposal' with the note 'Engineering's proposal … not approved by the founders', although the founders approved prices (D-11** · 2026-12-13 · billing catalogue (pricing status) · **S3** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** Seen in console GET /v1/billing/catalog and in ops. Token pricing_status is approved. The legacy per-module catalogue note and status should reflect the founders' approval (D-1130) or clearly say it is the legacy catalogue superseded by pricing v2.2. Check services/core/internal/modules/billing/catalog.go, pricing_v2.json (and its byte-identical copy kb/product/pricing-v2.json — keep them identical; apps/site catalog.snapshot.json via `npm run pricing:snapshot -w @owletly/site` / `pricing:check`).
+* **Root cause:** catalogDefaults in services/core/internal/modules/billing/catalog.go still shipped the 2026-12-07 note "Engineering's proposal ..., not approved by the founders", and the comments and schema descriptions said the same. The founders later approved pricing v2.2 (plans and tokens) in place of the v1 per-module catalogue. The console, ops, the pricing snapshot and the demo all served this stale text. The ops intro also said modules renew 'until the founders approve pricing v2'.
+* **Fix:** The v1 catalogue status stays "proposal", because the founders never approved the v1 module prices and flipping it would misstate them. The default note now reads: "Legacy per-module catalogue (v1, engineering's prices of 2026-12-07), superseded by the plans and tokens the founders approved (pricing v2.2). It prices only workspaces that pay per module; new workspaces buy a plan per product. ..." It contains no decision ids. The comments, the CatalogSettings/Quote field docs, the CatalogProposal/CatalogApproved comments and the settings schema descriptions say the same: legacy v1, superseded by v2.2. The ops Pricing page intro and status text are updated, and its badge now reads 'Legacy (v1), not approved'. The SDK Catalog.status/note docs are updated. The three note strings in the site snapshot and the notes in apps/demo/fixtures/console.json and ops.json are replaced with the new text. kb/architecture/modules/billing.md section 3.6 describes it. pricing_v2.json and kb/product/pricing-v2.json were not touched for this item and are still byte-identical. Regression tests: services/core/internal/modules/billing/catalog_test.go TestDefaultCatalogIsValidAndAProposal (N-06 block): the settings note and the served catalogView note contain 'Legacy', 'superseded' and 'plans and tokens', and do not contain 'not approved by the founders' or a decision id; status stays proposal; …
+* **Links:** module `billing catalogue (pricing status)`
+
+### BUG-0973
+
+**Console refund notice says 'refunded to the bkash that paid' with the provider id in lowercase** · 2026-12-13 · apps/console billing (refund notice) · **S4** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** Provider ids (bkash, nagad, stripe, sslcommerz, card) must be shown with their display names (bKash, Nagad, Stripe, SSLCommerz, card). Check every console/ops place that interpolates a raw provider id into a sentence.
+* **Root cause:** refundDue in services/core/internal/modules/billing/refunds.go wrote strings.ToLower(accountLabels[provider][0]) into the owner's refund_due notice, giving 'refunded to the bkash that paid' and 'the card (stripe) it came from'. The payment_unapplied notice in invoices.go always said 'the wallet', even for a card, with '(Card (Stripe))' in it. The ops Billing desk printed the raw provider id in the Refunds table and in the Resolve dialog.
+* **Fix:** A new helper, payerText(provider), names the payer: 'bKash wallet', 'Nagad wallet', 'card' (stripe, sslcommerz, card) or 'account'. A new function, refundNotice(r), builds both refund_due titles and bodies with it and is called from refundDue. invoices.go unappliedPayment now also says 'refunded to the <payer> it came from' (the old '(label)' aside is gone). The nagad integration test now expects 'refunded to the Nagad wallet it came from'. In ops BillingDeskPage, the 'Paid with' cell and the Resolve dialog description use railLabel(provider). The console.json demo fixture's refund_due notification now reads 'the bKash wallet that paid'. kb/architecture/modules/billing.md section 3.x documents payerText. The console already uses display names (providerLabel and the refund row mapping); I checked the other console and ops places that interpolate a provider id and found no raw id. Regression tests: services/core/internal/modules/billing/refunds_test.go TestRefundNoticeNamesThePayer (N-04): payerText table (bkash, ' BKASH ', nagad, stripe, sslcommerz, card, empty, unknown) and refundNotice titles and bodies for pack_unused, closed-invoice and duplicate-subscription refunds, never matching a raw lower-case provider id; …
+* **Links:** module `apps/console billing (refund notice)`
+
+### BUG-0974
+
+**Seed inconsistency: ops tenant page says 'No Facebook, Instagram or WhatsApp connected' while the console inbox shows all three channels connected (simulator); ** · 2026-12-13 · seed data / ops tenant page · **S4** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** Either ops reads a different source of truth for channel connections than the console inbox (bug), or the seed connects channels in one place only. Also the seeded shop should be on one consistent billing model (v2 tiers per ADR-0027 / pricing v2.2).
+* **Root cause:** (a) Ops and the console inbox read different sources. The ops tenant Meta card and the Connect → Meta workspaces table read only closer health details.meta_connect. That comes from closer.meta_health(), which counts one-click closer.meta_assets only. The console inbox lists closer.channel_accounts, which is where the seed, a pasted token or the simulator connect channels. So ops said 'No Facebook, Instagram or WhatsApp connected' for every channel that was not connected with one click. (b) The billing seed put the dev demo workspace on the legacy ladder plan 'growth', while seedTokens turned on the v2 token tiers, so the console showed a legacy plan and v2 tiers at the same time.
+* **Fix:** (a) New closer migration 0011_channel_health.sql adds closer.channel_health(), a SECURITY DEFINER function with app.bypass_rls on and REVOKE from PUBLIC. It returns, per tenant and channel, the connected and needs_attention counts from closer.channel_accounts, excluding disconnected ones. closer Health() now adds details.channels.workspaces = [{tenant_id, messenger, instagram, whatsapp, needs_attention}] (ids and counts only, D-932). It never degrades the module and reports {error} if the query fails. In apps/ops, lib/connect.ts gained parseChannelHealth, channelSummary, metaWorkspaceRows, metaRowProblems, healthRead and healthUnreadReason, and parseMetaHealth now keeps the error. The tenant ConnectPanel shows the connected channels, for example 'Facebook Page, Instagram and WhatsApp number connected', and labels simulator or pasted-token channels as not one-click. It says 'No Facebook, Instagram or WhatsApp connected' only when both lists were read and both are empty. … Regression tests: closer: TestHealthCountsConnectedChannelsBeyondOneClickAssets (seeded demo reports 1/1/1 in details.channels and 0 one-click assets; a disconnected channel drops out); billing: TestSeedPutsDhakaThreadsOnTiersIdempotently (replaces TestSeedPutsDhakaThreadsOnGrowthIdempotently: plan modules, tier_* items only, invoices with tier lines summing to the subscription, GET /v1/billing/tokens tiers equal t …
+* **Links:** module `seed data / ops tenant page`
+
+### BUG-0975
+
+**Console Plans page says 'Adds aI listing drafts': a helper lowercases the first letter of 'AI'** · 2026-12-13 · apps/console billing (lib/tokens.ts:607) · **S4** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** apps/console/src/modules/billing/lib/tokens.ts around line 607 lowercases the first character of a feature label when composing 'Adds …'. Acronyms (AI, SMS, VAT, POS) must keep their case.
+* **Root cause:** tierHighlights in apps/console/src/modules/billing/lib/tokens.ts built the first 'Adds …' line by lower-casing the first character of any feature label. That turned 'AI listing drafts' into 'aI listing drafts', and would have done the same to any acronym or brand name at the start of a label.
+* **Fix:** Added an exported helper, lowerFirst, to tokens.ts. It leaves a label unchanged when it starts with an acronym (two or more capitals, such as AI, SMS, VAT or POS), a mixed-case name (WhatsApp), a digit (3D) or a listed name (Shield, Owletly, Nagad, Stripe, Visa, Mastercard, Facebook, Instagram, Messenger, Google, Daraz, Shopify, Pathao, Steadfast). Any other label gets its first letter lower-cased. tierHighlights now uses it, so the Plans page reads 'Adds AI listing drafts (per draft, coming soon)', 'Adds VAT reports' and 'Adds 3D and 360 viewer', and still reads 'Adds marketplaces' and 'Adds full Shield per check'. Regression tests: apps/console/src/modules/billing/lib/tokens.test.ts: 'the plan picker' > 'keeps acronyms and names capitalised after “Adds”' (N-02). It runs tierHighlights over AI, VAT, 3D and plain labels, plus unit cases for lowerFirst: SMS, POS, WhatsApp, Shield, 'Full Shield…', 'Official WhatsApp API', 'A pack' and the empty string.
+* **Links:** module `apps/console billing (lib/tokens.ts:607)`
+
+### BUG-0976
+
+**Action tokens footer says 'Apart from an untouched pack in its first business days' and is missing the '3'** · 2026-12-13 · apps/console billing (pages/Tokens.tsx:459) · **S4** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** apps/console/src/modules/billing/pages/Tokens.tsx around line 459; the test asserts the same broken wording. The founders' rule (D-1133): untouched packs are refundable within 3 business days. Ideally the number comes from the catalogue, not hard-coded. The site says 'first 3 business days'.
+* **Root cause:** The small print under the token packs in Tokens.tsx hard-coded 'Apart from an untouched pack in its first business days, …'. The window length was never filled in, even though refundDays (view.pack_refund_business_days, which comes from the catalogue and is 3 under D-1133) was already in scope. The page test pinned the broken wording.
+* **Fix:** Added tokenRefundRule(days) to tokens.ts. For days > 0 it returns 'Apart from an untouched pack in its first N business day(s), unused tokens are not refunded except where the law requires.', using 'day' for 1. For 0 or undefined it returns 'Unused tokens are not refunded except where the law requires.' This matches the site's wording (apps/site/src/pricing/page.ts). The packs section of Tokens.tsx now renders tokenRefundRule(refundDays), so the number comes from the catalogue. The page test now expects 'in its first 3 business days'. Regression tests: apps/console/src/modules/billing/lib/tokens.test.ts: 'how long tokens last' > 'states the tokens’ refund rule with the catalogue’s window' (N-03), covering 3, 1, 0 and undefined.; apps/console/src/modules/billing/pages/tokens.test.tsx: the rollover/refund page test now asserts 'Apart from an untouched pack in its first 3 business days, …' (N-03 comment).
+* **Links:** module `apps/console billing (pages/Tokens.tsx:459)`
+
+### BUG-0977
+
+**Token statement: a 'Used · Auto-reply' row carries an 'AI chat' badge because the badge shows the conversation's final type** · 2026-12-13 · apps/console billing token statement (+ billing API if needed) · **S4** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** ADR-0027: conversations are charged once at the highest type (auto_reply 3 tokens, ai_chat 15). When a conversation is upgraded from auto-reply to AI chat the statement shows the first row as 'Used · Auto-reply' with an 'AI chat' badge. The row and badge should agree (show what this row charged, and make an upgrade top-up row read e.g. 'Upgraded to AI chat (+12)'). Check services/core/internal/modules/billing tokens* and closer usage.go for what the API returns (billed_type).
+* **Root cause:** By design (ADR-0027, founders 2026-12-12), the API sets `billed` on every row of a customer conversation to the conversation's highest type. The console builds the row text from r.action ('Used · Auto-reply') but the badge from r.billed ('AI chat'). So the first row of an upgraded conversation showed 'Auto-reply' text beside an 'AI chat' badge.
+* **Fix:** ledgerText in tokens.ts now takes 'billed' as well. A new private helper, wasUpgraded, is true when a row charged a conversation action of a lower type than the one the conversation is billed as, ordered by CONVERSATION_ACTIONS, and the row is not the upgrade-difference row. For such rows ledgerText returns '<kind> · Auto-reply, then upgraded to AI chat'. The statement now reads 'Used · Upgrade to AI chat' (−12) and 'Used · Auto-reply, then upgraded to AI chat' (−3), both with the 'AI chat' badge, and 'Used · Auto-reply' for a conversation that stayed an auto-reply. The badge still shows the conversation's type, as the founders' rule and the existing tests require. The CSV is unchanged: its 'Action' and 'Conversation billed as' columns are already separate. No backend change. Regression tests: apps/console/src/modules/billing/lib/tokens.test.ts: 'the statement download' > 'labels each customer conversation…' now also checks ledgerText on the three fixture rows, a row without a catalogue, an AI chat billed as an AI chat, and a non-conversation action (N-05).; …
+* **Links:** module `apps/console billing token statement (+ billing API if needed)`
+
+### BUG-0978
+
+**Ops pricing note lists internal decision ids (D-1130…D-1136), the pilot discount and kb paths** · 2026-12-13 · billing pricing note (ops) · **S4** · Fixed
+
+* **Found by:** demo check of the Netlify demo (orchestrator), 2026-12-12
+* **Symptom:** The ops console is internal, so this may be acceptable; decide whether the note shown to operators should be a plain-language summary with decision ids kept in a 'source' field. Not a cost leak.
+* **Root cause:** The ops pricing view shows the approved catalogue's documentation note, decision ids included, as provenance.
+* **Fix:** No change: ops is the internal console and the ids are provenance (triage, two reviews). Revisit if the founders want a plain-language operator summary.
+* **Links:** module `billing pricing note (ops)`
+
+### BUG-0979
+
+**Console token note and the 'plan tokens mostly unused' reminder hard-coded the rollover cap and promised a carry-over even with rollover off** · 2026-12-13 · services/core billing (tokens_http.go, tokens_jobs.go) · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** GET /v1/billing/tokens always said "up to one month's allowance" whatever buckets.plan_rollover.cap_months was. The plan_tokens_unused notification and email promised "unused plan tokens carry over once ... up to one month's allowance" even when plan_rollover.enabled was false.
+* **Root cause:** Fixed literal strings instead of the catalogue's PlanRollover settings (same drift as N-11).
+* **Fix:** New rolloverAllowance(capMonths) builds the cap from the settings; planUnusedBody(b, rollover) gives the reminder the catalogue's rule and makes no carry-over promise when rollover is off. Unit-tested in TestCatalogueViewsCarryTokenRules.
+* **Links:** module `services/core billing (tokens_http.go, tokens_jobs.go)`
+
+### BUG-0980
+
+**The public catalogue's (v1) note still says the prices are 'not approved by the founders' while pricing_status is approved** · 2026-12-13 · services/core billing (catalog.go default catalogue note) / apps/site snapshot · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** catalog.snapshot.json, which ops and the demo bundle, carries note "Engineering's proposal of 2026-12-07 ..., not approved by the founders" next to pricing_status "approved" (D-1130). The site does not render it, but ops and the demo bundle ship it.
+* **Root cause:** The v1 module catalogue's note (cfg.Catalog.Note, default from catalog.go:~692) is returned in every public view next to the v2 pricing_status.
+* **Fix:** Not fixed (go-billing lane): reword or drop the v1 note once v2 is approved, or leave the note out of the public view when pricing_status is approved, then refresh the snapshot.
+* **Links:** module `services/core billing (catalog.go default catalogue note) / apps/site snapshot`
+* **Note (2026-12-18):** Round-two triage (checked by the orchestrator): already fixed in the code. services/core/internal/modules/billing/catalog.go:697-699: the default note is now 'Legacy per-module catalogue (v1, engineering's prices of 2026-12-07), superseded by the plans and tokens the founders approved (pricing v2.2)…'. Regression tests: services/core/internal/modules/billing/catalog_test.go:37-44 (TestDefaultCatalogIsValidAndAProposal checks c.Note and catalogView(...).Note contain 'superseded'/'Legacy' and not 'not approved by the founders'); apps/site/src/pricing/catalog.test.ts:96-97 ('carries billing's rounded action prices and the legacy note of the v1 catalogue'). …
+
+### BUG-0981
+
+**Real-looking email domains remain in tests outside apps/ops and apps/console** · 2026-12-13 · services/core tests, packages/ui, packages/sdk · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Possibly-owned domains in test data: a@b.co (ops/secrets_test.go, crm/domain_test.go, packages/ui SchemaForm.test.tsx, packages/sdk client.test.ts), owner@rupkotha.com (ops/domain_test.go), cdn.shop.com (try/domain_test.go, try/probe_test.go), @x.com / a@@b.com (crm/domain_test.go), a@b.com (ads/capi_test.go), u@x.com (messaging_test.go). ads/capi_test.go's john_smith@gmail.com is Meta's documented hash test vector and should stay.
+* **Root cause:** No guard outside ops and console (the N-07 guard tests cover only those two apps).
+* **Fix:** Not fixed (out of N-07's scope: seed, ops, console). Swap these for *.example / example.com and extend the reserved-domain guard to packages/* and the Go tests (a go test that greps *_test.go).
+* **Links:** module `services/core tests, packages/ui, packages/sdk`
+
+### BUG-0982
+
+**ops → Pricing 'owletly.com/pricing' drift card ignores the token rules** · 2026-12-13 · apps/ops (lib/publicPricing.ts pricingDrift) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Since N-11 the snapshot carries token.plan_rollover and token.pack_refund_business_days. If an operator changes buckets.plan_rollover or refunds.unused_pack_refund_business_days, the ops card still says 'Matches these prices'. The release gate (npm run pricing:check, pricingDiff) does report it.
+* **Root cause:** pricingDrift compares only status, tiers, packs, bundles, action tokens and annual months.
+* **Fix:** Not fixed: parse the two rules in parsePublished and compare them with the pricing setting's buckets.plan_rollover and refunds.unused_pack_refund_business_days in pricingDrift.
+* **Links:** module `apps/ops (lib/publicPricing.ts pricingDrift)`
+
+### BUG-0983
+
+**The console's token note says '1 business days' when the pack refund window is 1** · 2026-12-13 · services/core billing (tokens_http.go tokensView notes) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** GET /v1/billing/tokens builds its note with fmt.Sprintf("... refundable on request within %d business days of buying it.", n). With refunds.unused_pack_refund_business_days = 1 it reads '1 business days'. The site (page.ts businessDays) and the console (packRefundText) already handle the singular.
+* **Root cause:** The plural is fixed in the Go format string. The fixer mentioned this only in notes, not in new_bugs.
+* **Fix:** Use 'day' when n == 1, e.g. a small helper next to rolloverAllowance, and unit-test it in TestCatalogueViewsCarryTokenRules or tokens_test.go.
+* **Links:** module `services/core billing (tokens_http.go tokensView notes)`
+
+### BUG-0984
+
+**From 730 px up the desktop actions table wastes a 262 px nowrap name column, so 'What counts' rows are 450-530 px tall** · 2026-12-13 · apps/site (site.css .actions tbody th) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Measured at 730-760 px: the action rows are 461-533 px tall because "Confirmation call Coming soon" is held on one line (226 px of text) and squeezes the definition column to about 200 px. The tables do not scroll there, but they read as badly as the reported phone layout. This is the same cause as the N-01 residual scroll band (705-729 px).
+* **Root cause:** `.actions tbody th { white-space: nowrap }` together with the inline-flex .soon badge sets the table's minimum width (664 px) and its first column.
+* **Fix:** Let the badge drop under the name (e.g. `.actions .soon { display: block; width: max-content }`, or white-space: normal on the th) so the table's minimum width falls to about 40rem. Raise the N-01 card breakpoint to 48rem, or derive it from the measured table width.
+* **Links:** module `apps/site (site.css .actions tbody th)`
+
+### BUG-0985
+
+**ops Pricing page still says owletly.com/pricing shows the v1 module prices once approved** · 2026-12-13 · apps/ops pricing (v1 module catalogue StatusCard and page description) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** On ops Pricing > Module prices, the StatusCard text for an approved v1 catalogue says: 'owletly.com/pricing shows them as final, and is indexed, only from the site release whose snapshot carries the approval (below)'. The intro on the same tab (edited for N-06) says the public pricing page no longer shows them. Separately, the page description says 'Engineering's prices stay a proposal until you record the founders' approval', although v2.2 is approved.
+* **Root cause:** N-06 updated only the not-approved branch of StatusCard (apps/ops/src/pages/pricing/PricingPage.tsx:289-291) and the intro. The approved branch and the PageHeader description (line 63) still date from before the site switched to pricing v2 (the site has not rendered v1 modules since 2026-12-11: apps/site/src/pricing/page.ts has no module rendering).
+* **Fix:** Change the approved-branch text to something like 'The founders approved these v1 prices: the console quotes them without the "proposed" mark. owletly.com/pricing shows plans and tokens, not these.' Reword the PageHeader description to cover both catalogues, e.g. 'Prices stay a proposal until you record the founders' approval (plans and tokens: approved, v2.2)'. Extend phase2.test.tsx with an approved-v1 case.
+* **Links:** module `apps/ops pricing (v1 module catalogue StatusCard and page description)`
+
+### BUG-0986
+
+**Demo ops fixture records tenant billing without the invoice list (and on the old Growth plan)** · 2026-12-13 · demo (apps/demo/fixtures/ops.json) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The recorded response for GET /ops/v1/tenants/{id}/billing in the demo has no `invoices` field and shows plan growth. So the demo's ops Billing panel still falls back to folding the invoice events and shows Dhaka Threads with no invoices, even though the core now serves its three seeded paid invoices (BUG-0453). The seed also now puts the demo on the modular plan (N-08).
+* **Root cause:** The fixture was recorded before billing served invoices to ops. Fixtures are only refreshed when someone re-records them.
+* **Fix:** Re-record the demo fixtures (apps/demo scripts/record.ts) after the final gate restarts core with the BUG-0453 change. Another agent is editing apps/demo/fixtures/ops.json right now, so I did not touch it.
+* **Links:** module `demo (apps/demo/fixtures/ops.json)`
+
+### BUG-0987
+
+**Owner of several suspended workspaces (none active) is told only about the oldest, which may hide another's pay link** · 2026-12-13 · identity (service.go suspendedOwner) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Take an owner whose only workspaces are all suspended, the oldest membership by an operator (no link) and a later one by billing for non-payment. The default console sign-in answers 403 tenant_suspended for the oldest only, with 'contact Owletly support'. The console sign-in sends no tenant_slug, and the 403 lists no other suspended workspaces, so the billing-suspended workspace's pay link cannot be reached from the sign-in. It is still in the suspension notice.
+* **Root cause:** suspendedOwner with no wanted workspace returns the first owned suspended membership, in membershipsOfUser order (m.created_at). It does not prefer one that billing can link, and it does not list the others.
+* **Fix:** When no workspace is asked for, prefer an owned suspended membership whose SuspendedPayment answers ok. Alternatively, add the owner's suspended workspaces to the 403 meta so that the console can offer each one through a login with tenant_slug. Add an identity test with two suspended owned workspaces.
+* **Links:** module `identity (service.go suspendedOwner)`
+
+### BUG-0988
+
+**Console treats a platform admin's refused switch into a just-suspended workspace as 'this session's workspace was suspended'** · 2026-12-13 · console (apps/console/src/shell/SuspendedWorkspace.tsx useSwitchWorkspace) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Take a platform admin who is a non-owner member of a workspace still listed in the cached /me tenants, after that workspace gets suspended. When they choose it, identity's findTenant answers 403 tenant_suspended without `workspace` meta. The console then opens the 'stuck' dialog ('It was suspended while you were signed in, so this session cannot open another workspace'), although their current workspace is fine.
+* **Root cause:** useSwitchWorkspace infers 'own workspace suspended' from a tenant_suspended refusal without `workspace` meta. identity's platform-admin findTenant path produces the same shape.
+* **Fix:** Either add workspace meta to findTenant's tenant_<status> refusal in identity, or have the console check the current session's workspace (for example, that /me also fails with tenant_suspended) before showing the stuck dialog.
+* **Links:** module `console (apps/console/src/shell/SuspendedWorkspace.tsx useSwitchWorkspace)`
+
+### BUG-0989
+
+**A 'trial ending, choose a plan' notice stays in the billing notices after a plan is bought during the reminder window** · 2026-12-13 · billing (sweep.go notifications) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** sweepTrial sends the trial_ending notice ('Choose a plan on the billing page to keep every feature') inside the reminder window. If the owner then buys a card plan (or pays by bKash), the notice stays in SubscriptionView.notifications (undismissed, newest first) and still tells them to choose a plan.
+* **Root cause:** Billing notices are only ever dismissed by the user (POST /notifications/{id}/dismiss). Adopting a plan or a card subscription never resolves the outdated trial_ending notice.
+* **Fix:** Not fixed (outside these items). Suggestion: when a trial gets a paid plan or a provider subscription (mirror adoption, subscribe/renewInto), mark that tenant's undismissed trial_ending notices as dismissed in the same transaction, or filter them out of the view once has_provider_subscription or a paid status holds.
+* **Links:** module `billing (sweep.go notifications)`
+
+### BUG-0990
+
+**Tax summary drops an invoice voided in a later month from its issue month and never shows the reversal** · 2026-12-13 · billing (taxsummary.go) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Take a BD invoice issued in November and voided in December. Run after the void, the tax summary leaves it out of November's invoice-basis Invoices, TaxableMinor and TaxMinor, so the November output tax in a filed Mushak-9.1 support sheet changes after filing. December shows no decreasing adjustment. The revenue report for the same periods counts the invoice in November and reverses it in December (P2-08 / BUG-0548), so the two reports disagree.
+* **Root cause:** buildTaxSummary's invoice basis filters `inv.Status != InvoiceVoid` whatever voided_at is. BUG-0548 moved the tax summary onto per-holder period bounds but did not carry over the 'voids reverse in the period voided' rule used in buildRevenue.
+* **Fix:** Apply the same rule as buildRevenue. Count an invoice in its issue period when it was voided in a later month or after the period end. Report its void as a decreasing adjustment (e.g. voided_tax_minor) in the period where the void falls. Alternatively, record the founders' or adviser's decision that voids never count.
+* **Links:** module `billing (taxsummary.go)`
+
+### BUG-0991
+
+**Ops tenant Billing panel hides 'Sync from Stripe' for a Bangladesh workspace with an unadopted card contingency checkout** · 2026-12-13 · apps/ops (pages/tenant/BillingPanel.tsx) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Take a BD workspace whose card contingency checkout is paid but was never adopted (every webhook lost). Its rail is still bkash, so the tenant Billing panel offers no 'Sync from Stripe' button. This is the case BUG-0572 made the action recover, and the runbook tells operators to run billing.sync_from_stripe for the tenant. It is only reachable through Modules → billing → Actions with a tenant scope.
+* **Root cause:** BillingPanel.tsx:258 renders the sync button only when `s.rail === 'stripe'`.
+* **Fix:** Also show the button when the workspace has the card contingency offered or a card checkout pending. For example, show it for any BD workspace with billing.bd_card_contingency on, or expose a server flag such as card_checkout_pending in the tenant billing view and gate on that. Add a BillingPanel test.
+* **Links:** module `apps/ops (pages/tenant/BillingPanel.tsx)`
+
+### BUG-0992
+
+**Docs say every month row of a date-period revenue report falls inside the period, but outstanding rows use the month of issue** · 2026-12-13 · kb/architecture/modules/billing.md, contracts/billing.go, apps/ops/src/lib/revenue.ts (comments) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Several comments added for BUG-0548 claim that with calendar dates every row's month falls inside the period, and that a row outside the requested months happens only for an RFC 3339 instant period: billing.md §3.7 'Period', the contracts.RevenueQuery comment, and the monthFigures comment in apps/ops/src/lib/revenue.ts. That is not true. An invoice issued in October and still unpaid at the end of December produces an '2026-10' outstanding row in the December report (by design: outstanding is shown under the month of issue).
+* **Root cause:** buildRevenue buckets OutstandingMinor under row(..., inv.Issued). The new wording describes only the invoiced, collected, refund and void figures.
+* **Fix:** Reword the three comments: every invoiced, collected, refunded or voided figure falls in a month inside the period; outstanding balances stay under their month of issue, which can be earlier.
+* **Links:** module `kb/architecture/modules/billing.md, contracts/billing.go, apps/ops/src/lib/revenue.ts (comments)`
+
+### BUG-0993
+
+**Tax-profile withholding note names both wallets even when one is switched off** · 2026-12-13 · billing · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** With the ops flag billing.provider.nagad (or bKash) turned off, GET /v1/billing/tax-profile for a Bangladeshi workspace still says withholding customers 'pay invoices net of VAT by bKash or Nagad', while the collection notice (CollectionNotice.VDS) and the pay page offer only the wallet that is still usable.
+* **Root cause:** profileView(p, country) in services/core/internal/modules/billing/taxprofile.go is a pure function with a fixed sentence. bkash.go collectionNotice instead builds its wording from the usable wallets with walletList(wallets, bn).
+* **Fix:** Pass the usable Bangladesh-rail wallets (the same list collectionNotice receives) into profileView from getTaxProfile and putTaxProfile, and format the note with walletList(wallets, false). Extend TestBDTaxProfileNoteNamesBothWallets with a single-wallet case.
+* **Links:** module `billing`
+
+### BUG-0994
+
+**In simulator mode, the proration invoice from an in-place plan change is built from the subscription as it was before the change, so billing mirrors it under th** · 2026-12-13 · integrations/payment (simulator) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Setup: simulator mode, which is how alpha runs on production per ADR-0026. A card-rail workspace on a ladder plan such as growth moves to modules in place (stripe_modules.go uses UpdateSubscription with ProrationAlwaysInvoice), and the modules cost more than the ladder plan. Billing then mirrors the simulator's proration invoice with plan_code growth and the line 'Owletly suite: Growth (…)', and billing.invoice.issued and .paid carry plan growth, even though the invoice charges the move to modules. Real Stripe labels the same invoice modules, because the update request sets owletly_plan=modules in the same call and subscription_details.metadata reflects it.
+* **Root cause:** In services/core/internal/integrations/payment/subscription_update.go, Simulator.UpdateSubscription creates the proration invoice event (inv := s.subEvent(EventInvoicePaid, rec)) before it sets rec.sub.Price = &price and updates rec.sub.Metadata["owletly_plan"]. subEvent clones rec.sub at that moment, so both the attached Subscription.Price.Code and the event Metadata name the old plan. flush then delivers this invoice synchronously before subscription.updated and before billing's own mirror. Billing's invoicePlanCodes (BUG-0474) correctly reads the attached subscription's price code, but in this event that code is stale. The behaviour predates the fix: the old metadata-first rule also gave growth.
+* **Fix:** Capture old := rec.sub.Price.Amount.Minor first. Then apply the new price and metadata to rec.sub, and only after that build the proration invoice event, from the updated subscription with the computed charge. Alternatively, patch the cloned event: set inv.Subscription.Price = &price and inv.Metadata["owletly_plan"] = req.Price.Code. Regression test in billing: through the Stripe simulator, move a growth card subscription to modules (priced above growth) in place, and assert that the new proration invoice has PlanCode == PlanModules and that its billing.invoice.issued and .paid payloads carry plan modules.
+* **Links:** module `integrations/payment (simulator)`
+
+### BUG-0995
+
+**Payment simulator state file grows without bound and every change rewrites it whole** · 2026-12-13 · services/core integrations/payment (simulator_state.go) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** On a long-lived dev stack (e2e runs accumulate) or a long alpha, <OWLETLY_SIM_STATE_DIR>/payment/<provider>.json keeps every TEST session ever made. Each mutating simulator call re-encodes and rewrites the whole file: about 11 ms at 1,000 sessions and 31 ms at 3,000, while holding the simulator's lock.
+* **Root cause:** One JSON file per simulator with write-through and no retention. Pruning is not trivial: idempotency keys, refunds and payouts reference sessions, and keyed() would hand out ids of removed sessions.
+* **Fix:** Not fixed; documented in kb/runbooks/e2e.md (stop core, delete <dir>/payment to start afresh). If it matters, add a retention pass that drops terminal sessions older than N days together with their keys, tokens and refunds, or shard the file per tenant.
+* **Links:** module `services/core integrations/payment (simulator_state.go)`
+
+### BUG-0996
+
+**In-place alpha graduation with owletly-core still running: the simulators rewrite the emptied state directory from memory** · 2026-12-13 · platform/alpha (Graduate clearDir), integrations/commerce and payment simulators · **S4** · Duplicate of BUG-0997
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** `alpha graduate --confirm` (cli-owner, disposable copies or staging resets) empties the sim_state directory while core keeps running. The next simulator change in that core writes its whole in-memory state back: commerce accounts on their next touch, payment sessions on their next change. Alpha test data reappears in the directory and is loaded again after a restart.
+* **Root cause:** Both simulators treat a vanished state file as 'write this copy again' (commerce/simulator_state.go syncAccount; payment/simulator_state.go syncLocked follows the same rule for consistency). The runbook (alpha.md §10.1) does not say to stop or restart core around the in-place purge. The production graduation (deploy.md §9) stops the stack and drops the volume, so live is not affected.
+* **Fix:** Not fixed: either tell operators in alpha.md §10.1 to stop core before the in-place purge and start it after, or have the simulators drop their in-memory state when the file disappears.
+* **Links:** module `platform/alpha (Graduate clearDir), integrations/commerce and payment simulators`
+* **Note (2026-12-18):** Round-two triage: Same root cause as BUG-0997, which names it explicitly ('syncLocked treats a vanished state file as "write this copy again" rather than "the state was purged"') and already says the two could be merged. …
+
+### BUG-0997
+
+**Emptying the simulator state directory also deletes the payment simulators' lock files: processes across the purge stop excluding each other and lose writes** · 2026-12-13 · services/core integrations/payment (simulator_state.go openState/syncLocked), platform/alpha (clearDir) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** After `alpha graduate --confirm` (the in-place purge on disposable copies or staging resets) or a manual rm of <dir>/payment while owletly-core runs in simulator mode, a process started afterwards (the CLI, or a second core) locks a new <dir>/payment/<name>.lock. The running core keeps flocking the deleted inode, so the two no longer exclude each other. Overlay repro: two simulators on one directory after a RemoveAll, 30 concurrent CreatePayment calls each, left 31 of 62 sessions on disk and 31 in each process's memory. The loser of each race also loses its own write from memory, because syncLocked's restore() replaces the in-memory state with the other process's file. Separately, once the file is gone, any Lock section rewrites the whole in-memory state, even one refused without changing anything, such as a Refund of an uncaptured payment, because syncLocked resets saved to "". This is broader than 'the next change' as stated in the fixer's graduation bug. The commerce simulator's <dir>/.lock has the same exposure.
+* **Root cause:** The cross-process lock file lives inside the tree that clearDir empties, and the open lock fd is never re-validated against the path. syncLocked treats a vanished state file as 'write this copy again' rather than 'the state was purged'.
+* **Fix:** Either keep the lock files out of the purged tree (have clearDir keep *.lock, or put the locks next to the volume rather than in it), or in syncLocked detect a vanished file or lock path, reopen the lock at its path and drop the in-memory persisted state (treat it as a purge) instead of rewriting it. Also tell operators in alpha.md §10.1 to stop core before the in-place purge and start it after (this overlaps the fixer's reported graduation bug and could be merged with it).
+* **Links:** module `services/core integrations/payment (simulator_state.go openState/syncLocked), platform/alpha (clearDir)`
+
+### BUG-0998
+
+**Payment simulator reads re-read and hash the whole state file for 2 seconds after every write, including the process's own** · 2026-12-13 · services/core integrations/payment (simulator_state.go syncLocked) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The reported cheap read (Retrieve or TEST page at about 2 µs) holds only when the state file has not been written in the last 2 s. Within that window every rLock or Lock section does os.ReadFile and SHA-256 of the whole file. Measured: 2.2 ms per Retrieve at 1,500 sessions (2.4 MB) against 11 µs when idle. During an e2e run or busy alpha use, writes happen constantly, so reads cost milliseconds and grow with the file, under the simulator mutex.
+* **Root cause:** fileStamp is only size and mtime, so syncLocked cannot tell its own fresh write from another process's write of the same size in the same mtime tick. It re-reads whenever the mtime is less than 2 s old (the same pattern as commerce/simulator_state.go).
+* **Fix:** Add the inode number (and device) to fileStamp. writeAtomic always renames a new temp file, so every write changes the inode. With that, the stamp identifies a version exactly and the 2-second re-read window can be dropped, or kept only when the platform gives no inode. Optionally apply the same change to the commerce simulator.
+* **Links:** module `services/core integrations/payment (simulator_state.go syncLocked)`
+
+### BUG-0999
+
+**Simulator TEST page token expiry is never enforced for stateless kinds (portal, onboarding)** · 2026-12-13 · integrations/payment (simulator) / apps/checkout · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** A simulator customer-portal link (and an onboarding link) keeps working indefinitely: GET /public/v1/payments/sim/<token> answers status open after expires_at, and the checkout TEST page still shows the portal's back link and an 'Open until' date in the past. The BUG-0492 decision text says the portal link expires after 1 h.
+* **Root cause:** parseToken (services/core/internal/integrations/payment/simulator.go) verifies the HMAC, version and id but never compares claim E with the clock. Session() and Complete() for SimKindPortal and SimKindOnboarding rely only on the token. SimRoute.tsx checks the portal branch before the expired branch.
+* **Fix:** Reject a portal token past E in Session/Complete (404 or an expired status), or drop the '1 h' claim from the decision. Optionally let SimRoute show t.expired for an expired portal while keeping the back link. Add a clock-advanced case to TestSimulatorSubscriptions and SimRoute.test.ts.
+* **Links:** module `integrations/payment (simulator) / apps/checkout`
+
+### BUG-1000
+
+**billing.md still says UpdateSubscription is 'requested' for Stripe ladder-plan proration** · 2026-12-13 · billing (kb/architecture/modules/billing.md §6.2) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The Change plan (ladder plans) paragraph in billing.md, next to the BUG-0440 Resume text, still says 'Requested from the payments owner: UpdateSubscription (price change with proration_behavior), after which Stripe prorates as ADR-0021 intends'. payment.SubscriptionUpdater with ProrationBehavior has existed since 2026-12-07 (module changes use it). Ladder-plan changes on Stripe still open a replacement checkout that starts at the period end, so the doc misstates what is missing.
+* **Root cause:** The doc sentence predates subscription_update.go and was not revised when the updater (and now the resumer) landed. Whether ladder plans should move to an in-place prorated update is a separate product choice: the bKash ladder policy is next-cycle, and D-1060 'upgrades like Claude's' applies to modules and tiers.
+* **Fix:** Reword the sentence: the port can update a subscription in place (SubscriptionUpdater, used for modules and tiers), and ladder-plan changes deliberately open a replacement checkout from the period end, like the bKash rail's next-cycle policy. If the founders want prorated ladder upgrades, track that as its own item.
+* **Links:** module `billing (kb/architecture/modules/billing.md §6.2)`
+
+### BUG-1001
+
+**Checkout links, shield advance links and notify links still die at an OWLETLY_LINK_SECRET rotation** · 2026-12-13 · checkout / shield / notify (security) · **S3** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Since BUG-0479, OWLETLY_LINK_SECRET_PREVIOUS keeps payments' return links and billing's pay and return links working after a rotation. Other links still die. Shopper checkout links (checkout/token.go newSigner) die. Shield's advance pay and return links (shield/advance.go parseAdvanceToken uses ikit.VerifyHex with LinkSecret only) die too, so a shopper who returns through payments' surviving return link is redirected to a dead shield advance return URL. Notify's links signed in notify/service.go:71, play/try links and closer's simulated Meta secret die as well.
+* **Root cause:** These verifiers use the single LinkSecret. Checkout also stores token_hash = sha256(token) and re-derives tokens to show a link again (service.go:289/659, public.go:1199/1435/1468/1550). After a rotation a re-derived token is signed with the new secret, so it fails public.go:396 tokenMatches against the stored hash of the old token. Accepting the previous secret in Verify alone would therefore not be enough.
+* **Fix:** Checkout: newSigner(secret, previous...) verifying with each key. In public.go accept a token whose hash matches the stored token_hash, or one equal to the current secret's re-derivation for the row's id, tenant and expiry; this keeps the expiry and reissue protection. Shield: loop parseAdvanceToken over Config.LinkSecrets(). Notify: verify with each secret. Then update runbook payments.md §6, security.md and accounts-and-secrets.md, which today document these links as dying at a rotation.
+* **Links:** module `checkout / shield / notify (security)`
+
+### BUG-1002
+
+**A bKash refund whose answer was lost is re-sent by the reconcile job and can be executed twice** · 2026-12-13 · payments / integrations/wallet (bkash) · **S3** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** A bKash refund call can fail in transport after bKash has already executed it: a timeout or a dropped connection after the request was sent. The payments refund then stays pending. retryPendingRefunds (payments/service.go ~1273, commented 'same idempotency key: never refunds twice') re-sends it through sendRefund. A partial refund can then be paid out a second time, since bKash allows up to 10 partial refunds per payment. A full refund is refused on the retry and recorded as failed (now payment_rejected) even though the shopper was refunded.
+* **Root cause:** wallet/call() turns transport errors into ikit.Unavailable, which IsRetryable treats as retryable, so sendRefund leaves the refund pending to be re-sent. wallet/bkash.go Refund sends no idempotency key (its body is paymentID, trxID, amount, sku and reason), and the bKash payment adapter has no RefundQuerier. The retry relies on provider-side idempotency that bKash does not provide; stalePendingRefunds does not exclude bKash.
+* **Fix:** Before re-sending a pending bKash refund, ask bKash for the payment's refund state (bKash's refund status query by paymentID and trxID, or the refunded amount from the payment query) and settle the refund from that answer. Re-send only when bKash shows no matching refund. When the state cannot be told apart, hand the refund to the merchant as a manual refund, as with RefundReferenceLost. Add a test with a fake bKash that executes the refund and then drops the connection.
+* **Links:** module `payments / integrations/wallet (bkash)`
+
+### BUG-1003
+
+**The console Stripe card shows the raw last_error code (e.g. account_other_environment, not_found)** · 2026-12-13 · apps/console payments · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** ProviderCards.tsx:334 renders `account.last_error` as it is. Since BUG-0493, a workspace whose Stripe account was recorded in the other environment shows 'account_other_environment' in red on its Stripe card. Older errors show codes such as not_found the same way, with no next step.
+* **Root cause:** The card has no mapping from the connected account's last_error codes to merchant text.
+* **Fix:** Map the known last_error codes to merchant text with the next step, through PROBLEM_TEXT or a small map. account_other_environment and account_not_merchant_owned: 'Connect Stripe again to set up this environment's account'. Use a neutral fallback for anything else.
+* **Links:** module `apps/console payments`
+
+### BUG-1004
+
+**Console Stripe card offers no Connect button for a charges-enabled account whose reason is reconnect_required (account_other_environment)** · 2026-12-13 · console payments (apps/console/src/modules/payments/components/ProviderCards.tsx) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Take an account recorded in the other environment that had finished onboarding: a test- or live-mode Stripe row while payments are simulated, or a simulated row with Stripe. Its status is active, charges_enabled is true and requirements are empty. The rail now reports ready=false with reason reconnect_required. The docs, the runbook (section 4 and the reason table at payments.md:711) and decision BUG-0493 say 'the merchant clicks connect again, which replaces it'. But StripeCard shows only Disconnect and Refresh status. Refresh answers 409 and the toast says 'Could not reach Stripe … connect Stripe again', yet no connect button exists. The raw code 'account_other_environment' is shown in red, and the readiness line reads 'Reconnect required' because REASON_TEXT has no entry for reconnect_required. The only way out is Disconnect then Connect, which publishes payments.provider.disconnected. Realistic only where a deployment switches between simulator and Stripe on the same database (dev/staging), because alpha graduation purges every workspace.
+* **Root cause:** showCta = !account \|\| !account.charges_enabled \|\| account.requirements.length > 0 ignores p.reason. reconnect_required used to occur only for refused D-587 accounts, which are restricted with charges off and so already showed the CTA. BUG-0493 added a reconnect_required state with charges on.
+* **Fix:** In StripeCard, also show the connect CTA when p.reason === 'reconnect_required', labelled for example 'Connect Stripe again'. Add reconnect_required to REASON_TEXT (labels.ts), and show a human sentence instead of the raw last_error codes account_other_environment and account_not_merchant_owned. Add a console test for an active, charges-enabled account with reason reconnect_required.
+* **Links:** module `console payments (apps/console/src/modules/payments/components/ProviderCards.tsx)`
+
+### BUG-1005
+
+**Switching the platform Stripe keys from test to live strands connected accounts created in test mode (not_found every hour, Connect Stripe can never replace the** · 2026-12-13 · payments (connect.go otherEnvironment / RefreshStripe / ConnectStripe) · **S3** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Merchants who onboarded while the platform Stripe settings were in test mode (sk_test; rows mode=test) keep a connected account that was created through the API with the test key. After ops switch stripe.mode and the keys to live, the hourly payments.refresh_connect fails for each of them every hour. Stripe answers 404 resource_missing (not_found) or 403 (not_configured) for a test-mode account fetched with a live key. Connect Stripe reuses the stored test-mode account id and calls AccountLink with the live key, which fails, so the merchant can never onboard in live mode. This is the same failure family as BUG-0493, between test and live.
+* **Root cause:** otherEnvironment() deliberately treats test and live as one environment. Its comment says 'Stripe itself answers for them (an OAuth-linked Standard account has one id in both)'. That holds at most for OAuth-linked accounts. Accounts that ConnectStripe creates through POST /v1/accounts with a test key exist only in test mode, and nothing replaces them.
+* **Fix:** Treat a row with mode=test and mode=live as other-environment when it was created by Connect Stripe and not OAuth-linked. To tell them apart, record the origin, for example in the account_replaced/linked audit or in a column. Alternatively, have ConnectStripe replace the account when AccountLink/RetrieveAccount answers not_found while the row's mode differs from the current mode. Add a live-harness test for a test-mode row after a switch to live, and correct the otherEnvironment comment.
+* **Links:** module `payments (connect.go otherEnvironment / RefreshStripe / ConnectStripe)`
+
+### BUG-1006
+
+**An attempt whose provider record disagrees (amount_mismatch) never closes on bKash, Nagad or SSLCommerz; the jobs retry it forever and inflate the mismatch metr** · 2026-12-13 · payments (jobs: expire_attempts, reconcile_pending) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Take an open attempt on a provider without Void (bKash, Nagad, SSLCommerz) whose provider record is paid but mismatches: a different amount or currency, or since BUG-0473 no amount at all. Every minute payments.expire_attempts warns 'periodic job failed for a tenant'. Every 5 minutes reconcile_pending re-pulls the attempt and adds 1 to payments_amount_mismatch_total, so the metric counts pulls, not attempts. The attempt stays requires_action indefinitely; health counts it as overdue.
+* **Root cause:** closeOpen pulls the record, sees paidRemote, and calls applyRemote. transition returns amount_mismatch, the transaction rolls back, and nothing on the attempt changes: no last_synced_at, no flag. dueOpenAttempts and the reconcile cutoff therefore select it again on every run. Found by reading the code while fixing BUG-0473; the behaviour predates it.
+* **Fix:** Not fixed (outside this batch). Suggestion: record the mismatch once on the attempt (for example failure_code amount_mismatch plus a needs_review marker, with last_synced_at updated in its own transaction). The expire and reconcile jobs then skip it, the metric counts each attempt once, and ops gets one reviewable item; the money is never silently dropped or applied.
+* **Links:** module `payments (jobs: expire_attempts, reconcile_pending)`
+
+### BUG-1007
+
+**A Stripe account linked over a simulator-mode placeholder inherits the placeholder's connected_at** · 2026-12-13 · payments (connect_link.go completeLink) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** In simulator mode, enable Stripe for a workspace. syncLocalAccounts creates the active placeholder row with connected_at set to the time the rail was enabled. Days later, link an existing Stripe account through OAuth. The provider card in the console (ProviderCards.tsx shows account.connected_at) and GET /v1/payments/providers/stripe/status report connected_at as the day the simulated rail was enabled, not the day the account was linked. The same happens when a link replaces a different real account: the old account's connected_at carries over.
+* **Root cause:** completeLink starts from acct := existing and sets ConnectedAt only when it is nil, so the placeholder's (or replaced account's) ConnectedAt is kept. ConnectStripe resets ConnectedAt to nil when it creates the new account; completeLink has no such reset. BUG-0491 fixed the event side of this (replacedState) but not the stored timestamp.
+* **Fix:** In completeLink, reset acct.ConnectedAt = nil when the row is a placeholder (found && existing.ExternalAccountID == "") or when replaced != "". The existing 'if acct.Status == acctActive && acct.ConnectedAt == nil' line then stamps the link time. Regression: in TestLinkExistingStripeAccountInSimulatorMode, advance the test clock between enabling Stripe and linking, then assert connected_at equals the link time.
+* **Links:** module `payments (connect_link.go completeLink)`
+
+### BUG-1008
+
+**payments module doc cites a removed test (TestNagadRefundsAreManual) as proof of manual refunds** · 2026-12-13 · kb/architecture/modules/payments.md · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** §8 'Manual refunds (Nagad, 2026-12-02)' cites [`TestNagadRefundsAreManual`]. No such test exists: it was removed in 9dcf113 when Nagad stopped being a shopper rail (D-1120). The paragraph also reads as if Nagad still reaches this path.
+* **Root cause:** The doc was not updated when the Nagad shopper rail and its test were removed on 2026-12-07.
+* **Fix:** §8 now says that since Nagad left checkout no shopper provider has ManualRefunds. The path stays live for an SSLCommerz refund whose reference was lost (handed to the merchant by the reconcile job), and the cited test is TestSSLCommerzRefundWhoseAnswerWasLost, with a note that the Nagad test went with the rail.
+* **Links:** module `kb/architecture/modules/payments.md`
+
+### BUG-1009
+
+**Sales' paid_minor and due still count held (unallocated) advances: design item left from BUG-0199** · 2026-12-13 · sales / shield / books · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** While shield holds a late or duplicate advance to refund, the order's paid and due shown to merchants count it. Books also applies it to the order invoice. startAdvance and the voice call script read that lowered due too. The courier's COD amount is now correct (BUG-0199 mitigation).
+* **Root cause:** Sales records every shield.advance_fee.paid and payments.payment.captured as an order payment, with no allocation state. shield.allocateLateAdvance publishes no event on reinstatement. Refunds of held advances reach sales with no link to the advance.
+* **Fix:** Needs a go-commerce design across sales, books and shield. One option is a held flag per sales.order_payments row with a shield allocation event. Another is for shield to stop publishing unallocated payments as paid. Refunds of held advances also need matching. Not a founder decision.
+* **Links:** module `sales / shield / books`
+
+### BUG-1010
+
+**COD collected at delivery is sales' own due, not the parcel's COD: books' courier receivable goes negative while a held advance exists** · 2026-12-13 · sales / books (follow-up of BUG-0199) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** After the BUG-0199 mitigation, a parcel booked while a duplicate or late advance is held collects total minus the allocated advance. Sales, on delivery, sets cod_collected_minor to total minus its own paid_minor (sales/transitions.go:194), and that paid_minor still counts the held money. Books records the lower amount as the COD collection (books/orders.go:538). shield.parcel.settled then credits the courier receivable with the real COD. The courier receivable is left with a credit balance equal to the held amount. Once the held advance is refunded, the order invoice also stays open by that amount, and a manual journal is needed. This is documented in shield.md §3 'Ledger at delivery' but missing from the fixer's new_bugs.
+* **Root cause:** Sales derives the COD it collected from its own totals and never from the parcel shield actually booked. The Orders transition to delivered and the shield.parcel.delivered event carry no amount that sales uses.
+* **Fix:** Have sales take cod_collected_minor from shield's parcel (shield.parcel.delivered cod_collected_minor, or an amount on the delivered transition). Or fold this into the go-commerce held-advance design (held flag per sales.order_payments row) so that sales' due excludes held money. Needs a go-commerce owner.
+* **Links:** module `sales / books (follow-up of BUG-0199)`
+
+### BUG-1011
+
+**An advance link already sent is not re-capped when the order is paid meanwhile** · 2026-12-13 · shield · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** BUG-0198 caps the advance at the amount due when the order is assessed and when an attempt is requested. A link already sent stays open for advance_fee_ttl_hours and still asks the original amount. If the merchant records another payment in that window (for example a bank transfer of most of the order), the shopper can still pay the full advance and overpay. The overpayment then shows as sales' refund_due and must be refunded.
+* **Root cause:** Sales does not tell shield about payments. startAdvance caps the fee only when the attempt is created. The advance-request job and the public pay page (startViaPayments) do not check the order's current Totals.Due again.
+* **Fix:** Have startViaPayments (and the wallet start) read the order's due before opening a payments attempt. When the due is below the attempt's amount, re-issue the attempt at the due, or send it to manual review when nothing is due. Or have sales publish payment changes that shield can act on.
+* **Links:** module `shield`
+
+### BUG-1012
+
+**Checkout pay-first takes the full price online for a cart with a pre-order line (Bangladesh, DCOG ৩.২.১০)** · 2026-12-13 · checkout · **S2** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** A shopper can choose online payment (purpose order_prepayment) for a cart holding a pre-order item. The whole price is collected in advance for goods that are not ready to ship, although Bangladeshi rules allow at most 10 % of the goods value in advance (shield now caps its own advances for pre-orders, BUG-0502). This is latent while live money is gated.
+* **Root cause:** checkout/online.go treats pre-order lines only as 'hold nothing' (holdLines). Neither the online-payment option nor the pay-first draft consults the country pack's ready-to-ship rule. public.go marks a pre-order product as available for any payment method.
+* **Fix:** In a BD workspace, do not offer online pay-first, or cap it at advance_fee_cap_percent_not_ready % of the goods value, when the cart has a pre-order line (the same rule as shield's advanceRules.capFee). Show cash on delivery with the capped advance instead, and test it.
+* **Links:** module `checkout`
+
+### BUG-1013
+
+**Assessment detail says 'Advance asked' with the uncapped policy fee when the real advance was capped or sent to review** · 2026-12-13 · shield / console · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** For an order whose goods are not ready to ship (attestation off, or now a pre-order line), the console assessment shows 'Advance asked: BDT 120', but the advance actually requested is BDT 88. A prepayment goes to manual review and nothing is requested.
+* **Root cause:** evaluate (shield/service.go) stores AdvanceFeeMinor from AdvanceFeeMinor(cfg, …) before startAdvance applies the per-order compliance cap. AssessmentDetail.tsx labels that number 'Advance asked'.
+* **Fix:** Either apply rules.capFee in evaluate (assessRequest would need HasPreOrder and the country rules), or relabel it 'Policy advance' and show the advance payment's own amount_minor as the amount asked.
+* **Links:** module `shield / console`
+
+### BUG-1014
+
+**An open advance is not re-checked when the order is amended: a pre-order line added later keeps the uncapped advance (Bangladesh, DCOG ৩.২.১০)** · 2026-12-13 · shield · **S3** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** In a BD workspace, an order in advance_required with an advance awaiting payment (for example BDT 120 on BDT 880 of in-stock goods) has its lines edited (PUT /orders/{id}/lines is allowed for any pre-dispatch status) to swap in a pre-order item. The shopper can still pay the full BDT 120, although the 10 % cap for goods not ready to ship now gives BDT 88. The same holds when the merchant switches advance_fee_goods_ready_to_ship off while advances are open, and for the BUG-0198 due cap after a total change. Marketplace imports record oversold lines without HasPreOrder, so an oversold merchant-shipped COD marketplace order is also not seen as not ready to ship. Latent while live money is gated.
+* **Root cause:** The per-order ready-to-ship check (advanceRules.capFee) runs only in startAdvance, when an attempt is created. On sales.order.amended, shield's onAmended calls reassess, and escalateOnReassess acts only on a pending voice confirmation. An attempt in advance_pending or awaiting_payment is never re-priced against the amended snapshot.
+* **Fix:** In escalateOnReassess or onAmended: when the verification is in advance_pending or awaiting_payment and the open attempt's amount_minor is above rules.capFee(min(amount, due), snapshot), call startAdvance again with the capped fee. It supersedes the open attempt; a prepayment goes to manual review. Add an integration test that amends an open-advance order to include a pre-order line.
+* **Links:** module `shield`
+
+### BUG-1015
+
+**Advance card says 'Refund overdue … Refund it now' but hides the refund button on a partly refunded advance** · 2026-12-13 · console / shield · **S3** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** A payments-rail advance that was partly refunded has status 'refunded', money still held and refund_due_at set. The console card shows 'Refund overdue since … Refund it now', and notify's emails say to choose 'Refund to the customer' in Shield. But the button is not rendered, so the owner has no path from Shield to refund the rest before or after the legal deadline.
+* **Root cause:** In apps/console/src/modules/shield/components/Panels.tsx, AdvanceCard renders 'Refund to the customer' only when payment.status === 'paid'. shield's refundViaPayments accepts PayRefunded with NetPaid() > 0, and applyRefundTx sets status 'refunded' on partial refunds too.
+* **Fix:** Show the button when advanceHeld(payment) > 0 and the status is 'paid' or 'refunded' (still not for outside or pending refunds), and default the RefundDialog amount to what is still held. Add a console test for a partly refunded, overdue advance.
+* **Links:** module `console / shield`
+
+### BUG-1016
+
+**A pending advance refund that later fails is silent outside Bangladesh, but an immediate refusal is announced** · 2026-12-13 · shield · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** In a workspace without a refund clock (not BD, so refund_due_at is nil) with advance_refund_on_cancel on: an automatic refund refused at once publishes refund_due with automatic=false, and notify tells the owners. A refund payments first answered as pending and that then fails is only logged, and nobody is told.
+* **Root cause:** runRefundCheck (shield/advance_payments.go) returns early when adv.RefundDueAt == nil, while runAdvanceRefund's refusal path publishes regardless of the clock.
+* **Fix:** Make both paths behave the same way: let runRefundCheck announce a failed refund of any advance that still holds money and whose refund was automatic or owed (RefundDueReason set), or document that only clocked refunds are followed and drop the announcement in runAdvanceRefund for unclocked ones.
+* **Links:** module `shield`
+
+### BUG-1017
+
+**Historical aged report ends a no-transfer-entry allocation's un-apply on the recording day, not the refund's business date** · 2026-12-13 · books · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** A payment recorded directly against an invoice (its counterpart is the invoice's own receivable, so there is no transfer entry) is partly refunded with a back-dated date, say 2026-11-10, on 2026-11-18. The historical Aged receivables report shows the invoice fully settled until 2026-11-18, the day the refund was recorded, instead of until 11-10. The ledger itself is correct.
+* **Root cause:** books.payment_allocations stores only reversed_at (a wall-clock timestamptz) and a reversal_entry_id, which stays NULL when the allocation had no entry. Aged therefore falls back to reversed_at as the un-apply date. The refund's business date is never stored on the allocation.
+* **Fix:** Not fixed: it needs a schema change. Add a business date (for example reversed_on date) to payment_allocations, set it in unallocateTx from `at` (or the allocation's date when at is zero), and use it in Aged's end-of-allocation and 'freed' expressions ahead of reversed_at.
+* **Links:** module `books`
+
+### BUG-1018
+
+**Books ledger left a won chargeback held for good when its closing was delivered before its opening** · 2026-12-13 · books · **S2** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Under a redelivery that reorders payments.dispute.closed (won) before payments.dispute.opened, the money moved from provider clearing to 1157 'payments held in disputes' and never came back. Clearing never netted to zero after the payout.
+* **Root cause:** In disputeChanged, a won or closed event with no prior opening returned nil without recording anything. The late opening found neither a :won entry nor a lost refund, so it posted the hold.
+* **Fix:** When a closing arrives before its opening, disputeChanged now posts the hold and the release together, so the late opening is a no-op. Covered by TestDisputeWonDeliveredBeforeItsOpening and the BUG-0480 property test. Found and fixed under BUG-0480.
+* **Links:** module `books`
+
+### BUG-1019
+
+**Recorded demo fixtures still carry pre-fix shield wording and seeded wallet-rail advances** · 2026-12-13 · demo · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** apps/demo/fixtures/console.json shows assessment summaries with 4-decimal parcel counts (for example 'out of 40.7929 parcels'), and the seeded paid advances it contains were recorded on the old wallet rail.
+* **Root cause:** The fixtures were recorded from the core running on :8080 before the BUG-0299 summary rounding and the BUG-0523 seed and migration 0042. That core cannot be restarted inside this batch.
+* **Fix:** After the final gate restarts core, which applies migration 0042, run `npm run demo:record` and then `npm run demo:build`.
+* **Links:** module `demo`
+
+### BUG-1020
+
+**Risk card shows raw scoring formulas as reason text ('D+R = 0.7929 < 2')** · 2026-12-13 · shield · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** On the order's risk card (OrderDetail RiskCard renders r.detail) and in the assessment list tooltip, the new-customer reason reads 'D+R = 0.7929 < 2' and poor address reads 'address quality 0.43 < 0.50'. These are internal weighted values with up to 4 decimals, shown to merchants next to the now-polished summary.
+* **Root cause:** shield/scoring.go builds the Reason.Detail strings for NEW_CUSTOMER (trimFloat(D+R) < trimFloat(NewCustomerEvidence)) and POOR_ADDRESS (%.2f) as engineering notes, and the console shows Detail verbatim. BUG-0299 rounded only Summary().
+* **Fix:** Word the merchant-facing reason details in shield/scoring.go in plain terms, for example 'little delivery history (about 1 parcel)' and 'address looks incomplete', or have the console map known reason codes to labels (REASON/reasonLabel) and keep the formula for ops only. Add a unit test on the detail wording.
+* **Links:** module `shield`
+
+### BUG-1021
+
+**A seeded paid advance on a cancelled order can never be cleared in Shield after the merchant refunds it outside Owletly** · 2026-12-13 · shield · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** On a seeded stack, cancelling an order that has a seeded paid advance starts the refund clock and publishes refund_due. The automatic refund answers 422 refund_outside_owletly and refund_due is republished with that failure. The merchant is told to 'refund the customer from your bKash merchant panel, then record the refund in Books', but Shield has no endpoint to record an outside refund for an advance with no payments attempt. The advance stays 'paid', the card keeps showing 'Refund due/overdue', and the overdue alert fires at the deadline. Before BUG-0523 the same order got stuck at the wallet simulator, so this is not a regression.
+* **Root cause:** Shield exposes only POST /v1/shield/advance-payments/{id}/refund, which needs a payments attempt or a wallet payment id. Recording a refund in Books does not update shield.advance_payments (refunded_amount_minor, status, refund_due_at).
+* **Fix:** Add a 'record a refund made outside Owletly' action for paid advances with no payments attempt: amount plus the provider reference, audited, setting refunded_amount_minor and status and clearing the refund clock. Point the 422 message and the console card at it. Alternatively, have refundOnCancel skip the automatic refund and say 'refund by hand' up front for such advances.
+* **Links:** module `shield`
+
+### BUG-1022
+
+**A stored undated tax-rate override blocks every ops write of books settings, not only tax_rate_overrides edits** · 2026-12-13 · platform/settings + platform/taxpack (books setting tax_rate_overrides) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Suppose an override with rate_bps but no effective_from is still stored on the global layer (written before BUG-0555; the fix deliberately keeps such overrides readable). Then any ops PATCH of the books module's settings answers 400 validation_failed, whether global or per-workspace and whatever key it changes (for example tax_rate_change_notice_days or a workspace's invoice_prefix). The error names effective_from on that code. Merchants' Books module settings could not be changed through ops until an operator dates the override. The BUG-0555 decision note describes the effect as narrower: it says only PATCHes of tax_rate_overrides fail.
+* **Root cause:** The new rule lives in the JSON Schema (OverridesSchema dependentSchemas rate_bps → allOf[source, required effective_from]). settings.Store.Validate checks the whole merged document on every write: Defaults+values for global writes, and Defaults+stored global layer+values for workspace writes. The ops write path (ops/service.go:256-268) deep-merges the stored layer into every PATCH. The platform's own mechanism for rules that must not block unrelated edits is a registered settings Check ('x-check'), which runs only on values the write sets or changes (settings.go:49-54). It was not used here.
+* **Fix:** Choose one. (a) Add a forward migration that dates any stored undated taxable override (for example to the migration date), so that no legacy row exists and the switch moves the stored codes. (b) Move the effective_from requirement into a registered x-check on tax_rate_overrides, so that it runs only when that key changes. (c) At minimum, document in kb/runbooks/tax.md §4 that a legacy undated override blocks every books settings write until it is dated, and correct the decision note. The dev DB holds no stored overrides today.
+* **Links:** module `platform/settings + platform/taxpack (books setting tax_rate_overrides)`
+
+### BUG-1023
+
+**Books tax-regime drift (and its new 'contact support' warning) shows for the whole notice window of every scheduled rate change** · 2026-12-13 · books (tax.go TaxRegime) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Take a rate override dated in the future, for example 30 days ahead as the runbook asks. GET /v1/books/tax-regime then lists every merchant's stored code as drift, with regime_rate_bps set to the new rate. It also shows the new warning: 'do not match the rate in force yet … If this message stays, contact Owletly support'. Both remain until the date arrives. During that window the stored code actually matches the rate in force. BUG-0555 now requires a date on every rate change, so every change produces this window.
+* **Root cause:** TaxRegime compares the stored code with Rate.RateBps, which applyOverrides already sets to the scheduled new rate, rather than with Rate.BpsOn(today), which returns PreviousRateBps before effective_from. TaxCodeState.RegimeRateBps is documented as 'the regime's rate in force' but holds the future rate. This logic predates the fix; BUG-0555 made it more visible and changed the warning text.
+* **Fix:** Compute drift against r.BpsOn(today) and report the scheduled change separately, for example from books.tax_rate_changes or with effective_from and the next rate. Add a test asserting that a code has no drift before effective_from and that the drift clears after the switch.
+* **Links:** module `books (tax.go TaxRegime)`
+
+### BUG-1024
+
+**Console stock and sales money inputs and labels are hard-coded to taka for every workspace** · 2026-12-13 · console / stock / sales · **S3** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** An AU workspace's products are now AUD (BUG-0490), but the console still shows taka for them. Price, cost and unit-cost inputs have a ৳ prefix (stock/components/ProductForm.tsx:24, pages/ProductEdit.tsx:222, pages/PriceEvents.tsx:298, pages/PurchaseOrderDetail.tsx:164, components/OperationDialog.tsx:267). The price-event preview says 'fixed ৳…' (stock/components/PricePreview.tsx:35). Sales pages label amounts '(৳)' and say 'Enter an amount in taka' (sales/pages/NewOrder.tsx:374, 433, 480, 485; components/ReturnParts.tsx:179, 344; components/OrderDialogs.tsx:159). Product drafts parse money with BDT's 2-digit exponent (stock/lib/productDraft.ts:107 parseMoneyInput(s, 'BDT')), which is wrong for 0-decimal currencies such as JPY.
+* **Root cause:** These console pages were built for the Bangladesh pack only. The input adornments and parsers use a fixed BDT/৳ instead of the workspace's or the record's currency.
+* **Fix:** Not fixed (out of scope for BUG-0490's backend default). Read the currency from the workspace session (tenant.currency) or the record, and pass it to the input adornment and to parseMoneyInput and Money.
+* **Links:** module `console / stock / sales`
+
+### BUG-1025
+
+**Sales dashboard stats are labelled BDT and add up every order currency** · 2026-12-13 · sales · **S3** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** GET /v1/sales/stats always returns currency 'BDT'. Its GMV and order totals add up sales.orders.total_minor across all currencies. Since BUG-0490, every new order in an AU workspace is in AUD. The console's sales Dashboard (apps/console/src/modules/sales/pages/Dashboard.tsx:61, `stats.data?.currency ?? 'BDT'`) therefore shows AUD amounts as taka. A workspace holding orders in more than one currency (for example USD marketplace orders beside AUD ones) gets a meaningless sum. The day boundaries are also Dhaka's (clock.StartOfDayDhaka) whatever the workspace's timezone.
+* **Root cause:** services/core/internal/modules/sales/jobs.go:184 hard-codes `Stats{Currency: "BDT"}` and uses Dhaka days. store.go:822 `window` sums total_minor without grouping or filtering by currency. The code was built for the Bangladesh pack only.
+* **Fix:** Take the stats currency from the workspace (contracts.Workspace Profile.Currency, as resolveLines now does). Filter the window sums to that currency, or return per-currency totals as ops' OverviewPage already does with value_minor by currency. Use the workspace timezone for the business day. Add a test with an AU workspace.
+* **Links:** module `sales`
+
+### BUG-1026
+
+**kpi_dirty days inserted in caller order deadlock two pulse transactions** · 2026-12-13 · pulse · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Under concurrent order events and ads syncs, two transactions that mark the same new KPI days in opposite orders ([D1, D2] and [D2, D1]) deadlock. Postgres aborts one with SQLSTATE 40P01, and the relay or job queue retries it.
+* **Root cause:** store.markDirty inserted pulse.kpi_dirty rows in the order the caller listed the days. A concurrent insert of the same new primary-key row waits for the first transaction, so opposite orders invert.
+* **Fix:** markDirty copies, sorts and dedupes the days before inserting, so all transactions insert them in ascending order (found and fixed with BUG-0113, covered by TestSpendSyncAndOrderEventsDoNotDeadlock).
+* **Links:** module `pulse`
+
+### BUG-1027
+
+**Ads sync re-resolved the same 500 oldest never-resolvable attributions every time, starving newer pending orders** · 2026-12-13 · pulse · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Once a workspace had 500 or more attributions whose ad or campaign reference never appears in the synced ads (a deleted ad, an ad from another account), every sync re-derived those same 500 orders. Newer orders waiting for an ad that was now synced were never resolved and kept no ad cost.
+* **Root cause:** store.unresolvedAttributions selected `campaign_id IS NULL ORDER BY created_at LIMIT 500` without checking whether the reference had become known.
+* **Fix:** unresolvedAttributions now returns only attributions whose ad_ref or campaign_ref exists in pulse.ads / pulse.campaigns (fixed with BUG-0113).
+* **Links:** module `pulse`
+
+### BUG-1028
+
+**Ops says 'No Facebook, Instagram or WhatsApp connected' for workspaces beyond the closer health row caps** · 2026-12-13 · closer / ops · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** With more than about 500 workspaces holding Meta channels, workspaces past the cap are missing from details.channels or details.meta_connect. The ops tenant page then treats a fully read list without that workspace as 'none connected'.
+* **Root cause:** closer.meta_health() has LIMIT 500 (tenants) and closer.channel_health() has LIMIT 1500 (tenant×channel rows). The health payload carries no 'truncated' flag, and ops has no per-tenant read.
+* **Fix:** Not changed (alpha has a handful of workspaces). Suggested fix: add truncated: true to both health details when the cap is hit, and have ops treat a truncated list as unread for workspaces not in it, or read one workspace's counts through the audited GET /ops/v1/tenants/{tid}/connect/meta.
+* **Links:** module `closer / ops`
+
+### BUG-1029
+
+**N-08 docs and decision overstate when ops says 'none connected': the code checks only the inbox-channel list** · 2026-12-13 · ops / closer docs · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** kb/architecture/modules/closer.md and the reported decision say ops shows 'none connected' only when both health lists were read without error. If closer's meta_health() fails (details.meta_connect = {error}) while details.channels is read and has no row for the workspace, the tenant ConnectPanel still says 'No Facebook, Instagram or WhatsApp connected.' It gives no note that the one-click health could not be read. No test covers this combination.
+* **Root cause:** apps/ops/src/pages/tenant/ConnectPanel.tsx: the last branches check only healthRead(channelHealth) before the 'none' text, not healthRead(metaHealth). This is functionally defensible, because every one-click asset attaches an inbox channel account (closer attachChannel). The docs and decision text claim more than the code does.
+* **Fix:** Either reword closer.md and the decision: 'none connected' needs only the inbox-channel list, which covers every one-click asset. Or, when metaHealth is unread, add the existing 'The one-click token and webhook health could not be read' line under the 'none' text, plus a ConnectPanel test for meta {error} with channels read and empty.
+* **Links:** module `ops / closer docs`
+
+### BUG-1030
+
+**Pay-first status loses the payment row when the attempt cannot be opened before the row is read** · 2026-12-13 · checkout (services/core/internal/modules/checkout/online.go fillOnline) · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** For an awaiting pay-first order whose attempt was never opened, fillOnline called ensureAttempt and took its returned row unconditionally. When ensureAttempt refused before reading the row (payments port missing, or onlineFor failing), that row was the zero value. The status then showed payment.state "" and attempts 0, and cod_available was false although POST …/cod would have worked.
+* **Root cause:** `row, a, _ = s.ensureAttempt(...)` overwrote the stored row with the zero onlinePayment that ensureAttempt returns on its early refusals.
+* **Fix:** fillOnline keeps its own row unless ensureAttempt returns a real one (r.ID != uuid.Nil), and keeps the error to decide whether COD can be offered (fixed together with BUG-0456).
+* **Links:** module `checkout (services/core/internal/modules/checkout/online.go fillOnline)`
+
+### BUG-1031
+
+**Recorded demo fixtures still carry owlXR indigo as Dhaka Threads' try viewer_theme.primary** · 2026-12-13 · demo (apps/demo/fixtures/ops.json, apps/demo/fixtures/console.json) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The public demo's recorded try settings show viewer_theme.primary "#5048E0" (1 occurrence in console.json, 6 in ops.json) after BUG-0624 made the default "" and the seed #F26B0F. The demo therefore still shows owletly's colour as the shop's try accent. It appears only in console/ops settings views; no shopper try page is recorded.
+* **Root cause:** The fixtures are recordings from the running core, made before BUG-0624. The running demo tenant was also seeded before the change, and seedSettings skips a tenant that already has viewer_theme, so a re-record against that tenant gives "" rather than #F26B0F.
+* **Fix:** After the final gate restarts core, re-record the demo fixtures (apps/demo/scripts) from a freshly seeded tenant, or accept "" (neutral) for the existing tenant.
+* **Links:** module `demo (apps/demo/fixtures/ops.json, apps/demo/fixtures/console.json)`
+
+### BUG-1032
+
+**Demo ops fixtures still show the pre-BUG-0132 audit retention settings** · 2026-12-13 · demo · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** apps/demo/fixtures/ops.json (and the built apps/demo/dist/ops asset) still show the old values: audit_retention_days with minimum 30, maximum 3650 and default 365, plus the old ops.enforce_audit_retention description ('when Platform has installed it'). The live core now serves minimum and default 2555.
+* **Root cause:** The fixtures are recorded from a running core, and the running core on :8080 has not yet applied platform 0004_audit_prune or ops 0004_audit_retention_floor, or loaded the new ops manifest. Both migrations are still unapplied on the dev DB (checked read-only in platform.schema_migrations).
+* **Fix:** After the final gate restarts core, re-record the demo (apps/demo record script) so ops.json reflects the new schema and action description. Fixtures were not hand-edited.
+* **Links:** module `demo`
+
+### BUG-1033
+
+**No test catches migrations that the non-superuser production owner cannot apply (function SET clauses with custom parameters)** · 2026-12-13 · platform · **S3** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Dev, CI and every Go test run migrations as the superuser `owletly`. A migration that puts a custom parameter in a function's SET clause passes everywhere but fails `owletly migrate up` as owletly_owner in production with `permission denied to set parameter`, and api and worker do not start. It has now happened twice: app.bypass_rls at the 2026-12-07 rehearsal, and owletly.audit_prune in platform 0004_audit_prune (BUG-0132 fix).
+* **Root cause:** testkit and the dev stack migrate as a superuser. Nothing checks pg_proc.proconfig against the parameters production grants to owletly_owner (only SET ON PARAMETER app.bypass_rls, deploy/prod/postgres/init/10-roles.sh).
+* **Fix:** Add an integration test next to modules/all TestDefinerFunctionsOnForcedTablesBypassRLS. After all migrations, it fails for any function whose proconfig sets a dotted (custom) parameter other than app.bypass_rls. Better still, have testkit or a dedicated test apply all migrations as a NOSUPERUSER owner that has only the production grants.
+* **Links:** module `platform`
+* **Note (2026-12-18):** Round-two triage (checked by the orchestrator): already fixed in the code. The regression test now exists: services/core/internal/modules/all/prod_owner_migrate_integration_test.go:40 TestMigrationsApplyAsNonSuperuserOwner. It reads deploy/prod/postgres/init/10-roles.sh and takes the parameter grants (regex at :28; the script grants only app.bypass_rls, 10-roles.sh:38) and the extensions (10-roles.sh:54-59). It creates a throw-away NOSUPERUSER NOBYPASSRLS owner with exactly those grants, asserts it is not a superuser (:144), and applies every module's migrations as that owner (:148). …
+
+### BUG-1034
+
+**Console billing access helper comment still says billing narrows the RBAC map** · 2026-12-13 · console/payments (lib/access.ts) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** apps/console/src/modules/payments/lib/access.ts documents BILLING_READ_ROLES as billing narrowing the RBAC map with its own role gate. Since BUG-0439 the RBAC map itself gives billing.read only to owner/admin/accountant and billing.manage only to the owner. The code behaves correctly; only the comment is out of date.
+* **Root cause:** The comment was written while rbac could not express billing's roles.
+* **Fix:** Not fixed (frontend lane, comment only): reword the comment so the role check reads as defence in depth that mirrors the RBAC map. canReadBilling / canManageBilling need no code change.
+* **Links:** module `console/payments (lib/access.ts)`
+
+### BUG-1035
+
+**payments card scanner is cubic: unauthenticated request with a long '1+1+1…' query burns seconds to minutes of CPU** · 2026-12-13 · payments (cardsafe.go) · **S2** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** GET /hooks/payments/bkash?x=1+1+1+… or any /public/v1/payments/* URL with a 4 KiB query costs about 5.6 s of CPU (measured on a copy of cardSpansMode). An 8 KiB query costs about 45 s, and the growth is cubic. No authentication is needed, and the server sets no MaxHeaderBytes (Go default 1 MB). refuseCardPaths runs on every payments router: the authenticated, public and hooks routes.
+* **Root cause:** payments/cardsafe.go cardSpansMode tries every span from each digit group to the end of the run and rebuilds the digits each time (digitsOf), which is cubic in the number of groups. refuseCardPaths runs it (strict mode) on r.URL.Path and on the QueryUnescape'd query ('+' becomes a space) before any auth. redactingHandler/redactCards also run it on every string attribute that payments logs. BUG-0443 found and fixed exactly this complexity in the platform port (httpx/cardsafe.go), but payments' original was left as it was and not reported.
+* **Fix:** Replace cardSpansMode's span search with the linear walk from httpx/cardsafe.go: from each group, walk forward and stop at 19 digits or at a group wider than 6. Keep the strict-mode letter check on the matched span. Add a linearity regression test like httpx TestRedactPathIsLinear for refuseCardPaths (path and query) and for redactCards, and an equivalence test against the current exhaustive search.
+* **Links:** module `payments (cardsafe.go)`
+
+### BUG-1036
+
+**ops Alpha page ignores notice_sent after 'Reset two-step', so the operator is not told to inform the person** · 2026-12-13 · ops console (apps/ops/src/pages/alpha/AlphaPage.tsx) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** After BUG-0852, identity.reset_two_step returns was_enabled and notice_sent, and `owletly admin reset-two-step` prints whether the security notice was emailed. The ops Alpha page's reset dialog calls runAlpha('resetTwoStep') and throws the result away. When no notice left (no notifications module, or a mail server that answers Sent=false), the operator in ops gets no prompt to tell the person through another channel. The dialog text does not mention the notice either.
+* **Root cause:** AlphaPage.tsx:402 awaits runAlpha and only closes the dialog and invalidates the operators query. The UI was written before the action had an outcome to report.
+* **Fix:** Read the result ({notice_sent, was_enabled}). Show a toast or inline note: 'security notice emailed' or 'no notice was emailed: tell them yourself through a channel you know is theirs'. Extend AlphaPage.test.tsx with both outcomes.
+* **Links:** module `ops console (apps/ops/src/pages/alpha/AlphaPage.tsx)`
+
+### BUG-1037
+
+**closer demo seed conversations tell the customer an unverified order is 'confirmed'** · 2026-12-13 · closer (seed.go) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** In the seeded demo inbox, conversation c01-nadia's agent line says 'Done! Your order {order} is confirmed' right after the customer confirms, and readableStatus() renders pending_verification, voice_confirming and advance_required as 'confirmed and being verified' ('কনফার্ম হয়েছে, যাচাই চলছে', 'confirm hoyeche, verify kora hocche'). The live agent's template no longer says this (BUG-0821, D-796), so the demo transcripts contradict the product.
+* **Root cause:** The demo seed text was written before 'confirmed' was pinned to ready_for_dispatch (D-796, BUG-0821).
+* **Fix:** In services/core/internal/modules/closer/seed.go:124 and :307, say 'received' for orders not yet ready_for_dispatch, matching the brain's confirm_order wording (for example 'We've received your order {order}; we'll confirm it after a quick check'). Seed-only change, closer owner.
+* **Links:** module `closer (seed.go)`
+
+### BUG-1038
+
+**edu reorder stamps updated_by, so a starter upgrade treats reordered starter lessons/courses as operator-edited and never refreshes their text** · 2026-12-13 · edu (port.go ReorderCourses/ReorderLessons, starter.go) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** An operator reorders the lessons of a starter course in ops. Every lesson in that course gets updated_by = the operator, although no text changed. A later StarterVersion upgrade (for example BUG-0626's fix to the Bangla lists) then skips those lessons, and they keep the old broken text until someone runs a full reseed with overwrite, which wipes real operator edits too. ReorderCourses does the same to every course.
+* **Root cause:** BUG-0626 uses updated_by == system:edu as the marker for rows nobody edited. ReorderCourses (port.go:256) and ReorderLessons (port.go:283) set updated_by = actor(ctx) on every row they reposition, so a position-only change counts as a text edit, even though the starter refresh keeps position anyway.
+* **Fix:** Either stop stamping updated_by (and updated_at) on a position-only reorder, or give the untouched check its own marker, for example a starter_hash column holding the hash of the text the starter last wrote, compared on upgrade. Then only real text edits block a refresh. Regression test: reorder lessons of a starter course at version 1, upgrade, and expect the lesson text to be refreshed.
+* **Links:** module `edu (port.go ReorderCourses/ReorderLessons, starter.go)`
+
+### BUG-1039
+
+**edu.reseed_starter_content action description does not mention the upgrade refresh** · 2026-12-13 · edu (module.go ActionReseed) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The ops action description says the action installs only missing rows and that only overwrite restores existing starter text. Since BUG-0626, running it without overwrite while the installed version is older also rewrites every starter row still at updated_by=system:edu, so operators are told something different from what happens.
+* **Root cause:** BUG-0626 changed installStarter's behaviour and updated contracts/academy.go and kb edu.md, but not the action's Description in module.go:66-71.
+* **Fix:** Extend the Description: without overwrite, an upgrade (installed version older than StarterVersion) also refreshes starter rows nobody edited (status and order kept); overwrite also restores rows an operator edited.
+* **Links:** module `edu (module.go ActionReseed)`
+
+### BUG-1040
+
+**An empty UUID string in a JSON body is answered as 400 invalid_json 'invalid UUID length: 0' rather than a field validation error** · 2026-12-13 · platform/httpx (request decoding) / stock · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** POST /v1/stock/moves with lines[].warehouse_id "" answers {"code":"invalid_json","detail":"invalid UUID length: 0"}. The problem names neither the field nor what is wrong in merchant terms. This is the error BUG-0965's harness hit, and a console or API client that sends an unset id gets the same opaque answer.
+* **Root cause:** uuid.UUID fields are decoded by encoding/json via UnmarshalText. The parse error bubbles up from httpx.Decode as a body-level invalid_json problem instead of a 422 validation_failed with a per-field error (e.g. lines[0].warehouse_id required).
+* **Fix:** Not fixed (outside this batch). Map uuid parse errors during decode to a field error naming the JSON path (or reject empty ids as 'required'), in httpx.Decode or per module input validation.
+* **Links:** module `platform/httpx (request decoding) / stock`
+
+### BUG-1041
+
+**e2e settle wait gives up after 15 s whenever rows of an unregistered job kind exist, even with a registered backlog still due** · 2026-12-13 · services/core/e2e (harness_test.go waitSettled) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Suppose platform.jobs holds any pending or failed row of a kind no worker registers. Such a row is never claimed, so it is normally the oldest due row and pins oldest_due_seconds. waitSettled then sees 'the oldest due job has not moved' and stops after settleStall (15 s), even while hundreds of registered periodic jobs from a long downtime are still due. BUG-0905's TestConnect time-out can then come back. Draining a batch of rows that share one run_at also looks 'not moved', because due shifts by less than 1 s; for example, the dev DB has 397 stock.tenant_tick rows on the same minute mark. When orphans exist, this also triggers the early stop. The fixer's decision rationale says 'a slow but moving backlog of registered kinds is still waited for'. That is true only when the orphan rows are newer than the backlog, and that is the only case the test a_moving_queue_with_orphans_is_waited_for models (constant lag, i.e. the oldest due row is a registered one that keeps moving).
+* **Root cause:** Stats.oldest_due_seconds covers every kind, and the harness cannot work out a registered-only lag from by_kind, which has no due/not-due split. The stall heuristic stands in for that lag, but it cannot tell 'an orphan is the oldest row' apart from 'the registered backlog is drained'.
+* **Fix:** Correct the recorded decision text. Then either: (a) when orphan kinds exist, fall back to waiting the full OWLETLY_E2E_SETTLE_SECONDS bound (the triage plan's behaviour), or (b) add an extra field to jobs.Stats, e.g. oldest_due_registered_seconds (min(run_at) of due rows WHERE kind = ANY(registered)), and have the harness prefer it when present. oldest_due_seconds stays unchanged for the ops Jobs page and the vmalert rule. Add a test where the orphan row is the oldest and a registered backlog is still draining.
+* **Links:** module `services/core/e2e (harness_test.go waitSettled)`
+
+### BUG-1042
+
+**The harness unit test prints a fake backlog-wait line into every make e2e run** · 2026-12-13 · services/core/e2e (settle_test.go TestNewEnvWaitsForTheJobBacklog) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** make e2e runs -run '.', so the hermetic TestNewEnvWaitsForTheJobBacklog also runs during live runs. It writes 'e2e: waited 1s for owletly-core's job backlog to drain' to stderr in the middle of every live run's output. kb/runbooks/e2e.md (§1 and the BUG-0905 troubleshooting row) and the fixer's notes for the final gate tell people to read any 'e2e: …' line as the real backlog wait.
+* **Root cause:** settleJobs writes straight to os.Stderr, and the unit test drives newEnv through a 467 s backlog on its stub, so the line is printed every time.
+* **Fix:** Route the note through an injectable writer or logger, e.g. a package var settleOut io.Writer = os.Stderr or an Env field, and silence or capture it in TestNewEnvWaitsForTheJobBacklog. Capturing it also lets the test assert the message.
+* **Links:** module `services/core/e2e (settle_test.go TestNewEnvWaitsForTheJobBacklog)`
+
+### BUG-1043
+
+**Day ranges and server day buckets stay on Asia/Dhaka days for international workspaces** · 2026-12-13 · pulse / sales (core day bucketing) and console range helpers (pulse/lib/range.ts dhakaToday, crm/shared/format.ts) · **S3** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** An Australian workspace's 'today', the home page week and the pulse/sales ranges are Dhaka calendar days. Between 00:00 and 05:00 Sydney time the home page shows Sunday's date but counts Saturday's figures.
+* **Root cause:** pulse store/reports group days with AT TIME ZONE 'Asia/Dhaka' (store.go:325, :416, reports.go:302; sales jobs.go and http.go also use Asia/Dhaka), and the console builds ranges with dhakaToday() (a fixed UTC+6 offset). Neither uses tenant.timezone.
+* **Fix:** Group days by the tenant's timezone on the server (pulse, sales, try) and build console ranges from tenant.timezone (DST-aware, not a fixed offset); then HomePage can use its workspace clock for the week too.
+* **Links:** module `pulse / sales (core day bucketing) and console range helpers (pulse/lib/range.ts dhakaToday, crm/shared/format.ts)`
+* **Note (2026-12-18):** Round-two triage: blocked (large feature). This is not a bug-round fix: it is a cross-lane feature plus a data migration. It touches pulse and try (go-platform) and sales (go-commerce): day SQL, stats windows and date parameters. Pulse persists Asia/Dhaka dates in started_on/issued_on, so existing rows of non-Dhaka tenants must be recomputed by a migration. The console range helpers (web-console, 11 call sites of dhakaToday) must change in the same release. The orchestrator needs to schedule it as one planned work item with an owner per lane and the migration reviewed. No founders' decision is needed: D-024 already mandates the tenant zone.
+
+### BUG-1044
+
+**Inbox photos without a Meta CDN URL (WhatsApp media ids, images merchants send from their own hosts) still show only a 'Photo' chip** · 2026-12-13 · closer (core media proxy) / console inbox MessageBubble · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** After BUG-0269, Messenger and Instagram photos load, but a WhatsApp photo (attachment has an id and no URL) and an outbound image a merchant attached from another https host (blocked by img-src) render as the labelled chip.
+* **Root cause:** There is no same-origin media route: closer FetchMedia is only used by closer/agent.go, and the console CSP allows image hosts by name only.
+* **Fix:** Add a tenant-scoped, authenticated core media proxy (for example GET /v1/closer/messages/{id}/attachments/{n}) that streams through FetchMedia, and have MessageBubble use it for id-only and non-Meta attachments.
+* **Links:** module `closer (core media proxy) / console inbox MessageBubble`
+
+### BUG-1045
+
+**SchemaForm: a server error on a removed map entry re-folds onto the map and blocks Save** · 2026-12-13 · packages/ui schema-form (useSchemaForm.ts errors / visibleError; SchemaForm.tsx MapEntries) · **S3** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** In the ops settings form, after the server rejects a map entry (e.g. plans.1.prices.USD.amount_minor or plans.1.entitlements.limits.seats), clicking 'Remove USD' / 'Remove seats' makes the error reappear on the Prices/Limits fieldset ('USD › Amount minor: …'), and Save does nothing. Only Reset, which discards every edit, or removing the whole plan clears it. Likewise a server error on the map pointer itself (e.g. 'fx_rates') survives adding the requested key and keeps blocking Save.
+* **Root cause:** BUG-0455 made renderedPointers depend on the value, so an error's attach target moves when the value changes. isCleared() is still tested against the attached target, not the pointer the server reported, so removing a key (set map/key) never clears the error once it has re-folded onto '/…/prices'. MapEntries' Add/Remove never clear the map pointer's own server error, which the old JSON control did.
+* **Fix:** In useSchemaForm, drop cleared server errors by their original pointer before attachErrors (filter toPointerMap(serverErrors) by !isCleared(p)), and use `p in server` in visibleError. Have MapEntries Add/Remove also clear the exact map pointer's server error. Regression tests: Remove an entry that has a server error → no alert, and Save calls onSubmit; a map-level server error → clears after an entry is added.
+* **Links:** module `packages/ui schema-form (useSchemaForm.ts errors / visibleError; SchemaForm.tsx MapEntries)`
+* **Note (2026-12-18):** Round-two triage (checked by the orchestrator): already fixed in the code. Fixed in the current code. packages/ui/src/schema-form/useSchemaForm.ts:154-162 now decides 'cleared' on the server's original pointer before attachErrors: `for (… of Object.entries(toPointerMap(serverErrors))) if (!isCleared(p)) open[p] = m; return attachErrors(open, rendered, schema)`. isCleared (:149-152) also matches `c.startsWith(`${p}/`)`, so setting an entry inside a map clears the map pointer's own error. MapEntries Add and Remove call form.set on the entry pointer (packages/ui/src/schema-form/SchemaForm.tsx:575, :598). …
+
+### BUG-1046
+
+**Home page footer says 'Figures in <workspace city> time' while the figures are counted in Asia/Dhaka days** · 2026-12-13 · apps/console HomePage (BUG-0465 follow-up) · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** An Australian workspace reads 'Figures in Sydney time; money in AUD.' Between 00:00 and 05:00 Sydney, the header date is Sunday while 'Orders today' and the week figures are Saturday's (Dhaka business date).
+* **Root cause:** BUG-0465 moved the footer to tenant.timezone but kept dhakaToday() for the week, and the server buckets pulse and sales days by Asia/Dhaka, so the footer misstates how the figures are counted.
+* **Fix:** Until the server buckets by tenant.timezone (the fixer's 'Day ranges and server day buckets stay on Asia/Dhaka days' bug), word the footer truthfully: name Dhaka days when the workspace zone differs, or omit the time-zone clause. Update HomePage.test.tsx.
+* **Links:** module `apps/console HomePage (BUG-0465 follow-up)`
+* **Note (2026-12-18):** Round-two triage (checked by the orchestrator): already fixed in the code. Fixed in the current code. apps/console/src/pages/HomePage.tsx:87-97 figuresNote now returns 'Figures count days in Dhaka time (UTC+6)' when the workspace zone is not Asia/Dhaka ('Figures in Dhaka time' otherwise), and HomePage.tsx:381 uses it. Regression test: apps/console/src/pages/HomePage.test.tsx:56 'an Australian workspace sees Sydney time, no Bengali date and no ৳' asserts 'Figures count days in Dhaka time (UTC+6); money in AUD.' and that 'Sydney time' is absent. :93 'a workspace on Bengali locale gets the Bengali line whatever its pack' covers the INTL case too. …
+
+### BUG-1047
+
+**Sales stats always report currency BDT and sum order totals across currencies** · 2026-12-13 · sales (core): GET /v1/sales/stats, services/core/internal/modules/sales/jobs.go stats() · **S3** · Duplicate of BUG-1025
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** An AUD workspace's home page 'Orders today', 'Placed value', 'Delivered value' and 'Average order' are shown with ৳, because the stats answer says currency BDT. After BUG-0465 the console shows each figure in the currency the API returned, so the ৳ now comes only from the server.
+* **Root cause:** jobs.go:184 builds Stats{Currency: "BDT", …}. store.window sums total_minor over all orders with no currency filter or grouping, so a workspace with orders in more than one currency gets a meaningless sum.
+* **Fix:** Set Stats.Currency from the workspace (contracts.Workspace currency, as pulse loadSettings now does for reporting_currency), and count only orders in that currency, or report per currency. Add a regression test with an AUD workspace.
+* **Links:** module `sales (core): GET /v1/sales/stats, services/core/internal/modules/sales/jobs.go stats()`
+* **Note (2026-12-18):** Round-two triage: Same root cause and code as BUG-1025: services/core/internal/modules/sales/jobs.go:184 Stats{Currency: "BDT"} and sales/store.go:822-825 window summing total_minor across currencies. BUG-1025 also covers the Dhaka day boundary.
+
+### BUG-1048
+
+**Shield stats always report currency BDT, and the home footer's money clause leaves shield out** · 2026-12-13 · shield (core) GET shield stats, services/core/internal/modules/shield/stats.go:65; console apps/console/src/pages/HomePage.tsx figuresNote · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** An AUD workspace with shield enabled can see 'About ৳… of return fees avoided' on the home page's 'Order risk' card while the footer, built from the sales and pulse currencies only, says 'money in AUD.' The BUG-0465 repair claims the footer can never contradict the amounts shown, and here it does.
+* **Root cause:** shield stats.go:65 builds Stats{Currency: "BDT", …} whatever the workspace's currency, the same pattern as the sales stats bug. HomePage passes only [salesQ.data?.currency, pulseQ.data?.currency] to figuresNote, so the shield card's currency is never named.
+* **Fix:** Set shield Stats.Currency from the workspace currency (as pulse loadSettings does for reporting_currency) and compute savings in it. In HomePage, also pass the shield stats currency to figuresNote when the shield card is shown. Add a regression test with an AUD workspace that has shield.
+* **Links:** module `shield (core) GET shield stats, services/core/internal/modules/shield/stats.go:65; console apps/console/src/pages/HomePage.tsx figuresNote`
+
+### BUG-1049
+
+**TagInput's invalid state never showed a red border** · 2026-12-13 · packages/ui (schema-form/TagInput.tsx) · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** A schema-form list field with an error (aria-invalid) kept the neutral border-line-strong outline. Only the message under it showed the error.
+* **Root cause:** cn() does not merge classes. The invalid branch added a bare `border-down` next to the base `border-line-strong`, and in the generated CSS `.border-down` (50860) comes before `.border-line-strong` (52848), so the neutral colour won.
+* **Fix:** Each state now gets one complete class set: invalid is `border-down focus-within:ring-2 focus-within:ring-down`, otherwise `border-line-strong focus-within:border-focus …`. Regression test in packages/ui/src/schema-form/TagInput.test.tsx. Fixed with BUG-0271.
+* **Links:** module `packages/ui (schema-form/TagInput.tsx)`
+
+### BUG-1050
+
+**Checkout initialsOf() keeps punctuation in shop initials** · 2026-12-13 · apps/checkout (lib/merchant.ts initialsOf) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** A shop whose name starts a word with punctuation, e.g. '"Dhaka" Threads' or '(Rina) Closet', gets initials such as '"T' or '(C' in the checkout header. The favicon strips non-letters, but the header avatar does not.
+* **Root cause:** initialsOf() is a separate copy of the old DS initials logic: it splits on whitespace only and takes the first code point.
+* **Fix:** Reuse the fixed @owletly/ui initials() (BUG-0301), mapping its '·' fallback to the checkout's '•', and add a test next to merchant.test.ts. Not changed here: it is outside BUG-0301's files, and merchant.test.ts is being edited by another agent.
+* **Links:** module `apps/checkout (lib/merchant.ts initialsOf)`
+
+### BUG-1051
+
+**Three console inputs lose a visible focus cue when invalid (same pattern as BUG-0271)** · 2026-12-13 · apps/console (stock/components/ProductPicker.tsx, stock/components/VendorPicker.tsx, sales/pages/NewOrder.tsx) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** Focus an invalid field (aria-invalid set from its Field or its own check). The stock ProductPicker (line 161) and VendorPicker (line 96) show only the red border plus a faint ring-[var(--stock-season)]/20, below 3:1. The NewOrder line-discount input (line 382) shows no focus change at all: its only cue, focus-visible:border-accent, is replaced by the red border.
+* **Root cause:** aria-invalid:border-down sorts after focus-visible:border-* in Tailwind v4 (built console CSS: 109510 > 101856), so a focused invalid field drops its focus-colour border. The remaining cue is a translucent ring, or nothing. BUG-0271 fixed this in form.tsx, TagInput and ContactPicker only. focus.test.ts 'nor do the apps' matches only ring-(accent\|down)/NN, so it cannot see arbitrary-value rings like ring-[var(--stock-season)]/20 or a missing ring.
+* **Fix:** Add `aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down` to the three inputs, as ContactPicker and form.tsx CONTROL now do. NewOrder also needs a focus ring in the valid state (`focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20`). Optionally widen the focus.test app scan to flag aria-invalid:border-down without an aria-invalid:focus-visible:ring-down.
+* **Links:** module `apps/console (stock/components/ProductPicker.tsx, stock/components/VendorPicker.tsx, sales/pages/NewOrder.tsx)`
+
+### BUG-1052
+
+**SDK AdvancePayment.provider typed WalletProvider although the server stores '' or 'sslcommerz' on the payments rail** · 2026-12-13 · packages/sdk (shield) / apps/console shield · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** GET /v1/shield/advance-payments returns provider '' (payments rail, before the shopper chooses) or 'sslcommerz' (card contingency), but the SDK types AdvancePayment.provider as 'bkash' \| 'nagad'. The console's advanceWallet() works only because of its runtime String() fallback, and `WALLET[p.provider]` has no type coverage for those values.
+* **Root cause:** shield migration 0006 relaxed advance_payments.provider to any '^[a-z0-9_]{0,40}$' for rail 'payments', but packages/sdk/src/modules/shield.ts:~313 AdvancePayment.provider stayed WalletProvider. This is the AdvanceView gap of BUG-0590, on the tenant type.
+* **Fix:** Type AdvancePayment.provider as AdvanceProvider \| '' and adjust apps/console/src/modules/shield/components/Panels.tsx advanceWallet(): look up WALLET through a Record<string,string> cast and give 'sslcommerz' a 'Card (SSLCommerz)' label. Not done here because Panels.tsx is being edited by another agent in this run.
+* **Links:** module `packages/sdk (shield) / apps/console shield`
+
+### BUG-1053
+
+**SDK AdvanceProvider omits payment providers outside Bangladesh (e.g. 'stripe') that shield's advance page can list** · 2026-12-13 · packages/sdk (shield) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** shield advanceProviders() returns every usable payments provider of the workspace, and the server's own comment lists 'bkash \| nagad \| sslcommerz \| stripe'. An Australian workspace using the advance fee would send 'stripe', which AdvanceProvider ('bkash' \| 'nagad' \| 'sslcommerz') does not include.
+* **Root cause:** AdvanceProvider was modelled only on the Bangladesh rails.
+* **Fix:** Decide whether advance fees are offered outside Bangladesh. If so, widen AdvanceProvider to AnyProviderName from the payments SDK; if not, filter non-BD providers on the server.
+* **Links:** module `packages/sdk (shield)`
+
+### BUG-1054
+
+**Checkout summary's pre-quote total leaves out a tax added on top of the prices** · 2026-12-13 · checkout (apps/checkout CheckoutForm) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** In a workspace with sales vat_inclusive turned off, the summary shows a local total before the first server quote arrives (or when link.quote_error disables quoting). That total is items - discount + delivery with no tax and no tax line. Once the quote lands, the total jumps by tax_minor and the new BUG-0549 tax line appears. With quoting disabled, the shopper never sees the added tax.
+* **Root cause:** The local fallback in apps/checkout/src/checkout/CheckoutForm.tsx (~lines 106-116) computes total_minor = local.itemsMinor - disc + del and has no tax input. The page cannot compute tax (checkout.md §11), but it does not mark the fallback total as excluding tax either.
+* **Fix:** When no server quote is available and the link's totals say tax is added (link.totals with tax_included false and tax_minor > 0), either label the pre-quote total as 'before tax' or hold the total until the quote arrives. Alternatively, the server's link totals could carry the tax rate so the page can show the added tax before the first quote. Add a form.test case for it.
+* **Links:** module `checkout (apps/checkout CheckoutForm)`
+
+### BUG-1055
+
+**Pack-refund refusal says 'The 3 business days …' with the window hard-coded, not taken from the catalogue** · 2026-12-13 · apps/console payments/billing (apps/console/src/modules/payments/lib/problem.tsx:65, shown by the Tokens page refund dialog) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** When the owner asks for a pack refund after the window, the dialog always says 'The 3 business days to ask for a refund of this pack have passed.' If the catalogue's refunds.unused_pack_refund_business_days changes (the site already tests 5 days), the message gives the wrong number. The same page's small print and 'Changed your mind?' note show the catalogue's number.
+* **Root cause:** PROBLEM_TEXT.refund_window_passed is a fixed string with '3' in it. This is the same root cause as N-03 (a window written into the code), on the error path that the N-03 fix did not cover. The API's refusal (tokens_pack_refund.go:139) carries meta.deadline but no day count. The page already has view.pack_refund_business_days in scope.
+* **Fix:** In the refund dialog, map refund_window_passed to a message built from the catalogue's window, e.g. `The ${days} business ${days === 1 ? 'day' : 'days'} to ask for a refund of this pack have passed.`, or a day-free wording that uses meta.deadline through lastDayText. Keep the generic PROBLEM_TEXT entry free of numbers. Update tokens.test.tsx:325 and add a test with a 5-day catalogue.
+* **Links:** module `apps/console payments/billing (apps/console/src/modules/payments/lib/problem.tsx:65, shown by the Tokens page refund dialog)`
+
+### BUG-1056
+
+**Card contingency component comment names a label the console no longer shows** · 2026-12-13 · apps/console (billing/components/CardContingency.tsx) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The doc comment at apps/console/src/modules/billing/components/CardContingency.tsx:31 says 'Plan & billing → "Pay owletly by card"'. The section the component renders is titled 'Pay by card' or 'Paid by card' (line 51), and the brand is written 'Owletly' (D-1081). Anyone who uses the comment to find the screen, as the BUG-0596 triage did, quotes a wrong label.
+* **Root cause:** The comment was not updated when the section heading was shortened, and the rename lower-cased the product name.
+* **Fix:** Change the comment to 'Plan & billing → "Pay by card"'. billing.md now quotes the rendered label. Not fixed here because the file is outside this batch's items.
+* **Links:** module `apps/console (billing/components/CardContingency.tsx)`
+
+### BUG-1057
+
+**Contract §1 product map omits notify and writes the manifest names in lower case** · 2026-12-13 · kb/architecture/00-architecture-contract.md §1 · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The owletly parent row lists identity, ops ("owletly ops"), payments, billing and connect ("owletly connect"), but notify is registered with Product `owletly` (notify/module.go:65). Line 28 says manifest Names read "`owletly ops`", while the manifests say "Owletly ops" and "Owletly connect" (ops/module.go:61, connect/module.go:80), per D-1081's capitalised 'Owletly'. modules/README.md and the new kb_docs_test.go cite this map as their source, so the map is less complete than the code it describes.
+* **Root cause:** notify (v0.7) and the D-1081 capitalisation came after the contract §1 table was last edited. The contract changes only through an ADR, so module work did not touch it.
+* **Fix:** Through the Platform owner: add `notify` to the owletly parent row, and quote the manifest names "Owletly ops" and "Owletly connect" exactly.
+* **Links:** module `kb/architecture/00-architecture-contract.md §1`
+
+### BUG-1058
+
+**Notes around the new KB checks contradict the tests or cite the wrong README section** · 2026-12-13 · kb/architecture/modules/README.md (index footnote); packages/ui/src/markdown/kb-diagrams.test.ts (doc comments) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The modules/README.md footnote still says 'a missing file means "not yet written"'. But TestModuleDocsQuoteTheirManifest calls readKBModuleDoc(id+'.md'), which t.Fatal's with a bare 'no such file' when a registered module has no doc, so a team that follows the footnote gets an unexplained red test. kb-diagrams.test.ts twice cites 'kb/README.md §5' for the planned kb-lint and for the gantt exception. Both are in kb/README.md §7 (Tooling); §5 is 'How to contribute'.
+* **Root cause:** The BUG-0482 / BUG-0425 fixes added the automated checks but did not update the older footnote sentence. The section number in the test comments was miscounted.
+* **Fix:** Change the footnote to say that every registered module must have its document (contract §12) and that kb_docs_test.go fails without it. Optionally make the test report 'module X has no kb/architecture/modules/X.md' instead of a raw open error. Change both test comments to 'kb/README.md §7'.
+* **Links:** module `kb/architecture/modules/README.md (index footnote); packages/ui/src/markdown/kb-diagrams.test.ts (doc comments)`
+
+### BUG-1059
+
+**Bug index row for BUG-0900 has unescaped pipes and breaks the bugs.md index table** · 2026-12-13 · kb/logbook/bugs.md (line ~957, index row of BUG-0900) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The index row's module cell 'services/core/internal/modules/billing/usage.go, contracts/billing.go, identity\|sales\|shield\|closer usage.go' has 9 cells in the 6-column index table. GitHub drops the title and status cells.
+* **Root cause:** The orchestrator's consolidation copies the module text into a table cell without escaping '\|'.
+* **Fix:** Write it as identity\\|sales\\|shield\\|closer (or 'identity, sales, shield, closer'), and escape '\|' as '\\|' whenever a table cell is generated. Then remove the kb/logbook/bugs.md skip in TestKBTablesRenderAsWritten (services/core/internal/modules/all/kb_consistency_test.go). decision-log.md and changelog.md are already checked by that test, so consolidated rows there must escape pipes too.
+* **Links:** module `kb/logbook/bugs.md (line ~957, index row of BUG-0900)`
+
+### BUG-1060
+
+**Architecture contract does not list the notify module** · 2026-12-13 · kb/architecture/00-architecture-contract.md (§1 product map, tier table ~l.186-193) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The §1 parent row lists identity, ops, payments, billing and connect, and the tier table says '17 since ADR-0025' and has no notify in the platform row. all.go has registered notify (product owletly, tier platform) since 2026-12-07 (ADR-0026), and TestRegistryIsValid expects it.
+* **Root cause:** ADR-0026 added the module without the matching contract amendment.
+* **Fix:** Amend the contract: add `notify` to the §1 owletly parent row and to the platform tier row, and change the count to '18 since ADR-0026'. The contract requires an ADR reference (ADR-0026 exists) and a decision-log entry, so the orchestrator or the architecture owner should record it. Not edited here for that reason.
+* **Links:** module `kb/architecture/00-architecture-contract.md (§1 product map, tier table ~l.186-193)`
+
+### BUG-1061
+
+**Event catalog has no rows for notify.* and billing.tokens.* events** · 2026-12-13 · kb/architecture/event-catalog.md · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The manifests publish notify.message.failed, notify.feedback.submitted, notify.feedback.triaged, notify.feedback.escalated, billing.tokens.granted, billing.tokens.low, billing.tokens.empty and billing.tokens.expired, but the catalog has no row for any of them. Its header still says 168 types from 17 modules, while the manifests now publish 176 from 18.
+* **Root cause:** notify (2026-12-07) and action tokens (ADR-0027, 2026-12-11) were added without catalog rows. The catalog check is still run by hand (kb/README.md, planned scripts/kb-lint).
+* **Fix:** Add catalog rows (payload, consumers, status) for the 8 types and re-derive the header counts. Consider a test in services/core/internal/modules/all that requires every manifest Publishes type to appear in event-catalog.md (shorthand rows included).
+* **Links:** module `kb/architecture/event-catalog.md`
+
+### BUG-1062
+
+**ops.md API table did not list the /ops/v1/feedback endpoints** · 2026-12-13 · kb/architecture/modules/ops.md §5 · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** The feedback desk routes (GET /feedback, GET /feedback/{fid}, GET /feedback/{fid}/screenshot, PATCH /feedback/{fid}) were described only in the change history and §9.1, not in the §5 API table.
+* **Root cause:** The 2026-12-07 feedback desk change updated the change history but not §5.
+* **Fix:** Added one §5 row with the routes, the permissions (ops.incident.read / ops.incident.manage), 503 notify_unavailable and the per-workspace / per-item read audit (done as part of BUG-0601).
+* **Links:** module `kb/architecture/modules/ops.md §5`
+
+### BUG-1063
+
+**Architecture overview §10.3 port tables omit notify's ports and the alpha ports** · 2026-12-13 · kb/architecture/overview.md §10.3 (Ports: provided and consumed, ~l.815-857) · **S4** · Open
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** §10.3 is meant to list every contracts port with its provider and consumers, but 8 of the 36 ports provided through ports.ProvideAs are missing: Invitations, Notifier and FeedbackDesk (notify), Tokens (billing, ADR-0027), ProductTaxRates (stock), MarketplaceReservations, ConnectPolicies and IdentitySealedSecrets. The intro still counts 'Fifteen business ports … fourteen more since ADR-0025'. The overview's intro now says §10.2 was re-derived for notify, while §10.3 stays at v0.6.
+* **Root cause:** notify (ADR-0026, 2026-12-07) and the alpha ports were added without updating the hand-written port tables. Nothing compares them with the ports.ProvideAs calls. BUG-0795 re-derived only §10.2.
+* **Fix:** Re-derive §10.3 from `grep -rho 'ports.ProvideAs\[contracts\.[A-Za-z]*\]' services/core/internal/modules` and each module's lazy ports.Get callers. Add rows for the 8 ports and fix the intro count. Optionally add a test in services/core/internal/modules/all that requires every provided contracts port to appear in §10.3.
+* **Links:** module `kb/architecture/overview.md §10.3 (Ports: provided and consumed, ~l.815-857)`
+
+### BUG-1064
+
+**`npx eslint .` broken by two ESLint configs and unparsed n8n TypeScript tests** · 2026-12-13 · web tooling (eslint.config.js, deploy/eslint.config.js) · **S4** · Fixed
+
+* **Found by:** bug-fix round agents (fixers, independent reviewers, final gate)
+* **Symptom:** `npx eslint .` at the repo root reported 872 parsing errors (multiple candidate TSConfigRootDirs), then 2 'Unexpected token !' errors in integrations/apps/n8n/test/*.test.ts. `npm run lint` was not affected.
+* **Root cause:** ESLint 10 loads configs per file, so both eslint.config.js files apply and typescript-eslint cannot tell which tsconfigRootDir to use. Separately, the root config's test-file block matched the n8n package's .ts tests without the TypeScript parser.
+* **Fix:** Pinned tsconfigRootDir to import.meta.dirname in both configs and added an integrations/**/*.ts block with the TypeScript rules.
+* **Links:** module `web tooling (eslint.config.js, deploy/eslint.config.js)`
 
 ---
 

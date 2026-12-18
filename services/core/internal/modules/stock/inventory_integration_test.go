@@ -456,6 +456,86 @@ func TestDefaultTTLAndLotsFlag(t *testing.T) {
 	}
 }
 
+// BUG-0561: live expires a lock's reservation when the lock's time is up, and stock's own TTL job is due at the same
+// moment. Live used Release, which always records "released", so the reservation ended released or expired depending
+// on which job ran first. The port's ExpireReservation ends it as stock's TTL expiry does (state expired, reason
+// ttl_elapsed, stock.reservation.expired) without waiting for stock's clock.
+func TestExpireReservationEndsAsExpired(t *testing.T) {
+	h := newHarness(t)
+	p := h.product(t, "EXP-561", 900, nil)
+	h.receive(t, p.ID, 3, 100, nil)
+	inv := h.inventory(t)
+	x, ok := inv.(contracts.ReservationExpirer)
+	if !ok {
+		t.Fatal("stock's Inventory port does not implement contracts.ReservationExpirer")
+	}
+	tid := h.env.Tenant
+	r, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "live:s561:c1", TTL: 10 * time.Minute,
+		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(2)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := h.available(t, p.ID, nil); a != q(1) {
+		t.Fatalf("available while held = %s", a)
+	}
+	if err := x.ExpireReservation(ctx, tid, r.Ref); err != nil {
+		t.Fatal(err)
+	}
+	got := call[stock.Reservation](t, h, "GET", "/v1/stock/reservations/"+r.ID.String(), h.owner, nil, 200)
+	if got.State != contracts.ReservationExpired || got.ReleaseReason != "ttl_elapsed" {
+		t.Fatalf("reservation = %s / %q, want expired / ttl_elapsed", got.State, got.ReleaseReason)
+	}
+	if a := h.available(t, p.ID, nil); a != q(3) {
+		t.Fatalf("available after expiry = %s", a)
+	}
+	if _, res := h.quantTotals(t, p.ID); res != 0 {
+		t.Fatalf("reserved after expiry = %s", res)
+	}
+	if ev := h.outbox(t, stock.EvtReservationExpired); len(ev) != 1 || ev[0]["ref"] != r.Ref || ev[0]["reason"] != "ttl_elapsed" {
+		t.Fatalf("reservation.expired events = %v", ev)
+	}
+	if n := len(h.outbox(t, stock.EvtReservationRelease)); n != 0 {
+		t.Fatalf("an expiry announced as a release (%d events)", n)
+	}
+
+	// idempotent: again, and stock's own TTL job afterwards, change nothing and publish nothing
+	if err := x.ExpireReservation(ctx, tid, r.Ref); err != nil {
+		t.Fatalf("second expiry: %v", err)
+	}
+	h.env.Clock.Advance(11 * time.Minute)
+	h.env.RunJobs(t, stock.JobExpireReservation)
+	if n := len(h.outbox(t, stock.EvtReservationExpired)); n != 1 {
+		t.Fatalf("%d reservation.expired events, want 1", n)
+	}
+	// a released reservation stays released
+	if _, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "live:s561:c2", TTL: 10 * time.Minute,
+		Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Release(ctx, tid, "live:s561:c2"); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.ExpireReservation(ctx, tid, "live:s561:c2"); err != nil {
+		t.Fatalf("expire a released reservation: %v", err)
+	}
+	if got, _ := inv.GetReservation(ctx, tid, "live:s561:c2"); got.Status != contracts.ReservationReleased {
+		t.Fatalf("released reservation became %s", got.Status)
+	}
+	// committed → 409 reservation_not_active; unknown → 404
+	if _, err := inv.Reserve(ctx, tid, contracts.ReserveRequest{Ref: "order:561", Lines: []contracts.ReserveLine{{ProductID: p.ID, Qty: q(1)}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := inv.Commit(ctx, tid, "order:561"); err != nil {
+		t.Fatal(err)
+	}
+	if err := x.ExpireReservation(ctx, tid, "order:561"); !apperr.HasCode(err, "reservation_not_active") || !apperr.IsConflict(err) {
+		t.Fatalf("expire a committed reservation: %v", err)
+	}
+	if err := x.ExpireReservation(ctx, tid, "live:nope"); !apperr.IsNotFound(err) {
+		t.Fatalf("expire an unknown reservation: %v", err)
+	}
+}
+
 // D-064 (platform, 2026-12-01): a killed stock refuses mutating Inventory port
 // calls with 503 module_killed (sales, live call them in-process); reads keep
 // working, and the release of the switch restores writes.
@@ -478,6 +558,9 @@ func TestKilledStockRefusesInventoryMutations(t *testing.T) {
 	}
 	if err := inv.Release(ctx, tid, "order:k1"); !apperr.HasCode(err, "module_killed") {
 		t.Fatalf("release while killed: %v", err)
+	}
+	if err := inv.(contracts.ReservationExpirer).ExpireReservation(ctx, tid, "order:k1"); !apperr.HasCode(err, "module_killed") {
+		t.Fatalf("expire while killed: %v", err)
 	}
 	if err := inv.Commit(ctx, tid, "order:k1"); !apperr.HasCode(err, "module_killed") {
 		t.Fatalf("commit while killed: %v", err)

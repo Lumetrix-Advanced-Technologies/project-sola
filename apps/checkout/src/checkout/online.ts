@@ -1,4 +1,4 @@
-import type { NextAction, PublicStatus } from '@owletly/sdk/modules/checkout'
+import type { NextAction, PublicOnlinePayment, PublicStatus } from '@owletly/sdk/modules/checkout'
 
 /**
  * Pay-first orders (ADR-0021 Flow B): the order is saved unpaid, the shopper pays on the provider's page (bKash, a
@@ -130,4 +130,30 @@ export function payPageKey(provider: string | undefined, method: string | undefi
 /** `simulator` and `test` move no real money: the page says so. */
 export function isTestMode(mode: string | undefined): boolean {
   return Boolean(mode) && mode !== 'live'
+}
+
+/** Which buttons the pay-first part of the status page renders. */
+export interface OnlineChoices {
+  /** `pay`: the card with the button to the provider's page; `failed`: the failure's ways forward; null: no buttons. */
+  panel: 'pay' | 'failed' | null
+  /** Try again: a new attempt. */
+  retry: boolean
+  /** Switch the order to cash on delivery. */
+  cod: boolean
+}
+
+/**
+ * The buttons a view renders, as the server offers them (`can_retry`, `cod_available`; both are omitted from
+ * next_action when false, so the payment's own copy answers then):
+ *  - `pay`: the pay button, and cash on delivery beside it when the shop takes it. Switching cancels the open
+ *    attempt, so the shopper need not wait for it to fail or expire first (BUG-0456);
+ *  - `failed`: try again and/or cash on delivery;
+ *  - `checking`, `paid`, `review`: no buttons, whatever the flags say (nobody pays twice or switches a paid order).
+ * A `pay` view without a link (onlineViewOf shows `checking` then) gets the failure's ways forward.
+ */
+export function onlineChoicesOf(view: OnlineView, action: NextAction | undefined, payment: PublicOnlinePayment | undefined): OnlineChoices {
+  const cod = action?.cod_available ?? payment?.cod_available ?? false
+  if (view === 'pay' && action?.payment_url) return { panel: 'pay', retry: false, cod }
+  if (view === 'pay' || view === 'failed') return { panel: 'failed', retry: action?.can_retry ?? payment?.can_retry ?? false, cod }
+  return { panel: null, retry: false, cod: false }
 }

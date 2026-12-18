@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
-import { PRICING_CURRENCIES, SNAPSHOT_PATH, fetchPricing, loadPricing, parseCatalog, parsePricing, pricingDiff, readSnapshot } from './catalog'
+import { CATALOG_PATH, PRICING_CURRENCIES, SNAPSHOT_PATH, TOKEN_RULES_BEFORE_N11, fetchPricing, loadPricing, parseCatalog, parsePricing, pricingDiff, readSnapshot } from './catalog'
 
 type Raw = Record<string, unknown> & { products: Array<Record<string, unknown> & { tiers: Array<Record<string, unknown>> }>; packs: Array<Record<string, unknown>>; actions: Array<Record<string, unknown>>; tier_bundles: Array<Record<string, unknown>> }
 const raw = JSON.parse(readFileSync(SNAPSHOT_PATH, 'utf8')) as { catalogs: Raw[] }
@@ -70,8 +70,52 @@ describe('the pricing page’s catalogue (v2: products, tiers, actions, packs)',
     const fetchFn = vi.fn(async (url: string) => respond(raw.catalogs.find((c) => url.endsWith(`currency=${c.currency as string}`))))
     const data = await fetchPricing('https://api.owletly.test/', fetchFn as unknown as typeof fetch, new Date('2026-12-11T10:00:00Z'))
     expect(fetchFn.mock.calls.map((c) => c[0])).toEqual(PRICING_CURRENCIES.map((c) => `https://api.owletly.test/public/v1/billing/catalog?currency=${c}`))
-    expect(data).toMatchObject({ source: 'https://api.owletly.test', fetched_at: '2026-12-11T10:00:00.000Z' })
+    // N-07: the endpoint's path, never the origin (the snapshot is bundled into ops and the demo; a local URL leaked there)
+    expect(data).toMatchObject({ source: '/public/v1/billing/catalog', fetched_at: '2026-12-11T10:00:00.000Z' })
+    expect(JSON.stringify(data)).not.toContain('api.owletly.test')
     expect(data.catalogs).toHaveLength(3)
+  })
+
+  it('N-07: the committed snapshot names the endpoint, not the API origin it was read from', () => {
+    const committed = JSON.parse(readFileSync(SNAPSHOT_PATH, 'utf8')) as { source: string }
+    expect(committed.source).toBe(CATALOG_PATH)
+    expect(readFileSync(SNAPSHOT_PATH, 'utf8')).not.toMatch(/https?:\/\/(localhost|127\.0\.0\.1|\[::1\])/)
+  })
+
+  // N-10: billing rounds an action's price to whole minor units half to even (it truncated: a WhatsApp update in the US was
+  // US$0), so the snapshot pricing:check compares with the catalogue must carry the rounded prices; N-06: its v1 note says
+  // the module catalogue is the legacy one, superseded by plans and tokens
+  it('carries billing’s rounded action prices and the legacy note of the v1 catalogue', () => {
+    const halfEven = (n: number, d: number) => {
+      const q = Math.floor(n / d)
+      const r2 = 2 * (n - q * d)
+      return r2 > d || (r2 === d && q % 2 === 1) ? q + 1 : q
+    }
+    for (const c of readSnapshot().catalogs) {
+      for (const a of c.actions) expect([c.currency, a.code, a.price_minor]).toEqual([c.currency, a.code, halfEven(a.tokens * c.token.list_price_per_1000_minor, 1000)])
+      expect(c.note).toMatch(/^Legacy per-module catalogue .*superseded by the plans and tokens/)
+      expect(c.note).not.toMatch(/not approved by the founders/)
+    }
+    const usd = readSnapshot().catalogs.find((c) => c.currency === 'USD')!
+    expect(usd.actions.find((a) => a.code === 'whatsapp_utility')?.price_minor).toBe(1) // 0.6 cents
+    expect(usd.actions.find((a) => a.code === 'auto_reply')?.price_minor).toBe(2) // 1.8 cents
+  })
+
+  // N-11: the token rules the page states (D-1131 plan rollover, D-1133 the refund window of an untouched pack) come from
+  // the catalogue; a catalogue from before it carried them falls back to the founders' rules, a broken one is refused
+  it('reads the plan rollover and the pack refund window from the token object', () => {
+    const data = readSnapshot()
+    for (const c of data.catalogs) expect(c.token).toMatchObject({ plan_rollover: { enabled: true, cap_months: 1 }, pack_refund_business_days: 3 })
+    const bdt = raw.catalogs[0]! as Raw & { token: Record<string, unknown> }
+    const withToken = (token: Record<string, unknown>) => parseCatalog({ ...bdt, token: { ...bdt.token, ...token } })
+    expect(withToken({ plan_rollover: { enabled: true, cap_months: 2 }, pack_refund_business_days: 5 }).token).toMatchObject({ plan_rollover: { enabled: true, cap_months: 2 }, pack_refund_business_days: 5 })
+    expect(withToken({ plan_rollover: { enabled: false, cap_months: 0 }, pack_refund_business_days: 0 }).token).toMatchObject({ plan_rollover: { enabled: false }, pack_refund_business_days: 0 })
+    const { plan_rollover: _r, pack_refund_business_days: _d, ...before } = bdt.token
+    expect(parseCatalog({ ...bdt, token: before }).token).toMatchObject(TOKEN_RULES_BEFORE_N11)
+    expect(() => withToken({ plan_rollover: { enabled: true, cap_months: 0 } })).toThrow(/plan_rollover.cap_months must be 1 to 12/)
+    expect(() => withToken({ plan_rollover: 'once' })).toThrow(/plan_rollover must be \{enabled, cap_months\}/)
+    expect(() => withToken({ pack_refund_business_days: -1 })).toThrow(/pack_refund_business_days must be a whole number/)
+    expect(() => withToken({ pack_refund_business_days: 31 })).toThrow(/pack_refund_business_days must be 0 to 30/)
   })
 
   it('a failed fetch stops the build; without OWLETLY_PRICING_API the snapshot is used', async () => {
@@ -110,6 +154,14 @@ describe('the pricing page’s catalogue (v2: products, tiers, actions, packs)',
       'BDT pack pack_1k: 1000 tokens for 10000 in the snapshot, 1000 for 12000 in the catalogue',
       'BDT action ai_chat: 15 tokens (150) in the snapshot, 12 (120) in the catalogue',
       'BDT bundle business_pro: in the snapshot, not in the catalogue',
+    ])
+    // N-11: a changed rollover or refund window is a difference too
+    const rules = parsePricing({
+      catalogs: raw.catalogs.map((c) => (c.currency !== 'USD' ? c : { ...c, token: { ...(c.token as object), plan_rollover: { enabled: false, cap_months: 0 }, pack_refund_business_days: 5 } })),
+    })
+    expect(pricingDiff(snap, rules)).toEqual([
+      'USD: unused plan tokens carry over once, up to 1 month(s) in the snapshot, do not carry over in the catalogue',
+      'USD: an untouched pack is refundable within 3 business days in the snapshot, 5 in the catalogue',
     ])
     const renamed = parsePricing({ catalogs: raw.catalogs.map((c) => ({ ...c, products: c.products.map((p) => (p.code === 'xr' ? { ...p, summary: 'Try-on 2' } : p)) })) })
     expect(pricingDiff(snap, renamed)).toEqual(['BDT: names, descriptions, features or limits differ', 'USD: names, descriptions, features or limits differ', 'AUD: names, descriptions, features or limits differ'])

@@ -1,20 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import { FB_SDK_URL, META_ORIGINS } from './modules/connect/lib/metaSdk'
-import { META_SCRIPT_SOURCE, consoleDirectives, consolePolicy } from './csp'
+import { META_MEDIA_SOURCES, META_SCRIPT_SOURCE, consoleDirectives, consolePolicy } from './csp'
 
 /** The directives as a map (name → sources). */
 const parse = (policy: string) => new Map(policy.split(';').map((d) => d.trim().split(/\s+/)).map(([n, ...s]) => [n!, s]))
 
 /**
- * CSP Level 3 host-source matching, enough for this policy: scheme and host must be equal; a path ending in "/" is a
- * prefix, any other path must be equal; the query string is ignored. Keywords ('self', 'none', …) never match here.
+ * CSP Level 3 host-source matching, enough for this policy: scheme and host must be equal, or the host a subdomain of a
+ * "*." source (never the bare domain itself); a path ending in "/" is a prefix, any other path must be equal; the query
+ * string is ignored. Keywords ('self', 'none', …) never match here.
  */
 function allows(sources: readonly string[], url: string): boolean {
   const u = new URL(url)
   return sources.some((s) => {
     if (s.startsWith("'") || s.endsWith(':')) return false
     const src = new URL(s)
-    if (src.protocol !== u.protocol || src.host !== u.host) return false
+    const wild = src.host.startsWith('*.') ? src.host.slice(1) : ''
+    if (src.protocol !== u.protocol || (wild ? !u.host.endsWith(wild) : src.host !== u.host)) return false
     if (src.pathname === '/' && !s.endsWith('/')) return true // a bare origin
     return src.pathname.endsWith('/') ? u.pathname.startsWith(src.pathname) : u.pathname === src.pathname
   })
@@ -29,10 +31,12 @@ describe('console Content-Security-Policy', () => {
     expect(policy.get('object-src')).toEqual(["'none'"])
     expect(policy.get('base-uri')).toEqual(["'self'"])
     expect(policy.get('form-action')).toEqual(["'self'"])
-    expect(policy.get('img-src')).toEqual(["'self'", 'data:', 'blob:'])
+    expect(policy.get('img-src')).toEqual(["'self'", 'data:', 'blob:', ...META_MEDIA_SOURCES])
     // only Meta is third party, apart from Google Fonts styles and font files
     const foreign = [...policy.values()].flat().filter((s) => s.startsWith('https://'))
-    for (const s of foreign) expect(s).toMatch(/^https:\/\/(([a-z]+\.)?facebook\.com|connect\.facebook\.net\/en_US\/|connect\.facebook\.net|fonts\.(googleapis|gstatic)\.com)$/)
+    for (const s of foreign) expect(s).toMatch(/^https:\/\/(([a-z]+\.)?facebook\.com|connect\.facebook\.net\/en_US\/|connect\.facebook\.net|\*\.(fbcdn\.net|fbsbx\.com|cdninstagram\.com)|fonts\.(googleapis|gstatic)\.com)$/)
+    // Meta's media CDN is for images and nothing else: no script, frame or XHR from it
+    for (const [name, sources] of policy) if (name !== 'img-src') for (const m of META_MEDIA_SOURCES) expect(sources).not.toContain(m)
   })
 
   it('lets the Facebook JS SDK load from connect.facebook.net/en_US/ only', () => {
@@ -57,6 +61,20 @@ describe('console Content-Security-Policy', () => {
     expect(allows(connect, 'https://example.com/')).toBe(false)
   })
 
+  // BUG-0269: img-src 'self' data: blob: blocked every Messenger / Instagram photo, so the inbox only ever showed a chip
+  it("lets customer photos from Meta's CDN load in the inbox, and no other image host", () => {
+    const img = policy.get('img-src')!
+    expect(allows(img, 'https://scontent.xx.fbcdn.net/v/t1.15752-9/p.jpg?_nc_cat=1&oh=x')).toBe(true)
+    expect(allows(img, 'https://scontent-sin6-2.xx.fbcdn.net/v/t1/p.jpg')).toBe(true)
+    expect(allows(img, 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1&signature=x')).toBe(true)
+    expect(allows(img, 'https://cdn.fbsbx.com/v/t59/photo.jpg')).toBe(true)
+    expect(allows(img, 'https://scontent.cdninstagram.com/x.jpg')).toBe(true)
+    expect(allows(img, 'https://evil.example/x.png')).toBe(false)
+    expect(allows(img, 'https://fbcdn.net.evil.example/x.png')).toBe(false)
+    expect(allows(img, 'https://evilfbcdn.net/x.png')).toBe(false)
+    expect(allows(img, 'http://scontent.xx.fbcdn.net/p.jpg')).toBe(false)
+  })
+
   it('adds a cross-origin API to connect-src and nowhere else', () => {
     const p = parse(consolePolicy({ apiOrigin: 'https://api.owletly.com' }))
     expect(p.get('connect-src')).toContain('https://api.owletly.com')
@@ -68,6 +86,8 @@ describe('console Content-Security-Policy', () => {
     const p = consolePolicy({ meta: false })
     expect(p).not.toMatch(/facebook/)
     expect(parse(p).get('frame-src')).toEqual(["'self'"])
+    expect(parse(p).get('img-src')).toEqual(["'self'", 'data:', 'blob:'])
+    expect(p).not.toMatch(/fbcdn|fbsbx|cdninstagram/)
     expect(consoleDirectives({ meta: false }).map(([n]) => n)).toEqual(consoleDirectives().map(([n]) => n))
   })
 })

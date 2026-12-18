@@ -36,7 +36,11 @@ import (
 //
 // Every event is persisted under its provider event id (duplicates acknowledged and dropped) and answered 200
 // once persisted; a killed module answers 503 so the provider retries after the switch is released (D-059).
-// The per-provider kill switch does NOT stop webhooks: attempts already started must still finish.
+// The per-provider kill switch does NOT stop webhooks: attempts already started must still finish. Nor do the
+// tenant's status or the module's enablement (BUG-0472): a suspended workspace, or one whose payments module was
+// switched off (an entitlement downgrade), still gets its captures, refunds and disputes recorded, because the money
+// already moved; refusing them (403) lost them once the provider stopped retrying (ADR-0021). The routing still
+// comes from our own records (an account or attempt of this tenant), never from the request.
 
 const maxHookBody = 256 << 10
 
@@ -103,7 +107,7 @@ func (m *Module) stripeHook(w http.ResponseWriter, r *http.Request) error {
 		inc(s.met.webhooks, countrypack.ProviderStripe, "unknown")
 		return ack(w, hookIgnored) // not ours: 200 so Stripe stops retrying
 	}
-	if err := httpx.CheckModuleFor(ctx, tid); err != nil {
+	if err := s.d.RefuseIfKilled(ctx, tid); err != nil { // only the kill switch: see above (BUG-0472)
 		return err
 	}
 	client, err := s.clientFor(ctx, tid, countrypack.ProviderStripe)
@@ -157,7 +161,7 @@ func (m *Module) bkashHook(w http.ResponseWriter, r *http.Request) error {
 		inc(s.met.webhooks, countrypack.ProviderBkash, "unknown")
 		return ack(w, hookIgnored)
 	}
-	if err := httpx.CheckModuleFor(ctx, tid); err != nil {
+	if err := s.d.RefuseIfKilled(ctx, tid); err != nil { // only the kill switch: see above (BUG-0472)
 		return err
 	}
 	client, err := s.clientFor(ctx, tid, countrypack.ProviderBkash)
@@ -231,7 +235,7 @@ func (m *Module) nagadHook(w http.ResponseWriter, r *http.Request) error {
 		inc(s.met.webhooks, countrypack.ProviderNagad, "unknown")
 		return ack(w, hookIgnored)
 	}
-	if err := httpx.CheckModuleFor(ctx, tid); err != nil {
+	if err := s.d.RefuseIfKilled(ctx, tid); err != nil { // only the kill switch: see above (BUG-0472)
 		return err
 	}
 	client, err := s.clientFor(ctx, tid, countrypack.ProviderNagad)
@@ -276,7 +280,7 @@ func (m *Module) sslcommerzHook(w http.ResponseWriter, r *http.Request) error {
 		inc(s.met.webhooks, countrypack.ProviderSSLCommerz, "unknown")
 		return ack(w, hookIgnored)
 	}
-	if err := httpx.CheckModuleFor(ctx, tid); err != nil {
+	if err := s.d.RefuseIfKilled(ctx, tid); err != nil { // only the kill switch: see above (BUG-0472)
 		return err
 	}
 	client, err := s.clientFor(ctx, tid, countrypack.ProviderSSLCommerz)
@@ -330,7 +334,7 @@ func (m *Module) simulatorHook(w http.ResponseWriter, r *http.Request) error {
 	if tid == uuid.Nil {
 		return ack(w, hookIgnored)
 	}
-	if err := httpx.CheckModuleFor(ctx, tid); err != nil {
+	if err := s.d.RefuseIfKilled(ctx, tid); err != nil { // only the kill switch: see above (BUG-0472)
 		return err
 	}
 	res, err := s.ingest(ctx, tid, name, p, ev, body)

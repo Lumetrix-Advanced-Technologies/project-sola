@@ -284,6 +284,75 @@ func TestActionCostsPerCountry(t *testing.T) {
 	}
 }
 
+// N-10: abroad a few tokens cost a fraction of a cent. price_minor rounds half to even (it truncated: a WhatsApp update in
+// the US showed US$0, an auto-reply US$0.01) and price_per_1000_minor carries the exact price.
+func TestActionPricesAbroadAreExact(t *testing.T) {
+	p := defaultPricing(t)
+	type want struct{ minor, per1000 int64 }
+	for _, c := range []struct {
+		currency, country string
+		actions           map[string]want
+	}{
+		{"USD", "US", map[string]want{
+			contracts.ActionAutoReply:         {2, 1_800}, // 3 tokens × US$6 per 1,000 = 1.8 cents
+			contracts.ActionWhatsAppUtility:   {1, 600},   // 1 token = 0.6 cents (was 0)
+			contracts.ActionWhatsAppMarketing: {4, 3_600}, // 6 tokens = 3.6 cents
+			contracts.ActionAIChat:            {9, 9_000},
+		}},
+		{"AUD", "AU", map[string]want{
+			contracts.ActionAIChat:            {14, 13_500}, // 15 tokens × A$9 per 1,000 = 13.5 cents (half to even: 14)
+			contracts.ActionAutoReply:         {3, 2_700},
+			contracts.ActionWhatsAppUtility:   {3, 2_700},
+			contracts.ActionWhatsAppMarketing: {14, 14_400},
+		}},
+		{"BDT", "BD", map[string]want{
+			contracts.ActionAIChat:    {150, 150_000}, // Tk 1.50, exact in paisa (unchanged)
+			contracts.ActionAutoReply: {30, 30_000},
+		}},
+	} {
+		v := p.tokenCatalog(c.currency, c.country, nil)
+		if v == nil {
+			t.Fatalf("%s: no catalogue", c.currency)
+		}
+		seen := 0
+		for _, a := range v.Actions {
+			if a.PricePer1000Minor != a.Tokens*v.ListPricePer1000 {
+				t.Fatalf("%s %s: per 1,000 %d, want tokens × list %d", c.currency, a.Code, a.PricePer1000Minor, a.Tokens*v.ListPricePer1000)
+			}
+			if d := a.PriceMinor*1000 - a.PricePer1000Minor; d > 500 || d < -500 {
+				t.Fatalf("%s %s: price %d is more than half a minor unit from %d/1000", c.currency, a.Code, a.PriceMinor, a.PricePer1000Minor)
+			}
+			if w, ok := c.actions[a.Code]; ok {
+				seen++
+				if a.PriceMinor != w.minor || a.PricePer1000Minor != w.per1000 {
+					t.Fatalf("%s %s: price %d per 1,000 %d, want %d and %d", c.currency, a.Code, a.PriceMinor, a.PricePer1000Minor, w.minor, w.per1000)
+				}
+			}
+		}
+		if seen != len(c.actions) {
+			t.Fatalf("%s: %d of %d actions found", c.currency, seen, len(c.actions))
+		}
+		if b, _ := json.Marshal(v.Actions[0]); !bytes.Contains(b, []byte(`"price_per_1000_minor":`)) { // the API field the SDK reads
+			t.Fatalf("%s: action JSON %s", c.currency, b)
+		}
+		for _, k := range v.Packs { // a pack's price per 1,000 tokens is exact at the approved prices
+			if k.Per1000*k.Tokens != k.PriceMinor*1000 {
+				t.Fatalf("%s %s: per 1,000 %d for %d tokens at %d", c.currency, k.Code, k.Per1000, k.Tokens, k.PriceMinor)
+			}
+		}
+	}
+	// the rounding is money's (half to even, never truncation)
+	for _, c := range []struct{ minor, num, den, want int64 }{{600, 3, 1000, 2}, {600, 1, 1000, 1}, {900, 15, 1000, 14}, {500, 5, 1000, 2},
+		{700, 5, 1000, 4}, {2850, 1000, 3000, 950}, {1000, 1, 3, 333}} {
+		if got := fracMinor(c.minor, c.num, c.den, "USD"); got != c.want {
+			t.Fatalf("fracMinor(%d, %d, %d) = %d, want %d", c.minor, c.num, c.den, got, c.want)
+		}
+	}
+	if fracMinor(600, 1000, 0, "USD") != 0 {
+		t.Fatal("fracMinor of a zero divisor is 0")
+	}
+}
+
 func TestTierQuote(t *testing.T) {
 	p, cat := defaultPricing(t), defaultCatalog(t)
 	q, det, err := p.quoteTiers(cat, TierQuoteInput{Tiers: []string{"keeper"}, Currency: "BDT"})

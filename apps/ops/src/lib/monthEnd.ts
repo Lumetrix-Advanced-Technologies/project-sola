@@ -2,7 +2,7 @@
  * Month-end exchange rates for the AUD revenue total (founders P2-08, D-1095: "an AUD total with automated management
  * with HITL"; alpha-plan P2d; billing fxfetch.go). Job billing.fx_fetch proposes the month's rates from the published
  * sources (Reserve Bank of Australia F11.1 A$1=USD, Bangladesh Bank USD/BDT, and the AUD/BDT cross); a person approves
- * or rejects them once the month has ended (billing.review_fx_rates), then closes the month (billing.close_month,
+ * or rejects them once the month has ended everywhere (billing.review_fx_rates), then closes the month (billing.close_month,
  * dangerous), which freezes its AUD total per holder. Voided invoices reverse in the month they are voided. Pure helpers.
  */
 
@@ -75,15 +75,15 @@ export function recentMonths(n: number, now: Date = new Date()): string[] {
 }
 
 /**
- * Whether a month has ended. The server decides in the international issuer's time zone (Sydney); a month counts as
- * ended here once the next month has begun in UTC+14, so the page never offers approval earlier than the server allows
- * by more than a few hours (the server refuses 422 month_not_ended in that window).
+ * Whether a month has ended, as the server decides (billing fxfetch.go monthEndedAt): once it has ended in every holder
+ * entity's time zone and in UTC, since each holder's figures cover its own month (BUG-0548). Both holders are ahead of
+ * UTC (patiHash: Dhaka, Lumetrix: Sydney), so that is 00:00 UTC on the next month's first day; rates are approved and the
+ * month closed from then (the server refuses 422 month_not_ended before).
  */
 export function monthEnded(month: string, now: Date = new Date()): boolean {
   const m = /^(\d{4})-(\d{2})$/.exec(month)
   if (!m) return false
-  const next = Date.UTC(Number(m[1]), Number(m[2]), 1) - 14 * 3600_000
-  return now.getTime() >= next
+  return now.getTime() >= Date.UTC(Number(m[1]), Number(m[2]), 1)
 }
 
 export type MonthState = 'running' | 'no_rates' | 'to_review' | 'rejected' | 'approved' | 'closed'

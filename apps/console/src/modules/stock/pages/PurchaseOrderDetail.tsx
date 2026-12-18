@@ -105,7 +105,7 @@ function POEditor({ po, onDone, onCancel }: { po?: PurchaseOrder; onDone: (po: P
     setLocal(errs)
     if (Object.keys(errs).length) return
     const common = { vendor_contact_id: vendor.contact_id ?? undefined, vendor_name: vendor.name.trim() || undefined, expected_on: expected || undefined, note: note.trim() || undefined, lines: out }
-    save.mutate(po ? { ...common, version: po.version } : { ...common, warehouse_id: warehouseId || undefined, currency: 'BDT' })
+    save.mutate(po ? { ...common, version: po.version } : { ...common, warehouse_id: warehouseId || undefined }) // currency: the workspace's (BUG-0490)
   }
   const err = (f: string) => local[f] ?? fieldError(save.error, f)
   const conflict = save.error instanceof ProblemError && save.error.is('version_conflict')

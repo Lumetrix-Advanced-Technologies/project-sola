@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
 // Quotes of v2 tiers (ADR-0027 §3, "the configurator's quote extended to tiers"): a selection of product tiers priced
@@ -288,8 +289,13 @@ type TokenActionView struct {
 	IncludedWith string `json:"included_with,omitempty"`
 	ExtraTokens  int64  `json:"extra_tokens,omitempty"`
 	ExtraUnit    string `json:"extra_unit,omitempty"`
-	// PriceMinor is the action's list price in the view's currency at the smallest pack (tokens × list per 1,000 / 1,000).
+	// PriceMinor is the action's list price in the view's currency at the smallest pack (tokens × list per 1,000 / 1,000),
+	// rounded half to even to whole minor units (N-10): abroad a few tokens cost a fraction of a cent (an auto-reply, 3
+	// tokens at US$6 per 1,000, is 1.8 cents: 2; a WhatsApp update in the US, 0.6 cents: 1). PricePer1000Minor is exact.
 	PriceMinor int64 `json:"price_minor"`
+	// PricePer1000Minor is the list price of 1,000 such actions at the smallest pack (tokens × list per 1,000), exact:
+	// an auto-reply in USD is 1800 (US$18 per 1,000, US$0.018 each). Show a single action's price from it.
+	PricePer1000Minor int64 `json:"price_per_1000_minor"`
 	// Supersedes: the cheaper action this one replaces for the same customer conversation (ai_chat → auto_reply): a
 	// conversation is charged at the highest type used in it, never both (founders, 2026-12-12).
 	Supersedes string `json:"supersedes,omitempty"`
@@ -332,7 +338,7 @@ type PackView struct {
 	Code       string `json:"code"`
 	Tokens     int64  `json:"tokens"`
 	PriceMinor int64  `json:"price_minor"`
-	Per1000    int64  `json:"per_1000_minor"`
+	Per1000    int64  `json:"per_1000_minor"` // the price per 1,000 tokens, rounded half to even (fracMinor)
 	ExpiryDays int    `json:"expiry_days"`
 }
 
@@ -360,6 +366,20 @@ type TokenCatalogView struct {
 	Packs            []PackView        `json:"packs"`
 	Bundles          []TierBundleView  `json:"bundles"`
 	AnnualMonths     int               `json:"annual_months"`
+	// PlanRollover: unused plan tokens carry over once (D-1131); PackRefundBusinessDays: an untouched pack is refundable on
+	// request within this many business days (D-1133; 0: never). The pricing page states both from here (N-11).
+	PlanRollover           PlanRollover `json:"plan_rollover"`
+	PackRefundBusinessDays int          `json:"pack_refund_business_days"`
+}
+
+// fracMinor is minor × num / den in whole minor units, rounded half to even like all money (Contract §5, money.MulFrac):
+// an action's price from the price per 1,000 tokens, a pack's price per 1,000 tokens (N-10). 0 on overflow.
+func fracMinor(minor, num, den int64, currency string) int64 {
+	m, err := money.New(minor, currency).MulFrac(num, den)
+	if err != nil {
+		return 0
+	}
+	return m.Minor
 }
 
 // tokenCatalog renders the v2 catalogue in one currency for one country (nil when it is not configured).
@@ -370,11 +390,14 @@ func (p PricingSettings) tokenCatalog(currency, country string, held map[string]
 	months := int64(max(p.AnnualMonths, 1))
 	v := &TokenCatalogView{Status: p.Status, TokenName: p.Token.Name, TokenNameBN: p.Token.NameBN, TokenWhat: p.Token.WhatItIs,
 		ListPricePer1000: p.Token.ListPricePer1000[currency], Actions: []TokenActionView{}, NeverMetered: append([]string{}, p.NeverMetered...),
-		Products: []ProductView{}, Packs: []PackView{}, Bundles: []TierBundleView{}, AnnualMonths: p.AnnualMonths}
+		Products: []ProductView{}, Packs: []PackView{}, Bundles: []TierBundleView{}, AnnualMonths: p.AnnualMonths,
+		PlanRollover:           PlanRollover{Enabled: p.Buckets.PlanRollover.Enabled, CapMonths: p.Buckets.PlanRollover.CapMonths},
+		PackRefundBusinessDays: p.Refunds.UnusedPackRefundBusinessDays}
 	for _, a := range p.Actions {
 		av := TokenActionView{Code: a.Code, Name: a.Name, Tokens: a.cost(country), Unit: a.Unit, Definition: a.Definition, Reserve: a.Reserve,
 			Availability: orStr(a.Availability, ModuleAvailable), AtZero: a.AtZero, IncludedWith: a.MeteredOnlyWithoutFeature, Supersedes: a.Supersedes}
-		av.PriceMinor = av.Tokens * v.ListPricePer1000 / 1000
+		av.PricePer1000Minor = av.Tokens * v.ListPricePer1000
+		av.PriceMinor = fracMinor(v.ListPricePer1000, av.Tokens, 1000, currency)
 		if a.Extra != nil {
 			av.ExtraTokens, av.ExtraUnit = a.Extra.Tokens, a.Extra.Unit
 		}
@@ -395,7 +418,7 @@ func (p PricingSettings) tokenCatalog(currency, country string, held map[string]
 	days := p.Buckets.PackExpiryDays
 	for _, k := range p.Packs {
 		price := k.Prices[currency]
-		v.Packs = append(v.Packs, PackView{Code: k.Code, Tokens: k.Tokens, PriceMinor: price, Per1000: price * 1000 / max(k.Tokens, 1), ExpiryDays: days})
+		v.Packs = append(v.Packs, PackView{Code: k.Code, Tokens: k.Tokens, PriceMinor: price, Per1000: fracMinor(price, 1000, max(k.Tokens, 1), currency), ExpiryDays: days})
 	}
 	for _, b := range p.Bundles {
 		var sum int64

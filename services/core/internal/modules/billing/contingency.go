@@ -342,6 +342,7 @@ func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription
 		}
 		next := prev
 		next.CheckoutRef, next.CheckoutPlanCode = ref, plan.Code
+		next.CheckoutSessionID, next.CheckoutURL, next.CheckoutExpiresAt, next.CheckoutAmountMinor = "", "", nil, 0
 		saved, err := t.save(prev, next)
 		if err != nil {
 			return err
@@ -374,6 +375,23 @@ func (s *service) cardChoose(ctx context.Context, cfg Settings, sub Subscription
 		TaxRateIDs: taxRates, BillingAddressRequired: true})
 	if err != nil {
 		return CheckoutResult{}, err
+	}
+	if a.ID != "" {
+		// remember the session so billing.sync_from_stripe can adopt it when every webhook is lost and the merchant never
+		// opens the return link (BUG-0572). No URL or amount: a contingency session is never reused as a plan checkout.
+		err = s.transition(ctx, sub.TenantID, cfg, func(t *txn) error {
+			prev, err := t.sub()
+			if err != nil || prev.CheckoutRef != ref {
+				return err // a newer checkout was opened meanwhile
+			}
+			next := prev
+			next.CheckoutSessionID, next.CheckoutExpiresAt = a.ID, a.ExpiresAt
+			_, err = t.save(prev, next)
+			return err
+		})
+		if err != nil {
+			s.d.Log.Warn("billing: remember the card contingency checkout", "tenant_id", sub.TenantID, "err", err)
+		}
 	}
 	return s.result(ctx, sub, nil, NextAction{Type: NextRedirect, URL: a.NextAction.URL}, false)
 }
@@ -605,6 +623,7 @@ func (t *txn) returnFromCard(prev Subscription, free Plan) error {
 	}
 	back.Rail, back.Collection, back.Currency, back.Contingency = rail, contracts.CollectionOwletlyManaged, currency, ""
 	back.ProviderSubscriptionID, back.CheckoutRef, back.CheckoutPlanCode = "", "", ""
+	back.CheckoutSessionID, back.CheckoutURL, back.CheckoutExpiresAt, back.CheckoutAmountMinor = "", "", nil, 0
 	saved, err := t.downgradeFrom(prev, back, free, StatusCancelled, "cancelled")
 	if err != nil {
 		return err

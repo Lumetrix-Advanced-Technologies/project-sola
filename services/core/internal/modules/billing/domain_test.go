@@ -166,6 +166,54 @@ func TestClassifyPlanChange(t *testing.T) {
 	}
 }
 
+// BUG-0474: a plan switched in the customer portal changes the price charged but not the subscription's owletly_plan
+// metadata, so the mirror and the mirrored invoices take the plan from the price; a price code that is no plan
+// (another product's lookup key) or no price code at all falls back to the metadata.
+func TestPlanFollowsThePriceCharged(t *testing.T) {
+	cfg := Settings{Plans: []Plan{{Code: "starter"}, {Code: "growth"}}}
+	meta := map[string]string{"owletly_plan": "starter"}
+	cases := []struct {
+		name, price, want string
+		ok                bool
+	}{
+		{"portal switch", "growth", "growth", true},
+		{"inline price without a code", "", "starter", true},
+		{"lookup key that is no plan", "some_lookup_key", "starter", true},
+	}
+	for _, c := range cases {
+		ps := payment.Subscription{Price: &payment.Price{Code: c.price}, Metadata: meta}
+		if p, ok := planOf(cfg, ps); ok != c.ok || p.Code != c.want {
+			t.Fatalf("%s: %q %v, want %q", c.name, p.Code, ok, c.want)
+		}
+	}
+	if p, ok := planOf(cfg, payment.Subscription{Metadata: meta}); !ok || p.Code != "starter" {
+		t.Fatalf("no price: %q %v", p.Code, ok)
+	}
+	if _, ok := planOf(cfg, payment.Subscription{Price: &payment.Price{Code: "nope"}, Metadata: map[string]string{"owletly_plan": "gone"}}); ok {
+		t.Fatal("no known plan named: the mirror must keep the workspace's plan")
+	}
+	// a mirrored invoice follows the same rule: the prices it charges, then the subscription metadata it carries (stale
+	// after a portal switch), then (mirroredInvoice) the workspace's plan
+	invoices := []struct {
+		name string
+		ev   payment.Event
+		want string
+	}{
+		{"portal switch", payment.Event{PriceCodes: []string{"growth"}, Metadata: meta}, "growth"},
+		{"first charged code that is a plan", payment.Event{PriceCodes: []string{"addon_pack", "growth"}, Metadata: meta}, "growth"},
+		{"inline price without a code", payment.Event{Metadata: meta}, "starter"},
+		{"lookup key that is no plan", payment.Event{PriceCodes: []string{"some_lookup_key"}, Metadata: meta}, "starter"},
+		{"simulator: the subscription's price", payment.Event{Subscription: &payment.Subscription{Price: &payment.Price{Code: "growth"},
+			Metadata: meta}, Metadata: meta}, "growth"},
+		{"no plan named", payment.Event{PriceCodes: []string{"nope"}, Metadata: map[string]string{"owletly_tenant": "t"}}, ""},
+	}
+	for _, c := range invoices {
+		if p, ok := firstPlan(cfg, invoicePlanCodes(c.ev)); ok != (c.want != "") || p.Code != c.want {
+			t.Fatalf("invoice, %s: %q %v, want %q", c.name, p.Code, ok, c.want)
+		}
+	}
+}
+
 func TestBanner(t *testing.T) {
 	cfg := decodeDefaults(t)
 	end := day(14)
@@ -175,6 +223,40 @@ func TestBanner(t *testing.T) {
 	}
 	if b := bannerFor(trial, nil, cfg, day(11)); b.State != BannerTrialEnding || b.Severity != SeverityWarning {
 		t.Fatalf("%+v", b)
+	}
+	// BUG-0462: a trial whose card plan is bought (Stripe subscription) stays an info "trial" banner inside the reminder
+	// window and never asks the owner to choose a plan; a cancelled card plan is a scheduled cancellation (BUG-0495)
+	// that says the workspace moves to free
+	card := trial
+	card.Rail, card.Collection, card.ProviderSubscriptionID = countrypack.RailStripe, contracts.CollectionProviderManaged, "sub_1"
+	if !card.hasProviderSubscription() || trial.hasProviderSubscription() {
+		t.Fatal("hasProviderSubscription")
+	}
+	if b := bannerFor(card, nil, cfg, day(11)); b.State != BannerTrial || b.Severity != SeverityInfo || b.TrialEnd == nil ||
+		strings.Contains(b.Message, "Choose a plan") || !strings.Contains(b.Message, "card plan starts") {
+		t.Fatalf("card trial %+v", b)
+	}
+	card.CancelAtPeriodEnd = true
+	if b := bannerFor(card, nil, cfg, day(11)); b.State != BannerCancelScheduled || strings.Contains(b.Message, "Choose a plan") ||
+		!strings.Contains(b.Message, "free plan") {
+		t.Fatalf("cancelled card trial %+v", b)
+	}
+	// BUG-0495: a trial the owner ended at its end date (POST /subscription/cancel while trialing) says it will not
+	// continue and that the workspace moves to the free plan, before and inside the reminder window, never "choose a
+	// plan"; an uncancelled trial keeps its trial / trial_ending banners
+	ended := trial
+	ended.CancelAtPeriodEnd = true
+	for _, now := range []time.Time{t0, day(11)} {
+		b := bannerFor(ended, nil, cfg, now)
+		if b.State != BannerCancelScheduled || b.Severity != SeverityInfo || b.TrialEnd == nil || !b.TrialEnd.Equal(end) ||
+			!strings.Contains(b.Message, "will not continue") || !strings.Contains(b.Message, "free plan") ||
+			!strings.Contains(b.Message, "15 Dec 2026") || strings.Contains(b.Message, "Choose a plan") {
+			t.Fatalf("cancelled trial at %s: %+v", now, b)
+		}
+	}
+	ended.TrialEnd = nil
+	if b := bannerFor(ended, nil, cfg, t0); b.State != BannerCancelScheduled || !strings.Contains(b.Message, "will not continue") {
+		t.Fatalf("cancelled trial without an end date: %+v", b)
 	}
 	inv := &Invoice{ID: uuid.New(), Number: "OWL-BD-2026-000007", Kind: KindRenewal, AmountMinor: 499_000, Currency: "BDT", DueAt: t0, PayURL: "https://pay"}
 	since := t0
@@ -203,24 +285,48 @@ func TestLinkTokens(t *testing.T) {
 	secret := "test-secret-test-secret-test-secret-00"
 	c := linkClaims{K: tokenPay, T: uuid.New(), I: uuid.New(), E: day(30).Unix()}
 	tok := signLink(secret, c)
-	got, err := parseLink(secret, tok, tokenPay, t0)
+	got, err := parseLink([]string{secret}, tok, tokenPay, t0)
 	if err != nil || got.T != c.T || got.I != c.I {
 		t.Fatalf("round trip: %+v %v", got, err)
 	}
-	if _, err := parseLink(secret, tok, tokenReturn, t0); err == nil {
+	if _, err := parseLink([]string{secret}, tok, tokenReturn, t0); err == nil {
 		t.Fatal("a pay token must not work as a return token")
 	}
-	if _, err := parseLink("another-secret-another-secret-another", tok, tokenPay, t0); err == nil {
+	if _, err := parseLink([]string{"another-secret-another-secret-another"}, tok, tokenPay, t0); err == nil {
 		t.Fatal("forged (other key)")
 	}
-	if _, err := parseLink(secret, tok, tokenPay, day(31)); err == nil {
+	if _, err := parseLink([]string{secret}, tok, tokenPay, day(31)); err == nil {
 		t.Fatal("expired")
 	}
 	body, sig, _ := strings.Cut(tok, ".")
 	tampered := strings.Replace(body, body[len(body)-3:], "AAA", 1) + "." + sig
 	for _, bad := range []string{"", "x", tampered, body + ".", "." + sig, strings.Repeat("a", 2000)} {
-		if _, err := parseLink(secret, bad, tokenPay, t0); err == nil {
+		if _, err := parseLink([]string{secret}, bad, tokenPay, t0); err == nil {
 			t.Fatalf("accepted %q", bad)
 		}
+	}
+}
+
+// BUG-0479: rotating OWLETLY_LINK_SECRET keeps the pay and return links signed before it working while the old secret
+// is listed in OWLETLY_LINK_SECRET_PREVIOUS; kind and expiry are still checked, and dropping the old secret ends them.
+func TestLinkTokensSurviveRotation(t *testing.T) {
+	oldSecret, newSecret := "old-secret-old-secret-old-secret-0000", "new-secret-new-secret-new-secret-0000"
+	c := linkClaims{K: tokenPay, T: uuid.New(), I: uuid.New(), E: day(30).Unix()}
+	tok := signLink(oldSecret, c)
+	rotated := []string{newSecret, oldSecret}
+	if got, err := parseLink(rotated, tok, tokenPay, t0); err != nil || got.T != c.T || got.I != c.I {
+		t.Fatalf("an old pay link after the rotation: %+v %v", got, err)
+	}
+	if _, err := parseLink(rotated, tok, tokenReturn, t0); err == nil {
+		t.Fatal("an old pay link worked as a return link")
+	}
+	if _, err := parseLink(rotated, tok, tokenPay, day(31)); err == nil {
+		t.Fatal("an expired old link accepted")
+	}
+	if _, err := parseLink([]string{newSecret}, tok, tokenPay, t0); err == nil {
+		t.Fatal("an old link still works after the previous secret was dropped")
+	}
+	if _, err := parseLink(rotated, signLink(newSecret, c), tokenPay, t0); err != nil {
+		t.Fatalf("a new link: %v", err)
 	}
 }

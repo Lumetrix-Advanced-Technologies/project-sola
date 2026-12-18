@@ -25,10 +25,10 @@ import {
 } from '@owletly/ui'
 import { ShieldPage } from '../components/ShieldPage'
 import { DecisionBadge, FilterBar, Gate, LabelPill, OrderCell } from '../components/bits'
-import { AdvanceCard, CallAttempt, advanceWallet } from '../components/Panels'
+import { AdvanceCard, CallAttempt, advanceWallet, refundOverdue, refundOwed } from '../components/Panels'
 import { OverrideDialog, allowedOverrides } from '../components/OverrideDialog'
 import { ProblemNotice, problemMessage } from '../lib/problem'
-import { ADVANCE_STATUS, CALL_STATUS, VERIFICATION_STATE, VOICE_OUTCOME, VOICE_STATES } from '../lib/labels'
+import { ADVANCE_MODE, ADVANCE_STATUS, CALL_STATUS, VERIFICATION_STATE, VOICE_OUTCOME, VOICE_STATES } from '../lib/labels'
 import { duration } from '../lib/format'
 import { useCursorList, useOrderLookup, useShieldSettings } from '../lib/queries'
 import { useNow } from '../lib/time'
@@ -358,10 +358,16 @@ function AdvanceTab() {
       cell: (p) => (
         <span className="flex flex-col">
           <span>{advanceWallet(p)}</span>
-          {p.refund_due_at ? (
-            <span className="text-2xs text-degraded">
-              refund due <DateTime value={p.refund_due_at} format="relative" />
-            </span>
+          {refundOwed(p) ? (
+            refundOverdue(p, now) ? (
+              <span className="text-2xs font-medium text-down">
+                refund overdue (due <DateTime value={p.refund_due_at} format="relative" />)
+              </span>
+            ) : (
+              <span className="text-2xs text-degraded">
+                refund due <DateTime value={p.refund_due_at} format="relative" />
+              </span>
+            )
           ) : null}
         </span>
       ),
@@ -485,13 +491,7 @@ function AdvanceTab() {
               )
             })()}
             <p className="text-xs text-fg-subtle">
-              Attempt {selected.attempt},{' '}
-              {selected.mode === 'delivery_charge'
-                ? 'the delivery charge'
-                : selected.mode === 'percent'
-                  ? 'a share of the order'
-                  : 'an amount set by a teammate'}
-              . Created <DateTime value={selected.created_at} />.
+              Attempt {selected.attempt}, {ADVANCE_MODE[selected.mode] ?? 'an advance'}. Created <DateTime value={selected.created_at} />.
             </p>
           </div>
         ) : null}

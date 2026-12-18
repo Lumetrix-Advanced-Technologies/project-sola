@@ -345,29 +345,43 @@ func TestReasonDetailsAndOrder(t *testing.T) {
 	}
 }
 
-// TestAdvanceFeeTable reproduces fraud-scoring.md §11.
+// TestAdvanceFeeTable reproduces fraud-scoring.md §11. due DueUnknown = a what-if without an amount due (no due cap).
 func TestAdvanceFeeTable(t *testing.T) {
+	const unknown = DueUnknown
 	for _, c := range []struct {
 		mode            string
 		percent         int64
 		delivery, total int64
+		due             int64
 		cap             int64
 		want            int64
 	}{
-		{FeeModeDeliveryCharge, 10, 12000, 150000, 0, 12000},
-		{FeeModeDeliveryCharge, 10, 12500, 150000, 0, 13000},
-		{FeeModeDeliveryCharge, 10, 0, 150000, 0, 12000},
-		{FeeModePercent, 10, 0, 235000, 0, 24000},
-		{FeeModePercent, 10, 0, 199900, 0, 20000},
-		{FeeModePercent, 15, 0, 600000, 0, 90000},
-		{FeeModeDeliveryCharge, 10, 12000, 8000, 0, 8000}, // never more than the order total
-		{FeeModePercent, 15, 0, 600000, 50500, 50500},     // cap wins (not a multiple of the step)
-		{FeeModeDeliveryCharge, 10, 12000, 150000, 10000, 10000},
+		{FeeModeDeliveryCharge, 10, 12000, 150000, unknown, 0, 12000},
+		{FeeModeDeliveryCharge, 10, 12500, 150000, unknown, 0, 13000},
+		{FeeModeDeliveryCharge, 10, 0, 150000, unknown, 0, 12000},
+		{FeeModePercent, 10, 0, 235000, unknown, 0, 24000},
+		{FeeModePercent, 10, 0, 199900, unknown, 0, 20000},
+		{FeeModePercent, 15, 0, 600000, unknown, 0, 90000},
+		{FeeModeDeliveryCharge, 10, 12000, 8000, unknown, 0, 8000}, // never more than the order total
+		{FeeModePercent, 15, 0, 600000, unknown, 50500, 50500},     // cap wins (not a multiple of the step)
+		{FeeModeDeliveryCharge, 10, 12000, 150000, unknown, 10000, 10000},
+		// BUG-0198: never more than the amount still due (a partially prepaid order)
+		{FeeModeDeliveryCharge, 10, 12000, 150000, 5000, 0, 5000},
+		{FeeModePercent, 10, 0, 600000, 30000, 0, 30000}, // the percent base stays the order total
+		{FeeModeDeliveryCharge, 10, 12000, 150000, 140000, 0, 12000},
+		{FeeModeDeliveryCharge, 10, 12000, 150000, 150000, 0, 12000},
+		{FeeModePercent, 15, 0, 600000, 40000, 50500, 40000}, // the smaller of due and cap
+		{FeeModeDeliveryCharge, 10, 12000, 150000, 0, 0, 0},  // paid in full: a known 0 due asks nothing
+		{FeeModePercent, 10, 0, 600000, 0, 50500, 0},
 	} {
 		cfg := defaultSettings(t)
 		cfg.AdvanceFeeMode, cfg.AdvanceFeePercent, cfg.AdvanceFeeCapMinor = c.mode, c.percent, c.cap
-		if got := AdvanceFeeMinor(cfg, c.delivery, c.total); got != c.want {
-			t.Errorf("%s %d%% delivery %d total %d cap %d: fee %d want %d", c.mode, c.percent, c.delivery, c.total, c.cap, got, c.want)
+		if got := AdvanceFeeMinor(cfg, c.delivery, c.total, c.due); got != c.want {
+			t.Errorf("%s %d%% delivery %d total %d due %d cap %d: fee %d want %d", c.mode, c.percent, c.delivery, c.total, c.due, c.cap, got, c.want)
 		}
+	}
+	// an input that may leave the amount due out (a what-if, an assess call, the seed) reads 0 as not given
+	if dueOrUnknown(0) != DueUnknown || dueOrUnknown(-5) != DueUnknown || dueOrUnknown(5000) != 5000 {
+		t.Error("dueOrUnknown")
 	}
 }

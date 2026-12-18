@@ -1361,7 +1361,7 @@ func (s *service) linkVariant(ctx context.Context, tid uuid.UUID, c Connection, 
 			}
 			if p, err := cat.CreateProduct(ctx, tid, contracts.NewProduct{SKU: base.ExternalSKU, Name: cleanText(base.ExternalTitle, 200),
 				Description: cleanText(l.Description, 2000), Barcode: base.ExternalBarcode, Images: imgs,
-				BasePrice: money.New(price, orDefault(base.Currency, c.Currency)), Attributes: v.Options}); err == nil {
+				BasePrice: priceIn(price, orDefault(base.Currency, c.Currency)), Attributes: v.Options}); err == nil {
 				base.ProductID, base.Status, base.MatchMethod, base.PushDirty = &p.ID, LinkLinked, MatchCreated, true
 			}
 		}

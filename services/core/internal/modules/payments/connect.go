@@ -35,8 +35,8 @@ type ConnectResult struct {
 	Test          bool            `json:"test"`
 	// Relationship: the merchant's own full Stripe account, the merchant is the seller, Owletly takes no cut (D-587).
 	Relationship Relationship `json:"relationship"`
-	// Replaced is the previous connected account when it was not merchant-owned and a new one was created. Added
-	// 2026-12-03.
+	// Replaced is the previous connected account when a new one was created in its place: it was not merchant-owned
+	// (added 2026-12-03), or it was recorded in the other environment (simulated vs Stripe; 2026-12-13, BUG-0493).
 	Replaced string `json:"replaced_account_id,omitempty"`
 }
 
@@ -53,7 +53,8 @@ func withQuery(raw, k, v string) string {
 
 // ConnectStripe creates (or reuses) the tenant's own full Stripe account and returns a fresh onboarding link. A stored
 // account Owletly refuses to charge on (not merchant-owned, last_error account_not_merchant_owned) is replaced by a new
-// one: Stripe cannot change an account's type or dashboard after creation.
+// one: Stripe cannot change an account's type or dashboard after creation. So is one recorded in the other environment
+// (a Stripe account while payments are simulated, a simulated one with Stripe; otherEnvironment, BUG-0493).
 func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (ConnectResult, error) {
 	if err := s.d.RefuseIfKilled(ctx, tenantID); err != nil {
 		return ConnectResult{}, err
@@ -91,14 +92,22 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 		return ConnectResult{}, err
 	}
 	now := s.now()
+	mode := s.modeOf(name, cfg)
 	acct := existing
-	replaced := ""
-	if found && existing.ExternalAccountID != "" && existing.LastError == errNotMerchantOwned {
-		replaced = existing.ExternalAccountID
+	replaced, replacedWhy := "", ""
+	if found && existing.ExternalAccountID != "" {
+		switch {
+		case existing.LastError == errNotMerchantOwned:
+			replaced, replacedWhy = existing.ExternalAccountID, errNotMerchantOwned
+		case otherEnvironment(existing.Mode, mode):
+			// a Stripe account cannot be onboarded in (nor copied into) the simulator, and a simulated one does not
+			// exist at Stripe: this environment's own account replaces it (BUG-0493)
+			replaced, replacedWhy = existing.ExternalAccountID, errOtherEnvironment
+		}
 	}
 	if !found || existing.ExternalAccountID == "" || replaced != "" {
 		key, err := payment.IdempotencyKey(tenantID, payment.PurposeAccount, tenantID.String(), 1, "")
-		if replaced != "" { // one replacement per refused account (a retry gets the same new account)
+		if replaced != "" { // one replacement per replaced account (a retry gets the same new account)
 			key, err = payment.IdempotencyKey(tenantID, payment.PurposeAccount, replaced, 1, "replace")
 		}
 		if err != nil {
@@ -131,7 +140,7 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 		acct.ChargesEnabled, acct.PayoutsEnabled, acct.DetailsSubmitted = created.ChargesEnabled, created.PayoutsEnabled, created.DetailsSubmitted
 		acct.Requirements = append([]string{}, created.CurrentlyDue...)
 	}
-	acct.Mode = s.modeOf(name, cfg)
+	acct.Mode = mode
 	acct.Capabilities = capabilitiesJSON(platform.Capabilities())
 	acct.DisconnectedAt = nil
 	acct.Status = acctPending
@@ -144,6 +153,10 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 		acct.ConnectedAt = &now
 	}
 	acct.UpdatedAt, acct.LastSyncedAt = now, &now
+	before := replacedState(existing, found)
+	if replacedWhy == errOtherEnvironment {
+		before.Status = acctPending // never connected in this environment: replacing it is no disconnect
+	}
 	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if err := upsertAccount(ctx, tx, tenantID, acct); err != nil {
 			return err
@@ -152,16 +165,19 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 		if replaced != "" {
 			after["replaced_account_id"] = replaced
 			if err := s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.provider.account_replaced", "payments.provider", name,
-				map[string]any{"external_account_id": replaced, "reason": errNotMerchantOwned}, after)); err != nil {
+				map[string]any{"external_account_id": replaced, "reason": replacedWhy, "mode": existing.Mode}, after)); err != nil {
 				return err
 			}
 		}
 		if err := s.d.Audit.Record(ctx, tx, auditEntry(tenantID, "payments.provider.connect_started", "payments.provider", name, nil, after)); err != nil {
 			return err
 		}
-		return s.accountTransition(ctx, tx, tenantID, existing, acct, "")
+		return s.accountTransition(ctx, tx, tenantID, before, acct, "")
 	}); err != nil {
 		return ConnectResult{}, err
+	}
+	if found && replaced == "" && existing.ExternalAccountID != "" {
+		restoreSimAccount(platform, tenantID, existing) // the simulator may have lost it at a restart (BUG-0493); the row as recorded
 	}
 	link, err := accts.AccountLink(ctx, payment.AccountLinkRequest{AccountID: acct.ExternalAccountID,
 		RefreshURL: withQuery(cfg.ConnectReturnURL, "stripe", "refresh"), ReturnURL: withQuery(cfg.ConnectReturnURL, "stripe", "return")})
@@ -178,6 +194,19 @@ func (s *service) ConnectStripe(ctx context.Context, tenantID uuid.UUID) (Connec
 	}
 	return ConnectResult{Account: out, OnboardingURL: link.URL, ExpiresAt: link.ExpiresAt, Test: acct.Mode != contracts.PaymentModeLive,
 		Relationship: relationshipOf(name), Replaced: replaced}, nil
+}
+
+// replacedState is what a Stripe connection (Connect onboarding, a linked account) replaces, as accountTransition
+// compares it. The simulator-mode placeholder (syncLocalAccounts: a Stripe row with no connected account, active while
+// the simulated rail takes payments) was never a connected account: replacing it with the account being onboarded is
+// not a disconnect (BUG-0491: payments.provider.disconnected was published), and the connected account publishes
+// connected, with its id, once it can take charges. A placeholder left by simulator mode on a deployment that went live
+// is treated the same.
+func replacedState(existing ProviderAccount, found bool) ProviderAccount {
+	if found && existing.ExternalAccountID == "" {
+		existing.Status = acctPending
+	}
+	return existing
 }
 
 // RefreshStripe pulls the connected account's state from Stripe (GET …/providers/stripe/status, the hourly
@@ -200,6 +229,9 @@ func (s *service) RefreshStripe(ctx context.Context, tenantID uuid.UUID) (Provid
 	if err != nil {
 		return ProviderAccount{}, err
 	}
+	if otherEnvironment(acct.Mode, s.modeOf(name, cfg)) {
+		return ProviderAccount{}, s.refuseOtherEnvironment(ctx, tenantID, acct)
+	}
 	platform, err := s.platformStripeClient(ctx, cfg.Stripe, tenantID)
 	if err != nil {
 		return ProviderAccount{}, err
@@ -208,6 +240,7 @@ func (s *service) RefreshStripe(ctx context.Context, tenantID uuid.UUID) (Provid
 	if !ok {
 		return ProviderAccount{}, apperr.From(payment.ErrNotSupported).WithMessage("connected accounts are not available")
 	}
+	restoreSimAccount(platform, tenantID, acct)
 	st, err := accts.RetrieveAccount(ctx, acct.ExternalAccountID)
 	if err != nil {
 		inc(s.met.errors, name, "account_retrieve")
@@ -229,6 +262,62 @@ func (s *service) RefreshStripe(ctx context.Context, tenantID uuid.UUID) (Provid
 		return err
 	})
 	return out, err
+}
+
+// restoreSimAccount gives the Stripe simulator back a connected account it lost (BUG-0493). Simulated accounts live
+// in the simulator (memory, and OWLETLY_SIM_STATE_DIR when set), while the workspace's row is the lasting record: an
+// owletly-core restarted without a state directory, or one whose directory was emptied, answered not_found for the
+// account, so the status page and the hourly payments.refresh_connect job failed (a warning every hour, last_error
+// not_found) and a pending onboarding could not be finished after a deploy. The row's state comes back as it was; a
+// refused account (account_not_merchant_owned) comes back refused. An account the simulator still knows is left as
+// it is. A live adapter is not a simulator: nothing happens; nor for a row recorded in test or live mode (a real Stripe
+// account is never mirrored into the simulator).
+func restoreSimAccount(platform payment.Provider, tenantID uuid.UUID, acct ProviderAccount) {
+	sim, err := payment.AsSimulator(platform)
+	if err != nil || acct.ExternalAccountID == "" || acct.Mode != contracts.PaymentModeSimulator {
+		return
+	}
+	a := payment.Account{ID: acct.ExternalAccountID, Country: acct.Country, DefaultCurrency: acct.DefaultCurrency,
+		ChargesEnabled: acct.ChargesEnabled, PayoutsEnabled: acct.PayoutsEnabled, DetailsSubmitted: acct.DetailsSubmitted,
+		CurrentlyDue: acct.Requirements}
+	if acct.LastError == errNotMerchantOwned {
+		a.Type = "express" // a legacy platform-liable test account: never charged on (D-587)
+	}
+	_, _ = sim.RestoreAccount(tenantID, tenantID.String(), a)
+}
+
+// errOtherEnvironment is the reason audited (payments.provider.account_replaced) when Connect Stripe replaces a
+// connected account recorded in the other environment, and the 409 and last_error of a status pull of one
+// (otherEnvironment; BUG-0493).
+const errOtherEnvironment = "account_other_environment"
+
+// otherEnvironment reports whether a connected account recorded in mode recorded belongs to the other environment than
+// the one now in use: a simulated account never existed at Stripe, and a Stripe account (test or live mode) never in the
+// simulator, so neither can be onboarded, refreshed or restored here (BUG-0493: Connect Stripe in simulator mode copied
+// a test-mode account into the simulator and relabelled its row simulator). Test and live are not told apart: Stripe
+// itself answers for them (an OAuth-linked Standard account has one id in both).
+func otherEnvironment(recorded, now string) bool {
+	return recorded != "" && (recorded == contracts.PaymentModeSimulator) != (now == contracts.PaymentModeSimulator)
+}
+
+// refuseOtherEnvironment answers a status pull of a connected account recorded in the other environment
+// (otherEnvironment): neither the simulator nor Stripe knows it, so neither is asked. Before, the pull answered
+// not_found every time and the hourly payments.refresh_connect warned about it every hour (BUG-0493). The row says why
+// (last_error account_other_environment, written once; a refused account stays refused) until Connect Stripe replaces
+// the account; the refresh job skips the workspace (module.go runConnectRefresh).
+func (s *service) refuseOtherEnvironment(ctx context.Context, tenantID uuid.UUID, acct ProviderAccount) error {
+	_ = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE payments.provider_accounts SET last_error=$2, updated_at=$3
+			WHERE provider=$1 AND last_error IS DISTINCT FROM $2 AND last_error IS DISTINCT FROM $4`,
+			countrypack.ProviderStripe, errOtherEnvironment, s.now(), errNotMerchantOwned)
+		return err
+	})
+	where := "with Stripe while payments are simulated here"
+	if acct.Mode == contracts.PaymentModeSimulator {
+		where = "while payments were simulated, so it does not exist at Stripe"
+	}
+	return apperr.Conflict(errOtherEnvironment, "this workspace's Stripe account was connected "+where+
+		": connect Stripe again to set up its account").WithMeta("mode", acct.Mode)
 }
 
 // DisconnectStripe stops using the connected account for new payments (the account itself stays at Stripe and

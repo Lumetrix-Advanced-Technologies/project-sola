@@ -67,7 +67,7 @@ export function TaxRateSchedule({ now = new Date() }: { now?: Date }) {
         id="tax-schedule-h"
         description={`A statutory rate change is applied automatically with notice (P2-11): owners of every workspace in that country are told ${s.noticeDays} days before, and on the date their books tax code and products move to the new rate. Schedule one with an operator override that has an effective date and a source. Not tax advice.`}
         aside={
-          <Tooltip content={canRun ? 'Send due notices and apply changes whose date has come, now (the job runs daily).' : NO_PERMISSION}>
+          <Tooltip content={canRun ? 'Send due notices and apply changes whose date has come, now (the job runs hourly).' : NO_PERMISSION}>
             <span className="inline-flex">
               <Button size="sm" variant="secondary" icon={<Play />} disabled={!canRun} onClick={() => setConfirm(true)}>
                 Run the switch now…
@@ -81,6 +81,13 @@ export function TaxRateSchedule({ now = new Date() }: { now?: Date }) {
           Scheduled rate changes
         </span>
       </SectionTitle>
+      {canRun && s.undated.length ? (
+        <p role="status" className="rounded-lg border border-degraded/30 bg-degraded/6 px-3 py-2.5 text-sm text-fg">
+          Rate overrides without an effective date: {s.undated.join(', ')}. They apply to billing, sales and new workspaces
+          but never move the tax codes stored in merchants' books. Give each an effective date (today for an immediate
+          change), then run the switch.
+        </p>
+      ) : null}
       {!canRun ? (
         <p className="text-sm text-fg-subtle">{NO_PERMISSION}</p>
       ) : q.isError ? (

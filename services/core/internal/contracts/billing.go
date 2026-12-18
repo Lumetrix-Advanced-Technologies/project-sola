@@ -107,6 +107,62 @@ type UsageCounter interface {
 	CountUsage(ctx context.Context, tenantID uuid.UUID, key string, from, to time.Time) (n int64, ok bool, err error)
 }
 
+// SuspendedPayLink is an optional extension of the Billing port, asserted at call time (test fakes of Billing need not
+// implement it). The owner of a workspace that billing suspended for non-payment cannot get a session for it, and the
+// guard answers 403 tenant_suspended on every /v1 route, billing's included; identity uses this at sign-in to tell the
+// owner where to pay instead (BUG-0438): a 403 tenant_suspended carrying the link, never a token. ok=false when billing
+// did not suspend the workspace (an operator suspension, or none) or has nothing the owner can pay through.
+type SuspendedPayLink interface {
+	SuspendedPayment(ctx context.Context, tenantID uuid.UUID) (pay SuspendedPayment, ok bool, err error)
+}
+
+// SuspendedPayment is how the owner pays what a billing suspension is for: the link of the suspension notice.
+type SuspendedPayment struct {
+	URL string `json:"pay_url"`
+	Via string `json:"pay_via"` // PayVia*
+	// InvoiceNumber and Amount (what the payer pays) of the unpaid invoice, when the link pays one.
+	InvoiceNumber string        `json:"invoice_number,omitempty"`
+	Amount        *money.Amount `json:"amount,omitempty"`
+}
+
+// What SuspendedPayment.URL opens.
+const (
+	PayViaPayLink     = "pay_link"     // Owletly's public pay link of the unpaid renewal invoice (Bangladesh rail)
+	PayViaConfirmCard = "confirm_card" // the card provider's page where the owner confirms a payment waiting for 3-D Secure
+	PayViaCardPortal  = "card_portal"  // a short-lived card provider customer portal session: a card renewal failed
+)
+
+// InvoiceSummary is one of a tenant's Owletly invoices as the control plane lists it (BillingInvoices). Amounts are
+// minor units of Currency; Status is open | paid | void (a mirrored card invoice may also be uncollectible).
+type InvoiceSummary struct {
+	ID             uuid.UUID  `json:"id"`
+	Number         string     `json:"number"`
+	Kind           string     `json:"kind"` // subscribe | renewal | upgrade | provider | tokens …
+	Plan           string     `json:"plan"`
+	Rail           string     `json:"rail"`
+	Status         string     `json:"status"`
+	Currency       string     `json:"currency"`
+	AmountMinor    int64      `json:"amount_minor"`
+	AmountDueMinor int64      `json:"amount_due_minor"` // AmountMinor less VAT withheld at source
+	Account        string     `json:"account"`          // settlement account (AccountBkash | AccountNagad | AccountStripe)
+	PeriodStart    time.Time  `json:"period_start"`
+	PeriodEnd      time.Time  `json:"period_end"`
+	DueAt          time.Time  `json:"due_at"`
+	PaidAt         *time.Time `json:"paid_at,omitempty"`
+	PaymentRef     string     `json:"payment_ref,omitempty"`
+	VoidedAt       *time.Time `json:"voided_at,omitempty"`
+	Reason         string     `json:"reason,omitempty"` // why it was voided
+	IssuedAt       time.Time  `json:"issued_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
+}
+
+// BillingInvoices is an optional extension of the Billing port (asserted at call time) for the control plane's tenant
+// billing view (BUG-0453): the tenant's latest invoices, newest first, at most limit (1 to 50); more reports that
+// older ones exist. Never a pay link: an operator settles an invoice through billing's own actions.
+type BillingInvoices interface {
+	RecentInvoices(ctx context.Context, tenantID uuid.UUID, limit int) (invoices []InvoiceSummary, more bool, err error)
+}
+
 // Billing is provided by billing.
 type Billing interface {
 	// Subscription returns the tenant's subscription summary (Status SubscriptionNone when it has none).
@@ -168,6 +224,13 @@ func AccountsOf(holder string) []string {
 type RevenueQuery struct {
 	From time.Time `json:"from"`
 	To   time.Time `json:"to"`
+	// FromDate / ToDate ("YYYY-MM-DD", ToDate exclusive), when given, replace From / To with calendar days: those days
+	// in EACH holder's time zone (the issuer's: Asia/Dhaka for patiHash, Australia for Lumetrix), the zone its month
+	// rows are counted in, so every row's month falls inside the period and a month report covers each holder's own
+	// month (BUG-0548, added 2026-12-12). From / To are then normalised to those dates at 00:00 UTC (labels only).
+	// Without them, the period is the instants [From, To) for every holder.
+	FromDate string `json:"from_date,omitempty"`
+	ToDate   string `json:"to_date,omitempty"`
 	// ReportingCurrency of the converted total ("" = billing's reporting_currency setting, default USD).
 	ReportingCurrency string `json:"reporting_currency,omitempty"`
 	// Holder restricts the report to one holder entity (HolderPatiHash | HolderLumetrix; "" = all).
@@ -184,12 +247,15 @@ type RevenueQuery struct {
 type RevenueFigures struct {
 	// Invoiced: invoices issued in the period: total, net of tax, tax. An invoice voided in the month it was issued
 	// is left out; one voided in a later month counts here and is reversed in the month it was voided (Voided), so a
-	// closed month never changes (founders' P2-08: voids reverse in the month voided).
+	// closed month never changes (founders' P2-08: voids reverse in the month voided). A period ending inside a month
+	// is reported as at its end: an invoice voided after it counts here, and its void is reversed in the period it
+	// falls in (BUG-0548).
 	InvoicedMinor    int64 `json:"invoiced_minor"`
 	InvoicedNetMinor int64 `json:"invoiced_net_minor"`
 	InvoicedTaxMinor int64 `json:"invoiced_tax_minor"`
-	// Voided: invoices issued in an earlier month and voided in the period (the reversal of what they added to an
-	// earlier month's Invoiced): total, net of tax, tax. Invoiced − Voided is the period's net invoicing.
+	// Voided: invoices issued in an earlier month (or before a period starting inside their month) and voided in the
+	// period (the reversal of what they added to an earlier Invoiced): total, net of tax, tax. Invoiced − Voided is the
+	// period's net invoicing.
 	VoidedMinor    int64 `json:"voided_minor"`
 	VoidedNetMinor int64 `json:"voided_net_minor"`
 	VoidedTaxMinor int64 `json:"voided_tax_minor"`
@@ -316,8 +382,12 @@ type RevenueReconciliation struct {
 
 // RevenueReport answers Billing.Revenue.
 type RevenueReport struct {
-	From              time.Time       `json:"from"`
-	To                time.Time       `json:"to"`
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	// FromDate / ToDate echo a calendar-date period (RevenueQuery.FromDate / ToDate): each holder's figures cover those
+	// days in its own time zone. Empty for an instant period. Added 2026-12-12 (BUG-0548).
+	FromDate          string          `json:"from_date,omitempty"`
+	ToDate            string          `json:"to_date,omitempty"`
 	ReportingCurrency string          `json:"reporting_currency"`
 	GeneratedAt       time.Time       `json:"generated_at"`
 	ByAccount         []RevenueRow    `json:"by_account"`  // settlement account × currency (added 2026-12-02)
@@ -377,10 +447,13 @@ type TokenPromotionRow struct {
 // TaxSummaryQuery selects a filing period (invoice issue date in [From, To); payments and credit notes by their
 // own dates).
 type TaxSummaryQuery struct {
-	From    time.Time `json:"from"`
-	To      time.Time `json:"to"`
-	Holder  string    `json:"holder,omitempty"`  // holder entity (HolderPatiHash | HolderLumetrix; "" = all)
-	Country string    `json:"country,omitempty"` // regime country ("" = all)
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	// FromDate / ToDate: a calendar-date period in each holder's time zone, as RevenueQuery's (BUG-0548).
+	FromDate string `json:"from_date,omitempty"`
+	ToDate   string `json:"to_date,omitempty"`
+	Holder   string `json:"holder,omitempty"`  // holder entity (HolderPatiHash | HolderLumetrix; "" = all)
+	Country  string `json:"country,omitempty"` // regime country ("" = all)
 }
 
 // TaxSummaryRow is the tax of one holder × regime × code × currency × month (the issuer's time zone). The tax
@@ -414,8 +487,11 @@ type TaxSummaryRow struct {
 
 // TaxSummary answers Billing.TaxSummary.
 type TaxSummary struct {
-	From        time.Time       `json:"from"`
-	To          time.Time       `json:"to"`
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	// FromDate / ToDate echo a calendar-date period (each holder's own days; BUG-0548). Empty for an instant period.
+	FromDate    string          `json:"from_date,omitempty"`
+	ToDate      string          `json:"to_date,omitempty"`
 	GeneratedAt time.Time       `json:"generated_at"`
 	Rows        []TaxSummaryRow `json:"rows"`
 	// LegacyInvoices: invoices issued before tax was computed (tax_status legacy) in the period: not in Rows.

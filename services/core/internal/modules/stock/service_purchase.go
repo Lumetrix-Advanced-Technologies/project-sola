@@ -684,7 +684,9 @@ func (s *service) CreatePO(ctx context.Context, tenantID uuid.UUID, in POInput) 
 	}
 	cur := strings.ToUpper(strings.TrimSpace(in.Currency))
 	if cur == "" {
-		cur = money.DefaultCurrency
+		if cur, err = s.workspaceCurrency(ctx, tenantID); err != nil { // its products' currency (BUG-0490: a BDT default refused AUD lines)
+			return PurchaseOrder{}, err
+		}
 	}
 	var fes []apperr.FieldError
 	if !currencyRe.MatchString(cur) {

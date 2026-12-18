@@ -785,7 +785,14 @@ func (s *service) expireClaim(ctx context.Context, tenantID, id uuid.UUID) (bool
 		if o, ok := s.adoptingOrder(tctx, tenantID, c); ok {
 			return s.convertTx(tctx, tx, tenantID, &c, o.ID, o.Number, o.Totals.Total, o.ConfirmedAt, "expiry_check")
 		}
-		rerr := savepoint(tctx, tx, func() error { return inv.Release(tctx, tenantID, c.ReservationRef) })
+		// the lock's time is up: its reservation ends as expired, exactly as stock's own TTL job (due at the same
+		// moment) would end it, whichever runs first (BUG-0561: Release recorded "released" when live won the race)
+		rerr := savepoint(tctx, tx, func() error {
+			if x, ok := inv.(contracts.ReservationExpirer); ok {
+				return x.ExpireReservation(tctx, tenantID, c.ReservationRef)
+			}
+			return inv.Release(tctx, tenantID, c.ReservationRef)
+		})
 		if rerr != nil && !apperr.IsNotFound(rerr) {
 			if apperr.HasCode(rerr, "reservation_not_active") { // committed by a dispatched order we never heard of
 				s.d.Log.Warn("live: expiring claim found its reservation committed", "tenant_id", tenantID, "claim_id", c.ID)

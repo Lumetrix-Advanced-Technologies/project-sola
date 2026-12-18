@@ -267,9 +267,10 @@ func (s *service) paymentRefunded(ctx context.Context, tx pgx.Tx, tid uuid.UUID,
 	return s.reapply(ctx, tx, tid, orig.ID)
 }
 
-// reapply allocates what is left of an order payment to the order's open invoice again: a refund un-applies whole
-// allocations (refundTx), so a partial refund of an applied prepayment would otherwise leave the rest sitting in
-// customer advances while the invoice shows the whole total due.
+// reapply allocates what is left of an order payment to the order's open invoice. refundTx re-applies what it
+// un-applied beyond the refund itself (BUG-0449); this settles the order's invoice with whatever else is unapplied
+// (money the refund un-applied from a document that could not take it back), dated no earlier than the payment's
+// last un-apply like every allocation (allocatePaymentTx).
 func (s *service) reapply(ctx context.Context, tx pgx.Tx, tid, paymentID uuid.UUID) error {
 	p, err := paymentByID(ctx, tx, paymentID, true)
 	if err != nil || p.OrderID == nil || p.unapplied() <= 0 {
@@ -345,7 +346,12 @@ func (s *service) disputeChanged(ctx context.Context, tx pgx.Tx, tid uuid.UUID, 
 	}
 	if d.Outcome != "lost" {
 		if !wasOpened {
-			return nil // nothing was held
+			// the closing arrived before the opening (a redelivery after a failed attempt reorders them): book the hold
+			// and its release together, so the late opening finds the dispute settled. Returning here without a trace
+			// let that opening hold the money for good (found by the BUG-0480 property test).
+			if err := post(base+":opened", providerLabel(d.Provider)+" chargeback opened ("+orDefault(d.Reason, "dispute")+")", held, clearing); err != nil {
+				return err
+			}
 		}
 		return post(base+":won", providerLabel(d.Provider)+" chargeback "+orDefault(d.Outcome, "closed")+": funds released", clearing, held)
 	}

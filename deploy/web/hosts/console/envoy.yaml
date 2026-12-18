@@ -8,7 +8,7 @@
   response_headers_to_add:
   - header:
       key: "Content-Security-Policy"
-      value: "default-src 'self'; script-src 'self' https://connect.facebook.net/en_US/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://api.owletly.com https://www.facebook.com https://web.facebook.com https://business.facebook.com https://graph.facebook.com https://connect.facebook.net; frame-src 'self' https://www.facebook.com https://web.facebook.com https://business.facebook.com; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
+      value: "default-src 'self'; script-src 'self' https://connect.facebook.net/en_US/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://*.fbcdn.net https://*.fbsbx.com https://*.cdninstagram.com; connect-src 'self' https://api.owletly.com https://www.facebook.com https://web.facebook.com https://business.facebook.com https://graph.facebook.com https://connect.facebook.net; frame-src 'self' https://www.facebook.com https://web.facebook.com https://business.facebook.com; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'"
     append_action: OVERWRITE_IF_EXISTS_OR_ADD
   - header:
       key: "Cross-Origin-Opener-Policy"

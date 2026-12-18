@@ -193,8 +193,14 @@ tenant locale). Facts are scoped to this tenant and conversation.
    ("tomorrow", "কালকে পৌঁছে যাবে", "আগামীকাল"), delivery coverage ("all over Bangladesh", "সারা দেশে"), payment methods
    (bKash, Nagad, Rocket, cards), authenticity ("100% original", "অরিজিনাল")) unless a fact of the **same kind** backs it
    (the pattern also matches the facts' own keys and values: `payment_method: "cod"`, `delivery_eta: "next day"`, a
-   `return_policy` field), and on a **claimed order action** (violation `unsupported_action:<kind>`: confirmed or placed,
-   cancelled, shipped, delivered, refunded) that the order's `status` does not support. Ordinary words stay allowed:
+   `return_policy` field), and on a **claimed order action** (violation `unsupported_action:<kind>`: confirmed, placed,
+   cancelled, shipped, delivered, refunded) that the order's `status` does not support. "Confirmed" needs
+   `ready_for_dispatch` or later (D-796): an order still `pending_verification`, `voice_confirming` or
+   `advance_required` is received, not confirmed (shield may still cancel it or ask for an advance), and the
+   `confirm_order` template (and core's heuristic fallback) says "received" with the next step instead (BUG-0821);
+   "placed" only needs an order that exists (not a draft, not cancelled). The facts prompt states the same rule, so
+   the model's reply is not rejected into the template on every such turn.
+   Ordinary words stay allowed:
    "How can I help you today?", Banglish "15 Jan nagad" (= by), "the original price", "Shall I confirm the order?";
    every template passes for every intent × language × order status × payment method (test
    `test_no_template_trips_the_policy_or_action_checks`).
@@ -333,9 +339,9 @@ flowchart LR
     fast -- no --> link["next backend"]
     link --> skip{"listing + may_train?<br/>circuit open?<br/>budget would overflow?<br/>deadline too close?"}
     skip -- skip --> link
-    skip -- call --> call["generate<br/>(timeout)"]
-    call -- error --> link
-    call -- text --> guard{"facts guardrail"}
+    skip -- call --> gen["generate<br/>(timeout)"]
+    gen -- error --> link
+    gen -- text --> guard{"facts guardrail"}
     guard -- ok --> out["reply<br/>provider = backend"]
     guard -- violation --> tmpl
     link -- none left --> tmpl

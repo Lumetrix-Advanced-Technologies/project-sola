@@ -925,6 +925,41 @@ export interface TenantBilling {
   }
   entitlements: { plan: string; status: string; modules: string[]; limits: Record<string, number> }
   in_good_standing: boolean
+  /**
+   * The workspace's latest 25 invoices from billing, newest first, with the ids billing's invoice actions take
+   * (BUG-0453, 2026-12-12). null when billing cannot list them: fold billing's invoice events instead (about 7 days).
+   */
+  invoices?: TenantInvoice[] | null
+  /** Older invoices exist beyond `invoices`. */
+  invoices_more?: boolean
+}
+
+/** One of a workspace's Owletly invoices in GET /ops/v1/tenants/{id}/billing (contracts.InvoiceSummary). */
+export interface TenantInvoice {
+  id: ID
+  number: string
+  /** subscribe | renewal | upgrade | provider | tokens … */
+  kind: string
+  plan: string
+  rail: string
+  /** open | paid | void (a mirrored card invoice may be uncollectible) */
+  status: string
+  currency: string
+  amount_minor: number
+  /** amount_minor less VAT withheld at source */
+  amount_due_minor: number
+  /** settlement account: bkash | nagad | stripe */
+  account: string
+  period_start: Timestamp
+  period_end: Timestamp
+  due_at: Timestamp
+  paid_at?: Timestamp
+  payment_ref?: string
+  voided_at?: Timestamp
+  /** why it was voided */
+  reason?: string
+  issued_at: Timestamp
+  updated_at: Timestamp
 }
 
 // ── Owletly's own revenue and the tax on it (permission ops.billing.read; contracts.Billing) ────────────────────────
@@ -954,8 +989,15 @@ export function isRevenueHolder(h: string): h is RevenueHolder {
 /** The accounts of each holder (fixed display order). */
 export const HOLDER_ACCOUNTS: Record<RevenueHolder, SettlementAccount[]> = { patihash: ['bkash', 'nagad'], lumetrix: ['stripe'] }
 
-/** Period: `from` / `to` as YYYY-MM-DD (UTC) or RFC 3339; `to` exclusive. Default: the current calendar month (UTC). */
+/**
+ * Period: `from` / `to` as YYYY-MM-DD (each holder's own days) or RFC 3339; `to` exclusive. Default: the current calendar
+ * month (the month of now in UTC), as dates.
+ */
 export interface RevenueParams {
+  /**
+   * YYYY-MM-DD: calendar days in each holder entity's time zone (patiHash: Bangladesh, Lumetrix: Australia; the zone
+   * its months are counted in, BUG-0548); an RFC 3339 time: the same instant for every holder. `to` is exclusive.
+   */
   from?: string
   to?: string
   /** Currency of the converted total (default: billing setting reporting.currency, USD). */
@@ -971,12 +1013,13 @@ export interface RevenueParams {
 export interface RevenueFigures {
   /**
    * Invoices issued in the period. One voided in its own month never counts; one voided in a later month counts here
-   * and is reversed in its void month (`voided_*`), so a closed month never changes (P2-08).
+   * and is reversed in its void month (`voided_*`), so a closed month never changes (P2-08). A period ending inside a
+   * month is reported as at its end: an invoice voided after it counts here and is reversed where the void falls (BUG-0548).
    */
   invoiced_minor: number
   invoiced_net_minor: number
   invoiced_tax_minor: number
-  /** Invoices of earlier months voided in the period (the reversal); invoiced − voided = the period's net invoicing. */
+  /** Invoices of earlier months (or periods) voided in the period (the reversal); invoiced − voided = the period's net invoicing. */
   voided_minor?: number
   voided_net_minor?: number
   voided_tax_minor?: number
@@ -1097,6 +1140,9 @@ export interface RevenueReconciliation {
 export interface RevenueReport {
   from: Timestamp
   to: Timestamp
+  /** A calendar-date period (each holder's own days; `from` / `to` then carry the dates at 00:00 UTC). From 2026-12-12. */
+  from_date?: string
+  to_date?: string
   reporting_currency: string
   generated_at: Timestamp
   /** Settlement account × currency (bKash · patiHash, Nagad · patiHash, Stripe · Lumetrix). From 2026-12-02. */
@@ -1115,6 +1161,7 @@ export interface RevenueReport {
 }
 
 export interface TaxSummaryParams {
+  /** As RevenueParams: YYYY-MM-DD is a calendar day in each issuing entity's time zone (BUG-0548); RFC 3339 an instant. */
   from?: string
   to?: string
   /** One holder entity (a legacy account id is read as its holder). */
@@ -1150,6 +1197,9 @@ export interface TaxSummaryRow {
 export interface TaxSummary {
   from: Timestamp
   to: Timestamp
+  /** A calendar-date period (each issuing entity's own days). From 2026-12-12. */
+  from_date?: string
+  to_date?: string
   generated_at: Timestamp
   rows: TaxSummaryRow[]
   legacy_invoices: number

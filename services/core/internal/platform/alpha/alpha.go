@@ -49,7 +49,7 @@ import (
 
 // Options of an inspection or a graduation.
 type Options struct {
-	// SimStateDir is the alpha's commerce simulator state directory to delete ("" = none).
+	// SimStateDir is the alpha's simulator state directory to empty (commerce and payment simulators; "" = none).
 	SimStateDir string
 	// IncludeUnflagged purges workspaces that are not flagged as alpha ones too (they were still created on the
 	// simulator); without it their presence refuses graduation.

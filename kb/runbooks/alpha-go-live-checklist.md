@@ -154,8 +154,10 @@ Check the boxes against what it printed; by hand:
       shows `session_user owletly_app_login`, `current_user owletly_app`; `deploy/prod/compose.sh run --rm cli alpha status`
       prints the live gates (all "blocking" in the alpha — that is right).
 - [ ] Public addresses in module settings, once, in the ops console after §5.1 ([deploy §6.4](deploy.md#64-after-the-first-deploy-public-addresses-in-module-settings)):
-      connect `callback_base_url=https://api.owletly.com`, connect `console_url=https://app.owletly.com/apps`, payments
-      `connect_return_url=https://app.owletly.com/payments/providers`, billing `console_billing_url=https://app.owletly.com/billing`.
+      connect `callback_base_url=https://api.owletly.com`, connect `console_url=https://app.owletly.com/apps`. Payments
+      (`return_base_url`, `connect_return_url`) and billing (`public_api_base_url`, `console_billing_url`) derive theirs
+      from `OWLETLY_PUBLIC_API_URL` and `OWLETLY_PUBLIC_BASE_URL` when left empty (BUG-0464); evidence: a workspace's
+      `GET /v1/payments/settings` shows `return_base_url` `https://api.owletly.com`.
 
 ## 5. People: operators, testers, the demo shop
 

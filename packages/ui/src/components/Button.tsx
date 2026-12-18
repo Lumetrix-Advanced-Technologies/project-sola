@@ -33,6 +33,12 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   /** Icon after the label. */
   iconEnd?: ReactNode
   fullWidth?: boolean
+  /**
+   * Added after the button's own classes, never merged with them (see `cn`): a utility that conflicts with one of them
+   * needs the important modifier (`bg-product!`), and a display change (`hidden lg:flex`) goes on a wrapper element,
+   * since the button is always `inline-flex` (BUG-0270).
+   */
+  className?: string
   ref?: Ref<HTMLButtonElement>
 }
 

@@ -10,7 +10,30 @@ export default defineConfig(
   {
     files: ['packages/**/*.{ts,tsx}', 'apps/**/*.{ts,tsx}'],
     extends: [js.configs.recommended, tseslint.configs.recommended, reactHooks.configs.flat.recommended],
-    languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: { ...globals.browser } },
+    // tsconfigRootDir pinned: with deploy/eslint.config.js beside this one, `npx eslint .` (ESLint 10 looks configs up per
+    // file) otherwise stops on "multiple candidate TSConfigRootDirs" in every TypeScript file.
+    languageOptions: {
+      ecmaVersion: 2023,
+      sourceType: 'module',
+      globals: { ...globals.browser },
+      parserOptions: { tsconfigRootDir: import.meta.dirname },
+    },
+    rules: {
+      '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
+      '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],
+    },
+  },
+  {
+    // integrations/apps/n8n is a standalone TypeScript package (not a workspace, so `npm run lint` skips it); without
+    // the TypeScript parser here, `npx eslint .` parsed its tests as plain JavaScript and failed on `!`.
+    files: ['integrations/**/*.ts'],
+    extends: [js.configs.recommended, tseslint.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2023,
+      sourceType: 'module',
+      globals: { ...globals.node },
+      parserOptions: { tsconfigRootDir: import.meta.dirname },
+    },
     rules: {
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
       '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],

@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/app"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
@@ -96,6 +98,13 @@ func TestSettingsSecretsAndOperatorOnlyKeys(t *testing.T) {
 	}
 	// echoing the current value (a settings form) is fine
 	testkit.Status(t, h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"return_base_url": v.ReturnBaseURL, "platform_fee_bps": 0}), 200)
+	// BUG-0464: the URL shown is the one resolved from the deployment; echoed back it is not pinned in the workspace's layer
+	if v.ReturnBaseURL != "http://localhost:8080" || v.ConnectReturnURL != "http://localhost:5173/payments/providers" {
+		t.Fatalf("resolved URLs %q %q", v.ReturnBaseURL, v.ConnectReturnURL)
+	}
+	if layer, err = h.env.Deps.Settings.Get(h.ctx, &bd, payments.ModuleID); err != nil || layer["return_base_url"] != nil {
+		t.Fatalf("an echoed return_base_url was written to the workspace layer: %v %v", layer["return_base_url"], err)
+	}
 	// card-like values are rejected anywhere in settings
 	for _, d := range []string{"4111111111111111", "Card 4111 1111 1111 1111", "ab"} {
 		rec := h.do(t, "PUT", "/v1/payments/settings", tok, map[string]any{"statement_descriptor": d})
@@ -260,4 +269,81 @@ func TestSimulatorWebhookSecurity(t *testing.T) {
 	// return tokens: forged ones are 404, and another tenant's attempt id inside a forged token resolves nowhere
 	testkit.Status(t, h.do(t, "GET", "/public/v1/payments/return/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "", nil), 404)
 	_ = context.Background()
+}
+
+// BUG-0472: provider webhooks of a workspace billing suspended, or whose payments module was switched off (an
+// entitlement downgrade), are still persisted and processed: the money already moved (a capture, a dispute). Only the
+// kill switch refuses them, with 503 so the provider retries once it is released.
+func TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces(t *testing.T) {
+	h := newHarness(t)
+	au := h.tenant(t, "AU")
+	tok := h.owner(t, au)
+	h.enable(t, au, "stripe")
+	sim := h.stripeSim(t)
+	h.env.Deps.Integr.SetPaymentDeliverer(nil) // record only: the test posts deliveries itself
+	post := func() *httptest.ResponseRecorder {
+		t.Helper()
+		dels := sim.Deliveries()
+		del := dels[len(dels)-1]
+		return h.do(t, "POST", "/hooks/payments/simulator", "", del.Body, payment.SimSignatureHeader, del.Header.Get(payment.SimSignatureHeader),
+			payment.SimProviderHeader, del.Header.Get(payment.SimProviderHeader))
+	}
+	a, err := h.port.CreatePayment(h.ctx, au, h.request(7000, "AUD", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sim.Complete(h.ctx, simToken(t, a.NextAction), payment.OutcomeApprove); err != nil {
+		t.Fatal(err)
+	}
+	ref := h.attempt(t, au, a.ID).ProviderRef
+	st := tenancy.StatusSuspended
+	if _, _, err := h.env.Deps.Platform.Tenancy.UpdateTenant(h.ctx, au, tenancy.TenantPatch{Status: &st}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.env.Deps.Platform.Tenancy.SetModuleEnabled(h.ctx, au, payments.ModuleID, false, "test"); err != nil {
+		t.Fatal(err)
+	}
+	problem(t, h.do(t, "GET", "/v1/payments/attempts", tok, nil), 403, "tenant_suspended") // the workspace's own API stays refused
+
+	// the capture's webhook: 200, recorded and processed
+	if rec := post(); rec.Code != 200 {
+		t.Fatalf("capture webhook of a suspended workspace: %d %s", rec.Code, rec.Body.String())
+	}
+	if got, _ := h.port.GetAttempt(h.ctx, au, a.ID); got.Status != contracts.PaymentCaptured {
+		t.Fatalf("not captured %+v", got)
+	}
+	if n := len(h.events(t, au, contracts.EventPaymentCaptured)); n != 1 {
+		t.Fatalf("captured events %d", n)
+	}
+	// a chargeback opened at the provider: recorded too
+	if _, err := sim.Dispute(h.ctx, ref); err != nil {
+		t.Fatal(err)
+	}
+	if rec := post(); rec.Code != 200 {
+		t.Fatalf("dispute webhook of a suspended workspace: %d %s", rec.Code, rec.Body.String())
+	}
+	if got, _ := h.port.GetAttempt(h.ctx, au, a.ID); got.Status != contracts.PaymentDisputed {
+		t.Fatalf("not disputed %+v", got)
+	}
+
+	// the kill switch still pauses them: 503 module_killed, nothing recorded, and the retry after the release lands
+	if _, err := h.env.Deps.Platform.Tenancy.Kill(h.ctx, payments.ModuleID, &au, "incident", "test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sim.ResolveDispute(h.ctx, ref, true); err != nil {
+		t.Fatal(err)
+	}
+	problem(t, post(), 503, "module_killed")
+	if got, _ := h.port.GetAttempt(h.ctx, au, a.ID); got.Status != contracts.PaymentDisputed {
+		t.Fatalf("a killed module changed the attempt %+v", got)
+	}
+	if _, err := h.env.Deps.Platform.Tenancy.Revive(h.ctx, payments.ModuleID, &au); err != nil {
+		t.Fatal(err)
+	}
+	if rec := post(); rec.Code != 200 {
+		t.Fatalf("retry after the release: %d %s", rec.Code, rec.Body.String())
+	}
+	if got, _ := h.port.GetAttempt(h.ctx, au, a.ID); got.Status != contracts.PaymentCaptured {
+		t.Fatalf("dispute won not recorded %+v", got)
+	}
 }

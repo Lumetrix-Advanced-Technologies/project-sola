@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/audit"
@@ -24,10 +27,14 @@ const (
 	evPastDue         = "billing.subscription.past_due"
 	evSuspended       = "billing.subscription.suspended"
 	evPaymentFailed   = "billing.payment.failed"
+	// shield's advance-fee refund clock (Bangladesh: DCOG 2021 ৩.৫.১, ৩.৪.৪; BUG-0503)
+	evAdvanceRefundDue     = "shield.advance_fee.refund_due"
+	evAdvanceRefundOverdue = "shield.advance_fee.refund_overdue"
 )
 
 func consumedEvents() []string {
-	return []string{evOversell, evSyncFailed, evErrored, evPrivacy, evWebhookDisabled, evInvoiceIssued, evPastDue, evSuspended, evPaymentFailed}
+	return []string{evOversell, evSyncFailed, evErrored, evPrivacy, evWebhookDisabled, evInvoiceIssued, evPastDue, evSuspended, evPaymentFailed,
+		evAdvanceRefundDue, evAdvanceRefundOverdue}
 }
 
 func (m *Module) subscriptions() []events.Subscription {
@@ -36,6 +43,7 @@ func (m *Module) subscriptions() []events.Subscription {
 		{Name: "connect_alerts", Types: []string{evOversell, evSyncFailed, evErrored, evWebhookDisabled}, Handler: s.onConnectAlert},
 		{Name: "privacy_confirmations", Types: []string{evPrivacy}, Handler: s.onPrivacy},
 		{Name: "billing_reminders", Types: []string{evInvoiceIssued, evPastDue, evSuspended, evPaymentFailed}, Handler: s.onBilling},
+		{Name: "shield_refunds", Types: []string{evAdvanceRefundDue, evAdvanceRefundOverdue}, Handler: s.onAdvanceRefund},
 	}
 }
 
@@ -158,4 +166,86 @@ func (s *service) onBilling(ctx context.Context, e events.Event) error {
 		return err
 	}
 	return nil
+}
+
+// advanceRefundPayload is the subset of shield's refund_due / refund_overdue payloads notify reads.
+type advanceRefundPayload struct {
+	AdvanceFeeID string     `json:"advance_fee_id"`
+	OrderID      string     `json:"order_id"`
+	OrderNumber  string     `json:"order_number"`
+	AmountMinor  int64      `json:"amount_minor"`
+	Currency     string     `json:"currency"`
+	DueAt        *time.Time `json:"due_at"`
+	Reason       string     `json:"reason"`
+	Automatic    bool       `json:"automatic"`
+	FailureCode  string     `json:"failure_code"`
+	Provider     string     `json:"provider"`
+	// PaymentRefundID: the payments refund that failed or waits for the merchant (shield's refund check).
+	PaymentRefundID string `json:"payment_refund_id"`
+}
+
+// refundManualRequired is shield's failure_code for a refund payments handed to the merchant (no refund API, or the
+// provider lost the refund's reference): made in the provider's merchant panel, then confirmed under Payments.
+const refundManualRequired = "refund_manual_required"
+
+// providerLabel is how a payment provider is named to the merchant.
+func providerLabel(p string) string {
+	switch strings.ToLower(p) {
+	case "bkash":
+		return "bKash"
+	case "nagad":
+		return "Nagad"
+	case "sslcommerz":
+		return "SSLCommerz"
+	case "stripe":
+		return "Stripe"
+	case "": // a paid advance always names its provider
+		return "payment provider"
+	}
+	return clip(p, 30)
+}
+
+// onAdvanceRefund tells the owners when an advance must go back to a shopper by hand (refund_due without an automatic
+// refund: a late or duplicate payment, automatic refunds turned off, a refund refused for good — at once or after
+// payments retried it — or a refund to make in the provider's merchant panel) and, urgently, when its deadline passed
+// with the money still held (refund_overdue). One message per advance, deadline and outcome (per payments refund when
+// there is one), however often the event is delivered (BUG-0503; also absorbs BUG-0546's repeated refund_due).
+func (s *service) onAdvanceRefund(ctx context.Context, e events.Event) error {
+	ctx = s.handlerCtx(ctx)
+	var p advanceRefundPayload
+	if err := e.Decode(&p); err != nil || p.AdvanceFeeID == "" || p.AmountMinor <= 0 {
+		return nil
+	}
+	if e.Type == evAdvanceRefundDue && p.Automatic {
+		return nil // Owletly refunds it; the owners hear of it only if that fails
+	}
+	if e.Type == evAdvanceRefundOverdue && p.DueAt == nil {
+		return nil
+	}
+	data := map[string]string{"amount": formatMinor(p.AmountMinor, p.Currency), "order": clip(p.OrderNumber, 40),
+		"reason": clip(p.Reason, 200), "failure": strings.ReplaceAll(clip(p.FailureCode, 60), "_", " "), "action_path": "/shield/orders/" + p.OrderID}
+	if _, err := uuid.Parse(p.OrderID); err != nil {
+		data["action_path"] = "/shield/verification?tab=advance"
+	}
+	deadline := "none"
+	if p.DueAt != nil {
+		prof, _ := s.workspace(ctx, e.TenantID) // the owners' local time (Dhaka when unknown)
+		data["due"] = p.DueAt.In(loadTZ(prof.Timezone)).Format("2 Jan 2006, 15:04")
+		deadline = strconv.FormatInt(p.DueAt.Unix(), 10)
+	}
+	tpl, key := TplAdvanceRefundDue, "advance_refund_due:"+p.AdvanceFeeID+":"+deadline
+	switch {
+	case e.Type == evAdvanceRefundOverdue:
+		tpl, key = TplAdvanceRefundOverdue, "advance_refund_overdue:"+p.AdvanceFeeID+":"+deadline
+	case p.FailureCode == refundManualRequired:
+		data["manual"], data["failure"] = providerLabel(p.Provider), ""
+		key += ":manual"
+	case p.FailureCode != "":
+		key += ":refused" // the owners may have heard of this refund before, not that Owletly could not make it
+	}
+	if e.Type == evAdvanceRefundDue && p.FailureCode != "" && p.PaymentRefundID != "" {
+		key += ":" + clip(p.PaymentRefundID, 40) // a later refund (the merchant's retry) that fails again is news again
+	}
+	_, err := s.notifyMembers(ctx, e.TenantID, nil, tpl, data, key, e.ID.String())
+	return err
 }

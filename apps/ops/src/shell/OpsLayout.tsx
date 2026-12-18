@@ -199,15 +199,10 @@ export function OpsLayout() {
         sidebar={<Sidebar />}
         topbar={
           <>
-            {me.data?.read_only ? (
-              <Badge tone="degraded" className="hidden sm:inline-flex">
-                Read-only operator
-              </Badge>
-            ) : (
-              <Badge tone="accent" className="hidden sm:inline-flex">
-                Platform admin
-              </Badge>
-            )}
+            {/* The wrapper hides the role on phones: a Badge is always inline-flex, so `hidden` on it lost (BUG-0270). */}
+            <span className="hidden sm:inline-flex">
+              {me.data?.read_only ? <Badge tone="degraded">Read-only operator</Badge> : <Badge tone="accent">Platform admin</Badge>}
+            </span>
             <div className="flex flex-1 justify-center px-2">
               <button
                 type="button"

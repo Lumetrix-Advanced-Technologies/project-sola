@@ -1,5 +1,6 @@
 import { useId, type CSSProperties, type SVGProps } from 'react'
 import { cn } from '../lib/cn'
+import { usePrefersReducedMotion } from '../motion/reducedMotion'
 import { OwlFigure, type OwlState } from './OwlMark'
 import { PRODUCTS, isFamilyProduct, markColor, type ProductId } from './products'
 import {
@@ -37,7 +38,10 @@ export interface WordmarkProps extends Omit<SVGProps<SVGSVGElement>, 'children'>
   dotOnly?: boolean
   /** The parent-company mark: the owl face gains its ear tufts (owletly only). */
   ears?: boolean
-  /** Bring the owl to life (e.g. "idle-blink" in the app header). Default "static": logos hold still. */
+  /**
+   * Bring the owl to life (e.g. "idle-blink" in the app header). Default "static": logos hold still, and so does every
+   * owl when the viewer prefers reduced motion (like OwlMark).
+   */
   owl?: OwlState
   /** Override the letter colour. Default currentColor (inherits the text colour → theme aware). */
   letterColor?: string
@@ -64,6 +68,9 @@ export function Wordmark({
   ...rest
 }: WordmarkProps) {
   const uid = `wm${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+  // BUG-0619: the state itself goes static under reduced motion, not only the CSS loop (OwlMark does the same)
+  const reduced = usePrefersReducedMotion()
+  const effective: OwlState = reduced ? 'static' : owl
   const info = PRODUCTS[product] ?? PRODUCTS.platform
   const id = info.id
   const family = !dotOnly && isFamilyProduct(id) ? PRODUCT_GLYPHS[id] : null
@@ -87,7 +94,7 @@ export function Wordmark({
       role="img"
       aria-label={label}
       focusable="false"
-      data-owl={owl}
+      data-owl={effective}
       className={cn('owl inline-block shrink-0 overflow-visible align-baseline', className)}
       style={{ color: letterColor, ...(style as CSSProperties) }}
       {...rest}

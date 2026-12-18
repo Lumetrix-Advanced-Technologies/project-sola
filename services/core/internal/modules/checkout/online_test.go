@@ -268,6 +268,100 @@ func TestPayFirstFailureRetryAndCashOnDelivery(t *testing.T) {
 	testkit.Status(t, h.pub(t, "POST", stURL+"/pay", nil), 409) // cod chosen
 }
 
+// BUG-0456: while a payment attempt was open the status said cod_available false (the flag followed can_retry), so a
+// shopper who decided not to pay online had to cancel on the provider page or wait for the attempt to expire before
+// the fallback appeared, although POST …/cod already accepted an awaiting order (it cancels the open attempt). Cash on
+// delivery is now on offer for as long as the order is unpaid, where the store offers it; can_retry still means a
+// failed attempt.
+func TestCODOfferedWhileAwaitingPayment(t *testing.T) {
+	t.Run("offered while the attempt is open", func(t *testing.T) {
+		h := setupOnline(t)
+		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
+		ref := "checkout:" + h.linkID(t, tok).String()
+		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		if res.NextAction.Type != checkout.NextPayOnline || !res.NextAction.CODAvailable || res.NextAction.CanRetry {
+			t.Fatalf("submit next = %+v", res.NextAction)
+		}
+		stURL := "/orders/" + res.PublicStatusToken
+		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+		if st.NextAction.Type != checkout.NextPayOnline || !st.NextAction.CODAvailable || st.NextAction.CanRetry ||
+			st.Payment == nil || st.Payment.State != "awaiting_payment" || !st.Payment.CODAvailable || st.Payment.CanRetry {
+			t.Fatalf("awaiting: next %+v, payment %+v", st.NextAction, st.Payment)
+		}
+		// taking it cancels the open attempt and confirms the order on cash on delivery
+		a := attemptOf(res.NextAction.PaymentURL)
+		st = mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/cod", nil), 200)
+		if len(h.pay.cancels) != 1 || h.pay.cancels[0] != a {
+			t.Fatalf("open attempt not cancelled: %v", h.pay.cancels)
+		}
+		if st.Payment == nil || st.Payment.State != "cod_fallback" || st.NextAction.Type != checkout.NextNone || st.PaymentMethod != "cod" ||
+			st.Payment.CODAvailable {
+			t.Fatalf("after cod = %+v (payment %+v)", st, st.Payment)
+		}
+		if hold := h.inv.hold(ref); hold.Status != contracts.ReservationActive || hold.TTL != 0 {
+			t.Fatalf("hold after cod = %+v", hold)
+		}
+	})
+	t.Run("not offered by a store without cash on delivery", func(t *testing.T) {
+		h := setupOnline(t)
+		h.set(t, map[string]any{"payment_methods": []any{"bkash"}})
+		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
+		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		if st.NextAction.Type != checkout.NextPayOnline || st.NextAction.CODAvailable || st.Payment == nil || st.Payment.CODAvailable {
+			t.Fatalf("awaiting without cod: next %+v, payment %+v", st.NextAction, st.Payment)
+		}
+	})
+	t.Run("not offered while the attempt on record cannot be read", func(t *testing.T) {
+		// POST …/cod has to cancel that attempt first, and while payments does not answer it cannot: the button would
+		// only lead to an error. The status shows the payment as unavailable (with a retry), as before BUG-0456.
+		h := setupOnline(t)
+		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
+		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		stURL := "/orders/" + res.PublicStatusToken
+		h.pay.down = apperr.Unavailable("payments_unavailable", "payments is not answering")
+		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+		if st.NextAction.Type != checkout.NextPaymentFailed || st.NextAction.FailureCode != "payment_unavailable" || st.NextAction.CODAvailable ||
+			st.Payment == nil || st.Payment.CODAvailable {
+			t.Fatalf("attempt unreadable: next %+v, payment %+v", st.NextAction, st.Payment)
+		}
+		testkit.Status(t, h.pub(t, "POST", stURL+"/cod", nil), 503) // where the button would have led
+		h.pay.down = nil
+		st = mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+		if st.NextAction.Type != checkout.NextPayOnline || !st.NextAction.CODAvailable || st.Payment == nil || !st.Payment.CODAvailable {
+			t.Fatalf("payments answering again: next %+v, payment %+v", st.NextAction, st.Payment)
+		}
+	})
+	t.Run("offered when payments no longer knows the attempt", func(t *testing.T) {
+		// POST …/cod takes an attempt payments does not know as closed and goes ahead, so the button stays
+		h := setupOnline(t)
+		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
+		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		stURL := "/orders/" + res.PublicStatusToken
+		h.pay.mu.Lock()
+		delete(h.pay.attempts, attemptOf(res.NextAction.PaymentURL))
+		h.pay.mu.Unlock()
+		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", stURL+"/status", nil), 200)
+		if st.NextAction.Type != checkout.NextPaymentFailed || !st.NextAction.CODAvailable || st.Payment == nil || !st.Payment.CODAvailable {
+			t.Fatalf("attempt unknown: next %+v, payment %+v", st.NextAction, st.Payment)
+		}
+		st = mustJSON[checkout.PublicStatus](t, h.pub(t, "POST", stURL+"/cod", nil), 200)
+		if st.Payment == nil || st.Payment.State != "cod_fallback" || st.PaymentMethod != "cod" {
+			t.Fatalf("after cod = %+v (payment %+v)", st, st.Payment)
+		}
+	})
+	t.Run("not offered once paid", func(t *testing.T) {
+		h := setupOnline(t)
+		_, tok := h.issue(t, h.cart(cl(h.hoodie, 1)))
+		res := mustJSON[checkout.SubmitResult](t, h.pub(t, "POST", "/links/"+tok+"/submit", onlineSubmit("bkash")), 201)
+		h.pay.settle(attemptOf(res.NextAction.PaymentURL), contracts.PaymentCaptured) // captured, event still in flight
+		st := mustJSON[checkout.PublicStatus](t, h.pub(t, "GET", "/orders/"+res.PublicStatusToken+"/status", nil), 200)
+		if st.NextAction.Type != checkout.NextPaid || st.NextAction.CODAvailable || st.Payment == nil || st.Payment.CODAvailable {
+			t.Fatalf("captured: next %+v, payment %+v", st.NextAction, st.Payment)
+		}
+	})
+}
+
 // Cash on delivery as a fallback only where the store offers it; a capture that wins the race with the switch keeps
 // the order paid; the provider being down at submit still leaves a working order (retry later).
 func TestPayFirstEdgeCases(t *testing.T) {

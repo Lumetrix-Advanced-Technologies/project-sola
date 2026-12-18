@@ -5,7 +5,10 @@
 //   - Each file runs in its own transaction and is recorded in
 //     platform.schema_migrations(module, version, name, checksum, applied_at).
 //   - Re-running is a no-op (idempotent). An applied file whose content
-//     changed is reported (Status: "modified") and logged, never re-run.
+//     changed is reported (Status: "modified") and logged, never re-run. In
+//     strict mode (Runner.Strict: `owletly migrate up --strict`,
+//     OWLETLY_MIGRATE_STRICT=1) Up refuses such drift instead, and
+//     `owletly migrate verify` fails on it (Drifted, BUG-0094).
 //   - The runner connects as the database OWNER (in dev the docker "owletly"
 //     user, a superuser). It idempotently creates the runtime role
 //     owletly_app (NOLOGIN NOSUPERUSER NOBYPASSRLS), grants it to the current
@@ -64,8 +67,9 @@ type Source struct {
 
 // Runner applies migrations with an owner (non-RLS-restricted) pool.
 type Runner struct {
-	pool *pgxpool.Pool
-	log  *slog.Logger
+	pool   *pgxpool.Pool
+	log    *slog.Logger
+	strict bool
 }
 
 // New builds a runner. The pool must connect as the database owner (no SET ROLE).
@@ -74,6 +78,14 @@ func New(pool *pgxpool.Pool, log *slog.Logger) *Runner {
 		log = slog.Default()
 	}
 	return &Runner{pool: pool, log: log}
+}
+
+// Strict makes Up fail on checksum drift (an applied file changed on disk) instead of only logging it. BUG-0094: a
+// file applied by someone's `migrate up` while it was still being edited never re-runs, so later edits silently miss
+// the database and seeders fail on a stale schema. Off by default (forward-only: production keeps starting).
+func (r *Runner) Strict(on bool) *Runner {
+	r.strict = on
+	return r
 }
 
 // Sources returns the platform source followed by mods in the given order
@@ -172,6 +184,11 @@ func (r *Runner) Up(ctx context.Context, srcs []Source) (Result, error) {
 	if err := bootstrap(ctx, conn.Conn()); err != nil {
 		return res, err
 	}
+	if r.strict { // before anything is applied, so a refused run changes nothing
+		if err := checkDrift(ctx, conn.Conn(), srcs); err != nil {
+			return res, err
+		}
+	}
 	for _, src := range srcs {
 		files, err := Load(src)
 		if err != nil {
@@ -185,7 +202,8 @@ func (r *Runner) Up(ctx context.Context, srcs []Source) (Result, error) {
 			if a, ok := applied[f.Version]; ok {
 				res.Skipped++
 				if a.Checksum != "" && a.Checksum != f.Checksum {
-					r.log.Warn("migrate: applied migration changed on disk (forward-only: add a new file instead)",
+					r.log.Warn("migrate: applied migration changed on disk (forward-only: add a new file instead; "+
+						"`owletly migrate verify` fails on it, --strict refuses to run)",
 						"module", f.Module, "version", f.Version, "name", f.Name)
 				}
 				continue
@@ -200,6 +218,31 @@ func (r *Runner) Up(ctx context.Context, srcs []Source) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+// checkDrift fails when an applied file of srcs changed on disk (strict mode), naming every such file.
+func checkDrift(ctx context.Context, conn *pgx.Conn, srcs []Source) error {
+	var drifted []string
+	for _, src := range srcs {
+		files, err := Load(src)
+		if err != nil {
+			return err
+		}
+		applied, err := appliedVersions(ctx, conn, src.Module)
+		if err != nil {
+			return err
+		}
+		for _, f := range files {
+			if a, ok := applied[f.Version]; ok && a.Checksum != "" && a.Checksum != f.Checksum {
+				drifted = append(drifted, fmt.Sprintf("%s/%04d_%s.sql", f.Module, f.Version, f.Name))
+			}
+		}
+	}
+	if len(drifted) == 0 {
+		return nil
+	}
+	return fmt.Errorf("migrate: %s changed after being applied (checksum drift; strict mode): restore the applied text and "+
+		"put the change in a new migration, or rebuild the dev database", strings.Join(drifted, ", "))
 }
 
 func (r *Runner) apply(ctx context.Context, conn *pgx.Conn, f File) error {
@@ -380,11 +423,17 @@ func (r *Runner) Status(ctx context.Context, srcs []Source) ([]FileStatus, error
 			}
 			out = append(out, fsr)
 		}
-		for v, a := range applied {
+		var gone []int // in version order, so `migrate status` / `verify` print a stable list
+		for v := range applied {
 			if !onDisk[v] {
-				at := a.AppliedAt
-				out = append(out, FileStatus{Module: src.Module, Version: v, Name: a.Name, State: "missing", AppliedAt: &at})
+				gone = append(gone, v)
 			}
+		}
+		sort.Ints(gone)
+		for _, v := range gone {
+			a := applied[v]
+			at := a.AppliedAt
+			out = append(out, FileStatus{Module: src.Module, Version: v, Name: a.Name, State: "missing", AppliedAt: &at})
 		}
 	}
 	return out, nil
@@ -399,6 +448,18 @@ func Pending(st []FileStatus) int {
 		}
 	}
 	return n
+}
+
+// Drifted returns the rows of st whose applied migration no longer matches the binary: "modified" (the file changed
+// after it was applied) or "missing" (applied, but the file is gone). `owletly migrate verify` fails on any (BUG-0094).
+func Drifted(st []FileStatus) []FileStatus {
+	var out []FileStatus
+	for _, s := range st {
+		if s.State == "modified" || s.State == "missing" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Unknown lists the applied migrations this binary does not embed ("sales 0007_marketplace_v2"): a newer release has

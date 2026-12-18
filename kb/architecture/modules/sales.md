@@ -1,4 +1,4 @@
-# sales — owletly closer module (quote → order → invoice, returns)
+# sales — owlKEEPER · Sales module (quote → order → invoice, returns)
 
 > Status: Living · Owner: Sales team · Created 2026-11-18 · Last reviewed 2026-12-02 (country-locked tax, §3.2.1)
 > Manifest: `services/core/internal/modules/sales/module.go` · Version: 0.2.0 · Tier: core
@@ -19,12 +19,12 @@ invoices and credit notes (books), courier booking (shield), stock valuation (st
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `sales` / `closer` / `owletly sales` |
+| ID / Product / Name | `sales` / `keeper` / `owlKEEPER · Sales` |
 | Colour | `#F26B0F` |
 | DependsOn | `stock` (catalog + inventory ports), `books` (consumes its invoice/payment events), `crm` (contacts port) — D-027 |
 | Permissions | `sales.read` (viewer and every role), `sales.order.manage`, `sales.order.transition`, `sales.return.manage` (sales, admin, owner) |
 | Settings | see §8 (pricing, numbering, reservation TTL, auto-cancel, verification mode) |
-| Flags | `sales.returns` (default on), `sales.vouchers` (default on; also needs owletly play) |
+| Flags | `sales.returns` (default on), `sales.vouchers` (default on; also needs the play module, owlKEEPER vouchers) |
 | Actions | `sales.cancel_stale_orders` (tenant), `sales.recalculate_order` (tenant), `sales.force_transition` (tenant, **dangerous**) |
 | Publishes | `sales.order.created`, `sales.order.<status>` for the 9 non-draft statuses, `sales.order.amended`, `sales.order.tracking_attached`, `sales.return.requested/received/refunded/rejected` |
 | Consumes | `payments.payment.captured` / `.refunded` + `payments.dispute.closed` (`sales__apply_online_payment`, ADR-0021, §3.4), `books.invoice.issued` (`sales__attach_invoice`), `books.payment.recorded` (except books' echo of online payments, `source_module: "payments"`) + `shield.advance_fee.paid` (`sales__apply_payment`; deprecated wallet-kind advances only — rail `payments` is recorded from `payments.payment.captured`, §3.4), `shield.advance_fee.expired` (`sales__advance_fee_expired`), `shield.assessment.completed` (`sales__record_assessment`), `stock.reservation.expired` (`sales__reservation_expired`), `crm.contact.merged` (`sales__repoint_contact`), `crm.contact.archived` (`sales__erase_contact`, reason `erasure` only), `ops.module.enabled` / `ops.module.disabled` (`sales__track_modules`) |
@@ -126,10 +126,21 @@ loads the workspace's position from books' `contracts.TaxRegimes` (fallback: the
 
 Catalog rules: `QuotePrice` decides the unit price and rule (`base`, `season`, `off_season`, `pre_order`,
 `event:<code>`). `Available = false` and `PreOrder = false` (off-season hide) → 422 `product_unavailable`.
-`PreOrder` lines are flagged (`pre_order`, `has_pre_order`) and never reserved. Variants are catalog products with
+`PreOrder` lines are flagged (`pre_order`, `has_pre_order`; `contracts.OrderSnapshot.HasPreOrder` since 2026-12-12, which
+shield reads to cap the advance of goods not ready to ship, BUG-0502) and never reserved. Variants are catalog products with
 `ParentID`: a template with `VariantCount > 0` is 422 `variant_required`; a variant line keeps `parent_product_id`. Products with `unit = pcs` reject
 fractional quantities. An `expected_unit_price_minor` (HTTP) / `OrderLineInput.UnitPrice` (port) that differs from the
-quote is 422 `price_changed`.
+quote is 422 `price_changed`. It is in the order's `currency`, or, when the request names none (the console never
+does; `PUT /orders/{id}/lines` has no currency), in the line's own price currency — never assumed taka (BUG-0490: an
+AUD product's shown price was refused as `price_changed`).
+
+Order currency: the request's `currency`, else the first line's price currency (every line must match:
+`currency_mismatch`). An order with neither — a draft created without lines, a marketplace order (`ImportOrder`) the
+channel sent without a currency and whose lines name none — is in the **workspace's operating currency**
+(`contracts.Workspace` → `Profile.Currency`), so an Australian draft accepts its AUD products later (BUG-0490: it was
+stored in BDT and then refused them as `currency_mismatch`). A marketplace order without a currency takes its lines'
+currency first. BDT only when no module provides `contracts.Workspace`; an unreadable profile is 503
+`workspace_unavailable` rather than an order in a guessed currency.
 
 ### 3.3 Other invariants
 
@@ -433,3 +444,4 @@ cumulative return refunds ≤ order total; forced `delivered` settles the reserv
 | 2026-12-04 | owletly connect run 2: `ImportOrderInput.Tax` / `TaxInclusive` (the channel's tax kept as charged, tax lines code `CHANNEL`, the total equals the channel's; when no line has an amount — free or fully discounted items, the channel taxed only the shipping — an exclusive tax sits on the first line at 0 bp and an inclusive one is taken out of the shipping price, so such orders no longer fail with `invalid_tax`); setting `marketplace_cod_verification` (merchant-shipped COD marketplace orders wait for shield; channel-prepaid / channel-fulfilled skip); `source` keeps unknown keys on re-save (rolling deploys, `source_json.go`); port `contracts.OrderRedaction` (`RedactOrders`) for connect's privacy requests | [connect.md](connect.md), ADR-0025 |
 | 2026-12-05 | owletly connect reliability review: on a channel-fulfilled marketplace order the merchant's "Add tracking" (`POST /orders/{id}/tracking`) and "Mark delivered" (`→ delivered`) are refused with 409 `channel_fulfilled` like "Hand to courier": the channel reports its tracking and the delivery through the Orders port (decision: refuse rather than accept as informational — a hand-entered value would contradict what the channel later reports) | [connect.md](connect.md) |
 | 2026-12-05 | owletly connect money review: `ImportOrderInput.TaxRemittedByChannel` (tax the channel collects and remits itself — Amazon marketplace facilitator: every line untaxed, code `CHANNEL_REMITTED`, never the workspace's own rate either; `source.marketplace.channel_remitted_tax_minor` records it); port `contracts.MarketplaceOrderReducer` (channel-cancelled items and partial refunds before dispatch) | [connect.md](connect.md) |
+| 2026-12-12 | BUG-0490: a shown price (`expected_unit_price_minor`) without an order currency is in the line's price currency instead of BDT, so AUD products can be ordered from the console (`TestShownPriceIsInTheLineCurrency`); an order without a currency or lines (draft, marketplace import) takes its lines' currency, else the workspace's, instead of BDT (`TestOrdersWithoutACurrencyTakeTheWorkspaceCurrency`) | §3.2 |

@@ -21,6 +21,7 @@ import {
   ledgerText,
   packRefundText,
   localEquivalent,
+  lowerFirst,
   pickableProducts,
   planTokensText,
   plansBelowPacks,
@@ -36,6 +37,7 @@ import {
   tokenBanner,
   tokenLifetimes,
   tokenBannerKey,
+  tokenRefundRule,
   tokensText,
   usageByDay,
   zeroBalanceRows,
@@ -214,6 +216,12 @@ describe('the statement download', () => {
     expect(out[3]).toEqual(['2026-12-12 09:00', 'Used', 'Auto-reply', 'Auto-reply', -3, 'Plan tokens', '', 'msg:y'])
     // the conversation x was charged 3 + 12 = 15, never 18
     expect(rows.filter((r) => r.action_id === 'msg:x').reduce((n, r) => n + r.tokens, 0)).toBe(-15)
+    // N-05: on the page each row's text agrees with its conversation's badge: the first row of x says it was upgraded later
+    expect(rows.map((r) => ledgerText(r, actions))).toEqual(['Used · Upgrade to AI chat', 'Used · Auto-reply, then upgraded to AI chat', 'Used · Auto-reply'])
+    expect(ledgerText({ kind: 'consume', action: 'auto_reply', billed: 'ai_chat' })).toBe('Used · Auto-reply, then upgraded to AI chat')
+    // an AI chat billed as one, or a row outside a conversation, reads as before
+    expect(ledgerText({ kind: 'consume', action: 'ai_chat', billed: 'ai_chat' }, actions)).toBe('Used · AI chat')
+    expect(ledgerText({ kind: 'consume', action: 'shield_full_check', billed: 'ai_chat' }, actions)).toBe('Used · Full Shield check')
   })
 })
 
@@ -296,6 +304,24 @@ describe('the plan picker', () => {
     const plan = tierHighlights(keeper.tiers[2]!, { previous: keeper.tiers[1], actions, product: 'keeper', currency: 'BDT' })
     expect(plan[0]).toBe('16,500 tokens a month: 1,000 AI chats and 50 confirmation calls')
     expect(plan).toContain('3 seats')
+  })
+
+  // N-02: the Plans page said "Adds aI listing drafts"
+  it('keeps acronyms and names capitalised after “Adds”', () => {
+    const tier = (code: string, features: string[]) => ({ ...keeper.tiers[2]!, code, kind: 'plan' as const, seats: 0, tokens_per_period: 0, features })
+    const ctx = { previous: tier('connect_free', ['stock_sync']), actions, product: 'connect', currency: 'BDT' }
+    expect(tierHighlights(tier('connect', ['stock_sync', 'ai_drafts_per_draft', 'marketplaces']), ctx)).toEqual(['Adds AI listing drafts (per draft, coming soon)', 'Marketplaces'])
+    expect(tierHighlights(tier('connect', ['stock_sync', 'marketplaces']), ctx)).toEqual(['Adds marketplaces'])
+    expect(tierHighlights(tier('erp', ['stock_sync', 'vat_reports']), ctx)).toEqual(['Adds VAT reports'])
+    expect(tierHighlights(tier('try', ['stock_sync', 'viewer_3d']), ctx)).toEqual(['Adds 3D and 360 viewer'])
+    expect(lowerFirst('SMS updates')).toBe('SMS updates')
+    expect(lowerFirst('POS outlet')).toBe('POS outlet')
+    expect(lowerFirst('WhatsApp updates')).toBe('WhatsApp updates')
+    expect(lowerFirst('Shield checks')).toBe('Shield checks')
+    expect(lowerFirst('Full Shield per check')).toBe('full Shield per check')
+    expect(lowerFirst('Official WhatsApp API')).toBe('official WhatsApp API')
+    expect(lowerFirst('A pack')).toBe('a pack')
+    expect(lowerFirst('')).toBe('')
   })
 
   it('shows the founder’s equivalents with the taka sign at home and a plain AI-chat count abroad; hides decision codes', () => {
@@ -391,6 +417,14 @@ describe('how long tokens last', () => {
     expect(packRefundText(1, 'INTL')).toMatch(/within 1 business day of buying it \(Monday to Friday/)
     expect(packRefundText(0, 'BD')).toBe('Unused tokens are not refunded except where the law requires.')
     expect(packRefundText(undefined, 'BD')).toBe('Unused tokens are not refunded except where the law requires.')
+  })
+
+  // N-03: the packs' small print said "in its first business days", without the catalogue's number
+  it('states the tokens’ refund rule with the catalogue’s window', () => {
+    expect(tokenRefundRule(3)).toBe('Apart from an untouched pack in its first 3 business days, unused tokens are not refunded except where the law requires.')
+    expect(tokenRefundRule(1)).toBe('Apart from an untouched pack in its first 1 business day, unused tokens are not refunded except where the law requires.')
+    expect(tokenRefundRule(0)).toBe('Unused tokens are not refunded except where the law requires.')
+    expect(tokenRefundRule(undefined)).toBe('Unused tokens are not refunded except where the law requires.')
   })
 
   it('shows the last day of a window that ends at local midnight', () => {

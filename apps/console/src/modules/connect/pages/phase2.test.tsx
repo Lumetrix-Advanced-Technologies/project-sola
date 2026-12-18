@@ -446,4 +446,26 @@ describe('connection detail, alpha Phase 2', () => {
     expect(screen.getByText(/Orders for your trusted suppliers \(Shenzhen Silk Co\) are placed without asking you/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Change trusted suppliers' })).toBeInTheDocument()
   })
+
+  it('a sourced product is priced in the workspace currency, not the supplier’s or an assumed BDT (BUG-0490)', async () => {
+    // AliExpress quotes its offers in USD: that is the connection's currency, never the owner's selling currency
+    const ali = conn({ platform: 'aliexpress', display_name: 'AliExpress sourcing', capabilities: ['sourcing'], currency: 'USD' })
+    const offer = { external_id: '1005009', title: 'Silk scarf', supplier: 'Shenzhen Silk Co', price: { minor: 450, currency: 'USD' }, shipping_cost: { minor: 100, currency: 'USD' } }
+    const calls = at(ali, 'sourcing', [
+      ({ path }) => (path === '/v1/identity/me' ? { body: me({ ...OWNER, pack: 'INTL' }) } : undefined),
+      ({ path }) => (path === '/v1/connect/sourcing/orders' ? { body: { data: [] } } : undefined),
+      ({ path }) => (path === '/v1/connect/sourcing/offers' ? { body: { data: [offer] } } : undefined),
+      ({ path, method }) =>
+        path === '/v1/connect/sourcing/import' && method === 'POST' ? { status: 201, body: { product: { id: 'p9', sku: 'AE-005009', name: 'Silk scarf' }, offer } } : undefined,
+    ])
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Search supplier offers'), 'scarf')
+    await user.click(screen.getByRole('button', { name: 'Search' }))
+    await user.click(await screen.findByRole('button', { name: 'Add to my products' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(within(dialog).getByLabelText(/Your selling price \(AUD\)/), '45')
+    await user.click(within(dialog).getByRole('button', { name: 'Add product' }))
+    await waitFor(() => expect(calls.some((c) => c.path.startsWith('/v1/connect/sourcing/import'))).toBe(true))
+    expect(calls.find((c) => c.path.startsWith('/v1/connect/sourcing/import'))?.body).toEqual({ offer_id: '1005009', sku: 'AE-005009', price_minor: 4500 })
+  })
 })

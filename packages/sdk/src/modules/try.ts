@@ -31,6 +31,7 @@
  */
 import type { RequestOptions, OwletlyClient } from '../client'
 import type { ID, Page, Timestamp } from '../types'
+import type { PublicMerchant } from './checkout'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
 type PublicOpts = Omit<Opts, 'auth'>
@@ -305,6 +306,7 @@ export type AnalyticsParams = {
 export interface ViewerTheme {
   brand_name: string
   logo_url: string
+  /** The shop's accent, `#RRGGBB`; empty (the default) = neutral ink, never an owletly colour */
   primary: string
   background: string
   text: string
@@ -428,6 +430,12 @@ export interface CheckoutCta {
 export interface Experience {
   state: ExperienceState
   link: { id: ID; expires_at: Timestamp }
+  /**
+   * The seller, as the shop's checkout pages show it: name, initials, colour and whether "Powered by owletly" shows
+   * (`show_powered_by`: on unless a paid plan turned it off). `viewer.theme`'s `brand_name`, `logo_url` and `primary`
+   * override it on this page. Absent from servers before BUG-0625 (show the footer then).
+   */
+  merchant?: PublicMerchant
   product: PublicProduct | null
   assets: PublicAsset[]
   viewer: ViewerConfig

@@ -1,4 +1,13 @@
-import type { District, PaymentChoice, PaymentOption, PublicLink, QuoteRequest, RequestLine, SubmitRequest } from '@owletly/sdk/modules/checkout'
+import type {
+  District,
+  PaymentChoice,
+  PaymentOption,
+  PublicLink,
+  PublicOrderTotals,
+  QuoteRequest,
+  RequestLine,
+  SubmitRequest,
+} from '@owletly/sdk/modules/checkout'
 
 /**
  * The checkout form as plain data: what the customer has typed and chosen, how it is checked before it goes to
@@ -212,6 +221,29 @@ export function localItems(s: FormState, link: PublicLink): { itemsMinor: number
 export function localDelivery(link: PublicLink, districtId: string): number | null {
   if (!districtId || !link.delivery) return null
   return districtId === 'dhaka' ? link.delivery.inside_dhaka_minor : link.delivery.outside_dhaka_minor
+}
+
+/** The tax the server's totals carry, as the summary shows it (the page never computes tax). */
+export interface TaxShown {
+  /** The workspace country's tax name ("VAT" in Bangladesh, "GST" in Australia); '' when the server names none. */
+  label: string
+  minor: number
+  /** true: the prices already include it (a note under the total); false: it is added (a line of its own). */
+  included: boolean
+}
+
+/**
+ * BUG-0549: the tax line follows `totals.tax_label`, never a fixed "VAT". Nothing when no tax is computed (a country
+ * without a regime, a seller who charges none) or the totals predate the label; prices that include an unnamed tax
+ * say nothing either. An added tax always gets its line, or the total would not add up.
+ */
+export function taxShown(totals: Partial<Pick<PublicOrderTotals, 'tax_minor' | 'tax_included' | 'tax_label'>> | undefined): TaxShown | null {
+  const minor = totals?.tax_minor ?? 0
+  if (minor <= 0) return null
+  const label = (totals?.tax_label ?? '').trim()
+  const included = totals?.tax_included !== false
+  if (included && !label) return null
+  return { label, minor, included }
 }
 
 /** Group a voucher code for display the way play shows it ("K7M2-9QXT"). */

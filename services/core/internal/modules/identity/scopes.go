@@ -99,8 +99,8 @@ func restUnrestricted(scopes []string) bool {
 // scopeSets caches the permission set per (rbac map, roles, scopes): a handful of combinations per process.
 var scopeSets sync.Map
 
-// setOf builds a permission set holding exactly keys (identity.owner.* excepted: ownership never travels on a
-// scoped key; such actions need a full-scope key or a user session).
+// setOf builds a permission set holding exactly keys (admin's denies excepted — identity.owner.* and billing.manage:
+// owner-only rights never travel on a scoped key; such actions need a full-scope key or a user session).
 func setOf(keys []string) rbac.Set { return rbac.Build(keys).Role(rbac.Admin) }
 
 // restGrant returns the REST permissions and the roles a key's principal carries. A key whose scopes do not restrict

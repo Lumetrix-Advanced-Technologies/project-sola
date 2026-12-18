@@ -6,6 +6,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
+	"github.com/patihash/owletly/core/internal/platform/countrypack"
 )
 
 // Owletly's own accounts of action tokens (ADR-0027 §9): a pack paid books its net amount to deferred revenue (prepaid
@@ -17,7 +18,18 @@ import (
 // holder, settlement account and currency, so the liability at any date = Σ booked − Σ recognised − Σ reversed.
 
 // tokenRevenue builds the token part of a revenue report (platform-wide read; the caller authorised a platform admin).
-func (s *service) tokenRevenue(ctx context.Context, q contracts.RevenueQuery) (contracts.TokenRevenue, error) {
+// Each bucket's figures follow its holder's bounds of the period (spans by holder id; a promotional bucket, which has no
+// holder, its workspace's holder; otherwise the query's From / To): calendar dates are each holder's own days, as the
+// rest of the report (BUG-0548). env covers every holder's bounds.
+func (s *service) tokenRevenue(ctx context.Context, q contracts.RevenueQuery, spans map[string]reportSpan, env reportSpan) (contracts.TokenRevenue, error) {
+	pf, pt := q.From, q.To
+	if p, ok := spans[contracts.HolderPatiHash]; ok {
+		pf, pt = p.from, p.to
+	}
+	lf, lt := q.From, q.To
+	if p, ok := spans[contracts.HolderLumetrix]; ok {
+		lf, lt = p.from, p.to
+	}
 	out := contracts.TokenRevenue{Rows: []contracts.TokenRevenueRow{}, Promotional: []contracts.TokenPromotionRow{},
 		Notes: []string{
 			"Prepaid action tokens are deferred revenue until spent (usage revenue) or expired (breakage); the liability is the deferred revenue still held at the period end.",
@@ -28,20 +40,22 @@ func (s *service) tokenRevenue(ctx context.Context, q contracts.RevenueQuery) (c
 		}}
 	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT coalesce(b.holder,''), coalesce(b.account,''), b.currency,
-			coalesce(sum(l.value_minor)  FILTER (WHERE l.kind = 'grant'  AND l.at >= $1 AND l.at < $2), 0),
-			coalesce(sum(l.value_minor)  FILTER (WHERE l.kind IN ('consume', 'settle') AND l.at >= $1 AND l.at < $2), 0),
-			coalesce(sum(l.value_minor)  FILTER (WHERE l.kind = 'expire' AND l.at >= $1 AND l.at < $2), 0),
-			coalesce(-sum(l.value_minor) FILTER (WHERE l.kind = 'refund' AND l.action <> 'revenue_reversal' AND l.at >= $1 AND l.at < $2), 0),
-			coalesce(-sum(l.value_minor) FILTER (WHERE l.kind = 'refund' AND l.action = 'revenue_reversal' AND l.at >= $1 AND l.at < $2), 0),
+			coalesce(sum(l.value_minor)  FILTER (WHERE l.kind = 'grant'  AND l.at >= p.f AND l.at < p.t), 0),
+			coalesce(sum(l.value_minor)  FILTER (WHERE l.kind IN ('consume', 'settle') AND l.at >= p.f AND l.at < p.t), 0),
+			coalesce(sum(l.value_minor)  FILTER (WHERE l.kind = 'expire' AND l.at >= p.f AND l.at < p.t), 0),
+			coalesce(-sum(l.value_minor) FILTER (WHERE l.kind = 'refund' AND l.action <> 'revenue_reversal' AND l.at >= p.f AND l.at < p.t), 0),
+			coalesce(-sum(l.value_minor) FILTER (WHERE l.kind = 'refund' AND l.action = 'revenue_reversal' AND l.at >= p.f AND l.at < p.t), 0),
 			coalesce(sum(CASE WHEN l.kind = 'grant' THEN l.value_minor WHEN l.kind = 'refund' AND l.action <> 'revenue_reversal' THEN l.value_minor
-				WHEN l.kind IN ('consume', 'settle', 'expire') THEN -l.value_minor ELSE 0 END) FILTER (WHERE l.at < $2), 0),
-			coalesce(sum(l.tokens)  FILTER (WHERE l.kind = 'grant' AND l.at >= $1 AND l.at < $2), 0),
-			coalesce(-sum(l.tokens) FILTER (WHERE l.kind IN ('consume', 'settle') AND l.at >= $1 AND l.at < $2), 0),
-			coalesce(-sum(l.tokens) FILTER (WHERE l.kind = 'expire' AND l.at >= $1 AND l.at < $2), 0)
+				WHEN l.kind IN ('consume', 'settle', 'expire') THEN -l.value_minor ELSE 0 END) FILTER (WHERE l.at < p.t), 0),
+			coalesce(sum(l.tokens)  FILTER (WHERE l.kind = 'grant' AND l.at >= p.f AND l.at < p.t), 0),
+			coalesce(-sum(l.tokens) FILTER (WHERE l.kind IN ('consume', 'settle') AND l.at >= p.f AND l.at < p.t), 0),
+			coalesce(-sum(l.tokens) FILTER (WHERE l.kind = 'expire' AND l.at >= p.f AND l.at < p.t), 0)
 			FROM billing.token_ledger l JOIN billing.token_buckets b ON b.tenant_id = l.tenant_id AND b.id = l.bucket_id
-			WHERE b.value_minor > 0 AND l.at < $2
+			CROSS JOIN LATERAL (SELECT CASE b.holder WHEN 'patihash' THEN $6::timestamptz WHEN 'lumetrix' THEN $8::timestamptz ELSE $1::timestamptz END AS f,
+				CASE b.holder WHEN 'patihash' THEN $7::timestamptz WHEN 'lumetrix' THEN $9::timestamptz ELSE $2::timestamptz END AS t) p
+			WHERE b.value_minor > 0 AND l.at < $10
 			  AND ($3 = '' OR b.holder = $3) AND ($4 = '' OR b.account = $4) AND ($5 = '' OR b.currency = $5)
-			GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, q.From, q.To, q.Holder, q.Account, q.Currency)
+			GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`, q.From, q.To, q.Holder, q.Account, q.Currency, pf, pt, lf, lt, env.to)
 		if err != nil {
 			return err
 		}
@@ -58,8 +72,14 @@ func (s *service) tokenRevenue(ctx context.Context, q contracts.RevenueQuery) (c
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		prom, err := tx.Query(ctx, `SELECT source, coalesce(grant_kind,''), count(*), coalesce(sum(tokens_granted), 0) FROM billing.token_buckets
-			WHERE value_minor = 0 AND created_at >= $1 AND created_at < $2 GROUP BY 1, 2 ORDER BY 1, 2`, q.From, q.To)
+		// promotional buckets carry no holder (no money): they follow their workspace's holder, its subscription rail's issuer
+		prom, err := tx.Query(ctx, `SELECT b.source, coalesce(b.grant_kind,''), count(*), coalesce(sum(b.tokens_granted), 0)
+			FROM billing.token_buckets b LEFT JOIN billing.subscriptions s ON s.tenant_id = b.tenant_id
+			CROSS JOIN LATERAL (SELECT coalesce(b.holder, CASE s.rail WHEN $7 THEN 'patihash' WHEN $8 THEN 'lumetrix' END) AS holder) w
+			WHERE b.value_minor = 0
+			  AND b.created_at >= CASE w.holder WHEN 'patihash' THEN $3::timestamptz WHEN 'lumetrix' THEN $5::timestamptz ELSE $1::timestamptz END
+			  AND b.created_at < CASE w.holder WHEN 'patihash' THEN $4::timestamptz WHEN 'lumetrix' THEN $6::timestamptz ELSE $2::timestamptz END
+			GROUP BY 1, 2 ORDER BY 1, 2`, q.From, q.To, pf, pt, lf, lt, countrypack.RailBkash, countrypack.RailStripe)
 		if err != nil {
 			return err
 		}

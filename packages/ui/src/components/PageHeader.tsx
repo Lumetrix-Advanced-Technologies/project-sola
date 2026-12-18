@@ -25,7 +25,9 @@ export function PageHeader({ title, description, actions, crumbs, meta, children
           {description ? <p className="mt-1.5 text-base text-fg-muted">{description}</p> : null}
           {meta ? <div className="mt-3 flex flex-wrap items-center gap-2">{meta}</div> : null}
         </div>
-        {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+        {/* Capped at the row's width (never shrink-0): on a narrow screen the actions take their own line and wrap
+            there instead of pushing the page sideways (BUG-0244). */}
+        {actions ? <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div> : null}
       </div>
       {children}
     </header>

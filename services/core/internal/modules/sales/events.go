@@ -153,7 +153,7 @@ func toSnapshot(o *Order, redact bool, maxLines int) contracts.OrderSnapshot {
 	amt := func(v int64) money.Amount { return money.New(v, cur) }
 	snap := contracts.OrderSnapshot{ID: o.ID, Number: o.Number, Status: o.Status, Channel: o.Channel, ContactID: o.ContactID,
 		Customer: o.Customer, ShippingAddress: o.ShippingAddress, Currency: cur, PaymentMethod: o.PaymentMethod,
-		Source: o.Source.contract(), ReservationRef: o.ReservationRef, Courier: o.Courier, TrackingID: o.TrackingID,
+		Source: o.Source.contract(), ReservationRef: o.ReservationRef, HasPreOrder: o.HasPreOrder, Courier: o.Courier, TrackingID: o.TrackingID,
 		Notes: o.Notes, ConfirmedAt: o.ConfirmedAt, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, Version: o.Version,
 		Totals: contracts.OrderTotals{Subtotal: amt(o.SubtotalMinor), Discount: amt(o.DiscountMinor), Tax: amt(o.TaxMinor),
 			Delivery: amt(o.DeliveryChargeMinor), Total: amt(o.TotalMinor), Paid: amt(o.PaidMinor),

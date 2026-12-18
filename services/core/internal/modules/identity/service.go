@@ -167,7 +167,11 @@ func (s *service) finishLogin(ctx context.Context, u userRow, tenantSlug, newHas
 	u.LastLoginAt = &now
 	sess, err := s.session(ctx, u, mems, uuid.Nil, strings.ToLower(strings.TrimSpace(tenantSlug)), mfa)
 	if err != nil {
-		s.logins.WithLabelValues("no_workspace").Inc()
+		result := "no_workspace"
+		if apperr.HasCode(err, codeTenantSuspended) {
+			result = codeTenantSuspended
+		}
+		s.logins.WithLabelValues(result).Inc()
 		return Session{}, err
 	}
 	s.logins.WithLabelValues("ok").Inc()
@@ -177,12 +181,7 @@ func (s *service) finishLogin(ctx context.Context, u userRow, tenantSlug, newHas
 // session picks the workspace (by id or slug, else the oldest usable
 // membership; platform admins may have none) and issues a token.
 func (s *service) session(ctx context.Context, u userRow, mems []tenantMembership, wantID uuid.UUID, wantSlug string, mfa bool) (Session, error) {
-	var usable []TenantView
-	for _, m := range mems {
-		if m.usable() {
-			usable = append(usable, TenantView{ID: m.TenantID, Slug: m.Slug, Name: m.Name, Roles: m.Roles})
-		}
-	}
+	usable, suspended := workspacesOf(mems)
 	var chosen *TenantView
 	switch {
 	case wantID != uuid.Nil || wantSlug != "":
@@ -193,6 +192,9 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 			}
 		}
 		if chosen == nil {
+			if err := s.suspendedOwner(ctx, mems, wantID, wantSlug); err != nil {
+				return Session{}, err
+			}
 			if !u.IsPlatformAdmin {
 				return Session{}, apperr.Forbidden("not_a_member", "you are not a member of that workspace")
 			}
@@ -209,6 +211,9 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 	case len(usable) > 0:
 		chosen = &usable[0]
 	case !u.IsPlatformAdmin:
+		if err := s.suspendedOwner(ctx, mems, uuid.Nil, ""); err != nil {
+			return Session{}, err
+		}
 		return Session{}, apperr.Forbidden("no_workspace", "this account is not a member of any active workspace")
 	}
 	tenantID := uuid.Nil
@@ -222,13 +227,66 @@ func (s *service) session(ctx context.Context, u userRow, mems []tenantMembershi
 	if err != nil {
 		return Session{}, err
 	}
-	if usable == nil {
-		usable = []TenantView{}
-	}
 	if roles == nil {
 		roles = []string{}
 	}
-	return Session{AccessToken: tok, TokenType: "Bearer", ExpiresAt: exp, User: u.view(), Tenant: chosen, Roles: roles, Tenants: usable, MFA: mfa}, nil
+	return Session{AccessToken: tok, TokenType: "Bearer", ExpiresAt: exp, User: u.view(), Tenant: chosen, Roles: roles, Tenants: usable,
+		SuspendedWorkspaces: suspended, MFA: mfa}, nil
+}
+
+// codeTenantSuspended is the platform guard's problem code for a suspended workspace (tenancy.Check).
+const codeTenantSuspended = "tenant_" + tenancy.StatusSuspended
+
+// suspendedOwner answers the owner of a suspended workspace, who gets no session for it (the platform guard refuses
+// every /v1 route of a suspended workspace, billing's included), with 403 tenant_suspended naming the workspace and,
+// when billing suspended it for non-payment, where to pay (BUG-0438): the link of billing's suspension notice
+// (contracts.SuspendedPayLink) in pay_url, never a token. Only the owner pays Owletly (billing.manage), so other members
+// keep no_workspace / not_a_member. nil when the person owns no suspended workspace matching wantID / wantSlug (none
+// given: any). An owner who also has an active workspace signs in to that one; the session and GET /me list the
+// suspended ones (suspended_workspaces), and the console's switch to one of them lands here.
+func (s *service) suspendedOwner(ctx context.Context, mems []tenantMembership, wantID uuid.UUID, wantSlug string) error {
+	for _, m := range mems {
+		if !m.ownedSuspended() {
+			continue
+		}
+		if (wantID != uuid.Nil || wantSlug != "") && m.TenantID != wantID && (wantSlug == "" || m.Slug != wantSlug) {
+			continue
+		}
+		e := apperr.Forbidden(codeTenantSuspended, fmt.Sprintf("workspace %s is suspended; contact Owletly support", m.Name)).
+			WithMeta("workspace", m.Slug)
+		pay, ok := s.suspendedPayment(ctx, m.TenantID)
+		if !ok {
+			return e
+		}
+		e = e.WithMessage("workspace %s is suspended for an unpaid Owletly invoice; paying it reactivates the workspace", m.Name).
+			WithMeta("pay_url", pay.URL).WithMeta("pay_via", pay.Via)
+		if pay.InvoiceNumber != "" {
+			e = e.WithMeta("invoice_number", pay.InvoiceNumber)
+		}
+		if pay.Amount != nil {
+			e = e.WithMeta("amount", *pay.Amount)
+		}
+		return e
+	}
+	return nil
+}
+
+// suspendedPayment asks billing (optional, resolved lazily) how the owner pays what a billing suspension is for.
+func (s *service) suspendedPayment(ctx context.Context, tenantID uuid.UUID) (contracts.SuspendedPayment, bool) {
+	b, err := ports.Get[contracts.Billing](s.d.Ports)
+	if err != nil {
+		return contracts.SuspendedPayment{}, false
+	}
+	pl, ok := b.(contracts.SuspendedPayLink)
+	if !ok {
+		return contracts.SuspendedPayment{}, false
+	}
+	pay, ok, err := pl.SuspendedPayment(ctx, tenantID)
+	if err != nil {
+		s.d.Log.Warn("identity: how to pay for a suspended workspace is unavailable", "tenant", tenantID, "err", err)
+		return contracts.SuspendedPayment{}, false
+	}
+	return pay, ok && pay.URL != ""
 }
 
 func (s *service) findTenant(ctx context.Context, id uuid.UUID, slug string) (tenancy.Tenant, error) {
@@ -374,7 +432,7 @@ func (s *service) Signup(ctx context.Context, in SignupInput) (Session, error) {
 		}
 		return s.publishAll(ctx, tx,
 			mustEvent(t.ID, EventTenantCreated, t.ID.String(), tenantCreatedData(t)),
-			mustEvent(t.ID, EventUserCreated, u.ID.String(), map[string]any{"user_id": u.ID, "email": u.Email, "name": u.Name}),
+			mustEvent(t.ID, EventUserCreated, u.ID.String(), userCreatedData(u)),
 			mustEvent(t.ID, EventMembershipCreated, u.ID.String(), map[string]any{"user_id": u.ID, "roles": []string{rbac.Owner}}),
 		)
 	})
@@ -389,6 +447,10 @@ func tenantCreatedData(t tenancy.Tenant) map[string]any {
 	return map[string]any{"tenant_id": t.ID, "slug": t.Slug, "name": t.Name, "country": t.Country,
 		"currency": t.Currency, "timezone": t.Timezone}
 }
+
+// userCreatedData is the identity.user.created payload: the id only (event-catalog §2 rule 5, D-063: no PII in events;
+// BUG-0422). A consumer that needs the person's email or name reads them through a port.
+func userCreatedData(u userRow) map[string]any { return map[string]any{"user_id": u.ID} }
 
 func mustEvent(tenantID uuid.UUID, typ, subject string, data any) events.Event {
 	return events.MustNew(tenantID, typ, subject, data)
@@ -461,7 +523,9 @@ type Me struct {
 	Permissions   []string     `json:"permissions"`
 	PlatformAdmin bool         `json:"platform_admin"`
 	Tenants       []TenantView `json:"tenants"`
-	Modules       []ModuleView `json:"modules"`
+	// SuspendedWorkspaces: the suspended workspaces the person owns (Session.SuspendedWorkspaces; added 2026-12-12).
+	SuspendedWorkspaces []TenantView `json:"suspended_workspaces"`
+	Modules             []ModuleView `json:"modules"`
 	// SessionMFA: this session passed two-step login (added 2026-12-07).
 	SessionMFA bool `json:"session_mfa"`
 	// OperatorMFARequired: the account is a platform operator but this session has no two-step login while it is
@@ -470,8 +534,8 @@ type Me struct {
 }
 
 func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
-	out := Me{Roles: p.Roles, PlatformAdmin: p.PlatformAdmin, Permissions: p.Permissions.Keys(), Tenants: []TenantView{}, Modules: []ModuleView{},
-		SessionMFA: p.MFA, OperatorMFARequired: p.AdminMFARequired}
+	out := Me{Roles: p.Roles, PlatformAdmin: p.PlatformAdmin, Permissions: p.Permissions.Keys(), Tenants: []TenantView{},
+		SuspendedWorkspaces: []TenantView{}, Modules: []ModuleView{}, SessionMFA: p.MFA, OperatorMFARequired: p.AdminMFARequired}
 	if out.Roles == nil {
 		out.Roles = []string{}
 	}
@@ -500,11 +564,7 @@ func (s *service) Me(ctx context.Context, p httpx.Principal) (Me, error) {
 			if err != nil {
 				return err
 			}
-			for _, m := range mems {
-				if m.usable() {
-					out.Tenants = append(out.Tenants, TenantView{ID: m.TenantID, Slug: m.Slug, Name: m.Name, Roles: m.Roles})
-				}
-			}
+			out.Tenants, out.SuspendedWorkspaces = workspacesOf(mems)
 			return nil
 		})
 		if err != nil {
@@ -608,8 +668,7 @@ func (s *service) Invite(ctx context.Context, p httpx.Principal, in InviteInput)
 				return err
 			}
 			res.Created = true
-			if err := s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventUserCreated, u.ID.String(),
-				map[string]any{"user_id": u.ID, "email": u.Email, "name": u.Name})); err != nil {
+			if err := s.d.Bus.PublishTx(ctx, tx, mustEvent(tid, EventUserCreated, u.ID.String(), userCreatedData(u))); err != nil {
 				return err
 			}
 		case err != nil:

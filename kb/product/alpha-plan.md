@@ -617,7 +617,9 @@ company for an ISV account; if it does, CF-01 decides who holds it.
 
 **CF-28 Decision-log numbering.** D-1000 to D-1017 each appear twice in the decision log (two passes on 2026-12-05).
 The rows recorded here start at D-1019, after the highest number (D-1018). The orchestrator, who owns the logbook, may
-want to renumber the second set in a later pass.
+want to renumber the second set in a later pass. *Resolved 2026-12-12 (D-1421):* later passes had collided further, so
+every consolidated row from D-1000 up was renumbered D-1138 to D-1420; the founders' rows keep D-1019 to D-1137. Table:
+[`decision-log-renumbering-2026-12-12.md`](../decisions/decision-log-renumbering-2026-12-12.md).
 
 **CF-29 Automatic disconnect on a Meta deletion request** (NEW-16). The catalog belongs to the shop; a request from one
 person (for example a former employee who connected it) could cut a working shop. **Proposal:** P2i (erase the person's

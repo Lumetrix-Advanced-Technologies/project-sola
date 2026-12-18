@@ -64,6 +64,11 @@ func TestAlphaCLI(t *testing.T) {
 	if out, err = cli("allowlist", "list"); err != nil || !strings.Contains(out, "mina@rangpur.test") || !strings.Contains(out, "rafi@rangpur.test") {
 		t.Fatalf("allowlist list: %v\n%s", err, out)
 	}
+	// BUG-0852: the reset says whether the person was told (here: two-step login was never on, so nobody is)
+	if out, err = cli("admin", "reset-two-step", "--email", "mina@rangpur.test"); err != nil || !strings.Contains(out, "was reset") ||
+		!strings.Contains(out, "it was already off, so no security notice was sent") {
+		t.Fatalf("admin reset-two-step: %v\n%s", err, out)
+	}
 	// dev configuration: every live gate that needs prod blocks, nothing is deleted
 	out, err = cli("alpha", "graduate")
 	if err == nil || !strings.Contains(out, "REFUSED") || !strings.Contains(out, "env.live_mode") || !strings.Contains(out, "rangpur-crafts") {

@@ -14,7 +14,8 @@ import { AdvancePay } from './AdvancePay'
 import { OnlinePay } from './OnlinePay'
 import { failureKeyOf, methodOfProvider, onlineViewOf, paymentReturnOf, withoutPaymentReturn, type PaymentReturn } from './online'
 import { useStatusCopy, type FullCopy } from './statusCopy'
-import { paymentReturn, pollDelay, progressOf } from './status'
+import { taxShown } from './form'
+import { advanceNotice, paymentReturn, pollDelay, progressOf } from './status'
 
 interface Props {
   /** A token the status endpoint accepts: public_status_token, a used checkout token or an advance token. */
@@ -110,7 +111,11 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
   const polling = Boolean(s ? pollDelay(s) : true)
   const copy = t.stage[stage] ?? t.stage.received!
   const callWaiting = action?.type === 'await_call'
-  const payWaiting = action?.type === 'pay_advance' && action.payment_url
+  // shield's advance: payable once its link exists; before that the link is being issued (BUG-0563), not expired
+  const advance = advanceNotice(action)
+  const payWaiting = advance === 'pay'
+  const payAdvance = payWaiting || advance === 'preparing'
+  const tax = taxShown(totals)
   const payment = s?.payment ?? fromSubmit?.payment
   const online = onlineViewOf({ next_action: action ?? { type: 'none' }, payment }, action, back, fresh)
   const o = t.online
@@ -126,13 +131,29 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
             : online === 'failed'
               ? { title: o.failedTitle, text: o.failed[failureKeyOf(action?.failure_code ?? payment?.failure_code)] ?? o.failed.generic ?? '' }
               : null
-  const headline = onlineHead ? onlineHead.title : payWaiting ? t.payTitle : callWaiting ? t.callTitle : copy.title
-  const subline = onlineHead ? onlineHead.text : payWaiting ? t.payText : callWaiting ? t.callText : copy.text
+  const headline = onlineHead
+    ? onlineHead.title
+    : payAdvance
+      ? t.payTitle
+      : advance === 'expired'
+        ? t.payExpiredTitle
+        : callWaiting
+          ? t.callTitle
+          : copy.title
+  const subline = onlineHead
+    ? onlineHead.text
+    : payAdvance
+      ? t.payText
+      : advance === 'expired'
+        ? t.payExpired
+        : callWaiting
+          ? t.callText
+          : copy.text
   const paidOnlineKey = methodOfProvider(payment?.provider, payment?.method)
   // The rare, earned moment gets the hop (motion.md): the order was placed just now (and nothing is left to do), or
   // the shopper is back from paying and the payment is confirmed. A tracking link opened later stays calm.
   const celebrate =
-    (Boolean(fromSubmit) && !onlineHead && !payWaiting && !callWaiting && stage === 'received') ||
+    (Boolean(fromSubmit) && !onlineHead && !payAdvance && !callWaiting && stage === 'received') ||
     ((Boolean(back) || marker === 'paid') && (online === 'paid' || payment?.state === 'paid'))
 
   return (
@@ -147,8 +168,8 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
           <StageMark
             stage={stage}
             celebrate={celebrate}
-            hop={Boolean(fromSubmit) && !celebrate && !payWaiting && !onlineHead}
-            waiting={online === 'paid' || online === 'review' ? 'paid' : online === 'checking' ? 'check' : online ? 'pay' : callWaiting ? 'call' : payWaiting ? 'pay' : null}
+            hop={Boolean(fromSubmit) && !celebrate && !payAdvance && !onlineHead}
+            waiting={online === 'paid' || online === 'review' ? 'paid' : online === 'checking' ? 'check' : online ? 'pay' : callWaiting ? 'call' : payAdvance ? 'pay' : null}
           />
           <div className="min-w-0 pt-0.5">
             <h1 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.015em] text-fg">{headline}</h1>
@@ -180,9 +201,9 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
           </section>
         ) : null}
 
-        {action?.type === 'pay_advance' && !action.payment_url ? (
-          <p role="status" className="mt-8 rounded-lg border border-degraded/30 bg-degraded/8 px-4 py-3 text-sm text-fg">
-            {t.payExpired}
+        {advance === 'preparing' ? (
+          <p role="status" className="mt-8 rounded-lg border border-line bg-surface-2 px-4 py-3 text-sm text-fg">
+            {t.payPreparing}
           </p>
         ) : null}
 
@@ -240,7 +261,9 @@ export function StatusScreen({ token, merchant, lang, onLang, initial, fromSubmi
                   }
                 />
               ) : null}
+              {tax && !tax.included ? <Row label={t.taxLine(tax.label)} value={<Amount minor={tax.minor} currency={totals.currency} lang={lang} />} /> : null}
               <Row label={<span className="font-medium text-fg">{t.total}</span>} value={<Amount minor={totals.total_minor} currency={totals.currency} lang={lang} className="font-display text-lg font-semibold" />} />
+              {tax?.included ? <p className="text-right text-xs text-fg-subtle">{t.taxIncluded(tax.label)}</p> : null}
               {totals.paid_minor > 0 ? <Row label={t.paid} value={<Amount minor={totals.paid_minor} currency={totals.currency} lang={lang} />} /> : null}
               {stage === 'returned' || stage === 'cancelled' ? null : totals.due_minor > 0 ? (
                 <Row

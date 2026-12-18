@@ -312,21 +312,28 @@ func (d *DB) InPlatformReadTx(ctx context.Context, fn TxFunc) error {
 	})
 }
 
+// run executes fn in a transaction and commits it when fn returns nil. Every other way out of fn rolls it back and
+// releases the connection: an error, a panic, and runtime.Goexit (a test's t.Fatal inside fn, BUG-0517), which
+// neither returns an error nor panics — without the rollback its connection stayed acquired and closing the pool
+// waited forever.
 func (d *DB) run(ctx context.Context, opts pgx.TxOptions, fn TxFunc) (err error) {
 	tx, err := d.pool.BeginTx(ctx, opts)
 	if err != nil {
 		return fmt.Errorf("db: begin: %w", err)
 	}
+	returned := false
 	defer func() {
 		if p := recover(); p != nil {
 			_ = tx.Rollback(context.WithoutCancel(ctx))
 			panic(p)
 		}
-		if err != nil {
+		if err != nil || !returned {
 			_ = tx.Rollback(context.WithoutCancel(ctx))
 		}
 	}()
-	if err = fn(tx); err != nil {
+	err = fn(tx)
+	returned = true
+	if err != nil {
 		return err
 	}
 	if err = tx.Commit(ctx); err != nil {

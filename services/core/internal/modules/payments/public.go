@@ -141,7 +141,7 @@ func (m *Module) publicStatus(w http.ResponseWriter, r *http.Request) error {
 // SimPage is the TEST page's view of a simulator session (clearly a test: no money moves).
 type SimPage struct {
 	Token        string         `json:"token"`
-	Kind         string         `json:"kind"` // payment | subscription | onboarding
+	Kind         string         `json:"kind"` // payment | subscription | onboarding | invoice | portal
 	Provider     string         `json:"provider"`
 	Owner        string         `json:"owner"`
 	Status       string         `json:"status"`
@@ -201,13 +201,39 @@ func (m *Module) simView(ctx context.Context, sim *payment.Simulator, info payme
 	case payment.SimKindInvoice: // a renewal waiting for the customer's 3-D Secure confirmation (billing, 2026-12-03)
 		page.Outcomes = []string{payment.OutcomeApprove, payment.OutcomeCancel}
 		page.Finished = v.Status == "paid"
+	case payment.SimKindPortal: // the customer portal (billing, BUG-0492): nothing to choose, only the way back (redirect_url)
+		page.Outcomes = []string{}
 	default:
 		page.Finished = v.RedirectURL != ""
 	}
-	if prof, err := m.svc.profile(ctx, info.TenantID); err == nil {
-		page.Merchant = prof.Name
+	var prof *contracts.WorkspaceProfile
+	if info.TenantID != uuid.Nil { // a portal of a customer without a subscription has no workspace
+		if p, err := m.svc.profile(ctx, info.TenantID); err == nil {
+			prof, page.Merchant = &p, p.Name
+		}
+	}
+	if page.Amount.Currency == "" { // no amount in the session (onboarding, the portal, an invoice without its amount)
+		page.Amount = money.New(page.Amount.Minor, simCurrency(prof, v.Owner))
 	}
 	return page
+}
+
+// noCurrency is ISO 4217's code for "no currency is involved".
+const noCurrency = "XXX"
+
+// simCurrency is the currency of a TEST page whose session carries no amount, instead of money's BDT default
+// (BUG-0463): billing's pages are in what owletly bills the workspace in (its pack's billing currency, USD by
+// default like billing's railFor), the merchant's pages in the workspace's currency, and noCurrency when the
+// workspace is unknown (no tenant, or its profile cannot be read) or names no currency at all.
+func simCurrency(prof *contracts.WorkspaceProfile, owner string) string {
+	switch {
+	case prof == nil:
+		return noCurrency
+	case owner == payment.OwnerBilling:
+		return orDefault(prof.Pack.BillingCurrency, "USD")
+	default:
+		return orDefault(orDefault(prof.Currency, prof.Pack.Currency), noCurrency)
+	}
 }
 
 func (m *Module) simSession(w http.ResponseWriter, r *http.Request) error {

@@ -34,6 +34,14 @@ func TestDefaultCatalogIsValidAndAProposal(t *testing.T) {
 	if c.Status != CatalogProposal || c.ApprovedBy != "" {
 		t.Fatalf("the price list must ship as a proposal for the founders: %+v", c.Status)
 	}
+	// N-06: the founders approved v2 (plans and tokens), never these v1 module prices: the status stays proposal, but the
+	// note shown in the console and ops says it is the legacy catalogue superseded by v2.2, not "not approved by the founders"
+	for _, note := range []string{c.Note, catalogView(cfg, "BDT", "BD", taxDecision{}).Note} {
+		if !strings.Contains(note, "superseded") || !strings.Contains(note, "plans and tokens") || !strings.Contains(note, "Legacy") ||
+			strings.Contains(note, "not approved by the founders") || strings.Contains(note, "D-1") {
+			t.Fatalf("catalogue note %q", note)
+		}
+	}
 	if got := c.coreCodes(); !slices.Equal(got, []string{"base"}) {
 		t.Fatalf("core modules %v", got)
 	}

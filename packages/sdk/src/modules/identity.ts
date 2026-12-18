@@ -6,6 +6,7 @@
  * credential, never from the URL). Keep function names stable — apps call these, not raw paths.
  */
 import type { RequestOptions, OwletlyClient } from '../client'
+import { ProblemError } from '../problem'
 import type { ID, List, Page, Role, Timestamp } from '../types'
 
 type Opts = Omit<RequestOptions, 'body' | 'query'>
@@ -104,6 +105,11 @@ export interface AuthResult {
   roles: Role[]
   tenants: TenantMembership[]
   /**
+   * The suspended workspaces this person owns (never in `tenants`: no session reaches them). Switching to one answers 403
+   * `tenant_suspended` with where to pay (`suspendedSignIn`). Added 2026-12-12 (BUG-0438); optional for older servers.
+   */
+  suspended_workspaces?: TenantMembership[]
+  /**
    * @deprecated alias of `access_token`, filled in by the SDK (the server never sends it). Older console
    * code reads `token`; new code should read `access_token`.
    */
@@ -122,6 +128,44 @@ export interface AuthResult {
 /** True when a login answer is a two-step challenge rather than a session. */
 export function needsSecondStep(r: Pick<AuthResult, 'mfa_required' | 'access_token'>): boolean {
   return r.mfa_required === true && !r.access_token
+}
+
+/**
+ * The OWNER of a suspended workspace gets no session for it (every /v1 route of a suspended workspace answers 403
+ * `tenant_suspended`): login, the two-step step and switch-tenant answer 403 `tenant_suspended` with these problem
+ * members instead (BUG-0438, 2026-12-12). Other members keep `no_workspace` / `not_a_member`. An owner who also has an
+ * active workspace signs in to that one, with the suspended ones in `suspended_workspaces`: switch to one to get this.
+ */
+export interface SuspendedSignIn {
+  /** The workspace's slug. */
+  workspace: string
+  /**
+   * How to pay what billing suspended it for: the same link as the suspension notice. Absent when billing did not
+   * suspend it (the Owletly team did) or cannot say how to pay: write to support.
+   */
+  pay_url?: string
+  /** pay_link: Owletly's pay link (bKash or Nagad); confirm_card: confirm a card payment (3-D Secure); card_portal: update the card. */
+  pay_via?: 'pay_link' | 'confirm_card' | 'card_portal' | (string & {})
+  invoice_number?: string
+  /** What the payer pays, in minor units. */
+  amount?: { minor: number; currency: string }
+}
+
+/** The suspended workspace behind a refused sign-in (403 `tenant_suspended`), else null. */
+export function suspendedSignIn(err: unknown): SuspendedSignIn | null {
+  if (!(err instanceof ProblemError) || err.status !== 403 || err.code !== 'tenant_suspended') return null
+  const p = err.problem
+  const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
+  const a = p.amount as { minor?: unknown; currency?: unknown } | undefined
+  const url = str(p.pay_url)
+  return {
+    workspace: str(p.workspace) ?? '',
+    // rendered as a link: only a web address (never javascript: or data:)
+    pay_url: url && /^https?:\/\//i.test(url) ? url : undefined,
+    pay_via: str(p.pay_via),
+    invoice_number: str(p.invoice_number),
+    amount: a && typeof a.minor === 'number' && typeof a.currency === 'string' ? { minor: a.minor, currency: a.currency } : undefined,
+  }
 }
 
 /**
@@ -177,6 +221,8 @@ export interface Me {
   api_key: ApiKey | null
   tenant: Tenant | null
   tenants: TenantMembership[]
+  /** The suspended workspaces this person owns (as in `AuthResult`; added 2026-12-12, BUG-0438). */
+  suspended_workspaces?: TenantMembership[]
   roles: Role[]
   permissions: string[]
   platform_admin: boolean
@@ -208,6 +254,12 @@ export interface SignupInput {
   password: string
   /** The owner's display name. */
   name: string
+  /**
+   * The workspace's country, ISO 3166-1 alpha-2 (optional, default BD). It selects the country pack (ADR-0019): the
+   * workspace's currency, time zone, locale and payment rails (ADR-0021). Anything else answers 400 with a `country`
+   * field error `invalid_country`.
+   */
+  country?: string
 }
 
 export interface SwitchTenantInput {

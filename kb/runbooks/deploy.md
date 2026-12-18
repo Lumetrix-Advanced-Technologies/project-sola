@@ -238,7 +238,9 @@ slots). One command per service: `deploy/prod/compose.sh ps | logs -f core-api |
 so a worker apart from the API could not refund, expire or redeliver what the API's simulator started (the rehearsal
 of 2026-12-07: an advance refund failed with `not_found`, a commerce webhook went to a worker that listens on nothing).
 `gen-secrets.sh` writes `OWLETLY_CORE_API_ROLE=all` and `OWLETLY_CORE_WORKER_REPLICAS=0`, and `--check` refuses simulator
-mode with a split. Graduation splits them (`api` / `1`, §9): live providers keep no state in owletly-core's memory, and
+mode with a split. Both simulators also write their state to the `sim_state` volume (`OWLETLY_SIM_STATE_DIR`; the payment
+simulators since 2026-12-12, BUG-0861), so a restart — every deploy — no longer loses open TEST payment sessions or
+the captures a later refund needs; the one-process rule stays for the commerce simulator's webhooks. Graduation splits them (`api` / `1`, §9): live providers keep no state in owletly-core's memory, and
 the processes keep each other's caches fresh over NATS (`internal/platform/cachesync`).
 | `cli` (profile tools) | owletly-core, entrypoint `owletly` | backend, data | — | `sim_state` | `compose.sh run --rm cli admin create …`, `allowlist add …`, `outbox status`, `alpha status` ([alpha](alpha.md)) — the runtime role only |
 | `cli-owner` (profile tools) | owletly-core, entrypoint `owletly` | backend, data | — | `sim_state` | `cli` plus the owner URL (`OWLETLY_MIGRATE_DATABASE_URL`), **only** for what needs the owner: whole-workspace purges (`dev prune-e2e` on a disposable copy, `alpha graduate --confirm`: books' posted ledger is immutable for the runtime role) and `db create-runtime-role` (review 2026-12-08) |
@@ -324,7 +326,9 @@ database and every migrated schema, **not** superuser, no CREATEROLE/CREATEDB), 
 `owletly_app_login` (member of `owletly_app` only: the runtime URL), `owletly_backup` (`pg_read_all_data` + BYPASSRLS,
 read-only), `owletly_monitor` (`pg_monitor` + column grants). It pre-creates the extensions (vector, pgcrypto, citext,
 pg_trgm, btree_gist, pg_stat_statements), grants `SET ON PARAMETER app.bypass_rls` to the owner (the SECURITY DEFINER
-helpers of payments and connect set it; PostgreSQL 15+ refuses that to a non-superuser otherwise), sets a 60 s
+helpers of payments and connect set it; PostgreSQL 15+ refuses that to a non-superuser otherwise; no other custom
+parameter may appear in a function's `SET` clause, see [migrations](migrations.md) §1, and
+`TestMigrationsApplyAsNonSuperuserOwner` migrates with exactly this script's grants and extensions), sets a 60 s
 statement and 15 s lock timeout on the runtime role and revokes PUBLIC's access to the database. core-api logs
 `database role check passed` with `session_user owletly_app_login`, `current_user owletly_app` (the start-up check of
 [alpha](alpha.md) §3 refuses anything else in prod).
@@ -485,10 +489,18 @@ everything since). A bad migration: restore from backup ([backups](backups.md) �
 
 ### 6.4 After the first deploy: public addresses in module settings
 
-Module settings default to localhost (D-748). Set them once in the ops console (Modules → settings, global):
+Some module settings default to localhost (D-748). Set them once in the ops console (Modules → settings, global):
 connect `callback_base_url` = `https://api.owletly.com` (the public origin of `/public` and `/hooks`; landing links and
-webhook registrations use it), connect `console_url` = `https://app.owletly.com/apps`, payments `connect_return_url` =
-`https://app.owletly.com/payments/providers`, billing `console_billing_url` = `https://app.owletly.com/billing`.
+webhook registrations use it), connect `console_url` = `https://app.owletly.com/apps`.
+
+Payments and billing need nothing here since 2026-12-12 (BUG-0464): left empty, payments `return_base_url` and billing
+`public_api_base_url` (shoppers' and payers' return links, bKash callbacks, the Stripe OAuth redirect, the SSLCommerz
+IPN) are owletly-core's public API origin, `OWLETLY_PUBLIC_API_URL` (else `OWLETLY_PUBLIC_BASE_URL`); payments
+`connect_return_url` and billing `console_billing_url` are the console's `/payments/providers` and `/billing` on
+`app.<domain>` of `OWLETLY_PUBLIC_BASE_URL`. A value an operator sets still wins (the values set by hand before, the
+same addresses, keep working). Check: `GET /v1/payments/settings` of a workspace shows `return_base_url`
+`https://api.owletly.com` and `connect_return_url` `https://app.owletly.com/payments/providers`. A value left pointing at
+localhost on a production deployment degrades the payments or billing health (`unreachable_urls` names the setting).
 
 ## 7. Rehearsal on a workstation
 

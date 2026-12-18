@@ -248,9 +248,10 @@ func applyEcon(r *econRow, e Econ) {
 
 // --- the single write path of an order ----------------------------------------------------------
 
-// mutateOrder is the only code that writes order_economics. Lock order (deadlock free): order advisory lock,
-// then the ad-cost groups the order leaves / joins (sorted), then rows. Everything an order's net profit
-// depends on is re-read after the locks, so concurrent events and allocations cannot overwrite one another.
+// mutateOrder is the only code that writes order_economics. Lock order (deadlock free, see store.go): order advisory
+// lock, then the ad-cost groups the order leaves / joins (sorted), then rows; one order per transaction. Everything
+// an order's net profit depends on is re-read after the locks, so concurrent events and allocations cannot overwrite
+// one another.
 //
 //	change merges new facts into the row (isNew when pulse has not seen the order); createIfMissing false makes
 //	the call a no-op for unknown orders (cost facts are stored apart and applied when the order arrives).
@@ -721,7 +722,8 @@ func (s *service) recordConversation(ctx context.Context, tenantID uuid.UUID, c 
 	if err != nil {
 		return err
 	}
-	return s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	var orders []uuid.UUID
+	if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if err := s.st.upsertConversation(ctx, tx, tenantID, c); err != nil {
 			return err
 		}
@@ -736,18 +738,24 @@ func (s *service) recordConversation(ctx context.Context, tenantID uuid.UUID, c 
 		if err := s.st.insertTouch(ctx, tx, tenantID, t); err != nil {
 			return err
 		}
-		return s.reattributeFor(ctx, tx, tenantID, cfg, c.ConversationID, c.ContactID, c.StartedAt)
-	})
-}
-
-// reattributeFor re-evaluates the orders a new touch could earn (events race: the touch may arrive after the order).
-func (s *service) reattributeFor(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, cfg Settings, conversationID uuid.UUID, contactID *uuid.UUID, at time.Time) error {
-	orders, err := s.st.ordersForTouch(ctx, tx, conversationID, contactID, at.Add(-touchGrace), at.Add(cfg.AttributionWindow()), 50)
-	if err != nil {
+		// the orders the new touch could earn (events race: the touch may arrive after the order)
+		var err error
+		orders, err = s.st.ordersForTouch(ctx, tx, c.ConversationID, c.ContactID, c.StartedAt.Add(-touchGrace), c.StartedAt.Add(cfg.AttributionWindow()), 50)
+		return err
+	}); err != nil {
 		return err
 	}
+	// re-evaluated once the touch is committed, one order per transaction (a redelivery repeats this idempotently)
+	return s.mutateEach(ctx, tenantID, cfg, orders)
+}
+
+// mutateEach re-derives orders one transaction each, so no transaction holds the locks of two orders and every
+// transaction takes its locks in the global order (store.go; BUG-0113). It stops at the first error.
+func (s *service) mutateEach(ctx context.Context, tenantID uuid.UUID, cfg Settings, orders []uuid.UUID) error {
 	for _, id := range orders {
-		if err := s.mutateOrder(ctx, tx, tenantID, id, cfg, false, nil); err != nil {
+		if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+			return s.mutateOrder(ctx, tx, tenantID, id, cfg, false, nil)
+		}); err != nil {
 			return err
 		}
 	}

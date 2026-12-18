@@ -431,7 +431,7 @@ function ContextsField({ value, onChange, error }: { value: string[]; onChange: 
   return (
     <Field label="Shown as a tip on" error={error} help="Screen ids of the merchant console. Unread lessons tagged with a screen appear there as tips (at most 3).">
       <div className="flex flex-col gap-2">
-        <div className="flex min-h-8.5 flex-wrap items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2 py-1 focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/20">
+        <div className="flex min-h-8.5 flex-wrap items-center gap-1.5 rounded-md border border-line-strong bg-surface px-2 py-1 focus-within:border-focus focus-within:ring-3 focus-within:ring-focus/20">
           {value.map((c) => (
             <span key={c} className="inline-flex h-6 items-center gap-1 rounded-full bg-product-soft pl-2.5 pr-1 font-mono text-xs text-fg">
               {c}

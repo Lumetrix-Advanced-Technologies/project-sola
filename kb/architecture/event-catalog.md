@@ -169,7 +169,7 @@ the module guard reads kill switches, module enablement and tenant status from t
 | `ops.flag.changed` | feature flag override changed or cleared | `key, tenant_id?, enabled, cleared+` | — | implemented |
 | `ops.module.enabled` / `ops.module.disabled` | tenant module enablement changed | `tenant_id, module_id, by` | sales (`track_modules` — peer-module enablement, D-081) | implemented |
 | `ops.action.executed` | an ops action ran | `module_id, action_key, scope, tenant_id?, dangerous, actor, outcome ("ok"\|"failed")` | — (audit) | implemented |
-| `ops.tenant.created` | tenant provisioned by an operator | `tenant_id, slug, country, currency, timezone, plan` | stock, crm (`provision_tenant`: default warehouse, default pipeline) | implemented |
+| `ops.tenant.created` | tenant provisioned by an operator (once per tenant; if the process died before announcing it, `ops.finish_tenant_creation` publishes it about 15 minutes later, BUG-0133) | `tenant_id, slug, country, currency, timezone, plan` | stock, crm (`provision_tenant`: default warehouse, default pipeline) | implemented |
 | `ops.tenant.status_changed` | suspended / reactivated / archived | `tenant_id, from, to, reason` | — (guard reads `tenant_status`); *planned: closer stop replies, checkout invalidate links* | implemented |
 | `ops.incident.opened` / `ops.incident.updated` / `ops.incident.resolved` | incident lifecycle | `code, severity, status, module_id?, draft+, dismissed+` | — *planned: notifications integration* | implemented |
 | `ops.tenant_data.viewed` | an operator read tenant data through ops | `tenant_id, actor, resource, resource_id?, reason` | — (audit, security.md §2.2, §10) | implemented |
@@ -181,17 +181,17 @@ Built differently from the first design: sign-up publishes `identity.tenant.crea
 The designed `identity.membership.changed`, `identity.user.deactivated` (= `identity.membership.updated` with
 `disabled: true`) and `identity.company.updated` (company edits are audit rows only) were **not built under those names**.
 
-> **Convention exception (flagged 2026-12-01).** `identity.user.created` carries the member's `email` and `name`, which
-> breaks §2 rule 5 (no PII in payloads). Nothing consumes it; the fix is to publish `user_id` only. Tracked for the identity
-> team; the event stays `implemented†` until payload and test agree.
+> **Convention exception closed (flagged 2026-12-01, fixed 2026-12-13, BUG-0422).** `identity.user.created` used to carry
+> the member's `email` and `name`, which broke §2 rule 5 (no PII in payloads). It now carries `user_id` only (sign-up and
+> invite alike; `TestUserCreatedEventCarriesNoPII`); a consumer that needs the person's details reads them through a port.
 
 | Event | Emitted when | Payload | Consumers | Status |
 |---|---|---|---|---|
-| `identity.tenant.created` | a workspace is created by self-service sign-up | `tenant_id, slug, name, country, currency, timezone` | stock, crm (`provision_tenant`), billing (`on_tenant_created`: starts the trial) | implemented† |
-| `identity.user.created` | user account created (sign-up or invite) | `user_id, email+, name+` (**PII, see note**) | — | implemented† |
-| `identity.membership.created` | owner membership on sign-up, or invite accepted | `user_id, roles[]` | — | implemented† |
-| `identity.membership.updated` | roles changed or member disabled / re-enabled | `user_id, roles[], disabled` | — (audit) | implemented† |
-| `identity.api_key.created` / `identity.api_key.revoked` | API key lifecycle | `api_key_id, name, roles[], scopes[]+` (`revoked`: `api_key_id`) — **never the key**; `scopes` additive 2026-12-04 ([open-platform.md](open-platform.md) §2) | — (audit) | implemented† |
+| `identity.tenant.created` | a workspace is created by self-service sign-up | `tenant_id, slug, name, country, currency, timezone` | stock, crm (`provision_tenant`), billing (`on_tenant_created`: starts the trial) | implemented |
+| `identity.user.created` | user account created (sign-up or invite) | `user_id` (no PII, BUG-0422) | — | implemented |
+| `identity.membership.created` | owner membership on sign-up, or invite accepted | `user_id, roles[]` | — | implemented |
+| `identity.membership.updated` | roles changed or member disabled / re-enabled | `user_id, roles[], disabled` | — (audit) | implemented |
+| `identity.api_key.created` / `identity.api_key.revoked` | API key lifecycle | `api_key_id, name, roles[], scopes[]+, kind+` (`kind: "oauth"` on an OAuth grant) (`revoked`: `api_key_id, reason+` — `reason: "full_access_reissue"` when ops re-issue full-access keys) — **never the key**; `scopes` additive 2026-12-04 ([open-platform.md](open-platform.md) §2) | — (audit) | implemented |
 | `identity.company.created` | legal entity added | `company_id, name, country, currency, bin?` | books subscribes (`seed_chart_of_accounts`) — **dead subscription: nothing publishes it yet**; books creates its company lazily and via the `books.provision_chart_of_accounts` action | planned |
 | `identity.user.locked_out` | repeated failed logins | `user_id, window_minutes, attempts` | ops alerts | planned |
 
@@ -211,12 +211,12 @@ The designed `identity.membership.changed`, `identity.user.deactivated` (= `iden
 | Event | Emitted when | Payload | Consumers | Status |
 |---|---|---|---|---|
 | `stock.product.created` / `stock.product.archived` | catalog change | `product_id, sku, changed_fields[], parent_id+, type+, active+` | `archived`: try (`revoke_links_on_product_archived`); *planned: closer (invalidate catalog facts), live* | implemented |
-| `stock.product.updated` | catalog change | same payload (`changed_fields[]` lists what changed) | — | implemented† |
+| `stock.product.updated` | catalog change (also each variant a template edit is copied to; an edit that changes nothing publishes nothing), a variant added to a template (on the template, `changed_fields: ["variants"]`), a restore (`["archived_at"]`; archiving is `stock.product.archived`) | same payload (`changed_fields[]` lists what changed) | — | implemented |
 | `stock.price_rule.changed` | seasonal/event price rule added, edited, removed | `product_id, rule_id, kind ("season"\|"event"), effective_from?, effective_to?, change ("created"\|"updated"\|"deleted"), scope+, category_id+, code+, active_months+` | — *planned: closer (invalidate quote cache)* | implemented |
 | `stock.season.starting` | a seasonal product's season is about to start (daily job, D-097) | `product_id, sku, category_id, season_starts_on, season_ends_on (inclusive), active_months[], days_until, list_price_minor, currency, variant_count, codes[]` | closer (`season_reengage` — broadcast to past buyers) | implemented |
 | `stock.reservation.created` | `Inventory.Reserve` succeeded | `reservation_id, ref, lines[{product_id, variant_id?, warehouse_id, qty}], expires_at` | — | implemented |
 | `stock.reservation.committed` | reservation became an outgoing move | `reservation_id, ref, move_id, operation_ids+` | — | implemented |
-| `stock.reservation.released` | released explicitly | `reservation_id, ref, reason` | live (`sync_lock`) | implemented† |
+| `stock.reservation.released` | released explicitly (once: a second release is a no-op) | `reservation_id, ref, reason` | live (`sync_lock`) | implemented |
 | `stock.reservation.expired` | TTL elapsed | `reservation_id, ref, reason` | live (`sync_lock`), sales (`reservation_expired` — flags orders whose hold lapsed before confirmation) | implemented |
 | `stock.move.completed` | a valued stock move was done | `move_id, operation_id+, kind ("receipt"\|"outgoing"\|"return"\|"adjustment"\|"transfer"\|"write_off"), ref, order_id?, warehouse_id, lines[{product_id, variant_id?, qty, unit_cost_minor, line_cost_minor}], total_cost_minor, currency, done_at, purchase_order_id+, reservation_id+, direction+` (multi-warehouse commits publish one event with `move_ids[]`, `operation_ids[]`, `warehouse_ids[]`+) | books (`cogs_on_stock_move`), pulse (`cogs_from_stock`) | implemented |
 | `stock.reorder.triggered` | on-hand fell to the reorder point (a draft PO may follow, D-092) | `product_id, sku+, warehouse_id, on_hand, reserved+, available+, incoming+, reorder_point, suggested_qty, source+, rule_id+, purchase_order_id+` | — | implemented |
@@ -279,9 +279,9 @@ and consumers fetch via `Orders.GetOrder`; BUG fixed after payloads exceeded the
 | `sales.order.returned` | parcel came back for another reason | `returned_at, reason` | same consumers as `refused` | implemented |
 | `sales.order.cancelled` | cancelled before dispatch | `reason, cancel_reason+, cancelled_by?, advance_paid_minor` | stock (`release_or_rereserve`), books (`advance_on_cancel`), shield (`close_verification`), live (`cancel_lock`), play (`release_on_cancel`), checkout (`revoke_for_cancelled_order`), closer, crm, pulse | implemented |
 | `sales.order.amended` | pre-dispatch edit | `order_id, version, changed ("address"\|"lines"\|"discount"\|"delivery"), total_before_minor, total_after_minor, reason?` | shield (`reassess_amended`), play (`sync_discount`), crm, pulse | implemented |
-| `sales.order.tracking_attached` | `Orders.AttachTracking` | `courier, tracking_id` | — | implemented† |
+| `sales.order.tracking_attached` | `Orders.AttachTracking` (not when the same courier and tracking id are attached again) | `courier, tracking_id` | — | implemented |
 | `sales.return.requested` / `sales.return.received` / `sales.return.refunded` | customer-return lifecycle (D-089: no delete; reject keeps the trail) | `return_id, number, order_id, order_number, state, origin, reason, restock, currency, refund_minor, contact_id, lines[{order_line_id, product_id, sku, qty, warehouse_id, refund_minor}], occurred_at` | `received`: stock (`restock_return`); `refunded`: books (`credit_on_return`); all: crm (`return_activity`) | implemented |
-| `sales.return.rejected` | a requested return was rejected | same payload as above | crm (`return_activity`) | implemented† |
+| `sales.return.rejected` | a requested return was rejected | same payload as above (`reason` is the customer's; the rejection reason is on the return only) | crm (`return_activity`) | implemented |
 | `sales.quote.created` / `sales.quote.sent` / `sales.quote.accepted` / `sales.quote.expired` | quote lifecycle | `quote_id, contact_id, total_minor, currency, valid_until` | crm subscribes (`quote_activity` on `sales.quote.*`) — **dead subscription: sales has no quote entity yet** | planned |
 
 ### 3.6 books (`books.*`)
@@ -298,7 +298,7 @@ the idempotency key `(source_module, source_ref)` (the inbox protects the handle
 | `books.journal_entry.posted` | an entry committed | `entry_id, entry_number+, journal+, entry_date, source_module, source_type+, source_ref, source_id+, currency (= **base** currency), transaction_currency+, fx_rate+, total_minor+, reversal_of+, lines[{account_code, account_type, debit_minor, credit_minor}] (capped, `lines_truncated`), totals_by_type+` | — (*pulse does not consume it; net profit comes from the source events*) | implemented |
 | `books.journal_entry.reversed` | reversal posted | `entry_id, entry_number+, reversal_entry_id, reversal_entry_number+, reason` | — | implemented |
 | `books.posting.rejected` | a posting request failed validation (deterministic failures are dead-lettered at once) | `source_module, source_ref, reason ("unbalanced"\|"period_closed"\|"account_missing"\|"currency_mismatch"…), detail` | — *planned: ops alert (SEV rules: incidents/README.md §3)* | implemented |
-| `books.period.closed` / `books.period.reopened` | fiscal period locked / reopened (a lock date inside a period announces `period_id: null`) | `company_id, period_id?, name+, starts_on?, ends_on, by, reason+ (reopened)` | — | implemented† |
+| `books.period.closed` / `books.period.reopened` | fiscal period locked / reopened (a lock date inside a period announces `period_id: null`) | `company_id, period_id?, name+, starts_on?, ends_on, by, reason+ (reopened)` | — | implemented |
 | `books.fx_rate.updated` | exchange rate stored | `base, quote, rate (decimal string), as_of` | — | implemented |
 
 ### 3.7 checkout (`checkout.*`)
@@ -320,7 +320,7 @@ numbers; the inputs snapshot stays in `shield.assessments`.
 | Event | Emitted when | Payload | Consumers | Status |
 |---|---|---|---|---|
 | `shield.assessment.completed` | SRS-2 produced an assessment | `assessment_id, order_id, contact_id+, model_version ("srs-2"), score, decision, decision_basis, probability, confidence, reasons[{code, points}], settings_version, settings_hash+, trigger+, advance_fee_minor?+, currency+` | crm (`risk_tag`, D-071), sales (`record_assessment`) | implemented |
-| `shield.voice_call.scheduled` | call job enqueued | `verification_id, order_id, attempt, scheduled_for` | — | implemented† |
+| `shield.voice_call.scheduled` | call job enqueued | `verification_id, order_id, attempt, scheduled_for` | — | implemented |
 | `shield.voice_call.completed` | provider result received | `verification_id, order_id, attempt, outcome ("confirmed"\|"declined"\|"no_answer"\|"unclear"\|"failed"), duration_s, address_changed+` | — | implemented |
 | `shield.verification.review_requested` | needs a human | `verification_id, order_id, reason` | — | implemented |
 | `shield.verification.overridden` | audited manual override | `verification_id, order_id, from_decision, to_decision, actor` (reason stays in audit) | — | implemented |
@@ -328,8 +328,8 @@ numbers; the inputs snapshot stays in `shield.assessments`.
 | `shield.advance_fee.paid` | the advance was paid: `payments.payment.captured` of the attempt shield created (rail `payments`, since 2026-12-02), or a wallet payment verified server-side (D-057; deprecated rail `wallet`) | `advance_fee_id, order_id, amount_minor, currency, wallet_provider, trx_id, paid_at, unallocated+, rail+, provider+, payment_attempt_id?+` — `rail`, `provider`, `payment_attempt_id` additive 2026-12-02 | **books** (`advance_received`: Dr wallet clearing / Cr customer advances — **only for rail `wallet`**; rail `payments` is posted once from `payments.payment.captured`), sales (`apply_payment`: skips rail `payments` for the same reason), checkout (`complete_advance_link`), pulse (`advance_fees`) | implemented |
 | `shield.advance_fee.expired` | TTL elapsed unpaid | `advance_fee_id, order_id, action ("manual_review"\|"cancel")` | sales (`advance_fee_expired`; cancels only if `action = cancel`), checkout (`revoke_expired_advance_link`) | implemented |
 | `shield.advance_fee.refunded` | fee refunded to the payer (to the original payment; this refund's amount) | `advance_fee_id, order_id, amount_minor, currency, wallet_provider+, trx_id+, refund_ref, rail+, provider+, payment_attempt_id?+, refunded_total_minor?+` — additive 2026-12-02 | books (`advance_refunded`: **only rail `wallet`**; rail `payments` is posted from `payments.payment.refunded`), pulse (`advance_fees`) | implemented |
-| `shield.advance_fee.refund_due` | money must go back to the shopper by a deadline: a paid advance's order was cancelled, or a late, duplicate or mismatching payment arrived (Bangladeshi rules: due in `advance_refund_due_days`, 72 h for force majeure; [`modules/shield.md`](modules/shield.md) §3.1) | `advance_fee_id, order_id, amount_minor, currency, due_at, reason, automatic (a refund job was scheduled), rail, provider, payment_attempt_id?` | — *planned: console alert, ops* | implemented (added 2026-12-02) |
-| `shield.advance_fee.refund_overdue` | `due_at` passed and money is still held | same without `automatic`; `due_at` always present | — *planned: console alert, ops, pulse* | implemented (added 2026-12-02) |
+| `shield.advance_fee.refund_due` | money must go back to the shopper by a deadline: a paid advance's order was cancelled, or a late, duplicate or mismatching payment arrived (Bangladeshi rules: due in `advance_refund_due_days`, 72 h for force majeure; [`modules/shield.md`](modules/shield.md) §3.1) | `advance_fee_id, order_id, order_number?+, amount_minor, currency, due_at, reason, automatic (a refund job was scheduled), rail, provider, payment_attempt_id?, failure_code?+, payment_refund_id?+` — published again with `automatic: false` and `failure_code` when a refund is refused for good: at once (the automatic refund), or found by shield's refund check (`shield.advance_refund_check`) after payments answered it as pending and its retry failed (`payment_refund_id` names that payments refund); `failure_code: refund_manual_required` when payments handed the refund to the merchant (a pending manual refund, made in the provider's merchant panel and confirmed under Payments); `order_number`, `failure_code`, `payment_refund_id` additive 2026-12-12 (BUG-0503) | notify (`shield_refunds`: tells the owners when not `automatic`, once per advance and deadline, again on a refusal and for each payments refund that failed or waits for the merchant) — *planned: ops* | implemented (added 2026-12-02) |
+| `shield.advance_fee.refund_overdue` | `due_at` passed and money is still held | same without `automatic`, `failure_code` and `payment_refund_id`; `due_at` always present | notify (`shield_refunds`: urgent alert to the owners, once per advance and deadline) — *planned: ops, pulse* | implemented (added 2026-12-02) |
 | `shield.dispatch_sla.breached` | advance-paid order not dispatched within `dispatch_sla_hours` | `order_id, paid_at, sla_hours` | — *planned: console alert, ops* | implemented |
 | `shield.parcel.booked` | courier parcel created | `parcel_id, order_id, courier, tracking_id, consignment_id+, cod_amount_minor, delivery_fee_minor+, currency, source+` | pulse (`courier_costs`) | implemented |
 | `shield.parcel.status_changed` | courier status update (also a booking cancelled before pickup: `to_status = "cancelled"`) | `parcel_id, order_id, courier, tracking_id, from_status, to_status, at+` | sales (`parcel_cancelled`: clears the cancelled parcel's tracking id from the order); *planned: closer (customer updates)* | implemented |
@@ -337,7 +337,7 @@ numbers; the inputs snapshot stays in `shield.assessments`.
 | `shield.parcel.returned` | parcel returned to sender | `parcel_id, order_id, courier, tracking_id+, return_fee_minor, delivery_fee_minor+, currency, returned_at, reason+` | **books** (`return_fee`: return-fee expense, credited to the courier receivable by default, D-103), pulse (`courier_costs`) | implemented |
 | `shield.parcel.settled` | one parcel included in a courier payout | `settlement_id, parcel_id, order_id, courier, tracking_id+, currency, cod_amount_minor, delivery_fee_minor, cod_fee_minor, net_minor, settled_at, bank_ref?` — one event per parcel | **books** (`settle_parcel`: Dr bank, Dr delivery expense, Dr COD charge / Cr courier receivable), pulse (`courier_costs`) | implemented |
 | `shield.blacklist.reported` | merchant reported a customer | `report_id, order_id?, reason_code, verified+` — **no phone, no hmac** | — | implemented |
-| `shield.blacklist.verified` / `shield.blacklist.rejected` / `shield.blacklist.withdrawn` | moderation outcome | `report_id, status, by` | — | implemented† |
+| `shield.blacklist.verified` / `shield.blacklist.rejected` / `shield.blacklist.withdrawn` | moderation outcome (`by`: `ops` for trust & safety, the merchant's actor for a withdrawal) | `report_id, status, by` | — | implemented |
 | `shield.calibration.snapshot_computed` | weekly job | `model_version, window_start, window_end, n, brier, base_rate` | ops dashboards | planned |
 
 ### 3.9 closer (`closer.*`)
@@ -346,13 +346,13 @@ Test conversations from the "Try the agent" sandbox carry `sandbox: true` (addit
 
 | Event | Emitted when | Payload | Consumers | Status |
 |---|---|---|---|---|
-| `closer.channel_account.connected` / `closer.channel_account.disconnected` / `closer.channel_account.needs_attention` | Meta page/WABA/IG account state (token expired, webhook disabled) | `channel_account_id, channel, status, detail` | — *planned: ops alerts, console banner* | implemented† |
+| `closer.channel_account.connected` / `closer.channel_account.disconnected` / `closer.channel_account.needs_attention` | Meta page/WABA/IG account state (token expired, webhook disabled); `needs_attention` once per lapse, and an account Meta accepts again is announced `connected` with `detail: "recovered"` (2026-12-12) | `channel_account_id, channel, status, detail` (`detail` of `connected`: `""` by hand, `meta_connect` one-click, `recovered`) | — *planned: ops alerts, console banner* | implemented |
 | `closer.conversation.started` | first inbound message of a conversation | `conversation_id, contact_id, channel, source ("organic"\|"ad"\|"live_reply"), ad_id?+, campaign_id?+, sandbox+` | crm (`conversation_activity`), pulse (`funnel_conversation`) | implemented |
 | `closer.conversation.attributed` | an ad referral was attached to a conversation (once per ad) | `conversation_id, contact_id, channel, ad_id, campaign_id, source, sandbox` | pulse (`funnel_conversation` — ad attribution) | implemented |
 | `closer.conversation.handed_off` | bot hands over to a human | `conversation_id, contact_id, channel+, reason ("low_confidence"\|"customer_request"\|"complaint"\|"policy"), detail+, assigned_user_id?, sandbox+` | crm (`conversation_activity`) | implemented |
 | `closer.conversation.closed` | conversation ended | `conversation_id, contact_id+, channel+, outcome ("ordered"\|"abandoned"\|"resolved"\|"handed_off"), order_id?, sandbox+` | pulse (`funnel_conversation`) | implemented |
 | `closer.quote.sent` | the agent quoted a price | `conversation_id, product_ids[], quoted_minor, currency, rule, sandbox+` | — | implemented |
-| `closer.brain.degraded` / `closer.brain.recovered` | owletly-brain/LLM unavailable → deterministic fallback, and back | `reason ("llm_error"\|"brain_down"\|"budget_exhausted"), fallback ("deterministic")` | — *planned: ops alert (ai.md §9)* | implemented† |
+| `closer.brain.degraded` / `closer.brain.recovered` | owletly-brain/LLM unavailable → deterministic fallback, and back | `reason ("brain_down"), fallback ("deterministic")` — `recovered` carries the reason of the outage it ends; `"llm_error"\|"budget_exhausted"` are designed, not built. Published only when `OWLETLY_BRAIN_URL` is set, once per change | — *planned: ops alert (ai.md §9)* | implemented |
 | `closer.meta_api_version.expiry_warned` | the daily job `closer.meta_api_versions` finds a Meta API version in use (the pin, closer / pulse settings, the Meta app's `api_version`) 90, 30 or 7 days before its Graph or Marketing API expiry, or past it — once per version, family, threshold and expiry date (2026-12-05, [meta.md §2](integrations/meta.md)) | platform-wide (no tenant): `version, family ("graph"\|"marketing"), expires_on, announced (Meta's date vs owletly's estimate), days_left, threshold (90\|30\|7\|0), level ("notice"\|"warning"\|"critical"\|"expired"), sentence, newest, sources[]` (setting names and workspace counts, never tenant ids) | — *ops alerting (closer health `meta_api_versions` shows the same)* | implemented† |
 
 ### 3.10 live (`live.*`)
@@ -428,18 +428,20 @@ Platform billing (the merchant pays owletly). No PII: notifications store owner 
 `InvoiceEvent`, `PaymentFailedEvent` and (v0.3) `CreditNoteEvent` in `internal/modules/billing/events.go` ([modules/billing.md](modules/billing.md) §7). Money fields here are
 `amount_minor` + `currency` (ADR-0007); `payments.*` events instead carry `money.Amount` objects (`{minor, currency}`, §3.14). Status as of 2026-12-02:
 `billing.subscription.updated` and `billing.invoice.voided` are published (plan changes, cancel / resume, trial extension, grace, voiding a superseded or
-forgiven invoice) but **no test asserts them yet**, so they are `implemented†` and their payload is provisional (D-054).
+forgiven invoice) but **no test asserts them yet**, so they are `implemented†` and their payload is provisional (D-054). *2026-12-13 (BUG-0478):* both
+payloads are now asserted (billing `bd_integration_test.go`: cancel / resume, trial extended, ops set plan and ops void; `contingency_integration_test.go`:
+`reason: "superseded_by_card"`), so both are `implemented`.
 
 | Event | Emitted when | Payload | Consumers | Status |
 |---|---|---|---|---|
 | `billing.subscription.started` | trial created; a paid plan starts | `subscription_id, plan, previous_plan, pending_plan, status, previous_status, rail ("bkash"\|"stripe"), collection ("owletly_managed"\|"provider_managed"), currency, amount_minor, interval, current_period_end, trial_end, cancel_at_period_end, past_due_since, reason` | — | implemented |
-| `billing.subscription.updated` | plan scheduled / changed, renewal, trial extended, cancel scheduled / resumed, grace, dunning cleared, Stripe mirror | same | — | implemented† |
+| `billing.subscription.updated` | plan scheduled / changed, renewal, trial extended, cancel scheduled / resumed, grace, dunning cleared, Stripe mirror | same | — | implemented (asserted 2026-12-13, BUG-0478) |
 | `billing.subscription.past_due` | an invoice is overdue / a card renewal failed | same | — *planned: ops notification* | implemented |
 | `billing.subscription.suspended` | grace ended (flag `billing.suspend_on_nonpayment`); the tenant enters `tenant_suspended` | same (`reason: nonpayment`) | — | implemented |
 | `billing.subscription.reactivated` | a payment / ops lifted a billing suspension | same | — | implemented |
 | `billing.subscription.cancelled` | the paid plan ended | same | — | implemented |
 | `billing.invoice.issued` / `.paid` | platform invoice lifecycle | `invoice_id, subscription_id, number, kind, plan, rail, status, currency, amount_minor, period_start, period_end, due_at, paid_at?, reason?`; tax, additive 2026-12-02: `net_minor, tax_minor, tax_status ("legacy"\|"computed"\|"not_registered"\|"unconfigured"\|"provider")?, tax_regime? ("BD_VAT"\|"AU_GST"…), tax_code?, tax_rate_bps?, vat_withheld_minor?` (`net_minor + tax_minor = amount_minor`; the amount stays the total the customer is invoiced) | — | implemented |
-| `billing.invoice.voided` | an open invoice was voided (superseded by a plan change, forgiven by ops, or its checkout expired) | same | — | implemented† |
+| `billing.invoice.voided` | an open invoice was voided (superseded by a plan change, forgiven by ops, or its checkout expired) | same | — | implemented (asserted 2026-12-13, BUG-0478) |
 | `billing.payment.failed` | a provider attempt failed / mismatched, or a Stripe invoice failed | `invoice_id, subscription_id, rail, provider ("bkash"\|"nagad"\|"stripe"), failure_code, currency, amount_minor` | — | implemented |
 | `billing.credit_note.issued` | a refund was recorded against a paid invoice (action `billing.record_refund`; the refund itself is made on the provider) | `credit_note_id, invoice_id, number ("OWL-BD-CN-2026-000001"; credit notes issued before the v0.5 rebrand read `OWL-BD-CN-…`), invoice_number, rail, currency, amount_minor, tax_minor, off_platform` | — *planned: ops notification* | implemented (added 2026-12-02; asserted by billing `tax_integration_test.go`) |
 
@@ -557,6 +559,7 @@ The first column is the consumer module. Handlers are idempotent (inbox + the ef
 | pulse | `stock.move.completed` | `cogs_from_stock` | COGS |
 | pulse | `payments.payment.captured`, `.refunded`, `payments.dispute.closed` (lost) | `online_payment_fees` | the provider's real fee replaces the `gateway_fee_bps` estimate (`gateway_fee_minor`, net profit) — added 2026-12-01 |
 | billing | `identity.tenant.created` | `on_tenant_created` | start the workspace's trial (a 14-day trial on the trial plan; idempotent: one subscription per tenant; ADR-0021 Flow A) |
+| notify | `shield.advance_fee.refund_due` (not `automatic`, or with a `failure_code`), `shield.advance_fee.refund_overdue` | `shield_refunds` | email and SMS to the workspace's owners (category alerts; overdue is urgent): a refund to make by hand before its deadline, or a deadline passed with the money still held — once per advance and deadline, again on a refusal and per payments refund that failed or waits for the merchant — added 2026-12-12 (BUG-0503) |
 | ops / platform | *(none)* | — | the guard reads kill switches, module enablement and tenant status from the database through a 5-second snapshot cache; `ops.*` events are for audit and notifications |
 
 **Kill switches and in-process ports (D-064, implemented 2026-12-01).** A provider module whose kill switch is
@@ -619,10 +622,15 @@ round trip and a row that is retained for 7 days (data-model §6). Therefore:
      `live.lock.*` reaches checkout only; closer reacts to six order statuses, `stock.season.starting` and
      `play.voucher.issued` — not to advance-fee, parcel, `try` or `checkout` events (planned).
    * **Convention exception found:** `identity.user.created` carries `email` and `name` (§2 rule 5). Fix pending in identity.
+     *2026-12-13 (BUG-0422):* fixed, the payload is `user_id` only.
    * **Untested publishers (`implemented†`):** 21 types — all six `identity.*`, `books.period.*`, `stock.product.updated`,
      `stock.reservation.released`, `sales.order.tracking_attached`, `sales.return.rejected`, `shield.voice_call.scheduled`,
      the three `shield.blacklist.*` moderation outcomes, `closer.brain.*` and `closer.channel_account.*`. Each needs one test
      that publishes it and asserts the payload before the payload becomes binding (D-054).
+     *2026-12-12 (BUG-0424):* 20 of the 21 now have that test (`published_events_integration_test.go` in identity, books,
+     stock, sales, shield and closer) and are `implemented`; `identity.user.created` stayed `implemented†` until its
+     payload dropped `email` and `name` (BUG-0422, fixed 2026-12-13: `user_id` only, asserted by
+     `TestUserCreatedEventCarriesNoPII`), so all 21 are now `implemented`.
 
 8. **Reconciliation of 2026-12-02 (v0.2 Payments, ADR-0021).** Re-derived from the 15 manifests: +21 published types (§3.14, §3.15), +16
    consumed patterns (§4: books 5, sales 3, checkout 4, pulse 3, billing 1). `payments.*` and `billing.*` are the first events that (a) are produced

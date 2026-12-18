@@ -64,6 +64,8 @@ describe('advance fee through Owletly payments', () => {
   })
 })
 
+// BUG-0590: the SDK types `providers` / `provider` as AdvanceProvider, so these cases pass 'sslcommerz' with no cast
+// (the app's typecheck covers this file)
 describe('the card contingency on the advance page (SSLCommerz, the shop’s own store)', () => {
   const note = 'You pay the shop directly on SSLCommerz\'s secure page. Your card details never pass through this page.'
   const options = [
@@ -73,7 +75,7 @@ describe('the card contingency on the advance page (SSLCommerz, the shop’s own
   ]
 
   it('offers the card after the wallets, with the server’s note on who is paid', () => {
-    const choices = advanceChoices({ providers: ['bkash', 'nagad', 'sslcommerz' as never], provider: 'bkash', provider_options: options }, [])
+    const choices = advanceChoices({ providers: ['bkash', 'nagad', 'sslcommerz'], provider: 'bkash', provider_options: options }, [])
     expect(choices).toEqual([
       { provider: 'bkash', primary: true },
       { provider: 'sslcommerz', primary: false, card: true, note, note_bn: 'সরাসরি দোকানকে' },
@@ -82,7 +84,7 @@ describe('the card contingency on the advance page (SSLCommerz, the shop’s own
 
   it('resumes an open card attempt first', () => {
     const choices = advanceChoices(
-      { providers: ['bkash', 'nagad', 'sslcommerz' as never], provider: 'sslcommerz' as never, provider_options: options, next_action: { type: 'redirect', url: 'http://x/pay/sim/sim_9.z' } },
+      { providers: ['bkash', 'nagad', 'sslcommerz'], provider: 'sslcommerz', provider_options: options, next_action: { type: 'redirect', url: 'http://x/pay/sim/sim_9.z' } },
       [],
     )
     expect(choices[0]).toMatchObject({ provider: 'sslcommerz', primary: true, card: true, resumeUrl: 'http://x/pay/sim/sim_9.z' })

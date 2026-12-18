@@ -24,12 +24,20 @@ import (
 // platform-wide statistics (Complete is false beyond it).
 const billingScanLimit = 2000
 
+// tenantInvoicesLimit is how many of a workspace's latest invoices the tenant billing view lists.
+const tenantInvoicesLimit = 25
+
 // TenantBilling is GET /ops/v1/tenants/{tid}/billing.
 type TenantBilling struct {
 	TenantID       uuid.UUID                     `json:"tenant_id"`
 	Subscription   contracts.SubscriptionSummary `json:"subscription"`
 	Entitlements   contracts.Entitlements        `json:"entitlements"`
 	InGoodStanding bool                          `json:"in_good_standing"`
+	// Invoices are the workspace's latest invoices, newest first, with the ids billing's invoice actions take
+	// (contracts.BillingInvoices, BUG-0453); null when billing cannot list them (the ops app then folds billing's invoice
+	// events). InvoicesMore: older invoices exist beyond these.
+	Invoices     []contracts.InvoiceSummary `json:"invoices"`
+	InvoicesMore bool                       `json:"invoices_more,omitempty"`
 }
 
 // BillingOverview is the overview's billing block: subscriptions by status and monthly recurring revenue per
@@ -75,6 +83,17 @@ func (s *service) tenantBilling(ctx context.Context, tenantID uuid.UUID, reason 
 		ent.Modules = []string{}
 	}
 	out := TenantBilling{TenantID: tenantID, Subscription: sub, Entitlements: ent, InGoodStanding: sub.InGoodStanding()}
+	if bi, ok := b.(contracts.BillingInvoices); ok {
+		invs, more, err := bi.RecentInvoices(ctx, tenantID, tenantInvoicesLimit)
+		if err != nil { // the subscription is still worth showing
+			s.d.Log.Warn("ops: tenant invoices unavailable", "tenant", tenantID, "err", err)
+		} else {
+			if invs == nil {
+				invs = []contracts.InvoiceSummary{}
+			}
+			out.Invoices, out.InvoicesMore = invs, more
+		}
+	}
 	return out, s.viewedTenantData(ctx, tenantID, "billing", "", reason)
 }
 

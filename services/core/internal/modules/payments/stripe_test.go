@@ -469,6 +469,100 @@ func TestStripeConnectCheckoutAndWebhooks(t *testing.T) {
 	fake.noApplicationFee(t)
 }
 
+// BUG-0442: Stripe's amount_refunded never includes a lost dispute, so after a partial chargeback a refund made in the
+// Stripe dashboard is still recorded by a pull (it used to be offset by the lost amount and missed).
+func TestStripeRefundAfterPartialLostDispute(t *testing.T) {
+	h, fake := newLiveHarness(t)
+	au := h.tenant(t, "AU")
+	tok := h.owner(t, au)
+	now := h.env.Clock.Now()
+	h.enable(t, au, "stripe")
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
+	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
+		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
+		"type": "standard", "controller": standardController()}
+	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body = stripeEvent(t, "evt_cs_1", "checkout.session.completed", "acct_test1", fake.pay("cs_test_1"), now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+
+	// a chargeback of 2000 of the 5000, lost
+	dp := map[string]any{"id": "dp_1", "object": "dispute", "amount": 2000, "currency": "aud", "charge": "ch_test_1", "payment_intent": "pi_test_1",
+		"status": "needs_response", "reason": "fraudulent"}
+	body = stripeEvent(t, "evt_dp_1", "charge.dispute.created", "acct_test1", dp, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	dp["status"] = "lost"
+	body = stripeEvent(t, "evt_dp_2", "charge.dispute.closed", "acct_test1", dp, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	if d := h.attempt(t, au, a.ID); d.AmountDisputeLost.Minor != 2000 || d.AmountRefunded.Minor != 0 || d.Status != contracts.PaymentCaptured {
+		t.Fatalf("after the loss %+v", d.Attempt)
+	}
+
+	// the merchant refunds 1000 in the Stripe dashboard: the charge says amount_refunded 1000 (and stays disputed)
+	fake.mu.Lock()
+	fake.charges["pi_test_1"]["amount_refunded"], fake.charges["pi_test_1"]["disputed"] = int64(1000), true
+	fake.mu.Unlock()
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 200)
+	d := h.attempt(t, au, a.ID)
+	if d.Status != contracts.PaymentPartiallyRefunded || d.AmountRefunded.Minor != 1000 || d.AmountDisputeLost.Minor != 2000 ||
+		d.AmountRefundable.Minor != 2000 || len(d.Refunds) != 1 || d.Refunds[0].Amount.Minor != 1000 {
+		t.Fatalf("dashboard refund after a lost dispute %+v refunds %+v", d.Attempt, d.Refunds)
+	}
+	if evs := h.events(t, au, contracts.EventPaymentRefunded); len(evs) != 1 {
+		t.Fatalf("refund events %d", len(evs))
+	}
+	// pulled again: nothing more
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 200)
+	if d := h.attempt(t, au, a.ID); d.AmountRefunded.Minor != 1000 || len(d.Refunds) != 1 {
+		t.Fatalf("second pull %+v", d.Attempt)
+	}
+}
+
+// BUG-0473: a Checkout Session that completes with nothing paid (payment_status no_payment_required, amount_total 0,
+// no PaymentIntent) is no capture: a pull answers amount_mismatch, the webhook is recorded as failed, and the attempt
+// stays open with nothing captured (it used to be recorded as a capture of the full attempt amount).
+func TestStripePaidSessionWithoutAmountIsNotACapture(t *testing.T) {
+	h, fake := newLiveHarness(t)
+	au := h.tenant(t, "AU")
+	tok := h.owner(t, au)
+	now := h.env.Clock.Now()
+	h.enable(t, au, "stripe")
+	testkit.Status(t, h.do(t, "POST", "/v1/payments/providers/stripe/connect", tok, nil), 200)
+	acct := map[string]any{"id": "acct_test1", "object": "account", "country": "AU", "default_currency": "aud", "charges_enabled": true,
+		"payouts_enabled": true, "details_submitted": true, "requirements": map[string]any{"currently_due": []string{}},
+		"type": "standard", "controller": standardController()}
+	body := stripeEvent(t, "evt_acct_1", "account.updated", "acct_test1", acct, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	a, err := h.port.CreatePayment(h.ctx, au, h.request(5000, "AUD", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := h.attempt(t, au, a.ID).ProviderRef
+	fake.mu.Lock()
+	cs := fake.sessions[ref]
+	cs["status"], cs["payment_status"], cs["amount_total"] = "complete", "no_payment_required", int64(0)
+	free := fake.expanded(cs)
+	fake.mu.Unlock()
+
+	problem(t, h.do(t, "POST", "/v1/payments/attempts/"+a.ID.String()+"/sync", tok, nil), 422, "amount_mismatch")
+	body = stripeEvent(t, "evt_cs_free", "checkout.session.completed", "acct_test1", free, now)
+	testkit.Status(t, h.postStripe(t, body, payment.SignTimestamped(whsec, now, body)), 200)
+	got, err := h.port.GetAttempt(h.ctx, au, a.ID)
+	if err != nil || got.Status != contracts.PaymentRequiresAction || got.AmountCaptured.Minor != 0 {
+		t.Fatalf("a session with nothing paid recorded as %+v %v", got, err)
+	}
+	if n := len(h.events(t, au, contracts.EventPaymentCaptured)); n != 0 {
+		t.Fatalf("captured events %d", n)
+	}
+	if n := h.count(t, au, `SELECT count(*) FROM payments.webhook_events WHERE event_id = 'evt_cs_free' AND status = 'failed' AND error = 'amount_mismatch'`); n != 1 {
+		t.Fatalf("webhook row of the free session: %d", n)
+	}
+}
+
 // baseURLForTest returns the fake's URL as stored in the global settings.
 func (f *fakeStripe) baseURLForTest(t *testing.T, h *harness) string {
 	t.Helper()

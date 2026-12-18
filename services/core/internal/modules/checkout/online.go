@@ -727,13 +727,19 @@ func (s *service) fillOnline(ctx context.Context, tenantID uuid.UUID, o contract
 		return
 	}
 	var a *contracts.PaymentAttempt
+	var attemptErr error // why the open attempt could not be read (nil: read, or none on record)
 	if row.State == OnlineAwaiting {
 		if row.AttemptID == nil { // the attempt was never opened (the process stopped after the submit): open it now
-			row, a, _ = s.ensureAttempt(ctx, tenantID, o.ID, cfg, false)
+			// a refusal before the row was read (payments missing) returns no row: keep the one we have
+			if r, got, err := s.ensureAttempt(ctx, tenantID, o.ID, cfg, false); r.ID != uuid.Nil {
+				row, a, attemptErr = r, got, err
+			}
 		} else if p, ok := s.payments(); ok {
-			if got, err := p.GetAttempt(ctx, tenantID, *row.AttemptID); err == nil {
+			got, err := p.GetAttempt(ctx, tenantID, *row.AttemptID)
+			if err == nil {
 				a = &got
 			}
+			attemptErr = err
 		}
 		pub.State, pub.Attempts, pub.FailureCode = row.State, row.AttemptNo, row.FailureCode
 	}
@@ -741,22 +747,32 @@ func (s *service) fillOnline(ctx context.Context, tenantID uuid.UUID, o contract
 		pub.Mode, pub.AmountMinor, pub.Currency = a.Mode, a.Amount.Minor, a.Amount.Currency
 	}
 	retryable := row.State == OnlineFailed || (a != nil && contracts.PaymentStatusFinal(a.Status) && !contracts.PaymentStatusPaid(a.Status))
-	pub.CanRetry, pub.CODAvailable = retryable, retryable && pay.offersCOD()
+	// cash on delivery stays on offer for as long as the order is unpaid, also while an attempt is open: ChooseCOD
+	// cancels that attempt first (BUG-0456: it used to appear only once the attempt had failed or expired, so a
+	// shopper who decided not to pay online waited up to the attempt's TTL for the fallback). Not while payments does
+	// not answer for the attempt on record: ChooseCOD could not cancel it either, so the button would only lead to an
+	// error. An attempt payments no longer knows is closed, so ChooseCOD goes ahead and the button stays.
+	unreadable := row.AttemptID != nil && a == nil && attemptErr != nil && !apperr.IsNotFound(attemptErr)
+	cod := pay.offersCOD() && (row.State == OnlineFailed || (row.State == OnlineAwaiting && !unreadable))
+	pub.CanRetry = retryable
 	na := NextAction{Provider: row.Provider}
 	switch {
 	case row.State == OnlinePaid || row.State == OnlineReview || (a != nil && contracts.PaymentStatusPaid(a.Status)):
 		na.Type = NextPaid
 		st.Stage = StageReceived
 	case retryable || a == nil:
-		na.Type, na.FailureCode, na.CanRetry, na.CODAvailable = NextPaymentFailed, orDefault(row.FailureCode, "payment_"+statusOf(a)), true, pub.CODAvailable
+		pub.CODAvailable = cod
+		na.Type, na.FailureCode, na.CanRetry, na.CODAvailable = NextPaymentFailed, orDefault(row.FailureCode, "payment_"+statusOf(a)), true, cod
 		if na.FailureCode == "payment_" {
 			na.FailureCode = "payment_unavailable"
 		}
 		pub.FailureCode = na.FailureCode
 		st.Stage = StageAwaitingPayment
 	default:
+		pub.CODAvailable = cod
 		amt := a.Amount.Minor
 		na.Type, na.PaymentURL, na.AmountMinor, na.Currency, na.ExpiresAt = NextPayOnline, a.NextAction.URL, &amt, a.Amount.Currency, a.ExpiresAt
+		na.CODAvailable = cod
 		st.Stage = StageAwaitingPayment
 	}
 	st.NextAction = na

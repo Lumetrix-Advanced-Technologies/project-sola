@@ -5,7 +5,19 @@ import { ops, opsKeys, type TenantDetail } from '@owletly/sdk/modules/ops'
 import { useOwletlyQuery } from '@owletly/sdk/react'
 import { Badge, Button, Card, CardBody, CardHeader, DateTime, EmptyState, Skeleton, StatusPill, buttonClass } from '@owletly/ui'
 import { ProblemNotice } from '../../components/QueryState'
-import { STATUS_LABEL, connectionVerdict, lagLimitSeconds, metaWorkspaceProblems, parseConnectHealth, parseMetaHealth, LEVEL_RANK } from '../../lib/connect'
+import {
+  STATUS_LABEL,
+  channelSummary,
+  connectionVerdict,
+  healthRead,
+  healthUnreadReason,
+  lagLimitSeconds,
+  metaWorkspaceProblems,
+  parseChannelHealth,
+  parseConnectHealth,
+  parseMetaHealth,
+  LEVEL_RANK,
+} from '../../lib/connect'
 import { count, plural } from '../../lib/format'
 import { useAllConnections, usePrivacyReviews, useTenantConnections } from '../connect/data'
 import { ResolveReviewDialog, ReviewActions, type ReviewChoice } from '../connect/PrivacyReview'
@@ -32,7 +44,13 @@ export function ConnectPanel({ t }: { t: TenantDetail }) {
     .filter((c) => c.tenant_id === t.id)
     .map((row) => ({ row, verdict: connectionVerdict(row, { now, lagLimit, platformOff: health.platformsDisabled.includes(row.platform) }) }))
     .sort((a, b) => LEVEL_RANK[a.verdict.level] - LEVEL_RANK[b.verdict.level])
-  const meta = parseMetaHealth(closer.data?.health).workspaces.find((w) => w.tenant_id === t.id) ?? null
+  const metaHealth = parseMetaHealth(closer.data?.health)
+  const meta = metaHealth.workspaces.find((w) => w.tenant_id === t.id) ?? null
+  // every inbox channel the workspace connected (one-click or not); meta counts the one-click assets only (N-08). A list
+  // closer could not read (its query failed, the health check timed out, an older core) is never "none connected".
+  const channelHealth = parseChannelHealth(closer.data?.health)
+  const channels = channelHealth.workspaces.find((w) => w.tenant_id === t.id) ?? null
+  const channelText = channels ? channelSummary(channels) : ''
   const op = health.openPlatform?.tenants.find((x) => x.tenant_id === t.id) ?? null
   const alerts = rows.reduce((n, r) => n + r.row.open_alerts, 0)
   const dead = rows.reduce((n, r) => n + r.row.dead_webhooks, 0)
@@ -204,22 +222,47 @@ export function ConnectPanel({ t }: { t: TenantDetail }) {
               </div>
               {closer.isPending ? (
                 <Skeleton className="h-8" />
-              ) : meta && meta.assets ? (
+              ) : closer.isError ? (
+                <p className="text-sm text-fg-subtle">closer’s health could not be read.</p>
+              ) : (meta && meta.assets) || channelText ? (
                 <div className="flex flex-col gap-1 text-sm">
-                  <span className="text-fg">{plural(meta.assets, 'Page, account or number', 'Pages, accounts and numbers')}</span>
-                  {metaProblems.length ? (
-                    metaProblems.map((p) => (
-                      <span key={p} className="text-xs text-degraded">
-                        {p}
+                  {channelText ? (
+                    <span className="text-fg">{channelText} connected</span>
+                  ) : !healthRead(channelHealth) ? (
+                    <span className="text-xs text-degraded">The inbox channels could not be read: {healthUnreadReason(channelHealth)}.</span>
+                  ) : null}
+                  {meta && meta.assets ? (
+                    <>
+                      <span className={channelText ? 'text-xs text-fg-subtle' : 'text-fg'}>
+                        {plural(meta.assets, 'Page, account or number', 'Pages, accounts and numbers')} connected with one click
                       </span>
-                    ))
+                      {metaProblems.length ? (
+                        metaProblems.map((p) => (
+                          <span key={p} className="text-xs text-degraded">
+                            {p}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="self-start">
+                          <StatusPill status="ok" label="Tokens and webhooks fine" />
+                        </span>
+                      )}
+                    </>
+                  ) : !healthRead(metaHealth) ? (
+                    <span className="text-xs text-degraded">The one-click token and webhook health could not be read: {healthUnreadReason(metaHealth)}.</span>
                   ) : (
-                    <span className="self-start">
-                      <StatusPill status="ok" label="Tokens and webhooks fine" />
+                    <span className="text-xs text-fg-subtle">
+                      {metaHealth.mode === 'simulator' ? 'Simulator channels (seeded or test IDs), not one-click' : 'Connected with a pasted token, not one-click'}: no token or
+                      webhook health to show.
                     </span>
                   )}
-                  <span className="text-xs text-fg-subtle">Conversions API, 24 h: {count(meta.capi_sent_24h)} sent, {count(meta.capi_failed_24h)} failed</span>
+                  {channels?.needs_attention ? (
+                    <span className="text-xs text-degraded">{plural(channels.needs_attention, 'channel needs', 'channels need')} attention in the inbox settings</span>
+                  ) : null}
+                  {meta ? <span className="text-xs text-fg-subtle">Conversions API, 24 h: {count(meta.capi_sent_24h)} sent, {count(meta.capi_failed_24h)} failed</span> : null}
                 </div>
+              ) : !healthRead(channelHealth) ? (
+                <p className="text-sm text-degraded">The connected channels could not be read: {healthUnreadReason(channelHealth)}.</p>
               ) : (
                 <p className="text-sm text-fg-subtle">No Facebook, Instagram or WhatsApp connected.</p>
               )}

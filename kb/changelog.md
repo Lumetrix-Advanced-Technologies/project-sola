@@ -35,6 +35,44 @@ Changes after the Genesis v0.1 build milestone (2026-12-01):
 * (product) [Roadmap](product/roadmap.md): Genesis delivery status, exit-criteria evidence (§2.7), H1 starting point (§3.5), H2 and H3 status.
 * (kb) Root [`README.md`](../README.md) rewritten with verified commands, ports, demo logins, repository map and the architecture at a glance.
 
+## v0.7.1 Bug-fix round and demo — 2026-12-13
+
+The founders asked (2026-12-12) to "fix any existing bugs and make the demo polished and fully functional (as much as
+possible)". Every open bug in the [bug log](logbook/bugs.md) was checked against the code, two reviewers each, and every
+fix was confirmed by an independent reviewer before a full gate.
+
+### Fixed
+
+* (bugs) **179 open items triaged** (168 logged bugs and 11 findings from the 12 December demo check): 67 were already
+  fixed in the code and are now closed with their evidence, 8 were duplicates, 7 intended behaviour (`Won't fix`),
+  3 stay open because they need something the repository cannot supply (BUG-0481 a founders' decision on per-workspace
+  provider overrides; BUG-0501 bKash v2 sandbox credentials; BUG-0600 the founders' Q73 answer and SSLCommerz's reply).
+* (bugs) **92 fixed in code with regression tests** (90 completely, BUG-0199 and BUG-0490 in part), in seven parallel
+  tracks: billing (the public catalogue carries the plan-rollover and pack-refund rules; the pricing tables read on a
+  phone; USD/AUD sub-cent token prices; approved catalogue status; provider names such as bKash shown properly; a
+  suspended workspace can reach billing; ops invoice list; revenue months in UTC), payments (simulator state shared
+  between the API and the worker, BUG-0861 S1; Stripe un-cancel; dispute amounts; link-secret rotation overlap),
+  commerce (shield advance cap and refund deadline clock; partial refunds; tax-code migration; workspace currency for
+  new products), platform (audit retention, tenant creation crash window, migration checksum drift, RBAC billing
+  read/manage, path redaction, two-step reset notice, starter academy content, the brain's "confirmed" wording), web
+  (SchemaForm editing, Tailwind class merging, focus rings, Bengali day periods, AUD symbol, checkout tax label,
+  favicons) and the KB (stale links and module documents).
+* (kb) The decision log's numbering: 283 rows had reused D-1000 to D-1082; renumbered D-1138 to D-1420 (D-1421,
+  [table](decisions/decision-log-renumbering-2026-12-12.md)); 449 broken link cells repaired (BUG-0966, BUG-0967).
+* (repo) Root ESLint configuration: `npx eslint .` works again across all workspaces (gate fix).
+
+### Recorded
+
+* 114 engineering decisions from the fix round (D-1423 to D-1536) and D-1422 (ADR-0022 accepted, BUG-0550).
+* 86 further defects the fixers and reviewers found (BUG-0979 to BUG-1064; 9 fixed on the spot, 77 open: 2 S2,
+  11 S3, 64 S4), queued for the next round.
+
+### Verified
+
+* Gate (2026-12-13): Go build, vet, gofmt and the full suite; migrations and seed on the dev database; every e2e
+  scenario against the rebuilt core; brain ruff and pytest; web typecheck, ESLint, tests and builds; pricing check;
+  `git diff --check`; secret and personal-data scan. All green.
+
 ## v0.7 alpha platform and founders decisions — 2026-12-08
 
 The founders answered the 101-question alpha questionnaire on 2026-12-07 (decisions D-1019 to D-1120). This release records those answers, builds the platform for the internal alpha (phase 1) and builds the product decisions (phase 2). An adversarial review followed (5 lenses, 34 of 39 findings confirmed and fixed) and then a final verification. Design: [ADR-0026](adr/0026-alpha-on-production-and-sovereign-stack.md). Plan: [alpha-plan](product/alpha-plan.md). Built on `feat/alpha` and rehearsed on one machine. **Nothing is deployed**, and every integration still runs in simulator mode. The founders' later answers (D-1121 to D-1128, 2026-12-11) are recorded, and most of them are not built yet (see *Not done*).

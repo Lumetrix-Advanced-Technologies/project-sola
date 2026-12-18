@@ -395,6 +395,10 @@ and [`bangladesh-payments-and-bkash.md`](../legal/bangladesh-payments-and-bkash.
 codes after a rate change, a guarded country change (C-LOCK-5), the threshold monitor (Tk 30 lakh and 50 lakh; A$75,000), Mushak-9.1 and BAS exports, the Mushak-6.3 PDF, turnover-tax invoice (Mushak-6.9), non-creditable GST, an ops list of
 workspaces in `UNCONFIGURED` countries, a randomised property test for rounding.
 
+**Note (2026-12-13, BUG-0549).** The Consequences bullet on the checkout app's hard-coded "Prices include VAT." no longer
+holds: the checkout and status pages name the tax from `totals.tax_label` ("Prices include GST." in Australia), add a
+line for a tax added on top of the prices, and show nothing where no tax is computed ([`checkout.md`](../architecture/modules/checkout.md) §11).
+
 **Related:** [ADR-0007](0007-money-integer-minor-units.md) (money), [ADR-0008](0008-immutable-double-entry-ledger.md) (ledger), [ADR-0012](0012-integration-ports-and-simulators.md), [ADR-0014](0014-manifest-driven-ops-control-plane.md)
 (settings, permissions), [ADR-0019](0019-country-packs.md) (the pack names the regime; dated note), [ADR-0021](0021-payment-providers.md) (rails, holders and accounts; dated note), decision-log D-495 to D-499 (tax research), D-500 to D-509
 (Bangladesh legal research), D-510 to D-519 (engine, lock, books), D-520 to D-533 (billing), D-534 to D-544 (advance fee), BUG-0496 to BUG-0498, BUG-0507 to BUG-0513, BUG-0515, research

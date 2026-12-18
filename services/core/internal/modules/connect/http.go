@@ -818,9 +818,11 @@ func (m *Module) importOffer(w http.ResponseWriter, r *http.Request) error {
 			imgs = append(imgs, im.URL)
 		}
 	}
-	cur := strings.ToUpper(orDefault(in.Currency, orDefault(c.Currency, "BDT")))
+	// the selling price is what the owner's buyers pay: in the currency the owner names, else the workspace's (the
+	// catalog's default). Never the connection's currency, which for a supplier is the one its offers are quoted in
+	// (AliExpress: USD by default), nor an assumed BDT (BUG-0490).
 	prod, err := cat.CreateProduct(r.Context(), tid, contracts.NewProduct{SKU: strings.TrimSpace(in.SKU), Name: cleanText(off.Title, 200),
-		Description: cleanText(off.Description, 2000), Images: imgs, BasePrice: moneyOf(in.PriceMinor, cur),
+		Description: cleanText(off.Description, 2000), Images: imgs, BasePrice: priceIn(in.PriceMinor, in.Currency),
 		Attributes: map[string]string{"supplier": cleanText(off.Supplier, 80), "supplier_offer": off.ExternalID,
 			"supplier_cost": off.Price.Format(), "source": c.Platform}})
 	if err != nil {

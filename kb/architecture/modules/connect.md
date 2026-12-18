@@ -1,4 +1,4 @@
-# connect — owletly connect, "Apps & channels" (owletly platform family)
+# connect — Owletly connect, "Apps & channels" (Owletly platform family)
 
 > Status: Living · Owner: platform team · Created 2026-12-04 · Updated 2026-12-05 (last leftovers: §4 migration 0014 `order_links.channel_remitted_tax_minor`, §5 order links, §8 demo simulator prices restored from linked products; minor fixes: §4 migration 0013, §5 Shopify shop forms, §9 connecting again cancels a pending disconnect erasure, §10 cross-origin consent binding and the WooCommerce development exception, `contracts.Connect` removed; final verification pass: console consent confirmation and channel-fulfilled actions, migration list; reliability, money and security reviews: §2, §4, §5, §8, §10, §12-§14; run 4: in-place reconnect, ops read APIs, channel locations, dismissed imports, failed runs' error text, the Meta catalog privacy review, simulator persistence; run 2: settlement, privacy, sourcing; follow-ups: landing links, coalesced resync, one Meta app, platform-wide rewrap, open-platform health, listing jobs)
 > Manifest: `services/core/internal/modules/connect/module.go` · Version: 0.6.0 · Tier: suite · Product `owletly`
@@ -153,7 +153,7 @@ failed import; 0 for every other order and for links imported before the migrati
 | `GET /clearing[?connection_id=]` | read | **run 2**: per connection: ledger balance of the clearing account, outstanding (channels whose payouts list their orders (`per_order`): every unsettled collected order, whatever the balance — a negative balance shows as `unexplained_minor`; otherwise FIFO over the unsettled collected orders; each order counts `total − fee − reduced`), buckets 0_7 / 8_14 / 15_30 / 31_60 / 61_plus days, by payment method, oldest days, the outstanding orders |
 | `GET /alerts?status=` · `POST /alerts/{id}/resolve` | read / manage | |
 | `GET /privacy?connection_id=&status=` · `GET /privacy/{id}/export` | manage | **run 2**: privacy requests; the export package of a customer data request (contains the customer's data: managers only, `Cache-Control: no-store`; downloading completes it) |
-| `GET /sourcing/offers?connection_id=&q=` · `POST /sourcing/import?connection_id=` | manage | AliExpress-style sourcing → an owletly product (attributes `supplier_offer`, `source`) |
+| `GET /sourcing/offers?connection_id=&q=` · `POST /sourcing/import?connection_id=` `{offer_id, sku, price_minor, currency?}` | manage | AliExpress-style sourcing → an owletly product (attributes `supplier_offer`, `source`). The selling price is in the `currency` the owner names, else the **workspace's** (stock's default) — never the connection's currency, which is the one the supplier quotes offers in (AliExpress `currency` setting, USD by default), nor an assumed BDT (BUG-0490, 2026-12-12). A product created from a channel listing (`create_missing_products`) takes the listing's currency, else the connection's, else the workspace's |
 | `POST /sourcing/orders` `{connection_id, order_id, lines?}` · `GET /sourcing/orders?order_id=&connection_id=` · `POST /sourcing/orders/{id}/confirm` · `/cancel` | manage / read / manage | **run 2**: drafts per offer (409-free: one active per offer), confirm → placed by a job (owletly never pays the supplier, D-587), tracking imported onto the owletly order; cancel only before placing (409 `sourcing_order_placed`) |
 
 **Console (apps/console, D-847, D-880):** `/apps` (Apps & channels home: platforms, connections, the consent return
@@ -528,6 +528,11 @@ Last leftovers (2026-12-05, `leftovers_integration_test.go`): `TestSimulatedOrde
 
 ## 14. Change history
 
+- 2026-12-12 — BUG-0490: products created from a supplier offer without a currency are priced in the workspace's
+  currency (they were in the connection's offer currency, USD on a live AliExpress connection, else BDT); products
+  created from a channel listing with no currency on a connection with none (Meta catalog, Google) leave the currency
+  to stock instead of BDT (`priceIn`). The console's "Add to my products" sends no currency and labels the price in the
+  workspace's currency. Tests `TestSourcedProductsTakeTheWorkspaceCurrency`, `TestPriceInLeavesAnUnknownCurrencyToTheCatalog`.
 - 2026-12-08 — money review of the alpha's phases 1-2 (§15): a losing last-unit order is never cancelled only in
   owletly (Whop off the default auto-cancel list; a channel that cannot cancel and refund hands the decision back to
   the owner as `failed`); WooCommerce's cancellation refunds a paid order through its gateway first; a last-unit

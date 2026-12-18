@@ -1,4 +1,4 @@
-# checkout — owletly closer · Checkout module
+# checkout — owlKEEPER · Checkout module
 
 > Status: Living · Owner: checkout team · Created 2026-11-19 · Last reviewed 2026-12-02 (country-locked tax label)
 > Manifest: `services/core/internal/modules/checkout/module.go` · Version: 0.2.0 · Tier: suite
@@ -25,12 +25,12 @@ shield), fraud scoring (shield), order lifecycle and prices (sales, stock), mess
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `checkout` / `closer` / `owletly checkout` |
+| ID / Product / Name | `checkout` / `keeper` / `owlKEEPER · Checkout` |
 | Colour | `#F26B0F` |
 | DependsOn | `sales` (D-027: orders are the whole point; stock and crm are reached lazily through `contracts.Catalog` / `contracts.Contacts` and are optional at runtime — see §6) |
 | Permissions | `checkout.read` (every role incl. viewer) · `checkout.link.manage` (sales, admin, owner — rbac grants `checkout.*` to sales). The shareable `url` of a link is a bearer secret and is returned only to holders of `checkout.link.manage` · `checkout.settings.manage` (sales, admin, owner): the checkout settings a workspace owns, today the "Powered by owletly" line (D-587) |
 | Settings | `link_ttl_hours` 72 · `order_status_ttl_hours` 720 · `advance_fee_link_ttl_hours` 24 · `max_link_ttl_hours` 2160 · `allow_qty_edit` true · `max_qty_per_line` 10 · `max_cart_lines` 30 · `payment_methods` ["cod","bkash","card"] · `legacy_wallet_methods` false · `online_hold_grace_minutes` 15 · `require_address_area` false · `public_base_url` "" · `link_path_prefix` "/o" · `merchant_name` "" · `logo_color` "" (neutral page) · `show_powered_by` true · `submit_attempts_per_hour` 20 · `quote_requests_per_hour` 120 · `status_poll_seconds` 5 · `purge_after_days` 90 (§8) |
-| Flags | `checkout.vouchers` (default on) — show the voucher field; also needs `sales.vouchers` and owletly play |
+| Flags | `checkout.vouchers` (default on) — show the voucher field; also needs `sales.vouchers` and the play module (owlKEEPER vouchers) |
 | Actions | `checkout.revoke_link` `{link_id, reason?}` (tenant) · `checkout.purge_expired_links` `{older_than_days?, dry_run?}` (tenant, **dangerous**) |
 | Publishes | `checkout.link.issued`, `checkout.link.opened`, `checkout.link.completed`, `checkout.link.expired`, `checkout.link.revoked`, `checkout.submission.received` ([catalog §3.7](../event-catalog.md)) |
 | Consumes | `live.lock.expired`, `live.lock.released` → `checkout__revoke_link` · `sales.order.cancelled` → `checkout__revoke_for_cancelled_order` (also closes a pay-first order's open payment) · `shield.advance_fee.paid` → `checkout__complete_advance_link` · `shield.advance_fee.expired` → `checkout__revoke_expired_advance_link` · `payments.payment.captured` / `.failed` / `.expired` / `.cancelled` → `checkout__online_payment` (§3.5) |
@@ -124,7 +124,7 @@ A token is **one URL-safe string of 71 characters** over 53 bytes (`token.go`):
 | `draft` | `received` | `none` |
 | `pending_verification` | `verifying` | `none` (poll) |
 | `voice_confirming` | `verifying` | `await_call` — "our team will call you to confirm" |
-| `advance_required` | `awaiting_payment` | `pay_advance` + `payment_url` + `amount_minor` — the live `advance_fee` link shield issued for the order |
+| `advance_required` | `awaiting_payment` | `pay_advance` + `payment_url` + `amount_minor` — the live `advance_fee` link shield issued for the order; without `payment_url` the link is still being issued (the page says it is preparing the link and polls, BUG-0563); `advance_expired` once every link lapsed (§12.1) |
 | `ready_for_dispatch` | `confirmed` | `none` |
 | `dispatched` | `shipped` | `none` (+ `tracking`) |
 | `delivered` | `delivered` | `none` (final) |
@@ -136,8 +136,8 @@ payment:
 
 | Online payment state | `stage` | `next_action` |
 |---|---|---|
-| attempt open | `awaiting_payment` | `pay_online` + `payment_url` (the provider's hosted page; simulator: the TEST page `/pay/sim/<token>`) + `amount_minor`, `currency`, `expires_at`, `provider` |
-| attempt failed / expired / cancelled, or not opened (provider down) | `awaiting_payment` | `payment_failed` + `failure_code`, `can_retry: true`, `cod_available` (the store offers cash on delivery) |
+| attempt open | `awaiting_payment` | `pay_online` + `payment_url` (the provider's hosted page; simulator: the TEST page `/pay/sim/<token>`) + `amount_minor`, `currency`, `expires_at`, `provider`, `cod_available` (the store offers cash on delivery; `…/cod` cancels the open attempt, BUG-0456) |
+| attempt failed / expired / cancelled, or not opened (provider down), or the open attempt cannot be read (`payment_unavailable`) | `awaiting_payment` | `payment_failed` + `failure_code`, `can_retry: true`, `cod_available` (the store offers cash on delivery; not while payments does not answer for the attempt on record, since `…/cod` could not cancel it; an attempt payments no longer knows counts as closed) |
 | captured, the order being confirmed | `received` | `paid` (keep polling) |
 | confirmed | as the order status above | as above (`none` once shield approved it as prepaid) |
 
@@ -267,7 +267,7 @@ Public routes are mounted at `/public/v1/checkout` (no authentication, per-IP ra
 | `POST /public/v1/checkout/links/{token}/submit` | token | **yes** — replay-safe by construction; also honours `Idempotency-Key` | `{name, phone, address{line1, area, district}, lines[{product_id, qty}], payment_method, voucher_code?, note}` → `201 {order_number, public_status_token, status_url, status, stage, next_action, totals, outcome, replayed}`; the same customer again → `200` with `replayed: true` |
 | `GET /public/v1/checkout/orders/{token}/status` | token | n/a | `{status, stage, next_action{type, payment_url, amount_minor, currency, expires_at, provider?, failure_code?, can_retry?, cod_available?}, poll_after_seconds, totals, lines, tracking, payment?, …}`; the token is a `public_status_token`, an advance-fee token or a used checkout token |
 | `POST /public/v1/checkout/orders/{token}/pay` | token | yes (an open attempt is handed back) | pay-first order: a new payment attempt after a failed one → the status with `next_action: pay_online`; 422 `not_an_online_payment`, `insufficient_stock`; 409 `cod_chosen`; budget `submit_attempts_per_hour` |
-| `POST /public/v1/checkout/orders/{token}/cod` | token | yes | pay-first order not paid: switch to cash on delivery (only when the store offers it: 422 `cod_not_available`) → the status; 409 `already_paid` (a capture won); 422 `order_cancelled` |
+| `POST /public/v1/checkout/orders/{token}/cod` | token | yes | pay-first order not paid: switch to cash on delivery (only when the store offers it: 422 `cod_not_available`; also while an attempt is open, which is cancelled first) → the status; 409 `already_paid` (a capture won); 422 `order_cancelled` |
 | `GET /v1/checkout/links` | `checkout.read` | n/a | Newest first; filters `purpose`, `channel`, `state`, `order_id`, `contact_id`; `limit` / `cursor` |
 | `GET /v1/checkout/links/{id}` | `checkout.read` | n/a | One link with its submissions |
 | `POST /v1/checkout/links` | `checkout.link.manage` | yes | Staff-created `checkout` (cart or draft order) or `order_status` link; returns the URL |
@@ -290,7 +290,7 @@ non-qualifying codes), including free-delivery and gift vouchers that change no 
 
 | Port / integration | Direction | Notes |
 |---|---|---|
-| `contracts.Links` | **provides** | `IssueOrderLink` (URL + token), `ResolveLink(token)` (verifies signature, expiry, revocation; for other modules' public handlers — returns `LinkInfo`, never the token), `RevokeLink`, `RevokeLinksFor(ref)`. Used by closer (`checkout` links), live (`live_checkout`, revoke on lock end), shield (`advance_fee`, resolve on its payment page). Callers may pass a context carrying their own tenant transaction (`db.WithTx`): the link then exists iff they commit. Issue is trusted and skips staff-only reference checks so live links issue in milliseconds |
+| `contracts.Links` | **provides** | `IssueOrderLink` (URL + token), `ResolveLink(token)` (verifies signature, expiry, revocation; for other modules' public handlers — returns `LinkInfo`, never the token), `RevokeLink`, `RevokeLinksFor(ref)`, and the optional extension `contracts.MerchantBrand.PublicMerchant(tenant)`: the page's seller header (`PublicMerchant` is `contracts.PublicMerchant`), so try-on and game pages show the same shop and the same `show_powered_by` (BUG-0625). Used by closer (`checkout` links), live (`live_checkout`, revoke on lock end), shield (`advance_fee`, resolve on its payment page). Callers may pass a context carrying their own tenant transaction (`db.WithTx`): the link then exists iff they commit. Issue is trusted and skips staff-only reference checks so live links issue in milliseconds |
 | `contracts.Orders` | consumes (declared dependency) | `QuoteOrder` (prices and delivery for the page), `CreateOrderWith` (idempotency key `checkout:<link id>`, `Submit=true`, voucher, adopted reservation, campaign), `GetOrder`, `UpdateShippingAddress` + `Transition` (confirming a draft order), `ListOrdersByContact` (seeder only) |
 | `contracts.Catalog` | consumes (lazy) | `GetProduct`, `QuotePrice` (live quote per line), `ListVariants` (size/colour picker), `SearchProducts` (seeder) |
 | `contracts.Payments` | consumes (lazy, optional) | `ListProviders` (page choices), `CreatePayment` (purpose `order_prepayment`, ref `sales.order`), `GetAttempt` (status page), `CancelAttempt` (COD fallback, cancelled orders). Without payments the page offers no online choice |
@@ -434,9 +434,10 @@ Module rows of the STRIDE tables: [security §2.3](../security.md), §4.3, §9.
 **Tax (2026-12-02).** The page never computes tax: totals come from sales, which prices with the workspace
 country's regime (sales.md §3.2.1: VAT-inclusive in Bangladesh, GST-inclusive in Australia, no tax where the country
 has no regime). Every `totals` object (quote, submit, status, draft totals) adds `tax_label`, the regime's tax name
-from the workspace's country pack (`"VAT"`, `"GST"`, `""` = none computed); the page must show it instead of a
-hard-coded "VAT" (apps/checkout still prints its own label: requested from the checkout app owners).
-`TestQuoteNamesTheCountrysTax`.
+from the workspace's country pack (`"VAT"`, `"GST"`, `""` = none computed). The page names that tax and no other
+(BUG-0549, 2026-12-13; apps/checkout `taxShown`): "Prices include GST." under the total when the prices include it,
+a line of its own when it is added on top, nothing when no tax is computed (`tax_minor` 0) or it has no name.
+`TestQuoteNamesTheCountrysTax`; apps/checkout `form.test.ts`, `StatusScreen.test.ts`.
 
 ## 12. Known limitations and open questions
 
@@ -475,7 +476,9 @@ checkout app).
   `total_minor` / `due_minor` exclude delivery (sales would otherwise price the outside-Dhaka rate).
 - **Lapsed advance request.** The status endpoint answers `next_action.type = "advance_expired"` (nothing to pay;
   shield's `advance_fee_expired_action` hands the order to the shop) when every advance-fee link of the order has
-  lapsed; `pay_advance` without `payment_url` now only means the link is still being issued.
+  lapsed; `pay_advance` without `payment_url` now only means the link is still being issued. The page (apps/checkout
+`advanceNotice`) shows "Preparing your payment link" for the latter and "The advance was not paid in time" for
+`advance_expired`; until 2026-12-13 it called a link still being issued expired (BUG-0563).
 - **Sandbox links.** `contracts.LinkInput.Sandbox` (closer's "Try the agent") is stored in `source.sandbox`, exposed
   as `sandbox` on the link, filterable (`GET /links?sandbox=true|false`), carried on every `checkout.link.*` /
   `checkout.submission.received` event, and excluded from `GET /stats` unless `include_sandbox=true`.
@@ -509,6 +512,14 @@ list leaves out `card` keeps its choice. Tests: `card_contingency_test.go`.
 | 2026-11-22 | Second adversarial review: R11–R16 and the sweep's health (tables below; this entry was written by the third review, the second was interrupted before documenting) | — |
 | 2026-11-27 | Third adversarial review: R17–R21 fixed with regression tests, the second review's findings documented, SDK and this document updated | — |
 | 2026-12-01 | Pay-first checkout (online prepayment): choices by country pack + payments providers, draft + stock hold + attempt, capture confirms, retry / COD fallback, `checkout.online_payments`, settings `legacy_wallet_methods`, `online_hold_grace_minutes`, `payment_methods` default `cod, bkash, card` | ADR-0021 |
+| 2026-12-01 | UI review: quote contact, unknown-district totals, `advance_expired`, sandbox links, token redaction, D-064 | §12.1 |
+| 2026-12-02 | Country-locked tax: `totals.tax_label` (VAT / GST / none) from the workspace's regime; pricing follows sales' regime defaults | §11 |
+| 2026-12-02 | Advance fee on online payments: `advance.methods` = usable payments providers; the advance flow uses the payments `next_action` through shield's pay / return endpoints | §3.4, ADR-0021 step 4 |
+| 2026-12-02 | Nagad first-class (founders): BD checkout methods `cod, bkash, nagad`; pay-first offers `online:nagad` next to `online:bkash` when usable; default `payment_methods` gains `nagad`; migration 0004 backfills Bangladeshi workspaces that offer bKash | §3.5, founders 2026-12-02 |
+| 2026-12-03 | Bangladesh card contingency (dormant): gated method `card` offered through a usable `sslcommerz` provider only; `PaymentOption.note` / `note_bn` (who is paid) | §12.x, D-585 / D-586 |
+| 2026-12-07 | Nagad left the checkout methods (founders: "Nagad only for our subscriptions"): `payment_methods` default and enum `cod, bkash, card`; legacy advance choices bKash only; migration `0005_nagad_subscriptions_only.sql` (`checkout.remove_nagad_method()`). **B-08:** "Powered by Owletly" can be hidden only on a paid plan (`contracts.Billing`: a priced plan, active / past due / grace); on a trial, the free or the alpha plan `PUT /v1/checkout/settings {show_powered_by:false}` answers `403 paid_plan_required` and a page whose plan lapsed shows the footer again. Tests: `TestNagadIsNeverOfferedToShoppers`, `TestPoweredByNeedsAPaidPlan` | founders 2026-12-07 (B-08) |
+| 2026-12-12 | BUG-0456: `cod_available` is also offered with `pay_online` (an attempt open), where the store offers cash on delivery; `POST …/cod` cancels the open attempt. Not offered while payments does not answer for the attempt on record (`POST …/cod` could not cancel it); an attempt payments no longer knows counts as closed, so it is offered. The status page shows the cash-on-delivery button beside the pay button; which buttons each view renders is `onlineChoicesOf` (apps/checkout `online.ts`). Tests: `TestCODOfferedWhileAwaitingPayment`, apps/checkout `OnlinePay.test.ts` (renders the component) and `online.test.ts` | BUG-0456 |
+| 2026-12-13 | apps/checkout: the summary and status page name the tax from `totals.tax_label` (VAT, GST or nothing) instead of a fixed "Prices include VAT." (BUG-0549); the status page says the advance link is being prepared for `pay_advance` without `payment_url`, and that the advance was not paid in time for `advance_expired` (BUG-0563). Tests: apps/checkout `form.test.ts`, `status.test.ts`, `StatusScreen.test.ts` (renders the screen) | §11, §12.1 |
 
 ### Review log (2026-11-21)
 
@@ -546,9 +557,3 @@ list leaves out `card` keeps its choice. Tests: `card_contingency_test.go`.
 | R19 | medium | Submit / quote budgets were per link only (security §9 says "link jti + IP"): whoever else held a forwarded link could burn its hourly budget with garbage submits and lock the customer out of their own checkout (429 on a valid submit); this document claimed "honest customers are unaffected" | budget key = tenant, link, kind and client IP | `TestReview3RateLimitIsPerLinkAndClient` |
 | R20 | low | A draft-order link offered the cod / bKash / Nagad picker although confirming a draft cannot change its payment method: the choice was silently dropped, a COD-only store refused a submit over a choice that did not apply, and the submission (dispute record) and `checkout.submission.received` recorded a method the order does not have | no `payment` block for draft links; `payment_method` ignored on quote / submit; record and events carry the order's method | `TestReview3DraftLinkPaymentIsTheDrafts` |
 | R21 | low | The sweep purged in the same run that stamped expiries without requiring the stamp: with more than one batch (500) of expiries due (worker down, bulk import), links beyond the batch were deleted without their `checkout.link.expired` (R9 had fixed only the manual purge) | purge deletes only stamped expiries; the manual purge's dry run still counts what its real run deletes | `TestReview3SweepNeverPurgesAnUnannouncedExpiry`, `TestActions` |
-| 2026-12-01 | UI review: quote contact, unknown-district totals, `advance_expired`, sandbox links, token redaction, D-064 | §12.1 |
-| 2026-12-02 | Country-locked tax: `totals.tax_label` (VAT / GST / none) from the workspace's regime; pricing follows sales' regime defaults | §11 |
-| 2026-12-02 | Advance fee on online payments: `advance.methods` = usable payments providers; the advance flow uses the payments `next_action` through shield's pay / return endpoints | §3.4, ADR-0021 step 4 |
-| 2026-12-02 | Nagad first-class (founders): BD checkout methods `cod, bkash, nagad`; pay-first offers `online:nagad` next to `online:bkash` when usable; default `payment_methods` gains `nagad`; migration 0004 backfills Bangladeshi workspaces that offer bKash | §3.5, founders 2026-12-02 |
-| 2026-12-03 | Bangladesh card contingency (dormant): gated method `card` offered through a usable `sslcommerz` provider only; `PaymentOption.note` / `note_bn` (who is paid) | §12.x, D-585 / D-586 |
-| 2026-12-07 | Nagad left the checkout methods (founders: "Nagad only for our subscriptions"): `payment_methods` default and enum `cod, bkash, card`; legacy advance choices bKash only; migration `0005_nagad_subscriptions_only.sql` (`checkout.remove_nagad_method()`). **B-08:** "Powered by Owletly" can be hidden only on a paid plan (`contracts.Billing`: a priced plan, active / past due / grace); on a trial, the free or the alpha plan `PUT /v1/checkout/settings {show_powered_by:false}` answers `403 paid_plan_required` and a page whose plan lapsed shows the footer again. Tests: `TestNagadIsNeverOfferedToShoppers`, `TestPoweredByNeedsAPaidPlan` | founders 2026-12-07 (B-08) |

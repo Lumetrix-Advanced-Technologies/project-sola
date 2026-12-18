@@ -29,7 +29,11 @@ const en = {
   payBy: (when: string) => `Pay by ${when}`,
   payStarting: 'Opening the payment page',
   payFailed: 'The payment page could not be opened. Try again, or choose another way to pay.',
+  /** `advance_expired`: every advance link lapsed unpaid; the shop reviews the order. */
+  payExpiredTitle: 'The advance was not paid in time',
   payExpired: 'The payment request for this order has expired. Message the shop for a new payment link.',
+  /** `pay_advance` before shield has issued the link (BUG-0563): the page polls until it is there. */
+  payPreparing: 'Preparing your payment link. This page updates by itself.',
   openPayPage: 'Open the payment page',
   autoUpdate: 'This page updates by itself',
   updatedAt: (when: string) => `Updated ${when}`,
@@ -158,7 +162,9 @@ const bn: StatusCopy = {
   payBy: (when) => `${when}-এর মধ্যে দিন`,
   payStarting: 'পেমেন্ট পেজ খোলা হচ্ছে',
   payFailed: 'পেমেন্ট পেজ খোলা যায়নি। আবার চেষ্টা করুন, অথবা অন্যভাবে পেমেন্ট করুন।',
+  payExpiredTitle: 'সময়মতো অগ্রিম দেওয়া হয়নি',
   payExpired: 'এই অর্ডারের পেমেন্টের অনুরোধের মেয়াদ শেষ। নতুন পেমেন্ট লিংকের জন্য দোকানকে মেসেজ করুন।',
+  payPreparing: 'আপনার পেমেন্ট লিংক তৈরি হচ্ছে। পেজটি নিজে থেকেই আপডেট হবে।',
   openPayPage: 'পেমেন্ট পেজ খুলুন',
   autoUpdate: 'এই পেজ নিজে থেকেই আপডেট হয়',
   updatedAt: (when) => `আপডেট ${when}`,

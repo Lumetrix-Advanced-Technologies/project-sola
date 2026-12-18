@@ -183,6 +183,7 @@ type Refund struct {
 	AttemptID        uuid.UUID    `json:"attempt_id"`
 	Seq              int          `json:"seq"`
 	ProviderRefundID string       `json:"provider_refund_id,omitempty"`
+	ExternalRef      string       `json:"external_ref,omitempty"` // manual only: the provider's reference (externalRef, BUG-0539)
 	Amount           money.Amount `json:"amount"`
 	Status           string       `json:"status"`
 	Origin           string       `json:"origin"` // owletly | provider (made in the provider's dashboard) | manual (no refund API)
@@ -203,11 +204,19 @@ const (
 
 func (r Refund) toContract() contracts.PaymentRefund {
 	c := contracts.PaymentRefund{ID: r.ID, AttemptID: r.AttemptID, Amount: r.Amount, Status: r.Status, Reason: r.Reason, CreatedAt: r.CreatedAt,
-		Origin: r.Origin}
-	if r.Origin == originManual {
-		c.ExternalRef = r.ProviderRefundID
-	}
+		Origin: r.Origin, FailureCode: r.FailureCode, ExternalRef: r.externalRef()}
 	return c
+}
+
+// externalRef is the provider's reference of a confirmed manual refund, as the SDK documents it (external_ref) and
+// payments.payment.refunded carries it: the refund's ProviderRefundID when its origin is manual, else "". Never stored
+// apart: scanRefund fills Refund.ExternalRef from it, and toContract derives it from the current ProviderRefundID
+// (finishRefund has just set it); provider_refund_id stays in the API for compatibility (BUG-0539).
+func (r Refund) externalRef() string {
+	if r.Origin == originManual {
+		return r.ProviderRefundID
+	}
+	return ""
 }
 
 // refundModeOf is how a provider's payments are refunded (contracts.PaymentRefundMode*).

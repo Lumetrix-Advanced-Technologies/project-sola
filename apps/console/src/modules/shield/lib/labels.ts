@@ -26,6 +26,7 @@ import {
 } from 'lucide-react'
 import type { Tone } from '@owletly/ui'
 import type {
+  AdvanceMode,
   AdvanceStatus,
   BlacklistReasonCode,
   CallStatus,
@@ -168,6 +169,14 @@ export const ADVANCE_STATUS: Record<AdvanceStatus, Label> = {
   refunded: { label: 'Refunded', icon: Undo2, tone: 'neutral' },
 }
 
+/** What an advance asks for, as the end of "Attempt 2, …" (BUG-0522: a prepayment read as a teammate's amount). */
+export const ADVANCE_MODE: Record<AdvanceMode, string> = {
+  delivery_charge: 'the delivery charge',
+  percent: 'a share of the order',
+  manual: 'an amount set by a teammate',
+  prepayment: 'the whole amount due (prepaid order)',
+}
+
 export const WALLET: Record<WalletProvider, string> = { bkash: 'bKash', nagad: 'Nagad' }
 
 export const COURIER: Record<CourierProvider, string> = { steadfast: 'Steadfast', pathao: 'Pathao', redx: 'RedX' }
@@ -254,6 +263,8 @@ export const SHIELD_PROBLEM: Record<string, string> = {
   wallet_unavailable: 'The wallet is not answering. Try again in a minute.',
   not_refundable: 'Only paid advances can be refunded.',
   refund_failed: 'The wallet did not accept the refund. Nothing was taken from the customer twice.',
+  refund_window_closed: 'bKash refunds only within 60 days of the payment. Refund the customer outside Owletly, then record it.',
+  insufficient_provider_balance: 'Your bKash merchant account’s collection balance is too low for this refund. Add funds to it, then refund again.',
   refund_in_progress: 'A refund for this payment is already running.',
   not_ready_for_dispatch: 'Only orders that are ready for dispatch can be booked.',
   parcel_not_cancellable: 'Only parcels still waiting for pickup can be cancelled.',

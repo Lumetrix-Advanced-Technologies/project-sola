@@ -283,7 +283,8 @@ func (s *service) seedOrder(ctx context.Context, tenantID uuid.UUID, cfg Setting
 		Reasons: res.Reasons, AmountMinor: in.AmountMinor, Currency: in.Currency, SettingsHash: cfg.Hash(), CreatedAt: placed.Add(2 * time.Minute),
 		phoneHMAC: phone, placedAt: placed}
 	if res.Decision == contracts.DecisionAdvanceFee {
-		fee := AdvanceFeeMinor(cfg, o.Totals.Delivery.Minor, o.Totals.Total.Minor)
+		// a past order's paid may include the very advance this assessment asked for: its 0 is not known (DueUnknown)
+		fee := AdvanceFeeMinor(cfg, o.Totals.Delivery.Minor, o.Totals.Total.Minor, dueOrUnknown(in.AmountMinor))
 		a.AdvanceFeeMinor = &fee
 	}
 	snap := map[string]any{"as_of": placed, "phone_hmac": phone, "pepper_version": pepperVersion, "seeded": true,
@@ -430,10 +431,12 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 		paid := o.Totals.Paid.Minor
 		at := t0.Add(40 * time.Minute)
 		tail := strings.ToUpper(strings.ReplaceAll(o.ID.String(), "-", "")[20:])
-		pid, trx := "SEEDPAY-"+o.ID.String(), "SEEDTRX"+tail
-		// historical demo payments (fake wallet ids): recorded as the wallet kind of the time, never refundable online
+		trx := "SEEDTRX" + tail
+		// historical demo payment: on the payments rail with no payments attempt and no wallet id (BUG-0523: the old
+		// fake wallet ids, SEEDPAY-…, sent refunds to a wallet that never saw them and kept the D-1098 legacy-wallet
+		// removal from clearing). A refund answers refund_outside_owletly: the merchant refunds from its own wallet.
 		payments = append(payments, AdvancePayment{ID: seedID(tenantID, "advance", o.ID, 1), VerificationID: v.ID, OrderID: o.ID, Attempt: 1,
-			Rail: RailWallet, Provider: cfg.WalletProvider, AmountMinor: paid, Currency: orDefault(o.Currency, "BDT"), Mode: cfg.AdvanceFeeMode, ProviderPaymentID: &pid,
+			Rail: RailPayments, Provider: cfg.WalletProvider, AmountMinor: paid, Currency: orDefault(o.Currency, "BDT"), Mode: cfg.AdvanceFeeMode,
 			Status: PayPaid, TrxID: &trx, PaidAmountMinor: &paid, ExpiresAt: t0.Add(time.Duration(cfg.AdvanceFeeTTLHours) * time.Hour), PaidAt: &at, CreatedAt: t0})
 		v.AdvancePaidAt = &at
 		why := "shield: advance fee paid"
@@ -450,7 +453,7 @@ func (s *service) seedVerification(ctx context.Context, tx pgx.Tx, tenantID uuid
 			return err
 		}
 	case o.Status == contracts.StatusAdvanceRequired:
-		fee := AdvanceFeeMinor(cfg, o.Totals.Delivery.Minor, o.Totals.Total.Minor)
+		fee := AdvanceFeeMinor(cfg, o.Totals.Delivery.Minor, o.Totals.Total.Minor, dueOrUnknown(dueAtConfirmation(o)))
 		if a.AdvanceFeeMinor != nil {
 			fee = *a.AdvanceFeeMinor
 		}

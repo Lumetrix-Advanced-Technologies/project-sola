@@ -218,6 +218,8 @@ export function Component() {
                           {DECISION[selected.decision].label}
                         </p>
                         <p className="max-w-md text-sm text-fg-muted">{BASIS_LONG[selected.decision_basis]}</p>
+                        {/* what drove the score (delivery history, adjustments): reasons alone are empty for a history-driven score (BUG-0299) */}
+                        {selected.summary ? <p className="max-w-md text-sm text-fg">{selected.summary}</p> : null}
                       </div>
                       <div className="flex gap-6">
                         <div>

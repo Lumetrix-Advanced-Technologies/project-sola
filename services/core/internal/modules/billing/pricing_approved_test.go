@@ -1,7 +1,9 @@
 package billing
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -251,5 +253,47 @@ func TestMetaCodesCarryQuantities(t *testing.T) {
 	codes, qty := splitQuantities(meta + ",closer,bad*x")
 	if !slices.Equal(codes, []string{"tier_keeper", "tier_extra_seat", "closer", "bad"}) || qty["tier_extra_seat"] != 3 || qty["closer"] != 1 || qty["bad"] != 1 {
 		t.Fatalf("codes %v qty %v", codes, qty)
+	}
+}
+
+// N-11: the catalogue views carry the token rules the pricing page states (plan rollover, the refund window of an untouched
+// pack), so owletly.com/pricing reads them from the catalogue snapshot instead of hard-coding them; the console's and the
+// reminder's rollover sentences follow the catalogue's cap.
+func TestCatalogueViewsCarryTokenRules(t *testing.T) {
+	p := defaultPricing(t)
+	for _, cur := range []string{"BDT", "USD", "AUD"} {
+		tc := p.tokenCatalog(cur, "", nil)
+		if tc == nil || !tc.PlanRollover.Enabled || tc.PlanRollover.CapMonths != 1 || tc.PackRefundBusinessDays != 3 || tc.PlanRollover.Rule != "" {
+			t.Fatalf("%s: token rules %+v", cur, tc)
+		}
+		var v CatalogView
+		v.withTokens(tc)
+		raw, err := json.Marshal(v.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(raw); !strings.Contains(s, `"plan_rollover":{"enabled":true,"cap_months":1}`) || !strings.Contains(s, `"pack_refund_business_days":3`) {
+			t.Fatalf("%s: the public token object %s", cur, s)
+		}
+	}
+	other := p
+	other.Buckets.PlanRollover = PlanRollover{Enabled: true, CapMonths: 2}
+	other.Refunds.UnusedPackRefundBusinessDays = 0
+	if tc := other.tokenCatalog("BDT", "BD", nil); tc.PlanRollover.CapMonths != 2 || tc.PackRefundBusinessDays != 0 {
+		t.Fatalf("the rules follow the settings: %+v %d", tc.PlanRollover, tc.PackRefundBusinessDays)
+	}
+	if got := rolloverAllowance(1); got != "one month's allowance" {
+		t.Fatal(got)
+	}
+	if got := rolloverAllowance(2); got != "2 months' allowance" {
+		t.Fatal(got)
+	}
+	ends := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	b := Bucket{TokensLeft: 9_000, TokensGranted: 16_500, ExpiresAt: ends}
+	if got := planUnusedBody(b, PlanRollover{Enabled: true, CapMonths: 2}); !strings.Contains(got, "carry over once into the next period, up to 2 months' allowance, and then end; otherwise they end on 31 December 2026.") {
+		t.Fatalf("rollover on: %q", got)
+	}
+	if got := planUnusedBody(b, PlanRollover{}); strings.Contains(got, "carry over") || !strings.Contains(got, "9,000 of this period's 16,500 plan tokens are unused. They end on 31 December 2026. A smaller plan") {
+		t.Fatalf("rollover off promises no carry-over: %q", got)
 	}
 }

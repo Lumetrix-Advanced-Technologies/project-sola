@@ -237,9 +237,13 @@ func (s *service) sweepTrial(ctx context.Context, cfg Settings, tenantID uuid.UU
 				return err
 			}
 			did = true
-			return t.notify("trial_ending", SeverityWarning, "Your trial ends soon",
-				fmt.Sprintf("Your %s trial ends on %s. Choose a plan on the billing page to keep every feature.",
-					prev.PlanCode, end.Format("2 Jan 2006")), nil, "trial_ending:"+key)
+			sev, body := SeverityWarning, fmt.Sprintf("Your %s trial ends on %s. Choose a plan on the billing page to keep every feature.",
+				prev.PlanCode, end.Format("2 Jan 2006"))
+			if prev.CancelAtPeriodEnd { // BUG-0495: the owner ended the trial at its end date; say so, not "choose a plan"
+				sev, body = SeverityInfo, fmt.Sprintf("Your %s trial ends on %s and, as you asked, will not continue: the workspace then moves to the free plan.",
+					prev.PlanCode, end.Format("2 Jan 2006"))
+			}
+			return t.notify("trial_ending", sev, "Your trial ends soon", body, nil, "trial_ending:"+key)
 		}
 		did = true
 		if _, err := t.dunning(prev, nil, DunTrialEnded, 0, nil, "trial_ended:"+key); err != nil {
@@ -455,7 +459,8 @@ func (s *service) sweepDunning(ctx context.Context, cfg Settings, tenantID uuid.
 			reactivate = "Confirming the card payment reactivates the workspace at once: " + act.ActionURL
 		case inv == nil:
 			hint = "Update your card in the billing portal (Billing page)."
-			reactivate = "Paying it reactivates the workspace at once: update your card in the billing portal (Billing page)."
+			// the Billing page is closed to a suspended workspace: the owner's sign-in links the portal instead (BUG-0438)
+			reactivate = "Paying it reactivates the workspace at once: sign in to Owletly and choose Update your card to open the billing portal."
 		}
 		next := prev
 		if st.PastDue {

@@ -16,9 +16,10 @@ const RETURN_AFTER_MS = 1600
 
 /**
  * `/pay/sim/<token>`: the payment simulator's TEST page. In simulator mode every provider page (bKash, a Stripe
- * card page, Stripe onboarding) is replaced by this one: it shows who is paid, how much and in which currency, and
- * lets the tester pick the provider's answer. The buttons call the public simulator API, which delivers the signed
- * webhooks the real provider would send; then the payer goes back to the return URL owletly issued.
+ * card page, Stripe onboarding, Stripe's billing portal) is replaced by this one: it shows who is paid, how much and
+ * in which currency, and lets the tester pick the provider's answer. The buttons call the public simulator API, which
+ * delivers the signed webhooks the real provider would send; then the payer goes back to the return URL owletly issued.
+ * The billing portal has nothing to choose: it only leads back to the console.
  *
  * It must never pass for a real bank, wallet or card page: hazard tape, a dashed specimen frame, "TEST" in the
  * title, no provider logo or colours, and no input of any kind.
@@ -112,6 +113,9 @@ function Session({
   const f = fmtFor(lang)
   const kind = page.kind in t.title ? page.kind : 'payment'
   const onboarding = page.kind === 'onboarding'
+  // the billing portal (BUG-0492): no amount and nothing to choose, only the way back to the console
+  const portal = page.kind === 'portal'
+  const noAmount = onboarding || portal
   const billing = page.owner === 'billing'
   const [openedAt] = useState(() => Date.now())
   const expired = !page.finished && new Date(page.expires_at).getTime() < openedAt
@@ -128,16 +132,16 @@ function Session({
 
       {/* Dashed frame: a specimen, not a receipt. */}
       <section aria-label={t.title[kind]} className="rounded-xl border-2 border-dashed border-line-strong bg-surface px-5 py-4">
-        {!onboarding ? (
+        {!noAmount ? (
           <p className="pb-3 font-display text-[40px] font-semibold leading-none tracking-[-0.02em] text-fg tabular-nums">
             <Amount minor={page.amount.minor} currency={page.amount.currency} lang={lang} />
           </p>
         ) : null}
         <dl className="divide-y divide-line text-sm">
           {/* Flow A (billing): the workspace pays owletly. Flow B (payments): the shopper pays the shop. */}
-          {!onboarding ? <Row label={t.payee} value={billing ? t.platform : page.merchant || '—'} /> : null}
+          {!noAmount ? <Row label={t.payee} value={billing ? t.platform : page.merchant || '—'} /> : null}
           {(billing || onboarding) && page.merchant ? <Row label={t.workspace} value={page.merchant} /> : null}
-          {!onboarding ? <Row label={t.currency} value={<span lang="en">{page.amount.currency}</span>} /> : null}
+          {!noAmount ? <Row label={t.currency} value={<span lang="en">{page.amount.currency}</span>} /> : null}
           {page.price ? (
             <Row
               label={t.plan}
@@ -149,15 +153,30 @@ function Session({
               }
             />
           ) : null}
-          {page.description ? <Row label={t.forWhat} value={page.description} /> : null}
+          {page.description && !portal ? <Row label={t.forWhat} value={page.description} /> : null}
           <Row label={t.standsIn} value={t.simulated(providerName(page.provider))} />
-          {page.methods.length ? <Row label={t.methods} value={page.methods.map((m) => t.method[m] ?? m).join(', ')} /> : null}
+          {page.methods.length && !portal ? <Row label={t.methods} value={page.methods.map((m) => t.method[m] ?? m).join(', ')} /> : null}
           {!page.finished ? <Row label={t.openUntil} value={f.date(page.expires_at)} /> : null}
         </dl>
       </section>
 
       {page.finished || chosen ? (
         <Outcome t={t} outcome={working ? null : outcome} returnUrl={working ? null : returnUrl} finishedBefore={!chosen} />
+      ) : portal ? (
+        <section className="mt-8" aria-labelledby="sim-q">
+          <h2 id="sim-q" className="mb-2 font-display text-md font-medium text-fg">
+            {t.question.portal}
+          </h2>
+          <p className="max-w-[52ch] text-sm text-fg-muted">{t.portalText}</p>
+          {returnUrl ? (
+            <a href={returnUrl} className="mt-5 inline-flex h-11 items-center gap-2 rounded-lg border border-line-strong px-4 font-medium text-fg hover:bg-surface-2">
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              {t.portalBack}
+            </a>
+          ) : (
+            <p className="mt-4 text-sm text-fg-subtle">{t.closeHint}</p>
+          )}
+        </section>
       ) : expired ? (
         <p role="status" className="mt-6 rounded-lg border border-line bg-surface-2 px-4 py-3 text-sm text-fg">
           {t.expired}

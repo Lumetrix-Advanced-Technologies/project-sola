@@ -154,7 +154,7 @@ function EventDialog({ event, onClose }: { event?: PriceEvent; onClose: () => vo
       ends_at: ends!,
       percent_off_bps,
       price_minor,
-      currency: 'BDT',
+      // no currency: the server uses the product's, else the workspace's (BUG-0490)
       scope: d.scope,
       product_id: d.scope === 'product' ? (d.product_id ?? undefined) : undefined,
       category_id: d.scope === 'category' ? d.category_id : undefined,

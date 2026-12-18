@@ -2,10 +2,12 @@ package ops_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -258,5 +260,58 @@ func TestOpsPaymentProvidersShowOnlyTheMerchantsCredentials(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("billing's configured platform bKash is not listed under billing: %+v", v.Modules)
+	}
+}
+
+// invoicesBilling adds billing's optional invoice list (contracts.BillingInvoices).
+type invoicesBilling struct {
+	*fakeBilling
+	err    error
+	limits []int
+}
+
+func (f *invoicesBilling) RecentInvoices(_ context.Context, tenantID uuid.UUID, limit int) ([]contracts.InvoiceSummary, bool, error) {
+	f.limits = append(f.limits, limit)
+	if f.err != nil {
+		return nil, false, f.err
+	}
+	paid := time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC)
+	return []contracts.InvoiceSummary{
+		{ID: ids.New(), Number: "OWL-BD-2026-000042", Kind: "renewal", Plan: "growth", Rail: "bkash", Status: "open", Currency: "BDT",
+			AmountMinor: 499000, AmountDueMinor: 499000, Account: "bkash", PeriodStart: paid.AddDate(0, 1, 0), PeriodEnd: paid.AddDate(0, 2, 0)},
+		{ID: ids.New(), Number: "OWL-BD-2026-000007", Kind: "subscribe", Plan: "growth", Rail: "bkash", Status: "paid", Currency: "BDT",
+			AmountMinor: 499000, AmountDueMinor: 499000, Account: "nagad", PaidAt: &paid, PeriodStart: paid, PeriodEnd: paid.AddDate(0, 1, 0)},
+	}, true, nil
+}
+
+// BUG-0453: GET /ops/v1/tenants/{tid}/billing lists the workspace's latest invoices from billing (with the ids
+// mark_invoice_paid and void_invoice take), not only what ~7 days of invoice events show. Without billing's extension,
+// or when it fails, invoices is null and the rest of the view still answers.
+func TestOpsTenantBillingListsInvoices(t *testing.T) {
+	h := newHarness(t)
+	path := "/ops/v1/tenants/" + h.Tenant.String() + "/billing"
+	b := &fakeBilling{subs: map[uuid.UUID]contracts.SubscriptionSummary{h.Tenant: sub(contracts.SubscriptionPastDue, "BDT", 499000, contracts.BillingMonthly)}}
+
+	ports.Replace[contracts.Billing](h.Deps.Ports, b)
+	raw := decode[map[string]any](t, h.do(t, "GET", path, h.admin, nil, 200))
+	if v, ok := raw["invoices"]; !ok || v != nil {
+		t.Fatalf("without the extension invoices must be null: %v", raw)
+	}
+
+	ib := &invoicesBilling{fakeBilling: b}
+	ports.Replace[contracts.Billing](h.Deps.Ports, ib)
+	got := decode[ops.TenantBilling](t, h.do(t, "GET", path, h.admin, nil, 200))
+	if len(got.Invoices) != 2 || got.Invoices[0].Number != "OWL-BD-2026-000042" || got.Invoices[0].Status != "open" ||
+		got.Invoices[1].PaidAt == nil || got.Invoices[1].Account != "nagad" || !got.InvoicesMore || got.Subscription.Status != "past_due" {
+		t.Fatalf("tenant billing = %+v", got)
+	}
+	if len(ib.limits) != 1 || ib.limits[0] != 25 {
+		t.Fatalf("limits asked %v", ib.limits)
+	}
+
+	ib.err = errors.New("billing database down")
+	got = decode[ops.TenantBilling](t, h.do(t, "GET", path, h.admin, nil, 200))
+	if got.Invoices != nil || got.InvoicesMore || got.Subscription.Status != "past_due" {
+		t.Fatalf("with a failing invoice read = %+v", got)
 	}
 }

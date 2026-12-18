@@ -1,11 +1,13 @@
 package books
 
 import (
+	"context"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
@@ -340,6 +342,247 @@ func TestCustomerAdvanceThenInvoice(t *testing.T) {
 		t.Fatalf("allocating more than the payment: %d", rec.Code)
 	}
 	e.assertBooksSound(t)
+}
+
+// TestPartialManualRefundKeepsTheRestApplied (BUG-0449): a refund un-applies whole allocations, newest first; what it
+// un-applied beyond the refund is applied to the same invoices again (the oldest first, dated on the refund), so
+// the rest of the payment keeps settling the invoice instead of sitting in customer advances (2310) while the
+// invoice shows its whole total due. POST /payments/{id}/refund is the generic path every refund caller shares.
+func TestPartialManualRefundKeepsTheRestApplied(t *testing.T) {
+	e := newTestEnv(t)
+	tok := e.Token(t, "accountant")
+	noTax := ""
+	invoice := func(t *testing.T, contact uuid.UUID, total int64) Invoice {
+		t.Helper()
+		inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, ContactID: &contact, PartnerName: "Nusrat Jahan",
+			IssueDate: NewDate(2026, 11, 2), Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani saree", Qty: qty.Int(1),
+				UnitPriceMinor: total, TaxCode: &noTax}}})
+		if err != nil || inv.TotalMinor != total {
+			t.Fatalf("invoice: %v %+v", err, inv)
+		}
+		return inv
+	}
+	due := func(t *testing.T, id uuid.UUID, want int64, state string) {
+		t.Helper()
+		if got, err := e.s.GetInvoice(e.ctx, e.Tenant, id); err != nil || got.AmountDueMinor != want || got.State != state {
+			t.Fatalf("invoice %s: due %d (%s), want %d (%s) %v", id, got.AmountDueMinor, got.State, want, state, err)
+		}
+	}
+	refund := func(t *testing.T, id uuid.UUID, body map[string]any) {
+		t.Helper()
+		testkit.Status(t, e.Do(t, "POST", "/v1/books/payments/"+id.String()+"/refund", tok, body), http.StatusCreated)
+	}
+	applied := func(t *testing.T, id uuid.UUID) (Payment, map[uuid.UUID]int64) {
+		t.Helper()
+		p, err := e.s.GetPayment(e.ctx, e.Tenant, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[uuid.UUID]int64{}
+		for _, a := range p.Allocations {
+			if a.ReversedAt == nil {
+				out[a.InvoiceID] += a.AmountMinor
+			}
+		}
+		return p, out
+	}
+
+	// a customer advance (2310) applied to two invoices; refunding ৳700 un-applies both allocations (৳500 + ৳1,000)
+	// and the ৳800 not refunded goes back to the older invoice
+	contact := uuid.New()
+	rec := e.Do(t, "POST", "/v1/books/payments", tok, map[string]any{"method": "bank", "amount_minor": 150000, "date": "2026-11-01",
+		"contact_id": contact, "partner_name": "Nusrat Jahan", "ref": "BEFTN-ADV-0449"})
+	testkit.Status(t, rec, http.StatusCreated)
+	adv := testkit.JSON[Payment](t, rec)
+	i1, i2 := invoice(t, contact, 100000), invoice(t, contact, 50000)
+	for _, inv := range []Invoice{i1, i2} {
+		testkit.Status(t, e.Do(t, "POST", "/v1/books/payments/"+adv.ID.String()+"/allocate", tok,
+			map[string]any{"invoice_id": inv.ID, "amount_minor": inv.TotalMinor}), http.StatusOK)
+	}
+	due(t, i1.ID, 0, InvPaid)
+	due(t, i2.ID, 0, InvPaid)
+	refund(t, adv.ID, map[string]any{"amount_minor": 70000, "date": "2026-11-15", "ref": "RF-0449", "reason": "two sarees returned"})
+	due(t, i1.ID, 20000, InvPartial)
+	due(t, i2.ID, 50000, InvPosted)
+	p, by := applied(t, adv.ID)
+	if p.AmountUnappliedMinor != 0 || p.AmountRefundedMinor != 70000 || p.AmountAllocatedMinor != 80000 || by[i1.ID] != 80000 || by[i2.ID] != 0 {
+		t.Fatalf("after the partial refund: unapplied %d refunded %d allocated %d, applied %v", p.AmountUnappliedMinor,
+			p.AmountRefundedMinor, p.AmountAllocatedMinor, by)
+	}
+	if adv2310, ar := e.balance(t, "2310", Date{}), e.balance(t, "1120", Date{}); adv2310 != 0 || ar != 70000 {
+		t.Fatalf("the rest of the payment is not applied: customer advances %d, receivables %d", adv2310, ar)
+	}
+	// re-applied on the refund date, as the un-apply: the books before it still show both invoices settled
+	if adv2310, ar := e.balance(t, "2310", NewDate(2026, 11, 10)), e.balance(t, "1120", NewDate(2026, 11, 10)); adv2310 != 0 || ar != 0 {
+		t.Fatalf("history before the refund changed: customer advances %d, receivables %d", adv2310, ar)
+	}
+
+	// a payment with an unapplied part: refunding ৳200 of a ৳1,100 payment that settles a ৳1,000 invoice needs only
+	// ৳100 of the allocation, and ৳100 is left due
+	contact2 := uuid.New()
+	i3 := invoice(t, contact2, 100000)
+	rec = e.Do(t, "POST", "/v1/books/invoices/"+i3.ID.String()+"/payments", tok,
+		map[string]any{"method": "bank", "amount_minor": 110000, "date": "2026-11-12", "ref": "BEFTN-0449"})
+	testkit.Status(t, rec, http.StatusCreated)
+	p3 := testkit.JSON[Payment](t, rec)
+	if p3.AmountUnappliedMinor != 10000 {
+		t.Fatalf("overpayment %+v", p3)
+	}
+	due(t, i3.ID, 0, InvPaid)
+	refund(t, p3.ID, map[string]any{"amount_minor": 20000, "ref": "RF-0449-2"})
+	due(t, i3.ID, 10000, InvPartial)
+	if p, by := applied(t, p3.ID); p.AmountUnappliedMinor != 0 || by[i3.ID] != 90000 {
+		t.Fatalf("after refunding more than the unapplied part: unapplied %d, applied %v", p.AmountUnappliedMinor, by)
+	}
+	if adv2310 := e.balance(t, "2310", Date{}); adv2310 != 0 {
+		t.Fatalf("customer advances %d", adv2310)
+	}
+	e.assertBooksSound(t)
+}
+
+// TestRefundsNeverApplyAPaymentTwiceInHistory (BUG-0449, review of the fix): a second refund of the same advance
+// reverses the first refund's re-application no earlier than that re-application's own date (an undated refund
+// takes the entries' own dates, a back-dated one cannot go before them). The new re-application was dated on the
+// refund alone, so it could start before that reversal and the books of the days between showed the advance applied
+// twice: a credit on the receivable (1120) and a debit on customer advances (2310). Every allocation of a payment
+// now waits for the payment's last un-apply as posted, which also holds the payments and connect safety nets.
+func TestRefundsNeverApplyAPaymentTwiceInHistory(t *testing.T) {
+	noTax := ""
+	// a ৳1,000 customer advance of 2026-11-01 applied to a ৳1,000 invoice of 2026-11-02 (transfer Dr 2310 / Cr 1120)
+	appliedAdvance := func(t *testing.T, e *testEnv, tok string, order *uuid.UUID) (Payment, Invoice) {
+		t.Helper()
+		contact := uuid.New()
+		body := map[string]any{"method": "bank", "amount_minor": 100000, "date": "2026-11-01", "contact_id": contact,
+			"partner_name": "Nusrat Jahan", "ref": "BEFTN-ADV-0449"}
+		if order != nil {
+			body["order_id"] = order
+		}
+		rec := e.Do(t, "POST", "/v1/books/payments", tok, body)
+		testkit.Status(t, rec, http.StatusCreated)
+		adv := testkit.JSON[Payment](t, rec)
+		inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, ContactID: &contact, PartnerName: "Nusrat Jahan",
+			OrderID: order, IssueDate: NewDate(2026, 11, 2), Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani saree",
+				Qty: qty.Int(1), UnitPriceMinor: 100000, TaxCode: &noTax}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		testkit.Status(t, e.Do(t, "POST", "/v1/books/payments/"+adv.ID.String()+"/allocate", tok,
+			map[string]any{"invoice_id": inv.ID, "amount_minor": 100000}), http.StatusOK)
+		return adv, inv
+	}
+	// what the books say on day d (natural sign: receivables a debit, customer advances a credit), and that on no
+	// day the receivable is a credit (the advance settling more than the invoice)
+	books := func(t *testing.T, e *testEnv, d Date, ar, adv int64) {
+		t.Helper()
+		if gotAR, gotAdv := e.balance(t, "1120", d), e.balance(t, "2310", d); gotAR != ar || gotAdv != adv {
+			t.Fatalf("as of %s: receivables %d, customer advances %d; want %d / %d", d, gotAR, gotAdv, ar, adv)
+		}
+		for day := NewDate(2026, 11, 1); !day.After(e.today()); day = day.AddDays(1) {
+			if got := e.balance(t, "1120", day); got < 0 {
+				t.Fatalf("as of %s the receivable is %d: the advance is applied twice", day, got)
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		name          string
+		first, second string // refund dates; "" = undated (the refund is today, 2026-11-18)
+		probe         Date
+		ar, adv       int64 // 1120 and 2310 on the probe day
+	}{
+		// the undated refund reverses the re-application of 11-10 on 11-10, so its own re-application starts on
+		// 11-10, not on 11-02 (the advance and the invoice): on 11-05 the invoice is settled once
+		{"dated, then undated", "2026-11-10", "", NewDate(2026, 11, 5), 0, 0},
+		// the refund of 11-10 cannot reverse the re-application of 11-15 before 11-15: the invoice stays settled
+		// until then, and the money paid out on 11-10 shows as a debit on customer advances (a back-dated refund)
+		{"later, then earlier", "2026-11-15", "2026-11-10", NewDate(2026, 11, 12), 0, -10000},
+		{"earlier, then later", "2026-11-10", "2026-11-15", NewDate(2026, 11, 12), 10000, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEnv(t)
+			tok := e.Token(t, "accountant")
+			adv, inv := appliedAdvance(t, e, tok, nil)
+			for i, d := range []string{tc.first, tc.second} {
+				body := map[string]any{"amount_minor": 10000, "ref": []string{"RF-0449-A", "RF-0449-B"}[i]}
+				if d != "" {
+					body["date"] = d
+				}
+				testkit.Status(t, e.Do(t, "POST", "/v1/books/payments/"+adv.ID.String()+"/refund", tok, body), http.StatusCreated)
+			}
+			if got, err := e.s.GetInvoice(e.ctx, e.Tenant, inv.ID); err != nil || got.AmountDueMinor != 20000 || got.State != InvPartial {
+				t.Fatalf("after two refunds the invoice is due %d (%s), want 20000 (partial) %v", got.AmountDueMinor, got.State, err)
+			}
+			books(t, e, tc.probe, tc.ar, tc.adv)
+			books(t, e, Date{}, 20000, 0)
+			e.assertBooksSound(t)
+		})
+	}
+
+	// the safety nets of the payments and connect paths (reapply) apply money the payment has unapplied; money
+	// un-applied on 11-12 (as a refund or the order's closing does) is applied from 11-12, not from the invoice's date
+	t.Run("an order's advance applied again after an un-apply", func(t *testing.T) {
+		e := newTestEnv(t)
+		tok := e.Token(t, "accountant")
+		order := uuid.New()
+		adv, inv := appliedAdvance(t, e, tok, &order)
+		p, err := e.s.GetPayment(e.ctx, e.Tenant, adv.ID)
+		if err != nil || len(p.Allocations) != 1 {
+			t.Fatalf("allocations %+v %v", p.Allocations, err)
+		}
+		if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+			if err := e.s.unallocateTx(ctx, tx, e.Tenant, p.Allocations[0].ID, "test", NewDate(2026, 11, 12)); err != nil {
+				return err
+			}
+			return e.s.reapply(ctx, tx, e.Tenant, adv.ID)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.s.GetInvoice(e.ctx, e.Tenant, inv.ID); err != nil || got.AmountDueMinor != 0 || got.State != InvPaid {
+			t.Fatalf("the order's invoice is due %d (%s) %v", got.AmountDueMinor, got.State, err)
+		}
+		books(t, e, NewDate(2026, 11, 8), 0, 0)
+		books(t, e, Date{}, 0, 0)
+		e.assertBooksSound(t)
+	})
+
+	// a payment on the invoice's own receivable has no transfer entry: the historical aged receivables date its
+	// allocations by the payment, so the re-application counted from 11-03 next to the allocation it replaced (the
+	// invoice ৳900 over-settled) until the day of the refund
+	t.Run("aged receivables after a partial refund of a payment on the invoice", func(t *testing.T) {
+		e := newTestEnv(t)
+		tok := e.Token(t, "accountant")
+		inv, err := e.s.CreateInvoice(e.ctx, e.Tenant, InvoiceInput{Kind: KindOutInvoice, PartnerName: "Nusrat Jahan",
+			IssueDate: NewDate(2026, 11, 2), Post: true, Lines: []InvoiceLineInput{{Description: "Jamdani saree", Qty: qty.Int(1),
+				UnitPriceMinor: 100000, TaxCode: &noTax}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := e.Do(t, "POST", "/v1/books/invoices/"+inv.ID.String()+"/payments", tok,
+			map[string]any{"method": "bank", "amount_minor": 100000, "date": "2026-11-03", "ref": "BEFTN-0449-AR"})
+		testkit.Status(t, rec, http.StatusCreated)
+		pay := testkit.JSON[Payment](t, rec)
+		testkit.Status(t, e.Do(t, "POST", "/v1/books/payments/"+pay.ID.String()+"/refund", tok,
+			map[string]any{"amount_minor": 10000, "date": "2026-11-10", "ref": "RF-0449-AR"}), http.StatusCreated)
+		aged := func(d Date) int64 {
+			t.Helper()
+			rep, err := e.s.Aged(e.ctx, e.Tenant, "receivable", d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return rep.TotalMinor
+		}
+		if got := aged(NewDate(2026, 11, 5)); got != 0 {
+			t.Fatalf("aged receivables as of 2026-11-05: %d, want 0 (settled once by the payment)", got)
+		}
+		if got := aged(e.today()); got != 10000 {
+			t.Fatalf("aged receivables today: %d, want 10000", got)
+		}
+		for day := NewDate(2026, 11, 2); !day.After(e.today()); day = day.AddDays(1) {
+			if got := aged(day); got < 0 || got > 100000 {
+				t.Fatalf("aged receivables as of %s: %d (the invoice settled twice)", day, got)
+			}
+		}
+	})
 }
 
 func TestInvoicingPort(t *testing.T) {

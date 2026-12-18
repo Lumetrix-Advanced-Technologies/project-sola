@@ -1,7 +1,8 @@
 // Command owletly is the Owletly operator CLI.
 //
-//	owletly migrate up                 apply pending migrations (platform, then modules in dependency order)
+//	owletly migrate up [--strict]      apply pending migrations (platform, then modules in dependency order)
 //	owletly migrate status [--json]    list every migration file and its state
+//	owletly migrate verify [--json]    fail when an applied migration changed on disk or is missing (BUG-0094)
 //	owletly seed                       idempotent demo data (tenant "dhaka-threads", demo users, module seeders)
 //	owletly modules [--json]           print module manifests
 //	owletly outbox status [--json]     outbox lag, failures, consumers
@@ -47,8 +48,10 @@ var version = "dev"
 const usage = `usage: owletly <command> [args]
 
 commands:
-  migrate up                      apply pending migrations
+  migrate up [--strict]           apply pending migrations (--strict, OWLETLY_MIGRATE_STRICT=1: refuse
+                                  when an applied file changed on disk)
   migrate status [--json]         show migration state
+  migrate verify [--json]         exit 1 when an applied migration changed on disk or is missing
   seed                            load idempotent demo data
   modules [--json]                list module manifests
   outbox status [--json]          outbox lag / failures / consumers
@@ -140,16 +143,20 @@ func printJSON(out io.Writer, v any) error {
 
 func cmdMigrate(ctx context.Context, cfg config.Config, log *slog.Logger, args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return fmt.Errorf("migrate: want up | status")
+		return fmt.Errorf("migrate: want up | status | verify")
 	}
 	fs := flag.NewFlagSet("migrate "+args[0], flag.ContinueOnError)
 	asJSON := fs.Bool("json", false, "JSON output")
+	strict := fs.Bool("strict", false, "up: refuse to run when an applied migration changed on disk (OWLETLY_MIGRATE_STRICT)")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
 	mods := all.Modules()
 	switch args[0] {
 	case "up":
+		if *strict {
+			cfg.MigrateStrict = true
+		}
 		res, err := app.Migrate(ctx, cfg, mods, log)
 		if err != nil {
 			return err
@@ -181,8 +188,38 @@ func cmdMigrate(ctx context.Context, cfg config.Config, log *slog.Logger, args [
 		}
 		fmt.Fprintf(out, "%d pending\n", migrate.Pending(st))
 		return nil
+	case "verify":
+		st, err := app.MigrationStatus(ctx, cfg, mods, log)
+		if err != nil {
+			return err
+		}
+		return verifyMigrations(out, st, *asJSON)
 	}
-	return fmt.Errorf("migrate: unknown subcommand %q (want up | status)", args[0])
+	return fmt.Errorf("migrate: unknown subcommand %q (want up | status | verify)", args[0])
+}
+
+// verifyMigrations prints the applied migrations that no longer match this binary (changed on disk or missing) and
+// fails when there is any (BUG-0094: drift is otherwise only a warning in `migrate up`). Pending files are fine.
+func verifyMigrations(out io.Writer, st []migrate.FileStatus, asJSON bool) error {
+	drifted := migrate.Drifted(st)
+	if asJSON {
+		if drifted == nil {
+			drifted = []migrate.FileStatus{}
+		}
+		if err := printJSON(out, map[string]any{"drifted": drifted, "pending": migrate.Pending(st)}); err != nil {
+			return err
+		}
+	} else {
+		for _, s := range drifted {
+			fmt.Fprintf(out, "%-8s %-10s %04d_%s\n", s.State, s.Module, s.Version, s.Name)
+		}
+		fmt.Fprintf(out, "migrate verify: %d changed or missing, %d pending\n", len(drifted), migrate.Pending(st))
+	}
+	if len(drifted) > 0 {
+		return fmt.Errorf("migrate verify: %d applied migration(s) differ from this build: restore the applied text "+
+			"(a change goes in a new migration), or rebuild the dev database", len(drifted))
+	}
+	return nil
 }
 
 func newApp(ctx context.Context, cfg config.Config, log *slog.Logger) (*app.App, error) {

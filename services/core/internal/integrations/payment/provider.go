@@ -256,6 +256,8 @@ type PaymentMethod struct {
 }
 
 // Attempt is the provider's view of one payment attempt (a hosted session and the payment behind it).
+// AmountRefunded counts refunds made through the provider only, like Stripe's charge.amount_refunded: money lost to a
+// chargeback is reported by the dispute events (dispute.closed "lost"), never as a refund (BUG-0442).
 type Attempt struct {
 	Provider string `json:"provider"`
 	Mode     string `json:"mode"`
@@ -266,9 +268,9 @@ type Attempt struct {
 	ChargeID       string            `json:"charge_id,omitempty"`  // Stripe charge (ch_...), bKash trxID
 	Reference      string            `json:"reference,omitempty"`
 	Status         string            `json:"status"`
-	Amount         money.Amount      `json:"amount"`          // requested
-	AmountCaptured money.Amount      `json:"amount_captured"` // 0 until captured
-	AmountRefunded money.Amount      `json:"amount_refunded"`
+	Amount         money.Amount      `json:"amount"`               // requested
+	AmountCaptured money.Amount      `json:"amount_captured"`      // 0 until captured
+	AmountRefunded money.Amount      `json:"amount_refunded"`      // refunds only, never lost disputes (BUG-0442)
 	Fee            *money.Amount     `json:"fee,omitempty"`        // provider fee when known
 	Settlement     *SettlementInfo   `json:"settlement,omitempty"` // settlement-currency view of the capture (FX)
 	NextAction     NextAction        `json:"next_action"`
@@ -518,6 +520,7 @@ type Event struct {
 	PeriodEnd    *time.Time        `json:"period_end,omitempty"`  // invoices: the period paid for
 	InvoiceTax   *InvoiceTax       `json:"invoice_tax,omitempty"` // invoices: the tax the provider charged (nil = none reported)
 	HostedURL    string            `json:"hosted_url,omitempty"`  // invoices: the provider's hosted invoice page (pay / confirm)
+	PriceCodes   []string          `json:"price_codes,omitempty"` // invoices: the codes of the prices charged (Price.Code), the period's own first
 	Subscription *Subscription     `json:"subscription,omitempty"`
 	AccountState *Account          `json:"account_state,omitempty"`
 	Metadata     map[string]string `json:"metadata,omitempty"`

@@ -31,8 +31,10 @@ import (
 
 // BkashRules are billing's bKash collection settings (global).
 type BkashRules struct {
-	// CollectionMode is how a cycle is paid. Only pay_link_per_cycle is implemented (bKash Checkout per invoice);
-	// agreement / auto-debit modes need bKash enablement and counsel (Q2, Q6).
+	// CollectionMode is how a cycle is paid. Only pay_link_per_cycle is implemented (bKash Checkout per invoice).
+	// agreement_pin_each_cycle (tokenized checkout with agreement) would still need the payer's PIN on bKash's page
+	// every cycle, so it is not auto-debit; auto_debit_fixed (Subscription Payment / Direct Charge) needs bKash
+	// enablement and counsel (Q2, Q6). Neither is built (BUG-0500).
 	CollectionMode string `json:"collection_mode"`
 	// MaxPaymentMinor caps one bKash payment (0 = no cap; bKash enforces its own limits).
 	MaxPaymentMinor int64 `json:"max_payment_minor"`

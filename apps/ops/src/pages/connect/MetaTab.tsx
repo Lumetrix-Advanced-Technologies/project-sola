@@ -8,7 +8,21 @@ import { Badge, Button, Card, CardBody, CardHeader, Checkbox, DataTable, DateTim
 import { ProblemNotice, SectionTitle, TableSkeleton } from '../../components/QueryState'
 import { ScopePicker, useScopeLabel } from '../../components/ScopePicker'
 import { NO_PERMISSION, useCan } from '../../lib/access'
-import { META_CHANNEL_LABEL, STATUS_LABEL, dataDeletionStatusPath, metaWorkspaceProblems, parseMetaHealth, platformLook, type MetaWorkspaceHealth } from '../../lib/connect'
+import {
+  META_CHANNEL_LABEL,
+  STATUS_LABEL,
+  channelSummary,
+  dataDeletionStatusPath,
+  healthRead,
+  healthUnreadReason,
+  metaRowProblems,
+  metaWorkspaceProblems,
+  metaWorkspaceRows,
+  parseChannelHealth,
+  parseMetaHealth,
+  platformLook,
+  type MetaWorkspaceRow,
+} from '../../lib/connect'
 import {
   DELETION_STATUS_LOOK,
   META_APP_SOURCE_LABEL,
@@ -37,16 +51,20 @@ type Pending =
   | null
 
 /**
- * Meta, per workspace: Facebook Pages, Instagram accounts and WhatsApp numbers connected with one click (closer), their
- * tokens and webhook subscriptions, the Conversions API, Meta's data deletion requests and the Meta catalog connections
- * flagged for a privacy review. Live counters come from closer's health check; one workspace's logins and assets from
- * GET /ops/v1/tenants/{tid}/connect/meta (audited); requests and reviews from connect's and closer's ops reads.
+ * Meta, per workspace: the Facebook Pages, Instagram accounts and WhatsApp numbers connected to the inbox (closer), those
+ * connected with one click with their tokens and webhook subscriptions, the Conversions API, Meta's data deletion
+ * requests and the Meta catalog connections flagged for a privacy review. Live counters come from closer's health check
+ * (`details.channels`: every inbox channel, one-click, pasted token, seeded or simulated; `details.meta_connect`: the
+ * one-click assets, N-08); one workspace's logins and assets from GET /ops/v1/tenants/{tid}/connect/meta (audited);
+ * requests and reviews from connect's and closer's ops reads.
  */
 export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
   const [params, setParams] = useSearchParams()
   const tenantId = params.get('tenant')
   const closer = useModule('closer')
   const meta = parseMetaHealth(closer.data?.health)
+  const channels = parseChannelHealth(closer.data?.health)
+  const rows = metaWorkspaceRows(meta.workspaces, channels.workspaces)
   const creds = useAppCredentials()
   const { byId } = useTenantLookup()
   const setTenant = (id: string | null) => {
@@ -58,17 +76,24 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
   const metaApp = creds.data?.byPlatform.get('meta_catalog') ?? null
   const currentKey = creds.data?.vaultKeyId ?? ctx.health.vaultKeyId
   const appSecret = metaApp?.client_secret.set ? secretState(metaApp.client_secret, currentKey) : null
-  const problems = meta.workspaces.filter((w) => metaWorkspaceProblems(w).length).length
+  const problems = rows.filter((w) => metaRowProblems(w).length).length
+  const connected = rows.filter((w) => w.assets > 0 || w.channels !== null).length
+  const oneClick = meta.workspaces.filter((w) => w.assets > 0).length
   const has = (k: string) => Boolean(metaApp?.extras[k]?.set)
 
-  const columns: Column<MetaWorkspaceHealth>[] = [
+  const columns: Column<MetaWorkspaceRow>[] = [
     { id: 'tenant', header: 'Workspace', cell: (w) => <TenantRef id={w.tenant_id} byId={byId} /> },
-    { id: 'assets', header: 'Assets', align: 'right', cell: (w) => <span className="tabular-nums">{count(w.assets)}</span> },
+    {
+      id: 'channels',
+      header: 'Inbox channels',
+      cell: (w) => (w.channels && channelSummary(w.channels) ? <span className="text-xs text-fg">{channelSummary(w.channels)}</span> : <span className="text-fg-faint">—</span>),
+    },
+    { id: 'assets', header: 'With one click', align: 'right', cell: (w) => <span className="tabular-nums">{count(w.assets)}</span> },
     {
       id: 'state',
       header: 'Needs attention',
       cell: (w) => {
-        const p = metaWorkspaceProblems(w)
+        const p = metaRowProblems(w)
         return p.length ? (
           <span className="flex flex-col gap-0.5 text-xs text-degraded">
             {p.map((x) => (
@@ -143,7 +168,15 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
         <Card>
           <CardBody>
             <dl className="flex flex-col gap-3">
-              <Fact label="Workspaces with Meta" value={count(meta.workspaces.filter((w) => w.assets > 0).length)} />
+              <Fact
+                label="Workspaces with Meta"
+                value={
+                  <>
+                    {count(connected)}
+                    <span className="block text-xs text-fg-subtle">{count(oneClick)} with one click</span>
+                  </>
+                }
+              />
               <Fact label="Needing attention" value={problems ? <span className="text-degraded">{count(problems)}</span> : 'None'} />
             </dl>
           </CardBody>
@@ -159,7 +192,10 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
       </div>
 
       <section aria-labelledby="cx-meta-ws">
-        <SectionTitle id="cx-meta-ws" description="Live counters from closer’s token and webhook check (every few hours, or now with Check tokens). Choose a workspace to see its Pages, Instagram accounts and numbers.">
+        <SectionTitle
+          id="cx-meta-ws"
+          description="Every Page, Instagram account and number connected to a workspace’s inbox (with one click, a pasted token, the demo seed or the simulator), and live counters from closer’s token and webhook check of the one-click ones (every few hours, or now with Check tokens). Choose a workspace to see its one-click Pages, Instagram accounts and numbers."
+        >
           Workspaces
         </SectionTitle>
         {closer.isPending ? (
@@ -168,25 +204,34 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
           </div>
         ) : closer.isError ? (
           <ProblemNotice error={closer.error} onRetry={() => void closer.refetch()} retrying={closer.isFetching} />
-        ) : !meta.present ? (
-          <EmptyState size="sm" title="closer reports no Meta connect health" description="The module may not be deployed, or one-click Meta connect is not built into this owletly-core." />
+        ) : !meta.present && !channels.present ? (
+          <EmptyState
+            size="sm"
+            title="closer reports no Meta health"
+            description={meta.error ? `Its health check could not be read: ${meta.error}.` : 'The module may not be deployed, or Meta connect is not built into this owletly-core.'}
+          />
         ) : (
-          <div className="min-w-0">
+          <div className="flex min-w-0 flex-col gap-2">
+            {/* N-08 review: a list closer could not read is said so, never shown as "no workspace connected" */}
+            {!healthRead(channels) ? (
+              <p className="text-xs text-degraded">The inbox channels could not be read: {healthUnreadReason(channels)}. Only workspaces with one-click assets are listed.</p>
+            ) : null}
+            {!healthRead(meta) ? <p className="text-xs text-degraded">The one-click token and webhook counters could not be read: {healthUnreadReason(meta)}.</p> : null}
             <DataTable
               columns={columns}
-              rows={meta.workspaces}
+              rows={rows}
               getRowId={(w) => w.tenant_id}
               onRowClick={(w) => setTenant(w.tenant_id)}
               selectedId={tenantId ?? undefined}
               density="compact"
               caption="Meta per workspace"
-              empty="No workspace has connected Facebook, Instagram or WhatsApp."
+              empty={healthRead(channels) ? 'No workspace has connected Facebook, Instagram or WhatsApp.' : 'No workspace has connected Facebook, Instagram or WhatsApp with one click.'}
             />
           </div>
         )}
       </section>
 
-      {tenantId ? <WorkspaceMeta ctx={ctx} tenantId={tenantId} health={meta.workspaces.find((w) => w.tenant_id === tenantId) ?? null} /> : null}
+      {tenantId ? <WorkspaceMeta ctx={ctx} tenantId={tenantId} health={rows.find((w) => w.tenant_id === tenantId) ?? null} channelsRead={healthRead(channels)} /> : null}
 
       <PrivacyReviews />
 
@@ -199,7 +244,7 @@ export function MetaTab({ ctx }: { ctx: ConnectCtx }) {
 
 const LOGIN_KIND: Record<string, string> = { whatsapp: 'WhatsApp business', facebook: 'Facebook Login for Business' }
 
-function WorkspaceMeta({ ctx, tenantId, health }: { ctx: ConnectCtx; tenantId: string; health: MetaWorkspaceHealth | null }) {
+function WorkspaceMeta({ ctx, tenantId, health, channelsRead }: { ctx: ConnectCtx; tenantId: string; health: MetaWorkspaceRow | null; channelsRead: boolean }) {
   const { byId } = useTenantLookup()
   const t = byId.get(tenantId)
   const q = useTenantMeta(tenantId)
@@ -213,6 +258,7 @@ function WorkspaceMeta({ ctx, tenantId, health }: { ctx: ConnectCtx; tenantId: s
   const [outcome, setOutcome] = useState<Outcome>(null)
   const name = t?.name ?? shortId(tenantId)
   const now = q.dataUpdatedAt || ctx.now
+  const inbox = health?.channels ? channelSummary(health.channels) : ''
 
   const runQuiet = async (key: string, input: Record<string, unknown>, done: string) => {
     setOutcome(null)
@@ -381,7 +427,14 @@ function WorkspaceMeta({ ctx, tenantId, health }: { ctx: ConnectCtx; tenantId: s
             {name}
           </h2>
           <p className="text-sm text-fg-muted">
-            {health ? `${plural(health.assets, 'asset')} connected. ${metaWorkspaceProblems(health).join('. ') || 'Tokens and webhooks are fine.'}` : 'closer reports no Meta assets for this workspace.'}
+            {inbox ? `Inbox: ${inbox} connected. ` : ''}
+            {health && health.assets
+              ? `${plural(health.assets, 'asset')} connected with one click. ${metaWorkspaceProblems(health).join('. ') || 'Tokens and webhooks are fine.'}`
+              : inbox
+                ? 'None with one click: no Meta login, token or webhook subscription to check.'
+                : channelsRead
+                  ? 'closer reports no Meta channel for this workspace.'
+                  : 'closer reports no one-click Meta asset for this workspace; its inbox channels could not be read.'}
           </p>
         </div>
         <Link to={`/tenants/${tenantId}`} className={buttonClass({ variant: 'ghost', size: 'sm' })}>

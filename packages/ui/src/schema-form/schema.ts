@@ -38,7 +38,12 @@ export interface JSONSchema {
   // objects
   properties?: Record<string, JSONSchema>
   required?: readonly string[]
+  /** A schema here makes the object a map: every key outside `properties` holds a value of this shape. */
   additionalProperties?: boolean | JSONSchema
+  /** What a map's keys must look like (owletly uses `pattern`, e.g. "^[A-Z]{3}$" for currency codes). */
+  propertyNames?: JSONSchema
+  minProperties?: number
+  maxProperties?: number
   // annotations
   readOnly?: boolean
   writeOnly?: boolean
@@ -128,9 +133,24 @@ export function resolveType(s: JSONSchema): ResolvedType {
     const c = s.const
     return { type: typeof c === 'number' ? 'number' : typeof c === 'boolean' ? 'boolean' : typeof c === 'string' ? 'string' : 'unknown', nullable: false }
   }
-  if (s.properties) return { type: 'object', nullable: false }
+  if (s.properties || mapValueSchema(s)) return { type: 'object', nullable: false }
   if (s.items) return { type: 'array', nullable: false }
   return { type: 'unknown', nullable: false }
+}
+
+/** The shape of a map's values (an object whose extra keys are data: prices per currency, limits per meter). */
+export function mapValueSchema(s: JSONSchema | undefined): JSONSchema | undefined {
+  const ap = s?.additionalProperties
+  return ap && typeof ap === 'object' ? ap : undefined
+}
+
+/** An object the form draws field by field (named properties, map entries or both) instead of as JSON. */
+export function isStructuredObject(s: JSONSchema | undefined): s is JSONSchema {
+  return s !== undefined && resolveType(s).type === 'object' && Boolean(s.properties || mapValueSchema(s))
+}
+
+export function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return v !== null && typeof v === 'object' && !Array.isArray(v)
 }
 
 export function isPrimitiveSchema(s: JSONSchema | undefined): boolean {
@@ -340,8 +360,9 @@ function walk(s: JSONSchema, v: unknown, p: Pointer, errors: Errors): void {
             if (deepEqual(v[i], v[j])) return put(errors, p, `Remove the duplicate “${String(v[i])}”`)
       }
       if (s.items) v.forEach((item, i) => walk(s.items as JSONSchema, item, joinPointer(p, i), errors))
-      // Surface the first item error on the list itself (tag inputs show one message)
-      const itemErr = Object.keys(errors).find((k) => k.startsWith(`${p}/`))
+      // Surface the first item error on a list of primitives itself (tag inputs show one message). Items with fields of
+      // their own keep their errors there.
+      const itemErr = isPrimitiveSchema(s.items) ? Object.keys(errors).find((k) => k.startsWith(`${p}/`)) : undefined
       if (itemErr && !(p in errors)) {
         const idx = Number(splitPointer(itemErr).at(-1))
         errors[p] = `Item ${Number.isNaN(idx) ? '' : `“${String(v[idx])}” `}— ${(errors[itemErr] ?? '').toLowerCase()}`
@@ -359,10 +380,19 @@ function walk(s: JSONSchema, v: unknown, p: Pointer, errors: Errors): void {
         if (!Array.isArray(x) && isEmpty(x) && !nullOk) put(errors, joinPointer(p, r), 'Required')
       }
       for (const [k, ps] of Object.entries(s.properties ?? {})) walk(ps, obj[k], joinPointer(p, k), errors)
-      if (s.additionalProperties === false) {
-        const extra = Object.keys(obj).filter((k) => !(k in (s.properties ?? {})) && obj[k] !== undefined)
-        if (extra.length) put(errors, p, `Unknown field${extra.length > 1 ? 's' : ''}: ${extra.join(', ')}`)
+      const keys = Object.keys(obj).filter((k) => obj[k] !== undefined)
+      const extra = keys.filter((k) => !(k in (s.properties ?? {})))
+      if (s.minProperties !== undefined && keys.length < s.minProperties) put(errors, p, `Add at least ${s.minProperties} entr${s.minProperties === 1 ? 'y' : 'ies'}`)
+      if (s.maxProperties !== undefined && keys.length > s.maxProperties) put(errors, p, `Use at most ${s.maxProperties} entries`)
+      if (s.propertyNames) {
+        for (const k of keys) {
+          const msg = keyProblem(s, k)
+          if (msg) put(errors, p, msg)
+        }
       }
+      const values = mapValueSchema(s)
+      if (values) for (const k of extra) walk(values, obj[k], joinPointer(p, k), errors)
+      if (s.additionalProperties === false && extra.length) put(errors, p, `Unknown field${extra.length > 1 ? 's' : ''}: ${extra.join(', ')}`)
       return
     }
     default:
@@ -370,17 +400,27 @@ function walk(s: JSONSchema, v: unknown, p: Pointer, errors: Errors): void {
   }
 }
 
+/** Why `key` cannot be a key of the map `s` (its propertyNames rule), or undefined when it can. */
+export function keyProblem(s: JSONSchema, key: string): string | undefined {
+  if (!s.propertyNames) return undefined
+  const msg = validate({ type: 'string', ...s.propertyNames }, key)['']
+  return msg ? `Key “${key}”: ${msg.charAt(0).toLowerCase()}${msg.slice(1)}` : undefined
+}
+
 // ───────────────────────────── diff ─────────────────────────────
 
 /**
- * Deep diff of two values. Objects recurse; arrays and primitives compare as whole values
- * (a changed tag list reads better as before/after than as index noise).
+ * Deep diff of two values. Objects recurse, and so do lists of objects, item by item (one edited price in a plan
+ * catalogue is one row, not the whole catalogue twice); lists of primitives and primitives compare as whole values
+ * (a changed tag list reads better as before/after than as index noise). An added or removed item is one row.
  */
 export function diffValues(before: unknown, after: unknown, path: Pointer = ''): Change[] {
-  const isObj = (x: unknown): x is Record<string, unknown> => x !== null && typeof x === 'object' && !Array.isArray(x)
-  if (isObj(before) && isObj(after)) {
+  if (isPlainObject(before) && isPlainObject(after)) {
     const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])]
     return keys.flatMap((k) => diffValues(before[k], after[k], joinPointer(path, k)))
+  }
+  if (Array.isArray(before) && Array.isArray(after) && [...before, ...after].some(isPlainObject)) {
+    return Array.from({ length: Math.max(before.length, after.length) }, (_, i) => diffValues(before[i], after[i], joinPointer(path, i))).flat()
   }
   if (deepEqual(before, after)) return []
   const emptyB = before === undefined || before === ''
@@ -403,8 +443,11 @@ export function prune(value: unknown): unknown {
   return value
 }
 
-/** Human label for a pointer using the schema's titles: "/courier/max_retries" → "Courier › Max retries" */
-export function labelForPointer(schema: JSONSchema, p: Pointer): string {
+/**
+ * One human label per pointer token, from the schema's titles: list items are "#2", map keys stay as typed ("BDT"),
+ * properties use their title or humanized name.
+ */
+export function labelParts(schema: JSONSchema, p: Pointer): string[] {
   const parts: string[] = []
   let s: JSONSchema | undefined = schema
   for (const t of splitPointer(p)) {
@@ -413,11 +456,17 @@ export function labelForPointer(schema: JSONSchema, p: Pointer): string {
       s = s.items
       continue
     }
-    const child: JSONSchema | undefined = s?.properties?.[t]
-    parts.push(child?.title ?? humanize(t))
-    s = child
+    const named: JSONSchema | undefined = s?.properties?.[t]
+    const entry = named ? undefined : mapValueSchema(s)
+    parts.push(named?.title ?? (entry ? t : humanize(t)))
+    s = named ?? entry
   }
-  return parts.join(' › ') || 'Value'
+  return parts
+}
+
+/** Human label for a pointer using the schema's titles: "/courier/max_retries" → "Courier › Max retries" */
+export function labelForPointer(schema: JSONSchema, p: Pointer): string {
+  return labelParts(schema, p).join(' › ') || 'Value'
 }
 
 /** Find the schema node at a pointer. */
@@ -425,9 +474,18 @@ export function schemaAt(schema: JSONSchema, p: Pointer): JSONSchema | undefined
   let s: JSONSchema | undefined = schema
   for (const t of splitPointer(p)) {
     if (!s) return undefined
-    s = resolveType(s).type === 'array' ? s.items : s.properties?.[t]
+    s = resolveType(s).type === 'array' ? s.items : (s.properties?.[t] ?? mapValueSchema(s))
   }
   return s
+}
+
+/** A copy of an object value with its secret fields masked, for display. */
+function maskSecrets(v: unknown, s: JSONSchema | undefined): unknown {
+  if (!s) return v
+  if (v !== undefined && v !== null && v !== '' && (s['x-secret'] || s.writeOnly)) return '••••••'
+  if (Array.isArray(v)) return v.map((x) => maskSecrets(x, s.items))
+  if (isPlainObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, maskSecrets(x, s.properties?.[k] ?? mapValueSchema(s))]))
+  return v
 }
 
 /** Display a value in a diff / summary. */
@@ -439,8 +497,8 @@ export function displayValue(v: unknown, s?: JSONSchema): string {
     const i = s.enum.findIndex((e) => deepEqual(e, v))
     if (i >= 0) return enumLabel(s, v, i)
   }
-  if (Array.isArray(v)) return v.length === 0 ? 'Empty list' : v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(', ')
-  if (typeof v === 'object') return JSON.stringify(v)
+  if (Array.isArray(v)) return v.length === 0 ? 'Empty list' : v.map((x) => (typeof x === 'object' ? JSON.stringify(maskSecrets(x, s?.items)) : String(x))).join(', ')
+  if (typeof v === 'object') return JSON.stringify(maskSecrets(v, s))
   if (typeof v === 'number') return v.toLocaleString('en-US', { maximumFractionDigits: 8 })
   return String(v)
 }

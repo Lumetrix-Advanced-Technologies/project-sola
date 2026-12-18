@@ -20,6 +20,7 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/jobs"
 	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // service holds stock's use-cases. Every write happens in one db.InTenantTx together with its
@@ -351,11 +352,33 @@ func (s *service) resolveCategory(ctx context.Context, tx pgx.Tx, id *uuid.UUID,
 	return nil, nil
 }
 
-// buildProduct turns an input into a product. parent (optional) supplies inherited defaults for variants.
-func buildProduct(in ProductInput, parent *Product, now time.Time) (Product, []apperr.FieldError) {
+// workspaceCurrency is the currency a new product, price event or purchase order takes when its input names none:
+// the workspace's operating currency (its country pack, read through contracts.Workspace), so an Australian
+// workspace's products, and the orders and card payments priced from them, are in AUD instead of BDT (BUG-0490).
+// BDT only where no module provides the port (a build without identity has no country pack). When the profile cannot
+// be read the request fails (503 workspace_unavailable) instead of storing the record in a guessed currency.
+// Callers resolve it before opening their transaction.
+func (s *service) workspaceCurrency(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	ws, err := ports.Get[contracts.Workspace](s.d.Ports)
+	if err != nil {
+		return money.DefaultCurrency, nil
+	}
+	p, err := ws.Profile(ctx, tenantID)
+	if err != nil {
+		return "", apperr.Unavailable("workspace_unavailable", "the workspace's currency could not be read; try again").Wrap(err)
+	}
+	if cur := strings.ToUpper(strings.TrimSpace(p.Currency)); currencyRe.MatchString(cur) {
+		return cur, nil
+	}
+	return money.DefaultCurrency, nil
+}
+
+// buildProduct turns an input into a product. parent (optional) supplies inherited defaults for variants; cur is the
+// currency a product without one takes (the workspace's, see workspaceCurrency; a variant takes its parent's).
+func buildProduct(in ProductInput, parent *Product, cur string, now time.Time) (Product, []apperr.FieldError) {
 	var fes []apperr.FieldError
 	p := Product{ID: newID(), SKU: NormalizeSKU(in.SKU), Name: strings.TrimSpace(in.Name), Attributes: map[string]string{},
-		Type: TypeStockable, UOM: "pcs", Currency: money.DefaultCurrency, Tracking: TrackNone,
+		Type: TypeStockable, UOM: "pcs", Currency: cur, Tracking: TrackNone,
 		OffSeasonBehavior: contracts.OffSeasonPrice, Images: []string{}, Codes: []string{}, ActiveMonths: []int{},
 		CreatedAt: now, UpdatedAt: now, Version: 1}
 	if in.id != uuid.Nil {
@@ -525,8 +548,12 @@ func productEvt(p Product, changed []string) productEvent {
 // CreateProduct creates a product, optionally with its size/colour variants.
 func (s *service) CreateProduct(ctx context.Context, tenantID uuid.UUID, in ProductInput) (ProductDetail, error) {
 	var out ProductDetail
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-		p, variants, err := s.createProductTx(ctx, tx, tenantID, in, nil, "")
+	cur, err := s.workspaceCurrency(ctx, tenantID)
+	if err != nil {
+		return out, err
+	}
+	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+		p, variants, err := s.createProductTx(ctx, tx, tenantID, in, nil, cur, "")
 		if err != nil {
 			return err
 		}
@@ -540,10 +567,11 @@ func (s *service) CreateProduct(ctx context.Context, tenantID uuid.UUID, in Prod
 	return s.ProductDetail(ctx, tenantID, out.ID)
 }
 
-// createProductTx validates and inserts a product (and its variants) in tx. prefix scopes field errors (imports).
-func (s *service) createProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in ProductInput, parent *Product, prefix string) (Product, []Product, error) {
+// createProductTx validates and inserts a product (and its variants) in tx. cur is the currency it takes when the
+// input names none (workspaceCurrency). prefix scopes field errors (imports).
+func (s *service) createProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, in ProductInput, parent *Product, cur, prefix string) (Product, []Product, error) {
 	now := s.now()
-	p, fes := buildProduct(in, parent, now)
+	p, fes := buildProduct(in, parent, cur, now)
 	if parent == nil {
 		cat, err := s.resolveCategory(ctx, tx, in.CategoryID, in.CategoryCode)
 		if err != nil {
@@ -578,7 +606,7 @@ func (s *service) createProductTx(ctx context.Context, tx pgx.Tx, tenantID uuid.
 	}
 	var variants []Product
 	for i, vin := range in.Variants {
-		v, _, err := s.createProductTx(ctx, tx, tenantID, vin, &p, fmt.Sprintf("%svariants[%d].", prefix, i))
+		v, _, err := s.createProductTx(ctx, tx, tenantID, vin, &p, p.Currency, fmt.Sprintf("%svariants[%d].", prefix, i))
 		if err != nil {
 			return p, nil, err
 		}
@@ -624,7 +652,7 @@ func (s *service) AddVariant(ctx context.Context, tenantID, parentID uuid.UUID, 
 					"the product holds stock or reservations; move its stock to a variant before adding variants")
 			}
 		}
-		v, _, err = s.createProductTx(ctx, tx, tenantID, in, &parent, "")
+		v, _, err = s.createProductTx(ctx, tx, tenantID, in, &parent, parent.Currency, "")
 		if err != nil {
 			return err
 		}
@@ -1058,7 +1086,11 @@ func (s *service) ImportProducts(ctx context.Context, tenantID uuid.UUID, in Imp
 		return res, apperr.Invalid("invalid import", apperr.Field("products", "too_many", fmt.Sprintf("at most %d rows per import", maxImportRows)))
 	}
 	errDryRun := fmt.Errorf("dry run")
-	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
+	cur, err := s.workspaceCurrency(ctx, tenantID)
+	if err != nil {
+		return res, err
+	}
+	err = s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		for i, row := range in.Products {
 			r := ImportRow{Index: i, SKU: NormalizeSKU(row.SKU)}
 			err := savepoint(ctx, tx, func(sp pgx.Tx) error {
@@ -1073,7 +1105,7 @@ func (s *service) ImportProducts(ctx context.Context, tenantID uuid.UUID, in Imp
 				case !apperr.IsNotFound(err):
 					return err
 				}
-				p, _, err := s.createProductTx(ctx, sp, tenantID, row, nil, "")
+				p, _, err := s.createProductTx(ctx, sp, tenantID, row, nil, cur, "")
 				if err != nil {
 					return err
 				}
@@ -1286,8 +1318,15 @@ func (s *service) CreatePriceEvent(ctx context.Context, tenantID uuid.UUID, in P
 		EndsAt: in.EndsAt.UTC(), PriceMinor: in.PriceMinor, PercentOffBPS: in.PercentOffBPS,
 		Currency: strings.ToUpper(strings.TrimSpace(in.Currency)), Scope: strings.ToLower(strings.TrimSpace(in.Scope)),
 		ProductID: in.ProductID, CategoryID: in.CategoryID, Priority: in.Priority, Version: 1, CreatedAt: now, UpdatedAt: now}
-	if e.Currency == "" {
-		e.Currency = money.DefaultCurrency
+	// an event without a currency is in the workspace's, or in its product's when it targets one: a fixed price in
+	// another currency never applies (bestEvent), so a defaulted BDT silently did nothing for AUD products (BUG-0490)
+	defaultCur := e.Currency == ""
+	if defaultCur {
+		cur, err := s.workspaceCurrency(ctx, tenantID)
+		if err != nil {
+			return PriceEvent{}, err
+		}
+		e.Currency = cur
 	}
 	if e.Scope == "" {
 		switch {
@@ -1304,8 +1343,12 @@ func (s *service) CreatePriceEvent(ctx context.Context, tenantID uuid.UUID, in P
 	}
 	err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
 		if e.ProductID != nil {
-			if _, err := s.st.getProduct(ctx, tx, *e.ProductID); err != nil {
+			p, err := s.st.getProduct(ctx, tx, *e.ProductID)
+			if err != nil {
 				return err
+			}
+			if defaultCur {
+				e.Currency = p.Currency
 			}
 		}
 		if e.CategoryID != nil {

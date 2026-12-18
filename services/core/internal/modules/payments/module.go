@@ -208,6 +208,9 @@ func (s *service) runSettlements(ctx context.Context, _ jobs.Job) error {
 func (s *service) runConnectRefresh(ctx context.Context, _ jobs.Job) error {
 	return s.forDueTenants(ctx, "connect", s.now(), func(ctx context.Context, tid uuid.UUID) error {
 		_, err := s.RefreshStripe(ctx, tid)
+		if apperr.HasCode(err, errOtherEnvironment) {
+			return nil // nothing to pull until the merchant connects again; the row says why (BUG-0493: a warning every hour)
+		}
 		return err
 	})
 }
@@ -321,6 +324,12 @@ func (m *Module) Health(ctx context.Context) module.Health {
 	if p, err := s.platformStripe(ctx); err == nil {
 		details["platform_stripe_configured"] = p.Configured()
 		details["platform_stripe_mode"] = p.Mode
+	}
+	if cfg, err := s.settings(ctx, uuid.Nil); err == nil {
+		if local := s.unreachableURLs(cfg); len(local) > 0 { // shoppers' returns and merchants' onboarding lead nowhere
+			details["unreachable_urls"] = local
+			status = module.HealthDegraded
+		}
 	}
 	details["live_mode_allowed"] = s.d.Flags.Enabled(ctx, uuid.Nil, FlagLiveMode)
 	details["bd_card_contingency"] = s.d.Flags.Enabled(ctx, uuid.Nil, FlagBDCardContingency) // global layer (per-workspace overrides in ops flags)

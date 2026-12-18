@@ -19,8 +19,8 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/rbac"
 )
 
-// Roles allowed on top of the permission check (the RBAC map grants billing.read to every role through the
-// viewer rule and billing.manage to admin; billing narrows both until rbac can express it).
+// Roles allowed on top of the permission check: the RBAC map gives billing.read and billing.manage to exactly these
+// roles (BUG-0439); the role gate stays as defence in depth should the map ever widen again.
 var (
 	readRoles   = []string{rbac.Owner, rbac.Admin, rbac.Accountant}
 	manageRoles = []string{rbac.Owner}

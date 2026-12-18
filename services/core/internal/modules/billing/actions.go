@@ -63,7 +63,7 @@ func baseActionSpecs() []module.ActionSpec {
 				"tenant_id": map[string]any{"type": "string", "format": "uuid", "description": "Only this workspace (default: every workspace that needs a step)."},
 			})},
 		{Key: ActionSyncFromStripe, Title: "Sync from Stripe", Scope: module.ScopeTenant,
-			Description: "Pulls the workspace's Stripe subscription and mirrors it (after a missed webhook or a change made in the Stripe dashboard).",
+			Description: "Pulls the workspace's Stripe subscription and mirrors it (after a missed webhook or a change made in the Stripe dashboard). The latest card checkout, paid but never adopted (every webhook lost, the return link never opened), is pulled by its session first and adopted: a first card plan, a Bangladesh card contingency checkout, a new plan after a cancelled one, or a plan change (the replaced subscription is cancelled). Outcomes: mirrored | unchanged | active | pending | failed | ignored | duplicate | nothing_to_sync.",
 			InputSchema: objectSchema(nil, map[string]any{})},
 		{Key: ActionReactivate, Title: "Reactivate workspace", Scope: module.ScopeTenant,
 			Description: "Lifts a billing suspension without payment: the workspace is active again and gets grace_days more before the sweep could suspend it again. The invoice stays open.",

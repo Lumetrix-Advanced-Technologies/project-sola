@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -70,15 +69,9 @@ type PublicLinkMeta struct {
 	ExpiresInSeconds int64     `json:"expires_in_seconds"`
 }
 
-// PublicMerchant is the store header of the page.
-type PublicMerchant struct {
-	Name      string `json:"name"`
-	Initials  string `json:"initials"`
-	LogoColor string `json:"logo_color"`
-	// ShowPoweredBy: render the small "Powered by Owletly" footer (merchant setting show_powered_by, default on; only a
-	// paid plan can turn it off, B-08).
-	ShowPoweredBy bool `json:"show_powered_by"`
-}
+// PublicMerchant is the store header of the page: the shared shopper-page header (contracts.PublicMerchant), which
+// try and play pages carry too through the Links port's MerchantBrand extension (BUG-0625).
+type PublicMerchant = contracts.PublicMerchant
 
 // PublicProblem is a non-fatal problem while pricing (the page can still render).
 type PublicProblem struct {
@@ -227,7 +220,8 @@ type PublicAdvance struct {
 // NextAction tells the customer what to do now.
 type NextAction struct {
 	// Type: none | await_call | pay_advance | advance_expired | pay_online (go to payment_url, the provider's
-	// hosted page) | payment_failed (retry with POST …/pay, or switch to cash on delivery with POST …/cod when
+	// hosted page; or switch to cash on delivery with POST …/cod when cod_available, which cancels the open
+	// attempt) | payment_failed (retry with POST …/pay, or switch to cash on delivery with POST …/cod when
 	// cod_available) | paid (the payment was received; the order is being confirmed — keep polling)
 	Type        string     `json:"type"`
 	PaymentURL  string     `json:"payment_url,omitempty"`
@@ -464,21 +458,7 @@ func (s *service) hit(ctx context.Context, what string, l Link, meta reqMeta, li
 // GET link
 // ---------------------------------------------------------------------------------------------------
 
-func initials(name string) string {
-	var out []rune
-	for _, w := range strings.Fields(name) {
-		for _, r := range w {
-			if unicode.IsLetter(r) {
-				out = append(out, unicode.ToUpper(r))
-				break
-			}
-		}
-		if len(out) == 2 {
-			break
-		}
-	}
-	return string(out)
-}
+func initials(name string) string { return contracts.MerchantInitials(name) }
 
 // merchant is the page's store header: the seller is the business owner (D-587, founders 2026-12-03) — the store's own
 // merchant_name, else the workspace's name (contracts.Workspace), so a store that never set a name is still presented

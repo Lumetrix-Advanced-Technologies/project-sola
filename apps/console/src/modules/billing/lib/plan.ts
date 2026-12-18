@@ -28,10 +28,11 @@ export interface PlanEffect {
 
 /**
  * A card-rail trial that already has a Stripe subscription (checkout done; the card is charged when the trial ends).
- * The server keeps the status `trialing`; a scheduled next charge is the sign the subscription exists.
+ * The server keeps the status `trialing` and says so in `has_provider_subscription` (BUG-0462); an older server
+ * without it is read from the scheduled next charge.
  */
-export function isCardSubscribed(s: Pick<Subscription, 'rail' | 'status' | 'next_invoice'>): boolean {
-  return s.rail === 'stripe' && s.status === 'trialing' && Boolean(s.next_invoice)
+export function isCardSubscribed(s: Pick<Subscription, 'rail' | 'status' | 'next_invoice' | 'has_provider_subscription'>): boolean {
+  return s.rail === 'stripe' && s.status === 'trialing' && (s.has_provider_subscription ?? Boolean(s.next_invoice))
 }
 
 export function isUnpaid(s: Pick<Subscription, 'status'>): boolean {

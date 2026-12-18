@@ -306,10 +306,11 @@ func (e *Env) verifyBooksCodesLocked(t *testing.T, c *Client, country, regime, f
 	Eq(t, tr, "tax regime country", tr.J.Get("country").Str(), country)
 	Eq(t, tr, "tax regime", tr.J.Get("regime.code").Str(), regime)
 	Check(t, tr, tr.J.Get("configured").Bool(), "the %s regime is not configured", regime)
-	// the code invoices use cites its source (legal care); research gaps in other codes are logged, not invented
+	// the code invoices use cites its source (legal care); research gaps in other codes are logged, not invented. A
+	// statutory reference (source_ref) cites as well as a URL (BUG-0562; taxpack's TestEveryRateCitesASourceOrIsMarkedUnresearched)
 	var uncited []string
 	for _, r := range tr.J.Get("regime.rates").Arr() {
-		if r.Get("source_url").Str() == "" {
+		if r.Get("source_url").Str() == "" && r.Get("source_ref").Str() == "" {
 			uncited = append(uncited, r.Get("code").Str())
 		}
 		if r.Get("code").Str() == mustHave {

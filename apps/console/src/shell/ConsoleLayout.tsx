@@ -40,6 +40,7 @@ import { PaletteContext } from './palette'
 import { productClass } from './productStyle'
 import { pageTitle } from './title'
 import { TenantSwitcher } from './TenantSwitcher'
+import { SuspendedWorkspacesBanner } from './SuspendedWorkspace'
 import { lockedModules, moduleOfPath, unlocksOf } from './locked'
 import { ModuleLocked } from './ModuleLocked'
 import { BillingBanner } from '../modules/billing/components/BillingBanner'
@@ -294,6 +295,7 @@ export function ConsoleLayout() {
       >
         <BillingBanner />
         <TokenBanner />
+        <SuspendedWorkspacesBanner />
         <LearnTip />
         <PageTransition transitionKey={lockedHere ? `locked:${lockedHere}` : pageKey}>{lockedHere ? <ModuleLocked moduleId={lockedHere} /> : <Outlet />}</PageTransition>
       </AppShell>

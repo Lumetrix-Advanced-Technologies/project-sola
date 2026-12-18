@@ -80,17 +80,25 @@ func signLinkState(secret string, tenant uuid.UUID, exp time.Time) string {
 	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
-// parseLinkState returns the tenant of a valid, unexpired state.
-func parseLinkState(secret, state string, now time.Time) (uuid.UUID, error) {
+// parseLinkState returns the tenant of a valid, unexpired state signed with one of secrets (OWLETLY_LINK_SECRET, then
+// OWLETLY_LINK_SECRET_PREVIOUS: a merchant on Stripe's page during a rotation still comes back, BUG-0479).
+func parseLinkState(secrets []string, state string, now time.Time) (uuid.UUID, error) {
 	bad := apperr.BadRequest(errLinkState, "the Stripe link is invalid or expired: start again from Payments")
 	raw, err := base64.RawURLEncoding.DecodeString(state)
 	if err != nil || len(raw) != 1+16+16+8+16 || raw[0] != linkStateVersion {
 		return uuid.Nil, bad
 	}
 	body, mac := raw[:41], raw[41:]
-	m := hmac.New(sha256.New, linkKey(secret))
-	m.Write(body)
-	if !hmac.Equal(mac, m.Sum(nil)[:16]) {
+	signed := false
+	for _, secret := range secrets {
+		m := hmac.New(sha256.New, linkKey(secret))
+		m.Write(body)
+		if hmac.Equal(mac, m.Sum(nil)[:16]) {
+			signed = true
+			break
+		}
+	}
+	if !signed {
 		return uuid.Nil, bad
 	}
 	if exp := time.Unix(int64(binary.BigEndian.Uint64(body[33:41])), 0); now.After(exp) {
@@ -169,7 +177,7 @@ func (s *service) LinkStripe(ctx context.Context, tenantID uuid.UUID) (LinkResul
 
 // completeLink finishes the OAuth return (public): returns where to send the merchant (the console's connect page).
 func (s *service) completeLink(ctx context.Context, q map[string]string) (string, error) {
-	tid, err := parseLinkState(s.d.Config.LinkSecret, q["state"], s.now())
+	tid, err := parseLinkState(s.d.Config.LinkSecrets(), q["state"], s.now())
 	if err != nil {
 		return "", err
 	}
@@ -234,7 +242,7 @@ func (s *service) completeLink(ctx context.Context, q map[string]string) (string
 		if !found {
 			acct = ProviderAccount{ID: newID(), Provider: name, CreatedAt: now}
 		}
-		before := existing
+		before := replacedState(existing, found) // a placeholder is no connected account (BUG-0491)
 		replaced := ""
 		if found && existing.ExternalAccountID != "" && existing.ExternalAccountID != link.AccountID {
 			replaced = existing.ExternalAccountID

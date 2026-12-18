@@ -19,7 +19,7 @@ TEST_DB   ?= postgres://owletly:owletly@localhost:55432/postgres?sslmode=disable
 TEST_NATS ?= nats://localhost:54222
 NPM       ?= npm
 
-.PHONY: help up down ps logs psql migrate migrate-status seed run run-api run-worker modules \
+.PHONY: help up down ps logs psql migrate migrate-status migrate-verify seed run run-api run-worker modules \
         test test-unit test-integration vet fmt tidy build \
         brain-venv brain-run brain-test brain-lint \
         web-install web-dev-console web-dev-ops web-dev-checkout web-build web-typecheck web-test web-lint
@@ -49,6 +49,9 @@ migrate: ## Apply pending migrations (platform, then modules in dependency order
 
 migrate-status: ## Show migration state
 	cd $(CORE) && OWLETLY_DATABASE_URL=$${OWLETLY_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/owletly migrate status
+
+migrate-verify: ## Fail when an applied migration changed on disk or is missing (checksum drift, BUG-0094)
+	cd $(CORE) && OWLETLY_DATABASE_URL=$${OWLETLY_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/owletly migrate verify
 
 seed: ## Load idempotent demo data (tenant dhaka-threads; DEV ONLY passwords)
 	cd $(CORE) && OWLETLY_DATABASE_URL=$${OWLETLY_DATABASE_URL:-$(DEV_DB)} $(GO) run ./cmd/owletly seed

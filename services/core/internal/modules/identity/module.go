@@ -170,7 +170,7 @@ func (m *Module) Manifest() module.Manifest {
 						"reason":    map[string]any{"type": "string", "maxLength": 200},
 					}}},
 			{Key: ActionResetTwoStep, Title: "Reset a person's two-step login",
-				Description: "Clears the authenticator app and recovery codes of an account (lost phone); the person signs in with their password and sets it up again.",
+				Description: "Clears the authenticator app and recovery codes of an account (lost phone); the person signs in with their password and sets it up again, and is emailed a security notice (notice_sent says whether it left).",
 				Dangerous:   true, Scope: module.ScopeGlobal,
 				InputSchema: map[string]any{"type": "object", "additionalProperties": false, "required": []any{"email"},
 					"properties": map[string]any{"email": map[string]any{"type": "string", "minLength": 3}}}},

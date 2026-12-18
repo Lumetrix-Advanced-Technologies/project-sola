@@ -18,6 +18,9 @@ import (
 // notes (decreasing adjustments). It is support for the adviser, not a return.
 
 func normaliseTaxQuery(q contracts.TaxSummaryQuery) (contracts.TaxSummaryQuery, error) {
+	if fes := periodDates(&q.FromDate, &q.ToDate, &q.From, &q.To); len(fes) > 0 {
+		return q, apperr.Invalid("invalid tax summary query", fes...)
+	}
 	var fes []apperr.FieldError
 	if q.From.IsZero() || q.To.IsZero() || !q.To.After(q.From) {
 		fes = append(fes, apperr.Field("to", "invalid", "from and to are required and to must be after from"))
@@ -45,13 +48,16 @@ func normaliseTaxQuery(q contracts.TaxSummaryQuery) (contracts.TaxSummaryQuery, 
 // buildTaxSummary aggregates facts (pure).
 func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now time.Time) contracts.TaxSummary {
 	hs := holders(cfg)
+	local := q.FromDate != ""
+	period := func(rail string) reportSpan { return hs.span(rail, q.From, q.To, local) } // each holder's own days (BUG-0548)
 	type key struct {
 		holder, country, regime, code string
 		rate                          int
 		cur, period                   string
 	}
 	rows := map[key]*contracts.TaxSummaryRow{}
-	out := contracts.TaxSummary{From: q.From, To: q.To, GeneratedAt: now.UTC(), Rows: []contracts.TaxSummaryRow{}}
+	out := contracts.TaxSummary{From: q.From, To: q.To, FromDate: q.FromDate, ToDate: q.ToDate, GeneratedAt: now.UTC(),
+		Rows: []contracts.TaxSummaryRow{}}
 	keep := func(rail, country string) bool {
 		return (q.Holder == "" || q.Holder == holderOf(rail)) && (q.Country == "" || q.Country == country)
 	}
@@ -69,14 +75,15 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 	}
 	notTaxed := 0
 	for _, inv := range f.Invoices {
+		p := period(inv.Rail)
 		if inv.TaxStatus == TaxLegacy {
-			if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid && keep(inv.Rail, q.Country) {
+			if p.has(inv.Issued) && inv.Status != InvoiceVoid && keep(inv.Rail, q.Country) {
 				out.LegacyInvoices++
 			}
 			continue
 		}
 		if inv.TaxStatus != TaxComputed && inv.TaxStatus != TaxProvider {
-			if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid {
+			if p.has(inv.Issued) && inv.Status != InvoiceVoid {
 				notTaxed++
 			}
 			continue
@@ -84,13 +91,13 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 		if !keep(inv.Rail, inv.Country) {
 			continue
 		}
-		if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceVoid && inv.Status != InvoiceDraft {
+		if p.has(inv.Issued) && inv.Status != InvoiceVoid && inv.Status != InvoiceDraft {
 			r := row(inv.Rail, inv.Country, inv.Regime, inv.Code, inv.RateBps, inv.Currency, inv.Issued, inv.Verified)
 			r.Invoices++
 			r.TaxableMinor += inv.Net
 			r.TaxMinor += inv.Tax
 		}
-		if inv.Paid != nil && within(*inv.Paid, q.From, q.To) {
+		if inv.Paid != nil && p.has(*inv.Paid) {
 			r := row(inv.Rail, inv.Country, inv.Regime, inv.Code, inv.RateBps, inv.Currency, *inv.Paid, inv.Verified)
 			r.TaxPaidMinor += inv.Tax
 			r.VATWithheldMinor += inv.VDS
@@ -100,7 +107,7 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 		}
 	}
 	for _, cn := range f.Credits {
-		if cn.Regime == "" || !keep(cn.Rail, cn.Country) || !within(cn.At, q.From, q.To) {
+		if cn.Regime == "" || !keep(cn.Rail, cn.Country) || !period(cn.Rail).has(cn.At) {
 			continue
 		}
 		r := row(cn.Rail, cn.Country, cn.Regime, cn.Code, cn.RateBps, cn.Currency, cn.At, cn.Verified)
@@ -120,6 +127,9 @@ func buildTaxSummary(q contracts.TaxSummaryQuery, cfg Settings, f revFacts, now 
 		"Invoice basis: output tax on invoices issued in the month. Payment basis: tax on invoices paid in the month; VAT withheld at source is settled by the customer's Mushak-6.6 certificate.",
 		"Never netted across regimes or holders; months are in the issuing entity's time zone.",
 	}
+	if local {
+		out.Notes = append(out.Notes, "The period is calendar days in each issuing entity's time zone, the zone its months are counted in.")
+	}
 	if out.LegacyInvoices > 0 {
 		out.Notes = append(out.Notes, "Invoices issued before tax was computed (legacy) are counted in legacy_invoices and carry no tax.")
 	}
@@ -138,7 +148,8 @@ func (s *service) taxSummary(ctx context.Context, q contracts.TaxSummaryQuery) (
 	if q, err = normaliseTaxQuery(q); err != nil {
 		return contracts.TaxSummary{}, err
 	}
-	f, err := s.revenueFacts(ctx, q.From, q.To)
+	env := holders(cfg).envelope(q.From, q.To, q.FromDate != "")
+	f, err := s.revenueFacts(ctx, env.from, env.to, q.To)
 	if err != nil {
 		return contracts.TaxSummary{}, err
 	}

@@ -88,7 +88,8 @@ func TestOpsBillingRevenueAndTaxSummary(t *testing.T) {
 	b := &revenueBilling{}
 	ports.Replace[contracts.Billing](h.Deps.Ports, b)
 
-	// JSON: the query reaches the port (dates in UTC, to exclusive); defaults to the current month
+	// JSON: the query reaches the port (to exclusive); defaults to the current month. BUG-0548: dates are calendar days
+	// (FromDate / ToDate: each holder's own days in billing; From / To carry them at 00:00 UTC), RFC 3339 times instants
 	rep := decode[contracts.RevenueReport](t, h.do(t, "GET",
 		"/ops/v1/billing/revenue?from=2026-11-01&to=2026-12-01&reporting_currency=USD&holder=patihash&account=nagad&currency=BDT", h.admin, nil, http.StatusOK))
 	if len(rep.ByHolder) != 1 || len(rep.ByAccount) != 2 || rep.ByAccount[1].Account != "nagad" || rep.Total.Rates[0].Rate != "0.00817" ||
@@ -97,16 +98,22 @@ func TestOpsBillingRevenueAndTaxSummary(t *testing.T) {
 	}
 	q := b.revQ[0]
 	if !q.From.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) || !q.To.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) ||
-		q.ReportingCurrency != "USD" || q.Holder != "patihash" || q.Account != "nagad" || q.Currency != "BDT" {
+		q.ReportingCurrency != "USD" || q.Holder != "patihash" || q.Account != "nagad" || q.Currency != "BDT" ||
+		q.FromDate != "2026-11-01" || q.ToDate != "2026-12-01" {
 		t.Fatalf("query %+v", q)
 	}
 	h.do(t, "GET", "/ops/v1/billing/revenue", h.admin, nil, http.StatusOK)
-	if d := b.revQ[1]; d.To.Sub(d.From) < 28*24*time.Hour || d.From.Day() != 1 {
+	if d := b.revQ[1]; d.To.Sub(d.From) < 28*24*time.Hour || d.From.Day() != 1 || d.FromDate != d.From.Format(time.DateOnly) ||
+		d.ToDate != d.To.Format(time.DateOnly) {
 		t.Fatalf("default period %+v", d)
 	}
 	h.do(t, "GET", "/ops/v1/billing/revenue?from=2026-11-01T06:00:00%2B06:00", h.admin, nil, http.StatusOK)
-	if d := b.revQ[2]; !d.From.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) || !d.To.Equal(d.From.AddDate(0, 1, 0)) {
+	if d := b.revQ[2]; !d.From.Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) || !d.To.Equal(d.From.AddDate(0, 1, 0)) || d.FromDate != "" || d.ToDate != "" {
 		t.Fatalf("RFC 3339 from %+v", d)
+	}
+	h.do(t, "GET", "/ops/v1/billing/revenue?from=2026-11-01&to=2026-11-15T12:00:00Z", h.admin, nil, http.StatusOK)
+	if d := b.revQ[3]; d.FromDate != "" || !d.To.Equal(time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)) { // an instant on one side: instants
+		t.Fatalf("mixed period %+v", d)
 	}
 	// errors: bad dates and formats are 400; the port's validation passes through
 	h.do(t, "GET", "/ops/v1/billing/revenue?from=1+Nov", h.admin, nil, http.StatusBadRequest)
@@ -162,7 +169,7 @@ func TestOpsBillingRevenueAndTaxSummary(t *testing.T) {
 
 	// tax summary: JSON and CSV, filters passed through
 	sum := decode[contracts.TaxSummary](t, h.do(t, "GET", "/ops/v1/billing/tax-summary?from=2026-11-01&to=2026-12-01&country=BD&holder=patihash", h.admin, nil, http.StatusOK))
-	if len(sum.Rows) != 1 || b.taxQ[0].Country != "BD" || b.taxQ[0].Holder != "patihash" {
+	if len(sum.Rows) != 1 || b.taxQ[0].Country != "BD" || b.taxQ[0].Holder != "patihash" || b.taxQ[0].FromDate != "2026-11-01" || b.taxQ[0].ToDate != "2026-12-01" {
 		t.Fatalf("tax summary %+v %+v", sum, b.taxQ)
 	}
 	rec = h.do(t, "GET", "/ops/v1/billing/tax-summary?from=2026-11-01&to=2026-12-01&format=csv", h.admin, nil, http.StatusOK)

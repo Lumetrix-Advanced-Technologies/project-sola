@@ -16,14 +16,16 @@ const p = (over: Partial<FXProposal>): FXProposal => ({
 const dec7 = new Date('2026-12-07T10:00:00Z')
 
 describe('month-end rates (P2d)', () => {
-  it('months: the previous one, the last n, whether one has ended (the server decides in Sydney time)', () => {
+  it('months: the previous one, the last n, whether one has ended (as the server: in every holder\'s zone and in UTC)', () => {
     expect(previousMonth(dec7)).toBe('2026-11')
     expect(previousMonth(new Date('2027-01-03T00:00:00Z'))).toBe('2026-12')
     expect(recentMonths(3, dec7)).toEqual(['2026-12', '2026-11', '2026-10'])
     expect(monthEnded('2026-11', dec7)).toBe(true)
     expect(monthEnded('2026-12', dec7)).toBe(false)
-    expect(monthEnded('2026-11', new Date('2026-11-30T09:59:00Z'))).toBe(false)
-    expect(monthEnded('2026-11', new Date('2026-11-30T10:00:00Z'))).toBe(true) // 1 Dec 00:00 at UTC+14
+    // BUG-0548: ended in Sydney (13:00 UTC) and Dhaka (18:00 UTC), not yet in UTC: the server still refuses approval and closing
+    expect(monthEnded('2026-11', new Date('2026-11-30T13:00:00Z'))).toBe(false)
+    expect(monthEnded('2026-11', new Date('2026-11-30T23:59:59Z'))).toBe(false)
+    expect(monthEnded('2026-11', new Date('2026-12-01T00:00:00Z'))).toBe(true)
     expect(monthEnded('nope', dec7)).toBe(false)
     expect(monthName('2026-11')).toBe('November 2026')
   })
@@ -37,6 +39,10 @@ describe('month-end rates (P2d)', () => {
     // a newer proposal after a rejection is what counts
     expect(monthState('2026-11', [p({ status: 'rejected', fetched_at: '2026-11-30T00:00:00Z' }), p({ id: 'p2', fetched_at: '2026-12-01T00:00:00Z' })], [], dec7)).toBe('to_review')
     expect(monthState('2026-11', [p({})], [{ month: '2026-11' }], dec7)).toBe('closed')
+    // BUG-0548: approved rates before November has ended in UTC: still running, so Close is not offered before the server allows it
+    const both = [p({ status: 'approved' }), p({ id: 'p2', from_currency: 'USD', to_currency: 'BDT', status: 'approved' })]
+    expect(monthState('2026-11', both, [], new Date('2026-11-30T20:00:00Z'))).toBe('running')
+    expect(monthState('2026-11', both, [], new Date('2026-12-01T00:00:00Z'))).toBe('approved')
   })
 
   it('the newest proposal per pair, a readable rate, the lists of the list actions', () => {

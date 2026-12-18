@@ -277,7 +277,7 @@ func TestActions(t *testing.T) {
 	h.do(t, "POST", "/ops/v1/modules/ops/actions/ops.prune_events_buffer", h.admin, map[string]any{"confirm": true, "input": map[string]any{"older_than_hours": 24}}, http.StatusOK)
 	ar := decode[ops.ActionResult](t, h.do(t, "POST", "/ops/v1/modules/ops/actions/ops.enforce_audit_retention", h.admin,
 		map[string]any{"confirm": true, "input": map[string]any{"dry_run": true}}, http.StatusOK))
-	if arr, _ := ar.Result.(map[string]any); arr["retention_days"] != 365.0 {
+	if arr, _ := ar.Result.(map[string]any); arr["retention_days"] != 2555.0 || arr["prune_function"] != true {
 		t.Fatalf("retention = %+v", ar)
 	}
 	h.do(t, "POST", "/ops/v1/modules/ops/actions/ops.invalidate_caches", h.admin, map[string]any{}, http.StatusOK)
@@ -462,7 +462,8 @@ func TestOverviewModulesSystemAudit(t *testing.T) {
 		t.Fatalf("modules = %d", len(mods.Data))
 	}
 	det := decode[ops.ModuleDetail](t, h.do(t, "GET", "/ops/v1/modules/ops", h.admin, nil, http.StatusOK))
-	if len(det.Migrations) < 2 || !det.Protected || len(det.JobKinds) != 1 || len(det.Actions) != 7 || len(det.Flags) != 3 ||
+	// job kinds: ops.audit_retention and ops.finish_tenant_creation (BUG-0133)
+	if len(det.Migrations) < 2 || !det.Protected || len(det.JobKinds) != 2 || len(det.Actions) != 7 || len(det.Flags) != 3 ||
 		len(det.Ports) == 0 || !det.Capabilities.Router {
 		t.Fatalf("ops detail = %+v", det)
 	}

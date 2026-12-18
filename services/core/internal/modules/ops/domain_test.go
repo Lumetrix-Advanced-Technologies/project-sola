@@ -49,7 +49,8 @@ func TestManifestIsValidAndDefaultsSatisfySchema(t *testing.T) {
 			t.Errorf("missing setting %s", k)
 		}
 	}
-	if man.Settings.Defaults["auto_incident_on_kill_switch"] != true || man.Settings.Defaults["audit_retention_days"] != 365 {
+	// BUG-0132: the audit log is kept 7 years (security.md §6.3), the default and the minimum
+	if man.Settings.Defaults["auto_incident_on_kill_switch"] != true || man.Settings.Defaults["audit_retention_days"] != 2555 {
 		t.Errorf("spec defaults changed: %v", man.Settings.Defaults)
 	}
 	for _, k := range []string{ActionVacuumIdempotency, ActionPruneEvents, ActionReindexKB} {
@@ -67,6 +68,7 @@ func TestSettingsSchemaRejects(t *testing.T) {
 	sch := jsonschemax.MustCompile("ops", settingsSchema)
 	bad := []map[string]any{
 		{"audit_retention_days": 5},
+		{"audit_retention_days": 365}, // BUG-0132: below the 7-year floor
 		{"maintenance_message": ""},
 		{"maintenance_until": "tomorrow"},
 		{"maintenance_until": "2026-11-22T03:00+06:00"}, // seconds required (RFC 3339)

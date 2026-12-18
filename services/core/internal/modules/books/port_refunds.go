@@ -75,9 +75,10 @@ func (p *portImpl) RefundRecordedPayment(ctx context.Context, tid uuid.UUID, in 
 		if out, err = p.s.refund(ctx, tx, tid, orig.ID, amount, rref, date, sourceConnect, rref, strings.TrimSpace(in.Reason), true, ""); err != nil {
 			return err
 		}
-		// a partial refund un-applies whole allocations: what is left of the payment settles the order's invoice
-		// again (2026-12-05 review: after a channel's partial refund the rest of the money sat as a customer advance
-		// while the invoice showed the whole sale as due)
+		// what is left of the payment settles the order's invoice (2026-12-05 review: after a channel's partial
+		// refund the rest of the money sat as a customer advance while the invoice showed the whole sale as due);
+		// refund re-applies what it un-applied itself (BUG-0449), this applies anything else still unapplied,
+		// never dated before the payment's last un-apply (allocatePaymentTx)
 		if orig.OrderID == nil {
 			return nil
 		}

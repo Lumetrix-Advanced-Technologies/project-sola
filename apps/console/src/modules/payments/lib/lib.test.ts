@@ -172,6 +172,18 @@ describe('timeline', () => {
     expect(t.map((e) => e.title)).toContain('Refunded in the bKash dashboard')
     expect(t.map((e) => e.title)).toContain('Dispute lost')
   })
+  it('says the next step of a refund bKash refused, and the code of any other (BUG-0505)', () => {
+    const refused = (failure_code: string) =>
+      buildTimeline(
+        attempt({
+          refunds: [{ id: 'r3', attempt_id: 'a1', seq: 1, amount: bdt(500), status: 'failed', origin: 'owletly', reason: 'Order cancelled', failure_code, created_at: '2026-12-02T00:00:00Z', updated_at: '2026-12-02T00:00:00Z' }],
+        }),
+      ).find((e) => e.kind === 'refund')
+    expect(refused('refund_window_closed')).toMatchObject({ title: 'Refund failed', tone: 'down' })
+    expect(refused('refund_window_closed')!.detail).toMatch(/^Order cancelled\. bKash refunds only within 60 days.*outside Owletly/)
+    expect(refused('insufficient_provider_balance')!.detail).toMatch(/collection balance is too low.*Add funds/)
+    expect(refused('payment_rejected')!.detail).toBe('Order cancelled. Code payment_rejected')
+  })
   it('turns actors into words', () => {
     expect(createdByText('user:01ab (Nusrat Jahan)')).toBe('By Nusrat Jahan')
     expect(createdByText('user:01ab')).toBe('By a teammate')
@@ -259,5 +271,8 @@ describe('problem messages', () => {
     expect(problemMessage(p(403, 'permission_denied'))).toMatch(/Your role cannot/)
     expect(problemMessage(ProblemError.network('network_error', 'down'))).toMatch(/Could not reach Owletly/)
     expect(problemMessage(p(422, 'other'))).toBe('raw detail')
+    // BUG-0505: bKash's two refund refusals the merchant can act on
+    expect(problemMessage(p(422, 'refund_window_closed'))).toMatch(/within 60 days.*outside Owletly/)
+    expect(problemMessage(p(422, 'insufficient_provider_balance'))).toMatch(/collection balance is too low.*Add funds/)
   })
 })

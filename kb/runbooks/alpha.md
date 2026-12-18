@@ -28,7 +28,7 @@ console (A-13) · 5 The console access list (A-14) · 6 Tester workspaces and th
 | Dev defaults in prod | JWT / pepper / link secrets and the vault key refused | also any `dev-only…` secret, two identical secrets, the dev seed password, the compose `owletly:owletly` database login (runtime or migration URL), an http or localhost `OWLETLY_PUBLIC_BASE_URL`, localhost CORS origins |
 | TEST tools (TEST orders and payouts through `connect.simulate`, the payment simulator's TEST page) | simulator mode only | unchanged: they follow the **integrations mode**, so they work on the alpha and answer 404 once live (D-851 adapted; `TestTestToolsFollowTheIntegrationsMode`) |
 | Development relaxations (`Config.DevExceptions`: webhooks to private addresses, the simulated Meta app's public secret) | dev / test only | unchanged: the alpha keeps the SSRF guard (D-954) |
-| Commerce simulator state | in memory on prod | kept across restarts only when `OWLETLY_SIM_STATE_DIR` is set explicitly with `OWLETLY_ALPHA=1`; graduation drops its volume (the in-place purge empties it, §10.1) |
+| Commerce and payment simulator state | in memory on prod | kept across restarts only when `OWLETLY_SIM_STATE_DIR` is set explicitly with `OWLETLY_ALPHA=1` (the payment simulators too since 2026-12-12, BUG-0861: refunds of TEST payments captured before a deploy work after it); graduation drops its volume (the in-place purge empties it, §10.1) |
 | The runtime database role | superuser + `SET ROLE` everywhere | prod refuses to start unless it logs in as a dedicated non-owner role (§3) |
 | Console sign-in | anyone with an account | only emails on the access list and operators while `OWLETLY_ALPHA=1` (§5); sign-up closed |
 | Operators in ops | a password | a password **and** two-step login (§4) |
@@ -57,7 +57,7 @@ writes a matching env file and `deploy/prod/compose.yml` sets the rest. The valu
 | `OWLETLY_OPERATOR_MFA` | `required` (the prod default) | `optional` is refused in prod unless `OWLETLY_OPS_ALLOWED_CIDRS` is set |
 | `OWLETLY_OPS_ALLOWED_CIDRS` | empty, or the team's addresses | optional network allow-list for `/ops/v1` (client address behind Caddy) |
 | `OWLETLY_OPS_MAX_ADMINS` | `3` | A-13: at most three named operators |
-| `OWLETLY_SIM_STATE_DIR` | `/var/lib/owletly/sim` | the commerce simulator's channels survive restarts |
+| `OWLETLY_SIM_STATE_DIR` | `/var/lib/owletly/sim` | the commerce simulator's channels and the payment simulators' sessions, refunds and subscriptions survive restarts |
 | `OWLETLY_SEED_PASSWORD` | unset | the dev seed refuses prod; the demo shop never uses it (§6) |
 
 Check a configuration without starting anything: `owletly version` loads nothing; `owletly alpha status` loads it,
@@ -126,8 +126,10 @@ From then on `POST /public/v1/identity/auth/login` answers `{"mfa_required": tru
 challenge lives 5 minutes and takes 5 codes; a TOTP step is accepted once; a recovery code once.
 
 **Lost phone:** another operator runs `owletly admin reset-two-step --email …` (or the ops action
-`identity.reset_two_step`); the person signs in with their password and sets it up again. Operators cannot switch
-two-step login off themselves. Owners and staff may set it up too (optional for them).
+`identity.reset_two_step`); the person signs in with their password and sets it up again. They are emailed a security
+notice (notify `two_step_reset`, with where to report it if they did not ask for it); when the command says no notice
+was emailed (`notice_sent: false`: no mail server yet), tell them yourself through a channel you know is theirs.
+Operators cannot switch two-step login off themselves. Owners and staff may set it up too (optional for them).
 
 ## 5. The console access list (A-14)
 
@@ -136,9 +138,9 @@ allow-listed tester emails reach the console"), and sign-up is closed (`403 sign
 API (API keys) stay public. Someone taken off the list loses their console session within a minute.
 
 ```bash
-owletly allowlist add mina@rangpur-crafts.com rafi@rangpur-crafts.com --note "Rangpur Crafts (friendly shop 1)"
+owletly allowlist add mina@rangpur-crafts.example rafi@rangpur-crafts.example --note "Rangpur Crafts (friendly shop 1)"
 owletly allowlist list
-owletly allowlist remove rafi@rangpur-crafts.com
+owletly allowlist remove rafi@rangpur-crafts.example
 ```
 
 The same as ops actions `identity.access_allowlist_add | _remove | _list`. Creating a tester workspace or adding a
@@ -156,9 +158,9 @@ and owlEDU for the shops; the owner gets a one-time password passed on privately
 # a team member: every module
 owletly workspace create --name "Team: Shamim" --slug team-shamim --owner-email shamim@owletly.com --owner-name Shamim --profile team
 # a friendly shop (after the tester agreement, A-21): books, stock, crm, sales, payments, closer, checkout, shield, connect, edu
-owletly workspace create --name "Rangpur Crafts" --slug rangpur-crafts --owner-email mina@rangpur-crafts.com --owner-name Mina --profile shop
+owletly workspace create --name "Rangpur Crafts" --slug rangpur-crafts --owner-email mina@rangpur-crafts.example --owner-name Mina --profile shop
 # another person into a workspace (role admin by default)
-owletly workspace add-member --workspace rangpur-crafts --email rafi@rangpur-crafts.com --name Rafi --role sales
+owletly workspace add-member --workspace rangpur-crafts --email rafi@rangpur-crafts.example --name Rafi --role sales
 ```
 
 The ops console runs the same actions (`ops.create_tester_workspace`, `ops.add_workspace_member`). Every workspace
@@ -167,7 +169,7 @@ created while `OWLETLY_ALPHA=1` is flagged `metadata.alpha = true` (graduation p
 **The demo shop** loads only in simulator mode and never with the dev password:
 
 ```bash
-owletly alpha demo-shop --member shamim@owletly.com:Shamim --member mina@rangpur-crafts.com:Mina:viewer
+owletly alpha demo-shop --member shamim@owletly.com:Shamim --member mina@rangpur-crafts.example:Mina:viewer
 ```
 
 It creates (or refreshes) "Dhaka Threads Ltd." on the alpha plan with the modules' demo data, skips the dev platform

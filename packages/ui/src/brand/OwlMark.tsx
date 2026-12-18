@@ -254,7 +254,7 @@ export interface OwlDotProps extends Omit<SVGProps<SVGSVGElement>, 'children' | 
   size?: number
   /** Gentle breathing (loading / live). Respects reduced motion. */
   pulse?: boolean
-  /** Blink now and then. Default false (a dot is often repeated in lists). */
+  /** Blink now and then (never under reduced motion). Default false (a dot is often repeated in lists). */
   blink?: boolean
   title?: string
 }
@@ -265,6 +265,7 @@ export interface OwlDotProps extends Omit<SVGProps<SVGSVGElement>, 'children' | 
  */
 export function OwlDot({ color, product, size = 10, pulse = false, blink = false, title, className, style, ...rest }: OwlDotProps) {
   const uid = `owd${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const reduced = usePrefersReducedMotion()
   const face = color ?? (product ? markColor(product) : 'var(--color-owl, #239588)')
   return (
     <svg
@@ -275,7 +276,7 @@ export function OwlDot({ color, product, size = 10, pulse = false, blink = false
       aria-label={title}
       aria-hidden={title ? undefined : true}
       focusable="false"
-      data-owl={blink ? 'idle-blink' : 'static'}
+      data-owl={blink && !reduced ? 'idle-blink' : 'static'}
       className={cn('owl inline-block shrink-0', pulse && 'owl-breathe', className)}
       style={{ '--owl-phase': `${-Math.round(phase(uid) * 5200)}ms`, ...style } as CSSProperties}
       {...rest}

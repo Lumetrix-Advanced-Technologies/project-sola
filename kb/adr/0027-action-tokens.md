@@ -36,7 +36,7 @@ founder's owlKEEPER example (Free start Tk 0 with 100 AI chats once; Tk 1.5 per 
 Keeper Tk 1,290 and Keeper Pro Tk 2,990 a month). The same day they found the per-module price list of 2026-12-07 too
 far above Zatiq and comparable apps (D-1121). ADR-0026 §5 and [billing.md §3.11](../architecture/modules/billing.md)
 built per-module subscriptions (B-10, NEW-7, P2-05) with limits that are counted and warned about but never enforced
-(§3.11.8, D-1010). **How do usage, prepaid tokens, plans and module entitlements fit together** without blocking a sale,
+(§3.11.8, D-1315). **How do usage, prepaid tokens, plans and module entitlements fit together** without blocking a sale,
 without Owletly holding anything that looks like money (D-587), and with clean tax and revenue records?
 
 The prices themselves are in [pricing.md](../product/pricing.md) (v2.1) and the catalogue the code loads is
@@ -52,7 +52,7 @@ The prices themselves are in [pricing.md](../product/pricing.md) (v2.1) and the 
 * NEW-7 / B-10: every suite is individually billable; merchants pay only for what they use; owlEDU free.
 * Never block a sale: order taking, checkout and stock sync must work at a zero balance.
 * P2-05: tax-inclusive prices; P2-09: upgrades like Claude's, duplicate payments refunded.
-* D-1010: warn first, enforce later; the meter must be observable before it refuses anything.
+* D-1315: warn first, enforce later; the meter must be observable before it refuses anything.
 * Owletly's own books: prepaid tokens are a liability until used (deferred revenue).
 
 ## Considered Options
@@ -170,7 +170,7 @@ A new optional port `contracts.Tokens` (billing implements it; closer, shield, n
 * Buckets are locked in spending order inside the tenant's transaction (`FOR UPDATE`), so two parallel actions cannot
   spend the same token.
 * **Modes** (setting `tokens.mode`): `off` (today: nothing metered), `shadow` (metered, shown and warned about, never
-  refused; for the alpha and the first paid weeks, as D-1010 does for limits; a refusal that would have happened is
+  refused; for the alpha and the first paid weeks, as D-1315 does for limits; a refusal that would have happened is
   recorded as `would_refuse`), `enforce`. An ops kill list (`tokens.unmetered_actions`) stops metering one action at once.
 * **Fail open:** if billing errors (not "no tokens"), the action proceeds and the charge is queued and applied later,
   bounded by a per-workspace daily cap; a billing fault must not silence a shop's inbox.
@@ -361,7 +361,7 @@ The revenue report adds prepaid-token liability, usage revenue and breakage; the
   [ADR-0007](0007-money-integer-minor-units.md) (integer minor units), [ADR-0008](0008-immutable-double-entry-ledger.md)
   (immutable ledgers), [ADR-0003](0003-postgres-schema-per-module-forced-rls.md) (forced RLS),
   [ADR-0021](0021-payment-providers.md) (rails), [ADR-0022](0022-tax-per-market-country-locked.md) (tax).
-* Decisions: D-1124, D-1121, D-1123, D-587, D-746, D-1010, D-1058, D-1059, D-1060, D-1084, D-1104.
+* Decisions: D-1124, D-1121, D-1123, D-587, D-746, D-1315, D-1058, D-1059, D-1060, D-1084, D-1104.
 * **Counsel items** (must close before `enforce` with real money):
   * CF-T1: expiry of prepaid tokens (365-day packs, 90-day welcome grant) under the Australian Consumer Law and
     Bangladeshi consumer law, for business customers.

@@ -196,10 +196,10 @@ func settingsSchema() map[string]any {
 				"description": PlatformFeeRule},
 			"statement_descriptor": map[string]any{"type": "string", "maxLength": 22, "pattern": descriptorPattern,
 				"description": "Short merchant name shown on the hosted payment page (≤ 22 characters, at least one letter; never a card-like number)."},
-			"return_base_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 300,
-				"description": "Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page. Operator-only."},
-			"connect_return_url": map[string]any{"type": "string", "pattern": "^https?://[^\\s]+$", "maxLength": 500,
-				"description": "Where a merchant lands after Stripe Connect onboarding (the console's payments page). Operator-only."},
+			"return_base_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s]+)$", "maxLength": 300,
+				"description": "Public base URL of owletly-core: shoppers return to <base>/public/v1/payments/return/… after the provider page (also the Stripe OAuth redirect and the SSLCommerz IPN). Empty = the deployment's public API origin (OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL; localhost in development). Operator-only."},
+			"connect_return_url": map[string]any{"type": "string", "pattern": "^(|https?://[^\\s]+)$", "maxLength": 500,
+				"description": "Where a merchant lands after Stripe Connect onboarding (the console's payments page). Empty = <console>/payments/providers, the console being app.<domain> of OWLETLY_PUBLIC_BASE_URL (localhost:5173 in development). Operator-only."},
 			"credentials": map[string]any{"type": "object", "additionalProperties": false,
 				"description": "The merchant's own provider credentials (write-only; masked in every response).",
 				"properties": map[string]any{
@@ -258,8 +258,8 @@ func settingsDefaults() map[string]any {
 		"attempt_ttl_minutes":  30,
 		"platform_fee_bps":     0,
 		"statement_descriptor": "",
-		"return_base_url":      "http://localhost:8080",
-		"connect_return_url":   "http://localhost:5173/payments/providers",
+		"return_base_url":      "", // derived from the deployment (publicURLs, BUG-0464)
+		"connect_return_url":   "",
 		"credentials":          map[string]any{},
 		"stripe":               map[string]any{"mode": "test"},
 	}
@@ -311,8 +311,36 @@ func (s *service) settings(ctx context.Context, tenantID uuid.UUID) (Settings, e
 	if cfg.AttemptTTLMinutes <= 0 {
 		cfg.AttemptTTLMinutes = 30
 	}
-	cfg.ReturnBaseURL = strings.TrimRight(strings.TrimSpace(cfg.ReturnBaseURL), "/")
+	cfg.ReturnBaseURL, cfg.ConnectReturnURL = s.publicURLs(cfg.ReturnBaseURL, cfg.ConnectReturnURL)
 	return cfg, nil
+}
+
+// publicURLs resolves the operator-only URLs: an operator's value wins; unset, they come from the deployment
+// (BUG-0464: the localhost defaults sent shoppers and merchants of a production deployment to a dev port). Shoppers
+// return to owletly-core's public API origin (config APIBaseURL: OWLETLY_PUBLIC_API_URL, else OWLETLY_PUBLIC_BASE_URL
+// in prod, localhost:<port> in dev and test); merchants land on the console's payments page (config ConsoleBaseURL).
+func (s *service) publicURLs(returnBase, connectReturn string) (string, string) {
+	returnBase = strings.TrimRight(strings.TrimSpace(returnBase), "/")
+	if returnBase == "" {
+		returnBase = strings.TrimRight(s.d.Config.APIBaseURL(), "/")
+	}
+	if connectReturn = strings.TrimSpace(connectReturn); connectReturn == "" {
+		connectReturn = s.d.Config.ConsoleBaseURL() + "/payments/providers"
+	}
+	return returnBase, connectReturn
+}
+
+// unreachableURLs names the resolved operator-only URLs that point at this machine on a production deployment
+// (config UnreachableURL): an operator's value left from development, which would send shoppers and merchants to a dev
+// port (BUG-0464). Health reports them.
+func (s *service) unreachableURLs(cfg Settings) []string {
+	out := []string{}
+	for _, u := range [][2]string{{"return_base_url", cfg.ReturnBaseURL}, {"connect_return_url", cfg.ConnectReturnURL}} {
+		if s.d.Config.UnreachableURL(u[1]) {
+			out = append(out, u[0])
+		}
+	}
+	return out
 }
 
 // platformStripe reads the platform Stripe account from defaults ⊕ GLOBAL only (a tenant override of the
@@ -488,8 +516,18 @@ func (s *service) UpdateSettings(ctx context.Context, tenantID uuid.UUID, patch 
 	if err != nil {
 		return SettingsView{}, err
 	}
+	// the URLs a merchant is shown are the resolved ones (publicURLs): sent back unchanged they are no change, and are
+	// not written, so the tenant layer never pins a URL the deployment derives (BUG-0464)
+	rb, _ := current["return_base_url"].(string)
+	cr, _ := current["connect_return_url"].(string)
+	current["return_base_url"], current["connect_return_url"] = s.publicURLs(rb, cr)
 	if err := checkMerchantPatch(patch, current); err != nil {
 		return SettingsView{}, err
+	}
+	for _, k := range []string{"return_base_url", "connect_return_url"} {
+		if patch[k] != nil { // equal to the effective value (checked above); null still removes a tenant override
+			delete(patch, k)
+		}
 	}
 	// masked placeholders keep the stored secret of this layer (or drop the key so the lower layer shows)
 	if creds, ok := patch["credentials"].(map[string]any); ok {

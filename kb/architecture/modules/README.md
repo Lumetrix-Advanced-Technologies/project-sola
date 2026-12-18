@@ -8,26 +8,32 @@ builds it, in the **same pull request** as the code (README §5, contract §12).
 flags, actions and health from the manifest, so this document does not repeat them field by field; it explains
 what they *mean*, how the module works and how to operate it.
 
-| Module | Doc | Brand product | Tier | Depends on |
+| Module | Doc | Brand product (manifest `Product`) | Tier | Depends on |
 |---|---|---|---|---|
-| `identity` | `identity.md` | owletly | platform | — |
-| `ops` | `ops.md` | owletly | platform | identity |
-| `books` | `books.md` | owletly books | core | identity |
-| `stock` | `stock.md` | owletly stock | core | identity |
-| `crm` | `crm.md` | owletly closer | core | identity |
-| `sales` | `sales.md` | owletly closer | core | stock, books, crm |
-| `checkout` | `checkout.md` | owletly closer | suite | sales |
-| `closer` | `closer.md` | owletly closer | suite | crm, stock, sales, checkout |
-| `shield` | `shield.md` | owletly shield | suite | sales, crm |
-| `live` | `live.md` | owletly live | suite | stock, sales, checkout, closer |
-| `pulse` | `pulse.md` | owletly pulse | suite | sales, books |
-| `try` | `try.md` | owletly try | extension | stock |
-| `play` | `play.md` | owletly play | extension | crm |
-| `connect` | `connect.md` | owletly (owletly connect, *Apps & channels*) | suite | identity, stock, sales, books (seed order; ports resolved lazily; also crm and checkout through contracts) |
+| `identity` | `identity.md` | Owletly, the parent (`owletly`) | platform | — |
+| `ops` | `ops.md` | Owletly, the parent (`owletly`) | platform | identity |
+| `payments` | `payments.md` | Owletly, the parent (`owletly`) | core | identity |
+| `billing` | `billing.md` | Owletly, the parent (`owletly`) | platform | identity |
+| `notify` | `notify.md` | Owletly, the parent (`owletly`) | platform | identity |
+| `books` | `books.md` | owlERP (`erp`) | core | identity |
+| `stock` | `stock.md` | owlERP (`erp`) | core | identity |
+| `crm` | `crm.md` | owlKEEPER (`keeper`) | core | identity |
+| `sales` | `sales.md` | owlKEEPER (`keeper`) | core | stock, books, crm |
+| `checkout` | `checkout.md` | owlKEEPER (`keeper`) | suite | sales |
+| `closer` | `closer.md` | owlKEEPER (`keeper`) | suite | crm, stock, sales, checkout |
+| `shield` | `shield.md` | owlERP (`erp`) | suite | sales, crm |
+| `live` | `live.md` | owlLIVE (`live`) | suite | stock, sales, checkout, closer |
+| `pulse` | `pulse.md` | owlERP (`erp`) | suite | sales, books |
+| `try` | `try.md` | owlXR (`xr`) | extension | stock |
+| `play` | `play.md` | owlKEEPER (`keeper`) | extension | crm |
+| `edu` | `edu.md` | owlEDU (`edu`) | suite | identity |
+| `connect` | `connect.md` | Owletly, the parent (`owletly`): Owletly connect, *Apps & channels* | suite | identity, stock, sales, books (seed order; ports resolved lazily; also crm and checkout through contracts) |
 
 *(Module docs appear in this directory as teams create them; a missing file means "not yet written", and the
 module's row in [`../../README.md`](../../README.md) §2 stays "being written". Dependencies are the contract stub `DependsOn`
-lists — [overview.md §4](../overview.md).)*
+lists — [overview.md §4](../overview.md). Brand products follow the [contract](../00-architecture-contract.md) §1 map. The table, each
+document's title and its "ID / Product / Name" row are checked against the manifests by
+`services/core/internal/modules/all/kb_docs_test.go`.)*
 
 ## Rules
 

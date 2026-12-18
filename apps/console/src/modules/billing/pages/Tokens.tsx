@@ -41,6 +41,7 @@ import {
   statementRows,
   toReader,
   tokenLifetimes,
+  tokenRefundRule,
   tokensText,
   usageByDay,
   zeroBalanceRows,
@@ -456,7 +457,7 @@ function PacksSection({ view, catalog, sub, owner, perChat }: { view: TokensView
       ) : null}
       <p className="text-xs text-fg-subtle">
         Action tokens pay only for Owletly's own services. They are not money: not transferable between workspaces and not redeemable for cash.{' '}
-        {refundDays > 0 ? 'Apart from an untouched pack in its first business days, unused tokens are not refunded except where the law requires.' : 'Unused tokens are not refunded except where the law requires.'}{' '}
+        {tokenRefundRule(refundDays)}{' '}
         {billedBy(sub?.issuer?.name || sub?.legal_issuer)}
       </p>
     </section>

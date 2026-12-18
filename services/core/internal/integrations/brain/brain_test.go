@@ -116,7 +116,7 @@ func TestHeuristicReplyIsGroundedInFacts(t *testing.T) {
 	}
 	r, _ = h.Reply(ctx, ReplyRequest{Intent: IntentConfirmOrder, Language: LangBanglish, Facts: map[string]any{
 		"order_number": "SO-2026-000001", "status": "pending_verification", "total_minor": 300000}})
-	if !strings.Contains(r.Text, "SO-2026-000001") || !strings.Contains(r.Text, "৳3,000") {
+	if !strings.Contains(r.Text, "SO-2026-000001") || !strings.Contains(r.Text, "৳3,000") || strings.Contains(r.Text, "confirm hoyeche") {
 		t.Fatalf("confirm: %q", r.Text)
 	}
 	r, _ = h.Reply(ctx, ReplyRequest{Intent: IntentOrderStatus, Language: LangEnglish, Facts: map[string]any{
@@ -126,6 +126,44 @@ func TestHeuristicReplyIsGroundedInFacts(t *testing.T) {
 	}
 	if formatTaka(145050) != "৳1,450.50" || formatTaka(12345600) != "৳1,23,456" {
 		t.Fatalf("formatTaka: %s %s", formatTaka(145050), formatTaka(12345600))
+	}
+}
+
+// BUG-0821: the customer's "yes" on an order still in shield's checks was answered "Your order … is confirmed",
+// although verification may still cancel it or require an advance. It is received; confirmed comes at
+// ready_for_dispatch (D-796). The fallback says what the brain's template says.
+func TestHeuristicConfirmOrderBeforeVerification(t *testing.T) {
+	h := NewHeuristic()
+	claims := []string{"is confirmed", "কনফার্ম হয়েছে", "confirm hoyeche"}
+	reply := func(lang, status string) string {
+		t.Helper()
+		r, err := h.Reply(context.Background(), ReplyRequest{Intent: IntentConfirmOrder, Language: lang, Facts: map[string]any{
+			"order": map[string]any{"number": "SO-1042", "status": status, "total_minor": 176000}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(r.Text, "SO-1042") || !strings.Contains(r.Text, "৳1,760") {
+			t.Fatalf("%s/%s lost the order number or total: %q", lang, status, r.Text)
+		}
+		return r.Text
+	}
+	for _, lang := range []string{LangBengali, LangBanglish, LangEnglish} {
+		for _, status := range []string{"pending_verification", "voice_confirming", "advance_required"} {
+			text := reply(lang, status)
+			for _, c := range claims {
+				if strings.Contains(text, c) {
+					t.Errorf("%s/%s claims the order is confirmed: %q", lang, status, text)
+				}
+			}
+			if !strings.Contains(text, "পেয়েছি") && !strings.Contains(text, "peyechi") && !strings.Contains(text, "received") {
+				t.Errorf("%s/%s does not say the order was received: %q", lang, status, text)
+			}
+		}
+		for _, status := range []string{"ready_for_dispatch", "dispatched", "delivered"} {
+			if text := reply(lang, status); !strings.Contains(text, claims[0]) && !strings.Contains(text, claims[1]) && !strings.Contains(text, claims[2]) {
+				t.Errorf("%s/%s does not say confirmed: %q", lang, status, text)
+			}
+		}
 	}
 }
 

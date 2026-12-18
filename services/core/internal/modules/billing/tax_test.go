@@ -254,6 +254,15 @@ func TestBuyerDetailsThresholds(t *testing.T) {
 	}
 }
 
+// BUG-0538: a Bangladeshi withholding entity pays Owletly's invoices net of VAT by either wallet (Nagad is a
+// subscription rail since D-1120 and nets the withheld VAT like bKash), so the tax-details note names both.
+func TestBDTaxProfileNoteNamesBothWallets(t *testing.T) {
+	notes := strings.Join(profileView(TaxProfile{}, countrypack.CodeBD).Notes, " ")
+	if !strings.Contains(notes, "net of VAT by bKash or Nagad") || strings.Contains(notes, "by bKash and") {
+		t.Fatalf("withholding note: %s", notes)
+	}
+}
+
 func TestInvoiceNumberFiscalYear(t *testing.T) {
 	cfg := decodeDefaults(t)
 	bd, au := cfg.IssuerBD, cfg.IssuerIntl

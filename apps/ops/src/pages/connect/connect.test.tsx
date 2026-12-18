@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter } from 'react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createClient } from '@owletly/sdk'
 import { OwletlyProvider } from '@owletly/sdk/react'
@@ -97,6 +97,13 @@ const closerModule = {
         graph_version: 'v26.0',
         counts: { invalid_tokens: 1 },
         workspaces: [{ tenant_id: T1, assets: 4, invalid_tokens: 1, tokens_expiring_7d: 0, subscription_problems: 0, registration_pending: 0, registration_overdue: 0, capi_failed_24h: 0, capi_sent_24h: 2 }],
+      },
+      // every connected inbox channel (closer.channel_accounts), one-click or not (N-08)
+      channels: {
+        workspaces: [
+          { tenant_id: T1, messenger: 2, instagram: 1, whatsapp: 1, needs_attention: 0 },
+          { tenant_id: T2, messenger: 1, instagram: 1, whatsapp: 1, needs_attention: 1 },
+        ],
       },
     },
   },
@@ -355,7 +362,8 @@ const ACTION_RESULT: Record<string, unknown> = {
   'identity.oauth_block_client': { client_id: 'oc_claude', blocked: true },
 }
 
-function fakeApi() {
+/** `closerHealth` replaces closer's health in GET /ops/v1/modules/closer (N-08 review: unread channel lists). */
+function fakeApi(over: { closerHealth?: unknown } = {}) {
   const calls: { method: string; path: string; body: unknown }[] = []
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -368,7 +376,7 @@ function fakeApi() {
     if (p === '/ops/v1/me') return json(200, { user_id: 'u', name: 'Ops', email: 'ops@owletly.local', read_only: false, permissions: ['ops.action.run', 'ops.flag.write', 'ops.settings.write', 'ops.job.manage', 'ops.tenant.read', 'ops.integration.read'] })
     if (p === '/ops/v1/tenants') return json(200, { data: tenants, next_cursor: null })
     if (p === '/ops/v1/modules/connect') return json(200, connectModule)
-    if (p === '/ops/v1/modules/closer') return json(200, closerModule)
+    if (p === '/ops/v1/modules/closer') return json(200, over.closerHealth === undefined ? closerModule : { ...closerModule, health: over.closerHealth })
     if (p === '/ops/v1/modules/identity') return json(200, identityModule)
     if (p === '/ops/v1/modules/connect/settings') return json(200, { ...settings, tenant_id: q.get('tenant_id') })
     if (/^\/ops\/v1\/modules\/[a-z]+\/flags$/.test(p)) return json(200, { data: [] })
@@ -417,8 +425,8 @@ function fakeApi() {
   return { calls, client: createClient({ baseUrl: 'http://ops.test', fetch: fetchFn as unknown as typeof fetch, retries: 0 }) }
 }
 
-function renderAt(path: string, ui = <ConnectPage />) {
-  const api = fakeApi()
+function renderAt(path: string, ui = <ConnectPage />, over: { closerHealth?: unknown } = {}) {
+  const api = fakeApi(over)
   render(
     <MemoryRouter initialEntries={[path]}>
       <OwletlyProvider client={api.client}>
@@ -899,6 +907,34 @@ describe('ops → Connect: Meta', () => {
     await waitFor(() => expect(posts(api)).toHaveLength(1))
     expect(posts(api)[0]?.body).toMatchObject({ input: { connection_id: CATALOG, decision: 'keep' }, tenant_id: T1, confirm: true })
   })
+
+  // N-08 review: the Workspaces table read only the one-click assets (meta_connect) and said "No workspace has connected
+  // Facebook, Instagram or WhatsApp" while every channel of the dev / simulator alpha was seeded or simulated.
+  it('lists every workspace with inbox channels, one-click or not', async () => {
+    renderAt('/connect?tab=meta')
+    const table = await screen.findByRole('table', { name: 'Meta per workspace' })
+    expect(await within(table).findByText('2 Facebook Pages, Instagram and WhatsApp number')).toBeInTheDocument()
+    // the second workspace has seeded / simulated channels only: listed, 0 with one click, its channel needing attention
+    expect(within(table).getByText('Facebook Page, Instagram and WhatsApp number')).toBeInTheDocument()
+    expect(within(table).getByText('1 channel needs attention in the inbox settings')).toBeInTheDocument()
+    expect(within(table).getAllByRole('row')).toHaveLength(3)
+    expect(screen.getByText('1 with one click')).toBeInTheDocument()
+    expect(screen.queryByText(/could not be read/)).toBeNull()
+  })
+
+  it('says the inbox channels could not be read instead of "no workspace connected"', async () => {
+    const health = { status: 'ok', details: { meta_connect: { mode: 'simulator', graph_version: 'v26.0', counts: {}, workspaces: [] }, channels: { error: 'internal' } } }
+    renderAt('/connect?tab=meta', <ConnectPage />, { closerHealth: health })
+    expect(await screen.findByText('The inbox channels could not be read: internal. Only workspaces with one-click assets are listed.')).toBeInTheDocument()
+    expect(screen.getByText('No workspace has connected Facebook, Instagram or WhatsApp with one click.')).toBeInTheDocument()
+    expect(screen.queryByText('No workspace has connected Facebook, Instagram or WhatsApp.')).toBeNull()
+  })
+
+  it('says why when closer’s whole health check could not be read', async () => {
+    renderAt('/connect?tab=meta', <ConnectPage />, { closerHealth: { status: 'degraded', details: { error: 'health check timed out' } } })
+    expect(await screen.findByText('Its health check could not be read: health check timed out.')).toBeInTheDocument()
+    expect(screen.queryByText(/^No workspace has connected/)).toBeNull()
+  })
 })
 
 describe('ops → Connect: open platform', () => {
@@ -1056,5 +1092,56 @@ describe('<ConnectPanel> on the tenant page', () => {
     // the decision runs from here too: Keep asks for a reason
     await user.click(screen.getByRole('button', { name: /^Keep the Meta/ }))
     expect(await screen.findByRole('dialog', { name: /Keep the Meta/ })).toBeInTheDocument()
+  })
+
+  // N-08: the demo shop's seeded (simulator) channels have no one-click assets; the card said "No Facebook, Instagram or
+  // WhatsApp connected" while the console inbox listed all three.
+  it('shows channels connected without one-click and says "none" only when there are none', async () => {
+    const shop = { id: T2, slug: 'chittagong-crafts', name: 'Chittagong Crafts', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={shop} />)
+    expect(await screen.findByText('Facebook Page, Instagram and WhatsApp number connected')).toBeInTheDocument()
+    expect(screen.getByText(/Simulator channels \(seeded or test IDs\), not one-click: no token or webhook health to show/)).toBeInTheDocument()
+    expect(screen.getByText('1 channel needs attention in the inbox settings')).toBeInTheDocument()
+    expect(screen.queryByText('No Facebook, Instagram or WhatsApp connected.')).not.toBeInTheDocument()
+  })
+
+  it('lists one-click assets under the connected channels, and "none" for a workspace without any', async () => {
+    const t = { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={t} />)
+    expect(await screen.findByText('2 Facebook Pages, Instagram and WhatsApp number connected')).toBeInTheDocument()
+    expect(screen.getByText('4 Pages, accounts and numbers connected with one click')).toBeInTheDocument()
+    expect(screen.queryByText(/not one-click/)).not.toBeInTheDocument()
+  })
+
+  it('says no Meta channel is connected when closer reports none for the workspace', async () => {
+    const t = { id: '01a24400-0000-7000-8000-0000000000e3', slug: 'empty-shop', name: 'Empty shop', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={t} />)
+    expect(await screen.findByText('No Facebook, Instagram or WhatsApp connected.')).toBeInTheDocument()
+  })
+
+  // N-08 review: "none connected" only when closer's channel list was read. Its query failed ({error}), the health check
+  // timed out (ops replaces every detail with {error}) or an owletly-core older than closer migration 0011 (no key).
+  it.each([
+    ['channel_health() failed', { channels: { error: 'internal' } }, 'The connected channels could not be read: internal.'],
+    ['an older owletly-core', {}, 'The connected channels could not be read: this owletly-core does not report it.'],
+    ['the health check timed out', { error: 'health check timed out' }, 'The connected channels could not be read: health check timed out.'],
+  ])('never says "none connected" when the channels could not be read (%s)', async (_, details, text) => {
+    const shop = { id: T2, slug: 'chittagong-crafts', name: 'Chittagong Crafts', modules: { connect: true } } as unknown as TenantDetail
+    const meta = 'error' in details ? {} : { meta_connect: { mode: 'simulator', graph_version: 'v26.0', counts: {}, workspaces: [] } }
+    renderAt('/tenants/x', <ConnectPanel t={shop} />, { closerHealth: { status: 'ok', details: { ...meta, ...details } } })
+    expect(await screen.findByText(text)).toBeInTheDocument()
+    expect(screen.queryByText('No Facebook, Instagram or WhatsApp connected.')).not.toBeInTheDocument()
+  })
+
+  it('shows one-click assets when the channel list is unread, and channels when the one-click health is', async () => {
+    const t = { id: T1, slug: 'dhaka-threads', name: 'Dhaka Threads Ltd.', modules: { connect: true } } as unknown as TenantDetail
+    renderAt('/tenants/x', <ConnectPanel t={t} />, { closerHealth: { status: 'ok', details: { meta_connect: closerModule.health.details.meta_connect, channels: { error: 'internal' } } } })
+    expect(await screen.findByText('4 Pages, accounts and numbers connected with one click')).toBeInTheDocument()
+    expect(screen.getByText('The inbox channels could not be read: internal.')).toBeInTheDocument()
+    cleanup()
+    renderAt('/tenants/x', <ConnectPanel t={t} />, { closerHealth: { status: 'degraded', details: { meta_connect: { error: 'internal' }, channels: closerModule.health.details.channels } } })
+    expect(await screen.findByText('2 Facebook Pages, Instagram and WhatsApp number connected')).toBeInTheDocument()
+    expect(screen.getByText('The one-click token and webhook health could not be read: internal.')).toBeInTheDocument()
+    expect(screen.queryByText(/not one-click/)).not.toBeInTheDocument()
   })
 })

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1087,5 +1088,46 @@ func TestStripeWebhookEventMapping(t *testing.T) {
 	// a type with a malformed object is a 400 after verification
 	if _, err := p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_bad", "payment_intent.succeeded", "", "not-an-object"))); apperr.From(err).Kind != apperr.KindInvalid {
 		t.Fatalf("malformed object: %v", err)
+	}
+}
+
+// BUG-0474: an invoice names the plans of the prices it charges (owletly_plan metadata, else lookup key), the
+// subscription's own period lines first; a credit for unused time is on the price switched away from and names none.
+func TestStripeInvoicePriceCodes(t *testing.T) {
+	e := newStripeEnv(t)
+	p := e.provider(t, nil)
+	growth := map[string]any{"id": "price_growth", "unit_amount": 4900, "currency": "aud", "lookup_key": "growth"}
+	scale := map[string]any{"id": "price_scale", "unit_amount": 9900, "currency": "aud", "lookup_key": "scale_monthly",
+		"metadata": map[string]string{"owletly_plan": "scale"}}
+	addon := map[string]any{"id": "price_addon", "unit_amount": 500, "currency": "aud", "lookup_key": "addon_pack"}
+	inline := map[string]any{"id": "price_inline", "unit_amount": 4900, "currency": "aud"} // price_data: no code
+	line := func(typ string, proration bool, amount int, price any) any {
+		return map[string]any{"type": typ, "proration": proration, "amount": amount, "price": price,
+			"period": map[string]any{"start": stripeTestNowUTC, "end": stripeTestNowUTC + 30*86400}}
+	}
+	cases := []struct {
+		name  string
+		lines []any
+		want  []string
+	}{
+		{"renewal", []any{line("subscription", false, 9900, scale)}, []string{"scale"}},
+		{"switched at once: credit on the old price, charge on the new", []any{line("invoiceitem", true, -2450, growth),
+			line("invoiceitem", true, 4950, scale)}, []string{"scale"}},
+		{"renewal with pending prorations and an add-on", []any{line("invoiceitem", true, -2450, growth), line("invoiceitem", false, 500, addon),
+			line("invoiceitem", true, 4950, scale), line("subscription", false, 9900, scale)}, []string{"scale", "addon_pack"}},
+		{"trial: a zero line still names its price", []any{line("subscription", false, 0, growth)}, []string{"growth"}},
+		{"inline price and a line without a price", []any{line("subscription", false, 4900, inline), line("invoiceitem", false, 100, nil)}, nil},
+	}
+	for _, c := range cases {
+		inv := map[string]any{"id": "in_1", "object": "invoice", "customer": "cus_1", "subscription": "sub_1", "status": "paid",
+			"amount_paid": 4900, "currency": "aud", "lines": map[string]any{"data": c.lines},
+			"subscription_details": map[string]any{"metadata": map[string]string{MetaTenant: tenantA.String(), MetaOwner: OwnerBilling, "owletly_plan": "growth"}}}
+		ev, err := p.ParseWebhook(signed(testStripeHook, e.clk.Now(), stripeEvent(t, "evt_inv", "invoice.paid", "", inv)))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if !slices.Equal(ev.PriceCodes, c.want) || ev.Metadata["owletly_plan"] != "growth" {
+			t.Errorf("%s: price codes %v, want %v (metadata %v)", c.name, ev.PriceCodes, c.want, ev.Metadata)
+		}
 	}
 }

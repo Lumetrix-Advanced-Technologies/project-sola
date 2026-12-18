@@ -295,9 +295,42 @@ func TestTaxCountryLockAustralia(t *testing.T) {
 
 func TestTaxUnconfiguredCountry(t *testing.T) {
 	e := newCountryEnv(t, "KE", "KES")
-	e.company(t)
+	c := e.company(t)
 	if n := len(e.taxCodes(t, true)); n != 0 {
 		t.Fatalf("an unconfigured country gets no tax codes: %d", n)
+	}
+	// BUG-0498: the tax accounts carry neutral names, never the Bangladeshi template's "(Mushak)"
+	taxAccounts := func() map[string]Account {
+		t.Helper()
+		var m map[string]Account
+		if err := e.s.readTx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+			var err error
+			m, err = accountsByCodes(ctx, tx, c.ID, []string{"2210", "1170"})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	if m := taxAccounts(); m["2210"].Name != taxpack.UnconfiguredOutputTaxAccount || m["1170"].Name != taxpack.UnconfiguredInputTaxAccount ||
+		strings.Contains(m["2210"].NameBn+m["1170"].NameBn, "ভ্যাট") {
+		t.Fatalf("KE tax accounts: %+v / %+v", m["2210"], m["1170"])
+	}
+	// a chart provisioned while every country got the BD names is renamed on the next tax read; a merchant's own
+	// name is kept
+	if err := e.s.tx(e.ctx, e.Tenant, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE books.accounts SET name = CASE code WHEN '2210' THEN 'VAT output payable (Mushak)' ELSE 'Input tax (own name)' END,
+			name_bn = CASE code WHEN '2210' THEN 'প্রদেয় ভ্যাট (আউটপুট)' ELSE name_bn END WHERE company_id = $1 AND code IN ('2210','1170')`, c.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.ListTaxes(e.ctx, e.Tenant, false); err != nil {
+		t.Fatal(err)
+	}
+	if m := taxAccounts(); m["2210"].Name != taxpack.UnconfiguredOutputTaxAccount || m["2210"].NameBn != taxpack.UnconfiguredOutputTaxAccount ||
+		m["1170"].Name != "Input tax (own name)" {
+		t.Fatalf("KE tax accounts after the rename: %+v / %+v", m["2210"], m["1170"])
 	}
 	wantCode(t, func() error { _, err := e.s.CreateTax(e.ctx, e.Tenant, TaxInput{Code: "VAT15"}); return err }(), "tax_regime_unconfigured")
 	_, err := e.s.UpdateCompanyTax(e.ctx, e.Tenant, CompanyTaxPatch{TaxStatus: strp(taxpack.BDRegisteredVAT)})
@@ -335,13 +368,14 @@ func TestTaxRateOverrides(t *testing.T) {
 		t.Fatal("override without a source accepted")
 	}
 	if _, err := e.Deps.Settings.Set(e.ctx, nil, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
-		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1600, "source_url": "https://nbr.gov.bd/example", "verified_at": "2026-12-01"}}}}, "test"); err != nil {
+		"BD": map[string]any{"VAT15": map[string]any{"rate_bps": 1600, "effective_from": e.today().String(), // dated: BUG-0555
+			"source_url": "https://nbr.gov.bd/example", "verified_at": "2026-12-01"}}}}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	// a tenant-layer value is ignored (merchants never own statutory rates)
 	tid := e.Tenant
 	if _, err := e.Deps.Settings.Set(e.ctx, &tid, ModuleID, map[string]any{taxpack.SettingKey: map[string]any{
-		"BD": map[string]any{"VAT5": map[string]any{"rate_bps": 100, "source_ref": "tenant"}}}}, "test"); err != nil {
+		"BD": map[string]any{"VAT5": map[string]any{"rate_bps": 100, "effective_from": e.today().String(), "source_ref": "tenant"}}}}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	view, err := e.s.TaxRegime(e.ctx, e.Tenant)

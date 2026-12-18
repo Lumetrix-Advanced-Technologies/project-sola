@@ -253,6 +253,7 @@ func (s *service) health(ctx context.Context) module.Health {
 		}
 	}
 	details["sandbox_provider"] = ikit.SimulatorName
+	s.channelHealth(ctx, details)
 	if s.metaHealth(ctx, details) && status == module.HealthOK {
 		status = module.HealthDegraded
 	}
@@ -260,4 +261,52 @@ func (s *service) health(ctx context.Context) module.Health {
 		status = module.HealthDegraded
 	}
 	return module.Health{Status: status, Details: details}
+}
+
+// channelHealth adds the inbox channels connected per workspace (closer.channel_accounts, not disconnected): every
+// channel the console inbox lists, connected one-click, with a pasted token, by the demo seed or in the simulator.
+// meta_connect counts the one-click assets only (N-08). Ids and counters only (D-932); it never degrades the module.
+func (s *service) channelHealth(ctx context.Context, details map[string]any) {
+	type row struct {
+		TenantID       uuid.UUID `json:"tenant_id"`
+		Messenger      int64     `json:"messenger"`
+		Instagram      int64     `json:"instagram"`
+		WhatsApp       int64     `json:"whatsapp"`
+		NeedsAttention int64     `json:"needs_attention"`
+	}
+	rows := []*row{}
+	err := s.d.DB.InTenantReadTx(ctx, routingScope, func(tx pgx.Tx) error {
+		rs, err := tx.Query(ctx, `SELECT tenant_id, channel, accounts, needs_attention FROM closer.channel_health()`)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var tid uuid.UUID
+			var ch string
+			var n, attention int64
+			if err := rs.Scan(&tid, &ch, &n, &attention); err != nil {
+				return err
+			}
+			if len(rows) == 0 || rows[len(rows)-1].TenantID != tid { // ordered by tenant
+				rows = append(rows, &row{TenantID: tid})
+			}
+			r := rows[len(rows)-1]
+			switch contracts.Channel(ch) {
+			case contracts.ChannelMessenger:
+				r.Messenger = n
+			case contracts.ChannelInstagram:
+				r.Instagram = n
+			case contracts.ChannelWhatsApp:
+				r.WhatsApp = n
+			}
+			r.NeedsAttention += attention
+		}
+		return rs.Err()
+	})
+	if err != nil {
+		details["channels"] = map[string]any{"error": apperr.From(err).Code}
+		return
+	}
+	details["channels"] = map[string]any{"workspaces": rows}
 }

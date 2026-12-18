@@ -139,6 +139,15 @@ func publicLedger(rows []LedgerEntry) []LedgerEntry {
 	return out
 }
 
+// rolloverAllowance is a plan rollover's cap in words: "one month's allowance", "2 months' allowance" (N-11: the cap is
+// the catalogue's buckets.plan_rollover.cap_months, never a fixed month).
+func rolloverAllowance(capMonths int) string {
+	if capMonths <= 1 {
+		return "one month's allowance"
+	}
+	return fmt.Sprintf("%d months' allowance", capMonths)
+}
+
 // tokensView builds GET /v1/billing/tokens.
 func (s *service) tokensView(ctx context.Context, tenantID uuid.UUID) (TokensView, error) {
 	op, err := s.tokenOpFor(ctx, tenantID)
@@ -168,8 +177,9 @@ func (s *service) tokensView(ctx context.Context, tenantID uuid.UUID) (TokensVie
 			"Action tokens pay only for Owletly's own services. They are not money: not transferable between workspaces and not redeemable for cash.",
 			"Taking orders, checkout pages, stock sync and the basic fraud check never use tokens.",
 		}}
-	if pr.Buckets.PlanRollover.Enabled {
-		v.Notes = append(v.Notes, "Unused plan tokens carry over once into the next period, up to one month's allowance of your plan, and are spent first; then they end.")
+	if r := pr.Buckets.PlanRollover; r.Enabled {
+		v.Notes = append(v.Notes, fmt.Sprintf("Unused plan tokens carry over once into the next period, up to %s of your plan, and are spent first; then they end.",
+			rolloverAllowance(r.CapMonths)))
 	}
 	if n := pr.Refunds.UnusedPackRefundBusinessDays; n > 0 {
 		v.Notes = append(v.Notes, fmt.Sprintf("A token pack you have not used is refundable on request within %d business days of buying it.", n))

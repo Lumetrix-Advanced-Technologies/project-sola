@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/courier"
 	"github.com/patihash/owletly/core/internal/modules/shield"
@@ -388,5 +390,103 @@ func TestOverridesAndPermissions(t *testing.T) {
 	}
 	if hc := mod.(module.HealthChecker).Health(h.ctx); hc.Status != module.HealthOK {
 		t.Fatalf("health %+v", hc)
+	}
+}
+
+// TestAdvanceFeeNeverExceedsAmountDue (BUG-0198): fraud-scoring §11 capped the advance at the order total only, so a
+// partially prepaid order was asked for more than it still owed. The fee is capped at the amount due when assessed,
+// when requested (an assessment's fee may predate a payment) and on a manual override. A live order's due of 0 is
+// known, not "unknown": an order paid in full meanwhile is asked nothing (manual review) and an override amount is
+// refused.
+func TestAdvanceFeeNeverExceedsAmountDue(t *testing.T) {
+	h := newHarness(t)
+	sf := h.courierSim(t, "steadfast")
+	attempt := func(orderID uuid.UUID, n int) shield.AdvancePayment {
+		t.Helper()
+		for _, a := range h.view(t, orderID).Advances {
+			if a.Attempt == n {
+				return a
+			}
+		}
+		t.Fatalf("no advance attempt %d", n)
+		return shield.AdvancePayment{}
+	}
+
+	// assessed with ৳50 still due: the advance (delivery charge ৳120) is ৳50
+	sf.SetHistory("+8801711000933", courier.History{Delivered: 6, Returned: 24})
+	o := h.newOrder(t, "+8801711000933", 200000, 12000)
+	h.orders.setPaid(o.ID, 195000)
+	h.orderEvent(t, o, contracts.StatusPendingVerification, nil)
+	h.settle(t)
+	v := h.view(t, o.ID)
+	if h.orders.status(o.ID) != contracts.StatusAdvanceRequired || v.Assessment == nil || v.Assessment.AdvanceFeeMinor == nil ||
+		*v.Assessment.AdvanceFeeMinor != 5000 || attempt(o.ID, 1).AmountMinor != 5000 {
+		t.Fatalf("advance on ৳50 due: order %s, assessment %+v, advances %+v", h.orders.status(o.ID), v.Assessment, v.Advances)
+	}
+	// an override never asks more than the amount due
+	rec := h.do(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/override", map[string]any{"decision": "advance_fee", "reason": "more", "amount_minor": 6000})
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "exceeds_due") || !strings.Contains(rec.Body.String(), "amount_minor") {
+		t.Fatalf("override above the amount due: %d %s", rec.Code, rec.Body.String())
+	}
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/override",
+		map[string]any{"decision": "advance_fee", "reason": "the rest", "amount_minor": 5000}), 200)
+	if a := attempt(o.ID, 2); a.AmountMinor != 5000 || a.Mode != shield.FeeModeManual {
+		t.Fatalf("override at the amount due %+v", a)
+	}
+
+	// the assessment's ৳120 predates a payment recorded since: re-requesting asks for the ৳50 still due
+	sf.SetHistory("+8801711000943", courier.History{Delivered: 6, Returned: 24})
+	o2 := h.newOrder(t, "+8801711000943", 200000, 12000)
+	h.orderEvent(t, o2, contracts.StatusPendingVerification, nil)
+	h.settle(t)
+	if a := attempt(o2.ID, 1); a.AmountMinor != 12000 {
+		t.Fatalf("advance on the full amount: %d", a.AmountMinor)
+	}
+	h.orders.setPaid(o2.ID, 195000)
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/orders/"+o2.ID.String()+"/override",
+		map[string]any{"decision": "advance_fee", "reason": "paid most of it by bank transfer"}), 200)
+	if a := attempt(o2.ID, 2); a.AmountMinor != 5000 {
+		t.Fatalf("re-requested advance after a payment: %d, want 5000", a.AmountMinor)
+	}
+
+	// paid in full while the voice calls go unanswered (sales does not tell shield): exhaustion asks nothing
+	sf.SetHistory("+8801711000957", courier.History{Delivered: 6, Returned: 4}) // simulator: 7 = never answers
+	o3 := h.newOrder(t, "+8801711000957", 150000, 12000)
+	h.orderEvent(t, o3, contracts.StatusPendingVerification, nil)
+	h.settle(t)
+	if st := h.orders.status(o3.ID); st != contracts.StatusVoiceConfirming {
+		t.Fatalf("voice: order is %s", st)
+	}
+	h.orders.setPaid(o3.ID, 150000) // the merchant records a full bank transfer
+	requested := len(h.outbox(t, h.env.Tenant, shield.EvAdvanceRequested))
+	for i := 0; i < 3; i++ {
+		h.advance(t, 2*time.Minute)  // poll → no_answer
+		h.advance(t, 31*time.Minute) // next attempt
+	}
+	nothingDue := func(when string) {
+		t.Helper()
+		v := h.view(t, o3.ID)
+		if v.Verification.State != shield.StManualReview || v.Verification.ReviewReason == nil ||
+			!strings.Contains(*v.Verification.ReviewReason, "nothing is left to collect") || len(v.Advances) != 0 ||
+			len(h.outbox(t, h.env.Tenant, shield.EvAdvanceRequested)) != requested {
+			t.Fatalf("%s, nothing due: order %s, verification %+v, advances %+v", when, h.orders.status(o3.ID), v.Verification, v.Advances)
+		}
+	}
+	if st := h.orders.status(o3.ID); st != contracts.StatusAdvanceRequired {
+		t.Fatalf("exhausted: order is %s", st)
+	}
+	nothingDue("voice exhausted")
+	// an override amount is refused (৳0 due), a re-request without one asks nothing either
+	rec = h.do(t, "POST", "/v1/shield/orders/"+o3.ID.String()+"/override", map[string]any{"decision": "advance_fee", "reason": "ask anyway", "amount_minor": 1000})
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "exceeds_due") || !strings.Contains(rec.Body.String(), "৳0") {
+		t.Fatalf("override on an order paid in full: %d %s", rec.Code, rec.Body.String())
+	}
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/orders/"+o3.ID.String()+"/override",
+		map[string]any{"decision": "advance_fee", "reason": "ask the advance again"}), 200)
+	nothingDue("override re-request")
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/orders/"+o3.ID.String()+"/override",
+		map[string]any{"decision": "auto_approve", "reason": "paid by bank transfer"}), 200)
+	if st := h.orders.status(o3.ID); st != contracts.StatusReadyForDispatch {
+		t.Fatalf("approved: order is %s", st)
 	}
 }

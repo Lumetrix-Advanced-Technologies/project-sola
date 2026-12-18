@@ -66,7 +66,10 @@ const en = {
   payOnDelivery: 'You pay on delivery',
   payNowNote: 'You pay this now, on the next page',
   updating: 'Updating the total',
-  taxIncluded: 'Prices include VAT.',
+  /** The tax's name comes from the server (`totals.tax_label`: VAT, GST), never a fixed "VAT" (BUG-0549). */
+  taxIncluded: (label: string) => `Prices include ${label}.`,
+  /** The line of a tax added on top of the prices. */
+  taxLine: (label: string) => label || 'Tax',
 
   ctaPlace: 'Place order',
   placing: 'Placing your order',

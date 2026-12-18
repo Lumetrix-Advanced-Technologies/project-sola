@@ -160,6 +160,14 @@ func cmdAdmin(ctx context.Context, cfg config.Config, log *slog.Logger, args []s
 			return err
 		}
 		fmt.Fprintf(out, "two-step login of %s was reset: they sign in with their password and set it up again\n", str(res, "email"))
+		switch {
+		case res["was_enabled"] == false:
+			fmt.Fprintln(out, "it was already off, so no security notice was sent")
+		case res["notice_sent"] == true:
+			fmt.Fprintln(out, "a security notice was emailed to them (with where to report it if they did not ask for this)")
+		default:
+			fmt.Fprintln(out, "no security notice was emailed: tell them yourself, through a channel you know is theirs")
+		}
 		return nil
 	}
 	return fmt.Errorf("admin: unknown subcommand %q (want create | list | reset-two-step)", args[0])

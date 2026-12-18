@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { createAuthStore } from '@owletly/sdk'
@@ -145,6 +145,73 @@ describe('waits for every step', () => {
     const { auth } = setup([({ path }) => (path === '/public/v1/identity/auth/login' ? { body: sessionBody({ password_change_required: true }) } : undefined)])
     await signIn()
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Choose your own password' })).toBeInTheDocument())
+    expect(auth.getToken()).toBeFalsy()
+  })
+})
+
+describe('a suspended workspace (BUG-0438)', () => {
+  const suspended = (extra: object = {}) => ({
+    status: 403,
+    body: { type: 'urn:owletly:problem:tenant_suspended', title: 'Forbidden', status: 403, code: 'tenant_suspended', detail: 'workspace Dhaka Threads is suspended', workspace: 'dhaka-threads', ...extra },
+  })
+  const PAY = 'https://api.owletly.test/public/v1/billing/pay/tok123'
+
+  it('the owner is told what is unpaid and gets the pay link, not a session', async () => {
+    const { auth } = setup([
+      ({ path }) =>
+        path === '/public/v1/identity/auth/login'
+          ? suspended({ pay_url: PAY, pay_via: 'pay_link', invoice_number: 'OWL-BD-2026-000042', amount: { minor: 499000, currency: 'BDT' } })
+          : undefined,
+    ])
+    await signIn('owner@shop.test', 'right-password-1')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('This workspace is suspended')
+    expect(alert).toHaveTextContent('Owletly invoice OWL-BD-2026-000042')
+    expect(alert).toHaveTextContent('is unpaid. Paying it reactivates the workspace at once')
+    expect(within(alert).getByRole('link', { name: 'Pay the invoice' })).toHaveAttribute('href', PAY)
+    expect(screen.getAllByRole('alert')).toHaveLength(1) // no second, generic error
+    expect(auth.getToken()).toBeFalsy()
+  })
+
+  it('a failed card renewal sends the owner to update the card', async () => {
+    setup([({ path }) => (path === '/public/v1/identity/auth/login' ? suspended({ pay_url: 'https://billing.stripe.test/p/session/x', pay_via: 'card_portal' }) : undefined)])
+    await signIn('owner@shop.test', 'right-password-1')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Your Owletly invoice is unpaid.')
+    expect(within(alert).getByRole('link', { name: 'Update your card' })).toHaveAttribute('href', 'https://billing.stripe.test/p/session/x')
+  })
+
+  it('a suspension by the Owletly team points to support (no pay link)', async () => {
+    setup([({ path }) => (path === '/public/v1/identity/auth/login' ? suspended() : undefined)])
+    await signIn('owner@shop.test', 'right-password-1')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('to find out why and how to reactivate it.')
+    expect(within(alert).queryByRole('link', { name: /Pay|Update|Confirm/ })).toBeNull()
+    expect(within(alert).getByRole('link', { name: 'support@owletly.com' })).toHaveAttribute('href', expect.stringMatching(/^mailto:support@owletly\.com/))
+  })
+
+  it('says why after "Sign in again to pay" ended a session in the suspended workspace; the refusal then takes over', async () => {
+    setSignOutReason('tenant_suspended')
+    setup([({ path }) => (path === '/public/v1/identity/auth/login' ? suspended({ pay_url: PAY, pay_via: 'pay_link' }) : undefined)])
+    expect(screen.getByText(/Your workspace is suspended, so you were signed out\. Sign in again: if you own it, you will see how to pay/)).toBeInTheDocument()
+    expect(screen.queryByText(/Your access to the Owletly alpha has ended/)).toBeNull()
+    await signIn('owner@shop.test', 'right-password-1')
+    expect(within(await screen.findByRole('alert')).getByRole('link', { name: 'Pay the invoice' })).toHaveAttribute('href', PAY)
+    expect(screen.queryByText(/so you were signed out/)).toBeNull()
+  })
+
+  it('after the two-step code, the refusal comes back to the sign-in with the link', async () => {
+    const { auth } = setup([
+      ({ path }) => (path === '/public/v1/identity/auth/login' ? { body: { mfa_required: true, mfa_token: 't', expires_at: '' } } : undefined),
+      ({ path }) => (path === '/public/v1/identity/auth/mfa' ? suspended({ pay_url: PAY, pay_via: 'confirm_card' }) : undefined),
+    ])
+    await signIn('owner@shop.test', 'right-password-1')
+    await userEvent.type(await screen.findByRole('textbox', { name: /Code from your authenticator app/ }), '123456')
+    await userEvent.click(screen.getByRole('button', { name: 'Verify' }))
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByRole('link', { name: 'Confirm the card payment' })).toHaveAttribute('href', PAY)
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByText(/took longer than 5 minutes/)).toBeNull()
     expect(auth.getToken()).toBeFalsy()
   })
 })

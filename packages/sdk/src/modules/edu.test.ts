@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createClient } from '../client'
 import { EDU_QUIZ_REQUIRED, edu, eduKeys, eduOps, pick, unanswered } from './edu'
-import type { QuizQuestion } from './edu'
+import type { Course, QuizQuestion } from './edu'
 
 type Call = { url: string; init: RequestInit }
 
@@ -71,6 +71,32 @@ describe('edu helpers', () => {
     const l = { title_en: 'Hello', title_bn: '' }
     expect(pick(l, 'title', 'bn')).toBe('Hello')
     expect(pick({ title_en: 'Hello', title_bn: 'হ্যালো' }, 'title', 'bn')).toBe('হ্যালো')
+  })
+
+  // BUG-0617: pick() required an index signature, so the SDK's own interfaces did not typecheck (tsc covers this file)
+  it('picks from the SDK’s own interfaces', () => {
+    const q: QuizQuestion = { id: 'q1', prompt_en: 'Why?', prompt_bn: '', options: [] }
+    expect(pick(q, 'prompt', 'bn')).toBe('Why?')
+    const course: Course = {
+      id: 'c1',
+      slug: 'orders',
+      product: 'keeper',
+      difficulty: 'beginner',
+      title_en: 'Orders',
+      title_bn: 'অর্ডার',
+      summary_en: '',
+      summary_bn: '',
+      position: 1,
+      lessons: 0,
+      minutes: 0,
+      completed: 0,
+      started: 0,
+      percent: 0,
+      status: 'not_started',
+      completed_at: null,
+    }
+    expect(pick(course, 'title', 'bn')).toBe('অর্ডার')
+    expect(pick(course, 'missing', 'en')).toBe('')
   })
 
   it('lists unanswered questions', () => {

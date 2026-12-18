@@ -20,7 +20,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { DEMO_APPS, notInDemoProblem } from '../src/fixtures.ts'
-import { BANNER_TEXT, DEMO_PARTS } from '../src/runtime/parts.ts'
+import { BANNER_SHORT, BANNER_TEXT, DEMO_PARTS } from '../src/runtime/parts.ts'
 import { NOT_IN_DEMO_FILE, PREFIX, headersOf, patchWorker, renderHeaders, renderRedirects, type Header } from './lib/host.ts'
 
 const ROOT = join(import.meta.dirname, '../../..')
@@ -51,7 +51,7 @@ function walk(dir: string): string[] {
 /** The site's demo banner: plain HTML styled by a stylesheet of its own (the site's policy allows no script, no inline style). */
 function siteBanner(): string {
   const nav = DEMO_PARTS.map((p) => `<a href="${p.href}"${p.app === 'site' ? ' aria-current="page"' : ''}>${p.label}</a>`).join('')
-  return `<div class="owl-demo-bar" role="region" aria-label="Demo notice"><span class="owl-demo-bar__dot" aria-hidden="true"></span><span class="owl-demo-bar__text">${BANNER_TEXT}</span><nav class="owl-demo-bar__nav" aria-label="Demo parts">${nav}</nav></div>`
+  return `<div class="owl-demo-bar" role="region" aria-label="Demo notice"><span class="owl-demo-bar__dot" aria-hidden="true"></span><span class="owl-demo-bar__text"><span class="owl-demo-bar__long">${BANNER_TEXT}</span><span class="owl-demo-bar__short">${BANNER_SHORT}</span></span><nav class="owl-demo-bar__nav" aria-label="Demo parts">${nav}</nav></div>`
 }
 
 function main(): void {

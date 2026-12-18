@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,16 +19,52 @@ import (
 // from a client redirect — onto its own row. Grace and suspension still follow billing's settings: a provider
 // past_due starts the same clock as a owletly_managed unpaid invoice.
 
-// planOf returns the Owletly plan code of a provider subscription (subscription metadata owletly_plan, else the
-// price's code).
-func planOf(ps payment.Subscription) string {
+// planCodes returns the Owletly plan codes a provider subscription names, the price actually charged first (the
+// price's own owletly_plan metadata or lookup key), then the subscription's owletly_plan metadata. BUG-0474: a plan
+// switched in the customer portal changes the price but leaves the subscription metadata as it was, so the price wins.
+// Owletly's own checkouts and updates never disagree: their inline Stripe prices carry no code (the metadata decides),
+// and the simulator's carry the metadata's code.
+func planCodes(ps payment.Subscription) []string {
+	var out []string
+	if ps.Price != nil && ps.Price.Code != "" {
+		out = append(out, ps.Price.Code)
+	}
 	if c := ps.Metadata["owletly_plan"]; c != "" {
-		return c
+		out = append(out, c)
 	}
-	if ps.Price != nil {
-		return ps.Price.Code
+	return out
+}
+
+// invoicePlanCodes returns the Owletly plan codes a provider invoice names, in planCodes' order: the prices it charges
+// first, then the subscription's owletly_plan metadata as the invoice carries it. BUG-0474: an invoice after a plan
+// switched in the customer portal charges the new price while that metadata still names the old plan, and it may
+// arrive before the subscription event that moves the workspace to the new plan. The simulator's invoice events carry
+// the subscription itself.
+func invoicePlanCodes(ev payment.Event) []string {
+	out := slices.Clone(ev.PriceCodes)
+	if ev.Subscription != nil {
+		out = append(out, planCodes(*ev.Subscription)...)
 	}
-	return ""
+	if c := ev.Metadata["owletly_plan"]; c != "" {
+		out = append(out, c)
+	}
+	return out
+}
+
+// planOf returns the plan of a provider subscription: the first of its plan codes that is a plan of cfg (a price code
+// that is no plan, such as another product's lookup key, falls back to the metadata); false when none is.
+func planOf(cfg Settings, ps payment.Subscription) (Plan, bool) {
+	return firstPlan(cfg, planCodes(ps))
+}
+
+// firstPlan returns the first of codes that is a plan of cfg; false when none is.
+func firstPlan(cfg Settings, codes []string) (Plan, bool) {
+	for _, c := range codes {
+		if p, ok := cfg.plan(c); ok {
+			return p, true
+		}
+	}
+	return Plan{}, false
 }
 
 // mirror applies a provider subscription to the tenant's row. It ignores subscriptions of another customer
@@ -77,10 +114,8 @@ func (s *service) mirror(ctx context.Context, cfg Settings, tenantID uuid.UUID, 
 				reason = "card_contingency"
 			}
 		}
-		if code := planOf(ps); code != "" {
-			if _, ok := cfg.plan(code); ok {
-				next.PlanCode = code
-			}
+		if p, ok := planOf(cfg, ps); ok {
+			next.PlanCode = p.Code
 		}
 		if ps.Price != nil && ps.Price.Amount.Currency != "" {
 			next.AmountMinor, next.Currency = ps.Price.Amount.Minor, strings.ToUpper(ps.Price.Amount.Currency)
@@ -330,7 +365,9 @@ func (s *service) mirroredInvoice(t *txn, cfg Settings, prev Subscription, provi
 			start = end.AddDate(-1, 0, 0)
 		}
 	}
-	p, ok := cfg.plan(orStr(planOf(payment.Subscription{Metadata: ev.Metadata}), prev.PlanCode))
+	// the plan the invoice charges, by the subscription mirror's rule (BUG-0474: never the stale metadata over the
+	// price), else the workspace's plan
+	p, ok := firstPlan(cfg, invoicePlanCodes(ev))
 	if !ok {
 		p, _ = cfg.plan(prev.PlanCode)
 	}
@@ -341,7 +378,12 @@ func (s *service) mirroredInvoice(t *txn, cfg Settings, prev Subscription, provi
 }
 
 // sync pulls the tenant's provider subscription and mirrors it (ops action billing.sync_from_stripe; also
-// after a subscription checkout returns).
+// after a subscription checkout returns). The latest checkout billing started is pulled first when its session is
+// remembered (BUG-0572: every webhook lost and the return link never opened): a subscription it created that is not
+// the stored one — a first card checkout, a Bangladesh card contingency checkout, a new card plan after a cancelled
+// one, a plan change through a new checkout — goes through mirror as its verified webhook would (adoptable decides; a
+// replaced subscription is cancelled). A checkout whose subscription is already the stored one, or that is unpaid,
+// expired or no longer adoptable, leaves the stored subscription to be mirrored as before.
 func (s *service) sync(ctx context.Context, tenantID uuid.UUID, reason string) (string, Subscription, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
@@ -351,8 +393,33 @@ func (s *service) sync(ctx context.Context, tenantID uuid.UUID, reason string) (
 	if err != nil {
 		return "", Subscription{}, err
 	}
+	checkout := ""
+	if sub.CheckoutRef != "" && sub.CheckoutSessionID != "" {
+		p, err := s.checkoutProvider(ctx, cfg, sub)
+		if err != nil {
+			return "", Subscription{}, err
+		}
+		id, out, err := s.checkoutSession(ctx, p, sub, sub.CheckoutSessionID)
+		if err != nil {
+			return "", Subscription{}, err
+		}
+		if out == "" && id != sub.ProviderSubscriptionID {
+			ps, err := p.RetrieveSubscription(ctx, id)
+			if err != nil {
+				return "", Subscription{}, err
+			}
+			if out, err = s.mirror(ctx, cfg, tenantID, ps, "checkout"); err != nil {
+				return "", Subscription{}, err
+			}
+			if out = checkoutResult(out); out == "active" || out == resultDuplicate {
+				sub, err = s.read(ctx, tenantID)
+				return out, sub, err
+			}
+		}
+		checkout = out
+	}
 	if !sub.providerManaged() || sub.ProviderSubscriptionID == "" {
-		return "nothing_to_sync", sub, nil
+		return orStr(checkout, "nothing_to_sync"), sub, nil
 	}
 	p, err := s.provider(ctx, cfg, sub.Rail)
 	if err != nil {
@@ -377,44 +444,65 @@ func (s *service) verifyCheckout(ctx context.Context, cfg Settings, tenantID uui
 	if err != nil {
 		return "", err
 	}
-	// subscription checkouts exist only on the card rail: a workspace on its own (wallet) rail can have one pending
-	// only through the Bangladesh card contingency (contingency.go)
+	p, err := s.checkoutProvider(ctx, cfg, sub)
+	if err != nil {
+		return "", err
+	}
+	id, out, err := s.checkoutSession(ctx, p, sub, sessionID)
+	if err != nil || out != "" {
+		return out, err
+	}
+	ps, err := p.RetrieveSubscription(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	if out, err = s.mirror(ctx, cfg, tenantID, ps, "checkout"); err != nil {
+		return "", err
+	}
+	return checkoutResult(out), nil
+}
+
+// checkoutProvider is the provider of a workspace's subscription checkouts: they exist only on the card rail, so a
+// workspace on its own (wallet) rail can have one pending only through the Bangladesh card contingency (contingency.go).
+func (s *service) checkoutProvider(ctx context.Context, cfg Settings, sub Subscription) (payment.Provider, error) {
 	rail := sub.Rail
 	if !sub.providerManaged() {
 		rail = countrypack.RailStripe
 	}
-	p, err := s.provider(ctx, cfg, rail)
-	if err != nil {
-		return "", err
-	}
+	return s.provider(ctx, cfg, rail)
+}
+
+// checkoutSession retrieves a subscription checkout session of the workspace's customer: the id of the subscription it
+// created, or the outcome when there is none to mirror (ignored: not found or another customer's; pending: not paid
+// yet; failed: failed or expired).
+func (s *service) checkoutSession(ctx context.Context, p payment.Provider, sub Subscription, sessionID string) (string, string, error) {
 	a, err := p.Retrieve(ctx, sessionID)
 	if err != nil {
 		if isNotFound(err) {
-			return resultIgnored, nil
+			return "", resultIgnored, nil
 		}
-		return "", err
+		return "", "", err
 	}
 	if sub.ProviderCustomerID == "" || (a.CustomerID != "" && a.CustomerID != sub.ProviderCustomerID) {
-		return resultIgnored, nil
+		return "", resultIgnored, nil
 	}
 	if a.SubscriptionID == "" {
 		if a.Status == payment.StatusFailed || a.Status == payment.StatusExpired {
-			return resultFailed, nil
+			return "", resultFailed, nil
 		}
-		return resultPending, nil
+		return "", resultPending, nil
 	}
-	ps, err := p.RetrieveSubscription(ctx, a.SubscriptionID)
-	if err != nil {
-		return "", err
+	return a.SubscriptionID, "", nil
+}
+
+// checkoutResult is mirror's outcome for a checkout's subscription as a checkout result: ignored, duplicate (the
+// console says the second payment is being refunded, BUG-0571) and pending (incomplete: not live yet, nothing adopted)
+// pass through; anything else adopted or mirrored it (active).
+func checkoutResult(out string) string {
+	if out == resultIgnored || out == resultDuplicate || out == resultPending {
+		return out
 	}
-	out, err := s.mirror(ctx, cfg, tenantID, ps, "checkout")
-	if err != nil {
-		return "", err
-	}
-	if out == resultIgnored || out == resultDuplicate {
-		return out, nil // duplicate: the console says the second payment is being refunded (BUG-0571)
-	}
-	return "active", nil
+	return "active"
 }
 
 // stamp is a unique-enough dedupe suffix for one-off records.

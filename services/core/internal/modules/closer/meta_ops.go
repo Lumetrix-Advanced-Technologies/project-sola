@@ -308,8 +308,12 @@ func (s *service) refreshAssetToken(ctx context.Context, tid uuid.UUID, a *metaA
 			if err != nil || !ok || acct.Status != AccountNeedsAttention {
 				return err
 			}
-			_, err = s.st.setAccountStatus(ctx, tx, tid, acct.ID, AccountConnected, "")
-			return err
+			if acct, err = s.st.setAccountStatus(ctx, tx, tid, acct.ID, AccountConnected, ""); err != nil {
+				return err
+			}
+			// announced like the needs_attention it ends, so whoever acts on that learns it is over (BUG-0424)
+			return s.publish(ctx, tx, tid, EvAccountConnected, acct.ID.String(), map[string]any{"channel_account_id": acct.ID,
+				"channel": acct.Channel, "status": acct.Status, "detail": "recovered"})
 		})
 	}
 	return nil

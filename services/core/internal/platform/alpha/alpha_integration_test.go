@@ -171,7 +171,7 @@ func TestTesterWorkspacesAndGraduation(t *testing.T) {
 	if _, err := alpha.Graduate(ctx, env.Deps, okGates(), alpha.Options{Confirm: true}); !errors.Is(err, alpha.ErrBlocked) {
 		t.Fatalf("an unflagged workspace did not block: %v", err)
 	}
-	// the testkit's own tenant, the dev demo tenant (its billing seed moved it to the growth plan) and `other`
+	// the testkit's own tenant, the dev demo tenant (its billing seed put it on paid product tiers) and `other`
 	var slugs []string
 	if err := env.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT slug::text FROM platform.tenants WHERE id = ANY($1) OR slug = 'dhaka-threads'`, []uuid.UUID{other, env.Tenant})

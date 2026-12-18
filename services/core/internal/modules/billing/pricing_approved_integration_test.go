@@ -535,3 +535,21 @@ func TestPublicQuoteOfApprovedInternationalPrices(t *testing.T) {
 	}
 	testkit.Status(t, h.do("GET", "/public/v1/billing/quote?country=US&tiers=keeper&extra_seats=two", "", nil), 400)
 }
+
+// N-11: the public catalogue states the token rules the pricing page shows (D-1131 plan rollover, D-1133 the refund window
+// of an untouched pack) in every currency, so the site reads them from its snapshot instead of hard-coding them. BUG
+// (before): the token object carried only the name, what it is and the list price.
+func TestPublicCatalogueCarriesTokenRules(t *testing.T) {
+	h := newHarness(t)
+	for _, cur := range []string{"BDT", "USD", "AUD"} {
+		rec := h.do("GET", "/public/v1/billing/catalog?currency="+cur, "", nil)
+		testkit.Status(t, rec, 200)
+		cv := testkit.JSON[CatalogView](t, rec)
+		if cv.Currency != cur || cv.Token == nil {
+			t.Fatalf("%s: catalogue %+v", cur, cv)
+		}
+		if r := cv.Token.PlanRollover; !r.Enabled || r.CapMonths != 1 || cv.Token.PackRefundBusinessDays != 3 {
+			t.Fatalf("%s: plan rollover %+v, pack refund %d business days", cur, r, cv.Token.PackRefundBusinessDays)
+		}
+	}
+}

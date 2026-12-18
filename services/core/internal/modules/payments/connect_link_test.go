@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/modules/payments"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
@@ -121,6 +122,13 @@ func TestLinkExistingStripeAccountInSimulatorMode(t *testing.T) {
 	st := providerOf(t, testkit.JSON[providersResp](t, h.do(t, "GET", "/v1/payments/providers", tok, nil)).Data, "stripe")
 	if st.Account == nil || st.Account.Status != "active" {
 		t.Fatalf("simulator account %+v", st.Account)
+	}
+	// BUG-0491: the linked account replaces the simulator-mode placeholder row: connected with its id, never a disconnect
+	if evs := h.events(t, au, contracts.EventProviderConnected); len(evs) == 0 || evs[len(evs)-1]["external_account_id"] != st.Account.ExternalAccountID {
+		t.Fatalf("connected events %+v", evs)
+	}
+	if evs := h.events(t, au, contracts.EventProviderDisconnect); len(evs) != 0 {
+		t.Fatalf("linking published disconnected: %+v", evs)
 	}
 	// the code is single use
 	if rec := h.do(t, "GET", "/public/v1/payments/stripe/oauth?"+u.RawQuery, "", nil); !strings.Contains(rec.Header().Get("Location"), "result=failed") {

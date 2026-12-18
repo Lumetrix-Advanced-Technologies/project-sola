@@ -3,7 +3,11 @@ import {
   applyDefaults,
   diffValues,
   getAt,
+  isPlainObject,
+  isStructuredObject,
   joinPointer,
+  labelParts,
+  mapValueSchema,
   orderedProperties,
   resolveType,
   setAt,
@@ -38,35 +42,58 @@ export function fieldErrorsToPointers(fields: readonly FieldErrorLike[] | undefi
   return out
 }
 
-/** Every pointer the renderer draws a field (or fieldset) for. Array items render inside their list. */
-export function renderedPointers(schema: JSONSchema, base: Pointer = '', out: Set<Pointer> = new Set()): Set<Pointer> {
+/**
+ * Every pointer the renderer draws a field (or fieldset) for, in document order. With the value it also covers what
+ * the value holds: the items of a list of objects ("/plans/1/…") and the entries of a map ("/prices/BDT/…"). Items of
+ * a list of primitives render inside their list (a tag input).
+ */
+export function renderedPointers(schema: JSONSchema, value?: unknown, base: Pointer = '', out: Set<Pointer> = new Set()): Set<Pointer> {
   out.add(base)
-  if (resolveType(schema).type === 'object') {
-    for (const [k, ps] of orderedProperties(schema)) renderedPointers(ps, joinPointer(base, k), out)
+  const { type } = resolveType(schema)
+  if (type === 'object') {
+    const obj = isPlainObject(value) ? value : undefined
+    for (const [k, ps] of orderedProperties(schema)) renderedPointers(ps, obj?.[k], joinPointer(base, k), out)
+    const entry = mapValueSchema(schema)
+    if (entry && obj) for (const k of Object.keys(obj)) if (!(k in (schema.properties ?? {})) && obj[k] !== undefined) renderedPointers(entry, obj[k], joinPointer(base, k), out)
+  } else if (type === 'array' && isStructuredObject(schema.items) && Array.isArray(value)) {
+    value.forEach((item, i) => renderedPointers(schema.items as JSONSchema, item, joinPointer(base, i), out))
   }
   return out
 }
 
-/** Re-key errors onto the nearest pointer that has a visible field ("/tags/2" → "/tags"). */
-export function attachErrors(errors: Errors, rendered: Set<Pointer>): Errors {
+/**
+ * Re-key errors onto the nearest pointer that has a visible field ("/tags/2" → "/tags"). A field's own error wins over
+ * one folded up from below it. A folded message keeps the path it came from, so it still says where:
+ * "#2 › Prices › BDT › Amount minor: minimum: got -5, want 0" (labels from `schema` when given, else the raw tokens).
+ */
+export function attachErrors(errors: Errors, rendered: Set<Pointer>, schema?: JSONSchema): Errors {
   const out: Errors = {}
+  for (const [p, msg] of Object.entries(errors)) if (rendered.has(p) && !(p in out)) out[p] = msg
   for (const [p, msg] of Object.entries(errors)) {
-    let tokens = splitPointer(p)
-    let target = p
-    while (!rendered.has(target) && tokens.length > 0) {
-      tokens = tokens.slice(0, -1)
-      target = tokens.reduce<Pointer>((acc, t) => joinPointer(acc, t), '')
-    }
-    if (!(target in out)) out[target] = msg
+    if (rendered.has(p)) continue
+    const all = splitPointer(p)
+    let tokens = all
+    while (tokens.length > 0 && !rendered.has(toPointer(tokens))) tokens = tokens.slice(0, -1)
+    const target = toPointer(tokens)
+    if (target in out) continue
+    const rest = (schema ? labelParts(schema, p) : all).slice(tokens.length)
+    out[target] = rest.length ? `${rest.join(' › ')}: ${msg}` : msg
   }
   return out
+}
+
+function toPointer(tokens: readonly string[]): Pointer {
+  return tokens.reduce<Pointer>((acc, t) => joinPointer(acc, t), '')
 }
 
 export interface UseSchemaFormOptions {
   schema: JSONSchema
   /** Saved value. Schema defaults fill the gaps; the result is the baseline for the diff. Remount (key) to reset. */
   initialValue?: unknown
-  /** Errors from the server (pointer map or RFC 9457 field list). A field's server error clears once it is edited. */
+  /**
+   * Errors from the server (pointer map or RFC 9457 field list). A server error clears once the value it is about
+   * changes: its field, a list or object holding it, or (for a list's or object's own error) anything inside it is set.
+   */
   serverErrors?: Errors | readonly FieldErrorLike[]
 }
 
@@ -108,23 +135,38 @@ export function useSchemaForm({ schema, initialValue, serverErrors }: UseSchemaF
   const [submitted, setSubmitted] = useState(false)
   const [generation, setGeneration] = useState(0)
   const [localErrors, setLocalErrors] = useState<Errors>({})
-  // Server errors stay until the field they belong to is edited; a new serverErrors prop resets that.
+  // Server errors stay until the value they are about is set; a new serverErrors prop resets that (BUG-0455). Setting a
+  // value replaces everything below it: removing a list item drops the errors of the items after it, whose positions no
+  // longer match what the server saw, and removing a map entry drops the errors inside it. It also changes every list
+  // or object holding it, so their own errors clear ("a rate for AUD is required" on a map, once AUD is added), while
+  // their other items and entries keep theirs.
   const [serverSrc, setServerSrc] = useState(serverErrors)
   const [cleared, setCleared] = useState<ReadonlySet<Pointer>>(() => new Set())
   if (serverSrc !== serverErrors) {
     setServerSrc(serverErrors)
     setCleared(new Set())
   }
+  const isCleared = useCallback(
+    (p: Pointer) => [...cleared].some((c) => p === c || p.startsWith(`${c}/`) || c.startsWith(`${p}/`)),
+    [cleared],
+  )
 
-  const rendered = useMemo(() => renderedPointers(schema), [schema])
-  const server = useMemo(() => attachErrors(toPointerMap(serverErrors), rendered), [serverErrors, rendered])
-  const clientErrors = useMemo(() => attachErrors(validate(schema, value), rendered), [schema, value, rendered])
+  // Value-aware: a list's items and a map's entries have fields of their own, so their errors land there.
+  const rendered = useMemo(() => renderedPointers(schema, value), [schema, value])
+  // Cleared is decided on the pointer the server sent, before the error is attached: the field it is shown on depends on
+  // the value, so a removed entry's error would otherwise move up onto its map and hold the save.
+  const server = useMemo(() => {
+    const open: Errors = {}
+    for (const [p, m] of Object.entries(toPointerMap(serverErrors))) if (!isCleared(p)) open[p] = m
+    return attachErrors(open, rendered, schema)
+  }, [serverErrors, isCleared, rendered, schema])
+  const clientErrors = useMemo(() => attachErrors(validate(schema, value), rendered, schema), [schema, value, rendered])
   const errors = useMemo(() => {
     const out: Errors = { ...clientErrors }
-    for (const [p, m] of Object.entries(attachErrors(localErrors, rendered))) out[p] = m
-    for (const [p, m] of Object.entries(server)) if (!cleared.has(p) && !(p in out)) out[p] = m
+    for (const [p, m] of Object.entries(attachErrors(localErrors, rendered, schema))) out[p] = m
+    for (const [p, m] of Object.entries(server)) if (!(p in out)) out[p] = m
     return out
-  }, [clientErrors, localErrors, server, cleared, rendered])
+  }, [clientErrors, localErrors, server, rendered, schema])
   const changes = useMemo(() => diffValues(base, value), [base, value])
 
   const set = useCallback((p: Pointer, v: unknown) => {
@@ -167,7 +209,7 @@ export function useSchemaForm({ schema, initialValue, serverErrors }: UseSchemaF
     visibleError: (p) => {
       const msg = errors[p]
       if (msg === undefined) return undefined
-      if (submitted || touched.has(p) || (p in server && !cleared.has(p)) || p in localErrors) return msg
+      if (submitted || touched.has(p) || p in server || p in localErrors) return msg
       return undefined
     },
     setLocalError,

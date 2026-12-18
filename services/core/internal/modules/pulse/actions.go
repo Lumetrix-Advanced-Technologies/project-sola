@@ -93,7 +93,8 @@ const rebuildBatch = 100
 
 // rebuildEconomics re-derives every order created in r from its stored facts and the current settings (cost
 // model, attribution model and window), re-splits the ad cost of the affected days, then recomputes the KPIs.
-// Orders are processed in short transactions so a large range never holds one long lock.
+// Orders are processed one per transaction, so a large range never holds one long lock and no transaction holds
+// the group locks of two orders (BUG-0113).
 func (s *service) rebuildEconomics(ctx context.Context, tenantID uuid.UUID, r DateRange) (RebuildResult, error) {
 	start := time.Now()
 	cfg, err := s.settings(ctx, tenantID)
@@ -128,14 +129,7 @@ func (s *service) rebuildEconomics(ctx context.Context, tenantID uuid.UUID, r Da
 		if len(batch) == 0 {
 			break
 		}
-		if err := s.d.DB.InTenantTx(ctx, tenantID, func(tx pgx.Tx) error {
-			for _, id := range batch {
-				if err := s.mutateOrder(ctx, tx, tenantID, id, cfg, false, nil); err != nil {
-					return err
-				}
-			}
-			return nil
-		}); err != nil {
+		if err := s.mutateEach(ctx, tenantID, cfg, batch); err != nil {
 			return res, err
 		}
 		res.Orders += len(batch)

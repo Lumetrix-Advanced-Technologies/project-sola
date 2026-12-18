@@ -89,13 +89,23 @@ func (s *service) importOrder(ctx context.Context, tenantID uuid.UUID, in contra
 	if err != nil {
 		return contracts.ImportOrderResult{}, err
 	}
+	// no order currency: the one its lines' prices name (every line must then agree), else the workspace's; never an
+	// assumed BDT (BUG-0490: AUD lines were stored as taka)
 	cur := strings.ToUpper(strings.TrimSpace(in.Currency))
+	for _, l := range in.Lines {
+		if cur != "" {
+			break
+		}
+		cur = strings.ToUpper(strings.TrimSpace(l.UnitPrice.Currency))
+	}
+	if cur == "" {
+		if cur, err = s.workspaceCurrency(ctx, tenantID); err != nil {
+			return contracts.ImportOrderResult{}, err
+		}
+	}
 	lines, err := s.resolveImportLines(ctx, tenantID, cfg, cur, in.Lines)
 	if err != nil {
 		return contracts.ImportOrderResult{}, err
-	}
-	if cur == "" {
-		cur = money.DefaultCurrency
 	}
 	pcfg := cfg.pricing()
 	if in.Tax.Minor < 0 || (in.Tax.Minor > 0 && in.Tax.Currency != "" && !strings.EqualFold(in.Tax.Currency, cur)) {

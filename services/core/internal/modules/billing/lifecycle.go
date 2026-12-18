@@ -32,7 +32,10 @@ type SubscriptionView struct {
 	Notifications      []Notification         `json:"notifications"`
 	SuspendAt          *time.Time             `json:"suspend_at,omitempty"`
 	PortalAvailable    bool                   `json:"portal_available"`
-	ProviderMode       string                 `json:"provider_mode"` // simulator | test | live (TEST badge)
+	// HasProviderSubscription: a card plan is bought and the provider (Stripe Billing) renews it; during a trial the
+	// card is charged when the trial ends, so the status stays trialing but no plan needs choosing (BUG-0462).
+	HasProviderSubscription bool   `json:"has_provider_subscription"`
+	ProviderMode            string `json:"provider_mode"` // simulator | test | live (TEST badge)
 	// CollectionNotice explains how the bKash rail collects (every payment authorised by the customer; VDS).
 	CollectionNotice *CollectionNotice `json:"collection_notice,omitempty"`
 	// TaxProfileMissing lists the tax details the workspace should add (Billing → Tax details).
@@ -149,7 +152,7 @@ func (s *service) viewOf(ctx context.Context, sub Subscription) (SubscriptionVie
 	v := SubscriptionView{SubscriptionSummary: s.summary(cfg, sub), ID: sub.ID, PendingPlan: sub.PendingPlanCode,
 		CurrentPeriodStart: sub.CurrentPeriodStart, Issuer: cfg.issuer(sub.Rail), Entitlements: s.entitlementsWith(cfg, sub, items),
 		Notifications: notes, SuspendAt: suspendAt(sub, cfg), ProviderMode: payment.ModeSimulator, Items: items,
-		SwitchedOff: append([]string{}, sub.optedOut()...)}
+		SwitchedOff: append([]string{}, sub.optedOut()...), HasProviderSubscription: sub.hasProviderSubscription()}
 	if sub.PilotUntil != nil {
 		v.Pilot = &PilotView{Until: *sub.PilotUntil, Charging: cfg.Catalog.Pilot.Charging, DiscountBps: cfg.Catalog.Pilot.DiscountBps}
 	}
@@ -690,6 +693,10 @@ func (s *service) openSubscriptionCheckout(ctx context.Context, cfg Settings, su
 	return a.NextAction.URL, nil
 }
 
+// keyVersion is a subscription row version as an idempotency-key attempt (1..9999): it wraps rather than failing a
+// long-lived row, since a provider keeps a key's stored response for a day only.
+func keyVersion(v int) int { return (max(v, 1)-1)%9999 + 1 }
+
 // validCheckoutURL fits the subscriptions.checkout_url constraint.
 func validCheckoutURL(u string) bool {
 	return len(u) <= 2000 && (strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://")) && !strings.ContainsAny(u, " \t\n")
@@ -722,7 +729,9 @@ func (s *service) cancel(ctx context.Context, tenantID uuid.UUID) (CheckoutResul
 		if err != nil {
 			return CheckoutResult{}, err
 		}
-		key, err := payment.IdempotencyKey(tenantID, payment.PurposeSubscription, sub.ProviderSubscriptionID, 1, "cancel")
+		// the key names this cancellation at this row version (BUG-0440): a retry reuses it, while a cancel after a
+		// resume gets a new one (Stripe replays a key's stored response for 24 h without applying it again)
+		key, err := payment.IdempotencyKey(tenantID, payment.PurposeSubscription, sub.ProviderSubscriptionID, keyVersion(sub.Version), "cancel")
 		if err != nil {
 			return CheckoutResult{}, err
 		}
@@ -758,8 +767,9 @@ func (s *service) cancel(ctx context.Context, tenantID uuid.UUID) (CheckoutResul
 	return s.result(ctx, sub, nil, NextAction{Type: NextNone}, true)
 }
 
-// resume undoes a scheduled cancellation. A Stripe subscription is resumed in Stripe's customer portal (the
-// payment port cannot clear cancel_at_period_end yet); its verified webhook then mirrors the change.
+// resume undoes a scheduled cancellation. A provider-managed subscription is resumed at the provider
+// (payment.SubscriptionResumer clears cancel_at_period_end, BUG-0440) and the result mirrored at once; only a provider
+// without it sends the owner to its customer portal, whose verified webhook then mirrors the change.
 func (s *service) resume(ctx context.Context, tenantID uuid.UUID) (CheckoutResult, error) {
 	cfg, err := s.settings(ctx)
 	if err != nil {
@@ -779,11 +789,30 @@ func (s *service) resume(ctx context.Context, tenantID uuid.UUID) (CheckoutResul
 		return s.result(ctx, sub, nil, NextAction{Type: NextNone}, false)
 	}
 	if sub.providerManaged() && sub.ProviderSubscriptionID != "" {
-		url, err := s.portalURL(ctx, cfg, sub)
+		p, err := s.provider(ctx, cfg, sub.Rail)
 		if err != nil {
 			return CheckoutResult{}, err
 		}
-		return s.result(ctx, sub, nil, NextAction{Type: NextRedirect, URL: url}, false)
+		res, ok := payment.AsSubscriptionResumer(p)
+		if !ok {
+			url, err := s.portalURL(ctx, cfg, sub)
+			if err != nil {
+				return CheckoutResult{}, err
+			}
+			return s.result(ctx, sub, nil, NextAction{Type: NextRedirect, URL: url}, false)
+		}
+		key, err := payment.IdempotencyKey(tenantID, payment.PurposeSubscription, sub.ProviderSubscriptionID, keyVersion(sub.Version), "resume")
+		if err != nil {
+			return CheckoutResult{}, err
+		}
+		ps, err := res.ResumeSubscription(ctx, payment.ResumeSubscriptionRequest{ID: sub.ProviderSubscriptionID, IdempotencyKey: key})
+		if err != nil {
+			return CheckoutResult{}, err
+		}
+		if _, err := s.mirror(ctx, cfg, tenantID, ps, "resumed"); err != nil {
+			return CheckoutResult{}, err
+		}
+		return s.result(ctx, sub, nil, NextAction{Type: NextNone}, false)
 	}
 	err = s.transition(ctx, tenantID, cfg, func(t *txn) error {
 		prev, err := t.sub()

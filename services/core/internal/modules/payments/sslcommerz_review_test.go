@@ -82,11 +82,23 @@ func TestSSLCommerzRefundWhoseAnswerWasLost(t *testing.T) {
 	}
 
 	// the merchant finds the refund in its SSLCommerz panel and confirms it with SSLCommerz's reference
-	testkit.Status(t, h.do(t, "POST", "/v1/payments/refunds/"+r.ID.String()+"/confirm", h.owner(t, bd),
-		map[string]any{"external_ref": "59bd63fea5455", "note": "seen in the SSLCommerz panel"}), 200)
+	rec = h.do(t, "POST", "/v1/payments/refunds/"+r.ID.String()+"/confirm", h.owner(t, bd),
+		map[string]any{"external_ref": "59bd63fea5455", "note": "seen in the SSLCommerz panel"})
+	testkit.Status(t, rec, 200)
+	// BUG-0539: the answer carries the reference as external_ref, as the SDK documents it (provider_refund_id stays)
+	if body := testkit.JSON[map[string]any](t, rec); body["external_ref"] != "59bd63fea5455" || body["origin"] != "manual" ||
+		body["provider_refund_id"] != "59bd63fea5455" {
+		t.Fatalf("confirmed manual refund answer %v", body)
+	}
 	g := h.attempt(t, bd, a.ID)
 	if g.Status != contracts.PaymentRefunded || g.AmountRefunded.Minor != 125000 || len(h.events(t, bd, contracts.EventPaymentRefunded)) != 1 {
 		t.Fatalf("confirmed refund %+v", g.Attempt)
+	}
+	if len(g.Refunds) != 1 || g.Refunds[0].ExternalRef != "59bd63fea5455" {
+		t.Fatalf("the attempt's refunds carry external_ref too: %+v", g.Refunds)
+	}
+	if ev, _ := h.events(t, bd, contracts.EventPaymentRefunded)[0]["refund"].(map[string]any); ev == nil || ev["external_ref"] != "59bd63fea5455" {
+		t.Fatalf("payments.payment.refunded carries external_ref: %v", ev)
 	}
 	if _, status, ref := refundRow(); status != "succeeded" || ref != "59bd63fea5455" {
 		t.Fatalf("refund row %s %s", status, ref)

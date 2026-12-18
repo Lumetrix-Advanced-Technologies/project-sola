@@ -12,6 +12,7 @@ import (
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
 	"github.com/patihash/owletly/core/internal/platform/rbac"
+	"github.com/patihash/owletly/core/internal/platform/tenancy"
 )
 
 // Permissions declared by identity (role grants follow rbac naming rules:
@@ -104,6 +105,28 @@ type tenantMembership struct {
 
 func (m tenantMembership) usable() bool { return m.TenantStatus == "active" && m.DisabledAt == nil }
 
+// ownedSuspended: the person owns this workspace and it is suspended. No session reaches it, but the owner is told why
+// and where to pay (BUG-0438): such workspaces are listed apart (suspended_workspaces), and entering one answers 403
+// tenant_suspended with the pay link.
+func (m tenantMembership) ownedSuspended() bool {
+	return m.TenantStatus == tenancy.StatusSuspended && m.DisabledAt == nil && slices.Contains(m.Roles, rbac.Owner)
+}
+
+// workspacesOf splits the memberships into the workspaces the person can switch to and the suspended ones they own.
+// Neither is nil.
+func workspacesOf(mems []tenantMembership) (usable, suspended []TenantView) {
+	usable, suspended = []TenantView{}, []TenantView{}
+	for _, m := range mems {
+		v := TenantView{ID: m.TenantID, Slug: m.Slug, Name: m.Name, Roles: m.Roles}
+		if m.usable() {
+			usable = append(usable, v)
+		} else if m.ownedSuspended() {
+			suspended = append(suspended, v)
+		}
+	}
+	return usable, suspended
+}
+
 // TenantView is a workspace the caller can switch to.
 type TenantView struct {
 	ID    uuid.UUID `json:"id"`
@@ -121,6 +144,9 @@ type Session struct {
 	Tenant      *TenantView  `json:"tenant"`
 	Roles       []string     `json:"roles"`
 	Tenants     []TenantView `json:"tenants"`
+	// SuspendedWorkspaces are the suspended workspaces the person owns, which no session reaches: the console lists them
+	// apart, and entering one (switch-tenant) answers 403 tenant_suspended with where to pay (BUG-0438, added 2026-12-12).
+	SuspendedWorkspaces []TenantView `json:"suspended_workspaces"`
 	// MFA reports that this session passed two-step login (added 2026-12-07).
 	MFA bool `json:"mfa"`
 }

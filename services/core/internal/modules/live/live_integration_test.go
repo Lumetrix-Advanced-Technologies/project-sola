@@ -360,6 +360,13 @@ func TestExpiryConversionAndRelease(t *testing.T) {
 		if h.stock.available(p.ID) != 10 {
 			t.Fatal("stock not released")
 		}
+		// BUG-0561: the lock's reservation ends as expired (as stock's own TTL job ends it), never "released"
+		if r, _ := h.stock.reservation(cl.ReservationRef); r.Status != contracts.ReservationExpired {
+			t.Fatalf("reservation after expiry: %s, want expired", r.Status)
+		}
+		if calls := strings.Join(h.stock.callsFor(cl.ReservationRef), ","); calls != "reserve,expire" {
+			t.Fatalf("inventory calls for the lock: %s, want reserve,expire", calls)
+		}
 		if ev := outbox(t, env, live.EvLockExpired); len(ev) != 1 || ev[0].Data["lock_id"] != cl.ID.String() {
 			t.Fatalf("lock.expired %+v", ev)
 		}

@@ -156,6 +156,7 @@ func (m *Module) Init(_ context.Context, d *module.Deps) error {
 	d.Jobs.Register(JobAdvanceRefund, m.svc.runAdvanceRefund, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
 	d.Jobs.Register(JobAdvanceRefundOverdue, m.svc.runRefundOverdue, jobs.WithMaxAttempts(3), jobs.WithTimeout(30*time.Second))
 	d.Jobs.Register(JobAdvanceCloseAttempts, m.svc.runCloseAttempts, jobs.WithMaxAttempts(8), jobs.WithTimeout(time.Minute))
+	d.Jobs.Register(JobAdvanceRefundCheck, m.svc.runRefundCheck, jobs.WithMaxAttempts(6), jobs.WithTimeout(30*time.Second))
 	d.Jobs.Every(JobPurgeNetwork, 24*time.Hour)
 	d.Jobs.Register(JobNetworkProvenance, m.svc.runNetworkProvenance, jobs.WithMaxAttempts(5), jobs.WithTimeout(10*time.Minute))
 	d.Jobs.Every(JobNetworkProvenance, time.Hour) // also once at start-up: withdraws platform orders contributed before P2v

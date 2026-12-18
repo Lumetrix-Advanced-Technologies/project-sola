@@ -19,7 +19,7 @@ configs) · 4 Verify a deploy · 5 Change a policy · 6 Limitations
 
 | | console (`app.owletly.com`) | ops (`ops.owletly.com`) | checkout (`pay.owletly.com`, shopper pages) |
 |---|---|---|---|
-| CSP | `apps/console/src/csp.ts` (Meta's JS SDK for live Meta connect) | same-origin, Google Fonts | merchant images and 3D assets over https, `'wasm-unsafe-eval'` + blob: workers (model-viewer) |
+| CSP | `apps/console/src/csp.ts` (Meta's JS SDK for live Meta connect; images from Meta's media CDN for customer photos in the inbox) | same-origin, Google Fonts | merchant images and 3D assets over https, `'wasm-unsafe-eval'` + blob: workers (model-viewer) |
 | `frame-ancestors` / `X-Frame-Options` | `'none'` / `DENY` | `'none'` / `DENY` | `'none'` / `DENY`: opened from chats as top-level pages, never embedded; a framed "Confirm order" is a clickjacking target |
 | `Cross-Origin-Opener-Policy` | **`same-origin-allow-popups`**: Facebook Login for Business and WhatsApp Embedded Signup open Meta's dialog in a popup that must keep its opener. **Never `same-origin`.** | `same-origin` | `same-origin` (payments leave by top-level redirect, never a popup) |
 | `Referrer-Policy` | `strict-origin-when-cross-origin` | `same-origin` | `no-referrer` (the link token is in the path) |
@@ -69,7 +69,13 @@ carries are not read): for each product a table like the founder's owlKEEPER tab
 monthly plans: price and what each includes: tokens and what they buy, seats, limits, what it adds), what each metered
 action costs in tokens and money per market (coming-soon actions marked), the token packs with their price per 1,000,
 the bundles of plans, what never uses tokens and what happens at zero, and the token rules (a prepayment for Owletly's
-own services: not money, not transferable, no cash value; tax charged when tokens are bought). The founder's equivalents
+own services: not money, not transferable, no cash value; tax charged when tokens are bought; how long packs last, the
+refund window of an untouched pack and the plan-token rollover, all three from the catalogue: `packs[].expiry_days`,
+`token.pack_refund_business_days`, `token.plan_rollover`, N-11). On a narrow screen each table becomes cards, each cell
+named by its column, below the width where it fits beside the page's gutters, so nothing scrolls sideways (N-01): the
+product tables up to 40rem, the packs up to 34rem, the actions up to 50rem (their names do not wrap, so the table needs
+about 664-703px depending on the system font, more than its 40rem; `npm run demo:smoke` checks 375, 545, 720 and 801px,
+and a longer action name means measuring again, `page.test.ts`). The founder's equivalents
 ("1,000 AI chats and 50 confirmation calls …") are shown in taka; other currencies get a plain count of AI chats. The
 page is HTML and CSS only (the policy allows no script): the currency is a radio group and a generated stylesheet
 (`assets/pricing-<hash>.css`) shows the chosen currency's prices using `:has()` (a browser without it sees taka); the
@@ -88,7 +94,8 @@ with a site release. Ops → Pricing shows a card "owletly.com/pricing" with the
 release was built from, "Matches these prices" or "Behind these prices", and what differs. To publish:
 
 1. `OWLETLY_PRICING_API=https://api.owletly.com npm run pricing:snapshot -w @owletly/site` (the answer is parsed with the
-   page's own rules before anything is written, so a broken answer never replaces a good snapshot);
+   page's own rules before anything is written, so a broken answer never replaces a good snapshot; the snapshot's
+   `source` is the endpoint's path, never the API origin, since ops and the demo bundle the file: N-07);
 2. review the diff of `catalog.snapshot.json`, commit, and release (`owletly-web`);
 3. `OWLETLY_PRICING_API=https://api.owletly.com npm run pricing:check -w @owletly/site` lists what the committed
    snapshot shows differently from production and exits 1 while anything does. **The release runs it** (2026-12-08):

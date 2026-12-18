@@ -20,7 +20,7 @@
 import { createHash } from 'node:crypto'
 import { WAITLIST_HREF, legalPath } from '../content.js'
 import { html, type Html } from '../html.js'
-import type { CatalogView, PricedAction, PricedProduct, PricedTier, PricingData } from './catalog.js'
+import type { CatalogView, PricedAction, PricedProduct, PricedTier, PricingData, TokenInfo } from './catalog.js'
 import { formatFraction, formatPrice } from './quote.js'
 
 export interface PricingPage {
@@ -43,11 +43,24 @@ export const CONVERSATION_UNIT = 'one customer, up to 24 hours or 20 replies'
 
 /**
  * How long tokens last, as the founders approved it (D-1131 plan rollover, D-1132 packs 365 days, D-1133 the refund of an
- * untouched pack). The public catalogue carries the pack expiry (shown from it); these two rules are not in it, so the
- * page states them here (kb/product/pricing-v2.json buckets.plan_rollover and refunds.unused_pack_refund_business_days).
+ * untouched pack), stated from the catalogue: the packs' expiry_days and the token's plan_rollover and
+ * pack_refund_business_days (billing's buckets.plan_rollover and refunds.unused_pack_refund_business_days). N-11: the page
+ * hard-coded the last two, so a change of the rule would have left the page promising the old one.
  */
-export const PLAN_ROLLOVER = 'Unused plan tokens carry over once into the next month, up to one month’s allowance, and are spent first.'
-export const PACK_REFUND_BUSINESS_DAYS = 3
+export function rolloverSentence(t: Pick<TokenInfo, 'plan_rollover'>): string {
+  const r = t.plan_rollover
+  if (!r.enabled) return ''
+  return `Unused plan tokens carry over once into the next month, up to ${r.cap_months > 1 ? `${r.cap_months} months’ allowance` : 'one month’s allowance'}, and are spent first.`
+}
+
+/** "3 business days" (an untouched pack's refund window; D-1133). */
+const businessDays = (n: number) => `${n} business ${n === 1 ? 'day' : 'days'}`
+
+/** The refund of an untouched pack, or nothing when the catalogue offers none (0 days). */
+export function packRefundSentence(t: Pick<TokenInfo, 'pack_refund_business_days'>): string {
+  const n = t.pack_refund_business_days
+  return n > 0 ? `A pack you have not used at all is refunded in full if you ask within ${businessDays(n)} of buying it.` : ''
+}
 
 /** The metered actions a product's Pay as you go is about (shown with their prices). */
 const PRODUCT_ACTIONS: Record<string, string[]> = {
@@ -140,9 +153,9 @@ const onSale = (a: PricedAction | undefined): a is PricedAction => Boolean(a) &&
 
 /**
  * One action's price at the smallest pack, exact: its tokens at the catalogue's rate per 1,000 ("Tk 1.50", "US$0.09").
- * Abroad a few tokens cost less than a cent and the catalogue's whole-cent `price_minor` rounds them down (an auto-reply,
- * 3 tokens at US$6 per 1,000, is 1.8 cents, not "US$0.01"; a WhatsApp update not "US$0"), so a fraction of a cent is
- * shown as it is ("US$0.018"). Without a rate the catalogue's price is shown.
+ * Abroad a few tokens cost less than a cent and the catalogue's whole-cent `price_minor` rounds them (an auto-reply,
+ * 3 tokens at US$6 per 1,000, is 1.8 cents, not "US$0.02"; a WhatsApp update 0.6 cents, not "US$0.01"; N-10), so a
+ * fraction of a cent is shown as it is ("US$0.018"). Without a rate the catalogue's price is shown.
  */
 export function actionPrice(v: Pick<CatalogView, 'currency' | 'token'>, a: Pick<PricedAction, 'price_minor' | 'tokens'>): string {
   const per1000 = v.token?.list_price_per_1000_minor ?? 0
@@ -331,7 +344,7 @@ export function pricingPage(data: PricingData): PricingPage {
     <ol class="steps" aria-label="Three ways to pay">
       <li><h2>Free start</h2><p>Every product starts at ${perCurrency(views, (v) => formatPrice(0, v.currency))}, with a one-time welcome grant of tokens to try the AI.</p></li>
       <li><h2>Pay as you go</h2><p>No monthly fee. Top up from ${perCurrency(views, (v) => (smallest(v) ? formatPrice(smallest(v)!.price_minor, v.currency) : '—'))} and pay per action${conversationSentence(base) ? html`: ${perCurrency(views, conversationSentence)}` : '.'}</p></li>
-      <li><h2>Monthly plans</h2><p>Tokens every month, more seats and the full feature set.${views.some((v) => planTokenClaim(v)) ? html` ${perCurrency(views, (v) => planTokenClaim(v, false))}` : ''} Unused plan tokens carry over once.</p></li>
+      <li><h2>Monthly plans</h2><p>Tokens every month, more seats and the full feature set.${views.some((v) => planTokenClaim(v)) ? html` ${perCurrency(views, (v) => planTokenClaim(v, false))}` : ''}${base.token.plan_rollover.enabled ? ' Unused plan tokens carry over once.' : ''}</p></li>
     </ol>
   </div>
 </section>
@@ -373,9 +386,9 @@ export function pricingPage(data: PricingData): PricingPage {
         <tbody>${actions.map(
           (a) => html`<tr>
           <th scope="row">${a.name}${a.availability === 'coming_soon' ? html` <span class="soon">Coming soon</span>` : ''}</th>
-          <td class="num">${perCurrency(views, (v) => group(actionOf(v, a.code)?.tokens ?? a.tokens))}</td>
-          <td class="num">${perCurrency(views, (v) => actionPrice(v, actionOf(v, a.code) ?? a))}${isConversation(a.code) ? html`<span class="per-unit">per customer conversation</span>` : ''}</td>
-          <td>${toReader(publicText(a.definition))}${a.extra_tokens ? html` Each further ${a.extra_unit.replace(/^each /, '')}: ${a.extra_tokens} tokens.` : ''}</td>
+          <td class="num" data-label="Tokens">${perCurrency(views, (v) => group(actionOf(v, a.code)?.tokens ?? a.tokens))}</td>
+          <td class="num" data-label="Price">${perCurrency(views, (v) => actionPrice(v, actionOf(v, a.code) ?? a))}${isConversation(a.code) ? html`<span class="per-unit">per customer conversation</span>` : ''}</td>
+          <td data-label="What counts">${toReader(publicText(a.definition))}${a.extra_tokens ? html` Each further ${a.extra_unit.replace(/^each /, '')}: ${a.extra_tokens} tokens.` : ''}</td>
         </tr>`,
         )}</tbody>
       </table>
@@ -400,22 +413,22 @@ export function pricingPage(data: PricingData): PricingPage {
   <div class="wrap">
     <p class="eyebrow">Token packs</p>
     <h2 id="packs-title">Top up when you need to</h2>
-    <p class="section-lede">Packs need no plan and last ${expiry} days. A pack you have not used at all is refunded in full if you ask within ${PACK_REFUND_BUSINESS_DAYS} business days of buying it. Pay with bKash or Nagad in Bangladesh, by card elsewhere.</p>
+    <p class="section-lede">Packs need no plan and last ${expiry} days.${packRefundSentence(base.token) ? ` ${packRefundSentence(base.token)}` : ''} Pay with bKash or Nagad in Bangladesh, by card elsewhere.</p>
     <div class="table-wrap">
       <table class="packs">
         <caption class="sr-only">Token packs</caption>
         <thead><tr><th scope="col">Tokens</th><th scope="col">Price</th><th scope="col">Per 1,000 tokens</th><th scope="col">About</th></tr></thead>
         <tbody>${base.packs.map(
           (p, i) => html`<tr>
-          <th scope="row">${group(p.tokens)}</th>
-          <td class="num">${perCurrency(views, (v) => formatPrice(v.packs[i]!.price_minor, v.currency))}</td>
-          <td class="num">${perCurrency(views, (v) => formatPrice(v.packs[i]!.per_1000_minor, v.currency))}</td>
-          <td>${group(Math.floor(p.tokens / chatTokens(base)))} AI chats</td>
+          <th scope="row" data-label="Tokens">${group(p.tokens)}</th>
+          <td class="num" data-label="Price">${perCurrency(views, (v) => formatPrice(v.packs[i]!.price_minor, v.currency))}</td>
+          <td class="num" data-label="Per 1,000 tokens">${perCurrency(views, (v) => formatPrice(v.packs[i]!.per_1000_minor, v.currency))}</td>
+          <td data-label="About">${group(Math.floor(p.tokens / chatTokens(base)))} AI chats</td>
         </tr>`,
         )}</tbody>
       </table>
     </div>
-    <p class="fine">${base.token.what ? tokenRules() : ''} ${PLAN_ROLLOVER}</p>
+    <p class="fine">${[base.token.what ? tokenRules(base.token) : '', rolloverSentence(base.token)].filter(Boolean).join(' ')}</p>
   </div>
 </section>
 
@@ -475,8 +488,10 @@ function tokenRate(v: CatalogView): string {
   return `1,000 tokens = ${formatPrice(per1000, v.currency)} at the smallest pack.`
 }
 
-function tokenRules(): string {
-  return `Action tokens are a prepayment for Owletly’s own services: not money, not transferable between workspaces and not redeemable for cash. Apart from an untouched pack in its first ${PACK_REFUND_BUSINESS_DAYS} business days, unused tokens are not refunded except where the law requires. Tax is charged when you buy tokens, not when you use them.`
+function tokenRules(t: Pick<TokenInfo, 'pack_refund_business_days'>): string {
+  const n = t.pack_refund_business_days
+  const refund = n > 0 ? `Apart from an untouched pack in its first ${businessDays(n)}, unused tokens are not refunded except where the law requires.` : 'Unused tokens are not refunded except where the law requires.'
+  return `Action tokens are a prepayment for Owletly’s own services: not money, not transferable between workspaces and not redeemable for cash. ${refund} Tax is charged when you buy tokens, not when you use them.`
 }
 
 function marketName(v: CatalogView): string {

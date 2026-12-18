@@ -158,7 +158,7 @@ export function draftToInput(d: ProductDraft): ProductInput {
     uom: d.uom.trim() || 'pcs',
     list_price_minor: moneyMinor(d.list_price) ?? 0,
     cost_minor: moneyMinor(d.cost) ?? undefined,
-    currency: 'BDT',
+    // no currency: the server prices a new product in the workspace's currency (BUG-0490)
     tax_rate_bp: percentBp(d.tax_percent) ?? 0,
     barcode: d.barcode.trim() || undefined,
     tracking: d.tracking,

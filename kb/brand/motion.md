@@ -24,8 +24,8 @@ Five rules, enforced by tests and review:
    once every few seconds.
 2. **GPU-friendly.** Only `transform` (including the `translate` and `scale` properties) and `opacity` animate. Never
    `width`, `height`, `top`, `left`, `margin` or `padding`; nothing shifts layout. (`tokens.test.ts` greps the keyframes.)
-3. **Reduced motion is respected everywhere.** Under `prefers-reduced-motion: reduce` every owl is still (`OwlMark` renders
-   its `static` state and CSS stops every loop), particles and page slides are gone, and only opacity feedback survives
+3. **Reduced motion is respected everywhere.** Under `prefers-reduced-motion: reduce` every owl is still (`OwlMark`, `Wordmark` and
+   `OwlDot` render the `static` state, the last two since 2026-12-13 (BUG-0619), and CSS stops every loop), particles and page slides are gone, and only opacity feedback survives
    (the button spinner dims instead of circling; pages cross-fade in 120 ms).
 4. **Accessible.** Loaders are `role="status"` with `aria-busy` and a label in words; success bursts announce a sentence;
    the owl is decorative (`aria-hidden`) unless titled. No meaning is carried by motion or by the owl's mood alone.

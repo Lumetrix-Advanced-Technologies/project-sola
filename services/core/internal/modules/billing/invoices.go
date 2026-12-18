@@ -38,10 +38,15 @@ const returnLinkTTL = 7 * 24 * time.Hour
 // payURL is the invoice's stable public pay link (a fresh provider attempt on every click when the previous
 // one expired). It works while the workspace is suspended: paying is how a suspension ends.
 func (s *service) payURL(cfg Settings, inv Invoice) string {
+	return s.payURLUntil(cfg, inv, inv.DueAt.Add(payLinkTTL))
+}
+
+// payURLUntil is a pay link of the invoice that works until exp.
+func (s *service) payURLUntil(cfg Settings, inv Invoice, exp time.Time) string {
 	if inv.Status != InvoiceOpen || inv.Kind == KindProvider {
 		return ""
 	}
-	tok := signLink(s.d.Config.LinkSecret, linkClaims{K: tokenPay, T: inv.TenantID, I: inv.ID, E: inv.DueAt.Add(payLinkTTL).Unix()})
+	tok := signLink(s.d.Config.LinkSecret, linkClaims{K: tokenPay, T: inv.TenantID, I: inv.ID, E: exp.Unix()})
 	return strings.TrimRight(cfg.PublicAPIBaseURL, "/") + "/public/v1/billing/pay/" + tok
 }
 
@@ -600,8 +605,8 @@ func (s *service) unappliedPayment(t *txn, inv Invoice, ref, paymentID, account 
 	id := inv.ID
 	isNew, err := s.st.insertNotification(t.ctx, t.tx, t.tid, Notification{ID: ids.New(), Kind: "payment_unapplied", Severity: SeverityWarning,
 		Title: "Payment received for a closed invoice",
-		Body: fmt.Sprintf("We received %s for invoice %s (%s), which was already %s. Nothing else was charged; it will be refunded to the wallet it came from unless you ask Owletly support in writing for a credit instead (payment reference %s).",
-			inv.Amount().Format(), inv.Number, accountLabels[account][0], inv.Status, ref), InvoiceID: &id, Recipients: t.owners, CreatedAt: t.now, dedupe: "payment_unapplied:" + ref})
+		Body: fmt.Sprintf("We received %s for invoice %s, which was already %s. Nothing else was charged; it will be refunded to the %s it came from unless you ask Owletly support in writing for a credit instead (payment reference %s).",
+			inv.Amount().Format(), inv.Number, inv.Status, payerText(account), ref), InvoiceID: &id, Recipients: t.owners, CreatedAt: t.now, dedupe: "payment_unapplied:" + ref})
 	if err != nil || !isNew {
 		return err // already surfaced (a redelivery of the same payment)
 	}

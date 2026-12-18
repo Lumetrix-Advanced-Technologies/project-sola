@@ -10,6 +10,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/courier"
+	"github.com/patihash/owletly/core/internal/integrations/payment"
 	"github.com/patihash/owletly/core/internal/modules/shield"
 	"github.com/patihash/owletly/core/internal/platform/httpx"
 	"github.com/patihash/owletly/core/internal/platform/testkit"
@@ -136,6 +137,87 @@ func TestDispatchAndTracking(t *testing.T) {
 	page := testkit.JSON[httpx.Page[shield.Shipment]](t, h.do(t, "GET", "/v1/shield/shipments?status=cancelled", nil, "viewer"))
 	if len(page.Data) != 1 {
 		t.Fatalf("cancelled shipments: %d", len(page.Data))
+	}
+}
+
+// TestCODIgnoresAHeldDuplicateAdvance (BUG-0199): sales counts every advance capture in paid_minor, also a late /
+// duplicate one shield keeps unallocated and owes back, so the parcel was booked for total − advance − duplicate and
+// the merchant lost the duplicate once it was refunded. The courier collects total − the allocated advance, before
+// and after the refund.
+func TestCODIgnoresAHeldDuplicateAdvance(t *testing.T) {
+	h := newPayHarness(t)
+	h.setFlag(t, h.env.Tenant, "payments.bd_card_contingency", true)
+	testkit.Status(t, h.env.Do(t, "POST", "/v1/payments/providers/sslcommerz/enable", h.env.Token(t), nil), 200)
+	o, token := h.advanceOrder(t, "+8801711000913", 150000, 12000) // advance 12000
+	sC := h.payWith(t, token, "sslcommerz")
+	sB := h.payWith(t, token, "bkash")
+	h.complete(t, sB, payment.OutcomeApprove)
+	h.complete(t, sC, payment.OutcomeApprove) // late capture of the switched-away attempt: unallocated, owed back
+	var dup *shield.AdvancePayment
+	for _, a := range h.view(t, o.ID).Advances {
+		if a.Unallocated {
+			dup = &a
+		}
+	}
+	if st := h.orders.status(o.ID); st != contracts.StatusReadyForDispatch || dup == nil || dup.Status != shield.PayPaid {
+		t.Fatalf("setup: order %s, duplicate %+v", st, dup)
+	}
+	// sales records both captures from payments.payment.captured: paid 24000, due 126000
+	h.orders.setPaid(o.ID, 24000)
+	book := func() shield.Shipment {
+		t.Helper()
+		rec := h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": o.ID})
+		testkit.Status(t, rec, 201)
+		return testkit.JSON[shield.Shipment](t, rec)
+	}
+	sh := book()
+	if sh.CODAmountMinor != 150000-12000 {
+		t.Fatalf("COD with a held duplicate: %d, want %d", sh.CODAmountMinor, 150000-12000)
+	}
+	if b := h.outbox(t, h.env.Tenant, shield.EvParcelBooked); len(b) != 1 || b[0]["cod_amount_minor"].(float64) != 138000 {
+		t.Fatalf("parcel.booked %+v", b)
+	}
+	// the merchant refunds the duplicate (refunded through the provider, recorded once); sales records the refund
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/advance-payments/"+dup.ID.String()+"/refund", map[string]any{"reason": "paid twice"}), 200)
+	h.advance(t, 10*time.Minute)
+	for _, a := range h.view(t, o.ID).Advances {
+		if a.ID == dup.ID && (a.Status != shield.PayRefunded || a.NetPaid() != 0) {
+			t.Fatalf("duplicate after the refund %+v", a)
+		}
+	}
+	h.orders.setPaid(o.ID, 12000)
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/shipments/"+sh.ID.String()+"/cancel", map[string]any{"reason": "re-book after the refund"}), 200)
+	if rb := book(); rb.Attempt != 2 || rb.CODAmountMinor != 150000-12000 {
+		t.Fatalf("re-booked after the refund: attempt %d COD %d, want %d", rb.Attempt, rb.CODAmountMinor, 150000-12000)
+	}
+}
+
+// TestCODAfterReinstatingALateAdvanceSalesCounted (BUG-0199, guard against over-correcting; it passed before the
+// fix too): a late advance sales already counts in paid_minor is held while unallocated; reinstating the order
+// applies it, and the courier collects total − that advance once (R14), not total.
+func TestCODAfterReinstatingALateAdvanceSalesCounted(t *testing.T) {
+	h := newHarness(t)
+	o, _ := h.advanceOrder(t, "+8801711000923", 250000, 12500) // advance 13000 (bKash payment created)
+	h.advance(t, 25*time.Hour)                                 // expired → manual_review
+	late := *h.view(t, o.ID).Advances[0].ProviderPaymentID
+	if _, err := h.walletSim(t, "bkash").ExecutePayment(h.ctx, late); err != nil {
+		t.Fatal(err)
+	}
+	rec := h.env.Do(t, "GET", "/hooks/shield/bkash/callback?paymentID="+late+"&status=success", "", nil, "Accept", "application/json")
+	testkit.Status(t, rec, 200)
+	if got := testkit.JSON[map[string]string](t, rec); got["status"] != "unallocated" {
+		t.Fatalf("late payment: %+v", got)
+	}
+	h.orders.setPaid(o.ID, 13000) // sales counts shield.advance_fee.paid, unallocated or not
+	testkit.Status(t, h.do(t, "POST", "/v1/shield/orders/"+o.ID.String()+"/override",
+		map[string]any{"decision": "auto_approve", "reason": "paid late, reinstated"}), 200)
+	if a := h.view(t, o.ID).Advances[0]; a.Unallocated {
+		t.Fatalf("not reinstated: %+v", a)
+	}
+	rec = h.do(t, "POST", "/v1/shield/shipments", map[string]any{"order_id": o.ID})
+	testkit.Status(t, rec, 201)
+	if sh := testkit.JSON[shield.Shipment](t, rec); sh.CODAmountMinor != 250000-13000 {
+		t.Fatalf("COD after a reinstated advance: %d, want %d", sh.CODAmountMinor, 250000-13000)
 	}
 }
 

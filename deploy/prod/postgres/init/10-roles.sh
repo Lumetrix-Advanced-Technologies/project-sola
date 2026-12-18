@@ -36,6 +36,9 @@ GRANT owletly_app TO owletly_owner;
 -- PostgreSQL 15 a NON-superuser may only put a custom parameter into a function's SET clause with this grant (found by
 -- the 2026-12-07 rehearsal: in dev the migrator is a superuser and never needed it)
 GRANT SET ON PARAMETER app.bypass_rls TO owletly_owner;
+-- no other custom parameter goes into a function's SET clause (platform 0004_audit_prune sets owletly.audit_prune with
+-- set_config in its body instead, BUG-0132). services/core/internal/modules/all TestMigrationsApplyAsNonSuperuserOwner
+-- reads this file and applies every migration as an owner with exactly these grants and extensions.
 -- runaway statements and lock queues end instead of piling up (security.md §2.7); a job that needs longer sets its own
 ALTER ROLE owletly_app_login SET statement_timeout = '60s';
 ALTER ROLE owletly_app_login SET lock_timeout = '15s';

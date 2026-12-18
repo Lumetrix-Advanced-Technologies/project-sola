@@ -104,6 +104,80 @@ func (h holderMap) get(rail string) holderInfo {
 	return holderInfo{ID: holderOf(rail), Entity: rail, Loc: time.UTC}
 }
 
+// Report periods (BUG-0548). Month rows are counted in each holder's time zone, so a period given as calendar dates
+// (RevenueQuery.FromDate / ToDate, normalised to those dates at 00:00 UTC in From / To) is those days in each holder's
+// zone too: every row's month then falls inside the period, and a month report (and a closed month) covers each
+// holder's own month. A period given as instants is the same for every holder.
+
+// reportSpan is a report period's bounds for one holder, [from, to).
+type reportSpan struct{ from, to time.Time }
+
+func (p reportSpan) has(t time.Time) bool { return within(t, p.from, p.to) }
+
+// periodSpan is the period [from, to) in loc: with local dates, the dates (00:00 UTC) at 00:00 in loc.
+func periodSpan(from, to time.Time, local bool, loc *time.Location) reportSpan {
+	if !local {
+		return reportSpan{from, to}
+	}
+	at := func(d time.Time) time.Time {
+		y, m, day := d.Date()
+		return time.Date(y, m, day, 0, 0, 0, 0, loc)
+	}
+	return reportSpan{at(from), at(to)}
+}
+
+// span is a rail's holder's bounds of the period.
+func (h holderMap) span(rail string, from, to time.Time, local bool) reportSpan {
+	return periodSpan(from, to, local, h.get(rail).Loc)
+}
+
+// byHolder maps each holder entity id to its bounds of the period.
+func (h holderMap) byHolder(from, to time.Time, local bool) map[string]reportSpan {
+	out := map[string]reportSpan{}
+	for _, x := range h {
+		out[x.ID] = periodSpan(from, to, local, x.Loc)
+	}
+	return out
+}
+
+// envelope covers every holder's bounds (and the UTC ones): the facts a report loads.
+func (h holderMap) envelope(from, to time.Time, local bool) reportSpan {
+	e := periodSpan(from, to, local, time.UTC)
+	for _, x := range h {
+		p := periodSpan(from, to, local, x.Loc)
+		if p.from.Before(e.from) {
+			e.from = p.from
+		}
+		if p.to.After(e.to) {
+			e.to = p.to
+		}
+	}
+	return e
+}
+
+// periodDates validates a calendar-date period and stores it in from / to as 00:00 UTC (dates normalised); nil
+// errors and no change when neither date is given.
+func periodDates(fromDate, toDate *string, from, to *time.Time) []apperr.FieldError {
+	if strings.TrimSpace(*fromDate) == "" && strings.TrimSpace(*toDate) == "" {
+		*fromDate, *toDate = "", ""
+		return nil
+	}
+	var fes []apperr.FieldError
+	f, err := time.Parse(time.DateOnly, strings.TrimSpace(*fromDate))
+	if err != nil {
+		fes = append(fes, apperr.Field("from_date", "invalid", "a date YYYY-MM-DD"))
+	}
+	t, err := time.Parse(time.DateOnly, strings.TrimSpace(*toDate))
+	if err != nil {
+		fes = append(fes, apperr.Field("to_date", "invalid", "a date YYYY-MM-DD (exclusive)"))
+	}
+	if len(fes) == 0 {
+		*from, *to = f, t
+		*fromDate, *toDate = f.Format(time.DateOnly), t.Format(time.DateOnly)
+	}
+	return fes
+}
+
 // Fixed display order of holders and accounts (never by size).
 var (
 	holderOrder  = []string{contracts.HolderPatiHash, contracts.HolderLumetrix}
@@ -138,6 +212,9 @@ func cmpHolderAccount(h1, a1, rest1, h2, a2, rest2 string) int {
 // id (bkash | nagad | stripe: the pre-2026-12-02 vocabulary, when rows' holder was the account) is read as the
 // account filter.
 func normaliseRevenueQuery(q contracts.RevenueQuery, cfg Settings) (contracts.RevenueQuery, error) {
+	if fes := periodDates(&q.FromDate, &q.ToDate, &q.From, &q.To); len(fes) > 0 {
+		return q, apperr.Invalid("invalid revenue query", fes...)
+	}
 	var fes []apperr.FieldError
 	if q.From.IsZero() || q.To.IsZero() || !q.To.After(q.From) {
 		fes = append(fes, apperr.Field("to", "invalid", "from and to are required and to must be after from"))
@@ -229,6 +306,8 @@ func (i revInvoice) outstandingAt(t time.Time) int64 {
 // buildRevenue aggregates facts into a report (pure).
 func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.Time) contracts.RevenueReport {
 	hs := holders(cfg)
+	local := q.FromDate != ""
+	period := func(rail string) reportSpan { return hs.span(rail, q.From, q.To, local) }
 	type rowKey struct{ account, cur, plan, month string }
 	type groupKey struct{ id, cur string }
 	type taxKey struct{ holder, country, regime, cur string }
@@ -273,24 +352,30 @@ func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.T
 		}
 		// voids reverse in the month voided (P2-08): an invoice voided in a later month than its issue counts in its
 		// issue month and is reversed in its void month (a closed month never changes); voided in its own month, it
-		// never counts
-		loc := hs.get(inv.Rail).Loc
-		voidedLater := inv.Status == InvoiceVoid && inv.Voided != nil && monthOf(*inv.Voided, loc) != monthOf(inv.Issued, loc)
-		if within(inv.Issued, q.From, q.To) && inv.Status != InvoiceDraft && (inv.Status != InvoiceVoid || voidedLater) {
+		// never counts. A period that ends or starts inside a month is reported as at its own end (BUG-0548): an invoice
+		// not voided yet when the period ends counts in it (and is outstanding at that end), and its void is reversed in
+		// the period it falls in, so a past period never changes either
+		loc, p := hs.get(inv.Rail).Loc, period(inv.Rail)
+		voided := inv.Status == InvoiceVoid && inv.Voided != nil
+		sameMonth := voided && monthOf(*inv.Voided, loc) == monthOf(inv.Issued, loc)
+		// voidedLater: still counted where it was issued; reversed: voided in the period, counted by an earlier one
+		voidedLater := voided && (!sameMonth || !inv.Voided.Before(p.to))
+		reversed := voided && p.has(*inv.Voided) && (!sameMonth || inv.Issued.Before(p.from))
+		if p.has(inv.Issued) && inv.Status != InvoiceDraft && (inv.Status != InvoiceVoid || voidedLater) {
 			r := row(inv.Rail, inv.Account, inv.Currency, inv.Plan, inv.Issued)
 			r.InvoicedMinor += inv.Amount
 			r.InvoicedNetMinor += inv.Net
 			r.InvoicedTaxMinor += inv.Tax
 			r.Invoices++
 		}
-		if voidedLater && within(*inv.Voided, q.From, q.To) {
+		if reversed {
 			r := row(inv.Rail, inv.Account, inv.Currency, inv.Plan, *inv.Voided)
 			r.VoidedMinor += inv.Amount
 			r.VoidedNetMinor += inv.Net
 			r.VoidedTaxMinor += inv.Tax
 			r.Voids++
 		}
-		if inv.Paid != nil && within(*inv.Paid, q.From, q.To) {
+		if inv.Paid != nil && p.has(*inv.Paid) {
 			r := row(inv.Rail, inv.Account, inv.Currency, inv.Plan, *inv.Paid)
 			r.CollectedMinor += inv.Amount - inv.VDS
 			r.VATWithheldMinor += inv.VDS
@@ -301,13 +386,13 @@ func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.T
 			t.TaxCollectedMinor += inv.Tax
 			t.VATWithheldMinor += inv.VDS
 		}
-		if o := inv.outstandingAt(q.To); o > 0 {
+		if o := inv.outstandingAt(p.to); o > 0 {
 			// outstanding is a balance at the period end: bucketed under the month of issue
 			row(inv.Rail, inv.Account, inv.Currency, inv.Plan, inv.Issued).OutstandingMinor += o
 		}
 	}
 	for _, cn := range f.Credits {
-		if !keep(cn.Rail, cn.Account, cn.Currency) || !within(cn.At, q.From, q.To) {
+		if !keep(cn.Rail, cn.Account, cn.Currency) || !period(cn.Rail).has(cn.At) {
 			continue
 		}
 		r := row(cn.Rail, cn.Account, cn.Currency, cn.Plan, cn.At)
@@ -318,8 +403,8 @@ func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.T
 		tax(cn.Rail, cn.Country, cn.Regime, cn.Currency).RefundedTaxMinor += cn.Tax
 	}
 
-	rep := contracts.RevenueReport{From: q.From, To: q.To, ReportingCurrency: q.ReportingCurrency, GeneratedAt: now.UTC(),
-		ByAccount: []contracts.RevenueRow{}, ByHolder: []contracts.RevenueRow{}, ByCurrency: []contracts.RevenueRow{},
+	rep := contracts.RevenueReport{From: q.From, To: q.To, FromDate: q.FromDate, ToDate: q.ToDate, ReportingCurrency: q.ReportingCurrency,
+		GeneratedAt: now.UTC(), ByAccount: []contracts.RevenueRow{}, ByHolder: []contracts.RevenueRow{}, ByCurrency: []contracts.RevenueRow{},
 		Rows: []contracts.RevenueRow{}, TaxByRegime: []contracts.RevenueTaxRow{}, MRR: []contracts.MRRRow{}}
 	byAccount, byHolder, byCurrency := map[groupKey]*contracts.RevenueRow{}, map[groupKey]*contracts.RevenueRow{}, map[string]*contracts.RevenueRow{}
 	for _, r := range rows {
@@ -416,6 +501,11 @@ func buildRevenue(q contracts.RevenueQuery, cfg Settings, f revFacts, now time.T
 		"MRR is a holder-level figure: Bangladeshi payers choose bKash or Nagad at every payment.",
 		"Months are in each holder's time zone (the issuer setting); tax figures are never netted across regimes.",
 		"Not tax or legal advice; rates and treatments are unverified by an adviser until marked otherwise.",
+	}
+	if local {
+		rep.Notes = append(rep.Notes, "The period is calendar days in each holder's time zone (patiHash: Bangladesh; Lumetrix: Australia), the zone its months are counted in: each holder's figures start and end at its own midnight.")
+	} else {
+		rep.Notes = append(rep.Notes, "The period is the same instants for every holder: a month row near its edges may be a neighbouring month in the holder's time zone (ask for calendar dates to follow each holder's days).")
 	}
 	return rep
 }
@@ -570,8 +660,10 @@ func reconcile(rep contracts.RevenueReport) contracts.RevenueReconciliation {
 // --- loading ---------------------------------------------------------------------------------------------------
 
 // revenueFacts loads the invoices, credit notes, MRR subscriptions and FX rates a report over [from, to) needs,
-// across every tenant (platform read transaction; ops-facing, platform administrators only).
-func (s *service) revenueFacts(ctx context.Context, from, to time.Time) (revFacts, error) {
+// across every tenant (platform read transaction; ops-facing, platform administrators only). [from, to) covers every
+// holder's bounds of the period (holderMap.envelope); the FX rates are those on or before the period's last day,
+// the day before end (the query's To).
+func (s *service) revenueFacts(ctx context.Context, from, to, end time.Time) (revFacts, error) {
 	var f revFacts
 	err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
 		// invoices issued before the end that matter to the period: issued in it, paid in it, or still open at its end
@@ -640,7 +732,7 @@ func (s *service) revenueFacts(ctx context.Context, from, to time.Time) (revFact
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		f.FX, err = s.loadFXTable(ctx, tx, to.Add(-time.Nanosecond).UTC().Format(time.DateOnly))
+		f.FX, err = s.loadFXTable(ctx, tx, end.Add(-time.Nanosecond).UTC().Format(time.DateOnly))
 		return err
 	})
 	return f, err
@@ -655,12 +747,14 @@ func (s *service) revenue(ctx context.Context, q contracts.RevenueQuery) (contra
 	if q, err = normaliseRevenueQuery(q, cfg); err != nil {
 		return contracts.RevenueReport{}, err
 	}
-	f, err := s.revenueFacts(ctx, q.From, q.To)
+	hs, local := holders(cfg), q.FromDate != ""
+	env := hs.envelope(q.From, q.To, local)
+	f, err := s.revenueFacts(ctx, env.from, env.to, q.To)
 	if err != nil {
 		return contracts.RevenueReport{}, err
 	}
 	rep := buildRevenue(q, cfg, f, s.now())
-	if rep.Tokens, err = s.tokenRevenue(ctx, q); err != nil {
+	if rep.Tokens, err = s.tokenRevenue(ctx, q, hs.byHolder(q.From, q.To, local), env); err != nil {
 		return contracts.RevenueReport{}, err
 	}
 	return rep, nil

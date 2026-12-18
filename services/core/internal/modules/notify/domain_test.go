@@ -124,6 +124,8 @@ func sampleData() map[string]string {
 		"feedback_id": "f1", "open": "2", "date": "2026-12-07", "status_label": "resolved", "links_paused": "2",
 		"action_url": "https://app.owletly.com/apps/channels", "security_email": "security@owletly.com", "server": "smtp",
 		"locked_until": "2026-12-08 14:05 UTC",
+		// shield's advance refunds (BUG-0503)
+		"due": "5 Dec 2026, 16:00", "order": "DT-000123",
 		// automatic feedback triage (feedback_templates.go)
 		"severity": "HIGH", "team": "owlKEEPER", "area": "Orders and sales", "cluster_id": "c1", "message": "Thanks, we got your report.",
 		"excerpt": "It broke", "reasons": "money", "reports": "3", "workspaces": "2", "app": "console", "app_version": "v0.7.0",
@@ -167,6 +169,29 @@ func TestEveryTemplateRendersInBothLanguagesWithoutLeaks(t *testing.T) {
 			if optOutable(tp.Category) != strings.Contains(full.HTML, "unsubscribe?t=x") && contains(tp.Channels, ChannelEmail) {
 				t.Errorf("%s/%s: unsubscribe link must appear exactly for optional categories", id, loc)
 			}
+		}
+	}
+}
+
+// BUG-0503: a refund handed to the merchant says where to make it (the provider's merchant panel, then Payments), in
+// every language and on SMS, and never the "Refund to the customer" button that cannot refund it.
+func TestAdvanceRefundDueManualCopy(t *testing.T) {
+	tp := templates[TplAdvanceRefundDue]
+	for _, loc := range []string{"en", "bn"} {
+		d := sampleData()
+		d["manual"] = "Nagad"
+		in := renderInput{Locale: loc, Workspace: "Dhaka Threads", UnsubscribeURL: "https://api.owletly.com/public/v1/notify/unsubscribe?t=x"}
+		manual, err := tp.render(d, in, false)
+		if err != nil {
+			t.Fatalf("%s: %v", loc, err)
+		}
+		plain, err := tp.render(sampleData(), in, false)
+		if err != nil {
+			t.Fatalf("%s: %v", loc, err)
+		}
+		if !strings.Contains(manual.Text, "Nagad") || !strings.Contains(manual.SMS, "Nagad") || strings.Contains(manual.Text, "Refund to the customer") ||
+			strings.Contains(manual.Text+manual.SMS, "<no value>") || !strings.Contains(plain.Text, "Refund to the customer") || strings.Contains(plain.SMS, "Nagad") {
+			t.Fatalf("%s: manual %q / %q; plain %q", loc, manual.Text, manual.SMS, plain.Text)
 		}
 	}
 }

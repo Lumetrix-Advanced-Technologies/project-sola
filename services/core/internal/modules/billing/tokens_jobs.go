@@ -114,6 +114,19 @@ func (s *service) expireBuckets(ctx context.Context, tenantID uuid.UUID) (int64,
 	return expired, err
 }
 
+// planUnusedBody is the notice of a plan bucket mostly unused near its end, with the catalogue's rollover rule (N-11: it
+// promised a carry-over of one month's allowance even when the rule was off or its cap was another).
+func planUnusedBody(b Bucket, r PlanRollover) string {
+	ends := b.ExpiresAt.Format("2 January 2006")
+	rule := "They end on " + ends + "."
+	if r.Enabled {
+		rule = fmt.Sprintf("While you keep a plan, unused plan tokens carry over once into the next period, up to %s, and then end; otherwise they end on %s.",
+			rolloverAllowance(r.CapMonths), ends)
+	}
+	return fmt.Sprintf("%s of this period's %s plan tokens are unused. %s A smaller plan or Pay as you go may suit you better.",
+		groupThousands(b.TokensLeft), groupThousands(b.TokensGranted), rule)
+}
+
 // expiryReminders tells the owners about a pack expiring within 14 days and about plan tokens expiring within 3 days with
 // over half unused (one notice per bucket).
 func (s *service) expiryReminders(ctx context.Context, tenantID uuid.UUID) error {
@@ -145,8 +158,7 @@ func (s *service) expiryReminders(ctx context.Context, tenantID uuid.UUID) error
 					groupThousands(b.TokensLeft), b.ExpiresAt.Format("2 January 2006"))
 			case b.Source == SourcePlan && !b.ExpiresAt.After(op.now.AddDate(0, 0, 3)) && b.TokensLeft*2 > b.TokensGranted:
 				kind, title = "plan_tokens_unused", "Your plan's tokens for this month are mostly unused"
-				body = fmt.Sprintf("%s of this period's %s plan tokens are unused. While you keep a plan, unused plan tokens carry over once into the next period, up to one month's allowance, and then end; otherwise they end on %s. A smaller plan or Pay as you go may suit you better.",
-					groupThousands(b.TokensLeft), groupThousands(b.TokensGranted), b.ExpiresAt.Format("2 January 2006"))
+				body = planUnusedBody(b, op.cfg.Pricing.Buckets.PlanRollover)
 			default:
 				continue
 			}

@@ -44,6 +44,7 @@ import {
   type Resolution,
   type WithholdingReview,
 } from '../../lib/desk'
+import { railLabel } from '../../lib/billing'
 import { listOf } from '../../lib/monthEnd'
 import { shortId } from '../../lib/format'
 import { TokenGrantsDesk } from './TokenGrantsDesk'
@@ -317,7 +318,7 @@ function RefundsDesk() {
     },
     { id: 'why', header: 'Why', hideOnMobile: true, cell: (r) => REFUND_REASON[r.reason] ?? r.reason },
     { id: 'amount', header: 'Amount', align: 'right', cell: (r) => <Money minor={r.amount_minor} currency={r.currency} /> },
-    { id: 'via', header: 'Paid with', hideOnMobile: true, cell: (r) => <span className="text-xs">{r.provider} · <code>{r.payment_ref}</code></span> },
+    { id: 'via', header: 'Paid with', hideOnMobile: true, cell: (r) => <span className="text-xs">{railLabel(r.provider)} · <code>{r.payment_ref}</code></span> },
     {
       id: 'status',
       header: 'Status',
@@ -387,7 +388,7 @@ function ResolveDialog({ refund, onClose }: { refund: RefundRow | null; onClose:
       tone="danger"
       size="md"
       title="Resolve this refund"
-      description={refund ? `${REFUND_REASON[refund.reason] ?? refund.reason}: paid with ${refund.provider} (${refund.payment_ref}).` : ''}
+      description={refund ? `${REFUND_REASON[refund.reason] ?? refund.reason}: paid with ${railLabel(refund.provider)} (${refund.payment_ref}).` : ''}
       confirmLabel="Resolve"
       onConfirm={async () => {
         if (!refund) return

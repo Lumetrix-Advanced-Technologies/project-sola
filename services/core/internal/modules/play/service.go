@@ -73,6 +73,28 @@ func (s *service) contacts() (contracts.Contacts, error) {
 	return c, nil
 }
 
+// merchant is the seller header of the game page (BUG-0625): checkout's (contracts.MerchantBrand), so the page shows
+// the same shop and the same "Powered by owletly" choice as the shop's checkout. Without checkout (or when it fails)
+// the workspace's name with the footer shown: only a paid plan's explicit choice hides it (B-08), never a missing answer.
+func (s *service) merchant(ctx context.Context, tenantID uuid.UUID) contracts.PublicMerchant {
+	if lp, err := ports.Get[contracts.Links](s.d.Ports); err == nil {
+		if mb, ok := lp.(contracts.MerchantBrand); ok {
+			m, err := mb.PublicMerchant(ctx, tenantID)
+			if err == nil {
+				return m
+			}
+			s.d.Log.Warn("play: checkout's merchant header unavailable; using the workspace name", "err", err)
+		}
+	}
+	name := ""
+	if ws, err := ports.Get[contracts.Workspace](s.d.Ports); err == nil {
+		if p, err := ws.Profile(ctx, tenantID); err == nil {
+			name = p.Name
+		}
+	}
+	return contracts.FallbackMerchant(name)
+}
+
 // checkGift verifies a gift product exists when owletly stock is installed (the check is skipped without it).
 func (s *service) checkGift(ctx context.Context, tenantID uuid.UUID, prefix string, id *uuid.UUID) error {
 	if id == nil {

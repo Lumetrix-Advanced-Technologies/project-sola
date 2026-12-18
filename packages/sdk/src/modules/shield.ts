@@ -68,7 +68,12 @@ export type WalletProvider = 'bkash' | 'nagad'
 /** `payments`: collected through online payments (since 2026-12-02); `wallet`: the deprecated wallet kind (in flight). */
 export type AdvanceRail = 'payments' | 'wallet'
 export type AdvanceStatus = 'initiated' | 'paid' | 'failed' | 'expired' | 'cancelled' | 'refunded'
-export type AdvanceMode = 'delivery_charge' | 'percent' | 'manual'
+/**
+ * What an advance asks for: the delivery charge, a share of the order, an amount a teammate set (override), or
+ * `prepayment` — the whole amount due of an order the customer chose to prepay by wallet (legacy `collect_prepayment`,
+ * off by default since ADR-0021; shield migration 0005).
+ */
+export type AdvanceMode = 'delivery_charge' | 'percent' | 'manual' | 'prepayment'
 export type CourierProvider = 'steadfast' | 'pathao' | 'redx'
 export type ShipmentStatus = 'booked' | 'in_transit' | 'delivered' | 'returned' | 'cancelled'
 export type BlacklistReasonCode = 'refused_delivery' | 'fake_order' | 'repeated_returns' | 'abusive' | 'payment_fraud' | 'other'
@@ -95,7 +100,14 @@ export interface Assessment {
   decision_basis: DecisionBasis
   probability: number
   confidence: number
+  /** The SRS-2 adjustments only (fraud-scoring §5): empty when delivery history alone drove the score; read `summary`. */
   reasons: Reason[]
+  /**
+   * One or two merchant sentences explaining the decision (English): the delivery history behind the score in whole
+   * parcels, the estimated refusal risk and any adjustment or policy. Always set by owletly-core ≥ 0.7; optional for
+   * older servers.
+   */
+  summary?: string
   advance_fee_minor: number | null
   amount_minor: number
   currency: string
@@ -344,7 +356,9 @@ export interface OverrideInput {
 /**
  * Refunds go back to the original payment only (never store credit). Errors: 409 `refund_in_progress`,
  * 422 `refund_window_closed` (bKash refunds only within 60 days of the payment: refund outside Owletly),
- * 422 `refund_outside_owletly` (Nagad has no refund API), 422 `refund_failed` (e.g. bKash collection balance too low).
+ * 422 `refund_outside_owletly` (Nagad has no refund API, or the advance has no online payment behind it: the demo seed's
+ * history, since 2026-12-12), 422 `insufficient_provider_balance` (the bKash merchant
+ * account's collection balance is too low: add funds, then refund again; since 2026-12-12), 422 `refund_failed`.
  */
 export interface RefundInput {
   reason: string
@@ -628,9 +642,13 @@ export interface AdvanceView {
   amount_minor: number
   currency: string
   status: 'awaiting_payment' | 'paid' | 'expired' | 'closed'
-  /** Payments rail: the workspace's usable payments providers, default first (Bangladesh: bkash). */
-  providers: WalletProvider[]
-  provider: WalletProvider
+  /**
+   * Payments rail: the workspace's usable payments providers, default first (Bangladesh: bkash; plus `sslcommerz` while
+   * the card contingency is on, see `provider_options`). Typed as wallets until BUG-0590.
+   */
+  providers: AdvanceProvider[]
+  /** The provider the page preselects (the chosen one once paid); '' when the workspace has no usable provider. */
+  provider: AdvanceProvider | ''
   expires_at: Timestamp
   merchant: string
   message: string
@@ -669,7 +687,8 @@ export interface AdvanceProviderOption {
 }
 
 export interface PayStart {
-  provider: WalletProvider
+  /** The provider the attempt was opened on (`sslcommerz` for the card contingency). */
+  provider: AdvanceProvider
   /** Send the customer here (the provider's page, or the simulator's TEST page). */
   redirect_url: string
   /** The payments attempt id (payments rail) or the wallet payment id (legacy). */

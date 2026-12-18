@@ -47,6 +47,35 @@ func AsSubscriptionUpdater(p Provider) (SubscriptionUpdater, bool) {
 	return u, ok && p.Capabilities().Recurring
 }
 
+// ResumeSubscriptionRequest undoes a cancellation scheduled at the period end (CancelSubscriptionRequest with
+// AtPeriodEnd): the subscription renews again. Added 2026-12-12 (BUG-0440).
+type ResumeSubscriptionRequest struct {
+	ID             string `json:"id"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// SubscriptionResumer is implemented by providers that clear a scheduled cancellation in place (Stripe Billing:
+// cancel_at_period_end=false, and its simulator), so billing never has to send the owner to the customer portal.
+type SubscriptionResumer interface {
+	ResumeSubscription(ctx context.Context, req ResumeSubscriptionRequest) (Subscription, error)
+}
+
+// AsSubscriptionResumer returns p's resume when it has it (Recurring providers only).
+func AsSubscriptionResumer(p Provider) (SubscriptionResumer, bool) {
+	r, ok := p.(SubscriptionResumer)
+	return r, ok && p.Capabilities().Recurring
+}
+
+func validateSubscriptionResume(req ResumeSubscriptionRequest) error {
+	if err := requireKey(req.IdempotencyKey); err != nil {
+		return err
+	}
+	if strings.TrimSpace(req.ID) == "" {
+		return apperr.Invalid("invalid subscription resume", apperr.Field("id", "required", "the subscription id is required"))
+	}
+	return nil
+}
+
 func validateSubscriptionUpdate(req SubscriptionUpdateRequest, caps Capabilities) error {
 	if err := requireKey(req.IdempotencyKey); err != nil {
 		return err
@@ -130,6 +159,23 @@ func (s *stripeProvider) UpdateSubscription(ctx context.Context, req Subscriptio
 	setMeta(f, "metadata", meta)
 	var ss stSubscription
 	if err := s.call(ctx, http.MethodPost, path, f, req.IdempotencyKey, s.account(), &ss); err != nil {
+		return Subscription{}, err
+	}
+	return fromStripeSub(&ss), nil
+}
+
+// ResumeSubscription implements SubscriptionResumer: POST /v1/subscriptions/{id} cancel_at_period_end=false (Stripe's
+// own way to undo a cancellation scheduled at the period end; a subscription already canceled is refused by Stripe).
+func (s *stripeProvider) ResumeSubscription(ctx context.Context, req ResumeSubscriptionRequest) (Subscription, error) {
+	if err := validateSubscriptionResume(req); err != nil {
+		return Subscription{}, err
+	}
+	if !strings.HasPrefix(req.ID, "sub_") {
+		return Subscription{}, apperr.NotFound("subscription", req.ID)
+	}
+	var ss stSubscription
+	if err := s.call(ctx, http.MethodPost, "/v1/subscriptions/"+url.PathEscape(req.ID), url.Values{"cancel_at_period_end": {"false"}},
+		req.IdempotencyKey, s.account(), &ss); err != nil {
 		return Subscription{}, err
 	}
 	return fromStripeSub(&ss), nil
@@ -229,6 +275,48 @@ func (s *Simulator) UpdateSubscription(ctx context.Context, req SubscriptionUpda
 	}
 	evs = append(evs, s.subEvent(EventSubscriptionUpdated, rec))
 	pending := s.queue(rec.owner, evs...)
+	out := cloneSub(rec.sub)
+	s.mu.Unlock()
+	s.flush(ctx, pending)
+	return out, nil
+}
+
+// ResumeSubscription implements SubscriptionResumer on the simulator: a cancellation scheduled at the period end is
+// cleared (subscription.updated, like Stripe); resuming a subscription that is not scheduled to end changes nothing
+// and delivers nothing; a canceled subscription cannot be resumed; FailWith("subscription_resume") refuses it.
+func (s *Simulator) ResumeSubscription(ctx context.Context, req ResumeSubscriptionRequest) (Subscription, error) {
+	if err := s.requireRecurring("subscriptions"); err != nil {
+		return Subscription{}, err
+	}
+	if err := validateSubscriptionResume(req); err != nil {
+		return Subscription{}, err
+	}
+	s.mu.Lock()
+	if err := s.failure("subscription_resume"); err != nil {
+		s.mu.Unlock()
+		return Subscription{}, err
+	}
+	rec, ok := s.subs[req.ID]
+	if !ok {
+		s.mu.Unlock()
+		return Subscription{}, apperr.NotFound("subscription", req.ID)
+	}
+	if rec.sub.Status == SubscriptionCanceled {
+		s.mu.Unlock()
+		return Subscription{}, ErrInvalidState.WithMessage("subscription %s is canceled", req.ID)
+	}
+	// like Stripe: a key already used replays and applies nothing again
+	if _, found, err := s.keyed("subresume", req.IdempotencyKey, req.ID); err != nil || found {
+		out := cloneSub(rec.sub)
+		s.mu.Unlock()
+		return out, err
+	}
+	s.keys["subresume|"+req.IdempotencyKey] = simKeyed{id: req.ID, fingerprint: req.ID}
+	var pending []int
+	if rec.sub.CancelAtPeriodEnd {
+		rec.sub.CancelAtPeriodEnd = false
+		pending = s.queue(rec.owner, s.subEvent(EventSubscriptionUpdated, rec))
+	}
 	out := cloneSub(rec.sub)
 	s.mu.Unlock()
 	s.flush(ctx, pending)

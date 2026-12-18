@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/modules/identity"
@@ -106,6 +107,17 @@ func TestAPIKeyPolicyNEW18(t *testing.T) {
 	}
 	if !auditHas(t, env, "identity.api_key.revoked") {
 		t.Fatal("re-issue not audited")
+	}
+	// and announced, with why (BUG-0424, event-catalog.md §3.1)
+	var devEra uuid.UUID
+	for _, k := range list.Data {
+		if k.Name == "dev era" {
+			devEra = k.ID
+		}
+	}
+	if evs := publishedEvents(t, env, owner.Tenant.ID, identity.EventAPIKeyRevoked); len(evs) != 1 || evs[0].Subject != devEra.String() ||
+		evs[0].Data["api_key_id"] != devEra.String() || evs[0].Data["reason"] != "full_access_reissue" {
+		t.Fatalf("api_key.revoked on re-issue: %+v", evs)
 	}
 }
 

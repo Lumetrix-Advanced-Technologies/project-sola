@@ -24,8 +24,10 @@ import (
 // A module may require others (closer needs checkout); they are added with it. BUNDLES are optional discounts: when a
 // selection contains every module of a bundle, the bundle's price replaces their list prices (the best saving wins).
 // Prices are per currency (BDT, USD, AUD), per month, in minor units and tax-inclusive (tax.price_basis); a yearly
-// selection costs annual_months months. The default prices are a PROPOSAL for the founders (kb/product/pricing.md):
-// catalog.status stays "proposal" until an operator records the founders' approval.
+// selection costs annual_months months. This is the LEGACY v1 catalogue (engineering's prices of 2026-12-07, never
+// approved by the founders), superseded by the founders' approved plans and tokens (pricing v2.2, ADR-0027,
+// pricing_v2.json): it prices only workspaces that pay per module. catalog.status stays "proposal" unless an operator
+// records the founders' approval of these v1 prices (N-06).
 //
 // The modular plan ("modules") is the subscription envelope (rail, period, status, dunning) whose price and modules
 // come from its items (billing.subscription_items, items.go). The plan ladder (closer, shield, books_stock, growth,
@@ -41,8 +43,8 @@ const (
 
 // Catalogue statuses (catalog.status).
 const (
-	CatalogProposal = "proposal" // prices proposed by engineering, not approved by the founders (P2-14)
-	CatalogApproved = "approved" // the founders approved the prices (approved_by, approved_on recorded)
+	CatalogProposal = "proposal" // v1 prices proposed by engineering, not approved by the founders (P2-14); legacy since v2.2
+	CatalogApproved = "approved" // the founders approved these v1 prices (approved_by, approved_on recorded)
 )
 
 // Module availability.
@@ -64,7 +66,8 @@ const (
 
 // CatalogSettings is the module catalogue (setting catalog; global, ops-editable).
 type CatalogSettings struct {
-	// Status: proposal (engineering's price proposal, kb/product/pricing.md) | approved (the founders approved it).
+	// Status: proposal (engineering's v1 prices; the legacy catalogue, superseded by pricing v2.2) | approved (the founders
+	// approved these v1 prices).
 	Status     string `json:"status"`
 	ApprovedBy string `json:"approved_by,omitempty"`
 	ApprovedOn string `json:"approved_on,omitempty"`
@@ -400,7 +403,8 @@ type Quote struct {
 	Entitled []string `json:"entitled_modules"`
 	// Limits are the selection's quotas (summed over its modules; absent = unlimited).
 	Limits map[string]int64 `json:"limits"`
-	// CatalogStatus: proposal (prices not approved by the founders yet) | approved.
+	// CatalogStatus: proposal (the v1 module prices, never approved by the founders: the legacy catalogue, superseded by
+	// pricing v2.2) | approved.
 	CatalogStatus string `json:"catalog_status"`
 }
 
@@ -660,7 +664,7 @@ func allocate(total int64, weights []int64) []int64 {
 	return out
 }
 
-// --- defaults (the PROPOSAL, kb/product/pricing.md) ---------------------------------------------------------------------
+// --- defaults (the legacy v1 PROPOSAL, kb/product/pricing.md; superseded by pricing v2.2) --------------------------------
 
 // money3 is a price per currency (BDT paisa, USD cents, AUD cents), tax-inclusive.
 func money3(bdt, usd, aud int64) map[string]any {
@@ -683,14 +687,16 @@ func catModule(code, name, nameBN, suite, kind, desc string, modules []string, r
 	return m
 }
 
-// catalogDefaults is engineering's price PROPOSAL (P2-14: premium, attracts buyers, does not undersell), monthly,
-// tax-inclusive, per currency. Research and reasoning: kb/product/pricing.md. Founders approve or change it in ops
-// (settings catalog), recording approved_by / approved_on.
+// catalogDefaults is engineering's v1 price PROPOSAL of 2026-12-07 (P2-14: premium, attracts buyers, does not
+// undersell), monthly, tax-inclusive, per currency. The founders approved v2 instead (plans and tokens, pricing v2.2,
+// D-1130), so it stays a proposal: the legacy catalogue of workspaces that pay per module, and its note says so to
+// operators and merchants (N-06). Research and reasoning: kb/product/pricing.md.
 func catalogDefaults() map[string]any {
 	return map[string]any{
 		"status": CatalogProposal,
-		"note": "Engineering's proposal of 2026-12-07 (kb/product/pricing.md), not approved by the founders. Prices are monthly, " +
-			"tax-inclusive, per currency; a yearly selection costs annual_months months.",
+		"note": "Legacy per-module catalogue (v1, engineering's prices of 2026-12-07), superseded by the plans and tokens the " +
+			"founders approved (pricing v2.2). It prices only workspaces that pay per module; new workspaces buy a plan per " +
+			"product. Prices are monthly, tax-inclusive, per currency; a yearly selection costs annual_months months.",
 		"annual_months":      10,
 		"offer_legacy_plans": true,
 		"modules": []any{
@@ -755,9 +761,9 @@ func catalogSchema() map[string]any {
 	code := map[string]any{"type": "string", "pattern": catalogCodeRe.String()}
 	codes := map[string]any{"type": "array", "uniqueItems": true, "maxItems": 40, "items": code}
 	return map[string]any{"type": "object", "additionalProperties": false,
-		"description": "Per-module billing (B-10, NEW-7, P2-05): the module catalogue, bundles and the pilot terms. Prices are a proposal until status is approved.",
+		"description": "Per-module billing (B-10, NEW-7, P2-05): the legacy v1 module catalogue (superseded by the plans and tokens of pricing v2.2), bundles and the pilot terms. Prices are a proposal until status is approved.",
 		"properties": map[string]any{
-			"status":             map[string]any{"type": "string", "enum": []any{CatalogProposal, CatalogApproved}, "description": "proposal = engineering's price proposal (kb/product/pricing.md); approved = the founders approved it (name and date required)."},
+			"status":             map[string]any{"type": "string", "enum": []any{CatalogProposal, CatalogApproved}, "description": "proposal = engineering's v1 prices (kb/product/pricing.md; the legacy catalogue, superseded by pricing v2.2); approved = the founders approved these v1 prices (name and date required)."},
 			"approved_by":        map[string]any{"type": "string", "maxLength": 200},
 			"approved_on":        map[string]any{"type": "string", "pattern": "^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
 			"note":               map[string]any{"type": "string", "maxLength": 1000},

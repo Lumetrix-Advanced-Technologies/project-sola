@@ -7,13 +7,14 @@
 // Roles:
 //
 //	owner       everything (always; also implies permissions added later)
-//	admin       everything except identity.owner.*
-//	accountant  books.*            + viewer
+//	admin       everything except identity.owner.* and billing.manage
+//	accountant  books.*, billing.read                        + viewer
 //	sales       crm.*, sales.*, closer.*, checkout.*, live.*, try.link.* + viewer
 //	warehouse   stock.*, shield.dispatch.*                   + viewer
 //	marketer    pulse.*, play.*, try.*                       + viewer
 //	viewer      every permission whose last segment is read/list/view/export
-//	            or ends in "_read" (e.g. "books.report.read")
+//	            or ends in "_read" (e.g. "books.report.read"), except the
+//	            keys in ReadExempt (billing.read)
 package rbac
 
 import (
@@ -38,28 +39,34 @@ var Roles = []string{Owner, Admin, Accountant, Sales, Warehouse, Marketer, Viewe
 // Descriptions of each role (GET /v1/identity/roles).
 var Descriptions = map[string]string{
 	Owner:      "Full control of the workspace, including ownership and billing.",
-	Admin:      "Everything except ownership transfer and owner-only settings.",
-	Accountant: "Books: ledger, invoices, payments, taxes and reports. Read-only elsewhere.",
+	Admin:      "Everything except ownership transfer, owner-only settings and paying for Owletly.",
+	Accountant: "Books: ledger, invoices, payments, taxes and reports; sees the Owletly plan and invoices. Read-only elsewhere.",
 	Sales:      "CRM, orders, the AI sales inbox, checkout and try-on links and live selling.",
 	Warehouse:  "Stock, warehouses, purchasing and courier dispatch.",
 	Marketer:   "Ad attribution, profit dashboards, try-on and gamification.",
-	Viewer:     "Read-only access to everything.",
+	Viewer:     "Read-only access to everything except the Owletly plan and invoices.",
 }
 
 // Grants are glob patterns per role ("*" matches the rest of the key).
 var Grants = map[string][]string{
-	Admin:      {"*"},
-	Accountant: {"books.*"},
+	Admin: {"*"},
+	// billing.read: what the workspace pays Owletly is for the owner, admins and accountants (BUG-0439)
+	Accountant: {"books.*", "billing.read"},
 	// try.link.*: sales agents send try-on viewer links in chat like checkout links (try.md platform request)
 	Sales:     {"crm.*", "sales.*", "closer.*", "checkout.*", "live.*", "try.link.*"},
 	Warehouse: {"stock.*", "shield.dispatch.*"},
 	Marketer:  {"pulse.*", "play.*", "try.*"},
 }
 
-// Denies are removed from a role after grants (admin may not act as owner).
+// Denies are removed from a role after grants (admin may not act as owner; buying, changing or cancelling the
+// Owletly plan and paying its invoices is the owner's alone, BUG-0439).
 var Denies = map[string][]string{
-	Admin: {"identity.owner.*"},
+	Admin: {"identity.owner.*", "billing.manage"},
 }
+
+// ReadExempt are read permissions the viewer rule does not give every role: a role holds them only through Grants
+// (BUG-0439: the workspace's Owletly plan and invoices are not for sales, warehouse, marketer or viewer).
+var ReadExempt = []string{"billing.read"}
 
 // ValidRole reports whether r is a known role.
 func ValidRole(r string) bool {
@@ -91,6 +98,15 @@ func Match(pattern, key string) bool {
 	}
 	if strings.HasSuffix(pattern, "*") {
 		return strings.HasPrefix(key, strings.TrimSuffix(pattern, "*"))
+	}
+	return false
+}
+
+func matchAny(patterns []string, key string) bool {
+	for _, p := range patterns {
+		if Match(p, key) {
+			return true
+		}
 	}
 	return false
 }
@@ -154,8 +170,8 @@ func Build(declared []string) *Map {
 		}
 		set := map[string]struct{}{}
 		for _, k := range all {
-			if role != Admin && IsReadOnly(k) {
-				set[k] = struct{}{} // every non-admin role can read everything
+			if role != Admin && IsReadOnly(k) && !matchAny(ReadExempt, k) {
+				set[k] = struct{}{} // every non-admin role can read everything not exempt
 			}
 			for _, g := range Grants[role] {
 				if Match(g, k) {

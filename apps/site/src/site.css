@@ -1356,6 +1356,92 @@ mark.todo {
   font-variant-numeric: tabular-nums;
 }
 
+/* On a phone the actions and packs tables become cards too (N-01: at 40rem and 28rem wide they scrolled sideways, a
+   phone saw two columns and rows over 500px tall). An action: its name, then its tokens and price side by side, then what
+   counts; a pack: its tokens, price, price per 1,000 and what it buys, two by two. The header row is hidden, so each cell
+   names its column (data-label). Only rows and cells change display: the tables stay tables (page.test.ts).
+   Each table becomes cards below the width where it fits beside the gutters (.wrap: 16px a side, 32px from 40rem), as
+   measured in a browser. The actions table needs more than its 40rem, since its names do not wrap ("Confirmation call"
+   and its badge): 664px in Noto Sans, 703px in DejaVu Sans, the widest system font measured; + 64px is 767px. Up to 50rem
+   leaves room for a longer name or price, and below it the cards are no taller than the table. The packs table needs
+   its 28rem (its cells under 400px): + 32px is 30rem; up to 34rem, where the site's phone layout starts. */
+@media (max-width: 50rem) {
+  .table-wrap .actions {
+    min-width: 0;
+  }
+  .actions thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .actions tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding-block: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .actions tbody tr:first-child {
+    border-top: 0;
+  }
+  .actions th,
+  .actions td {
+    border-top: 0;
+    padding-block: 4px;
+  }
+  .actions tbody th {
+    grid-column: 1 / -1;
+    white-space: normal;
+  }
+  .actions td:last-child {
+    grid-column: 1 / -1;
+  }
+  .actions [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--fg-subtle);
+    font: 600 0.75rem/1.4 var(--font-display);
+    letter-spacing: 0.02em;
+  }
+}
+
+@media (max-width: 34rem) {
+  .table-wrap .packs {
+    min-width: 0;
+  }
+  .packs thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .packs tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    padding-block: 10px;
+    border-top: 1px solid var(--line);
+  }
+  .packs tbody tr:first-child {
+    border-top: 0;
+  }
+  .packs th,
+  .packs td {
+    border-top: 0;
+    padding-block: 4px;
+  }
+  .packs [data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--fg-subtle);
+    font: 600 0.75rem/1.4 var(--font-display);
+    letter-spacing: 0.02em;
+  }
+}
+
 .two {
   display: grid;
   gap: 16px;

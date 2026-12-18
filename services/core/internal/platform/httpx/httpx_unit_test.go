@@ -1,7 +1,9 @@
 package httpx
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -9,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/patihash/owletly/core/internal/platform/apperr"
@@ -154,11 +157,66 @@ func TestRedactPath(t *testing.T) {
 		"/v1/sales/orders/f08f0c47-1d58-59c3-9562-9c8fa64b1cf7":               "/v1/sales/orders/f08f0c47-1d58-59c3-9562-9c8fa64b1cf7",
 		"/v1/stock/products/by-sku/DT-HOOD-001-L-BLACK":                       "/v1/stock/products/by-sku/DT-HOOD-001-L-BLACK",
 		"/healthz": "/healthz",
+		// BUG-0443: card-like numbers (13–19 Luhn-valid digits, unbroken or grouped) in any module's path, short paths too
+		"/v1/x/4111111111111111":                       "/v1/x/{card}",
+		"/v1/x/4111-1111-1111-1111":                    "/v1/x/{card}",
+		"/v1/x/4111 1111 1111 1111/notes":              "/v1/x/{card}/notes",
+		"/v1/sales/orders/by-ref/ORD-5555555555554444": "/v1/sales/orders/by-ref/ORD-{card}",
+		"/v1/x/4111111111111112":                       "/v1/x/4111111111111112",     // fails the Luhn check
+		"/v1/x/41111111111111111111":                   "/v1/x/41111111111111111111", // 20 digits: an id, not a card
+		"/v1/crm/contacts/by-phone/8801712345678":      "/v1/crm/contacts/by-phone/8801712345678",
+		// a UUID whose digit groups would read as a Luhn-valid 4111 1111 1111 1111 stays an id
+		"/v1/sales/orders/abcd4111-1111-1111-1111-abcdefabcdef": "/v1/sales/orders/abcd4111-1111-1111-1111-abcdefabcdef",
+		// a token that contains a card-like run is masked whole, never partly
+		"/public/v1/checkout/links/abcdefghij4111111111111111abcdefghijklmn": "/public/v1/checkout/links/{token}",
 	} {
 		if got := RedactPath(in); got != want {
 			t.Errorf("RedactPath(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+// BUG-0443 (ADR-0021 Confirmation): a card number in the URL of any module, routed or not, never reaches the access
+// log, a problem's "instance" or its detail.
+func TestAccessLogNeverRecordsCardNumbers(t *testing.T) {
+	var logs bytes.Buffer
+	h := NewRouter(RouterConfig{Log: slog.New(slog.NewJSONHandler(&logs, nil)), Root: func(r chi.Router) {
+		r.Get("/v1/probe/cards/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	}})
+	for _, c := range []struct {
+		method, path string
+		status       int
+	}{
+		{"GET", "/v1/probe/cards/4111111111111111", http.StatusNoContent},
+		{"GET", "/v1/probe/cards/4111%201111%201111%201111", http.StatusNoContent},
+		{"GET", "/v1/unknown/4111-1111-1111-1111", http.StatusNotFound},
+		{"POST", "/v1/probe/cards/5555555555554444", http.StatusMethodNotAllowed},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(c.method, c.path, nil))
+		if rec.Code != c.status {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, rec.Code, rec.Body)
+		}
+		if body := rec.Body.String(); leaksCard(body) || (c.status >= 400 && !strings.Contains(body, "{card}")) {
+			t.Errorf("%s %s: problem %s", c.method, c.path, body)
+		}
+	}
+	out := logs.String()
+	if strings.Count(out, `"msg":"http request"`) != 4 || strings.Count(out, "{card}") < 4 {
+		t.Fatalf("access log: %s", out)
+	}
+	if leaksCard(out) {
+		t.Fatalf("a card number reached the access log: %s", out)
+	}
+}
+
+func leaksCard(s string) bool {
+	for _, pan := range []string{"4111111111111111", "4111-1111", "4111 1111", "5555555555554444"} {
+		if strings.Contains(s, pan) {
+			return true
+		}
+	}
+	return false
 }
 
 // A-13 (founders, 2026-12-07): an operator without two-step login is told so (mfa_required), not "platform admins

@@ -44,7 +44,16 @@ recurring, Connect accounts, settlements). No outbound call is possible.
 * The buttons make the simulator deliver **signed webhooks** (`X-Owletly-Signature`, key derived from `OWLETLY_LINK_SECRET`) to `POST /hooks/payments/simulator` or
   `/hooks/billing/simulator` on the server itself, so the verify → persist → pull path is the one real providers use.
 * The console and ops show a **TEST** badge wherever a provider's mode is not `live`.
-* Tokens are self-describing: a simulator session survives a core restart (state such as refunds of an old attempt does not).
+* **State survives a core restart** when `OWLETLY_SIM_STATE_DIR` is set (dev default `tmp/commerce-sim`; the alpha's `sim_state` volume; never in live mode): each simulator
+  keeps its sessions with their captures, refunds, disputes and payouts, the idempotency keys, customers, subscriptions with their renewal invoices, connected accounts and tax
+  rates in `<dir>/payment/<provider>.json` (written on every change, atomically; the CLI may share the directory). A refund of a payment captured before a deploy therefore
+  works after it (BUG-0861, 2026-12-12: it failed with `not_found` and payments asked to refund by hand). Not kept: the webhook delivery log, injected failures and the payer's
+  name and phone number (only the last four digits the TEST method shows). Without a state directory everything lives in memory; tokens are self-describing, so an open
+  session's TEST page still works after a restart, but nothing else of an old attempt does. A **connected (Stripe Connect) account** the simulator lost (no state directory, or an emptied one) is
+  restored from the workspace's `provider_accounts` row by the next status pull, hourly `payments.refresh_connect` or Connect Stripe (BUG-0493: they failed with `not_found` every hour). A row recorded in test or live mode is a real Stripe account and is never copied into the simulator:
+  its status pull answers 409 `account_other_environment` (also its `last_error`; the hourly refresh skips it quietly and Stripe shows `reconnect_required`), and **connect** replaces it with a simulated
+  account (audit `payments.provider.account_replaced`, reason `account_other_environment`); a simulated account left in a deployment that runs Stripe is treated the same way (no charge on it, no
+  call to Stripe for it) and replaced on the next connect.
 
 Demo flows (dev stack with the demo tenant "Dhaka Threads Ltd.", [root README](../../README.md) shows the commands): (1) a shopper opens a checkout link, chooses bKash, lands on the TEST page, approves →
 the order is confirmed and paid, books shows Dr bKash merchant wallet / Cr customer advances; (2) staff refund the payment in the console → refund event, books reverse; (3) the owner opens **Plan & billing**,
@@ -89,6 +98,7 @@ Each is **ready** only once the merchant's own credentials are saved (or in simu
    the payer from the **Nagad merchant panel**, then confirm it in owletly with Nagad's reference: Payments → the transaction → refund → *Confirm*, i.e. `POST /v1/payments/refunds/{id}/confirm
    {"external_ref": "<Nagad trx id>", "note": "…"}` (permission `payments.refund`). Only then does `payments.payment.refunded` follow (books posts the refund; shield closes the advance).
    If the refund will not be made: `POST /v1/payments/refunds/{id}/cancel {"reason": "…"}`. Watch pending manual refunds in Payments; they also show on the attempt (`refund_mode: manual`).
+   A 409 `refund_not_manual_pending` on confirm or cancel means the refund is no longer pending, for example a colleague cancelled it while you confirmed (the message says its state; nothing was recorded for your request, BUG-0547): reload it. If it was cancelled but the money did leave Nagad, **do not refund the payer again in the Nagad panel**: record a new refund of the same amount in owletly (Nagad has no refund API, so it is a pending manual refund and no money moves), then confirm it with the same Nagad reference.
 5. **Stop**: the merchant disables Nagad (`POST /v1/payments/providers/nagad/disable`, bKash stays), or ops flips `payments.provider.nagad.enabled` off (global or per tenant): new Nagad payments
    answer 503 `provider_disabled`; started ones finish.
 
@@ -132,7 +142,12 @@ owner's credentials, verifies the result, records it and refunds on the owner's 
    or from the SSLCommerz panel. If SSLCommerz accepted a refund but its answer was lost (a retry answers `processing` with no
    `refund_ref_id`, so the refund can never be polled), the refund turns into a **manual** refund waiting for the merchant
    (audit `payments.refund.manual_required`): find it in the SSLCommerz merchant panel and confirm it in owletly with
-   SSLCommerz's refund reference (`POST /v1/payments/refunds/{id}/confirm`), or cancel it when SSLCommerz shows none. Chargebacks and payouts are handled in the SSLCommerz merchant panel (no API): books reconciles 1155 against the bank deposit.
+   SSLCommerz's refund reference (`POST /v1/payments/refunds/{id}/confirm`), or cancel it when SSLCommerz shows none.
+   A 409 `refund_not_manual_pending` on that confirm or cancel means the refund is no longer pending, for example a colleague cancelled it while you confirmed (the message says
+   its state; nothing was recorded for your request, BUG-0547): reload it. If it was cancelled but the SSLCommerz panel shows the refund made, **do not refund again,
+   neither in the SSLCommerz panel nor in owletly**: a new refund in owletly goes to SSLCommerz's refund API and could refund the payer twice. owletly cannot yet record a card refund made
+   outside it, so note SSLCommerz's refund reference and open an incident ([`incident-response.md`](incident-response.md)); until it is recorded the payment shows unrefunded and books has not posted the refund.
+   Chargebacks and payouts are handled in the SSLCommerz merchant panel (no API): books reconciles 1155 against the bank deposit.
 9. **Stop again** (bKash / Nagad back, or a problem): `payments.bd_card_contingency` → `false` (or `payments.provider.sslcommerz.enabled` → `false` to stop card payments but keep the setup).
    New card payments stop at once; started ones finish and stay refundable. Re-enable the wallets' kill flags.
 
@@ -194,8 +209,10 @@ version, because event payloads are rendered in the endpoint's version) and `mod
 | Connect (Flow B) | `https://<core>/hooks/payments/stripe` | events on **connected accounts**: `checkout.session.completed`, `.async_payment_succeeded`, `.async_payment_failed`, `.expired`; `payment_intent.succeeded`, `.payment_failed`, `.amount_capturable_updated`, `.canceled`; `charge.refunded`; `charge.dispute.created`, `.closed`; `account.updated`; `payout.paid` | payments `stripe.connect_webhook_secret` |
 | Billing (Flow A) | `https://<core>/hooks/billing/stripe` | events on the **account**: `checkout.session.completed`, `customer.subscription.created`, `.updated`, `.deleted`, `invoice.paid`, `invoice.payment_failed`, **`invoice.payment_action_required`** (since 2026-12-03: renewals waiting for 3-D Secure, section 10) | billing `stripe.webhook_secret` |
 
-Also set the operator-only URLs the module builds links from: payments `return_base_url` (owletly-core's public URL) and `connect_return_url` (where merchants land after onboarding; default the console's
-`/payments/providers`); billing `public_api_base_url` and `console_billing_url`. `platform_fee_bps` (payments, operator-only) **stays 0**: since 2026-12-03 it is capped at 0 by the settings schema (any other value is
+The operator-only URLs the modules build links from need no setting on a deployment with `OWLETLY_PUBLIC_API_URL` and `OWLETLY_PUBLIC_BASE_URL` (since 2026-12-12, BUG-0464; they defaulted to localhost
+before): left empty, payments `return_base_url` and billing `public_api_base_url` are owletly-core's public API origin (`OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`; `http://localhost:<port>` in
+development), and payments `connect_return_url` (where merchants land after onboarding) and billing `console_billing_url` are the console's `/payments/providers` and `/billing` on `app.<domain>` of
+`OWLETLY_PUBLIC_BASE_URL` (`http://localhost:5173` in development). Set them only to send people elsewhere; an operator's value wins (one left on localhost on a production deployment degrades the module's health: `unreachable_urls`). `platform_fee_bps` (payments, operator-only) **stays 0**: since 2026-12-03 it is capped at 0 by the settings schema (any other value is
 refused, also from the ops console) and no application fee is ever computed or sent — owletly takes no cut of buyer payments (D-587). In the Stripe dashboard, set the **platform profile** to a SaaS platform where
 **Stripe handles pricing** for connected accounts (no per-account or per-payout platform fees) and confirm it in test mode during the sandbox run (section 9).
 
@@ -273,8 +290,13 @@ Forged, tampered, expired and unsigned Stripe bodies answer 401 and change nothi
 every value is tried), (3) watch `payments_webhooks_total{result="rejected"}` (or `billing_webhooks_total{outcome="rejected"}`) stay at zero for a day, (4) remove `whsec_old`.
 **Rotate the Stripe API key**: create a restricted or new secret key, write it to `stripe.secret_key` (global layer; masked afterwards), run a test payment, expire the old key in Stripe; no state depends on the key.
 **Rotate bKash credentials**: the merchant (or ops for owletly's billing account) writes the new values; new calls use them at once.
-**`OWLETLY_LINK_SECRET`** signs every public link (checkout links, payment return links, billing pay and return links, simulator sessions): changing it **invalidates all outstanding links** (a shopper on a provider
-page returns to a dead link; the reconcile job still pulls the attempt, so no money is lost, but the order page will not redirect). There is no overlap window: rotate it as a planned change, off-peak.
+**`OWLETLY_LINK_SECRET`** signs every public link (checkout links, payment return links, billing pay and return links, simulator sessions). **Rotate it with an overlap** (2026-12-12, BUG-0479):
+(1) generate a new secret (≥ 32 characters, `openssl rand -base64 48`); (2) set `OWLETLY_LINK_SECRET_PREVIOUS=<old secret>` (comma separated if a rotation is still running) and `OWLETLY_LINK_SECRET=<new
+secret>` in core.env; (3) restart core (it refuses a previous secret equal to the current one, shorter than 32 characters, or in prod a dev or other owletly secret); (4) keep the old one for **at least
+7 days** (billing return links; payment return links and the 30-minute Stripe link state need far less) or **120 days** to keep every e-mailed invoice pay link working (the console and every new
+reminder carry a fresh link, so dropping it earlier only breaks old e-mails); (5) remove `OWLETLY_LINK_SECRET_PREVIOUS` and restart. The overlap covers **payments and billing links only**: checkout
+links, shield's advance links, notify's unsubscribe links, play / try links and the simulators' tokens and webhook key still **die at the rotation** (a shopper on a checkout or advance page gets a
+dead link; the reconcile job still pulls every attempt, so no money is lost), so rotate off-peak.
 Secrets never appear in logs, audit rows or any `/ops/v1` response (presence only, masked).
 
 ## 7. Day-to-day operations
@@ -327,10 +349,22 @@ operator-editable setting with its source (`GET /v1/shield/compliance` shows the
   * *Late, duplicate or mismatching payment* (unallocated advance): same clock; the merchant reinstates the order (override `auto_approve`, which applies the late payment and clears the clock) or
     refunds it (`POST /v1/shield/advance-payments/{id}/refund`).
   * *Refund overdue*: `shield.advance_fee.refund_overdue` at `refund_due_at` while money is still held. Refund by hand now; when owletly cannot refund (below), refund off-platform and record it.
-  * `refund_window_closed`: bKash refunds a payment only within **60 days** (`advance_refund_window_days`). Refund from the merchant's bKash account by other means (e.g. send money to the payer's
-    wallet from the merchant account, per the merchant's bKash agreement) and record it in books (`POST /v1/books/payments`, outbound, reason "advance refund").
-  * `refund_failed`: typically the merchant's bKash **collection balance is too low** (bKash pays refunds from it, error 2023); top up and retry.
-  * `refund_outside_owletly`: Nagad has no refund API; refund from the Nagad merchant panel and record it.
+  * *Who is told*: the workspace's owners get an email (and an SMS where they opted in) for every refund to make by hand — a late or duplicate payment, automatic refunds off, or an automatic
+    refund refused for good (`refund_due` again with `automatic: false` and the `failure_code`) — and an urgent one when it is overdue (templates `shield_advance_refund_due` /
+    `shield_advance_refund_overdue`, once per advance and deadline; BUG-0503). An owner who says they heard nothing: check notify's delivery log (`GET /v1/notify/messages`) and their alert preferences.
+  * *A refund Payments shows as pending*: payments publishes only a refund's success, so shield follows a pending refund itself (job `shield.advance_refund_check`: at once for a manual refund,
+    else after 15 min, then at doubling intervals up to 6 h, for 7 days). When payments' retry fails for good, the owners are told at once with the refund's `failure_code` (`refund_due` again,
+    with `payment_refund_id`); when the refund was handed to the merchant (Nagad, or SSLCommerz accepted it without its reference), they are told to refund it in the provider's merchant panel
+    and confirm it under Payments → Refunds (`failure_code: refund_manual_required`). Each payments refund is announced once; a manual refund the merchant cancelled is not (the overdue alert
+    still follows). A refund still pending after 7 days is no longer followed (log `advance refund still pending at payments`): look it up under Payments and reconcile the provider.
+  * `refund_window_closed`: bKash refunds a payment only within **60 days** (`advance_refund_window_days`; bKash's own refusal, error 2071, gives the same code, also on a refund made under
+    Payments and as the refund's `failure_code`). Refund from the merchant's bKash account by other means (e.g. send money to the payer's wallet from the merchant account, per the merchant's bKash
+    agreement) and record it in books (`POST /v1/books/payments`, outbound, reason "advance refund").
+  * `insufficient_provider_balance`: the merchant's bKash **collection balance is too low** (bKash pays refunds from it, error 2023; since 2026-12-12, BUG-0505 — before, this was a bare
+    `refund_failed`). Never retried by itself: the merchant tops up the bKash merchant account, then refunds again.
+  * `refund_failed` / `payment_rejected` (`wallet_rejected` on shield's own wallet path): bKash refused for another reason (the rejection carries bKash's message and code); read it, fix it, refund again.
+  * `refund_outside_owletly`: Nagad has no refund API; refund from the Nagad merchant panel and record it. Also answered for a paid advance with no payments
+    attempt (the demo seed's historical advances: no provider knows those payments; BUG-0523): refund from the wallet's merchant panel and record it in books.
   * A **refused** delivery's advance is never refunded automatically: whether the merchant may keep it is open with counsel (Q8d); books keeps it as a liability (`advance_on_refusal = refund`) until
     the merchant decides.
 * **Disclosures.** For a Bangladeshi workspace the advance page shows a Bangla-first block before the pay buttons (seller and identity number, what the advance covers, delivery time, refund policy and
@@ -355,7 +389,7 @@ operator-editable setting with its source (`GET /v1/shield/compliance` shows the
 | `billing.provider.bkash.enabled` / `billing.provider.nagad.enabled` (default on; global or per tenant) | **new** payments of owletly's own invoices by that wallet (503 `provider_disabled`; the other wallet is still offered) | payments already opened, callbacks, pulls | a wallet outage or incident on the team's account |
 | `payments.bd_card_contingency` (default **off**; global or per tenant) | while off: SSLCommerz for Bangladeshi workspaces (listed unavailable, reason `contingency_off`; enable, credentials and new card payments refused 422) | card payments already started, their IPNs, pulls and refunds | the Bangladesh card contingency (section 3.2): on only when bKash or Nagad rejects owletly |
 | `billing.bd_card_contingency` (default **off**; global or per tenant) | while off: the card option for Bangladeshi workspaces' **owletly subscription** (never shown; a card request takes the usual path) | running card subscriptions, their renewals, failures and cancellations | the subscription side of the Bangladesh card contingency (section 10.5); **in live mode refused** (422 `counsel_not_cleared`) until billing's `bd_card_contingency_counsel_cleared` is true |
-| `payments.refunds` flag off | refunds (503 `refunds_disabled`; shield's automatic advance refunds retry, then the overdue alert fires) | captures, webhooks | a refund bug |
+| `payments.refunds` flag off | refunds (503 `refunds_disabled`; shield's automatic advance refunds retry; after the last attempt the owners are told to refund by hand, and the overdue alert fires at the deadline) | captures, webhooks | a refund bug |
 | `payments.live_mode`, `billing.live_mode` off | live credentials (section 5) | test and simulator | roll back a go-live |
 | `billing.suspend_on_nonpayment` off | suspensions: dunning stops at `grace` | reminders, invoices, payments | a billing mistake that would suspend good tenants |
 | **Module kill switch** `payments` or `billing` ([`kill-switch.md`](kill-switch.md)) | routes (503 `module_killed`), jobs and consumers of that module; port mutations; the **hooks answer 503** so providers retry after release | reads of other modules | corrupted postings or a runaway loop. Unlike the generic webhook rule in the kill-switch runbook, these two modules answer 503 on their hooks (providers retry for days); nothing is lost because Stripe retries and bKash callbacks are re-pulled by the reconcile job after release |
@@ -406,14 +440,20 @@ the workspace is **suspended** (`platform.tenants.status = suspended`, the exist
 lifts a billing suspension at once and restarts a period that already ran out. A suspension an operator made for another reason is never lifted by billing. The sweep runs hourly; a late sweep takes every overdue step.
 
 A suspended workspace cannot sign in and every `/v1` route answers 403 `tenant_suspended`, **but the public pay link in the notices still works** (it is how a suspended merchant pays; a pay link stays valid
-for 120 days after the invoice's due date). Tell the merchant to use the link in the last reminder. There is no console for a suspended workspace yet (billing.md §12).
+for 120 days after the invoice's due date). Tell the merchant to use the link in the last reminder, or simply to sign in: since 2026-12-12 the **owner's** refused sign-in shows why the
+workspace is suspended and a button to the same link (card rail: confirm the 3-D Secure payment or update the card); other members are told nothing more (BUG-0438). An **owner who
+also has an active workspace** is signed in to that one instead: the console then shows "Your workspace … is suspended" above every page and lists it under **Suspended** in the
+workspace switcher; **How to reactivate it** (or choosing it in the switcher) opens the same link. If they dismissed that notice, it comes back in a new browser session; the switcher
+entry stays. An owner who was **already signed in** when the workspace was suspended sees "This workspace is suspended" above every page with **Sign in again to pay** (or **Pay now** when
+the console still knows the link): it signs them out and the new sign-in shows the link; the workspace switcher offers **Sign in again** too. An operator suspension shows no link ("contact Owletly support"). The reminders themselves are console notices only (no e-mail yet), so a merchant who has not signed in
+since the invoice was issued learns of it at the next sign-in. There is no console for a suspended workspace yet (billing.md §12).
 
 | Situation | Do this |
 |---|---|
-| See a tenant's state | ops → Tenants → the tenant → **Billing** panel (`GET /ops/v1/tenants/{tid}/billing`): plan, status, rail, collection, issuer, past-due date, entitlements, good standing. Overview shows counts per status and **MRR per currency** |
+| See a tenant's state | ops → Tenants → the tenant → **Billing** panel (`GET /ops/v1/tenants/{tid}/billing`): plan, status, rail, collection, issuer, past-due date, entitlements, good standing, and its **latest 25 invoices from billing** with their ids (what `mark_invoice_paid` and `void_invoice` take; since 2026-12-12, BUG-0453 — before, only the invoice events of about the last 7 days). Overview shows counts per status and **MRR per currency** |
 | A merchant paid (bKash or Nagad) but billing did not notice | have the merchant open the invoice's pay link again with the same wallet (`?provider=bkash` or `nagad`: the open attempt is pulled, a bKash one executed); if the money arrived outside the rail, use **manual reconciliation** below |
 | A merchant paid twice (started on Nagad, paid by bKash, then finished the Nagad page), or paid an invoice that was voided meanwhile | the extra capture is recorded, never dropped (`payment_unapplied` notice, audit `billing.payment.unapplied`) and **owed back** to the wallet or card it came from: section 10.6 |
-| A merchant paid by card but billing did not notice (lost webhook) | action `billing.sync_from_stripe` for the tenant (pulls and mirrors the Stripe subscription) |
+| A merchant paid by card but billing did not notice (lost webhook) | action `billing.sync_from_stripe` for the tenant (pulls and mirrors the Stripe subscription; the latest card checkout not adopted yet — a first card plan, a new plan after a cancelled one, or a plan change, whose replaced subscription is then cancelled — is pulled by its session and adopted: outcome `active`; while it is unpaid the stored subscription is mirrored, or `pending` when there is none; BUG-0572) |
 | Manual invoice reconciliation (bank transfer, cash, bKash or Nagad outside the pay link) | action **`billing.mark_invoice_paid {invoice_id, reference, account?}`** (dangerous: `confirm: true` and a reason). It applies the payment exactly like a provider payment (`payment_ref = manual:<reference>`), ends dunning and lifts a billing suspension. Keep the bank, bKash or Nagad transaction id in `reference`, and set `account` (`bkash` or `nagad`) to the patiHash account the money reached so revenue counts it there; it is audited |
 | Forgive an invoice | **`billing.void_invoice {invoice_id, reason}`** (dangerous). Voiding the unpaid renewal ends dunning and lifts a billing suspension. A voided invoice keeps its number (numbers are gapless per rail and year) |
 | Give a merchant time | **`billing.reactivate_tenant {days?, reason?}`**: lifts a billing suspension without payment, status `grace` until now + `days` (default `grace_days`); after that dunning suspends again. Or **`billing.extend_trial {days}`** for a owletly trial |
@@ -469,7 +509,12 @@ Procedures for changing a rate, adding a country, filing-support exports and the
 ### 10.2 Revenue by settlement account and holder entity (owletly's own revenue)
 
 `GET /ops/v1/billing/revenue?from=YYYY-MM-DD&to=YYYY-MM-DD[&reporting_currency=USD&holder=patihash|lumetrix&account=bkash|nagad|stripe&currency=BDT][&format=csv]` (permission
-`ops.billing.read`; read-only operators have it). Two levels that always add up (founders, 2026-12-02):
+`ops.billing.read`; read-only operators have it). Two levels that always add up (founders, 2026-12-02).
+
+**Period** (since 2026-12-12, BUG-0548): `from` / `to` as dates (`to` exclusive; default the current month) are calendar days **in each holder's time zone**
+(patiHash: Bangladesh time, Lumetrix: Sydney time), the zone its months are counted in, so each holder's figures run from its own midnight to its own midnight and
+a month report (and `billing.close_month`) shows that holder's month exactly. RFC 3339 times (`2026-11-01T00:00:00Z`) are the same instants for every holder:
+then a payment just after midnight in Dhaka can show as a row of the next month. Use dates for month-end reporting.
 
 | Settlement account | Holder entity |
 |---|---|
@@ -479,6 +524,8 @@ Procedures for changing a rate, adding a country, filing-support exports and the
 
 * **Per account and per holder** × currency (× plan × month in the holder's time zone): invoiced (issue date), collected (payment date: the cash that reached the account), VAT withheld at
   source, tax collected, refunded (credit-note date; a refund leaves the account that collected the invoice), outstanding (at the period end) and **net revenue excluding VAT / GST**.
+  A voided invoice: voided in its own month it never counts; voided in a later month it counts in its issue month and is reversed (`voided_*`) in the month voided. A period that ends
+  inside a month is reported as at its end: an invoice voided after it still counts there (and is outstanding at its end), and the void is reversed in the period it falls in (BUG-0548).
   `collected + vat_withheld` = the paid invoice totals; output tax is the holder entity's liability, never revenue, and is reported per holder (never split by account). Holders are different
   legal entities: they are **never netted**. An unpaid invoice sits under the account it was last offered on and may move to its holder's other account when paid.
 * **Reconciliation**: `reconciliation.balanced` must be true (CSV: the `reconciliation` row says "Balanced: N checks"). It proves detail rows → accounts → holders → currencies and the
@@ -555,7 +602,7 @@ logged "refusing a provider invoice action link"). In simulator mode, `Renew(…
 |---|---|
 | A merchant says the card is refused | the card must be enabled for international online payments and within its Bangladesh Bank limits — the merchant's bank decides, not owletly or Stripe; the merchant can still pay BDT invoices by the wallet that is on |
 | 422 `tax_review_required` / `tax_profile_required` on a card purchase | the merchant adds Billing → Tax details: business status and **BIN** (and declares no Australian establishment). A non-business that should be accepted: action `billing.review_tax_profile {note}` after checking the evidence |
-| The merchant paid on Stripe but the workspace is still on bKash / Nagad | nothing was adopted yet (lost webhook): the merchant opens the return link again (the session is pulled), or resend the event from Lumetrix's Stripe dashboard (Developers → Events). Money is never dropped: a completed checkout is adopted even after the switch was turned off. `billing.sync_from_stripe` only works once the subscription is adopted |
+| The merchant paid on Stripe but the workspace is still on bKash / Nagad | nothing was adopted yet (lost webhook): run `billing.sync_from_stripe` for the tenant — since 2026-12-12 it pulls the latest card checkout's session and adopts its subscription (outcome `active`; `pending` while it is unpaid; BUG-0572). Otherwise the merchant opens the return link again (the session is pulled), or resend the event from Lumetrix's Stripe dashboard (Developers → Events); an older checkout paid after a newer one was opened is adopted by its own webhook. Money is never dropped: a completed checkout is adopted even after the switch was turned off |
 | An overdue BDT invoice was voided `superseded_by_card` | expected: the card subscription started that day and covers the period; patiHash forgave the days between the BDT period start and the card start |
 | The merchant wants to buy **modules** by card (not a ladder plan) | since 2026-12-11 the configurator sells them on the card too while the contingency is offered: Billing → Modules with the card chosen (`POST /v1/billing/subscription/modules {modules, provider: "stripe"}`; quote with `POST /v1/billing/quote {…, provider: "stripe"}`): the same evidence and export tax as a plan, a Stripe checkout, then the workspace is on the card rail with those modules (USD). Later module changes update the card subscription in place; with the switch off they answer 503 `card_contingency_off` |
 | The merchant wants to pay by bKash / Nagad again | cancel the plan (Billing → cancel; ends with the paid card period); the workspace returns to the Bangladesh rail automatically (free plan) and buys again with a wallet. Audit `billing.card_contingency.ended` |
@@ -588,7 +635,7 @@ module change can be retried at once after the card is fixed.
 
 | Close refused with | Do this |
 |---|---|
-| `month_not_ended` | wait for the month (Lumetrix's time zone) to end |
+| `month_not_ended` | wait until the month has ended in every holder's time zone and in UTC: 00:00 UTC on the 1st (10:00 or 11:00 in Sydney, 06:00 in Dhaka). Approving the rates waits for the same instant, and the Month-end panel shows the month as running until then (BUG-0548) |
 | `rates_not_reviewed` | approve or reject the month's proposals (`billing.list_fx_proposals {month}`) |
 | `rates_missing` / `rates_stale` | the month has no approved rate of its own for a currency (a rate dated in the month, or the proposal approved for it) (the fetch failed — job warnings `fx_source_changed`, `fx_stale` — or the proposals were rejected): `billing.fetch_fx_rates {month}` and approve, or enter the published month-end rate by hand with `billing.set_fx_rate {from_currency, to_currency, rate, as_of: <a day of the month>, source, note}` |
 | `revenue_unbalanced` | a defect: report it, do not close |
@@ -661,7 +708,7 @@ Migration 0073 removed `pricing` overrides stored before the approval (their val
 | `platform_not_configured` | the team's Stripe platform keys are absent (global settings) | ops, section 4 |
 | `onboarding_incomplete` | the connected account cannot take charges yet | merchant finishes Stripe onboarding; `payments.sync_connect_account` |
 | `disconnected` | the merchant disconnected Stripe | reconnect |
-| `reconnect_required` | the stored Stripe account is not the merchant's own full Stripe account (for example an Express account made in testing before 2026-12-03); owletly never charges on it (D-587) | the merchant clicks **connect** again (section 4) |
+| `reconnect_required` | the stored Stripe account is not the merchant's own full Stripe account (for example an Express account made in testing before 2026-12-03); owletly never charges on it (D-587). With `last_error = account_other_environment`: the account was recorded in the other environment (a Stripe account while payments are simulated, or a simulated one while they run on Stripe; BUG-0493), in either mode | the merchant clicks **connect** again (section 4), which replaces it |
 | `live_mode_gated` | live credentials with the live flag off | section 5 (do not rush it) |
 
 **Error codes you will see**: 503 `provider_disabled`; (contingency, 2026-12-03) 422 `amount_out_of_range` (a card payment through SSLCommerz outside 10.00 to 500,000.00 BDT, refused before any call), 422 `counsel_not_cleared` (ops refusing to switch `billing.bd_card_contingency` on in live mode) and 503 `card_contingency_off` (a card purchase or plan change while it is off); 422 `provider_unavailable`, `provider_not_ready` (with `reason`), `amount_mismatch` (client amount differs from the order's due; never trusted),
@@ -686,7 +733,8 @@ Migration 0073 removed `pricing` overrides stored before the approval (their val
 * **Nothing live**: no sandbox run, no live credentials, four gates closed; the counsel items of ADR-0021 are open (tax per rail, revenue attribution across the two accounts, bKash subscription and platform terms, licensing,
   PCI confirmation, chargeback liability). Do not tell a merchant that cards or bKash payments work in production.
 * bKash: no authorise / capture, no void, no payout API, no recurring (a pay link per cycle); Bangladeshi shoppers cannot pay by card **unless the dormant card contingency is on** (section 3.2; SSLCommerz has no dispute or settlement API, so chargebacks and payouts are handled in the merchant's own SSLCommerz panel).
-* Stripe ladder-plan changes open a replacement checkout (module changes update the subscription in place since 2026-12-07); resuming a cancellation goes through the customer portal.
+* Stripe ladder-plan changes open a replacement checkout (module changes update the subscription in place since 2026-12-07). Resuming a cancellation clears it at Stripe in place since 2026-12-12
+  (BUG-0440); in simulator mode the customer portal is a TEST page with nothing to manage, only a way back to the console (BUG-0492).
 * Stripe Connect uses Accounts v1 controller properties, not Accounts v2; an existing account is linked by OAuth only when it is the merchant's own Standard account (section 4).
 * Disputes evidence is handled in the merchant's own Stripe dashboard; there is no auto-drafted incident on provider error rate; `payments.webhook_events` has no retention job; a seeded demo attempt is unknown to the in-memory
   simulator (refunding it fails at the provider) — see [`payments.md`](../architecture/modules/payments.md) §12 and [`billing.md`](../architecture/modules/billing.md) §12.

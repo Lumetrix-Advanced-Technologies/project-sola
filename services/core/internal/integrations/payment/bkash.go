@@ -24,10 +24,15 @@ import (
 // There is no separate cancel URL (CancelURL is unused) and no authorise-then-capture: execute must follow the
 // payer's approval promptly.
 //
-// TODO(recurring, ADR-0021 §6 / counsel item 3): agreement-based charging (tokenized "create agreement",
-// mode 0000, then payments with the agreementID, mode 0001) would let billing renew Bangladeshi subscriptions
-// without a pay link per cycle. Until bKash confirms the terms, recurring is false and billing sends one pay
-// link (CreatePayment, purpose invoice) per cycle.
+// TODO(recurring, ADR-0021 §6 / counsel item 3, BUG-0500): tokenized checkout with agreement ("create agreement",
+// mode 0000, then payments with the agreementID, mode 0001) is NOT auto-debit: every such payment still redirects
+// the payer to bkashURL for their PIN (kb/legal/bangladesh-payments-and-bkash.md §3.2, "Tokenized Checkout with
+// agreement"), so it saves the wallet number and OTP, not the customer's action each cycle. Automatic renewal
+// needs bKash's separate Subscription Payment (fixed amount and cycle, bKash debits and retries; legal §3.3) or
+// Direct Charge product, enabled by bKash on the team's merchant account. The collection modes are
+// pay_link_per_cycle | agreement_pin_each_cycle | auto_debit_fixed; only pay_link_per_cycle is built (billing's
+// bkash setting collection_mode): Recurring stays false and billing sends one pay link (CreatePayment, purpose
+// invoice) per cycle (owletly_managed). Pinned by TestCapabilities (provider_test.go).
 type bkashProvider struct {
 	w    wallet.Provider
 	mode string

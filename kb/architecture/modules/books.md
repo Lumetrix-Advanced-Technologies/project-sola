@@ -1,11 +1,11 @@
-# books — owletly books module
+# books — owlERP · Books module
 
 > Status: Living · Owner: Books team · Created 2026-11-18 · Last reviewed 2026-12-02 (country-locked tax, §3.9)
 > Manifest: `services/core/internal/modules/books/module.go` · Version: 0.2.0 · Tier: core
 
 ## 1. Purpose
 
-owletly books is the accounting core. It keeps an **immutable, double-entry ledger**: chart of accounts, journals, journal
+owlERP Books is the accounting core. It keeps an **immutable, double-entry ledger**: chart of accounts, journals, journal
 entries, taxes (Bangladesh VAT, Mushak-9.1 style), fiscal periods with locking, and FX rates. On top of the ledger it
 runs **documents**: customer invoices and credit notes, vendor bills and refunds, payments with allocations, and bank
 or wallet statements with reconciliation. It turns COD social-commerce events (dispatch, delivery, refusal, return,
@@ -21,7 +21,7 @@ manual or seeded entry), e-filing of Mushak returns, and consolidation across co
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `books` / `books` / `owletly books` |
+| ID / Product / Name | `books` / `erp` / `owlERP · Books` |
 | Colour | `#0E8C7E` |
 | DependsOn | `identity`: companies and users. books provisions its own company record from `identity.company.created`. Every other module is reached through events or lazily through ports. |
 | Permissions | `books.read` (all roles, read-only) · `books.reports.read` (all roles) · `books.journal.post` · `books.invoice.manage` · `books.payment.manage` · `books.settings.manage` · `books.period.lock`. The accountant role holds `books.*`. Owner and admin hold everything. |
@@ -90,7 +90,7 @@ stateDiagram-v2
   posted --> partial: payment / credit allocated
   partial --> paid: fully settled
   posted --> paid: fully settled
-  posted --> cancelled: cancel (no settlements; entry reversed)
+  posted --> cancelled: cancel (no settlements, entry reversed)
   paid --> credited: settled entirely by credit notes
   partial --> posted: allocation reversed
 ```
@@ -102,10 +102,22 @@ against it.
 **Payments.** An inbound payment that targets an invoice credits the invoice's receivable. One without an invoice,
 including order prepayments, advance fees, on-account receipts and money for an order whose invoice is not open
 (not issued yet, already paid or credited), credits **customer advances 2310** (D-051). It is moved to AR
-(Dr 2310 / Cr 1120) when it is allocated; the transfer is dated on the later of the payment and the invoice.
+(Dr 2310 / Cr 1120) when it is allocated; the transfer is dated on the later of the payment, the invoice and the
+payment's last un-apply (the date its reversal entries were posted: money un-applied on a day is free from that day
+only, so no day's books show a payment applied twice).
 Inbound wallet and bank payments are unique on `(method, ref)` (for example the bKash trx id): the same reference
 with the same amount replays the first payment, another amount is `409 duplicate_reference`. COD collections use
 the reference `<courier>:<tracking_id>` (tracking ids are unique per courier only).
+A refund of an inbound payment (`POST /payments/{id}/refund`, payments refunds, lost chargebacks, connect's
+`RefundRecordedPayment`, wallet advance refunds) takes the unapplied part first, then un-applies allocations newest
+first, each one whole; what they un-applied beyond the refund is applied to the same invoices again, oldest first,
+dated no earlier than the un-apply it replaces: on the refund's date, or on the old allocation's own date for a
+refund without a date, and never before the un-apply of an earlier refund (a back-dated or undated second refund
+reverses the first one's re-application on its own date at the earliest) (BUG-0449, 2026-12-12/13: the rest of a
+partly refunded payment used to sit in 2310 while the invoice showed its whole total due again; then a second refund
+dated its re-application before that reversal, the books of the days between showing the payment applied twice).
+Historical aged receivables / payables never count a payment's allocation before the end of one the payment had
+un-applied before it was made (a payment on the invoice's own receivable has no transfer entry to date it by).
 
 **Foreign currency.** A document keeps the rate it was posted at; a payment the rate of its own date. Allocating
 them books the **realised exchange difference** (Dr/Cr the document's AR/AP line against `accounts.fx_gain` 4930 or
@@ -150,7 +162,11 @@ Founders' request of 2026-12-02: *tax per market, country-locked*. Research inpu
 - **Seeding.** Provisioning seeds the regime's codes (`taxpack.Regime.SeedRates`): BD `VAT15 VAT7_5 VAT5 VAT0 VATEX
   VAT15P VAT7_5P VAT5P VATEXP` (VAT7_5 / VAT7_5P new, C-BD-1); AU `GST10 GST_FREE GST_EXPORT INPUT_TAXED GST10P
   GST10_CAP GST_FREE_P`, with accounts 2210 / 1170 named "GST collected" / "GST paid"; **no codes** for an
-  UNCONFIGURED country (logged). `books.provision_chart_of_accounts` adds missing regime codes to existing companies.
+  UNCONFIGURED country (logged), whose accounts 2210 / 1170 are named "Tax collected (output)" / "Tax paid (input)"
+  (never the BD "(Mushak)" names; BUG-0498). `books.provision_chart_of_accounts` adds missing regime codes to existing
+  companies. Provisioning and every tax read (`GET /taxes`, `GET /tax-regime`) also rename system accounts 2210 / 1170
+  that still carry another regime's template name to the company's regime's name (audited `books.account.updated`); a
+  name the merchant chose is kept.
 - **Registration.** The books company holds `legal_name`, `tax_id` (BIN / ABN, validated loosely), `tax_status`
   (`below_enlistment | enlisted_turnover_tax | registered_vat | registered_startup_exempt` for BD,
   `not_registered | registered_gst` for AU, `""` = undeclared) and `address`, edited with `PATCH /company`
@@ -180,9 +196,13 @@ Founders' request of 2026-12-02: *tax per market, country-locked*. Research inpu
   (`{"BD": {"VAT15": {"rate_bps": 1600, "effective_from": "2027-07-01", "source_url": "…", "verified_at": "…",
   "confidence": "high", "verified_by_adviser": false}}}`). Its JSON Schema is generated from the registry, so a code
   can only be edited under its own country, 0 % codes stay 0, taxable codes stay above 0 and a changed rate must
-  cite `source_url` or `source_ref` (ops write → 400). Tenant-layer values are ignored. Before `effective_from` the
-  built-in rate applies. Existing company codes keep their stored rate: `GET /tax-regime` lists them under `drift`
-  until an operator migrates them (§12).
+  cite `source_url` or `source_ref` and, for a taxable code, carry its `effective_from` (today for an immediate
+  correction; since 2026-12-13, BUG-0555) (ops write → 400). Tenant-layer values are ignored. Before `effective_from`
+  the built-in rate applies. Existing company codes keep their stored rate until `books.tax_rate_switch` moves them on
+  the date (hourly; `books.tax_rate_changes {"run": true}` at once): meanwhile `GET /tax-regime` lists them under
+  `drift`, with a warning that they move automatically. An undated change stored before 2026-12-13 still reads (it
+  is not validated away) but is never switched: the run logs it and the action lists it under `undated` for an
+  operator to date (`TestRateChangeWithoutADateIsRefused`).
 - **Port.** `contracts.TaxRegimes` (`internal/contracts/tax.go`): `Workspace(ctx, tenant)` → `WorkspaceTax`
   (regime with overrides, status, BIN/ABN, default codes and rates, inclusive default, document title, warnings);
   `Registry(ctx, tenant|uuid.Nil)` → the effective `*taxpack.Registry` (billing). Callers without the port use
@@ -287,7 +307,7 @@ The typed client is `packages/sdk/src/modules/books.ts` (`books`, `booksKeys`).
 |---|---|---|
 | `contracts.Ledger` | provides | `Post` (idempotent on source; `source_ref` ≤ 200 characters; automated, so a locked date moves to the first open day unless `late_posting_policy = reject`; `books` namespace reserved), `AccountByCode` (404 when unknown), `ReverseEntry` (only entries the caller's module posted; idempotent), `EntryBySource`, `BalanceOf`. Joins the caller's transaction when ctx carries one. |
 | `contracts.Invoicing` | provides | `InvoiceFromOrder` (idempotent per order; applies prepayments; `ErrOrderClosed` for refused, returned or cancelled orders), `RecordPayment` (idempotent per method + reference; no invoice means a customer advance), `InvoiceForOrder` |
-| `contracts.PaymentRefunds` | provides | `RefundRecordedPayment` (2026-12-04, for connect): a channel paid back money it had collected for an order (an order cancelled or refunded on the channel before its payout). The recorded payment (found by method + reference) is refunded from the same money account — an outbound payment `refund_of` it, source module `connect`, Dr counterpart / Cr the connection's clearing account — idempotent per refund reference; sales sees `books.payment.recorded` (outbound) and drops the order's paid amount. 404 for an unknown payment. Test: `TestRefundRecordedPayment`. A partial refund (2026-12-05) re-applies what is left of the payment to the order's invoice (the refund un-applies whole allocations). |
+| `contracts.PaymentRefunds` | provides | `RefundRecordedPayment` (2026-12-04, for connect): a channel paid back money it had collected for an order (an order cancelled or refunded on the channel before its payout). The recorded payment (found by method + reference) is refunded from the same money account — an outbound payment `refund_of` it, source module `connect`, Dr counterpart / Cr the connection's clearing account — idempotent per refund reference; sales sees `books.payment.recorded` (outbound) and drops the order's paid amount. 404 for an unknown payment. Test: `TestRefundRecordedPayment`. A partial refund (2026-12-05) re-applies what is left of the payment to the order's invoice (the refund itself re-applies what it un-applied, BUG-0449; this applies anything else still unapplied). |
 | `contracts.OrderCredits` | provides | `CreditOrder` (2026-12-05, for connect; `port_credits.go`): a channel lowered an invoiced order (a partial refund, items cancelled after dispatch) — the order's posted invoice is credited by the amount, spread over what is not credited yet (`creditLines`, like a refunded return without lines), the credit note (source `connect`, idempotent per reference) settling the invoice. 409 `order_not_invoiced` while there is no posted invoice (connect retries); an order closed without a sale or fully credited → empty result. Test: `TestCreditOrderAfterAPartialChannelRefund`. |
 | `contracts.Contacts` | consumes (lazy, optional) | Partner display name on order invoices only. Without crm, the order number is used. |
 | `contracts.TaxRegimes` | provides | Country-locked tax (§3.9): `Workspace` (regime + declared registration of a tenant; read-only), `Registry` (built-in regimes + operator overrides, for billing). |
@@ -325,7 +345,7 @@ documents the payload, the catalog does not list `sales.return.*` yet). Idempote
 | `payments.payment.captured` | a books payment (method `bkash` for bKash, `card` for Stripe; source `payments`): Dr the provider's clearing account (`payment_provider_accounts`: bkash → 1150 bKash merchant wallet, stripe → **1156 Card processor clearing (Stripe)**) / Cr customer advances 2310 (D-051) — or the order's open invoice when it already has one; applied to the invoice at dispatch like any advance. A foreign-currency capture keeps its presentment currency at the provider's settlement rate (`settlement.exchange_rate`, D-106) |
 | `payments.payment.refunded` | first against the order's open credit note (a return credited the invoice): Dr AR / Cr clearing; the rest out of the capture (`refundTx`: Dr customer advances / Cr clearing, un-applying it from the invoice when needed and re-applying what remains) |
 | `payments.dispute.opened` | Dr **1157 Payments held in disputes** / Cr clearing |
-| `payments.dispute.closed` | won / closed: Dr clearing / Cr 1157; lost: the capture is paid back from 1157 (like a refund) |
+| `payments.dispute.closed` | won / closed: Dr clearing / Cr 1157; lost: the capture is paid back from 1157 (like a refund). A closing delivered before its opening (a redelivery reorders them): lost pays back from clearing, won books the hold and its release together (BUG-0480 property test, 2026-12-12); the late opening is then a no-op |
 | `payments.settlement.recorded` | Dr bank 1110 (net) + Dr payment gateway fees 6310 (`accounts.gateway_fees`) / Cr clearing (gross); a provider rounding difference goes to rounding |
 
 Fees are booked at payout only (bKash has no payout API: its fees stay with the bank reconciliation). An online order
@@ -334,7 +354,10 @@ an advance-fee capture is). The books payments carry `source_module: "payments"`
 ignores the echo. Accounts 1156 / 1157 are added to a chart provisioned before they existed on first use. A capture
 whose provider currency is foreign needs `books.multi_currency` and a rate (the provider's or `fx_rates`); FX
 differences between capture and payout are not computed yet (§12). Tests: `payments_integration_test.go` (trial
-balance and balance sheet sound after captures, refunds, credit notes, disputes won and lost, payouts).
+balance and balance sheet sound after captures, refunds, credit notes, disputes won and lost, payouts) and
+`payments_property_integration_test.go` (`TestPaymentsLedgerPropertyRandomSequences`, ADR-0021 Confirmation: random
+sequences with duplicate and out-of-order deliveries checked against a model after every delivery; 12 fixed seeds,
+`OWLETLY_PROP_SEED=<n>` or `<from>-<to>` to replay or explore).
 
 **Advance fees: exactly once (decision 2026-12-02, ADR-0021 step 4).** Since shield collects its advance fee through
 the payments integration, the same money is announced twice: `payments.payment.captured` (purpose `advance_fee`) by
@@ -464,7 +487,7 @@ and TRUNCATE.
 | Supplier advances (outbound payments without a bill) sit on AP (debit balance), not on 1160 | Shown correctly in aged payables only once a bill is allocated | Books | — |
 | `ScoreMatch` threshold tuning for wallet statements (bKash exports have no partner names) | Fewer auto-matches on wallets | Books | — |
 
-| Tax: an operator rate override changes the regime, new seeds and computations, but existing company codes keep their stored rate (reported as `drift` by `GET /tax-regime`); there is no automated cut-over that archives the old code and creates the new one per tenant (C-LOCK-3) | A rate change needs a manual migration per workspace | Books / ops | tax-per-market §6 |
+| Tax: stored company codes move to a new rate on its `effective_from` (`books.tax_rate_switch`, 2026-12-07; every rate change dated since 2026-12-13, BUG-0555), but removing an applied override, or setting the built-in rate back, is not switched: stored codes keep the applied rate (`drift`) (C-LOCK-3) | Reverting an applied rate change needs engineering | Books / ops | tax-per-market §6 |
 | Tax: changing a workspace's country after taxed documents exist is not guarded (C-LOCK-5); the company keeps the old country until migrated, and lines then reject the old codes (BK006) | Ops-only today; needs an audited migration action | Books / identity | tax-per-market §6 |
 | Tax: the issuer BIN / ABN and address are entered on the books company although identity also stores `bin_vat_reg_no`; contracts.Workspace does not expose it | Duplicate entry for merchants | identity (contract change request) | 2026-12-02 |
 | Tax: threshold monitor (Tk 30 / 50 lakh, A$75,000), Mushak-9.1 / BAS export, Mushak-6.3 fiscal-year serial (numbers are per series and fiscal year already; the 1 July start is the company's `fiscal_year_start_month`), turnover-tax invoice (Mushak-6.9) and non-creditable GST (`INPUT_TAXED_P`) are not built | Research constraints C-BD-8, returns | Books | tax-per-market §6 |
@@ -508,4 +531,6 @@ provider whose payouts carry their fees (`stripe`) is refused by the setting's s
 | 2026-12-02 | Advance fees exactly once: an advance fee collected through payments is posted from `payments.payment.captured` / `.refunded` only; `shield.advance_fee.paid` / `.refunded` with `rail: "payments"` are skipped (the shield path remains for deprecated wallet-kind advances) | ADR-0021 step 4, §7 |
 | 2026-12-03 | Card contingency (dormant): `payment_provider_accounts.sslcommerz = 1155`, setting `capture_fee_providers` (default sslcommerz) posts the gateway's own fee at capture (Dr 6310 / Cr 1155), 1155 ensured, label "Card (SSLCommerz)" | §12.x, D-585 / D-586 |
 | 2026-12-05 | owletly connect money review: port `contracts.OrderCredits` (`CreditOrder`); `RefundRecordedPayment` re-applies the rest of a partly refunded payment to the order's invoice | [connect.md](connect.md) |
-| 2026-12-07 | Automatic tax-rate updates with advance notice (founders' P2-11, D-1096, alpha-plan P2t): job `books.tax_rate_switch` (hourly) turns each dated override of `tax_rate_overrides` (rate_bps + effective_from) into a row of `books.tax_rate_changes` (migration 0041; platform rows, forced RLS with a platform-only policy), tells the owners of every workspace of the country `tax_rate_change_notice_days` (30) ahead, and on the date moves the books tax code and (stock's new port `contracts.ProductTaxRates`) the products at the old rate, unless the old rate is shared by another sales code; action `books.tax_rate_changes {run?}`; a withdrawn override cancels the change. `TestScheduledTaxRateChange`; tax runbook §4 |
+| 2026-12-07 | Automatic tax-rate updates with advance notice (founders' P2-11, D-1096, alpha-plan P2t): job `books.tax_rate_switch` (hourly) turns each dated override of `tax_rate_overrides` (rate_bps + effective_from) into a row of `books.tax_rate_changes` (migration 0041; platform rows, forced RLS with a platform-only policy), tells the owners of every workspace of the country `tax_rate_change_notice_days` (30) ahead, and on the date moves the books tax code and (stock's new port `contracts.ProductTaxRates`) the products at the old rate, unless the old rate is shared by another sales code; action `books.tax_rate_changes {run?}`; a withdrawn override cancels the change. `TestScheduledTaxRateChange`; tax runbook §4 | P2-11, D-1096 |
+| 2026-12-12 | BUG-0449: every refund of an inbound payment re-applies what it un-applied beyond the refund to the same invoices (oldest first, dated on the refund), not only the payments and connect paths. `TestPartialManualRefundKeepsTheRestApplied` | §3 Payments |
+| 2026-12-13 | BUG-0449 review: every allocation of a payment (refund re-applications, the payments / connect safety nets, by hand) is dated no earlier than the payment's last un-apply as posted (`paymentFreedOn`); historical ageing starts a payment's allocation no earlier than the end of one it un-applied before. `TestRefundsNeverApplyAPaymentTwiceInHistory` | §3 Payments |

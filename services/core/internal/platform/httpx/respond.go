@@ -223,18 +223,24 @@ func WithLog(ctx context.Context, l *slog.Logger) context.Context {
 }
 
 // RedactPath replaces bearer-token path segments (signed checkout / advance / try / play links) with
-// "{token}" so secrets never reach the access log, problem+json "instance" or platform.idempotency_keys
-// (security §8). A token segment is ≥ 32 characters of the URL-safe token alphabet that is not a UUID;
-// ids, numbers, slugs and codes are kept.
+// "{token}" and card-like numbers with "{card}" so secrets and card data never reach the access log,
+// problem+json "instance" or platform.idempotency_keys (security §8; ADR-0021 Confirmation, BUG-0443). A token
+// segment is ≥ 32 characters of the URL-safe token alphabet that is not a UUID; a card-like number is 13–19
+// Luhn-valid digits, unbroken or in groups (cardsafe.go). Other ids, numbers, slugs and codes are kept.
 func RedactPath(p string) string {
-	if len(p) < 32 {
+	if len(p) < 32 && countDigits(p) < cardDigitsMin {
 		return p
 	}
 	segs := strings.Split(p, "/")
 	changed := false
 	for i, s := range segs {
-		if looksLikeToken(s) {
+		switch {
+		case looksLikeToken(s): // first: a token keeps no part of itself
 			segs[i], changed = "{token}", true
+		case !isUUID(s): // a UUID is an id, kept whole
+			if m := maskCards(s); m != s {
+				segs[i], changed = m, true
+			}
 		}
 	}
 	if !changed {
@@ -243,11 +249,17 @@ func RedactPath(p string) string {
 	return strings.Join(segs, "/")
 }
 
-func looksLikeToken(s string) bool {
-	if len(s) < 32 {
+// isUUID reports a canonical 36-character UUID (an id: never a token, and its digit groups are no card number).
+func isUUID(s string) bool {
+	if len(s) != 36 {
 		return false
 	}
-	if _, err := uuid.Parse(s); err == nil && len(s) == 36 {
+	_, err := uuid.Parse(s)
+	return err == nil
+}
+
+func looksLikeToken(s string) bool {
+	if len(s) < 32 || isUUID(s) {
 		return false
 	}
 	for _, r := range s {

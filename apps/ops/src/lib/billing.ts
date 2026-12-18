@@ -86,7 +86,10 @@ export function billingTiles(b: BillingOverview): BillingTiles {
 
 // ── invoices from billing's events ───────────────────────────────────────────────────────────
 
-/** An invoice as the control plane can see it: folded from billing.invoice.{issued,paid,voided} events. */
+/**
+ * An invoice as the control plane can see it: served by billing in the tenant billing read (`invoices`, BUG-0453), or,
+ * when billing cannot list them, folded from billing.invoice.{issued,paid,voided} events (about 7 days).
+ */
 export interface InvoiceRow {
   id: string
   number: string

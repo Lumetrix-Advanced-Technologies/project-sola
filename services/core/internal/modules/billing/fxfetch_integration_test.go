@@ -7,6 +7,7 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/ports"
 )
 
 // stubFX is a published source with fixed month-end figures.
@@ -100,5 +101,74 @@ func TestMonthEndRatesNeedApprovalBeforeTheMonthCloses(t *testing.T) {
 	fr2, err := h.s.fetchFX(h.ctx, "")
 	if err != nil || len(fr2.Proposals) != 3 {
 		t.Fatalf("simulator source %+v %v", fr2, err)
+	}
+}
+
+// BUG-0548: a closed month is each holder's own month, in the zone its month rows are counted in (it used to be
+// Lumetrix's Australian month for both holders). A Bangladeshi workspace pays at 20:00 on 30 November in Dhaka, which
+// is already 1 December in Sydney: the payment is patiHash's November in the report by dates and in the closed month,
+// never December's; and November's rates are approved and the month closed only once it has ended everywhere, in Dhaka
+// and in UTC too (00:00 UTC on 1 December, the instant the ops Month-end panel uses: approval used to open at Sydney's
+// midnight, so the panel offered Close hours before the server allowed it).
+func TestClosedMonthIsEachHoldersOwnMonth(t *testing.T) {
+	h := newHarness(t)
+	tid := h.env.Tenant
+	dhaka := mustLoc(t, "Asia/Dhaka")
+	paidAt := time.Date(2026, 11, 30, 20, 0, 0, 0, dhaka) // 14:00 UTC; Sydney 1 Dec 01:00
+	h.env.Clock.Set(paidAt)
+	h.activate(tid, "closer") // Tk 1,490 collected by bKash · patiHash
+	byDates := func(from, to string) contracts.RevenueReport {
+		t.Helper()
+		b, err := ports.Get[contracts.Billing](h.env.Deps.Ports)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rep, err := b.Revenue(h.ctx, contracts.RevenueQuery{FromDate: from, ToDate: to})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rep
+	}
+	nov, dec := byDates("2026-11-01", "2026-12-01"), byDates("2026-12-01", "2027-01-01")
+	if r := holderRow(nov, contracts.HolderPatiHash, "BDT"); r.CollectedMinor != 149_000 || len(nov.Rows) != 1 || nov.Rows[0].Month != "2026-11" {
+		t.Fatalf("Dhaka's November %+v", nov.Rows)
+	}
+	if r := holderRow(dec, contracts.HolderPatiHash, "BDT"); r.CollectedMinor != 0 || r.InvoicedMinor != 0 {
+		t.Fatalf("December holds a November payment %+v", r)
+	}
+	// still November in Dhaka: the month cannot close (Sydney's November ended an hour ago)
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"2026-11"}`)); apperr.From(err).Code != "month_not_ended" {
+		t.Fatalf("closed while November runs in Dhaka: %v", err)
+	}
+	monthEnd := time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	aud, _ := parseFXRate("0.65")
+	bdt, _ := parseFXRate("122.5")
+	h.s.fxSrc = stubFX{aud: publishedRate{Rate: aud, AsOf: monthEnd, Source: srcRBA}, bdt: publishedRate{Rate: bdt, AsOf: monthEnd, Source: srcBB}}
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionFetchFXRates, nil, `{"month":"2026-11"}`)); err != nil {
+		t.Fatal(err)
+	}
+	// November has ended in Sydney and in Dhaka, not yet in UTC: neither approval nor closing
+	h.env.Clock.Set(time.Date(2026, 11, 30, 23, 59, 59, 0, time.UTC))
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionReviewFXRates, nil, `{"month":"2026-11","decision":"approve"}`)); apperr.From(err).Code != "month_not_ended" {
+		t.Fatalf("rates approved before November ended in UTC: %v", err)
+	}
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"2026-11"}`)); apperr.From(err).Code != "month_not_ended" {
+		t.Fatalf("closed before November ended in UTC: %v", err)
+	}
+	if got := h.cfg().monthEndedAt(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)); !got.Equal(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("November ends everywhere at %v", got)
+	}
+	h.env.Clock.Set(time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	if _, err := h.mod.RunAction(h.ctx, actionCall(ActionReviewFXRates, nil, `{"month":"2026-11","decision":"approve"}`)); err != nil {
+		t.Fatal(err)
+	}
+	closed, err := h.mod.RunAction(h.ctx, actionCall(ActionCloseMonth, nil, `{"month":"2026-11"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Tk 1,490 at 79.625 BDT per AUD = A$18.71, in patiHash's November
+	if rm := closed.(RevenueMonth); !rm.Totals.Complete || rm.Totals.CollectedMinor != 1_871 || len(rm.Totals.ByHolder) != 1 ||
+		rm.Totals.ByHolder[0].Holder != contracts.HolderPatiHash || rm.Totals.ByHolder[0].CollectedMinor != 1_871 {
+		t.Fatalf("closed November %+v", rm.Totals)
 	}
 }

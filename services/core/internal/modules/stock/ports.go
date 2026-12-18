@@ -153,6 +153,16 @@ func (i inventoryPort) Release(ctx context.Context, tenantID uuid.UUID, ref stri
 	return err
 }
 
+var _ contracts.ReservationExpirer = inventoryPort{}
+
+func (i inventoryPort) ExpireReservation(ctx context.Context, tenantID uuid.UUID, ref string) error {
+	if err := i.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
+		return err
+	}
+	_, err := i.s.ExpireReservation(ctx, tenantID, ref)
+	return err
+}
+
 func (i inventoryPort) Commit(ctx context.Context, tenantID uuid.UUID, ref string) error {
 	if err := i.s.d.RefuseIfKilled(ctx, tenantID); err != nil {
 		return err

@@ -205,6 +205,9 @@ func (m *Module) Health(ctx context.Context) module.Health {
 		if missing := walletsMissingCredentials(cfg, func(n string) bool { return s.d.Flags.Enabled(ctx, uuid.Nil, providerFlag(n)) }); !simulated && len(missing) > 0 {
 			degrade("bd_wallets_missing_credentials", missing)
 		}
+		if local := s.unreachableURLs(cfg); len(local) > 0 { // pay links and returns lead nowhere
+			degrade("unreachable_urls", local)
+		}
 		details["tax_setup_warnings"] = taxSetupWarnings(cfg) // informational: never degrades health
 		_, pricingWarnings := cfg.Pricing.validate(nil)
 		perr := cfg.pricingErr()

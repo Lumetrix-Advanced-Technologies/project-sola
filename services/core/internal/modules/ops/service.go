@@ -32,6 +32,7 @@ type service struct {
 	kb     *kb
 	guard  *Guard
 	owners ownerProvisioner
+	crash  func(stage string) error // tests only: createTenant stops at stage as if the process died (BUG-0133)
 
 	actions               *prometheus.CounterVec
 	killChanges           *prometheus.CounterVec

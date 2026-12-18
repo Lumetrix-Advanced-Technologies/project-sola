@@ -101,14 +101,29 @@ type BookInput struct {
 	Note        string    `json:"note"`
 }
 
-// codDue is what the courier collects: the order's due amount, never more than total − allocated advance
-// net of refunds (sales applies shield.advance_fee.paid asynchronously, so its paid_minor may lag behind).
-func codDue(o contracts.OrderSnapshot, advancePaid int64) int64 {
+// codDue is what the courier collects: total − the allocated advance (net of refunds) − the order's other
+// payments. It starts from sales' due (total − paid) and corrects two things sales does not know:
+//
+//   - sales applies the advance asynchronously, so its paid_minor may lag behind it: never more than
+//     total − allocated;
+//   - sales counts every advance payment in paid_minor, also an unallocated one (late, duplicate, mismatching)
+//     that shield holds to refund (BUG-0199). That money is owed back to the shopper, so the courier must not
+//     collect less for it: held is taken back out of paid, at most what paid holds beyond the allocated advance
+//     (sales may not have counted it yet). due is re-derived from paid, as sales' due stops at 0 when the held
+//     money pushes paid above the total.
+//
+// The snapshot carries totals, not payments, so two seconds-long windows remain (shield.md §3 "COD amount"):
+// while sales has not yet counted a capture, COD can be too high by at most the other payments; while shield has
+// recorded a held advance's refund and sales has not (or the refund lands between the two reads of bookParcel), it
+// is still too low by that advance. Sales' cod_collected_minor at delivery is its own due, which still counts held
+// money (books then leaves the held amount on the courier receivable): the go-commerce design item of BUG-0199.
+func codDue(o contracts.OrderSnapshot, allocated, held int64) int64 {
 	due := o.Totals.Due.Minor
-	if advancePaid > o.Totals.Paid.Minor {
-		due = min(due, o.Totals.Total.Minor-advancePaid)
+	if held > 0 {
+		paid := o.Totals.Paid.Minor - min(held, max(o.Totals.Paid.Minor-allocated, 0))
+		due = max(due, o.Totals.Total.Minor-paid)
 	}
-	return max(due, 0)
+	return max(min(due, o.Totals.Total.Minor-allocated), 0)
 }
 
 func merchantRef(o contracts.OrderSnapshot, attempt int) string {
@@ -140,7 +155,7 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 		return Shipment{}, err
 	}
 	var existing *Shipment
-	attempt, advPaid := 1, int64(0)
+	attempt, advPaid, advHeld := 1, int64(0), int64(0)
 	if err := s.d.DB.InTenantReadTx(ctx, tenantID, func(tx pgx.Tx) error {
 		var err error
 		if existing, err = s.st.activeShipment(ctx, tx, o.ID); err != nil {
@@ -156,7 +171,8 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 		} else if p != nil {
 			advPaid = p.NetPaid() // a refunded advance is collected on delivery again
 		}
-		return nil
+		advHeld, err = s.st.heldAdvances(ctx, tx, o.ID)
+		return err
 	}); err != nil {
 		return Shipment{}, err
 	}
@@ -180,7 +196,7 @@ func (s *service) bookParcel(ctx context.Context, tenantID uuid.UUID, in BookInp
 	if err != nil {
 		return Shipment{}, err
 	}
-	cod := codDue(o, advPaid)
+	cod := codDue(o, advPaid, advHeld)
 	desc := make([]string, 0, 3)
 	for i, l := range o.Lines {
 		if i == 3 {

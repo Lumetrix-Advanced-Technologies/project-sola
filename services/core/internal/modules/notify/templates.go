@@ -63,6 +63,12 @@ const (
 	TplTest              = "test_message"
 )
 
+// Template ids of shield's advance-fee refund clock (BUG-0503).
+const (
+	TplAdvanceRefundDue     = "shield_advance_refund_due"
+	TplAdvanceRefundOverdue = "shield_advance_refund_overdue"
+)
+
 var (
 	emailOnly = []string{ChannelEmail}
 	smsOnly   = []string{ChannelSMS}
@@ -158,6 +164,26 @@ func init() {
 		Body: both("A payment{{if .amount}} of {{.amount}}{{end}} for the Owletly subscription of {{.workspace}} did not go through{{if .reason}} ({{.reason}}){{end}}. You can try again from Billing.",
 			"{{.workspace}}-এর Owletly সাবস্ক্রিপশনের{{if .amount}} {{.amount}}{{end}} পেমেন্ট সম্পন্ন হয়নি{{if .reason}} ({{.reason}}){{end}}। Billing থেকে আবার চেষ্টা করতে পারেন।"),
 		Action: both("Open billing", "বিলিং খুলুন")})
+
+	// a shopper's advance owed back (Bangladesh: in full, to the original payment, within advance_refund_due_days or
+	// 72 h after force majeure; DCOG 2021 ৩.৫.১, ৩.৪.৪): told when Owletly does not refund it (manual: the refund is
+	// made in the provider's merchant panel and confirmed under Payments), and again, urgently, when the deadline
+	// passed with the money still held
+	register(tmpl{ID: TplAdvanceRefundDue, Category: CatAlerts, Channels: emailSMS, Required: []string{"workspace", "amount"},
+		Subject: both("Refund {{.amount}} to a customer{{if .due}} by {{.due}}{{end}} ({{.workspace}})",
+			"গ্রাহককে {{.amount}} ফেরত দিন{{if .due}}, {{.due}}-এর মধ্যে{{end}} ({{.workspace}})"),
+		Body: both("{{if .manual}}The advance of {{.amount}}{{if .order}} for order {{.order}}{{end}} must go back to the customer, and Owletly cannot send this refund through {{.manual}} itself.{{if .reason}} Reason: {{.reason}}.{{end}}\n\nRefund the full amount in your {{.manual}} merchant panel{{if .due}} by {{.due}}{{end}}, then confirm it under Payments, Refunds with {{.manual}}'s reference.{{else}}{{if .failure}}Owletly could not refund the advance of {{.amount}}{{if .order}} for order {{.order}}{{end}} automatically ({{.failure}}).{{else}}The advance of {{.amount}}{{if .order}} for order {{.order}}{{end}} must go back to the customer.{{end}}{{if .reason}} Reason: {{.reason}}.{{end}}\n\nRefund the full amount to the customer's original payment{{if .due}} by {{.due}}{{end}}: open the order in Shield and choose \"Refund to the customer\". If Owletly cannot refund it, refund it outside Owletly and record it.{{end}}",
+			"{{if .manual}}{{if .order}}অর্ডার {{.order}}-এর {{end}}{{.amount}} অগ্রিম গ্রাহককে ফেরত দিতে হবে, কিন্তু Owletly এই ফেরত নিজে {{.manual}}-এর মাধ্যমে পাঠাতে পারে না।{{if .reason}} কারণ: {{.reason}}।{{end}}\n\nআপনার {{.manual}} মার্চেন্ট প্যানেল থেকে পুরো টাকা ফেরত দিন{{if .due}}, {{.due}}-এর মধ্যে{{end}}, তারপর Payments-এর Refunds-এ {{.manual}}-এর রেফারেন্স দিয়ে ফেরতটি নিশ্চিত করুন।{{else}}{{if .failure}}{{if .order}}অর্ডার {{.order}}-এর {{end}}{{.amount}} অগ্রিম Owletly স্বয়ংক্রিয়ভাবে ফেরত দিতে পারেনি ({{.failure}})।{{else}}{{if .order}}অর্ডার {{.order}}-এর {{end}}{{.amount}} অগ্রিম গ্রাহককে ফেরত দিতে হবে।{{end}}{{if .reason}} কারণ: {{.reason}}।{{end}}\n\nপুরো টাকা গ্রাহকের আগের পেমেন্টেই ফেরত দিন{{if .due}}, {{.due}}-এর মধ্যে{{end}}: Shield-এ অর্ডারটি খুলে \"Refund to the customer\" বেছে নিন। Owletly ফেরত দিতে না পারলে Owletly-র বাইরে ফেরত দিয়ে তা রেকর্ড করুন।{{end}}"),
+		SMS: both("Owletly: refund {{.amount}}{{if .order}} (order {{.order}}){{end}} to the customer{{if .due}} by {{.due}}{{end}}.{{if .manual}} Refund it in your {{.manual}} panel, then confirm it in Payments.{{else}} Open Shield in the console.{{end}}",
+			"Owletly: গ্রাহককে {{.amount}}{{if .order}} (অর্ডার {{.order}}){{end}} ফেরত দিন{{if .due}}, {{.due}}-এর মধ্যে{{end}}।{{if .manual}} আপনার {{.manual}} প্যানেল থেকে ফেরত দিয়ে Payments-এ নিশ্চিত করুন।{{else}} কনসোলে Shield খুলুন।{{end}}"),
+		Action: both("Open the order", "অর্ডার খুলুন")})
+	register(tmpl{ID: TplAdvanceRefundOverdue, Category: CatAlerts, Urgent: true, Channels: emailSMS, Required: []string{"workspace", "amount", "due"},
+		Subject: both("Overdue: refund {{.amount}} to a customer now ({{.workspace}})", "মেয়াদ পেরিয়েছে: এখনই গ্রাহককে {{.amount}} ফেরত দিন ({{.workspace}})"),
+		Body: both("The advance of {{.amount}}{{if .order}} for order {{.order}}{{end}} had to go back to the customer by {{.due}}, and it is still held{{if .reason}} ({{.reason}}){{end}}. Bangladeshi rules require the full amount back on the customer's original payment by that deadline (Digital Commerce Operation Guidelines 2021): refund it now from Shield. If Owletly cannot refund it, refund it outside Owletly and record it.",
+			"{{if .order}}অর্ডার {{.order}}-এর {{end}}{{.amount}} অগ্রিম {{.due}}-এর মধ্যে গ্রাহককে ফেরত দেওয়ার কথা ছিল, কিন্তু টাকা এখনও ফেরত দেওয়া হয়নি{{if .reason}} ({{.reason}}){{end}}। বাংলাদেশের নিয়মে (ডিজিটাল কমার্স পরিচালনা নির্দেশিকা ২০২১) পুরো টাকা এই সময়ের মধ্যে গ্রাহকের আগের পেমেন্টে ফেরত দিতে হয়: এখনই Shield থেকে ফেরত দিন। Owletly ফেরত দিতে না পারলে Owletly-র বাইরে ফেরত দিয়ে তা রেকর্ড করুন।"),
+		SMS: both("Owletly: the refund of {{.amount}}{{if .order}} (order {{.order}}){{end}} was due by {{.due}}. Refund the customer now in Shield.",
+			"Owletly: {{.amount}}{{if .order}} (অর্ডার {{.order}}){{end}} ফেরতের সময় {{.due}}-এ শেষ হয়েছে। এখনই Shield-এ গ্রাহককে ফেরত দিন।"),
+		Action: both("Refund now", "এখনই ফেরত দিন")})
 
 	register(tmpl{ID: TplGeneric, Category: CatAlerts, Channels: emailSMS, Required: []string{"title", "body"},
 		Subject: both("{{.title}}", "{{or .title_bn .title}}"),

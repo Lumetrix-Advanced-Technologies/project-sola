@@ -28,6 +28,9 @@ func TestBillingActionTokens(t *testing.T) {
 	sms, ok := cat.J.Get("actions").Find(func(a J) bool { return a.Get("code").Str() == "sms" })
 	Check(t, cat, ok && sms.Get("tokens").Int() == 8 && sms.Get("price_minor").Int() == 80, "an SMS is 8 tokens (Tk 0.80) in Bangladesh: %s", sms)
 	Check(t, cat, len(cat.J.Get("packs").Arr()) > 0, "token packs listed")
+	// N-11: the token rules the pricing page states come from the catalogue (D-1131 rollover, D-1133 refund window)
+	Check(t, cat, cat.J.Get("token.plan_rollover.enabled").Bool() && cat.J.Get("token.plan_rollover.cap_months").Int() == 1 &&
+		cat.J.Get("token.pack_refund_business_days").Int() == 3, "plan tokens roll over once, an untouched pack refundable 3 business days: %s", cat.J.Get("token"))
 
 	// --- a workspace on the meter -----------------------------------------------------------------------------------
 	w := e.NewWorkspace(t, "BD", "BD Tokens")

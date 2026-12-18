@@ -325,6 +325,7 @@ func scanRefund(row pgx.Row) (Refund, error) {
 		return Refund{}, err
 	}
 	r.ProviderRefundID, r.FailureCode, r.Amount = deref(provID), deref(fail), money.New(amt, cur)
+	r.ExternalRef = r.externalRef()
 	return r, nil
 }
 

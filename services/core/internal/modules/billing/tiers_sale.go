@@ -27,7 +27,7 @@ import (
 //   - Changing tiers during a paid period ("like Claude's", P2-09): a selection that costs MORE starts at once with a
 //     prorated charge for the difference (an upgrade invoice; at once when nothing is due); one that costs the same or
 //     less starts with the next period (the running period keeps what was paid for). Fewer extra seats or outlets apply at
-//     once (seat limits are warned about, never enforced: D-1010) and are billed less from the next period.
+//     once (seat limits are warned about, never enforced: D-1315) and are billed less from the next period.
 //   - A paid v1 module selection or a paying ladder plan moves to tiers at the end of its period (its price was paid).
 //   - The pilot (D-1136) pays 50 % of the plan fee for 6 months once charging starts (catalog.pilot); token packs are
 //     always at list price. The alpha plan is managed by Owletly and never buys (it charges nothing); in test mode only

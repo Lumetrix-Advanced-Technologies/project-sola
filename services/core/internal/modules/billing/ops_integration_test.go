@@ -3,13 +3,16 @@ package billing
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/integrations/payment"
@@ -24,7 +27,10 @@ import (
 	"github.com/patihash/owletly/core/internal/platform/testkit"
 )
 
-func TestSeedPutsDhakaThreadsOnGrowthIdempotently(t *testing.T) {
+// N-08: the demo workspace was on the legacy ladder plan Growth while its token tiers were v2 ones (the console showed
+// both). It now holds v2 product tiers only: plan "modules", tier items, tier invoice lines, and GET /v1/billing/tokens
+// shows exactly those tiers.
+func TestSeedPutsDhakaThreadsOnTiersIdempotently(t *testing.T) {
 	mod := New().(*Module)
 	env := testkit.New(t, identity.New(), mod)
 	h := &harness{t: t, env: env, mod: mod, s: mod.svc, ctx: t.Context()}
@@ -39,23 +45,73 @@ func TestSeedPutsDhakaThreadsOnGrowthIdempotently(t *testing.T) {
 	}
 	sub := h.sub(demo.ID)
 	now := env.Clock.Now()
-	if sub.PlanCode != "growth" || sub.Status != StatusActive || sub.Rail != countrypack.RailBkash ||
-		sub.Collection != contracts.CollectionOwletlyManaged || sub.Currency != "BDT" || sub.AmountMinor != 499_000 ||
-		!sub.CurrentPeriodEnd.After(now.AddDate(0, 0, 14)) || h.tenantRow(demo.ID).Plan != "growth" {
-		t.Fatalf("demo subscription %+v", sub)
+	wantItems := []string{"tier_connect", "tier_erp", "tier_keeper_pro", "tier_live", "tier_xr"}
+	price, _, err := h.cfg().tierQuoteFor(sub, wantItems, nil, sub.CurrentPeriodStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.PlanCode != PlanModules || sub.Status != StatusActive || sub.Rail != countrypack.RailBkash || sub.Interval != IntervalMonth ||
+		sub.Collection != contracts.CollectionOwletlyManaged || sub.Currency != "BDT" || sub.AmountMinor != price.PriceMinor || sub.AmountMinor <= 0 ||
+		!sub.CurrentPeriodEnd.After(now.AddDate(0, 0, 14)) || h.tenantRow(demo.ID).Plan != PlanModules {
+		t.Fatalf("demo subscription %+v (want %d)", sub, price.PriceMinor)
+	}
+	items := h.items(demo.ID)
+	var codes []string
+	for code, it := range items {
+		if it.Status != ItemActive || it.Currency != "BDT" {
+			t.Fatalf("demo item %+v", it)
+		}
+		codes = append(codes, code)
+	}
+	slices.Sort(codes)
+	if !slices.Equal(codes, wantItems) {
+		t.Fatalf("demo items %v, want %v", codes, wantItems)
 	}
 	invs := h.invoices(demo.ID)
 	if len(invs) != 3 {
 		t.Fatalf("demo invoices %d", len(invs))
 	}
 	for i, inv := range invs {
-		if inv.Status != InvoicePaid || inv.PaidAt == nil || inv.LegalIssuer.Name != "Lumetrix · Owletly team" ||
-			!strings.HasPrefix(inv.Number, "OWL-BD-") || inv.AmountMinor != 499_000 || (i > 0 && !inv.PeriodEnd.Equal(invs[i-1].PeriodStart)) {
+		var lines []string
+		var sum int64
+		for _, l := range inv.Lines {
+			lines, sum = append(lines, l.Code), sum+l.AmountMinor
+		}
+		slices.Sort(lines)
+		if inv.Status != InvoicePaid || inv.PaidAt == nil || inv.LegalIssuer.Name != "Lumetrix · Owletly team" || inv.PlanCode != PlanModules ||
+			!strings.HasPrefix(inv.Number, "OWL-BD-") || inv.AmountMinor != sub.AmountMinor || sum != sub.AmountMinor || !slices.Equal(lines, wantItems) ||
+			(i > 0 && !inv.PeriodEnd.Equal(invs[i-1].PeriodStart)) {
 			t.Fatalf("demo invoice %d %+v", i, inv)
 		}
 	}
 	if !invs[0].PeriodEnd.Equal(sub.CurrentPeriodStart) {
 		t.Fatal("history must end where the current period starts")
+	}
+	// BUG-0453: the seeded history publishes no invoice events, so ops (which folded those) showed the demo no invoices;
+	// billing now lists them to the control plane itself, newest first, with the ids its invoice actions take
+	listed, more, err := (port{s: h.s}).RecentInvoices(h.ctx, demo.ID, 25)
+	if err != nil || more || len(listed) != len(invs) {
+		t.Fatalf("ops' invoice list of the demo: %+v more %v err %v", listed, more, err)
+	}
+	for i, inv := range listed {
+		if inv.ID != invs[i].ID || inv.Number != invs[i].Number || inv.Status != InvoicePaid || inv.PaidAt == nil || inv.PaymentRef == "" {
+			t.Fatalf("ops' demo invoice %d %+v", i, inv)
+		}
+	}
+	// the token tiers are the items' tiers (plus owlEDU's Free start), bought, not mapped from a ladder plan
+	view, err := h.s.tokensView(h.ctx, demo.ID) // GET /v1/billing/tokens (the demo owner is a real identity account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := map[string]string{}
+	for _, wt := range view.Tiers {
+		held[wt.Product] = wt.Tier
+		if wt.Kind == TierPlan && wt.Source != TierSourcePurchase {
+			t.Fatalf("tier %+v is not the purchase", wt)
+		}
+	}
+	if want := map[string]string{"keeper": "keeper_pro", "erp": "erp", "connect": "connect", "live": "live", "xr": "xr", "edu": "edu_free"}; !maps.Equal(held, want) {
+		t.Fatalf("token tiers %v, want %v", held, want)
 	}
 	// nothing is due: a sweep now (and a week later) leaves the demo workspace alone
 	for _, at := range []time.Time{now, now.AddDate(0, 0, 7)} {
@@ -84,12 +140,106 @@ func TestSeedPutsDhakaThreadsOnGrowthIdempotently(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s := h.sub(fresh); s.PlanCode != "growth" || s.Status != StatusActive || len(h.invoices(fresh)) != 3 {
+	if s := h.sub(fresh); s.PlanCode != PlanModules || s.Status != StatusActive || len(h.invoices(fresh)) != 3 || len(h.items(fresh)) != len(wantItems) {
 		t.Fatalf("fresh trial not converted: %+v", s)
 	}
 	if s := h.sub(used); s.Status != StatusTrialing || len(h.invoices(used)) != 0 {
 		t.Fatalf("a used subscription was reset by the seeder: %+v", s)
 	}
+}
+
+// N-08 (review): with billing.enforce_entitlements on, the seed wrote the demo's tier items only after the subscription
+// had applied its modules, so the modular plan entitled the core modules alone and switched off every governed module
+// the demo uses (closer, pulse, play, live, try, connect, …). The items now go in first: on a fresh database, over a
+// fresh Growth trial, and over a trial of the modular plan itself (same plan label, so saving applies nothing).
+func TestSeedKeepsTheDemoModulesOnWithEntitlementsEnforced(t *testing.T) {
+	demoMods := []string{"closer", "checkout", "shield", "play", "pulse", "connect", "live", "try", "edu", "crm"}
+	mods := []module.Module{identity.New()}
+	for _, id := range demoMods {
+		mods = append(mods, stubModule{id: id, tier: "suite"})
+	}
+	mod := New().(*Module)
+	env := testkit.New(t, append([]module.Module{mod}, mods...)...)
+	h := &harness{t: t, env: env, mod: mod, s: mod.svc, ctx: t.Context()}
+	h.setFlag(nil, FlagEnforceEntitlements, true)
+	// enabled is the workspace's module switches; byBilling the ones billing's applyModules wrote (proof it ran)
+	enabled := func(tid uuid.UUID) (map[string]bool, map[string]bool) {
+		t.Helper()
+		on, err := env.Deps.Platform.Tenancy.Modules(h.ctx, tid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byBilling := map[string]bool{}
+		err = env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+			rows, err := tx.Query(h.ctx, `SELECT module_id, enabled FROM platform.tenant_modules
+				WHERE tenant_id = $1 AND updated_by = 'billing:modules'`, tid)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var id string
+				var en bool
+				if err := rows.Scan(&id, &en); err != nil {
+					return err
+				}
+				byBilling[id] = en
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return on, byBilling
+	}
+	allOn := func(name string, tid uuid.UUID) {
+		t.Helper()
+		if s := h.sub(tid); s.PlanCode != PlanModules || s.Status != StatusActive || len(h.items(tid)) != len(seedTiers) {
+			t.Fatalf("%s: subscription %+v, items %v", name, s, h.items(tid))
+		}
+		on, byBilling := enabled(tid)
+		for _, id := range demoMods {
+			if !on[id] || !byBilling[id] {
+				t.Fatalf("%s: module %s is off (enabled %v, written by billing %v)", name, id, on, byBilling)
+			}
+		}
+	}
+	if _, err := seed.Run(h.ctx, env.Deps); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	demo, err := env.Deps.Platform.Tenancy.TenantBySlug(h.ctx, seed.DemoTenantSlug)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allOn("fresh database", demo.ID)
+
+	// a Growth trial the identity.tenant.created consumer started first: Growth has no connect, so it is off until the
+	// seed replaces the trial with the tiers
+	fresh := h.tenant2(env)
+	if _, err := h.s.start(h.ctx, fresh, "tenant_created"); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := enabled(fresh); on["connect"] || !on["closer"] {
+		t.Fatalf("the Growth trial's modules are not enforced: %v", on)
+	}
+	if err := mod.Seed(h.ctx, env.Deps, fresh); err != nil {
+		t.Fatal(err)
+	}
+	allOn("Growth trial replaced", fresh)
+
+	// a trial of the modular plan (an operator's trial_plan): no items, so only the core modules until the seed
+	h.setSettings(map[string]any{"trial_plan": PlanModules})
+	modular := h.tenant2(env)
+	if s, err := h.s.start(h.ctx, modular, "tenant_created"); err != nil || s.PlanCode != PlanModules || s.Status != StatusTrialing {
+		t.Fatalf("modular trial %+v: %v", s, err)
+	}
+	if on, _ := enabled(modular); on["closer"] {
+		t.Fatalf("the modular trial's modules are not enforced: %v", on)
+	}
+	if err := mod.Seed(h.ctx, env.Deps, modular); err != nil {
+		t.Fatal(err)
+	}
+	allOn("modular trial replaced", modular)
 }
 
 // tenant2 creates a BD workspace (identity registered: profiles and owners come from identity).

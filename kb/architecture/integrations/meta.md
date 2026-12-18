@@ -290,6 +290,12 @@ the deletion requests (ids, counters, workspace ids, `catalog_flagged`, the flag
 verify-token hints, the `OWLETLY_CONNECT_*` variable each came from and whether it still holds that value. The ops
 console no longer rebuilds these from audit entries ([connect.md](../modules/connect.md) §7.1).
 
+Since 2026-12-12 (N-08) the ops Meta tab's workspaces table and the tenant page's Meta card list every channel connected
+to the inbox (closer `Health().details.channels`, from `closer.channel_accounts`: one-click, pasted token, demo seed or
+simulator) next to the one-click counters of `details.meta_connect`, which count `closer.meta_assets` only. Either list
+that closer could not read (its `{error}`, a timed-out health check, or an owletly-core without closer migration 0011)
+is shown as "could not be read", never as "none connected".
+
 ## 14. API (`/v1/connect/meta`, tenant from the credential)
 
 | Route | Permission | |

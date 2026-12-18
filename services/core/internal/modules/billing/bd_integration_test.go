@@ -215,16 +215,22 @@ func TestInvoiceNumbersAreGaplessPerRail(t *testing.T) {
 	if v, _ := h.s.readInvoice(h.ctx, a, i1.ID); v.Status != InvoiceVoid || v.VoidReason != "superseded" {
 		t.Fatalf("superseded invoice %+v", v)
 	}
-	// a rolled-back issue releases its number (the counter is taken in the same transaction)
+	// a rolled-back issue releases its number (the counter is taken in the same transaction); the number is checked
+	// after the callback returns, never inside it (BUG-0517: a t.Fatal there leaves the transaction open)
+	var next string
 	err := h.env.DB.InTenantTx(h.ctx, a, func(tx pgx.Tx) error {
 		n, err := h.s.st.nextNumber(h.ctx, tx, "OWL-BD", year)
-		if err != nil || n != invoiceNumber("OWL-BD", year, 4) {
-			t.Fatalf("next %s %v", n, err)
+		if err != nil {
+			return err
 		}
+		next = n
 		return errRollback
 	})
 	if err != errRollback {
 		t.Fatal(err)
+	}
+	if next != invoiceNumber("OWL-BD", year, 4) {
+		t.Fatalf("next %s", next)
 	}
 	if i4 := buy(b, "growth"); i4.Number != invoiceNumber("OWL-BD", year, 4) {
 		t.Fatalf("gap after rollback: %s", i4.Number)
@@ -485,6 +491,24 @@ func TestTrialEndsOnTheFreePlanAndRenewalsHonourScheduledChanges(t *testing.T) {
 	if h.sub(tid).CancelAtPeriodEnd {
 		t.Fatal("resume")
 	}
+	// BUG-0478: billing.subscription.updated is binding (D-054): the cancel and the resume each publish one, ids,
+	// codes, amounts and states only
+	ups, cur := h.eventPayloads(tid, EventSubscriptionUpdated), h.sub(tid)
+	if len(ups) < 2 {
+		t.Fatalf("subscription.updated %v", ups)
+	}
+	for i, want := range []struct {
+		reason string
+		cancel bool
+	}{{"cancel_scheduled", true}, {"resumed", false}} {
+		p := ups[len(ups)-2+i]
+		if p["reason"] != want.reason || p["cancel_at_period_end"] != want.cancel || p["subscription_id"] != cur.ID.String() ||
+			p["plan"] != "scale" || p["status"] != "active" || p["rail"] != "bkash" || p["collection"] != "owletly_managed" ||
+			p["currency"] != "BDT" || p["amount_minor"] != float64(1_499_000) || p["interval"] != cur.Interval || p["current_period_end"] == nil {
+			t.Fatalf("subscription.updated %s: %v", want.reason, p)
+		}
+		noPII(t, "subscription.updated", p)
+	}
 	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
 	before := len(h.invoices(tid))
 	h.env.Clock.Set(h.sub(tid).CurrentPeriodEnd)
@@ -498,6 +522,48 @@ func TestTrialEndsOnTheFreePlanAndRenewalsHonourScheduledChanges(t *testing.T) {
 	}
 	if rec := h.do("POST", "/v1/billing/subscription/cancel", h.token(tid), nil); rec.Code != 409 {
 		t.Fatalf("cancel twice: %d", rec.Code)
+	}
+}
+
+// BUG-0495: ending the trial at its end date (POST /subscription/cancel while trialing) changes the banner to a
+// scheduled cancellation that says the trial will not continue, never "choose a plan" — before and inside the reminder
+// window, whose notice says the same; resuming brings the trial banner back; the trial then ends on the free plan.
+func TestCancellingDuringTheTrialSaysItWillNotContinue(t *testing.T) {
+	h := newHarness(t)
+	tid := h.env.Tenant
+	end := *h.view(tid).TrialEnd
+	owner := h.token(tid)
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
+	v := h.view(tid)
+	if v.Status != StatusTrialing || !v.CancelAtPeriodEnd || v.Banner.State != BannerCancelScheduled || v.Banner.Severity != SeverityInfo ||
+		v.Banner.TrialEnd == nil || !strings.Contains(v.Banner.Message, "will not continue") || !strings.Contains(v.Banner.Message, "free plan") {
+		t.Fatalf("cancelled trial %+v", v.Banner)
+	}
+	if ups := h.eventPayloads(tid, EventSubscriptionUpdated); len(ups) != 1 || ups[0]["reason"] != "cancel_scheduled" ||
+		ups[0]["status"] != "trialing" || ups[0]["cancel_at_period_end"] != true || ups[0]["trial_end"] == nil {
+		t.Fatalf("subscription.updated %v", ups)
+	}
+	// resuming is the uncancelled trial again
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/resume", owner, nil), 200)
+	if v := h.view(tid); v.CancelAtPeriodEnd || v.Banner.State != BannerTrial {
+		t.Fatalf("resumed trial %+v", v.Banner)
+	}
+	testkit.Status(t, h.do("POST", "/v1/billing/subscription/cancel", owner, nil), 200)
+
+	h.env.Clock.Set(end.Add(-3 * 24 * time.Hour)) // reminder window
+	h.runDunning()
+	if v := h.view(tid); v.Banner.State != BannerCancelScheduled || strings.Contains(v.Banner.Message, "Choose a plan") {
+		t.Fatalf("cancelled trial in the reminder window %+v", v.Banner)
+	}
+	ns := h.notices(tid, "trial_ending")
+	if len(ns) != 1 || !strings.Contains(ns[0].Body, "will not continue") || !strings.Contains(ns[0].Body, "free plan") ||
+		strings.Contains(ns[0].Body, "Choose a plan") || ns[0].Severity != SeverityInfo {
+		t.Fatalf("reminder of a cancelled trial %+v", ns)
+	}
+	h.env.Clock.Set(end)
+	h.runDunning()
+	if s := h.sub(tid); s.Status != StatusActive || s.PlanCode != "free" || s.CancelAtPeriodEnd || h.view(tid).Banner.State != BannerNone {
+		t.Fatalf("after the cancelled trial %+v", s)
 	}
 }
 
@@ -542,35 +608,45 @@ func TestOnlyTheOwnerManagesBillingAndTenantsAreIsolated(t *testing.T) {
 		t.Fatalf("token of tenant B for tenant A's invoice must find nothing: %d %s", rec.Code, rec.Header().Get("Location"))
 	}
 	var rows int
-	_ = h.env.DB.InTenantReadTx(h.ctx, other, func(tx pgx.Tx) error {
+	if err := h.env.DB.InTenantReadTx(h.ctx, other, func(tx pgx.Tx) error {
 		return tx.QueryRow(h.ctx, `SELECT (SELECT count(*) FROM billing.invoices) + (SELECT count(*) FROM billing.subscriptions WHERE tenant_id <> $1)
 			+ (SELECT count(*) FROM billing.notifications) + (SELECT count(*) FROM billing.dunning_events)`, other).Scan(&rows)
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if rows != 0 {
 		t.Fatalf("tenant leak: %d rows", rows)
 	}
-	// every billing tenant table is under forced RLS
-	_ = h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
+	// every billing tenant table is under forced RLS. BUG-0517: never fail inside the transaction callback — t.Fatal
+	// there (runtime.Goexit) leaves the transaction open and its connection acquired, and the harness cleanup then
+	// waits on the pool until go test's 10-minute timeout; collect, return, then assert
+	var notForced []string
+	if err := h.env.DB.InPlatformReadTx(h.ctx, func(tx pgx.Tx) error {
 		r, err := tx.Query(h.ctx, `SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity FROM pg_class c
 			JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'billing' AND c.relkind = 'r'`)
 		if err != nil {
-			t.Fatal(err)
+			return err
 		}
 		defer r.Close()
 		for r.Next() {
 			var name string
 			var forced bool
 			if err := r.Scan(&name, &forced); err != nil {
-				t.Fatal(err)
+				return err
 			}
 			// platform-level tables hold no tenant data: invoice counters, the FX table, provider tax-rate ids
 			if !forced && name != "invoice_sequences" && name != "fx_rates" && name != "provider_tax_rates" &&
 				name != "fx_proposals" && name != "revenue_months" { // month-end rate proposals and closed months: platform aggregates (2026-12-07)
-				t.Fatalf("billing.%s is not under forced RLS", name)
+				notForced = append(notForced, name)
 			}
 		}
-		return nil
-	})
+		return r.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(notForced) > 0 {
+		t.Fatalf("billing tables not under forced RLS: %v", notForced)
+	}
 }
 
 func TestOpsActions(t *testing.T) {
@@ -632,6 +708,35 @@ func TestOpsActions(t *testing.T) {
 	}
 	if s := h.sub(tid); s.Status != StatusActive || s.PastDueSince != nil {
 		t.Fatalf("after void %+v", s)
+	}
+	// BUG-0478: billing.invoice.voided and the ops billing.subscription.updated are binding (D-054)
+	voided := h.eventPayloads(tid, EventInvoiceVoided)
+	if len(voided) != 1 {
+		t.Fatalf("invoice.voided %v", voided)
+	}
+	if p := voided[0]; p["invoice_id"] != inv.ID.String() || p["number"] != inv.Number || p["status"] != InvoiceVoid ||
+		p["reason"] != "ops: goodwill" || p["kind"] != inv.Kind || p["plan"] != "scale" || p["rail"] != "bkash" || p["currency"] != "BDT" ||
+		p["amount_minor"] != float64(inv.AmountMinor) || inv.AmountMinor <= 0 || p["subscription_id"] != h.sub(tid).ID.String() {
+		t.Fatalf("invoice.voided %v (invoice %+v)", p, inv)
+	}
+	noPII(t, "invoice.voided", voided[0])
+	reasons := map[string]map[string]any{}
+	for _, p := range h.eventPayloads(tid, EventSubscriptionUpdated) {
+		r, _ := p["reason"].(string)
+		reasons[r] = p
+		noPII(t, "subscription.updated", p)
+	}
+	p := reasons["trial_extended"]
+	if p == nil || p["status"] != "trialing" {
+		t.Fatalf("trial extended %v", reasons)
+	}
+	if s, _ := p["trial_end"].(string); s == "" {
+		t.Fatalf("trial extended without trial_end %v", p)
+	} else if at, err := time.Parse(time.RFC3339Nano, s); err != nil || !at.Equal(trialEnd.AddDate(0, 0, 10)) {
+		t.Fatalf("trial extended to %v (%v)", p["trial_end"], err)
+	}
+	if p := reasons["ops"]; p == nil || p["plan"] != "scale" || p["status"] != "active" || p["previous_status"] != "trialing" {
+		t.Fatalf("ops set plan %v", reasons)
 	}
 	// run_dunning: as_of is accepted outside production and moves the sweep's clock
 	asOf := h.env.Clock.Now().Add(400 * 24 * time.Hour).UTC().Format(time.RFC3339)

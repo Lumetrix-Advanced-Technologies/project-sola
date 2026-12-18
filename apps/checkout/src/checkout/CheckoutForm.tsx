@@ -36,11 +36,13 @@ import {
   localItems,
   quoteRequest,
   submitRequest,
+  taxShown,
   validate,
   type FieldIssue,
   type FieldKey,
   type FormErrors,
   type FormState,
+  type TaxShown,
 } from './form'
 
 interface Props {
@@ -113,6 +115,8 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
           deliveryKnown: del !== null,
         }
       })()
+  // The tax as the server names it (VAT, GST, none): only a server quote knows it (BUG-0549).
+  const tax = taxShown(qd?.totals)
   const voucherApplied = Boolean(state.voucher && qd?.voucher_applied && !quoteSettling)
   // Pay-first: the order is saved unpaid and the shopper goes straight to the provider's page.
   const online = isOnlineChoice(state.payment)
@@ -203,6 +207,7 @@ export function CheckoutForm({ token, link, lang, onLang, onPlaced, onDead }: Pr
       lang={lang}
       currency={currency}
       totals={totals}
+      tax={tax}
       settling={quoteSettling && !quote.isError}
       districtName={districtLabel(qd?.district, link, f)}
       voucher={voucherApplied ? state.voucher : ''}
@@ -662,6 +667,7 @@ function Summary({
   lang,
   currency,
   totals,
+  tax,
   settling,
   districtName,
   voucher,
@@ -671,6 +677,7 @@ function Summary({
   lang: Lang
   currency: string
   totals: { items_minor: number; item_count: number; discount_minor: number; delivery_minor: number; total_minor: number; deliveryKnown: boolean }
+  tax: TaxShown | null
   settling: boolean
   districtName: string
   voucher: string
@@ -702,6 +709,7 @@ function Summary({
           }
         />
       ) : null}
+      {tax && !tax.included ? <Row label={t.taxLine(tax.label)} value={<Amount minor={tax.minor} currency={currency} lang={lang} />} /> : null}
       <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-line pt-3.5">
         <dt className="flex items-center gap-2 font-medium text-fg">
           {t.total}
@@ -716,6 +724,7 @@ function Summary({
       ) : isOnlineChoice(payment) ? (
         <p className="text-right text-xs text-fg-subtle">{t.payNowNote}</p>
       ) : null}
+      {tax?.included ? <p className="text-right text-xs text-fg-subtle">{t.taxIncluded(tax.label)}</p> : null}
     </dl>
   )
 }

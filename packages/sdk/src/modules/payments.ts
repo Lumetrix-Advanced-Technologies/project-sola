@@ -276,7 +276,10 @@ export interface PaymentRefund {
    * refund API (Nagad) — `pending` until the merchant confirms it with the provider's reference (`external_ref`).
    */
   origin: 'owletly' | 'provider' | 'manual'
-  /** The provider's reference of a confirmed manual refund (e.g. the Nagad transaction id). */
+  /**
+   * The provider's reference of a confirmed manual refund (e.g. the Nagad transaction id). Sent by the API since
+   * 2026-12-12 (before, only as `provider_refund_id`, which manual refunds still carry too).
+   */
   external_ref?: string
   reason: string
   failure_code?: string
@@ -477,7 +480,10 @@ export interface ConnectResult {
   test: boolean
   /** The merchant's own full Stripe account; the merchant is the seller; Owletly takes no cut (D-587). From 2026-12-03. */
   relationship?: Relationship
-  /** The refused (not merchant-owned) account this connect replaced. From 2026-12-03. */
+  /**
+   * The account this connect replaced: a refused (not merchant-owned) one (from 2026-12-03), or one recorded in the other
+   * environment, a Stripe account while payments are simulated or a simulated one with Stripe (from 2026-12-13).
+   */
   replaced_account_id?: string
 }
 
@@ -538,8 +544,11 @@ export interface PublicPaymentStatus {
 /** The simulator TEST page (apps/checkout `/pay/sim/:token`), shared by payments and billing sessions. */
 export interface SimPage {
   token: string
-  /** `invoice` (from 2026-12-03): a billing renewal waiting for the customer's 3-D Secure confirmation. */
-  kind: 'payment' | 'subscription' | 'onboarding' | 'invoice'
+  /**
+   * `invoice` (from 2026-12-03): a billing renewal waiting for the customer's 3-D Secure confirmation. `portal` (from
+   * 2026-12-12): the billing portal's stand-in, with no outcomes; `redirect_url` is the way back.
+   */
+  kind: 'payment' | 'subscription' | 'onboarding' | 'invoice' | 'portal'
   provider: string
   owner: 'payments' | 'billing'
   status: string
@@ -578,7 +587,10 @@ export const payments = {
   connectStripe: (c: OwletlyClient, opts?: Opts) => c.post<ConnectResult>(`${API}/providers/stripe/connect`, undefined, opts),
   /** Link the merchant's existing Stripe account (Stripe Connect OAuth; see `LinkResult`). 503 `stripe_link_disabled` when switched off. */
   linkStripe: (c: OwletlyClient, opts?: Opts) => c.post<LinkResult>(`${API}/providers/stripe/link`, undefined, opts),
-  /** Refresh the connected account from Stripe (after onboarding returns). */
+  /**
+   * Refresh the connected account from Stripe (after onboarding returns). 409 `account_other_environment` when the
+   * account was recorded in the other environment (simulated vs Stripe): connect Stripe again to replace it.
+   */
   stripeStatus: (c: OwletlyClient, opts?: Opts) => c.get<ProviderAccount>(`${API}/providers/stripe/status`, opts),
   disconnectStripe: (c: OwletlyClient, opts?: Opts) => c.delete<ProviderAccount>(`${API}/providers/stripe/connect`, opts),
 
@@ -597,18 +609,27 @@ export const payments = {
   syncAttempt: (c: OwletlyClient, id: ID, opts?: Opts) => c.post<AttemptDetail>(`${API}/attempts/${enc(id)}/sync`, undefined, opts),
   /**
    * Refund (amount omitted = everything still refundable). 201 succeeded, 202 pending at the provider;
-   * 422 refund_exceeds_captured / payment_not_refundable, 409 refund_in_progress, 503 refunds_disabled.
+   * 422 refund_exceeds_captured / payment_not_refundable, 409 refund_in_progress, 503 refunds_disabled. bKash's own
+   * refusals (since 2026-12-12; also the refund's failure_code): 422 refund_window_closed (past bKash's 60-day refund
+   * window: refund outside Owletly), insufficient_provider_balance (the merchant's bKash collection balance is too low:
+   * add funds, then refund again), payment_rejected (another refusal, with bKash's message).
    */
   refund: (c: OwletlyClient, id: ID, input: { amount?: MoneyValue; reason?: string } = {}, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/attempts/${enc(id)}/refund`, input, { idempotencyKey: true, ...opts }),
   /**
    * A pending MANUAL refund (Nagad) was made in the provider's merchant panel: record it with the provider's
-   * reference (payments.payment.refunded follows: books, sales and shield apply it). Idempotent. 409
-   * `refund_not_manual_pending` for any other refund. From 2026-12-02.
+   * reference (payments.payment.refunded follows: books, sales and shield apply it). Idempotent: a refund already
+   * succeeded (a double submit, or a provider pull settled it first) is returned as it is, without this reference. 409
+   * `refund_not_manual_pending` for any other refund, also when a cancel settled it first (since 2026-12-12).
+   * From 2026-12-02.
    */
   confirmManualRefund: (c: OwletlyClient, refundId: ID, input: { external_ref: string; note?: string }, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/refunds/${enc(refundId)}/confirm`, input, { idempotencyKey: true, ...opts }),
-  /** A pending manual refund will not be made (the payment stays refundable). From 2026-12-02. */
+  /**
+   * A pending manual refund will not be made (the payment stays refundable). Idempotent. 409
+   * `refund_not_manual_pending` for any other refund, also when a confirm settled it first (since 2026-12-12).
+   * From 2026-12-02.
+   */
   cancelManualRefund: (c: OwletlyClient, refundId: ID, input: { reason: string }, opts?: Opts) =>
     c.post<PaymentRefund>(`${API}/refunds/${enc(refundId)}/cancel`, input, { idempotencyKey: true, ...opts }),
 

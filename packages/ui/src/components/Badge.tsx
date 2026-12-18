@@ -32,6 +32,11 @@ const TONE: Record<Tone, string> = {
 export interface BadgeProps extends HTMLAttributes<HTMLSpanElement> {
   tone?: Tone
   icon?: ReactNode
+  /**
+   * Added after the badge's own classes, never merged with them (see `cn`): the badge is always `inline-flex`, so hide
+   * it with a wrapper (`<span className="hidden sm:inline-flex">`), not with `hidden` here (BUG-0270).
+   */
+  className?: string
 }
 
 export function Badge({ tone = 'neutral', icon, className, children, ...rest }: BadgeProps) {

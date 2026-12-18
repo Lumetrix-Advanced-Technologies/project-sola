@@ -5,27 +5,52 @@ import { describe, expect, it } from 'vitest'
 /**
  * Focus indicators (WCAG 2.2 SC 2.4.7 and 1.4.11): the global `:focus-visible` outline uses `--color-focus`
  * (≥ 4.6:1 on every surface, brand guidelines §4.2). A component that removes it (`outline-none`) must draw its own
- * indicator in that colour. A translucent accent ring (`ring-accent/20…40`, about 1.4:1 on white) does not count.
+ * indicator in that colour. A translucent accent or red ring (`ring-accent/20…40`, `ring-down/15`, about 1.3:1 on white)
+ * does not count: it only frames a border in the focus colour (`border-focus` + `ring-focus/20`, the Input's cue).
  */
-const DIRS = ['components', 'markdown', 'brand', 'motion']
+const FAINT = /focus-(visible|within):ring-(accent|down)\/\d+/
 
-function sources(): Array<[string, string]> {
+/** Every .tsx under `dir` (tests excluded), as [path, source]. */
+function sources(dir: URL, name = ''): Array<[string, string]> {
   const out: Array<[string, string]> = []
-  for (const d of DIRS) {
-    const dir = new URL(`./${d}/`, import.meta.url)
-    for (const f of readdirSync(dir)) {
-      if (f.endsWith('.tsx') && !f.includes('.test.')) out.push([`${d}/${f}`, readFileSync(new URL(f, dir), 'utf8')])
-    }
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === 'node_modules' || e.name === 'dist') continue
+    if (e.isDirectory()) out.push(...sources(new URL(`${e.name}/`, dir), `${name}${e.name}/`))
+    else if (e.name.endsWith('.tsx') && !e.name.includes('.test.')) out.push([`${name}${e.name}`, readFileSync(new URL(e.name, dir), 'utf8')])
   }
   return out
 }
 
 describe('focus indicators', () => {
+  // BUG-0271: the scan once covered four folders, so schema-form kept ring-accent/40 and ring-down/15; now it is all of src
   it('never use a faint translucent accent ring as the focus cue', () => {
-    const faint = sources()
-      .filter(([, src]) => /focus-visible:ring-accent\/\d+/.test(src))
+    const faint = sources(new URL('./', import.meta.url))
+      .filter(([, src]) => FAINT.test(src))
       .map(([f]) => f)
     expect(faint).toEqual([])
+  })
+
+  it('nor do the apps', () => {
+    const apps = new URL('../../../apps/', import.meta.url)
+    const faint = readdirSync(apps, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .flatMap((e) => {
+        try {
+          return sources(new URL(`${e.name}/src/`, apps), `apps/${e.name}/src/`)
+        } catch {
+          return [] // an app without src (fixtures only)
+        }
+      })
+      .filter(([, src]) => FAINT.test(src))
+      .map(([f]) => f)
+    expect(faint).toEqual([])
+  })
+
+  it('an invalid field keeps a solid focus cue round its red border', () => {
+    const form = readFileSync(new URL('./components/form.tsx', import.meta.url), 'utf8')
+    const tags = readFileSync(new URL('./schema-form/TagInput.tsx', import.meta.url), 'utf8')
+    expect(form).toMatch(/aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down /)
+    expect(tags).toMatch(/'border-down focus-within:ring-2 focus-within:ring-down'/)
   })
 
   it('switches, checkboxes, tabs and menu items draw a ring in the focus colour', () => {

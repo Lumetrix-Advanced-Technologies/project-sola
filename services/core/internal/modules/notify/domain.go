@@ -28,7 +28,7 @@ const (
 // codes, test messages); the others follow each person's preferences.
 const (
 	CatAccount  = "account"
-	CatAlerts   = "alerts"   // connect oversell, failed syncs, broken connections, disabled webhooks, generic alerts
+	CatAlerts   = "alerts"   // connect oversell, failed syncs, broken connections, disabled webhooks, shield refunds owed, generic alerts
 	CatBilling  = "billing"  // invoices, overdue and suspension reminders, failed payments
 	CatPrivacy  = "privacy"  // privacy request confirmations
 	CatFeedback = "feedback" // updates on a person's own feedback

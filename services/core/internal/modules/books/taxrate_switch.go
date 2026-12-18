@@ -32,8 +32,12 @@ import (
 //     one and its products from the old numeric rate to the new one (stock's contracts.ProductTaxRates) — products
 //     only when the old rate meant this code alone in the regime — audits both, tells the owners, and records counts.
 //
-// An override removed before its date marks the change cancelled. Nothing here is tax advice: rates are operators'
-// data with a cited source (taxpack overrides).
+// An override removed before its date marks the change cancelled. Every rate change goes through this switch: the
+// settings schema refuses a rate_bps without its effective_from (an immediate correction is dated today and applied
+// by the next hourly run, or at once with the ops action {"run": true}). An undated change stored before that rule
+// (BUG-0555) moves billing, sales and new workspaces but never the codes already in merchants' books: the run logs it
+// and the ops action lists it under "undated" until an operator dates it. Nothing here is tax advice: rates are
+// operators' data with a cited source (taxpack overrides).
 
 // Tax-rate switch manifest keys.
 const (
@@ -73,24 +77,29 @@ func scanRateChange(row pgx.Row) (TaxRateChange, error) {
 	return c, err
 }
 
-// scheduledChanges reads the operator overrides that change a built-in rate from a date on.
-func (s *service) scheduledChanges(ctx context.Context) ([]TaxRateChange, error) {
+// scheduledChanges reads the operator overrides that change a built-in rate from a date on, and names the ones that
+// change it without a date ("BD.VAT15 15 % → 16 %"): stored before effective_from was required (BUG-0555), they apply
+// to billing, sales and new workspaces at once but the switch cannot move merchants' stored codes for them.
+func (s *service) scheduledChanges(ctx context.Context) (out []TaxRateChange, undated []string, err error) {
 	layer, err := s.d.Settings.Get(ctx, nil, ModuleID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ov, err := taxpack.ParseOverrides(layer[taxpack.SettingKey])
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	builtin := taxpack.Builtin()
-	var out []TaxRateChange
 	for _, cc := range slices.Sorted(maps.Keys(ov)) {
 		reg := builtin.For(cc)
 		for _, code := range slices.Sorted(maps.Keys(ov[cc])) {
 			o := ov[cc][code]
 			r, ok := reg.Rate(code)
-			if !ok || o.RateBps == nil || o.EffectiveFrom == "" || *o.RateBps == r.RateBps {
+			if !ok || o.RateBps == nil || *o.RateBps == r.RateBps {
+				continue
+			}
+			if o.EffectiveFrom == "" {
+				undated = append(undated, fmt.Sprintf("%s.%s %s → %s", cc, code, pct(r.RateBps), pct(*o.RateBps)))
 				continue
 			}
 			eff, err := ParseDate(o.EffectiveFrom)
@@ -101,7 +110,7 @@ func (s *service) scheduledChanges(ctx context.Context) ([]TaxRateChange, error)
 				Source: truncate(strings.TrimSpace(o.SourceRef+" "+o.SourceURL), 500)})
 		}
 	}
-	return out, nil
+	return out, undated, nil
 }
 
 func (s *service) noticeDays(ctx context.Context) int {
@@ -114,14 +123,14 @@ func (s *service) noticeDays(ctx context.Context) int {
 	return st.NoticeDays
 }
 
-// syncRateChanges records new scheduled changes and cancels the ones whose override disappeared before applying.
-func (s *service) syncRateChanges(ctx context.Context) ([]TaxRateChange, error) {
-	sched, err := s.scheduledChanges(ctx)
+// syncRateChanges records new scheduled changes and cancels the ones whose override disappeared before applying;
+// undated lists the rate changes without a date (scheduledChanges), which it cannot record.
+func (s *service) syncRateChanges(ctx context.Context) (out []TaxRateChange, undated []string, err error) {
+	sched, undated, err := s.scheduledChanges(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	now := s.now()
-	var out []TaxRateChange
 	err = s.d.DB.InPlatformTx(ctx, func(tx pgx.Tx) error {
 		keep := map[string]bool{}
 		for _, c := range sched {
@@ -161,7 +170,7 @@ func (s *service) syncRateChanges(ctx context.Context) ([]TaxRateChange, error) 
 		}
 		return nil
 	})
-	return out, err
+	return out, undated, err
 }
 
 // tenantsOf lists the active workspaces of a country (a platform read: the switch serves every workspace).
@@ -201,9 +210,13 @@ func pct(bps int) string { return taxpack.PercentLabel(bps) }
 // runTaxRateSwitch is the job: notices due now, then switches due now (idempotent: each step is recorded once).
 func (s *service) runTaxRateSwitch(ctx context.Context, _ jobs.Job) error {
 	ctx = audit.WithActor(ctx, audit.System("books.tax_rate_switch"))
-	changes, err := s.syncRateChanges(ctx)
+	changes, undated, err := s.syncRateChanges(ctx)
 	if err != nil {
 		return err
+	}
+	if len(undated) > 0 {
+		s.d.Log.Warn("books: tax rate overrides change a rate without effective_from; merchants' stored tax codes keep the old rate "+
+			"until an operator dates them (today for an immediate change)", "overrides", undated)
 	}
 	today := s.today()
 	notice := s.noticeDays(ctx)
@@ -319,7 +332,7 @@ func (s *service) applyRateChange(ctx context.Context, c TaxRateChange) error {
 // taxRateActionSpec lists the dated rate table for ops (global).
 func taxRateActionSpec() module.ActionSpec {
 	return module.ActionSpec{Key: ActionTaxRateChanges, Title: "Scheduled tax-rate changes (P2-11)", Scope: module.ScopeGlobal,
-		Description: "The dated table of statutory rate changes taken from tax_rate_overrides (rate_bps + effective_from): when owners were told and when each workspace's tax codes and products were moved. Also runs the switch now (idempotent).",
+		Description: "The dated table of statutory rate changes taken from tax_rate_overrides (rate_bps + effective_from): when owners were told and when each workspace's tax codes and products were moved. Also runs the switch now (idempotent). \"undated\" lists overrides that change a rate without effective_from (stored before it was required): date them (today for an immediate change) so the switch moves merchants' stored codes.",
 		InputSchema: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 			"run": map[string]any{"type": "boolean", "default": false}}}}
 }
@@ -330,12 +343,15 @@ func (s *service) taxRateChangesAction(ctx context.Context, run bool) (map[strin
 			return nil, err
 		}
 	}
-	changes, err := s.syncRateChanges(ctx)
+	changes, undated, err := s.syncRateChanges(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if changes == nil {
 		changes = []TaxRateChange{}
 	}
-	return map[string]any{"changes": changes, "notice_days": s.noticeDays(ctx)}, nil
+	if undated == nil {
+		undated = []string{}
+	}
+	return map[string]any{"changes": changes, "undated": undated, "notice_days": s.noticeDays(ctx)}, nil
 }

@@ -1,4 +1,4 @@
-# payments — online payments module (owletly platform family)
+# payments — Owletly · Online payments module (Owletly platform family)
 
 > Status: Living · Owner: payments team · Created 2026-12-01 · Last reviewed 2026-12-03 (Bangladesh card contingency: SSLCommerz, dormant; Stripe Connect on the merchant's own full Stripe account, no platform fee — D-587)
 > Manifest: `services/core/internal/modules/payments/module.go` · Version: 0.1.0 · Tier: core
@@ -43,7 +43,7 @@ ref `sales.order`; shield.md §3.1); only advances requested before that still f
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `payments` / `platform` / `online payments` (functional name, never a payments-led brand) |
+| ID / Product / Name | `payments` / `owletly` / `Owletly · Online payments` (functional name, never a payments-led brand) |
 | Colour | `#1C1917` (ink; parent family) |
 | DependsOn | `identity` — `contracts.Workspace` (tenant profile + country pack, owners' e-mail for Stripe onboarding) |
 | Permissions | `payments.read` (viewer and up), `payments.manage` (admin, owner: providers, settings, payment links, cancel), `payments.refund` (admin, owner) |
@@ -109,7 +109,9 @@ Invariants (tests in brackets):
 2. **Amounts never come from the client.** Callers own the order truth; for `ref_type = sales.order` payments
    re-reads the order (`contracts.Orders`): same currency, `amount + already paid online ≤ total`, else 422
    `amount_mismatch` [`TestAmountsComeFromTheOrder`]. A provider record whose amount/currency differs from the
-   attempt is not applied (`payments_amount_mismatch_total`).
+   attempt is not applied (`payments_amount_mismatch_total`), nor is a first capture that reports no positive amount
+   (a Stripe Checkout Session `no_payment_required` with `amount_total` 0): it is `amount_mismatch`, never a capture
+   of the attempt's full amount (BUG-0473) [`TestStripePaidSessionWithoutAmountIsNotACapture`].
 3. **Idempotent creation.** Same `IdempotencyKey` + same request → the same attempt (an attempt whose provider call
    failed with an outage is resumed with the same provider key); different request → 422 `idempotency_key_reused`.
 4. **Money is never dropped.** A capture reported after Owletly closed the attempt (cancel/expiry race) is recorded
@@ -119,13 +121,24 @@ Invariants (tests in brackets):
 6. **Disputes follow verified events only** (Stripe keeps a charge "disputed" after closing); a lost dispute is
    `dispute_lost`, never a refund [`TestDisputesSettlementsAndStats`].
 7. **Refunds settle once.** A refund the provider reports (webhook pull) first settles Owletly's pending refund rows,
-   then any remainder becomes a `origin = provider` refund (made in the provider's dashboard).
+   then any remainder becomes a `origin = provider` refund (made in the provider's dashboard). The provider's refunded
+   amount (`payment.Attempt.AmountRefunded`) is refunds only, like Stripe's `amount_refunded`: a lost dispute is never in
+   it, so the pull compares it with Owletly's refunds alone (BUG-0442) [`TestStripeRefundAfterPartialLostDispute`].
 8. **Manual refunds (Nagad, 2026-12-02).** A provider without a refund API (`Capabilities.ManualRefunds`) is never
    called: `Refund` records a `pending` refund with `origin = manual` (the attempt's money does not move in Owletly's
    records); the merchant refunds the payer in the Nagad merchant panel, then `POST /v1/payments/refunds/{id}/confirm
    {external_ref, note}` records it (`succeeded`, `payments.payment.refunded` → books posts the refund, sales and
    shield apply it) — or `/cancel {reason}`. The reconcile job never sends a manual refund to the provider.
-   `refund_mode` (`api` | `manual`) is shown on providers and attempt details [`TestNagadRefundsAreManual`].
+   `refund_mode` (`api` | `manual`) is shown on providers and attempt details. Since Nagad left checkout (2026-12-07) no
+   shopper provider has `ManualRefunds`; the path stays live for an SSLCommerz refund whose reference was lost, which the
+   reconcile job hands to the merchant as a pending manual refund [`TestSSLCommerzRefundWhoseAnswerWasLost`; the Nagad
+   test `TestNagadRefundsAreManual` was removed with the rail]. A manual refund carries the provider's reference as `external_ref` (as the SDK documents it and the event carries
+   it; `provider_refund_id` stays, BUG-0539). A confirm or cancel whose refund was settled meanwhile (by the other, a
+   second confirm, or a provider pull, which settles pending refunds of every origin without a reference) changes
+   nothing and records no audit entry: it answers the refund unchanged when it ended the same way (idempotent), else 409
+   `refund_not_manual_pending`, and a losing confirm never leaves its reference on the refund (BUG-0547)
+   [`TestManualRefundConfirmThatLostToACancel`, `TestManualRefundCancelThatLostToAConfirm`,
+   `TestManualRefundConfirmThatLostToAPull`].
 9. **Only merchant-owned connected accounts take charges (D-587, 2026-12-03).** A Stripe connected account is usable
    only when Stripe reports the Standard controller values (`losses.payments=stripe`, `fees.payer=account`,
    `requirement_collection=stripe`, `stripe_dashboard.type=full`) or `type=standard` (an OAuth-connected account);
@@ -162,9 +175,9 @@ workspace whose explicit `providers_enabled` contains bkash gets nagad added, re
 |---|---|---|
 | `GET /v1/payments/providers` | read | providers with availability, enablement, readiness, reason, mode, capabilities, account; `simulated` |
 | `POST /v1/payments/providers/{bkash\|stripe}/enable` · `/disable` | manage | writes `providers_enabled` (tenant layer) validated against the pack; syncs `provider_accounts`; audit |
-| `POST /v1/payments/providers/stripe/connect` | manage | creates/reuses the merchant's **own full Stripe account** (Standard controller properties, D-587) with the **platform** key, returns `onboarding_url` (Stripe-hosted account link `account_onboarding`, or the TEST page), `relationship` and, when a refused (not merchant-owned) account was replaced, `replaced_account_id`; 503 `account_not_merchant_owned` if Stripe ever answered with another configuration (nothing stored) |
+| `POST /v1/payments/providers/stripe/connect` | manage | creates/reuses the merchant's **own full Stripe account** (Standard controller properties, D-587) with the **platform** key, returns `onboarding_url` (Stripe-hosted account link `account_onboarding`, or the TEST page), `relationship` and, when an account was replaced (a refused, not merchant-owned one; or one recorded in the other environment — a Stripe account while payments are simulated, a simulated one with Stripe; audit reason `account_other_environment`, BUG-0493), `replaced_account_id`; 503 `account_not_merchant_owned` if Stripe ever answered with another configuration (nothing stored) |
 | `POST /v1/payments/providers/stripe/link` | manage | (2026-12-07, founders' C-15 option 2, D-1093) link the merchant's **existing** Stripe account: Stripe Connect OAuth authorise URL (`scope=read_write`, a signed state binding the workspace for 30 minutes, redirect `<return_base_url>/public/v1/payments/stripe/oauth`, client id `stripe.connect_client_id`); in simulator mode approved at once with a TEST Standard account. 503 `stripe_link_disabled` (flag `payments.stripe.link_existing`) / `stripe_connect_client_missing` |
-| `GET /v1/payments/providers/stripe/status` | read | pulls the connected account from Stripe (charges / details / requirements and the controller properties: a non-merchant-owned account is refused, `reconnect_required`) |
+| `GET /v1/payments/providers/stripe/status` | read | pulls the connected account from Stripe (charges / details / requirements and the controller properties: a non-merchant-owned account is refused, `reconnect_required`); 409 `account_other_environment` (last_error too, and the rail's reason `reconnect_required`) for an account recorded in the other environment — a simulated one while payments run on Stripe, or a Stripe one while they are simulated — which neither side knows: nothing is asked, Connect Stripe replaces it (BUG-0493) |
 | `DELETE /v1/payments/providers/stripe/connect` | manage | stops using the account (it stays the merchant's at Stripe) |
 | `GET /v1/payments/settings` · `PUT` | read · manage | masked view (secrets `••••••••1234`, platform account as presence only); partial update, masked placeholders keep stored secrets, null drops an override; 403 `setting_operator_only` / `setting_global_only` |
 | `GET /v1/payments/attempts?status=&provider=&purpose=&ref_type=&ref_id=&from=&to=` | read | cursor page |
@@ -185,9 +198,11 @@ Standard account** (D-587; otherwise refused, audited `payments.provider.link_re
 `connect_return_url?stripe=link&result=linked|not_merchant_owned|declined|failed|disabled`; audited
 `payments.provider.linked` (with any account it replaced). `POST /sim/{token}/complete {outcome: approve|decline|cancel}` — the simulator TEST page API used by
 `apps/checkout` (`/pay/sim/:token`) for **every** simulator session (payments, billing, Connect onboarding, and since
-2026-12-03 billing's renewal confirmations — kind `invoice`, outcomes approve / cancel);
+2026-12-03 billing's renewal confirmations — kind `invoice`, outcomes approve / cancel; since 2026-12-12 billing's customer
+portal — kind `portal`, no outcomes, `redirect_url` back to the console from the signed token, BUG-0492);
 **404 outside simulator mode** and for forged tokens. The return token is `base64url(v1 | attempt | tenant ⊕
-mask | HMAC)` derived from `OWLETLY_LINK_SECRET` (never stored).
+mask | HMAC)` derived from `OWLETLY_LINK_SECRET` (never stored); it and the Stripe link state are verified with
+`OWLETLY_LINK_SECRET`, then each `OWLETLY_LINK_SECRET_PREVIOUS`, so a rotation keeps them working (BUG-0479).
 
 Hooks (`/hooks/payments`): `POST /stripe` — the Connect endpoint of the team's platform account:
 `Stripe-Signature` verified with `stripe.connect_webhook_secret` **before parsing** (5-minute tolerance, rotation
@@ -197,14 +212,18 @@ execute/query. `POST /simulator` — simulator webhooks signed with a key derive
 outside simulator mode. Every event is persisted under its provider event id (duplicate → 200 `duplicate`), then
 processed; a provider outage leaves it `failed` with a retry job and still answers 200. A redelivery of an event
 whose processing failed (or stopped for more than 2 minutes) is processed again rather than dropped as a duplicate
-(review 2026-12-02: an internal failure answered 500 for the provider to retry, but the retry was swallowed). Card-like numbers in a
+(review 2026-12-02: an internal failure answered 500 for the provider to retry, but the retry was swallowed). Only the
+module's kill switch refuses a routed hook (503, the provider retries); a suspended workspace or one whose payments
+module is disabled still gets its captures, refunds and disputes recorded, because the money already moved (BUG-0472:
+they were refused 403 and lost once the provider stopped retrying)
+[`TestVerifiedWebhooksPersistForSuspendedOrDisabledWorkspaces`]. Card-like numbers in a
 path or query of any payments route → 400 `card_data_rejected` (the access log never sees them).
 
 ## 6. Ports and integrations
 
 | Port / integration | Direction | Notes |
 |---|---|---|
-| `contracts.Payments` | provides | `ListProviders`, `CreatePayment`, `GetAttempt`, `Refund`, `AttemptsFor` (added), `CancelAttempt` (added) — for checkout (prepaid orders), sales (refunds), shield (advance fees since 2026-12-02: purpose `advance_fee`, ref `sales.order`; shield follows `payments.payment.*` of the attempts it created). Mutating methods refuse while the module is killed (D-064) |
+| `contracts.Payments` | provides | `ListProviders`, `CreatePayment`, `GetAttempt`, `Refund`, `AttemptsFor` (added), `CancelAttempt` (added), `GetRefund` (added 2026-12-12: a refund's current state, with `PaymentRefund.failure_code` (additive), so shield can follow a refund answered as pending — only a success is published; BUG-0503) — for checkout (prepaid orders), sales (refunds), shield (advance fees since 2026-12-02: purpose `advance_fee`, ref `sales.order`; shield follows `payments.payment.*` of the attempts it created). Mutating methods refuse while the module is killed (D-064) |
 | `contracts.Workspace` | consumes (identity) | profile + pack on every rail decision; owners' e-mail for Connect |
 | `contracts.Orders` | consumes lazily (sales) | amount validation for `sales.order` refs; payment links; seeder |
 | `contracts.Contacts` | consumes lazily (crm) | seeder only (find the demo prepaid orders) |
@@ -220,7 +239,7 @@ Payloads carry ids, purpose, ref, provider, mode, status and amounts **only — 
 `internal/contracts/payments.go`: `PaymentEvent`, `DisputeEvent`, `SettlementEvent`, `ProviderEvent`). Subject =
 attempt id (dispute events: attempt id; settlement: settlement id; provider: provider name).
 
-| Event | When | Payload (until the event catalog has its §) |
+| Event | When | Payload (summary; the full payloads are in the [event catalog](../event-catalog.md) §3.14) |
 |---|---|---|
 | `payments.payment.created` | hosted session opened | `attempt_id, number, purpose, ref_type, ref_id, provider, mode, status, amount, amount_captured, amount_refunded, fee?, application_fee, net?, settlement?, failure_code?, late_capture?` |
 | `payments.payment.captured` | money captured (pulled) | same; books posts Dr gateway clearing / Cr customer advance (ADR-0021 §9) — for purpose `advance_fee` this is the ONLY books posting of shield's advance fee (shield.advance_fee.paid of rail `payments` is ignored by books and sales: exactly once) |
@@ -242,8 +261,8 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 | `attempt_ttl_minutes` | setting | 30 | attempt expiry (Stripe sessions are clamped to ≥ 31 min / ≤ 24 h; Owletly voids them at its own expiry) | 5–1440 |
 | `platform_fee_bps` | setting, operator-only | 0 | kept for compatibility; never applied | **capped at 0** (schema `maximum: 0` on every write path, the ops console's included; `validate` code `d587_no_platform_fee`): Owletly takes no cut of buyer payments (D-587). Since 2026-12-03 no application fee is computed or sent whatever is stored |
 | `statement_descriptor` | setting | "" | name on the hosted page (≤ 22 chars, a letter, ≤ 12 digits: never card-like) | — |
-| `return_base_url` | setting, operator-only | `http://localhost:8080` | public base URL of owletly-core for the return endpoint | must be owletly-core's public URL |
-| `connect_return_url` | setting, operator-only | console `/payments/providers` | where merchants land after Stripe onboarding | — |
+| `return_base_url` | setting, operator-only | "" = owletly-core's public API origin (`OWLETLY_PUBLIC_API_URL`, else `OWLETLY_PUBLIC_BASE_URL`; dev `http://localhost:<port>`; BUG-0464, 2026-12-12) | public base URL of owletly-core for the return endpoint, the Stripe OAuth redirect and the SSLCommerz IPN | must be owletly-core's public URL; an operator's value wins |
+| `connect_return_url` | setting, operator-only | "" = `<console>/payments/providers`, the console being `app.<domain>` of `OWLETLY_PUBLIC_BASE_URL` (dev `http://localhost:5173`) | where merchants land after Stripe onboarding | a merchant echoing the shown value writes nothing (never pinned in the tenant layer) |
 | `credentials.bkash.*` | setting (secrets masked) | — | merchant's bKash credentials; `base_url` operator-only; `mode` test/live | live needs `payments.live_mode` |
 | `credentials.nagad.*` | setting (private key masked) | — | merchant's Nagad credentials (2026-12-02); `base_url` operator-only (mirrors bKash's R11 rule) | live needs `payments.live_mode` |
 | `credentials.sslcommerz.*` | setting (`store_passwd` masked) | `channels: auto`, `mode: test` | the merchant's own SSLCommerz store (2026-12-03); writes refused (422 `provider_unavailable`, reason `contingency_off`) while the contingency is off; `base_url` operator-only; `channels` auto = cards only while Owletly's direct bKash or Nagad can take payments, every store channel (cards and wallets) once both are off | live needs `payments.live_mode` and counsel |
@@ -258,13 +277,13 @@ order) and `refunded` events carry cumulative amounts. Historical seed rows publ
 
 | Question | Answer |
 |---|---|
-| Healthy? | `GET /ops/v1/modules` → payments health: `integrations_mode`, `platform_stripe_configured`, `platform_stripe_mode`, `live_mode_allowed`, `providers_killed`, counts (`open_attempts`, `overdue_attempts`, `pending_refunds`, `failed_webhooks`, `open_disputes`); degraded when attempts are overdue > 15 min or webhooks failed. Metrics in §2. |
+| Healthy? | `GET /ops/v1/modules` → payments health: `integrations_mode`, `platform_stripe_configured`, `platform_stripe_mode`, `live_mode_allowed`, `providers_killed`, counts (`open_attempts`, `overdue_attempts`, `pending_refunds`, `failed_webhooks`, `open_disputes`); degraded when attempts are overdue > 15 min or webhooks failed, or (production, BUG-0464) when `return_base_url` or `connect_return_url` still points at localhost (`unreachable_urls`). Metrics in §2. |
 | Shopper paid but the order still waits | `GET /v1/payments/attempts/{id}` (webhook trail) → `POST …/sync`; or action `payments.reconcile_provider {provider}`. Missing Stripe webhooks: check the Connect endpoint secret (`stripe.connect_webhook_secret`) and `payments_webhooks_total{result="rejected"}`. |
 | bKash shows paid, Owletly expired | by design bKash payments are executed only while the attempt is open; an approved-but-unexecuted bKash payment is not taken. A `late_capture` row means money moved after closure: refund or reconcile with the order. |
-| Kill switches | module kill (D-059/D-064): routes 503, hooks 503 (providers retry), jobs skip the tenant, port mutations refuse; provider flag: only new payments stop. |
-| Stripe shows `reconnect_required` | the connected account is not the merchant's own full Stripe account (a pre-2026-12-03 Express test account; audit `payments.provider.account_refused`): Owletly never charges on it. The merchant clicks **connect** again → a new Standard-equivalent account (audit `payments.provider.account_replaced`); close the old test account in Stripe. Runbook §4. |
-| Replay / repair | `payments.replay_webhook {event_id}` re-pulls the event's object (raw bodies are never stored); `payments.expire_attempts` (an attempt the provider no longer knows — never created there, purged, or a simulator restarted — is closed: nothing can be captured on it; an outage keeps it open); `payments.sync_settlements {since}`; `payments.sync_connect_account`. |
-| Jobs | `payments.expire_attempts` every 1 min · `payments.reconcile_pending` every 5 min (open attempts not synced for 2 min, pending refunds re-sent with their original keys) · `payments.sync_settlements` every 6 h · `payments.refresh_connect` every 1 h · `payments.process_webhook` (retry of a webhook whose pull failed; 10 attempts). Tenants come from `payments.due_tenants`. |
+| Kill switches | module kill (D-059/D-064): routes 503, hooks 503 (providers retry), jobs skip the tenant, port mutations refuse; provider flag: only new payments stop. A suspended workspace or a disabled payments module does not stop hooks (BUG-0472): the workspace's API and shopper pages are refused, its providers' events are still recorded. |
+| Stripe shows `reconnect_required` | the connected account is not the merchant's own full Stripe account (a pre-2026-12-03 Express test account; audit `payments.provider.account_refused`): Owletly never charges on it. The merchant clicks **connect** again → a new Standard-equivalent account (audit `payments.provider.account_replaced`); close the old test account in Stripe. Runbook §4. The same reason with `last_error = account_other_environment`: the account was recorded in the other environment (simulated vs Stripe, BUG-0493); **connect** again replaces it (audit reason `account_other_environment`). |
+| Replay / repair | `payments.replay_webhook {event_id}` re-pulls the event's object (raw bodies are never stored); `payments.expire_attempts` (an attempt the provider no longer knows — never created there, purged, or a simulator restarted without `OWLETLY_SIM_STATE_DIR` (with it the simulator keeps its attempts and refunds across restarts, BUG-0861) — is closed: nothing can be captured on it; an outage keeps it open); `payments.sync_settlements {since}`; `payments.sync_connect_account`. |
+| Jobs | `payments.expire_attempts` every 1 min · `payments.reconcile_pending` every 5 min (open attempts not synced for 2 min, pending refunds re-sent with their original keys) · `payments.sync_settlements` every 6 h · `payments.refresh_connect` every 1 h (in simulator mode a connected account the simulator lost — a restart without `OWLETLY_SIM_STATE_DIR`, an emptied directory — is first restored from the workspace's row, so it does not fail with `not_found`; an account recorded in the other environment is skipped without a warning, its row says `account_other_environment`; BUG-0493) · `payments.process_webhook` (retry of a webhook whose pull failed; 10 attempts). Tenants come from `payments.due_tenants`. |
 | bKash or Nagad rejects Owletly | runbooks/payments.md "If bKash or Nagad rejects us — the card contingency": kill the rejected wallet, switch `payments.bd_card_contingency` on, merchants connect their own SSLCommerz store and enable it; health shows `bd_card_contingency`. |
 | Go live on a rail | close the ADR-0021 counsel items + sandbox run (Stripe: confirm in test mode that `POST /v1/accounts` with the Standard controller properties returns `type=standard`, and that Lumetrix's platform profile is "SaaS, Stripe handles pricing"), set the platform keys (global layer), register the Connect webhook endpoint `https://<core>/hooks/payments/stripe` (events: checkout.session.*, payment_intent.*, charge.refunded, charge.dispute.*, account.updated, payout.paid) with the pinned API version, then flip `payments.live_mode`. |
 
@@ -323,7 +342,6 @@ the advance fee through this module and its simulator (shield.md §11).
 | Two concurrent attempts for one order can both be paid (only paid attempts count toward the order total) | rare over-collection; refund manually | payments + checkout | checkout should cancel the previous attempt (`CancelAttempt`) before opening a new one |
 | `statement_descriptor` is not sent to Stripe (the kind's `PaymentRequest` has no field) | descriptor only labels the hosted page line | payment kind | change request in the report |
 | Stripe refund failures after `pending` are seen only by the reconcile job (adapter maps no `charge.refund.updated`) | delay ≤ 5 min | payment kind | change request |
-| Simulator and Stripe disagree on whether `AmountRefunded` includes lost disputes; payments compensates | none today | payment kind | reported |
 | Webhook events are kept indefinitely (digests only) | table growth | payments | add a retention job |
 | No auto-drafted incident on provider error rate (ADR-0021 §10) | ops watches metrics/health | ops + payments | next phase |
 | Seeded historical attempts are unknown to the in-memory simulator (refunds of them fail at the provider) | demo only | payments | — |
@@ -357,6 +375,42 @@ the advance fee through this module and its simulator (shield.md §11).
   OAuth (`POST /v1/payments/providers/stripe/link`, public return `/public/v1/payments/stripe/oauth`), only merchant-owned
   Standard accounts kept (D-587), setting `stripe.connect_client_id`, flag `payments.stripe.link_existing`; payment port
   `payment.AccountLinker` (Stripe and simulator) and `payment.SubscriptionUpdater` (billing's in-place plan and module changes).
+* 2026-12-12 — payment port: `payment.SubscriptionResumer` (Stripe `cancel_at_period_end=false` and simulator; billing's
+  resume, BUG-0440); `Attempt.AmountRefunded` is defined as refunds only, like Stripe's `amount_refunded` — the simulator no
+  longer adds a lost dispute to it, and the pull compares the provider's refunded amount with Owletly's refunds alone
+  (before, it subtracted `amount_dispute_lost`, so after a partial chargeback a refund made in the Stripe dashboard was
+  missed; BUG-0442, `TestStripeRefundAfterPartialLostDispute`); the simulator's customer portal is a signed single-segment
+  TEST page token (kind `portal`) instead of `/pay/sim/portal/<customer>`, which the checkout app never served (BUG-0492).
+* 2026-12-12 — BUG-0463, 0464, 0472, 0473, 0475, 0491: a TEST page whose session carries no amount (onboarding, the
+  customer portal, an invoice without its amount) says zero in its owner's currency instead of BDT — billing's pages in
+  the pack's billing currency, the merchant's in the workspace's currency, ISO 4217 `XXX` (no currency) when the
+  workspace is unknown (a portal of a customer without a subscription, or the profile cannot be read) or names no currency (`TestSimCurrency`); `return_base_url` and `connect_return_url` default to "" and resolve from the deployment
+  (`OWLETLY_PUBLIC_API_URL` / `OWLETLY_PUBLIC_BASE_URL`, config `APIBaseURL` and `ConsoleBaseURL`) instead of localhost
+  dev ports (an operator's localhost value on a production deployment degrades health: `unreachable_urls`); hooks refuse only on the kill switch, not for a suspended workspace or a disabled module; a first capture
+  with no positive amount is `amount_mismatch`; migration `0007_tenant_fk` gives every tenant table its foreign key to
+  `platform.tenants`; Connect Stripe replacing the simulator-mode placeholder row no longer publishes
+  `payments.provider.disconnected`.
+* 2026-12-12 — BUG-0493: in simulator mode the status page, the hourly `payments.refresh_connect` and Connect Stripe
+  restore a connected account the Stripe simulator lost at a restart from the workspace's `provider_accounts` row
+  (`payment.Simulator.RestoreAccount`; a refused account comes back refused), so they no longer fail with `not_found`
+  every hour and a pending onboarding can be finished after a deploy (`TestSimConnectAccountLostAtRestart`). Only a
+  row recorded in simulator mode is restored: Connect Stripe replaces an account recorded in the other environment (a
+  Stripe account recorded in test or live mode while payments are simulated, or a simulated one with Stripe) with this
+  environment's own account instead of copying it into the simulator and relabelling its row (audited
+  `payments.provider.account_replaced`, reason `account_other_environment`; no `disconnected` event;
+  `TestStripeConnectReplacesASimulatedAccount`). Until then such an account takes no charge, in simulator mode too
+  (reason `reconnect_required`), its status pull answers 409 `account_other_environment` without asking either side, and the
+  hourly refresh skips it instead of warning every hour.
+  BUG-0505: the bKash wallet adapter maps bKash's refund error codes — 2071 → `refund_window_closed`, 2023 →
+  `insufficient_provider_balance`, any other → a rejection with bKash's message — which payments records as the
+  refund's `failure_code` and returns (before: a bare `refund_failed`); the console says the next step for both, also
+  on the payment's timeline (an automatic refund's refusal shows only there). BUG-0479: return links and the Stripe link
+  state are also verified with `OWLETLY_LINK_SECRET_PREVIOUS` (rotation overlap; `TestReturnLinksSurviveALinkSecretRotation`).
+* 2026-12-12 — BUG-0539: refunds in the HTTP API carry `external_ref` for manual refunds (derived from
+  `provider_refund_id`, no new column). BUG-0547: a manual refund's confirm or cancel that loses a race with the other
+  answers 409 `refund_not_manual_pending` without an audit entry (`finishRefund` reports whether it settled the refund);
+  one that loses to a provider pull changes nothing either: `finishRefund` never writes a manual refund's reference on a
+  refund settled meanwhile (review, 2026-12-13).
 * 2026-12-08 — console (apps/console, Payments → Providers): the Stripe card offers "Link an existing account" next to
   creating a new one (manage permission); the owner goes to Stripe's own page and the return (`?stripe=link&result=…`)
   says in words what happened — linked, not the merchant's own Standard account (refused, D-587), declined, failed or

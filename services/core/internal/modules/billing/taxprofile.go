@@ -184,7 +184,7 @@ func profileView(p TaxProfile, country string) TaxProfileView {
 		v.Asks = append(v.Asks, "withholding_entity")
 		v.Notes = append(v.Notes,
 			"Your BIN, legal name and address appear on Owletly's Mushak-6.3 tax invoice; you need them on the invoice to claim input VAT credit, and they are required above Tk 25,000.",
-			"If your company withholds VAT at source (any limited company, or turnover of Tk 10 crore or more), declare it with your BIN: once Owletly has checked it you pay invoices net of VAT by bKash and record each invoice's Mushak-6.6 certificate within 30 days of paying.")
+			"If your company withholds VAT at source (any limited company, or turnover of Tk 10 crore or more), declare it with your BIN: once Owletly has checked it you pay invoices net of VAT by bKash or Nagad and record each invoice's Mushak-6.6 certificate within 30 days of paying.")
 		if p.WithholdingEntity && p.WithholdingReview == "" {
 			v.Notes = append(v.Notes, "Your VAT withholding declaration waits for Owletly's check of your BIN; until then invoices carry the full VAT.")
 		}

@@ -155,7 +155,14 @@ def test_ordinary_words_are_not_policy_or_action_claims(text: str) -> None:
     ("text", "status", "ok"),
     [
         ("Your order is confirmed!", None, False),
-        ("Your order is confirmed!", "pending_verification", True),
+        # BUG-0821: an order is confirmed at ready_for_dispatch (D-796); before it shield may still cancel it
+        ("Your order is confirmed!", "pending_verification", False),
+        ("Your order is confirmed!", "voice_confirming", False),
+        ("Apnar order confirm hoyeche.", "advance_required", False),
+        ("আপনার অর্ডার কনফার্ম হয়েছে।", "pending_verification", False),
+        ("Your order is confirmed!", "ready_for_dispatch", True),
+        ("Your order has been placed.", "pending_verification", True),  # placed (it exists) is not confirmed
+        ("Your order has been placed.", "draft", False),
         ("Your order is confirmed!", "cancelled", False),
         ("Order confirm hoye geche apu.", "draft", False),
         ("Apnar parcel pathano hoyeche.", "ready_for_dispatch", False),

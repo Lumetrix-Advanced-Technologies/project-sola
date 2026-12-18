@@ -302,6 +302,9 @@ type PaymentRefund struct {
 	// manual refund (e.g. the Nagad transaction id). Added 2026-12-02 (additive).
 	Origin      string `json:"origin,omitempty"`
 	ExternalRef string `json:"external_ref,omitempty"`
+	// FailureCode says why a failed refund failed (the provider's or payments' code, e.g. refund_failed;
+	// manual_refund_cancelled when the merchant withdrew a manual refund). Added 2026-12-12 (additive, BUG-0503).
+	FailureCode string `json:"failure_code,omitempty"`
 }
 
 // Typed errors (match with errors.Is).
@@ -349,6 +352,11 @@ type Payments interface {
 	// the merchant refunds in the provider's panel and confirms it in Owletly; payments.payment.refunded follows the
 	// confirmation (since 2026-12-02).
 	Refund(ctx context.Context, tenantID, attemptID uuid.UUID, amount money.Amount, reason string) (PaymentRefund, error)
+	// GetRefund returns a refund's current state (not found: apperr not_found). A refund Refund answered as pending
+	// is settled later — by payments' reconcile job (sent again, or polled at the provider), or by the merchant for a
+	// manual refund; only a success is published (payments.payment.refunded), so a caller that must react to a
+	// failure, or to a refund handed to the merchant, reads it here. Added 2026-12-12 for shield (BUG-0503).
+	GetRefund(ctx context.Context, tenantID, refundID uuid.UUID) (PaymentRefund, error)
 
 	// AttemptsFor lists the attempts for one referenced document (e.g. "sales.order", orderID), newest first
 	// (sales refunds, checkout status pages). Added by payments 2026-12-01.

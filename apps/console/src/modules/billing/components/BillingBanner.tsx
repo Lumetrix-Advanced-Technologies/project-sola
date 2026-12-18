@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { CalendarClock, Lock, TriangleAlert, X } from 'lucide-react'
+import { CalendarClock, Lock, LogIn, TriangleAlert, X } from 'lucide-react'
 import { useSession, useOwletlyQuery } from '@owletly/sdk/react'
 import { billing, billingKeys, type Banner } from '@owletly/sdk/modules/billing'
-import { IconButton, buttonClass, cn } from '@owletly/ui'
+import { Button, IconButton, buttonClass, cn } from '@owletly/ui'
 import { canReadBilling, useWorkspace } from '../../payments/lib/access'
 import { formatWhen } from '../../payments/lib/time'
+import { useSignInAgain } from '../../../shell/SuspendedWorkspace'
 import { bannerDismissible, bannerKey, bannerText, bannerTone, showGlobalBanner } from '../lib/state'
 
 function readDismissed(key: string): boolean {
@@ -28,6 +29,9 @@ function writeDismissed(key: string) {
  * The console-wide billing notice (trial ending, invoice due, overdue, final notice, suspended). Rendered by the
  * shell above every page for the people who can see billing (owner, admin, accountant). Hidden on the billing
  * pages, which show the full state. The pay link is public and keeps working while the workspace is suspended.
+ * BUG-0438: a session that was open when the workspace was suspended, and never saw its pay link (a reload, a new tab),
+ * gets "Sign in again to pay" instead: the owner's new sign-in answers with the link. On the billing pages too, whose
+ * every read is refused then.
  */
 export function BillingBanner() {
   const ws = useWorkspace()
@@ -43,19 +47,24 @@ export function BillingBanner() {
     retry: false,
   })
   const [, bump] = useState(0)
+  const signInAgain = useSignInAgain()
 
-  // A suspended workspace answers 403 tenant_suspended; keep the last pay link the page knew about.
+  // A suspended workspace answers 403 tenant_suspended; keep the last pay link the page knew about (not its message,
+  // which described the state before the suspension, such as the final notice)
   const suspended = q.error?.code === 'tenant_suspended'
-  const banner: Banner | undefined = suspended ? { ...(q.data?.banner ?? { state: 'suspended' }), state: 'suspended', severity: 'critical' } : q.data?.banner
+  const banner: Banner | undefined = suspended ? { ...(q.data?.banner ?? { state: 'suspended' }), state: 'suspended', severity: 'critical', message: undefined } : q.data?.banner
+  const payUrl = banner?.pay_url ?? q.data?.open_invoice?.pay_url
+  // no pay link known and no way to read one in this session: only signing in again shows it (to the owner)
+  const stuck = suspended && !payUrl
 
-  if (!allowed || !showGlobalBanner(banner, pathname, readDismissed) || !banner) return null
+  if (!allowed || !banner || !(stuck || showGlobalBanner(banner, pathname, readDismissed))) return null
 
   const tone = bannerTone(banner)
   const Icon = banner.state === 'suspended' ? Lock : tone === 'info' ? CalendarClock : TriangleAlert
   const fmt = (iso: string) => formatWhen(iso, 'date', ws.timeZone)
   const dismissible = bannerDismissible(banner)
-  const payUrl = banner.pay_url ?? q.data?.open_invoice?.pay_url
   const trial = banner.state === 'trial_ending'
+  const owner = roles.includes('owner')
 
   return (
     <div
@@ -68,7 +77,10 @@ export function BillingBanner() {
       )}
     >
       <Icon className={cn('size-4 shrink-0', tone === 'down' ? 'text-down' : tone === 'degraded' ? 'text-degraded' : 'text-accent-strong')} aria-hidden="true" />
-      <p className="min-w-0 flex-1 basis-56 text-fg">{bannerText(banner, fmt)}</p>
+      <p className="min-w-0 flex-1 basis-56 text-fg">
+        {bannerText(banner, fmt)}
+        {stuck ? (owner ? ' Sign in again to get the link to pay it.' : ' Ask the workspace owner to pay it: signing in again shows them the link.') : null}
+      </p>
       <div className="flex shrink-0 items-center gap-2">
         {trial ? (
           <Link to="/billing/modules" className={buttonClass({ size: 'sm', variant: 'primary' })}>
@@ -78,6 +90,10 @@ export function BillingBanner() {
           <a href={payUrl} className={buttonClass({ size: 'sm', variant: tone === 'down' ? 'danger' : 'primary' })}>
             Pay now
           </a>
+        ) : stuck && owner ? (
+          <Button size="sm" variant="danger" icon={<LogIn aria-hidden="true" />} onClick={signInAgain}>
+            Sign in again to pay
+          </Button>
         ) : null}
         {!suspended ? (
           <Link to="/billing" className={buttonClass({ size: 'sm', variant: 'ghost' })}>

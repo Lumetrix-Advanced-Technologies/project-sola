@@ -1,11 +1,12 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { Eye, EyeOff, Info, LockKeyhole, TriangleAlert } from 'lucide-react'
-import { ProblemError, describeError, identity, needsSecondStep, type AuthResult } from '@owletly/sdk'
+import { ProblemError, describeError, identity, needsSecondStep, suspendedSignIn, type AuthResult, type SuspendedSignIn } from '@owletly/sdk'
 import { useAuthStore, useOwletlyClient, useSession, useOwletlyMutation } from '@owletly/sdk/react'
 import { AuthLayout, Button, Field, IconButton, Input, NewPasswordForm, OwlMark, TwoStepCodeForm } from '@owletly/ui'
 import { ALPHA, SUPPORT_EMAIL, testerAgreementUrl } from '../app/alpha'
 import { takeSignOutReason } from '../app/signout'
+import { SuspendedWorkspacePanel } from '../shell/SuspendedWorkspace'
 
 /**
  * Seeded dev account (services/core seed; the password is OWLETLY_SEED_PASSWORD in .env.example). Rendered only in
@@ -26,6 +27,7 @@ function safeFrom(state: unknown): string {
 export function signInMessage(err: unknown): ReactNode {
   if (!(err instanceof ProblemError)) return err ? describeError(err) : null
   if (err.code === 'access_not_allowlisted') return null // the invite-only panel says it
+  if (suspendedSignIn(err)) return null // the suspended-workspace panel says it
   if (err.status === 401 && err.code === 'invalid_code') return 'That code did not work. Use the newest code in the app, and check that your phone’s clock is right.'
   if (err.status === 401) return 'That email and password do not match. Check both and try again.'
   if (err.status === 429) return 'Too many attempts. Wait a minute, then try again.'
@@ -94,6 +96,8 @@ export function LoginPage() {
   const [step, setStep] = useState<Step>({ at: 'password' })
   const [expired, setExpired] = useState(false)
   const [signedOut] = useState(takeSignOutReason)
+  // a suspended workspace refused after the two-step step (shown back on the password step)
+  const [suspendedLater, setSuspendedLater] = useState<SuspendedSignIn | null>(null)
 
   const finish = (res: AuthResult) => {
     if (res.user?.password_change_required) {
@@ -115,8 +119,10 @@ export function LoginPage() {
   const second = useOwletlyMutation((c, v: { code?: string; recovery_code?: string }) => identity.loginMfa(c, { mfa_token: step.at === 'two-step' ? step.mfaToken : '', ...v }), {
     onSuccess: finish,
     onError: (err) => {
-      if (err.code === 'mfa_challenge_expired') {
-        setExpired(true)
+      const suspended = suspendedSignIn(err)
+      if (err.code === 'mfa_challenge_expired' || suspended) {
+        setExpired(!suspended)
+        setSuspendedLater(suspended)
         setStep({ at: 'password' })
         setPassword('')
       }
@@ -127,10 +133,12 @@ export function LoginPage() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
+    setSuspendedLater(null)
     login.mutate({ email: email.trim(), password })
   }
 
   const message = signInMessage(login.error)
+  const suspended = suspendedSignIn(login.error) ?? suspendedLater
 
   return (
     // The brand panel's owl follows the pointer and politely closes its eyes while the password field has focus.
@@ -194,8 +202,12 @@ export function LoginPage() {
           <p className="mt-1.5 text-base text-fg-muted">Welcome back. Your shop kept going while you were away.</p>
 
           <div className="mt-6 flex flex-col gap-3">
-            {signedOut ? (
+            {signedOut === 'access_not_allowlisted' ? (
               <Notice tone="down">Your access to the Owletly alpha has ended or is paused, so you were signed out. If this is unexpected, write to {SUPPORT_EMAIL}.</Notice>
+            ) : null}
+            {signedOut === 'tenant_suspended' && !suspended ? (
+              // BUG-0438: signed out from a workspace suspended while signed in (the billing notice's "Sign in again to pay")
+              <Notice>Your workspace is suspended, so you were signed out. Sign in again: if you own it, you will see how to pay and reactivate it.</Notice>
             ) : null}
             {expired ? <Notice tone="down">The sign-in took longer than 5 minutes. Enter your password again.</Notice> : null}
             {ALPHA && !isNotAllowlisted(login.error) ? (
@@ -215,7 +227,7 @@ export function LoginPage() {
                 autoFocus
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@business.com"
+                placeholder="you@example.com"
               />
             </Field>
             <Field label="Password" required>
@@ -234,6 +246,7 @@ export function LoginPage() {
             </Field>
 
             {isNotAllowlisted(login.error) ? <InviteOnly email={email.trim()} /> : null}
+            {suspended ? <SuspendedWorkspacePanel s={suspended} /> : null}
             {message ? <Notice tone="down">{message}</Notice> : null}
 
             <Button type="submit" variant="primary" size="lg" fullWidth loading={login.isPending} disabled={!email || !password} className="mt-2">

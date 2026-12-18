@@ -586,7 +586,7 @@ function OverridesSection({ view }: { view: SettingsView }) {
     <section aria-labelledby="overrides-h">
       <SectionTitle
         id="overrides-h"
-        description="A rate change needs a source URL or reference and applies from its effective date to new documents. A country only lists its own codes; 0 % codes stay 0. Existing workspace codes keep their rate until migrated."
+        description="A rate change needs a source URL or reference and an effective date (today for an immediate correction); it applies to new documents from that date. A country only lists its own codes; 0 % codes stay 0. Workspaces' stored codes and products move to the new rate on that date (books.tax_rate_switch, hourly)."
         aside={
           <Link
             to="/modules/books?tab=settings"

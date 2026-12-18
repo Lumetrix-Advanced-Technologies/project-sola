@@ -12,7 +12,9 @@ import (
 
 	"github.com/patihash/owletly/core/internal/contracts"
 	"github.com/patihash/owletly/core/internal/platform/apperr"
+	"github.com/patihash/owletly/core/internal/platform/config"
 	"github.com/patihash/owletly/core/internal/platform/jsonschemax"
+	"github.com/patihash/owletly/core/internal/platform/module"
 	"github.com/patihash/owletly/core/internal/platform/money"
 )
 
@@ -96,6 +98,48 @@ func TestReturnTokens(t *testing.T) {
 	}
 }
 
+// BUG-0479: rotating OWLETLY_LINK_SECRET keeps the return links issued before it working while the old secret is
+// listed in OWLETLY_LINK_SECRET_PREVIOUS (the tenant unmasked with the secret that signed it); new links are signed
+// with the new secret only, and dropping the old secret ends the old links.
+func TestReturnTokensSurviveRotation(t *testing.T) {
+	tenant, attempt := uuid.New(), uuid.New()
+	old := newTokenSigner("secret-a").issue(tenant, attempt)
+	rotated := newTokenSigner("secret-b", "secret-a")
+	if gt, ga, err := rotated.parse(old); err != nil || gt != tenant || ga != attempt {
+		t.Fatalf("an old link after the rotation: %v %v %v", gt, ga, err)
+	}
+	fresh := rotated.issue(tenant, attempt)
+	if fresh == old || fresh != newTokenSigner("secret-b").issue(tenant, attempt) {
+		t.Fatal("new links are not signed with the new secret alone")
+	}
+	if _, _, err := newTokenSigner("secret-b").parse(old); !apperr.IsNotFound(err) {
+		t.Fatal("an old link still works after the previous secret was dropped")
+	}
+	if _, _, err := newTokenSigner("secret-a").parse(fresh); !apperr.IsNotFound(err) {
+		t.Fatal("a new link verified with the old secret")
+	}
+	if _, _, err := newTokenSigner("secret-b", "secret-c").parse(old); !apperr.IsNotFound(err) {
+		t.Fatal("a link of an unlisted secret accepted")
+	}
+}
+
+// BUG-0479: the Stripe link state (30 minutes) is verified with the current then the previous secrets, and still
+// expires.
+func TestLinkStateSurvivesRotation(t *testing.T) {
+	now := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	tenant := uuid.New()
+	state := signLinkState("secret-a", tenant, now.Add(linkStateTTL))
+	if got, err := parseLinkState([]string{"secret-b", "secret-a"}, state, now); err != nil || got != tenant {
+		t.Fatalf("state after the rotation: %v %v", got, err)
+	}
+	if _, err := parseLinkState([]string{"secret-b"}, state, now); err == nil {
+		t.Fatal("state accepted after the previous secret was dropped")
+	}
+	if _, err := parseLinkState([]string{"secret-b", "secret-a"}, state, now.Add(linkStateTTL+time.Second)); err == nil {
+		t.Fatal("expired state accepted")
+	}
+}
+
 func TestMerchantPatchRules(t *testing.T) {
 	cur := map[string]any{"return_base_url": "http://localhost:8080", "platform_fee_bps": float64(0),
 		"credentials": map[string]any{"bkash": map[string]any{"base_url": "https://sandbox"}}}
@@ -123,6 +167,51 @@ func TestMerchantPatchRules(t *testing.T) {
 		if err := checkMerchantPatch(p, cur); apperr.From(err).Status() != 403 {
 			t.Errorf("%v allowed: %v", p, err)
 		}
+	}
+}
+
+// BUG-0464: return_base_url and connect_return_url left unset come from the deployment (they defaulted to localhost
+// dev ports, so a production deployment sent shoppers back to http://localhost:8080); an operator's value wins.
+func TestPublicURLsFromTheDeployment(t *testing.T) {
+	dev := config.Default()
+	dev.HTTPAddr = ":8181"
+	prod := config.Default()
+	prod.Env, prod.PublicBaseURL, prod.PublicAPIURL = config.EnvProd, "https://pay.owletly.com", "https://api.owletly.com"
+	prodNoAPI := prod
+	prodNoAPI.PublicAPIURL = ""
+	for _, c := range []struct {
+		cfg                            config.Config
+		returnBase, connectReturn      string
+		wantReturnBase, wantConnectRet string
+	}{
+		{dev, "", "", "http://localhost:8181", "http://localhost:5173/payments/providers"},
+		{prod, "", "", "https://api.owletly.com", "https://app.owletly.com/payments/providers"},
+		{prodNoAPI, " ", "", "https://pay.owletly.com", "https://app.owletly.com/payments/providers"},
+		{prod, "https://core.example.com/", "https://console.example.com/pay", "https://core.example.com", "https://console.example.com/pay"},
+	} {
+		s := &service{d: &module.Deps{Config: c.cfg}}
+		if rb, cr := s.publicURLs(c.returnBase, c.connectReturn); rb != c.wantReturnBase || cr != c.wantConnectRet {
+			t.Errorf("%s %q %q: %q %q", c.cfg.Env, c.returnBase, c.connectReturn, rb, cr)
+		}
+	}
+	// the defaults leave both unset (an empty value is valid; a host must still be http(s))
+	sch, err := jsonschemax.Compile("payments.settings", settingsSchema())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := settingsDefaults(); d["return_base_url"] != "" || d["connect_return_url"] != "" {
+		t.Errorf("defaults %v", d)
+	}
+	if err := sch.Validate(map[string]any{"return_base_url": "javascript:alert(1)"}); err == nil {
+		t.Error("a non-http return_base_url accepted")
+	}
+	// an operator's localhost value left on a production deployment is reported by health; development is exempt
+	left := Settings{ReturnBaseURL: "http://localhost:8080", ConnectReturnURL: "https://app.owletly.com/payments/providers"}
+	if got := (&service{d: &module.Deps{Config: prod}}).unreachableURLs(left); len(got) != 1 || got[0] != "return_base_url" {
+		t.Errorf("unreachable in prod: %v", got)
+	}
+	if got := (&service{d: &module.Deps{Config: dev}}).unreachableURLs(left); len(got) != 0 {
+		t.Errorf("unreachable in dev: %v", got)
 	}
 }
 

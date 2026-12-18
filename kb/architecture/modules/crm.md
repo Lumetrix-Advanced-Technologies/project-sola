@@ -1,4 +1,4 @@
-# crm — owletly closer · CRM module
+# crm — owlKEEPER · CRM module
 
 > Status: Living · Owner: crm team · Created 2026-11-18 · Last reviewed 2026-11-19
 > Manifest: `services/core/internal/modules/crm/module.go` · Version: 0.2.0 · Tier: core
@@ -18,7 +18,7 @@ sending (closer / play). crm only *reads* those through events and ports.
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `crm` / `closer` / `owletly crm` |
+| ID / Product / Name | `crm` / `keeper` / `owlKEEPER · CRM` |
 | Colour | `#F26B0F` |
 | DependsOn | `identity` (tenants exist; users own deals/tasks). Other modules are reached lazily (`contracts.Orders` for the assessment fallback) or through events. |
 | Permissions | `crm.read` (every role incl. viewer) · `crm.contact.manage` · `crm.deal.manage` · `crm.activity.manage` · `crm.segment.manage` (sales, admin, owner — rbac grants `crm.*` to sales) |

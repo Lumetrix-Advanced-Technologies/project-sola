@@ -22,7 +22,7 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 | Surface | Routes |
 |---|---|
 | public `/public/v1/identity` | `POST /auth/login` (password; answers a two-step challenge when TOTP is on), `POST /auth/mfa`, `POST /auth/signup` (closed while the access list is on) |
-| session `/v1/identity` | `GET /me`, `GET /roles`, `POST /auth/switch-tenant`, `POST /auth/logout`, `POST /auth/change-password`, two-step `GET /mfa`, `POST /mfa/totp/setup | enable | disable`, `POST /mfa/recovery-codes` |
+| session `/v1/identity` | `GET /me`, `GET /roles`, `POST /auth/switch-tenant`, `POST /auth/logout`, `POST /auth/change-password`, two-step `GET /mfa`, `POST /mfa/totp/setup \| enable \| disable`, `POST /mfa/recovery-codes` |
 | workspace `/v1/identity` (RBAC) | `GET/POST /users`, `PATCH /users/{id}`, `GET/POST /api-keys`, `DELETE /api-keys/{id}`, `GET/PATCH /company`, the consent screen `GET/POST /oauth/requests/{id}` |
 | root (OAuth 2.1, open-platform.md §4.4) | `GET /.well-known/oauth-authorization-server`, `POST /oauth/register`, `GET /oauth/authorize`, `POST /oauth/token`, `POST /oauth/revoke` |
 
@@ -30,6 +30,18 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 
 * **Sessions** are 12-hour JWTs; every request re-checks the person and membership (cached 30 s), so disabling,
   removal, a role change or leaving the access list takes effect within 30 seconds.
+* **Suspended workspaces** get no session (`usable()` needs an active workspace; the platform guard would refuse every
+  `/v1` route anyway). Since 2026-12-12 (BUG-0438) the workspace's **owner** is answered 403 `tenant_suspended` with
+  `workspace` and, when billing suspended it for non-payment, where to pay — `pay_url`, `pay_via`, `invoice_number`,
+  `amount` from billing's optional `contracts.SuspendedPayLink` (the link of the suspension notice) — at login, after the
+  two-step code and on switch-tenant; still no token. An operator suspension has no link; other members keep
+  `no_workspace` / `not_a_member`. Counted as `identity_logins_total{result="tenant_suspended"}`. An owner who also has
+  an active workspace signs in to that one, so the session (login, two-step, switch-tenant, sign-up) and `GET /me`
+  carry `suspended_workspaces` (id, slug, name, roles of each suspended workspace the person owns; never in `tenants`):
+  the console lists them in the workspace switcher and in a shell notice, and choosing one calls switch-tenant, whose
+  403 carries the pay link (`apps/console/src/shell/SuspendedWorkspace.tsx`). A session issued before the suspension
+  stays valid but reaches nothing (the guard refuses its `/me` and switch-tenant too), so the console's billing banner
+  and switcher end it with "Sign in again" (`useSignInAgain`), and the new sign-in answers as above.
 * **One-time passwords** (operator reset, invitation, tester workspace, `owletly admin create`) set
   `password_change_required`; until changed, the session reaches only `/me`, change-password and logout (403
   `password_change_required` elsewhere, ops included). 2026-12-07.
@@ -40,7 +52,9 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
   to a day — `429 two_step_locked` with `Retry-After`, no new challenge, even a correct code refused; the holder is
   emailed once per window (notify `two_step_locked`), each lock audited (`identity.two_step.locked`), metered
   (`identity_logins_total{result="mfa_lockout"}`) and alerted (`TwoStepLockout`); a correct code clears the count and
-  `identity.reset_two_step` lifts a lock.
+  `identity.reset_two_step` lifts a lock. That operator reset emails the person a security notice through
+  `contracts.Invitations` (kind `two_step_reset`, no password; BUG-0852) when two-step login was on, and reports
+  `notice_sent` so the operator knows whether to tell them another way.
 * **API keys** (`owletly_sk_`, SHA-256-hashed, shown once): roles say what, scopes where (`read`, `write`,
   `webhooks:manage`, `mcp:read`, `mcp:write`); a key creates keys only within its own power. **NEW-18:** Sales by
   default, no full-access keys (every scope at once, or an assistant key with the owner role: 422), existing ones
@@ -69,7 +83,7 @@ disabled; [billing.md](billing.md) §3.11.8, 2026-12-11).
 | Flag | `identity.api_keys` (on) | API keys and connected assistants of a workspace |
 | Flag | `identity.oauth` (on) | AI-assistant sign-in (global and per workspace) |
 | Settings | `allow_self_signup`, `session_ttl_hours` 12, `password_min_length` 10, `access_allowlist`, `oauth.*` (global: token lifetimes, registration, metadata documents, consent URL, registrations per address) | |
-| Actions | `identity.revoke_all_api_keys`, `identity.disable_user`, `identity.reset_password`, `identity.access_allowlist_add | remove | list`, `identity.create_platform_admin`, `identity.list_platform_admins`, `identity.reset_two_step`, `identity.reissue_full_access_keys`, `identity.oauth_clients`, `identity.oauth_block_client` | |
+| Actions | `identity.revoke_all_api_keys`, `identity.disable_user`, `identity.reset_password`, `identity.access_allowlist_add \| remove \| list`, `identity.create_platform_admin`, `identity.list_platform_admins`, `identity.reset_two_step`, `identity.reissue_full_access_keys`, `identity.oauth_clients`, `identity.oauth_block_client` | |
 | Job | `identity.oauth_prune` (hourly) | spent codes, old tokens, unused dynamic clients |
 | Live gates | `identity.operators_two_step` (blocking), `identity.no_full_access_keys` (reported) | `owletly alpha status / graduate` |
 
@@ -88,4 +102,7 @@ and the key policy (2026-12-07), 0006 the wrong-code count and lock (2026-12-08)
 `TestCreatePlatformAdmin`, `TestTwoStepSecretsAreRewrapped`; 2026-12-07: `TestAPIKeyPolicyNEW18`,
 `TestAPIKeyFollowsItsCreatorOnREST`, `TestOneTimePasswordMustBeChanged`, `TestCompanyBINComesFromBooks`,
 `TestOAuthAuthorizationServer`, `TestOAuthFollowsTheApproverAndTheSwitches`, `TestOAuthClientMetadataDocument`,
-`TestOAuthTablesAreIsolated`; connect `TestMCPWithOAuth`, `TestMCPConfirmationAboveAmount`.
+`TestOAuthTablesAreIsolated`; connect `TestMCPWithOAuth`, `TestMCPConfirmationAboveAmount`; 2026-12-12:
+`TestSuspendedOwnerIsToldWhereToPay` (BUG-0438; billing's `TestSuspendedOwnerSignInGetsThePayLink` with real billing);
+2026-12-13: `TestUserCreatedEventCarriesNoPII` (BUG-0422), `TestResetTwoStepTellsThePerson` (BUG-0852; notify's
+`TestTwoStepResetNoticeThroughIdentity` with real notify).

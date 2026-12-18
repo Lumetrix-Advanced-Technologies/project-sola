@@ -745,7 +745,7 @@ architectural mechanism that serves each. Where the two ever disagree, PRD v2 wi
 Everything above is the architecture; this section records what actually exists in the repository today, derived from the
 module manifests (`go run ./cmd/owletly modules --json` in `services/core`), the migrations, the integration registries and a
 running stack. Where an earlier section describes something that is not built, this section says so. §10.1 to §10.6 were written for Genesis v0.1 and
-updated on 2026-12-02 for the two modules and the integration kind that ADR-0021 added and for v0.3 (country-locked tax, revenue reporting, shield's advance fee on payments, Nagad); §10.7 is the payments-specific as-built view, §10.8 the tax-and-revenue one and §10.9 the Bangladesh card contingency (built dormant on 2026-12-03), §10.10 the owletly rebrand and owlEDU (2026-12-04) and §10.11 owletly connect (2026-12-05; §10.2 to §10.4 and §10.6 updated for it).
+updated on 2026-12-02 for the two modules and the integration kind that ADR-0021 added and for v0.3 (country-locked tax, revenue reporting, shield's advance fee on payments, Nagad); §10.7 is the payments-specific as-built view, §10.8 the tax-and-revenue one and §10.9 the Bangladesh card contingency (built dormant on 2026-12-03), §10.10 the owletly rebrand and owlEDU (2026-12-04) and §10.11 owletly connect (2026-12-05; §10.2 to §10.4 and §10.6 updated for it). §10.2 was re-derived on 2026-12-13 for the alpha's `notify` module (BUG-0795).
 
 ### 10.1 What runs where
 
@@ -756,7 +756,7 @@ flowchart LR
         opsui["apps/ops :5174<br/>operations control plane"]
         checkout["apps/checkout :5175<br/>public mobile checkout, 3D / AR / play pages"]
     end
-    core["owletly-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>17 modules, 181 tables"]
+    core["owletly-core :8080<br/>Go 1.27, --role=all (api + worker)<br/>18 modules, schema per module"]
     brain["owletly-brain :8090<br/>FastAPI, offline-capable NLU, replies,<br/>embeddings, voice scripts"]
     pg[("PostgreSQL 17 + pgvector :55432")]
     nats[["NATS JetStream :54222<br/>monitor :58222"]]
@@ -777,37 +777,40 @@ flowchart LR
 | owletly-brain | `make brain-venv brain-run` | `GET :8090/healthz`, `GET /v1/info` | works with no network and no key: deterministic NLU, template replies and hash embeddings; Claude phrasing only with `ANTHROPIC_API_KEY` and a fact guardrail (ADR-0011) |
 | console, ops, checkout | `make web-install` then `make web-dev-console` / `web-dev-ops` / `web-dev-checkout` | the page | Vite proxies `/v1`, `/public`, `/hooks` (and `/ops`) to `:8080`; production builds with `make web-build` |
 
-### 10.2 The seventeen modules
+### 10.2 The eighteen modules
 
-`internal/modules/all/all.go` registers **17 modules**: the 12 Genesis modules documented in [`modules/`](modules/README.md), `identity`
-(platform tier, no module document yet), since ADR-0021 `payments` (core tier, [document](modules/payments.md)) and `billing` (platform tier,
-[document](modules/billing.md)), since ADR-0023 `edu` (owlEDU, suite tier, [document](modules/edu.md)) and since ADR-0025 `connect` (owletly connect, suite tier, [document](modules/connect.md)). Counts are from the manifests; the
+`internal/modules/all/all.go` registers **18 modules**: the 12 Genesis modules documented in [`modules/`](modules/README.md), `identity`
+(platform tier, [document](modules/identity.md)), since ADR-0021 `payments` (core tier, [document](modules/payments.md)) and `billing` (platform tier,
+[document](modules/billing.md)), since ADR-0023 `edu` (owlEDU, suite tier, [document](modules/edu.md)), since ADR-0025 `connect` (owletly connect, suite tier, [document](modules/connect.md))
+and since ADR-0026 `notify` (Owletly parent, platform tier: Owletly's own email and SMS, owners' alerts, in-app feedback, [document](modules/notify.md)).
+Counts are from the manifests, re-derived on 2026-12-13 from `go run ./cmd/owletly modules --json`; the
 Product column is the manifest's `Product` id (`owletly` parent, `erp` owlERP, `keeper` owlKEEPER, `live` owlLIVE, `edu` owlEDU, `xr` owlXR, [contract §1](00-architecture-contract.md)).
 
 | Module | Product | Tier | Ver | DependsOn | Perms | Settings | Flags | Actions | Publishes | Consumes |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---:|
-| `identity` | owletly | platform | 0.1.0 | — | 9 | 3 | 1 | 3 | 6 | 0 |
-| `books` | erp | core | 0.2.0 | identity | 7 | 39 | 2 | 5 | 10 | 18 |
+| `identity` | owletly | platform | 0.1.0 | — | 9 | 5 | 2 | 12 | 6 | 0 |
+| `books` | erp | core | 0.2.0 | identity | 7 | 40 | 2 | 6 | 10 | 18 |
 | `stock` | erp | core | 0.1.0 | identity | 5 | 13 | 3 | 7 | 13 | 6 |
 | `crm` | keeper | core | 0.2.0 | identity | 5 | 9 | 2 | 4 | 9 | 8 |
 | `sales` | keeper | core | 0.2.0 | stock, books, crm | 4 | 20 | 2 | 3 | 16 | 14 |
 | `checkout` | keeper | suite | 0.2.0 | sales | 3 | 20 | 1 | 2 | 6 | 9 |
 | `payments` | owletly | core | 0.1.0 | identity | 3 | 8 | 7 | 6 | 11 | 0 |
-| `shield` | erp | suite | 0.3.0 | sales, crm | 6 | 75 | 4 | 11 | 21 | 14 |
-| `closer` | keeper | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 45 | 6 | 9 | 10 | 11 |
+| `shield` | erp | suite | 0.4.0 | sales, crm | 6 | 76 | 4 | 12 | 21 | 14 |
+| `closer` | keeper | suite | 0.2.0 | crm, stock, sales, checkout | 4 | 46 | 6 | 9 | 11 | 11 |
 | `live` | live | suite | 0.2.0 | stock, sales, checkout, closer | 2 | 20 | 2 | 3 | 6 | 5 |
 | `pulse` | erp | suite | 0.2.0 | sales, books | 2 | 22 | 2 | 3 | 4 | 27 |
 | `try` | xr | extension | 0.2.0 | stock | 3 | 20 | 2 | 2 | 4 | 4 |
 | `play` | keeper | extension | 0.2.0 | crm | 2 | 11 | 2 | 3 | 7 | 5 |
-| `ops` | owletly | platform | 1.0.0 | identity | 24 | 24 | 3 | 5 | 13 | 0 |
-| `billing` | owletly | platform | 0.2.0 | identity | 2 | 24 | 6 | 12 | 11 | 1 |
-| `edu` | edu | suite | 0.1.0 | identity | 2 | 4 | 2 | 2 | 2 | 0 |
-| `connect` | owletly | suite | 0.5.0 | identity, stock, sales, books | 4 | 19 | 11 | 12 | 18 | 44 |
-| **Total** | | | | | **87** | **376** | **58** | **92** | **167** | **170** |
+| `ops` | owletly | platform | 1.0.0 | identity | 24 | 24 | 3 | 7 | 13 | 0 |
+| `billing` | owletly | platform | 0.4.1 | identity | 2 | 31 | 18 | 33 | 15 | 3 |
+| `edu` | edu | suite | 0.1.0 | identity | 2 | 5 | 2 | 2 | 2 | 0 |
+| `connect` | owletly | suite | 0.6.0 | identity, stock, sales, books | 4 | 26 | 14 | 17 | 18 | 44 |
+| `notify` | owletly | platform | 0.1.0 | identity | 1 | 12 | 4 | 16 | 4 | 11 |
+| **Total** | | | | | **88** | **408** | **78** | **147** | **176** | **179** |
 
-*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 376 tunables,
-58 flags and 92 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
-counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116; v0.3 78 / 338 / 40 / 72, 147 and 121; v0.4 (re-derived 2026-12-03 from `go run ./cmd/owletly modules --json`) 78 / 341 / 43 / 73, 147 and 121: it added 3 settings (books `capture_fee_providers`, billing `bd_card_contingency_counsel_cleared` and `bd_card_contingency_currency`) and 3 flags (`payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `billing.bd_card_contingency`); the one action more than the v0.3 count is shield's `shield.expire_advances` (D-581), not a v0.4 addition. v0.5 owletly rebrand (re-derived 2026-12-04) 83 / 346 / 45 / 75, 149 and 121: the new `edu` module (2 permissions, 4 settings, 2 flags, 2 actions, 2 events), checkout's permission `checkout.settings.manage` and setting `show_powered_by`, and ops's permissions `ops.edu.read` and `ops.edu.manage`; the rebrand changed no other count. v0.6 owletly connect (re-derived 2026-12-05) 87 / 376 / 58 / 92, 167 and 170: the new `connect` module (4 permissions, 19 settings, 11 flags — one per platform plus `connect.open_platform.webhooks`, `connect.open_platform.mcp` and `connect.listing_ai` —, 12 actions, 18 events; it consumes 48 type patterns because outbound webhooks subscribe to the events they relay), sales' setting `marketplace_cod_verification`, payments' action `payments.seal_credentials`, and closer's Meta connect (10 settings such as `meta_app_id`, `meta_login_config_id`, `whatsapp_signup_config_id`, `meta_public_base_url` and the `capi_*` ones; flags `closer.meta_connect` and `closer.capi`; actions `closer.meta_resubscribe`, `closer.meta_refresh_tokens`, `closer.meta_disconnect` and `closer.capi_resend`; one more consumed pattern).*
+*Settings, flags and actions are what the ops control plane renders without module-specific code (ADR-0014): 408 tunables,
+78 flags and 147 actions are reachable from `apps/ops`. "Consumes" counts type patterns (a wildcard such as `sales.order.*`
+counts once). Genesis v0.1 totals were 13 modules, 72 / 295 / 30 / 54, 123 published and 100 consumed; v0.2 Payments 77 / 324 / 37 / 66, 144 and 116; v0.3 78 / 338 / 40 / 72, 147 and 121; v0.4 (re-derived 2026-12-03 from `go run ./cmd/owletly modules --json`) 78 / 341 / 43 / 73, 147 and 121: it added 3 settings (books `capture_fee_providers`, billing `bd_card_contingency_counsel_cleared` and `bd_card_contingency_currency`) and 3 flags (`payments.bd_card_contingency`, `payments.provider.sslcommerz.enabled`, `billing.bd_card_contingency`); the one action more than the v0.3 count is shield's `shield.expire_advances` (D-581), not a v0.4 addition. v0.5 owletly rebrand (re-derived 2026-12-04) 83 / 346 / 45 / 75, 149 and 121: the new `edu` module (2 permissions, 4 settings, 2 flags, 2 actions, 2 events), checkout's permission `checkout.settings.manage` and setting `show_powered_by`, and ops's permissions `ops.edu.read` and `ops.edu.manage`; the rebrand changed no other count. v0.6 owletly connect (re-derived 2026-12-05) 87 / 376 / 58 / 92, 167 and 170: the new `connect` module (4 permissions, 19 settings, 11 flags — one per platform plus `connect.open_platform.webhooks`, `connect.open_platform.mcp` and `connect.listing_ai` —, 12 actions, 18 events; it consumes 48 type patterns because outbound webhooks subscribe to the events they relay), sales' setting `marketplace_cod_verification`, payments' action `payments.seal_credentials`, and closer's Meta connect (10 settings such as `meta_app_id`, `meta_login_config_id`, `whatsapp_signup_config_id`, `meta_public_base_url` and the `capi_*` ones; flags `closer.meta_connect` and `closer.capi`; actions `closer.meta_resubscribe`, `closer.meta_refresh_tokens`, `closer.meta_disconnect` and `closer.capi_resend`; one more consumed pattern). v0.7 alpha (re-derived 2026-12-13) 88 / 408 / 78 / 147, 176 and 179: the new `notify` module (1 permission, 12 settings, 4 flags, 16 actions, 4 events, 11 consumed patterns), and the alpha's additions elsewhere, mostly billing's v2 pricing and action tokens (now 31 settings, 18 flags, 33 actions, 15 events), connect (0.6.0: 26 settings, 14 flags, 17 actions) and identity's access list, two-step login and OAuth clients (12 actions).*
 
 ### 10.3 Ports: provided and consumed
 
@@ -909,7 +912,7 @@ module enablement, events, jobs, audit, incidents, KB viewer, system). Details: 
 | No live-provider adapter has run against a real sandbox, **including the Stripe, bKash, Nagad and SSLCommerz `payment` adapters** | every external flow; payments live traffic is gated on it (ADR-0021) | roadmap Next, Payments track |
 | Counsel items of ADR-0021 (indirect tax per rail, revenue attribution across the two settlement accounts, bKash subscription terms, licensing, PCI, chargeback liability) are open | no live money on any rail | ADR-0021 More Information |
 | The `wallet` kind is deprecated, not retired: advances requested before 2026-12-02 finish on it, so bKash and Nagad each exist as two code paths until `shield.migrate_advance_payments` has moved the stragglers | duplication, one-off action | ADR-0021 note (v0.3), [`modules/shield.md`](modules/shield.md) §3.1 |
-| Tax: only Bangladesh (VAT) and Australia (GST) have regimes; every rate is unverified by an adviser; stored books tax codes are not migrated when a rate changes; a workspace's country change is not guarded; the checkout app still prints a fixed "Prices include VAT." line | live tax invoices and any non-BD / non-AU market | ADR-0022, [`runbooks/tax.md`](../runbooks/tax.md) §12 |
+| Tax: only Bangladesh (VAT) and Australia (GST) have regimes; every rate is unverified by an adviser; stored books tax codes are not migrated when a rate changes; a workspace's country change is not guarded | live tax invoices and any non-BD / non-AU market | ADR-0022, [`runbooks/tax.md`](../runbooks/tax.md) §12 |
 | Bangladeshi shoppers can pay by card **only while the dormant card contingency is switched on** (SSLCommerz on the merchant's own store; never run against SSLCommerz's sandbox), and Bangladeshi merchants can pay owletly by card through Stripe only under a second switch, refused in live mode until counsel's clearance is recorded | live use of the contingency; counsel Q14, Q19 to Q22 and the provider questions | [ADR-0021 v0.4 note](../adr/0021-payment-providers.md), §10.9, [`integrations/`](integrations/README.md) |
 | `payments.webhook_events` has no retention job; no auto-drafted incident when a provider's error rate crosses a threshold (ADR-0021 §10) | table growth; operators watch health and metrics | [`modules/payments.md`](modules/payments.md) §12 |
 | Suspended workspaces cannot open the console (they pay through the public pay link in their notices) | dunning UX | [`modules/billing.md`](modules/billing.md) §12 |
@@ -994,7 +997,9 @@ disputes `1157` and, if lost, pays the capture back from it; a payout is Dr bank
 owletly's own subscription revenue is **not** booked in any tenant's books.
 
 **Where the demo data is.** `make seed` enables the pack default provider for "Dhaka Threads Ltd." (bKash, simulator mode, TEST badge), records historical
-attempts against the seeded prepaid orders and puts the workspace on the Growth plan, bKash rail, paid up with three paid invoices
+attempts against the seeded prepaid orders and puts the workspace on the v2 product tiers owlKEEPER Pro, owlERP, owlCONNECT,
+owlLIVE and owlXR (plan `modules`; the legacy Growth plan only while the v2 catalogue is not approved), bKash rail, paid up
+with three paid invoices of one line per tier
 ([root `README.md`](../../README.md) shows the demo flows; operator procedures are in [`../runbooks/payments.md`](../runbooks/payments.md)).
 
 

@@ -58,7 +58,7 @@ const action = (key: string, title: string, dangerous = false): ActionView => ({
   input_schema: { type: 'object', properties: {} },
 })
 
-function fakeApi() {
+function fakeApi(served: TenantBilling = billing) {
   const calls: { method: string; path: string; body: unknown }[] = []
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
   const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -67,7 +67,7 @@ function fakeApi() {
     const body = init?.body ? JSON.parse(String(init.body)) : undefined
     calls.push({ method, path: url.pathname + url.search, body })
     if (url.pathname === '/ops/v1/me') return json(200, { user_id: 'u1', name: 'Ops', email: 'ops@owletly.local', read_only: false, permissions: ['ops.action.run', 'ops.tenant.read'] })
-    if (url.pathname === `/ops/v1/tenants/${TID}/billing`) return json(200, billing)
+    if (url.pathname === `/ops/v1/tenants/${TID}/billing`) return json(200, served)
     if (url.pathname === '/ops/v1/modules/billing/actions' && method === 'GET')
       return json(200, {
         data: [
@@ -105,8 +105,8 @@ function fakeApi() {
   return { calls, client: createClient({ baseUrl: 'http://ops.test', fetch: fetchFn as unknown as typeof fetch, retries: 0 }) }
 }
 
-function renderPanel() {
-  const api = fakeApi()
+function renderPanel(served?: TenantBilling) {
+  const api = fakeApi(served)
   render(
     <MemoryRouter>
       <OwletlyProvider client={api.client}>
@@ -171,5 +171,63 @@ describe('<BillingPanel>', () => {
     expect(post.path).toBe('/ops/v1/modules/billing/actions/billing.reactivate_tenant')
     expect(post.body).toMatchObject({ input: { days: 10 }, tenant_id: TID })
     expect((post.body as { confirm?: boolean }).confirm).toBeUndefined()
+  })
+})
+
+describe('<BillingPanel> with the invoices billing serves (BUG-0453)', () => {
+  const OLD = '01a23aaa-0000-7000-8000-000000000002'
+  const row = (id: string, number: string, status: string, start: string, end: string, paid?: string) => ({
+    id,
+    number,
+    kind: 'renewal',
+    plan: 'growth',
+    rail: 'bkash',
+    status,
+    currency: 'BDT',
+    amount_minor: 499000,
+    amount_due_minor: 499000,
+    account: 'bkash',
+    period_start: start,
+    period_end: end,
+    due_at: start,
+    paid_at: paid,
+    issued_at: start,
+    updated_at: paid ?? start,
+  })
+  const withInvoices: TenantBilling = {
+    ...billing,
+    invoices: [
+      row(INV, 'OWL-BD-2026-000042', 'open', '2026-11-20T18:00:00Z', '2026-12-20T18:00:00Z'),
+      // months old: beyond what billing's event log keeps
+      row(OLD, 'OWL-BD-2026-000007', 'paid', '2026-07-20T18:00:00Z', '2026-08-20T18:00:00Z', '2026-07-21T09:00:00Z'),
+    ],
+    invoices_more: true,
+  }
+
+  it('lists billing’s invoices, old ones included, without reading the invoice events', async () => {
+    const api = renderPanel(withInvoices)
+    expect(await screen.findByText('OWL-BD-2026-000007')).toBeInTheDocument()
+    expect(screen.getByText('OWL-BD-2026-000042')).toBeInTheDocument()
+    expect(screen.getByText('The latest 2 from billing; older ones are in billing’s records.')).toBeInTheDocument()
+    expect(api.calls.some((c) => c.path.startsWith('/ops/v1/modules/billing/events'))).toBe(false)
+    // only the open one can be marked paid, with the id billing gave
+    const paidRow = screen.getByText('OWL-BD-2026-000007').closest('tr')!
+    expect(within(paidRow).queryByRole('button', { name: 'Mark paid' })).toBeNull()
+    const openRow = screen.getByText('OWL-BD-2026-000042').closest('tr')!
+    expect(within(openRow).getByRole('button', { name: 'Mark paid' })).toBeEnabled()
+  })
+
+  it('an empty list from billing says so (no event fallback)', async () => {
+    const api = renderPanel({ ...billing, invoices: [] })
+    expect(await screen.findByText('No invoices yet.')).toBeInTheDocument()
+    expect(screen.getByText('From billing.')).toBeInTheDocument()
+    expect(api.calls.some((c) => c.path.startsWith('/ops/v1/modules/billing/events'))).toBe(false)
+  })
+
+  it('without billing’s list (null) it folds the invoice events as before', async () => {
+    const api = renderPanel({ ...billing, invoices: null })
+    expect(await screen.findByText('OWL-BD-2026-000042')).toBeInTheDocument()
+    expect(screen.getByText('Folded from billing’s invoice events; the event log keeps about 7 days.')).toBeInTheDocument()
+    expect(api.calls.some((c) => c.path.startsWith('/ops/v1/modules/billing/events'))).toBe(true)
   })
 })

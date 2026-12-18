@@ -167,7 +167,10 @@ func (s *service) ListPlatformAdmins(ctx context.Context) ([]AdminView, error) {
 }
 
 // ResetTwoStep clears a person's two-step login (an operator's action after a lost phone): they sign in with their
-// password and set it up again.
+// password and set it up again. When it was on, the person is told by email with a "not me → security@" warning
+// (contracts.InvitationTwoStepReset, BUG-0852), so a reset obtained by impersonating them does not go unnoticed;
+// notice_sent=false tells the operator nobody was emailed (no notifications module, no mail server, or two-step login
+// was already off) and they must tell the person themselves.
 func (s *service) ResetTwoStep(ctx context.Context, email string) (map[string]any, error) {
 	var u userRow
 	if err := s.d.DB.InPlatformReadTx(ctx, func(tx pgx.Tx) error {
@@ -180,11 +183,17 @@ func (s *service) ResetTwoStep(ctx context.Context, email string) (map[string]an
 	if err := s.clearTwoStep(ctx, u.ID, "identity.two_step.reset", map[string]any{"email": u.Email}); err != nil {
 		return nil, err
 	}
-	return map[string]any{"user_id": u.ID, "email": u.Email, "two_step_enabled": false}, nil
+	sent := false
+	if u.TOTPEnabledAt != nil { // nothing was turned off otherwise: the notice would be untrue
+		sent = s.deliverInvitation(ctx, uuid.Nil, contracts.Invitation{Kind: contracts.InvitationTwoStepReset, Email: u.Email, Name: u.Name})
+	}
+	return map[string]any{"user_id": u.ID, "email": u.Email, "two_step_enabled": false, "was_enabled": u.TOTPEnabledAt != nil,
+		"notice_sent": sent}, nil
 }
 
-// deliverInvitation sends an invitation through contracts.Invitations when a module provides it; false means the
-// caller shows the one-time password once instead.
+// deliverInvitation sends an invitation (or, for contracts.InvitationTwoStepReset, a security notice) through
+// contracts.Invitations when a module provides it; false means nothing was sent and the caller shows the one-time
+// password once instead (or, for a notice, tells the operator to inform the person).
 func (s *service) deliverInvitation(ctx context.Context, tenantID uuid.UUID, inv contracts.Invitation) bool {
 	p, err := ports.Get[contracts.Invitations](s.d.Ports)
 	if err != nil {
@@ -192,7 +201,7 @@ func (s *service) deliverInvitation(ctx context.Context, tenantID uuid.UUID, inv
 	}
 	res, err := p.SendInvitation(ctx, tenantID, inv)
 	if err != nil {
-		s.d.Log.Warn("identity: invitation not sent; the one-time password is shown to the operator instead", "kind", inv.Kind, "err", err)
+		s.d.Log.Warn("identity: invitation not sent; the operator is told to pass it on instead", "kind", inv.Kind, "err", err)
 		return false
 	}
 	return res.Sent

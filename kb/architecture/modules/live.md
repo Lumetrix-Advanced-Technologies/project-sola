@@ -1,4 +1,4 @@
-# live — owletly live module
+# live — owlLIVE · Live selling module
 
 > Status: Living · Owner: live team · Created 2026-11-21 · Last reviewed 2026-11-21
 > Manifest: `services/core/internal/modules/live/module.go` · Version: 0.2.0 · Tier: suite
@@ -19,7 +19,7 @@ ad attribution (pulse consumes our events), messaging policy (closer owns the Me
 
 | Field | Value |
 |---|---|
-| ID / Product / Name | `live` / `live` / `owletly live` |
+| ID / Product / Name | `live` / `live` / `owlLIVE · Live selling` |
 | Colour | `#D9363E` |
 | DependsOn | `stock` (Catalog + Inventory: codes, variants, quotes, reservations), `sales` (Orders: conversion check, order events), `checkout` (Links: live checkout links), `closer` (Messenger: private replies). crm (Contacts) is resolved lazily (D-027 keeps it out of the list; best effort). |
 | Permissions | `live.read` (every role incl. viewer: sessions, comments, claims **without checkout links**, stats, stream) · `live.session.manage` (sales, admin, owner: create/start/end, featured, simulate, manual claim, release, replay) |
@@ -94,7 +94,10 @@ stateDiagram-v2
    between and the reservation can no longer expire under the order. If pinning fails, the reservation keeps its
    TTL and sales re-reserves at dispatch (`commitReservation`). Sales commits or releases the same ref afterwards.
 4. Before expiring a claim, the expiry job asks `Orders.ListOrdersByContact` whether an order adopted the ref (the
-   conversion event may still be in flight) and converts instead of releasing.
+   conversion event may still be in flight) and converts instead of releasing. Otherwise it ends the reservation
+   through `contracts.ReservationExpirer.ExpireReservation` (state `expired`, reason `ttl_elapsed`, event
+   `stock.reservation.expired`), exactly as stock's own TTL job (due at the same moment) would: the end state no
+   longer depends on which job runs first (BUG-0561; `Release` is kept for staff release and pinning).
 5. An order taken for the session **another way** (staff order with `source.live_session_id`, its own reservation
    `order:<id>`) converts the viewer's open claims of the ordered products and **releases their live
    reservations in the same transaction** — never two holds for one sale.
@@ -180,7 +183,7 @@ Error codes: `video_in_use` 409, `version_conflict` 409, `session_ended` 409, `s
 | Port / integration | Direction | Notes |
 |---|---|---|
 | `contracts.Catalog` | consumes (declared dep stock) | `GetProduct`, `GetProductBySKU`, `GetProductByCode` (as typed, then `A-12`), `ListVariants`, `QuotePrice` |
-| `contracts.Inventory` | consumes (stock) | `Reserve`/`Release`/`Available`/`GetReservation`; ref `live:<comment_id>` |
+| `contracts.Inventory` | consumes (stock) | `Reserve`/`Release`/`Available`/`GetReservation`, and the optional `contracts.ReservationExpirer.ExpireReservation` at lock expiry (BUG-0561); ref `live:<comment_id>` |
 | `contracts.Links` | consumes (checkout) | `IssueOrderLink(live_checkout)`, `ResolveLink` (jti), `RevokeLinksFor` on release; optional |
 | `contracts.Messenger` | consumes (closer) | `ReplyToComment`, `SendToContact`; optional `PublicReplyToComment` (type-asserted) |
 | `contracts.Contacts` | consumes (crm, lazy) | `UpsertByChannelIdentity` (best effort), `FindByPhone` (seed) |
@@ -292,3 +295,4 @@ the module/tenant enablement check (`httpx.CheckModuleFor`). Code patterns are R
 |---|---|---|
 | 2026-11-21 | v0.2.0: full module — parser, claim engine with reservation handover, replies, webhooks, SSE console stream, stats, actions, seed, SDK `live.ts` | — |
 | 2026-12-01 | UI review: SSE write deadline, end-of-session drain and re-frozen stats, featured in list, settings route, sandbox-tagged rehearsal viewers, stricter spaced codes | §12.1 |
+| 2026-12-12 | BUG-0561: lock expiry ends the reservation through `contracts.ReservationExpirer.ExpireReservation` (state `expired`, reason `ttl_elapsed`), as stock's own TTL job does, instead of `Release` (state `released`): the end state no longer depends on which job runs first | BUG-0561 |

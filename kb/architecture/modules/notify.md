@@ -40,7 +40,7 @@ Nothing leaves a developer's machine: without configuration every transport is a
 | Flags (kill switches per channel) | `notify.email_sending`, `notify.sms_sending` (off: queued messages wait, nothing is dropped; invitations fall back to showing the password), `notify.feedback`, `notify.feedback_auto_triage` (off: reports stay `new`, are only copied to the team; the sweep catches up when it is back on). The module kill switch stops everything (jobs pause without spending attempts). |
 | Actions | `notify.status`, `notify.send_test`, `notify.mail_dns_check`, `notify.suppression_add`, `notify.suppression_remove` (dangerous), `notify.suppression_list`, `notify.retry_failed`, `notify.purge_messages` (dangerous), `notify.feedback_list`, `notify.feedback_triage`, the triage board's `notify.feedback_clusters`, `notify.feedback_cluster`, `notify.feedback_cluster_update`, `notify.feedback_cluster_merge`, `notify.feedback_move`, `notify.feedback_retriage` — all global. |
 | Publishes | `notify.message.failed` (`message_id, channel, template, category, attempts, reason`), `notify.feedback.submitted` (`feedback_id, kind, severity, app`), `notify.feedback.triaged` (`feedback_id, kind, severity, area, team, cluster_id, duplicate`), `notify.feedback.escalated` (`cluster_id, severity, team, area, reports`) — ids and codes only, never an address or a text. |
-| Consumes | `connect.oversell.detected`, `connect.sync.failed`, `connect.connection.errored`, `connect.webhook_endpoint.disabled` (`notify__connect_alerts`); `connect.privacy.completed` (`notify__privacy_confirmations`); `billing.invoice.issued`, `billing.subscription.past_due`, `billing.subscription.suspended`, `billing.payment.failed` (`notify__billing_reminders`). |
+| Consumes | `connect.oversell.detected`, `connect.sync.failed`, `connect.connection.errored`, `connect.webhook_endpoint.disabled` (`notify__connect_alerts`); `connect.privacy.completed` (`notify__privacy_confirmations`); `billing.invoice.issued`, `billing.subscription.past_due`, `billing.subscription.suspended`, `billing.payment.failed` (`notify__billing_reminders`); `shield.advance_fee.refund_due`, `shield.advance_fee.refund_overdue` (`notify__shield_refunds`, BUG-0503). |
 | Jobs | `notify.deliver` (per message), `notify.triage_feedback` (per report), `notify.escalate_feedback` (per cluster and severity), `notify.feedback_triage_sweep` (10 min: reports the triage has not reached), `notify.forward_feedback`, `notify.feedback_digest` (hourly, sends once a day), `notify.maintenance` (6 h), `notify.bounce_poll` (2 min, only with a bounce mailbox), `notify.sms_poll` (5 min, only with a polling route). |
 | Ports provided | `contracts.Invitations` (identity's invitations), `contracts.Notifier`, `contracts.FeedbackDesk` (ops). |
 | Capabilities | Router `/v1/notify`, PublicRouter `/public/v1/notify` (unsubscribe), HookRouter `/hooks/notify` (SMS receipts and replies), Subscriber, ActionRunner, HealthChecker, LiveGater, AlphaPurger. |
@@ -215,7 +215,8 @@ are the full reports (2026-12-11).
   mail server accepted the email within `invitation_timeout_seconds`; with the simulator, the setting off, a suppressed
   address, a refusal or a timeout it answers `Sent=false` and identity shows the one-time password to the operator
   once, as before (A-27 option 1). Kinds: `workspace_user`, `platform_admin`, `password_reset`, and `two_step_reset`
-  (`contracts.InvitationTwoStepReset`, no password; identity must call it from `ResetTwoStep`, §12).
+  (`contracts.InvitationTwoStepReset`, no password; identity's `ResetTwoStep` sends it when two-step login was on and
+  reports `Sent` to the operator as `notice_sent`, BUG-0852).
 * **`contracts.Notifier`**: `Notify(tenantID, Notice{Template, Audience owners|user|email, UserID, Email, Name, Data,
   DedupeKey})` → `{queued, skipped}`. `generic_alert` takes `title`, `title_bn`, `body`, `body_bn`, `action_path`,
   `action_label`. Templates with secrets and team templates are refused.
@@ -250,7 +251,7 @@ are the full reports (2026-12-11).
 | identity: new member / tester owner (`Invite`, `ops.create_tester_workspace`) | `invitation_workspace_user` | account | email (sync) | — |
 | identity: `owletly admin create`, `identity.create_platform_admin` | `invitation_platform_admin` | account | email (sync) | — |
 | identity: `identity.reset_password` | `password_reset` | account | email (sync) | — |
-| identity: `identity.reset_two_step` (once identity calls it) | `two_step_reset` | account | email (sync) | — |
+| identity: `identity.reset_two_step` / `owletly admin reset-two-step` when two-step login was on (BUG-0852, 2026-12-13) | `two_step_reset` | account | email (sync) | — |
 | identity: two-step sign-in locked after 10 wrong codes in a week (first lock of the window; review 2026-12-08) | `two_step_locked` (urgent) | account | email | account and lock |
 | member: phone verification | `phone_verification` | account | SMS (sync) | — |
 | `connect.oversell.detected` | `connect_oversell` (urgent) | alerts | email, SMS | alert |
@@ -262,6 +263,8 @@ are the full reports (2026-12-11).
 | `billing.subscription.past_due` | `billing_past_due` | billing | email, SMS | subscription and day |
 | `billing.subscription.suspended` | `billing_suspended` | billing | email, SMS | event |
 | `billing.payment.failed` | `billing_payment_failed` | billing | email | event |
+| `shield.advance_fee.refund_due` not `automatic` (a late or duplicate payment, automatic refunds off) or with a `failure_code` (a refund refused for good: at once, or after payments retried it; `refund_manual_required`: to be made in the provider's merchant panel and confirmed under Payments) — BUG-0503 | `shield_advance_refund_due` (amount, order number, deadline in the workspace's time, reason, refusal — or, for a manual refund, the provider's panel; button to `/shield/orders/<id>`) | alerts | email, SMS | advance and deadline (a refusal, or a manual refund, is a new message — one per `payment_refund_id` when the event names one) |
+| `shield.advance_fee.refund_overdue` | `shield_advance_refund_overdue` (urgent) | alerts | email, SMS | advance and deadline |
 | feedback triaged (sent since automatic triage) | `feedback_received` → the tester (acknowledgement) | feedback | email | report |
 | feedback triaged | `feedback_forward` → `feedback.forward_to` (+ chat), with how it was sorted | team | email | report |
 | a cluster reaches high or blocker | `feedback_escalation` → the team's on-call / `oncall_to` / `forward_to` (+ on-call chat); critical: SMS to `oncall_phones` | team (urgent) | email, SMS | cluster and severity (and phone) |
@@ -305,8 +308,10 @@ mail server and a licensed SMS route are reported.
   Message-ID). Measured: about 39 MiB of RAM.
 * `internal/modules/notify`: templates in both languages (no patiHash, secrets only in the sent copy, escaping,
   unsafe links dropped), quiet hours, settings schema, unsubscribe tokens, DNS check; integration tests: identity's
-  operator creation emails the password and stores it masked (fallback to the operator on a refusal), alerts to owners
-  with preferences and de-duplication, quiet hours with a verified phone, retries then `notify.message.failed`, rate
+  operator creation emails the password and stores it masked (fallback to the operator on a refusal), identity's
+  two-step reset emails the notice (`TestTwoStepResetNoticeThroughIdentity`, BUG-0852), alerts to owners
+  with preferences and de-duplication (shield's refund clock: `TestShieldRefundAlertsOncePerDeadline`; end to end with
+  shield and payments: shield's `TestAdvanceRefundAlertsReachTheOwners`), quiet hours with a verified phone, retries then `notify.message.failed`, rate
   limits and paused channels without spent attempts, the kill switch, bounces / complaints / STOP / START, receipts,
   one-click unsubscribe, the feedback flow end to end (screenshot rules, forwarding, ops triage, digest), RLS isolation
   and authorization, alpha purge, live gates, retention.
@@ -322,9 +327,9 @@ mail server and a licensed SMS route are reported.
 
 ## 12. Known limitations and open questions
 
-* **identity**: call `deliverInvitation(… Kind: contracts.InvitationTwoStepReset …)` from `ResetTwoStep` (one line) so
-  an operator's two-step reset is announced; self-service "forgot password" and email verification for self sign-up
-  (A-14 "later they register first") are identity's to build on `contracts.Invitations`.
+* **identity**: self-service "forgot password" and email verification for self sign-up (A-14 "later they register
+  first") are identity's to build on `contracts.Invitations` (an operator's two-step reset is announced since
+  2026-12-13, BUG-0852).
 * **billing** publishes no event per dunning reminder day (only `past_due` on day 1 and `suspended`): notify cannot send
   the intermediate reminders until billing emits one (proposal: `billing.dunning.reminded`).
 * **console**: the "Send feedback" button, the notification settings page and the phone verification form are the

@@ -8,7 +8,12 @@ import tseslint from 'typescript-eslint'
 export default defineConfig({
   files: ['**/*.ts'],
   extends: [js.configs.recommended, tseslint.configs.recommended],
-  languageOptions: { ecmaVersion: 2023, sourceType: 'module', globals: { ...globals.node } },
+  languageOptions: {
+    ecmaVersion: 2023,
+    sourceType: 'module',
+    globals: { ...globals.node },
+    parserOptions: { tsconfigRootDir: import.meta.dirname },
+  },
   rules: {
     '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     '@typescript-eslint/consistent-type-imports': ['error', { fixStyle: 'inline-type-imports' }],

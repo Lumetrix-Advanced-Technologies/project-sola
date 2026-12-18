@@ -104,11 +104,13 @@ export function useFieldControl<T extends { id?: string; 'aria-describedby'?: st
 
 // ───────────────────────────── Input ─────────────────────────────
 
+// Focus cue: the border turns the focus colour (≥ 4.6:1), the soft ring only frames it. An invalid field keeps its red
+// border, so its cue is a solid red ring round it, never a faint ring alone (BUG-0271).
 const CONTROL =
   'w-full min-w-0 rounded-md border border-line-strong bg-surface text-fg shadow-xs outline-none ' +
   'placeholder:text-fg-faint transition-[border-color,box-shadow] duration-150 ease-standard ' +
   'hover:border-fg-faint/70 focus-visible:border-focus focus-visible:ring-3 focus-visible:ring-focus/20 ' +
-  'aria-invalid:border-down aria-invalid:focus-visible:ring-down/15 ' +
+  'aria-invalid:border-down aria-invalid:focus-visible:ring-2 aria-invalid:focus-visible:ring-down ' +
   'disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-70 read-only:bg-surface-2/60'
 
 export type ControlSize = 'sm' | 'md' | 'lg'

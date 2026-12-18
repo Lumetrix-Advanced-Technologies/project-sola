@@ -117,6 +117,15 @@ func (store) tenantExists(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, e
 	return ok, err
 }
 
+// tenantAnnounced reports whether the tenant's creation was announced (its ops.tenant.created audit row exists; the
+// row and the events commit together, BUG-0133).
+func (store) tenantAnnounced(ctx context.Context, tx pgx.Tx, id uuid.UUID) (bool, error) {
+	var ok bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM platform.audit_log
+		WHERE resource = 'platform.tenant' AND resource_id = $1 AND action = $2)`, id.String(), auditTenantCreated).Scan(&ok)
+	return ok, err
+}
+
 func (store) deleteTenant(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	_, err := tx.Exec(ctx, `DELETE FROM platform.tenants WHERE id = $1`, id)
 	return err
@@ -958,9 +967,9 @@ func (store) auditOlderThan(ctx context.Context, tx pgx.Tx, cutoff time.Time) (i
 	return n, err
 }
 
-// auditPruneFunction reports whether Platform installed the retention
-// function platform.prune_audit_log(timestamptz) (audit_log is append-only for
-// owletly_app: its triggers reject DELETE, so ops cannot prune by itself).
+// auditPruneFunction reports whether the retention function platform.prune_audit_log(timestamptz) exists (platform
+// migration 0004, BUG-0132; false only on a database not migrated since). audit_log is append-only for owletly_app:
+// its triggers reject DELETE outside that function, so ops cannot prune by itself.
 func (store) auditPruneFunction(ctx context.Context, tx pgx.Tx) (bool, error) {
 	var ok bool
 	err := tx.QueryRow(ctx, `SELECT to_regprocedure('platform.prune_audit_log(timestamptz)') IS NOT NULL`).Scan(&ok)
