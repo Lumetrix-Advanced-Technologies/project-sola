@@ -147,8 +147,8 @@ The product column follows the family map of [ADR-0023](adr/0023-rebrand-to-owle
 | [`runbooks/email-and-sms.md`](runbooks/email-and-sms.md) | run Owletly's own mail server and SMS routes, bounces and opt-outs, and the in-app feedback queue |
 | [`runbooks/ai-models.md`](runbooks/ai-models.md) | choose, serve and score the self-hosted model and the cheap API fallbacks (budgets, breakers, may-train policy) |
 | [`runbooks/accounts-and-secrets.md`](runbooks/accounts-and-secrets.md) | list every account, key and secret the alpha and the public launch need (no values), who holds each, and how to rotate it |
-| [`runbooks/web-hosting.md`](runbooks/web-hosting.md) | host the console, ops and checkout builds with their security headers (CSP, `frame-ancestors`, COOP, HSTS) on Netlify / Cloudflare Pages, nginx, Caddy or Envoy, and verify a deploy |
-| [`runbooks/demo.md`](runbooks/demo.md) | build, deploy (Netlify), refresh and take down the shareable static demo (`apps/demo`): the four web apps on recorded answers of the "Dhaka Threads" sample shop, no server, no sign-in, nothing saved; for the team while the server is set up |
+| [`runbooks/web-hosting.md`](runbooks/web-hosting.md) | host the console, ops and checkout builds with their security headers (CSP, `frame-ancestors`, COOP, HSTS) on Netlify / Cloudflare Pages, Vercel, nginx, Caddy or Envoy, and verify a deploy |
+| [`runbooks/demo.md`](runbooks/demo.md) | build, deploy (Netlify, or Vercel §4.4), refresh and take down the shareable static demo (`apps/demo`): the four web apps on recorded answers of the "Dhaka Threads" sample shop, no server, no sign-in, nothing saved; for the team while the server is set up |
 | [`runbooks/incident-response.md`](runbooks/incident-response.md) | run an incident from page to postmortem |
 
 ### 2.6 Legal and regulatory research (`legal/`, owner: the founders with counsel; drafted by engineering)

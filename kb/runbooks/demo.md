@@ -249,6 +249,27 @@ and our policy blocks it: the smoke reports that as a **warning**, not a failure
 or an inline script on a page carrying it (`src/hosted.ts`); any other violation fails. Then open `/`, `/app/`,
 `/ops/` and `/pay/` in a browser (a normal window), as in §3.
 
+### 4.4 Vercel (instead of Netlify)
+
+Vercel does not read `_headers` or `_redirects`. `apps/demo/vercel.json` says the same in Vercel's terms (rendered by
+`renderVercel` in `apps/demo/scripts/lib/host.ts`, pinned by `host.test.ts`: regenerate with `npx vitest run -u` in
+`apps/demo`, never by hand). Differences from Netlify: an API request that reaches the host gets Vercel's plain 404, not
+the JSON problem body; `/app`, `/ops` and `/pay` open the app directly instead of redirecting to the path with a slash.
+
+1. [vercel.com/new](https://vercel.com/new) → **Import Git Repository** → GitHub → `SHINO-01/project-sola` (grant
+   Vercel access to this repository only).
+2. **Root Directory:** `apps/demo` (leave *Include files outside the root directory* on). **Framework Preset:** Other.
+   Leave the build, output and install fields empty: `vercel.json` sets them (`cd ../.. && npm ci`, `npm run
+   demo:build`, output `dist`). **Node.js version** (Settings → Build and Deployment): 24.x.
+3. **Deploy**, then **Settings → Git → Production Branch**: the branch that holds the demo (`feat/alpha` until it is
+   merged, then `master`).
+4. **Settings → Domains:** add `demo.owletly.com` and create the record Vercel shows at the registrar (Spaceship: a
+   CNAME with host `demo`).
+
+The owletly.com site is a second project the same way, with Root Directory `apps/site` (`apps/site/vercel.json`,
+[web-hosting §3](web-hosting.md)) and the domains `owletly.com` and `www.owletly.com`. The demo stays out of search
+engines (noindex on every path, `robots.txt` disallows all); the site does not.
+
 ## 5. Refresh the recording
 
 Record again when screens or the API change (a screen shows "Not in the demo" where it used to work, or the data

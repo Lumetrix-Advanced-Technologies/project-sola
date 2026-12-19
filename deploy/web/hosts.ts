@@ -288,6 +288,61 @@ ${headerOption('    ', 'Cache-Control', HTML_CACHE)}
 `
 }
 
+/** How Vercel builds one project of this monorepo (Root Directory `apps/<app>`; npm workspaces install from the repo root). */
+export interface VercelBuild {
+  installCommand: string
+  buildCommand: string
+  /** Relative to the project's Root Directory. */
+  outputDirectory: string
+}
+
+/** One `headers` entry of vercel.json. */
+export type VercelHeaderRule = { source: string; headers: { key: string; value: string }[] }
+
+export const vercelRule = (source: string, headers: [string, string][]): VercelHeaderRule => ({
+  source,
+  headers: headers.map(([key, value]) => ({ key, value })),
+})
+
+/**
+ * The vercel.json common to every project: the build, then the rules. JSON has no comments and Vercel refuses unknown
+ * keys, so the "generated, do not edit" note lives in the test that pins the file (vercel.test.ts) and the runbook.
+ */
+export function renderVercelJson(build: VercelBuild, rules: Record<string, unknown>): string {
+  return `${JSON.stringify(
+    {
+      $schema: 'https://openapi.vercel.sh/vercel.json',
+      framework: null,
+      ...build,
+      ...rules,
+    },
+    null,
+    2,
+  )}\n`
+}
+
+/** The Vercel build of one app on its own (kb/runbooks/web-hosting.md §3). */
+export const vercelBuildOf = (app: WebApp): VercelBuild => ({
+  installCommand: 'cd ../.. && npm ci --no-audit --no-fund',
+  buildCommand: `cd ../.. && npm run build -w @owletly/${app}`,
+  outputDirectory: 'dist',
+})
+
+/**
+ * Vercel (vercel.json in the project's Root Directory, apps/<app>). Vercel checks the filesystem before `rewrites`, so
+ * the SPA fallback never shadows a real file; a static app (the site) gets the host's 404 for an unknown path, which
+ * Vercel answers with dist/404.html. Header rules are disjoint by name: the security set on every path, Cache-Control on
+ * /assets/ only (index.html keeps Vercel's default, public, max-age=0, must-revalidate, which revalidates too).
+ */
+export function renderVercel(t: Pick<HostTarget, 'app' | 'headers'>, build: VercelBuild = vercelBuildOf(t.app)): string {
+  checkValues(t)
+  const rules: Record<string, unknown> = {
+    headers: [vercelRule('/(.*)', t.headers), vercelRule(`${ASSET_PATH}(.*)`, [['Cache-Control', ASSET_CACHE]])],
+  }
+  if (SERVING[t.app] === 'spa') rules.rewrites = [{ source: '/(.*)', destination: '/index.html' }]
+  return renderVercelJson(build, rules)
+}
+
 /** Every host config for one app, by file name (what deploy/web/hosts/<app>/ and OWLETLY_EDGE_OUT hold). */
 export function renderAll(t: HostTarget): Record<string, string> {
   return { _headers: renderHeadersFile(t), 'nginx.conf': renderNginx(t), Caddyfile: renderCaddy(t), 'envoy.yaml': renderEnvoy(t) }
